@@ -1,7 +1,10 @@
 import type { CommandMessage } from "@haptic/bridge";
-import { newGuid, normalizeSceneLayerPostProcessStack, remapSceneStreamingReferences, sameLayerCameraState, updateLayerCameraState, type SerializedActor, type SerializedSceneLayer } from "@haptic/core";
+import {
+  layerComponentCanvasDesign, newGuid, normalizeSceneLayerPostProcessStack, remapSceneStreamingReferences, sameLayerCameraState,
+  updateLayerCameraState, type LayerComponentHost, type LayerComponentSource, type SerializedActor, type SerializedSceneLayer,
+} from "@haptic/core";
 import type { RegisteredPostProcess } from "./scene-post-process";
-import { hydrateScenePropertyReferences, sceneLayerAssetClassId, type Actor, type EngineObject, type LifecycleHooks, type SceneLayer, type SceneLayerPostProcessing, type World } from "@haptic/object-model";
+import { hydrateScenePropertyReferences, sceneLayerAssetClassId, type Actor, type ActorComponent, type EngineObject, type LifecycleHooks, type SceneLayer, type SceneLayerPostProcessing, type World } from "@haptic/object-model";
 import type { RuntimeAssetPreloads } from "./asset-preloads";
 import type { OwnerAdmission } from "./owner-admission";
 import { callerSceneLayerId } from "./runtime-host-physics";
@@ -32,6 +35,15 @@ export interface SceneLayerRealization {
   check(): void;
   readonly layers: SceneLayer[];
   readonly actors: Actor[];
+}
+
+/** A Layer Component's hosted layer: what it shows and how the renderer shows it. */
+export interface HostedLayerSpec {
+  component: ActorComponent;
+  source: LayerComponentSource;
+  host: LayerComponentHost;
+  /** Its actors keep ticking while the game is paused (the owner does, or the Scene Layer asset says so). */
+  tickOnPause: boolean;
 }
 
 interface IndependentLayerWork {
@@ -101,7 +113,7 @@ export class SceneLayers implements RuntimeSubsystem {
   private readonly independentWork = new Map<string, IndependentLayerWork>();
   private readonly readinessWaiters = new Map<string, { resolve: () => void; reject: (error: unknown) => void }>();
   private readonly admission: OwnerAdmission;
-  private readonly overlay: Pick<SceneLayerOverlay, "realizeActors" | "forget" | "canvasRect">;
+  private readonly overlay: Pick<SceneLayerOverlay, "realizeActors" | "forget" | "canvasRect" | "createRootActor">;
   private readonly host: SceneLayersHost;
   /** The World's shared stack once it holds the Project Setting's passes, and once the host has been sent it. */
   private stackStarted: SceneLayerPostProcessing | null = null;
@@ -112,7 +124,7 @@ export class SceneLayers implements RuntimeSubsystem {
     return this._readinessRevision;
   }
 
-  constructor(admission: OwnerAdmission, overlay: Pick<SceneLayerOverlay, "realizeActors" | "forget" | "canvasRect">, host: SceneLayersHost) {
+  constructor(admission: OwnerAdmission, overlay: Pick<SceneLayerOverlay, "realizeActors" | "forget" | "canvasRect" | "createRootActor">, host: SceneLayersHost) {
     this.admission = admission;
     this.overlay = overlay;
     this.host = host;
@@ -296,6 +308,34 @@ export class SceneLayers implements RuntimeSubsystem {
     return this.steps(assetGuid, zOrder, ownerSceneGuid, work);
   }
 
+  /**
+   * A Layer Component's hosted layer, created at once: its Scene Layer Actor Class as one root actor, or its Scene Layer
+   * asset's actors and SceneLayerScript, on a canvas of the component's Draw Size. The Scene the component's owner
+   * plays in owns it (its load waits for it, and leaving the Scene removes it); the component removes it first.
+   */
+  createHosted(spec: HostedLayerSpec, ownerSceneGuid: string | null): SceneLayer | null {
+    if (this.host.stopped()) return null;
+    const steps = this.steps(spec.source.kind === "asset" ? spec.source.assetGuid : "", 0, ownerSceneGuid, undefined, undefined, spec);
+    let next = steps.next();
+    while (!next.done) next = steps.next();
+    return next.value;
+  }
+
+  /** Remove Scene Layer: a Layer Component's hosted layer belongs to its component, which alone removes it. */
+  removeScripted(layerGuid: string): void {
+    if (this.host.world().findSceneLayer(String(layerGuid ?? ""))?.ownerComponent) {
+      this.host.emit({ type: "log", severity: "warning", category: "scene-layer",
+        message: "Remove Scene Layer: this layer belongs to a Layer Component; change or remove the component instead", frameId: this.host.frameId() });
+      return;
+    }
+    this.remove(layerGuid);
+  }
+
+  /** A hosted layer's component changed how or where it shows. */
+  updateHost(layerGuid: string, host: LayerComponentHost): void {
+    if (this.host.world().findSceneLayer(layerGuid)?.ownerComponent) this.host.emit({ type: "sceneLayerHost", layerId: layerGuid, host });
+  }
+
   notifyLoadingPainted(layerId: string, layerLoadId: number): void {
     const work = this.independentWork.get(layerId);
     if (this.host.stopped() || !work || work.loadId !== layerLoadId || work.controller.signal.aborted || this.host.world().findSceneLayer(layerId) !== work.layer) return;
@@ -351,9 +391,10 @@ export class SceneLayers implements RuntimeSubsystem {
     this.host.cancelInvalidTweens();
   }
 
+  /** Clear Scene Layers: every layer but the Layer Components' hosted ones, which their components own. */
   clearAll(): void {
     for (const layer of [...this.host.world().getSceneLayers()]) {
-      this.remove(layer.guid);
+      if (!layer.ownerComponent) this.remove(layer.guid);
     }
     this.host.emit({ type: "sceneLayerClear" });
   }
@@ -423,6 +464,7 @@ export class SceneLayers implements RuntimeSubsystem {
     ownerSceneGuid: string | null = null,
     work?: SceneLayerRealization,
     independent?: { signal: AbortSignal; created: (layer: SceneLayer, loadId: number) => void; failed: (error: unknown) => void },
+    hosted?: HostedLayerSpec,
   ): Generator<void, SceneLayer | null, unknown> {
     const world = this.host.world();
     let ownedLayer: SceneLayer | null = null;
@@ -435,8 +477,9 @@ export class SceneLayers implements RuntimeSubsystem {
     const guid = String(assetGuid ?? "").trim();
     // Library documents arrive normalized (`normalizeSceneLayer` where Play or the player
     // reads them) and every instance shares them: read them, never change them.
-    const document = this.host.document(guid);
-    if (!document) {
+    const classSource = hosted?.source.kind === "class" ? hosted.source.classId : null;
+    const document = classSource ? null : this.host.document(guid);
+    if (!document && !classSource) {
       this.host.emit({
         type: "log",
         severity: "warning",
@@ -446,21 +489,24 @@ export class SceneLayers implements RuntimeSubsystem {
       });
       return null;
     }
-    // Each instance is an object of its asset's class and runs its SceneLayerScript.
-    const classId = sceneLayerAssetClassId(guid);
-    world.classRegistry.ensure({ id: classId, parentClassId: "SceneLayer", kind: "object", variables: [], implementedInterfaces: [] });
+    // Each asset instance is an object of its asset's class and runs its SceneLayerScript; a Class source's hosted
+    // layer is a plain Scene Layer with no script.
+    const classId = document ? sceneLayerAssetClassId(guid) : "SceneLayer";
+    if (document) world.classRegistry.ensure({ id: classId, parentClassId: "SceneLayer", kind: "object", variables: [], implementedInterfaces: [] });
     const layer = world.createSceneLayer({
       classId,
-      hooks: this.host.embeddedScriptHooks(),
+      hooks: document ? this.host.embeddedScriptHooks() : {},
       assetGuid: guid,
       zOrder: Math.trunc(Number(zOrder) || 0),
       ownerSceneGuid,
-      canvas: document.settings.canvas,
-      cameraLocation: document.settings.cameraLocation,
-      tickOnPause: document.settings.tickOnPause,
+      // A hosted layer's canvas is its component's Draw Size; an asset keeps its Root.
+      canvas: hosted ? layerComponentCanvasDesign(hosted.host.drawSize, document?.settings.canvas.rootAnchor ?? "center") : document!.settings.canvas,
+      cameraLocation: document?.settings.cameraLocation ?? null,
+      tickOnPause: hosted ? hosted.tickOnPause || document?.settings.tickOnPause === true : document!.settings.tickOnPause,
+      ownerComponent: hosted?.component ?? null,
     });
     this.host.markUnsupportedInstance(layer.guid);
-    this.host.addLayerPhysics(layer.guid, guid, document.settings, document.actors);
+    if (document) this.host.addLayerPhysics(layer.guid, guid, document.settings, document.actors);
     ownedLayer = layer;
     work?.layers.push(layer);
     const actors: Actor[] = [];
@@ -487,22 +533,29 @@ export class SceneLayers implements RuntimeSubsystem {
           };
         })(),
         camera: { ...layer.camera.state },
+        ...(hosted ? { host: hosted.host } : {}),
       });
       checkpoint();
       // Return the live loading identity before actor remapping or realization.
       yield;
       checkpoint();
-      const remapped = yield* remapLayerActors(document.actors, layer.guid);
-      for (const serialized of remapped) {
-        checkpoint();
-        const actor = this.host.createActor(serialized, layer.guid);
-        if (actor) {
-          actors.push(actor);
-          work?.actors.push(actor);
+      if (document) {
+        const remapped = yield* remapLayerActors(document.actors, layer.guid);
+        for (const serialized of remapped) {
+          checkpoint();
+          const actor = this.host.createActor(serialized, layer.guid);
+          if (actor) {
+            actors.push(actor);
+            work?.actors.push(actor);
+          }
+          yield;
         }
-        yield;
+        hydrateScenePropertyReferences(actors);
+      } else if (classSource) {
+        // A Class source is its one root actor, at the canvas Root, as the Class's Prefab frame shows it.
+        const root = this.overlay.createRootActor(layer.guid, classSource);
+        if (root) actors.push(root);
       }
-      hydrateScenePropertyReferences(actors);
       yield* this.overlay.realizeActors(actors, checkpoint);
       layerLoad.realized = true;
       this.host.publishSnapshot();
@@ -574,7 +627,7 @@ export function createSceneLayerHostBindings(deps: SceneLayerHostDeps): Pick<Scr
   return {
     createSceneLayer: (assetGuid, zOrder) => layers.create(assetGuid, zOrder),
     createSceneLayerAsync: (assetGuid, zOrder, owner) => layers.createAsync(assetGuid, zOrder, owner),
-    removeSceneLayer: (layerGuid) => { layers.remove(layerGuid); },
+    removeSceneLayer: (layerGuid) => { layers.removeScripted(layerGuid); },
     clearSceneLayers: () => { layers.clearAll(); },
     registerSceneLayerPostProcess: (materialGuid) => layers.registerPostProcess(materialGuid),
     unregisterSceneLayerPostProcess: (materialGuid) => { layers.unregisterPostProcess(materialGuid); },

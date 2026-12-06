@@ -1,8 +1,10 @@
+import type { LayerComponents } from "./layer-components";
 import type { CommandMessage } from "@haptic/bridge";
 import {
   CUSTOM_COLLISION_PRESET,
   isOverlayScrollClass,
   isUIControl2DClass,
+  LAYER_COMPONENT_CLASS_ID,
   parseOverlayVisualStyle,
   supportsOverlayVisualStyle,
   type MaterialParameterValue,
@@ -46,6 +48,7 @@ interface RuntimePropertyWritesHost {
     "emitRenderTargetCapture" | "emitActorOutlines" | "emitActorFogVolumes" | "emitActorDecals" | "emitActorReflectionProbes" | "queueComponentTransforms" | "emitComponentTransforms" |
     "emitMeshAssignment">;
   uiControls(): Pick<UIControls2DRuntime, "refresh">;
+  layerComponents(): Pick<LayerComponents, "sync">;
   overlay(): Pick<SceneLayerOverlay, "applyLayouts" | "refreshComponent" | "noteRenderTransform">;
   textAppear(): Pick<Text2DAppearRuntime, "refresh">;
   /** Deformer and component transform changes made during a tick are sent after it. */
@@ -140,6 +143,11 @@ export class RuntimePropertyWrites {
     // Steering/tuning is consumed by the next motor tick; only dimensions
     // need immediate collider/query refresh after a property write.
     if (component.classId === "MovementComponent" && propertyName && propertyName !== "radius" && propertyName !== "height") return;
+    // A Layer Component re-creates or updates its hosted content; only its pose goes with the actor's visual.
+    if (component.classId === LAYER_COMPONENT_CLASS_ID && propertyName !== "transform") {
+      this.host.layerComponents().sync(component);
+      return;
+    }
     const slotId = this.host.renderSlots().recordedSlot(owner);
     const renderEmitter = this.host.renderEmitter();
     // Set Visibility changes only what the component draws: physics, sound and navigation stay as they are.

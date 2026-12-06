@@ -1,7 +1,8 @@
+import type { LayerComponents } from "./layer-components";
 import type { CommandMessage } from "@haptic/bridge";
 import {
   CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, CODE_COMPONENT_CODE_PROPERTY,
-  createDefaultRenderTargetCaptureProperties, resolveActorDefaults, type SerializedComponent, type Transform,
+  createDefaultRenderTargetCaptureProperties, LAYER_COMPONENT_CLASS_ID, resolveActorDefaults, type SerializedComponent, type Transform,
 } from "@haptic/core";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import {
@@ -50,6 +51,7 @@ interface ActorRealizationHost {
   dynamicMeshes(): Pick<DynamicRuntimeMeshSync, "remove">;
   textAppear(): Pick<Text2DAppearRuntime, "remove">;
   subsystems(): Pick<RuntimeSubsystems, "retireActor">;
+  layerComponents(): Pick<LayerComponents, "attach" | "detach" | "sync" | "release">;
   cancelInvalidTweens(): void;
   /** Decodes the actor's Landscape terrain once, before anything reads it. */
   hydrateComponentChunks(actor: Actor): void;
@@ -112,6 +114,8 @@ export class ActorRealization {
     return {
       onCreation: (self) => {
         this.host.movement().initialize(self);
+        // A Layer Component added to a realized actor hosts its content at once.
+        if (classId === LAYER_COMPONENT_CLASS_ID) this.host.layerComponents().sync(self);
         this.host.scripts().bindInterfaceHandlers(self);
         this.admission.runCreation(self, () => this.host.scripts().hooksFor(classId)?.onCreation?.(self));
       },
@@ -125,6 +129,7 @@ export class ActorRealization {
         this.admission.runDestroyed(self, () => this.host.scripts().hooksFor(classId)?.onDestroyed?.(self));
         this.host.dynamicMeshes().remove(self);
         this.host.textAppear().remove(self);
+        if (classId === LAYER_COMPONENT_CLASS_ID) this.host.layerComponents().release(self);
       },
     };
   }
@@ -326,6 +331,9 @@ export class ActorRealization {
     checkpoint();
     this.admission.flushSpawned(actor);
     checkpoint();
+    // Its Layer Components host their Scene Layer content once it has a slot to show from.
+    this.host.layerComponents().attach(actor);
+    checkpoint();
   }
 
   /** Allocate the actor's render slot and announce it (`spawn`). */
@@ -346,6 +354,7 @@ export class ActorRealization {
   remove(actor: Actor): void {
     if (this.removingActors.has(actor)) return;
     this.removingActors.add(actor);
+    this.host.layerComponents().detach(actor);
     this.host.overlay().retireSwitcher(actor);
     this.host.subsystems().retireActor(actor);
     this.admission.dropActor(actor);

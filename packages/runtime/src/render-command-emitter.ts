@@ -28,6 +28,7 @@ import {
   parseSkyboxSize,
   parseSpringArmProperties,
   parseText2DProperties,
+  LAYER_COMPONENT_CLASS_ID,
   POST_PROCESSING_PANEL_CLASS_ID,
   parseText3DProperties,
   SPRING_ARM_COMPONENT_CLASS_ID,
@@ -636,6 +637,8 @@ function isPlayRenderable(
   if (isOverlayLayoutClass(component.classId)) return true;
   // An empty node that carries the panel actor's pose, from which the compositor frames the panel.
   if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) return !!component.owner?.sceneLayerId;
+  // An empty node that carries the component's pose: the renderer shows its hosted layer from it.
+  if (component.classId === LAYER_COMPONENT_CLASS_ID) return !component.owner?.sceneLayerId;
   if (component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent" || component.classId === "CameraComponent" || component.classId === SPRING_ARM_COMPONENT_CLASS_ID) return true;
   if (waterKindForClass(component.classId) || component.classId === "WaterRemovalVolumeComponent") return true;
   if (component.classId === "2DButtonComponent") return !skipButtonMesh;
@@ -724,6 +727,7 @@ function playMeshKindOf(component: ActorComponent): string | null {
   if (isUIControl2DClass(component.classId)) return "2dcontrol";
   if (isOverlayLayoutClass(component.classId)) return "2dlayout";
   if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) return "2dpostprocesspanel";
+  if (component.classId === LAYER_COMPONENT_CLASS_ID) return "layercomponent";
   if (component.classId === "CableComponent") return "cable";
   if (component.classId === "MirrorComponent") return "mirror";
   if (component.classId === "DynamicRuntimeMeshComponent") return "dynamicRuntimeMesh";

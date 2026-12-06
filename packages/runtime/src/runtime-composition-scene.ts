@@ -1,3 +1,4 @@
+import { LayerComponents } from "./layer-components";
 import { sceneLayerDesignResolution } from "@haptic/core";
 import { createActorFromSerialized } from "@haptic/object-model";
 import { ActorRealization } from "./actor-realization";
@@ -167,6 +168,7 @@ export function createActorRealization(rt: RuntimeComposition): ActorRealization
     dynamicMeshes: () => rt.dynamicMeshes,
     textAppear: () => rt.textAppear,
     subsystems: () => rt.subsystems,
+    layerComponents: () => rt.layerComponents,
     cancelInvalidTweens: () => rt.tweens.cancelInvalid(),
     // Every actor is realized once, however it was created (Scene load, stream, spawn, Save Game restore): its terrain
     // decodes from the chunks of the Scene it belongs to, a streamed instance's own Scene before the played one.
@@ -249,6 +251,18 @@ export function createOverlay(rt: RuntimeComposition, options: RuntimeDriverOpti
     removeActor: (actor) => rt.actors.remove(actor),
     publishSnapshot: () => rt.snapshots.publish(),
     syncOverlayPhysics: () => rt.physics.syncLayers(),
+    emit: (command) => rt.emit(command),
+  });
+}
+
+export function createLayerComponents(rt: RuntimeComposition): LayerComponents {
+  return new LayerComponents({
+    world: () => rt.world,
+    stopped: () => rt.stopped,
+    layers: () => rt.layers,
+    slot: (actor) => rt.actorSlot(actor),
+    playSceneGuid: () => rt.playSceneGuid || null,
+    frameId: () => rt.frameId,
     emit: (command) => rt.emit(command),
   });
 }

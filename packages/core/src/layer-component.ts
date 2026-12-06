@@ -123,6 +123,19 @@ export function parseLayerComponentProperties(value: unknown): LayerComponentPro
   };
 }
 
+/**
+ * What the renderer needs to show a hosted layer for its Layer Component (`sceneLayerCreate.host`, `sceneLayerHost`):
+ * the component's display properties, which component it is and the render slot of its owner, whose visual carries the
+ * component's pose.
+ */
+export type LayerComponentHost = Omit<LayerComponentProperties, "layerActorClassId" | "layerAssetGuid"> & {
+  componentId: string;
+  ownerActorGuid: string;
+  ownerSlotId: number | null;
+  /** The component and its owner are visible. */
+  visible: boolean;
+};
+
 /** Authored defaults a new component starts with. */
 export function createDefaultLayerComponentProperties(): Record<string, unknown> {
   return { space: "world", drawSize: [...LAYER_COMPONENT_DEFAULT_DRAW_SIZE], pivot: [0.5, 0.5], pixelsPerUnit: 100 };

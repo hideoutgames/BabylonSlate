@@ -228,6 +228,9 @@ export class SceneLayerOverlay {
         { resolution: this.deps.designResolution, pixelsPerUnit: this.host.pixelsPerUnit() }, null);
       return sceneLayerView(canvas, { sizeMode: "fullscreen", rootAnchor: "center", scaling: "fitToScreen" }, this.screen());
     }
+    // A Layer Component's hosted layer frames its canvas: its target is the canvas (World), or the canvas moves to
+    // where the component shows on screen (Screen), which only the renderer knows.
+    if (layer.ownerComponent) return sceneLayerView(this.canvasRect(layer), layer.canvas, null);
     const measured = layer.canvas.sizeMode === "desired" ? this.measuredViews.get(layer.guid) : undefined;
     return measured ?? sceneLayerView(this.canvasRect(layer), layer.canvas, this.screen());
   }
@@ -541,6 +544,22 @@ export class SceneLayerOverlay {
     this.layout.clear();
     this.virtualization.clear();
     this.actorGuids = null;
+  }
+
+  /**
+   * A Layer Component's root actor: an instance of `classId` (a Scene Layer Actor Class) with its Class's components,
+   * in the hosted layer `layerGuid`, not yet realized; the layer's creation realizes it with its other actors.
+   */
+  createRootActor(layerGuid: string, classId: string): Actor | null {
+    const world = this.deps.world;
+    if (this.host.stopped() || !world.findSceneLayer(layerGuid) || !world.classRegistry.isA(classId, "SceneLayerActor")) return null;
+    const actor = world.createActor({ classId, sceneLayerId: layerGuid, hooks: this.host.actorHooks(classId) });
+    const scripts = this.host.scripts();
+    const components = world.classRegistry.ancestry(classId)
+      .flatMap((ancestor) => scripts.scriptsFor(ancestor))
+      .find((script) => script.components !== undefined)?.components;
+    if (components) attachSerializedComponents(world, actor, components, { freshIds: true });
+    return actor;
   }
 
   /** Spawn a prefab in its owner's overlay; transforms stay local to the parent. */
