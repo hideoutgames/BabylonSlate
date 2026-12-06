@@ -5,7 +5,7 @@ import {
 } from "@haptic/assets";
 import type { ExtensionJsonValue } from "@haptic/core";
 import { AssetPicker, EntryListEditor, LabelHint, PropertyGrid, assetRowIdentity, type PropertyRow } from "@haptic/editor-kit";
-import { Field, FieldLabel } from "@haptic/ui/components/field";
+import { Field, FieldError, FieldLabel } from "@haptic/ui/components/field";
 import { cn } from "@haptic/ui/lib/utils";
 import { useRegistryState } from "../context/document-context";
 import type { ExtensionPropertyEditor } from "../lib/editor-extension-host";
@@ -140,7 +140,11 @@ function customRow(
   };
 }
 
-/** One list field: a reorderable block of items, each item's fields in a nested field list. */
+/**
+ * One list field: a reorderable block of items, each item's fields in a nested field list; or, when the field names
+ * a property editor, that editor. Without that editor (unregistered, or it threw) the built-in list stays usable
+ * under an error.
+ */
 function ExtensionListField({ field, value, onChange, context }: {
   field: ListField;
   value: ExtensionFieldValue;
@@ -149,6 +153,8 @@ function ExtensionListField({ field, value, onChange, context }: {
 }) {
   const items = Array.isArray(value) ? value : [];
   const rowId = extensionFieldRowId(context.idPrefix, field.id);
+  const Editor = field.editor === undefined ? undefined : context.propertyEditor(field.editor);
+  const usable = Editor !== undefined && context.failed.get(field.id) !== Editor;
   const { of } = field;
   const itemKey = (item: ExtensionJsonValue, index: number): string =>
     of.kind === "struct" && item && typeof item === "object" && !Array.isArray(item) && typeof item[EXTENSION_LIST_ITEM_ID] === "string"
@@ -168,7 +174,14 @@ function ExtensionListField({ field, value, onChange, context }: {
   return <Field className={cn("min-w-0", context.gridClassName)} data-testid={`property-row-${rowId}`}>
     {field.hint ? <LabelHint hint={field.hint}>{label}</LabelHint> : label}
     <div role="group" aria-label={field.label} className="min-w-0">
-      {context.disabled
+      {usable
+        ? <div className="min-w-0" data-testid={`property-${rowId}`}>
+          <ExtensionComponentBoundary resetKey={Editor} fallback={null} onError={() => context.onEditorError(field.id, Editor)}>
+            {/* Resolving keeps the stored value a valid list: new items get ids, and min and max items hold. */}
+            <Editor value={items} onChange={(next) => onChange(resolveExtensionFieldValue(field, next))} field={field} readOnly={context.disabled} />
+          </ExtensionComponentBoundary>
+        </div>
+        : context.disabled
         ? <div className="flex flex-col gap-1" data-testid={`property-${rowId}`}>
           {items.map((item, index) => <div key={itemKey(item, index)} className="rounded-md border border-border px-1 py-0.5">
             {renderItem(item, index, () => {})}
@@ -187,6 +200,7 @@ function ExtensionListField({ field, value, onChange, context }: {
           data-testid={`property-${rowId}`}
         />}
     </div>
+    {field.editor !== undefined && !usable ? <FieldError>{`Property editor ${field.editor} is not available.`}</FieldError> : null}
   </Field>;
 }
 

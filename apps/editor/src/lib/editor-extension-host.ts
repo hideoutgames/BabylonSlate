@@ -63,11 +63,12 @@ export interface EditorExtensionServices {
   log?(extensionId: string, message: string): void;
 }
 
-/** Props of a property editor an extension registers for its `custom` fields. */
+/** Props of a property editor an extension registers for its `custom` fields and the list fields that name it. */
 export interface ExtensionPropertyEditorProps {
   value: ExtensionJsonValue;
+  /** A list field's new value is resolved as the list (item ids, `minItems`, `maxItems`) before it is stored. */
   onChange(value: ExtensionJsonValue): void;
-  field: Extract<ExtensionField, { type: "custom" }>;
+  field: Extract<ExtensionField, { type: "custom" | "list" }>;
   readOnly: boolean;
 }
 

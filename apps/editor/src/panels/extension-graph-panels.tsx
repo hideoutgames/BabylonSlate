@@ -1,4 +1,4 @@
-import { Component, useCallback, useMemo, useRef, useState, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { ExtensionGraphDiagnostic, ExtensionGraphDocument, ExtensionGraphNode } from "@haptic/assets";
 import type { ExtensionJsonValue } from "@haptic/core";
@@ -9,13 +9,13 @@ import {
 import { GraphEditor, type GraphDiagnostic, type GraphDocument, type GraphChangeMeta } from "@haptic/graph-ui";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
-import { useRegistryState } from "../context/document-context";
 import {
   useExtensionGraphEditing, type ExtensionGraphEditingAsset,
 } from "../context/extension-graph-editing-context";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
 import { ExtensionAssetSections } from "../components/extension-asset-editor";
 import { ExtensionFieldList } from "../components/extension-fields";
+import { ExtensionComponentBoundary, useExtensionNodeBody } from "../components/extension-ui";
 import { MessageDetails } from "../components/message-details";
 import { useExtensionMenuItems } from "../components/use-extension-menu-items";
 import type { ExtensionNodeBodyProps } from "../lib/editor-extension-host";
@@ -47,34 +47,24 @@ function ExtensionGraphUnavailable() {
 const isFieldRecord = (value: unknown): value is Record<string, ExtensionJsonValue> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-class NodeBodyBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  componentDidCatch(error: unknown, info: ErrorInfo) {
-    console.error("An extension node body failed to render.", error, info.componentStack);
-  }
-  render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}
-
 /**
  * The node body an extension registered for `bodyId`, isolated so a throwing body shows a short error in its node
- * instead of breaking the canvas. Re-reads the registry whenever the extensions' UI registrations change.
+ * instead of breaking the canvas. Re-renders whenever the extensions' UI registrations change, and a re-registered
+ * body renders again after a failure.
  */
-// Integration: replace with useExtensionNodeBody + ExtensionComponentBoundary
 function ExtensionNodeBodySlot({ extensionGuid, bodyId, ...props }: ExtensionNodeBodyProps & { extensionGuid: string; bodyId: string }) {
-  const { extensionService } = useRegistryState();
-  const uiRevision = useSyncExternalStore(extensionService.subscribe, () => extensionService.getSnapshot().uiRevision);
-  const Body = useMemo(() => {
-    void uiRevision; // The registry changes without replacing the service.
-    return extensionService.nodeBody(extensionGuid, bodyId);
-  }, [bodyId, extensionGuid, extensionService, uiRevision]);
+  const Body = useExtensionNodeBody(extensionGuid, bodyId);
   if (!Body) return null;
   const fallback = <p role="alert" className="text-xs text-destructive">{`Node body ${bodyId} is not available.`}</p>;
-  return <NodeBodyBoundary key={uiRevision} fallback={fallback}><Body {...props} /></NodeBodyBoundary>;
+  return (
+    <ExtensionComponentBoundary
+      resetKey={Body}
+      fallback={fallback}
+      onError={(error) => console.error(`The extension node body ${bodyId} failed to render.`, error)}
+    >
+      <Body {...props} />
+    </ExtensionComponentBoundary>
+  );
 }
 
 function ExtensionGraphCanvas({ asset }: { asset: ExtensionGraphEditingAsset }) {

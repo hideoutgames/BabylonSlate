@@ -141,6 +141,7 @@ describe("Extension fields", () => {
       { id: "layout", label: "Layout", type: "custom", editor: "layout", default: { columns: 2 } },
       { id: "blank", label: "Blank", type: "custom", editor: "blank" },
       { id: "steps", label: "Steps", type: "list", item: { type: "number", default: 5 }, minItems: 2 },
+      { id: "lines", label: "Lines", type: "list", item: { type: "text" }, editor: "lines" },
     ])).toEqual([
       { id: "speaker", label: "Speaker", type: "asset", assetTypes: ["extension.dialogue.speaker", "Texture"], default: null },
       { id: "icon", label: "Icon", type: "asset", assetTypes: [], default: "tex-1" },
@@ -158,6 +159,9 @@ describe("Extension fields", () => {
       // Without a default, a list starts with minItems items of defaults.
       { id: "steps", label: "Steps", type: "list", of: { kind: "value", field: { id: "value", label: "Item", type: "number", default: 5, integer: false } },
         default: [5, 5], minItems: 2 },
+      // A list may name a property editor; its value is still resolved as a list.
+      { id: "lines", label: "Lines", type: "list", of: { kind: "value", field: { id: "value", label: "Item", type: "text", default: "" } },
+        default: [], editor: "lines" },
     ]);
   });
 
@@ -184,6 +188,7 @@ describe("Extension fields", () => {
     ["minItems above maxItems", field({ type: "list", item: { type: "text" }, minItems: 3, maxItems: 2 }), /minItems is above its maxItems/],
     ["a fractional maxItems", field({ type: "list", item: { type: "text" }, maxItems: 1.5 }), /maxItems must be a whole number/],
     ["a custom field without an editor", field({ type: "custom" }), /Field x editor is required/],
+    ["a list with a blank editor", field({ type: "list", item: { type: "text" }, editor: " " }), /editor must be the id of a property editor/],
     ["a custom default that is not JSON", field({ type: "custom", editor: "e", default: { at: Number.NaN } }), /does not match its type/],
   ])("reject %s", (_name, value, message) => {
     expect(() => normalizeExtensionFields([value])).toThrow(message);

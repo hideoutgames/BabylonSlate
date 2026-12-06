@@ -31,7 +31,10 @@ export type ExtensionField =
   | (ExtensionFieldBase & { type: "vector3"; default: [number, number, number]; unit?: string })
   /** RGBA, each 0..1. */
   | (ExtensionFieldBase & { type: "color"; default: [number, number, number, number] })
-  | (ExtensionFieldBase & { type: "list"; of: ExtensionListItems; default: ExtensionJsonValue[]; minItems?: number; maxItems?: number })
+  /** `editor`: a property editor the extension registers shows the list in place of the built-in list editor. */
+  | (ExtensionFieldBase & {
+    type: "list"; of: ExtensionListItems; default: ExtensionJsonValue[]; minItems?: number; maxItems?: number; editor?: string;
+  })
   /** Rendered by the property editor the extension registers as `editor`. */
   | (ExtensionFieldBase & { type: "custom"; editor: string; default: ExtensionJsonValue });
 
@@ -279,8 +282,11 @@ function normalizeField(value: unknown, inList: boolean, item?: { id: string; la
       if (fallback !== undefined && (items.length < (minItems ?? 0) || items.length > (maxItems ?? Infinity))) {
         throw new Error(`Field ${id} has a default of ${items.length} items, outside its minItems and maxItems.`);
       }
+      if (raw.editor !== undefined && optionalText(raw.editor) === undefined) throw new Error(`Field ${id} editor must be the id of a property editor.`);
+      const editor = optionalText(raw.editor);
       const field: Extract<ExtensionField, { type: "list" }> = { ...base, type, of, default: [],
-        ...(minItems !== undefined ? { minItems } : {}), ...(maxItems !== undefined ? { maxItems } : {}) };
+        ...(minItems !== undefined ? { minItems } : {}), ...(maxItems !== undefined ? { maxItems } : {}),
+        ...(editor !== undefined ? { editor } : {}) };
       return { ...field, default: resolveList(field, items) };
     }
     case "custom": {

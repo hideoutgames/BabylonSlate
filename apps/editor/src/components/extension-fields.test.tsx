@@ -125,6 +125,28 @@ describe("ExtensionFieldList", () => {
     expect(onChange).toHaveBeenLastCalledWith("choices", [{ id: "item-1", text: "Sure" }, { id: "item-2", text: "Choice" }]);
   });
 
+  it("shows a list field that names a property editor with that editor, storing its changes as a resolved list", () => {
+    const onChange = vi.fn();
+    const fields = [{
+      id: "choices", label: "Choices", type: "list", editor: "choices", maxItems: 2,
+      fields: [{ id: "text", label: "Text", type: "text", default: "Choice" }],
+    }];
+    render(<Form fields={fields} initial={{ choices: [{ id: "item-1", text: "Yes" }] }} onChange={onChange} />);
+    // Without the editor the built-in list stays usable under an error.
+    expect(screen.getByText("Property editor choices is not available.")).toBeTruthy();
+    expect(screen.getByTestId("property-form-choices-add")).toBeTruthy();
+
+    setEditor("choices", ChoicesEditor);
+    expect(screen.queryByText("Property editor choices is not available.")).toBeNull();
+    expect(screen.queryByTestId("property-form-choices-add")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "1 Choices" }));
+    // The editor's raw item becomes an item with an id and the item defaults.
+    expect(onChange).toHaveBeenLastCalledWith("choices", [{ id: "item-1", text: "Yes" }, { id: "item-2", text: "Choice" }]);
+    fireEvent.click(screen.getByRole("button", { name: "2 Choices" }));
+    // maxItems holds whatever the editor writes.
+    expect(onChange).toHaveBeenLastCalledWith("choices", [{ id: "item-1", text: "Yes" }, { id: "item-2", text: "Choice" }]);
+  });
+
   it("picks an asset of an accepted type and shows its name", () => {
     const onChange = vi.fn();
     render(<Form fields={[{ id: "portrait", label: "Portrait", type: "asset", assetTypes: ["Texture"] }]} initial={{ portrait: "tex-hero" }} onChange={onChange} />);

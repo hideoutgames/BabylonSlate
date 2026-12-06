@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   createExtensionSettings, normalizeExtensionContributions,
@@ -46,13 +46,21 @@ const harness = vi.hoisted(() => ({
   applyAssetDocumentChange: vi.fn(async () => true),
   snapshot: { entries: [], commands: [], assetTypes: [] as unknown[], graphTypes: [], uiRevision: 0, diagnostics: [] },
   nodeBody: vi.fn((): unknown => undefined),
+  listeners: new Set<() => void>(),
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   openDocuments: [{ id: "extension-graph:assets/Intro.hasset", ref: { kind: "extension-graph", path: "assets/Intro.hasset" }, content: harness.content }],
   applyAssetDocumentChange: harness.applyAssetDocumentChange,
   assetRegistry: { getByPath: () => ({ header: { guid: "intro-guid", name: "Intro", type: "extension.dialogue.conversation.graph" } }) } as never,
-  extensionService: { subscribe: () => () => {}, getSnapshot: () => harness.snapshot, nodeBody: harness.nodeBody } as never,
+  extensionService: {
+    subscribe: (listener: () => void) => {
+      harness.listeners.add(listener);
+      return () => harness.listeners.delete(listener);
+    },
+    getSnapshot: () => harness.snapshot,
+    nodeBody: harness.nodeBody,
+  } as never,
 })));
 
 const panel = {} as IDockviewPanelProps;
@@ -81,6 +89,7 @@ beforeEach(() => {
   harness.content = { autoplay: true, graph };
   harness.snapshot = { ...harness.snapshot, assetTypes: extensionAssetTypes([dialogue]), uiRevision: 0 };
   harness.nodeBody.mockReset();
+  harness.listeners.clear();
 });
 afterEach(() => {
   cleanup();
@@ -134,6 +143,15 @@ describe("Extension graph canvas", () => {
 
     expect(screen.getByTestId("extension-graph-node-body-n2").textContent).toBe("Node body say is not available.");
     expect(screen.getByTestId("extension-graph-editor").querySelectorAll(".react-flow__node")).toHaveLength(2);
+
+    // The extension registers a working body again (a reload): the node shows it without reopening the graph.
+    const fixed = ({ fields }: ExtensionNodeBodyProps) => <p>{`Fixed ${String(fields.speaker)}`}</p>;
+    harness.nodeBody.mockImplementation(() => fixed);
+    act(() => {
+      harness.snapshot = { ...harness.snapshot, uiRevision: 1 };
+      for (const listener of harness.listeners) listener();
+    });
+    expect(screen.getByTestId("extension-graph-node-body-n2").textContent).toBe("Fixed Ada");
   });
 });
 
