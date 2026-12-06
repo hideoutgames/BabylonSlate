@@ -1,0 +1,103 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openMinimalTestProject } from "./minimal-project";
+import { openMainScene } from "./open-test-project";
+
+async function shot(page: Page, name: string) {
+  await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+}
+
+function docsFrame(page: Page) {
+  return page.frameLocator('[data-testid="documentation-frame"]');
+}
+
+test("Documentation opens the bundled site in a tab, follows the theme and opens a node's page", async ({ page }) => {
+  await openMinimalTestProject(page);
+
+  // Settings > Documentation opens the bundled home page in a Documentation tab.
+  await page.getByTestId("settings-menu").click();
+  await page.getByTestId("documentation").click();
+  const workspace = page.getByTestId("document-workspace-documentation");
+  await expect(workspace).toBeVisible();
+  const frame = page.getByTestId("documentation-frame");
+  await expect(frame).toHaveAttribute("src", /\/docs\/index\.html$/);
+  await expect(docsFrame(page).locator("html.haptic-embedded")).toHaveCount(1);
+  await expect(docsFrame(page).locator(".haptic-home")).toBeVisible();
+  await expect(page.getByTestId("documentation-title")).not.toBeEmpty();
+  await expect(page.getByTestId("documentation-home")).toBeDisabled();
+
+  // The page follows the editor's theme, and changes with it.
+  const dark = await page.evaluate(
+    () => getComputedStyle(document.documentElement).colorScheme.trim() !== "light",
+  );
+  await expect(docsFrame(page).locator("html")).toHaveClass(dark ? /\bdark\b/ : /^(?!.*\bdark\b)/);
+  await shot(page, dark ? "docs-home-dark" : "docs-home-light");
+  await page.evaluate((light) => {
+    document.documentElement.style.colorScheme = light ? "light" : "dark";
+  }, dark);
+  await expect(docsFrame(page).locator("html")).toHaveClass(dark ? /^(?!.*\bdark\b)/ : /\bdark\b/);
+  await shot(page, dark ? "docs-home-light" : "docs-home-dark");
+  await page.evaluate(() => document.documentElement.style.removeProperty("color-scheme"));
+
+  // A site link stays in the tab and joins its history.
+  await docsFrame(page).locator('a[href*="/scripting/"]').first().click();
+  await expect(docsFrame(page).locator(".VPDoc")).toBeVisible();
+  await expect(page.getByTestId("documentation-back")).toBeEnabled();
+  await page.getByTestId("documentation-back").click();
+  await expect(docsFrame(page).locator(".haptic-home")).toBeVisible();
+
+  // Add Node rows show the descriptions from the node pages.
+  await page.locator('[data-testid="document-tab"][data-document-kind="content-browser"]').click();
+  await page.locator('[data-asset-path="assets/main.class.hasset"]').dblclick();
+  await page.getByTestId("graph-add-node").click();
+  await page.getByTestId("node-palette-search").fill("Branch");
+  const item = page.locator('[data-testid^="node-palette-item-"]').filter({ hasText: /^Branch/ }).first();
+  await expect(item).toBeVisible();
+  await item.hover();
+  await shot(page, "add-node-descriptions");
+  await item.click();
+  const node = page.getByTestId("graph-panel").locator(".react-flow__node").filter({ hasText: "Branch" }).first();
+  await expect(node).toBeVisible();
+
+  // The node's context menu offers Open Documentation.
+  await node.click({ button: "right" });
+  const menuItem = page.getByTestId("open-documentation");
+  await expect(menuItem).toBeVisible();
+  await shot(page, "node-context-menu");
+  await page.keyboard.press("Escape");
+  await expect(menuItem).toHaveCount(0);
+
+  // Alt+Click opens the node's page in the Documentation tab.
+  await node.click({ modifiers: ["Alt"] });
+  await expect(workspace).toBeVisible();
+  await expect(docsFrame(page).locator("h1").first()).toHaveText(/Branch/);
+  await expect(page.getByTestId("documentation-title")).toHaveText(/Branch/);
+  await shot(page, "node-page-alt-click");
+});
+
+test("Open Documentation is offered on Inspector rows and assets, and its click shortcut is in Keybinds", async ({ page }) => {
+  await openMinimalTestProject(page);
+  await openMainScene(page);
+  await page.getByTestId("scene-outliner-panel").getByRole("treeitem", { name: /^Actor/ }).first().click();
+  const row = page.locator("[data-testid^='component-card-'] [data-property-row-id]").first();
+  await expect(row).toBeVisible();
+  await row.click({ button: "right" });
+  await expect(page.getByTestId("open-documentation")).toBeVisible();
+  await shot(page, "inspector-row-menu");
+  await page.getByTestId("open-documentation").click();
+  await expect(page.getByTestId("document-workspace-documentation")).toBeVisible();
+  await expect(docsFrame(page).locator(".VPDoc h1").first()).toBeVisible();
+
+  await page.locator('[data-testid="document-tab"][data-document-kind="content-browser"]').click();
+  await page.locator('[data-asset-path="assets/main.scene.hasset"]').click({ button: "right" });
+  await expect(page.getByTestId("open-documentation")).toBeVisible();
+  await shot(page, "content-browser-asset-menu");
+  await page.keyboard.press("Escape");
+
+  await page.getByTestId("settings-menu").click();
+  await page.getByTestId("engine-settings").click();
+  await page.getByTestId("engine-settings-modal-category-keybinds").click();
+  const record = page.getByTestId("keybind-record-help.openDocumentation");
+  await record.scrollIntoViewIfNeeded();
+  await expect(record).toContainText(/Alt/);
+  await shot(page, "keybinds-open-documentation");
+});
