@@ -1,3 +1,7 @@
+---
+component: 2DScaleBoxComponent
+---
+
 # 2D Scale Box
 
 Scales its content to fit or fill its area.

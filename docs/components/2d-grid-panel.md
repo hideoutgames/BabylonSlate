@@ -1,3 +1,7 @@
+---
+component: 2DGridPanelComponent
+---
+
 # 2D Grid Panel
 
 Places its children in rows and columns that size to their content or share the space, and lets a child span several.

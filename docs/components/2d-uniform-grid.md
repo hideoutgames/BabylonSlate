@@ -1,3 +1,7 @@
+---
+component: 2DUniformGridComponent
+---
+
 # 2D Uniform Grid
 
 Places its children in rows and columns of equal cells.

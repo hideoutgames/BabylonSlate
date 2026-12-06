@@ -1,3 +1,7 @@
+---
+component: 2DWrapBoxComponent
+---
+
 # 2D Wrap Box
 
 Lines up its children and starts a new line when one does not fit.

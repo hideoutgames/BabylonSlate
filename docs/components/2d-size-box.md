@@ -1,3 +1,7 @@
+---
+component: 2DSizeBoxComponent
+---
+
 # 2D Size Box
 
 Gives its content a set size, or limits the size its content asks for.

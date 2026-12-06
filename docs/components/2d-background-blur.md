@@ -1,3 +1,7 @@
+---
+component: 2DBackgroundBlurComponent
+---
+
 # 2D Background Blur
 
 Blurs whatever is already drawn behind its rectangle on a Scene Layer, for frosted-glass panels, menus over a blurred game and soft backdrops behind text. Its child actors draw sharp on top of it.
