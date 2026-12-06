@@ -6,7 +6,7 @@ import {
   type ExtensionDescriptor, type ExtensionGraphDocument,
 } from "@haptic/assets";
 import { extensionAssetTypes } from "../lib/extension-asset-types";
-import type { ExtensionNodeBody } from "../lib/editor-extension-host";
+import type { ExtensionNodeBodyProps } from "../lib/editor-extension-host";
 import { ExtensionGraphEditingProvider, useExtensionGraphEditing } from "../context/extension-graph-editing-context";
 import {
   ExtensionGraphCanvasPanel, ExtensionGraphCompilerResultsPanel, ExtensionGraphDetailsPanel,
@@ -114,7 +114,7 @@ describe("Extension graph Inspector", () => {
 
 describe("Extension graph canvas", () => {
   it("renders the node body the extension registered, with the node's fields", () => {
-    const body = vi.fn(({ nodeId, type, fields }: Parameters<ExtensionNodeBody>[0]) =>
+    const body = vi.fn(({ nodeId, type, fields }: ExtensionNodeBodyProps) =>
       <p>{`${nodeId} ${type} says ${String(fields.speaker)}`}</p>);
     harness.nodeBody.mockImplementation(() => body);
     renderPanels("canvas");
