@@ -2670,6 +2670,8 @@ describe("GraphEditor", () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(() => true),
     }));
+    // Search focus is skipped only on a touch screen in the touch layout (Compact Mode off).
+    document.documentElement.classList.toggle("touch-ui", coarse);
     try {
       const { getByPlaceholderText, getByTestId, container } = render(
         <GraphEditor
@@ -2683,6 +2685,7 @@ describe("GraphEditor", () => {
       const body = getByTestId("node-palette-body");
       await waitFor(() => expect(document.activeElement).toBe(coarse ? body : search));
     } finally {
+      document.documentElement.classList.remove("touch-ui");
       window.matchMedia = previousMatchMedia;
     }
   });

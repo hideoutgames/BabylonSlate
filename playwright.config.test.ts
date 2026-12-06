@@ -97,9 +97,11 @@ describe("Playwright iPad project filter", () => {
 
     // Only touch-driven journeys are tagged for iPad; every iPad run is also a desktop run.
     expect(filesOf(landscape)).toEqual([
+      "add-node-search-focus.spec.ts",
       "compiler-results-open.spec.ts",
       "component-gallery.spec.ts",
       "graph-pan-mode.spec.ts",
+      "graph-pinch-zoom.spec.ts",
       "graph-reroute.spec.ts",
       "p10-tilemap.spec.ts",
       "panel-header-touch-sizes.spec.ts",
@@ -127,8 +129,12 @@ describe("Playwright iPad project filter", () => {
       "a touch traces into the Scene where it lands on the Play view (lag camera)",
       "a touch traces into the Scene where it lands on the Play view (plain camera)",
       "a viewport tap selects the actor under it, not the one at the view centre",
+      "graph pinch zoom › a pinch zooms about the fingers wherever they land: nodes, pins, wires or empty canvas",
+      "graph pinch zoom › a second finger ends a node drag the first started: the node goes back and the pinch zooms",
       "in Cut Links, a one-finger drag from empty canvas cuts the wire it crosses",
       "in Pan, a one-finger drag that starts on a node or a pin pans the canvas and leaves the graph alone",
+      "on a touch screen in Compact Mode the Add Node menu focuses its search",
+      "on a touch screen in the touch layout the Add Node menu leaves its search unfocused",
       "on touch, a double-tap on a wire adds a knot and a double-tap on a Custom Event's title renames it",
       "tall overlays › dialog and sheet keep Close visible and usable after scrolling",
     ]);
