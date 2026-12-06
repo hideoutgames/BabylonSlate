@@ -11,10 +11,12 @@ import { docsSidebar, NODE_GRAPHS } from "../src/sidebar";
 import { installNodePreviews } from "../src/node-previews/markdown";
 import { installEngineFunctionLines, readEngineFunctions } from "../src/engine-functions";
 import type { NodePreviews } from "../src/node-previews/types";
+import { EMBEDDED_HEAD_SCRIPT } from "./theme/embedded";
 
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(appRoot, "../..");
-const rawBase = process.env.VITEPRESS_BASE ?? "/";
+// The editor serves the site at `<editor base>docs/` (apps/editor/vite-docs-site.ts); Pages at /BabylonSlate/docs/.
+const rawBase = process.env.VITEPRESS_BASE || "/docs/";
 const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
 
 // Written by scripts/node-previews.mjs, which the dev and build scripts run first.
@@ -48,6 +50,8 @@ export default defineConfig({
     ["meta", { property: "og:type", content: "website" }],
     ["meta", { property: "og:image", content: new URL(docsBrand.favicon.replace(/^\//, ""), SITE_URL).href }],
     ["meta", { name: "twitter:card", content: "summary" }],
+    // Inside the editor's Documentation tab: its theme from the first frame (theme/embedded.ts).
+    ["script", {}, EMBEDDED_HEAD_SCRIPT],
   ],
   // Each page's share title, description and address.
   transformHead({ pageData, title, description }) {
@@ -111,11 +115,11 @@ export default defineConfig({
     publicDir: path.resolve(appRoot, "public"),
     resolve: {
       dedupe: ["vue"],
-      alias: {
-        vue: path.dirname(
-          fileURLToPath(import.meta.resolve("vue/package.json")),
-        ),
-      },
+      alias: [
+        { find: "vue", replacement: path.dirname(fileURLToPath(import.meta.resolve("vue/package.json"))) },
+        // The sidebar's link list renders in the browser only (theme/sidebar-group.ts), not into every page's HTML.
+        { find: /^\.\/VPSidebarGroup\.vue$/, replacement: path.resolve(appRoot, ".vitepress/theme/sidebar-group.ts") },
+      ],
     },
     ssr: {
       noExternal: ["vue", "vitepress"],

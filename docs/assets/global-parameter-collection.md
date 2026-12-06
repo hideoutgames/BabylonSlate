@@ -1,3 +1,7 @@
+---
+asset: GlobalParameterCollection
+---
+
 # Global Parameter Collection
 
 A **Global Parameter Collection** holds named Float, Vector2, Vector3, Vector4 and Color values that the whole game shares while it plays, such as wind strength or a sky tint. Any Class graph can set a value, and every graph, Material and Particle Graph that reads it uses the new value.

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { editorContentSecurityPolicy, inlineScriptHashes, playerContentSecurityPolicy } from "./content-security-policy";
+import { docsContentSecurityPolicy, editorContentSecurityPolicy, inlineScriptHashes, playerContentSecurityPolicy } from "./content-security-policy";
 
 function directives(policy: string): Map<string, string[]> {
   return new Map(policy.split(";").map((part) => part.trim().split(/\s+/)).map(([name, ...values]) => [name!, values]));
@@ -27,8 +27,21 @@ describe("desktop content security policies", () => {
     expect(policy.get("form-action")).toEqual(["'none'"]);
     expect(policy.get("base-uri")).toEqual(["'self'"]);
     expect(policy.get("frame-src")).toContain("app://preview");
+    // Its own bundled documentation, which the main process lets subframes load only under /docs/.
+    expect(policy.get("frame-src")).toContain("'self'");
     expect(policy.get("frame-src")).not.toContain("https:");
     expect(policy.get("frame-src")).not.toContain("*");
+  });
+
+  it("lets only the editor frame the bundled documentation, which runs its own and hashed inline scripts and reaches nothing else", () => {
+    const sha = (text: string) => `'sha256-${createHash("sha256").update(text).digest("base64")}'`;
+    const policy = directives(docsContentSecurityPolicy(inlineScriptHashes("<script>theme()</script>")));
+    expect(policy.get("frame-ancestors")).toEqual(["'self'"]);
+    expect(policy.get("script-src")).toEqual(["'self'", sha("theme()")]);
+    expect(policy.get("connect-src")).toEqual(["'self'"]);
+    expect(policy.get("frame-src")).toEqual(["'none'"]);
+    expect(policy.get("form-action")).toEqual(["'none'"]);
+    expect(docsContentSecurityPolicy([])).toContain("script-src 'self';");
   });
 
   it("lets games and Preview connect to any HTTPS or secure WebSocket host but load scripts and frames only from themselves", () => {

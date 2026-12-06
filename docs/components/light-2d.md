@@ -1,3 +1,7 @@
+---
+component: Light2DComponent
+---
+
 # 2D Light
 
 Lights Sprites and Tilemaps in the X/Y plane: a **Point** light that fades out over its radius, optionally in a cone and with shadows cast by 2D collision shapes, or a **Global** light that lights everything evenly.

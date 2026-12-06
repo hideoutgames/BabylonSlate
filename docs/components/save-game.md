@@ -1,3 +1,7 @@
+---
+component: SaveGameComponent
+---
+
 # Save Game
 
 Chooses which parts of an actor a Save Game checkpoint stores and restores.

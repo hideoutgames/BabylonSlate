@@ -93,8 +93,6 @@ export const materialNodes: NodeDefinition[] = [
   {
     id: "material.setMaterialInstance",
     title: "Set Material Instance",
-    description:
-      "Prepares a Material Instance and assigns it to a mesh component. The existing material remains valid until the replacement is ready.",
     category: "material",
     latent: true,
     pins: () => [
@@ -112,7 +110,6 @@ export const materialNodes: NodeDefinition[] = [
   {
     id: "material.getMaterialAsset",
     title: "Get Material Asset",
-    description: "The Material or Material Instance asset a Material Object renders.",
     category: "material",
     pure: true,
     pins: () => [

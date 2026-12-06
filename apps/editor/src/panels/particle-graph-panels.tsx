@@ -13,6 +13,8 @@ import {
   WINDOWED_LIST_TOUCH_ROW_HEIGHT,
   assetRowIdentity,
   mergePropertyRows,
+  useDocumentation,
+  type DocumentationHost,
   type NestedMenuItem,
   type PropertyRow,
 } from "@haptic/editor-kit";
@@ -108,6 +110,7 @@ import { ParticlePreviewSurface } from "../components/particle-preview-surface";
 import { ParticleMaterialPicker } from "../components/particle-material-picker";
 import { newParticleParameterId, particleParameterValueRow } from "../lib/particle-parameter-rows";
 import { documentBatch, type DocumentBatch } from "../lib/document-batch";
+import { PARTICLE_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 
 type Commit = (next: ParticleGraphDocument, mergeKey?: string) => void;
 type SetProperties = (patch: Record<string, unknown>, mergeKey?: string) => void;
@@ -127,11 +130,15 @@ function withNode(
   };
 }
 
-/** Rows for a node's unconnected inputs, written back as `default:<pinId>`. */
+/**
+ * Rows for a node's unconnected inputs, written back as `default:<pinId>`; each explained by its pin's row on the
+ * node's documentation page.
+ */
 function pinDefaultRows(
   document: ParticleGraphDocument,
   node: ParticleGraphNode,
   setProperties: (patch: Record<string, unknown>, mergeKey?: string) => void,
+  docs: DocumentationHost | null,
 ): PropertyRow[] {
   const definition = particleNodeDefinitionFor(node);
   return listUnconnectedParticlePinDefaults(document, node.id).map((entry): PropertyRow => {
@@ -150,7 +157,7 @@ function pinDefaultRows(
       // The unit follows the value, never the label: "Angle (Degrees)" reads "Angle … °".
       label: entry.name.replace(/ \((Radians|Degrees)\)$/, ""),
       unit: entry.unit,
-      description: entry.description,
+      description: docs?.pinDescription("particle", node.type, "in", entry.name),
     };
     switch (entry.type) {
       case "float":
@@ -692,11 +699,6 @@ function particleParameterNodeRows(
 }
 
 /** Header, pin defaults and properties of one selected node. */
-/** A Particle Graph node's catalog description, as its title's tooltip on the canvas. */
-function describeParticleNode(nodeType: string): string | undefined {
-  return particleNodeDefinitionFor({ type: nodeType, properties: {} })?.description;
-}
-
 function setParticleNodeProperties(
   edit: DocumentBatch<ParticleGraphDocument>,
   nodeId: string,
@@ -718,6 +720,7 @@ function particleNodeRows(
   edit: DocumentBatch<ParticleGraphDocument>,
   node: ParticleGraphNode,
   assetRow: ParticleNodeAssetRow,
+  docs: DocumentationHost | null,
   multi = false,
 ): PropertyRow[] {
   const setProperties: SetProperties = (patch, mergeKey) =>
@@ -726,7 +729,7 @@ function particleNodeRows(
   const rows = [
     ...(node.type === PARTICLE_PARAMETER_NODE_TYPE ? particleParameterNodeRows(edit, node, multi) : []),
     ...nodePropertyRows(node, setProperties, replaceNode),
-    ...pinDefaultRows(edit.read(), node, setProperties),
+    ...pinDefaultRows(edit.read(), node, setProperties, docs),
   ];
   if (node.type === "trigger.spawn") {
     rows.unshift(assetRow(node, setProperties, { property: "emitterGuid", label: "Emitter", assetTypes: ["ParticleEmitter", "ParticleGraph"], placeholder: "No Emitter",
@@ -760,6 +763,7 @@ function ParticleNodeDetails({
   const setProperties: SetProperties = (patch, mergeKey) =>
     setParticleNodeProperties(edit, node.id, patch, mergeKey);
   const assets = useParticleNodeAssetPicker((property, guid) => setProperties({ [property]: guid }));
+  const docs = useDocumentation();
   if (!definition) {
     return (
       <ModuleStack data-testid="particle-graph-node-details">
@@ -777,13 +781,13 @@ function ParticleNodeDetails({
   }
   const parameterMissing = node.type === PARTICLE_PARAMETER_NODE_TYPE &&
     !(document.parameters ?? []).some((entry) => entry.id === node.properties.parameterId);
-  const rows = particleNodeRows(edit, node, assets.row);
+  const rows = particleNodeRows(edit, node, assets.row, docs);
   return (
     <ModuleStack data-testid="particle-graph-node-details">
       <ModuleStage
         id="node"
         title={definition.title}
-        hint={definition.description}
+        hint={docs?.nodeSummary("particle", node.type)}
         accentRole={PARTICLE_STAGE_ROLE[definition.role]}
       >
         {parameterMissing ? (
@@ -838,9 +842,10 @@ function ParticleNodesDetails({
     const row = rowsRef.current.find((entry) => entry.id === property);
     if (row?.kind === "asset") row.onChange(guid);
   });
+  const docs = useDocumentation();
   const definitions = nodes.map((node) => particleNodeDefinitionFor(node));
   const rows = mergePropertyRows(
-    nodes.map((node, index) => (definitions[index] ? particleNodeRows(edit, node, assets.row, true) : [])),
+    nodes.map((node, index) => (definitions[index] ? particleNodeRows(edit, node, assets.row, docs, true) : [])),
     { batch: edit.batch },
   );
   rowsRef.current = rows;
@@ -921,6 +926,7 @@ function ParticleGraphSettingsDetails({
   onChange: Commit;
 }) {
   const { assetRegistry } = useRegistryState();
+  const docs = useDocumentation();
   const [picking, setPicking] = useState(false);
   const { settings, materialGuid } = document;
   const output = document.nodes.find((node) => node.type === PARTICLE_OUTPUT_NODE_TYPE);
@@ -1032,7 +1038,7 @@ function ParticleGraphSettingsDetails({
       onChange: (billboard) => edit({ billboard }),
     },
     // Emit Rate while its pin is unconnected.
-    ...(output ? pinDefaultRows(document, output, setOutputProperties) : []),
+    ...(output ? pinDefaultRows(document, output, setOutputProperties, docs) : []),
   ];
 
   return (
@@ -1366,7 +1372,7 @@ function ParticleGraphCanvas() {
         diagnostics={diagnostics}
         paletteNodes={paletteNodes}
         reroute={reroute}
-        describeNode={describeParticleNode}
+        documentation={PARTICLE_GRAPH_DOCUMENTATION}
         pinCompatibility={particlePinsAreCompatible}
         addNodeHistoryScope="particle"
         canConnect={canConnect}

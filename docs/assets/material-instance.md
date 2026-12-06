@@ -1,3 +1,7 @@
+---
+asset: MaterialInstance
+---
+
 # Material Instance
 
 Parameter values for a parent Material. It shares the parent's compiled shader, so edits and variants cost no recompile.

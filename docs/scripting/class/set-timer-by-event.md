@@ -4,7 +4,9 @@ node: timers.setTimerByEvent
 
 # Set Timer By Event
 
-Runs Event after Time seconds of game time, and again every Time seconds while Looping is on. Setting the same Event again restarts its timer. Returns a Handle for the other Timer nodes.
+Runs Event after Time seconds of game time, and again every Time seconds while Looping is on.
+
+Setting the same Event again restarts its timer. Returns a Handle for the other Timer nodes.
 
 ## Inputs
 

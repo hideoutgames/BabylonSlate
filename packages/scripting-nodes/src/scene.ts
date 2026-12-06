@@ -27,7 +27,6 @@ export const sceneNodes: NodeDefinition[] = [
   {
     id: "scene.registerPostProcess",
     title: "Register Scene Post-Processing",
-    description: "Adds a post-process Material after the current Scene's post-process passes and returns the new pass's Material Object.",
     category: "scene",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -42,7 +41,6 @@ export const sceneNodes: NodeDefinition[] = [
   {
     id: "scene.unregisterPostProcess",
     title: "Unregister Scene Post-Processing",
-    description: "Removes the first of the current Scene's post-process passes that uses a Material.",
     category: "scene",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

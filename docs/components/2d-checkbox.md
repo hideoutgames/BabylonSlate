@@ -1,3 +1,7 @@
+---
+component: 2DCheckboxComponent
+---
+
 # 2D Checkbox
 
 A box the player taps to switch a checked state on or off.

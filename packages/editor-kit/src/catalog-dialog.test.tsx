@@ -1,13 +1,36 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
 import { CatalogDialog } from "./catalog-dialog";
+import { announceDocumentationOpened } from "./documentation";
 
 afterEach(() => {
   cleanup();
 });
 
 describe("CatalogDialog", () => {
+  it("closes when a documentation page opens, from inside it or anywhere else", () => {
+    const onOpenChange = vi.fn();
+    const props = {
+      onOpenChange,
+      title: "Settings",
+      categories: [{ id: "general", label: "General" }],
+      activeCategoryId: "general",
+      onCategoryChange: () => {},
+      search: "",
+      onSearchChange: () => {},
+      children: <p>General</p>,
+    };
+    const { rerender } = render(<CatalogDialog open {...props} />);
+    act(() => announceDocumentationOpened());
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    onOpenChange.mockClear();
+    // A closed dialog does not listen.
+    rerender(<CatalogDialog open={false} {...props} />);
+    act(() => announceDocumentationOpened());
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   it("changes the active category through the compact category picker", () => {
     function Catalog() {
       const [active, setActive] = useState("general");

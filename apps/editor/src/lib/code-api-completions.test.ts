@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { CompletionContext, type Completion, type CompletionResult } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { codeNodeApi } from "./code-api";
+import { codeFunctionDescription } from "./code-api-completions";
 import { codeCompletionSource } from "./code-completions";
 
 /** The Code tab's completions at the end of `doc`, through its completion source. */
@@ -34,9 +36,18 @@ describe("node API completions in a Code tab", () => {
       detail: "(target?: Actor, location: Vector3) => void",
     });
     expect(option(result, "getActorLocation").detail).toBe("(target?: Actor) => Vector3");
-    expect(String(option(result, "getActorLocation").info)).not.toBe("");
+    expect(typeof option(result, "getActorLocation").info).toBe("function");
     expect(option(await complete("Engine.Timers."), "delay").detail).toBe("(duration: Float) => Promise<void>");
     expect(await complete("Engine.Nowhere.")).toBeNull();
+  });
+
+  it("describe a node's function with its documentation page's summary, a hand-written one with its own", async () => {
+    const fn = codeNodeApi().functions.find((entry) => entry.id === "transform.getLocation")!;
+    expect(fn.description).toBe("");
+    await expect(codeFunctionDescription(fn)).resolves.toBe("Returns an actor's location as a vector.");
+    const handWritten = codeNodeApi().functions.find((entry) => entry.handWritten && entry.description)!;
+    await expect(codeFunctionDescription(handWritten)).resolves.toBe(handWritten.description);
+    await expect(codeFunctionDescription({ id: "no.such.node", description: "", title: "No Such Node" })).resolves.toBe("No Such Node");
   });
 
   it("list JavaScript's Math members and the engine's additions after Math.", async () => {

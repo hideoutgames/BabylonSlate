@@ -1,3 +1,7 @@
+---
+component: 2DProgressBarComponent
+---
+
 # 2D Progress Bar
 
 A display-only bar that fills to show a value between Min and Max, such as health or loading progress.

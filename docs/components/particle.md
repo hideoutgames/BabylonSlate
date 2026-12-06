@@ -1,3 +1,7 @@
+---
+component: ParticleComponent
+---
+
 # Particle
 
 Plays a Particle System from an actor.

@@ -1,3 +1,7 @@
+---
+component: 2DPostProcessingPanelComponent
+---
+
 # Post Processing Panel
 
 Runs a post-process Material over the part of a Scene Layer inside its rectangle, such as a blur behind a menu or a glitch on one HUD element.

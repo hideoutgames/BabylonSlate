@@ -1,12 +1,20 @@
-import { memo, type Dispatch, type SetStateAction } from "react";
+import { memo, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import {
+  ContextMenuOverlay,
+  DocumentationOwnerContext,
   InlineRenameInput,
   NamedListEditor,
   PropertyGrid,
   TypeVisualIcon,
+  documentationMenuItem,
   resolveTypeVisual,
+  useContextMenu,
+  useDocumentation,
+  useDocumentationGesture,
   useDoubleTap,
   walkAncestry,
+  type ContextMenuItem,
+  type DocumentationOwner,
   type PropertyRow,
 } from "@haptic/editor-kit";
 import {
@@ -22,6 +30,7 @@ import {
 import {
   ChevronDownIcon,
   ChevronUpIcon,
+  PencilIcon,
   Trash2Icon,
 } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
@@ -141,12 +150,42 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
     setShapeEditTarget,
     navBake,
   } = props;
+  // An engine component's page documents the card and its rows; a project's own component class has none.
+  const documentationOwner = useMemo<DocumentationOwner>(
+    () => ({ kind: "component", classId: component.classId }),
+    [component.classId],
+  );
+  const docs = useDocumentation();
+  const header = useRef<HTMLDivElement>(null);
+  useDocumentationGesture(header, () => documentationOwner);
+  const headerMenu = useContextMenu({
+    items: (): ContextMenuItem[] => {
+      const documentation = documentationMenuItem(docs, documentationOwner);
+      return [
+        {
+          id: "component-rename",
+          label: "Rename",
+          icon: <PencilIcon />,
+          onSelect: () => setRenamingComponentKey(`${actorId}:${component.id}`),
+        },
+        ...(documentation ? [documentation] : []),
+        { type: "separator", id: "component-remove-separator" },
+        { id: "component-remove", label: "Remove", icon: <Trash2Icon />, variant: "destructive", onSelect: removeComponent },
+      ];
+    },
+    enabled: !renaming,
+  });
   return (
     <div
       className="mx-2 overflow-hidden rounded-lg border border-border/60 bg-sidebar"
       data-testid={`component-card-${component.id}`}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-panel-header px-2 py-1">
+      <div
+        ref={header}
+        {...headerMenu.bind}
+        className="flex items-center justify-between gap-2 border-b border-border/60 bg-panel-header px-2 py-1"
+        data-testid={`component-header-${component.id}`}
+      >
         {renaming ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <TypeVisualIcon
@@ -255,7 +294,11 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
           </Button>
         </div>
       ) : null}
+      {headerMenu.menu ? (
+        <ContextMenuOverlay menu={headerMenu.menu} onClose={headerMenu.closeMenu} contentTestId={`component-menu-${component.id}`} />
+      ) : null}
       {expanded ? (
+        <DocumentationOwnerContext.Provider value={documentationOwner}>
         <div id={`component-details-${actorId}-${component.id}`}>
           {showExtras && component.classId === "2DDropdownComponent" ? <NamedListEditor title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => updateActor(entry => ({ ...entry, components: entry.components.map(candidate => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, options } } : candidate) }))} /> : null}
           {showExtras && component.classId === "2DRichTextComponent" ? (
@@ -354,6 +397,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             </div>
           ) : null}
         </div>
+        </DocumentationOwnerContext.Provider>
       ) : null}
     </div>
   );

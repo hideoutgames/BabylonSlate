@@ -1,3 +1,7 @@
+---
+asset: Blackboard
+---
+
 # Blackboard
 
 Shared keys that a Behaviour Tree reads and writes.

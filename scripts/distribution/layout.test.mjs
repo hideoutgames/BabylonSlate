@@ -21,6 +21,11 @@ test("staging preserves runtime assets while omitting deployment markers and cre
       "ktx2/.keep",
       "player/ktx2/.keep",
       "assets/.gitkeep",
+      "docs/index.html",
+      "docs/404.html",
+      "docs/guide.html",
+      "docs/assets/guide.md.abc.js",
+      "docs/assets/guide.md.abc.lean.js",
     ]) {
       await mkdir(join(source, file, ".."), { recursive: true });
       await writeFile(join(source, file), "fixture");
@@ -34,6 +39,9 @@ test("staging preserves runtime assets while omitting deployment markers and cre
     assert.equal((await readdir(join(root, "staged/ktx2"))).includes(".keep"), false);
     assert.equal((await readdir(join(root, "staged/player/ktx2"))).includes(".keep"), false);
     assert.equal((await readdir(join(root, "staged/assets"))).includes(".gitkeep"), false);
+    // The documentation keeps what the Documentation tab loads (scripts/docs-site-slim.mjs).
+    assert.deepEqual((await readdir(join(root, "staged/docs"))).sort(), ["404.html", "assets", "index.html"]);
+    assert.deepEqual(await readdir(join(root, "staged/docs/assets")), ["guide.md.abc.js"]);
     await writeFile(join(source, "credential.p8"), "private fixture");
     await assert.rejects(
       stageRenderer(source, join(root, "rejected")),

@@ -1,3 +1,7 @@
+---
+component: BlockingVolumeComponent
+---
+
 # Blocking Volume
 
 An invisible solid box that stops physics bodies, shaped by the actor's transform.

@@ -1,3 +1,7 @@
+---
+asset: RenderTarget
+---
+
 # Render Target
 
 The image a scene capture renders into: what it records and how many pixels it has.

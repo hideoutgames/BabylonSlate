@@ -1,3 +1,7 @@
+---
+asset: Timeline
+---
+
 # Timeline
 
 A **Timeline** asset groups [Timeline Clips](../scenes/timeline.md) from any number of Scenes and Scene Layers, and [Timeline Clip](timeline-clip.md) assets. A clip keeps living in its Scene or Scene Layer; binding it to a Timeline Asset only records that the asset holds it.

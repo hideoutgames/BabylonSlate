@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@haptic/ui/components/dialog";
 import { popupMenuFrame } from "./catalog-menu";
+import { useCloseOnDocumentationOpened } from "./documentation";
 import { SearchInput } from "./search-input";
 import {
   POPUP_PICKER_ATTRIBUTE,
@@ -144,6 +145,8 @@ export function CatalogDialog({
     onCategoryChange(id);
   };
   usePopupOutsideDismiss(open && popup, () => onOpenChange(false));
+  // Opening documentation, such as from a settings heading, closes the dialog and leaves focus with the page.
+  const closedForDocumentation = useCloseOnDocumentationOpened(open, () => onOpenChange(false));
   const frame = popup ? popupMenuFrame(anchor, POPUP_SIZE) : null;
   const pickerProps = { [POPUP_PICKER_ATTRIBUTE]: "" };
 
@@ -160,6 +163,7 @@ export function CatalogDialog({
         initialFocus={(interaction) =>
           interaction === "keyboard" ? searchRef.current : bodyRef.current
         }
+        finalFocus={() => !closedForDocumentation.current}
         className={cn(
           "catalog-dialog max-w-none sm:max-w-none",
           popup

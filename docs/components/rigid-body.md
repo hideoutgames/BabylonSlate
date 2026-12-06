@@ -1,3 +1,7 @@
+---
+component: RigidBodyComponent
+---
+
 # Rigid Body
 
 Makes an actor move under physics: gravity, forces and collisions.

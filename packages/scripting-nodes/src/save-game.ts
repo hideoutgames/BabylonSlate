@@ -36,7 +36,6 @@ const slotPins = () => [
 function operation(method: string, title: string, valueType?: PinType): NodeDefinition {
   return {
     id: `saveGame.${method}`, title, category: "save-game", latent: true,
-    description: "Waits for completion, then runs Completed or Failed. Empty Slot and Profile use project defaults. Failure preserves the last valid save.",
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),
       pin("completed", "Completed", "out", EXEC), pin("failed", "Failed", "out", EXEC),
@@ -65,8 +64,6 @@ function fieldNode(write: boolean, migration = false): NodeDefinition {
   return {
     id: `saveGame.${operation}`,
     title: `${write ? "Set" : "Get"} ${migration ? "Migration" : "Save"} Field`, category: "save-game", pure: !write,
-    description: migration ? "Read or update the staged migration field by its permanent field ID. Actor references are persistent ID strings until world restoration. Only valid inside Event On Save Migration."
-      : "Read or update a typed Save Game field by its permanent ID. Save Game writes changes to storage.",
     pins: (properties) => [
       ...(write ? [pin("execIn", "Exec", "in", EXEC), pin("execOut", "Then", "out", EXEC)] : []),
       ...(properties.fieldId ? [] : [pin("fieldId", "Field ID", "in", STRING)]),
@@ -85,7 +82,6 @@ function fieldNode(write: boolean, migration = false): NodeDefinition {
 export const saveGameNodes: NodeDefinition[] = [
   {
     id: "saveGame.getSaveData", title: "Get Save Data", category: "save-game", pure: true,
-    description: "Returns the default Save Game's current mutable data. Use generated Get/Set Save Field nodes for typed field pins.",
     pins: () => [pin("data", "Save Data", "out", BOXED_WILDCARD)],
     codegen: (ctx) => ({ data: shareIfContainerType(ctx, outputPinType(ctx, "data"), "ctx.getSaveData()") }),
   },
@@ -95,26 +91,22 @@ export const saveGameNodes: NodeDefinition[] = [
   operation("listSaves", "List Saves", arrayOf(INFO)), operation("deleteSave", "Delete Save"),
   {
     id: "saveGame.registerActor", title: "Register Save Actor", category: "save-game",
-    description: "Register a spawned actor for persistence. Use a stable custom ID to reconnect it across loads; its Save Game Component selects saved state.",
     pins: () => [pin("execIn", "Exec", "in", EXEC), pin("execOut", "Then", "out", EXEC),
       subject(pin("actor", "Actor", "in", objectRef("Actor"))), pin("persistentId", "Persistent ID", "in", STRING, "data", true, "")],
     codegen: (ctx) => { ctx.emit(`ctx.registerSaveActor(${ctx.input("actor")}, ${ctx.input("persistentId")} || undefined);`); },
   },
   {
     id: "saveGame.registerMigration", title: "Register Save Migration", category: "save-game",
-    description: "Register during On Init or Begin Play, before Load Game. Event On Save Migration receives each registered From Version and can update staged fields. Register every step to the current schema version.",
     pins: () => [pin("execIn", "Exec", "in", EXEC), pin("execOut", "Then", "out", EXEC), pin("fromVersion", "From Version", "in", INT, "data", true, 1)],
     codegen: (ctx) => { ctx.emit(`ctx.registerSaveMigration(${ctx.input("fromVersion")}, "onSaveMigration");`); },
   },
   {
     id: "flow.event.saveMigration", title: "Event On Save Migration", category: "save-game", pure: true,
-    description: "Runs against a staged copy during Load Game. Use From Version with migration field nodes. Errors abort loading and preserve the original save.",
     pins: () => [pin("execOut", "Then", "out", EXEC), pin("fromVersion", "From Version", "out", INT)],
     codegen: () => ({ fromVersion: "ctx.args.saveMigrationData.schemaVersion" }),
   },
   {
     id: "flow.event.gameLoaded", title: "Event On Game Loaded", category: "save-game", pure: true,
-    description: "Runs after selected world state and references are restored, before gameplay continues.",
     pins: () => [pin("execOut", "Then", "out", EXEC)],
     codegen: () => {
       /* Entry point emitted by the compiler; this event has no data outputs. */

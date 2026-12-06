@@ -4,7 +4,9 @@ node: debug.assert
 
 # Assert
 
-Reports an error for this node when a condition is false. Use it to state what must be true at a point in a graph, so a broken assumption shows up where it happens.
+Reports an error for this node when a condition is false.
+
+Use it to state what must be true at a point in a graph, so a broken assumption shows up where it happens.
 
 ## Inputs
 

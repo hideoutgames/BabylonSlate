@@ -1,3 +1,7 @@
+---
+component: 2DNumericInputComponent
+---
+
 # 2D Numeric Input
 
 An editable number with plus and minus buttons.

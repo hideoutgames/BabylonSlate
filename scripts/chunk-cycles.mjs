@@ -17,11 +17,15 @@ import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
-function listChunks(dir) {
+/** The documentation site the editor bundles at `docs/`: a separate VitePress build, not the editor's chunk graph. */
+const BUNDLED_SITE = "docs";
+
+function listChunks(dir, top = true) {
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...listChunks(path));
+    if (entry.isDirectory() && top && entry.name === BUNDLED_SITE) continue;
+    if (entry.isDirectory()) out.push(...listChunks(path, false));
     else if (entry.isFile() && /\.m?js$/.test(entry.name)) out.push(path);
   }
   return out;

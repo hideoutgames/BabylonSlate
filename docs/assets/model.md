@@ -1,3 +1,7 @@
+---
+asset: Model
+---
+
 # Model
 
 An imported 3D mesh, with a Material for each slot, simple collision shapes and automatic levels of detail.

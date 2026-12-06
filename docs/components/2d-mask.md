@@ -1,3 +1,7 @@
+---
+component: 2DMaskComponent
+---
+
 # 2D Mask
 
 Clips an actor and everything under it to a rectangle, without affecting layout.

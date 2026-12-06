@@ -71,6 +71,14 @@ describe("editor boot imports", () => {
     expect(closure).not.toContain("components/text-editor-workspace.tsx");
   });
 
+  it("keep the documentation index out of every static import, so it loads as its own chunk after the editor mounts", () => {
+    const closure = [...new Set(["main.tsx", "routes/editor-route.tsx"].flatMap((entry) => staticClosure(entry)))];
+    // The provider that loads it is reached, so an empty result is a finding.
+    expect(closure).toContain("context/documentation-provider.tsx");
+    const DOCS_INDEX_IMPORT = /^\s*(?:import|export)\s+(?!type\b)(?:[^'"]*?\sfrom\s+)?["']virtual:haptic-docs-index["']/m;
+    expect(closure.filter((file) => DOCS_INDEX_IMPORT.test(readFileSync(join(SRC, file), "utf8")))).toEqual([]);
+  });
+
   // The lazy Homepage route: the miniature editor in Theme Settings brings Dockview and the graph editor, and the
   // Feature Test Check's runner is needed only when a Breakdown waits to resume.
   it("keep the Theme Settings preview and the Feature Test Check runner out of the Homepage route", () => {

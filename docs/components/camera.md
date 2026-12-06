@@ -1,3 +1,7 @@
+---
+component: CameraComponent
+---
+
 # Camera
 
 The view the player sees in Play: a perspective or orthographic camera attached to an actor.

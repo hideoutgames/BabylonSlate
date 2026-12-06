@@ -43,8 +43,6 @@ export const subsystemNodes: NodeDefinition[] = [
     id: SUBSYSTEM_GET_NODE_ID,
     title: subsystemGetTitle(""),
     category: "subsystem",
-    description:
-      "Returns the live subsystem of this class, or null when none is alive.",
     pure: true,
     pins: (properties) => [
       pin(

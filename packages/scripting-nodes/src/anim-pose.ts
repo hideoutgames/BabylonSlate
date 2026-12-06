@@ -27,12 +27,11 @@ const structural = (): undefined => undefined;
 function poseNode(
   id: string,
   title: string,
-  description: string,
   pins: (properties: Record<string, unknown>) => GraphPin[],
   searchAliases?: readonly string[],
 ): NodeDefinition {
   return {
-    id, title, description, category: "animation", pure: true, declaredPinOrder: true, pins, codegen: structural,
+    id, title, category: "animation", pure: true, declaredPinOrder: true, pins, codegen: structural,
     ...(searchAliases ? { searchAliases } : {}),
   };
 }
@@ -41,36 +40,36 @@ const out = (type: typeof POSE) => pin("pose", type === FRAME ? "frame" : "pose"
 
 export const animPoseNodes: NodeDefinition[] = [
   // 3D pose graphs.
-  poseNode("anim.pose.output", "Output Pose", "The pose this graph produces.", () => [pin("pose", "pose", "in", POSE)]),
-  poseNode("anim.pose.sequencePlayer", "Sequence Player", "Plays an Animation.", () => [
+  poseNode("anim.pose.output", "Output Pose", () => [pin("pose", "pose", "in", POSE)]),
+  poseNode("anim.pose.sequencePlayer", "Sequence Player", () => [
     pin("playRate", "playRate", "in", FLOAT, "data", true, 1),
     pin("startPosition", "startPosition", "in", FLOAT, "data", true, 0),
     out(POSE),
   ]),
-  poseNode("anim.pose.sequenceEvaluator", "Sequence Evaluator", "Holds an Animation at a normalized time.", () => [
+  poseNode("anim.pose.sequenceEvaluator", "Sequence Evaluator", () => [
     pin("normalizedTime", "normalizedTime", "in", FLOAT, "data", true, 0),
     out(POSE),
   ]),
-  poseNode("anim.pose.blendSpacePlayer", "Blend Space Player", "Plays a Blend Space: the Animations around X and Y, in step.", () => [
+  poseNode("anim.pose.blendSpacePlayer", "Blend Space Player", () => [
     pin("x", "x", "in", FLOAT, "data", true, 0),
     pin("y", "y", "in", FLOAT, "data", true, 0),
     pin("playRate", "playRate", "in", FLOAT, "data", true, 1),
     out(POSE),
   ]),
-  poseNode("anim.pose.restPose", "Rest Pose", "The Skeleton's rest pose.", () => [out(POSE)]),
-  poseNode("anim.pose.blend", "Blend", "Blends two poses by Alpha: 0 is A, 1 is B.", () => [
+  poseNode("anim.pose.restPose", "Rest Pose", () => [out(POSE)]),
+  poseNode("anim.pose.blend", "Blend", () => [
     pin("a", "a", "in", POSE),
     pin("b", "b", "in", POSE),
     pin("alpha", "alpha", "in", FLOAT, "data", true, 0.5),
     out(POSE),
   ]),
-  poseNode("anim.pose.blendByBool", "Blend Poses By Bool", "Blends to True Pose or False Pose as Active changes.", () => [
+  poseNode("anim.pose.blendByBool", "Blend Poses By Bool", () => [
     pin("truePose", "truePose", "in", POSE),
     pin("falsePose", "falsePose", "in", POSE),
     pin("active", "active", "in", BOOL, "data", true, true),
     out(POSE),
   ]),
-  poseNode("anim.pose.blendByInt", "Blend Poses By Int", "Blends to the pose Active Index picks.", (properties) => [
+  poseNode("anim.pose.blendByInt", "Blend Poses By Int", (properties) => [
     ...Array.from({ length: animPoseInputCount(properties) }, (_, index) => pin(`pose${index}`, `pose${index}`, "in", POSE)),
     pin("activeIndex", "activeIndex", "in", INT, "data", true, 0),
     out(POSE),
@@ -78,7 +77,6 @@ export const animPoseNodes: NodeDefinition[] = [
   poseNode(
     "anim.pose.layeredBlendPerBone",
     "Layered Blend Per Bone",
-    "Blends each Blend Pose onto the Base Pose by its Blend Weight, on the bones of its branch filters only.",
     (properties) => [
       pin("basePose", "basePose", "in", POSE),
       ...Array.from({ length: animLayeredBlendInputCount(properties) }, (_, index) => [
@@ -92,14 +90,12 @@ export const animPoseNodes: NodeDefinition[] = [
   poseNode(
     "anim.pose.slot",
     "Slot",
-    "Shows the Animations scripts play on this slot with Play Slot Animation over the Source pose.",
     () => [pin("source", "source", "in", POSE), out(POSE)],
     ["Montage", "One Shot"],
   ),
   poseNode(
     "anim.pose.applyAdditive",
     "Apply Additive",
-    "Adds an additive Animation's change from its base pose, by Alpha, to the Base pose.",
     () => [
       pin("base", "base", "in", POSE),
       pin("additive", "additive", "in", POSE),
@@ -111,21 +107,18 @@ export const animPoseNodes: NodeDefinition[] = [
   poseNode(
     "anim.pose.saveCachedPose",
     "Save Cached Pose",
-    "Saves a pose under a name, so Use Cached Pose nodes in any state reuse it, evaluated once a frame.",
     () => [pin("pose", "pose", "in", POSE)],
     ["Cache Pose"],
   ),
   poseNode(
     "anim.pose.useCachedPose",
     "Use Cached Pose",
-    "The pose a Save Cached Pose saved under this name.",
     () => [out(POSE)],
   ),
   // Skeletal controls (`anim.control.*`) change bones of the pose they take.
   poseNode(
     "anim.control.transformBone",
     "Transform Bone",
-    "Changes one bone's translation, rotation and scale: each replaced or added to, in actor, parent or bone space, blended in by Alpha.",
     () => [
       pin("sourcePose", "sourcePose", "in", POSE),
       pin("translation", "translation", "in", VEC3, "data", true, { x: 0, y: 0, z: 0 }),
@@ -139,7 +132,6 @@ export const animPoseNodes: NodeDefinition[] = [
   poseNode(
     "anim.control.lookAt",
     "Look At",
-    "Turns one bone so its Aim Axis points at Target, within an angle limit, optionally keeping its Up Axis up, blended in by Alpha.",
     () => [
       pin("sourcePose", "sourcePose", "in", POSE),
       pin("target", "target", "in", VEC3, "data", true, { x: 0, y: 0, z: 0 }),
@@ -151,7 +143,6 @@ export const animPoseNodes: NodeDefinition[] = [
   poseNode(
     "anim.control.twoBoneIk",
     "Two Bone IK",
-    "Moves a hand or foot to Effector by turning its parent and grandparent, bending toward Joint Target, blended in by Alpha.",
     () => [
       pin("sourcePose", "sourcePose", "in", POSE),
       pin("effector", "effector", "in", VEC3, "data", true, { x: 0, y: 0, z: 0 }),
@@ -164,7 +155,6 @@ export const animPoseNodes: NodeDefinition[] = [
   poseNode(
     "anim.control.springBones",
     "Spring Bones",
-    "Simulates the bones below a Root Bone as springs that trail the pose, such as a tail, hair or a cape, blended in by Alpha.",
     () => [
       pin("sourcePose", "sourcePose", "in", POSE),
       pin("alpha", "alpha", "in", FLOAT, "data", true, 1),
@@ -175,7 +165,6 @@ export const animPoseNodes: NodeDefinition[] = [
   poseNode(
     "anim.control.footPlacement",
     "Foot Placement",
-    "Plants each foot on the ground beneath it with Two Bone IK, lowering the pelvis so the lower foot reaches, blended in by Alpha.",
     () => [
       pin("sourcePose", "sourcePose", "in", POSE),
       pin("alpha", "alpha", "in", FLOAT, "data", true, 1),
@@ -184,25 +173,25 @@ export const animPoseNodes: NodeDefinition[] = [
     ["Foot IK", "Leg IK", "Ground Alignment", "Feet On Ground"],
   ),
   // 2D frame graphs.
-  poseNode("anim.frame.output", "Output Frame", "The frame this graph shows.", () => [pin("frame", "frame", "in", FRAME)]),
-  poseNode("anim.frame.spritePlayer", "Sprite Animation Player", "Plays a Sprite Animation.", () => [
+  poseNode("anim.frame.output", "Output Frame", () => [pin("frame", "frame", "in", FRAME)]),
+  poseNode("anim.frame.spritePlayer", "Sprite Animation Player", () => [
     pin("playRate", "playRate", "in", FLOAT, "data", true, 1),
     pin("startFrame", "startFrame", "in", INT, "data", true, 0),
     out(FRAME),
   ]),
-  poseNode("anim.frame.spriteBlendSpacePlayer", "Sprite Blend Space Player", "Plays the Sprite Animation of a Sprite Blend Space nearest X and Y.", () => [
+  poseNode("anim.frame.spriteBlendSpacePlayer", "Sprite Blend Space Player", () => [
     pin("x", "x", "in", FLOAT, "data", true, 0),
     pin("y", "y", "in", FLOAT, "data", true, 0),
     pin("playRate", "playRate", "in", FLOAT, "data", true, 1),
     out(FRAME),
   ]),
-  poseNode("anim.frame.selectByBool", "Select Frame By Bool", "Shows True Frame or False Frame as Active changes.", () => [
+  poseNode("anim.frame.selectByBool", "Select Frame By Bool", () => [
     pin("trueFrame", "trueFrame", "in", FRAME),
     pin("falseFrame", "falseFrame", "in", FRAME),
     pin("active", "active", "in", BOOL, "data", true, true),
     out(FRAME),
   ]),
-  poseNode("anim.frame.selectByInt", "Select Frame By Int", "Shows the frame Active Index picks.", (properties) => [
+  poseNode("anim.frame.selectByInt", "Select Frame By Int", (properties) => [
     ...Array.from({ length: animPoseInputCount(properties) }, (_, index) => pin(`frame${index}`, `frame${index}`, "in", FRAME)),
     pin("activeIndex", "activeIndex", "in", INT, "data", true, 0),
     out(FRAME),
@@ -210,11 +199,10 @@ export const animPoseNodes: NodeDefinition[] = [
   poseNode(
     "anim.frame.slot",
     "Frame Slot",
-    "Shows the Sprite Animations scripts play on this slot with Play Slot Animation instead of the Source frame.",
     () => [pin("source", "source", "in", FRAME), out(FRAME)],
     ["Montage", "One Shot"],
   ),
-  poseNode("anim.frame.flip", "Flip Frame", "Mirrors a frame, so one clip faces both ways.", () => [
+  poseNode("anim.frame.flip", "Flip Frame", () => [
     pin("frame", "frame", "in", FRAME),
     pin("flipX", "flipX", "in", BOOL, "data", true, false),
     pin("flipY", "flipY", "in", BOOL, "data", true, false),

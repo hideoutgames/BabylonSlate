@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type RefObject } from "react";
-import { CatalogMenu } from "@haptic/editor-kit";
+import { CatalogMenu, useDocumentation, type DocumentationNodeGraph, type DocumentationTarget } from "@haptic/editor-kit";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { cn } from "@haptic/ui/lib/utils";
 import type { PaletteNode, SerializedPin } from "./graph-types";
@@ -18,6 +18,12 @@ export interface NodePaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   paletteNodes?: PaletteNode[];
+  /**
+   * The node reference the rows belong to: a row without a `description` of its own shows its node page's
+   * summary (and search matches it), and each row opens its page from its context menu or the Open Documentation
+   * gesture.
+   */
+  documentationGraph?: DocumentationNodeGraph;
   onAddNode: (node: PaletteNode) => void;
   /** When set, only nodes with a compatible opposite pin are listed. */
   filterPin?: SerializedPin | null;
@@ -82,6 +88,11 @@ function NodeKindChip({ node }: { node: PaletteNode }) {
   );
 }
 
+/** The id a row's node page is filed under: Behaviour Tree rows are class ids, other rows name their node type. */
+function paletteDocsNodeId(node: PaletteNode, graph: DocumentationNodeGraph): string {
+  return graph === "behaviour-tree" ? node.id : node.nodeType ?? node.id;
+}
+
 /** The leading Add Node category of learned and staple rows, shown in the category tree. */
 const SUGGESTED_CATEGORY = "Suggested";
 /** Row id prefix of a Suggested copy; the copy adds the row it copies. */
@@ -132,7 +143,8 @@ function suggestedPaletteNodes(
 export function NodePalette({
   open,
   onOpenChange,
-  paletteNodes,
+  paletteNodes: hostPaletteNodes,
+  documentationGraph,
   onAddNode,
   filterPin = null,
   sourcePins,
@@ -144,6 +156,32 @@ export function NodePalette({
   presentation = "popup",
   container,
 }: NodePaletteProps) {
+  const docs = useDocumentation();
+  // Rows the host left undescribed take their node page's summary; it loads with the docs index.
+  // The host is handed back its own row when one is picked.
+  const { paletteNodes, hostNodeOf } = useMemo(() => {
+    const described = new Map<PaletteNode, PaletteNode>();
+    if (!hostPaletteNodes || !docs || !documentationGraph) return { paletteNodes: hostPaletteNodes, hostNodeOf: described };
+    const nodes = hostPaletteNodes.map((node) => {
+      if (node.description) return node;
+      const summary = docs.nodeSummary(documentationGraph, paletteDocsNodeId(node, documentationGraph));
+      if (!summary) return node;
+      const withSummary = { ...node, description: summary };
+      described.set(withSummary, node);
+      return withSummary;
+    });
+    return { paletteNodes: nodes, hostNodeOf: described };
+  }, [docs, documentationGraph, hostPaletteNodes]);
+  const itemDocumentation = useMemo(
+    () => documentationGraph
+      ? (node: PaletteNode): DocumentationTarget => ({
+        kind: "node",
+        graph: documentationGraph,
+        nodeId: paletteDocsNodeId(node, documentationGraph),
+      })
+      : undefined,
+    [documentationGraph],
+  );
   const [contextSensitive, setContextSensitive] = useState(true);
   const pinFiltered = Boolean(filterPin && contextSensitive);
 
@@ -215,7 +253,10 @@ export function NodePalette({
       onOpenChange={onOpenChange}
       title="Add Node"
       items={items}
-      onSelect={(node) => onAddNode(originalOf.get(node) ?? node)}
+      onSelect={(node) => {
+        const picked = originalOf.get(node) ?? node;
+        onAddNode(hostNodeOf.get(picked) ?? picked);
+      }}
       anchor={anchor}
       // A wire from an input pin runs right of the release point, so the menu opens to its left.
       anchorAlign={filterPin?.direction === "in" ? "end" : "start"}
@@ -227,6 +268,7 @@ export function NodePalette({
       leadingCategories={leadingCategories}
       // A Suggested copy's icon is its row's: the kind reads the category, which the copy replaces.
       renderLeading={(node) => <NodeKindChip node={suggestedCopies.has(node) ? originalOf.get(node)! : node} />}
+      itemDocumentation={itemDocumentation && ((node) => itemDocumentation(originalOf.get(node) ?? node))}
       headerAccessory={
         <label className="node-palette-context flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">
           <Checkbox
