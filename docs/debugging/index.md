@@ -110,7 +110,7 @@ When Play reaches a breakpoint or an error, the game pauses (its time, physics a
 
 | Control | What it does |
 | --- | --- |
-| **Resume** | Returns to the game and carries on. |
+| **Resume** | Returns to the game and carries on. The game runs one tick before it shows again, so if that tick stops at another breakpoint or error, the editor simply moves to the new stop without the game appearing in between. |
 | **Stop** | Ends Play. |
 
 To their left sits the same group of debugging controls as in a paused Simulation: the name of the asset a breakpoint stopped in, **Step Back**, **Step Forward** and **Next Frame** ([Simulate controls](#simulate-controls)). The frame Play stopped in lights up on the graph, even though nothing was watched while the game ran.
