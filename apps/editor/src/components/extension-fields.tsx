@@ -6,6 +6,7 @@ import {
 import type { ExtensionJsonValue } from "@haptic/core";
 import { AssetPicker, EntryListEditor, LabelHint, PropertyGrid, assetRowIdentity, type PropertyRow } from "@haptic/editor-kit";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
+import { cn } from "@haptic/ui/lib/utils";
 import { useRegistryState } from "../context/document-context";
 import type { ExtensionPropertyEditor } from "../lib/editor-extension-host";
 import { extensionFieldRowId } from "../lib/extension-settings-ui";
@@ -61,6 +62,7 @@ interface RowContext {
   extensionGuid: string;
   idPrefix: string;
   disabled: boolean;
+  gridClassName?: string;
   assets: ReturnType<typeof useExtensionAssetPicker>;
   propertyEditor(id: string): ExtensionPropertyEditor | undefined;
   /** The editor that threw for each custom field, until another one is registered. */
@@ -162,7 +164,8 @@ function ExtensionListField({ field, value, onChange, context }: {
       onChange={(fieldId, next) => setItem({ ...record, [fieldId]: next })} idPrefix={idPrefix} disabled={context.disabled} />;
   };
   const label = <FieldLabel>{field.label}</FieldLabel>;
-  return <Field className="min-w-0" data-testid={`property-row-${rowId}`}>
+  // A settings page's `settings-row` stacks the list under its label, as other full-width lists there.
+  return <Field className={cn("min-w-0", context.gridClassName)} data-testid={`property-row-${rowId}`}>
     {field.hint ? <LabelHint hint={field.hint}>{label}</LabelHint> : label}
     <div role="group" aria-label={field.label} className="min-w-0">
       {context.disabled
@@ -207,7 +210,7 @@ export function ExtensionFieldList({ extensionGuid, fields, values, onChange, id
   const service = useExtensionUiService();
   const [failed, setFailed] = useState<ReadonlyMap<string, ExtensionPropertyEditor>>(() => new Map());
   const context: RowContext = {
-    extensionGuid, idPrefix, disabled, assets, failed,
+    extensionGuid, idPrefix, disabled, gridClassName, assets, failed,
     propertyEditor: (id) => service.propertyEditor(extensionGuid, id),
     onEditorError: (fieldId, editor) => setFailed((previous) => new Map(previous).set(fieldId, editor)),
   };
