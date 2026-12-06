@@ -8,7 +8,9 @@ import {
   addableComponentsForHost,
   defaultPropertiesFor,
   physicsWorldFromOpenDocuments,
+  componentScriptName,
   prefabComponentLabel,
+  prefabComponentLabelParts,
   renamedComponentName,
   projectAddComponentItems,
 } from "./add-component-catalog";
@@ -423,13 +425,32 @@ describe("prefabComponentLabel", () => {
     ).toBe("Mesh (Hero)");
   });
 
-  it("keeps the asset detail after a custom name", () => {
+  it("follows a custom name with the type label in place of the asset detail", () => {
     expect(
       prefabComponentLabel(
         { classId: "MeshComponent", name: "MyCustomNamedComponent", properties: { assetGuid: "hero" } },
         (guid) => (guid === "hero" ? "mannequin" : undefined),
       ),
-    ).toBe("MyCustomNamedComponent (mannequin)");
+    ).toBe("MyCustomNamedComponent (Mesh)");
+    expect(prefabComponentLabel({ classId: "2DRichTextComponent", name: "Title" })).toBe("Title (2D Rich Text)");
+  });
+
+  it("shows only the type label for a name equal to it, and keeps the bare name renamable", () => {
+    expect(prefabComponentLabel({ classId: "2DRichTextComponent", name: "2D Rich Text" })).toBe("2D Rich Text");
+    expect(prefabComponentLabelParts({ classId: "2DRichTextComponent", name: " Title " })).toEqual({
+      name: "Title",
+      detail: "(2D Rich Text)",
+    });
+  });
+});
+
+describe("componentScriptName", () => {
+  const assetLabel = (guid: string) => (guid === "hero" ? "mannequin" : undefined);
+  it("is a renamed component's bare name and an unnamed one's label", () => {
+    expect(componentScriptName({ classId: "MeshComponent", name: " Head ", properties: { assetGuid: "hero" } }, assetLabel)).toBe("Head");
+    expect(componentScriptName({ classId: "MeshComponent", properties: { assetGuid: "hero" } }, assetLabel)).toBe("Mesh (mannequin)");
+    expect(componentScriptName({ classId: "MeshComponent", name: "Mesh", properties: { assetGuid: "hero" } }, assetLabel)).toBe("Mesh (mannequin)");
+    expect(componentScriptName({ classId: "2DRichTextComponent", name: "Title" })).toBe("Title");
   });
 });
 

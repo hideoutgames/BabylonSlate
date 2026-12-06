@@ -66,6 +66,9 @@ import { NineSlicePreview } from "../components/nine-slice-preview";
 import { particleParameterOverrideRows } from "../lib/particle-parameter-override-rows";
 import { particleSystemGuidsOf, useParticleSystemParameters } from "../lib/use-particle-system-parameters";
 import { useProjectCustomEasingCurves } from "../lib/use-custom-easing-curves";
+import { useComponentHeaderMenu } from "../components/component-header-menu";
+import type { CopiedComponent } from "../lib/component-clipboard";
+import { prefabComponentLabel } from "./add-component-catalog";
 
 const MODEL_KINDS = ["model"] as const;
 
@@ -247,13 +250,17 @@ export function PrefabComponentDetails({
   component,
   onUpdate,
   onUpdateTransform,
+  onPaste,
   ...shared
 }: PrefabDetailsSharedProps & {
   component: SerializedComponent;
   onUpdate: ComponentPropertyUpdate;
   onUpdateTransform: (transform: SerializedTransform) => void;
+  /** Applies a copied component of this class to this one, as one edit (the header menu's Paste). */
+  onPaste: (copied: CopiedComponent) => void;
 }) {
-  const { actorClassId, viewportMode, parentOf, pickerAssets, components } = shared;
+  const { actorClassId, viewportMode, parentOf, pickerAssets, components, assetLabel } = shared;
+  const headerMenu = useComponentHeaderMenu({ component, paste: onPaste });
   // An inherited row resets each field to the parent Class's value, so Reset drops this Class's override.
   const inherited = shared.inheritedComponents?.get(component.id);
   const linkedScale = useLinkedScale();
@@ -282,18 +289,23 @@ export function PrefabComponentDetails({
         data-testid="prefab-component-transform-grid"
       />}
       <div className="overflow-hidden rounded-lg border border-border/60 bg-sidebar">
-        <div className="flex items-center gap-2 border-b border-border/60 bg-panel-header px-2 py-1">
-          <span className="flex min-w-0 items-center gap-2 truncate text-sm font-medium">
-            <TypeVisualIcon
-              visual={resolveTypeVisual({
-                classId: component.classId,
-                ancestry: walkAncestry(component.classId, parentOf),
-              })}
-              data-testid={`inspector-prefab-type-icon-${component.id}`}
-            />
-            {component.classId}
+        <div
+          className="flex items-center gap-2 border-b border-border/60 bg-panel-header px-2 py-1"
+          data-testid={`inspector-prefab-component-header-${component.id}`}
+          {...headerMenu.bind}
+        >
+          <TypeVisualIcon
+            visual={resolveTypeVisual({
+              classId: component.classId,
+              ancestry: walkAncestry(component.classId, parentOf),
+            })}
+            data-testid={`inspector-prefab-type-icon-${component.id}`}
+          />
+          <span className="min-w-0 truncate text-sm font-medium">
+            {prefabComponentLabel(component, (guid) => assetLabel(guid))}
           </span>
         </div>
+        {headerMenu.overlay}
         {component.classId === "2DRichTextComponent" ? (
           <ProjectRichTextAppearModesField
             value={parseText2DAppearProperties(component.properties).appearModes}

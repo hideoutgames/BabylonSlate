@@ -68,6 +68,8 @@ Right-click or hold a property, or its name, in any **Inspector** for **Copy** a
 
 **Copy** is unavailable when a property shows **Mixed Values**, and **Paste** in read-only Inspectors such as Play's. While you are typing in a text field, right-click shows the usual text menu instead.
 
+Right-click or hold a component card's header for **Copy** and **Paste** of the whole component, and **Rename** where the card can be renamed. Paste takes only a copy of the same kind of component and keeps the component's name, place and links to other objects; see [Actors](../scenes/actors.md#add-components).
+
 ### Long text and code
 
 Multi-line properties, such as a text component's **Text**, a Math Expression's **Formula**, a **Function Body** or a plugin's **Description**, are edited right in the **Inspector**. The field keeps a fixed height and scrolls when the text is longer. Your change applies when you leave the field, and **Save All** includes text you are still typing.

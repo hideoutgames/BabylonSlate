@@ -350,8 +350,9 @@ export function componentTypeLabel(classId: string): string {
 }
 
 /**
- * Renamable name plus the bracketed asset detail, e.g. `Mesh` and `(mannequin)`.
- * The detail follows the component's asset and is never part of the name.
+ * Renamable name plus the bracketed detail that follows it and is never part of
+ * it: a renamed component's type label (`Title` and `(2D Rich Text)`), else the
+ * type label with the component's asset (`Mesh` and `(mannequin)`).
  */
 export function prefabComponentLabelParts(
   component: {
@@ -361,10 +362,12 @@ export function prefabComponentLabelParts(
   },
   assetLabel?: (guid: string) => string | undefined,
 ): { name: string; detail?: string } {
-  const guid = componentGuid(component.properties);
+  const typeLabel = componentTypeLabel(component.classId);
+  if (isRenamedComponent(component)) return { name: component.name!.trim(), detail: `(${typeLabel})` };
+  const guid = componentAssetGuid(component.properties);
   const asset = guid ? assetLabel?.(guid) : undefined;
   return {
-    name: component.name || componentTypeLabel(component.classId),
+    name: typeLabel,
     ...(asset ? { detail: `(${asset})` } : {}),
   };
 }
@@ -381,13 +384,36 @@ export function prefabComponentLabel(
   return detail ? `${name} ${detail}` : name;
 }
 
+/**
+ * The name scripts see for a component: Class variables, Get nodes and palette entries. A renamed component is its
+ * bare name (`Head`), never the type its label adds; otherwise its type label with the asset detail
+ * (`Mesh (mannequin)`).
+ */
+export function componentScriptName(
+  component: {
+    classId: string;
+    name?: string;
+    properties?: Record<string, unknown>;
+  },
+  assetLabel?: (guid: string) => string | undefined,
+): string {
+  const { name, detail } = prefabComponentLabelParts(component, assetLabel);
+  return detail && !isRenamedComponent(component) ? `${name} ${detail}` : name;
+}
+
+function isRenamedComponent(component: { classId: string; name?: string }): boolean {
+  const custom = component.name?.trim();
+  return !!custom && custom !== componentTypeLabel(component.classId);
+}
+
 /** Stored name for a typed rename; the class label clears it back to the default. */
 export function renamedComponentName(classId: string, typed: string): string | undefined {
   const name = typed.trim();
   return name && name !== componentTypeLabel(classId) ? name : undefined;
 }
 
-function componentGuid(
+/** The asset a component shows in its label (a Mesh's Model, an Audio's sound), if any. */
+export function componentAssetGuid(
   properties: Record<string, unknown> | undefined,
 ): string | null {
   if (!properties) return null;

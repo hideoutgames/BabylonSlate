@@ -7,6 +7,7 @@ import { AssetCreateProvider } from "@haptic/editor-kit";
 import { InspectorPanel } from "./inspector-panel";
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { PrefabEditingProvider } from "../context/prefab-editing-context";
+import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 
 if (
@@ -203,6 +204,41 @@ describe("Inspector prefab component details", () => {
     // Back at the parent's value, the inherited mesh is no longer stored: Base's later edits reach it again.
     expect(stored.map((row) => row.id)).not.toContain("prefab-mesh");
     expect(stored.map((row) => row.id)).toContain("prefab-sphere");
+  });
+
+  it("names the component card by its type label, never its class id", () => {
+    renderInspector({ selectedComponentId: "prefab-mesh" });
+    const header = screen.getByTestId("inspector-prefab-component-header-prefab-mesh");
+    expect(header.textContent).toBe("Mesh");
+  });
+
+  it("pastes a copied component onto an inherited one, storing only the fields that differ from the parent's", () => {
+    classState.parentClass = "Base";
+    const inspector = (selectedId: string) => (
+      <PrefabEditingProvider key={selectedId} initialSelectedId={selectedId}>
+        <GraphEditingProvider initialSelectedMemberId={null}>
+          <InspectorPanel {...({} as IDockviewPanelProps)} />
+        </GraphEditingProvider>
+      </PrefabEditingProvider>
+    );
+    const view = render(<EditorSessionStateProvider>{inspector("prefab-sphere")}</EditorSessionStateProvider>);
+    fireEvent.contextMenu(screen.getByTestId("inspector-prefab-component-header-prefab-sphere"));
+    fireEvent.click(screen.getByTestId("component-copy"));
+    view.rerender(<EditorSessionStateProvider>{inspector("prefab-movement")}</EditorSessionStateProvider>);
+    fireEvent.contextMenu(screen.getByTestId("inspector-prefab-component-header-prefab-movement"));
+    expect(screen.getByTestId("component-paste").hasAttribute("disabled")).toBe(true);
+
+    view.rerender(<EditorSessionStateProvider>{inspector("prefab-mesh")}</EditorSessionStateProvider>);
+    fireEvent.contextMenu(screen.getByTestId("inspector-prefab-component-header-prefab-mesh"));
+    fireEvent.click(screen.getByTestId("component-paste"));
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    const stored = applyGraphChange.mock.calls[0]![1].components ?? [];
+    const mesh = stored.find((row) => row.id === "prefab-mesh")!;
+    // Base's mesh is a cone with shadows on: the sphere and its shadows off are what the paste changed.
+    expect([...mesh.overrideKeys!].sort()).toEqual(["castShadows", "meshKind"]);
+    expect(mesh.properties).toMatchObject({ meshKind: "sphere", castShadows: false });
+    // The sphere's own transform is not pasted.
+    expect(mesh.transform?.position ?? [0, 0, 0]).toEqual([0, 0, 0]);
   });
 
   it("shows Position Rotation and Scale for the selected prefab component", () => {

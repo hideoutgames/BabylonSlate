@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { SerializedScene } from "@haptic/core";
-import { createActor, createDefaultScene } from "@haptic/core";
+import { createActor, createDefaultScene, createMeshComponent } from "@haptic/core";
 import { SceneOutlinerPanel } from "./scene-outliner-panel";
 import { SceneEditingProvider } from "../context/scene-editing-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
@@ -396,6 +396,44 @@ describe("SceneOutlinerPanel menus", () => {
     fireEvent.click(screen.getByTestId("outliner-menu-actor-1"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Frame Selection" }));
     expect(frameActor).toHaveBeenCalledWith("actor-1");
+  });
+
+  it("renames an actor inline from its row menu and from the Rename shortcut, editing only its bare name", async () => {
+    const scene = createDefaultScene();
+    scene.actors = [createActor("wall", "Wall", { components: [createMeshComponent("wall-mesh", "box")] })];
+    harness.scene = scene;
+    const panel = () => (
+      <KeybindProvider>
+        <SceneEditingProvider>
+          <SceneOutlinerPanel {...({} as IDockviewPanelProps)} />
+        </SceneEditingProvider>
+      </KeybindProvider>
+    );
+    const view = render(panel());
+    expect(screen.getByTestId("tree-row-actor:wall").textContent).toContain("Wall (Mesh)");
+    fireEvent.click(screen.getByTestId("outliner-menu-wall"));
+    const rename = screen.getByTestId("outliner-rename-wall");
+    // Placed as in the Components tree: last before the Delete separator.
+    const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items.indexOf(rename.textContent)).toBe(items.findIndex((text) => text?.startsWith("Delete")) - 1);
+    fireEvent.click(rename);
+    const input = await screen.findByRole("textbox", { name: "Rename Wall (Mesh)" }) as HTMLInputElement;
+    expect(input.value).toBe("Wall");
+    fireEvent.change(input, { target: { value: "North Wall" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const renamed = applySceneChange.mock.calls.at(-1)![1];
+    expect(renamed.actors[0]!.name).toBe("North Wall");
+
+    harness.scene = renamed;
+    view.rerender(panel());
+    fireEvent.click(screen.getByTestId("outliner-menu-wall"));
+    fireEvent.click(screen.getByTestId("outliner-select-wall"));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    // From a control in the Outliner that is not the tree, which handles F2 itself.
+    const newFolder = screen.getByTestId("outliner-add-folder");
+    newFolder.focus();
+    fireEvent.keyDown(newFolder, { key: "F2" });
+    expect((await screen.findByRole("textbox", { name: "Rename North Wall (Mesh)" }) as HTMLInputElement).value).toBe("North Wall");
   });
 
   it("opens Duplicate/Delete from the row menu button", async () => {

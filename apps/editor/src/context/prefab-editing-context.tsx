@@ -81,6 +81,14 @@ interface PrefabEditingContextValue {
     value: unknown,
     alsoSet?: Readonly<Record<string, unknown>>,
   ) => void;
+  /**
+   * Replaces one component with `update`'s result, as one edit (or as part of an open `batchComponentEdits`): an
+   * inherited row then stores only the fields that differ from what it inherits.
+   */
+  editComponent: (
+    componentId: string,
+    update: (component: PrefabComponentView) => PrefabComponentView,
+  ) => void;
   /** Sets the display name; undefined restores the class label. */
   renameComponent: (componentId: string, name: string | undefined) => void;
   /** Sets the object-ref variable's class tree category; undefined restores Components. */
@@ -426,6 +434,15 @@ export function PrefabEditingProvider({
     [assetRegistry, components, upsertLocalFromViews],
   );
 
+  const editComponent = useCallback(
+    (componentId: string, update: (component: PrefabComponentView) => PrefabComponentView) => {
+      const views = batchViewsRef.current ?? components;
+      if (!views.some((component) => component.id === componentId)) return;
+      upsertLocalFromViews(views.map((component) => (component.id === componentId ? update(component) : component)));
+    },
+    [components, upsertLocalFromViews],
+  );
+
   const renameComponent = useCallback(
     (componentId: string, name: string | undefined) => {
       const target = components.find((component) => component.id === componentId);
@@ -560,6 +577,7 @@ export function PrefabEditingProvider({
       removeSelected,
       reparentComponent,
       updateComponent,
+      editComponent,
       renameComponent,
       setComponentCategory,
       updateComponentTransform,
@@ -580,6 +598,7 @@ export function PrefabEditingProvider({
       selectedIds,
       setSelectedId,
       updateComponent,
+      editComponent,
       renameComponent,
       setComponentCategory,
       updateComponentTransform,

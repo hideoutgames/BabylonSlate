@@ -23,9 +23,10 @@ import {
   quaternionToEulerDegrees,
   sceneLayerToEditorScene,
 } from "@haptic/core";
-import { AssetCreateProvider, TagProvider } from "@haptic/editor-kit";
+import { AssetCreateProvider, EditorReadOnlyContext, TagProvider } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { SceneDetailsPanel } from "./scene-details-panel";
+import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import * as componentPropertyRowsModule from "../lib/component-property-rows";
 import { clearTextEditorSessions, getTextEditorSession } from "../services/text-editor-sessions";
 import { RENDERING_SETTINGS_SECTIONS } from "../components/rendering-settings-sections";
@@ -279,6 +280,136 @@ describe("scene shape editing", () => {
     expect(screen.getByTestId("component-card-curve")).toBeTruthy();
     expect(screen.queryByTestId("component-shape-edit-curve")).toBeNull();
     expect(harness.setShapeEditTarget).not.toHaveBeenCalled();
+  });
+});
+
+describe("component card header menu", () => {
+  const rich = (id: string, text: string, extra: Record<string, unknown> = {}): SerializedComponent => {
+    const component = createRichText2DComponent(id);
+    return { ...component, properties: { ...component.properties, text, ...extra } };
+  };
+  const panel = () => (
+    <EditorSessionStateProvider>
+      <SceneDetailsPanel {...({} as IDockviewPanelProps)} />
+    </EditorSessionStateProvider>
+  );
+  const menuItem = (testId: string) => screen.getByTestId(testId);
+  const openHeaderMenu = (componentId: string) => fireEvent.contextMenu(screen.getByTestId(`component-header-${componentId}`));
+  const lastScene = () => harness.applySceneChange.mock.calls.at(-1)![1];
+
+  it("copies a component and pastes it onto one of the same class on another actor and in another document", () => {
+    scene().actors = [
+      createActor("title", "Title", { components: [rich("title-text", "[b]Hello[/b]", { appearModes: ["fade"], fontSize: 40, layoutSlot: { padding: [1, 1, 1, 1] } })] }),
+      createActor("subtitle", "Subtitle", { components: [{ ...rich("subtitle-text", "Old", { layoutSlot: { padding: [7, 7, 7, 7] } }), name: "Sub" }] }),
+    ];
+    harness.selectedActorIds = ["title"];
+    const view = render(panel());
+    openHeaderMenu("title-text");
+    expect(screen.getByTestId("component-context-menu")).toBeTruthy();
+    fireEvent.click(menuItem("component-copy"));
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+
+    harness.selectedActorIds = ["subtitle"];
+    view.rerender(panel());
+    openHeaderMenu("subtitle-text");
+    fireEvent.click(menuItem("component-paste"));
+    expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
+    const pasted = lastScene().actors[1]!.components[0]!;
+    expect(pasted).toMatchObject({ id: "subtitle-text", name: "Sub" });
+    expect(pasted.properties).toEqual({ ...scene().actors[0]!.components[0]!.properties, layoutSlot: { padding: [7, 7, 7, 7] } });
+    // The inline Text field shows the pasted text.
+    harness.scene = lastScene();
+    view.rerender(panel());
+    expect((screen.getByTestId("text2d-text-subtitle-text-editor") as HTMLTextAreaElement).value).toBe("[b]Hello[/b]");
+
+    // The clipboard outlives the document it was copied from.
+    harness.documentId = "scene:assets/Other.scene.hasset";
+    harness.scene = { ...createDefaultScene(), actors: [createActor("other", "Other", { components: [rich("other-text", "Other")] })] };
+    harness.selectedActorIds = ["other"];
+    view.rerender(panel());
+    openHeaderMenu("other-text");
+    fireEvent.click(menuItem("component-paste"));
+    expect(lastScene().actors[0]!.components[0]!.properties.text).toBe("[b]Hello[/b]");
+  });
+
+  it("offers Paste only for a copy of the card's class", () => {
+    scene().actors = [createActor("hud", "Hud", { components: [rich("rich", "Rich"), createText2DComponent("plain")] })];
+    harness.selectedActorIds = ["hud"];
+    render(panel());
+    openHeaderMenu("rich");
+    expect(menuItem("component-paste").hasAttribute("disabled")).toBe(true);
+    fireEvent.click(menuItem("component-copy"));
+    openHeaderMenu("plain");
+    expect(menuItem("component-paste").hasAttribute("disabled")).toBe(true);
+    fireEvent.click(menuItem("component-paste"));
+    fireEvent.click(screen.getByTestId("context-menu-backdrop"));
+    openHeaderMenu("rich");
+    expect(menuItem("component-paste").hasAttribute("disabled")).toBe(false);
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps Copy but disables Paste and Rename while the document is read-only, as its rows are", () => {
+    scene().actors = [createActor("hud", "Hud", { components: [rich("a", "A"), rich("b", "B")] })];
+    harness.selectedActorIds = ["hud"];
+    render(
+      <EditorReadOnlyContext.Provider value>
+        {panel()}
+      </EditorReadOnlyContext.Provider>,
+    );
+    openHeaderMenu("a");
+    expect(menuItem("component-copy").hasAttribute("disabled")).toBe(false);
+    fireEvent.click(menuItem("component-copy"));
+    openHeaderMenu("b");
+    expect(menuItem("component-paste").hasAttribute("disabled")).toBe(true);
+    expect(menuItem("component-rename").hasAttribute("disabled")).toBe(true);
+    fireEvent.click(menuItem("component-paste"));
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
+  it("pastes onto that component of every selected actor as one Scene change", () => {
+    scene().actors = [
+      createActor("source", "Source", { components: [rich("source-text", "Copied")] }),
+      createActor("a", "A", { components: [rich("a-text", "A")] }),
+      createActor("b", "B", { components: [rich("b-text", "B")] }),
+    ];
+    harness.selectedActorIds = ["source"];
+    const view = render(panel());
+    openHeaderMenu("source-text");
+    fireEvent.click(menuItem("component-copy"));
+    harness.selectedActorIds = ["a", "b"];
+    view.rerender(panel());
+    openHeaderMenu("a-text");
+    fireEvent.click(menuItem("component-paste"));
+    expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
+    expect(lastScene().actors.map((actor) => actor.components[0]!.properties.text)).toEqual(["Copied", "Copied", "Copied"]);
+  });
+
+  it("starts the card's inline rename from the menu", () => {
+    scene().actors = [createActor("hud", "Hud", { components: [rich("rich", "Rich")] })];
+    harness.selectedActorIds = ["hud"];
+    render(panel());
+    openHeaderMenu("rich");
+    fireEvent.click(menuItem("component-rename"));
+    expect((screen.getByTestId("component-rename-rich") as HTMLInputElement).value).toBe("2D Rich Text");
+  });
+
+  it("opens from a touch hold on the title without toggling the card", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      scene().actors = [createActor("hud", "Hud", { components: [rich("rich", "Rich")] })];
+      harness.selectedActorIds = ["hud"];
+      render(panel());
+      const header = screen.getByTestId("component-header-rich");
+      expect(header.getAttribute("aria-expanded")).toBe("true");
+      dispatchPointerEvent(header, "pointerdown", { pointerType: "touch" });
+      act(() => vi.advanceTimersByTime(1000));
+      dispatchPointerEvent(header, "pointerup", { pointerType: "touch" });
+      fireEvent.click(header, { detail: 1 });
+      expect(screen.getByTestId("component-context-menu")).toBeTruthy();
+      expect(header.getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

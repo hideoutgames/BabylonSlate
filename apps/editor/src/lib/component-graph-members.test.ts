@@ -31,6 +31,18 @@ describe("componentGraphMembers", () => {
     ]);
   });
 
+  it("names a renamed component's variable by its bare name, never the type its label adds", () => {
+    const assetLabel = (guid: string) => (guid === "hero" ? "mannequin" : undefined);
+    const members = componentGraphMembers({
+      components: [
+        { ...createMeshComponent("head", "box"), name: "Head", properties: { meshKind: "box", assetGuid: "hero" } },
+        { ...createMeshComponent("body", "box"), properties: { meshKind: "box", assetGuid: "hero" } },
+      ],
+      assetLabel,
+    });
+    expect(members.map((member) => member.name)).toEqual(["Head", "Mesh (mannequin)"]);
+  });
+
   it("uniquifies duplicate catalog labels", () => {
     const members = componentGraphMembers({
       components: [

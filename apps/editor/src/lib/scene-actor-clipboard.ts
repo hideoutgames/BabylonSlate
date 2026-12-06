@@ -1,4 +1,5 @@
 import { actorSubtree, isFocusTargetClass, remapSceneStreamingReferences, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { sceneObjectReferenceKeys } from "./component-clipboard";
 import { duplicateSceneActors } from "./place-actors";
 import { authoredActorWorldTransform } from "@haptic/render";
 
@@ -44,11 +45,7 @@ export function copySceneActors(scene: SerializedScene, selectedIds: readonly st
         properties.targetActorId = null;
         properties.targetComponentId = null;
       }
-      const keys = isFocusTargetClass(component.classId)
-        ? ["focusUp", "focusDown", "focusLeft", "focusRight"]
-        : component.classId === "CableComponent" ? ["targetActorId", "targetComponentId"]
-        : component.classId === "PhysicsConstraintComponent" ? ["targetActorId"] : [];
-      for (const key of keys) {
+      for (const key of sceneObjectReferenceKeys(component.classId)) {
         const value = properties[key];
         if (typeof value === "string" && !references.has(value)) properties[key] = null;
       }
@@ -82,7 +79,7 @@ export function pasteSceneActors(scene: SerializedScene, actors: readonly Serial
         const properties = remapSceneStreamingReferences(original.properties, liveReferences, references) as Record<string, unknown>;
         // Focus neighbors use raw ids rather than typed reference objects.
         if (isFocusTargetClass(component.classId)) {
-          for (const key of ["focusUp", "focusDown", "focusLeft", "focusRight"]) {
+          for (const key of sceneObjectReferenceKeys(component.classId)) {
             if (key in component.properties) properties[key] = component.properties[key];
           }
         }

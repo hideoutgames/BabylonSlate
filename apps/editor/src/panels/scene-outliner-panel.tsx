@@ -19,6 +19,7 @@ import {
   NestedMenu,
   PanelFrame,
   TreeView,
+  primeSoftKeyboard,
   type NestedMenuItem,
   type TreeDropPlacement,
   type TreeSelectOptions,
@@ -115,6 +116,7 @@ import { usePlaceActorItems } from "../lib/use-place-actor-items";
 import { useProjectPlaceActors } from "../lib/use-project-place-actors";
 import { useRetainedValue } from "../lib/use-retained-value";
 import { flattenOutliner, sameOutlinerStructure } from "../lib/outliner-structure";
+import type { ActorLabelNames } from "../lib/scene-actor-labels";
 
 const NO_MENU_ITEMS: NestedMenuItem[] = [];
 const NO_PLACE_ACTOR_ITEMS: PlaceActorItem[] = [];
@@ -399,10 +401,19 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     return classParentLookup(assetRegistry?.list() ?? []);
   }, [assetRegistry, registryEpoch]);
 
+  // What actor labels name: a Class or Prefab, or the asset an actor was made from. A rename of one relabels rows.
+  const labelNames = useMemo<ActorLabelNames>(() => {
+    void registryEpoch;
+    return {
+      classAssetName: (classId) => classAssetById.get(classId)?.header.name,
+      assetName: (guid) => assetRegistry?.getByGuid?.(guid)?.header.name,
+    };
+  }, [assetRegistry, classAssetById, registryEpoch]);
+
   const nodes = useMemo(
     () =>
-      structureScene ? flattenOutliner(structureScene, { collapsed, search, parentOf }) : [],
-    [collapsed, parentOf, structureScene, search],
+      structureScene ? flattenOutliner(structureScene, { collapsed, search, parentOf, names: labelNames }) : [],
+    [collapsed, labelNames, parentOf, structureScene, search],
   );
   const lockedIds = useMemo(() => {
     const ids = new Set<string>();
@@ -823,6 +834,17 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         // Like Copy: the whole selection when this row is in it, otherwise just this row.
         onSelect: () => duplicateActors(selectedActorIdSet.has(actorId) ? selectedActorIds : [actorId]),
       },
+      {
+        id: "rename-actor",
+        label: "Rename",
+        icon: <PencilIcon />,
+        shortcut: keybinds.get("edit.rename")?.[0],
+        testId: `outliner-rename-${actorId}`,
+        onSelect: () => {
+          primeSoftKeyboard();
+          setRenamingRowId(actorRowId(actorId));
+        },
+      },
       { type: "separator", id: "delete-separator" },
       {
         id: "delete-actor",
@@ -920,7 +942,9 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   useKeybindCommand(
     "edit.rename",
     () => {
-      if (selectedActorIds.length === 0 && selectedFolderIds.length === 1)
+      if (selectedActorIds.length === 1 && selectedFolderIds.length === 0)
+        setRenamingRowId(actorRowId(selectedActorIds[0]!));
+      else if (selectedActorIds.length === 0 && selectedFolderIds.length === 1)
         setRenameFolderId(selectedFolderIds[0]!);
     },
     outlinerKeys,

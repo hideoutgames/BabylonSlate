@@ -726,15 +726,14 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         const index = primaryOwner.components.indexOf(component);
         const targets = componentTargets(component);
         const sets = targets.map(componentRowSets);
+        // One label when every selected component shows the same one; else the type label, with the asset all share.
         const labels = targets.map((target) => prefabComponentLabelParts(target.component, assetLabel));
-        const nameParts = {
-          name: labels.every((parts) => parts.name === labels[0]!.name)
-            ? labels[0]!.name
-            : prefabComponentLabelParts({ classId: component.classId }).name,
-          ...(labels.every((parts) => parts.detail === labels[0]!.detail) && labels[0]!.detail
-            ? { detail: labels[0]!.detail }
-            : {}),
-        };
+        const unnamed = targets.map((target) => prefabComponentLabelParts({ ...target.component, name: undefined }, assetLabel));
+        const nameParts = labels.every((parts) => parts.name === labels[0]!.name && parts.detail === labels[0]!.detail)
+          ? labels[0]!
+          : unnamed.every((parts) => parts.detail === unnamed[0]!.detail)
+            ? unnamed[0]!
+            : { name: unnamed[0]!.name };
         const title = nameParts.detail ? `${nameParts.name} ${nameParts.detail}` : nameParts.name;
         const extraLabels = component.classId === "2DDropdownComponent" ? "Options Items Select Dropdown" :
           component.classId === "NavMeshComponent"

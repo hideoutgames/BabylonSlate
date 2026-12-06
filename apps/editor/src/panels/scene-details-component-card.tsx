@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { ComponentTextField } from "../components/component-text-field";
+import { useComponentHeaderMenu } from "../components/component-header-menu";
 import { IconActionButton } from "../components/icon-action-button";
 import { NineSlicePreview } from "../components/nine-slice-preview";
 import { RagdollBoneNamesEditor } from "../components/ragdoll-bone-names-editor";
@@ -34,6 +35,7 @@ import { ProjectRichTextAppearModesField } from "../components/rich-text-appear-
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
 import type { NavBakeContextValue } from "../context/nav-bake-context";
 import type { classParentLookup } from "../lib/content-browser-helpers";
+import { pasteComponentData } from "../lib/component-clipboard";
 import { renamedComponentName, type prefabComponentLabelParts } from "./add-component-catalog";
 
 /** The actor with one component's `text` property set. */
@@ -105,7 +107,8 @@ export interface SceneComponentCardProps extends SceneComponentDetail {
 
 /**
  * One component card in the actor Inspector: header with rename, reorder and
- * remove, the shape edit toggle, then the rows with each class's extra editor
+ * remove (its title's right-click / long-press menu copies, pastes and renames
+ * the component), the shape edit toggle, then the rows with each class's extra editor
  * in place; a multi-selection has no reorder. Memoized so actor transform drags
  * and unrelated scene edits skip re-rendering component cards. A new
  * class-specific extra also needs its search words in the Inspector's
@@ -141,11 +144,19 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
     setShapeEditTarget,
     navBake,
   } = props;
+  const startRename = () => setRenamingComponentKey(`${actorId}:${component.id}`);
+  // Paste changes the card's component on every selected actor, as one edit.
+  const headerMenu = useComponentHeaderMenu({
+    component,
+    paste: (copied) => editComponent((candidate) => pasteComponentData(candidate, copied)),
+    rename: startRename,
+  });
   return (
     <div
       className="mx-2 overflow-hidden rounded-lg border border-border/60 bg-sidebar"
       data-testid={`component-card-${component.id}`}
     >
+      {headerMenu.overlay}
       <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-panel-header px-2 py-1">
         {renaming ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -183,6 +194,8 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             aria-label={title}
             aria-expanded={expanded}
             aria-controls={`component-details-${actorId}-${component.id}`}
+            data-testid={`component-header-${component.id}`}
+            {...headerMenu.bind}
             onClick={() => {
               setCollapsedKeys((current) => {
                 const next = new Set(current);
@@ -206,10 +219,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
               })}
               data-testid={`component-type-icon-${component.id}`}
             />
-            <ComponentCardName
-              title={title}
-              onRename={() => setRenamingComponentKey(`${actorId}:${component.id}`)}
-            />
+            <ComponentCardName title={title} onRename={startRename} />
           </Button>
         )}
         <div className="flex shrink-0 items-center gap-1">
