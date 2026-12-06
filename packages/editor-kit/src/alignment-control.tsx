@@ -6,14 +6,9 @@ import {
   AlignEndVerticalIcon,
   AlignStartHorizontalIcon,
   AlignStartVerticalIcon,
-  StretchHorizontalIcon,
-  StretchVerticalIcon,
-  TextAlignCenterIcon,
-  TextAlignEndIcon,
-  TextAlignJustifyIcon,
-  TextAlignStartIcon,
   type LucideIcon,
 } from "lucide-react";
+import { PhosphorArrowsOutLineHorizontalIcon, PhosphorArrowsOutLineVerticalIcon, PhosphorTextAlignCenterIcon, PhosphorTextAlignJustifyIcon, PhosphorTextAlignLeftIcon, PhosphorTextAlignRightIcon } from "./library-icons";
 import { Toggle } from "@haptic/ui/components/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
@@ -57,24 +52,24 @@ const LAYOUT_GLYPHS: Record<AlignmentAxis, Record<AlignmentGlyph, LucideIcon>> =
     start: AlignStartVerticalIcon,
     center: AlignCenterVerticalIcon,
     end: AlignEndVerticalIcon,
-    fill: StretchHorizontalIcon,
-    justify: TextAlignJustifyIcon,
+    fill: PhosphorArrowsOutLineHorizontalIcon,
+    justify: PhosphorTextAlignJustifyIcon,
   },
   vertical: {
     start: AlignStartHorizontalIcon,
     center: AlignCenterHorizontalIcon,
     end: AlignEndHorizontalIcon,
-    fill: StretchVerticalIcon,
-    justify: StretchVerticalIcon,
+    fill: PhosphorArrowsOutLineVerticalIcon,
+    justify: PhosphorArrowsOutLineVerticalIcon,
   },
 };
 
 const TEXT_GLYPHS: Record<AlignmentGlyph, LucideIcon> = {
-  start: TextAlignStartIcon,
-  center: TextAlignCenterIcon,
-  end: TextAlignEndIcon,
-  fill: TextAlignJustifyIcon,
-  justify: TextAlignJustifyIcon,
+  start: PhosphorTextAlignLeftIcon,
+  center: PhosphorTextAlignCenterIcon,
+  end: PhosphorTextAlignRightIcon,
+  fill: PhosphorTextAlignJustifyIcon,
+  justify: PhosphorTextAlignJustifyIcon,
 };
 
 /** The icon an alignment option shows. */

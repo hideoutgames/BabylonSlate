@@ -1,10 +1,10 @@
-import { PuzzleIcon } from "lucide-react";
+
 import { extensionAssetType, isExtensionAssetType } from "@haptic/core";
 import {
   extensionSectionFields, resolveExtensionFieldValues,
   type ExtensionDescriptor, type ExtensionField, type ExtensionFieldValues, type ExtensionSettingsSection,
 } from "@haptic/assets";
-import { resolveTypeVisual, type TypeVisual } from "@haptic/editor-kit";
+import { resolveTypeVisual, type TypeVisual, PhosphorPuzzlePieceIcon } from "@haptic/editor-kit";
 import { resolvePluginIcon } from "./plugin-icons";
 
 /** An asset type an enabled extension declares, as New Asset, the Content Browser and its editor use it. */
@@ -62,5 +62,5 @@ export function newExtensionAssetPayload(type: ExtensionAssetTypeDescriptor): Ex
 /** The Content Browser and tab visual of an extension asset; without its type (extension off) a plain one. */
 export function extensionAssetTypeVisual(type: ExtensionAssetTypeDescriptor | undefined): TypeVisual {
   const icon = resolvePluginIcon(type?.iconKey);
-  return { ...resolveTypeVisual({ family: "struct" }), icon: icon ?? PuzzleIcon, iconKey: icon ? type!.iconKey! : "Puzzle" };
+  return { ...resolveTypeVisual({ family: "struct" }), icon: icon ?? PhosphorPuzzlePieceIcon, iconKey: icon ? type!.iconKey! : "Puzzle" };
 }

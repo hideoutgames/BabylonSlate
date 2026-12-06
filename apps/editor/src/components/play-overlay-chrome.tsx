@@ -2,14 +2,12 @@ import { useSyncExternalStore, type ComponentProps, type ReactNode } from "react
 import {
   ActivityIcon,
   CameraIcon,
-  GaugeIcon,
-  ListTreeIcon,
   PauseIcon,
   PlayIcon,
   SkipForwardIcon,
   SquareIcon,
-  TerminalIcon,
 } from "lucide-react";
+import { PhosphorTreeStructureIcon, TablerGaugeIcon, TablerTerminalIcon } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Separator } from "@haptic/ui/components/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
@@ -94,18 +92,18 @@ export function PlayOverlayChrome({
             ) : null}
             {showConsole ? (
               <PlayChromeTool label="Console" data-testid="play-console-open" onClick={onConsoleOpen}>
-                <TerminalIcon />
+                <TablerTerminalIcon />
               </PlayChromeTool>
             ) : null}
             {showInspector ? (
               <PlayChromeTool label="Inspector" data-testid="play-inspector-toggle" pressed={inspectorOpen} onClick={() => onInspectorToggle?.()}>
-                <ListTreeIcon />
+                <PhosphorTreeStructureIcon />
               </PlayChromeTool>
             ) : null}
             {!simulating && showProfiler && diagnostics ? <>
               <Separator orientation="vertical" />
               <PlayChromeTool label="Profiler" data-testid="play-profiler-open" onClick={() => diagnostics.open("summary")}>
-                <GaugeIcon />
+                <TablerGaugeIcon />
               </PlayChromeTool>
               <PlayChromeTool label="Capture Frame" data-testid="play-capture-frame" onClick={() => void diagnostics.captureFrame()}>
                 <CameraIcon />

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowUpDownIcon, FolderIcon, ListFilterIcon } from "lucide-react";
+import { ArrowUpDownIcon, FolderIcon } from "lucide-react";
 import {
   CatalogCard,
   CatalogCardGrid,
@@ -11,6 +11,7 @@ import {
   type CatalogCategory,
   type CatalogCategoryGroup,
   type ThumbnailVersions,
+  PhosphorFunnelSimpleIcon,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Separator } from "@haptic/ui/components/separator";
@@ -141,7 +142,7 @@ function AssetControls({
               />
             }
           >
-            <ListFilterIcon data-icon="inline-start" />
+            <PhosphorFunnelSimpleIcon data-icon="inline-start" />
             {`Filter${activeFilters > 0 ? ` (${activeFilters})` : ""}`}
           </DropdownMenuTrigger>
           <DropdownMenuContent

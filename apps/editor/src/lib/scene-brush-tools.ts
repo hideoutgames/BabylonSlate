@@ -1,4 +1,5 @@
-import { AlignVerticalJustifyEndIcon, ArrowDownIcon, ArrowUpIcon, EraserIcon, HandIcon, PaintbrushIcon, WavesIcon, type LucideIcon } from "lucide-react";
+import { AlignVerticalJustifyEndIcon, ArrowDownIcon, ArrowUpIcon, EraserIcon, PaintbrushIcon, WavesIcon, type LucideIcon } from "lucide-react";
+import { TablerHandStopIcon } from "@haptic/editor-kit";
 import type { LandscapeBrushTool } from "@haptic/core";
 
 export type LandscapeTool = LandscapeBrushTool | "navigate";
@@ -8,7 +9,7 @@ type ToolDefinition<T extends string> = { value: T; label: string; icon: LucideI
 
 /** Island groups; separators sit between groups. */
 export const LANDSCAPE_TOOL_GROUPS: ToolDefinition<LandscapeTool>[][] = [
-  [{ value: "navigate", label: "Navigate", icon: HandIcon }],
+  [{ value: "navigate", label: "Navigate", icon: TablerHandStopIcon }],
   [
     { value: "raise", label: "Raise", icon: ArrowUpIcon },
     { value: "lower", label: "Lower", icon: ArrowDownIcon },
@@ -19,7 +20,7 @@ export const LANDSCAPE_TOOL_GROUPS: ToolDefinition<LandscapeTool>[][] = [
 ];
 
 export const FOLIAGE_TOOL_GROUPS: ToolDefinition<FoliageTool>[][] = [
-  [{ value: "navigate", label: "Navigate", icon: HandIcon }],
+  [{ value: "navigate", label: "Navigate", icon: TablerHandStopIcon }],
   [
     { value: "paint", label: "Paint Foliage", icon: PaintbrushIcon },
     { value: "erase", label: "Erase Foliage", icon: EraserIcon },

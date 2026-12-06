@@ -1,7 +1,6 @@
 import type { ComponentType } from "react";
 import { EqualizerIcon } from "@phosphor-icons/react/dist/csr/Equalizer";
 import { FloppyDiskIcon } from "@phosphor-icons/react/dist/csr/FloppyDisk";
-import { PuzzlePieceIcon } from "@phosphor-icons/react/dist/csr/PuzzlePiece";
 import { StickerIcon as PhosphorStickerIcon } from "@phosphor-icons/react/dist/csr/Sticker";
 import {
   IconAdjustmentsAlt,
@@ -12,8 +11,6 @@ import {
   IconKeyframes,
   IconListDetails,
   IconMovie,
-  IconPackage,
-  IconPhoto,
   IconPhotoVideo,
   IconSphere,
   IconSphere2,
@@ -34,9 +31,7 @@ import {
   CircleDashedIcon,
   ClapperboardIcon,
   ClipboardListIcon,
-  CloudIcon,
   CloudSunIcon,
-  CodeXmlIcon,
   Columns3Icon,
   CompassIcon,
   CylinderIcon,
@@ -52,7 +47,6 @@ import {
   FileSpreadsheetIcon,
   FileStackIcon,
   FileTerminalIcon,
-  FilmIcon,
   FlameIcon,
   FlipHorizontal2Icon,
   FocusIcon,
@@ -67,27 +61,28 @@ import {
   LayoutGridIcon,
   LightbulbIcon,
   LinkIcon,
-  ListIcon,
-  ListTreeIcon,
   MapPinnedIcon,
   MountainIcon,
-  MousePointerClickIcon,
   MoveIcon,
   NetworkIcon,
+  PackageIcon,
+  PaintRollerIcon,
   PaintbrushIcon,
   PersonStandingIcon,
-  MegaphoneIcon,
   PlugIcon,
+  RadioIcon,
   ProjectorIcon,
   RectangleHorizontalIcon,
   Rows3Icon,
   SaveIcon,
-  SpaceIcon,
+  ServerCogIcon,
   SparklesIcon,
   SplineIcon,
+  SquareCheckIcon,
   SquareDashedIcon,
   SquareFunctionIcon,
   StickerIcon,
+  ToggleRightIcon,
   TreesIcon,
   TypeIcon,
   VibrateIcon,
@@ -98,6 +93,29 @@ import {
   WorkflowIcon,
   type LucideIcon,
 } from "lucide-react";
+import { TablerMovieIcon } from "./library-icons";
+import {
+  BootstrapMaskIcon,
+  PhosphorArrowsHorizontalIcon,
+  PhosphorListDashesIcon,
+  PhosphorPuzzlePieceIcon,
+  PhosphorTreeStructureIcon,
+  TablerArrowAutofitWidthIcon,
+  TablerBeachIcon,
+  TablerClickIcon,
+  TablerCloudIcon,
+  TablerCodeIcon,
+  TablerCubeOffIcon,
+  TablerCubeSparkIcon,
+  TablerFormsIcon,
+  TablerFrameIcon,
+  TablerLocationOffIcon,
+  TablerMaskIcon,
+  TablerPerspectiveIcon,
+  TablerTextSizeIcon,
+  phosphorIcon,
+  tablerIcon,
+} from "./library-icons";
 import { ENGINE_COMPONENT_CLASS_IDS } from "@haptic/core";
 import { cn } from "@haptic/ui/lib/utils";
 import { assetColorVar } from "@haptic/ui/lib/data-types";
@@ -122,7 +140,7 @@ export type AssetVisualFamily =
   | "folder"
   | "unknown";
 
-/** The props `TypeVisualIcon` passes. Lucide icons take them as they are; Tabler and Phosphor icons go through `tablerGlyph` / `phosphorGlyph`. */
+/** The props `TypeVisualIcon` passes. Lucide icons take them as they are; Tabler and Phosphor icons go through `tablerIcon` / `phosphorIcon` (`library-icons.tsx`). */
 export type TypeVisualGlyphProps = {
   size?: number;
   color?: string;
@@ -146,53 +164,22 @@ export type TypeVisual = {
   classKind?: string;
 };
 
-/** Lucide's on-screen stroke in px: `absoluteStrokeWidth` holds it at `strokeWidth` px whatever the size. */
-function lucideStrokePx({ size = 24, strokeWidth = 2, absoluteStrokeWidth }: TypeVisualGlyphProps): number {
-  return absoluteStrokeWidth ? strokeWidth : (strokeWidth * size) / 24;
-}
-
-/** A Tabler icon (Lucide's 24-unit grid and 2-unit stroke), stroked as Lucide strokes the same props. */
-function tablerGlyph(Icon: typeof IconPhoto): TypeVisualGlyph {
-  return function TablerTypeGlyph({ size = 24, strokeWidth = 2, absoluteStrokeWidth, ...rest }: TypeVisualGlyphProps) {
-    return <Icon size={size} stroke={absoluteStrokeWidth ? (strokeWidth * 24) / size : strokeWidth} {...rest} />;
-  };
-}
-
-/** Phosphor weights by stroke width, in units of its 256-unit grid. */
-const PHOSPHOR_WEIGHTS = [
-  ["light", 12],
-  ["regular", 16],
-  ["bold", 24],
-] as const;
-
-/** A Phosphor icon in the weight whose stroke is closest to Lucide's at that size (bold in chrome, light on tiles). */
-function phosphorGlyph(Icon: typeof EqualizerIcon): TypeVisualGlyph {
-  return function PhosphorTypeGlyph({ size = 24, strokeWidth, absoluteStrokeWidth, ...rest }: TypeVisualGlyphProps) {
-    const target = lucideStrokePx({ size, strokeWidth, absoluteStrokeWidth });
-    const off = (units: number) => Math.abs((units * size) / 256 - target);
-    const [weight] = PHOSPHOR_WEIGHTS.reduce((best, entry) => (off(entry[1]) < off(best[1]) ? entry : best));
-    return <Icon size={size} weight={weight} {...rest} />;
-  };
-}
-
-const MIXER_GLYPH = tablerGlyph(IconAdjustmentsAlt);
-const PHOTO_GLYPH = tablerGlyph(IconPhoto);
-const SPHERE_GLYPH = tablerGlyph(IconSphere);
-const SPHERE_2_GLYPH = tablerGlyph(IconSphere2);
-const MODEL_GLYPH = tablerGlyph(IconCube3dSphere);
-const PACKAGE_GLYPH = tablerGlyph(IconPackage);
-const MOVIE_GLYPH = tablerGlyph(IconMovie);
-const KEYFRAMES_GLYPH = tablerGlyph(IconKeyframes);
-const PHOTO_VIDEO_GLYPH = tablerGlyph(IconPhotoVideo);
-const FILE_MUSIC_GLYPH = tablerGlyph(IconFileMusic);
-const LIST_DETAILS_GLYPH = tablerGlyph(IconListDetails);
-const TIMELINE_EVENT_GLYPH = tablerGlyph(IconTimelineEvent);
-const DATABASE_GLYPH = tablerGlyph(IconDatabase);
-const CURVE_GLYPH = tablerGlyph(IconEaseInOutControlPoints);
-const EQUALIZER_GLYPH = phosphorGlyph(EqualizerIcon);
-const PUZZLE_GLYPH = phosphorGlyph(PuzzlePieceIcon);
-const FLOPPY_GLYPH = phosphorGlyph(FloppyDiskIcon);
-const DECAL_GLYPH = phosphorGlyph(PhosphorStickerIcon);
+const MIXER_GLYPH = tablerIcon(IconAdjustmentsAlt, "TablerAdjustmentsAltIcon");
+const SPHERE_GLYPH = tablerIcon(IconSphere, "TablerSphereIcon");
+const SPHERE_2_GLYPH = tablerIcon(IconSphere2, "TablerSphere2Icon");
+const MODEL_GLYPH = tablerIcon(IconCube3dSphere, "TablerCube3dSphereIcon");
+const MOVIE_GLYPH = tablerIcon(IconMovie, "TablerMovieIcon");
+const KEYFRAMES_GLYPH = tablerIcon(IconKeyframes, "TablerKeyframesIcon");
+const PHOTO_VIDEO_GLYPH = tablerIcon(IconPhotoVideo, "TablerPhotoVideoIcon");
+const FILE_MUSIC_GLYPH = tablerIcon(IconFileMusic, "TablerFileMusicIcon");
+const LIST_DETAILS_GLYPH = tablerIcon(IconListDetails, "TablerListDetailsIcon");
+const TIMELINE_EVENT_GLYPH = tablerIcon(IconTimelineEvent, "TablerTimelineEventIcon");
+const DATABASE_GLYPH = tablerIcon(IconDatabase, "TablerDatabaseIcon");
+const CURVE_GLYPH = tablerIcon(IconEaseInOutControlPoints, "TablerEaseInOutControlPointsIcon");
+const EQUALIZER_GLYPH = phosphorIcon(EqualizerIcon, "equalizer");
+const PUZZLE_GLYPH = PhosphorPuzzlePieceIcon;
+const FLOPPY_GLYPH = phosphorIcon(FloppyDiskIcon, "floppy-disk");
+const DECAL_GLYPH = phosphorIcon(PhosphorStickerIcon, "sticker");
 
 export type TypeVisualQuery = {
   assetType?: string;
@@ -335,7 +322,7 @@ const ENGINE_PARENT: Record<string, string | null> = {
 const ICON_BY_ID: Record<string, TypeVisualGlyph> = {
   Object: OBJECT_ICON,
   MaterialObject: SPHERE_GLYPH,
-  GameInstance: FileSlidersIcon,
+  GameInstance: ServerCogIcon,
   GameSubsystem: FileStackIcon,
   SceneSubsystem: FileAxis3dIcon,
   FunctionLibrary: FileSpreadsheetIcon,
@@ -357,45 +344,45 @@ const ICON_BY_ID: Record<string, TypeVisualGlyph> = {
   SceneLayerActorSwitcher: Layers2Icon,
   SceneStreamingActor: LayersIcon,
   AnimationGraphComponent: WorkflowIcon,
-  BehaviourTreeComponent: ListTreeIcon,
+  BehaviourTreeComponent: PhosphorTreeStructureIcon,
   NavAgentComponent: CompassIcon,
   NavMeshComponent: MapPinnedIcon,
-  NavMeshBlockerComponent: BoxIcon,
-  BlockingVolumeComponent: SquareDashedIcon,
+  NavMeshBlockerComponent: TablerLocationOffIcon,
+  BlockingVolumeComponent: TablerCubeOffIcon,
   "2DAnchorComponent": AnchorIcon,
   "2DScrollBoxComponent": ArrowDownUpIcon,
   "2DVerticalBoxComponent": Rows3Icon,
   "2DHorizontalBoxComponent": Columns3Icon,
   "2DOverlayBoxComponent": Layers2Icon,
-  "2DSpacerComponent": SpaceIcon,
+  "2DSpacerComponent": PhosphorArrowsHorizontalIcon,
   "2DVirtualizedListComponent": Rows3Icon,
   "2DVirtualizedGridComponent": LayoutGridIcon,
-  "2DMaskPanelComponent": SquareDashedIcon,
-  "2DMaskComponent": SquareDashedIcon,
-  "2DSafeAreaComponent": SquareDashedIcon,
-  "2DSliderComponent": FileSlidersIcon,
-  "2DRangeSliderComponent": FileSlidersIcon,
-  "2DCheckboxComponent": MousePointerClickIcon,
+  "2DMaskPanelComponent": TablerMaskIcon,
+  "2DMaskComponent": BootstrapMaskIcon,
+  "2DSafeAreaComponent": TablerFrameIcon,
+  "2DSliderComponent": TablerArrowAutofitWidthIcon,
+  "2DRangeSliderComponent": TablerArrowAutofitWidthIcon,
+  "2DCheckboxComponent": SquareCheckIcon,
   "2DRadioButtonComponent": CircleDashedIcon,
-  "2DToggleComponent": MousePointerClickIcon,
-  "2DTextInputComponent": TypeIcon,
-  "2DNumericInputComponent": FileSlidersIcon,
-  "2DDropdownComponent": ListIcon,
+  "2DToggleComponent": ToggleRightIcon,
+  "2DTextInputComponent": TablerFormsIcon,
+  "2DNumericInputComponent": TablerFormsIcon,
+  "2DDropdownComponent": PhosphorListDashesIcon,
   "2DProgressBarComponent": ActivityIcon,
   "2DJoystickComponent": Gamepad2Icon,
-  "2DPainterComponent": PaintbrushIcon,
-  "2DButtonComponent": MousePointerClickIcon,
+  "2DPainterComponent": PaintRollerIcon,
+  "2DButtonComponent": TablerClickIcon,
   "2DFocusTargetComponent": FocusIcon,
   "2DMaterialComponent": PaintbrushIcon,
   "2DTextureComponent": ImageIcon,
   "2DTextComponent": TypeIcon,
-  "2DRichTextComponent": SparklesIcon,
+  "2DRichTextComponent": TablerTextSizeIcon,
   "2DPanelComponent": LayoutGridIcon,
   "2DPostProcessingPanelComponent": WandSparklesIcon,
   LandscapeComponent: MountainIcon,
   FoliageComponent: TreesIcon,
   MeshComponent: BoxIcon,
-  DynamicRuntimeMeshComponent: BoxIcon,
+  DynamicRuntimeMeshComponent: TablerCubeSparkIcon,
   SpriteComponent: ImagesIcon,
   TilemapComponent: Grid3x3Icon,
   CameraComponent: CameraIcon,
@@ -407,12 +394,12 @@ const ICON_BY_ID: Record<string, TypeVisualGlyph> = {
   SaveGameComponent: SaveIcon,
   LightComponent: LightbulbIcon,
   AreaRectLightComponent: RectangleHorizontalIcon,
-  FogVolumeComponent: CloudIcon,
+  FogVolumeComponent: TablerCloudIcon,
   DecalComponent: DECAL_GLYPH,
   MirrorComponent: FlipHorizontal2Icon,
   ReflectionProbeComponent: ApertureIcon,
   OutlineComponent: SquareDashedIcon,
-  DeformerComponent: BoxIcon,
+  DeformerComponent: TablerPerspectiveIcon,
   HemisphericFillLightComponent: HazeIcon,
   Light2DComponent: LightbulbIcon,
   SkyboxComponent: CloudSunIcon,
@@ -420,7 +407,7 @@ const ICON_BY_ID: Record<string, TypeVisualGlyph> = {
   SceneStreamingComponent: LayersIcon,
   AudioComponent: Volume2Icon,
   ParticleComponent: SparklesIcon,
-  GlobalWaterVolumeComponent: WavesIcon,
+  GlobalWaterVolumeComponent: TablerBeachIcon,
   WaterOceanComponent: WavesIcon,
   WaterLakeComponent: WavesIcon,
   WaterRiverComponent: WavesIcon,
@@ -434,7 +421,7 @@ const ICON_BY_ID: Record<string, TypeVisualGlyph> = {
   RagdollComponent: PersonStandingIcon,
   Scene: LayersIcon,
   Graph: FileJsonIcon,
-  Texture: PHOTO_GLYPH,
+  Texture: ImageIcon,
   RenderTarget: ProjectorIcon,
   RenderTargetTexture: ImageIcon,
   Material: SPHERE_GLYPH,
@@ -474,8 +461,8 @@ const ICON_BY_ID: Record<string, TypeVisualGlyph> = {
   Tilemap: Grid3x3Icon,
   Class: OBJECT_ICON,
   Code: FileCodeIcon,
-  CodeComponent: CodeXmlIcon,
-  Prefab: PACKAGE_GLYPH,
+  CodeComponent: TablerCodeIcon,
+  Prefab: PackageIcon,
   Enum: LIST_DETAILS_GLYPH,
   Structure: BracesIcon,
   DataDefinition: FileBoxIcon,
@@ -487,9 +474,9 @@ const ICON_BY_ID: Record<string, TypeVisualGlyph> = {
   FloatCurveObject: CURVE_GLYPH,
   VectorCurveObject: CURVE_GLYPH,
   ColorCurveObject: CURVE_GLYPH,
-  TimelineClip: FilmIcon,
+  TimelineClip: TablerMovieIcon,
   ScriptInterface: PlugIcon,
-  GlobalEvent: MegaphoneIcon,
+  GlobalEvent: RadioIcon,
   PluginSettings: PUZZLE_GLYPH,
 };
 

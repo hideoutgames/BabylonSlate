@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PuzzleIcon } from "lucide-react";
+
 import {
   CatalogCard,
   CatalogCardGrid,
@@ -14,6 +14,7 @@ import {
   resolveTypeVisual,
   useContextMenu,
   type NestedMenuItem,
+  PhosphorPuzzlePieceIcon,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { LockBadge, LockGlyph, StatusMarker } from "./source-control-markers";
@@ -209,7 +210,7 @@ export function GalleryCatalogRows() {
               visual={item.visual}
               density="compact"
               selected={selected === item.title}
-              titleAdornment={item.plugin ? <PuzzleIcon aria-label="Plugin" className="size-2.5 shrink-0 text-muted-foreground" /> : null}
+              titleAdornment={item.plugin ? <PhosphorPuzzlePieceIcon aria-label="Plugin" className="size-2.5 shrink-0 text-muted-foreground" /> : null}
               onSelect={() => setSelected(item.title)}
             />
           ))}
