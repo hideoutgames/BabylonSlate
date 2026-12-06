@@ -3,6 +3,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { RuntimeInspectorResult, RuntimeObjectIdentity } from "@haptic/bridge";
 import { identitySerializedTransform } from "@haptic/core";
+import { DocumentationContext } from "@haptic/editor-kit";
+import docsIndex from "virtual:haptic-docs-index";
+import { documentationHost } from "../lib/documentation-index";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { SimulationInspectionStore } from "../services/simulation-inspection-store";
 import { SimulationInspector } from "./simulation-inspector";
@@ -131,4 +134,35 @@ it.each([
     view.unmount();
     documents.value = { activeDocumentId: "scene", assetRegistry: null };
   }
+});
+
+it("opens a component's properties at its page's settings, and an actor's and the Local Transform at the Simulation Inspector", async () => {
+  const openPage = vi.fn();
+  const component: RuntimeObjectIdentity = { ...target, componentGuid: "lamp", componentToken: 2 };
+  const show = async (selected: RuntimeObjectIdentity, classId: string, property: { key: string; name: string }) => {
+    const store = new SimulationInspectionStore();
+    store.attach(async action => action.kind === "identities"
+      ? reply({ kind: "identities", unchanged: true, rows: [] })
+      : reply({ kind: "selection", target: selected, classId, transform: identitySerializedTransform(), transformCapability: "live",
+        properties: [{ ...property, typeId: "float", capability: "live", value: 1 }] }));
+    store.select(selected);
+    const view = render(
+      <DocumentationContext.Provider value={documentationHost(docsIndex, openPage)}>
+        <DocumentWorkspaceProvider documentId="scene"><SimulationInspector store={store} panel={{} as IDockviewPanelProps} /></DocumentWorkspaceProvider>
+      </DocumentationContext.Provider>,
+    );
+    await waitFor(() => expect(document.querySelector(`[data-property-row-id="simulation-${property.key}"]`)).toBeTruthy());
+    const opened = (rowId: string) => {
+      fireEvent.contextMenu(document.querySelector(`[data-property-row-id="${rowId}"]`)!);
+      fireEvent.click(screen.getByTestId("open-documentation"));
+      return openPage.mock.calls.at(-1)?.[0];
+    };
+    const pages = { property: opened(`simulation-${property.key}`), transform: opened("simulation-transform-position") };
+    view.unmount();
+    return pages;
+  };
+  expect(await show(component, "LightComponent", { key: "intensity", name: "Intensity" }))
+    .toEqual({ property: "/components/light#settings", transform: "/debugging/#simulation-inspector" });
+  expect(await show(target, "Actor", { key: "tickInterval", name: "Tick Interval" }))
+    .toEqual({ property: "/debugging/#simulation-inspector", transform: "/debugging/#simulation-inspector" });
 });

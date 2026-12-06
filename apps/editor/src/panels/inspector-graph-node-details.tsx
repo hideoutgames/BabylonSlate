@@ -4,6 +4,7 @@ import {
   AssetPicker,
   CLASS_PIN_PICKER_TYPES,
   ClassPicker,
+  DocumentationOwnerContext,
   MultilineTextField,
   ParameterListEditor,
   NamedListEditor,
@@ -26,6 +27,7 @@ import {
 import { Input } from "@haptic/ui/components/input";
 import { Button } from "@haptic/ui/components/button";
 import { useRegistryState } from "../context/document-context";
+import { useNodeDocumentation } from "../components/node-documentation";
 import { GraphDataLiteralDefaults } from "../components/graph-data-literal-editor";
 import { LazyTypeScriptBodyEditor } from "../components/lazy-code-editors";
 import { useTextEditorTab } from "../lib/use-text-editor-tab";
@@ -304,9 +306,12 @@ export function GraphNodeDetails({
   const flowSwitchCases = isFlowSwitch
     ? flowSwitchCaseListValues(selectedNode.type, selectedNode.data)
     : [];
+  const nodeTypes = [selectedNode.type];
+  const documentation = useNodeDocumentation("script", nodeTypes);
+  const inputsDocumentation = useNodeDocumentation("script", nodeTypes, "inputs");
 
   return (
-    <>
+    <DocumentationOwnerContext.Provider value={documentation}>
       <div className="flex flex-col gap-3 p-3">
         <div className="text-sm font-medium">{title}</div>
         <GraphNodeRowSections sections={sections} />
@@ -346,7 +351,9 @@ export function GraphNodeDetails({
         ) : null}
         {pinDefaultRows.length > 0 || pathDefaults.length > 0 ? (
           <div data-testid="inspector-pin-defaults" className="flex flex-col gap-2">
-            <PropertyGrid title="Defaults" rows={pinDefaultRows} />
+            <DocumentationOwnerContext.Provider value={inputsDocumentation}>
+              <PropertyGrid title="Defaults" rows={pinDefaultRows} />
+            </DocumentationOwnerContext.Provider>
             {pathDefaults.map(({ pin, ...options }) => <DataTreeEntryField key={pin.pinId} {...options}
               value={typeof pin.value === "string" ? pin.value : ""} label={pin.name}
               testId={`property-default:${pin.pinId}`}
@@ -573,7 +580,7 @@ export function GraphNodeDetails({
         pickAsset={nodeRows.pickAsset}
         animClipGraph={animClipGraph}
       />
-    </>
+    </DocumentationOwnerContext.Provider>
   );
 }
 
@@ -775,15 +782,20 @@ export function GraphNodesDetails({
     key: (row) => pinKeys.get(row) ?? row.id,
     batch,
   });
+  const nodeTypes = selectedNodes.map((node) => node.type);
+  const documentation = useNodeDocumentation("script", nodeTypes);
+  const inputsDocumentation = useNodeDocumentation("script", nodeTypes, "inputs");
 
   return (
-    <>
+    <DocumentationOwnerContext.Provider value={documentation}>
       <div className="flex flex-col gap-3 p-3" data-testid="inspector-multi-node">
         <div className="text-sm font-medium">{`${selectedNodes.length} Nodes`}</div>
         <GraphNodeRowSections sections={sections} />
         {pinDefaultRows.length > 0 ? (
           <div data-testid="inspector-pin-defaults" className="flex flex-col gap-2">
-            <PropertyGrid title="Defaults" rows={pinDefaultRows} />
+            <DocumentationOwnerContext.Provider value={inputsDocumentation}>
+              <PropertyGrid title="Defaults" rows={pinDefaultRows} />
+            </DocumentationOwnerContext.Provider>
           </div>
         ) : null}
       </div>
@@ -797,7 +809,7 @@ export function GraphNodesDetails({
         pickClass={(pinId, classId) => batch(() => perNode.forEach((rows) => rows.pickClass(pinId, classId)))}
         pickAsset={(pinId, guid) => batch(() => perNode.forEach((rows) => rows.pickAsset(pinId, guid)))}
       />
-    </>
+    </DocumentationOwnerContext.Provider>
   );
 }
 
