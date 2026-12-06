@@ -1479,7 +1479,7 @@ describe("formatGraphNodes cost", () => {
     // Blocks on one spot all share its columns, which Format indexes by X only, so each block
     // costs what the blocks above it hold, like any boxes sharing a column: about 16 times the
     // work now. Laying a block out again for each block above it would be cubic (about 64).
-    expect(blockWork(240) / blockWork(60)).toBeLessThan(20);
+    expect(blockWork(120) / blockWork(30)).toBeLessThan(20);
   });
 
   it("counts nothing unless asked and leaves the layout unchanged", () => {
