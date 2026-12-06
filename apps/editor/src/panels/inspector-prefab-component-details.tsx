@@ -45,7 +45,7 @@ import { componentRenderTransformPropertyRows, hasComponentRenderTransform } fro
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
   applyPrefabPropertyDefaults,
-  componentPropertyRows,
+  componentPropertySections,
   type AssetPickRequest,
   type ComponentPropertyContext,
   type ComponentPropertyUpdate,
@@ -60,6 +60,7 @@ import {
   useOpenDocumentsOfKinds,
 } from "../lib/use-open-documents-of-kinds";
 import { RagdollBoneNamesEditor } from "../components/ragdoll-bone-names-editor";
+import { ComponentSectionRows } from "../components/component-section-rows";
 import { ComponentTextField } from "../components/component-text-field";
 import { ClassCaptureActorsField } from "../components/class-capture-actors-field";
 import { ProjectRichTextAppearModesField } from "../components/rich-text-appear-modes-field";
@@ -70,7 +71,7 @@ import { particleSystemGuidsOf, useParticleSystemParameters } from "../lib/use-p
 import { useProjectCustomEasingCurves } from "../lib/use-custom-easing-curves";
 import { useComponentHeaderMenu } from "../components/component-header-menu";
 import type { CopiedComponent } from "../lib/component-clipboard";
-import { prefabComponentLabel } from "./add-component-catalog";
+import { componentTypeLabel, prefabComponentLabel } from "./add-component-catalog";
 
 const MODEL_KINDS = ["model"] as const;
 
@@ -274,6 +275,9 @@ export function PrefabComponentDetails({
       particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], onUpdate)
     : [];
   const renderTransformRows = componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, onUpdate);
+  const sections = componentPropertySections(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick });
+  sections.layout = applyPrefabPropertyDefaults(sections.layout, inherited);
+  sections.own = applyPrefabPropertyDefaults(sections.own, inherited);
   return (
     <div
       className="flex flex-col gap-3 p-3"
@@ -308,30 +312,45 @@ export function PrefabComponentDetails({
           </span>
         </div>
         {headerMenu.overlay}
-        {component.classId === "2DRichTextComponent" ? (
-          <ProjectRichTextAppearModesField
-            value={parseText2DAppearProperties(component.properties).appearModes}
-            onChange={(appearModes) => onUpdate("appearModes", appearModes)}
-            data-testid={`rich-text-appear-modes-${component.id}`}
-          />
-        ) : null}
-        <PropertyGrid
-          rows={applyPrefabPropertyDefaults(componentPropertyRows(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick }), inherited)}
-        />
+        {sections.layout.length ? <PropertyGrid title="Layout" rows={sections.layout} data-testid={`layout-grid-${component.id}`} /> : null}
+        <ComponentSectionRows title={sections.layout.length || renderTransformRows.length ? componentTypeLabel(component.classId) : undefined}
+          rows={sections.own} data-testid={`own-grid-${component.id}`} inserts={[
+            ...(component.classId === "2DDropdownComponent" ? [{ before: "placeholder", node: (
+              <NamedListEditor key="options" title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => onUpdate("options", options)} />
+            ) }] : []),
+            ...(component.classId === "2DRichTextComponent" ? [{ before: "appearStart", node: (
+              <ProjectRichTextAppearModesField
+                key="appear-modes"
+                value={parseText2DAppearProperties(component.properties).appearModes}
+                onChange={(appearModes) => onUpdate("appearModes", appearModes)}
+                data-testid={`rich-text-appear-modes-${component.id}`}
+              />
+            ) }] : []),
+            ...(component.classId === "2DPanelComponent" ? [{ after: "nineSliceMargin", node: (
+              <NineSlicePreview key="nine-slice" {...parseOverlayPanelProperties(component.properties)} />
+            ) }] : []),
+            ...(component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? [{ node: (
+              <GridPanelFillFields key="grid-fill" properties={component.properties} onChange={onUpdate} data-testid={`grid-panel-fill-${component.id}`} />
+            ) }] : []),
+            ...(component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent" ? [{ node: (
+              <div key="text" className="p-2">
+                <ComponentTextField
+                  key={component.id}
+                  field={{ kind: "prefab-component", componentId: component.id }}
+                  id={`text2d-text-${component.id}`}
+                  markup={component.classId === "2DRichTextComponent"}
+                  value={parseText2DProperties(component.properties, {
+                    rich: component.classId === "2DRichTextComponent",
+                  }).text}
+                />
+              </div>
+            ) }] : []),
+          ]} />
         {parameterRows.length ? (
           <PropertyGrid title="Parameters" rows={parameterRows} data-testid={`particle-parameters-grid-${component.id}`} />
         ) : null}
         {renderTransformRows.length ? (
           <PropertyGrid title="Render Transform" rows={renderTransformRows} data-testid={`render-transform-grid-${component.id}`} />
-        ) : null}
-        {component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? (
-          <GridPanelFillFields properties={component.properties} onChange={onUpdate} data-testid={`grid-panel-fill-${component.id}`} />
-        ) : null}
-        {component.classId === "2DDropdownComponent" ? <NamedListEditor title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => onUpdate("options", options)} /> : null}
-        {component.classId === "2DPanelComponent" ? (
-          <NineSlicePreview
-            {...parseOverlayPanelProperties(component.properties)}
-          />
         ) : null}
         {component.classId === "RagdollComponent" ? (
           <RagdollBoneNamesEditor
@@ -354,18 +373,6 @@ export function PrefabComponentDetails({
           id={`text3d-text-${component.id}`}
           disabled={component.properties.editorOnly === true}
           value={parseText3DProperties(component.properties).text}
-        />
-      ) : null}
-      {component.classId === "2DTextComponent" ||
-      component.classId === "2DRichTextComponent" ? (
-        <ComponentTextField
-          key={component.id}
-          field={{ kind: "prefab-component", componentId: component.id }}
-          id={`text2d-text-${component.id}`}
-          markup={component.classId === "2DRichTextComponent"}
-          value={parseText2DProperties(component.properties, {
-            rich: component.classId === "2DRichTextComponent",
-          }).text}
         />
       ) : null}
       <PrefabAssetPicker
@@ -430,9 +437,12 @@ export function PrefabComponentsDetails({
         (transform) => onUpdateTransform(component.id, transform),
         { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: shared.inheritedComponents?.get(component.id)?.transform },
       ), component, shared.components, componentLaidOut(laidOut, component.id)));
-  const rows = merge((component, update) => applyPrefabPropertyDefaults(
-    componentPropertyRows(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick }),
+  const sectionRows = (section: "layout" | "own") => merge((component, update) => applyPrefabPropertyDefaults(
+    componentPropertySections(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick })[section],
     shared.inheritedComponents?.get(component.id)));
+  const layoutRows = sectionRows("layout");
+  const rows = sectionRows("own");
+  const sameClass = selected.every((component) => component.classId === selected[0]!.classId);
   const renderTransformRows = selected.every((component) => hasComponentRenderTransform(component.classId))
     ? merge((component, update) => componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, update))
     : [];
@@ -449,7 +459,11 @@ export function PrefabComponentsDetails({
         <div className="flex items-center gap-2 border-b border-border/60 bg-panel-header px-2 py-1">
           <span className="truncate text-sm font-medium">{`${selected.length} Components`}</span>
         </div>
-        {rows.length > 0 ? <PropertyGrid rows={rows} data-testid="inspector-prefab-multi-properties" /> : null}
+        {layoutRows.length > 0 ? <PropertyGrid title="Layout" rows={layoutRows} data-testid="inspector-prefab-multi-layout" /> : null}
+        {rows.length > 0 ? (
+          <PropertyGrid title={sameClass && (layoutRows.length > 0 || renderTransformRows.length > 0) ? componentTypeLabel(selected[0]!.classId) : undefined}
+            rows={rows} data-testid="inspector-prefab-multi-properties" />
+        ) : null}
         {parameterRows.length > 0 ? (
           <PropertyGrid title="Parameters" rows={parameterRows} data-testid="particle-parameters-grid-multi" />
         ) : null}

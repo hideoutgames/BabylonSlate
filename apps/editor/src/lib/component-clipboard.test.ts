@@ -42,6 +42,18 @@ describe("pasteComponentData", () => {
     expect(pasteComponentData(target, { classId: "2DTextComponent", properties: { text: "New" } })).toBe(target);
   });
 
+  it("keeps what the Layout section shows on the target and pastes the own section, a layout box's Clipping included", () => {
+    const limits = { minWidth: 2 };
+    const container = { paddingLeft: 1, clipping: "clip" };
+    const panel = { id: "p", classId: "2DPanelComponent", properties: { source: "texture", layoutSlot: { size: "fill" }, layoutSize: limits, layoutContainer: container } };
+    expect(pasteComponentData(panel, { classId: "2DPanelComponent", properties: {
+      source: "material", layoutSlot: { size: "auto" }, layoutSize: { maxWidth: 9 }, layoutContainer: { sizeToContent: true },
+    } }).properties).toEqual({ source: "material", layoutSlot: { size: "fill" }, layoutSize: limits, layoutContainer: container });
+    const box = { id: "b", classId: "2DVerticalBoxComponent", properties: { gap: 1, layoutSize: limits, layoutContainer: { clipping: "clip" } } };
+    expect(pasteComponentData(box, { classId: "2DVerticalBoxComponent", properties: { gap: 4, layoutSize: { maxWidth: 9 }, layoutContainer: { clipping: "overflow" } } }).properties)
+      .toEqual({ gap: 4, layoutSize: limits, layoutContainer: { clipping: "overflow" } });
+  });
+
   it.each([
     ["Cable", "CableComponent", { targetActorId: "hook", targetComponentId: "hook-mesh", length: 2 }, { targetActorId: "other", targetComponentId: null, length: 5 }, { targetActorId: "hook", targetComponentId: "hook-mesh", length: 5 }],
     ["Physics Constraint", "PhysicsConstraintComponent", { targetActorId: "door", kind: "hinge" }, { targetActorId: "wall", kind: "fixed" }, { targetActorId: "door", kind: "fixed" }],

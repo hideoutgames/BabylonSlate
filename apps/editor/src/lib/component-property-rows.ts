@@ -3,7 +3,7 @@ import { saveGamePropertyRows } from "./save-game-property-rows";
 import { isClassAssetType, isUIControl2DClass } from "@haptic/core";
 import { uiControlPropertyRows } from "./ui-control-property-rows";
 import { waterKindForClass } from "@haptic/core";
-import { isOverlayLayoutClass } from "@haptic/core";
+import { isOverlayLayoutClass, overlaySlotParentClassUsesPadding } from "@haptic/core";
 import { overlayLayoutPropertyRows } from "./overlay-layout-property-rows";
 import type { MarginValue, PropertyRow } from "@haptic/editor-kit";
 import {
@@ -180,23 +180,51 @@ function builderFor(classId: string): ComponentRowBuilder {
   return BUILDERS.get(classId) ?? genericComponentRows;
 }
 
-/** Typed Details rows for a serialized component (asset picks, physics flatten). */
+/**
+ * A component's Details rows in the Inspector's two sections. **Layout** is how its parent places it: its slot rows
+ * (only those its parent's schema has), its Size Limits, and on a slot parent that is not a layout box its Container
+ * rows (Padding, Size To Content, Clipping). The **own** section is the class's rows in their order; a layout box's own
+ * rows end with its Clipping, as its box-size rows are its own.
+ */
+export interface ComponentPropertySections {
+  layout: PropertyRow[];
+  own: PropertyRow[];
+}
+
+/** Typed Details rows for a serialized component, by Inspector section (`ComponentPropertySections`). */
+export function componentPropertySections(
+  actorId: string,
+  component: SerializedComponent,
+  update: ComponentPropertyUpdate,
+  context: ComponentPropertyContext,
+): ComponentPropertySections {
+  const siblings = context.actorComponents?.(actorId) ?? [component];
+  const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
+  const container = componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component));
+  const boxContainer = !overlaySlotParentClassUsesPadding(component.classId);
+  return {
+    layout: [
+      ...componentSlotPropertyRows(actorId, component, family, update),
+      ...componentSizeLimitPropertyRows(actorId, component, family, update),
+      ...(boxContainer ? [] : container),
+    ],
+    own: [
+      // An axis a slot sizes shows its laid-out size, disabled (a Fill text's wraps, a Fill control's Width and Height).
+      ...withComponentLayoutAxes(builderFor(component.classId)(actorId, component, update, context), actorId, component, context.componentLayoutAxes?.(actorId, component)),
+      ...(boxContainer ? container : []),
+    ],
+  };
+}
+
+/** Typed Details rows for a serialized component: its Layout rows, then its own (`componentPropertySections`). */
 export function componentPropertyRows(
   actorId: string,
   component: SerializedComponent,
   update: ComponentPropertyUpdate,
   context: ComponentPropertyContext,
 ): PropertyRow[] {
-  // A component placed by its parent component shows its Slot rows first; a slot parent without a box its Container rows.
-  const siblings = context.actorComponents?.(actorId) ?? [component];
-  const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
-  return [
-    ...componentSlotPropertyRows(actorId, component, family, update),
-    // An axis a slot sizes shows its laid-out size, disabled (a Fill text's wraps, a Fill control's Width and Height).
-    ...withComponentLayoutAxes(builderFor(component.classId)(actorId, component, update, context), actorId, component, context.componentLayoutAxes?.(actorId, component)),
-    ...componentSizeLimitPropertyRows(actorId, component, family, update),
-    ...componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component)),
-  ];
+  const { layout, own } = componentPropertySections(actorId, component, update, context);
+  return [...layout, ...own];
 }
 
 /** Engine GameInstance plus project Class assets in that lineage. */
@@ -267,7 +295,7 @@ export function subclassClassEntries(
 
 /** The four properties (Left, Top, Right, Bottom) a component Margin row edits, by its row id's last part. */
 const MARGIN_ROW_PROPERTY_KEYS: Record<string, readonly string[]> = {
-  margin: ["marginLeft", "marginTop", "marginRight", "marginBottom"],
+  nineSliceMargin: ["marginLeft", "marginTop", "marginRight", "marginBottom"],
   padding: ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"],
   inset: ["insetLeft", "insetTop", "insetRight", "insetBottom"],
 };

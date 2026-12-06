@@ -6,6 +6,7 @@ import { componentMaterialDomain } from "./material-asset-filters";
 import {
   applyPrefabPropertyDefaults,
   componentPropertyRows,
+  componentPropertySections,
   gameInstanceClassEntries,
   subclassClassEntries,
   type ComponentPropertyContext,
@@ -71,8 +72,9 @@ function rowsFor(
 it("authors a Post Processing Panel with Enabled and a post-process Material picker, and no raw rows", () => {
   const { rows, update, onPickAsset } = rowsFor({ id: "panel", classId: "2DPostProcessingPanelComponent",
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
-  // A Post Processing Panel draws a rectangle, so its children get its Container rows; it is scale-sized, so it may size to them.
-  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Opacity", "Padding", "Size To Content", "Clipping"]);
+  // A Post Processing Panel draws a rectangle, so its children get its Container rows (its Layout section, first); it is
+  // scale-sized, so it may size to them.
+  expect(rows.map((row) => row.label)).toEqual(["Padding", "Size To Content", "Clipping", "Enabled", "Material", "Opacity"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
   if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");
@@ -1450,10 +1452,10 @@ describe("applyPrefabPropertyDefaults", () => {
     });
   });
 
-  it("edits 2D Panel nine-slice borders as one clamped Margin row whose Reset targets the prefab's four sides", () => {
+  it("edits 2D Panel nine-slice borders as one clamped Nine-Slice Margin row whose Reset targets the prefab's four sides", () => {
     const { rows, update } = rowsFor({ id: "panel", classId: "2DPanelComponent", properties: { marginLeft: 0.1, marginRight: 0.3 } });
-    const margin = rows.find((row) => row.id === "actor-1-panel-margin");
-    expect(rows.filter((row) => row.label.startsWith("Margin")).map((row) => row.label)).toEqual(["Margin"]);
+    const margin = rows.find((row) => row.id === "actor-1-panel-nineSliceMargin");
+    expect(rows.filter((row) => row.label.includes("Margin")).map((row) => row.label)).toEqual(["Nine-Slice Margin"]);
     expect(margin).toMatchObject({ kind: "margin", value: [0.1, 0, 0.3, 0], min: 0, max: 1, defaultValue: [0, 0, 0, 0] });
     if (margin?.kind !== "margin") throw new Error("Missing Margin row");
     margin.onChange([0.1, 0.2, 0.3, 0]);
@@ -1847,7 +1849,7 @@ describe("2D visual Tint and Opacity rows", () => {
   const cases: Array<[string, Record<string, unknown>, string[], string]> = [
     ["2DTextureComponent", {}, ["Tint", "Opacity"], "Texture"],
     ["2DMaterialComponent", {}, ["Tint", "Opacity"], "Material"],
-    ["2DPanelComponent", {}, ["Tint", "Opacity"], "Margin"],
+    ["2DPanelComponent", {}, ["Tint", "Opacity"], "Nine-Slice Margin"],
     ["2DTextComponent", {}, ["Opacity"], "Underline"],
     ["2DRichTextComponent", {}, ["Opacity"], "Underline"],
     ["2DPainterComponent", {}, ["Opacity"], "Fill Rule"],
@@ -1898,5 +1900,48 @@ describe("2D visual Tint and Opacity rows", () => {
   it.each(["2DSpacerComponent", "2DMaskComponent", "2DFocusTargetComponent", "2DAnchorComponent"])("gives %s, which holds no visuals, no Opacity", (classId) => {
     const { rows } = rowsFor({ id: "c", classId, properties: defaultPropertiesFor(classId) });
     expect(rows.filter((row) => /^(Tint|Opacity)$/i.test(row.label))).toEqual([]);
+  });
+});
+
+describe("componentPropertySections", () => {
+  const sections = (component: SerializedComponent, siblings: SerializedComponent[]) => {
+    const context: ComponentPropertyContext = {
+      sortingLayers: ["Default"], collisionLayers: ["Default"], physicsWorld: "2d", assetLabel: () => undefined,
+      onPickAsset: () => {}, actorComponents: () => siblings,
+    };
+    const result = componentPropertySections("a", component, vi.fn(), context);
+    return { layout: result.layout.map((row) => row.label), own: result.own.map((row) => row.label), rows: componentPropertyRows("a", component, vi.fn(), context) };
+  };
+  const component = (id: string, classId: string, parentId?: string): SerializedComponent =>
+    ({ id, classId, parentId: parentId ?? null, properties: defaultPropertiesFor(classId) });
+
+  it("puts a slotted Rich Text's slot rows and Size Limits in Layout, and keeps Wrap and its appear rows its own", () => {
+    const box = component("box", "2DVerticalBoxComponent");
+    const text = component("text", "2DRichTextComponent", "box");
+    const { layout, own, rows } = sections(text, [box, text]);
+    expect(layout).toEqual(["Size", "Fill Weight", "Horizontal Alignment", "Vertical Alignment", "Margin", "Min Width", "Max Width", "Min Height", "Max Height"]);
+    expect(own).toEqual(expect.arrayContaining(["Wrap Width", "Wrap Height", "Appear Start", "Opacity"]));
+    expect(own).not.toEqual(expect.arrayContaining(["Margin"]));
+    // The flat rows are the Layout section, then the own section.
+    expect(rows.map((row) => row.label)).toEqual([...layout, ...own]);
+  });
+
+  it("puts a slotted Panel's Container rows in Layout, after its slot rows and Size Limits", () => {
+    const grid = component("grid", "2DGridPanelComponent");
+    const panel = component("panel", "2DPanelComponent", "grid");
+    const { layout, own } = sections(panel, [grid, panel]);
+    expect(layout).toEqual(["Row", "Column", "Row Span", "Column Span", "Horizontal Alignment", "Vertical Alignment", "Margin",
+      "Min Width", "Max Width", "Min Height", "Max Height", "Padding", "Size To Content", "Clipping"]);
+    expect(own[0]).toBe("Source");
+    expect(own).toContain("Nine-Slice Margin");
+    expect(own).not.toContain("Clipping");
+  });
+
+  it("leaves a free element no Layout section but a slot parent's Container rows, and keeps a layout box's Clipping its own", () => {
+    expect(sections(component("panel", "2DPanelComponent"), []).layout).toEqual(["Padding", "Size To Content", "Clipping"]);
+    expect(sections(component("label", "2DTextComponent"), []).layout).toEqual([]);
+    const box = sections(component("box", "2DHorizontalBoxComponent"), []);
+    expect(box.layout).toEqual([]);
+    expect(box.own.slice(-2)).toEqual(["Opacity", "Clipping"]);
   });
 });

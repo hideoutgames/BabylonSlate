@@ -28,7 +28,7 @@ A button draws nothing itself. It uses the actor's visual as its tap area: a [2D
 - The Hit Test value is also a variable, so a graph can change it. An actor with several buttons gets one set of events per button.
 - Navigation keys and inputs are set in **Project Settings > Focus Navigation**.
 - A label added as a child actor keeps its own size however the button is resized; its alignment and margins place it. With **Size To Content** on a button's panel, the button grows and shrinks with its label ([Elements inside elements](../scenes/scene-layers.md#size-size-limits-and-size-to-content)). An actor with only a button under a parent that draws something just makes that parent clickable and is not placed.
-- **Clipping** in its Container rows decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
+- **Clipping** in the **Layout** section of its card decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

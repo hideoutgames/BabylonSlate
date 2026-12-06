@@ -27,6 +27,8 @@ Rich Text has every setting of [2D Text](2d-text.md), plus the settings that rev
 
 The transition, timing and sound settings are greyed out when they do not apply, such as with Appear Modes Off. They keep their values.
 
+Inside a container, the settings that place the text, such as its alignment and margin in the container, come first on its card, in the **Layout** section ([Editing placed elements](../scenes/scene-layers.md#editing-placed-elements)).
+
 ## Size To Revealed
 
 - A letter counts as soon as it starts appearing, so a letter that is still fading in already has its place. Spaces count only once a letter after them appears, so the visible words stay centred.

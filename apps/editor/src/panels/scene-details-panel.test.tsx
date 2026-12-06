@@ -1740,6 +1740,45 @@ describe("SceneDetailsPanel authoring", () => {
     });
   });
 
+  it("shows a 2D component card's Layout section, then its own rows under its type label with each extra in place", () => {
+    harness.documentKind = "scene-layer";
+    harness.documentId = "scene-layer:assets/Hud.scenelayer.hasset";
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("hud", "Menu", { classId: "SceneLayerActor", components: [
+      { id: "box", classId: "2DVerticalBoxComponent", properties: {}, parentId: null },
+      { id: "text", classId: "2DRichTextComponent", properties: { text: "Hi" }, parentId: "box" },
+      { id: "panel", classId: "2DPanelComponent", properties: { source: "texture" }, parentId: "box" },
+    ] })];
+    harness.scene = sceneLayerToEditorScene(layer);
+    harness.selectedActorIds = ["hud"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    const headings = (id: string) => [...screen.getByTestId(`component-card-${id}`).querySelectorAll("h3")].map((heading) => heading.textContent);
+    expect(headings("text")).toEqual(["Layout", "2D Rich Text", "Render Transform"]);
+    expect(headings("panel")).toEqual(["Layout", "2D Panel", "Render Transform"]);
+    // A layout box has no slot parent: no Layout section, its Clipping among its own rows.
+    expect(headings("box")).toEqual(["2D Vertical Box", "Render Transform"]);
+    expect(screen.getByTestId("own-grid-box").textContent).toContain("Clipping");
+    const layout = screen.getByTestId("layout-grid-text");
+    expect(layout.textContent).toContain("Horizontal Alignment");
+    expect(layout.textContent).toContain("Max Height");
+    expect(layout.textContent).not.toContain("Wrap Width");
+    const panelLayout = screen.getByTestId("layout-grid-panel").textContent;
+    expect(panelLayout).toContain("Padding");
+    expect(panelLayout).toContain("Clipping");
+    // The extras sit beside their rows: Appear Modes right above Appear Start, the nine-slice preview after its margin.
+    const follows = (first: Element, second: Element) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const order = [...screen.getByTestId("component-card-text").querySelectorAll("[data-testid^='property-hud-text-'], [data-testid='rich-text-appear-modes-text']")]
+      .map((element) => element.getAttribute("data-testid"));
+    expect(order[order.indexOf("rich-text-appear-modes-text") + 1]).toMatch(/^property-hud-text-appearStart/);
+    expect(follows(screen.getByTestId("property-hud-panel-nineSliceMargin"), screen.getByTestId("panel-nine-slice-preview"))).toBe(true);
+    expect(follows(screen.getByTestId("panel-nine-slice-preview"), screen.getByTestId("property-hud-panel-tint"))).toBe(true);
+    // Filter Properties searches both sections: a slot's Margin and the Panel's Nine-Slice Margin.
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "Margin" } });
+    expect(screen.getByTestId("property-hud-panel-slot-margin")).toBeTruthy();
+    expect(screen.getByTestId("property-hud-panel-nineSliceMargin")).toBeTruthy();
+    expect(screen.queryByTestId("property-hud-panel-source")).toBeNull();
+  });
+
   it("hosts a 9-slice still-frame overlay for 2D Panel", () => {
     scene().actors = [
       createActor("hud", "Panel", {
@@ -1766,7 +1805,7 @@ describe("SceneDetailsPanel authoring", () => {
     harness.selectedActorIds = ["hud"];
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(screen.getByTestId("panel-nine-slice-preview")).toBeTruthy();
-    expect(screen.getByTestId("property-hud-panel-margin")).toBeTruthy();
+    expect(screen.getByTestId("property-hud-panel-nineSliceMargin")).toBeTruthy();
     expect(screen.queryByTestId("panel-nine-slice-overlay")).toBeNull();
   });
 
@@ -1909,7 +1948,7 @@ it("skips rebuilding component property rows on actor transform drags and unrela
     documentRevisions: { scene: 1 },
   };
 
-  const spy = vi.spyOn(componentPropertyRowsModule, "componentPropertyRows");
+  const spy = vi.spyOn(componentPropertyRowsModule, "componentPropertySections");
   try {
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     const initialCalls = spy.mock.calls.length;
