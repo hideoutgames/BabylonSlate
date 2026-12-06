@@ -115,6 +115,18 @@ describe("experimental GLSL to ordinary Material nodes", () => {
     expect(lowered.plan.operations.some((operation) => operation.nodeType.startsWith("param."))).toBe(false);
   });
 
+  it("converts trunc to a Truncate node per component", () => {
+    const document = converted(`#version 300 es
+      precision mediump float;
+      out vec4 color;
+      void main() { color = vec4(trunc(vec3(2.7, -2.7, -0.5)), 1.0); }
+    `);
+    const truncate = document.nodes.filter((node) => node.type === "math.truncate");
+    expect(truncate).toHaveLength(1);
+    const lowered = lowerMaterialDocument(document);
+    expect(lowered.ok && lowered.plan.operations.find((operation) => operation.nodeType === "math.truncate")?.resolvedType).toBe("vec3");
+  });
+
   it("accepts constant constructors, separated unary signs and names overlapping JavaScript object properties", () => {
     const document = converted(`
       const vec3 color = vec3(1, 0, 1);
