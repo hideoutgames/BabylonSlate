@@ -39,7 +39,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const sessionResult = (): PlaySessionResult => ({
   diagnostics: [], droppedDiagnostics: 0, textureCountBefore: 0,
   released: Promise.resolve({ textureCountAfter: 0, textureLeak: false, quarantined: false }),
-  runtimeMode: "worker", lastTrace: null,
+  runtimeMode: "worker", viewReleased: Promise.resolve(true), lastTrace: Promise.resolve(null),
 });
 
 /** A loaded Play or Simulation overlay whose session records its input mode changes and its stop. */
@@ -149,7 +149,7 @@ it("keeps Simulation input through viewport presses, the debug toolbar and the c
   const result: PlaySessionResult = {
     diagnostics: [], droppedDiagnostics: 0, textureCountBefore: 0,
     released: Promise.resolve({ textureCountAfter: 0, textureLeak: false, quarantined: false }),
-    runtimeMode: "worker", lastTrace: null,
+    runtimeMode: "worker", viewReleased: Promise.resolve(true), lastTrace: Promise.resolve(null),
   };
   const setInputMode = vi.fn<PlaySession["setInputMode"]>().mockResolvedValue(undefined);
   vi.mocked(startPlaySession).mockReturnValue({
@@ -224,7 +224,7 @@ it("takes a Simulation's pause on an error as the user's pause and opens the err
   const result: PlaySessionResult = {
     diagnostics: [], droppedDiagnostics: 0, textureCountBefore: 0,
     released: Promise.resolve({ textureCountAfter: 0, textureLeak: false, quarantined: false }),
-    runtimeMode: "worker", lastTrace: null,
+    runtimeMode: "worker", viewReleased: Promise.resolve(true), lastTrace: Promise.resolve(null),
   };
   const setPauseReason = vi.fn<PlaySession["setPauseReason"]>().mockResolvedValue({
     sessionGeneration: 0, requestId: 1, success: true, paused: true, pauseReasons: ["user"],
@@ -256,7 +256,7 @@ it("starts a Simulation with the enabled breakpoints and sends it each change", 
   const result: PlaySessionResult = {
     diagnostics: [], droppedDiagnostics: 0, textureCountBefore: 0,
     released: Promise.resolve({ textureCountAfter: 0, textureLeak: false, quarantined: false }),
-    runtimeMode: "worker", lastTrace: null,
+    runtimeMode: "worker", viewReleased: Promise.resolve(true), lastTrace: Promise.resolve(null),
   };
   const setBreakpoints = vi.fn<PlaySession["setBreakpoints"]>();
   vi.mocked(startPlaySession).mockReturnValue({

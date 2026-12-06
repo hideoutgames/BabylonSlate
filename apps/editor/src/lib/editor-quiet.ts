@@ -1,6 +1,6 @@
 /**
- * Whether the editor is quiet: a game view (Play or Preview Build) covers it, so editor work that
- * only serves what the editor shows waits until it is back. The editor stays loaded, with its tabs
+ * Whether the editor is quiet: a game view (Play or Preview Build) prepares or covers it, so editor work that
+ * only serves what the editor shows waits until it is back, and the game's start does not compete with it. The editor stays loaded, with its tabs
  * and selection as they were. A Simulation runs inside the editor and never quiets it.
  *
  * One flag for every background service, readable without React: autosave, thumbnail captures,
