@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createActor, identitySerializedTransform, type SerializedActor } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import {
-  overlaySizeCandidate, overlaySizeDrivable, overlaySizeEdit, overlaySizePixels, overlaySizeRow, overlaySizeText, withOverlaySizeEdit,
+  overlayComponentSizeCandidate, overlaySizeCandidate, overlaySizeDrivable, overlaySizeEdit, overlaySizePixels, overlaySizeRow, overlaySizeText, withOverlaySizeEdit,
   type OverlaySizeEdit, type OverlaySizeItem,
 } from "./overlay-size-rows";
 
@@ -45,7 +45,9 @@ describe("Size and Scale", () => {
     const text = item([2, 2], { natural: [0.5, 0.25], inherited: [1.5, 1.5], text: { unwrapped: [0.5, 0.25] } });
     expect(overlaySizePixels(text, 100)).toEqual([150, 75]);
     // 300 px drawn is 100 px of the text's own units.
-    expect(overlaySizeEdit(text, [300, 75], 100)).toEqual({ wrap: { wrapWidth: 100 } });
+    expect(overlaySizeEdit(text, [300, 75], 100)).toEqual({ wrap: { wrapWidth: expect.closeTo(100, 6) } });
+    // At 50 Pixels Per Unit the wrap is still the text's drawn pixels over its scale: 300 px at scale 2 x 1.5 is 100 px.
+    expect(overlaySizeEdit(text, [300, 37.5], 50)).toEqual({ wrap: { wrapWidth: expect.closeTo(100, 6) } });
     // A zero-scaled text draws nothing, so its wrap cannot be derived: it keeps Scale.
     expect(overlaySizeDrivable({ ...text, scale: [0, 2, 1] })).toBe(false);
     expect(overlaySizeDrivable(item([0, 1]))).toBe(true);
@@ -98,13 +100,29 @@ describe("Size row", () => {
 
 describe("Size candidates", () => {
   const actor = (components: SerializedActor["components"]) => createActor("a", "A", { classId: "SceneLayerActor", components });
-  it("shows Size for measured 2D content, and Scale for none, a Sprite or 3D geometry", () => {
+  it("shows Size for bounded 2D visuals, and Scale for none, an unbounded visual or 3D geometry", () => {
     expect(overlaySizeCandidate(actor([{ id: "p", classId: "2DPanelComponent", properties: {} }]))).toBe(true);
     expect(overlaySizeCandidate(actor([{ id: "b", classId: "2DVerticalBoxComponent", properties: {} }]))).toBe(true);
     expect(overlaySizeCandidate(actor([]))).toBe(false);
     expect(overlaySizeCandidate(actor([{ id: "a", classId: "2DAnchorComponent", properties: {} }]))).toBe(false);
-    expect(overlaySizeCandidate(actor([{ id: "p", classId: "2DPanelComponent", properties: {} }, { id: "s", classId: "SpriteComponent", properties: {} }]))).toBe(false);
+    // A Sprite draws its asset's quad: bounded, alone or beside a panel.
+    expect(overlaySizeCandidate(actor([{ id: "s", classId: "SpriteComponent", properties: {} }]))).toBe(true);
+    expect(overlaySizeCandidate(actor([{ id: "p", classId: "2DPanelComponent", properties: {} }, { id: "s", classId: "SpriteComponent", properties: {} }]))).toBe(true);
+    // A Tilemap is its painted tiles and a Particle its moving particles: no fixed size for Size to set.
+    expect(overlaySizeCandidate(actor([{ id: "t", classId: "TilemapComponent", properties: {} }]))).toBe(false);
+    expect(overlaySizeCandidate(actor([{ id: "p", classId: "2DPanelComponent", properties: {} }, { id: "f", classId: "ParticleComponent", properties: {} }]))).toBe(false);
+    // UI controls, Painters and Joysticks measure their own Width and Height.
+    for (const classId of ["2DProgressBarComponent", "2DSliderComponent", "2DPainterComponent", "2DJoystickComponent", "2DTextureComponent"]) {
+      expect(overlaySizeCandidate(actor([{ id: "c", classId, properties: {} }]))).toBe(true);
+    }
     expect(overlaySizeCandidate(actor([{ id: "p", classId: "2DPanelComponent", properties: {} }, { id: "m", classId: "MeshComponent", properties: {} }]))).toBe(false);
+  });
+
+  it("shows Size for a Prefab's Sprite only in a SceneLayerActor Class", () => {
+    const sprite = { id: "s", classId: "SpriteComponent", properties: {} };
+    expect(overlayComponentSizeCandidate(sprite, true)).toBe(true);
+    expect(overlayComponentSizeCandidate(sprite)).toBe(false);
+    expect(overlayComponentSizeCandidate({ id: "p", classId: "2DPanelComponent", properties: {} })).toBe(true);
   });
 
   it("resizes a lone 2D Text by its wrap, and writes that wrap to it", () => {

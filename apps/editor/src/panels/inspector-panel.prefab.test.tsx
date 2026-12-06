@@ -76,6 +76,7 @@ vi.mock("../context/document-context", async () => {
           // A 4 x 2 panel whose child panel fills its width.
           { id: "prefab-frame", classId: "2DPanelComponent", properties: {}, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } },
           { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", marginLeft: 0.5 } } },
+          { id: "prefab-sprite", classId: "SpriteComponent", properties: { assetGuid: "hero-sprite" }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1.5, 1, 1] } },
         ],
       },
       layout: null,
@@ -249,6 +250,26 @@ describe("Inspector prefab component details", () => {
     const height = screen.getByTestId("property-prefab-fill-size-h") as HTMLInputElement;
     expect(height.disabled).toBe(false);
     expect(height.value).toBe("100 px");
+  });
+
+  it("shows a SceneLayerActor Class's Sprite its Size in pixels, and a world Actor's Sprite its Scale", () => {
+    sceneEditing.viewportMode = "2d";
+    // The Sprite's 128 x 64 px Texture at its 64 Pixels Per Unit: 2 x 1 units, drawn at its 1.5 x 1 scale.
+    sceneEditing.overlayLayoutOptions = { pixelsPerUnit: 100, spriteSize: (guid) => guid === "hero-sprite" ? { width: 2, height: 1 } : { width: 1, height: 1 } };
+    classState.parentClass = "SceneLayerActor";
+    const view = renderInspector({ selectedComponentId: "prefab-sprite" });
+    const width = () => screen.getByTestId("property-prefab-sprite-size-w") as HTMLInputElement;
+    expect(width().value).toBe("300 px");
+    expect((screen.getByTestId("property-prefab-sprite-size-h") as HTMLInputElement).value).toBe("100 px");
+    expect(screen.queryByTestId("property-prefab-sprite-scale-x")).toBeNull();
+    fireEvent.change(width(), { target: { value: "400" } });
+    const sprite = applyGraphChange.mock.calls.at(-1)![1].components?.find((component) => component.id === "prefab-sprite");
+    expect(sprite?.transform?.scale).toEqual([2, 1, 1]);
+    view.unmount();
+    classState.parentClass = "Actor";
+    renderInspector({ selectedComponentId: "prefab-sprite" });
+    expect(screen.getByTestId("property-prefab-sprite-scale-x")).toBeTruthy();
+    expect(screen.queryByTestId("property-prefab-sprite-size-w")).toBeNull();
   });
 
   it("keeps class member details when Prefab Root is selected", () => {

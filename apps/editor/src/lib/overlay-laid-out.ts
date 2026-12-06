@@ -72,9 +72,10 @@ export function useOverlayLaidOut(actors: readonly SerializedActor[] | null | un
  * them, which carry the components' layout blocks), as the Prefab preview lays them out, its nested preview content
  * included; null without 2D components or until the preview has registered its fonts.
  */
-export function usePrefabOverlayLaidOut(components: readonly SerializedComponent[], target: { documentId: string; classId: string }): OverlayLaidOut | null {
+export function usePrefabOverlayLaidOut(components: readonly SerializedComponent[], target: { documentId: string; classId: string; layer?: boolean }): OverlayLaidOut | null {
   const options = useOptionalSceneEditing()?.overlayLayoutOptions ?? null;
-  const overlay = components.some((component) => OVERLAY_CLASS_IDS.has(component.classId));
+  // A SceneLayerActor Class lays out whatever it holds (a Sprite alone included); another Class only its 2D elements.
+  const overlay = target.layer === true || components.some((component) => OVERLAY_CLASS_IDS.has(component.classId));
   const standIns = useMemo(() => overlay ? previewSceneFor([...components]).actors : null, [components, overlay]);
   const preview = usePrefabNestedPreview(standIns, components, { ...target, layoutOptions: options });
   return useMemo(() => options && preview ? overlayLaidOut(preview.actors, options) : null, [preview, options]);

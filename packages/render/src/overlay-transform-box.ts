@@ -17,6 +17,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { UtilityLayerRenderer } from "@babylonjs/core/Rendering/utilityLayerRenderer";
+import { text2DWrapForDrawnSize, text2DWrapPixels, text2DWrapUnits } from "@haptic/core";
 import { SELECTION_COLOR } from "./selection-style";
 import type { RenderScheduler } from "./render-scheduler";
 import { overlayMinTargetWorldSize } from "./overlay-touch-target";
@@ -442,24 +443,30 @@ function sameLayoutInputs(a: LayoutInputs, b: LayoutInputs): boolean {
   return true;
 }
 
+/**
+ * The wrap a box resize from `startScale` to `nextScale` gives a text whose wrap is `wrapWidthPx` x `wrapHeightPx`:
+ * the box it now draws, at the start scale it keeps (`text2DWrapForDrawnSize`, as the Inspector's Size writes).
+ */
 export function overlayTextWrapFromResize(
   startScale: readonly [number, number, number],
   nextScale: readonly [number, number, number],
   wrapWidthPx: number,
   wrapHeightPx: number,
+  pixelsPerUnit: number,
 ): { wrapWidth: number; wrapHeight: number } {
-  const rx = startScale[0] !== 0 ? nextScale[0] / startScale[0] : 1;
-  const ry = startScale[1] !== 0 ? nextScale[1] / startScale[1] : 1;
-  return {
-    wrapWidth: Math.max(1, wrapWidthPx * Math.abs(rx)),
-    wrapHeight: Math.max(1, wrapHeightPx * Math.abs(ry)),
+  const axis = (wrapPx: number, index: 0 | 1) => {
+    if (startScale[index] === 0) return Math.max(1, wrapPx);
+    const drawn = text2DWrapUnits(wrapPx, pixelsPerUnit) * Math.abs(nextScale[index]);
+    return text2DWrapForDrawnSize(drawn, startScale[index], pixelsPerUnit);
   };
+  return { wrapWidth: axis(wrapWidthPx, 0), wrapHeight: axis(wrapHeightPx, 1) };
 }
 
 type Text2DOverlayMeta = {
   text2d?: boolean;
   text2dWrapWidth?: number;
   text2dWrapHeight?: number;
+  text2dPixelsPerUnit?: number;
   text2dPendingWrap?: { wrapWidth: number; wrapHeight: number };
   text2dDragStartScale?: [number, number, number];
 };
@@ -493,14 +500,17 @@ export function writeOverlayBoxTransform(
   );
   const meta = (mesh.metadata ?? {}) as Text2DOverlayMeta;
   if (isText2DOverlayMesh(mesh) && start) {
+    // The layer's Pixels Per Unit the text was built with; its wrap plane is its wrap in layer units.
+    const ppu = meta.text2dPixelsPerUnit ?? 100;
+    const extent = mesh.getBoundingInfo().boundingBox.extendSize;
     const wrapWidthPx =
       typeof meta.text2dWrapWidth === "number" && meta.text2dWrapWidth > 0
         ? meta.text2dWrapWidth
-        : Math.max(1, mesh.getBoundingInfo().boundingBox.extendSize.x * 2 * 100);
+        : Math.max(1, text2DWrapPixels(extent.x * 2, ppu));
     const wrapHeightPx =
       typeof meta.text2dWrapHeight === "number" && meta.text2dWrapHeight > 0
         ? meta.text2dWrapHeight
-        : Math.max(1, mesh.getBoundingInfo().boundingBox.extendSize.y * 2 * 100);
+        : Math.max(1, text2DWrapPixels(extent.y * 2, ppu));
     mesh.metadata = {
       ...meta,
       text2dPendingWrap: overlayTextWrapFromResize(
@@ -508,6 +518,7 @@ export function writeOverlayBoxTransform(
         next.scale,
         wrapWidthPx,
         wrapHeightPx,
+        ppu,
       ),
       text2dDragStartScale: [...start.scale] as [number, number, number],
     };

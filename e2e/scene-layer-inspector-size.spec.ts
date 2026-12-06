@@ -7,6 +7,7 @@ import {
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
+import { createDefaultSpritePayload } from "../packages/assets/src/sprite-payload";
 import { openMinimalTestProject } from "./minimal-project";
 import { openAssetFromBrowser, openMainScene } from "./open-test-project";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
@@ -23,6 +24,23 @@ const save = async (name: string, locator: Locator) => {
 };
 
 const LAYER = "assets/Hud.scenelayer.hasset";
+const TEXTURE_GUID = "00000000-0000-4000-8000-000000000082";
+const SPRITE_GUID = "00000000-0000-4000-8000-000000000083";
+
+/** A numeric solid-colour 32 x 16 PNG fixture (no pictorial or generated artwork). */
+async function solidPng(page: Page): Promise<Uint8Array> {
+  const bytes = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 16;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "rgb(40, 160, 90)";
+    context.fillRect(0, 0, 32, 16);
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((value) => resolve(value!)));
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  });
+  return new Uint8Array(bytes);
+}
 type Host = { __hapticTest: { openDocumentContent(path: string): unknown } };
 type ViewportHost = { __hapticViewportTest: { visualBounds2D(ids: readonly string[]): { minX: number; minY: number; maxX: number; maxY: number } | null } };
 const layerActors = (page: Page) => page.evaluate((path) =>
@@ -60,7 +78,20 @@ test("a Scene Layer actor's Size shows its drawn pixels and sets its Scale, link
     createActor("fit-child", "Fit Child", { classId: "SceneLayerActor", parentId: "fit", transform: at(0, 0, [2, 1, 1]),
       components: [{ id: "inner", classId: "2DPanelComponent", properties: {} }] }),
     createActor("model", "Model", { classId: "SceneLayerActor", transform: at(5, -3), components: [createMeshComponent("mesh", "box")] }),
+    // The Sprite's 32 x 16 px Texture at its 16 Pixels Per Unit is 2 x 1 units: drawn 3 x 1 at this scale.
+    createActor("flag", "Flag", { classId: "SceneLayerActor", transform: at(5, 3, [1.5, 1, 1]),
+      components: [{ id: "sprite", classId: "SpriteComponent", properties: { assetGuid: SPRITE_GUID } }] }),
   ];
+  const texture = { width: 32, height: 16, usage: "pixelArt", downsample: 1 };
+  files.set("assets/Flag.hasset", await encodeAssetDocument(
+    { guid: TEXTURE_GUID, type: "Texture", name: "Flag Texture", version: versions.currentVersion("Texture"), payload: texture },
+    { headerPayload: texture, extraChunks: [{ id: "pixels", kind: "pixels", mime: "image/png", data: await solidPng(page) }] },
+  ));
+  files.set("assets/Flag.sprite.hasset", await encodeAssetDocument(
+    { guid: SPRITE_GUID, type: "Sprite", name: "Flag", version: versions.currentVersion("Sprite"),
+      payload: { ...createDefaultSpritePayload(), textureGuid: TEXTURE_GUID, pixelsPerUnit: 16 } as unknown as Record<string, unknown> },
+    { dependencies: [TEXTURE_GUID] },
+  ));
   files.set(LAYER, await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud",
     version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));
   const scene = createDefaultScene();
@@ -131,6 +162,18 @@ test("a Scene Layer actor's Size shows its drawn pixels and sets its Scale, link
   await expect.poll(() => pixels(width)).toBeCloseTo(250, 1);
   expect(await pixels(height)).toBeCloseTo(150, 1);
   await save("size-size-to-content", inspector);
+
+  // A Sprite: Size is its Texture's pixels over its Pixels Per Unit, times its scale, as the box draws it.
+  await workspace.getByTestId("tree-row-actor:flag").click();
+  await expect(inspector.getByTestId("property-actor-scale-x")).toHaveCount(0);
+  await expect.poll(() => pixels(width)).toBeCloseTo(300, 1);
+  expect(await pixels(height)).toBeCloseTo(100, 1);
+  await expect.poll(() => drawn(page, "flag")).toEqual([expect.closeTo(3, 3), expect.closeTo(1, 3)]);
+  await save("size-sprite", inspector);
+  await width.fill("400");
+  await width.press("Enter");
+  await expect.poll(async () => (await actorById(page, "flag"))?.transform.scale).toEqual([2, 1, 1]);
+  await expect.poll(() => drawn(page, "flag")).toEqual([expect.closeTo(4, 3), expect.closeTo(1, 3)]);
 
   // 3D geometry keeps its 3D Scale row.
   await workspace.getByTestId("tree-row-actor:model").click();

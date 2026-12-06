@@ -104,6 +104,8 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
   context: Omit<ComponentPropertyContext, "onPickAsset">;
   materialDomains: Record<string, string>;
   laidOut: OverlayLaidOut | null;
+  /** The Class is a SceneLayerActor. */
+  layer: boolean;
 } {
   const {
     actorClassId, components, sceneLayerClasses, sortingLayers, collisionLayers, collisionPresets, physicsWorld,
@@ -128,10 +130,12 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
   }, [assetRegistry, registryEpoch]);
   // The stand-ins the Prefab preview lays out, for the sizes Fill and Size To Content decide.
   const { documentId } = useDocumentWorkspace();
-  const laidOut = usePrefabOverlayLaidOut(components, { documentId, classId: actorClassId });
+  const layer = walkAncestry(actorClassId, parentOf).includes("SceneLayerActor");
+  const laidOut = usePrefabOverlayLaidOut(components, { documentId, classId: actorClassId, layer });
   return {
     materialDomains,
     laidOut,
+    layer,
     context: {
       sortingLayers,
       collisionLayers,
@@ -261,7 +265,7 @@ export function PrefabComponentDetails({
   // An inherited row resets each field to the parent Class's value, so Reset drops this Class's override.
   const inherited = shared.inheritedComponents?.get(component.id);
   const linkedScale = useLinkedScale();
-  const { context, materialDomains, laidOut } = usePrefabRowContext(shared);
+  const { context, materialDomains, laidOut, layer } = usePrefabRowContext(shared);
   const [assetPick, setAssetPick] = useState<AssetPickRequest | null>(null);
   const particleParameters = useParticleSystemParameters(particleSystemGuidsOf({ components: [component] }));
   const parameterRows = component.classId === "ParticleComponent"
@@ -283,7 +287,7 @@ export function PrefabComponentDetails({
           onUpdateTransform,
           { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: inherited?.transform },
         ), component, components, laidOut,
-        (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(), onUpdateTransform, onUpdate))}
+        (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(), onUpdateTransform, onUpdate), { layer })}
         data-testid="prefab-component-transform-grid"
       />}
       <div className="overflow-hidden rounded-lg border border-border/60 bg-sidebar">
@@ -399,7 +403,7 @@ export function PrefabComponentsDetails({
 }) {
   const { actorClassId, viewportMode, pickerAssets } = shared;
   const linkedScale = useLinkedScale();
-  const { context, materialDomains, laidOut } = usePrefabRowContext(shared);
+  const { context, materialDomains, laidOut, layer } = usePrefabRowContext(shared);
   const [assetPick, setAssetPick] = useState<AssetPickRequest | null>(null);
   const particleParameters = useParticleSystemParameters(particleSystemGuidsOf({ components: selected }));
   const keys = new Map<PropertyRow, string>();
@@ -418,7 +422,7 @@ export function PrefabComponentsDetails({
         (transform) => onUpdateTransform(component.id, transform),
         { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: shared.inheritedComponents?.get(component.id)?.transform },
       ), component, shared.components, laidOut, (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(),
-        (transform) => onUpdateTransform(component.id, transform), update)));
+        (transform) => onUpdateTransform(component.id, transform), update), { layer }));
   const rows = merge((component, update) => applyPrefabPropertyDefaults(
     componentPropertyRows(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick }),
     shared.inheritedComponents?.get(component.id)));

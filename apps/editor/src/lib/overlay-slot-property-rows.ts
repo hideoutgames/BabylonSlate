@@ -409,10 +409,11 @@ export function componentSizeLimitPropertyRows(actorId: string, component: Seria
  * Rotation or Scale (its slot places and sizes it): a scale-sized visual shows Size, disabled on an axis its slot fills
  * or Size To Content sets and there showing its laid-out size; Z-Order stays. A free component shows Size (disabled,
  * showing its laid-out size, while Size To Content sizes it); one whose scale cannot size it keeps Scale. Until
- * `laidOut` is ready Size is empty. `write` applies a Size edit (its scale, or a 2D Text's wrap).
+ * `laidOut` is ready Size is empty. `write` applies a Size edit (its scale, or a 2D Text's wrap). `layer`: the Class is a
+ * SceneLayerActor, so a free Sprite shows Size too.
  */
 export function slottedComponentTransformRows(rows: readonly PropertyRow[], component: SerializedComponent, siblings: readonly SerializedComponent[],
-  laidOut?: OverlayLaidOut | null, write?: (edit: OverlaySizeEdit) => void): PropertyRow[] {
+  laidOut?: OverlayLaidOut | null, write?: (edit: OverlaySizeEdit) => void, options: { layer?: boolean } = {}): PropertyRow[] {
   const parent = parentComponentOf(component, siblings);
   const sized = componentSizesToContent(component);
   const scale = rows.find((row) => row.id.endsWith("-scale"));
@@ -425,7 +426,7 @@ export function slottedComponentTransformRows(rows: readonly PropertyRow[], comp
     return overlaySizeRow(id, [item], laidOut.pixelsPerUnit, { status, link: scaleLinkOf(scale), write: ([edit]) => { if (edit) write?.(edit); } });
   };
   if (!parent) {
-    if (!overlayComponentSizeCandidate(component)) return [...rows];
+    if (!overlayComponentSizeCandidate(component, options.layer)) return [...rows];
     // A stand-in holds only its component at its origin, so a text is resized by its wrap, as the box does.
     const size = sizeRow(sized ? { width: STC_STATUS, height: STC_STATUS } : {}, RESIZED_TEXT.has(component.classId) ? component : undefined);
     return size ? rows.map((row) => row === scale ? size : row) : [...rows];

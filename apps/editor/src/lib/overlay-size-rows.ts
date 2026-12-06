@@ -4,6 +4,7 @@ import {
   isSceneLayer3DActor,
   isUIControl2DClass,
   TEXT2D_COMPONENT_CLASS_IDS,
+  text2DWrapForDrawnSize,
   type SerializedActor,
   type SerializedComponent,
 } from "@haptic/core";
@@ -39,9 +40,6 @@ export interface OverlaySizeEdit {
   scale?: [number, number, number];
   wrap?: { wrapWidth?: number; wrapHeight?: number };
 }
-
-/** The box's smallest wrap, in pixels. */
-const MIN_WRAP_PX = 1;
 
 /** Whether Size can show and drive an element: its own scale sizes both axes, and a text is drawn at all. */
 export function overlaySizeDrivable(item: OverlaySizeItem): boolean {
@@ -81,9 +79,9 @@ export function overlaySizeEdit(item: OverlaySizeItem, next: Pair, pixelsPerUnit
     if (options.disabledAxes?.[axis] || Object.is(value, current[axis])) continue;
     changed = true;
     if (item.text) {
-      // Wrap is in pixels of the text's own units: its drawn size over its own and inherited scale.
-      const px = Math.max(MIN_WRAP_PX, value / (Math.abs(item.scale[axis]) * item.inherited[axis]));
-      wrap[axis === 0 ? "wrapWidth" : "wrapHeight"] = px;
+      // The wrap that draws `value` design pixels at its own and inherited scale, as the transform box writes it.
+      wrap[axis === 0 ? "wrapWidth" : "wrapHeight"] =
+        text2DWrapForDrawnSize(value / pixelsPerUnit, item.scale[axis] * item.inherited[axis], pixelsPerUnit);
     } else {
       scale[axis] = (Math.sign(item.scale[axis]) || 1) * value / (item.natural[axis] * item.inherited[axis] * pixelsPerUnit);
     }
@@ -165,19 +163,27 @@ const identity = (component: SerializedComponent) => {
     && t.rotation[3] === 1 && t.scale.every((value) => value === 1);
 };
 
+const SPRITE = "SpriteComponent";
+/** Visuals with no fixed bounds of their own: a Tilemap is its painted tiles, a Particle its moving particles. */
+const UNBOUNDED_VISUALS: ReadonlySet<string> = new Set(["TilemapComponent", "ParticleComponent"]);
+
 /**
- * Whether a Scene Layer actor can show Size: it draws 2D content layout measures (a root 2D visual, control, text or
- * box) and nothing it does not (a Sprite, 3D geometry). Others (an empty actor, an anchor carrier, a group) keep Scale.
+ * Whether a Scene Layer actor can show Size: it draws a bounded 2D visual at its root (a Sprite, which `spriteSize`
+ * measures, or a 2D visual, control, text or box, which layout measures) and nothing unbounded (a Tilemap, a Particle)
+ * or 3D. Others (an empty actor, an anchor carrier, a group) keep Scale.
  */
 export function overlaySizeCandidate(actor: SerializedActor): boolean {
   const components = actor.components;
-  if (isSceneLayer3DActor(actor) || components.some((component) => component.classId === "SpriteComponent")) return false;
-  return components.some((component) => !component.parentId && measured(component.classId));
+  if (isSceneLayer3DActor(actor) || components.some((component) => UNBOUNDED_VISUALS.has(component.classId))) return false;
+  return components.some((component) => !component.parentId && (measured(component.classId) || component.classId === SPRITE));
 }
 
-/** Whether a SceneLayerActor Class component can show Size: one layout measures (see `overlaySizeCandidate`). */
-export function overlayComponentSizeCandidate(component: SerializedComponent): boolean {
-  return measured(component.classId);
+/**
+ * Whether a SceneLayerActor Class component can show Size: one layout measures (see `overlaySizeCandidate`), or a
+ * Sprite when the Class is a SceneLayerActor (`layer`; a world Actor's Sprite keeps Scale).
+ */
+export function overlayComponentSizeCandidate(component: SerializedComponent, layer = false): boolean {
+  return measured(component.classId) || layer && component.classId === SPRITE;
 }
 
 /**

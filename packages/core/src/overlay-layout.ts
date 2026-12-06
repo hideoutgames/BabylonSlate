@@ -7,7 +7,7 @@ import {
 import { identitySerializedTransform, isSceneLayerAnchorActor, type SerializedActor, type SerializedComponent, type SerializedTransform } from "./scene";
 import { parseJoystick2DProperties } from "./joystick2d";
 import { parsePainter2DProperties } from "./painter2d";
-import { parseText2DProperties } from "./text2d";
+import { parseText2DProperties, text2DWrapPixels, text2DWrapUnits } from "./text2d";
 import { layoutText2DComponent, resolveText2DFontFace, text2DRevealedExtent, type Text2DFontCatalog, type Text2DFontSource, type Text2DLayout } from "./text2d-layout";
 import { isUIControl2DClass, parseUIControl2DProperties, UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d";
 import { OVERLAY_CONTAINER_CLASSES, isVirtualizedOverlayClass, isOverlayScrollClass, parseOverlayContainerProperties, serializedVirtualizedItem, virtualizedOverlayWindow, type OverlaySafeAreaInsets, type VirtualizedItem, type VirtualizedOverlayWindow } from "./overlay-containers";
@@ -74,6 +74,12 @@ export type OverlayLayoutOptions = {
   virtualItems?: Readonly<Record<string, VirtualizedItem>>;
   pixelsPerUnit?: number;
   textureSize?: (guid: string) => { width: number; height: number } | undefined;
+  /**
+   * A Sprite asset's drawn width and height at scale 1, layer units (its Texture's pixels over its own Pixels Per Unit),
+   * by Sprite guid (`""` for none): what `naturalSizes` reads for an actor's Sprites. Slot layout does not read it.
+   * Without it, a Sprite adds nothing to its actor's natural size.
+   */
+  spriteSize?: (guid: string) => { width: number; height: number };
   text?: OverlayLayoutText;
   /** Measure authored bounds even without layout components. */
   includeUnmanagedBounds?: boolean;
@@ -164,12 +170,12 @@ function cachedTextLayout(properties: Record<string, unknown>, rich: boolean, pp
 export function overlayTextSize(properties: Record<string, unknown>, classId: string, options: { pixelsPerUnit?: number; text?: OverlayLayoutText }, width?: number): Size {
   const ppu = positive(options.pixelsPerUnit, 100) || 100, rich = classId === "2DRichTextComponent";
   const parsed = parseText2DProperties(properties, { rich });
-  const wrap = width !== undefined ? width * ppu : parsed.wrapWidth;
+  const wrap = width !== undefined ? text2DWrapPixels(width, ppu) : parsed.wrapWidth;
   const layout = cachedTextLayout(properties, rich, ppu, options.text, width !== undefined ? wrap : undefined);
   const started = properties[OVERLAY_LAYOUT_REVEALED_KEY];
   // The runtime sets the key only while a Size To Revealed reveal plays (`Text2DAppearRuntime.revealedUnits`).
   const extent = rich && typeof started === "number" ? text2DRevealedExtent(layout, started) : layout;
-  return [wrap > 0 ? wrap / ppu : extent.width, parsed.wrapHeight > 0 ? parsed.wrapHeight / ppu : extent.height];
+  return [wrap > 0 ? text2DWrapUnits(wrap, ppu) : extent.width, parsed.wrapHeight > 0 ? text2DWrapUnits(parsed.wrapHeight, ppu) : extent.height];
 }
 
 /**
@@ -544,7 +550,13 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     let w = 0, h = 0;
     for (const part of ownParts(n)) {
       if (!participates(part)) continue;
-      const size = measure(part);
+      let size: Size;
+      if (part.classId === "SpriteComponent") {
+        // A Sprite draws its asset's quad, which slot layout does not measure.
+        const sprite = options.spriteSize?.(typeof part.component?.properties.assetGuid === "string" ? part.component.properties.assetGuid : "");
+        if (!sprite) continue;
+        size = [sprite.width, sprite.height];
+      } else size = measure(part);
       w = Math.max(w, size[0] * Math.abs(part.local.scale[0])); h = Math.max(h, size[1] * Math.abs(part.local.scale[1]));
     }
     return [w, h];

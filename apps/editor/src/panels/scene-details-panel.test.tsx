@@ -800,6 +800,37 @@ describe("SceneDetailsPanel authoring", () => {
     expect(actor.transform.scale).toEqual([2, 2, 1]);
   });
 
+  it("sizes a Sprite actor by its Sprite's pixels and its scale, and keeps Scale for a Tilemap", () => {
+    scene().viewportMode = "2d";
+    const sprite = (id: string, guid: string, scale: [number, number, number]) => ({
+      ...createActor(id, id, { classId: "SceneLayerActor", components: [{ id: "sprite", classId: "SpriteComponent", properties: { assetGuid: guid } }] }),
+      transform: { ...identitySerializedTransform(), scale },
+    });
+    scene().actors = [
+      sprite("hero", "hero-sprite", [1.5, -1, 1]),
+      sprite("blank", "", [1, 1, 1]),
+      createActor("map", "Map", { classId: "SceneLayerActor", components: [{ id: "tiles", classId: "TilemapComponent", properties: {} }] }),
+    ];
+    harness.documentKind = "scene-layer";
+    // A 128 x 64 px Texture at the Sprite's 64 Pixels Per Unit is 2 x 1 units; without a Sprite, the 1 x 1 default quad.
+    harness.overlayLayoutOptions = { pixelsPerUnit: 100, spriteSize: (guid) => guid === "hero-sprite" ? { width: 2, height: 1 } : { width: 1, height: 1 } };
+    harness.selectedActorIds = ["blank"];
+    const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    const field = (axis: "w" | "h") => screen.getByTestId(`property-actor-size-${axis}`) as HTMLInputElement;
+    expect([field("w").value, field("h").value]).toEqual(["100 px", "100 px"]);
+    harness.selectedActorIds = ["hero"];
+    view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    expect(screen.queryByTestId("property-actor-scale-x")).toBeNull();
+    // Drawn 3 x 1 units at the layer's 100 Pixels Per Unit; flipped, still a positive size.
+    expect([field("w").value, field("h").value]).toEqual(["300 px", "100 px"]);
+    fireEvent.change(field("w"), { target: { value: "400" } });
+    expect(harness.applySceneChange.mock.calls.at(-1)![1].actors[0]!.transform.scale).toEqual([2, -1, 1]);
+    harness.selectedActorIds = ["map"];
+    view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    expect(screen.getByTestId("property-actor-scale-x")).toBeTruthy();
+    expect(screen.queryByTestId("property-actor-size-w")).toBeNull();
+  });
+
   it("excludes Outliner anchors from mixed-selection transform and visibility edits", () => {
     scene().actors = [
       createActor("pin", "2D Anchor", { components: [{ id: "anchor", classId: "2DAnchorComponent", properties: {} }] }),
