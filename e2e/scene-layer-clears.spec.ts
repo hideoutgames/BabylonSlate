@@ -132,9 +132,12 @@ test("leaving out the Scene Layers' already-cleared depth-stencil clears changes
     const [cx, sx, cy, sy, cz, sz] = [Math.cos(hx), Math.sin(hx), Math.cos(hy), Math.sin(hy), Math.cos(hz), Math.sin(hz)];
     return [sx * cy * cz - cx * sy * sz, cx * sy * cz + sx * cy * sz, cx * cy * sz - sx * sy * cz, cx * cy * cz + sx * sy * sz];
   };
+  // 2D content: a 2D Texture with no texture draws a solid quad in its Tint (a 2D Material draws only a User
+  // Interface Material, and these are surface Materials, which the boxes draw).
+  const tints: Record<string, [number, number, number, number]> = { [BLUE_GUID]: [0, 0, 1, 1], [GREEN_GUID]: [0, 1, 0, 1], [RED_GUID]: [1, 0, 0, 1] };
   const quad = (id: string, materialGuid: string, position: [number, number], scale: [number, number]): SerializedActor =>
     createActor(id, id, { classId: "SceneLayerActor", transform: { position: [position[0], position[1], 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-      components: [{ id: `${id}-quad`, classId: "2DMaterialComponent", properties: { materialGuid }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [scale[0], scale[1], 1] } }] });
+      components: [{ id: `${id}-quad`, classId: "2DTextureComponent", properties: { tint: tints[materialGuid] }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [scale[0], scale[1], 1] } }] });
   const box = (id: string, materialGuid: string, position: [number, number, number], rotation: [number, number, number],
     scale: [number, number, number] = [2, 2, 2]): SerializedActor => {
     const mesh = createMeshComponent(`${id}-mesh`, "box");
@@ -161,7 +164,7 @@ test("leaving out the Scene Layers' already-cleared depth-stencil clears changes
       // The panel places the icon as a slot: its own 4 × 3, 5.2 in from the frame's left edge (3.2 right of its centre).
       createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "frame", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 3, 1] },
         layoutSlot: { horizontalAlignment: "left", marginLeft: 5.2, marginRight: 0, marginTop: 0, marginBottom: 0 },
-        components: [{ id: "icon-quad", classId: "2DMaterialComponent", properties: { materialGuid: BLUE_GUID },
+        components: [{ id: "icon-quad", classId: "2DTextureComponent", properties: { tint: tints[BLUE_GUID] },
           transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }] }),
       // A switched-off panel naming Gain, so Play loads the Material the script gives the frame.
       createActor("spare", "Spare", { classId: "SceneLayerActor", transform: { position: [12, 6, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },

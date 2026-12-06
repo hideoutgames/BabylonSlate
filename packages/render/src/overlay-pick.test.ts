@@ -91,6 +91,23 @@ describe("overlay viewport picking", () => {
     expect(tap(0, 0, "top")).toBe("top");
   });
 
+  it("puts a child over its parent at one Z-Order, wherever the document lists it", () => {
+    const parent = layerActor("parent", [0, 0, 0], [panel()], { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [3, 3, 1] } });
+    const child = { ...layerActor("child", [0, 0, 0], [panel()]), parentId: "parent" };
+    show([child, parent]);
+    const point = at(0, 0);
+    expect(overlayActorsAtCanvas(scene, sync, point.x, point.y)).toEqual(["child", "parent"]);
+  });
+
+  it("selects an empty 2D Panel, which draws nothing, anywhere in its rectangle", () => {
+    show([layerActor("frame", [2, 0, 0], [{ id: "p", classId: "2DPanelComponent", properties: { source: "material" } }],
+      { transform: { position: [2, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 1] } })]);
+    expect(sync.visualMeshesForActor("frame").map((mesh) => mesh.visibility)).toEqual([0]);
+    expect(tap(2, 0, null)).toBe("frame");
+    expect(tap(2.9, 0.9, null)).toBe("frame");
+    expect(tap(3.2, 0, null)).toBeNull();
+  });
+
   it("follows a rotated visual's rectangle, not its axis-aligned bounds", () => {
     show([layerActor("bar", [0, 0, 0], [panel()], { transform: { position: [0, 0, 0], rotation: rollZ(90), scale: [6, 0.5, 1] } })]);
     expect(tap(0, 2.8, null)).toBe("bar");

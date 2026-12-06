@@ -478,6 +478,8 @@ export class EditorSceneSync {
     }
     this.applyingScene = sceneData;
     try {
+      // A reorder in the Outliner changes no pose.
+      this.syncPaintOrder(sceneData);
       if (moved.length === 0) {
         this.lastScene = sceneData;
         this.lastSceneActors = null;
@@ -555,6 +557,11 @@ export class EditorSceneSync {
       this.applyingScene = null;
     }
     return true;
+  }
+
+  /** A Scene Layer view's paint order: the document's hierarchy order, by mesh name, so a rebuilt visual keeps it. */
+  private syncPaintOrder(sceneData: SerializedScene): void {
+    sceneOverlayPaintOrder(this.scene)?.replace(overlayPaintKeysByName(overlayPaintOrder(sceneData.actors), editorMeshName, editorComponentMeshName));
   }
 
   async applyAsync(sceneData: SerializedScene, options: SceneWorkOptions & { assets?: MeshAssetContext }): Promise<void> {
@@ -760,8 +767,7 @@ export class EditorSceneSync {
       }
       yield 0.6 + 0.1 * ++index / actorCount;
     }
-    // A Scene Layer view's paint order: the document's hierarchy order, by mesh name, so a rebuilt visual keeps it.
-    sceneOverlayPaintOrder(this.scene)?.replace(overlayPaintKeysByName(overlayPaintOrder(sceneData.actors), editorMeshName, editorComponentMeshName));
+    this.syncPaintOrder(sceneData);
     // Render transforms after parenting, so each pivot reads its laid-out world scale before the freeze below.
     for (const actor of sceneData.actors) this.applyRenderTransforms(actor, actorsById);
     // Editor cables simulate per frame from the live actor roots (no collision).
