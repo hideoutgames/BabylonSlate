@@ -89,7 +89,7 @@ function codeFileLabel(path: string, settings: ExtensionSettings): string {
 /** The `code/` path for a typed or picked file name; `.ts` when it has no extension. */
 function extensionCodeFilePath(name: string): string | null {
   const trimmed = name.trim().replace(/^code\//, "");
-  const withExtension = /\.(?:ts|js)$/i.test(trimmed) ? trimmed : /\.[^./]+$/.test(trimmed) ? null : `${trimmed}.ts`;
+  const withExtension = /\.(?:tsx?|jsx?)$/i.test(trimmed) ? trimmed : /\.[^./]+$/.test(trimmed) ? null : `${trimmed}.ts`;
   if (!withExtension) return null;
   const path = `${EXTENSION_CODE_DIR}/${withExtension}`;
   return isExtensionCodePath(path) ? path : null;
@@ -122,12 +122,12 @@ export function ExtensionEditorDialog({ entry, entries, initialFiles, service, o
     ? "Use letters, digits, _ or $, not starting with a digit." : null;
   const addFiles = async () => {
     setFileError(null);
-    const picked = await pickImportFiles({ multiple: true, accept: ".ts,.js" });
+    const picked = await pickImportFiles({ multiple: true, accept: ".ts,.tsx,.js,.jsx" });
     const next = new Map(sources);
     const problems: string[] = [];
     for (const file of picked) {
-      const path = /\.(?:ts|js)$/i.test(file.name) ? extensionCodeFilePath(file.name.split("/").pop() ?? file.name) : null;
-      if (!path) problems.push(`${file.name} is not a .ts or .js file.`);
+      const path = /\.(?:tsx?|jsx?)$/i.test(file.name) ? extensionCodeFilePath(file.name.split("/").pop() ?? file.name) : null;
+      if (!path) problems.push(`${file.name} is not a .ts, .tsx, .js or .jsx file.`);
       else if (next.has(path)) problems.push(`${path} already exists.`);
       else if (file.bytes.byteLength > EXTENSION_SOURCE_MAX_BYTES) problems.push(`${file.name} exceeds 1 MiB.`);
       else next.set(path, new TextDecoder().decode(file.bytes));
@@ -228,7 +228,7 @@ export function ExtensionEditorDialog({ entry, entries, initialFiles, service, o
       <ActionError message={error} />
       <DialogFooter><Button variant="outline" size="sm" disabled={busy} onClick={onClose}>Cancel</Button><Button size="sm" disabled={busy || !settings.displayName.trim() || !settings.version.trim() || Boolean(libraryError)} onClick={() => void run(save)}>{busy ? "Saving…" : "Save"}</Button></DialogFooter>
       <NamePromptDialog open={newFileOpen} onOpenChange={setNewFileOpen} title="New Code File" label="File Name" confirmLabel="Create"
-        validate={(name) => { const path = extensionCodeFilePath(name); return !path ? "Use a .ts or .js file name." : visible.has(path) ? `${path} already exists.` : null; }}
+        validate={(name) => { const path = extensionCodeFilePath(name); return !path ? "Use a .ts, .tsx, .js or .jsx file name." : visible.has(path) ? `${path} already exists.` : null; }}
         onSubmit={(name) => { const path = extensionCodeFilePath(name)!; setSource(path, ""); setActivePath(path); setNewFileOpen(false); }} />
     </DialogContent>
   </Dialog>;

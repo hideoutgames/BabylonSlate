@@ -1,11 +1,11 @@
 import type { IDockviewPanelProps } from "dockview-react";
-import { resolveExtensionFieldValues, type ExtensionFieldValue, type ExtensionFieldValues } from "@haptic/assets";
+import type { ExtensionFieldValue, ExtensionFieldValues } from "@haptic/assets";
 import { PanelFrame, PropertySectionTitle } from "@haptic/editor-kit";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { asRecord } from "../lib/as-record";
-import { findExtensionAssetType, type ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
+import { findExtensionAssetType, resolveExtensionAssetPayload, type ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { ExtensionFieldList } from "./extension-fields";
 import { useExtensionAssetTypes } from "./use-extension-asset-types";
 
@@ -32,7 +32,8 @@ export function ExtensionAssetDetailsPanel(_props: IDockviewPanelProps) {
       </Empty>
     </PanelFrame>;
   }
-  const values = resolveExtensionFieldValues(type.fields, asRecord(doc?.content));
+  // Resolved against the type, so a graph type's `graph` stays in the payload every field edit commits.
+  const values = resolveExtensionAssetPayload(type, asRecord(doc?.content));
   return <PanelFrame data-testid="extension-asset-details-panel">
     <ExtensionAssetSections
       type={type}

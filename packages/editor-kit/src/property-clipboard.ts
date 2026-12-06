@@ -18,9 +18,13 @@ export interface PropertyClipboardEntry {
 /** The editor-wide copied property, shared by every PropertyGrid for the session. */
 let copied: PropertyClipboardEntry | null = null;
 
-/** A row's value cannot be copied when it shows several values (a mixed selection). */
+/**
+ * A row's value cannot be copied when it shows several values (a mixed
+ * selection), or when a host renders its control (`custom`), whose value only
+ * that control understands.
+ */
 export function canCopyPropertyRow(row: PropertyRow): boolean {
-  if (row.mixed) return false;
+  if (row.mixed || row.kind === "custom") return false;
   if (row.kind === "vector3" && row.mixedAxes?.some(Boolean)) return false;
   if (row.kind === "margin" && row.mixedSides?.some(Boolean)) return false;
   return true;
@@ -161,6 +165,7 @@ export function pastedPropertyValue(row: PropertyRow, entry: PropertyClipboardEn
     case "tag-container":
       return kind === row.kind ? value : undefined;
     case "info":
+    case "custom":
       return undefined;
   }
 }

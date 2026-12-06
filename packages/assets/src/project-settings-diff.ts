@@ -296,9 +296,19 @@ function enablementMap(key: "pluginOverrides" | "extensionOverrides", category: 
   };
 }
 
-function formatExtensionField(field: ExtensionField | undefined, shown: unknown): string {
+function formatExtensionField(field: ExtensionField | undefined, shown: unknown, lookup: ProjectDiffLookup): string {
   if (field?.type === "toggle" || typeof shown === "boolean") return shown ? "On" : "Off";
   if (field?.type === "choice") return field.options.find((option) => option.value === shown)?.label ?? formatDiffValue(shown);
+  if (field?.type === "asset") return assetLabel(shown, lookup);
+  if ((field?.type === "vector2" || field?.type === "vector3") && Array.isArray(shown)) {
+    const axes = shown.map((axis) => typeof axis === "number" ? formatSettingNumber(axis) : formatDiffValue(axis)).join(", ");
+    return field.unit ? `${axes} ${field.unit}` : axes;
+  }
+  if (field?.type === "color" && Array.isArray(shown)) {
+    return shown.map((channel) => typeof channel === "number" ? formatSettingNumber(channel) : formatDiffValue(channel)).join(", ");
+  }
+  if (field?.type === "list" && Array.isArray(shown)) return shown.length === 1 ? "1 Item" : `${shown.length} Items`;
+  if (field?.type === "custom") return shown === undefined ? "None" : JSON.stringify(shown);
   if (typeof shown === "number") return field?.type === "number" && field.unit ? `${formatSettingNumber(shown)} ${field.unit}` : formatSettingNumber(shown);
   return formatDiffValue(shown);
 }
@@ -583,7 +593,7 @@ function extensionSettingsGroups(base: ProjectDocument | null, compare: ProjectD
         const values = stored(document) ?? {};
         return field ? resolveExtensionFieldValue(field, values[key]) : values[key];
       };
-      return valueRow(`extensionSettings:${guid}:${key}`, field?.label ?? humanizePropertyLabel(key), read(base), read(compare), (shown) => formatExtensionField(field, shown));
+      return valueRow(`extensionSettings:${guid}:${key}`, field?.label ?? humanizePropertyLabel(key), read(base), read(compare), (shown) => formatExtensionField(field, shown, lookup));
     });
     return {
       id: `extension:${guid}`,

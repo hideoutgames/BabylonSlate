@@ -2,7 +2,9 @@ import {
   normalizeExtensionFields, resolveExtensionFieldValues,
   type AssetDocument, type ExtensionCodeFile, type ExtensionField, type ExtensionFieldValues,
 } from "@haptic/assets";
-import { evaluateExtensionBundle, platformSymbols, type ExtensionJsonValue } from "@haptic/core";
+import {
+  evaluateExtensionBundle, EXTENSION_UI_HOST_MODULE, EXTENSION_UI_JSX_RUNTIME_MODULE, platformSymbols, type ExtensionJsonValue,
+} from "@haptic/core";
 import type { ComponentType } from "react";
 import type { GlslToMaterialOptions, GlslToMaterialResult } from "@haptic/shader-graph";
 import { editorBuildPlatform } from "@haptic/vfs";
@@ -118,14 +120,19 @@ interface ExtensionState {
   cleanup?: Cleanup;
   settings: ExtensionFieldValues;
   settingsListeners: Set<(values: ExtensionFieldValues) => void>;
+  propertyEditors: Map<string, ExtensionPropertyEditor>;
+  nodeBodies: Map<string, ExtensionNodeBody>;
 }
 
 async function evaluateExtension(entry: EditorExtensionEntry): Promise<(api: EditorExtensionApi) => unknown> {
   // Editor code runs in this editor, so its directives see this editor's platform.
-  const bundle = await linkExtensionModules(entry.files, entry.entry, platformSymbols(editorBuildPlatform(), { editor: true }));
+  const bundle = await linkExtensionModules(entry.files, entry.entry, platformSymbols(editorBuildPlatform(), { editor: true }), "editor");
+  // React and the editor's components load only for a bundle that imports them.
+  const usesUi = bundle.modules.some((module) => Object.values(module.imports).some((target) => target === EXTENSION_UI_HOST_MODULE || target === EXTENSION_UI_JSX_RUNTIME_MODULE));
+  const hostModules = usesUi ? (await import("./extension-ui-host-module")).extensionUiHostModules(entry.id) : {};
   // Extensions are trusted editor code, not a security sandbox. Every module is
   // CommonJS after linking, so ESM-transpiled and CommonJS entries both work.
-  const exports = evaluateExtensionBundle(bundle, entry.label ?? entry.id);
+  const exports = evaluateExtensionBundle(bundle, entry.label ?? entry.id, {}, hostModules);
   const activate = exports?.activate;
   if (typeof activate !== "function") {
     throw new Error("Extension entry must export an activate(api) function.");
@@ -140,6 +147,7 @@ export class EditorExtensionHost {
   private readonly diagnostics: EditorExtensionDiagnostic[] = [];
   private readonly listeners = new Set<() => void>();
   private disposed = false;
+  private uiChanges = 0;
 
   constructor(services: EditorExtensionServices) {
     this.services = services;
@@ -169,20 +177,24 @@ export class EditorExtensionHost {
     return this.diagnostics.map((diagnostic) => ({ ...diagnostic }));
   }
 
+  /**
+   * Advances whenever the property editors or node bodies any active extension
+   * offers change (registered, removed, or gone with their extension).
+   */
+  get uiRevision(): number {
+    return this.uiChanges;
+  }
+
   /** The property editor an active extension registered as `id`. */
   propertyEditor(extensionId: string, id: string): ExtensionPropertyEditor | undefined {
-    // WP A implements.
-    void extensionId;
-    void id;
-    return undefined;
+    const state = this.states.get(extensionId);
+    return state?.ready && this.isCurrent(state) ? state.propertyEditors.get(id) : undefined;
   }
 
   /** The node body an active extension registered as `id`. */
   nodeBody(extensionId: string, id: string): ExtensionNodeBody | undefined {
-    // WP A implements.
-    void extensionId;
-    void id;
-    return undefined;
+    const state = this.states.get(extensionId);
+    return state?.ready && this.isCurrent(state) ? state.nodeBodies.get(id) : undefined;
   }
 
   async activate(entry: EditorExtensionEntry): Promise<boolean> {
@@ -192,9 +204,11 @@ export class EditorExtensionHost {
     const state: ExtensionState = {
       id: entry.id, alive: true, ready: false, commands: new Map(), operations: new Set(),
       settings: Object.freeze({ ...(entry.settings ?? EMPTY_VALUES) }), settingsListeners: new Set(),
+      propertyEditors: new Map(), nodeBodies: new Map(),
     };
     this.states.set(entry.id, state);
     if (previous) {
+      this.retireUi(previous);
       this.notifyChange();
       await this.disposeState(previous);
     }
@@ -212,6 +226,8 @@ export class EditorExtensionHost {
         return false;
       }
       state.ready = true;
+      // Components registered while activating become available now.
+      if (state.propertyEditors.size > 0 || state.nodeBodies.size > 0) this.uiChanges += 1;
       this.clearDiagnostics(state.id, "activate");
       this.clearDiagnostics(state.id, "command");
       this.notifyChange();
@@ -245,6 +261,7 @@ export class EditorExtensionHost {
     const state = this.states.get(extensionId);
     if (!state) return;
     this.states.delete(extensionId);
+    this.retireUi(state);
     this.notifyChange();
     await this.disposeState(state);
   }
@@ -255,6 +272,7 @@ export class EditorExtensionHost {
     this.states.clear();
     // Invalidate every API synchronously before any asynchronous cleanup.
     for (const state of states) {
+      this.retireUi(state);
       state.alive = false;
       state.commands.clear();
     }
@@ -310,10 +328,17 @@ export class EditorExtensionHost {
     return this.diagnostics.length !== previousLength;
   }
 
+  /** A ready extension whose components were offered stops offering them: consumers re-read. */
+  private retireUi(state: ExtensionState): void {
+    if (state.ready && (state.propertyEditors.size > 0 || state.nodeBodies.size > 0)) this.uiChanges += 1;
+  }
+
   private async disposeState(state: ExtensionState): Promise<void> {
     state.alive = false;
     state.commands.clear();
     state.settingsListeners.clear();
+    state.propertyEditors.clear();
+    state.nodeBodies.clear();
     const cleanup = state.cleanup;
     state.cleanup = undefined;
     if (cleanup) {
@@ -392,11 +417,32 @@ export class EditorExtensionHost {
           }
         };
       },
-      // WP A implements.
       ui: {
-        registerPropertyEditor: () => () => {},
-        registerNodeBody: () => () => {},
+        registerPropertyEditor: (id, component) => this.registerUi(state, state.propertyEditors, "property editor", "registerPropertyEditor", id, component),
+        registerNodeBody: (id, component) => this.registerUi(state, state.nodeBodies, "node body", "registerNodeBody", id, component),
       },
     };
+  }
+
+  /** Adds a component to one of the extension's registries; the returned function removes exactly that registration. */
+  private registerUi<T>(state: ExtensionState, registry: Map<string, T>, what: string, method: string, id: unknown, component: T): () => void {
+    this.assertCurrent(state);
+    if (typeof id !== "string" || !id.trim()) throw new Error(`ui.${method} needs a ${what} id: a non-empty string.`);
+    if (typeof component !== "function") throw new Error(`ui.${method}(${JSON.stringify(id)}) needs a React component (a function or class).`);
+    if (registry.has(id)) throw new Error(`Duplicate ${what}: ${id}. Call the function the first registration returned to remove it first.`);
+    registry.set(id, component);
+    this.uiChanged(state);
+    return () => {
+      if (registry.get(id) !== component) return;
+      registry.delete(id);
+      this.uiChanged(state);
+    };
+  }
+
+  /** Registrations of a ready extension take effect at once; earlier ones when activation completes. */
+  private uiChanged(state: ExtensionState): void {
+    if (!state.ready || !this.isCurrent(state)) return;
+    this.uiChanges += 1;
+    this.notifyChange();
   }
 }

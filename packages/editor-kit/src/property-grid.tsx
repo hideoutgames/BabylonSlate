@@ -518,6 +518,9 @@ function resetRow(row: PropertyRow): void {
     case "color4":
       row.onChange(row.defaultValue!);
       break;
+    case "custom":
+      row.onChange?.(structuredClone(row.defaultValue));
+      break;
   }
 }
 
@@ -1107,7 +1110,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
 }
 
 function rowResetButton(row: PropertyRow, name: string) {
-  if (!hasDefault(row) || row.disabled || (row.kind === "text" && row.readOnly)) return null;
+  if (!hasDefault(row) || row.disabled || (row.kind === "text" && row.readOnly) || (row.kind === "custom" && !row.onChange)) return null;
   return (
     <Button
       variant="ghost"
