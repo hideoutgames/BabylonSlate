@@ -58,6 +58,7 @@ import { createEditorSpringArmMesh } from "./spring-arm";
 import { createSpriteQuad } from "./sprite-quad";
 import { createText2DMesh } from "./text2d-mesh";
 import { createText3DMesh } from "./text3d-mesh";
+import { createEditorLayerComponentMesh } from "./layer-component-editor-mesh";
 import { createTilemapMeshes, patchTilemapMeshes, worldTileSize } from "./tilemap-mesh";
 import { createUIControl2DMesh } from "./ui-controls2d-mesh";
 import { createWaterMesh } from "./water-mesh";
@@ -333,6 +334,7 @@ function createComponentMesh(
       assets,
     );
   }
+  if (component.classId === "LayerComponent") return createEditorLayerComponentMesh(scene, name, component.properties, assets);
   if (component.classId === "Text3DComponent") {
     const mesh = createText3DMesh(scene, name, component.properties, assets);
     if (component.properties.editorOnly === true && (actor.components.some((entry) => entry.classId === "SceneStreamingComponent") || parentStreamingComponentOf(actor, allActors))) {

@@ -149,6 +149,14 @@ interface PlacedClass {
 }
 
 const layerGuidsByContext = new WeakMap<FeatureTestContext, { hud: string; overlayPhysics: string; badge: string; layerGrade: string }>();
+const layerClassesByContext = new WeakMap<FeatureTestContext, { clickButton: FeatureTestClassRef; cardA: FeatureTestClassRef; overlayMaterial: string; font: string }>();
+
+/** The Scene Layer Actor Classes and assets the Layer Components zone shows (`layer-components.ts`). */
+export function featureTestSceneLayerClasses(ctx: FeatureTestContext): { clickButton: FeatureTestClassRef; cardA: FeatureTestClassRef; overlayMaterial: string; font: string } {
+  const classes = layerClassesByContext.get(ctx);
+  if (!classes) throw new Error("FeatureTest Scene Layers were not built before the Layer Components zone.");
+  return classes;
+}
 
 /**
  * SceneLayerActor Classes (list and grid items, two switchable cards, a click
@@ -237,6 +245,7 @@ export async function buildFeatureTestSceneLayers(ctx: FeatureTestContext): Prom
     order: SCENE_SAVE_ORDER.sceneLayer,
   });
   layerGuidsByContext.set(ctx, { hud: hud.guid, overlayPhysics: overlayPhysics.guid, badge: badge.guid, layerGrade: gradeLayer.guid });
+  layerClassesByContext.set(ctx, { clickButton: refs.classes.clickButton.ref, cardA: refs.classes.cardA.ref, overlayMaterial, font });
 
   await bindJoystickToMove(ctx);
   const confirm = ctx.registry

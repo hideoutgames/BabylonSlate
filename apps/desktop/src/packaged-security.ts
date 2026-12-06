@@ -35,9 +35,25 @@ function bundledFile(rawUrl: string, root: string, host: string): string {
   return file;
 }
 
-/** The editor's bundled file for an `app://babylonslate/` URL. */
+/** Where the documentation site is bundled with the editor, under `app://babylonslate/`. */
+export const DOCS_PATH = "/docs/";
+
+/**
+ * The editor's bundled file for an `app://babylonslate/` URL. The documentation site's clean URLs resolve as its
+ * static host resolves them: `guide/` is `guide/index.html` and `guide/intro` is `guide/intro.html`.
+ */
 export function rendererFile(rawUrl: string, root: string): string {
-  return bundledFile(rawUrl, root, "babylonslate");
+  const file = bundledFile(rawUrl, root, "babylonslate");
+  const { pathname } = new URL(rawUrl);
+  if (!pathname.startsWith(DOCS_PATH)) return file;
+  if (pathname.endsWith("/")) return resolve(file, "index.html");
+  return /\.[A-Za-z0-9]+$/.test(pathname) ? file : `${file}.html`;
+}
+
+/** Whether a URL is a page of the bundled documentation site, which the editor's Documentation tab frames. */
+export function isDocsUrl(rawUrl: string): boolean {
+  const url = bundledUrl(rawUrl);
+  return url !== null && url.pathname.startsWith(DOCS_PATH);
 }
 
 /** An exported game's file for an `app://game/` URL, under its `resources/game` folder. */
@@ -145,8 +161,10 @@ const HAPTIC_SITE_HOST = /(^|\.)haptic\.no$/;
 const STORE_MANAGEMENT_HOSTS = new Set(["apps.apple.com", "play.google.com"]);
 /** GitHub's and gitlab.com's device sign-in pages, where the user enters the code Source Control shows. */
 const DEVICE_SIGN_IN_PAGES = new Set(["https://github.com/login/device", "https://gitlab.com/oauth/device"]);
-/** The documentation site the editor's Settings > Documentation opens (HAPTIC_DOCS_URL in apps/editor/src/lib/documentation.ts). */
+/** The published documentation site, which Open in Browser opens (HAPTIC_DOCS_URL in apps/editor/src/lib/documentation.ts). */
 const DOCS_SITE = { origin: "https://hideoutgames.github.io", path: "/BabylonSlate/docs/" };
+/** The repository's files and folders, which documentation pages link to (GITHUB_BLOB_BASE in apps/docs/src/rewrite-repo-links.ts). */
+const REPOSITORY_PAGES = /^\/hideoutgames\/BabylonSlate\/(blob|tree)\/main\//;
 /** The Homepage's Discord invite (HAPTIC_DISCORD_URL in apps/editor/src/components/homepage-discord-badge.tsx). */
 const COMMUNITY_LINKS = new Set(["https://discord.gg/7uPR4JK5q3"]);
 /** Each bundled package's source link, which Third-Party Notices offers: these exact pages and no others. */
@@ -167,6 +185,7 @@ export function externalOpenUrl(rawUrl: string): string | null {
       STORE_MANAGEMENT_HOSTS.has(url.hostname) ||
       isBillingFrameUrl(url.href) ||
       (url.origin === DOCS_SITE.origin && url.pathname.startsWith(DOCS_SITE.path)) ||
+      (url.origin === "https://github.com" && REPOSITORY_PAGES.test(url.pathname)) ||
       COMMUNITY_LINKS.has(url.href) ||
       NOTICE_SOURCE_LINKS.has(url.href) ||
       (DEVICE_SIGN_IN_PAGES.has(`${url.origin}${url.pathname}`) && !url.search && !url.hash)

@@ -43,6 +43,7 @@ function fixture(options: { physicsKind?: PhysicsWorldKind; canvas?: { width: nu
     overlay: () => ({
       canvasSize: () => options.canvas ?? { width: 1, height: 1 },
       viewBounds: () => ({ width: 32, height: 18, center: [0, 0] }),
+      canvasRect: () => ({ width: 4, height: 2, center: [0, 0] }),
       pixelMatchContext: () => options.pixelMatched ?? { design: { width: 1920, height: 1080 }, output: { width: 1920, height: 1080 }, pixelsPerUnit: 100 },
     }),
     pixelMatchedCameras: options.pixelMatched !== undefined,
@@ -368,5 +369,64 @@ describe("RuntimeCamera cursor projection through the Layer Camera", () => {
     expect(f.overlaps).toEqual([{ x: -8, y: 4.5, z: 0 }]);
     expect(f.traces).toEqual([]);
     expect(result).toMatchObject({ hit: true, actorId: "box", bodyId: 7, location: { x: -8, y: 4.5, z: 0 } });
+  });
+});
+
+describe("RuntimeCamera Layer Component projection", () => {
+  it("projects through the same view Project Cursor To Scene casts through, the Layer Camera included", () => {
+    const f = fixture({ canvas: { width: 200, height: 100 } });
+    f.cursor.x = 150;
+    f.cursor.y = 20;
+    f.camera.projectCursorToScene();
+    const traced = f.traces.at(-1)!.start as { x: number; y: number };
+    const ray = f.camera.viewRay(f.cursor);
+    expect(ray.origin.x).toBeCloseTo(traced.x);
+    expect(ray.origin.y).toBeCloseTo(traced.y);
+    expect(ray.direction).toEqual({ x: 0, y: 0, z: 1 });
+  });
+
+  const layerFixture = (space: "world" | "screen", traceHit?: { distance: number; actorId: string }) => {
+    const f = fixture({ canvas: { width: 100, height: 100 } });
+    const camera = f.spawn("eye");
+    f.camera.possess(camera);
+    const sign = f.spawn("sign", { camera: false });
+    sign.transform.position.z = 5;
+    const component = f.world.createComponent({ guid: "sign-layer", classId: "LayerComponent" });
+    for (const [key, value] of Object.entries({ space, drawSize: [400, 200], pixelsPerUnit: 100, layerActorClassId: "Badge" })) component.setVariable(key, value);
+    sign.attachComponent(component);
+    const layer = f.world.createSceneLayer({ assetGuid: "", zOrder: 0, ownerComponent: component });
+    return { ...f, component, layer, traceHit };
+  };
+
+  it("lands a World component's cursor ray on its quad, in layer units and design pixels", () => {
+    const f = layerFixture("world");
+    f.cursor.x = 50;
+    f.cursor.y = 50;
+    const hit = f.camera.projectCursorToLayerComponent(f.component, f.layer);
+    expect(hit.hit).toBe(true);
+    expect(hit.layerLocation).toEqual({ x: 0, y: 0 });
+    expect(hit.canvasPosition).toEqual({ x: 200, y: 100 });
+    // From the ray's start on the near clip plane (0.1).
+    expect(hit.distance).toBeCloseTo(4.9);
+    // Off the quad, and without a hosted layer.
+    f.cursor.x = 5;
+    expect(f.camera.projectCursorToLayerComponent(f.component, f.layer).hit).toBe(false);
+    f.cursor.x = 50;
+    expect(f.camera.projectCursorToLayerComponent(f.component, null).hit).toBe(false);
+  });
+
+  it("places a Screen component's canvas at its projection, one design pixel per output design pixel", () => {
+    const f = layerFixture("screen");
+    f.cursor.x = 50;
+    f.cursor.y = 50;
+    const centre = f.camera.projectCursorToLayerComponent(f.component, f.layer);
+    expect(centre.hit).toBe(true);
+    expect(centre.canvasPosition.x).toBeCloseTo(200);
+    expect(centre.canvasPosition.y).toBeCloseTo(100);
+    // The 100 px canvas shows 1080 design pixels: the 400 px wide canvas spans 37 px, so 30 px right is off it.
+    f.cursor.x = 80;
+    expect(f.camera.projectCursorToLayerComponent(f.component, f.layer).hit).toBe(false);
+    f.cursor.x = 60;
+    expect(f.camera.projectCursorToLayerComponent(f.component, f.layer).canvasPosition.x).toBeCloseTo(200 + 10 * 1080 / 100);
   });
 });

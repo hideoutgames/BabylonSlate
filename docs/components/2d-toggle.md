@@ -1,3 +1,7 @@
+---
+component: 2DToggleComponent
+---
+
 # 2D Toggle
 
 A switch with a sliding knob that turns a setting on or off.

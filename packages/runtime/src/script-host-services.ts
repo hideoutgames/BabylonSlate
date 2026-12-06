@@ -126,6 +126,14 @@ export type SpawnActorOptions = { values?: Readonly<Record<string, unknown>> };
  * subsystems that exist today; the rest are inert stubs so a graph that uses a
  * node from a later phase runs instead of throwing.
  */
+/** Where a screen point lands on a Layer Component's canvas (`RuntimeCamera.projectCursorToLayerComponent`). */
+export type LayerComponentProjection = {
+  hit: boolean;
+  layerLocation: { x: number; y: number };
+  canvasPosition: { x: number; y: number };
+  distance: number;
+};
+
 export interface ScriptHostServices {
   saveGame?: SaveGameService;
   registerSaveActor?(actor: EngineObject, persistentId?: string): void;
@@ -414,6 +422,16 @@ export interface ScriptHostServices {
   /** Get Timeline Proxy: the objects bound to the proxy, in bind order. */
   timelineProxyGet?(instance: TimelineClipInstance, proxyId: string): EngineObject[];
   getCurrentSceneLayerActor?(target: unknown): Actor | null;
+  /** A Layer Component's Scene Layer Actor (a Class source's root actor). */
+  getLayerActor?(component: ActorComponent): Actor | null;
+  /** A Layer Component's hosted Scene Layer, for either source. */
+  getLayerComponentSceneLayer?(component: ActorComponent): SceneLayer | null;
+  /** Request Redraw on a World Layer Component. */
+  requestLayerRedraw?(component: ActorComponent): void;
+  /** Project Cursor To Layer Component. */
+  projectCursorToLayerComponent?(component: ActorComponent): LayerComponentProjection;
+  /** Project Touch To Layer Component. */
+  projectTouchToLayerComponent?(component: ActorComponent, finger: number): LayerComponentProjection;
   setFocusTarget?(target: unknown): boolean;
   clearFocusTarget?(target: unknown): void;
   /** Register Scene Layer Post-Processing: a new pass after the shared Scene Layer stack's passes. */

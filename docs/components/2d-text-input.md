@@ -1,3 +1,7 @@
+---
+component: 2DTextInputComponent
+---
+
 # 2D Text Input
 
 A single-line field the player types into.

@@ -1,3 +1,7 @@
+---
+component: 2DRangeSliderComponent
+---
+
 # 2D Range Slider
 
 A slider with two handles that picks a lower and an upper value.

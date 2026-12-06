@@ -110,6 +110,7 @@ export const ADDABLE_COMPONENT_CLASSES: readonly AddComponentItem[] = [
     "Flat, unlit world-space text",
     "Rendering",
   ),
+  engineComponent("LayerComponent", "Layer Component", "Shows a Scene Layer Actor or Scene Layer in the world or on screen", "Rendering"),
   engineComponent("CameraComponent", "Camera", "Scene camera", "Camera"),
   engineComponent("RenderTargetCaptureComponent", "Render Target Capture", "Captures a selected render pass into a Render Target", "Camera"),
   engineComponent(

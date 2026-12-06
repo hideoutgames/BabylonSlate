@@ -1,3 +1,7 @@
+---
+component: Text3DComponent
+---
+
 # 3D Text
 
 Flat, unlit text drawn in the world.

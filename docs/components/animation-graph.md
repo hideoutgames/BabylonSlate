@@ -1,3 +1,7 @@
+---
+component: AnimationGraphComponent
+---
+
 # Animation Graph
 
 Plays an Animation Graph on an actor: its State Machine and state graphs drive Model animations and Sprite Animations.

@@ -13,15 +13,15 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`getSelf`](class/get-self.md)`()` | `Actor` | Returns a reference to the actor that is running this graph. |
 | [`destroyActor`](class/destroy-actor.md)`(target?: Actor)` | `void` | Removes an actor, and all of its components, from the game. Also `this.destroyActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`getActorName`](class/get-actor-name.md)`(target?: Actor)` | `String` | Returns the name of an actor as text. Also `this.getActorName()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`isValid`](class/is-valid.md)`(object: Object)` | `Bool` | True for an object that exists and is not destroyed. |
-| [`spawnActor`](class/spawn-actor.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates and starts an actor of Class; at once when the Class is already loaded. Waits: use `await`. |
-| [`spawnActorDeferred`](class/spawn-actor-deferred.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates the actor without starting it. Finish with Finish Deferred Spawn Actor. Waits: use `await`. |
-| [`finishDeferredSpawnActor`](class/finish-deferred-spawn-actor.md)`(actor: Actor)` | `Actor` | Starts a deferred actor and runs its Begin Play. Also `this.finishDeferredSpawnActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`getAllActorsOfClass`](class/get-all-actors-of-class.md)`(classValue: Class<Actor>)` | `Actor[]` | Every actor of Class or a subclass. |
-| [`getActorOfClass`](class/get-actor-of-class.md)`(classValue: Class<Actor>)` | `Actor` | The first actor of Class or a subclass. |
-| [`attachActor`](class/attach-actor.md)`(target?: Actor, parent: Actor)` | `void` | Makes the actor a child that follows Parent. Also `this.attachActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`attachToBone`](class/attach-to-bone.md)`(actor?: Actor, target: Actor, boneName: String)` | `void` | Makes the actor follow a bone of Target's model. Also `this.attachToBone()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`detachActor`](class/detach-actor.md)`(target?: Actor)` | `void` | Removes the actor's parent. Also `this.detachActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`isValid`](class/is-valid.md)`(object: Object)` | `Bool` | Returns true when an object reference points to an object that still exists. It returns false when the reference is empty or the object has been destroyed. |
+| [`spawnActor`](class/spawn-actor.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates a new actor from a Class, runs its **Event Begin Play** and returns a reference to it. Waits: use `await`. |
+| [`spawnActorDeferred`](class/spawn-actor-deferred.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates a new actor from a Class without starting it, so you can set it up before its **Event Begin Play** runs. Waits: use `await`. |
+| [`finishDeferredSpawnActor`](class/finish-deferred-spawn-actor.md)`(actor: Actor)` | `Actor` | Puts an actor created by **Spawn Actor Deferred** into the game, running its **Event Begin Play**. Also `this.finishDeferredSpawnActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`getAllActorsOfClass`](class/get-all-actors-of-class.md)`(classValue: Class<Actor>)` | `Actor[]` | Returns every actor in the game that is an instance of a Class. |
+| [`getActorOfClass`](class/get-actor-of-class.md)`(classValue: Class<Actor>)` | `Actor` | Returns one actor of a Class, or an empty reference when none exists. |
+| [`attachActor`](class/attach-actor.md)`(target?: Actor, parent: Actor)` | `void` | Makes an actor a child of another actor so it follows its parent. Also `this.attachActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`attachToBone`](class/attach-to-bone.md)`(actor?: Actor, target: Actor, boneName: String)` | `void` | Attaches an actor to a named bone or socket of another actor's model so it follows it. Also `this.attachToBone()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`detachActor`](class/detach-actor.md)`(target?: Actor)` | `void` | Removes an actor's parent so it no longer follows another actor. Also `this.detachActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`getParent`](class/get-parent.md)`(target?: Actor)` | `Actor` | Returns the actor that another actor is attached to. Also `this.getParent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`setOwner`](class/set-owner.md)`(target?: Actor, owner: Actor)` | `void` | Records an actor as the owner of another actor, without attaching or moving it. Also `this.setOwner()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`getOwner`](class/get-owner.md)`(target?: Actor)` | `Actor` | Returns the actor that owns another actor. Also `this.getOwner()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
@@ -46,30 +46,30 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`sortArray`](class/sort-array.md)`(array: any[], descending?: Bool)` | `any[]` | A copy of Array in ascending order, or descending with Descending. Numbers sort by value, text alphabetically by character code. |
-| [`addUniqueArrayItem`](class/add-unique-array-item.md)`(array: any[], item: any)` | `{ out: any[], index: Int }` | Array with Item appended unless it already holds an equal item. Index is where Item is in the result. |
-| [`swapArrayItems`](class/swap-array-items.md)`(array: any[], firstIndex: Int, secondIndex?: Int)` | `{ out: any[], success: Bool }` | Array with the items at First Index and Second Index changed places. Unchanged, with Success off, when either index is outside the array. |
-| [`resizeArray`](class/resize-array.md)`(array: any[], size: Int)` | `any[]` | Array cut or extended to Size items. New items take the item type's default value. |
-| [`maxOfFloatArray`](class/max-of-float-array.md)`(array: Float[])` | `{ index: Int, value: Float }` | The largest item in Array and its Index; the first one when several tie. Index -1 and Value 0 when Array is empty. |
-| [`minOfFloatArray`](class/min-of-float-array.md)`(array: Float[])` | `{ index: Int, value: Float }` | The smallest item in Array and its Index; the first one when several tie. Index -1 and Value 0 when Array is empty. |
-| [`maxOfIntArray`](class/max-of-int-array.md)`(array: Int[])` | `{ index: Int, value: Int }` | The largest item in Array and its Index; the first one when several tie. Index -1 and Value 0 when Array is empty. |
-| [`minOfIntArray`](class/min-of-int-array.md)`(array: Int[])` | `{ index: Int, value: Int }` | The smallest item in Array and its Index; the first one when several tie. Index -1 and Value 0 when Array is empty. |
+| [`sortArray`](class/sort-array.md)`(array: any[], descending?: Bool)` | `any[]` | Returns a copy of an array in ascending or descending order. |
+| [`addUniqueArrayItem`](class/add-unique-array-item.md)`(array: any[], item: any)` | `{ out: any[], index: Int }` | Adds an item to a copy of an array unless it is already there. |
+| [`swapArrayItems`](class/swap-array-items.md)`(array: any[], firstIndex: Int, secondIndex?: Int)` | `{ out: any[], success: Bool }` | Returns a copy of an array with two items swapped. |
+| [`resizeArray`](class/resize-array.md)`(array: any[], size: Int)` | `any[]` | Returns a copy of an array cut or extended to a size. |
+| [`maxOfFloatArray`](class/max-of-float-array.md)`(array: Float[])` | `{ index: Int, value: Float }` | Returns the largest number in an array and its index. |
+| [`minOfFloatArray`](class/min-of-float-array.md)`(array: Float[])` | `{ index: Int, value: Float }` | Returns the smallest number in an array and its index. |
+| [`maxOfIntArray`](class/max-of-int-array.md)`(array: Int[])` | `{ index: Int, value: Int }` | Returns the largest integer in an array and its index. |
+| [`minOfIntArray`](class/min-of-int-array.md)`(array: Int[])` | `{ index: Int, value: Int }` | Returns the smallest integer in an array and its index. |
 | [`getArrayItem`](class/get-array-item.md)`(array: any[], index: Int)` | `{ out: any, success: Bool }` | Returns the item at an index, and whether that index exists. |
 | [`getArrayLength`](class/get-array-length.md)`(array: any[])` | `Int` | Returns how many items an array holds. |
 | [`isArrayEmpty`](class/is-array-empty.md)`(array: any[])` | `Bool` | Returns true when an array has no items. |
-| [`getLastArrayIndex`](class/get-last-array-index.md)`(array: any[])` | `Int` | Length minus 1. -1 when empty. |
+| [`getLastArrayIndex`](class/get-last-array-index.md)`(array: any[])` | `Int` | Returns the index of the last item in an array. |
 | [`isValidArrayIndex`](class/is-valid-array-index.md)`(array: any[], index: Int)` | `Bool` | Returns true when an index points at an item in an array. |
 | [`hasArrayItem`](class/has-array-item.md)`(array: any[], item: any)` | `Bool` | Returns true when an array holds an item equal to the given item. |
-| [`findArrayItem`](class/find-array-item.md)`(array: any[], item: any)` | `Int` | Index of the first equal item, or -1. |
+| [`findArrayItem`](class/find-array-item.md)`(array: any[], item: any)` | `Int` | Returns the index of the first item equal to the given item. |
 | [`appendArrayItem`](class/append-array-item.md)`(array: any[], item: any)` | `any[]` | Returns a copy of an array with one item added to the end. |
 | [`appendArray`](class/append-array.md)`(array: any[], other: any[])` | `any[]` | Returns a copy of an array with the items of a second array added to the end. |
-| [`setArrayItem`](class/set-array-item.md)`(array: any[], index: Int, item: any)` | `{ out: any[], success: Bool }` | A copy with the item at Index replaced. |
-| [`insertArrayItem`](class/insert-array-item.md)`(array: any[], index: Int, item: any)` | `{ out: any[], success: Bool }` | A copy with Item at Index. Index may be the length. |
+| [`setArrayItem`](class/set-array-item.md)`(array: any[], index: Int, item: any)` | `{ out: any[], success: Bool }` | Returns a copy of an array with the item at an index replaced. |
+| [`insertArrayItem`](class/insert-array-item.md)`(array: any[], index: Int, item: any)` | `{ out: any[], success: Bool }` | Returns a copy of an array with an item inserted at an index. |
 | [`removeArrayItemAt`](class/remove-array-item-at.md)`(array: any[], index: Int)` | `{ out: any[], success: Bool }` | Returns a copy of an array with the item at an index removed. |
-| [`removeArrayItem`](class/remove-array-item.md)`(array: any[], item: any)` | `{ out: any[], success: Bool }` | A copy without the first equal item. |
+| [`removeArrayItem`](class/remove-array-item.md)`(array: any[], item: any)` | `{ out: any[], success: Bool }` | Returns a copy of an array with the first matching item removed. |
 | [`clearArray`](class/clear-array.md)`(array: any[])` | `any[]` | Returns an empty array, leaving the input array unchanged. |
 | [`reverseArray`](class/reverse-array.md)`(array: any[])` | `any[]` | Returns a copy of an array with its items in reverse order. |
-| [`sliceArray`](class/slice-array.md)`(array: any[], start: Int, end: Int)` | `any[]` | Items from Start up to, not including, End. |
+| [`sliceArray`](class/slice-array.md)`(array: any[], start: Int, end: Int)` | `any[]` | Returns a new array holding the items from a start index up to an end index. |
 | [`getFirstArrayItem`](class/get-first-array-item.md)`(array: any[])` | `any` | Returns the first item of an array. |
 | [`getLastArrayItem`](class/get-last-array-item.md)`(array: any[])` | `any` | Returns the last item of an array. |
 
@@ -77,35 +77,35 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getAssetData`](class/get-asset-data.md)`(asset: Asset<Asset>)` | `{ assetData: AssetData, found: Bool }` | Looks up an asset in the packaged asset catalog. Found is false, and Asset Data empty, when the catalog does not hold it. |
-| [`getAssetByPath`](class/get-asset-by-path.md)`(path: String)` | `{ assetData: AssetData, found: Bool }` | Looks up an asset by its full storage path, such as assets/Weapons/Rifle.class.hasset. Found is false when no packaged asset has that path. |
-| [`getAssetsByPath`](class/get-assets-by-path.md)`(folder?: String, recursive?: Bool)` | `AssetData[]` | Lists the assets in a folder, sorted by path. Recursive includes subfolders. An empty folder with Recursive lists everything. |
-| [`getAssetsByType`](class/get-assets-by-type.md)`(type: AssetType, folder?: String, recursive?: Bool)` | `AssetData[]` | Lists the assets of one type, sorted by path. Folder limits the search; empty searches every folder. |
-| [`getAssetsByClass`](class/get-assets-by-class.md)`(classValue: Class<Object>, includeSubclasses?: Bool, folder?: String, recursive?: Bool)` | `{ assets: AssetData[], classes: Class<Object>[] }` | Lists the Class assets of a Class, and with Include Subclasses the Classes that inherit from it, without loading them. Classes holds their Class values, typed as the selected Class so a Class that inherits from Actor can feed Spawn Actor. |
-| [`findAssets`](class/find-assets.md)`(filter: AssetFilter)` | `AssetData[]` | Lists the assets matching every part of the filter: folders, types, Classes, and a name fragment (not case sensitive). An empty part does not constrain the search. |
-| [`getSubFolders`](class/get-sub-folders.md)`(folder?: String, recursive?: Bool)` | `String[]` | Lists the full paths of the folders below a folder. Exported games know only the folders of packaged assets. |
-| [`folderHasAssets`](class/folder-has-assets.md)`(folder?: String, recursive?: Bool)` | `Bool` | True when the folder holds at least one packaged asset. |
-| [`getAssetDependencies`](class/get-asset-dependencies.md)`(asset: Asset<Asset>, hardOnly?: Bool)` | `Asset<Asset>[]` | Lists the catalog assets this asset references, sorted by path. Hard Only keeps the references that load with it. |
-| [`getAssetReferencers`](class/get-asset-referencers.md)`(asset: Asset<Asset>, hardOnly?: Bool)` | `Asset<Asset>[]` | Lists the catalog assets that reference this asset, sorted by path. Hard Only keeps the references that load with their owner. |
+| [`getAssetData`](class/get-asset-data.md)`(asset: Asset<Asset>)` | `{ assetData: AssetData, found: Bool }` | Looks up an asset in the packaged asset catalog and returns its details. |
+| [`getAssetByPath`](class/get-asset-by-path.md)`(path: String)` | `{ assetData: AssetData, found: Bool }` | Looks up an asset by its full storage path and returns its details. |
+| [`getAssetsByPath`](class/get-assets-by-path.md)`(folder?: String, recursive?: Bool)` | `AssetData[]` | Lists the assets in a folder, sorted by path. |
+| [`getAssetsByType`](class/get-assets-by-type.md)`(type: AssetType, folder?: String, recursive?: Bool)` | `AssetData[]` | Lists the assets of one type, sorted by path. |
+| [`getAssetsByClass`](class/get-assets-by-class.md)`(classValue: Class<Object>, includeSubclasses?: Bool, folder?: String, recursive?: Bool)` | `{ assets: AssetData[], classes: Class<Object>[] }` | Lists the Class assets of a chosen Class, and optionally of Classes that inherit from it. |
+| [`findAssets`](class/find-assets.md)`(filter: AssetFilter)` | `AssetData[]` | Lists the assets that match every part of a filter, sorted by path. |
+| [`getSubFolders`](class/get-sub-folders.md)`(folder?: String, recursive?: Bool)` | `String[]` | Lists the full paths of the folders below a folder. |
+| [`folderHasAssets`](class/folder-has-assets.md)`(folder?: String, recursive?: Bool)` | `Bool` | Returns true when a folder holds at least one packaged asset. |
+| [`getAssetDependencies`](class/get-asset-dependencies.md)`(asset: Asset<Asset>, hardOnly?: Bool)` | `Asset<Asset>[]` | Lists the catalog assets that an asset references, sorted by path. |
+| [`getAssetReferencers`](class/get-asset-referencers.md)`(asset: Asset<Asset>, hardOnly?: Bool)` | `Asset<Asset>[]` | Lists the catalog assets that reference an asset, sorted by path. |
 
 ## Assets
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`loadAssetAsync`](class/load-asset-async.md)`(asset: Asset<Asset>, priority?: AssetLoadPriority, sessionWide?: Bool)` | `Promise<{ asset: Asset<Asset>, handle: String, error: String }>` | Loads the Asset and its required dependencies while gameplay continues, then runs Completed; runs Failed with an Error if it cannot load. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Soft (Load On Demand) references need this; Hard (Load With Owner) references already load with their owner. Waits: use `await`. |
-| [`loadAssetsAsync`](class/load-assets-async.md)`(assets: Asset<Asset>[], priority?: AssetLoadPriority, sessionWide?: Bool)` | `Promise<{ assets: Asset<Asset>[], handle: String, error: String }>` | Loads every Asset and its required dependencies as one request while gameplay continues, then runs Completed; runs Failed with an Error if any cannot load, and none stay loaded. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Soft (Load On Demand) references need this; Hard (Load With Owner) references already load with their owner. Waits: use `await`. |
-| [`loadClassAsync`](class/load-class-async.md)`(classValue: Class<Object>, priority?: AssetLoadPriority, sessionWide?: Bool)` | `Promise<{ handle: String, error: String }>` | Loads the Class (its scripts and required resources) while gameplay continues, then runs Completed; runs Failed with an Error if it cannot load. Spawn Actor can then create it in the same frame, without holding the game. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Waits: use `await`. |
-| [`loadAssetBlocking`](class/load-asset-blocking.md)`(asset: Asset<Asset>, sessionWide?: Bool)` | `Promise<{ asset: Asset<Asset>, handle: String, error: String }>` | Loads the Asset at High priority and pauses game simulation (ticks, physics, timers, tweens) until it settles; loading and rendering preparation continue. Runs Completed or Failed with an Error. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Waits: use `await`. |
-| [`loadAssetsBlocking`](class/load-assets-blocking.md)`(assets: Asset<Asset>[], sessionWide?: Bool)` | `Promise<{ assets: Asset<Asset>[], handle: String, error: String }>` | Loads every Asset at High priority as one request and pauses game simulation until it settles; loading and rendering preparation continue. Runs Completed or Failed with an Error. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Waits: use `await`. |
-| [`loadClassBlocking`](class/load-class-blocking.md)`(classValue: Class<Object>, sessionWide?: Bool)` | `Promise<{ handle: String, error: String }>` | Loads the Class at High priority and pauses game simulation until it settles; loading and rendering preparation continue. Runs Completed or Failed with an Error. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Waits: use `await`. |
-| [`requestLoadAsync`](class/request-load-async.md)`(assets: Asset<Asset>[], priority?: AssetLoadPriority, sessionWide?: Bool)` | `String` | Starts loading the Assets and returns a Handle at once, without waiting. Follow it with Wait For Load Handle, Get Load Handle State or Get Load Handle Progress. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. |
-| [`waitForLoadHandle`](class/wait-for-load-handle.md)`(handle: String)` | `Promise<String>` | Waits until the Handle is Loaded, then runs Completed (immediately when it already is). Runs Failed with the stored Error when the load failed, or when the Handle was released or never existed. Gameplay continues while it waits. Waits: use `await`. |
-| [`getLoadHandleState`](class/get-load-handle-state.md)`(handle: String)` | `AssetLoadHandleState` | Returns Loading, Loaded, Failed or Released. A Failed Handle stays queryable until it is released; a released or unknown Handle reads Released. |
-| [`getLoadHandleProgress`](class/get-load-handle-progress.md)`(handle: String)` | `Float` | Returns the load progress from 0 to 1. It never decreases, and reaches 1 only when the Handle is Loaded. |
-| [`releaseLoadHandle`](class/release-load-handle.md)`(handle: String)` | `void` | Cancels the load if it is pending and drops this Handle's ownership; the Handle then reads Released. Assets other owners hold stay loaded. |
-| [`unloadAsset`](class/unload-asset.md)`(asset: Asset<Asset>, sessionWide?: Bool)` | `void` | Releases every load handle that includes the Asset and belongs to the calling object (or the session with Session Wide). A handle is released whole, so load assets in separate requests to unload them individually. Assets other owners hold, and on-demand loads by sounds, spawned actors and material assignments, are not affected. |
-| [`getAssetLoadState`](class/get-asset-load-state.md)`(asset: Asset<Asset>)` | `AssetLoadState` | Returns Unloaded, Loading, Loaded or Failed. Loaded includes the runtime preparation of the Asset's resources, and an Asset nothing has loaded reads Unloaded. |
-| [`isAssetLoaded`](class/is-asset-loaded.md)`(asset: Asset<Asset>)` | `Bool` | True when the Asset is Loaded: its resources are prepared and ready to use right now. |
+| [`loadAssetAsync`](class/load-asset-async.md)`(asset: Asset<Asset>, priority?: AssetLoadPriority, sessionWide?: Bool)` | `Promise<{ asset: Asset<Asset>, handle: String, error: String }>` | Loads an asset and its required dependencies in the background while gameplay continues. Waits: use `await`. |
+| [`loadAssetsAsync`](class/load-assets-async.md)`(assets: Asset<Asset>[], priority?: AssetLoadPriority, sessionWide?: Bool)` | `Promise<{ assets: Asset<Asset>[], handle: String, error: String }>` | Loads several assets and their required dependencies as one request while gameplay continues. Waits: use `await`. |
+| [`loadClassAsync`](class/load-class-async.md)`(classValue: Class<Object>, priority?: AssetLoadPriority, sessionWide?: Bool)` | `Promise<{ handle: String, error: String }>` | Loads a Class, with its scripts and required resources, in the background while gameplay continues. Waits: use `await`. |
+| [`loadAssetBlocking`](class/load-asset-blocking.md)`(asset: Asset<Asset>, sessionWide?: Bool)` | `Promise<{ asset: Asset<Asset>, handle: String, error: String }>` | Loads an asset at High priority and pauses the game until loading finishes. Waits: use `await`. |
+| [`loadAssetsBlocking`](class/load-assets-blocking.md)`(assets: Asset<Asset>[], sessionWide?: Bool)` | `Promise<{ assets: Asset<Asset>[], handle: String, error: String }>` | Loads several assets together at High priority and pauses the game until loading finishes. Waits: use `await`. |
+| [`loadClassBlocking`](class/load-class-blocking.md)`(classValue: Class<Object>, sessionWide?: Bool)` | `Promise<{ handle: String, error: String }>` | Loads a Class at High priority and pauses the game until loading finishes. Waits: use `await`. |
+| [`requestLoadAsync`](class/request-load-async.md)`(assets: Asset<Asset>[], priority?: AssetLoadPriority, sessionWide?: Bool)` | `String` | Starts loading assets in the background and returns a handle at once, without waiting. |
+| [`waitForLoadHandle`](class/wait-for-load-handle.md)`(handle: String)` | `Promise<String>` | Waits for a load handle to finish loading while gameplay continues. Waits: use `await`. |
+| [`getLoadHandleState`](class/get-load-handle-state.md)`(handle: String)` | `AssetLoadHandleState` | Returns whether a load handle is Loading, Loaded, Failed or Released. |
+| [`getLoadHandleProgress`](class/get-load-handle-progress.md)`(handle: String)` | `Float` | Returns how much of a load has finished, from 0 to 1. |
+| [`releaseLoadHandle`](class/release-load-handle.md)`(handle: String)` | `void` | Cancels a load that is still pending and releases the handle's hold on its assets. |
+| [`unloadAsset`](class/unload-asset.md)`(asset: Asset<Asset>, sessionWide?: Bool)` | `void` | Releases the load handles that include an asset and belong to the calling object. |
+| [`getAssetLoadState`](class/get-asset-load-state.md)`(asset: Asset<Asset>)` | `AssetLoadState` | Returns whether an asset is Unloaded, Loading, Loaded or Failed. |
+| [`isAssetLoaded`](class/is-asset-loaded.md)`(asset: Asset<Asset>)` | `Bool` | Returns true when an asset is loaded and ready to use right now. |
 | `loadAsset(reference: String, type?: String)` | `T` | The asset an Asset Reference names, as asset and class pins take it; with a type, checks the asset is of it. Code only: no node. |
 
 ## Audio
@@ -113,14 +113,14 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | Function | Returns | Description |
 | --- | --- | --- |
 | [`playSound`](class/play-sound.md)`(asset: Asset<Audio>, volume?: Float)` | `SoundHandle` | Plays an Audio asset, positioned at the actor running the graph when the sound is spatial. |
-| [`playSoundAtLocation`](class/play-sound-at-location.md)`(sound: Asset<Audio>, location: Vector3, volume?: Float, pitchMultiplier?: Float)` | `SoundHandle` | Plays the Audio at a fixed world Location. It is heard from there when the Audio has a Sound Attenuation, else like Play Sound. |
-| [`stopSound`](class/stop-sound.md)`(handle: SoundHandle)` | `void` | Stops the sound at once. |
-| [`setSoundVolume`](class/set-sound-volume.md)`(handle: SoundHandle, volume?: Float)` | `void` | Changes the playing sound's volume, from 0 to 1, and ends a fade in progress. |
-| [`setSoundPitch`](class/set-sound-pitch.md)`(handle: SoundHandle, pitchMultiplier?: Float)` | `void` | Multiplies the Audio's own pitch: 2 plays an octave higher and twice as fast, 0.5 an octave lower. From 0.25 to 4. |
-| [`fadeInSound`](class/fade-in-sound.md)`(handle: SoundHandle, fadeInDuration?: Float, volume?: Float)` | `void` | Starts the sound silent and raises it to Volume over Fade In Duration seconds. |
-| [`fadeOutSound`](class/fade-out-sound.md)`(handle: SoundHandle, fadeOutDuration?: Float)` | `void` | Lowers the sound to silent over Fade Out Duration seconds, then stops it. |
-| [`getSoundVolume`](class/get-sound-volume.md)`(handle: SoundHandle)` | `Float` | The playing sound's volume, mid-fade included. 0 once it has ended. |
-| [`isSoundPlaying`](class/is-sound-playing.md)`(handle: SoundHandle)` | `Bool` | True from Play Sound until the sound ends, is stopped or fades out. |
+| [`playSoundAtLocation`](class/play-sound-at-location.md)`(sound: Asset<Audio>, location: Vector3, volume?: Float, pitchMultiplier?: Float)` | `SoundHandle` | Plays an Audio asset at a fixed point in the world. |
+| [`stopSound`](class/stop-sound.md)`(handle: SoundHandle)` | `void` | Stops a playing sound at once. |
+| [`setSoundVolume`](class/set-sound-volume.md)`(handle: SoundHandle, volume?: Float)` | `void` | Changes the volume of a playing sound. |
+| [`setSoundPitch`](class/set-sound-pitch.md)`(handle: SoundHandle, pitchMultiplier?: Float)` | `void` | Changes the pitch of a playing sound. |
+| [`fadeInSound`](class/fade-in-sound.md)`(handle: SoundHandle, fadeInDuration?: Float, volume?: Float)` | `void` | Raises a sound from silent to a volume over time. |
+| [`fadeOutSound`](class/fade-out-sound.md)`(handle: SoundHandle, fadeOutDuration?: Float)` | `void` | Lowers a sound to silent over time, then stops it. |
+| [`getSoundVolume`](class/get-sound-volume.md)`(handle: SoundHandle)` | `Float` | Returns the volume of a playing sound. |
+| [`isSoundPlaying`](class/is-sound-playing.md)`(handle: SoundHandle)` | `Bool` | Returns whether a sound is still playing. |
 | [`setChannelVolume`](class/set-channel-volume.md)`(channel: Asset<AudioChannel>, volume?: Float)` | `void` | Sets the volume of an Audio Channel for the current session. |
 | [`setGlobalVolume`](class/set-global-volume.md)`(volume?: Float)` | `void` | Sets the master volume of the selected Audio Mixer for the current session. |
 
@@ -128,8 +128,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`finishExecute`](class/finish-execute.md)`(success?: Bool)` | `void` | Ends the running task with success or failure. |
-| [`returnCondition`](class/return-condition.md)`(condition?: Bool)` | `void` | Sets whether the decorator lets its branch run. |
+| [`finishExecute`](class/finish-execute.md)`(success?: Bool)` | `void` | Ends the running task and reports success or failure to the Behaviour Tree. |
+| [`returnCondition`](class/return-condition.md)`(condition?: Bool)` | `void` | Sets whether a decorator allows its branch to run. |
 | [`getBlackboard`](class/get-blackboard.md)`(key: String)` | `any` | Returns the value stored under a key in the tree's Blackboard. |
 | [`setBlackboard`](class/set-blackboard.md)`(key: String, value: any)` | `void` | Stores a value under a key in the tree's Blackboard. |
 
@@ -137,19 +137,19 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`playCameraShake`](class/play-camera-shake.md)`(shake: Asset<CameraShake>, scale?: Float)` | `CameraShakeHandle` | Shakes the view with a Camera Shake asset, whichever camera is in view, times Scale. Returns a Handle for the other Camera Shake nodes. |
-| [`playCameraShakeOnSceneLayer`](class/play-camera-shake-on-scene-layer.md)`(sceneLayer: SceneLayer, shake: Asset<CameraShake>, scale?: Float)` | `CameraShakeHandle` | Shakes a Scene Layer's own view with a Camera Shake asset, times Scale. The shake ends when the Scene Layer is removed. |
-| [`playWorldCameraShake`](class/play-world-camera-shake.md)`(shake: Asset<CameraShake>, epicenter: Vector3, innerRadius?: Float, outerRadius?: Float, falloff?: Float)` | `CameraShakeHandle` | Shakes the view with a Camera Shake asset at full strength within Inner Radius of Epicenter, fading to none at Outer Radius as the view moves. |
-| [`stopCameraShake`](class/stop-camera-shake.md)`(handle: CameraShakeHandle, immediately?: Bool)` | `void` | Blends the shake out over its Blend Out Time, or stops it at once with Immediately. |
-| [`stopAllCameraShakes`](class/stop-all-camera-shakes.md)`(immediately?: Bool)` | `void` | Blends every playing camera shake out, or stops them at once with Immediately. |
-| [`pauseCameraShake`](class/pause-camera-shake.md)`(handle: CameraShakeHandle)` | `void` | Holds the shake where it is, view included, until Resume Camera Shake. |
-| [`resumeCameraShake`](class/resume-camera-shake.md)`(handle: CameraShakeHandle)` | `void` | Lets a paused shake play on from where it stopped. |
-| [`setCameraShakeScale`](class/set-camera-shake-scale.md)`(handle: CameraShakeHandle, scale?: Float)` | `void` | Changes how strongly the playing shake moves the view: 0 holds it still, 2 doubles it. |
-| [`isCameraShakePlaying`](class/is-camera-shake-playing.md)`(handle: CameraShakeHandle)` | `Bool` | True from Play until the shake ends or is stopped, including while it is paused or blending out. |
-| [`isCameraShakePaused`](class/is-camera-shake-paused.md)`(handle: CameraShakeHandle)` | `Bool` | True while the shake is paused. |
-| [`possessCamera`](class/possess-camera.md)`(target?: Actor)` | `void` | Views the Scene through Target's first Camera component. None, or an actor without a Camera component, returns the view to the Scene's Layer Camera. Also `this.possessCamera()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`possessCameraWithBlend`](class/possess-camera-with-blend.md)`(target?: Actor, blendTime?: Float, blendFunction?: EasingCurve)` | `void` | Views the Scene through Target's first Camera component, easing the view from where it is over Blend Time seconds along Blend Function. Blend Time 0 cuts at once, as Possess Camera does. Also `this.possessCameraWithBlend()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`getSceneCameraManager`](class/get-scene-camera-manager.md)`()` | `SceneCameraManager` | The Scene's camera view: its Layer Camera, and the Camera Actor and Camera Component in view (None while the Layer Camera is in view). |
+| [`playCameraShake`](class/play-camera-shake.md)`(shake: Asset<CameraShake>, scale?: Float)` | `CameraShakeHandle` | Shakes the player's view with a Camera Shake asset. |
+| [`playCameraShakeOnSceneLayer`](class/play-camera-shake-on-scene-layer.md)`(sceneLayer: SceneLayer, shake: Asset<CameraShake>, scale?: Float)` | `CameraShakeHandle` | Shakes a Scene Layer's own view with a Camera Shake asset. |
+| [`playWorldCameraShake`](class/play-world-camera-shake.md)`(shake: Asset<CameraShake>, epicenter: Vector3, innerRadius?: Float, outerRadius?: Float, falloff?: Float)` | `CameraShakeHandle` | Shakes the view more the closer it is to a point, as an explosion would. |
+| [`stopCameraShake`](class/stop-camera-shake.md)`(handle: CameraShakeHandle, immediately?: Bool)` | `void` | Stops a playing camera shake. |
+| [`stopAllCameraShakes`](class/stop-all-camera-shakes.md)`(immediately?: Bool)` | `void` | Stops every playing camera shake. |
+| [`pauseCameraShake`](class/pause-camera-shake.md)`(handle: CameraShakeHandle)` | `void` | Holds a camera shake where it is. |
+| [`resumeCameraShake`](class/resume-camera-shake.md)`(handle: CameraShakeHandle)` | `void` | Lets a paused camera shake play on. |
+| [`setCameraShakeScale`](class/set-camera-shake-scale.md)`(handle: CameraShakeHandle, scale?: Float)` | `void` | Changes how strongly a playing camera shake moves the view. |
+| [`isCameraShakePlaying`](class/is-camera-shake-playing.md)`(handle: CameraShakeHandle)` | `Bool` | Returns whether a camera shake is still playing. |
+| [`isCameraShakePaused`](class/is-camera-shake-paused.md)`(handle: CameraShakeHandle)` | `Bool` | Returns whether a camera shake is paused. |
+| [`possessCamera`](class/possess-camera.md)`(target?: Actor)` | `void` | Makes the camera on an actor the view the player sees. Also `this.possessCamera()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`possessCameraWithBlend`](class/possess-camera-with-blend.md)`(target?: Actor, blendTime?: Float, blendFunction?: EasingCurve)` | `void` | Makes the camera on an actor the view the player sees, moving the view there smoothly. Also `this.possessCameraWithBlend()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`getSceneCameraManager`](class/get-scene-camera-manager.md)`()` | `SceneCameraManager` | Returns the Scene Camera Manager, which reports what the Scene's view looks through. |
 | [`getFieldOfView`](class/get-field-of-view.md)`(target: CameraComponent)` | `Float` | Returns a camera's field of view in degrees. |
 | [`setFieldOfView`](class/set-field-of-view.md)`(target: CameraComponent, fov: Float)` | `void` | Sets a camera's field of view in degrees. |
 | [`getOrthographicSize`](class/get-orthographic-size.md)`(target: CameraComponent)` | `Float` | Returns half the height of an orthographic camera's view, in world units. |
@@ -159,8 +159,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`floatToInt`](class/float-to-int.md)`(value: Float)` | `Int` | Drops the fractional part. |
-| [`castToObject`](class/cast-to.md)`(object: Object, classValue: Class<Object>)` | `{ success: Bool, result: Object }` | Object as the chosen Class. Success is off when it is not one. |
+| [`floatToInt`](class/float-to-int.md)`(value: Float)` | `Int` | Converts a Float to an Integer by dropping the fractional part. |
+| [`castToObject`](class/cast-to.md)`(object: Object, classValue: Class<Object>)` | `{ success: Bool, result: Object }` | Tests whether an object belongs to a class and returns it as that class if so. |
 | [`wildcardToBool`](class/wildcard-to-bool.md)`(value: any, fallback?: Bool)` | `{ success: Bool, value: Bool }` | Converts an Any value to a Boolean and reports whether it worked. |
 | [`wildcardToInt`](class/wildcard-to-int.md)`(value: any, fallback?: Int)` | `{ success: Bool, value: Int }` | Converts an Any value to an Integer and reports whether it worked. |
 | [`wildcardToFloat`](class/wildcard-to-float.md)`(value: any, fallback?: Float)` | `{ success: Bool, value: Float }` | Converts an Any value to a Float and reports whether it worked. |
@@ -173,8 +173,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`wildcardToColor`](class/wildcard-to-color.md)`(value: any, fallback?: Color)` | `{ success: Bool, value: Color }` | Converts an Any value to a Color and reports whether it worked. |
 | [`wildcardToObject`](class/wildcard-to-object.md)`(value: any, fallback?: Object)` | `{ success: Bool, value: Object }` | Converts an Any value to an Object Reference and reports whether it worked. |
 | [`wildcardToString`](class/wildcard-to-string.md)`(value: any)` | `String` | Converts any value to text and never fails. |
-| [`wildcardTypeOf`](class/wildcard-type-of.md)`(value: any)` | `String` | The name of the value's type, such as int or vec3. |
-| [`wildcardIs`](class/wildcard-is.md)`(value: any, tag: String)` | `Bool` | True when the value's type name matches. |
+| [`wildcardTypeOf`](class/wildcard-type-of.md)`(value: any)` | `String` | Returns the name of the type a value holds, such as int or vec3. |
+| [`wildcardIs`](class/wildcard-is.md)`(value: any, tag: String)` | `Bool` | Returns true when a value's type name matches the given tag. |
 
 ## Color
 
@@ -190,8 +190,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | --- | --- | --- |
 | [`getFirstComponentOfType`](class/get-first-component-of-type.md)`(classValue: Class<ActorComponent>)` | `ActorComponent` | Returns the first component of a type found on any actor in the game. |
 | [`getAllComponentsOfType`](class/get-all-components-of-type.md)`(classValue: Class<ActorComponent>)` | `ActorComponent[]` | Returns every component of a type across all actors in the game. |
-| [`getComponent`](class/get-component.md)`(actor?: Actor, classId: Class<ActorComponent>)` | `ActorComponent` | The first component of Class or a subclass. Also `this.getComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`hasComponent`](class/has-component.md)`(actor?: Actor, classId: Class<ActorComponent>)` | `Bool` | True when Target has a component of Class or a subclass. Also `this.hasComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`getComponent`](class/get-component.md)`(actor?: Actor, classId: Class<ActorComponent>)` | `ActorComponent` | Returns the component of a given type on one actor. Also `this.getComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`hasComponent`](class/has-component.md)`(actor?: Actor, classId: Class<ActorComponent>)` | `Bool` | Returns true when an actor has a component of a given type. Also `this.hasComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`addComponent`](class/add-component.md)`(actor?: Actor, classId: Class<ActorComponent>, transform?: Transform)` | `ActorComponent` | Adds a new component of a chosen type to an actor and returns it. Also `this.addComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`setVisibility`](class/set-visibility.md)`(target: ActorComponent, newVisibility?: Bool, propagateToChildren?: Bool)` | `void` | Shows or hides what the component draws. It keeps its place, so attached components follow it; Propagate To Children applies the same to them. Also `this.setVisibility()` in Code classes of ActorComponent. |
 | [`isVisible`](class/is-visible.md)`(target: ActorComponent)` | `Bool` | True while the component draws, unless Set Visibility turned it off. Also `this.isVisible()` in Code classes of ActorComponent. |
@@ -228,23 +228,23 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`readUnknownDataEntryAsync`](class/read-unknown-data-entry-async.md)`(tree: Asset<DataTree>, entryPath: String, dataDefinition: Asset<DataDefinition>)` | `Promise<{ value: Structure, found: Bool, error: String }>` | Loads a Data Tree chosen while the game runs and the Data Definition picked on the node, then reads an independent entry copy. Ownership follows this runtime object. Waits: use `await`. |
-| [`readUnknownDataEntry`](class/read-unknown-data-entry.md)`(tree: Asset<DataTree>, entryPath: String, dataDefinition: Asset<DataDefinition>)` | `{ value: Structure, found: Bool }` | Read an already prepared entry copy by its exact path, as the Data Definition picked on the node. Found requires valid values matching that Definition. |
-| [`getDataChildren`](class/get-data-children.md)`(tree: Asset<DataTree>, entryPath: String)` | `{ entryPaths: String[], found: Bool }` | Get immediate child entry paths in sibling order. An empty Entry Path selects the tree root. Found includes untyped grouping entries. |
-| [`getDataDescendants`](class/get-data-descendants.md)`(tree: Asset<DataTree>, entryPath: String)` | `{ entryPaths: String[], found: Bool }` | Get all descendant entry paths in preorder, excluding the selected entry. An empty Entry Path selects the tree root. Found includes untyped grouping entries. |
-| [`getDataParent`](class/get-data-parent.md)`(tree: Asset<DataTree>, entryPath: String)` | `{ parentPath: String, found: Bool }` | Get an entry's parent path. Top-level entries return an empty path for the tree root. Found is false for the virtual root or a missing entry. |
+| [`readUnknownDataEntryAsync`](class/read-unknown-data-entry-async.md)`(tree: Asset<DataTree>, entryPath: String, dataDefinition: Asset<DataDefinition>)` | `Promise<{ value: Structure, found: Bool, error: String }>` | Loads a Data Tree and the Data Definition picked on the node in the background, then reads one entry from it. Waits: use `await`. |
+| [`readUnknownDataEntry`](class/read-unknown-data-entry.md)`(tree: Asset<DataTree>, entryPath: String, dataDefinition: Asset<DataDefinition>)` | `{ value: Structure, found: Bool }` | Reads an entry's values from a Data Tree that is already loaded, as the Data Definition picked on the node, and returns a copy. |
+| [`getDataChildren`](class/get-data-children.md)`(tree: Asset<DataTree>, entryPath: String)` | `{ entryPaths: String[], found: Bool }` | Returns the paths of an entry's immediate children, in sibling order. |
+| [`getDataDescendants`](class/get-data-descendants.md)`(tree: Asset<DataTree>, entryPath: String)` | `{ entryPaths: String[], found: Bool }` | Returns the paths of every entry below an entry, with parents listed before their children. |
+| [`getDataParent`](class/get-data-parent.md)`(tree: Asset<DataTree>, entryPath: String)` | `{ parentPath: String, found: Bool }` | Returns the path of an entry's parent. |
 
 ## Debug
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`assert`](class/assert.md)`(condition: Bool, message?: String)` | `void` | Reports an error when Condition is false. |
-| [`assertEqual`](class/assert-equal.md)`(actual: any, expected: any, message?: String)` | `void` | Reports an error when the two values differ. |
-| [`assertIsValid`](class/assert-is-valid.md)`(object: Object, message?: String)` | `void` | Reports an error for an empty or destroyed object. |
-| [`print`](class/print.md)`(value?: any, key?: String, duration?: Float, color?: Color)` | `void` | Shows any value on screen during Play. |
-| [`printString`](class/print-string.md)`(inString?: String, key?: String, duration?: Float, color?: Color)` | `void` | Shows a string on screen during Play. |
+| [`assert`](class/assert.md)`(condition: Bool, message?: String)` | `void` | Reports an error for this node when a condition is false. |
+| [`assertEqual`](class/assert-equal.md)`(actual: any, expected: any, message?: String)` | `void` | Reports an error for this node when two values differ, naming both values. Use it to check that a result is what you expect. |
+| [`assertIsValid`](class/assert-is-valid.md)`(object: Object, message?: String)` | `void` | Reports an error for this node when an object reference is empty or its object has been destroyed. |
+| [`print`](class/print.md)`(value?: any, key?: String, duration?: Float, color?: Color)` | `void` | Shows any value as on-screen text while the game runs. Lines appear at the top left of the game view, under Stats, newest first. |
+| [`printString`](class/print-string.md)`(inString?: String, key?: String, duration?: Float, color?: Color)` | `void` | Shows a string as on-screen text while the game runs. Lines appear at the top left of the game view, under Stats, newest first. |
 | [`executeConsoleCommand`](class/execute-console-command.md)`(command: String)` | `Promise<{ output: String, error: String }>` | Runs a console command and waits for it to finish. Waits: use `await`. |
-| [`reportCommand`](class/report-command.md)`(success: Bool, output: String)` | `void` | Sets the result of the running console command. |
+| [`reportCommand`](class/report-command.md)`(success: Bool, output: String)` | `void` | Sets the success flag and output text returned by the running console command. |
 | [`drawDebugLine`](class/draw-debug-line.md)`(start?: Vector3, end?: Vector3, thickness?: Float, color?: Color, duration?: Float)` | `void` | Draws a line between two world positions. |
 | [`drawDebugPoint`](class/draw-debug-point.md)`(position?: Vector3, size?: Float, color?: Color, duration?: Float)` | `void` | Draws a small three-axis cross at a world position. |
 | [`drawDebugBox`](class/draw-debug-box.md)`(center?: Vector3, extent?: Vector3, rotation?: Rotator, color?: Color, duration?: Float)` | `void` | Draws a wireframe box at a world position. |
@@ -262,8 +262,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getGameInstance`](class/get-game-instance.md)`()` | `GameInstance` | Returns the session Game Instance. Cast it to the project's Game Instance class. |
-| [`getSceneLoadingProgress`](class/get-scene-loading-progress.md)`()` | `Float` | How far the main Scene has loaded, from 0 to 1. |
+| [`getGameInstance`](class/get-game-instance.md)`()` | `GameInstance` | Returns the Game Instance that lives for the whole play session. |
+| [`getSceneLoadingProgress`](class/get-scene-loading-progress.md)`()` | `Float` | Returns how far the main Scene has loaded, from 0 to 1. |
 | [`getSceneReference`](class/get-scene-reference.md)`()` | `Scene` | Returns the main Scene, or null while no Scene is loaded. |
 
 ## GlobalEvents
@@ -277,16 +277,16 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`setGlobalFloatParameter`](class/set-global-float-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String, value?: Float)` | `void` | Sets a Float parameter of a Global Parameter Collection for the rest of Play. Every Material and Particle Graph that reads it follows at once. Not saved. |
-| [`setGlobalVector2Parameter`](class/set-global-vector2-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String, value?: Vector2)` | `void` | Sets a Vector2 parameter of a Global Parameter Collection for the rest of Play. Every Material and Particle Graph that reads it follows at once. Not saved. |
-| [`setGlobalVector3Parameter`](class/set-global-vector3-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String, value?: Vector3)` | `void` | Sets a Vector3 parameter of a Global Parameter Collection for the rest of Play. Every Material and Particle Graph that reads it follows at once. Not saved. |
-| [`setGlobalVector4Parameter`](class/set-global-vector4-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String, value?: Vector4)` | `void` | Sets a Vector4 parameter of a Global Parameter Collection for the rest of Play. Every Material and Particle Graph that reads it follows at once. Not saved. |
-| [`setGlobalColorParameter`](class/set-global-color-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String, value?: Color)` | `void` | Sets a Color parameter of a Global Parameter Collection for the rest of Play. Every Material and Particle Graph that reads it follows at once. Not saved. |
-| [`getGlobalFloatParameter`](class/get-global-float-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String)` | `{ value: Float, found: Bool }` | Returns a Float parameter of a Global Parameter Collection: the value set this Play session, else its default. |
+| [`setGlobalFloatParameter`](class/set-global-float-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String, value?: Float)` | `void` | Sets a parameter of a Global Parameter Collection for the rest of Play. |
+| [`setGlobalVector2Parameter`](class/set-global-vector2-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String, value?: Vector2)` | `void` | Sets a Vector2 parameter of a Global Parameter Collection for the rest of Play. |
+| [`setGlobalVector3Parameter`](class/set-global-vector3-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String, value?: Vector3)` | `void` | Sets a Vector3 parameter of a Global Parameter Collection for the rest of Play. |
+| [`setGlobalVector4Parameter`](class/set-global-vector4-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String, value?: Vector4)` | `void` | Sets a Vector4 parameter of a Global Parameter Collection for the rest of Play. |
+| [`setGlobalColorParameter`](class/set-global-color-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String, value?: Color)` | `void` | Sets a parameter of a Global Parameter Collection for the rest of Play. |
+| [`getGlobalFloatParameter`](class/get-global-float-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String)` | `{ value: Float, found: Bool }` | Returns a parameter of a Global Parameter Collection: the value set this Play session, else its default. |
 | [`getGlobalVector2Parameter`](class/get-global-vector2-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String)` | `{ value: Vector2, found: Bool }` | Returns a Vector2 parameter of a Global Parameter Collection: the value set this Play session, else its default. |
 | [`getGlobalVector3Parameter`](class/get-global-vector3-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String)` | `{ value: Vector3, found: Bool }` | Returns a Vector3 parameter of a Global Parameter Collection: the value set this Play session, else its default. |
 | [`getGlobalVector4Parameter`](class/get-global-vector4-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String)` | `{ value: Vector4, found: Bool }` | Returns a Vector4 parameter of a Global Parameter Collection: the value set this Play session, else its default. |
-| [`getGlobalColorParameter`](class/get-global-color-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String)` | `{ value: Color, found: Bool }` | Returns a Color parameter of a Global Parameter Collection: the value set this Play session, else its default. |
+| [`getGlobalColorParameter`](class/get-global-color-parameter.md)`(collection: Asset<GlobalParameterCollection>, parameter?: String)` | `{ value: Color, found: Bool }` | Returns a parameter of a Global Parameter Collection: the value set this Play session, else its default. |
 
 ## Input
 
@@ -299,19 +299,19 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`setInputAxisBinding`](class/set-input-axis-binding.md)`(inputBinding: InputBinding, key: Key)` | `Bool` | Changes the key of an existing Input Axis binding. |
 | [`removeInputAxisBinding`](class/remove-input-axis-binding.md)`(inputAxis: InputType, key: Key)` | `Bool` | Removes every binding of a key from an Input Axis. |
 | [`getInputBindings`](class/get-input-bindings.md)`(input: InputType)` | `InputBinding[]` | Returns the current bindings of an Input Action or Input Axis. |
-| [`resetInputBindings`](class/reset-input-bindings.md)`(input: InputType)` | `Bool` | Restores one input to its authored bindings. |
-| [`resetAllInputBindings`](class/reset-all-input-bindings.md)`()` | `void` | Restores every input to its authored bindings. |
-| [`exportInputBindings`](class/export-input-bindings.md)`()` | `String` | The player's binding changes as text to save. |
-| [`importInputBindings`](class/import-input-bindings.md)`(data: String)` | `Bool` | Applies binding changes from Export Input Bindings. |
+| [`resetInputBindings`](class/reset-input-bindings.md)`(input: InputType)` | `Bool` | Restores one Input Action or Input Axis to its authored bindings. |
+| [`resetAllInputBindings`](class/reset-all-input-bindings.md)`()` | `void` | Removes all player binding changes and restores every authored binding. |
+| [`exportInputBindings`](class/export-input-bindings.md)`()` | `String` | Returns the player's binding changes as text that can be saved. |
+| [`importInputBindings`](class/import-input-bindings.md)`(data: String)` | `Bool` | Applies binding changes exported earlier, replacing the current changes. |
 | [`setGamepadRumble`](class/set-gamepad-rumble.md)`(index: Int, intensity: Float, duration: Float)` | `void` | Vibrates a gamepad for a set time. |
 | [`vibrateDevice`](class/vibrate-device.md)`(duration?: Float)` | `void` | Vibrates the phone or tablet for a set time. |
 | [`getCursorPosition`](class/get-cursor-position.md)`()` | `{ position: Vector2, pressed: Bool }` | Returns the pointer position over the game view. |
 | [`getTouchCount`](class/get-touch-count.md)`()` | `Int` | Returns how many touches the game view has this tick. |
-| [`getTouch`](class/get-touch.md)`(index?: Int)` | `{ valid: Bool, touch: Touch, finger: Int, position: Vector2, delta: Vector2, pressure: Float, phase: TouchPhase }` | This frame's touch at Index, lowest Finger first. |
-| [`findTouch`](class/find-touch.md)`(finger?: Int)` | `{ found: Bool, touch: Touch, position: Vector2, delta: Vector2, pressure: Float, phase: TouchPhase }` | This frame's touch with the given Finger. |
+| [`getTouch`](class/get-touch.md)`(index?: Int)` | `{ valid: Bool, touch: Touch, finger: Int, position: Vector2, delta: Vector2, pressure: Float, phase: TouchPhase }` | Returns one of this tick's touches by its place in the list. |
+| [`findTouch`](class/find-touch.md)`(finger?: Int)` | `{ found: Bool, touch: Touch, position: Vector2, delta: Vector2, pressure: Float, phase: TouchPhase }` | Returns the touch with a given finger number this tick. |
 | [`projectTouchToScene`](class/project-touch-to-scene.md)`(finger?: Int, channel?: CollisionChannel, drawDebug?: Bool, duration?: Float)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor, worldOrigin: Vector3, worldDirection: Vector3 }` | Casts a ray from the active camera through a touch and returns what it hits. |
 | [`getDeviceMotion`](class/get-device-motion.md)`()` | `{ available: Bool, tilt: Vector2, acceleration: Vector3, rotationRate: Vector3 }` | Returns how the phone or tablet is tilted, moving and turning. |
-| [`calibrateTilt`](class/calibrate-tilt.md)`()` | `void` | Makes the device's current pose zero tilt. |
+| [`calibrateTilt`](class/calibrate-tilt.md)`()` | `void` | Makes the device's current pose the zero point for tilt. |
 | [`projectCursorToScene`](class/project-cursor-to-scene.md)`(channel?: CollisionChannel, drawDebug?: Bool, duration?: Float)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor, worldOrigin: Vector3, worldDirection: Vector3 }` | Casts a ray from the active camera through the cursor and returns what it hits. |
 | [`showCursor`](class/show-cursor.md)`()` | `void` | Shows the mouse pointer over the game view. |
 | [`hideCursor`](class/hide-cursor.md)`()` | `void` | Hides the mouse pointer over the game view. |
@@ -353,14 +353,14 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`clearMap`](class/clear-map.md)`(map: Map<any, any>)` | `Map<any, any>` | Returns an empty map, leaving the input map unchanged. |
 | [`getMapKeys`](class/get-map-keys.md)`(map: Map<any, any>)` | `any[]` | Returns all keys of a map as an array. |
 | [`getMapValues`](class/get-map-values.md)`(map: Map<any, any>)` | `any[]` | Returns all values of a map as an array. |
-| [`breakMap`](class/break-map.md)`(map: Map<any, any>)` | `{ keys: any[], values: any[] }` | Keys and Values as two arrays in the same order. |
+| [`breakMap`](class/break-map.md)`(map: Map<any, any>)` | `{ keys: any[], values: any[] }` | Splits a map into an array of keys and an array of values. |
 
 ## Material
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`setMaterialInstance`](class/set-material-instance.md)`(target: ActorComponent, instance: Asset<MaterialInstance>)` | `Promise<MaterialObject>` | Prepares a Material Instance and assigns it to a mesh component. The existing material remains valid until the replacement is ready. Waits: use `await`. Also `this.setMaterialInstance()` in Code classes of ActorComponent. |
-| [`getMaterialAsset`](class/get-material-asset.md)`(material: MaterialObject)` | `Asset<Material>` | The Material or Material Instance asset a Material Object renders. |
+| [`setMaterialInstance`](class/set-material-instance.md)`(target: ActorComponent, instance: Asset<MaterialInstance>)` | `Promise<MaterialObject>` | Assigns a Material Instance to a mesh component and returns its Material Object. Waits: use `await`. Also `this.setMaterialInstance()` in Code classes of ActorComponent. |
+| [`getMaterialAsset`](class/get-material-asset.md)`(material: MaterialObject)` | `Asset<Material>` | Returns the Material or Material Instance asset that a Material Object renders. |
 | [`getPostProcessEntry`](class/get-post-process-entry.md)`(owner: Object, entryId?: String)` | `MaterialObject` | Returns the Material Object of one post-process pass of a Scene, or of the passes every Scene Layer shares. |
 | [`getMaterialFloatParameter`](class/get-material-float-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Float, found: Bool }` | Returns the current value of a named Float parameter on a Material Object. |
 | [`getMaterialVector2Parameter`](class/get-material-vector2-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Vector2, found: Bool }` | Returns the current value of a named Vector2 parameter on a Material Object. |
@@ -387,12 +387,12 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | --- | --- | --- |
 | [`add`](class/add.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | Returns the sum of two numbers or vectors. |
 | [`subtract`](class/subtract.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | Returns the first number or vector minus the second. |
-| [`multiply`](class/multiply.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | A times B, per component for vectors. A number scales a vector. |
-| [`divide`](class/divide.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | A divided by B. Integers round toward zero. 0 where B is 0. |
-| [`modulo`](class/modulo.md)`(a: Float, b: Float)` | `Float` | Remainder of A / B, with the sign of A. 0 when B is 0. |
+| [`multiply`](class/multiply.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | Returns the product of two numbers or vectors. |
+| [`divide`](class/divide.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | Returns the first number or vector divided by the second. |
+| [`modulo`](class/modulo.md)`(a: Float, b: Float)` | `Float` | Returns the remainder after dividing one number by another. |
 | [`negate`](class/negate.md)`(value: Float \| Vector)` | `Float \| Vector` | Flips the sign of a number, or points a vector the opposite way. |
 | [`abs`](class/abs.md)`(value: Float)` | `Float` | Returns the input with any negative sign removed. |
-| [`nearlyEqual`](class/nearly-equal.md)`(a: Float, b: Float, tolerance?: Float)` | `Bool` | True when A and B differ by no more than Tolerance. |
+| [`nearlyEqual`](class/nearly-equal.md)`(a: Float, b: Float, tolerance?: Float)` | `Bool` | Returns true when two numbers are almost the same. |
 | [`equal`](class/equal.md)`(a: Float, b: Float)` | `Bool` | Returns true when two numbers are exactly equal. |
 | [`notEqual`](class/not-equal.md)`(a: Float, b: Float)` | `Bool` | Returns true when two numbers are not exactly equal. |
 | [`greaterThan`](class/greater-than.md)`(a: Float, b: Float)` | `Bool` | Returns true when **A** is greater than **B**. |
@@ -402,7 +402,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`andBool`](class/and-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true only when both inputs are true. |
 | [`orBool`](class/or-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when at least one input is true. |
 | [`notBool`](class/not-bool.md)`(value: Bool)` | `Bool` | Returns the opposite of the input: true becomes false and false becomes true. |
-| [`lerp`](class/lerp.md)`(a: Float, b: Float, alpha: Float)` | `Float` | A to B by Alpha. Alpha is not clamped. |
+| [`lerp`](class/lerp.md)`(a: Float, b: Float, alpha: Float)` | `Float` | Blends from one value to another by an amount between 0 and 1. |
 | [`clamp`](class/clamp.md)`(value: Float, min: Float, max: Float)` | `Float` | Limits a value so that it stays between a minimum and a maximum. |
 | [`min`](class/min.md)`(a: Float, b: Float)` | `Float` | Returns the smaller of two numbers. |
 | [`max`](class/max.md)`(a: Float, b: Float)` | `Float` | Returns the larger of two numbers. |
@@ -422,57 +422,57 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`atan2Degrees`](class/atan2-degrees.md)`(y: Float, x: Float)` | `Float` | Returns the angle in degrees of the point (X, Y), measured from the positive X axis. |
 | [`radiansToDegrees`](class/radians-to-degrees.md)`(value: Float)` | `Float` | Converts the input from radians to degrees. |
 | [`degreesToRadians`](class/degrees-to-radians.md)`(value: Float)` | `Float` | Converts the input from degrees to radians. |
-| [`floor`](class/floor.md)`(value: Float)` | `Float` | Rounds down. |
-| [`ceil`](class/ceil.md)`(value: Float)` | `Float` | Rounds up. |
-| [`round`](class/round.md)`(value: Float)` | `Float` | Rounds to the nearest whole number. |
-| [`sign`](class/sign.md)`(value: Float)` | `Float` | -1, 0 or 1 by the sign of the input. |
-| [`power`](class/power.md)`(base: Float, exp: Float)` | `Float` | Base raised to Exp. |
-| [`sqrt`](class/sqrt.md)`(value: Float)` | `Float` | Square root. 0 for a negative input. |
-| [`exp`](class/exp.md)`(value: Float)` | `Float` | e raised to the power of Value. |
-| [`naturalLog`](class/natural-log.md)`(value: Float)` | `Float` | The logarithm of Value to base e. 0 when Value is not above 0. |
-| [`logarithm`](class/logarithm.md)`(value: Float, base?: Float)` | `Float` | The logarithm of Value to Base. 0 when Value or Base is not above 0, or Base is 1. |
-| [`truncate`](class/truncate.md)`(value: Float)` | `Int` | Value without its fraction, rounded toward zero. 0 when Value is not a finite number. |
-| [`fraction`](class/fraction.md)`(value: Float)` | `Float` | The part of Value above the whole number below it, from 0 up to 1. |
-| [`square`](class/square.md)`(value: Float)` | `Float` | Value multiplied by itself. |
-| [`wrap`](class/wrap.md)`(value: Float, min?: Float, max?: Float)` | `Float` | Value wrapped into the range from Min up to Max: past Max it starts again from Min. Min when Max is not above Min. |
-| [`snapToGrid`](class/snap-to-grid.md)`(value: Float, gridSize?: Float)` | `Float` | The multiple of Grid Size nearest to Value. Value itself when Grid Size is not above 0. |
-| [`ease`](class/ease.md)`(a: Float, b?: Float, alpha: Float, curve?: EasingCurve)` | `Float` | Blends from A to B by Alpha along the chosen easing Curve. Alpha is clamped to 0 to 1. |
-| [`normalizeAxis`](class/normalize-axis.md)`(angle: Float)` | `Float` | Angle in degrees, wrapped to the same direction between -180 and 180. |
-| [`clampAngle`](class/clamp-angle.md)`(angle: Float, minAngleDegrees?: Float, maxAngleDegrees?: Float)` | `Float` | Angle in degrees limited to the arc from Min Angle Degrees round to Max Angle Degrees, returned between -180 and 180. |
-| [`xorBool`](class/xor-bool.md)`(a: Bool, b: Bool)` | `Bool` | True when exactly one of A and B is true. |
-| [`bitwiseAnd`](class/bitwise-and.md)`(a: Int, b: Int)` | `Int` | The bits set in both A and B. |
-| [`bitwiseOr`](class/bitwise-or.md)`(a: Int, b: Int)` | `Int` | The bits set in A, B or both. |
-| [`bitwiseXor`](class/bitwise-xor.md)`(a: Int, b: Int)` | `Int` | The bits set in exactly one of A and B. |
-| [`bitwiseNot`](class/bitwise-not.md)`(value: Int)` | `Int` | Value with every bit flipped. |
-| [`shiftLeft`](class/shift-left.md)`(value: Int, shift?: Int)` | `Int` | Value's bits moved Shift places toward the high end; each place doubles it. |
-| [`shiftRight`](class/shift-right.md)`(value: Int, shift?: Int)` | `Int` | Value's bits moved Shift places toward the low end, keeping its sign; each place halves it, rounding down. |
-| [`absInt`](class/abs-int.md)`(value: Int)` | `Int` | Value without its sign. |
-| [`minInt`](class/min-int.md)`(a: Int, b: Int)` | `Int` | The smaller of A and B. |
-| [`maxInt`](class/max-int.md)`(a: Int, b: Int)` | `Int` | The larger of A and B. |
-| [`clampInt`](class/clamp-int.md)`(value: Int, min?: Int, max?: Int)` | `Int` | Value kept between Min and Max. |
-| [`signInt`](class/sign-int.md)`(value: Int)` | `Int` | -1, 0 or 1 by the sign of Value. |
-| [`interpToFloat`](class/interp-to-float.md)`(current: Float, target: Float, deltaTime: Float, interpSpeed?: Float)` | `Float` | Moves Current toward Target by a share of the remaining distance each call, so it slows as it arrives. Interp Speed 0 jumps to Target. |
-| [`interpToConstantFloat`](class/interp-to-constant-float.md)`(current: Float, target: Float, deltaTime: Float, interpSpeed?: Float)` | `Float` | Moves Current toward Target by at most Interp Speed per second. Interp Speed 0 jumps to Target. |
+| [`floor`](class/floor.md)`(value: Float)` | `Float` | Rounds the input down to the nearest whole number. |
+| [`ceil`](class/ceil.md)`(value: Float)` | `Float` | Rounds the input up to the nearest whole number. |
+| [`round`](class/round.md)`(value: Float)` | `Float` | Rounds the input to the nearest whole number. |
+| [`sign`](class/sign.md)`(value: Float)` | `Float` | Returns -1, 0 or 1 depending on the sign of the input. |
+| [`power`](class/power.md)`(base: Float, exp: Float)` | `Float` | Raises a base number to the power of an exponent. |
+| [`sqrt`](class/sqrt.md)`(value: Float)` | `Float` | Returns the square root of the input. |
+| [`exp`](class/exp.md)`(value: Float)` | `Float` | Returns e raised to a power. |
+| [`naturalLog`](class/natural-log.md)`(value: Float)` | `Float` | Returns the natural logarithm of a number. |
+| [`logarithm`](class/logarithm.md)`(value: Float, base?: Float)` | `Float` | Returns the logarithm of a number to a chosen base. |
+| [`truncate`](class/truncate.md)`(value: Float)` | `Int` | Drops the fraction of a number, rounding toward zero. |
+| [`fraction`](class/fraction.md)`(value: Float)` | `Float` | Returns the part of a number after its whole number. |
+| [`square`](class/square.md)`(value: Float)` | `Float` | Multiplies a number by itself. |
+| [`wrap`](class/wrap.md)`(value: Float, min?: Float, max?: Float)` | `Float` | Keeps a number within a range by wrapping it round. |
+| [`snapToGrid`](class/snap-to-grid.md)`(value: Float, gridSize?: Float)` | `Float` | Rounds a number to the nearest multiple of a grid size. |
+| [`ease`](class/ease.md)`(a: Float, b?: Float, alpha: Float, curve?: EasingCurve)` | `Float` | Blends between two numbers along an easing curve. |
+| [`normalizeAxis`](class/normalize-axis.md)`(angle: Float)` | `Float` | Wraps an angle in degrees to between -180 and 180. |
+| [`clampAngle`](class/clamp-angle.md)`(angle: Float, minAngleDegrees?: Float, maxAngleDegrees?: Float)` | `Float` | Limits an angle in degrees to an arc. |
+| [`xorBool`](class/xor-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when exactly one of two booleans is true. |
+| [`bitwiseAnd`](class/bitwise-and.md)`(a: Int, b: Int)` | `Int` | Returns the bits set in both of two integers. |
+| [`bitwiseOr`](class/bitwise-or.md)`(a: Int, b: Int)` | `Int` | Returns the bits set in either of two integers. |
+| [`bitwiseXor`](class/bitwise-xor.md)`(a: Int, b: Int)` | `Int` | Returns the bits set in exactly one of two integers. |
+| [`bitwiseNot`](class/bitwise-not.md)`(value: Int)` | `Int` | Flips every bit of an integer. |
+| [`shiftLeft`](class/shift-left.md)`(value: Int, shift?: Int)` | `Int` | Moves an integer's bits toward the high end. |
+| [`shiftRight`](class/shift-right.md)`(value: Int, shift?: Int)` | `Int` | Moves an integer's bits toward the low end. |
+| [`absInt`](class/abs-int.md)`(value: Int)` | `Int` | Returns a whole number with any negative sign removed. |
+| [`minInt`](class/min-int.md)`(a: Int, b: Int)` | `Int` | Returns the smaller of two whole numbers. |
+| [`maxInt`](class/max-int.md)`(a: Int, b: Int)` | `Int` | Returns the larger of two whole numbers. |
+| [`clampInt`](class/clamp-int.md)`(value: Int, min?: Int, max?: Int)` | `Int` | Limits a whole number so that it stays between a minimum and a maximum. |
+| [`signInt`](class/sign-int.md)`(value: Int)` | `Int` | Returns -1, 0 or 1 depending on the sign of a whole number. |
+| [`interpToFloat`](class/interp-to-float.md)`(current: Float, target: Float, deltaTime: Float, interpSpeed?: Float)` | `Float` | Moves a number smoothly toward a target, slowing as it arrives. |
+| [`interpToConstantFloat`](class/interp-to-constant-float.md)`(current: Float, target: Float, deltaTime: Float, interpSpeed?: Float)` | `Float` | Moves a number toward a target at a steady speed. |
 
 ## Navigation
 
 | Function | Returns | Description |
 | --- | --- | --- |
 | [`findPathTo`](class/find-path-to.md)`(from: Vector3, to: Vector3)` | `Vector3[]` | Finds a walkable route between two points on the navigation mesh. |
-| [`moveTo`](class/move-to.md)`(target?: Actor, destination: Vector3)` | `void` | Walks the actor to Destination along the navigation mesh. Also `this.moveTo()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`moveTo`](class/move-to.md)`(target?: Actor, destination: Vector3)` | `void` | Sends an actor toward a destination along the navigation mesh. Also `this.moveTo()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`stopMovement`](class/stop-movement.md)`(target?: Actor)` | `void` | Stops an actor that is walking along a navigation path. Also `this.stopMovement()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`isPathValid`](class/is-path-valid.md)`(from: Vector3, to: Vector3)` | `Bool` | Checks whether a walkable route exists between two points. |
 | [`getClosestNavigablePoint`](class/get-closest-navigable-point.md)`(point: Vector3)` | `{ closest: Vector3, found: Bool }` | Finds the point on the navigation mesh nearest to a position. |
 | [`getRandomPointInRadius`](class/get-random-point-in-radius.md)`(center: Vector3, radius: Float)` | `{ point: Vector3, found: Bool }` | Picks a random walkable point within a radius of a position. |
-| [`addObstacle`](class/add-obstacle.md)`(kind?: NavObstacleKind, pose: Vector3, size: Vector3)` | `String` | Carve an unwalkable box or cylinder. Pose is the volume center and Size its full extent (a cylinder uses its X/Z size as diameters and Y as height). The id is empty when nothing was carved. |
+| [`addObstacle`](class/add-obstacle.md)`(kind?: NavObstacleKind, pose: Vector3, size: Vector3)` | `String` | Blocks part of the navigation mesh with an unwalkable box or cylinder. |
 | [`removeObstacle`](class/remove-obstacle.md)`(id: String)` | `void` | Removes an obstacle that Add Obstacle placed, making the area walkable again. |
 
 ## Object
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`createObject`](class/create-object.md)`(classValue: Class<Object>)` | `Object` | Creates an object of a Class whose parent is Object and runs its Event On Init. The object lives while a variable, array, map, structure or waiting node holds it, and is collected once nothing does. A Class with the Tickable Object interface also receives Event Tick. |
-| [`collectGarbage`](class/collect-garbage.md)`()` | `void` | Collects objects made by Create Object that nothing references any more, at the end of the current tick. Haptic also does this on its own, about once a second. |
+| [`createObject`](class/create-object.md)`(classValue: Class<Object>)` | `Object` | Creates an object of a Class whose parent is Object, runs its **Event On Init**, and returns it. |
+| [`collectGarbage`](class/collect-garbage.md)`()` | `void` | Collects the objects made by **Create Object** that nothing refers to any more, at the end of the current tick. |
 | [`getClass`](class/get-class.md)`(object: Object)` | `Class<Object>` | Returns the object's Class, or None for a missing object. |
 | [`classIsChildOf`](class/class-is-child-of.md)`(testClass: Class<Object>, parentClass: Class<Object>)` | `Bool` | True when Test Class is Parent Class or one of its child Classes. |
 | [`getDisplayName`](class/get-display-name.md)`(object: Object)` | `String` | Returns an actor's or component's name, or the Class of any other object. Also `this.getDisplayName()` in Code classes of Object, Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor, ActorComponent, GameInstance, GameSubsystem, SceneSubsystem, EditorUtilityObject, BTTask, BTDecorator, BTService, BTComposite, RichText2DAppearMode, RichText2DLetterEffect, RichText2DDecorator and CustomEasingCurve. |
@@ -481,35 +481,35 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`spawnParticlesAtLocation`](class/spawn-particles-at-location.md)`(system: Asset<ParticleSystem>, location: Vector3, rotation: Rotator, scale?: Vector3, autoDestroy?: Bool)` | `Actor` | Plays a Particle System once at a world location, without an actor class. With Auto Destroy the effect removes itself when it finishes or is stopped. |
-| [`spawnParticlesAttached`](class/spawn-particles-attached.md)`(system: Asset<ParticleSystem>, attachTo: Actor, bone?: String, locationOffset: Vector3, rotationOffset: Rotator, autoDestroy?: Bool)` | `Actor` | Plays a Particle System attached to an actor, or one of its bones, without an actor class. If the actor is destroyed, the effect stops emitting, stays where it was, and finishes. |
+| [`spawnParticlesAtLocation`](class/spawn-particles-at-location.md)`(system: Asset<ParticleSystem>, location: Vector3, rotation: Rotator, scale?: Vector3, autoDestroy?: Bool)` | `Actor` | Plays a Particle System once at a place in the world, without an actor class of its own. |
+| [`spawnParticlesAttached`](class/spawn-particles-attached.md)`(system: Asset<ParticleSystem>, attachTo: Actor, bone?: String, locationOffset: Vector3, rotationOffset: Rotator, autoDestroy?: Bool)` | `Actor` | Plays a Particle System attached to an actor, or one of its bones, without an actor class of its own. |
 
 ## Physics
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`lineTrace`](class/line-trace.md)`(start: Vector3, end: Vector3, channel?: CollisionChannel, drawDebug?: Bool, actorsToIgnore?: Actor[])` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | The first hit along the line from Start to End. |
-| [`sphereOverlapActors`](class/sphere-overlap-actors.md)`(center: Vector3, radius?: Float, channel?: CollisionChannel)` | `{ actors: Actor[], count: Int }` | The actors whose colliders touch the sphere. |
-| [`sphereShapeSweep`](class/sphere-shape-sweep.md)`(start: Vector3, end: Vector3, radius?: Float, channel?: CollisionChannel)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | The first hit of a sphere moved from Start to End. |
-| [`addImpulse`](class/add-impulse.md)`(target?: Actor, impulse: Vector3, strength?: Float)` | `void` | An instant push on a Dynamic Rigid Body. Also `this.addImpulse()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`getPhysicsLinearVelocity`](class/get-physics-linear-velocity.md)`(target?: Actor)` | `Vector3` | Target's Rigid Body velocity in units per second, at its center of mass. Zero without a body. Also `this.getPhysicsLinearVelocity()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`setPhysicsLinearVelocity`](class/set-physics-linear-velocity.md)`(target?: Actor, velocity: Vector3, addToCurrent?: Bool)` | `void` | Replaces Target's Rigid Body velocity, in units per second, or adds to it with Add To Current. Only a Dynamic body moves by its velocity. Also `this.setPhysicsLinearVelocity()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`getPhysicsAngularVelocityInDegrees`](class/get-physics-angular-velocity-in-degrees.md)`(target?: Actor)` | `Vector3` | Target's Rigid Body spin in degrees per second about each world axis. Zero without a body. Also `this.getPhysicsAngularVelocityInDegrees()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`setPhysicsAngularVelocityInDegrees`](class/set-physics-angular-velocity-in-degrees.md)`(target?: Actor, angularVelocity: Vector3, addToCurrent?: Bool)` | `void` | Replaces Target's Rigid Body spin, in degrees per second about each world axis, or adds to it with Add To Current. In 2D only Z turns. Also `this.setPhysicsAngularVelocityInDegrees()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`addForce`](class/add-force.md)`(target?: Actor, force: Vector3)` | `void` | Pushes Target's Rigid Body for this frame, or for this physics step in Event Physics Tick: an impulse of Force times Get Delta Seconds, so calling it every frame accelerates the body steadily. Also `this.addForce()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`addTorque`](class/add-torque.md)`(target?: Actor, torque: Vector3)` | `void` | Twists Target's Rigid Body for this frame (or physics step, in Event Physics Tick) about its center of mass: Torque is a world axis whose length is the strength, applied for Get Delta Seconds. Also `this.addTorque()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`getMotionType`](class/get-motion-type.md)`(target?: Actor)` | `MotionType` | The Motion Type of Target's Rigid Body. Static when Target has none. Also `this.getMotionType()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`setMotionType`](class/set-motion-type.md)`(target?: Actor, motionType?: MotionType)` | `void` | Sets the Motion Type of Target's Rigid Body: Dynamic simulates, Kinematic follows the actor's transform and pushes Dynamic bodies, Static never moves. Also `this.setMotionType()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`setActorEnableCollision`](class/set-actor-enable-collision.md)`(target?: Actor, enabled?: Bool)` | `void` | Turns all of Target's collision off or back on. While off, its shapes block and overlap nothing and traces and overlaps skip it; its Rigid Body keeps simulating. Also `this.setActorEnableCollision()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`getActorEnableCollision`](class/get-actor-enable-collision.md)`(target?: Actor)` | `Bool` | False while Set Actor Enable Collision has turned Target's collision off. Also `this.getActorEnableCollision()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`boxTrace`](class/box-trace.md)`(start: Vector3, end: Vector3, halfSize?: Vector3, orientation?: Rotator, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | Sweeps a box of Half Size, turned by Orientation, from Start to End and returns the first thing it hits. |
-| [`capsuleTrace`](class/capsule-trace.md)`(start: Vector3, end: Vector3, radius?: Float, halfHeight?: Float, orientation?: Rotator, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | Sweeps a capsule from Start to End and returns the first thing it hits. Half Height is the straight part's half length along the capsule's Up axis, which Orientation turns. |
-| [`multiLineTrace`](class/multi-line-trace.md)`(start: Vector3, end: Vector3, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hits: HitResult[], hit: Bool }` | Traces a line from Start to End and returns every actor it passes through as a Hit Result, nearest first, one per actor. |
-| [`multiSphereTrace`](class/multi-sphere-trace.md)`(start: Vector3, end: Vector3, radius?: Float, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hits: HitResult[], hit: Bool }` | Sweeps a sphere from Start to End and returns every actor it touches as a Hit Result, nearest first, one per actor. |
-| [`boxOverlapActors`](class/box-overlap-actors.md)`(center: Vector3, halfSize?: Vector3, orientation?: Rotator, channel?: CollisionChannel)` | `{ actors: Actor[], count: Int }` | The actors whose collision a box of Half Size at Center, turned by Orientation, overlaps. |
-| [`capsuleOverlapActors`](class/capsule-overlap-actors.md)`(center: Vector3, radius?: Float, halfHeight?: Float, orientation?: Rotator, channel?: CollisionChannel)` | `{ actors: Actor[], count: Int }` | The actors whose collision a capsule at Center overlaps. Half Height is the straight part's half length along the capsule's Up axis, which Orientation turns. |
-| [`moveCharacter`](class/move-character.md)`(target?: Actor, translation: Vector3, offset?: Float)` | `void` | Moves by a distance, sliding along solid colliders. Also `this.moveCharacter()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`sampleWaterSurface`](class/sample-water-surface.md)`(worldPosition: Vector3, waterActor?: Actor)` | `{ found: Bool, surfaceHeight: Float, immersionDepth: Float, surfaceNormal: Vector3, waterVelocity: Vector3, bankDistance: Float, waterActor: Actor }` | Samples the rendered water surface at a world position, including Gerstner wave motion. Water Velocity is the current plus, in X and Z, the waves' orbital motion (it rocks back and forth and averages to zero at a fixed point) and, in Y, how fast the surface height changes at this X/Z. |
+| [`lineTrace`](class/line-trace.md)`(start: Vector3, end: Vector3, channel?: CollisionChannel, drawDebug?: Bool, actorsToIgnore?: Actor[])` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | Casts a ray from a start point to an end point and reports the first thing it hits. |
+| [`sphereOverlapActors`](class/sphere-overlap-actors.md)`(center: Vector3, radius?: Float, channel?: CollisionChannel)` | `{ actors: Actor[], count: Int }` | Returns the actors whose colliders overlap a sphere at a given point. |
+| [`sphereShapeSweep`](class/sphere-shape-sweep.md)`(start: Vector3, end: Vector3, radius?: Float, channel?: CollisionChannel)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | Sweeps a sphere from a start point to an end point and reports the first hit. |
+| [`addImpulse`](class/add-impulse.md)`(target?: Actor, impulse: Vector3, strength?: Float)` | `void` | Applies an instant push to an actor's dynamic Rigid Body. Also `this.addImpulse()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`getPhysicsLinearVelocity`](class/get-physics-linear-velocity.md)`(target?: Actor)` | `Vector3` | Returns how fast an actor's Rigid Body is moving. Also `this.getPhysicsLinearVelocity()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`setPhysicsLinearVelocity`](class/set-physics-linear-velocity.md)`(target?: Actor, velocity: Vector3, addToCurrent?: Bool)` | `void` | Sets how fast an actor's Rigid Body moves. Also `this.setPhysicsLinearVelocity()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`getPhysicsAngularVelocityInDegrees`](class/get-physics-angular-velocity-in-degrees.md)`(target?: Actor)` | `Vector3` | Returns how fast an actor's Rigid Body is spinning. Also `this.getPhysicsAngularVelocityInDegrees()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`setPhysicsAngularVelocityInDegrees`](class/set-physics-angular-velocity-in-degrees.md)`(target?: Actor, angularVelocity: Vector3, addToCurrent?: Bool)` | `void` | Sets how fast an actor's Rigid Body spins. Also `this.setPhysicsAngularVelocityInDegrees()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`addForce`](class/add-force.md)`(target?: Actor, force: Vector3)` | `void` | Pushes an actor's Rigid Body for one frame. Also `this.addForce()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`addTorque`](class/add-torque.md)`(target?: Actor, torque: Vector3)` | `void` | Twists an actor's Rigid Body for one frame. Also `this.addTorque()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`getMotionType`](class/get-motion-type.md)`(target?: Actor)` | `MotionType` | Returns how an actor's Rigid Body moves: Dynamic, Kinematic or Static. Also `this.getMotionType()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`setMotionType`](class/set-motion-type.md)`(target?: Actor, motionType?: MotionType)` | `void` | Changes how an actor's Rigid Body moves, such as turning physics simulation on or off. Also `this.setMotionType()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`setActorEnableCollision`](class/set-actor-enable-collision.md)`(target?: Actor, enabled?: Bool)` | `void` | Turns all of an actor's collision off, or back on. Also `this.setActorEnableCollision()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`getActorEnableCollision`](class/get-actor-enable-collision.md)`(target?: Actor)` | `Bool` | Returns whether an actor's collision is on. Also `this.getActorEnableCollision()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`boxTrace`](class/box-trace.md)`(start: Vector3, end: Vector3, halfSize?: Vector3, orientation?: Rotator, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | Sweeps a box from a start point to an end point and reports the first hit. |
+| [`capsuleTrace`](class/capsule-trace.md)`(start: Vector3, end: Vector3, radius?: Float, halfHeight?: Float, orientation?: Rotator, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | Sweeps a capsule from a start point to an end point and reports the first hit. |
+| [`multiLineTrace`](class/multi-line-trace.md)`(start: Vector3, end: Vector3, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hits: HitResult[], hit: Bool }` | Casts a ray from a start point to an end point and reports every actor it passes through. |
+| [`multiSphereTrace`](class/multi-sphere-trace.md)`(start: Vector3, end: Vector3, radius?: Float, channel?: CollisionChannel, actorsToIgnore?: Actor[])` | `{ hits: HitResult[], hit: Bool }` | Sweeps a sphere from a start point to an end point and reports every actor it touches. |
+| [`boxOverlapActors`](class/box-overlap-actors.md)`(center: Vector3, halfSize?: Vector3, orientation?: Rotator, channel?: CollisionChannel)` | `{ actors: Actor[], count: Int }` | Returns the actors whose colliders overlap a box at a given point. |
+| [`capsuleOverlapActors`](class/capsule-overlap-actors.md)`(center: Vector3, radius?: Float, halfHeight?: Float, orientation?: Rotator, channel?: CollisionChannel)` | `{ actors: Actor[], count: Int }` | Returns the actors whose colliders overlap a capsule at a given point. |
+| [`moveCharacter`](class/move-character.md)`(target?: Actor, translation: Vector3, offset?: Float)` | `void` | Moves an actor by a distance, sliding along solid colliders instead of passing through them. Also `this.moveCharacter()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`sampleWaterSurface`](class/sample-water-surface.md)`(worldPosition: Vector3, waterActor?: Actor)` | `{ found: Bool, surfaceHeight: Float, immersionDepth: Float, surfaceNormal: Vector3, waterVelocity: Vector3, bankDistance: Float, waterActor: Actor }` | Samples the rendered water surface at a world position, including wave motion. |
 
 ## Project
 
@@ -518,7 +518,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`getProjectName`](class/get-project-name.md)`()` | `String` | Returns the name of the project. |
 | [`getProjectVersion`](class/get-project-version.md)`()` | `String` | Returns the version of the project as text. |
 | [`getBuildNumber`](class/get-build-number.md)`()` | `Int` | Returns the build number of the project as a whole number. |
-| [`getThirdPartyNotices`](class/get-third-party-notices.md)`()` | `Promise<{ notices: String, error: String }>` | Reads the licence notices of the open-source software the game runs on, the same text exported games ship in legal/THIRD-PARTY-NOTICES.txt, for a credits or legal screen. Runs Failed with an Error when the notices cannot be read. Waits: use `await`. |
+| [`getThirdPartyNotices`](class/get-third-party-notices.md)`()` | `Promise<{ notices: String, error: String }>` | Reads the licence notices of the open-source software your game runs on, so you can show them on a credits or legal screen. Waits: use `await`. |
 
 ## Quaternion
 
@@ -528,24 +528,24 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`quaternionToRotator`](class/quaternion-to-rotator.md)`(value: Quaternion)` | `Rotator` | Converts a quaternion into a rotator in degrees. |
 | [`multiplyQuaternion`](class/multiply-quaternion.md)`(a: Quaternion, b: Quaternion)` | `Quaternion` | Combines two quaternion rotations into one. |
 | [`inverseQuaternion`](class/inverse-quaternion.md)`(value: Quaternion)` | `Quaternion` | Returns the quaternion that undoes a rotation. |
-| [`slerpQuaternion`](class/slerp-quaternion.md)`(a: Quaternion, b: Quaternion, alpha: Float)` | `Quaternion` | A smooth turn from A to B by Alpha. Not clamped. |
-| [`rotateVector`](class/rotate-vector.md)`(quaternion: Quaternion, vector: Vector3)` | `Vector3` | Vector turned by the quaternion. |
+| [`slerpQuaternion`](class/slerp-quaternion.md)`(a: Quaternion, b: Quaternion, alpha: Float)` | `Quaternion` | Blends between two quaternions along the shortest path, using Alpha as the amount. |
+| [`rotateVector`](class/rotate-vector.md)`(quaternion: Quaternion, vector: Vector3)` | `Vector3` | Rotates a vector by a quaternion and returns the result. |
 | [`normalizeQuaternion`](class/normalize-quaternion.md)`(value: Quaternion)` | `Quaternion` | Scales a quaternion to a length of 1 so it is a valid rotation. |
 
 ## Random
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`randomFloat`](class/random-float.md)`()` | `Float` | 0 up to, not including, 1. |
-| [`randomInt`](class/random-int.md)`(min: Int, max: Int)` | `Int` | Min to Max, both included. |
+| [`randomFloat`](class/random-float.md)`()` | `Float` | Returns a random number from 0 up to, but not including, 1. |
+| [`randomInt`](class/random-int.md)`(min: Int, max: Int)` | `Int` | Returns a random whole number between **Min** and **Max**. |
 | [`randomBool`](class/random-bool.md)`()` | `Bool` | Returns true or false with equal chance. |
-| [`randomBoolWithWeight`](class/random-bool-with-weight.md)`(weight?: Float)` | `Bool` | Returns true with the chance Weight, from 0 (never) to 1 (always). |
+| [`randomBoolWithWeight`](class/random-bool-with-weight.md)`(weight?: Float)` | `Bool` | Returns true with the chance **Weight**. |
 | [`randomUnitVector`](class/random-unit-vector.md)`()` | `Vector3` | Returns a random direction of length 1. |
-| [`randomArrayItem`](class/random-array-item.md)`(array: any[])` | `{ item: any, index: Int }` | Returns a random item of the Array and its index; an empty Array returns no item at Index -1. |
-| [`shuffleArray`](class/shuffle-array.md)`(array: any[])` | `any[]` | Returns the Array's items in a random order; the Array itself is unchanged. |
-| [`setGlobalRandomizationSeed`](class/set-global-randomization-seed.md)`(seed: Seed)` | `void` | The normal Random nodes continue from this Seed and its Step. |
-| [`getGlobalRandomizationSeed`](class/get-global-randomization-seed.md)`()` | `Seed` | Returns the global seed and, as its Step, how many values the normal Random nodes have drawn. |
-| [`getStepCount`](class/get-step-count.md)`(seed: Seed)` | `Int` | Returns how many values have been drawn from Seed. |
+| [`randomArrayItem`](class/random-array-item.md)`(array: any[])` | `{ item: any, index: Int }` | Returns a random item of the Array and its index. |
+| [`shuffleArray`](class/shuffle-array.md)`(array: any[])` | `any[]` | Returns the Array's items in a random order. |
+| [`setGlobalRandomizationSeed`](class/set-global-randomization-seed.md)`(seed: Seed)` | `void` | Makes the normal Random nodes continue from **Seed**. |
+| [`getGlobalRandomizationSeed`](class/get-global-randomization-seed.md)`()` | `Seed` | Returns the global seed. |
+| [`getStepCount`](class/get-step-count.md)`(seed: Seed)` | `Int` | Returns how many values have been drawn from **Seed**. |
 | [`randomIntInRange`](class/random-int-in-range.md)`(range?: IntRange)` | `Int` | Returns a random whole number from **Min** to **Max**. |
 | [`randomFloatInRange`](class/random-float-in-range.md)`(range?: FloatRange)` | `Float` | Returns a random number from **Min** up to, but not including, **Max**. |
 | [`randomVector2InRange`](class/random-vector2-in-range.md)`(range?: Vector2Range)` | `Vector2` | Returns a random Vector2 inside the range, with each axis drawn on its own. |
@@ -561,17 +561,17 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`clampVector3ToRange`](class/clamp-vector3-to-range.md)`(value: Vector3, range?: VectorRange)` | `Vector3` | Returns **Value** limited to the range, axis by axis. |
 | [`isIntInRange`](class/is-int-in-range.md)`(value: Int, range?: IntRange)` | `Bool` | Returns true when **Value** lies inside the range. |
 | [`isFloatInRange`](class/is-float-in-range.md)`(value: Float, range?: FloatRange)` | `Bool` | Returns true when **Value** lies inside the range. |
-| [`lerpFloatRange`](class/lerp-float-range.md)`(range?: FloatRange, alpha: Float)` | `Float` | Min to Max by Alpha. Alpha is not clamped. |
-| [`mapFloatRange`](class/map-float-range.md)`(value: Float, from?: FloatRange, to?: FloatRange, clamp: Bool)` | `Float` | Value moved from the From range to the To range. |
+| [`lerpFloatRange`](class/lerp-float-range.md)`(range?: FloatRange, alpha: Float)` | `Float` | Returns the value at **Alpha** between the range's **Min** and **Max**. |
+| [`mapFloatRange`](class/map-float-range.md)`(value: Float, from?: FloatRange, to?: FloatRange, clamp: Bool)` | `Float` | Maps **Value** from the **From** range to the **To** range. |
 
 ## Render
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`spawnDecal`](class/spawn-decal.md)`(material: Asset<Material>, location: Vector3, rotation: Rotator, size?: Vector3, tint?: Color, opacity?: Float, lifetime?: Float, fadeOutDuration?: Float)` | `void` | Projects a pooled runtime decal of a Decal Material onto world surfaces at a location and orientation. Tint and Opacity multiply the Material's own. Set Lifetime above 0 to expire and optionally fade out automatically. |
+| [`spawnDecal`](class/spawn-decal.md)`(material: Asset<Material>, location: Vector3, rotation: Rotator, size?: Vector3, tint?: Color, opacity?: Float, lifetime?: Float, fadeOutDuration?: Float)` | `void` | Projects a pooled runtime decal of a Decal Material onto opaque world surfaces at a world location and orientation, without spawning an actor. |
 | [`getRenderTargetMode`](class/get-render-target-mode.md)`(renderTarget: Asset<RenderTarget>)` | `RenderTargetMode` | Returns what a Render Target records: Scene Color, Depth Pass or World Normal. |
 | [`getTextureRenderTarget`](class/get-texture-render-target.md)`(texture: Asset<RenderTargetTexture>)` | `Asset<RenderTarget>` | Returns the Render Target that a Render Target Texture displays. |
-| [`captureRenderTarget`](class/capture-render-target.md)`(capture: RenderTargetCapture)` | `void` | Requests one capture now. Also `this.captureRenderTarget()` in Code classes of RenderTargetCapture. |
+| [`captureRenderTarget`](class/capture-render-target.md)`(capture: RenderTargetCapture)` | `void` | Requests one capture from a Render Target Capture actor. Also `this.captureRenderTarget()` in Code classes of RenderTargetCapture. |
 | [`recaptureReflectionProbes`](class/recapture-reflection-probes.md)`()` | `void` | Recaptures every Reflection Probe in the play world. |
 | [`getCaptureRenderTarget`](class/get-capture-render-target.md)`(capture: RenderTargetCapture)` | `Asset<RenderTarget>` | Returns the Render Target that a Render Target Capture actor draws into. Also `this.getCaptureRenderTarget()` in Code classes of RenderTargetCapture. |
 | [`setCaptureRenderTarget`](class/set-capture-render-target.md)`(capture: RenderTargetCapture, renderTarget: Asset<RenderTarget>)` | `void` | Changes the Render Target that a Render Target Capture actor draws into. Also `this.setCaptureRenderTarget()` in Code classes of RenderTargetCapture. |
@@ -594,80 +594,80 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getTagValue`](class/get-tag-value.md)`(key: String)` | `String` | The value the current tag sets for Key: a keyword Get Keys lists, or in Decorate any keyword of the tag. Empty when it sets none. |
+| [`getTagValue`](class/get-tag-value.md)`(key: String)` | `String` | Returns the value the tag a Letter Effect or a Rich Text Decorator is running for gives one of its keywords. |
 
 ## Rotator
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`interpToRotator`](class/interp-to-rotator.md)`(current: Rotator, target: Rotator, deltaTime: Float, interpSpeed?: Float)` | `Rotator` | Turns Current toward Target the short way round by a share of the remaining angle each call, so it slows as it arrives. Interp Speed 0 jumps to Target. |
-| [`combineRotators`](class/combine-rotators.md)`(a: Rotator, b: Rotator)` | `Rotator` | A, then B, as one rotation. |
-| [`deltaRotator`](class/delta-rotator.md)`(from: Rotator, to: Rotator)` | `Rotator` | The rotation that turns From into To. |
+| [`interpToRotator`](class/interp-to-rotator.md)`(current: Rotator, target: Rotator, deltaTime: Float, interpSpeed?: Float)` | `Rotator` | Turns a rotator smoothly toward a target, slowing as it arrives. |
+| [`combineRotators`](class/combine-rotators.md)`(a: Rotator, b: Rotator)` | `Rotator` | Combines two rotators into a single rotation. |
+| [`deltaRotator`](class/delta-rotator.md)`(from: Rotator, to: Rotator)` | `Rotator` | Returns the rotation that turns one rotator into another. |
 | [`inverseRotator`](class/inverse-rotator.md)`(value: Rotator)` | `Rotator` | Returns the rotation that undoes a given rotator. |
-| [`lerpRotator`](class/lerp-rotator.md)`(a: Rotator, b: Rotator, alpha: Float)` | `Rotator` | A smooth turn from A to B by Alpha. Not clamped. |
+| [`lerpRotator`](class/lerp-rotator.md)`(a: Rotator, b: Rotator, alpha: Float)` | `Rotator` | Blends between two rotators along the shortest turn, using Alpha as the amount. |
 | [`getForwardVector`](class/get-forward-vector.md)`(value: Rotator)` | `Vector3` | Returns the forward direction of a rotator as a unit vector. |
 | [`getRightVector`](class/get-right-vector.md)`(value: Rotator)` | `Vector3` | Returns the right direction of a rotator as a unit vector. |
 | [`getUpVector`](class/get-up-vector.md)`(value: Rotator)` | `Vector3` | Returns the up direction of a rotator as a unit vector. |
-| [`findLookAtRotation`](class/find-look-at-rotation.md)`(from: Vector3, target: Vector3)` | `Rotator` | The rotation at From that faces Target. Roll is 0. |
+| [`findLookAtRotation`](class/find-look-at-rotation.md)`(from: Vector3, target: Vector3)` | `Rotator` | Returns the rotation that makes forward point from one location toward another. |
 | [`nearlyEqualRotator`](class/nearly-equal-rotator.md)`(a: Rotator, b: Rotator, tolerance?: Float)` | `Bool` | Returns true when two rotators are equal within a small tolerance. |
 
 ## SaveGame
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getSaveData`](class/get-save-data.md)`()` | `any` | Returns the default Save Game's current mutable data. Use generated Get/Set Save Field nodes for typed field pins. |
-| [`newGame`](class/new-game.md)`()` | `Promise<{ error: String, errorCode: String, saveData: any }>` | Waits for completion, then runs Completed or Failed. Empty Slot and Profile use project defaults. Failure preserves the last valid save. Waits: use `await`. |
-| [`saveGame`](class/save-game.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String, save: SaveGameInfo }>` | Waits for completion, then runs Completed or Failed. Empty Slot and Profile use project defaults. Failure preserves the last valid save. Waits: use `await`. |
-| [`loadGame`](class/load-game.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String, save: SaveGameInfo }>` | Waits for completion, then runs Completed or Failed. Empty Slot and Profile use project defaults. Failure preserves the last valid save. Waits: use `await`. |
-| [`listSaves`](class/list-saves.md)`(profile?: String)` | `Promise<{ error: String, errorCode: String, saves: SaveGameInfo[] }>` | Waits for completion, then runs Completed or Failed. Empty Slot and Profile use project defaults. Failure preserves the last valid save. Waits: use `await`. |
-| [`deleteSave`](class/delete-save.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String }>` | Waits for completion, then runs Completed or Failed. Empty Slot and Profile use project defaults. Failure preserves the last valid save. Waits: use `await`. |
-| [`registerSaveActor`](class/register-save-actor.md)`(actor: Actor, persistentId?: String)` | `void` | Register a spawned actor for persistence. Use a stable custom ID to reconnect it across loads; its Save Game Component selects saved state. Also `this.registerSaveActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`registerSaveMigration`](class/register-save-migration.md)`(fromVersion?: Int)` | `void` | Register during On Init or Begin Play, before Load Game. Event On Save Migration receives each registered From Version and can update staged fields. Register every step to the current schema version. |
+| [`getSaveData`](class/get-save-data.md)`()` | `any` | Returns the current values of the default Save Game as one record. |
+| [`newGame`](class/new-game.md)`()` | `Promise<{ error: String, errorCode: String, saveData: any }>` | Resets the game's save data to its defaults, ready for a fresh playthrough. Waits: use `await`. |
+| [`saveGame`](class/save-game.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String, save: SaveGameInfo }>` | Writes the current save data to a slot. Waits: use `await`. |
+| [`loadGame`](class/load-game.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String, save: SaveGameInfo }>` | Restores the game from a saved slot. Waits: use `await`. |
+| [`listSaves`](class/list-saves.md)`(profile?: String)` | `Promise<{ error: String, errorCode: String, saves: SaveGameInfo[] }>` | Lists the saved slots of a profile. Waits: use `await`. |
+| [`deleteSave`](class/delete-save.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String }>` | Deletes a saved slot, including the older copies kept for migration. Waits: use `await`. |
+| [`registerSaveActor`](class/register-save-actor.md)`(actor: Actor, persistentId?: String)` | `void` | Registers a spawned actor so its state is saved and restored with the game. Also `this.registerSaveActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`registerSaveMigration`](class/register-save-migration.md)`(fromVersion?: Int)` | `void` | Registers a step that upgrades saves from an older Save Game schema version. |
 
 ## Scalability
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getEffectiveScalability`](class/get-effective-scalability.md)`()` | `{ settings: ScalabilitySnapshot, ready: Bool, vignetteColor: Color, celOutlineColor: Color }` | Read requested and last renderer-confirmed settings. Ready is false before the first ready frame; pending or failed requests retain the previous effective values. |
-| [`setScalabilityPreset`](class/set-scalability-preset.md)`(preset?: ScalabilityPreset)` | `ScalabilityResult` | Apply a session quality tier. CEL/PBR, outline appearance, artistic effects, the Anti-Aliasing Method, shadow appearance and Occlusion Culling remain independently authored. |
-| [`setRenderScale`](class/set-render-scale.md)`(scale?: Float)` | `ScalabilityResult` | Set the 3D world render scale (0.25 to 1). Wait for the settings-changed event for effective values. |
-| [`setRenderResolution`](class/set-render-resolution.md)`(width?: Int, height?: Int)` | `ScalabilityResult` | Lock the output dimensions with letterboxing. Reset Scalability To Defaults restores the authored output policy. |
-| [`setFrameCap`](class/set-frame-cap.md)`(framesPerSecond?: Float)` | `ScalabilityResult` | Cap the game's frames per second, which also sets how often game logic runs; 0 follows the display's refresh rate. A cap runs at the fastest even division of the refresh rate at or below it. The physics rate is unchanged. |
-| [`setShadowsEnabled`](class/set-shadows-enabled.md)`(enabled?: Bool)` | `ScalabilityResult` | Enable or disable shadows for this session while retaining shadow settings. |
-| [`setAntiAliasingQuality`](class/set-anti-aliasing-quality.md)`(quality?: AntiAliasingQuality)` | `ScalabilityResult` | Set how much the project's Anti-Aliasing Method may cost for this session: with MSAA, Low draws FXAA, Medium 2 samples and High 4. FXAA and Off ignore it. The view prepares its replacement graph before acknowledging the request. |
-| [`setAntiAliasingMethod`](class/set-anti-aliasing-method.md)`(method?: AntiAliasingMethod)` | `ScalabilityResult` | Override the project's Anti-Aliasing Method for this session: MSAA, FXAA or off. Quality presets leave it; Reset Scalability To Defaults returns to the project's. The view prepares its replacement graph before acknowledging the request. |
-| [`setOcclusionCulling`](class/set-occlusion-culling.md)`(enabled?: Bool)` | `ScalabilityResult` | Override the project's Occlusion Culling for this session. Quality presets leave it; Reset Scalability To Defaults returns to the project's. |
-| [`setVignetteColor`](class/set-vignette-color.md)`(color?: Color)` | `ScalabilityResult` | Set the display-space vignette tint without changing its enablement or weight. |
-| [`setRenderMode`](class/set-render-mode.md)`(mode?: RenderMode)` | `ScalabilityResult` | Switch PBR/CEL for this session through the shared material owner. The result remains pending until ready. |
-| [`setResolutionQuality`](class/set-resolution-quality.md)`(settings: ResolutionQuality)` | `ScalabilityResult` | Configure the 3D world render scale for this session. |
-| [`setShadowQuality`](class/set-shadow-quality.md)`(settings: ShadowQuality)` | `ScalabilityResult` | Configure shadow maps, filter quality, distance and local admission. Resource changes prepare at a frame boundary. |
-| [`setShadowAppearance`](class/set-shadow-appearance.md)`(settings: ShadowAppearance)` | `ScalabilityResult` | Override the project's shadow filter, contact hardening, bias and distance fade for this session, over the Scene's. Quality presets leave them; Reset Scalability To Defaults returns to the Scene's or the project's. |
-| [`setLightingQuality`](class/set-lighting-quality.md)`(settings: LightingQuality)` | `ScalabilityResult` | Choose automatic or explicit local-light admission within the current quality tier. |
-| [`setTextureQuality`](class/set-texture-quality.md)`(settings: TextureQuality)` | `ScalabilityResult` | Set texture LOD bias, anisotropy and the managed byte budget. Device anisotropy limits appear in effective readback. |
-| [`setGeometryQuality`](class/set-geometry-quality.md)`(settings: GeometryQuality)` | `ScalabilityResult` | Enable automatic Model LOD, scale the distance at which simplified levels take over, and cap what Mirrors draw live. Applies without reloading models. |
-| [`setWaterQuality`](class/set-water-quality.md)`(settings: WaterQuality)` | `ScalabilityResult` | Cap render-only water cost: shading detail, mesh density, contact resolution, refraction, reflections and FFT detail. Buoyancy and surface queries are unchanged. Device limits appear in effective readback. |
-| [`setPostProcessingQuality`](class/set-post-processing-quality.md)`(settings: PostProcessingQuality)` | `ScalabilityResult` | Scale passes that opt into scalable resolution and set the Anti-Aliasing Quality. Artistic effect enablement and the Anti-Aliasing Method remain independent. |
-| [`setRenderingEffects`](class/set-rendering-effects.md)`(settings: RenderEffects)` | `ScalabilityResult` | Configure the supported color pipeline, tone mapping, exposure, bloom and vignette for this session. |
-| [`setCelShading`](class/set-cel-shading.md)`(settings: CelShading)` | `ScalabilityResult` | Change CEL banding, specular, light mixing and outlines without changing project defaults. |
-| [`setCelOutlines`](class/set-cel-outlines.md)`(enabled?: Bool, color?: Color, width?: Float)` | `ScalabilityResult` | Set strictly occluded global CEL outlines. Component styles and editor selection remain independent. |
-| [`setEnvironmentLighting`](class/set-environment-lighting.md)`(settings: EnvironmentLighting)` | `ScalabilityResult` | Change IBL enablement, intensity, orientation and CEL strength. Environment assets remain authored scene data. |
-| [`resetScalabilityToDefaults`](class/reset-scalability-to-defaults.md)`()` | `ScalabilityResult` | Return to the values the session started with: the project's rendering settings (its Anti-Aliasing Method among them) with this device's Scalability in the editor, the values baked at packaging in a packaged game. Scene overrides apply again. Persistent player preferences are separate. |
+| [`getEffectiveScalability`](class/get-effective-scalability.md)`()` | `{ settings: ScalabilitySnapshot, ready: Bool, vignetteColor: Color, celOutlineColor: Color }` | Returns the quality settings you requested and the ones the renderer is using. |
+| [`setScalabilityPreset`](class/set-scalability-preset.md)`(preset?: ScalabilityPreset)` | `ScalabilityResult` | Applies a Low, Medium, High or Ultra quality tier to the current session. |
+| [`setRenderScale`](class/set-render-scale.md)`(scale?: Float)` | `ScalabilityResult` | Sets the render scale of the 3D world. |
+| [`setRenderResolution`](class/set-render-resolution.md)`(width?: Int, height?: Int)` | `ScalabilityResult` | Locks the rendered output to a fixed width and height, with black bars if needed. |
+| [`setFrameCap`](class/set-frame-cap.md)`(framesPerSecond?: Float)` | `ScalabilityResult` | Limits how many frames per second the game runs and presents. |
+| [`setShadowsEnabled`](class/set-shadows-enabled.md)`(enabled?: Bool)` | `ScalabilityResult` | Turns shadows on or off for the current session without losing their settings. |
+| [`setAntiAliasingQuality`](class/set-anti-aliasing-quality.md)`(quality?: AntiAliasingQuality)` | `ScalabilityResult` | Sets how much the project's anti-aliasing may cost for the current session: **Low**, **Medium** or **High**. |
+| [`setAntiAliasingMethod`](class/set-anti-aliasing-method.md)`(method?: AntiAliasingMethod)` | `ScalabilityResult` | Overrides the project's **Anti-Aliasing Method** for the current session: **MSAA**, **FXAA** or **Off**. |
+| [`setOcclusionCulling`](class/set-occlusion-culling.md)`(enabled?: Bool)` | `ScalabilityResult` | Overrides the project's **Occlusion Culling** for the current session. |
+| [`setVignetteColor`](class/set-vignette-color.md)`(color?: Color)` | `ScalabilityResult` | Sets the vignette tint colour for the current session. |
+| [`setRenderMode`](class/set-render-mode.md)`(mode?: RenderMode)` | `ScalabilityResult` | Switches between PBR and CEL rendering for the current session. |
+| [`setResolutionQuality`](class/set-resolution-quality.md)`(settings: ResolutionQuality)` | `ScalabilityResult` | Sets the render scale of the 3D world. |
+| [`setShadowQuality`](class/set-shadow-quality.md)`(settings: ShadowQuality)` | `ScalabilityResult` | Sets shadow map size, filter quality, distance and the limits for local-light shadows. |
+| [`setShadowAppearance`](class/set-shadow-appearance.md)`(settings: ShadowAppearance)` | `ScalabilityResult` | Overrides the project's shadow filter, contact hardening, bias and distance fade for the current session. |
+| [`setLightingQuality`](class/set-lighting-quality.md)`(settings: LightingQuality)` | `ScalabilityResult` | Chooses automatic or manual limits on how many local lights are drawn. |
+| [`setTextureQuality`](class/set-texture-quality.md)`(settings: TextureQuality)` | `ScalabilityResult` | Sets texture detail bias, anisotropic filtering and the texture memory budget. |
+| [`setGeometryQuality`](class/set-geometry-quality.md)`(settings: GeometryQuality)` | `ScalabilityResult` | Turns automatic Model level of detail on or off, scales when simpler levels take over, and caps what Mirrors draw live. |
+| [`setWaterQuality`](class/set-water-quality.md)`(settings: WaterQuality)` | `ScalabilityResult` | Caps the rendering cost of water, including shading, mesh density, reflections and wave detail. |
+| [`setPostProcessingQuality`](class/set-post-processing-quality.md)`(settings: PostProcessingQuality)` | `ScalabilityResult` | Scales the resolution of post-process passes that allow scalable resolution, and sets the Anti-Aliasing Quality. |
+| [`setRenderingEffects`](class/set-rendering-effects.md)`(settings: RenderEffects)` | `ScalabilityResult` | Sets the colour pipeline, tone mapping, exposure, bloom and vignette. Anti-aliasing is set with Set Anti-Aliasing Method and Set Anti-Aliasing Quality. |
+| [`setCelShading`](class/set-cel-shading.md)`(settings: CelShading)` | `ScalabilityResult` | Changes CEL banding, specular highlights, light mixing and outlines. |
+| [`setCelOutlines`](class/set-cel-outlines.md)`(enabled?: Bool, color?: Color, width?: Float)` | `ScalabilityResult` | Turns global CEL outlines on or off and sets their colour and width. |
+| [`setEnvironmentLighting`](class/set-environment-lighting.md)`(settings: EnvironmentLighting)` | `ScalabilityResult` | Changes image-based lighting: whether it is on, its intensity, rotation and CEL strength. |
+| [`resetScalabilityToDefaults`](class/reset-scalability-to-defaults.md)`()` | `ScalabilityResult` | Clears all temporary quality and rendering changes made during this session, so the game returns to the values it started with. |
 
 ## Scene
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`changeScene`](class/change-scene.md)`(scene: Asset<Scene>)` | `void` | Leaves the current Scene and loads another. |
+| [`changeScene`](class/change-scene.md)`(scene: Asset<Scene>)` | `void` | Leaves the current Scene and loads another one. |
 | [`registerScenePostProcessing`](class/register-scene-post-processing.md)`(material: Asset<Material>)` | `MaterialObject` | Adds a post-process Material after the current Scene's post-process passes and returns the new pass's Material Object. |
 | [`unregisterScenePostProcessing`](class/unregister-scene-post-processing.md)`(material: Asset<Material>)` | `void` | Removes the first of the current Scene's post-process passes that uses a Material. |
-| [`getTargetSceneName`](class/get-target-scene-name.md)`(target: SceneStreamingActor)` | `String` | Returns the target Scene asset name of this Scene Streaming Actor. Also `this.getTargetSceneName()` in Code classes of SceneStreamingActor. |
-| [`loadSceneAsync`](class/load-scene-async.md)`(target: SceneStreamingActor)` | `void` | Starts loading this scene instance while game simulation and the Then pin continue. Also `this.loadSceneAsync()` in Code classes of SceneStreamingActor. |
-| [`unloadSceneAsync`](class/unload-scene-async.md)`(target: SceneStreamingActor)` | `void` | Starts unloading only this scene instance while game simulation and the Then pin continue. Also `this.unloadSceneAsync()` in Code classes of SceneStreamingActor. |
-| [`loadSceneBlocking`](class/load-scene-blocking.md)`(target: SceneStreamingActor)` | `Promise<void>` | Pauses game simulation until this scene instance is fully ready, then executes Then. Waits: use `await`. Also `this.loadSceneBlocking()` in Code classes of SceneStreamingActor. |
-| [`unloadSceneBlocking`](class/unload-scene-blocking.md)`(target: SceneStreamingActor)` | `Promise<void>` | Pauses game simulation until this scene instance is unloaded, then executes Then. Waits: use `await`. Also `this.unloadSceneBlocking()` in Code classes of SceneStreamingActor. |
-| [`isSceneLoaded`](class/is-scene-loaded.md)`(target: SceneStreamingActor)` | `Bool` | True only after all runtime actors and render resources for this scene instance are ready. Also `this.isSceneLoaded()` in Code classes of SceneStreamingActor. |
-| [`getSceneLoadProgress`](class/get-scene-load-progress.md)`(target: SceneStreamingActor)` | `Float` | Loading progress from 0 to 1. Fully loaded is 1; unloaded is 0. Also `this.getSceneLoadProgress()` in Code classes of SceneStreamingActor. |
-| [`getSceneState`](class/get-scene-state.md)`(target: SceneStreamingActor)` | `SceneStreamingState` | Returns this instance's Scene Streaming State: Unloaded, Loading, Loaded, or Unloading. Also `this.getSceneState()` in Code classes of SceneStreamingActor. |
+| [`getTargetSceneName`](class/get-target-scene-name.md)`(target: SceneStreamingActor)` | `String` | Returns the name of the Scene that a Scene Streaming Actor loads. Also `this.getTargetSceneName()` in Code classes of SceneStreamingActor. |
+| [`loadSceneAsync`](class/load-scene-async.md)`(target: SceneStreamingActor)` | `void` | Starts loading a Scene Streaming Actor's Scene while the game keeps running. Also `this.loadSceneAsync()` in Code classes of SceneStreamingActor. |
+| [`unloadSceneAsync`](class/unload-scene-async.md)`(target: SceneStreamingActor)` | `void` | Starts unloading a Scene Streaming Actor's Scene while the game keeps running. Also `this.unloadSceneAsync()` in Code classes of SceneStreamingActor. |
+| [`loadSceneBlocking`](class/load-scene-blocking.md)`(target: SceneStreamingActor)` | `Promise<void>` | Loads a Scene Streaming Actor's Scene and waits until it is ready, pausing the game. Waits: use `await`. Also `this.loadSceneBlocking()` in Code classes of SceneStreamingActor. |
+| [`unloadSceneBlocking`](class/unload-scene-blocking.md)`(target: SceneStreamingActor)` | `Promise<void>` | Unloads a Scene Streaming Actor's Scene and waits until it is gone, pausing the game. Waits: use `await`. Also `this.unloadSceneBlocking()` in Code classes of SceneStreamingActor. |
+| [`isSceneLoaded`](class/is-scene-loaded.md)`(target: SceneStreamingActor)` | `Bool` | Returns true once all actors and render resources of a streamed Scene are ready. Also `this.isSceneLoaded()` in Code classes of SceneStreamingActor. |
+| [`getSceneLoadProgress`](class/get-scene-load-progress.md)`(target: SceneStreamingActor)` | `Float` | Returns how far a streamed Scene has loaded, from 0 to 1. Also `this.getSceneLoadProgress()` in Code classes of SceneStreamingActor. |
+| [`getSceneState`](class/get-scene-state.md)`(target: SceneStreamingActor)` | `SceneStreamingState` | Returns whether a streamed Scene is unloaded, loading, loaded or unloading. Also `this.getSceneState()` in Code classes of SceneStreamingActor. |
 
 ## SceneLayer
 
@@ -682,14 +682,14 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`setRenderTransformPivot`](class/set-render-transform-pivot.md)`(target?: Object, newPivot?: Vector2)` | `void` | Sets the render pivot of a Scene Layer actor or component, keeping its other render transform values. Also `this.setRenderTransformPivot()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`createSceneLayer`](class/create-scene-layer.md)`(asset: Asset<SceneLayer>, zOrder: Int)` | `Promise<SceneLayer>` | Creates a Scene Layer from an asset and waits until it is ready. Waits: use `await`. |
 | [`removeSceneLayer`](class/remove-scene-layer.md)`(layer: SceneLayer)` | `void` | Removes a Scene Layer and all of its actors. |
-| [`clearSceneLayer`](class/clear-scene-layer.md)`()` | `void` | Removes every Scene Layer and its actors. |
-| [`registerSceneLayerPostProcessing`](class/register-scene-layer-post-processing.md)`(material: Asset<Material>)` | `MaterialObject` | Adds a post-process Material after the passes every Scene Layer shares and returns the new pass's Material Object. |
-| [`unregisterSceneLayerPostProcessing`](class/unregister-scene-layer-post-processing.md)`(material: Asset<Material>)` | `void` | Removes the first pass that uses a Material from the post-processing every Scene Layer shares. |
+| [`clearSceneLayer`](class/clear-scene-layer.md)`()` | `void` | Removes every Scene Layer and all of their actors. |
+| [`registerSceneLayerPostProcessing`](class/register-scene-layer-post-processing.md)`(material: Asset<Material>)` | `MaterialObject` | Adds a post-process Material to the passes every Scene Layer shares and returns the new pass's Material Object. |
+| [`unregisterSceneLayerPostProcessing`](class/unregister-scene-layer-post-processing.md)`(material: Asset<Material>)` | `void` | Removes a post-process Material from the passes every Scene Layer shares. |
 | [`getOwningSceneLayer`](class/get-owning-scene-layer.md)`(actor?: Actor)` | `SceneLayer` | Returns the Scene Layer an actor belongs to. Also `this.getOwningSceneLayer()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`getActorZOrder`](class/get-actor-z-order.md)`(actor?: Actor)` | `Int` | The actor's draw order in a 2D view. Higher draws in front. Also `this.getActorZOrder()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`setActorZOrder`](class/set-actor-z-order.md)`(actor?: Actor, zOrder: Int)` | `void` | Sets the actor's draw order in a 2D view. Higher draws in front. Also `this.setActorZOrder()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`getSceneLayerZOrder`](class/get-scene-layer-z-order.md)`(layer: SceneLayer)` | `Int` | The layer's order among the Scene Layers. Higher draws in front. |
-| [`setSceneLayerZOrder`](class/set-scene-layer-z-order.md)`(layer: SceneLayer, zOrder: Int)` | `void` | Reorders the layer among the Scene Layers, with its pointer and focus order. |
+| [`getActorZOrder`](class/get-actor-z-order.md)`(actor?: Actor)` | `Int` | Returns an actor's draw order in a 2D view: higher draws in front. Also `this.getActorZOrder()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`setActorZOrder`](class/set-actor-z-order.md)`(actor?: Actor, zOrder: Int)` | `void` | Sets an actor's draw order in a 2D view: higher draws in front. Also `this.setActorZOrder()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`getSceneLayerZOrder`](class/get-scene-layer-z-order.md)`(layer: SceneLayer)` | `Int` | Returns a Scene Layer's order among the layers on screen: higher draws on top. |
+| [`setSceneLayerZOrder`](class/set-scene-layer-z-order.md)`(layer: SceneLayer, zOrder: Int)` | `void` | Moves a Scene Layer above or below the other layers on screen. |
 | [`getLayoutSlot`](class/get-layout-slot.md)`(target?: Object)` | `{ horizontalAlignment: String, verticalAlignment: String, margin: Vector4, size: String, fillWeight: Float, fillEmptySpace: Bool, row: Int, column: Int, rowSpan: Int, columnSpan: Int }` | Returns the slot that places a Scene Layer actor or 2D component in its parent. Also `this.getLayoutSlot()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSlotAlignment`](class/set-slot-alignment.md)`(target?: Object, horizontalAlignment: String, verticalAlignment: String)` | `void` | Sets where a Scene Layer actor or 2D component sits in the cell its parent gives it. Also `this.setSlotAlignment()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSlotMargin`](class/set-slot-margin.md)`(target?: Object, margin: Vector4)` | `void` | Sets the space a Scene Layer actor or 2D component keeps from the edges of its cell. Also `this.setSlotMargin()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
@@ -714,20 +714,20 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`startsWith`](class/starts-with.md)`(value: String, prefix: String)` | `Bool` | Returns true when a string begins with a given prefix. |
 | [`endsWith`](class/ends-with.md)`(value: String, suffix: String)` | `Bool` | Returns true when a string finishes with a given suffix. |
 | [`replace`](class/replace.md)`(value: String, search: String, replacement: String)` | `String` | Replaces every occurrence of the search text in a string with new text. |
-| [`split`](class/split.md)`(value: String, separator: String)` | `String[]` | The parts of the string between each Separator. |
-| [`join`](class/join.md)`(array: String[], separator: String)` | `String` | The items as one string, with Separator between them. |
-| [`substring`](class/substring.md)`(value: String, start: Int, end: Int)` | `String` | Characters from Start up to, not including, End. |
+| [`split`](class/split.md)`(value: String, separator: String)` | `String[]` | Splits a string into an array of pieces at each separator. |
+| [`join`](class/join.md)`(array: String[], separator: String)` | `String` | Combines an array of strings into one string with a separator between items. |
+| [`substring`](class/substring.md)`(value: String, start: Int, end: Int)` | `String` | Returns part of a string, from a start position up to an end position. |
 | [`trim`](class/trim.md)`(value: String)` | `String` | Removes spaces and other whitespace from both ends of a string. |
 | [`toLower`](class/to-lower.md)`(value: String)` | `String` | Converts every letter in a string to lower case. |
 | [`toUpper`](class/to-upper.md)`(value: String)` | `String` | Converts every letter in a string to upper case. |
 | [`parseInt`](class/parse-int.md)`(value: String)` | `{ out: Int, success: Bool }` | Converts text such as 42 into an Integer and reports whether it worked. |
 | [`parseFloat`](class/parse-float.md)`(value: String)` | `{ out: Float, success: Bool }` | Converts text such as 3.5 into a Float and reports whether it worked. |
-| [`findSubstring`](class/find-substring.md)`(searchIn: String, substring: String, searchFromEnd?: Bool)` | `Int` | Where Substring first starts in Search In, counting from 0, or -1 when it is not there. Search From End finds the last one. |
-| [`reverseString`](class/reverse-string.md)`(string: String)` | `String` | String with its characters in the opposite order. |
-| [`isStringEmpty`](class/is-string-empty.md)`(string: String)` | `Bool` | True when String has no characters. |
-| [`padLeft`](class/pad-left.md)`(string: String, length?: Int, padCharacter?: String)` | `String` | String with Pad Character added before it until it is Length characters long. A longer String is unchanged. |
-| [`padRight`](class/pad-right.md)`(string: String, length?: Int, padCharacter?: String)` | `String` | String with Pad Character added after it until it is Length characters long. A longer String is unchanged. |
-| [`formatFloat`](class/format-float.md)`(value: Float, decimals?: Int)` | `String` | Value as text with exactly Decimals digits after the point, rounded. |
+| [`findSubstring`](class/find-substring.md)`(searchIn: String, substring: String, searchFromEnd?: Bool)` | `Int` | Returns where a piece of text first appears in a string. |
+| [`reverseString`](class/reverse-string.md)`(string: String)` | `String` | Returns a string with its characters in reverse order. |
+| [`isStringEmpty`](class/is-string-empty.md)`(string: String)` | `Bool` | Returns true when a string has no characters. |
+| [`padLeft`](class/pad-left.md)`(string: String, length?: Int, padCharacter?: String)` | `String` | Adds characters before a string until it reaches a length. |
+| [`padRight`](class/pad-right.md)`(string: String, length?: Int, padCharacter?: String)` | `String` | Adds characters after a string until it reaches a length. |
+| [`formatFloat`](class/format-float.md)`(value: Float, decimals?: Int)` | `String` | Turns a number into text with a fixed number of decimals. |
 
 ## System
 
@@ -735,16 +735,16 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | --- | --- | --- |
 | [`getPlatform`](class/get-platform.md)`()` | `Platform` | Returns the operating system of the device the game runs on. |
 | [`isTouchDevice`](class/is-touch-device.md)`()` | `Bool` | Returns true when the device has a touch screen. |
-| [`isInEditor`](class/is-in-editor.md)`()` | `Bool` | Returns true while the game runs inside the editor, in Play or Simulate. |
-| [`isDevelopmentBuild`](class/is-development-build.md)`()` | `Bool` | Returns true unless the game is a release export, where Development Only nodes are left out. |
-| [`getViewportSize`](class/get-viewport-size.md)`()` | `{ size: Vector2, aspectRatio: Float }` | Returns the size of the game view in pixels and its aspect ratio. |
-| [`getLocale`](class/get-locale.md)`()` | `{ locale: String, language: String }` | Returns the player's locale, such as en-US, and its language, such as en. |
-| [`newGuid`](class/new-guid.md)`()` | `String` | Returns a new random identifier, different every time the node runs. |
-| [`copyToClipboard`](class/copy-to-clipboard.md)`(text?: String)` | `void` | Asks the device to copy text to the clipboard. The browser may refuse without a recent tap or click. |
-| [`openUrl`](class/open-url.md)`(url?: String)` | `void` | Opens a web address in a new browser tab. Only http and https addresses open; the browser may block it without a recent tap or click. Needs a trusted project. |
-| [`setGamePaused`](class/set-game-paused.md)`(paused?: Bool)` | `void` | Pauses or resumes the game from the next step. While paused, only the Game Instance, actors and Scene Layers with Tick On Pause keep ticking. |
-| [`isGamePaused`](class/is-game-paused.md)`()` | `Bool` | Returns true while the game is paused by Set Game Paused. |
-| [`quitGame`](class/quit-game.md)`()` | `void` | Ends the game after the current step: Play stops in the editor, and an exported game stops. |
+| [`isInEditor`](class/is-in-editor.md)`()` | `Bool` | Returns true while the game runs inside the editor. |
+| [`isDevelopmentBuild`](class/is-development-build.md)`()` | `Bool` | Returns true unless the game is a release export. |
+| [`getViewportSize`](class/get-viewport-size.md)`()` | `{ size: Vector2, aspectRatio: Float }` | Returns the size of the game view. |
+| [`getLocale`](class/get-locale.md)`()` | `{ locale: String, language: String }` | Returns the player's language and region. |
+| [`newGuid`](class/new-guid.md)`()` | `String` | Returns a new random identifier. |
+| [`copyToClipboard`](class/copy-to-clipboard.md)`(text?: String)` | `void` | Copies text to the device's clipboard. |
+| [`openUrl`](class/open-url.md)`(url?: String)` | `void` | Opens a web address in a new browser tab. Needs a trusted project. |
+| [`setGamePaused`](class/set-game-paused.md)`(paused?: Bool)` | `void` | Pauses or resumes the game. |
+| [`isGamePaused`](class/is-game-paused.md)`()` | `Bool` | Returns true while the game is paused. |
+| [`quitGame`](class/quit-game.md)`()` | `void` | Ends the game. |
 
 ## Tags
 
@@ -755,71 +755,71 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`addActorTag`](class/add-actor-tag.md)`(target?: Actor, tag?: Tag)` | `void` | Gives the actor Tag for the rest of its life, unless removed. Also `this.addActorTag()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`removeActorTag`](class/remove-actor-tag.md)`(target?: Actor, tag?: Tag)` | `void` | Takes Tag off the actor; its child Tags stay. Also `this.removeActorTag()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`getAllActorsWithTag`](class/get-all-actors-with-tag.md)`(tag?: Tag, exactMatch?: Bool)` | `Actor[]` | Returns every actor with Tag or, unless Exact Match is on, a child of it, in spawn order. |
-| [`makeTag`](class/make-tag.md)`(tag?: Tag)` | `Tag` | A Tag selected from the project registry. |
-| [`makeTagContainer`](class/make-tagcontainer.md)`(tags?: TagContainer)` | `TagContainer` | A collection of explicitly selected Tags. |
+| [`makeTag`](class/make-tag.md)`(tag?: Tag)` | `Tag` | Returns a Tag chosen from the project's Tags. |
+| [`makeTagContainer`](class/make-tagcontainer.md)`(tags?: TagContainer)` | `TagContainer` | Returns a TagContainer holding the Tags you select. |
 | [`makeTagContainerFromArray`](class/make-tagcontainer-from-array.md)`(tags?: Tag[])` | `TagContainer` | Returns a TagContainer built from an array of Tags. |
 | [`getTags`](class/get-tags.md)`(container?: TagContainer)` | `Tag[]` | Returns the Tags held in a TagContainer as an array. |
 | [`equalTag`](class/equal-tag.md)`(a?: Tag, b?: Tag)` | `Bool` | Returns true when two Tags are the same Tag. |
 | [`notEqualTag`](class/not-equal-tag.md)`(a?: Tag, b?: Tag)` | `Bool` | Returns true when two Tags are different Tags. |
-| [`matchesTag`](class/matches-tag.md)`(tag?: Tag, query?: Tag, exactMatch?: Bool)` | `Bool` | A child Tag matches its parent categories unless Exact Match is enabled. |
+| [`matchesTag`](class/matches-tag.md)`(tag?: Tag, query?: Tag, exactMatch?: Bool)` | `Bool` | Returns true when a Tag is the same as, or a child of, a query Tag. |
 | [`isValidTag`](class/is-valid-tag.md)`(tag?: Tag)` | `Bool` | Returns true when a Tag exists in the project's Tags. |
 | [`toStringTag`](class/to-string-tag.md)`(tag?: Tag)` | `String` | Returns the full dotted path of a Tag as text. |
-| [`hasTag`](class/has-tag.md)`(container?: TagContainer, tag?: Tag, exactMatch?: Bool)` | `Bool` | True for the Tag or one of its children. |
-| [`hasAnyTags`](class/has-any-tags.md)`(container?: TagContainer, queries?: TagContainer, exactMatch?: Bool)` | `Bool` | True when at least one query Tag matches; empty queries return false. |
-| [`hasAllTags`](class/has-all-tags.md)`(container?: TagContainer, queries?: TagContainer, exactMatch?: Bool)` | `Bool` | True when every query Tag matches; empty queries return true. |
-| [`addTag`](class/add-tag.md)`(container?: TagContainer, tag?: Tag)` | `TagContainer` | Adds a unique Tag in a new container. Assign the result to retain the change. |
-| [`removeTag`](class/remove-tag.md)`(container?: TagContainer, tag?: Tag)` | `TagContainer` | Removes an explicit Tag in a new container. Assign the result to retain the change. |
+| [`hasTag`](class/has-tag.md)`(container?: TagContainer, tag?: Tag, exactMatch?: Bool)` | `Bool` | Returns true when a TagContainer holds a Tag, or a child of that Tag. |
+| [`hasAnyTags`](class/has-any-tags.md)`(container?: TagContainer, queries?: TagContainer, exactMatch?: Bool)` | `Bool` | Returns true when a TagContainer matches at least one Tag in a second TagContainer. |
+| [`hasAllTags`](class/has-all-tags.md)`(container?: TagContainer, queries?: TagContainer, exactMatch?: Bool)` | `Bool` | Returns true when a TagContainer matches every Tag in a second TagContainer. |
+| [`addTag`](class/add-tag.md)`(container?: TagContainer, tag?: Tag)` | `TagContainer` | Returns a new TagContainer with a Tag added. |
+| [`removeTag`](class/remove-tag.md)`(container?: TagContainer, tag?: Tag)` | `TagContainer` | Returns a new TagContainer without a given Tag. |
 | [`clearTagContainer`](class/clear-tagcontainer.md)`(container?: TagContainer)` | `TagContainer` | Returns a new, empty TagContainer, whatever the input holds. |
 | [`getTagCount`](class/get-tag-count.md)`(container?: TagContainer)` | `Int` | Returns how many Tags a TagContainer holds. |
 | [`isTagContainerEmpty`](class/is-tagcontainer-empty.md)`(container?: TagContainer)` | `Bool` | Returns true when a TagContainer holds no Tags. |
 | [`equalTagContainer`](class/equal-tagcontainer.md)`(a?: TagContainer, b?: TagContainer)` | `Bool` | Returns true when two TagContainers hold exactly the same Tags. |
-| [`unionTags`](class/union-tags.md)`(a?: TagContainer, b?: TagContainer)` | `TagContainer` | Tags in either container. |
-| [`intersectTags`](class/intersect-tags.md)`(a?: TagContainer, b?: TagContainer)` | `TagContainer` | Tags in both containers. |
-| [`differenceTags`](class/difference-tags.md)`(a?: TagContainer, b?: TagContainer)` | `TagContainer` | Tags of the first that are not in the second. |
+| [`unionTags`](class/union-tags.md)`(a?: TagContainer, b?: TagContainer)` | `TagContainer` | Returns a TagContainer with every Tag from either of two TagContainers. |
+| [`intersectTags`](class/intersect-tags.md)`(a?: TagContainer, b?: TagContainer)` | `TagContainer` | Returns a TagContainer with only the Tags found in both TagContainers. |
+| [`differenceTags`](class/difference-tags.md)`(a?: TagContainer, b?: TagContainer)` | `TagContainer` | Returns a TagContainer with the Tags from the first that are not in the second. |
 
 ## Time
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`getDeltaSeconds`](class/get-delta-seconds.md)`()` | `Float` | Returns the time since the previous frame in seconds, scaled by time dilation. |
+| [`getDeltaSeconds`](class/get-delta-seconds.md)`()` | `Float` | Returns the length of the current frame in seconds, scaled by time dilation. |
 | [`getCurrentFrameCount`](class/get-current-frame-count.md)`()` | `Int` | Returns how many logic frames the game has finished since Play started. |
-| [`getTimeNow`](class/get-time-now.md)`()` | `Time` | Returns the current time of day in UTC as a Time structure of Hour, Minute, Second and Millisecond. |
-| [`getDateNow`](class/get-date-now.md)`()` | `Date` | Returns today's date in UTC as a Date structure of Year, Month, Day, Day Of Week and Day Of Year. |
-| [`getLocalTimeNow`](class/get-local-time-now.md)`()` | `Time` | Returns the current time of day in the device's time zone as a Time structure. |
-| [`getLocalDateNow`](class/get-local-date-now.md)`()` | `Date` | Returns today's date in the device's time zone as a Date structure. |
-| [`getTimeDilation`](class/get-time-dilation.md)`()` | `Float` | Returns how fast game time runs: 1 is normal speed, 0.5 half speed. |
-| [`setTimeDilation`](class/set-time-dilation.md)`(timeDilation?: Float)` | `void` | Sets how fast game time runs, from 0 (frozen) to 8, starting with the next step. |
-| [`getGameTimeInSeconds`](class/get-game-time-in-seconds.md)`()` | `Float` | Returns the game time since Play started, in seconds, scaled by time dilation. |
-| [`getRealTimeInSeconds`](class/get-real-time-in-seconds.md)`()` | `Float` | Returns the time since Play started, in seconds, ignoring time dilation. |
-| [`getTimeInMilliseconds`](class/get-time-in-milliseconds.md)`()` | `Float` | Returns the current Unix time: milliseconds since 1 January 1970 UTC. |
+| [`getTimeNow`](class/get-time-now.md)`()` | `Time` | Returns the current time of day in UTC. |
+| [`getDateNow`](class/get-date-now.md)`()` | `Date` | Returns today's date in UTC. |
+| [`getLocalTimeNow`](class/get-local-time-now.md)`()` | `Time` | Returns the current time of day in the device's time zone. |
+| [`getLocalDateNow`](class/get-local-date-now.md)`()` | `Date` | Returns today's date in the device's time zone. |
+| [`getTimeDilation`](class/get-time-dilation.md)`()` | `Float` | Returns how fast game time runs. |
+| [`setTimeDilation`](class/set-time-dilation.md)`(timeDilation?: Float)` | `void` | Sets how fast game time runs, for slow motion or a freeze. |
+| [`getGameTimeInSeconds`](class/get-game-time-in-seconds.md)`()` | `Float` | Returns the game time since Play started, scaled by time dilation. |
+| [`getRealTimeInSeconds`](class/get-real-time-in-seconds.md)`()` | `Float` | Returns the time since Play started, ignoring time dilation. |
+| [`getTimeInMilliseconds`](class/get-time-in-milliseconds.md)`()` | `Float` | Returns the current Unix time in milliseconds. |
 
 ## Timeline
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`playTimelineClip`](class/play-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays the clip forwards from where it is. A Once clip at its end starts over. |
-| [`playTimelineClipFromStart`](class/play-timeline-clip-from-start.md)`(target: TimelineClip)` | `void` | Plays the clip forwards from its start. |
-| [`reverseTimelineClip`](class/reverse-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays the clip backwards from where it is. A Once clip at its start starts over from the end. |
-| [`pauseTimelineClip`](class/pause-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops the clip where it is. |
-| [`stopTimelineClip`](class/stop-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops the clip and returns it to the start, or to the end while it plays in reverse. |
-| [`setTimelineClipPosition`](class/set-timeline-clip-position.md)`(target: TimelineClip, time?: Float, fireEvents?: Bool)` | `void` | Moves the clip to Time, in seconds, and applies its values there. With Fire Events, the event keys it passes over fire. |
-| [`setTimelineClipPlayRate`](class/set-timeline-clip-play-rate.md)`(target: TimelineClip, playRate?: Float)` | `void` | Sets how fast the clip plays: 1 is its authored speed in seconds. A negative rate counts as 0; use Reverse to play backwards. |
-| [`setTimelineClipLoopMode`](class/set-timeline-clip-loop-mode.md)`(target: TimelineClip, loopMode?: TimelineLoopMode)` | `void` | Sets whether the clip stops at its end, starts over or turns around. |
-| [`getTimelineClipPosition`](class/get-timeline-clip-position.md)`(target: TimelineClip)` | `Float` | Returns where the clip is, in seconds. |
-| [`getTimelineClipLength`](class/get-timeline-clip-length.md)`(target: TimelineClip)` | `Float` | Returns the clip's Length, in seconds. |
-| [`getTimelineClipPlayRate`](class/get-timeline-clip-play-rate.md)`(target: TimelineClip)` | `Float` | Returns the clip's current Play Rate. |
-| [`isTimelineClipPlaying`](class/is-timeline-clip-playing.md)`(target: TimelineClip)` | `Bool` | Returns true while the clip plays, forwards or in reverse. |
-| [`isTimelineClipReversed`](class/is-timeline-clip-reversed.md)`(target: TimelineClip)` | `Bool` | Returns true when the clip plays, or last played, in reverse. |
-| [`getLoadedTimelineClips`](class/get-loaded-timeline-clips.md)`(target: Timeline)` | `TimelineClip[]` | Every loaded scene clip of the Timeline's asset: the main Scene's first, then the Scene Layer copies' in the order they were created. |
-| [`unbindAllTimelineProxies`](class/unbind-all-timeline-proxies.md)`(target: TimelineClip)` | `void` | Clears every proxy of a Timeline Clip asset instance. |
+| [`playTimelineClip`](class/play-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays a Timeline Clip forwards from where it is. |
+| [`playTimelineClipFromStart`](class/play-timeline-clip-from-start.md)`(target: TimelineClip)` | `void` | Plays a Timeline Clip forwards from its start. |
+| [`reverseTimelineClip`](class/reverse-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays a Timeline Clip backwards from where it is. |
+| [`pauseTimelineClip`](class/pause-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops a Timeline Clip where it is. |
+| [`stopTimelineClip`](class/stop-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops a Timeline Clip and returns it to its start, or to its end while it plays in reverse. |
+| [`setTimelineClipPosition`](class/set-timeline-clip-position.md)`(target: TimelineClip, time?: Float, fireEvents?: Bool)` | `void` | Moves a Timeline Clip to a time and applies its values there. |
+| [`setTimelineClipPlayRate`](class/set-timeline-clip-play-rate.md)`(target: TimelineClip, playRate?: Float)` | `void` | Sets how fast a Timeline Clip plays. |
+| [`setTimelineClipLoopMode`](class/set-timeline-clip-loop-mode.md)`(target: TimelineClip, loopMode?: TimelineLoopMode)` | `void` | Sets whether a Timeline Clip stops at its end, starts over or turns around. |
+| [`getTimelineClipPosition`](class/get-timeline-clip-position.md)`(target: TimelineClip)` | `Float` | Returns where a Timeline Clip is, in seconds. |
+| [`getTimelineClipLength`](class/get-timeline-clip-length.md)`(target: TimelineClip)` | `Float` | Returns a Timeline Clip's Length, in seconds. |
+| [`getTimelineClipPlayRate`](class/get-timeline-clip-play-rate.md)`(target: TimelineClip)` | `Float` | Returns a Timeline Clip's current Play Rate. |
+| [`isTimelineClipPlaying`](class/is-timeline-clip-playing.md)`(target: TimelineClip)` | `Bool` | Returns true while a Timeline Clip plays, forwards or in reverse. |
+| [`isTimelineClipReversed`](class/is-timeline-clip-reversed.md)`(target: TimelineClip)` | `Bool` | Returns true when a Timeline Clip plays, or last played, in reverse. |
+| [`getLoadedTimelineClips`](class/get-loaded-timeline-clips.md)`(target: Timeline)` | `TimelineClip[]` | Returns every loaded clip of a Timeline asset. |
+| [`unbindAllTimelineProxies`](class/unbind-all-timeline-proxies.md)`(target: TimelineClip)` | `void` | Clears every proxy of a Timeline Clip asset instance, so none of its tracks apply. |
 
 ## Timers
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`delay`](class/delay.md)`(duration: Float)` | `Promise<void>` | Continues after Duration seconds of game time. Waits: use `await`. |
-| [`retriggerableDelay`](class/retriggerable-delay.md)`(duration: Float)` | `Promise<void>` | Delay that starts over each time it is called. Waits: use `await`. |
-| [`delayOneTick`](class/delay-one-tick.md)`()` | `Promise<void>` | Continues on the next frame. Waits: use `await`. |
+| [`delay`](class/delay.md)`(duration: Float)` | `Promise<void>` | Waits for a number of seconds, then continues. Waits: use `await`. |
+| [`retriggerableDelay`](class/retriggerable-delay.md)`(duration: Float)` | `Promise<void>` | Waits for a number of seconds after its latest call, then continues once. Waits: use `await`. |
+| [`delayOneTick`](class/delay-one-tick.md)`()` | `Promise<void>` | Waits until the next frame, then continues. Waits: use `await`. |
 | [`clearTimerByHandle`](class/clear-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Stops the timer; it will not run its event again. |
 | [`pauseTimerByHandle`](class/pause-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Holds the timer where it is until Unpause Timer By Handle. |
 | [`unpauseTimerByHandle`](class/unpause-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Lets a paused timer count on from where it stopped. |
@@ -875,65 +875,65 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`tweenActorLocation`](class/tween-actor-location.md)`(target?: Actor, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenActorLocation()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`tweenActorRotation`](class/tween-actor-rotation.md)`(target?: Actor, a?: Rotator, b?: Rotator, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenActorRotation()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`tweenActorScale`](class/tween-actor-scale.md)`(target?: Actor, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenActorScale()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`tweenActorTransform`](class/tween-actor-transform.md)`(target?: Actor, a?: Transform, b?: Transform, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenActorTransform()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
-| [`tweenComponentLocation`](class/tween-component-location.md)`(target: ActorComponent, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenComponentLocation()` in Code classes of ActorComponent. |
-| [`tweenComponentRotation`](class/tween-component-rotation.md)`(target: ActorComponent, a?: Rotator, b?: Rotator, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenComponentRotation()` in Code classes of ActorComponent. |
-| [`tweenComponentScale`](class/tween-component-scale.md)`(target: ActorComponent, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenComponentScale()` in Code classes of ActorComponent. |
-| [`tweenComponentTransform`](class/tween-component-transform.md)`(target: ActorComponent, a?: Transform, b?: Transform, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenComponentTransform()` in Code classes of ActorComponent. |
-| [`tween2dOpacity`](class/tween-2d-opacity.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tween2dOpacity()` in Code classes of ActorComponent. |
-| [`tween2dTint`](class/tween-2d-tint.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tween2dTint()` in Code classes of ActorComponent. |
-| [`tweenAnchorOffset`](class/tween-anchor-offset.md)`(target: 2DAnchorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenScrollOffset`](class/tween-scroll-offset.md)`(target: 2DScrollBoxComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenLayoutSize`](class/tween-layout-size.md)`(target: ActorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenLayoutSize()` in Code classes of ActorComponent. |
-| [`tweenTextFontSize`](class/tween-text-font-size.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenTextFontSize()` in Code classes of ActorComponent. |
-| [`tweenTextColor`](class/tween-text-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenTextColor()` in Code classes of ActorComponent. |
-| [`tweenTextOutline`](class/tween-text-outline.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenTextOutline()` in Code classes of ActorComponent. |
-| [`tweenTextOutlineColor`](class/tween-text-outline-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenTextOutlineColor()` in Code classes of ActorComponent. |
-| [`tweenTextWrapSize`](class/tween-text-wrap-size.md)`(target: ActorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenTextWrapSize()` in Code classes of ActorComponent. |
-| [`tweenRenderTransformTranslation`](class/tween-render-transform-translation.md)`(target?: Object, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenRenderTransformTranslation()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
-| [`tweenRenderTransformRotation`](class/tween-render-transform-rotation.md)`(target?: Object, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenRenderTransformRotation()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
-| [`tweenRenderTransformScale`](class/tween-render-transform-scale.md)`(target?: Object, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenRenderTransformScale()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
-| [`tweenRenderTransformShear`](class/tween-render-transform-shear.md)`(target?: Object, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. Also `this.tweenRenderTransformShear()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
-| [`tweenLayerCameraLocation`](class/tween-layer-camera-location.md)`(target: LayerCamera, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenLayerCameraRotation`](class/tween-layer-camera-rotation.md)`(target: LayerCamera, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
-| [`tweenLayerCameraZoom`](class/tween-layer-camera-zoom.md)`(target: LayerCamera, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Interpolates the target property from A to B over Duration seconds. Completed runs only after reaching B. Waits: use `await`. |
+| [`tweenActorLocation`](class/tween-actor-location.md)`(target?: Actor, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Moves an actor from position A to position B over Duration seconds. Waits: use `await`. Also `this.tweenActorLocation()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`tweenActorRotation`](class/tween-actor-rotation.md)`(target?: Actor, a?: Rotator, b?: Rotator, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Rotates an actor from rotation A to rotation B over Duration seconds. Waits: use `await`. Also `this.tweenActorRotation()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`tweenActorScale`](class/tween-actor-scale.md)`(target?: Actor, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Scales an actor from scale A to scale B over Duration seconds. Waits: use `await`. Also `this.tweenActorScale()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`tweenActorTransform`](class/tween-actor-transform.md)`(target?: Actor, a?: Transform, b?: Transform, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Moves, rotates and scales an actor from Transform A to Transform B together. Waits: use `await`. Also `this.tweenActorTransform()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`tweenComponentLocation`](class/tween-component-location.md)`(target: ActorComponent, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Moves a component from position A to position B over Duration seconds. Waits: use `await`. Also `this.tweenComponentLocation()` in Code classes of ActorComponent. |
+| [`tweenComponentRotation`](class/tween-component-rotation.md)`(target: ActorComponent, a?: Rotator, b?: Rotator, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Rotates a component from rotation A to rotation B over Duration seconds. Waits: use `await`. Also `this.tweenComponentRotation()` in Code classes of ActorComponent. |
+| [`tweenComponentScale`](class/tween-component-scale.md)`(target: ActorComponent, a?: Vector3, b?: Vector3, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Scales a component from scale A to scale B over Duration seconds. Waits: use `await`. Also `this.tweenComponentScale()` in Code classes of ActorComponent. |
+| [`tweenComponentTransform`](class/tween-component-transform.md)`(target: ActorComponent, a?: Transform, b?: Transform, duration?: Float, curve?: EasingCurve, space?: TweenSpace)` | `Promise<void>` | Moves, rotates and scales a component from Transform A to Transform B together. Waits: use `await`. Also `this.tweenComponentTransform()` in Code classes of ActorComponent. |
+| [`tween2dOpacity`](class/tween-2d-opacity.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Fades the opacity of a 2D component from A to B over Duration seconds. Everything the component holds fades with it. Waits: use `await`. Also `this.tween2dOpacity()` in Code classes of ActorComponent. |
+| [`tween2dTint`](class/tween-2d-tint.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Blends the tint colour of a 2D component from A to B over Duration seconds. Waits: use `await`. Also `this.tween2dTint()` in Code classes of ActorComponent. |
+| [`tweenAnchorOffset`](class/tween-anchor-offset.md)`(target: 2DAnchorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Moves a 2D Anchor component's offset from A to B over Duration seconds. Waits: use `await`. |
+| [`tweenScrollOffset`](class/tween-scroll-offset.md)`(target: 2DScrollBoxComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Scrolls a 2D Scroll Box from offset A to offset B over Duration seconds. Waits: use `await`. |
+| [`tweenLayoutSize`](class/tween-layout-size.md)`(target: ActorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Resizes a 2D layout component from size A to size B over Duration seconds. Waits: use `await`. Also `this.tweenLayoutSize()` in Code classes of ActorComponent. |
+| [`tweenTextFontSize`](class/tween-text-font-size.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Changes the font size of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextFontSize()` in Code classes of ActorComponent. |
+| [`tweenTextColor`](class/tween-text-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Blends the text colour of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextColor()` in Code classes of ActorComponent. |
+| [`tweenTextOutline`](class/tween-text-outline.md)`(target: ActorComponent, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Changes the outline width of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextOutline()` in Code classes of ActorComponent. |
+| [`tweenTextOutlineColor`](class/tween-text-outline-color.md)`(target: ActorComponent, a?: Color, b?: Color, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Blends the outline colour of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextOutlineColor()` in Code classes of ActorComponent. |
+| [`tweenTextWrapSize`](class/tween-text-wrap-size.md)`(target: ActorComponent, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Changes the wrap width and height of a 2D text component from A to B over Duration seconds. Waits: use `await`. Also `this.tweenTextWrapSize()` in Code classes of ActorComponent. |
+| [`tweenRenderTransformTranslation`](class/tween-render-transform-translation.md)`(target?: Object, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Moves the drawing of a Scene Layer actor or component from render translation A to B over Duration seconds. Waits: use `await`. Also `this.tweenRenderTransformTranslation()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
+| [`tweenRenderTransformRotation`](class/tween-render-transform-rotation.md)`(target?: Object, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Turns the drawing of a Scene Layer actor or component from render rotation A to B over Duration seconds. Waits: use `await`. Also `this.tweenRenderTransformRotation()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
+| [`tweenRenderTransformScale`](class/tween-render-transform-scale.md)`(target?: Object, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Scales the drawing of a Scene Layer actor or component from render scale A to B over Duration seconds. Waits: use `await`. Also `this.tweenRenderTransformScale()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
+| [`tweenRenderTransformShear`](class/tween-render-transform-shear.md)`(target?: Object, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Slants the drawing of a Scene Layer actor or component from render shear A to B over Duration seconds. Waits: use `await`. Also `this.tweenRenderTransformShear()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
+| [`tweenLayerCameraLocation`](class/tween-layer-camera-location.md)`(target: LayerCamera, a?: Vector2, b?: Vector2, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Pans a Layer Camera from location A to location B over Duration seconds. Waits: use `await`. |
+| [`tweenLayerCameraRotation`](class/tween-layer-camera-rotation.md)`(target: LayerCamera, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Turns a Layer Camera from angle A to angle B over Duration seconds. Waits: use `await`. |
+| [`tweenLayerCameraZoom`](class/tween-layer-camera-zoom.md)`(target: LayerCamera, a?: Float, b?: Float, duration?: Float, curve?: EasingCurve)` | `Promise<void>` | Zooms a Layer Camera from A to B over Duration seconds. Waits: use `await`. |
 
 ## Vector
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`dotVector3`](class/dot-vector3.md)`(a: Vector3, b: Vector3)` | `Float` | Dot product. |
-| [`crossVector3`](class/cross-vector3.md)`(a: Vector3, b: Vector3)` | `Vector3` | Cross product: a vector at right angles to both. |
+| [`dotVector3`](class/dot-vector3.md)`(a: Vector3, b: Vector3)` | `Float` | Returns the dot product of two vectors. |
+| [`crossVector3`](class/cross-vector3.md)`(a: Vector3, b: Vector3)` | `Vector3` | Returns a vector perpendicular to both input vectors. |
 | [`lengthVector3`](class/length-vector3.md)`(v: Vector3)` | `Float` | Returns the length of a vector. |
-| [`lengthSquaredVector3`](class/length-squared-vector3.md)`(v: Vector3)` | `Float` | Length without the square root. Cheaper to compare. |
-| [`normalizeVector3`](class/normalize-vector3.md)`(v: Vector3)` | `Vector3` | Same direction, length 1. Zero stays zero. |
+| [`lengthSquaredVector3`](class/length-squared-vector3.md)`(v: Vector3)` | `Float` | Returns the length of a vector multiplied by itself. |
+| [`normalizeVector3`](class/normalize-vector3.md)`(v: Vector3)` | `Vector3` | Returns the vector scaled to a length of 1, keeping its direction. |
 | [`distanceVector3`](class/distance-vector3.md)`(a: Vector3, b: Vector3)` | `Float` | Returns the distance between two points. |
 | [`lerpVector3`](class/lerp-vector3.md)`(a: Vector3, b: Vector3, alpha: Float)` | `Vector3` | Blends between two vectors using a factor from 0 to 1. |
-| [`dotVector2`](class/dot-vector2.md)`(a: Vector2, b: Vector2)` | `Float` | Dot product. |
+| [`dotVector2`](class/dot-vector2.md)`(a: Vector2, b: Vector2)` | `Float` | Returns the dot product of two vectors. |
 | [`lengthVector2`](class/length-vector2.md)`(v: Vector2)` | `Float` | Returns the length of a vector. |
-| [`lengthSquaredVector2`](class/length-squared-vector2.md)`(v: Vector2)` | `Float` | Length without the square root. Cheaper to compare. |
-| [`normalizeVector2`](class/normalize-vector2.md)`(v: Vector2)` | `Vector2` | Same direction, length 1. Zero stays zero. |
+| [`lengthSquaredVector2`](class/length-squared-vector2.md)`(v: Vector2)` | `Float` | Returns the length of a vector multiplied by itself. |
+| [`normalizeVector2`](class/normalize-vector2.md)`(v: Vector2)` | `Vector2` | Returns the vector scaled to a length of 1, keeping its direction. |
 | [`distanceVector2`](class/distance-vector2.md)`(a: Vector2, b: Vector2)` | `Float` | Returns the distance between two points. |
 | [`lerpVector2`](class/lerp-vector2.md)`(a: Vector2, b: Vector2, alpha: Float)` | `Vector2` | Blends between two vectors using a factor from 0 to 1. |
-| [`dotVector4`](class/dot-vector4.md)`(a: Vector4, b: Vector4)` | `Float` | Dot product. |
+| [`dotVector4`](class/dot-vector4.md)`(a: Vector4, b: Vector4)` | `Float` | Returns the dot product of two vectors. |
 | [`lengthVector4`](class/length-vector4.md)`(v: Vector4)` | `Float` | Returns the length of a vector. |
-| [`lengthSquaredVector4`](class/length-squared-vector4.md)`(v: Vector4)` | `Float` | Length without the square root. Cheaper to compare. |
-| [`normalizeVector4`](class/normalize-vector4.md)`(v: Vector4)` | `Vector4` | Same direction, length 1. Zero stays zero. |
+| [`lengthSquaredVector4`](class/length-squared-vector4.md)`(v: Vector4)` | `Float` | Returns the length of a vector multiplied by itself. |
+| [`normalizeVector4`](class/normalize-vector4.md)`(v: Vector4)` | `Vector4` | Returns the vector scaled to a length of 1, keeping its direction. |
 | [`distanceVector4`](class/distance-vector4.md)`(a: Vector4, b: Vector4)` | `Float` | Returns the distance between two Vector4 values. |
 | [`lerpVector4`](class/lerp-vector4.md)`(a: Vector4, b: Vector4, alpha: Float)` | `Vector4` | Blends between two vectors using a factor from 0 to 1. |
-| [`interpToVector3`](class/interp-to-vector3.md)`(current: Vector3, target: Vector3, deltaTime: Float, interpSpeed?: Float)` | `Vector3` | Moves Current toward Target by a share of the remaining distance each call, so it slows as it arrives. Interp Speed 0 jumps to Target. |
-| [`interpToConstantVector3`](class/interp-to-constant-vector3.md)`(current: Vector3, target: Vector3, deltaTime: Float, interpSpeed?: Float)` | `Vector3` | Moves Current straight toward Target by at most Interp Speed units per second. Interp Speed 0 jumps to Target. |
-| [`getUnitDirection`](class/get-unit-direction.md)`(from: Vector3, to: Vector3)` | `Vector3` | The direction from From to To, one unit long. Zero when they are the same point. |
-| [`angleBetweenVector3`](class/angle-between-vector3.md)`(a: Vector3, b: Vector3)` | `Float` | The angle between A and B in degrees, from 0 to 180. 0 when either is zero. |
-| [`projectVector3OnToVector3`](class/project-vector3-on-to-vector3.md)`(vector: Vector3, target: Vector3)` | `Vector3` | The part of Vector that points along Target. Zero when Target is zero. |
-| [`projectVector3OnToPlane`](class/project-vector3-on-to-plane.md)`(vector: Vector3, planeNormal: Vector3)` | `Vector3` | Vector with the part along Plane Normal removed, so it lies flat in the plane. Plane Normal need not be one unit long. |
-| [`mirrorVector3ByNormal`](class/mirror-vector3-by-normal.md)`(vector: Vector3, normal: Vector3)` | `Vector3` | Vector bounced off a surface facing Normal, as a ball's velocity bounces off a wall. |
-| [`clampVector3Size`](class/clamp-vector3-size.md)`(vector: Vector3, min?: Float, max?: Float)` | `Vector3` | Vector in the same direction, with its length kept between Min and Max. A zero vector stays zero. |
-| [`nearlyEqualVector3`](class/nearly-equal-vector3.md)`(a: Vector3, b: Vector3, tolerance?: Float)` | `Bool` | True when every axis of A and B differs by no more than Tolerance. |
-| [`nearlyEqualVector2`](class/nearly-equal-vector2.md)`(a: Vector2, b: Vector2, tolerance?: Float)` | `Bool` | True when every axis of A and B differs by no more than Tolerance. |
-| [`interpToVector2`](class/interp-to-vector2.md)`(current: Vector2, target: Vector2, deltaTime: Float, interpSpeed?: Float)` | `Vector2` | Moves Current toward Target by a share of the remaining distance each call, so it slows as it arrives. Interp Speed 0 jumps to Target. |
-| [`nearlyEqualVector4`](class/nearly-equal-vector4.md)`(a: Vector4, b: Vector4, tolerance?: Float)` | `Bool` | True when every axis of A and B differs by no more than Tolerance. |
-| [`interpToVector4`](class/interp-to-vector4.md)`(current: Vector4, target: Vector4, deltaTime: Float, interpSpeed?: Float)` | `Vector4` | Moves Current toward Target by a share of the remaining distance each call, so it slows as it arrives. Interp Speed 0 jumps to Target. |
+| [`interpToVector3`](class/interp-to-vector3.md)`(current: Vector3, target: Vector3, deltaTime: Float, interpSpeed?: Float)` | `Vector3` | Moves a vector smoothly toward a target, slowing as it arrives. |
+| [`interpToConstantVector3`](class/interp-to-constant-vector3.md)`(current: Vector3, target: Vector3, deltaTime: Float, interpSpeed?: Float)` | `Vector3` | Moves a vector straight toward a target at a steady speed. |
+| [`getUnitDirection`](class/get-unit-direction.md)`(from: Vector3, to: Vector3)` | `Vector3` | Returns the one-unit direction from one point to another. |
+| [`angleBetweenVector3`](class/angle-between-vector3.md)`(a: Vector3, b: Vector3)` | `Float` | Returns the angle between two vectors in degrees. |
+| [`projectVector3OnToVector3`](class/project-vector3-on-to-vector3.md)`(vector: Vector3, target: Vector3)` | `Vector3` | Returns the part of a vector that points along another. |
+| [`projectVector3OnToPlane`](class/project-vector3-on-to-plane.md)`(vector: Vector3, planeNormal: Vector3)` | `Vector3` | Flattens a vector onto a plane. |
+| [`mirrorVector3ByNormal`](class/mirror-vector3-by-normal.md)`(vector: Vector3, normal: Vector3)` | `Vector3` | Bounces a vector off a surface. |
+| [`clampVector3Size`](class/clamp-vector3-size.md)`(vector: Vector3, min?: Float, max?: Float)` | `Vector3` | Keeps a vector's length between a minimum and a maximum. |
+| [`nearlyEqualVector3`](class/nearly-equal-vector3.md)`(a: Vector3, b: Vector3, tolerance?: Float)` | `Bool` | Returns true when two vectors are almost the same. |
+| [`nearlyEqualVector2`](class/nearly-equal-vector2.md)`(a: Vector2, b: Vector2, tolerance?: Float)` | `Bool` | Returns true when two vectors are almost the same. |
+| [`interpToVector2`](class/interp-to-vector2.md)`(current: Vector2, target: Vector2, deltaTime: Float, interpSpeed?: Float)` | `Vector2` | Moves a vector smoothly toward a target, slowing as it arrives. |
+| [`nearlyEqualVector4`](class/nearly-equal-vector4.md)`(a: Vector4, b: Vector4, tolerance?: Float)` | `Bool` | Returns true when two vectors are almost the same. |
+| [`interpToVector4`](class/interp-to-vector4.md)`(current: Vector4, target: Vector4, deltaTime: Float, interpSpeed?: Float)` | `Vector4` | Moves a vector smoothly toward a target, slowing as it arrives. |

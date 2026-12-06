@@ -29,7 +29,6 @@ export const mathExpressionNode: NodeDefinition = {
   id: MATH_EXPRESSION_NODE_ID,
   title: "Math Expression",
   category: "math",
-  description: "A formula of numbers and vectors. Its names become input and output pins.",
   searchAliases: ["expression", "formula", "equation", "math formula", "calculate"],
   pure: true,
   referentiallyTransparent: true,

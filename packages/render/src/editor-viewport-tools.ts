@@ -1,3 +1,4 @@
+import type { EditorLayerPreviews } from "./editor-layer-previews";
 import { renderLayoutWorldBounds } from "./render-transform";
 import { deformerBindings, sceneDefaultCameraActor } from "@haptic/core";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
@@ -87,6 +88,8 @@ export interface EditorViewportToolsContext {
   scene: Scene;
   options: CreateEngineOptions;
   editorSync: EditorSceneSync;
+  /** Layer Components' previews (`EditorTools.setLayerPreviews`). */
+  layerPreviews: EditorLayerPreviews | null;
   scheduler: RenderScheduler;
   outlineHost: SceneOutlineHost;
   worldRenderer: SceneRenderCoordinator;
@@ -114,6 +117,7 @@ export function createEditorViewportTools({
   scene,
   options,
   editorSync,
+  layerPreviews,
   scheduler,
   outlineHost,
   worldRenderer,
@@ -604,6 +608,10 @@ export function createEditorViewportTools({
     },
     setDrawMeshCollision: (enabled: boolean) => {
       editorSync.setDrawMeshCollision(enabled);
+      scheduler.invalidate("asset");
+    },
+    setLayerPreviews: (entries) => {
+      layerPreviews?.set(entries);
       scheduler.invalidate("asset");
     },
     setOcclusionCulling: (enabled: boolean) => {

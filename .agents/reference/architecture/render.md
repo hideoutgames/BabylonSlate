@@ -16,7 +16,7 @@ Contributor reference for Haptic's main-thread Babylon renderer: Engine ownershi
 - UI packages (`ui`, `editor-kit`, `graph-ui`) never import Babylon (ESLint `boundary/ui-packages`); they talk through the engine command bus.
 - Babylon-free IR packages (`shader-graph`, `particle-graph`, `assets`) own schemas; render lowers or applies them. Never store Babylon serialization as an asset payload.
 - Construct `Texture` only in [`resource-cache.ts`](../../../packages/render/src/resource-cache.ts) (ESLint `boundary/render-texture-cache`).
-- The game HUD / UserInterface system is removed; Print HUD is DOM (`print-hud` in core). SceneLayers are the only in-game UI path ([scene-layers.md](scene-layers.md)).
+- The game HUD / UserInterface system is removed; Print HUD is DOM (`print-hud` in core). SceneLayers are the only in-game UI path; the Layer Component draws a hosted Scene Layer on a world quad or at a world point ([scene-layers.md](scene-layers.md#hosted-layers-layer-component)).
 
 ## One Engine per project
 

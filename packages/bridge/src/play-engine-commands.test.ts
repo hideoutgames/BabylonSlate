@@ -25,6 +25,8 @@ describe("isPlayEngineCommandType", () => {
     expect(isPlayEngineCommandType("sceneLayerLoading")).toBe(true);
     expect(isPlayEngineCommandType("sceneLayerCreate")).toBe(true);
     expect(isPlayEngineCommandType("sceneLayerRemove")).toBe(true);
+    expect(isPlayEngineCommandType("sceneLayerHost")).toBe(true);
+    expect(isPlayEngineCommandType("layerComponentRedraw")).toBe(true);
     expect(isPlayEngineCommandType("sceneLayerClear")).toBe(true);
     expect(isPlayEngineCommandType("sceneLayerPostProcess")).toBe(true);
     expect(isPlayEngineCommandType("sceneLayerCamera")).toBe(true);

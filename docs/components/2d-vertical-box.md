@@ -1,3 +1,7 @@
+---
+component: 2DVerticalBoxComponent
+---
+
 # 2D Vertical Box
 
 Stacks its children from top to bottom.

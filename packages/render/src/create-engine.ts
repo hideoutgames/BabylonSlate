@@ -84,6 +84,7 @@ import { estimateTextureMemory } from "./texture-memory-estimate";
 import { preserveDrawingBufferSetting, setPreserveDrawingBufferSetting } from "./preserve-drawing-buffer-setting";
 import { nativePreparationForEngine, prepareTogether } from "./native-preparation";
 import { createSceneStreamAdmission, isSceneStreamSlotPending } from "./scene-stream-admission";
+import type { EditorLayerPreviews } from "./editor-layer-previews";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { EngineView } from "@babylonjs/core/Engines/AbstractEngine/abstractEngine.views";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
@@ -1509,6 +1510,10 @@ function initializeEngine(
         onLayerView: (layerId, view) => options.onSceneLayerView?.(layerId, view),
         // Post Processing Panels draw the meshes of their content actors' slots.
         slotRoot: (slotId) => binding.meshes.get(slotId),
+        // Layer Components show from their component's node in the world, through the camera the world draws with.
+        worldScene: scene,
+        worldCamera: () => scene.frameGraph?.findMainCamera() ?? scene.activeCamera,
+        hostNode: (slotId, componentId) => isSceneStreamSlotPending(scene, slotId) ? null : meshForPlayComponent(binding, slotId, componentId),
         postProcessingEnabled: () => postProcessingEnabled,
         isLayerReady: (layerId) => layerLoads.get(layerId)?.ready !== false,
         // The Scene Layer post-processing passes' Scene follows the world's settings and keeps full quality, as layer Scenes do.
@@ -1711,8 +1716,11 @@ function initializeEngine(
     : null;
   // Set once the editor tools exist; an apply can finish before then.
   const editorToolsRef: { current: EditorTools | null } = { current: null };
+  // Layer Components' previews of their sources: offscreen 2D Scenes drawn into targets the viewport's quads sample.
+  const layerPreviewsRef: { current: EditorLayerPreviews | null } = { current: null };
   const editorSync = options.editor && editorFeatures
     ? editorFeatures.createSceneSync(scene, scheduler, {
+        layerPreviewTexture: (properties) => layerPreviewsRef.current?.texture(properties) ?? null,
         resolveMaterial: (guid, options) => binding.resolveMaterial?.(guid, options) ?? null,
         releaseMaterialInstance: (key, guid) => binding.releaseMaterialInstance?.(key, guid),
         validateMaterialParameter: (guid, name, value) => binding.validateMaterialParameter?.(guid, name, value) ?? false,
@@ -1723,6 +1731,15 @@ function initializeEngine(
       })
     : null;
   onRollback(() => editorSync?.dispose());
+  const layerPreviews = editorSync && editorFeatures
+    ? editorFeatures.createLayerPreviews(engine, () => editorSync.meshAssets(), () => scheduler.invalidate("asset"), {
+        resolveMaterial: (guid, options) => binding.resolveMaterial?.(guid, options) ?? null,
+        releaseMaterialInstance: (key, guid) => binding.releaseMaterialInstance?.(key, guid),
+        validateMaterialParameter: (guid, name, value) => binding.validateMaterialParameter?.(guid, name, value) ?? false,
+      })
+    : null;
+  layerPreviewsRef.current = layerPreviews;
+  onRollback(() => layerPreviews?.dispose());
   const syncEditorDeformers = () => {
     const data = editorSync?.serializedScene();
     if (!editorSync || !data) return;
@@ -2106,6 +2123,7 @@ function initializeEngine(
       scene,
       options,
       editorSync,
+      layerPreviews,
       scheduler,
       outlineHost,
       worldRenderer,
@@ -2876,11 +2894,17 @@ function initializeEngine(
           if (pendingPresentations.get(key) === pending) cancelPresentation(error instanceof Error ? error : new Error(String(error)), key);
         });
       };
+      // Layer Component previews draw into their targets before the editor view samples them.
+      if (layerPreviews) {
+        layerPreviews.renderPending();
+        if (layerPreviews.pending) scheduler.invalidate("asset");
+      }
       // The layers' atlas uploads and cell copies, before the world, so none falls in the backbuffer's pass after it.
       if (sceneLayerCompositor && !layersHidden) {
         enterDrawPass(engine, "layers", true);
         try {
-          sceneLayerCompositor.beforeWorld(presentingLayers);
+          // World Layer Components draw their targets here, each its own loading owner.
+          sceneLayerCompositor.beforeWorld(presentingLayers, (layerId, draw, fallback) => drawOwner(`layer:${layerId}`, draw, fallback));
         } finally {
           leaveDrawPass(engine);
         }
@@ -3684,6 +3708,14 @@ function initializeEngine(
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }
+      if (command.type === "sceneLayerHost") {
+        sceneLayerCompositor?.setHost(command.layerId, command.host);
+        scheduler.invalidate("snapshot");
+      }
+      if (command.type === "layerComponentRedraw") {
+        sceneLayerCompositor?.requestRedraw(command.layerId);
+        scheduler.invalidate("snapshot");
+      }
       if (command.type === "sceneLayerRemove") {
         overlayLayouts.remove(command.layerId);
         particleService?.retireSlots((slotId) => sceneLayerCompositor?.layerIdForSlot(slotId) === command.layerId);
@@ -3694,12 +3726,17 @@ function initializeEngine(
         scheduler.invalidate("snapshot");
       }
       if (command.type === "sceneLayerClear") {
-        overlayLayouts.dispose();
-        particleService?.retireSlots((slotId) => sceneLayerCompositor?.layerIdForSlot(slotId) != null);
-        for (const layerId of layerLoads.keys()) cancelPresentation(new Error("SceneLayer was removed."), `layer:${layerId}`);
-        layerLoads.clear();
-        pendingOverlayAssign.clear();
-        sceneLayerCompositor?.clear();
+        // Clear Scene Layers leaves the Layer Components' hosted layers to their components.
+        const hosted = (layerId: string | null | undefined) => !!layerId && sceneLayerCompositor?.isHosted(layerId) === true;
+        for (const layerId of [...layerLoads.keys()]) {
+          if (hosted(layerId)) continue;
+          overlayLayouts.remove(layerId);
+          cancelPresentation(new Error("SceneLayer was removed."), `layer:${layerId}`);
+          layerLoads.delete(layerId);
+        }
+        particleService?.retireSlots((slotId) => { const layerId = sceneLayerCompositor?.layerIdForSlot(slotId); return layerId != null && !hosted(layerId); });
+        for (const slotId of [...pendingOverlayAssign.keys()]) if (!hosted(sceneLayerCompositor?.layerIdForSlot(slotId))) pendingOverlayAssign.delete(slotId);
+        sceneLayerCompositor?.clear(true);
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }

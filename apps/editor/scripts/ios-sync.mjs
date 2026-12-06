@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { slimDocsSite } from "../../../scripts/docs-site-slim.mjs";
 
 const editorDir = fileURLToPath(new URL("..", import.meta.url));
 const configPath = new URL(
@@ -22,6 +23,9 @@ if (build.error || build.status !== 0) {
     build.error ?? new Error(`pnpm build failed with status ${build.status}`)
   );
 }
+
+// The app's Documentation tab loads only the documentation's home page and page chunks (scripts/docs-site-slim.mjs).
+await slimDocsSite(join(editorDir, "dist/docs"));
 
 // Streamed rather than captured: CocoaPods output can exceed spawnSync's buffer.
 const sync = spawnSync("pnpm", ["exec", "cap", "sync", "ios"], {

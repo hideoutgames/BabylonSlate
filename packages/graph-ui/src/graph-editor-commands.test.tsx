@@ -1,6 +1,12 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  DocumentationContext,
+  type DocumentationHost,
+  type DocumentationTarget,
+  type OpenDocumentationOptions,
+} from "@haptic/editor-kit";
 import { GraphEditor, type GraphPasteElements, type GraphPasteResult } from "./graph-editor";
 import { useGraphEditorContext, type GraphEditorContextValue } from "./graph-editor-context";
 import { DEFAULT_GRAPH_KEYBINDS, GraphKeybindsContext } from "./graph-keybinds";
@@ -106,6 +112,32 @@ describe("Reset Graph Zoom key", () => {
     expect(viewportScale(rebound.container)).toBe("1.25");
     expect(browserKeepsKey({ key: "º", code: "Digit0", altKey: true })).toBe(false);
     expect(viewportScale(rebound.container)).toBe("1");
+  });
+});
+
+describe("Open Documentation For Selection key", () => {
+  it("opens the first selected node's page, and claims the key with nothing to open", () => {
+    const opened: Array<{ target: DocumentationTarget; options?: OpenDocumentationOptions }> = [];
+    const docs: DocumentationHost = {
+      canOpen: (target) => target.kind === "node" && target.nodeId === "debug.log",
+      open: (target, options) => opened.push({ target, options }),
+      gesture: () => null,
+      selectionKey: (event) => (event.key === "F1" ? { newTab: event.shiftKey } : null),
+      nodeSummary: () => undefined,
+      pinDescription: () => undefined,
+    };
+    const { container } = render(
+      <DocumentationContext.Provider value={docs}>
+        <GraphEditor initialGraph={wiredGraph()} documentation={{ graph: "script" }} />
+      </DocumentationContext.Provider>,
+    );
+    engage();
+    expect(browserKeepsKey(key("F1"))).toBe(false);
+    expect(opened).toEqual([]);
+    selectNodes(container, "log-c", "log-b");
+    expect(browserKeepsKey({ ...key("F1"), shiftKey: true })).toBe(false);
+    expect(opened).toEqual([{ target: { kind: "node", graph: "script", nodeId: "debug.log" }, options: { newTab: true } }]);
+    expect(browserKeepsKey(key("F2"))).toBe(true);
   });
 });
 

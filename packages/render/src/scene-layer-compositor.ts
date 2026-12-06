@@ -16,6 +16,7 @@ import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTa
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Ray } from "@babylonjs/core/Culling/ray";
+import { Frustum } from "@babylonjs/core/Maths/math.frustum";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -56,6 +57,13 @@ import { beginPremultipliedLayerContent, endPremultipliedLayerContent, setTarget
 import { createDepthTextureTarget } from "./depth-texture-target";
 import { isPostProcessPanelResult, POST_PROCESS_PANEL_ENTRY_ID, postProcessPanelResultName, ScenePostProcessPanels, type PostProcessPanelView } from "./post-process-panels";
 import type { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
+import { normalizeUpdateRate, updateRateInterval, type LayerComponentHost } from "@haptic/core";
+import { captureDrawnCameraView } from "./drawn-camera-view";
+import {
+  createLayerHostTarget, cursorRayOf, generateLayerHostMips, LayerComponentQuad, layerHostScreenView, layerQuadHit, nodeWorldPose,
+  releaseLayerHostTarget, type LayerHostTarget,
+} from "./layer-component-hosts";
+import { layerComponentRayHit } from "@haptic/core";
 import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraphObjectList";
 
 /**
@@ -85,6 +93,12 @@ export interface SceneLayerView {
   viewBounds: SceneLayerRect;
   /** The camera location (from `viewBounds`' centre), roll and zoom scripts set; with `viewBounds` it maps the canvas into the layer (`sceneLayerCanvasToLayer`). */
   cameraState: LayerCameraState;
+  /**
+   * A World Layer Component's layer: the layer point under a pointer (canvas CSS pixels of a `width` × `height`
+   * canvas), through the world view and the component's quad, wherever on the quad's plane (a drag may leave it); null
+   * when the pointer's ray misses the plane. Absent for layers drawn on the output, which `sceneLayerCanvasToLayer` maps.
+   */
+  canvasToLayer?: (x: number, y: number, width: number, height: number) => { x: number; y: number } | null;
 }
 
 /** The Scene the Scene Layer post-processing passes run in, and the camera that views its full-screen input. */
@@ -116,11 +130,21 @@ export interface SceneLayerCompositorOptions {
   onLayerView?: (layerId: string, view: SceneLayerRect) => void;
   /** An actor slot's root in its layer's Scene, with the actor's visuals beneath it: Post Processing Panels draw them. */
   slotRoot?: (slotId: number) => AbstractMesh | null | undefined;
+  /** The world Scene Play draws: World Layer Components' quads live there. */
+  worldScene?: Scene;
+  /** The camera the world view draws through this frame (blends and shakes included); Layer Components place and pick through it. */
+  worldCamera?: () => Camera | null;
+  /** A Layer Component's node in the world Scene: its owner slot's visual for that component, which carries its pose. */
+  hostNode?: (slotId: number, componentId: string) => AbstractMesh | null | undefined;
 }
 
 const scratchTarget = new Vector3();
 const scratchLayoutPick = new Matrix();
 const scratchPickRay = new Ray(Vector3.Zero(), Vector3.Forward());
+const scratchLayoutInverse = new Matrix();
+const scratchHostView = new Matrix();
+/** The world matrix picking rays are cast with (Babylon reads it, never writes it). */
+const scratchIdentity = Matrix.Identity();
 
 /** The pose bindHudCamera leaves; any other reading means another owner moved the camera. */
 interface HudCameraPose {
@@ -155,6 +179,29 @@ type LayerRecord = SceneLayerView & {
   depth: OrthographicDepthFit;
   /** Its Post Processing Panels: created with the first list the runtime sends for it; null costs nothing. */
   panels: ScenePostProcessPanels | null;
+  /** A Layer Component's hosted layer; null for a HUD layer drawn over the world. */
+  host: LayerHost | null;
+};
+
+/**
+ * A Layer Component's hosted layer. World: it draws into its own target (`target`) before the world, which its quad in
+ * the world Scene shows. Screen: it draws with the HUD layers, below them, its view moved each frame so its canvas
+ * shows where its component projects.
+ */
+type LayerHost = {
+  props: LayerComponentHost;
+  target: LayerHostTarget | null;
+  quad: LayerComponentQuad | null;
+  /** World: the target holds a drawn frame. */
+  drawn: boolean;
+  /** World: Request Redraw (or a property change) asked for a draw. */
+  redraw: boolean;
+  /** World: frames since its last draw, for Update Rate. */
+  frames: number;
+  /** Screen: placed on the output this frame. */
+  shown: boolean;
+  /** Screen: its distance from the camera, which orders the band far to near. */
+  distance: number;
 };
 
 /**
@@ -199,6 +246,13 @@ export class SceneLayerCompositor {
   private readonly screen: () => { width: number; height: number } | null;
   private readonly onLayerView?: SceneLayerCompositorOptions["onLayerView"];
   private readonly slotRoot: (slotId: number) => AbstractMesh | null | undefined;
+  private readonly worldScene: Scene | null;
+  private readonly worldCamera: () => Camera | null;
+  private readonly hostNode: (slotId: number, componentId: string) => AbstractMesh | null | undefined;
+  /** Screen Layer Components placed this frame, in draw order: drawn before the HUD layers (`drawOrder`). */
+  private screenBand: LayerRecord[] = [];
+  /** World Layer Components drawn into their targets in the last `beforeWorld`. */
+  private worldHostDraws = 0;
   private readonly byId = new Map<string, LayerRecord>();
   private readonly slotLayer = new Map<number, string>();
   private readonly slotActor = new Map<number, string>();
@@ -240,6 +294,9 @@ export class SceneLayerCompositor {
     this.screen = options.screen ?? (() => null);
     this.onLayerView = options.onLayerView;
     this.slotRoot = options.slotRoot ?? (() => null);
+    this.worldScene = options.worldScene ?? null;
+    this.worldCamera = options.worldCamera ?? (() => null);
+    this.hostNode = options.hostNode ?? (() => null);
     // First: the layer counters, wrapped around it, count the clears Babylon asks for.
     this.backbuffer = backbufferDepthTracker(this.engine);
     installLayerFrameCounters(this.engine);
@@ -296,14 +353,98 @@ export class SceneLayerCompositor {
       panels: null,
       retirements: new PostProcessRetirement(),
       probedReady: false,
+      host: command.host ? {
+        props: { ...command.host }, target: null, quad: null, drawn: false, redraw: true, frames: 0, shown: false, distance: 0,
+      } : null,
     };
     layer.viewBounds = this.layerView(layer);
     if (layer.design.sizeMode === "desired") layer.contentChanges = watchContent(scene);
     this.bindHudCamera(layer);
     this.byId.set(command.layerId, layer);
     this.sortedCache = null;
-    if (this.stack) this.bindStackView(layer, this.stack);
+    if (isWorldHost(layer)) this.bindWorldHost(layer);
+    else if (this.stack) this.bindStackView(layer, this.stack);
+    if (layer.host) {
+      layer.canvasToLayer = (x, y, width, height) => isWorldHost(layer)
+        ? this.worldHostCanvasToLayer(layer, x, y, width, height)
+        : sceneLayerCanvasToLayer(x, y, width, height, layer.viewBounds, layer.cameraState);
+    }
     return layer;
+  }
+
+  /**
+   * A Layer Component's hosted layer changed (`sceneLayerHost`): its target follows Draw Size, a change of Space moves
+   * it between its own target and the HUD stack, and a World one draws again.
+   */
+  setHost(layerId: string, props: LayerComponentHost): void {
+    const layer = this.byId.get(layerId);
+    const host = layer?.host;
+    if (!layer || !host) return;
+    const previous = host.props;
+    host.props = { ...props };
+    const sized = previous.drawSize[0] !== props.drawSize[0] || previous.drawSize[1] !== props.drawSize[1];
+    const design = { ...layer.design, customSizePx: { width: props.drawSize[0], height: props.drawSize[1] } };
+    if (sized) {
+      layer.design = normalizeSceneLayerCanvasDesign(design);
+      const unit = layer.commandCanvas.width / Math.max(1, previous.drawSize[0]);
+      const rect = { width: props.drawSize[0] * unit, height: props.drawSize[1] * unit,
+        center: [layer.commandCanvas.center[0] * props.drawSize[0] / Math.max(1, previous.drawSize[0]),
+          layer.commandCanvas.center[1] * props.drawSize[1] / Math.max(1, previous.drawSize[1])] as [number, number] };
+      layer.canvas = rect;
+      layer.commandCanvas = rect;
+    }
+    if (previous.space !== props.space) {
+      // Its output changes: a fresh renderer draws into its own target (World) or with the HUD layers (Screen).
+      this.releaseWorldHost(layer);
+      this.replaceLayerRenderer(layer, isWorldHost(layer) ? null : this.stack);
+      if (isWorldHost(layer)) this.bindWorldHost(layer);
+      this.sortedCache = null;
+    } else if (isWorldHost(layer) && sized) {
+      this.releaseWorldHost(layer);
+      this.retireLayerRenderer(layer);
+      layer.renderer = layerRenderer(layer.scene);
+      this.bindWorldHost(layer);
+    }
+    layer.viewBounds = this.layerView(layer);
+    this.bindHudCamera(layer, true);
+    host.redraw = true;
+  }
+
+  /** Request Redraw: a World Layer Component's target draws again on the next frame. */
+  requestRedraw(layerId: string): void {
+    const host = this.byId.get(layerId)?.host;
+    if (host) host.redraw = true;
+  }
+
+  /** A World host draws into its own target with depth, holding premultiplied colour over its Background Color. */
+  private bindWorldHost(layer: LayerRecord): void {
+    const host = layer.host!;
+    host.drawn = false;
+    host.redraw = true;
+    const target = createLayerHostTarget(layer.scene, `layerComponentTarget:${layer.layerId}`, host.props.drawSize);
+    host.target = target;
+    layer.view = null;
+    layer.camera.outputRenderTarget = target?.texture ?? null;
+    // Its Multiply visuals darken the target, as in the HUD stack's.
+    setTargetedLayerScene(layer.scene, true);
+    if (this.worldScene && !host.quad) host.quad = new LayerComponentQuad(this.worldScene, `layerComponentQuad:${layer.layerId}`);
+  }
+
+  private releaseWorldHost(layer: LayerRecord): void {
+    const host = layer.host;
+    if (!host) return;
+    layer.camera.outputRenderTarget = null;
+    if (host.target) {
+      const target = host.target;
+      host.target = null;
+      // Released with the renderer that drew into it.
+      void layer.renderer.whenReleased().then(() => releaseLayerHostTarget(target), () => releaseLayerHostTarget(target));
+    }
+    if (!isWorldHost(layer) && host.quad) {
+      host.quad.dispose();
+      host.quad = null;
+    }
+    host.drawn = false;
   }
 
   /** Scenes this compositor built that are still alive, retired layer and blit generations included. */
@@ -332,7 +473,12 @@ export class SceneLayerCompositor {
     layer.contentChanges?.release();
     layer.contentChanges = null;
     layer.depth.dispose();
+    const host = layer.host;
+    const hostTarget = host?.target ?? null;
+    host?.quad?.dispose();
+    if (host) { host.quad = null; host.target = null; }
     this.retireLayerRenderer(layer);
+    if (hostTarget) void layer.retirements.whenReleased().then(() => releaseLayerHostTarget(hostTarget), () => releaseLayerHostTarget(hostTarget));
     // Bounded cleanup reports stay separate from actual release: the Scene is
     // disposed only after every retired generation confirmed native release.
     const reported = layer.retirements.whenDisposed();
@@ -365,10 +511,16 @@ export class SceneLayerCompositor {
   /** The backbuffer's clear counts as this frame's layer work started (`LayerFrameStats.backbuffer`). */
   private backbufferStart: { clears: number; depthClears: number; elided: number } | null = null;
 
-  clear(): void {
-    for (const layerId of [...this.byId.keys()]) {
-      this.remove(layerId);
+  /** Removes every layer; `keepHosted` keeps the Layer Components' (Clear Scene Layers leaves them to their components). */
+  clear(keepHosted = false): void {
+    for (const [layerId, layer] of [...this.byId]) {
+      if (!keepHosted || !layer.host) this.remove(layerId);
     }
+  }
+
+  /** Whether a layer is a Layer Component's hosted layer. */
+  isHosted(layerId: string): boolean {
+    return !!this.byId.get(layerId)?.host;
   }
 
   /**
@@ -571,23 +723,32 @@ export class SceneLayerCompositor {
     layerId: string; meshes: number; work: ReturnType<SceneRenderCoordinator["diagnostics"]>; batching: OverlayBatchWork | null;
     drawable: LayerDrawableMeshWork | null; drawList: LayerDrawListWork | null;
   }> {
-    return this.orderedLayers().map((layer) => ({
+    return [...this.drawOrder(), ...[...this.byId.values()].filter(isWorldHost)].map((layer) => ({
       layerId: layer.layerId, meshes: layer.scene.meshes.length, work: layer.renderer.diagnostics(), batching: sceneDrawBatchWork(layer.scene),
       drawable: layerDrawableMeshWork(layer.scene), drawList: layerDrawListWork(layer.scene),
     }));
   }
 
+  /** Every layer that shows, bottom first: World Layer Components' (in the world), the Screen band, then the HUD layers. */
   sortedLayers(): SceneLayerView[] {
-    return [...this.orderedLayers()];
+    return [...[...this.byId.values()].filter((layer) => isWorldHost(layer) && layer.host!.drawn), ...this.drawOrder()];
   }
 
   /** Cached draw order for per-frame and per-pointer walks; never mutated in place. */
   private orderedLayers(): readonly LayerRecord[] {
-    this.sortedCache ??= [...this.byId.values()].sort((a, b) => {
+    this.sortedCache ??= [...this.byId.values()].filter((layer) => !layer.host).sort((a, b) => {
       if (a.zOrder !== b.zOrder) return a.zOrder - b.zOrder;
       return a.layerId < b.layerId ? -1 : a.layerId > b.layerId ? 1 : 0;
     });
     return this.sortedCache;
+  }
+
+  /**
+   * What the layer pass draws and picks, bottom first: the Screen Layer Components placed this frame (by Z-Order, then
+   * far to near), then the HUD layers.
+   */
+  private drawOrder(): readonly LayerRecord[] {
+    return this.screenBand.length ? [...this.screenBand, ...this.orderedLayers()] : this.orderedLayers();
   }
 
   /** Reframes every layer after the output's size changed; `force` after its design-pixel size alone changed. */
@@ -610,6 +771,8 @@ export class SceneLayerCompositor {
 
   /** The screen in layer units: the host's design-pixel output, else the canvas widened to the output's aspect. */
   private layerScreen(layer: LayerRecord): { width: number; height: number } {
+    // A World host's screen is its target: the view is its canvas.
+    if (isWorldHost(layer)) return { width: layer.canvas.width, height: layer.canvas.height };
     const screen = this.screen();
     if (screen && screen.width > 0 && screen.height > 0) return screen;
     const aspect = Math.max(1, this.engine.getRenderWidth(true)) / Math.max(1, this.engine.getRenderHeight(true));
@@ -712,23 +875,180 @@ export class SceneLayerCompositor {
    * does not change, since only its own draws sample its pages. Post Processing Panel views and the shared stack's
    * target stay in the layer pass: they draw the layer Scene's content, which its own frame steps first.
    */
-  beforeWorld(presentingLayers: ReadonlySet<string> = new Set()): void {
+  beforeWorld(presentingLayers: ReadonlySet<string> = new Set(), draw: (layerId: string, render: () => boolean, fallback: () => void) => void = (_id, render) => render()): void {
     const counts = this.frameStats.beforeWorld;
     const start = performance.now();
     counts.uploads = 0;
     counts.targetSwitches = 0;
     countLayerPhase(this.engine, counts, () => {
-      for (const record of this.orderedLayers()) {
+      for (const record of this.byId.values()) {
         if (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId)) continue;
         flushSceneImagePages(record.scene);
         uploadSceneGlyphPages(record.scene);
       }
     });
+    this.drawWorldHosts(presentingLayers, draw);
     counts.ms = performance.now() - start;
     this.startBackbufferCount();
     // Layers straight over the world: its output pass clears the backbuffer's depth and stencil with its colour, so
     // the first layer's own clear finds them cleared (`foldsBackbufferDepthStencil`).
     setBackbufferDepthStencilFold(this.engine, this.skipsClears() && this.byId.size > 0);
+  }
+
+  /**
+   * World Layer Components draw into their targets before the world samples them: once created, then when Request
+   * Redraw or a change asks, and otherwise at their Update Rate while their quad is in view (never with Manual Redraw).
+   * A hidden quad (the component's or its owner's visibility, no node yet) draws nothing.
+   */
+  private drawWorldHosts(presentingLayers: ReadonlySet<string>, draw: (layerId: string, render: () => boolean, fallback: () => void) => void): void {
+    this.worldHostDraws = 0;
+    const camera = this.worldCamera();
+    // The world camera's view this frame, which an Update Rate redraw needs its quad in.
+    const planes = camera ? Frustum.GetPlanes(camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchHostView)) : null;
+    const eye = camera?.globalPosition ?? null;
+    for (const record of this.byId.values()) {
+      const host = record.host;
+      if (!host || !isWorldHost(record)) continue;
+      const props = host.props;
+      const node = props.ownerSlotId === null ? null : this.hostNode(props.ownerSlotId, props.componentId) ?? null;
+      if (host.quad?.mesh.isDisposed()) { host.quad.dispose(); host.quad = null; }
+      if (!host.quad && this.worldScene) host.quad = new LayerComponentQuad(this.worldScene, `layerComponentQuad:${record.layerId}`);
+      const target = host.target;
+      host.quad?.sync(node, props, target?.texture ?? null, host.drawn);
+      const presenting = presentingLayers.has(record.layerId);
+      if (!target || (!this.isLayerReady(record.layerId) && !presenting)) continue;
+      host.frames += 1;
+      const shown = !!node && node.isEnabled() && props.visible;
+      const due = presenting || !host.drawn || host.redraw || (shown && !props.manualRedraw &&
+        host.frames >= updateRateInterval(normalizeUpdateRate(props.updateRate)) && (host.quad?.seenBy(planes, eye, props) ?? false));
+      if (!due) continue;
+      this.bindHudCamera(record);
+      this.fitDepth(record);
+      draw(record.layerId, () => {
+        record.scene.autoClear = true;
+        record.scene.autoClearDepthAndStencil = true;
+        const [r, g, b, a] = props.backgroundColor;
+        // The target holds premultiplied colour: the Background Color clears it as such.
+        record.scene.clearColor.set(r * a, g * a, b * a, a);
+        beginPremultipliedLayerContent(this.engine);
+        let result: ReturnType<SceneRenderCoordinator["render"]>;
+        try { result = this.renderLayer(record, this.validates(presentingLayers, record.layerId)); } finally { endPremultipliedLayerContent(this.engine); }
+        if (!result.rendered) return false;
+        generateLayerHostMips(target);
+        this.worldHostDraws += 1;
+        host.drawn = true;
+        host.redraw = false;
+        host.frames = 0;
+        host.quad?.sync(node, props, target.texture, true);
+        return result.readyForPresentation;
+      }, () => {});
+    }
+  }
+
+  /** World Layer Components drawn into their targets in the last frame, for diagnostics. */
+  get worldHostDrawCount(): number {
+    return this.worldHostDraws;
+  }
+
+  /**
+   * Places the Screen Layer Components for this frame: each one's view moves so its canvas shows where its node
+   * projects through the world camera, at one design pixel per output design pixel; one behind the camera, past its Max
+   * Draw Distance, off the output or hidden draws nothing. The band orders them by Z-Order, then far to near. One that
+   * is loading but not shown still draws once, looking away from its canvas, so its loading presentation completes and
+   * its shaders are ready when it shows.
+   */
+  private placeScreenHosts(presentingLayers: ReadonlySet<string>): void {
+    const band: LayerRecord[] = [];
+    const parked: LayerRecord[] = [];
+    const camera = this.worldCamera();
+    const view = camera ? captureDrawnCameraView(camera, -1) : null;
+    const output = { width: this.outputWidth, height: this.outputHeight };
+    for (const record of this.byId.values()) {
+      const host = record.host;
+      if (!host || isWorldHost(record)) continue;
+      host.shown = false;
+      const props = host.props;
+      const node = props.ownerSlotId === null ? null : this.hostNode(props.ownerSlotId, props.componentId) ?? null;
+      const placed = !view || !node || node.isDisposed() || !node.isEnabled() || !props.visible
+        ? null
+        : layerHostScreenView(this.layerView(record), record.canvas, props, nodeWorldPose(node).position, view, output);
+      if (!placed) {
+        if (!presentingLayers.has(record.layerId)) continue;
+        const home = this.layerView(record);
+        record.viewBounds = { ...home, center: [home.center[0] + home.width * 4, home.center[1]] };
+        this.bindHudCamera(record, true);
+        parked.push(record);
+        continue;
+      }
+      host.shown = true;
+      host.distance = placed.distance;
+      const moved = !sameRect(placed.view, record.viewBounds);
+      record.viewBounds = placed.view;
+      if (moved) this.bindHudCamera(record, true);
+      band.push(record);
+    }
+    band.sort((a, b) => a.host!.props.zOrder - b.host!.props.zOrder || b.host!.distance - a.host!.distance ||
+      (a.layerId < b.layerId ? -1 : a.layerId > b.layerId ? 1 : 0));
+    this.screenBand = [...parked, ...band];
+  }
+
+  /**
+   * Whether the pointer at a pick-space point reaches `layerId`: always for a layer on screen, and for a World Layer
+   * Component's layer only where its quad shows there unhidden and nearest, with Receive Input on (as `pickHits`).
+   */
+  pointerReaches(layerId: string, canvasX: number, canvasY: number): boolean {
+    const record = this.byId.get(layerId);
+    if (!record || !isWorldHost(record)) return true;
+    return this.worldHostAt(canvasX, canvasY)?.record === record;
+  }
+
+  /**
+   * The World Layer Component under a pick-space point, nearest first, and where on its canvas: the world camera's ray
+   * through the point meets its quad (the core's geometry, as scripts' Project Cursor To Layer Component), unless a
+   * nearer world mesh the camera draws is in the way. Null when none is hit.
+   */
+  private worldHostAt(canvasX: number, canvasY: number): { record: LayerRecord; u: number; v: number } | null {
+    const camera = this.worldCamera();
+    const scene = this.worldScene;
+    if (!camera || !scene) return null;
+    const ray = scene.createPickingRay(canvasX, canvasY, scratchIdentity, camera);
+    const cursor = cursorRayOf(ray.origin, ray.direction, ray.length);
+    let best: { record: LayerRecord; u: number; v: number; distance: number } | null = null;
+    for (const record of this.byId.values()) {
+      const host = record.host;
+      if (!host || !isWorldHost(record) || !host.drawn || !host.props.receiveInput || !host.props.visible || !this.isLayerReady(record.layerId)) continue;
+      const node = host.props.ownerSlotId === null ? null : this.hostNode(host.props.ownerSlotId, host.props.componentId) ?? null;
+      if (!node || !node.isEnabled() || !host.quad?.mesh.isEnabled()) continue;
+      const hit = layerQuadHit(cursor, node, host.props);
+      if (hit && (!best || hit.distance < best.distance)) best = { record, u: hit.u, v: hit.v, distance: hit.distance };
+    }
+    if (!best) return null;
+    // Whatever the camera draws in front of the quad hides it: Play's world meshes are not pickable (game views keep no
+    // selection), so drawn visibility decides, not `isPickable`.
+    const blocker = scene.pickWithRay(ray, (mesh) => mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0 &&
+      (mesh.layerMask & camera.layerMask) !== 0 &&
+      !(mesh.metadata as { layerComponentQuad?: boolean } | null)?.layerComponentQuad, false);
+    if (blocker?.hit && blocker.distance < best.distance - 1e-3) return null;
+    return best;
+  }
+
+  /** A World host's layer point under a canvas pointer, wherever on its quad's plane: drag continuation for controls. */
+  private worldHostCanvasToLayer(record: LayerRecord, x: number, y: number, width: number, height: number): { x: number; y: number } | null {
+    const camera = this.worldCamera();
+    const scene = this.worldScene;
+    const host = record.host;
+    if (!camera || !scene || !host) return null;
+    const node = host.props.ownerSlotId === null ? null : this.hostNode(host.props.ownerSlotId, host.props.componentId) ?? null;
+    if (!node) return null;
+    const size = pickBufferSize(scene);
+    const ray = scene.createPickingRay(x * size.width / Math.max(1, width), y * size.height / Math.max(1, height), scratchIdentity, camera);
+    const hit = layerComponentRayHit(cursorRayOf(ray.origin, ray.direction, ray.length), nodeWorldPose(node), host.props, false);
+    return hit ? this.hostLayerPoint(record, hit.u, hit.v) : null;
+  }
+
+  /** A canvas point (`u`, `v`) of a World host in its layer, as its camera frames the target. */
+  private hostLayerPoint(record: LayerRecord, u: number, v: number): { x: number; y: number } {
+    return sceneLayerCanvasToLayer(u, v, 1, 1, record.viewBounds, record.cameraState);
   }
 
   /** Whether layers drawn straight over the world leave out a depth-stencil clear the backbuffer already holds. */
@@ -756,6 +1076,7 @@ export class SceneLayerCompositor {
     try {
       countLayerPhase(this.engine, stats, () => {
         this.resize();
+        this.placeScreenHosts(presentingLayers);
         this.heldDrawn = false;
         // With no layer left, an ended stack's last composite has nothing to stand in for.
         if (this.byId.size === 0) this.releaseHeld();
@@ -782,7 +1103,7 @@ export class SceneLayerCompositor {
   private renderDirect(presentingLayers: ReadonlySet<string>, draw: (layerId: string, render: () => boolean, fallback: () => void) => void): void {
     let drawn = 0;
     let presentable = 0;
-    for (const record of this.orderedLayers()) {
+    for (const record of this.drawOrder()) {
       if (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId)) continue;
       this.measureContent(record);
       this.bindHudCamera(record);
@@ -815,7 +1136,7 @@ export class SceneLayerCompositor {
     let failed = false;
     let passesReady = false;
     try { passesReady = this.stackReady(stack); } catch { passesReady = false; }
-    for (const record of this.orderedLayers()) {
+    for (const record of this.drawOrder()) {
       if (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId)) continue;
       this.measureContent(record);
       this.bindHudCamera(record);
@@ -873,7 +1194,10 @@ export class SceneLayerCompositor {
 
   private renderLayer(record: LayerRecord, validate: boolean): ReturnType<SceneRenderCoordinator["render"]> {
     // Its panels frame themselves with the camera as bound for this frame, before the layer's cull reads the masks.
-    record.panels?.beforeRender(record.camera, this.outputWidth, this.outputHeight, this.postProcessingEnabled());
+    // A World host's panels frame its target's pixels; every other layer's, the output's.
+    const target = record.host?.target;
+    record.panels?.beforeRender(record.camera, target && isWorldHost(record) ? target.width : this.outputWidth,
+      target && isWorldHost(record) ? target.height : this.outputHeight, this.postProcessingEnabled());
     this.frameStats.scenes += 1;
     const frameCapture = activeRenderFrameCapture(this.engine);
     return frameCapture
@@ -939,10 +1263,12 @@ export class SceneLayerCompositor {
       });
     };
 
-    const ordered = this.orderedLayers();
+    const ordered = this.drawOrder();
     for (let index = ordered.length - 1; index >= 0; index--) {
       const layer = ordered[index]!;
       if (!this.isLayerReady(layer.layerId)) continue;
+      // A Screen Layer Component off the output this frame shows nothing to hit.
+      if (layer.host && !layer.host.shown) continue;
       this.bindHudCamera(layer);
       this.fitDepth(layer);
       // The pointer is in pick space (render size x hardware scaling level), as `scene.pick` expects.
@@ -953,134 +1279,166 @@ export class SceneLayerCompositor {
         options?.canvasCssHeight ?? 0,
         layer.viewBounds.height / layer.cameraState.zoom,
       );
-      const touch = minWorld > 0;
-      const panels = layer.panels;
-      // Content a Post Processing Panel draws is hit only where it shows: inside the panel's rectangle.
-      const panelAllows = (mesh: AbstractMesh) => !panels ||
-        panels.allowsPick(mesh, canvasX * this.outputWidth / pickSize.width, canvasY * this.outputHeight / pickSize.height, this.outputHeight);
-      const pickable = (mesh: AbstractMesh) => mesh.isEnabled() && mesh.isVisible && mesh.isPickable && overlayClipAllowsPoint(mesh, pickWorld.x, pickWorld.y) &&
-        panelAllows(mesh);
-      // The ray pick already offers every mesh of the scene to its predicate, in
-      // scene order. Collect the interactive ones on that pass instead of walking
-      // scene.meshes a second time per pointer event. Metadata, parents and the
-      // mesh list change without any notification, so no cached list could be
-      // trusted; reading them during the pass can't go stale.
-      let offered = 0;
-      const touchTargets: AbstractMesh[] = [];
-      const transformed: AbstractMesh[] = [];
-      const pick = layer.scene.pick(canvasX, canvasY, (mesh, instance = -1) => {
-        const eligible = pickable(mesh);
-        if (touch && instance < 0) {
-          offered += 1;
-          if (eligible && isOverlayTouchTarget(overlayMetadataOf(mesh))) touchTargets.push(mesh);
-        }
-        // A render-transformed visual is hit at its laid-out pose (below), never where it draws.
-        if (eligible && hasRenderTransform(mesh)) {
-          if (instance < 0) transformed.push(mesh);
-          return false;
-        }
-        return eligible;
-      }, false);
-      let picked = pick?.hit ? pick.pickedMesh : null;
-      if (transformed.length) {
-        let distance = picked ? pick!.distance : Number.POSITIVE_INFINITY;
-        for (const candidate of transformed) {
-          const world = renderLayoutWorldMatrix(candidate, scratchLayoutPick);
-          layer.scene.createPickingRayToRef(canvasX, canvasY, world, scratchPickRay, layer.camera);
-          const hit = candidate.intersects(scratchPickRay, false, undefined, false, world, true);
-          if (hit.hit && hit.distance < distance) {
-            distance = hit.distance;
-            picked = candidate;
-          }
-        }
-      }
-      if (picked) {
-        let mesh: {
-          name: string;
-          parent: unknown;
-          metadata?: unknown;
-          isPickable?: boolean;
-        } | null = picked;
-        let slotId: number | null = null;
-        let metadata: OverlayMeshMetadata | null = overlayMetadataOf(mesh);
-        const interactive = metadata?.overlayJoystickMeshName || metadata?.overlayControlMeshName ? metadata : null;
-        while (mesh) {
-          const match = /^actor-(\d+)$/.exec(mesh.name);
-          if (match) {
-            slotId = Number(match[1]);
-            metadata = overlayMetadataOf(mesh) ?? metadata;
-            break;
-          }
-          metadata = overlayMetadataOf(mesh) ?? metadata;
-          mesh = (mesh.parent as typeof mesh) ?? null;
-        }
-        if (interactive) metadata = { ...metadata, ...interactive };
-        const actorGuid =
-          metadata?.overlayActorGuid ??
-          (slotId != null ? this.slotActor.get(slotId) : undefined) ??
-          "";
-        if (actorGuid) {
-          pushHit(
-            layer.layerId,
-            actorGuid,
-            parseSceneLayerHitTest(metadata?.overlayHitTest, "ignore"),
-            metadata?.overlayHasButton === true,
-            metadata?.overlayControlComponentId ?? (typeof metadata?.overlayButtonComponentId === "string" &&
-              metadata.overlayButtonComponentId
-              ? metadata.overlayButtonComponentId
-              : undefined),
-            metadata?.overlayJoystickMeshName,
-            metadata?.overlayControlMeshName,
-          );
-        }
-      }
+      this.pickLayer(layer, layer.scene.createPickingRay(canvasX, canvasY, scratchIdentity, layer.camera), pickWorld,
+        { x: canvasX * this.outputWidth / pickSize.width, y: canvasY * this.outputHeight / pickSize.height, height: this.outputHeight },
+        minWorld, pushHit);
+    }
+    // Then the world: a World Layer Component's quad under the pointer, unless world geometry hides it there.
+    const world = this.worldHostAt(canvasX, canvasY);
+    if (world) {
+      const layer = world.record;
+      this.bindHudCamera(layer);
+      const point = this.hostLayerPoint(layer, world.u, world.v);
+      const target = layer.host!.target;
+      // Touch targets widen by the same screen fraction of the canvas as the HUD's do of the output.
+      const minWorld = overlayMinTargetWorldSize(options?.minTargetPx ?? 0, options?.canvasCssHeight ?? 0,
+        layer.viewBounds.height / layer.cameraState.zoom);
+      this.pickLayer(layer, new Ray(new Vector3(point.x, point.y, -10), Vector3.Forward(), 1000), point,
+        target ? { x: world.u * target.width, y: world.v * target.height, height: target.height } : null, minWorld, pushHit);
+    }
+    return hits;
+  }
 
-      if (!touch) continue;
-      // Should a Babylon version stop offering every mesh to the predicate, scan them all.
-      for (const mesh of offered === layer.scene.meshes.length ? touchTargets : layer.scene.meshes) {
-        // Same eligibility as Babylon's default ray pick above.
-        if (!pickable(mesh)) continue;
-        const metadata = overlayMetadataOf(mesh);
-        if (!metadata || !isOverlayTouchTarget(metadata)) continue;
-        const hitTest = parseSceneLayerHitTest(metadata.overlayHitTest, "ignore");
-        if (hitTest === "ignore") continue;
-        const slotMatch = /^actor-(\d+)$/.exec(mesh.name);
-        const actorGuid =
-          metadata.overlayActorGuid ??
-          (slotMatch ? this.slotActor.get(Number(slotMatch[1])) : undefined) ??
-          "";
-        if (!actorGuid) continue;
-        mesh.computeWorldMatrix(true);
-        // The laid-out box: a render transform moves only what is drawn.
-        const box = renderLayoutWorldBounds(mesh);
-        if (
-          !pointInInflatedWorldAabb(
-            pickWorld.x,
-            pickWorld.y,
-            (box.minX + box.maxX) / 2,
-            (box.minY + box.maxY) / 2,
-            (box.maxX - box.minX) / 2,
-            (box.maxY - box.minY) / 2,
-            minWorld,
-          )
-        ) {
-          continue;
+  /**
+   * Hits in one layer along `ray` (layer space): the front pickable mesh, then (with `minWorld`) every touch target
+   * whose widened laid-out box holds `point`. `panelPoint` is the pointer in the pixels the layer draws to (the output,
+   * or a World host's target), which Post Processing Panels clip picks by.
+   */
+  private pickLayer(
+    layer: LayerRecord,
+    ray: Ray,
+    pickWorld: { x: number; y: number },
+    panelPoint: { x: number; y: number; height: number } | null,
+    minWorld: number,
+    pushHit: (layerId: string, actorGuid: string, hitTest: SceneLayerHitTest, hasButton: boolean, componentId?: string,
+      joystickMeshName?: string, controlMeshName?: string) => void,
+  ): void {
+    const touch = minWorld > 0;
+    const panels = layer.panels;
+    // Content a Post Processing Panel draws is hit only where it shows: inside the panel's rectangle.
+    const panelAllows = (mesh: AbstractMesh) => !panels || !panelPoint || panels.allowsPick(mesh, panelPoint.x, panelPoint.y, panelPoint.height);
+    const pickable = (mesh: AbstractMesh) => mesh.isEnabled() && mesh.isVisible && mesh.isPickable && overlayClipAllowsPoint(mesh, pickWorld.x, pickWorld.y) &&
+      panelAllows(mesh);
+    // The ray pick already offers every mesh of the scene to its predicate, in
+    // scene order. Collect the interactive ones on that pass instead of walking
+    // scene.meshes a second time per pointer event. Metadata, parents and the
+    // mesh list change without any notification, so no cached list could be
+    // trusted; reading them during the pass can't go stale.
+    let offered = 0;
+    const touchTargets: AbstractMesh[] = [];
+    const transformed: AbstractMesh[] = [];
+    const pick = layer.scene.pickWithRay(ray, (mesh, instance = -1) => {
+      const eligible = pickable(mesh);
+      if (touch && instance < 0) {
+        offered += 1;
+        if (eligible && isOverlayTouchTarget(overlayMetadataOf(mesh))) touchTargets.push(mesh);
+      }
+      // A render-transformed visual is hit at its laid-out pose (below), never where it draws.
+      if (eligible && hasRenderTransform(mesh)) {
+        if (instance < 0) transformed.push(mesh);
+        return false;
+      }
+      return eligible;
+    }, false);
+    let picked = pick?.hit ? pick.pickedMesh : null;
+    if (transformed.length) {
+      let distance = picked ? pick!.distance : Number.POSITIVE_INFINITY;
+      for (const candidate of transformed) {
+        const world = renderLayoutWorldMatrix(candidate, scratchLayoutPick);
+        world.invertToRef(scratchLayoutInverse);
+        Ray.TransformToRef(ray, scratchLayoutInverse, scratchPickRay);
+        const hit = candidate.intersects(scratchPickRay, false, undefined, false, world, true);
+        if (hit.hit && hit.distance < distance) {
+          distance = hit.distance;
+          picked = candidate;
         }
+      }
+    }
+    if (picked) {
+      let mesh: {
+        name: string;
+        parent: unknown;
+        metadata?: unknown;
+        isPickable?: boolean;
+      } | null = picked;
+      let slotId: number | null = null;
+      let metadata: OverlayMeshMetadata | null = overlayMetadataOf(mesh);
+      const interactive = metadata?.overlayJoystickMeshName || metadata?.overlayControlMeshName ? metadata : null;
+      while (mesh) {
+        const match = /^actor-(\d+)$/.exec(mesh.name);
+        if (match) {
+          slotId = Number(match[1]);
+          metadata = overlayMetadataOf(mesh) ?? metadata;
+          break;
+        }
+        metadata = overlayMetadataOf(mesh) ?? metadata;
+        mesh = (mesh.parent as typeof mesh) ?? null;
+      }
+      if (interactive) metadata = { ...metadata, ...interactive };
+      const actorGuid =
+        metadata?.overlayActorGuid ??
+        (slotId != null ? this.slotActor.get(slotId) : undefined) ??
+        "";
+      if (actorGuid) {
         pushHit(
           layer.layerId,
           actorGuid,
-          hitTest,
-          metadata.overlayHasButton === true,
-          metadata.overlayControlComponentId ?? (typeof metadata.overlayButtonComponentId === "string" &&
+          parseSceneLayerHitTest(metadata?.overlayHitTest, "ignore"),
+          metadata?.overlayHasButton === true,
+          metadata?.overlayControlComponentId ?? (typeof metadata?.overlayButtonComponentId === "string" &&
             metadata.overlayButtonComponentId
             ? metadata.overlayButtonComponentId
             : undefined),
-          metadata.overlayJoystickMeshName,
-          metadata.overlayControlMeshName,
+          metadata?.overlayJoystickMeshName,
+          metadata?.overlayControlMeshName,
         );
       }
     }
-    return hits;
+
+    if (!touch) return;
+    // Should a Babylon version stop offering every mesh to the predicate, scan them all.
+    for (const mesh of offered === layer.scene.meshes.length ? touchTargets : layer.scene.meshes) {
+      // Same eligibility as Babylon's default ray pick above.
+      if (!pickable(mesh)) continue;
+      const metadata = overlayMetadataOf(mesh);
+      if (!metadata || !isOverlayTouchTarget(metadata)) continue;
+      const hitTest = parseSceneLayerHitTest(metadata.overlayHitTest, "ignore");
+      if (hitTest === "ignore") continue;
+      const slotMatch = /^actor-(\d+)$/.exec(mesh.name);
+      const actorGuid =
+        metadata.overlayActorGuid ??
+        (slotMatch ? this.slotActor.get(Number(slotMatch[1])) : undefined) ??
+        "";
+      if (!actorGuid) continue;
+      mesh.computeWorldMatrix(true);
+      // The laid-out box: a render transform moves only what is drawn.
+      const box = renderLayoutWorldBounds(mesh);
+      if (
+        !pointInInflatedWorldAabb(
+          pickWorld.x,
+          pickWorld.y,
+          (box.minX + box.maxX) / 2,
+          (box.minY + box.maxY) / 2,
+          (box.maxX - box.minX) / 2,
+          (box.maxY - box.minY) / 2,
+          minWorld,
+        )
+      ) {
+        continue;
+      }
+      pushHit(
+        layer.layerId,
+        actorGuid,
+        hitTest,
+        metadata.overlayHasButton === true,
+        metadata.overlayControlComponentId ?? (typeof metadata.overlayButtonComponentId === "string" &&
+          metadata.overlayButtonComponentId
+          ? metadata.overlayButtonComponentId
+          : undefined),
+        metadata.overlayJoystickMeshName,
+        metadata.overlayControlMeshName,
+      );
+    }
   }
 
   /**
@@ -1090,7 +1448,7 @@ export class SceneLayerCompositor {
    */
   hitTargets(): Array<{ layerId: string; mesh: string; x: number; y: number }> {
     const points: Array<{ layerId: string; mesh: string; x: number; y: number }> = [];
-    for (const layer of this.orderedLayers()) {
+    for (const layer of this.drawOrder()) {
       if (!this.isLayerReady(layer.layerId)) continue;
       this.bindHudCamera(layer);
       const size = pickBufferSize(layer.scene);
@@ -1215,7 +1573,7 @@ export class SceneLayerCompositor {
       if (!current) return;
       this.stack = null;
       this.retireStack(current, true);
-      for (const layer of this.byId.values()) this.replaceLayerRenderer(layer, null);
+      for (const layer of this.byId.values()) if (!isWorldHost(layer)) this.replaceLayerRenderer(layer, null);
       return;
     }
     const width = Math.max(1, this.engine.getRenderWidth(true));
@@ -1228,7 +1586,7 @@ export class SceneLayerCompositor {
     this.stack = next;
     if (current) this.retireStack(current, true);
     this.attachPasses(next, enabled, false);
-    for (const layer of this.byId.values()) this.replaceLayerRenderer(layer, next);
+    for (const layer of this.byId.values()) if (!isWorldHost(layer)) this.replaceLayerRenderer(layer, next);
   }
 
   /** The shared target, the Scene that draws it full screen through the passes, and the blit over the world. */
@@ -1481,6 +1839,11 @@ function commandCanvas(command: SceneLayerCreateCommand): SceneLayerRect {
     height: rect.height > 0 ? rect.height : 1,
     center: [rect.center[0], rect.center[1]],
   };
+}
+
+/** A World Layer Component's hosted layer: drawn into its own target, never on the output. */
+function isWorldHost(layer: LayerRecord): boolean {
+  return layer.host?.props.space === "world";
 }
 
 function sameRect(a: SceneLayerRect, b: SceneLayerRect): boolean {

@@ -65,6 +65,7 @@ import {
   skyboxPropertyRows,
 } from "./render-feature-property-rows";
 import { text2DPropertyRows, text3DPropertyRows } from "./text-property-rows";
+import { layerComponentPropertyRows } from "./layer-component-property-rows";
 import { waterBodyPropertyRows, waterBuoyancyPropertyRows, waterRemovalPropertyRows } from "./water-property-rows";
 
 export type { AssetPickRequest, ComponentPropertyContext, ComponentPropertyUpdate } from "./component-property-row-helpers";
@@ -155,6 +156,7 @@ const COMPONENT_ROW_BUILDERS = {
   WaterBuoyancyComponent: waterBuoyancyPropertyRows,
 
   Text3DComponent: text3DPropertyRows,
+  LayerComponent: layerComponentPropertyRows,
   "2DTextComponent": text2DPropertyRows,
   "2DRichTextComponent": text2DPropertyRows,
 

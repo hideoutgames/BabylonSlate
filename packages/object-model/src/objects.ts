@@ -824,6 +824,11 @@ export class SceneLayer extends EngineObject {
   tickOnPause: boolean;
   /** Its Play camera: every instance starts on the asset's Camera Location and scripts move it. */
   readonly camera: LayerCamera;
+  /**
+   * The Layer Component that hosts this instance and shows it in the world or on screen; null for an ordinary layer.
+   * A hosted layer belongs to its component: Get, Remove and Clear Scene Layers and focus navigation leave it out.
+   */
+  readonly ownerComponent: ActorComponent | null;
 
   constructor(options: {
     classId?: string;
@@ -835,6 +840,7 @@ export class SceneLayer extends EngineObject {
     canvas?: SceneLayerCanvasDesign;
     cameraLocation?: readonly [number, number] | null;
     tickOnPause?: boolean;
+    ownerComponent?: ActorComponent | null;
     variables?: Record<string, unknown>;
     hooks?: LifecycleHooks;
   }) {
@@ -851,6 +857,7 @@ export class SceneLayer extends EngineObject {
     this.tickOnPause = options.tickOnPause === true;
     this.canvas = normalizeSceneLayerCanvasDesign(options.canvas);
     this.camera = new LayerCamera(this, options.cameraLocation);
+    this.ownerComponent = options.ownerComponent ?? null;
   }
 }
 

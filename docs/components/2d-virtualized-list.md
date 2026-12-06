@@ -1,3 +1,7 @@
+---
+component: 2DVirtualizedListComponent
+---
+
 # 2D Virtualized List
 
 A scrolling list of identical items that creates only the items in view, so it stays fast with thousands of entries.

@@ -99,6 +99,8 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "sceneStreamRemoved",
   "sceneLayerLoading",
   "sceneLayerCreate",
+  "sceneLayerHost",
+  "layerComponentRedraw",
   "sceneLayerRemove",
   "sceneLayerClear",
   "sceneLayerLayout",

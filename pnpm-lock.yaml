@@ -123,6 +123,9 @@ importers:
       '@haptic/behaviour-tree':
         specifier: workspace:*
         version: link:../../packages/behaviour-tree
+      '@haptic/build-config':
+        specifier: workspace:*
+        version: link:../../packages/build-config
       '@haptic/editor-kit':
         specifier: workspace:*
         version: link:../../packages/editor-kit

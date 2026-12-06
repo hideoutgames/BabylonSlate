@@ -646,6 +646,8 @@ export interface EditorTools {
   setViewportShadingMode: (mode: ViewportShadingMode) => void;
   /** Session MeshComponent collision dashes (default off). */
   setDrawMeshCollision: (enabled: boolean) => void;
+  /** The Layer Component sources the document shows, as their previews' content (`EditorLayerPreviews.set`). */
+  setLayerPreviews: (entries: readonly import("./editor-layer-previews").EditorLayerPreviewEntry[]) => void;
   /** Session: the viewport culls by occlusion whatever the project setting (default off). */
   setOcclusionCulling: (enabled: boolean) => void;
   /**

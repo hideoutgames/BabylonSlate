@@ -1377,6 +1377,42 @@ it("exports virtual item classes, switcher default references and control visual
   expect(result).toMatchObject({ ok: true, value: { guids: ["base", "fill", "override", "popup", "scene", "screen", "thumb", "tile"] } });
 });
 
+it("exports a Layer Component's Class and Scene Layer asset with what they use", () => {
+  const scene = { ...createDefaultScene(), actors: [createActor("sign", "Sign", {
+    components: [
+      { id: "class", classId: "LayerComponent", properties: { layerActorClassId: "Badge" } },
+      { id: "asset", classId: "LayerComponent", properties: { layerAssetGuid: "hud" } },
+    ],
+  })] };
+  const graphs: Record<string, SerializedGraph> = {
+    badge: { nodes: [], edges: [], components: [{ id: "text", classId: "2DTextComponent", properties: { fontAssetGuid: "font" } }] },
+  };
+  const result = collectExportReachability({ startupSceneGuid: "scene", pluginEnabledGuids: new Set(), parentOf: () => null,
+    assets: [asset({ guid: "scene", name: "Scene", type: "Scene" }), asset({ guid: "badge", name: "Badge", type: "Class", parentClass: "SceneLayerActor" }),
+      asset({ guid: "font", name: "Font", type: "Font" }), asset({ guid: "hud", name: "Hud", type: "SceneLayer" }), asset({ guid: "unused", name: "Unused", type: "Texture" })],
+    sceneByGuid: () => scene, graphByGuid: guid => graphs[guid] ?? null,
+  });
+  expect(result).toMatchObject({ ok: true, value: { guids: ["badge", "font", "hud", "scene"] } });
+});
+
+it("ships the Default Font for a 2D Text without a Font in the Class a Layer Component shows", () => {
+  const scene = { ...createDefaultScene(), actors: [createActor("sign", "Sign", {
+    components: [{ id: "class", classId: "LayerComponent", properties: { layerActorClassId: "Badge" } }],
+  })] };
+  const exported = (text: Record<string, unknown>) => {
+    const graphs: Record<string, SerializedGraph> = { badge: { nodes: [], edges: [], components: [{ id: "text", classId: "2DTextComponent", properties: text }] } };
+    const result = collectExportReachability({ startupSceneGuid: "scene", pluginEnabledGuids: new Set(), parentOf: () => null, defaultFontGuid: "body",
+      assets: [asset({ guid: "scene", name: "Scene", type: "Scene" }), asset({ guid: "badge", name: "Badge", type: "Class", parentClass: "SceneLayerActor" }),
+        asset({ guid: "body", name: "Body", type: "Font" }), asset({ guid: "font", name: "Font", type: "Font" })],
+      sceneByGuid: () => scene, graphByGuid: guid => graphs[guid] ?? null,
+    });
+    if (!result.ok) throw new Error("closure failed");
+    return result.value.guids;
+  };
+  expect(exported({ text: "Hi" })).toEqual(["badge", "body", "scene"]);
+  expect(exported({ text: "Hi", fontAssetGuid: "font" })).toEqual(["badge", "font", "scene"]);
+});
+
 describe("Always Package Folders", () => {
   const withPath = (path: string, partial: Partial<ExportIndexedAsset> & Pick<ExportIndexedAsset, "guid" | "type" | "name">) =>
     asset({ path, ...partial });

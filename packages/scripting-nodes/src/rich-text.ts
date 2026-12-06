@@ -6,7 +6,6 @@ export const richTextNodes: NodeDefinition[] = [
     id: "richText.getTagValue",
     title: "Get Tag Value",
     category: "rich-text",
-    description: "The value the current tag sets for Key: a keyword Get Keys lists, or in Decorate any keyword of the tag. Empty when it sets none.",
     pure: true,
     pins: () => [
       pin("key", "Key", "in", STRING),

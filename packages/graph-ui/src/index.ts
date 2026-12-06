@@ -9,6 +9,7 @@ export {
 export { NODE_PLACEMENT_GAP } from "./graph-placement";
 export * from "./graph-connect";
 export * from "./pin-type-description";
+export { docsPinLabel, type DocsPinSource } from "./docs-pin-label";
 export * from "./graph-canvas-api";
 export * from "./graph-model";
 export * from "./graph-types";

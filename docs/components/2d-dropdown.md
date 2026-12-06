@@ -1,3 +1,7 @@
+---
+component: 2DDropdownComponent
+---
+
 # 2D Dropdown
 
 A button that opens a list of options and shows the one the player picks.

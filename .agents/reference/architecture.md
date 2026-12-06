@@ -32,7 +32,7 @@ Product decisions and their reasons: [engine-plan.md](engine-plan.md). Per-subsy
 | [editor-kit](../../packages/editor-kit/src/) | Reusable editor components and touch hooks: property grid, tree view, pickers, panel frame, context menu, `SelectableText`, `WindowedList` |
 | [graph-ui](../../packages/graph-ui/src/) | React Flow editor shell shared by every node graph |
 | [test-kit](../../packages/test-kit/src/) | Golden-file helpers, encode and environment fixtures, the deterministic scenario harness |
-| [build-config](../../packages/build-config/src/) | Vite plugins the editor and player builds share: hosted Havok, Rapier and Recast wasm, unused Babylon modules, default skybox copy |
+| [build-config](../../packages/build-config/src/) | Vite plugins the editor and player builds share: hosted Havok, Rapier and Recast wasm, unused Babylon modules, default skybox copy; the documentation index the editor reads from `docs/` ([documentation](architecture/documentation.md)) |
 
 | App or folder | Role |
 | --- | --- |

@@ -1,3 +1,7 @@
+---
+component: 2DOverlayBoxComponent
+---
+
 # 2D Overlay Box
 
 Layers its children in the same area, with alignment placing each one.

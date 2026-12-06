@@ -158,4 +158,4 @@ To build a playable copy of your game, choose **Settings > Packaging** in the to
 
 To close the project and return to the Homepage, choose **Settings > Project Browser** in the toolbar.
 
-To read this documentation from the editor, choose **Settings > Documentation** in the toolbar. It opens in a new browser tab on the web, and in your browser in the apps.
+To read this documentation in the editor, choose **Settings > Documentation** in the toolbar. See [Documentation in the Editor](documentation.md).

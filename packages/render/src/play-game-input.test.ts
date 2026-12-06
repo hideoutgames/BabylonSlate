@@ -93,6 +93,7 @@ function fixture({ compositor = true, hostOwnsEscape = false } = {}) {
     sceneLayerCompositor: compositor
       ? {
           pickHits: () => [],
+          pointerReaches: () => true,
           sortedLayers: () => [{ layerId: "hud", viewBounds: { width: 100, height: 100 }, cameraState: { x: 0, y: 0, rotation: 0, zoom: 1 } }],
         } as unknown as SceneLayerCompositor
       : null,

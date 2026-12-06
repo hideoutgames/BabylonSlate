@@ -1,3 +1,7 @@
+---
+component: 2DHorizontalBoxComponent
+---
+
 # 2D Horizontal Box
 
 Lines up its children from left to right.

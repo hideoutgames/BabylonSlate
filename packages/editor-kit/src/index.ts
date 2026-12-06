@@ -42,6 +42,25 @@ export {
 } from "./toolbar-overflow";
 export { useToolbarOverflowEntry } from "./toolbar-overflow-registry";
 export {
+  DocumentationContext,
+  DocumentationOwnerContext,
+  DOCUMENTATION_OPENED_EVENT,
+  OPEN_DOCUMENTATION_LABEL,
+  announceDocumentationOpened,
+  documentationMenuItem,
+  documentationMenuItems,
+  useCloseOnDocumentationOpened,
+  useDocumentation,
+  useDocumentationGesture,
+  type DocumentationClick,
+  type DocumentationGuide,
+  type DocumentationHost,
+  type DocumentationNodeGraph,
+  type DocumentationOwner,
+  type DocumentationTarget,
+  type OpenDocumentationOptions,
+} from "./documentation";
+export {
   clampOverlayMenuPosition,
 } from "./clamp-overlay-menu";
 export { useSuppressNativeContextMenu } from "./use-suppress-native-context-menu";
@@ -52,8 +71,10 @@ export {
 } from "./ios-editing-gestures";
 export {
   ariaKeyShortcuts,
+  chordFromClick,
   chordFromEvent,
   chordHasCommandModifier,
+  CLICK_KEY,
   chordStartsWith,
   chordSteps,
   describeChord,

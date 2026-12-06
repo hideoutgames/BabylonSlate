@@ -13,6 +13,7 @@ import { useAreaEmissionStatus } from "../lib/use-area-emission-status";
 
 import {
   AssetPicker,
+  DocumentationOwnerContext,
   PanelFrame,
   PropertyGrid,
   PropertySectionTitle,
@@ -23,6 +24,7 @@ import {
   type PropertyRow,
   type SearchDialogItem,
 } from "@haptic/editor-kit";
+import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import {
   ACTOR_TAGS_PROPERTY,
   DEFAULT_COLLISION_LAYERS,
@@ -108,6 +110,7 @@ import {
   textFontPixelSize,
 } from "../lib/play-fonts";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { layerComponentRowContext } from "../lib/layer-component-property-rows";
 import {
   mergedPrefabComponentsForClass,
   prefabAssetTemplate,
@@ -446,6 +449,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   );
   const particleParameters = useParticleSystemParameters(selectedParticleGuids);
   const classSaveGraphs = useClassGraphs();
+  const layerRows = useMemo(() => {
+    void registryEpoch;
+    return layerComponentRowContext(assetRegistry?.list() ?? [], classSaveGraphs);
+  }, [assetRegistry, classSaveGraphs, registryEpoch]);
   const selectedClassIds = useMemo(
     () => selectedComponentOwners.map((entry) => entry.classId),
     [selectedComponentOwners],
@@ -647,6 +654,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       actorVariableNames: () => saveGameVariableNames(owner.classId, classSaveGraphs, parentOf),
       componentVariableNames: (classId) => saveGameVariableNames(classId, classSaveGraphs, parentOf),
       sceneLayerClasses,
+      ...layerRows,
       classAssetGuid,
       focusTargets,
       customEasingCurves,
@@ -815,6 +823,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     classSaveGraphs,
     parentOf,
     sceneLayerClasses,
+    layerRows,
     classAssetGuid,
     focusTargets,
     customEasingCurves,
@@ -1062,26 +1071,28 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       {propertySearch}
       <div className="flex flex-col gap-3 pb-4">
         {visibleTransformRows.length > 0 ? (
-          <PropertyGrid
-            title={
-              multiSelection ? `${selectedActors.length} Actors` : actor.name
-            }
-            rows={visibleTransformRows}
-            data-testid="actor-transform-grid"
-          />
+          <DocumentationOwnerContext.Provider value={overlay ? GUIDE_OWNERS.sceneLayerActor : GUIDE_OWNERS.actor}>
+            <PropertyGrid
+              title={
+                multiSelection ? `${selectedActors.length} Actors` : actor.name
+              }
+              rows={visibleTransformRows}
+              data-testid="actor-transform-grid"
+            />
+          </DocumentationOwnerContext.Provider>
         ) : null}
         {/* Layout: how the actor's parent places it (Slot, Size, Size Limits) and how it holds its children (Container). */}
         {visibleSlotRows.length + visibleSizeRows.length + visibleSizeLimitRows.length + visibleContainerRows.length > 0 ? (
           <div className="flex flex-col" data-testid="actor-layout-section">
             <PropertySectionTitle>Layout</PropertySectionTitle>
-            {visibleSlotRows.length > 0 ? <PropertyGrid rows={visibleSlotRows} data-testid="actor-slot-grid" /> : null}
-            {visibleSizeRows.length > 0 ? <PropertyGrid rows={visibleSizeRows} data-testid="actor-size-grid" /> : null}
-            {visibleSizeLimitRows.length > 0 ? <PropertyGrid rows={visibleSizeLimitRows} data-testid="actor-size-limits-grid" /> : null}
-            {visibleContainerRows.length > 0 ? <PropertyGrid rows={visibleContainerRows} data-testid="actor-container-grid" /> : null}
+            {visibleSlotRows.length > 0 ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerSlot}><PropertyGrid rows={visibleSlotRows} data-testid="actor-slot-grid" /></DocumentationOwnerContext.Provider> : null}
+            {visibleSizeRows.length > 0 ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerSize}><PropertyGrid rows={visibleSizeRows} data-testid="actor-size-grid" /></DocumentationOwnerContext.Provider> : null}
+            {visibleSizeLimitRows.length > 0 ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerSize}><PropertyGrid rows={visibleSizeLimitRows} data-testid="actor-size-limits-grid" /></DocumentationOwnerContext.Provider> : null}
+            {visibleContainerRows.length > 0 ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerContainer}><PropertyGrid rows={visibleContainerRows} data-testid="actor-container-grid" /></DocumentationOwnerContext.Provider> : null}
           </div>
         ) : null}
-        {visibleZOrderRows.length > 0 ? <PropertyGrid title="Order" rows={visibleZOrderRows} data-testid="actor-order-grid" /> : null}
-        {visibleRenderTransformRows.length > 0 ? <PropertyGrid title="Render Transform" rows={visibleRenderTransformRows} data-testid="actor-render-transform-grid" /> : null}
+        {visibleZOrderRows.length > 0 ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerOrder}><PropertyGrid title="Order" rows={visibleZOrderRows} data-testid="actor-order-grid" /></DocumentationOwnerContext.Provider> : null}
+        {visibleRenderTransformRows.length > 0 ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerRenderTransform}><PropertyGrid title="Render Transform" rows={visibleRenderTransformRows} data-testid="actor-render-transform-grid" /></DocumentationOwnerContext.Provider> : null}
         {!multiSelection && walkAncestry(actor.classId, parentOf).includes("SceneLayerActorSwitcher") && matches("Scene Layer Actors Switcher Initial Index Preview Entry Defaults") ? <SceneLayerSwitcherFields classId={actor.classId} properties={actor.properties ?? {}} preview={{ documentId, switcherId: actor.id }} onChange={properties => updateActor(entry => ({ ...entry, properties }))} /> : null}
         {!visibleTransformRows.length && !componentDetails.length
           ? noMatchingProperties

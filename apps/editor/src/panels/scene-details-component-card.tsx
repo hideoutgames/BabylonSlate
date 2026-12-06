@@ -1,12 +1,17 @@
-import { memo, type Dispatch, type SetStateAction } from "react";
+import { memo, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import {
+  DocumentationOwnerContext,
   InlineRenameInput,
   NamedListEditor,
   PropertyGrid,
   TypeVisualIcon,
+  documentationMenuItem,
   resolveTypeVisual,
+  useDocumentation,
+  useDocumentationGesture,
   useDoubleTap,
   walkAncestry,
+  type DocumentationOwner,
   type PropertyRow,
 } from "@haptic/editor-kit";
 import {
@@ -154,11 +159,27 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
     navBake,
   } = props;
   const startRename = () => setRenamingComponentKey(`${actorId}:${component.id}`);
+  // An engine component's page documents the card and its rows; a project's own component class has none.
+  const documentationOwner = useMemo<DocumentationOwner>(
+    () => ({ kind: "component", classId: component.classId }),
+    [component.classId],
+  );
+  const docs = useDocumentation();
+  const header = useRef<HTMLDivElement>(null);
+  useDocumentationGesture(header, () => documentationOwner);
   // Paste changes the card's component on every selected actor, as one edit.
   const headerMenu = useComponentHeaderMenu({
     component,
     paste: (copied) => editComponent((candidate) => pasteComponentData(candidate, copied)),
     rename: startRename,
+    extraItems: () => {
+      const documentation = documentationMenuItem(docs, documentationOwner);
+      return [
+        ...(documentation ? [documentation] : []),
+        { type: "separator", id: "component-remove-separator" },
+        { id: "component-remove", label: "Remove", icon: <Trash2Icon />, variant: "destructive", onSelect: removeComponent },
+      ];
+    },
   });
   return (
     <div
@@ -166,7 +187,12 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
       data-testid={`component-card-${component.id}`}
     >
       {headerMenu.overlay}
-      <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-panel-header px-2 py-1">
+      <div
+        ref={header}
+        {...headerMenu.bind}
+        className="flex items-center justify-between gap-2 border-b border-border/60 bg-panel-header px-2 py-1"
+        data-testid={`component-header-${component.id}`}
+      >
         {renaming ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <TypeVisualIcon
@@ -203,8 +229,6 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             aria-label={title}
             aria-expanded={expanded}
             aria-controls={`component-details-${actorId}-${component.id}`}
-            data-testid={`component-header-${component.id}`}
-            {...headerMenu.bind}
             onClick={() => {
               setCollapsedKeys((current) => {
                 const next = new Set(current);
@@ -275,6 +299,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
         </div>
       ) : null}
       {expanded ? (
+        <DocumentationOwnerContext.Provider value={documentationOwner}>
         <div id={`component-details-${actorId}-${component.id}`}>
           {layoutRows.length ? <PropertyGrid title="Layout" rows={layoutRows} data-testid={`layout-grid-${component.id}`} /> : null}
           <ComponentSectionRows title={ownTitle} rows={rows} data-testid={`own-grid-${component.id}`} inserts={showExtras ? [
@@ -378,6 +403,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             </div>
           ) : null}
         </div>
+        </DocumentationOwnerContext.Provider>
       ) : null}
     </div>
   );

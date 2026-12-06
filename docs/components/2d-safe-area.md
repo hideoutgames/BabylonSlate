@@ -1,3 +1,7 @@
+---
+component: 2DSafeAreaComponent
+---
+
 # 2D Safe Area
 
 A box that keeps its content clear of device cut-outs and rounded corners, with optional extra insets.

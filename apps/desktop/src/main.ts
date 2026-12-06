@@ -39,6 +39,7 @@ import {
   authProviderUrl,
   EDITOR_ORIGIN,
   isBillingFrameUrl,
+  isDocsUrl,
   insidePreviewFrame,
   isEditorIpcSender,
   isEditorSender,
@@ -50,7 +51,7 @@ import {
   validateIpcArguments,
   windowOpenExternalUrl,
 } from "./packaged-security";
-import { editorContentSecurityPolicy, inlineScriptHashes, playerContentSecurityPolicy } from "./content-security-policy";
+import { docsContentSecurityPolicy, editorContentSecurityPolicy, inlineScriptHashes, playerContentSecurityPolicy } from "./content-security-policy";
 import { automaticUpdatesEnabled, createDesktopUpdates, updatesSupported, type DesktopUpdateStatus } from "./desktop-updates";
 import { DesktopProjectWatcher } from "./desktop-project-watch";
 import { deleteDesktopProject, DesktopLibraries, libraryIpcHandlers, STORAGE_OPERATIONS } from "./desktop-storage-ipc";
@@ -174,9 +175,11 @@ async function createWindow(): Promise<void> {
   window.webContents.on("will-navigate", (event, url) => {
     if (!isEditorSender(url, true)) event.preventDefault();
   });
-  // Subframes may load the Preview player (at its own origin), or Web Billing checkout outside it.
+  // Subframes may load the Preview player (at its own origin), the bundled documentation (the Documentation tab), or
+  // Web Billing checkout outside the Preview player.
   window.webContents.on("will-frame-navigate", event => {
     if (event.isMainFrame || isPreviewFrameUrl(event.url)) return;
+    if (isDocsUrl(event.url) && !insidePreviewFrame(event.frame)) return;
     if (isBillingFrameUrl(event.url) && !insidePreviewFrame(event.frame)) return;
     event.preventDefault();
   });
@@ -437,6 +440,9 @@ void app.whenReady().then(async () => {
   const editorPolicy = editorContentSecurityPolicy(inlineScriptHashes(
     await readFile(join(rendererRoot, "index.html"), "utf8").catch(() => "")));
   const previewPolicy = playerContentSecurityPolicy(EDITOR_ORIGIN);
+  // Every documentation page carries the same inline theme scripts as its home and missing-page pages.
+  const docsPolicy = docsContentSecurityPolicy([...new Set((await Promise.all(["index.html", "404.html"].map(page =>
+    readFile(join(rendererRoot, "docs", page), "utf8").catch(() => "")))).flatMap(inlineScriptHashes))]);
   protocol.handle("app", async request => {
     try {
       // Play in the desktop editor sets Discord Rich Presence as a packaged desktop game does.
@@ -454,7 +460,7 @@ void app.whenReady().then(async () => {
       headers.set("Cross-Origin-Embedder-Policy", "require-corp");
       // The editor, a cross-origin and cross-origin-isolated page, embeds the Preview frame.
       if (preview) headers.set("Cross-Origin-Resource-Policy", "cross-origin");
-      headers.set("Content-Security-Policy", preview ? previewPolicy : editorPolicy);
+      headers.set("Content-Security-Policy", preview ? previewPolicy : isDocsUrl(request.url) ? docsPolicy : editorPolicy);
       headers.set("X-Content-Type-Options", "nosniff");
       return new Response(response.body, { status: response.status, headers });
     } catch { return new Response(null, { status: 404 }); }

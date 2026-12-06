@@ -377,6 +377,15 @@ describe("typed asset dependencies", () => {
     expect(collectAssetDependencyMetadata("Prefab", { components: [list("")] }, { classes }).requiredDependencies).toEqual([]);
   });
 
+  it("loads a Layer Component's Scene Layer Actor Class or Scene Layer asset with its owner", () => {
+    const classes = [{ guid: "badge-class", classId: "Badge" }];
+    const scene = collectAssetDependencyMetadata("Scene", { actors: [{ classId: "Actor", components: [
+      { id: "class", classId: "LayerComponent", properties: { layerActorClassId: "Badge" } },
+      { id: "asset", classId: "LayerComponent", properties: { layerAssetGuid: "hud-layer" } },
+    ] }] }, { classes });
+    expect(scene.requiredDependencies).toEqual(["badge-class", "hud-layer"]);
+  });
+
   it("follows data inputs across several hops and edge spellings, in function graphs too, but not through exec wires", () => {
     const literal = (id: string, asset: string) => ({ id, type: "literal.makeAsset", data: { "default:in": asset } });
     const metadata = collectAssetDependencyMetadata("Class", {

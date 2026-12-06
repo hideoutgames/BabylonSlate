@@ -29,6 +29,7 @@ import {
   createRichText2DComponent,
   createText2DComponent,
   createDefaultRenderTargetCaptureProperties,
+  createDefaultLayerComponentProperties,
 } from "@haptic/core";
 import {
   parseColliderProperties,
@@ -121,6 +122,8 @@ export function defaultComponentAuthoringProperties(
       return { ...parseAreaRectLightProperties({}) };
     case "RenderTargetCaptureComponent":
       return { ...createDefaultRenderTargetCaptureProperties() };
+    case "LayerComponent":
+      return createDefaultLayerComponentProperties();
     case "FogVolumeComponent":
       return { ...parseFogVolumeProperties({}) };
     case "DecalComponent":

@@ -1,4 +1,4 @@
-import { isOverlayLayoutClass, POST_PROCESSING_PANEL_CLASS_ID, supportsOverlayOpacity, supportsOverlayVisualStyle, timelineValueTypeFor } from "@haptic/core";
+import { isOverlayLayoutClass, LAYER_COMPONENT_CLASS_ID, POST_PROCESSING_PANEL_CLASS_ID, supportsOverlayOpacity, supportsOverlayVisualStyle, timelineValueTypeFor } from "@haptic/core";
 import type { EngineScriptVariable } from "./engine-script-api";
 
 /**
@@ -38,6 +38,8 @@ export function engineComponentPropertyCapability(
   if (classId === "AudioComponent" && variable.propertyKey === "volume") return "live";
   // The runtime sends a Post Processing Panel's list again whenever Enabled or its Material changes.
   if (classId === POST_PROCESSING_PANEL_CLASS_ID) return variable.propertyKey === "enabled" || variable.propertyKey === "materialGuid" ? "live" : undefined;
+  // The runtime re-creates or updates a Layer Component's hosted content for any change.
+  if (classId === LAYER_COMPONENT_CLASS_ID) return "live";
   if (!LIVE_COMPONENTS.has(classId)) return undefined;
   if (MESH_COMPONENTS.has(classId) && !LIVE_MESH_PROPERTIES.has(variable.propertyKey)) return undefined;
   return "live";

@@ -1,3 +1,7 @@
+---
+component: AreaRectLightComponent
+---
+
 # Rectangular Area Light
 
 A rectangular emitter for windows, screens and light panels. It does not cast shadows.

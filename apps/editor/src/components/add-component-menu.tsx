@@ -171,6 +171,8 @@ export function AddComponentMenu({
             rankedSearch: true,
           }
         : { trailingCategories: TRAILING_CATEGORIES })}
+      // An engine component's page; a project's own class has none.
+      itemDocumentation={({ source }) => ({ kind: "component", classId: source.classId })}
       searchLabel="Search Components"
       searchPlaceholder="Search components"
       treeLabel="Components"

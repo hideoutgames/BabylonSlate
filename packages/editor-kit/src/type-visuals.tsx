@@ -22,6 +22,7 @@ import {
 import {
   ActivityIcon,
   AnchorIcon,
+  AppWindowIcon,
   ApertureIcon,
   ArrowDownUpIcon,
   ArrowRightLeftIcon,
@@ -297,6 +298,7 @@ const ENGINE_PARENT: Record<string, string | null> = {
   Light2DComponent: "ActorComponent",
   SkyboxComponent: "ActorComponent",
   Text3DComponent: "ActorComponent",
+  LayerComponent: "ActorComponent",
   SceneStreamingComponent: "ActorComponent",
   AudioComponent: "ActorComponent",
   ParticleComponent: "ActorComponent",
@@ -447,6 +449,7 @@ const ICON_BY_ID: Record<string, TypeVisualGlyph> = {
   Light2DComponent: LightbulbIcon,
   SkyboxComponent: CloudSunIcon,
   Text3DComponent: TypeIcon,
+  LayerComponent: AppWindowIcon,
   SceneStreamingComponent: LayersIcon,
   AudioComponent: Volume2Icon,
   ParticleComponent: SparklesIcon,

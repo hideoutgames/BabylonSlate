@@ -1,3 +1,7 @@
+---
+component: 2DJoystickComponent
+---
+
 # 2D Joystick
 
 An on-screen touch joystick that feeds two axes into your Input Axis assets.

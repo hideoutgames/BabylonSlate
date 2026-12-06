@@ -1,3 +1,7 @@
+---
+component: 2DMaterialComponent
+---
+
 # 2D Material
 
 Draws a Material as a flat square on a Scene Layer, for effects such as gradients, glows and animated shaders.

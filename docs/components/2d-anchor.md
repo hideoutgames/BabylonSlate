@@ -1,3 +1,7 @@
+---
+component: 2DAnchorComponent
+---
+
 # 2D Anchor
 
 Anchors a Scene Layer actor to a point on the layer and offsets it from its placed position.

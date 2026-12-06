@@ -32,8 +32,6 @@ export const projectNodes: NodeDefinition[] = [
     title: "Get Third-Party Notices",
     category: "project",
     latent: true,
-    description:
-      "Reads the licence notices of the open-source software the game runs on, the same text exported games ship in legal/THIRD-PARTY-NOTICES.txt, for a credits or legal screen. Runs Failed with an Error when the notices cannot be read.",
     searchAliases: ["licence", "license", "licenses", "legal", "credits", "open source", "attribution", "notices"],
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),

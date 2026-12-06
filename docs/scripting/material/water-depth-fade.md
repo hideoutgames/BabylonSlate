@@ -4,7 +4,9 @@ node: input.waterDepthFade
 
 # Water Depth Fade
 
-Returns how deep the water is below this point, a fade that rises from 0 at the waterline to 1 in deep water, how much of what lies below shows through, and how the water fades out at its edges.
+Returns how deep the water is below this point, how much of what lies below shows through, and fades for depth and edges.
+
+Fade rises from 0 at the waterline to 1 in deep water, and Edge Fade shows how the water fades out at its edges.
 
 ## Inputs
 

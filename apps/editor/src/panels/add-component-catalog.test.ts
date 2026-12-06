@@ -43,6 +43,7 @@ describe("Add Component catalog", () => {
     expect(ids).toContain("OutlineComponent");
     expect(ids).toContain("FogVolumeComponent");
     expect(ids).toContain("Text3DComponent");
+    expect(ids).toContain("LayerComponent");
     expect(ids).toContain("ParticleComponent");
   });
 
@@ -62,6 +63,8 @@ describe("Add Component catalog", () => {
     expect(overlay).not.toContain("CableComponent");
     expect(overlay).not.toContain("SplineComponent");
     expect(overlay).not.toContain("SaveGameComponent");
+    // A Layer Component shows Scene Layer content from the world, never inside a layer.
+    expect(overlay).not.toContain("LayerComponent");
     expect(overlay).not.toContain("FogVolumeComponent");
     const world = addableComponentsForHost({ overlay: false }).map((e) => e.id);
     expect(world).toContain("SkyboxComponent");
@@ -176,6 +179,7 @@ describe("Add Component catalog", () => {
       fontAssetGuid: null,
       alignment: "left",
     });
+    expect(defaultPropertiesFor("LayerComponent")).toEqual({ space: "world", drawSize: [500, 500], pivot: [0.5, 0.5], pixelsPerUnit: 100 });
     expect(defaultPropertiesFor("2DTextComponent")).toMatchObject({
       text: "Text",
       renderer: "bitmap",

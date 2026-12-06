@@ -36,6 +36,7 @@ import { WatchesProvider } from "../context/watches-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { PlayProvider, usePlay } from "../context/play-context";
 import { KeybindProvider } from "../context/keybind-context";
+import { DocumentationProvider } from "../context/documentation-provider";
 import { ProjectSearchProvider } from "../context/project-search-context";
 import { ValidationProvider } from "../context/validation-context";
 import { MaterialRenderControlProvider } from "../context/material-render-control-context";
@@ -572,9 +573,11 @@ export default function EditorRoute({
                           <ProjectSearchProvider>
                             <ExtensionCommandHost>
                               <PlayAwareKeybinds>
-                                {gallery
-                                  ? <ComponentGallery />
-                                  : profileRegion("editor-layout", <EditorLayout />)}
+                                <DocumentationProvider>
+                                  {gallery
+                                    ? <ComponentGallery />
+                                    : profileRegion("editor-layout", <EditorLayout />)}
+                                </DocumentationProvider>
                               </PlayAwareKeybinds>
                             </ExtensionCommandHost>
                           </ProjectSearchProvider>

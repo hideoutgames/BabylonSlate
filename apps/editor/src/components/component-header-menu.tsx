@@ -25,11 +25,14 @@ export function useComponentHeaderMenu({
   component,
   paste,
   rename,
+  extraItems,
 }: {
   /** The component the card shows; a multi-selection card passes the first selected actor's. */
   component: Pick<SerializedComponent, "classId" | "properties" | "materialInstance">;
   paste?: (copied: CopiedComponent) => void;
   rename?: () => void;
+  /** Items the card adds after Copy, Paste and Rename. */
+  extraItems?: () => ContextMenuItem[];
 }): { bind: UseContextMenuGestureResult; overlay: ReactNode } {
   const sessionState = useEditorSessionState();
   const readOnly = useEditorReadOnly();
@@ -65,6 +68,7 @@ export function useComponentHeaderMenu({
           },
         }]
       : []),
+    ...(extraItems?.() ?? []),
   ];
   const { menu, closeMenu, openMenuAt } = useContextMenu({ items });
   const bind = useContextMenuGesture({ onMenu: openMenuAt, exclusive: true, suppressClickAfterHold: true });

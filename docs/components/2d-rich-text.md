@@ -1,3 +1,7 @@
+---
+component: 2DRichTextComponent
+---
+
 # 2D Rich Text
 
 Draws text with inline formatting, images and animated letters, and can reveal it one character at a time.

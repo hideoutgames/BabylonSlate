@@ -1,3 +1,7 @@
+---
+component: 2DPainterComponent
+---
+
 # 2D Painter
 
 A transparent drawing surface for lines, shapes and paths that you draw from a script.

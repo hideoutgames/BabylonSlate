@@ -8,18 +8,21 @@ Commands and environments for working on Haptic from this repository.
 pnpm install
 pnpm dev                 # editor dev server, localhost:5173 only
 pnpm dev --host          # also expose it on the local network (opt-in)
-pnpm docs:dev            # docs site from docs/
+pnpm docs:dev            # docs site from docs/, served at /docs/
+pnpm --filter docs-site build  # docs site for the editor's Documentation tab (pnpm dev serves it)
 pnpm test <files>        # focused unit tests (always name files; see testing.md)
-pnpm build:pages         # production editor + docs site, as deployed to GitHub Pages
+pnpm build:pages         # production editor with its bundled docs site, as deployed to GitHub Pages
 ```
 
 `pnpm dev` first bundles the player (`vite build`, with the player build's own checks), which the dev server serves at `/player/` for Preview Build and Export, and does not type-check it: the IDE, `pnpm typecheck --filter player` and the CI typecheck report type errors.
+
+`pnpm dev` serves the documentation site's last build (`apps/docs/.vitepress/dist`) at `/docs/` for the Documentation tab; until `pnpm --filter docs-site build` has built it for that base, the tab shows that command instead ([documentation](architecture/documentation.md#bundled-site)).
 
 Local verification policy and the full command list: [testing.md](testing.md).
 
 ## Pages preview
 
-- Pushes to `main` deploy the editor to `https://hideoutgames.github.io/BabylonSlate/` and the docs site to `/BabylonSlate/docs/` (`.github/workflows/preview.yml`).
+- Pushes to `main` deploy the editor to `https://hideoutgames.github.io/BabylonSlate/` with its bundled docs site at `/BabylonSlate/docs/` (`.github/workflows/preview.yml`): the editor build builds the site for that base and copies it into its output.
 - The Pages build is the production editor (`VITE_TEST_MODE=false`): it has no test-mode storage or test hooks and ignores `?test=1`. Test mode (no folder prompts, Create Project prefills TestProject) is for the dev server (`?test=1`) and Playwright builds.
 - The production editor chunks differently from the test-mode builds the browser tests load, so a chunk fault can reach Pages with every e2e shard green. Preview fails the deploy, and Verify's `static` job fails, when a built chunk reads a binding across a chunk import cycle while it evaluates ([bundle rules](architecture.md#bundle-chunk-and-worker-rules)); after `pnpm build:pages`, `node scripts/chunk-cycles.mjs apps/editor/dist` runs the same check. `pnpm test:e2e` runs it on each test-mode build it makes, before publishing it ([testing.md](testing.md#local-test-execution)).
 - The docs site writes `sitemap.xml` and each page's canonical, OpenGraph and Twitter tags with its Pages URL (`SITE_URL` in `apps/docs/.vitepress/config.ts`), whatever base a build uses. It has no `robots.txt`: crawlers read one only at the host root, which a project Pages site cannot serve.

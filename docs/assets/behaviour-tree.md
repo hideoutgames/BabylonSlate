@@ -1,3 +1,7 @@
+---
+asset: BehaviourTree
+---
+
 # Behaviour Tree
 
 An AI tree of composites, tasks and decorators that decides what an actor does next.
