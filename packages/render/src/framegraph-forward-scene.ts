@@ -487,6 +487,8 @@ export class ForwardSceneFrameGraph {
   }
   private graph: FrameGraph | undefined;
   private readonly retainedGraphs = new Map<FrameGraph, { count: number; release?: () => void }>();
+  /** Retains on prepared graphs that preparations replaced, held until one of their replacements prepares (`prepareGraph`). */
+  private readonly replacedGraphs: Array<() => void> = [];
   /**
    * The Display Color program of the last released graph whose pass composited the outline stroke, and of the last
    * whose pass did not, under one effects key, one reference each. The stroke is a define of that pass, so a view whose
@@ -909,6 +911,8 @@ export class ForwardSceneFrameGraph {
    */
   releaseResources(): void {
     if (this.disposed || this.pending) return;
+    // A view paused between a superseded replacement and the next (mid splitter drag) holds no replaced graph either.
+    this.releaseReplacedGraphs();
     this.releaseGraph();
   }
 
@@ -1528,6 +1532,7 @@ export class ForwardSceneFrameGraph {
     this.outlineView = undefined;
     const retained = [...this.retainedGraphs.values()];
     this.retainedGraphs.clear();
+    this.replacedGraphs.length = 0;
     for (const entry of retained) entry.release?.();
     this.releasePostProcessOwner();
     for (const detach of this.readinessDetach) detach();
@@ -1652,6 +1657,17 @@ export class ForwardSceneFrameGraph {
 
   private async prepareGraph(camera: Camera, assertCurrent: () => void, tolerateVariantSwaps: boolean): Promise<ForwardSceneGraphResult> {
     const scene = this.scene;
+    // A prepared graph this preparation replaces keeps its tasks, and the Effects and reference-counted pass variants
+    // (outline masks, authored capture and shadow variants) they hold, until a replacement has prepared
+    // (`retainResources`, `replacedGraphs`). Released first, a resize would dispose every outline mask variant and build each
+    // again, holding the view's last image for seconds; retained, the replacement takes them back ready. A replacement
+    // superseded before it prepared (each size of a splitter drag) hands the retain on to the next, which would
+    // otherwise find nothing to take back; a preparation that fails lets them go.
+    const replace = () => {
+      if (this.graph && this.preparedWidth > 0) this.replacedGraphs.push(this.retainResources());
+      this.releaseGraph();
+    };
+    let superseded = false;
     try {
       assertCurrent();
       const output = this.output(camera);
@@ -1666,12 +1682,12 @@ export class ForwardSceneFrameGraph {
         this.outputColor !== output.color || this.outputDepth !== output.depth || this.preparedScale !== output.scale ||
         (this.postProcessGraph || this.effectsGraph || this.outlineTask || this.ownScene) &&
           (this.preparedWidth !== output.width || this.preparedHeight !== output.height))
-        this.releaseGraph();
+        replace();
       // A water scene copy follows a backbuffer resize in place: like the
       // default graph, the rebuild keeps every task and render pass id.
       else if (this.water && (this.preparedWidth !== output.width || this.preparedHeight !== output.height) &&
         !this.water.resize(renderSize.width, renderSize.height))
-        this.releaseGraph();
+        replace();
       // Record the inputs the tasks are built from; a change during the awaits
       // below must leave this graph stale.
       const postProcessRevision = this.postProcessRevision;
@@ -2101,11 +2117,19 @@ export class ForwardSceneFrameGraph {
       this.releaseGraph();
       // Cancellation belongs to the old loading owner. Validate before latching
       // a failure so a superseded build cannot poison its replacement.
-      assertCurrent();
+      try { assertCurrent(); }
+      catch (cancelled) { superseded = true; throw cancelled; }
       this.failure = error instanceof Error ? error.message : String(error);
       this.failedOutput = { ...this.output(camera), camera };
       throw new Error(`FrameGraph preparation failed: ${this.failure}`, { cause: error });
+    } finally {
+      if (!superseded) this.releaseReplacedGraphs();
     }
+  }
+
+  /** Ends the retains `prepareGraph` took on the prepared graphs its replacements replaced. */
+  private releaseReplacedGraphs(): void {
+    for (const release of this.replacedGraphs.splice(0)) release();
   }
 
   /**
