@@ -3,6 +3,7 @@ import type { GlobalParameterValueSource } from "./global-parameter-values";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { Material } from "@babylonjs/core/Materials/material";
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -53,6 +54,23 @@ interface UnavailableMaterial {
 type MaterialAcquireResult = AcquiredMaterial | UnavailableMaterial;
 
 const ownedPreparations = new WeakMap<Material, () => Promise<readonly MaterialDiagnostic[]>>();
+
+/**
+ * Generations (shading variant and generation hash) that some Scene on the Engine has prepared without diagnostics.
+ * Another Scene building one again generates the same shader text, so the Engine's effect cache hands it the program
+ * (`shareCompiledProgram`) and the build is JavaScript only.
+ */
+const preparedOnEngine = new WeakMap<AbstractEngine, Set<string>>();
+
+function enginePreparedSet(engine: AbstractEngine): Set<string> {
+  let prepared = preparedOnEngine.get(engine);
+  if (!prepared) preparedOnEngine.set(engine, prepared = new Set());
+  return prepared;
+}
+
+function preparedGenerationKey(unlit: boolean, logicalSceneBuffers: boolean | undefined, hash: string): string {
+  return JSON.stringify([unlit, logicalSceneBuffers === true, hash]);
+}
 
 /** Borrow the exact currently requested library preparation without acquiring.
  * A working material can still represent a pending replacement returned by resolve(). */
@@ -138,6 +156,8 @@ interface MaterialLibraryOptions {
   particlePreview?: boolean;
   /** `filter` is a Texture Sample's Filter, which a host passes on as `materialTextureSampling(filter)`. */
   acquireTexture?: (guid: string, scene: Scene, filter?: MaterialTextureFilter) => ResourceLease<Texture> | null;
+  /** Whether the texture `acquireTexture` would lease is already uploaded and ready, so leasing it decodes nothing. */
+  textureReady?: (guid: string, filter?: MaterialTextureFilter) => boolean;
   textureIdentity?: (guid: string) => string | undefined;
   resolveTexture?: (guid: string) => Texture | null;
   /** The Material Functions by guid. Replace a function document to change it: lowering is memoized on the
@@ -249,6 +269,27 @@ export class MaterialLibrary {
       entry.hash === this.generationHash(lowered.plan) &&
       !isDisposedNodeMaterial(entry.material, scene)
     );
+  }
+
+  /**
+   * True when acquiring the Material in `scene` needs no native work: it is compiled in `scene` already, or another
+   * Scene on the Engine prepared the same generation (so its program is the Engine's) and every texture it samples is
+   * uploaded and ready. Its acquisition is then a JavaScript build whose `ready` waits on nothing native, so a host
+   * acquires it at once instead of queuing it for native preparation.
+   */
+  isPreparedOnEngine(
+    scene: Scene,
+    assetGuid: string,
+    doc: MaterialDocument,
+    options?: MaterialAcquireOptions,
+  ): boolean {
+    const lowered = this.planFor(doc, options?.unlit);
+    if (this.isCompiledPlan(scene, assetGuid, lowered, options)) return true;
+    if (!lowered.ok || scene.isDisposed) return false;
+    const key = preparedGenerationKey(options?.unlit === true, options?.logicalSceneBuffers, this.generationHash(lowered.plan));
+    if (!preparedOnEngine.get(scene.getEngine())?.has(key)) return false;
+    const textureReady = this.options.textureReady;
+    return lowered.plan.textures.every((binding) => textureReady?.(binding.textureGuid, binding.filter) === true);
   }
 
   /**
@@ -417,6 +458,11 @@ export class MaterialLibrary {
     const ready = Promise.race([nativePrepared, new Promise<readonly MaterialDiagnostic[]>((resolve) => {
       cancelPreparation = () => { retired = true; resolve([cancelledDiagnostic()]); };
     })]);
+    const engine = scene.getEngine();
+    void ready.then((diagnostics) => {
+      if (!diagnostics.length && !engine.isDisposed)
+        enginePreparedSet(engine).add(preparedGenerationKey(unlit, options?.logicalSceneBuffers, hash));
+    });
     const textureDefaults = new Map(lowered.plan.operations
       .filter((operation) => operation.nodeType === "param.texture" && operation.source.callPath.length === 0)
       .map((operation) => {

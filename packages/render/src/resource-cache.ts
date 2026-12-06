@@ -396,6 +396,15 @@ export class ResourceCache {
   acquireTexture(assetGuid: string, engine: AbstractEngine, bytes: Uint8Array | Blob,
     options: TextureSamplingOptions = {}): ResourceLease<Texture | CubeTexture> {
     options = { ...options, anisotropicFilteringLevel: Math.max(1, Math.min(options.anisotropicFilteringLevel ?? 4, engine.getCaps().maxAnisotropy ?? 4)) };
+  /** True when `cache` holds these bytes of `assetGuid` uploaded and ready in any sampling; static like `hasReadyTexture`. */
+  static hasAnyReadyTexture(cache: ResourceCache, assetGuid: string, bytes: Uint8Array | Blob): boolean {
+    const existing = cache.entries.get(`${assetGuid}\0${contentKey(bytes)}`);
+    if (!existing) return false;
+    for (const texture of existing.textures.values())
+      if (!isDisposedGpuTexture(texture) && texture.isReady()) return true;
+    return false;
+  }
+
     const lease = this.lease(this.prepareTexture(assetGuid, engine, bytes, options));
     return { ...lease, key: `${lease.key}\0${samplingKey(options)}` };
   }
