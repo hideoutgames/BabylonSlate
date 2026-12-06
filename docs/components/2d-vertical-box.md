@@ -4,7 +4,7 @@ Stacks its children from top to bottom.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Vertical Box**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Vertical Box**.
+Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Vertical Box**. You can also place a ready-made actor from **Place Actors > Layout > 2D Vertical Box**.
 
 The box arranges its actor's child actors and any components attached beneath it, in Outliner order.
 

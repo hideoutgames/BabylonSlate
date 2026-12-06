@@ -842,6 +842,8 @@ export type CommandMessage =
         joystick?: import("@haptic/core").Joystick2DProperties;
         uiControl?: { classId: string; properties: import("@haptic/core").UIControl2DProperties };
         painter?: import("@haptic/core").Painter2DProperties;
+        /** A 2D Background Blur part's Blur Strength and Corner Radius. */
+        backgroundBlur?: import("@haptic/core").BackgroundBlurProperties;
         dynamicMesh?: { meshId: number; update: import("@haptic/core").DynamicMeshUpdate };
         /** Nonvisual ancestors between this component and its nearest visual parent, nearest first. */
         parentTransforms?: import("@haptic/core").Transform[];
@@ -1194,6 +1196,13 @@ export type CommandMessage =
       slotId: number;
       componentId: string;
       style: import("@haptic/core").OverlayVisualStyle;
+    }
+  | {
+      /** A 2D Background Blur's Blur Strength or Corner Radius written in Play: its quad blurs with them, unrebuilt. */
+      type: "setBackgroundBlur";
+      slotId: number;
+      componentId: string;
+      properties: import("@haptic/core").BackgroundBlurProperties;
     }
   | {
       /**

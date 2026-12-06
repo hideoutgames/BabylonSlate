@@ -6,6 +6,7 @@ import {
 import {
   ADDABLE_COMPONENT_CLASSES,
   addableComponentsForHost,
+  addableProjectItemsForHost,
   defaultPropertiesFor,
   physicsWorldFromOpenDocuments,
   componentScriptName,
@@ -23,6 +24,7 @@ describe("Add Component catalog", () => {
     expect(ids).toContain("2DAnchorComponent");
     expect(ids).toContain("2DButtonComponent");
     expect(ids).toContain("2DMaterialComponent");
+    expect(ids).toContain("2DBackgroundBlurComponent");
     expect(ids).toContain("2DTextureComponent");
     expect(ids).toContain("2DTextComponent");
     expect(ids).toContain("2DRichTextComponent");
@@ -265,6 +267,41 @@ function asset(header: {
     },
   };
 }
+
+describe("Add Component 2D groups", () => {
+  it("files every 2D element under its UI group, never Overlay, with its own description", () => {
+    const overlay = addableComponentsForHost({ overlay: true });
+    const byId = new Map(overlay.map((entry) => [entry.id, entry]));
+    expect(byId.get("2DButtonComponent")?.category).toBe("Input");
+    expect(byId.get("2DVerticalBoxComponent")?.category).toBe("Layout");
+    expect(byId.get("2DSliderComponent")?.category).toBe("Form Controls");
+    expect(byId.get("2DMaskComponent")?.category).toBe("Clip And Repeat");
+    expect(byId.get("2DPainterComponent")?.category).toBe("Helpers");
+    expect(overlay.some((entry) => entry.category === "Overlay")).toBe(false);
+    const twoD = overlay.filter((entry) => entry.id.startsWith("2D") || entry.id === "2DPostProcessingPanelComponent");
+    expect(new Set(twoD.map((entry) => entry.description)).size).toBe(twoD.length);
+    expect(byId.has("SceneLayerActorSwitcher")).toBe(false);
+  });
+});
+
+describe("addableProjectItemsForHost", () => {
+  const assets = [
+    { path: "assets/Pond.water.hasset", header: { guid: "pond", name: "Pond", type: "Water" } },
+    { path: "assets/Hero.model.hasset", header: { guid: "hero", name: "Hero", type: "Model" } },
+    { path: "assets/Ripple.class.hasset", header: { guid: "ripple", name: "Ripple", type: "Class", parentClass: "WaterLakeComponent" } },
+    { path: "assets/Label.class.hasset", header: { guid: "label", name: "Label", type: "Class", parentClass: "2DTextComponent" } },
+  ];
+
+  it("leaves out project items a Scene Layer denies: Water assets and subclasses of world-only components", () => {
+    const items = projectAddComponentItems(assets);
+    expect(addableProjectItemsForHost(items, { overlay: true }).map((item) => item.label)).toEqual(["Hero", "Label"]);
+  });
+
+  it("keeps every project item in a Scene", () => {
+    const items = projectAddComponentItems(assets);
+    expect(addableProjectItemsForHost(items, { overlay: false })).toEqual(items);
+  });
+});
 
 describe("projectAddComponentItems", () => {
   it("adds an Actor Component Code asset as a bound Code Component and as its own component class, and an Actor one not at all", () => {

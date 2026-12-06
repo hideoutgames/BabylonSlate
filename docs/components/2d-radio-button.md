@@ -4,7 +4,7 @@ A round button that belongs to a group where only one button can be checked.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Radio Button**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Radio Button**.
+Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 2D Radio Button**. You can also place a ready-made actor from **Place Actors > Form Controls > 2D Radio Button**.
 
 Add one radio button per choice and give them the same Group.
 

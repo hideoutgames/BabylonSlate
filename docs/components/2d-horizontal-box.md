@@ -4,7 +4,7 @@ Lines up its children from left to right.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Horizontal Box**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Horizontal Box**.
+Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Horizontal Box**. You can also place a ready-made actor from **Place Actors > Layout > 2D Horizontal Box**.
 
 The box arranges its actor's child actors and any components attached beneath it, in Outliner order.
 

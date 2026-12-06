@@ -4,7 +4,7 @@ A box that clips everything inside it to its own rectangle.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Mask Panel**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Mask Panel**.
+Select an actor in a Scene Layer, then choose **Add Component > Clip And Repeat > 2D Mask Panel**. You can also place a ready-made actor from **Place Actors > Clip And Repeat > 2D Mask Panel**.
 
 The panel arranges its actor's child actors and any components attached beneath it. Parts that stick out of the panel are cut off.
 

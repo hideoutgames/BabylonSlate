@@ -4,7 +4,7 @@ A transparent drawing surface for lines, shapes and paths that you draw from a s
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Painter**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Painter**.
+Select an actor in a Scene Layer, then choose **Add Component > Helpers > 2D Painter**. You can also place a ready-made actor from **Place Actors > Helpers > 2D Painter**.
 
 ## Settings
 

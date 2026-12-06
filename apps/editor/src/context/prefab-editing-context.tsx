@@ -51,6 +51,7 @@ import {
   type AddComponentSelection,
 } from "../panels/add-component-catalog";
 import { classParentLookup } from "../lib/content-browser-helpers";
+import { componentSlotUnder } from "../lib/add-into-container";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { classIdForGraphPath } from "../services/script-compiler";
 
@@ -333,6 +334,8 @@ export function PrefabEditingProvider({
         selectedId && selectedId !== PREFAB_ROOT_ID
           ? components.find((component) => component.id === selectedId)
           : undefined;
+      // A child takes its parent's default slot, or a grid's next free cell, as a dropped one does.
+      const slot = selectedComponent ? componentSlotUnder(components, selectedComponent) : undefined;
       const next: PrefabComponentView[] = [
         ...components,
         {
@@ -347,6 +350,7 @@ export function PrefabEditingProvider({
               components,
             ),
             ...selection.properties,
+            ...(slot ? { layoutSlot: slot } : {}),
           },
           parentId: selectedComponent ? selectedComponent.id : null,
           transform: identitySerializedTransform(),

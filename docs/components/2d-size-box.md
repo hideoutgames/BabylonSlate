@@ -4,7 +4,7 @@ Gives its content a set size, or limits the size its content asks for.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Size Box**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Size Box**.
+Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Size Box**. You can also place a ready-made actor from **Place Actors > Layout > 2D Size Box**.
 
 The box arranges its actor's child actors and any components attached beneath it, all in the same area.
 

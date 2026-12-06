@@ -4,7 +4,7 @@ Draws text with inline formatting, images and animated letters, and can reveal i
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Rich Text**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Rich Text**.
+Select an actor in a Scene Layer, then choose **Add Component > Common > 2D Rich Text**. You can also place a ready-made actor from **Place Actors > Common > 2D Rich Text**.
 
 Type the words and tags in the **Text** field below the other settings. For help with tags, open the text in its own tab with the button next to **Text** ([Long text and code](../start/editor-tour.md#long-text-and-code)). There, typing `[` opens a list of tags at the cursor, which narrows as you type a tag name, and `[color=` lists colors. Pick one to insert it with its closing tag, with the cursor where its value or text goes. **Show Completions** (<kbd>Ctrl</kbd>+<kbd>Space</kbd>), or **Complete** on a touch screen, lists every tag anywhere in the text. A new component starts with an example of [tags](#tags) and letter effects. It has no image: add one with `[img=…]` and a Texture of your own.
 

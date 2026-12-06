@@ -4,7 +4,7 @@ Places its children in rows and columns that size to their content or share the 
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Grid Panel**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Grid Panel**.
+Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Grid Panel**. You can also place a ready-made actor from **Place Actors > Layout > 2D Grid Panel**.
 
 The box arranges its actor's child actors and any components attached beneath it.
 

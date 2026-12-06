@@ -6,7 +6,7 @@ import { rowId } from "./component-property-row-helpers";
 export const OVERLAY_VISUAL_STYLE_KEYS: readonly string[] = ["tint", "opacity"];
 
 /** 2D components that show a Tint row; every other 2D element with an Opacity (`supportsOverlayOpacity`) shows Opacity alone. */
-const TINTED_CLASSES = new Set(["2DTextureComponent", "2DMaterialComponent", "2DPanelComponent"]);
+const TINTED_CLASSES = new Set(["2DTextureComponent", "2DMaterialComponent", "2DPanelComponent", "2DBackgroundBlurComponent"]);
 
 function showsTint(classId: string): boolean {
   return TINTED_CLASSES.has(classId) || isUIControl2DClass(classId);

@@ -29,6 +29,8 @@ export interface CatalogMenuItem {
   title: string;
   category: string;
   description?: string;
+  /** Muted text after the title of a nested row, such as the category a grouped item came from. */
+  detail?: string;
 }
 
 export interface CatalogMenuProps<T extends CatalogMenuItem> {
@@ -70,6 +72,8 @@ export interface CatalogMenuProps<T extends CatalogMenuItem> {
   trailingCategories?: readonly string[];
   /** Categories listed before the A–Z categories, in the given order. */
   leadingCategories?: readonly string[];
+  /** Categories that start collapsed on open and whenever the search is cleared; a search expands every category. */
+  defaultCollapsedCategories?: readonly string[];
   renderLeading?: (item: T) => ReactNode;
   /** Right side of the title row (Add Node's Context Sensitive checkbox). */
   headerAccessory?: ReactNode;
@@ -94,7 +98,7 @@ function defaultFilter<T extends CatalogMenuItem>(
   const needle = query.trim().toLowerCase();
   if (!needle) return [...items];
   return items.filter((item) =>
-    `${item.title} ${formatCategory(item.category)} ${item.description ?? ""}`
+    `${item.title} ${formatCategory(item.category)} ${item.description ?? ""} ${item.detail ?? ""}`
       .toLowerCase()
       .includes(needle),
   );
@@ -175,6 +179,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   formatCategory = humanizePropertyLabel,
   trailingCategories,
   leadingCategories,
+  defaultCollapsedCategories,
   renderLeading,
   headerAccessory,
   searchLabel,
@@ -186,7 +191,8 @@ export function CatalogMenu<T extends CatalogMenuItem>({
   const panel = presentation === "panel";
   const [search, setSearch] = useState("");
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const initialCollapsed = () => new Set(defaultCollapsedCategories ?? []);
+  const [collapsed, setCollapsed] = useState<Set<string>>(initialCollapsed);
   /** Sidebar filter in the panel; `null` lists every category. */
   const [sidebarCategory, setSidebarCategory] = useState<string | null>(null);
   const listId = useId();
@@ -202,7 +208,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
     if (open) {
       setSearch("");
       setActiveKey(null);
-      setCollapsed(new Set());
+      setCollapsed(initialCollapsed());
       setSidebarCategory(null);
     }
   }
@@ -381,7 +387,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
             onChange={(value) => {
               setSearch(value);
               setActiveKey(null);
-              setCollapsed(new Set());
+              setCollapsed(value.trim() ? new Set() : initialCollapsed());
             }}
             onKeyDown={onSearchKeyDown}
             placeholder={searchPlaceholder}
@@ -541,6 +547,11 @@ export function CatalogMenu<T extends CatalogMenuItem>({
                       {panel && item.description ? (
                         <span className="min-w-0 flex-[2] truncate text-xs text-muted-foreground">
                           {item.description}
+                        </span>
+                      ) : null}
+                      {row.nested && item.detail ? (
+                        <span className="truncate text-xs text-muted-foreground" data-slot="catalog-menu-detail">
+                          {item.detail}
                         </span>
                       ) : null}
                       {row.nested || row.flatCategory ? null : (

@@ -4,8 +4,8 @@ import { isUIControl2DClass } from "./ui-controls2d-classes";
 /** Multipliers belong to one visual component, never its shared material asset. */
 export type OverlayVisualStyle = { opacity: number; tint: [number, number, number, number] };
 
-const classes = new Set(["2DTextureComponent", "2DMaterialComponent", "2DPanelComponent", "2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "2DJoystickComponent"]);
-/** Classes that draw their own visual with a Tint and an Opacity (2D Texture, Material, Panel, Text, Rich Text, Painter, Joystick, UI controls). */
+const classes = new Set(["2DTextureComponent", "2DMaterialComponent", "2DPanelComponent", "2DBackgroundBlurComponent", "2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "2DJoystickComponent"]);
+/** Classes that draw their own visual with a Tint and an Opacity (2D Texture, Material, Panel, Background Blur, Text, Rich Text, Painter, Joystick, UI controls). */
 export function supportsOverlayVisualStyle(classId: string): boolean { return classes.has(classId) || isUIControl2DClass(classId); }
 
 /**

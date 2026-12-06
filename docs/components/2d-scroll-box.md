@@ -4,7 +4,7 @@ A box that clips its content to a window and lets the player scroll it.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Scroll Box**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Scroll Box**.
+Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Scroll Box**. You can also place a ready-made actor from **Place Actors > Layout > 2D Scroll Box**.
 
 Add the content as child actors or child components of the box. It stacks them along the Scroll Axis, like a Vertical or Horizontal Box, and content larger than the window scrolls.
 

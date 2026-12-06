@@ -4,7 +4,7 @@ Runs a post-process Material over the part of a Scene Layer inside its rectangle
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > Post Processing Panel**. You can also place a ready-made actor from **Place Actors > Overlay > Post Processing Panel**.
+Select an actor in a Scene Layer, then choose **Add Component > Helpers > Post Processing Panel**. You can also place a ready-made actor from **Place Actors > Helpers > Post Processing Panel**.
 
 Everything on the actor and under it in the Outliner is the panel's content: its own visuals and every child, grandchild and further descendant.
 

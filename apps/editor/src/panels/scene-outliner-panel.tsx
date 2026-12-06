@@ -8,6 +8,7 @@ import {
   memo,
   type ComponentProps,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -113,6 +114,7 @@ import {
   outlinerTreeDropMoves,
 } from "../lib/outliner-drop";
 import { usePlaceActorItems } from "../lib/use-place-actor-items";
+import { selectedPlaceContainer } from "../lib/add-into-container";
 import { useProjectPlaceActors } from "../lib/use-project-place-actors";
 import { useRetainedValue } from "../lib/use-retained-value";
 import { flattenOutliner, sameOutlinerStructure } from "../lib/outliner-structure";
@@ -508,6 +510,47 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   });
   const projectItems = useRetainedValue(openProjectItems, NO_PLACE_ACTOR_ITEMS);
   const placeItems = usePlaceActorItems({ documentId, scene, overlay, graphForPath });
+  // A newly selected actor inside a collapsed parent or folder (one just placed into a container, or picked in the
+  // viewport) opens its way down, so the selection shows. A just-placed actor joins the scene after its selection,
+  // so ids not found yet wait for the next structure change.
+  const pendingRevealRef = useRef<readonly string[]>([]);
+  useEffect(() => {
+    pendingRevealRef.current = selectedActorIds;
+  }, [selectedActorIds]);
+  useEffect(() => {
+    const current = structureScene;
+    if (!current || pendingRevealRef.current.length === 0) return;
+    const found = pendingRevealRef.current.filter((id) => current.actors.some((entry) => entry.id === id));
+    pendingRevealRef.current = pendingRevealRef.current.filter((id) => !found.includes(id));
+    const hidden = new Set<string>();
+    for (const id of found) {
+      const seen = new Set<string>();
+      let actor = current.actors.find((entry) => entry.id === id);
+      while (actor && !seen.has(actor.id)) {
+        seen.add(actor.id);
+        const parentId = actor.parentId;
+        if (!parentId) {
+          let folderId = actor.folderId;
+          while (folderId && !hidden.has(folderRowId(folderId))) {
+            hidden.add(folderRowId(folderId));
+            folderId = current.folders.find((folder) => folder.id === folderId)?.parentFolderId ?? null;
+          }
+          break;
+        }
+        hidden.add(actorRowId(parentId));
+        actor = current.actors.find((entry) => entry.id === parentId);
+      }
+    }
+    setCollapsed((collapsedRows) =>
+      [...hidden].some((rowId) => collapsedRows.has(rowId))
+        ? new Set([...collapsedRows].filter((rowId) => !hidden.has(rowId)))
+        : collapsedRows,
+    );
+  }, [selectedActorIds, structureScene]);
+
+  // In a Scene Layer, a pick goes into the one selected container.
+  const placeContainer = overlay && scene ? selectedPlaceContainer(scene.actors, selectedActorIds) : null;
+  const placeContainerId = placeContainer?.id ?? null;
   const addActor = useCallback(
     (item: PlaceActorItem) => {
       const placement = viewportDropApi?.placementAtViewCenter() ??
@@ -517,9 +560,9 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         // The dialog keeps focus until its exit animation ends, outside the
         // outliner's focus gate, so an immediate Delete would be ignored.
         outlinerRef.current?.querySelector<HTMLElement>('[role="tree"]')?.focus({ preventScroll: true });
-      }, placement.normal);
+      }, placement.normal, { containerId: placeContainerId });
     },
-    [placeItems, viewportDropApi],
+    [placeContainerId, placeItems, viewportDropApi],
   );
 
   const removeActors = useCallback(
@@ -1148,6 +1191,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         open={placeOpen}
         onOpenChange={setPlaceOpen}
         anchor={placeAnchor}
+        title={placeContainer ? `Place In ${placeContainer.name}` : "Place Actors"}
         onSelect={addActor}
         projectItems={projectItems}
         overlay={overlay}

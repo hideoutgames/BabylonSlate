@@ -47,6 +47,7 @@ export const VISUAL_COMPONENT_CLASS_IDS = new Set([
   "2DTextureComponent",
   "2DMaterialComponent",
   "2DPanelComponent",
+  "2DBackgroundBlurComponent",
   "2DButtonComponent",
   "ParticleComponent",
   "ColliderComponent",
@@ -73,6 +74,7 @@ function overlayActorHasSurfaceVisual(actor: SerializedActor): boolean {
       component.classId === "2DTextureComponent" ||
       component.classId === "2DMaterialComponent" ||
       component.classId === "2DPanelComponent" ||
+      component.classId === "2DBackgroundBlurComponent" ||
       component.classId === "2DTextComponent" ||
       component.classId === "2DRichTextComponent" ||
       component.classId === "SpriteComponent" ||

@@ -361,6 +361,20 @@ describe("FeatureTest starter", () => {
     expect(shown).toEqual({ faded: true, tweened: true });
   });
 
+  it("shows a tinted, rounded 2D Background Blur in FT_HUD holding a label that draws sharp over it", async () => {
+    const layers = (await sceneDocuments()).filter((scene) => !("viewportMode" in scene));
+    const actors = layers.flatMap((layer) => layer.actors);
+    const blurs = actors.filter((actor) => actor.components.some((component) => component.classId === "2DBackgroundBlurComponent"));
+    expect(blurs.length).toBeGreaterThan(0);
+    const shown = blurs.find((actor) => {
+      const blur = actor.components.find((component) => component.classId === "2DBackgroundBlurComponent")!;
+      return Number(blur.properties.blurStrength) > 0 && Number(blur.properties.cornerRadius) > 0 &&
+        (blur.properties.tint as number[] | undefined)?.slice(0, 3).some((channel) => channel !== 1) &&
+        actors.some((child) => child.parentId === actor.id && child.components.some((component) => component.classId === "2DTextComponent"));
+    });
+    expect(shown?.layoutContainer?.sizeToContent).toBe(true);
+  });
+
   it("draws 2D Text as MSDF from its Font's attached atlas beside Bitmap twins in every style, and from the Default Font's", async () => {
     const texts = (await sceneDocuments()).flatMap((scene) => scene.actors.flatMap((actor) => actor.components))
       .filter((component) => component.classId === "2DTextComponent");

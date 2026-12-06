@@ -4,7 +4,7 @@ A draggable handle that picks a number between Min and Max.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Slider**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Slider**.
+Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 2D Slider**. You can also place a ready-made actor from **Place Actors > Form Controls > 2D Slider**.
 
 ## Settings
 

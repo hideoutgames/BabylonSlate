@@ -1779,6 +1779,33 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.queryByTestId("property-hud-panel-source")).toBeNull();
   });
 
+  it("adds a 2D element to one Scene Layer actor inside its root layout box, and to several as root components", () => {
+    harness.documentKind = "scene-layer";
+    harness.documentId = "scene-layer:assets/Hud.scenelayer.hasset";
+    const layerActor = (id: string) => createActor(id, id, {
+      classId: "SceneLayerActor",
+      components: [
+        { id: `${id}-panel`, classId: "2DPanelComponent", properties: {}, parentId: null },
+        { id: `${id}-box`, classId: "2DVerticalBoxComponent", properties: {}, parentId: null },
+      ],
+    });
+    scene().actors = [layerActor("menu"), layerActor("side")];
+    harness.selectedActorIds = ["menu"];
+    const { unmount } = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.click(screen.getByTestId("details-add-component"));
+    fireEvent.click(screen.getByTestId("add-component-catalog-item-2DTextComponent"));
+    const single = harness.applySceneChange.mock.calls.at(-1)![1] as SerializedScene;
+    expect(single.actors[0]!.components.at(-1)).toMatchObject({ classId: "2DTextComponent", parentId: "menu-box" });
+    unmount();
+
+    harness.selectedActorIds = ["menu", "side"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add Component To 2 Actors" }));
+    fireEvent.click(screen.getByTestId("add-component-catalog-item-2DTextComponent"));
+    const several = harness.applySceneChange.mock.calls.at(-1)![1] as SerializedScene;
+    expect(several.actors.map((actor) => actor.components.at(-1)!.parentId ?? null)).toEqual([null, null]);
+  });
+
   it("hosts a 9-slice still-frame overlay for 2D Panel", () => {
     scene().actors = [
       createActor("hud", "Panel", {
