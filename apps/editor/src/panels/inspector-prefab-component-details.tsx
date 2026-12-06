@@ -8,6 +8,7 @@ import {
   isFocusTargetClass,
   isOverlayLayoutClass,
   normalizeRenderTargetCaptureProperties,
+  OVERLAY_GRID_PANEL_CLASS_ID,
   parseOverlayPanelProperties,
   parseText2DAppearProperties,
   parseText2DProperties,
@@ -62,6 +63,7 @@ import { RagdollBoneNamesEditor } from "../components/ragdoll-bone-names-editor"
 import { ComponentTextField } from "../components/component-text-field";
 import { ClassCaptureActorsField } from "../components/class-capture-actors-field";
 import { ProjectRichTextAppearModesField } from "../components/rich-text-appear-modes-field";
+import { GridPanelFillFields } from "../components/grid-panel-fill-fields";
 import { NineSlicePreview } from "../components/nine-slice-preview";
 import { particleParameterOverrideRows } from "../lib/particle-parameter-override-rows";
 import { particleSystemGuidsOf, useParticleSystemParameters } from "../lib/use-particle-system-parameters";
@@ -309,6 +311,9 @@ export function PrefabComponentDetails({
         ) : null}
         {renderTransformRows.length ? (
           <PropertyGrid title="Render Transform" rows={renderTransformRows} data-testid={`render-transform-grid-${component.id}`} />
+        ) : null}
+        {component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? (
+          <GridPanelFillFields properties={component.properties} onChange={onUpdate} data-testid={`grid-panel-fill-${component.id}`} />
         ) : null}
         {component.classId === "2DDropdownComponent" ? <NamedListEditor title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => onUpdate("options", options)} /> : null}
         {component.classId === "2DPanelComponent" ? (

@@ -11,6 +11,7 @@ import {
 } from "@haptic/editor-kit";
 import {
   normalizeRenderTargetCaptureProperties,
+  OVERLAY_GRID_PANEL_CLASS_ID,
   parseOverlayPanelProperties,
   parseText2DAppearProperties,
   parseText2DProperties,
@@ -31,6 +32,7 @@ import { NineSlicePreview } from "../components/nine-slice-preview";
 import { RagdollBoneNamesEditor } from "../components/ragdoll-bone-names-editor";
 import { RenderTargetCaptureActorsField } from "../components/render-target-capture-actors-field";
 import { ProjectRichTextAppearModesField } from "../components/rich-text-appear-modes-field";
+import { GridPanelFillFields } from "../components/grid-panel-fill-fields";
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
 import type { NavBakeContextValue } from "../context/nav-bake-context";
 import type { classParentLookup } from "../lib/content-browser-helpers";
@@ -272,6 +274,10 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             />
           ) : null}
           {rows.length ? <PropertyGrid rows={rows} /> : null}
+          {showExtras && component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? (
+            <GridPanelFillFields properties={component.properties} data-testid={`grid-panel-fill-${component.id}`}
+              onChange={(key, value) => updateActor((entry) => ({ ...entry, components: entry.components.map((candidate) => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, [key]: value } } : candidate) }))} />
+          ) : null}
           {showExtras && component.classId === "RenderTargetCaptureComponent" && component.properties.captureOnlyActors === true ? (
             <RenderTargetCaptureActorsField actors={captureActors ?? []} actorIds={normalizeRenderTargetCaptureProperties(component.properties).actorIds}
               onChange={(actorIds) => updateActor((entry) => ({ ...entry, components: entry.components.map((candidate) => candidate.id === component.id ? { ...candidate, properties: { ...candidate.properties, actorIds } } : candidate) }))} />

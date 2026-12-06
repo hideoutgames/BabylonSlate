@@ -1,6 +1,7 @@
 import { parseOverlayContainerProperties, parseOverlayLayoutProperties, type SerializedComponent } from "@haptic/core";
 import { humanizePropertyLabel, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import { marginRow, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import { overlayPanelBoxPropertyRows } from "./overlay-panel-box-property-rows";
 
 /** Four-sided insets edited as one Margin field: the keys of each side, Left, Top, Right, Bottom. */
 const INSETS = {
@@ -18,6 +19,8 @@ export function overlayLayoutPropertyRows(actorId: string, component: Serialized
   const inset = (name: keyof typeof INSETS, label: string): PropertyRow =>
     marginRow(actorId, component.id, name, label, INSETS[name], INSETS[name].map(key => Number(props[key])) as MarginValue, update, { min: 0 });
   if (component.classId === "2DMaskComponent" || component.classId === "2DSpacerComponent") return [number("width"), number("height")];
+  const panelBox = overlayPanelBoxPropertyRows(actorId, component, update);
+  if (panelBox) return panelBox;
   // A box's own size: its Width and Height, or its children's (Content). Fill is its slot's, like any element's.
   const rows: PropertyRow[] = [select("widthMode", ["fixed", "content"]), ...(props.widthMode === "fixed" ? [number("width")] : []), select("heightMode", ["fixed", "content"]), ...(props.heightMode === "fixed" ? [number("height")] : [])];
   const stack = component.classId === "2DVerticalBoxComponent" || component.classId === "2DHorizontalBoxComponent" || component.classId === "2DScrollBoxComponent";

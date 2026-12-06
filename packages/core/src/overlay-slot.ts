@@ -383,6 +383,9 @@ export function resolvedOverlayComponentSlot(component: { properties?: Readonly<
   return resolveOverlaySlot(component.properties?.layoutSlot, overlaySlotSchemaForComponent(parent));
 }
 
+/** Whether a box lays its children out in grid cells by Row and Column (Uniform Grid, Grid Panel). */
+export const isOverlayGridClass = (classId: string): boolean => classId === OVERLAY_UNIFORM_GRID_CLASS_ID || classId === OVERLAY_GRID_PANEL_CLASS_ID;
+
 /**
  * The slot an element joining the box `parent` (a component; undefined for a parent without a root box) stores: in a
  * Uniform Grid or Grid Panel, its stored slot with Row and Column of the next free cell after `siblings` (the slots its
