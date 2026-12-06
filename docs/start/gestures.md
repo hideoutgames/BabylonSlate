@@ -47,7 +47,8 @@ Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors shar
 | Tap a wire, a pin or a Reroute knot with **Cut Links** | Remove the wire, every wire on the pin, or the knot and its wires. |
 | Hold empty space, then drag | Draw a selection box; with **Pan**, pan; with **Cut Links**, cut what the drag crosses. |
 | Tap a pin, then a pin on the other side | Connect them, when **Tap To Connect Pins** is on in **Engine Settings > Accessibility**. Either side can go first; tap the first pin again, or anything else, to cancel. Panning and zooming keep it. |
-| Drag from a pin | Draw a wire. Release over empty space to open Add Node and connect the new node. With **Pan**, pan instead; with **Cut Links**, nothing. |
+| Drag from a pin | Draw a wire. Release over empty space to open Add Node and connect the new node, or close to the pin you started from to remove its wires instead; how close grows as you zoom in. With **Pan**, pan instead; with **Cut Links**, nothing. |
+| Hold **Format** in the graph toolbar, or right-click it | Open **Format Whole Graph**, which lays out the whole graph whatever is selected. A tap on **Format** lays out the selection. |
 | Tap empty space | Clear the selection. |
 | Hold a pin or its name, or right-click it | Open the pin menu, with the pin highlighted. Every pin has one: its header names the pin's type, then **Break Links** removes the pin's wires, plus any actions the node offers for that pin. Moving your finger before the menu opens draws a wire instead. |
 | Hold a node, or right-click it | Open the node menu. Nodes in Class, Material and Particle graphs list **Copy**, **Paste**, **Duplicate**, **Delete**, **Break Links** and **Refresh Node**, and every editable graph offers **Refresh Node**; holding an unselected node selects only that node. |
