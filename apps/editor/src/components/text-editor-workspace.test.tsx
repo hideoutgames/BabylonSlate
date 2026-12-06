@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DocumentRef, SerializedGraph } from "@haptic/core";
+import type { DocumentRef, SerializedGraph, SerializedScene } from "@haptic/core";
 import type { OpenDocument } from "../services/document-service";
 import type { TextBinding } from "../services/text-editor-bindings";
 import {
@@ -165,7 +165,7 @@ describe("TextEditorWorkspace", () => {
     /** The tab on "Hi " with the caret at its end, in the code editor once it has loaded. */
     async function mount() {
       harness.initial = [sceneDocument("Hi ")];
-      harness.applySceneChange.mockImplementation(async (id: string, scene: unknown) => {
+      harness.applySceneChange.mockImplementation(async (id: string, scene: SerializedScene) => {
         harness.setDocuments!((current) => current.map((doc) => doc.id === id ? { ...doc, content: scene, dirty: true } : doc));
         return true;
       });

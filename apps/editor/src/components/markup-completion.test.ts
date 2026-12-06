@@ -89,7 +89,7 @@ describe("markupCompletions", () => {
   it("follows typing after an asked-for list: the next letter of running text closes it, a [ lists tags", () => {
     const asked = at("Hi |", true)!;
     const typed = (doc: string) => asked.update!(asked, 3, doc.length, new CompletionContext(EditorState.create({ doc }), doc.length, false));
-    expect(typed("Hi t").options).toEqual([]);
+    expect(typed("Hi t")!.options).toEqual([]);
     expect(labels(typed("Hi ["))).toHaveLength(13);
     expect(labels(typed("Hi [b"))).toEqual(["Bold"]);
   });
