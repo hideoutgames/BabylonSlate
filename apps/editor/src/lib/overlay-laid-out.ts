@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import {
-  overlayLayoutKey, resolveOverlayLayout, SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS, type OverlayEffectiveClipping, type OverlayLayoutOptions, type SerializedActor,
+  overlayLayoutKey, overlayTextSize, resolveOverlayLayout, SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS, type OverlayEffectiveClipping, type OverlayLayoutOptions, type SerializedActor,
   type SerializedComponent,
 } from "@haptic/core";
 import { useOptionalSceneEditing } from "../context/scene-editing-context";
@@ -16,6 +16,12 @@ const OVERLAY_CLASS_IDS: ReadonlySet<string> = new Set(SCENE_LAYER_EXCLUSIVE_COM
 export interface OverlayLaidOut {
   /** An element's drawn width and height in layer units (`resolveOverlayLayout`'s `sizes`). */
   size(actorId: string, componentId?: string): readonly [number, number] | undefined;
+  /** What an element's own X and Y scale size, layer units at its scale 1 (`resolveOverlayLayout`'s `naturalSizes`). */
+  natural(actorId: string, componentId?: string): readonly [number, number] | undefined;
+  /** The absolute X and Y scale an element inherits (`resolveOverlayLayout`'s `inheritedScales`). */
+  inherited(actorId: string, componentId?: string): readonly [number, number] | undefined;
+  /** A 2D Text or Rich Text component's unwrapped size in layer units at scale 1, measured as layout measures it. */
+  unwrappedTextSize(component: SerializedComponent): readonly [number, number];
   /** An element's laid-out local X and Y scale: what a Size To Content element's Scale draws. */
   scale(actorId: string, componentId?: string): readonly [number, number] | undefined;
   /**
@@ -29,12 +35,17 @@ export interface OverlayLaidOut {
 
 /** Lay `actors` out with `options` once and answer sizes and scales from that result. */
 export function overlayLaidOut(actors: readonly SerializedActor[], options: OverlayLayoutOptions): OverlayLaidOut {
-  const result = resolveOverlayLayout(actors, options);
+  // Unmanaged bounds too: a free element's Size reads its natural size whether or not the document uses layout.
+  const result = resolveOverlayLayout(actors, { ...options, includeUnmanagedBounds: true });
   const laidOutById = new Map<string, SerializedActor>();
   for (const actor of result.actors) if (!laidOutById.has(actor.id)) laidOutById.set(actor.id, actor);
   const ppu = typeof options.pixelsPerUnit === "number" && options.pixelsPerUnit > 0 ? options.pixelsPerUnit : 100;
   return {
     size: (actorId, componentId) => result.sizes.get(overlayLayoutKey(actorId, componentId)),
+    natural: (actorId, componentId) => result.naturalSizes.get(overlayLayoutKey(actorId, componentId)),
+    inherited: (actorId, componentId) => result.inheritedScales.get(overlayLayoutKey(actorId, componentId)),
+    unwrappedTextSize: (component) =>
+      overlayTextSize({ ...component.properties, wrapWidth: 0, wrapHeight: 0 }, component.classId, options),
     scale: (actorId, componentId) => {
       const actor = laidOutById.get(actorId);
       const transform = componentId ? actor?.components.find((component) => component.id === componentId)?.transform : actor?.transform;

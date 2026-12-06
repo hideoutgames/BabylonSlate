@@ -237,16 +237,18 @@ describe("Inspector prefab component details", () => {
   it("shows a slotted component's laid-out Width from its stand-in, once the preview's fonts are registered", () => {
     sceneEditing.viewportMode = "2d";
     const view = renderInspector({ selectedComponentId: "prefab-fill" });
-    const width = () => screen.getByTestId("property-prefab-fill-size-width") as HTMLInputElement;
-    expect(width().value).toBe("");
+    expect((screen.getByTestId("property-prefab-fill-size") as HTMLInputElement).value).toBe("");
     sceneEditing.overlayLayoutOptions = { pixelsPerUnit: 100 };
     view.unmount();
     renderInspector({ selectedComponentId: "prefab-fill" });
-    // The 4 wide frame less the 0.5 Left margin; Height stays the component's own, editable.
-    expect(width().value).toBe("3.5");
+    const width = () => screen.getByTestId("property-prefab-fill-size-w") as HTMLInputElement;
+    // The 4 wide frame less the 0.5 Left margin, in pixels; Height stays the component's own, editable.
+    expect(width().value).toBe("350 px");
     expect(width().disabled).toBe(true);
     expect(screen.getByText("Fill sets the width")).toBeTruthy();
-    expect((screen.getByTestId("property-prefab-fill-size-height") as HTMLInputElement).disabled).toBe(false);
+    const height = screen.getByTestId("property-prefab-fill-size-h") as HTMLInputElement;
+    expect(height.disabled).toBe(false);
+    expect(height.value).toBe("100 px");
   });
 
   it("keeps class member details when Prefab Root is selected", () => {

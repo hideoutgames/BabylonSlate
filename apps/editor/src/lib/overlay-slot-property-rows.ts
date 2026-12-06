@@ -31,6 +31,10 @@ import {
 } from "@haptic/core";
 import { humanizePropertyLabel, type AlignmentOption, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { OverlayLaidOut } from "./overlay-laid-out";
+import {
+  overlayComponentSizeCandidate, overlaySizeCandidate, overlaySizeDrivable, overlaySizeItem, overlaySizeRow, overlaySizeText, pendingOverlaySizeRow,
+  withOverlaySizeEdit, type OverlaySizeEdit, type OverlaySizeItem, type SizeLink,
+} from "./overlay-size-rows";
 
 type ActorLookup = (id: string) => SerializedActor | undefined;
 type UpdateActors = (update: (actor: SerializedActor) => SerializedActor) => void;
@@ -267,61 +271,67 @@ export const laidOutAxisRow = (id: string, label: string, reason: string, laid?:
   ? { kind: "number", id, label, value: laid.value, mixed: laid.mixed, precision, disabled: true, status: reason, onChange: () => {} }
   : { kind: "text", id, label, value: "", readOnly: true, disabled: true, status: reason, onChange: () => {} };
 
+/** The Scale row's link state, which the Size row replacing it shares (one stored lock per element). */
+function scaleLinkOf(scale: PropertyRow | undefined): SizeLink | undefined {
+  if (scale?.kind !== "vector3" || !scale.onLinkedChange) return undefined;
+  return { linked: scale.linked, onLinkedChange: scale.onLinkedChange, ...(scale.itemLinked ? { itemLinked: scale.itemLinked } : {}) };
+}
+
+/** Per axis, the reason layout sets it for any of a selection (`Layout sets the width` when theirs differ). */
+function selectionAxisStatus(each: ReadonlyArray<{ width?: string; height?: string }>): { width?: string; height?: string } {
+  const axisStatus = (axis: "width" | "height") => {
+    const reasons = each.map((entry) => entry[axis]);
+    if (!reasons.some(Boolean)) return undefined;
+    return reasons.every((reason) => reason === reasons[0]) ? reasons[0] : `Layout sets the ${axis}`;
+  };
+  return { width: axisStatus("width"), height: axisStatus("height") };
+}
+
+/** One status for both axes: theirs joined when they differ. */
+const sizeReason = (status: { width?: string; height?: string }) =>
+  status.width && status.height && status.width !== status.height ? `${status.width}; ${status.height}` : status.width ?? status.height;
+
 /**
- * A transform row split into Width and Height number rows (its X and Y); an axis layout sets is a disabled field with
- * `status` saying why, showing its laid-out size (`laidOutAxisRow`).
+ * The Size row of `actors` (`overlaySizeRow`, id `actor-size`), or an empty one until layout inputs are ready; null
+ * when an editable axis cannot drive an actor's scale (it keeps Scale).
  */
-function sizeRowsFrom(scale: PropertyRow | undefined, idPrefix: string, status: { width?: string; height?: string },
-  sizes: ReadonlyArray<readonly [number, number] | undefined> = []): PropertyRow[] {
-  if (!scale || scale.kind !== "vector3") return [];
-  const axisRow = (axis: 0 | 1, label: string, reason: string | undefined): PropertyRow => reason
-    ? laidOutAxisRow(`${idPrefix}-size-${axis ? "height" : "width"}`, label, reason, laidOutValue(sizes, axis)) : ({
-    kind: "number", id: `${idPrefix}-size-${axis ? "height" : "width"}`, label,
-    value: Math.abs(scale.value[axis]), defaultValue: scale.defaultValue ? Math.abs(scale.defaultValue[axis]) : 1, min: 0, precision: 2,
-    mixed: scale.mixedAxes?.[axis] ?? false, disabled: scale.disabled,
-    onChange: (value) => {
-      const next = [...scale.value] as typeof scale.value;
-      next[axis] = value;
-      scale.onChange(next);
-    },
+function actorSizeRow(actors: readonly SerializedActor[], laidOut: OverlayLaidOut | null | undefined, status: { width?: string; height?: string },
+  link: SizeLink | undefined, update: UpdateActors | undefined): PropertyRow | null {
+  if (!laidOut) return pendingOverlaySizeRow("actor-size", sizeReason(status));
+  const items = actors.map((actor) => overlaySizeItem(laidOut, actor.transform.scale, { actorId: actor.id }, overlaySizeText(actor)));
+  if (items.some((item) => !item)) return pendingOverlaySizeRow("actor-size", sizeReason(status));
+  if (!(status.width && status.height) && !items.every((item) => overlaySizeDrivable(item!))) return null;
+  const index = new Map(actors.map((actor, position) => [actor.id, position]));
+  return overlaySizeRow("actor-size", items as OverlaySizeItem[], laidOut.pixelsPerUnit, {
+    status, link,
+    write: (edits) => update?.((actor) => withOverlaySizeEdit(actor, edits[index.get(actor.id) ?? -1])),
   });
-  return [axisRow(0, "Width", status.width), axisRow(1, "Height", status.height)];
 }
 
 /**
- * A disabled Scale row showing the laid-out X and Y scale of every item (its stored Z kept), saying why; the stored scale
- * itself, disabled, until the layout inputs are ready.
+ * The actor transform rows split for Scene Layer layout, with Size (pixels, `overlaySizeRow`) in place of Scale for 2D
+ * content. A slotted selection has no layout transform: no Position, Rotation or Scale; a scale-sized visual's own Size
+ * goes to its own group (`size`, writing its scale, disabled on an axis its slot fills or Size To Content sets, there
+ * showing the laid-out size from `laidOut`), and Z-Order stays (`zOrder`). A free selection whose actors all draw 2D
+ * content layout measures (`overlaySizeCandidate`) shows Size instead of Scale (disabled, showing the laid-out size,
+ * while Size To Content sizes it); others (3D geometry, an empty actor, a selection mixing free and slotted actors, an
+ * actor whose scale cannot size it) keep Scale. `update` writes the selection's Size edits as one change.
  */
-function laidOutScaleRow(row: PropertyRow, reason: string, scales: ReadonlyArray<readonly [number, number] | undefined>): PropertyRow {
-  if (row.kind !== "vector3") return { ...row, disabled: true, status: reason };
-  const x = laidOutValue(scales, 0), y = laidOutValue(scales, 1);
-  if (!x || !y) return { ...row, disabled: true, status: reason };
-  const value = [...row.value] as typeof row.value;
-  value[0] = Math.sign(scales[0]![0]) * x.value || x.value;
-  value[1] = Math.sign(scales[0]![1]) * y.value || y.value;
-  const mixedAxes = [...(row.mixedAxes ?? value.map(() => false))];
-  mixedAxes[0] = x.mixed; mixedAxes[1] = y.mixed;
-  return { ...row, value, mixed: mixedAxes.some(Boolean), mixedAxes, disabled: true, status: reason };
-}
-
-/**
- * The actor transform rows split for Scene Layer layout. A slotted selection has no layout transform: no Position,
- * Rotation or Scale; a scale-sized visual's own Size shows as Width and Height (`size`, writing its scale, disabled on
- * an axis its slot fills or Size To Content sets, there showing the laid-out size from `laidOut`), and Z-Order stays
- * (`zOrder`). A free selection keeps its rows, with Scale disabled and showing the laid-out scale while Size To Content
- * sizes it; a mixed one keeps them all.
- */
-export function overlayTransformGroups(rows: readonly PropertyRow[], actors: readonly SerializedActor[], lookup: ActorLookup, laidOut?: OverlayLaidOut | null):
-  { transform: PropertyRow[]; size: PropertyRow[]; zOrder: PropertyRow[] } {
-  if (actors.length > 0 && actors.every(sizesToContent) && !actors.some((actor) => overlaySlotParent(actor, lookup))) {
-    const scales = actors.map((actor) => laidOut?.scale(actor.id));
-    return { transform: rows.map((row) => row.id === "actor-scale" ? laidOutScaleRow(row, STC_STATUS, scales) : row), size: [], zOrder: [] };
-  }
-  if (!allOverlaySlotted(actors, lookup)) return { transform: [...rows], size: [], zOrder: [] };
-  const layoutIds = new Set(["actor-position", "actor-rotation", "actor-scale", "actor-z-order"]);
+export function overlayTransformGroups(rows: readonly PropertyRow[], actors: readonly SerializedActor[], lookup: ActorLookup, laidOut?: OverlayLaidOut | null,
+  update?: UpdateActors): { transform: PropertyRow[]; size: PropertyRow[]; zOrder: PropertyRow[] } {
   const scale = rows.find((row) => row.id === "actor-scale");
+  const link = scaleLinkOf(scale);
+  const withSize = (size: PropertyRow | null) => size ? rows.map((row) => row === scale ? size : row) : [...rows];
+  const slotted = actors.some((actor) => overlaySlotParent(actor, lookup));
+  if (actors.length > 0 && actors.every(sizesToContent) && !slotted) {
+    return { transform: withSize(scale ? actorSizeRow(actors, laidOut, { width: STC_STATUS, height: STC_STATUS }, undefined, undefined) : null), size: [], zOrder: [] };
+  }
+  if (!allOverlaySlotted(actors, lookup)) {
+    const sized = scale && !slotted && actors.length > 0 && actors.every(overlaySizeCandidate);
+    return { transform: withSize(sized ? actorSizeRow(actors, laidOut, {}, link, update) : null), size: [], zOrder: [] };
+  }
+  const layoutIds = new Set(["actor-position", "actor-rotation", "actor-scale", "actor-z-order"]);
   const visuals = actors.every((actor) => actor.components.some((component) => isOverlayScaleSizedClass(component.classId)) && overlaySlotParentUsesPadding(actor));
-  const textures = actors.some((actor) => actor.components.some((component) => component.classId === "2DTextureComponent"));
   let size: PropertyRow[] = [];
   if (visuals && scale) {
     const fills = actors.map((actor) => {
@@ -329,18 +339,9 @@ export function overlayTransformGroups(rows: readonly PropertyRow[], actors: rea
       return slotFills(resolveOverlaySlot(actor.layoutSlot, schema), schema);
     });
     // An axis layout sets for any selected element is shown, not edited: an edit would write a scale that does not draw.
-    const each = actors.map((actor, index) => fillStatus(fills[index]!.width, fills[index]!.height, sizesToContent(actor)));
-    const axisStatus = (axis: "width" | "height") => {
-      const reasons = each.map((entry) => entry[axis]);
-      if (!reasons.some(Boolean)) return undefined;
-      return reasons.every((reason) => reason === reasons[0]) ? reasons[0] : `Layout sets the ${axis}`;
-    };
-    const status = { width: axisStatus("width"), height: axisStatus("height") };
-    // A Texture's own size is its pixels times its scale: it keeps its Scale row, showing the laid-out scale while layout sets both axes.
-    const laid = [status.width, status.height].filter(Boolean).join("; ");
-    size = !textures ? sizeRowsFrom(scale, "actor", status, actors.map((actor) => laidOut?.size(actor.id)))
-      : status.width && status.height ? [laidOutScaleRow(scale, status.width === status.height ? status.width : laid, actors.map((actor) => laidOut?.scale(actor.id)))]
-      : [{ ...scale, ...(laid ? { status: `${laid}; Scale sets the other axis` } : {}) }];
+    const status = selectionAxisStatus(actors.map((actor, index) => fillStatus(fills[index]!.width, fills[index]!.height, sizesToContent(actor))));
+    const row = actorSizeRow(actors, laidOut, status, link, update);
+    size = row ? [row] : [];
   }
   return { transform: rows.filter((row) => !layoutIds.has(row.id)), size, zOrder: rows.filter((row) => row.id === "actor-z-order") };
 }
@@ -402,25 +403,36 @@ export function componentSizeLimitPropertyRows(actorId: string, component: Seria
   return sizeLimitRows(`${actorId}-${component.id}`, [limits], (key, value) => update("layoutSize", normalizeOverlayLayoutSize({ ...limits, [key]: value })));
 }
 
-/** What layout made of one component: its drawn size and laid-out scale (`OverlayLaidOut`); omitted until ready. */
-export type ComponentLaidOut = { size?: readonly [number, number]; scale?: readonly [number, number] };
-
 /**
- * A slotted component's transform rows: no Position, Rotation or Scale (its slot places and sizes it); a scale-sized
- * visual's scale shows as Width and Height, disabled on an axis its slot fills or Size To Content sets and there showing
- * its laid-out size (`laid`); Z-Order stays. A free component sized to its content keeps its rows with Scale disabled,
- * showing its laid-out scale.
+ * A SceneLayerActor Class component's transform rows (its Prefab stand-in in `laidOut`, keyed by component id), with
+ * Size (pixels, `overlaySizeRow`) in place of Scale for 2D content layout measures. A slotted component has no Position,
+ * Rotation or Scale (its slot places and sizes it): a scale-sized visual shows Size, disabled on an axis its slot fills
+ * or Size To Content sets and there showing its laid-out size; Z-Order stays. A free component shows Size (disabled,
+ * showing its laid-out size, while Size To Content sizes it); one whose scale cannot size it keeps Scale. Until
+ * `laidOut` is ready Size is empty. `write` applies a Size edit (its scale, or a 2D Text's wrap).
  */
-export function slottedComponentTransformRows(rows: readonly PropertyRow[], component: SerializedComponent, siblings: readonly SerializedComponent[], laid?: ComponentLaidOut): PropertyRow[] {
+export function slottedComponentTransformRows(rows: readonly PropertyRow[], component: SerializedComponent, siblings: readonly SerializedComponent[],
+  laidOut?: OverlayLaidOut | null, write?: (edit: OverlaySizeEdit) => void): PropertyRow[] {
   const parent = parentComponentOf(component, siblings);
   const sized = componentSizesToContent(component);
-  if (!parent) return rows.map((row) => sized && row.id.endsWith("-scale") ? laidOutScaleRow(row, STC_STATUS, [laid?.scale]) : row);
-  const schema = overlaySlotSchemaForComponent(parent), fills = slotFills(resolveOverlaySlot(component.properties.layoutSlot, schema), schema);
   const scale = rows.find((row) => row.id.endsWith("-scale"));
-  const prefix = scale?.id.slice(0, -"-scale".length) ?? component.id;
-  const size = isOverlayScaleSizedClass(component.classId) && component.classId !== "2DTextureComponent"
-    ? sizeRowsFrom(scale, prefix, fillStatus(fills.width, fills.height, sized), [laid?.size]) : [];
-  return [...rows.filter((row) => row.id.endsWith("-z-order")), ...size];
+  const id = `${scale?.id.slice(0, -"-scale".length) ?? component.id}-size`;
+  const sizeRow = (status: { width?: string; height?: string }, text?: SerializedComponent): PropertyRow | null => {
+    if (scale?.kind !== "vector3") return null;
+    const item = laidOut ? overlaySizeItem(laidOut, component.transform?.scale ?? [1, 1, 1], { actorId: component.id }, text) : undefined;
+    if (!laidOut || !item) return pendingOverlaySizeRow(id, sizeReason(status));
+    if (!(status.width && status.height) && !overlaySizeDrivable(item)) return null;
+    return overlaySizeRow(id, [item], laidOut.pixelsPerUnit, { status, link: scaleLinkOf(scale), write: ([edit]) => { if (edit) write?.(edit); } });
+  };
+  if (!parent) {
+    if (!overlayComponentSizeCandidate(component)) return [...rows];
+    // A stand-in holds only its component at its origin, so a text is resized by its wrap, as the box does.
+    const size = sizeRow(sized ? { width: STC_STATUS, height: STC_STATUS } : {}, RESIZED_TEXT.has(component.classId) ? component : undefined);
+    return size ? rows.map((row) => row === scale ? size : row) : [...rows];
+  }
+  const schema = overlaySlotSchemaForComponent(parent), fills = slotFills(resolveOverlaySlot(component.properties.layoutSlot, schema), schema);
+  const size = isOverlayScaleSizedClass(component.classId) ? sizeRow(fillStatus(fills.width, fills.height, sized)) : null;
+  return [...rows.filter((row) => row.id.endsWith("-z-order")), ...(size ? [size] : [])];
 }
 
 /** Components a slot resizes through their own properties (`resizeComponent` in the layout): texts, UI controls, Painters, Joysticks. */

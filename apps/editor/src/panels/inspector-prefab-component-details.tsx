@@ -37,7 +37,8 @@ import { saveGameVariableNames } from "../lib/save-game-property-rows";
 import { MODEL_MATERIALS_PICKER_ENTRY } from "../lib/mesh-material-properties";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import { spatialTransformPropertyRows } from "../lib/transform-property-rows";
-import { componentLayoutAxes, slottedComponentTransformRows, type ComponentLaidOut } from "../lib/overlay-slot-property-rows";
+import { componentLayoutAxes, slottedComponentTransformRows } from "../lib/overlay-slot-property-rows";
+import type { OverlaySizeEdit } from "../lib/overlay-size-rows";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { usePrefabOverlayLaidOut, type OverlayLaidOut } from "../lib/overlay-laid-out";
 import { componentRenderTransformPropertyRows, hasComponentRenderTransform } from "../lib/render-transform-property-rows";
@@ -181,9 +182,12 @@ function prefabComponentLaidOut(laidOut: OverlayLaidOut): OverlayLaidOut {
   return { ...laidOut, size: (_actorId, componentId) => componentId ? laidOut.size(componentId) : undefined };
 }
 
-/** What the Prefab preview's layout made of one component (its stand-in actor). */
-function componentLaidOut(laidOut: OverlayLaidOut | null, componentId: string): ComponentLaidOut | undefined {
-  return laidOut ? { size: laidOut.size(componentId), scale: laidOut.scale(componentId) } : undefined;
+/** A Size edit on a component: its scale through its transform, a 2D Text's wrap through its properties. */
+function applyComponentSizeEdit(edit: OverlaySizeEdit, transform: SerializedTransform,
+  onUpdateTransform: (transform: SerializedTransform) => void, onUpdate: ComponentPropertyUpdate): void {
+  if (edit.scale) onUpdateTransform({ ...transform, scale: edit.scale });
+  const [first, ...rest] = Object.entries(edit.wrap ?? {});
+  if (first) onUpdate(first[0], first[1], rest.length > 0 ? Object.fromEntries(rest) : undefined);
 }
 
 /** Coupled properties an asset pick writes with the asset: a Font without an MSDF pair stores Bitmap in the same edit. */
@@ -278,7 +282,8 @@ export function PrefabComponentDetails({
           component.transform ?? identitySerializedTransform(),
           onUpdateTransform,
           { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: inherited?.transform },
-        ), component, components, componentLaidOut(laidOut, component.id))}
+        ), component, components, laidOut,
+        (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(), onUpdateTransform, onUpdate))}
         data-testid="prefab-component-transform-grid"
       />}
       <div className="overflow-hidden rounded-lg border border-border/60 bg-sidebar">
@@ -406,13 +411,14 @@ export function PrefabComponentsDetails({
     }), { key: (row) => keys.get(row) ?? row.id, batch });
   const transformRows = selected.some((component) => !componentHasTransform(component.classId))
     ? []
-    : merge((component) => slottedComponentTransformRows(spatialTransformPropertyRows(
+    : merge((component, update) => slottedComponentTransformRows(spatialTransformPropertyRows(
         component.id,
         viewportMode,
         component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform),
         { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: shared.inheritedComponents?.get(component.id)?.transform },
-      ), component, shared.components, componentLaidOut(laidOut, component.id)));
+      ), component, shared.components, laidOut, (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(),
+        (transform) => onUpdateTransform(component.id, transform), update)));
   const rows = merge((component, update) => applyPrefabPropertyDefaults(
     componentPropertyRows(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick }),
     shared.inheritedComponents?.get(component.id)));
