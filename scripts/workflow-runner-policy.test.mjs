@@ -19,6 +19,7 @@ test("runner selection rejects premium, self-hosted, grouped, and uncontrolled e
   for (const label of [
     "ubuntu-latest-4-cores",
     "macos-latest-xl",
+    "xcode-27-xlarge",
     "self-hosted",
     ["ubuntu-latest"],
     { group: "custom" },

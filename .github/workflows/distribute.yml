@@ -323,14 +323,15 @@ jobs:
     name: iPadOS archive, sign and direct upload
     needs: [validate]
     if: needs.validate.outputs.dry_run != 'true' && needs.validate.outputs.ipados == 'true' && inputs.operation == 'distribute'
-    runs-on: macos-26
+    # App Store Connect requires the iOS 27 SDK, which only the standard Xcode 27 image carries.
+    runs-on: xcode-27
     timeout-minutes: 75
     environment: testflight
     outputs:
       identity: ${{ steps.metadata.outputs.identity }}
       uploaded: ${{ steps.archive.outputs.uploaded }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       BABYLONSLATE_DISTRIBUTION: 'true'
       VITE_TEST_MODE: 'false'
       VITE_BASE_PATH: /
