@@ -34,7 +34,7 @@ export interface NodePaletteProps {
   rankPinSuggestions?: (suggested: PaletteNode[]) => PaletteNode[];
   /**
    * Learned Add Node history scores by row id for this opening's contexts:
-   * they lead the **Suggested** category (score 1 or more) and break ties
+   * they lead the **Suggested** category (score 0.5 or more: two picks without a pin) and break ties
    * within a search tier. Unset when history is off.
    */
   learnedScores?: ReadonlyMap<string, number>;
@@ -88,7 +88,7 @@ const SUGGESTED_CATEGORY = "Suggested";
 const SUGGESTED_ID_PREFIX = "suggested:";
 const SUGGESTED_LIMIT = 8;
 /** Blended history score a row needs to be suggested as learned. */
-const SUGGESTED_MIN_LEARNED = 1;
+const SUGGESTED_MIN_LEARNED = 0.5;
 /** Weight a row needs to fill the Suggested category as a staple. */
 const SUGGESTED_MIN_WEIGHT = 7;
 

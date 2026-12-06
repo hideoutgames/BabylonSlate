@@ -6805,7 +6805,7 @@ describe("Add Node history", () => {
     }
   });
 
-  it("suggests a node picked four times without a pin, never a per-document row, and learns nothing while off", () => {
+  it("suggests a node picked twice without a pin, never a per-document row, and learns nothing while off", () => {
     const palette: PaletteNode[] = [
       { id: "debug.log", title: "Log", category: "debug", pins: debugLogPins },
       { id: "reroute.usage:decl", title: "Mask", category: "reroute", noHistory: true },
@@ -6830,15 +6830,15 @@ describe("Add Node history", () => {
     rerender(view(true));
     pick("reroute.usage:decl", 4);
     expect(getAddNodeHistory().isEmpty()).toBe(true);
-    // A no-pin pick counts a quarter in the scope: four reach the Suggested threshold of 1.
-    pick("debug.log", 3);
+    // A no-pin pick counts a quarter in the scope: two reach the Suggested threshold of 0.5.
+    pick("debug.log", 1);
     fireEvent.click(getByTestId("graph-add-node"));
     expect(queryByTestId("node-palette-item-suggested:debug.log")).toBeNull();
     fireEvent.click(getByTestId("node-palette-item-debug.log"));
     fireEvent.click(getByTestId("graph-add-node"));
     expect(getByTestId("node-palette-category-Suggested")).toBeTruthy();
     expect(queryByTestId("node-palette-item-suggested:debug.log")).not.toBeNull();
-    expect(getAddNodeHistory().scores({ scope: "script" })).toEqual(new Map([["debug.log", 1]]));
+    expect(getAddNodeHistory().scores({ scope: "script" })).toEqual(new Map([["debug.log", 0.5]]));
   });
 });
 

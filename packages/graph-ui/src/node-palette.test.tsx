@@ -888,11 +888,11 @@ describe("NodePalette Suggested category", () => {
 
   it("lists learned rows first, best first, then fills up to eight with staples, each row once", () => {
     const heavy = Array.from({ length: 8 }, (_, index) => row(`heavy${index}`, "Heavy", 9));
-    const learnedScores = new Map([["ddx", 1.25], ["voronoi", 3], ["heavy3", 2], ["clamp", 0.75]]);
+    const learnedScores = new Map([["ddx", 1.25], ["voronoi", 3], ["heavy3", 2], ["clamp", 0.25]]);
     render(
       <NodePalette open onOpenChange={() => {}} paletteNodes={[...heavy, ...palette]} learnedScores={learnedScores} onAddNode={() => {}} />,
     );
-    // Clamp's 0.75 is under the learned threshold of 1; heavy3 is learned, so the staples skip it.
+    // Clamp's 0.25 is under the learned threshold of 0.5; heavy3 is learned, so the staples skip it.
     expect(suggested()).toEqual(["voronoi", "heavy3", "ddx", "heavy0", "heavy1", "heavy2", "heavy4", "heavy5"]);
   });
 
