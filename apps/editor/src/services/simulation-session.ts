@@ -102,9 +102,14 @@ export class SimulationSession {
     }
   }
 
-  /** Detach through the existing viewport owner; cancellation still waits on release. */
-  async suspendAuthoring(owner: GameSessionOwner<PlaySessionResult>): Promise<void> {
+  /**
+   * Detach through the existing viewport owner; cancellation still waits on release. Without `release` (the editor
+   * world is kept: `keepEditorViewsForPlay`) the viewport stays built and only pauses under the Simulation
+   * (`editorViewsPaused`), so its end needs no rebuild: kept changes reach it through its incremental sync.
+   */
+  async suspendAuthoring(owner: GameSessionOwner<PlaySessionResult>, options: { release: boolean }): Promise<void> {
     this.ticket.signal.throwIfAborted();
+    if (!options.release) return;
     this.detached = true;
     const release = this.viewport.suspend();
     owner.holdRelease(this.ticket, release.then(() => ({ quarantined: false }), () => ({ quarantined: true })));

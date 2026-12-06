@@ -58,7 +58,7 @@ function fakeEditor(
     const result: PlaySessionResult = {
       diagnostics, droppedDiagnostics: 0, textureCountBefore: 5,
       released: Promise.resolve({ textureCountAfter: 5, textureLeak: false, quarantined: false }),
-      runtimeMode: "worker", lastTrace: null,
+      runtimeMode: "worker", viewReleased: Promise.resolve(true), lastTrace: Promise.resolve(null),
     };
     for (const listener of [...listeners]) listener(result);
   };

@@ -51,7 +51,7 @@ it("takes its baseline after admitted writes, protects it, and discards save wri
   const revisions = documents.getRevisions();
   await simulation.storage.write("score", "100");
   expect(saved.get("score")).toBe("10");
-  await simulation.suspendAuthoring(owner);
+  await simulation.suspendAuthoring(owner, { release: true });
   await owner.stop(ticket);
   simulation.dispose(true);
   simulation.dispose(true);
@@ -60,6 +60,31 @@ it("takes its baseline after admitted writes, protects it, and discards save wri
   expect(documents.getAuthoringLock().readOnly).toBe(false);
   expect(admission.blocked).toBe(false);
   await expect(simulation.storage.read("score")).rejects.toThrow(/closed/i);
+});
+
+it("keeps the editor world: its viewport is neither released nor rebuilt when the editor keeps its views", async () => {
+  const documents = new DocumentService();
+  const sceneId = await documents.openDocument({ loadDocument: async () => createDefaultScene() } as unknown as ProjectService,
+    { kind: "scene", path: "assets/Main.scene.hasset", label: "Main" });
+  const owner = new GameSessionOwner<PlaySessionResult>();
+  const ticket = owner.begin("simulate")!;
+  const viewport = { documentId: sceneId, host: {} as HTMLElement, suspend: vi.fn(async () => {}), restore: vi.fn() };
+  const storage: SaveGameStorage = { read: async () => null, write: async () => {}, remove: async () => {}, list: async () => [], withLock: async (_key, operation) => operation() };
+  const simulation = await SimulationSession.prepare({
+    ticket, backingStorage: storage, viewport,
+    source: {
+      lockAuthoringWrites: (reason) => new ProjectWriteAdmission().lock(reason),
+      beginSimulationDocument: id => {
+        const lease = documents.beginSimulationDocument(id);
+        return { baseline: lease.baseline, release: lease.release, applyScene: async () => ({ ok: false, reason: "Discard-only fixture" }) };
+      },
+    },
+  });
+  await simulation.suspendAuthoring(owner, { release: false });
+  await owner.stop(ticket);
+  simulation.dispose(true);
+  expect(viewport.suspend).not.toHaveBeenCalled();
+  expect(viewport.restore).not.toHaveBeenCalled();
 });
 
 /** `announce` stands in for the editor notification awaited after the atomic Scene write. */
