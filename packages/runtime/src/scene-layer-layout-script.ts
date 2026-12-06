@@ -27,12 +27,12 @@ const plain = (value: unknown): Record<string, unknown> => value && typeof value
 function schemaOf(world: World | undefined, target: Actor | ActorComponent): OverlaySlotSchema {
   if (target instanceof ActorComponent) {
     const parent = target.parentId ? target.owner?.components.find((component) => component.guid === target.parentId && !component.destroyed) : undefined;
-    return overlaySlotSchemaForComponent(parent ? { classId: parent.classId, properties: { scrollAxis: parent.getVariable("scrollAxis") } } : { classId: "" });
+    return overlaySlotSchemaForComponent(parent ? { classId: parent.classId, properties: { scrollAxis: parent.getVariable("scrollAxis"), orientation: parent.getVariable("orientation") } } : { classId: "" });
   }
   const parentId = target.getVariable("parentId");
   const parent = typeof parentId === "string" ? world?.findActor(parentId) : undefined;
   return overlaySlotSchema({ components: parent ? parent.components.filter((component) => !component.destroyed).map((component) => ({
-    classId: component.classId, parentId: component.parentId, properties: { scrollAxis: component.getVariable("scrollAxis") },
+    classId: component.classId, parentId: component.parentId, properties: { scrollAxis: component.getVariable("scrollAxis"), orientation: component.getVariable("orientation") },
   })) : [] });
 }
 

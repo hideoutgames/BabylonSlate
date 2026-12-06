@@ -1,4 +1,5 @@
 import { overlayContainerScriptVariables } from "./overlay-container-api";
+import { overlayPanelBoxScriptVariables } from "./overlay-panel-box-api";
 import type { GraphClassMemberPin } from "@haptic/core";
 import { OVERLAY_LAYOUT_CLASSES, ENGINE_TEXT2D_APPEAR_MODE_ENUM_ID, ENGINE_TEXT2D_APPEAR_TRANSITION_ENUM_ID, ENGINE_TEXT2D_APPEAR_START_ENUM_ID, ENGINE_TEXT2D_APPEAR_SOUND_PLAY_ENUM_ID } from "@haptic/core";
 import { UI_CONTROL_2D_SCRIPT_APIS } from "./ui-controls2d-api";
@@ -528,7 +529,7 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   { classId: RICH_TEXT_2D_DECORATOR_CLASS_ID, overridableFunctions: [RICH_TEXT_GET_TAG_FUNCTION, RICH_TEXT_DECORATE_FUNCTION] },
   { classId: CUSTOM_EASING_CURVE_CLASS_ID, overridableFunctions: [CUSTOM_EASING_CURVE_EVALUATE_FUNCTION] },
   SCENE_CAMERA_MANAGER_SCRIPT_API,
-  ...OVERLAY_LAYOUT_CLASSES.map((classId): EngineClassScriptApi => ({ classId, variables: [
+  ...OVERLAY_LAYOUT_CLASSES.map((classId): EngineClassScriptApi => ({ classId, variables: overlayPanelBoxScriptVariables(classId) ?? [
     ...overlayContainerScriptVariables(classId),
     ...["width", "height", "gap", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom", "scrollX", "scrollY"].map(propertyKey => ({ name: propertyKey.replace(/([A-Z])/g, " $1").replace(/^./, c => c.toUpperCase()), typeId: "float", propertyKey })),
     ...["widthMode", "heightMode", "scrollAxis"].map(propertyKey => ({ name: propertyKey.replace(/([A-Z])/g, " $1").replace(/^./, c => c.toUpperCase()), typeId: "string", propertyKey })),
