@@ -1,4 +1,4 @@
-import type { ExtensionJsonValue } from "@haptic/core";
+import { EXTENSION_GRAPH_PAYLOAD_KEY, type ExtensionJsonValue } from "@haptic/core";
 import { normalizeExtensionGraphTypes, type ExtensionGraphTypeContribution } from "./extension-graph-types";
 
 /**
@@ -336,15 +336,23 @@ function normalizeAssetTypes(value: unknown): ExtensionAssetTypeContribution[] |
     const id = text(raw.id, "Asset type id");
     if (!FIELD_ID.test(id)) throw new Error(`Asset type id ${id} must start with a letter and use letters, digits, _ or -.`);
     if (raw.editorOnly !== undefined && typeof raw.editorOnly !== "boolean") throw new Error(`Asset type ${id} editorOnly must be true or false.`);
+    // Graph assets: `graph` is their payload key and the header type suffix, and they always reach games.
+    if (id === EXTENSION_GRAPH_PAYLOAD_KEY) throw new Error(`Asset type id ${EXTENSION_GRAPH_PAYLOAD_KEY} is reserved.`);
+    const graph = optionalText(raw.graph);
+    if (graph && raw.editorOnly === true) throw new Error(`Asset type ${id} declares a graph, which reaches games, so it cannot be Editor Only.`);
+    const sections = graph && raw.sections === undefined ? [] : normalizeSections(raw.sections, `Asset type ${id}`);
+    if (graph && extensionSectionFields(sections).some((field) => field.id === EXTENSION_GRAPH_PAYLOAD_KEY)) {
+      throw new Error(`Asset type ${id} declares a graph, so no field may use the id ${EXTENSION_GRAPH_PAYLOAD_KEY}.`);
+    }
     return {
       id,
       title: text(raw.title, `Asset type ${id} title`),
       ...(optionalText(raw.category) ? { category: optionalText(raw.category) } : {}),
       ...(optionalText(raw.description) ? { description: optionalText(raw.description) } : {}),
       ...(optionalText(raw.iconKey) ? { iconKey: optionalText(raw.iconKey) } : {}),
-      editorOnly: raw.editorOnly !== false,
-      sections: normalizeSections(raw.sections, `Asset type ${id}`),
-      ...(optionalText(raw.graph) ? { graph: optionalText(raw.graph) } : {}),
+      editorOnly: !graph && raw.editorOnly !== false,
+      sections,
+      ...(graph ? { graph } : {}),
     };
   });
   const ids = types.map((type) => type.id);

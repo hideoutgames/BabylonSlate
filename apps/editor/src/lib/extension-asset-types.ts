@@ -54,11 +54,22 @@ export function extensionAssetTypes(order: readonly ExtensionDescriptor[]): Exte
   });
 }
 
-/** Gameplay asset types reach games through the game library, which an Editor Only package does not have. */
+/**
+ * Gameplay asset types and graph types reach games through the game library, which an Editor Only package does not
+ * have; an asset type whose graph type is not declared cannot open or compile.
+ */
 export function extensionAssetTypeDiagnostics(order: readonly ExtensionDescriptor[]): string[] {
-  return order.filter((entry) => !entry.invalid && entry.settings.editorOnly
-    && entry.settings.contributes.assetTypes?.some((declared) => !declared.editorOnly))
-    .map((entry) => `${entry.settings.displayName}: its gameplay asset types reach games only while Editor Only is off.`);
+  return order.filter((entry) => !entry.invalid).flatMap((entry) => {
+    const { displayName, editorOnly, contributes } = entry.settings;
+    const graphTypeIds = new Set(contributes.graphTypes?.map((graphType) => graphType.id));
+    return [
+      ...(editorOnly && contributes.assetTypes?.some((declared) => !declared.editorOnly)
+        ? [`${displayName}: its gameplay asset types reach games only while Editor Only is off.`] : []),
+      ...(editorOnly && contributes.graphTypes?.length ? [`${displayName}: its graph types compile only while Editor Only is off.`] : []),
+      ...(contributes.assetTypes ?? []).filter((declared) => declared.graph !== undefined && !graphTypeIds.has(declared.graph))
+        .map((declared) => `${displayName}: asset type ${declared.title} names graph type ${declared.graph}, which the extension does not declare.`),
+    ];
+  });
 }
 
 export function findExtensionAssetType(types: readonly ExtensionAssetTypeDescriptor[], type: string): ExtensionAssetTypeDescriptor | undefined {

@@ -1,6 +1,9 @@
-import { ENGINE_VERSION, platformSymbols, type BuildPlatform, type ExtensionGameLibrary, type ExtensionLibraryAsset, type ProjectStorage } from "@haptic/core";
 import {
-  applyExtensionImport, createExtensionSettings, discoverEngineExtensions,
+  ENGINE_VERSION, EXTENSION_GRAPH_PAYLOAD_KEY, isExtensionGraphAssetType, platformSymbols,
+  type BuildPlatform, type ExtensionCompiledGraph, type ExtensionGameLibrary, type ExtensionLibraryAsset, type ProjectStorage,
+} from "@haptic/core";
+import {
+  applyExtensionImport, compileExtensionGraph, createExtensionSettings, discoverEngineExtensions, normalizeExtensionGraphDocument,
   discoverProjectExtensions, encodeExtensionSettings, exportExtensionZip,
   EXTENSION_CODE_DIR, EXTENSION_MANIFEST_FILE, EXTENSION_SOURCE_MAX_BYTES, inspectHextension, isExtensionCodePath,
   isExtensionPackagePath, normalizeExtensionSettings, resolveExtensionFieldValues,
@@ -29,6 +32,28 @@ export interface ExtensionFileChanges {
 /** Enabled, valid gameplay (not Editor Only) packages of a resolved order, keeping its dependency order. */
 export function gameplayExtensions(order: readonly ExtensionDescriptor[]): ExtensionDescriptor[] {
   return order.filter((entry) => !entry.invalid && !entry.settings.editorOnly);
+}
+
+/**
+ * A graph asset's payload compiled for its library; throws `<path>: <Node>: <message>` on the first error, so Play,
+ * Preview Build and packaging fail naming the asset and node.
+ */
+function compileLibraryGraph(
+  asset: { path: string; name: string; guid: string },
+  type: ExtensionAssetTypeDescriptor,
+  payload: Record<string, unknown>,
+): ExtensionCompiledGraph {
+  if (!type.graph) throw new Error(`${asset.path}: its asset type ${type.title} names a graph type its extension does not declare.`);
+  const graphType = type.graph;
+  const document = normalizeExtensionGraphDocument(payload[EXTENSION_GRAPH_PAYLOAD_KEY], graphType);
+  const { graph, diagnostics } = compileExtensionGraph(document, graphType, { guid: asset.guid, name: asset.name });
+  const error = diagnostics.find((diagnostic) => diagnostic.severity === "error");
+  if (error || !graph) {
+    const node = error?.nodeId === undefined ? undefined : document.nodes.find((candidate) => candidate.id === error.nodeId);
+    const title = node && (graphType.nodes.find((declared) => declared.id === node.type)?.displayName ?? node.type);
+    throw new Error(`${asset.path}: ${title ? `${title}: ` : ""}${error?.message ?? "the graph did not compile."}`);
+  }
+  return graph;
 }
 
 /** Two enabled gameplay packages claiming one Library Name cannot both reach games. */
@@ -532,7 +557,7 @@ export class EditorExtensionService {
             label: entry.settings.displayName,
             settings: resolvedExtensionSettings(entry, settingValues),
             assets: await this.libraryAssets(entry, listed, openContent),
-            bundle: await linkExtensionModules(files, entry.settings.gameEntryPoint, symbols),
+            bundle: await linkExtensionModules(files, entry.settings.gameEntryPoint, symbols, "game"),
           });
         } catch (cause) {
           throw new Error(`Extension ${entry.settings.displayName}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
@@ -561,7 +586,10 @@ export class EditorExtensionService {
           throw new Error(`${asset.path}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
         }
       }
-      assets.push({ guid: asset.guid, name: asset.name, type: type.id, values: resolveExtensionFieldValues(type.fields, payload) });
+      // Field values only: the graph payload key is never a field, so it never reaches `values`.
+      const values = resolveExtensionFieldValues(type.fields, payload);
+      assets.push({ guid: asset.guid, name: asset.name, type: type.id, values,
+        ...(isExtensionGraphAssetType(type.type) ? { graph: compileLibraryGraph(asset, type, payload) } : {}) });
     }
     return assets;
   }
