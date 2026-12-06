@@ -57,7 +57,7 @@ describe("linkExtensionModules", () => {
       "code/helper.js": "exports.twice = (value) => value * 2;",
     }, "game.ts");
     expect(bundle.modules[0]!.imports).toEqual({ [EXTENSION_HOST_MODULE]: EXTENSION_HOST_MODULE, "./code/helper.js": "code/helper.js" });
-    const exports = evaluateExtensionBundle(bundle, "Weather", {}, { [EXTENSION_HOST_MODULE]: extensionHostModule({ settings: { region: "north" }, assets: [] }) });
+    const exports = evaluateExtensionBundle(bundle, "Weather", {}, { [EXTENSION_HOST_MODULE]: extensionHostModule({ settings: { region: "north" }, assets: [] }, () => ({})) });
     expect((exports.describe as () => string)()).toBe("north:4");
   });
 

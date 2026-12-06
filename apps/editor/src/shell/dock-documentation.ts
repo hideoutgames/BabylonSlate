@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import { assetTypeForDocumentKind, isAssetDocumentKind } from "@haptic/core";
+import { assetTypeForDocumentKind, isAssetDocumentKind, isExtensionPlaceholderAssetType } from "@haptic/core";
 import type { DocumentationOwner } from "@haptic/editor-kit";
 import type { DockviewDocumentKind } from "./default-layout";
 
@@ -10,7 +10,7 @@ export const DockAssetTypeContext = createContext<string | null>(null);
 export function dockAssetType(kind: DockviewDocumentKind): string | null {
   if (!isAssetDocumentKind(kind)) return null;
   const type = assetTypeForDocumentKind(kind);
-  return type === "ExtensionAsset" ? null : type;
+  return isExtensionPlaceholderAssetType(type) ? null : type;
 }
 
 /**

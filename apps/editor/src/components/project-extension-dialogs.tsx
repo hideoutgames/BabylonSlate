@@ -59,7 +59,7 @@ export function ExtensionCommandDialog({ command, service, context, onClose }: {
     <DialogContent className="editor-dialog-large sm:max-w-2xl" bodyClassName="flex min-w-0 flex-col overflow-hidden">
       <DialogHeader><DialogTitle>{command.title}</DialogTitle><DialogDescription>{command.description ?? "Run this editor extension command."}</DialogDescription></DialogHeader>
       <FieldGroup className="-mx-3 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3">
-        <ExtensionFieldList fields={command.fields} values={values} onChange={setValue} idPrefix="extension-command" disabled={busy} />
+        <ExtensionFieldList extensionGuid={command.extensionId} fields={command.fields} values={values} onChange={setValue} idPrefix="extension-command" disabled={busy} />
       </FieldGroup>
       <ActionError message={error} />
       {completed ? <Alert role="status"><AlertTitle>Command Completed</AlertTitle><AlertDescription>{completed.message ?? "The extension command completed successfully."}</AlertDescription></Alert> : null}

@@ -5,11 +5,12 @@ import {
   type ExtensionDescriptor, type ExtensionField, type ExtensionFieldValues, type ExtensionSettingsSection,
 } from "@haptic/assets";
 import { resolveTypeVisual, type TypeVisual } from "@haptic/editor-kit";
+import { extensionGraphTypes, type ExtensionGraphTypeDescriptor } from "./extension-graph-types";
 import { resolvePluginIcon } from "./plugin-icons";
 
 /** An asset type an enabled extension declares, as New Asset, the Content Browser and its editor use it. */
 export interface ExtensionAssetTypeDescriptor {
-  /** Header type: `extension.<extensionGuid>.<id>`. */
+  /** Header type: `extension.<extensionGuid>.<id>`, with `.graph` appended when the type declares a graph. */
   type: string;
   extensionGuid: string;
   extensionName: string;
@@ -24,23 +25,33 @@ export interface ExtensionAssetTypeDescriptor {
   editorOnly: boolean;
   sections: ExtensionSettingsSection[];
   fields: ExtensionField[];
+  /** The graph type its assets are graphs of, when it declares one. */
+  graph?: ExtensionGraphTypeDescriptor;
 }
 
 /** Asset types of the enabled, valid packages of a resolved order, in that order. */
 export function extensionAssetTypes(order: readonly ExtensionDescriptor[]): ExtensionAssetTypeDescriptor[] {
-  return order.flatMap((entry) => entry.invalid ? [] : (entry.settings.contributes.assetTypes ?? []).map((declared) => ({
-    type: extensionAssetType(entry.extensionGuid, declared.id),
-    extensionGuid: entry.extensionGuid,
-    extensionName: entry.settings.displayName,
-    id: declared.id,
-    title: declared.title,
-    category: declared.category ?? entry.settings.displayName,
-    ...(declared.description ? { description: declared.description } : {}),
-    iconKey: declared.iconKey ?? entry.settings.iconKey,
-    editorOnly: declared.editorOnly,
-    sections: declared.sections,
-    fields: extensionSectionFields(declared.sections),
-  })));
+  return order.flatMap((entry) => {
+    if (entry.invalid) return [];
+    const graphTypes = extensionGraphTypes([entry]);
+    return (entry.settings.contributes.assetTypes ?? []).map((declared): ExtensionAssetTypeDescriptor => {
+      const graph = declared.graph === undefined ? undefined : graphTypes.find((graphType) => graphType.id === declared.graph);
+      return {
+        type: extensionAssetType(entry.extensionGuid, declared.id, Boolean(declared.graph)),
+        extensionGuid: entry.extensionGuid,
+        extensionName: entry.settings.displayName,
+        id: declared.id,
+        title: declared.title,
+        category: declared.category ?? entry.settings.displayName,
+        ...(declared.description ? { description: declared.description } : {}),
+        iconKey: declared.iconKey ?? entry.settings.iconKey,
+        editorOnly: declared.editorOnly,
+        sections: declared.sections,
+        fields: extensionSectionFields(declared.sections),
+        ...(graph ? { graph } : {}),
+      };
+    });
+  });
 }
 
 /** Gameplay asset types reach games through the game library, which an Editor Only package does not have. */

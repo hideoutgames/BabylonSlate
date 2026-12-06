@@ -24,6 +24,14 @@ function fieldRow(field: Exclude<ExtensionField, { type: "code" }>, value: Exten
       return { ...base, kind: "boolean", value: value === true, defaultValue: field.default, onChange };
     case "choice":
       return { ...base, kind: "enum", value: String(value), defaultValue: field.default, options: field.options, onChange };
+    case "asset":
+    case "vector2":
+    case "vector3":
+    case "color":
+    case "list":
+    case "custom":
+      // WP A implements.
+      return { ...base, kind: "info", value: JSON.stringify(value) };
   }
 }
 
@@ -32,6 +40,8 @@ function fieldRow(field: Exclude<ExtensionField, { type: "code" }>, value: Exten
  * runs of ordinary fields as one PropertyGrid, code fields as code editors.
  */
 export function ExtensionFieldList({ fields, values, onChange, idPrefix, disabled = false, gridClassName }: {
+  /** The extension declaring the fields, whose registered property editors its `custom` fields use. */
+  extensionGuid: string;
   fields: readonly ExtensionField[];
   values: ExtensionFieldValues;
   onChange(fieldId: string, value: ExtensionFieldValue): void;

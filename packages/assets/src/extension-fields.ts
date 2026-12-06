@@ -1,10 +1,13 @@
+import type { ExtensionJsonValue } from "@haptic/core";
+import { normalizeExtensionGraphTypes, type ExtensionGraphTypeContribution } from "./extension-graph-types";
+
 /**
  * The declarative field schema extensions use for Project Settings categories
  * and command dialogs. The editor renders fields with its own components;
  * values are plain data, so they persist in project.json and reach games.
  */
-export type ExtensionFieldValue = string | number | boolean;
-export type ExtensionFieldValues = Record<string, ExtensionFieldValue>;
+export type ExtensionFieldValue = ExtensionJsonValue;
+export type ExtensionFieldValues = Record<string, ExtensionJsonValue>;
 
 interface ExtensionFieldBase {
   /** Value key, unique within its form. */
@@ -21,7 +24,24 @@ export type ExtensionField =
   | (ExtensionFieldBase & { type: "code"; language: "javascript" | "glsl"; default: string })
   | (ExtensionFieldBase & { type: "number"; default: number; min?: number; max?: number; integer: boolean; unit?: string })
   | (ExtensionFieldBase & { type: "toggle"; default: boolean })
-  | (ExtensionFieldBase & { type: "choice"; default: string; options: { value: string; label: string }[] });
+  | (ExtensionFieldBase & { type: "choice"; default: string; options: { value: string; label: string }[] })
+  /** A guid of an asset whose header type is one of `assetTypes`, or null. */
+  | (ExtensionFieldBase & { type: "asset"; assetTypes: string[]; default: string | null })
+  | (ExtensionFieldBase & { type: "vector2"; default: [number, number]; unit?: string })
+  | (ExtensionFieldBase & { type: "vector3"; default: [number, number, number]; unit?: string })
+  /** RGBA, each 0..1. */
+  | (ExtensionFieldBase & { type: "color"; default: [number, number, number, number] })
+  | (ExtensionFieldBase & { type: "list"; of: ExtensionListItems; default: ExtensionJsonValue[]; minItems?: number; maxItems?: number })
+  /** Rendered by the property editor the extension registers as `editor`. */
+  | (ExtensionFieldBase & { type: "custom"; editor: string; default: ExtensionJsonValue });
+
+/**
+ * What a list field holds: single values of one field (manifest `item`), or
+ * objects of several fields (manifest `fields`) carrying a reserved, stable `id`.
+ */
+export type ExtensionListItems =
+  | { kind: "value"; field: ExtensionField }
+  | { kind: "struct"; fields: ExtensionField[]; labelField?: string };
 
 export type ExtensionFieldType = ExtensionField["type"];
 
@@ -118,6 +138,8 @@ export interface ExtensionAssetTypeContribution {
   /** On (default): assets stay in the editor. Off: they reach the extension's game library. */
   editorOnly: boolean;
   sections: ExtensionSettingsSection[];
+  /** Id of a graph type this extension declares: the asset is a graph of that type. */
+  graph?: string;
 }
 
 export interface ExtensionContributions {
@@ -125,6 +147,7 @@ export interface ExtensionContributions {
   nodes?: ExtensionNodeContribution[];
   menus?: ExtensionMenuContribution[];
   assetTypes?: ExtensionAssetTypeContribution[];
+  graphTypes?: ExtensionGraphTypeContribution[];
 }
 
 const FIELD_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
@@ -200,6 +223,14 @@ export function normalizeExtensionField(value: unknown): ExtensionField {
       if (fallback !== undefined && !options.some((option) => option.value === fallback)) throw wrongDefault();
       return { ...base, type, options, default: (fallback as string | undefined) ?? options[0]!.value };
     }
+    case "asset":
+    case "vector2":
+    case "vector3":
+    case "color":
+    case "list":
+    case "custom":
+      // WP A implements.
+      throw new Error(`Field ${id} has an unknown type: ${String(raw.type)}`);
   }
 }
 
@@ -313,6 +344,7 @@ function normalizeAssetTypes(value: unknown): ExtensionAssetTypeContribution[] |
       ...(optionalText(raw.iconKey) ? { iconKey: optionalText(raw.iconKey) } : {}),
       editorOnly: raw.editorOnly !== false,
       sections: normalizeSections(raw.sections, `Asset type ${id}`),
+      ...(optionalText(raw.graph) ? { graph: optionalText(raw.graph) } : {}),
     };
   });
   const ids = types.map((type) => type.id);
@@ -326,8 +358,14 @@ export function normalizeExtensionContributions(value: unknown): ExtensionContri
   const nodes = normalizeNodes(raw.nodes);
   const menus = normalizeMenus(raw.menus);
   const assetTypes = normalizeAssetTypes(raw.assetTypes);
+  const graphTypes = normalizeExtensionGraphTypes(raw.graphTypes);
+  const graphTypeIds = new Set(graphTypes?.map((graphType) => graphType.id));
+  for (const type of assetTypes ?? []) {
+    if (type.graph !== undefined && !graphTypeIds.has(type.graph)) throw new Error(`Asset type ${type.id} names an unknown graph type: ${type.graph}`);
+  }
   const contributions: ExtensionContributions = {
     ...(nodes?.length ? { nodes } : {}), ...(menus?.length ? { menus } : {}), ...(assetTypes?.length ? { assetTypes } : {}),
+    ...(graphTypes?.length ? { graphTypes } : {}),
   };
   if (raw.settings === undefined) return contributions;
   const settings = record(raw.settings, "Extension settings");
@@ -364,6 +402,14 @@ export function resolveExtensionFieldValue(field: ExtensionField, value: unknown
       return typeof value === "boolean" ? value : field.default;
     case "choice":
       return typeof value === "string" && field.options.some((option) => option.value === value) ? value : field.default;
+    case "asset":
+    case "vector2":
+    case "vector3":
+    case "color":
+    case "list":
+    case "custom":
+      // WP A implements.
+      return field.default;
   }
 }
 

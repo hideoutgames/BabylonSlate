@@ -8,8 +8,12 @@ import {
   uniqueExtensionFolderName, writeProjectExtension,
   type ExtensionCodeFile, type ExtensionDescriptor, type ExtensionSettings,
 } from "@haptic/assets";
-import { EditorExtensionHost, type EditorExtensionServices, type EditorExtensionCommandDescriptor, type ExtensionMenuContext } from "../lib/editor-extension-host";
+import {
+  EditorExtensionHost, type EditorExtensionServices, type EditorExtensionCommandDescriptor, type ExtensionMenuContext,
+  type ExtensionNodeBody, type ExtensionPropertyEditor,
+} from "../lib/editor-extension-host";
 import { extensionAssetTypeDiagnostics, extensionAssetTypes, type ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
+import { extensionGraphTypes, type ExtensionGraphTypeDescriptor } from "../lib/extension-graph-types";
 import { linkExtensionModules } from "../lib/extension-modules";
 import { resolvedExtensionSettings, type ExtensionSettingValues } from "../lib/extension-settings-ui";
 import { compareTrustGateFindings, trustGateFindingKey, untrustedNodesMessage, type TrustGateFinding } from "./trust-gate";
@@ -44,6 +48,10 @@ export interface ExtensionSnapshot {
   commands: EditorExtensionCommandDescriptor[];
   /** Asset types of the enabled packages, in dependency order. */
   assetTypes: ExtensionAssetTypeDescriptor[];
+  /** Graph types of the enabled packages, in dependency order. */
+  graphTypes: ExtensionGraphTypeDescriptor[];
+  /** Changes whenever a registered property editor or node body changes. */
+  uiRevision: number;
   diagnostics: string[];
   /** Whether this project's own Extensions may run on this computer (Workspace Trust). */
   trusted: boolean;
@@ -95,7 +103,9 @@ export class EditorExtensionService {
   private overrides: ExtensionOverrides = {};
   private settingValues: ExtensionSettingValues = {};
   private listeners = new Set<() => void>();
-  private state: ExtensionSnapshot = { entries: [], commands: [], assetTypes: [], diagnostics: [], trusted: false, untrusted: [], untrustedNodes: [], trustRefusals: 0 };
+  private state: ExtensionSnapshot = {
+    entries: [], commands: [], assetTypes: [], graphTypes: [], uiRevision: 0, diagnostics: [], trusted: false, untrusted: [], untrustedNodes: [], trustRefusals: 0,
+  };
   private fingerprint = "";
   /**
    * Workspace Trust for the open project: until it is trusted on this
@@ -182,11 +192,20 @@ export class EditorExtensionService {
       ...this.packageDiagnostics, ...this.cleanupDiagnostics, ...this.host.getDiagnostics().map((value) => value.message),
     ] });
   }
-  /** Keeps the published list (and its identity) while the enabled packages' types are unchanged. */
+  /** Keeps the published lists (and their identity) while the enabled packages' types are unchanged. */
   private publishAssetTypes(order: readonly ExtensionDescriptor[]): void {
     const next = extensionAssetTypes(order);
-    if (JSON.stringify(next) === JSON.stringify(this.state.assetTypes)) return;
-    this.state = { ...this.state, assetTypes: next };
+    if (JSON.stringify(next) !== JSON.stringify(this.state.assetTypes)) this.state = { ...this.state, assetTypes: next };
+    const graphTypes = extensionGraphTypes(order);
+    if (JSON.stringify(graphTypes) !== JSON.stringify(this.state.graphTypes)) this.state = { ...this.state, graphTypes };
+  }
+  /** The property editor an active extension registered as `id`. */
+  propertyEditor(extensionId: string, id: string): ExtensionPropertyEditor | undefined {
+    return this.host.propertyEditor(extensionId, id);
+  }
+  /** The node body an active extension registered as `id`. */
+  nodeBody(extensionId: string, id: string): ExtensionNodeBody | undefined {
+    return this.host.nodeBody(extensionId, id);
   }
   private async resetHost(): Promise<void> {
     this.unsubscribeHost();

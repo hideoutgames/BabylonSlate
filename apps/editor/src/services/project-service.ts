@@ -1,4 +1,4 @@
-import { isProjectOpenElsewhere, isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError } from "@haptic/core";
+import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError } from "@haptic/core";
 import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
@@ -299,10 +299,10 @@ export class ProjectService {
       assetPath(path);
       const kind = documentKindForAssetType(document.type);
       // An extension asset type is authorable while an enabled extension declares it; its payload is that type's values.
-      const extensionType = kind === "extension-asset"
+      const extensionType = isExtensionDocumentKind(kind)
         ? this.extensions.getSnapshot().assetTypes.find((entry) => entry.type === document.type)
         : undefined;
-      const authorable = kind === "extension-asset"
+      const authorable = isExtensionDocumentKind(kind)
         ? extensionType !== undefined
         : kind !== null && kind !== "trace" && assetTypeForDocumentKind(kind) === document.type;
       if (!kind || !authorable) {
@@ -1939,7 +1939,7 @@ export class ProjectService {
       await storage.mkdir(dir, true);
     }
     const existing = await readExistingAssetMeta(this.files, path);
-    const type = kind === "extension-asset"
+    const type = isExtensionDocumentKind(kind)
       ? extensionAssetTypeForSave(existing?.type ?? options?.type)
       : isAssetDocumentKind(kind)
         ? assetTypeForDocumentKind(kind)

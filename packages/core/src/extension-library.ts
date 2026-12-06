@@ -10,11 +10,36 @@ export interface ExtensionModule {
 
 /** The host module game code imports for its own extension's data. */
 export const EXTENSION_HOST_MODULE = "haptic:extension";
+/** The host module editor code imports for React and the editor's UI components. */
+export const EXTENSION_UI_HOST_MODULE = "haptic:editor-ui";
+/** The automatic JSX runtime of `haptic:editor-ui`. */
+export const EXTENSION_UI_JSX_RUNTIME_MODULE = "haptic:editor-ui/jsx-runtime";
+/** Payload key of a graph asset's graph; never a field id. */
+export const EXTENSION_GRAPH_PAYLOAD_KEY = "graph";
+
+/** Any JSON value: what extension settings, asset fields and graph node fields store. */
+export type ExtensionJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | ExtensionJsonValue[]
+  | { [key: string]: ExtensionJsonValue };
 
 /** Every module an entry reaches, linked in the editor; plain data, so it crosses workers and ships in game.json. */
 export interface ExtensionModuleBundle {
   entry: string;
   modules: ExtensionModule[];
+}
+
+/** A graph asset compiled to script in the editor; only this ships, never the graph itself. */
+export interface ExtensionCompiledGraph {
+  /** The graph type's id in the manifest. */
+  graphType: string;
+  /** Function body; `new Function(source)()` returns `{ nodes, run }`. */
+  source: string;
+  /** Entry node type id -> state index. */
+  entries: Readonly<Record<string, number>>;
 }
 
 /** One asset of a gameplay asset type its extension declares, with values resolved when linked. */
@@ -23,16 +48,40 @@ export interface ExtensionLibraryAsset {
   name: string;
   /** The asset type's id in the manifest (`weatherPreset`). */
   type: string;
-  values: Readonly<Record<string, string | number | boolean>>;
+  values: Readonly<Record<string, ExtensionJsonValue>>;
+  /** The compiled graph, for an asset whose type declares a graph type. */
+  graph?: ExtensionCompiledGraph;
 }
 
-/** What game code reads from `haptic:extension`: its own extension's settings and gameplay assets. */
+/** The single argument of a graph node's game function. */
+export interface ExtensionGraphNodeCall {
+  fields: Readonly<Record<string, ExtensionJsonValue>>;
+  inputs: Readonly<Record<string, unknown>>;
+  context: unknown;
+  node: { id: string; type: string };
+  asset: { guid: string; name: string };
+  execOutputs: readonly string[];
+}
+
+/** Options of `graphs.run`. */
+export interface ExtensionGraphRunOptions {
+  /** Entry node type id; the first entry in manifest order when omitted. */
+  entry?: string;
+  /** Passed to every node function as `context`. */
+  context?: unknown;
+}
+
+/** What game code reads from `haptic:extension`: its own extension's settings, gameplay assets and graphs. */
 export interface ExtensionHostModule {
-  readonly settings: Readonly<Record<string, string | number | boolean>>;
+  readonly settings: Readonly<Record<string, ExtensionJsonValue>>;
   readonly assets: {
     /** Every asset, or those of one asset type id. */
     list(type?: string): readonly ExtensionLibraryAsset[];
     get(guid: string): ExtensionLibraryAsset | null;
+  };
+  readonly graphs: {
+    has(asset: string | ExtensionLibraryAsset, entry?: string): boolean;
+    run(asset: string | ExtensionLibraryAsset, options?: ExtensionGraphRunOptions): Promise<unknown>;
   };
 }
 
@@ -44,14 +93,22 @@ export interface ExtensionGameLibrary {
   /** Display name, used in errors and source URLs. */
   label: string;
   /** The extension's Project Settings values, resolved against its fields when linked. */
-  settings: Readonly<Record<string, string | number | boolean>>;
+  settings: Readonly<Record<string, ExtensionJsonValue>>;
   /** The project's assets of the extension's gameplay asset types, in path order. */
   assets: readonly ExtensionLibraryAsset[];
   bundle: ExtensionModuleBundle;
 }
 
-/** The frozen `haptic:extension` module one library's game code imports. */
-export function extensionHostModule(library: Pick<ExtensionGameLibrary, "settings" | "assets">): ExtensionHostModule {
+/**
+ * The frozen `haptic:extension` module one library's game code imports.
+ * `exports` reads the library's own exports lazily (graph nodes call them).
+ */
+export function extensionHostModule(
+  library: Pick<ExtensionGameLibrary, "settings" | "assets">,
+  exports: () => Readonly<Record<string, unknown>>,
+): ExtensionHostModule {
+  // WP C implements graphs with the lazy exports getter.
+  void exports;
   const assets = library.assets.map((asset) => Object.freeze({ ...asset, values: Object.freeze({ ...asset.values }) }));
   const byGuid = new Map(assets.map((asset) => [asset.guid, asset]));
   return Object.freeze({
@@ -59,6 +116,11 @@ export function extensionHostModule(library: Pick<ExtensionGameLibrary, "setting
     assets: Object.freeze({
       list: (type?: string) => Object.freeze(assets.filter((asset) => type === undefined || asset.type === type)),
       get: (guid: string) => byGuid.get(guid) ?? null,
+    }),
+    // WP C implements graphs.
+    graphs: Object.freeze({
+      has: () => false,
+      run: () => Promise.reject(new Error("Extension graphs are not available.")),
     }),
   });
 }
@@ -98,6 +160,9 @@ export function evaluateExtensionBundle(
       const target = module.imports[specifier]!;
       if (target.startsWith("haptic:")) {
         if (!Object.hasOwn(hostModules, target)) {
+          if (target === EXTENSION_UI_HOST_MODULE || target.startsWith(`${EXTENSION_UI_HOST_MODULE}/`)) {
+            throw new Error(`${EXTENSION_UI_HOST_MODULE} is available in editor code only.`);
+          }
           throw new Error(`${target} is available in game code only. Editor code reads its settings with api.settings.`);
         }
         return hostModules[target];
@@ -132,7 +197,7 @@ export function loadExtensionGameLibraries(
       }
       const loaded = Object.freeze(Object.assign(Object.create(null) as Record<string, Readonly<Record<string, unknown>>>, extensions));
       extensions[library.libraryName] = Object.freeze(evaluateExtensionBundle(library.bundle, library.label, { extensions: loaded },
-        { [EXTENSION_HOST_MODULE]: extensionHostModule(library) }));
+        { [EXTENSION_HOST_MODULE]: extensionHostModule(library, () => extensions[library.libraryName] ?? {}) }));
     } catch (cause) {
       const error = new Error(`Extension ${library.label} failed to load: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
       if (!onError) throw error;

@@ -8,6 +8,7 @@ import { DEFAULT_RENDER_EFFECTS, normalizeRenderEffectsSettings, type RenderEffe
 import { normalizeWaterProjectSettings, type WaterProjectSettings } from "./water-settings";
 import { DEFAULT_ANTI_ALIASING_METHOD, isAntiAliasingMethod, type AntiAliasingMethod } from "./render-quality";
 import { normalizeShadowProjectSettings, type ShadowProjectSettings } from "./shadows";
+import type { ExtensionJsonValue } from "./extension-library";
 import type { ProjectAppearance } from "./project-appearance";
 import { normalizeTagContainer, type TagContainer } from "./tags";
 import { normalizeTagRegistry, type TagRegistry } from "./tags";
@@ -265,7 +266,7 @@ export interface ProjectSettings {
    * Values of extensions' Project Settings fields, keyed by extension guid then
    * field id. Reading resolves them against each field's type and default.
    */
-  extensionSettings: Record<string, Record<string, string | number | boolean>>;
+  extensionSettings: Record<string, Record<string, ExtensionJsonValue>>;
   /** Named export presets; each may override plugin enablement (layer 3). */
   exportPresets: ExportPreset[];
   /**

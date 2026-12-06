@@ -2,7 +2,8 @@ import {
   normalizeExtensionFields, resolveExtensionFieldValues,
   type AssetDocument, type ExtensionCodeFile, type ExtensionField, type ExtensionFieldValues,
 } from "@haptic/assets";
-import { evaluateExtensionBundle, platformSymbols } from "@haptic/core";
+import { evaluateExtensionBundle, platformSymbols, type ExtensionJsonValue } from "@haptic/core";
+import type { ComponentType } from "react";
 import type { GlslToMaterialOptions, GlslToMaterialResult } from "@haptic/shader-graph";
 import { editorBuildPlatform } from "@haptic/vfs";
 import { linkExtensionModules } from "./extension-modules";
@@ -60,6 +61,25 @@ export interface EditorExtensionServices {
   log?(extensionId: string, message: string): void;
 }
 
+/** Props of a property editor an extension registers for its `custom` fields. */
+export interface ExtensionPropertyEditorProps {
+  value: ExtensionJsonValue;
+  onChange(value: ExtensionJsonValue): void;
+  field: Extract<ExtensionField, { type: "custom" }>;
+  readOnly: boolean;
+}
+
+/** Props of a graph node body an extension registers; display-only. */
+export interface ExtensionNodeBodyProps {
+  nodeId: string;
+  type: string;
+  fields: Readonly<Record<string, ExtensionJsonValue>>;
+  readOnly: boolean;
+}
+
+export type ExtensionPropertyEditor = ComponentType<ExtensionPropertyEditorProps>;
+export type ExtensionNodeBody = ComponentType<ExtensionNodeBodyProps>;
+
 export interface EditorExtensionApi {
   assets: EditorExtensionServices["assets"];
   code: EditorExtensionServices["code"];
@@ -72,6 +92,11 @@ export interface EditorExtensionApi {
   };
   registerCommand(command: EditorExtensionCommand): () => void;
   log(message: string): void;
+  /** React components the editor renders for this extension; ids are scoped to it. Each returns an unregister function. */
+  ui: {
+    registerPropertyEditor(id: string, component: ExtensionPropertyEditor): () => void;
+    registerNodeBody(id: string, component: ExtensionNodeBody): () => void;
+  };
 }
 
 export interface EditorExtensionDiagnostic {
@@ -142,6 +167,22 @@ export class EditorExtensionHost {
 
   getDiagnostics(): EditorExtensionDiagnostic[] {
     return this.diagnostics.map((diagnostic) => ({ ...diagnostic }));
+  }
+
+  /** The property editor an active extension registered as `id`. */
+  propertyEditor(extensionId: string, id: string): ExtensionPropertyEditor | undefined {
+    // WP A implements.
+    void extensionId;
+    void id;
+    return undefined;
+  }
+
+  /** The node body an active extension registered as `id`. */
+  nodeBody(extensionId: string, id: string): ExtensionNodeBody | undefined {
+    // WP A implements.
+    void extensionId;
+    void id;
+    return undefined;
   }
 
   async activate(entry: EditorExtensionEntry): Promise<boolean> {
@@ -350,6 +391,11 @@ export class EditorExtensionHost {
             if (state.ready) this.notifyChange();
           }
         };
+      },
+      // WP A implements.
+      ui: {
+        registerPropertyEditor: () => () => {},
+        registerNodeBody: () => () => {},
       },
     };
   }

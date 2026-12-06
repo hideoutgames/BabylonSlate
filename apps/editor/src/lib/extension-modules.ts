@@ -109,13 +109,17 @@ function requiredSpecifiers(acorn: Acorn, path: string, code: string): string[] 
  * Links an extension entry with every file it imports, for the platform whose
  * `symbols` its platform directives see: inactive lines are blanked first, so
  * their imports are never followed. TypeScript is transpiled without type
- * checking; only relative imports inside the package resolve.
+ * checking; only relative imports inside the package resolve. `target` is the
+ * realm the bundle runs in: the editor entry or a game library.
  */
 export async function linkExtensionModules(
   files: readonly ExtensionCodeFile[],
   entry: string,
   symbols: ReadonlySet<PlatformSymbol>,
+  target: "editor" | "game" = "editor",
 ): Promise<ExtensionModuleBundle> {
+  // WP A implements the per-target host modules.
+  void target;
   // Loaded only when extension code is linked, never with the editor route.
   const [sucrase, acorn] = await Promise.all([loadSucrase(), import("acorn")]);
   const sources = new Map(files.map((file) => [file.path, file.source]));

@@ -1,4 +1,4 @@
-// One lazily loaded panel family (`panel-registry.tsx`): Data, Save Game, Input, Plugin Settings, Global Parameter Collection, Curve, Timeline, Audio, Trace and Extension Asset windows.
+// One lazily loaded panel family (`panel-registry.tsx`): Data, Save Game, Input, Plugin Settings, Global Parameter Collection, Curve, Timeline, Audio, Trace, Extension Asset and Extension Graph windows.
 export { DataDefinitionDetailsPanel, DataDefinitionFieldsPanel } from "../../panels/data-definition-panel";
 export { DataTreeEntriesPanel, DataTreeHierarchyPanel, DataTreeValidationPanel, DataTreeValuesPanel } from "../../panels/data-asset-panels";
 export { SaveGameDefinitionPanel, SaveGameFieldsPanel } from "../../panels/save-game-panels";
@@ -13,3 +13,4 @@ export { AudioClipsPanel, AudioDetailsPanel, AudioPreviewPanel } from "../../com
 export { AudioChannelDetailsPanel, AudioMixerDetailsPanel, SoundAttenuationDetailsPanel } from "../../components/audio-asset-editor";
 export { TraceLogPanel, TraceSnapshotPanel, TraceTimelinePanel } from "../../components/trace-editor";
 export { ExtensionAssetDetailsPanel } from "../../components/extension-asset-editor";
+export { ExtensionGraphCanvasPanel, ExtensionGraphCompilerResultsPanel, ExtensionGraphDetailsPanel } from "../../panels/extension-graph-panels";

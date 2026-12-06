@@ -368,6 +368,15 @@ export type PropertyRow =
       value: Color4Value;
       defaultValue?: Color4Value;
       onChange: (value: Color4Value) => void;
+    })
+  | (PropertyRowBase & {
+      /** A host-rendered control (an extension's property editor). Never copied or pasted. */
+      kind: "custom";
+      value: unknown;
+      defaultValue?: unknown;
+      /** Reset only; the rendered control writes its own changes. */
+      onChange?: (value: unknown) => void;
+      render: (control: { id: string; name: string; disabled: boolean }) => ReactNode;
     });
 
 export interface PropertyGridProps {
@@ -1092,6 +1101,8 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
         />
       );
     }
+    case "custom":
+      return row.render({ id: `property-${row.id}`, name, disabled: Boolean(row.disabled) });
   }
 }
 
