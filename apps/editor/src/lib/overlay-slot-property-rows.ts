@@ -120,13 +120,14 @@ const STC_STATUS = "Size To Content sets the size";
 
 /**
  * Whether a slot fills its parent on each axis: Fill alignment, and on a stack's main axis also Size Fill (an Auto
- * slot is the element's own size there, whatever its alignment).
+ * slot is the element's own size there, whatever its alignment), along a Wrap Box's lines Fill Empty Space.
  */
 function slotFills(slot: ResolvedOverlaySlot, schema: OverlaySlotSchema): { width: boolean; height: boolean } {
-  const main = schema.kind === "stack" ? schema.axis : null;
+  const main = schema.kind === "stack" || schema.kind === "wrap" ? schema.axis : null;
+  const mainFills = schema.kind === "wrap" ? slot.fillEmptySpace : slot.size === "fill";
   return {
-    width: slot.horizontalAlignment === "fill" && (main !== "horizontal" || slot.size === "fill"),
-    height: slot.verticalAlignment === "fill" && (main !== "vertical" || slot.size === "fill"),
+    width: slot.horizontalAlignment === "fill" && (main !== "horizontal" || mainFills),
+    height: slot.verticalAlignment === "fill" && (main !== "vertical" || mainFills),
   };
 }
 
@@ -138,7 +139,8 @@ function fillStatus(width: boolean, height: boolean, sized: boolean): { width?: 
 
 /**
  * The Slot rows of elements placed by parents of one kind, from that kind's schema (`overlaySlotSchema`): Size and Fill
- * Weight in a stack, then Horizontal and Vertical Alignment and Margin. Each shows the value the layout applies (a field
+ * Weight in a stack, Row and Column in a grid (and Row Span and Column Span in a Grid Panel), Fill Empty Space in a Wrap
+ * Box, then Horizontal and Vertical Alignment and Margin. Each shows the value the layout applies (a field
  * the element does not store shows its parent's default); Reset clears the stored field.
  */
 function slotRows(idPrefix: string, slots: readonly ResolvedOverlaySlot[], schemas: readonly OverlaySlotSchema[],
@@ -159,7 +161,21 @@ function slotRows(idPrefix: string, slots: readonly ResolvedOverlaySlot[], schem
   };
   const margins = slots.map(slotMargin), sides = mixedSides(margins);
   const fill = slots.every((slot) => slot.size === "fill");
+  const grid = schemas.every((entry) => entry.kind === "uniformGrid" || entry.kind === "grid");
+  const spans = schemas.every((entry) => entry.kind === "grid");
+  const wrap = schemas.every((entry) => entry.kind === "wrap");
+  const cell = (key: "row" | "column" | "rowSpan" | "columnSpan", label: string, min: number): PropertyRow => ({
+    kind: "number", id: `${idPrefix}-slot-${key}`, label, value: first[key], mixed: slots.some((slot) => slot[key] !== first[key]),
+    defaultValue: min, min, precision: 0, onChange: (value: number) => writeAll(() => ({ [key]: value })),
+  });
   return [
+    ...(grid ? [cell("row", "Row", 0), cell("column", "Column", 0)] : []),
+    ...(spans ? [cell("rowSpan", "Row Span", 1), cell("columnSpan", "Column Span", 1)] : []),
+    ...(wrap ? [{
+      kind: "boolean", id: `${idPrefix}-slot-fill-empty-space`, label: "Fill Empty Space", value: first.fillEmptySpace,
+      mixed: slots.some((slot) => slot.fillEmptySpace !== first.fillEmptySpace), defaultValue: false,
+      onChange: (value: boolean) => writeAll(() => ({ fillEmptySpace: value || undefined })),
+    } satisfies PropertyRow] : []),
     ...(stack ? [{
       kind: "enum", id: `${idPrefix}-slot-size`, label: "Size", value: first.size, mixed: slots.some((slot) => slot.size !== first.size),
       defaultValue: "auto", options: SIZE_RULE_OPTIONS, onChange: (value: string) => writeAll(() => ({ size: value === "fill" ? "fill" : undefined })),

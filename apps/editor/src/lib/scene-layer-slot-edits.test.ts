@@ -37,6 +37,26 @@ describe("Scene Layer slot blocks through edits", () => {
     expect(back).toMatchObject({ horizontalAlignment: "fill", verticalAlignment: "fill", marginRight: 0.25, size: "fill" });
   });
 
+  it("put actors dropped into a grid in its next free cells, in drop order, and keep a stack child's slot", () => {
+    const scene = layer();
+    scene.actors.push(
+      createActor("grid", "Grid", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DUniformGridComponent", properties: {} }] }),
+      createActor("first", "First", { classId: "SceneLayerActor", parentId: "grid", components: [] }),
+      createActor("loose", "Loose", { classId: "SceneLayerActor", layoutSlot: { marginTop: 0.5, row: 4 }, components: [] }),
+    );
+    const moved = applyOutlinerDropMoves(scene, [
+      { kind: "actor", id: "loose", parentId: "grid", folderId: null },
+      { kind: "actor", id: "button", parentId: "grid", folderId: null },
+    ]);
+    const slot = (id: string) => moved.actors.find((actor) => actor.id === id)!.layoutSlot;
+    // "first" holds 0, 0: the grid grows to a square, so the next cells are 0, 1 then 1, 0.
+    expect(slot("loose")).toEqual({ marginTop: 0.5, column: 1 });
+    expect(slot("button")).toEqual({ ...scene.actors[2]!.layoutSlot, row: 1 });
+    expect(slot("first")).toBeUndefined();
+    const restacked = applyOutlinerDropMoves(moved, [{ kind: "actor", id: "loose", parentId: "column", folderId: null }]);
+    expect(restacked.actors.find((actor) => actor.id === "loose")!.layoutSlot).toEqual({ marginTop: 0.5, column: 1 });
+  });
+
   it("are kept by Duplicate and by Copy and Paste", () => {
     const scene = layer();
     const [duplicate] = duplicateSceneActors(scene, ["button"]);

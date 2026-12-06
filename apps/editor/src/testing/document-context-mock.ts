@@ -64,7 +64,7 @@ const resolved = async () => {};
 const unsubscribe = () => noop;
 
 function inertExtensionService(): DocumentsValue["extensionService"] {
-  const snapshot: ExtensionSnapshot = { entries: [], commands: [], assetTypes: [], diagnostics: [], trusted: false, untrusted: [], untrustedNodes: [], trustRefusals: 0 };
+  const snapshot: ExtensionSnapshot = { entries: [], commands: [], assetTypes: [], graphTypes: [], uiRevision: 0, diagnostics: [], trusted: false, untrusted: [], untrustedNodes: [], trustRefusals: 0 };
   const service: { [K in keyof DocumentsValue["extensionService"]]: DocumentsValue["extensionService"][K] } = {
     subscribe: unsubscribe,
     getSnapshot: () => snapshot,
@@ -91,6 +91,8 @@ function inertExtensionService(): DocumentsValue["extensionService"] {
     getGameplayExtensions: () => [],
     setSettingValues: noop,
     run: async () => undefined,
+    propertyEditor: () => undefined,
+    nodeBody: () => undefined,
   };
   // The class's private fields are not part of the public contract.
   return service as unknown as DocumentsValue["extensionService"];

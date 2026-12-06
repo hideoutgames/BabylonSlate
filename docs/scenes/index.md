@@ -17,7 +17,7 @@ A new Scene starts in 3D and empty, on a black background. The **Basic 3D** star
 - **2D**: drag to pan, pinch or scroll to zoom. Hold, then drag, to box-select actors.
 - The on-screen **Joystick** moves the editor camera too. It is one editor setting for every viewport: turn it on or off in **Viewport Settings** or in **Engine Settings > Viewport**. While **Disable Joystick In 2D Views** is on there (the default), it shows only in 3D.
 - To zoom without pinching, turn on **Viewport Zoom Buttons** in [Engine Settings > Accessibility](../editor/settings.md#accessibility): tap or hold **Zoom In** and **Zoom Out** in the viewport's bottom-right corner. They also appear in other viewports and in asset previews.
-- Press <kbd>F</kbd> to frame the selection, or double-tap an actor's icon or the blank space beside its name in the **Outliner**. Double-tapping the name renames it.
+- Press <kbd>F</kbd> to frame the selection, or double-tap an actor's icon or the blank space beside its name in the **Outliner**. Double-tapping the name, or **Rename** in the row's **⋯** menu, renames it.
 
 See [Touch Gestures](../start/gestures.md) for the full list.
 

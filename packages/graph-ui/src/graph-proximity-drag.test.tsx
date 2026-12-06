@@ -52,7 +52,8 @@ type MeasuredPin = Pick<SerializedPin, "id" | "direction"> & {
 function renderDragGraph(
   graph = graphWithFreePins(),
   props: Partial<GraphEditorProps> = {},
-  interactions: GraphInteractionSettings = { assistantEnabled: true, assistantDistance: 48, shakeEnabled: true },
+  // 24px at the default zoom reaches 48 graph units at the fixtures' 100% zoom.
+  interactions: GraphInteractionSettings = { assistantEnabled: true, assistantDistance: 24, shakeEnabled: true },
 ) {
   let store!: ReturnType<typeof useStoreApi>;
   let currentProps = props;
@@ -308,6 +309,26 @@ describe("GraphEditor proximity dragging", () => {
       expect(graph.emitted.at(-1)?.edges).toEqual([]);
       expect(graph.emitted).toHaveLength(2);
     });
+  });
+
+  it("scales the Connection Distance with zoom: the setting at the default zoom, twice it at 100%, half it far out", () => {
+    // 48px at the default zoom is 96 graph units at every zoom from 25% up.
+    const at = (zoom: number, gap: number) => {
+      const graph = renderDragGraph(undefined, { sessionViewport: { x: 0, y: 0, zoom } }, { assistantEnabled: true, assistantDistance: 48, shakeEnabled: true });
+      graph.start();
+      // The output pin's centre is 100 right of the node; the target's input is at 260.
+      graph.move({ x: 160 - gap, y: 0 });
+      const previews = graph.previews().length;
+      graph.unmount();
+      return previews;
+    };
+    expect(at(1, 80)).toBe(1);
+    expect(at(1, 110)).toBe(0);
+    expect(at(0.25, 90)).toBe(1);
+    expect(at(0.25, 110)).toBe(0);
+    // At 10% the scale stops at half: 24px on screen, 240 graph units.
+    expect(at(0.1, 230)).toBe(1);
+    expect(at(0.1, 250)).toBe(0);
   });
 
   it("keeps discovering nearby pins after the host refreshes a drag that started out of range", () => {
@@ -711,7 +732,7 @@ describe("GraphEditor dropping a node onto an execution wire", () => {
   });
 
   it("inserts at the snapped position with Snapped Nodes", () => {
-    const graph = renderDragGraph(wiredGraph(), {}, { assistantEnabled: true, assistantDistance: 48, shakeEnabled: true, nodeSnapGrid: 10 });
+    const graph = renderDragGraph(wiredGraph(), {}, { assistantEnabled: true, assistantDistance: 24, shakeEnabled: true, nodeSnapGrid: 10 });
     graph.start();
     graph.move({ x: 303, y: 4 });
     expect(graph.previews()).toHaveLength(2);

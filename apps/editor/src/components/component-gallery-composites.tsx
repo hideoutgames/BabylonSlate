@@ -177,6 +177,7 @@ export function GalleryComposites() {
   const [namePromptOpen, setNamePromptOpen] = useState(false);
   const [layers, setLayers] = useState(["Default", "Foreground"]);
   const [entryItems, setEntryItems] = useState(["One", "Two"]);
+  const [rating, setRating] = useState(4);
   const [arrayItems, setArrayItems] = useState(["foreground"]);
   const [parameters, setParameters] = useState<ParameterRow[]>([
     { id: "gallery-amount", name: "amount", type: "float" },
@@ -403,6 +404,25 @@ export function GalleryComposites() {
       value: "Health",
       error: "Another field is already named Health.",
       onChange: () => {},
+    },
+    {
+      // A host-rendered control, as an extension's property editor is: Reset restores the default.
+      kind: "custom",
+      id: "gallery-rating",
+      label: "Rating",
+      value: rating,
+      defaultValue: 3,
+      onChange: (next) => setRating(Number(next)),
+      render: ({ id, disabled }) => (
+        <div id={id} className="flex gap-1">
+          {[1, 2, 3, 4, 5].map((star) => (
+            <Button key={star} size="icon-xs" variant={star <= rating ? "default" : "ghost"} disabled={disabled}
+              aria-label={`${star} Stars`} onClick={() => setRating(star)}>
+              {star}
+            </Button>
+          ))}
+        </div>
+      ),
     },
   ];
 

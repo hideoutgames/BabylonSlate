@@ -144,12 +144,12 @@ describe("Scene Outliner folders", () => {
       folders: [],
       actors: [createActor("lamp-1", "Lamp"), createActor("lamp-2", "Lamp")],
     });
-    const label = screen.getByText("Lamp (lamp-1)");
+    const label = screen.getByText("Lamp (Actor) (lamp-1)");
     for (let click = 0; click < 2; click++) {
       dispatchPointerEvent(label, "pointerdown", { clientX: 0, clientY: 0 });
       dispatchPointerEvent(label, "pointerup", { clientX: 0, clientY: 0 });
     }
-    const input = await screen.findByRole("textbox", { name: "Rename Lamp (lamp-1)" }) as HTMLInputElement;
+    const input = await screen.findByRole("textbox", { name: "Rename Lamp (Actor) (lamp-1)" }) as HTMLInputElement;
     expect(input.value).toBe("Lamp");
     fireEvent.change(input, { target: { value: "Desk Lamp" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -376,7 +376,7 @@ describe("Scene Outliner lock icons", () => {
     harness.scene = lastScene();
     view.rerender(<SceneOutlinerPanel {...({} as IDockviewPanelProps)} />);
     expect(lockIconName("lamp")).toBe("lock");
-    fireEvent.click(screen.getByRole("button", { name: "Unlock Lamp" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unlock Lamp (Actor)" }));
     expect(lastScene().actors[0]!.locked).toBe(false);
     harness.scene = lastScene();
     view.rerender(<SceneOutlinerPanel {...({} as IDockviewPanelProps)} />);

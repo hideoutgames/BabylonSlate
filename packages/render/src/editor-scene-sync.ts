@@ -1,7 +1,7 @@
 import { refreshJoystick2DMaterials } from "./joystick2d-mesh";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { Material } from "@babylonjs/core/Materials/material";
-import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
@@ -11,11 +11,13 @@ import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
 import {
   DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, isSceneLayerAnchorActor, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
-  resolveOverlayLayout, type OverlayLayoutOptions,
+  overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, type OverlayLayoutOptions,
 } from "@haptic/core";
 import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
 import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
+import { overlayPaintKeysByName, sceneOverlayPaintOrder } from "./overlay-paint-order";
+import { replaceOverlayInheritedOpacity } from "./overlay-visual-style";
 import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./user-interface-material";
 import { samePose } from "./scene-transform-edit";
 import type {
@@ -45,8 +47,10 @@ import {
   applyAuthoredActorMaterialInstances,
   applyComponentChildTransforms,
   createActorMesh,
+  EDITOR_ACTOR_MESH_PREFIX,
   editorComponentMeshName,
   editorActorParentId,
+  editorMeshName,
   editorModelLoadTarget,
   modelMeshComponentsOf,
   freezeStaticActorWorldMatrix,
@@ -487,6 +491,8 @@ export class EditorSceneSync {
     }
     this.applyingScene = sceneData;
     try {
+      // A reorder in the Outliner changes no pose.
+      this.syncPaintOrder(sceneData);
       if (moved.length === 0) {
         this.lastScene = sceneData;
         this.lastSceneActors = null;
@@ -564,6 +570,34 @@ export class EditorSceneSync {
       this.applyingScene = null;
     }
     return true;
+  }
+
+  /** A Scene Layer view's paint order: the document's hierarchy order, by mesh name, so a rebuilt visual keeps it. */
+  private syncPaintOrder(sceneData: SerializedScene): void {
+    sceneOverlayPaintOrder(this.scene)?.replace(overlayPaintKeysByName(overlayPaintOrder(sceneData.actors), editorMeshName, editorComponentMeshName));
+    this.syncInheritedOpacity(sceneData);
+  }
+
+  /**
+   * Each 2D visual's inherited Opacity (`overlayInheritedOpacity`), by mesh name: every visual component's, and the
+   * actor root's for an actor its root draws (its first visual's, as `applyActorTransform` styles it). Every visual
+   * holds its value, 1 included, so none reads an ancestor's in its place.
+   */
+  private syncInheritedOpacity(sceneData: SerializedScene): void {
+    const inherited = overlayInheritedOpacity(sceneData.actors.map(serializedOverlayOpacityActor));
+    const values = new Map<string, number>();
+    for (const actor of sceneData.actors) {
+      const components = inherited.get(actor.id);
+      let first = true;
+      for (const component of actor.components) {
+        if (!supportsOverlayVisualStyle(component.classId)) continue;
+        const value = components?.get(component.id) ?? 1;
+        values.set(editorComponentMeshName(actor.id, component.id), value);
+        if (first) values.set(editorMeshName(actor.id), value);
+        first = false;
+      }
+    }
+    replaceOverlayInheritedOpacity(this.scene, values);
   }
 
   async applyAsync(sceneData: SerializedScene, options: SceneWorkOptions & { assets?: MeshAssetContext }): Promise<void> {
@@ -772,6 +806,7 @@ export class EditorSceneSync {
       }
       yield 0.6 + 0.1 * ++index / actorCount;
     }
+    this.syncPaintOrder(sceneData);
     // Render transforms after parenting, so each pivot reads its laid-out world scale before the freeze below.
     for (const actor of sceneData.actors) this.applyRenderTransforms(actor, actorsById);
     // Editor cables simulate per frame from the live actor roots (no collision).
@@ -1544,25 +1579,17 @@ export class EditorSceneSync {
     refreshJoystick2DMaterials(root, { resolveMaterial });
     refreshText2DMaterials(root, { resolveMaterial });
     for (const component of actor.components) {
-      if (component.classId === "2DMaterialComponent") {
+      if (component.classId === "2DMaterialComponent" || component.classId === "2DPanelComponent") {
+        if (component.classId === "2DPanelComponent" && component.properties.source !== "material") continue;
+        // The component's own surface only: never the actor's other components or its child actors.
+        const visual = visualForMeshComponent(root, actor.id, component.id);
+        if (!visual) continue;
         this.bindMaterialOverride(
           actor.id,
-          root,
+          visual,
           authoredMaterialGuid(component.properties.materialGuid),
           { unlit: true, userInterface: true },
         );
-        continue;
-      }
-      if (component.classId === "2DPanelComponent") {
-        const source = component.properties.source;
-        if (source === "material") {
-          this.bindMaterialOverride(
-            actor.id,
-            root,
-            authoredMaterialGuid(component.properties.materialGuid),
-            { unlit: true, userInterface: true },
-          );
-        }
         continue;
       }
       if (component.classId !== "MeshComponent" && component.classId !== "CableComponent" && component.classId !== "MirrorComponent") continue;
@@ -1603,7 +1630,7 @@ export class EditorSceneSync {
     options?: { unlit?: boolean; userInterface?: boolean },
   ): void {
     if (!guid) return;
-    const targets = meshAndDescendantMeshes(visual).filter(
+    const targets = (options?.userInterface ? ownVisualMeshes(visual) : meshAndDescendantMeshes(visual)).filter(
       (target) => !isTilemapChunkMesh(target) && !target.metadata?.text2d && !target.metadata?.text2dGlyph && !target.metadata?.overlayJoystickMeshName && !target.metadata?.joystick2DThumb,
     );
     for (const target of targets) {
@@ -1717,6 +1744,23 @@ function assignActorMeshMaterial(target: AbstractMesh, material: Material | null
  * `root` and the meshes under it whose Material the editor writes: a static model's pooled leaves among them, not a
  * pooled primitive's leaf, which follows its root.
  */
+/**
+ * A 2D surface's own meshes: `visual` and its descendants, but not another actor's root or another component's visual
+ * parented under it (a child actor's 2D Texture, a second component), nor anything beneath those.
+ */
+function ownVisualMeshes(visual: Mesh): AbstractMesh[] {
+  const own: AbstractMesh[] = [visual];
+  const walk = (node: Node) => {
+    for (const child of node.getChildren()) {
+      if (child.name.startsWith(EDITOR_ACTOR_MESH_PREFIX)) continue;
+      if (child instanceof AbstractMesh && !(child instanceof Mesh && child.isBlocked)) own.push(child);
+      walk(child);
+    }
+  };
+  walk(visual);
+  return own;
+}
+
 function meshAndDescendantMeshes(root: Mesh): AbstractMesh[] {
   // Automatic LOD levels are blocked meshes that mirror their master's material.
   const children = root

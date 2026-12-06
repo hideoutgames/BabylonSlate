@@ -8,7 +8,7 @@ A box that keeps its content clear of device cut-outs and rounded corners, with 
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Safe Area**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Safe Area**.
+Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Safe Area**. You can also place a ready-made actor from **Place Actors > Layout > 2D Safe Area**.
 
 Make the HUD elements children of this actor. To cover the whole layer, set Width and Height to the size of its canvas in layer units: 19.2 × 10.8 for a Fullscreen canvas at 1920 × 1080 and 100 Pixels Per Unit ([Canvas size and scaling](../scenes/scene-layers.md#canvas-size-and-scaling)).
 
@@ -23,6 +23,7 @@ Make the HUD elements children of this actor. To cover the whole layer, set Widt
 | Safe Left, Safe Right, Safe Top, Safe Bottom | Whether the device's safe area applies on each edge. Default on. |
 | Inset | Extra space added on each edge (Left, Top, Right, Bottom), in layer units. Default 0. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Clip cuts them off at the box's rectangle. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
+| Opacity | Fades the safe area and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 

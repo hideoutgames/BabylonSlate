@@ -4,7 +4,7 @@ Actors are the objects in a scene. Each actor has a position, rotation and scale
 
 ## Place an actor
 
-1. Tap **Add actor** (**+**) in the **Outliner** toolbar, or press <kbd>Alt</kbd>+<kbd>A</kbd>. **Place Actors** pops up under the button, on **Featured** the first time.
+1. Tap **Add actor** (**+**) in the **Outliner** toolbar, or press <kbd>Alt</kbd>+<kbd>A</kbd>. **Place Actors** pops up under the button, on **Featured** the first time (on **All UI** in a [Scene Layer](scene-layers.md#create-and-edit-a-layer)).
 2. Pick an entry:
    - **Content > Models** lists your project's Model assets.
    - **Content > Project** lists Classes, Prefabs, sounds, particle systems, water, sprites and tilemaps from your project.
@@ -16,7 +16,7 @@ Search matches names, categories, asset types and folders. In **Models** and **P
 
 ## Place from the Assets window
 
-In **Design** mode, the **Assets** window below the **Outliner** lists the Models, Actor Classes and Prefabs in your project and its plugins, as cards with thumbnails or as a list. In a [Scene Layer](scene-layers.md) it lists the built-in 2D elements first, then Classes whose parent is **Scene Layer Actor**, then Models. Sprites and Tilemaps are listed once you turn them on.
+In **Design** mode, the **Assets** window below the **Outliner** lists the Models, Actor Classes and Prefabs in your project and its plugins, as cards with thumbnails or as a list. In a [Scene Layer](scene-layers.md) it lists the built-in 2D elements first, under the same group headings as **Place Actors** (the list names each one's group), then Classes whose parent is **Scene Layer Actor**, then Models. Sprites and Tilemaps are listed once you turn them on.
 
 - Search by name, type, folder or plugin.
 - **Filter > Asset Types** chooses which types are listed: turn off any of them, or turn on **Sprites** and **Tilemaps**. The window keeps your choice until you close the project.
@@ -25,7 +25,7 @@ In **Design** mode, the **Assets** window below the **Outliner** lists the Model
 - **Sort** orders entries by **Name**, **Type** or **Folder**. The two buttons beside it switch between **Cards** and **List**.
 - Select as in the **Outliner**: tap to select, hold <kbd>Mod</kbd> to add or remove an entry, or hold <kbd>Shift</kbd> to select a range. On touch, hold an entry and choose **Select** to add it to the selection.
 - Drag an entry onto the viewport to place it where you let go: in 3D it lands on the surface under the pointer, as in [Place an actor](#place-an-actor). Dragging a selected entry places the whole selection, spread in a grid around that point, each resting on that surface. On touch, drag sideways toward the viewport to start at once; moving up or down scrolls the list, unless you hold the entry briefly first.
-- Double-tap an entry, or tap **Place** under the list, to place at the centre of the viewport.
+- Double-tap an entry, or tap **Place** under the list, to place at the centre of the viewport. In a Scene Layer with one box, grid or other container selected, it goes inside that container instead (the entry's menu reads **Place In** and the container's name); dragging still places where you let go.
 - A Sprite or Tilemap is placed as an actor with a [Sprite](../components/sprite.md) or [Tilemap](../components/tilemap.md) component already set to that asset.
 - Hold or right-click an entry for **Place**, **Open** and **Show in Content Browser**.
 
@@ -50,12 +50,14 @@ Drag the gizmo handles, or type values in the **Inspector**. When several actors
 | Detach | Drag the row onto empty space in the tree. |
 | Group | Tap **New Folder** (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>), then drag rows into it. Folders only organise the list; the game ignores them. |
 | Hide or lock | Use the eye and lock buttons on a row. |
-| Rename | Double-tap the name, or press <kbd>F2</kbd>. |
+| Rename | Double-tap the name, press <kbd>F2</kbd>, or use **Rename** in the row menu. You edit only the name; the type after it stays. |
 | Copy and paste | <kbd>Mod</kbd>+<kbd>C</kbd> and <kbd>Mod</kbd>+<kbd>V</kbd>, also between scenes in the same project. In an empty scene, click the Outliner first. |
 | Duplicate | <kbd>Mod</kbd>+<kbd>D</kbd>, or **Duplicate** in the row menu. Both duplicate every selected actor; from the menu of a row that isn't selected, only that actor. The copies become the selection. |
 | Delete | <kbd>Delete</kbd> or <kbd>Backspace</kbd>. Attached children are deleted too. |
 
 The row menu (**⋯**) also has **Select** / **Deselect**, **Frame Selection** and, for actors made from one of your Classes, **Open Actor**.
+
+An actor you have renamed shows its type after the name, such as **Wall (Mesh)** or **Bob (Hero)**: the Class it was made from, else its Prefab, else its main component. Names the editor gave, such as **Box 2** or **Point Light Copy**, show alone. When two actors share a name, the actor id follows, such as **Wall (Mesh) (wall-2)**. Searching the Outliner matches the name and the type.
 
 Deleting from the row menu with several actors selected offers **Delete This Object** or **Delete Selected**. Deleting a folder offers **Folder Only**, which moves its contents up a level, or **Folder And Contents**. All of these can be undone.
 
@@ -85,6 +87,8 @@ The Scale link shows as on only when every selected actor is linked, and pressin
 1. Select an actor and tap **+** beside **Search components** in the **Inspector**. Type in **Search components** to find a component on a busy actor.
 2. Search, or open a category. **Project** lists your Actor Component Classes and assets that bring their own component, such as Models and Sprites.
 3. The component appears as a card. Tap its header to collapse it, double-tap its name to rename it, or use its remove button to delete it.
+
+Right-click or hold a card's header for **Copy**, **Paste** and **Rename**. **Copy** takes every setting of the component and its Material Instance overrides. **Paste** is offered only on a component of the same kind and replaces its settings in one undo step. The component keeps its name, its place in the tree, its transform, its layout in its parent and the actors and components it points at, such as a Cable's target. With several actors selected, Paste changes the card's component on each of them. A renamed component shows its type after the name, such as **Score (2D Text)**.
 
 Some components work only in world scenes and others only in [Scene Layers](scene-layers.md); the menu shows only those that fit. See [Components](../components/index.md) for every component.
 

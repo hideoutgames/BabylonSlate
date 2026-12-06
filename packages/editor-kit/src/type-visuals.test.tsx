@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import { ENGINE_COMPONENT_CLASS_IDS } from "@haptic/core";
+import { ENGINE_COMPONENT_CLASS_IDS, SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS } from "@haptic/core";
 import { EqualizerIcon } from "@phosphor-icons/react/dist/csr/Equalizer";
 import {
   CloudSunIcon,
@@ -120,6 +120,16 @@ describe("resolveTypeVisual", () => {
       expect(visual.iconKey, classId).toBe(classId);
       expect(visual.icon, classId).not.toBe(FileIcon);
     }
+  });
+
+  it("gives every 2D element and the Scene Layer Actor Switcher a glyph of its own", () => {
+    const icons = [
+      ...SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS.map((classId) => [classId, resolveTypeVisual({ classId }).icon] as const),
+      ["SceneLayerActorSwitcher", resolveActorTypeVisual({ classId: "SceneLayerActorSwitcher" }).icon] as const,
+    ];
+    const owners = new Map<unknown, string[]>();
+    for (const [key, icon] of icons) owners.set(icon, [...(owners.get(icon) ?? []), key]);
+    expect([...owners.values()].filter((keys) => keys.length > 1)).toEqual([]);
   });
 
   it("uses component color for engine components unless family is overridden", () => {

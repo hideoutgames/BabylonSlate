@@ -148,6 +148,15 @@ describe("reparentPrefabComponents", () => {
     ]);
   });
 
+  it("puts components dropped into a Grid Panel in its next free cells", () => {
+    const grid = { ...createMeshComponent("grid", "box"), classId: "2DGridPanelComponent", properties: { columnFill: [1, 1] } };
+    const taken = { ...createMeshComponent("taken", "box"), parentId: "grid", properties: { layoutSlot: { columnSpan: 2 } } };
+    const result = reparentPrefabComponents([grid, taken, a, b], "a", "grid", ["a", "b"]);
+    expect(result.map((component) => [component.parentId, component.properties.layoutSlot])).toEqual([
+      [null, undefined], ["grid", { columnSpan: 2 }], ["grid", { row: 1 }], ["grid", { row: 1, column: 1 }],
+    ]);
+  });
+
   it("unparents when dropped on the prefab root", () => {
     const nested = { ...c, parentId: "a" };
     expect(

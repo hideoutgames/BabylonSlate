@@ -296,13 +296,15 @@ function renderMemberInspector(memberId: string, includeClassPanel = false, docu
 }
 
 /** The Heal function's tab with its Input or Output node selected. */
-function renderFunctionNodeInspector(nodeId: string) {
+function renderFunctionNodeInspector(nodeId: string, documentation: DocumentationHost | null = null) {
   return render(
-    <PrefabEditingProvider initialSelectedId={null}>
-      <GraphEditingProvider initialActiveFunctionId="fn-heal" initialSelectedNodeIds={[nodeId]}>
-        <InspectorPanel {...({} as IDockviewPanelProps)} />
-      </GraphEditingProvider>
-    </PrefabEditingProvider>,
+    <DocumentationContext.Provider value={documentation}>
+      <PrefabEditingProvider initialSelectedId={null}>
+        <GraphEditingProvider initialActiveFunctionId="fn-heal" initialSelectedNodeIds={[nodeId]}>
+          <InspectorPanel {...({} as IDockviewPanelProps)} />
+        </GraphEditingProvider>
+      </PrefabEditingProvider>
+    </DocumentationContext.Provider>,
   );
 }
 
@@ -400,6 +402,20 @@ describe("Inspector class member details", () => {
     expect(screen.getByTestId(`class-fn-${shown}-row-fn-heal-${shown}-0`)).toBeTruthy();
     expect(screen.queryByTestId(`class-fn-${hidden}-add`)).toBeNull();
     expect(screen.queryByTestId(`class-fn-${hidden}-row-fn-heal-${hidden}-0`)).toBeNull();
+  });
+
+  it("opens a function's Inputs at its Settings, and an Input node's at the Input node's Settings", () => {
+    const openPage = vi.fn();
+    const host = documentationHost(docsIndex, openPage);
+    renderMemberInspector("fn-heal", false, host);
+    fireEvent.contextMenu(screen.getByText("Inputs"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(openPage.mock.calls.at(-1)?.[0]).toBe("/scripting/functions#settings");
+    cleanup();
+    renderFunctionNodeInspector("fn-heal-input", host);
+    fireEvent.contextMenu(screen.getByText("Inputs"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(openPage.mock.calls.at(-1)?.[0]).toBe("/scripting/class/input#settings");
   });
 
   it("adds a function input from its Input node onto the function and both endpoint nodes", async () => {

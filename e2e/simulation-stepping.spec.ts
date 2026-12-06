@@ -8,6 +8,7 @@ import {
 import { mainClassComponents, placedInstanceRows } from "./class-instance";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
+import { waitForPlayLoaded } from "./play";
 import { setPreviewScene } from "./preview-parity";
 
 type TestHost = typeof globalThis & {
@@ -60,6 +61,8 @@ test("the stepping control walks a paused Simulation's visits both ways, and For
 
   await page.evaluate(() => (globalThis as TestHost).__hapticSimulationTest.start());
   await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-mode", "simulate", { timeout: 60_000 });
+  // The Simulation begins once its view presents the loaded Scene: a tab over its view until then holds it back.
+  await waitForPlayLoaded(page, 60_000);
   await classTab.click();
   await expect(counterWatch(page)).toHaveText(/^\d+$/, { timeout: 30_000 });
   await page.getByTestId("simulation-pause").click();

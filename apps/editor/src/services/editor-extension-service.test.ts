@@ -8,10 +8,11 @@ import {
   writeProjectExtension,
   type ExtensionSettings,
 } from "@haptic/assets";
-import { loadExtensionGameLibraries } from "@haptic/core";
+import { loadExtensionGameLibraries, type ExtensionGameLibrary } from "@haptic/core";
 import { convertGlslToMaterial } from "@haptic/shader-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { EditorExtensionService, type EditorExtensionWriteOptions } from "./editor-extension-service";
+import { extensionAssetTypeDiagnostics } from "../lib/extension-asset-types";
 import { ProjectWriteAdmission } from "./project-write-admission";
 
 /** Play in the web editor. */
@@ -460,6 +461,81 @@ describe("EditorExtensionService code files and gameplay packages", () => {
 
     expect(service.getSnapshot().assetTypes.map((type) => type.type)).toEqual(["extension.tools.preset"]);
     expect(service.getSnapshot().diagnostics).toContain("tools: its gameplay asset types reach games only while Editor Only is off.");
+  });
+
+  describe("graph assets", () => {
+    const graphType = { id: "dialogue", displayName: "Dialogue", nodes: [
+      { id: "start", displayName: "Start", entry: true },
+      { id: "say", displayName: "Say", call: "say", fields: [{ id: "text", label: "Text", type: "text", required: true }] },
+    ] };
+    const contributes = normalizeExtensionContributions({
+      graphTypes: [graphType],
+      assetTypes: [{ id: "dialogue", title: "Dialogue", graph: "dialogue", sections: [{ id: "main", title: "Main", fields: [{ id: "mood", label: "Mood", type: "text" }] }] }],
+    });
+    const payload = (text: string) => ({ mood: "calm", graph: {
+      nodes: [{ id: "s", type: "start", position: { x: 0, y: 0 } }, { id: "a", type: "say", position: { x: 200, y: 0 }, fields: { text } }],
+      edges: [{ id: "e", sourceNodeId: "s", sourcePinId: "then", targetNodeId: "a", targetPinId: "execIn" }],
+    } });
+    const game = [
+      "import { graphs, assets } from 'haptic:extension';",
+      "const lines = [];",
+      "export function say({ fields }) { lines.push(fields.text); }",
+      "export async function play() { await graphs.run(assets.list('dialogue')[0]); return lines.join(','); }",
+    ].join("\n");
+
+    async function graphFixture() {
+      const listed = [{ path: "assets/Intro.hasset", type: "extension.talk.dialogue.graph", name: "Intro", guid: "intro-guid" }];
+      const { project, service } = await fixture(undefined, listed);
+      await gameplayPackage(project, "talk", game, { contributes });
+      await project.mkdir("assets", true);
+      await project.writeBinary("assets/Intro.hasset", await encodeAssetDocument({
+        type: "extension.talk.dialogue.graph", name: "Intro", guid: "intro-guid", version: 0, payload: payload("Saved"),
+      }));
+      await service.refresh();
+      return service;
+    }
+    const play = async (library: ExtensionGameLibrary) => (loadExtensionGameLibraries([library]).talk!.play as () => Promise<string>)();
+
+    it("ship compiled into their library, with only field values in values", async () => {
+      const service = await graphFixture();
+      const [library] = await service.gameLibraries(WEB_PLAY);
+
+      expect(library!.assets).toEqual([{ guid: "intro-guid", name: "Intro", type: "dialogue", values: { mood: "calm" },
+        graph: { graphType: "dialogue", entries: { start: 0 }, source: expect.any(String) } }]);
+      expect(await play(library!)).toBe("Saved");
+      expect(service.getSnapshot().diagnostics).toEqual([]);
+    });
+
+    it("compile an open tab's unsaved graph in place of the saved file", async () => {
+      const service = await graphFixture();
+      const [library] = await service.gameLibraries(WEB_PLAY, undefined, undefined, (path) => path === "assets/Intro.hasset" ? payload("Unsaved") : undefined);
+
+      expect(await play(library!)).toBe("Unsaved");
+    });
+
+    it("fail Play and export naming the asset and node of the first error", async () => {
+      const service = await graphFixture();
+
+      await expect(service.gameLibraries(WEB_PLAY, undefined, undefined, () => payload(" ")))
+        .rejects.toThrow("Extension talk: assets/Intro.hasset: Say: Text is required. Enter a value.");
+    });
+
+    it("are flagged in an Editor Only package, which has no game library to compile them into", async () => {
+      const { project, service } = await fixture();
+      await writeProjectExtension(project, "tools", enabledSettings("tools", { contributes: normalizeExtensionContributions({ graphTypes: [graphType] }) }), originalModule);
+      await service.refresh();
+
+      expect(service.getSnapshot().diagnostics).toEqual(["tools: its graph types compile only while Editor Only is off."]);
+    });
+
+    it("are flagged when their asset type names a graph type the extension does not declare", () => {
+      // The manifest normaliser refuses this; a descriptor built another way still gets a diagnostic, not a crash.
+      const settings = { ...createExtensionSettings("Talk", "talk"), editorOnly: false,
+        contributes: { assetTypes: [{ id: "dialogue", title: "Dialogue", editorOnly: false, sections: [], graph: "quest" }] } };
+      expect(extensionAssetTypeDiagnostics([{ extensionGuid: "talk", folderName: "talk", folderPath: "extensions/talk",
+        settingsPath: "extensions/talk/extension.json", contentPath: "extensions/talk/assets", source: "project", readOnly: false, settings }]))
+        .toEqual(["Talk: asset type Dialogue names graph type quest, which the extension does not declare."]);
+    });
   });
 
   it("rejects two enabled gameplay packages that claim one Library Name", async () => {

@@ -61,13 +61,13 @@ export function extensionSettingsCategories(
   });
 }
 
-/** Settings search rows for the categories' fields; code fields focus their category. */
+/** Settings search rows for the categories' fields; code, list and custom fields, which have no single control, focus their category. */
 export function extensionSettingsSearchFields(categories: readonly ExtensionSettingsCategory[]): SettingSearchField[] {
   return categories.flatMap((category) => category.settings.sections.flatMap((section) => section.fields.map((field) => ({
     categoryId: category.id,
     sectionId: section.id,
     sectionTitle: section.title,
     label: field.label,
-    ...(field.type === "code" ? {} : { targetId: `property-${extensionFieldRowId(extensionSettingsRowPrefix(category.entry.extensionGuid), field.id)}` }),
+    ...(field.type === "code" || field.type === "list" || field.type === "custom" ? {} : { targetId: `property-${extensionFieldRowId(extensionSettingsRowPrefix(category.entry.extensionGuid), field.id)}` }),
   }))));
 }

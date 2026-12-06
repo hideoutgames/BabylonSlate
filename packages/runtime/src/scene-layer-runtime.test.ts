@@ -616,9 +616,10 @@ describe("SceneLayer runtime compositor", () => {
     expect(runtime.getWorld().getSceneLayers()).toHaveLength(0);
   });
 
-  async function tickLayerRuntime(onTick: string) {
+  async function tickLayerRuntime(onTick: string, maxActors?: number) {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
+      ...(maxActors ? { maxActors } : {}),
       seed: 1,
       preferSoftwarePhysics: true,
       playScene: worldScene("A"),
@@ -678,6 +679,26 @@ describe("SceneLayer runtime compositor", () => {
       expect(actor!.getVariable("orders")).toEqual([10, 5, 0, 99, -4]);
       expect(runtime.getWorld().findActor(inLayer(low, "banner"))!.transform.position.z).toBe(-99);
       expect(actor!.transform.position.z).toBe(4);
+    } finally { runtime.stop(); }
+  });
+
+  it("draws a layer actor at the Z-Order a script sets: its slot's depth moves, its hierarchy paint order stays", async () => {
+    // Paint order breaks Z-Order ties only: the renderer sorts by depth first, so Set Actor Z-Order needs no new rank.
+    const { runtime, commands } = await tickLayerRuntime(`
+      if (!ctx.getVariable("layer")) { ctx.setVariable("layer", ctx.createSceneLayer('hud', 0)); done = false; return; }
+      const layer = ctx.getVariable("layer");
+      const [banner] = ctx.getAllActorsOfClass('SceneLayerActor').filter((entry) => ctx.getOwningSceneLayer(entry) === layer);
+      ctx.setActorZOrder(banner, 7);`, 16);
+    try {
+      const [layer] = runtime.getWorld().getSceneLayers();
+      const spawn = commands.find((command) => command.type === "spawn" && command.actorGuid === inLayer(layer, "banner"));
+      if (spawn?.type !== "spawn") throw new Error("Missing the banner's spawn");
+      const snapshot = new Float32Array(snapshotFloatCount(16));
+      expect(runtime.copySnapshot(snapshot)).toBe(true);
+      const slots = Array.from({ length: readSnapshotHeader(snapshot).actorCount }, (_, index) => readActorSlot(snapshot, index));
+      expect(slots.find((slot) => slot.slotId === spawn.slotId)?.position.z).toBe(-7);
+      expect(commands.filter((command) => command.type === "setOverlayPaintOrder" && command.slotId === spawn.slotId))
+        .toEqual([{ type: "setOverlayPaintOrder", slotId: spawn.slotId, rank: 0, components: [] }]);
     } finally { runtime.stop(); }
   });
 

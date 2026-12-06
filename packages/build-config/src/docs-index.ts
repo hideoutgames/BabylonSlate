@@ -118,7 +118,7 @@ export function parsePage(markdown: string): ParsedPage {
   return { title, summary, headings, tables };
 }
 
-/** A node page's summary and pin descriptions. */
+/** A node page's summary, pin descriptions and section fragments. */
 export function parseNodePage(markdown: string): Omit<DocsNodeEntry, "path"> {
   const page = parsePage(markdown);
   const pins: Record<string, string> = {};
@@ -134,7 +134,7 @@ export function parseNodePage(markdown: string): Omit<DocsNodeEntry, "path"> {
       if (label && description) pins[docsPinKey(direction, label)] = description;
     }
   }
-  return { summary: markdownToPlainText(page.summary), pins };
+  return { summary: markdownToPlainText(page.summary), pins, sections: [...new Set(page.headings.map(githubHeadingSlug))] };
 }
 
 /** Heading and table-row labels of a page, each pointing at its heading's fragment. */

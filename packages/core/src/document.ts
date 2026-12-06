@@ -54,6 +54,7 @@ export const ASSET_DOCUMENT_KINDS = [
   "render-target",
   "render-target-texture",
   "extension-asset",
+  "extension-graph",
   "code",
   "global-event",
 ] as const;
@@ -145,8 +146,8 @@ export function isSceneWorkspaceKind(
 }
 
 /**
- * The header type each asset document kind reads and writes. `extension-asset` is a placeholder: each extension
- * asset keeps its own `extension.<guid>.<typeId>` header type, and this one is never written.
+ * The header type each asset document kind reads and writes. `extension-asset` and `extension-graph` are placeholders:
+ * each extension asset keeps its own `extension.<guid>.<typeId>` (or `….graph`) header type, and these are never written.
  */
 const ASSET_TYPE_BY_DOCUMENT_KIND = {
   scene: "Scene",
@@ -201,29 +202,53 @@ const ASSET_TYPE_BY_DOCUMENT_KIND = {
   "render-target": "RenderTarget",
   "render-target-texture": "RenderTargetTexture",
   "extension-asset": "ExtensionAsset",
+  "extension-graph": "ExtensionGraph",
   code: "Code",
   "global-event": "GlobalEvent",
 } as const satisfies Record<AssetDocumentKind, string>;
 
+/** The placeholder header types of the extension document kinds; never written. */
+export type ExtensionPlaceholderAssetType = "ExtensionAsset" | "ExtensionGraph";
+
 /** Every built-in asset header type. Extension asset types (`extension.<guid>.<typeId>`) are not in the union. */
-export type AssetType = Exclude<(typeof ASSET_TYPE_BY_DOCUMENT_KIND)[AssetDocumentKind], "ExtensionAsset">;
+export type AssetType = Exclude<(typeof ASSET_TYPE_BY_DOCUMENT_KIND)[AssetDocumentKind], ExtensionPlaceholderAssetType>;
+
+/** The never-written placeholder header type of an extension document kind. */
+export function isExtensionPlaceholderAssetType(type: string): type is ExtensionPlaceholderAssetType {
+  return type === "ExtensionAsset" || type === "ExtensionGraph";
+}
 
 export function assetTypeForDocumentKind<Kind extends AssetDocumentKind>(kind: Kind): (typeof ASSET_TYPE_BY_DOCUMENT_KIND)[Kind] {
   return ASSET_TYPE_BY_DOCUMENT_KIND[kind];
 }
 
-/** Header types an extension declares: `extension.<extensionGuid>.<typeId>`. */
+/**
+ * Header types an extension declares: `extension.<extensionGuid>.<typeId>`, and `extension.<extensionGuid>.<typeId>.graph`
+ * for a type that declares a graph type.
+ */
 export const EXTENSION_ASSET_TYPE_PREFIX = "extension.";
+const EXTENSION_GRAPH_ASSET_TYPE_SUFFIX = ".graph";
 
-export function extensionAssetType(extensionGuid: string, typeId: string): string {
-  return `${EXTENSION_ASSET_TYPE_PREFIX}${extensionGuid}.${typeId}`;
+export function extensionAssetType(extensionGuid: string, typeId: string, graph = false): string {
+  return `${EXTENSION_ASSET_TYPE_PREFIX}${extensionGuid}.${typeId}${graph ? EXTENSION_GRAPH_ASSET_TYPE_SUFFIX : ""}`;
 }
 
 export function isExtensionAssetType(type: string): boolean {
   return type.startsWith(EXTENSION_ASSET_TYPE_PREFIX);
 }
 
+/** An extension asset type that declares a graph type (`extension.<guid>.<typeId>.graph`). */
+export function isExtensionGraphAssetType(type: string): boolean {
+  return isExtensionAssetType(type) && type.endsWith(EXTENSION_GRAPH_ASSET_TYPE_SUFFIX);
+}
+
+/** The document kinds of extension asset types: `extension-asset` and `extension-graph`. */
+export function isExtensionDocumentKind(kind: string | null | undefined): kind is "extension-asset" | "extension-graph" {
+  return kind === "extension-asset" || kind === "extension-graph";
+}
+
 export function documentKindForAssetType(type: string): AssetDocumentKind | null {
+  if (isExtensionGraphAssetType(type)) return "extension-graph";
   if (isExtensionAssetType(type)) return "extension-asset";
   switch (type) {
     case "Scene":
@@ -443,6 +468,8 @@ export function documentKindLabel(kind: AssetDocumentKind): string {
       return "Render Target Texture";
     case "extension-asset":
       return "Extension Asset";
+    case "extension-graph":
+      return "Extension Graph";
     case "code":
       return "Code";
     case "global-event":

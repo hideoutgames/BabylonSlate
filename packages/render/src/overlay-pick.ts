@@ -1,7 +1,7 @@
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
-import type { SerializedActor } from "@haptic/core";
+import { overlayPaintOrder, type SerializedActor } from "@haptic/core";
 import { overlayClipAllowsPoint, overlayClipOf } from "./overlay-layout-render";
 import { overlayBoxLocalBounds } from "./overlay-transform-box";
 import { projectToCanvas, type CanvasRect } from "./two-d";
@@ -62,7 +62,8 @@ function rayVisibleOn(scene: Scene, mesh: AbstractMesh, x: number, y: number): b
 /**
  * The actors of a 2D overlay viewport (a Scene Layer or a SceneLayerActor Prefab) whose drawn 2D visual rectangle,
  * the one the transform box frames, holds canvas pick point (`x`, `y`), front first: the draw order, nearer world Z
- * (higher Z-Order) first, then later in the document. Opacity plays no part, so a faint or transparent visual
+ * (higher Z-Order) first, then later in the paint order (`overlayPaintOrder`: a child over its parent, a later sibling
+ * over an earlier one). Opacity plays no part, so a faint or transparent visual
  * picks where the GPU id pass, which writes no id below an alpha of 0.4, sees nothing. Where a clip cuts the element
  * off it is not listed, as Play does not hit it there.
  */
@@ -70,8 +71,10 @@ export function overlayActorsAtCanvas(scene: Scene, source: OverlayPickSource, x
   const actors = source.serializedScene()?.actors ?? [];
   if (!scene.activeCamera) return [];
   scene.updateTransformMatrix();
+  const ranks = overlayPaintOrder(actors);
   const hits: Array<{ id: string; z: number; index: number }> = [];
-  actors.forEach((actor, index) => {
+  actors.forEach((actor) => {
+    const index = ranks.get(actor.id)?.rank ?? 0;
     const origin = overlayPickRoot(actor, source);
     if (!origin) return;
     origin.computeWorldMatrix(true);
@@ -104,11 +107,11 @@ export function overlayTapActor(scene: Scene, source: OverlayPickSource, x: numb
   if (!picked || covering.includes(picked)) return covering[0] ?? picked;
   const front = covering[0];
   if (!front) return picked;
-  const actors = source.serializedScene()?.actors ?? [];
+  const ranks = overlayPaintOrder(source.serializedScene()?.actors ?? []);
   const order = (id: string) => {
     const mesh = source.meshForActor(id);
     mesh?.computeWorldMatrix(true);
-    return { z: mesh?.getAbsolutePosition().z ?? 0, index: actors.findIndex((actor) => actor.id === id) };
+    return { z: mesh?.getAbsolutePosition().z ?? 0, index: ranks.get(id)?.rank ?? -1 };
   };
   const a = order(front), b = order(picked);
   return a.z < b.z || (a.z === b.z && a.index > b.index) ? front : picked;

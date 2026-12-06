@@ -8,7 +8,7 @@ An on-screen touch joystick that feeds two axes into your Input Axis assets.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Joystick**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Joystick**.
+Select an actor in a Scene Layer, then choose **Add Component > Input > 2D Joystick**. You can also place a ready-made actor from **Place Actors > Input > 2D Joystick**.
 
 ## Settings
 

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type RefObject } from "react";
+import { useCallback, useMemo, useState, type ReactNode, type RefObject } from "react";
 import { CatalogMenu, useDocumentation, type DocumentationNodeGraph, type DocumentationTarget } from "@haptic/editor-kit";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { cn } from "@haptic/ui/lib/utils";
@@ -24,6 +24,8 @@ export interface NodePaletteProps {
    * gesture.
    */
   documentationGraph?: DocumentationNodeGraph;
+  /** A row's icon in place of its kind icon (`GraphEditor.nodeIcon`), given `nodeType ?? id` and `defaultData`. */
+  nodeIcon?: (nodeType: string, data: Record<string, unknown>) => ReactNode | undefined;
   onAddNode: (node: PaletteNode) => void;
   /** When set, only nodes with a compatible opposite pin are listed. */
   filterPin?: SerializedPin | null;
@@ -70,8 +72,9 @@ function paletteVisualInput(node: PaletteNode): NodeKindInput {
 }
 
 /** The row's kind icon in a chip of the node's header colour, so the list matches the canvas. */
-function NodeKindChip({ node }: { node: PaletteNode }) {
+function NodeKindChip({ node, nodeIcon }: { node: PaletteNode; nodeIcon?: NodePaletteProps["nodeIcon"] }) {
   const input = paletteVisualInput(node);
+  const hostIcon = nodeIcon?.(node.nodeType ?? node.id, node.defaultData ?? {});
   const headerColor = node.headerColor || undefined;
   return (
     <span
@@ -83,7 +86,11 @@ function NodeKindChip({ node }: { node: PaletteNode }) {
       style={headerColor ? { backgroundColor: headerColor, color: headerContrastColor(headerColor) } : undefined}
       data-header-color={headerColor ? "" : undefined}
     >
-      <NodeKindIcon kind={nodeKind(input)} className="size-3" decorative />
+      {hostIcon != null ? (
+        <span data-node-icon="" className="inline-flex size-3 shrink-0 items-center justify-center [&>svg]:size-full">{hostIcon}</span>
+      ) : (
+        <NodeKindIcon kind={nodeKind(input)} className="size-3" decorative />
+      )}
     </span>
   );
 }
@@ -145,6 +152,7 @@ export function NodePalette({
   onOpenChange,
   paletteNodes: hostPaletteNodes,
   documentationGraph,
+  nodeIcon,
   onAddNode,
   filterPin = null,
   sourcePins,
@@ -267,7 +275,7 @@ export function NodePalette({
       flat={pinFiltered}
       leadingCategories={leadingCategories}
       // A Suggested copy's icon is its row's: the kind reads the category, which the copy replaces.
-      renderLeading={(node) => <NodeKindChip node={suggestedCopies.has(node) ? originalOf.get(node)! : node} />}
+      renderLeading={(node) => <NodeKindChip node={suggestedCopies.has(node) ? originalOf.get(node)! : node} nodeIcon={nodeIcon} />}
       itemDocumentation={itemDocumentation && ((node) => itemDocumentation(originalOf.get(node) ?? node))}
       headerAccessory={
         <label className="node-palette-context flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">

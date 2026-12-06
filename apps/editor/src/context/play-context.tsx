@@ -23,6 +23,7 @@ import {
   DEFAULT_PLAY_FRAME_CAP,
   DEFAULT_PLAY_PREVIEW_PROJECT_SETTINGS,
   engineCommandBus,
+  isExtensionDocumentKind,
   nearestTextureFiltering,
   pixelMatchedCameras,
   type ExtensionGameLibrary,
@@ -920,7 +921,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         // Linked from the files as they are now, so edits made in another editor play too, for this
         // editor's platform; extension assets open in tabs play with their unsaved values.
         const openExtensionAssets = new Map(getOpenDocuments().flatMap((doc) =>
-          doc.ref.kind === "extension-asset" && doc.content && typeof doc.content === "object"
+          isExtensionDocumentKind(doc.ref.kind) && doc.content && typeof doc.content === "object"
             ? [[doc.ref.path, doc.content as Record<string, unknown>] as const] : []));
         const libraries = extensionService.gameLibraries(
           { platform: editorBuildPlatform(), editor: true },

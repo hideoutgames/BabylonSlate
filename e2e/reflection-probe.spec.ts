@@ -11,7 +11,7 @@ import {
 } from "../packages/core/src/index.ts";
 import { openMainScene, openTestProject } from "./open-test-project";
 import { setPreviewScene } from "./preview-parity";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 
 const EYE: [number, number, number] = [0, 1.5, -2.5];
 const BALL: [number, number, number] = [0, 1.2, 1];
@@ -131,8 +131,8 @@ test("a Reflection Probe lights surfaces in its box from the captured room in th
   await expectRoomLit(viewport, skyLit);
 
   await clickPlayAndWaitForOverlay(page);
-  // The loading dialog covers the ball until the first frame presents.
-  await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 60_000 });
+  // The ball shows once the first frame presents.
+  await waitForPlayLoaded(page, 60_000);
   const play = page.getByTestId("play-canvas");
   await expectRoomLit(play, skyLit);
   await play.screenshot({ path: testInfo.outputPath("play-probe.png") });

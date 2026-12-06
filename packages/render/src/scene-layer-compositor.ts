@@ -49,11 +49,13 @@ import { isSceneFrameReady } from "./scene-perf";
 import { PreparationTimedOut, SceneRenderCoordinator } from "./scene-render-coordinator";
 import { SCENE_PREPARATION_CEILING_MS } from "./stall-deadline";
 import { PostProcessRetirement } from "./post-process-retirement";
-import { configureCutoutSorting } from "./sorting";
+import { configureCutoutSorting, RENDERING_GROUP } from "./sorting";
+import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKey } from "./overlay-paint-order";
+import { deleteOverlayInheritedOpacityPrefix, setOverlayInheritedOpacity } from "./overlay-visual-style";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { beginPremultipliedLayerContent, endPremultipliedLayerContent, setTargetedLayerScene } from "./layer-composite";
 import { createDepthTextureTarget } from "./depth-texture-target";
-import { isPostProcessPanelResult, POST_PROCESS_PANEL_ENTRY_ID, ScenePostProcessPanels, type PostProcessPanelView } from "./post-process-panels";
+import { isPostProcessPanelResult, POST_PROCESS_PANEL_ENTRY_ID, postProcessPanelResultName, ScenePostProcessPanels, type PostProcessPanelView } from "./post-process-panels";
 import type { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
 import { normalizeUpdateRate, updateRateInterval, type LayerComponentHost } from "@haptic/core";
 import { captureDrawnCameraView } from "./drawn-camera-view";
@@ -254,6 +256,10 @@ export class SceneLayerCompositor {
   private readonly byId = new Map<string, LayerRecord>();
   private readonly slotLayer = new Map<number, string>();
   private readonly slotActor = new Map<number, string>();
+  /** Per slot, its visual components' inherited Opacity (`setOverlayInheritedOpacity`), applied in its layer's Scene. */
+  private readonly slotInheritedOpacity = new Map<number, Record<string, number>>();
+  /** Every layer Scene's 2D paint keys (`overlay-paint-order.ts`), by Play mesh name; slot names are unique to the session. */
+  private readonly paintOrder = new OverlayPaintOrder();
   private readonly retiredLayers = new PostProcessRetirement();
   /** Every Scene this compositor built and has not yet disposed: layers, the passes' and blit Scenes, and retired generations still releasing. */
   private readonly ownedSceneSet = new Set<Scene>();
@@ -300,6 +306,8 @@ export class SceneLayerCompositor {
     this.remove(command.layerId);
     const scene = this.ownScene(new Scene(this.engine));
     configureCutoutSorting(scene);
+    // 2D components draw in group 0, in Z-Order then hierarchy order; 3D visuals in the world group keep depth.
+    configureOverlayPaintOrder(scene, this.paintOrder, RENDERING_GROUP.background);
     installEngineDefaultMaterial(scene);
     // Layers are unlit (no lights draw in them), so the default checker emits as it does in a 2D viewport: a
     // material-less mesh shows the checker the layer's Unlit viewport tab shows, not black.
@@ -633,11 +641,54 @@ export class SceneLayerCompositor {
     }
     this.slotLayer.set(slotId, sceneLayerId);
     if (actorGuid) this.slotActor.set(slotId, actorGuid);
+    const inherited = this.slotInheritedOpacity.get(slotId);
+    if (inherited) this.applyInheritedOpacity(slotId, inherited);
   }
 
   noteDespawn(slotId: number): void {
+    const scene = this.sceneForSlot(slotId);
+    if (scene && this.slotInheritedOpacity.has(slotId)) {
+      deleteOverlayInheritedOpacityPrefix(scene, `actor-${slotId}|`);
+      setOverlayInheritedOpacity(scene, `actor-${slotId}`, undefined);
+    }
+    this.slotInheritedOpacity.delete(slotId);
     this.slotLayer.delete(slotId);
     this.slotActor.delete(slotId);
+    this.paintOrder.deletePrefix(`actor-${slotId}|`);
+    this.paintOrder.set(`actor-${slotId}`, undefined);
+    this.paintOrder.set(postProcessPanelResultName(slotId), undefined);
+  }
+
+  /**
+   * A slot's place in its layer's 2D paint order (`setOverlayPaintOrder`): keys for its root, its component visuals
+   * and its Post Processing Panel's result, which draws in its actor's place.
+   */
+  setPaintOrder(command: { slotId: number; rank: number; components: readonly string[] }): void {
+    const { slotId, rank, components } = command;
+    const prefix = `actor-${slotId}|`;
+    const keep = new Set(components.map((componentId) => `${prefix}${componentId}`));
+    this.paintOrder.deletePrefix(prefix, keep);
+    this.paintOrder.set(`actor-${slotId}`, overlayPaintKey(rank));
+    this.paintOrder.set(postProcessPanelResultName(slotId), overlayPaintKey(rank));
+    components.forEach((componentId, index) => this.paintOrder.set(`${prefix}${componentId}`, overlayPaintKey(rank, index)));
+  }
+
+  /**
+   * A slot's inherited Opacity (`setOverlayInheritedOpacity`): each visual component's value under its mesh name, and
+   * its actor root's, which draws when the actor has one visual (`playComponentMeshName`'s single-component fast path).
+   * Held until the slot's layer is known.
+   */
+  setInheritedOpacity(command: { slotId: number; components: Readonly<Record<string, number>> }): void {
+    this.slotInheritedOpacity.set(command.slotId, { ...command.components });
+    this.applyInheritedOpacity(command.slotId, command.components);
+  }
+
+  private applyInheritedOpacity(slotId: number, components: Readonly<Record<string, number>>): void {
+    const scene = this.sceneForSlot(slotId);
+    if (!scene) return;
+    const entries = Object.entries(components);
+    for (const [componentId, value] of entries) setOverlayInheritedOpacity(scene, `actor-${slotId}|${componentId}`, value);
+    setOverlayInheritedOpacity(scene, `actor-${slotId}`, entries.length > 0 ? entries[0]![1] : undefined);
   }
 
   sceneForSlot(slotId: number): Scene | null {

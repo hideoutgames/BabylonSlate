@@ -5,6 +5,7 @@ import {
   CatalogCardGrid,
   CatalogDialog,
   CatalogResultRow,
+  CatalogSection,
   TypeVisualIcon,
   resolveTypeVisual,
   useCatalogFilter,
@@ -30,10 +31,20 @@ import {
   featuredPlaceActors,
   visualForPlaceActor,
   placeActorsForHost,
+  uiElementForPlaceItem,
   type PlaceActorItem,
   type PlaceActorsAssetSort as AssetSort,
   type PlaceActorsView,
 } from "../lib/place-actors";
+import {
+  RECENTLY_USED_LABEL,
+  UI_GROUPS,
+  uiGroupElements,
+  uiPaletteSections,
+  uiSearchRank,
+  type UIGroupId,
+} from "../lib/ui-palette";
+import { useRecentlyUsedIds } from "../lib/ui-palette-recents";
 import { CatalogNoMatches } from "./catalog-no-matches";
 import { useThumbnailUrls, type LoadThumbnail } from "../lib/use-thumbnail-urls";
 
@@ -43,6 +54,11 @@ const ENGINE = "Engine";
 const MODELS = "Models";
 const PROJECT = "Project";
 const ALL_FOLDERS = "";
+/** A Scene Layer's default page: every 2D element, by group. */
+const UI_ALL = "ui-all";
+/** A Scene Layer's page of the engine actors that are not 2D elements. */
+const NON_UI = "non-ui";
+const uiCategoryId = (group: UIGroupId) => `ui-${group}`;
 
 const INITIAL_VIEW: PlaceActorsView = {
   search: "",
@@ -60,6 +76,9 @@ const SORT_OPTIONS: ReadonlyArray<{ id: AssetSort; label: string }> = [
   { id: "type", label: "Type" },
   { id: "folder", label: "Folder" },
 ];
+
+const initialView = (overlay: boolean): PlaceActorsView =>
+  overlay ? { ...INITIAL_VIEW, category: UI_ALL } : INITIAL_VIEW;
 
 function assetGuid(item: PlaceActorItem): string | null {
   return item.kind.type === "asset" ? item.kind.guid : null;
@@ -226,12 +245,40 @@ function FilteredEmpty({ onClear }: { onClear: () => void }) {
   );
 }
 
+/** Search text of a place item: its title, category, asset type and folder. */
+const itemSearchText = (item: PlaceActorItem) =>
+  `${item.title} ${item.category} ${assetType(item)} ${assetFolder(item)}`;
+
+/**
+ * A Scene Layer's search: 2D elements by how well they match (title, then group, description and keywords), then
+ * Project and Models, then the other engine actors, each in catalog order.
+ */
+function searchLayerItems(
+  ui: readonly PlaceActorItem[],
+  content: readonly PlaceActorItem[],
+  nonUi: readonly PlaceActorItem[],
+  search: string,
+): PlaceActorItem[] {
+  const needle = search.trim().toLowerCase();
+  const rankedUi = ui
+    .flatMap((item, order) => {
+      const element = uiElementForPlaceItem(item);
+      const rank = uiSearchRank(needle, { title: item.title, ...element }, [item.category]);
+      return rank === null ? [] : [{ item, rank, order }];
+    })
+    .sort((a, b) => a.rank - b.rank || a.order - b.order)
+    .map(({ item }) => item);
+  const matches = (item: PlaceActorItem) => itemSearchText(item).toLowerCase().includes(needle);
+  return [...rankedUi, ...content.filter(matches), ...nonUi.filter(matches)];
+}
+
 export function PlaceActorsDialog({
   open,
   onOpenChange,
   onSelect,
   projectItems,
   overlay = false,
+  title = "Place Actors",
   anchor,
   loadThumbnail,
   thumbnailVersions,
@@ -241,6 +288,8 @@ export function PlaceActorsDialog({
   onSelect: (item: PlaceActorItem) => void;
   projectItems: PlaceActorItem[];
   overlay?: boolean;
+  /** Names where a pick goes, e.g. `Place In Menu Box`. */
+  title?: string;
   /** Viewport point the popup opens from; centered without one. */
   anchor?: { x: number; y: number } | null;
   loadThumbnail?: LoadThumbnail;
@@ -252,12 +301,12 @@ export function PlaceActorsDialog({
   // restored on open; scrolling writes the store only, never re-renders.
   const session = useEditorSessionState();
   const [view, setView] = useState(
-    () => session.loadPlaceActorsView(overlay) ?? INITIAL_VIEW,
+    () => session.loadPlaceActorsView(overlay) ?? initialView(overlay),
   );
   const [wasOpen, setWasOpen] = useState(open);
   if (wasOpen !== open) {
     setWasOpen(open);
-    if (open) setView(session.loadPlaceActorsView(overlay) ?? INITIAL_VIEW);
+    if (open) setView(session.loadPlaceActorsView(overlay) ?? initialView(overlay));
   }
   const change = (patch: Partial<Omit<PlaceActorsView, "scrollTop">>) => {
     const next = { ...view, ...patch };
@@ -268,23 +317,71 @@ export function PlaceActorsDialog({
     });
   };
   const { search, typeFilters, projectFolder, modelFolder, projectSort, modelSort } = view;
+  const recentIds = useRecentlyUsedIds("place");
 
   const items = useMemo(
     () => [...placeActorsForHost({ overlay }), ...projectItems],
     [overlay, projectItems],
   );
-  const featured = useMemo(() => featuredPlaceActors(items, { overlay }), [items, overlay]);
+  const featured = useMemo(() => featuredPlaceActors(items), [items]);
   const models = useMemo(() => items.filter((item) => item.category === MODELS), [items]);
   const project = useMemo(() => items.filter((item) => item.category === PROJECT), [items]);
 
-  const bySearch = useCatalogFilter(
-    items,
-    search,
-    (item) => `${item.title} ${item.category} ${assetType(item)} ${assetFolder(item)}`,
+  // A Scene Layer's palette: its 2D elements by group, its other engine actors, and what Recently Used still finds.
+  const layer = useMemo(() => {
+    if (!overlay) return null;
+    const ui = items.filter((item) => uiElementForPlaceItem(item));
+    const byKey = new Map(ui.map((item) => [uiElementForPlaceItem(item)!.key, item]));
+    const nonUi = items.filter(
+      (item) => !uiElementForPlaceItem(item) && item.category !== MODELS && item.category !== PROJECT,
+    );
+    const groupItems = (id: UIGroupId) =>
+      uiGroupElements(id, "place").flatMap((element) => byKey.get(element.key) ?? []);
+    const sections = uiPaletteSections("place").map(({ group, elements }) => ({
+      group,
+      items: elements.flatMap((element) => byKey.get(element.key) ?? []),
+    }));
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const recent = recentIds.flatMap((id) => byId.get(id) ?? []);
+    return { ui, nonUi, groupItems, sections, recent };
+  }, [items, overlay, recentIds]);
+
+  const bySearch = useCatalogFilter(items, search, itemSearchText);
+  const layerSearch = useMemo(
+    () =>
+      layer && search.trim()
+        ? searchLayerItems(layer.ui, [...project, ...models], layer.nonUi, search)
+        : [],
+    [layer, models, project, search],
   );
+  const searchResults = layer ? layerSearch : bySearch;
   const searching = search.trim().length > 0;
 
   const { categories, groups } = useMemo(() => {
+    if (layer) {
+      const shown = new Set((searching ? layerSearch : items).map((item) => item.id));
+      const count = (list: readonly PlaceActorItem[]) => list.filter((item) => shown.has(item.id)).length;
+      const content = [
+        ...(project.length ? [{ id: PROJECT, label: PROJECT, count: count(project) }] : []),
+        ...(models.length ? [{ id: MODELS, label: MODELS, count: count(models) }] : []),
+      ];
+      const list: CatalogCategory[] = [
+        { id: UI_ALL, label: "All UI", count: count(layer.ui) },
+        ...UI_GROUPS.map((group) => ({
+          id: uiCategoryId(group.id),
+          label: group.label,
+          count: count(layer.groupItems(group.id)),
+        })),
+        ...content,
+        { id: NON_UI, label: "Non-UI", count: count(layer.nonUi) },
+      ];
+      const grouped: CatalogCategoryGroup[] = [
+        { label: "UI", ids: [UI_ALL, ...UI_GROUPS.map((group) => uiCategoryId(group.id))] },
+        ...(content.length ? [{ label: "Content", ids: content.map((entry) => entry.id) }] : []),
+        { label: "Other", ids: [NON_UI] },
+      ];
+      return { categories: list, groups: grouped };
+    }
     const counted = searching ? bySearch : items;
     const counts = new Map<string, number>();
     for (const item of items) counts.set(item.category, 0);
@@ -302,7 +399,7 @@ export function PlaceActorsDialog({
       { label: ENGINE, ids: [ALL, FEATURED, ...engine] },
     ];
     return { categories: list, groups: grouped };
-  }, [bySearch, items, searching]);
+  }, [bySearch, items, layer, layerSearch, models, project, searching]);
   // All: engine entries in sidebar category order, then Project and Models by name.
   const allSections = useMemo(() => {
     const engine = [...new Set(items.map((item) => item.category))].filter(
@@ -320,7 +417,7 @@ export function PlaceActorsDialog({
   // A remembered category can disappear with its last asset.
   const activeCategory = categories.some((category) => category.id === view.category)
     ? view.category
-    : FEATURED;
+    : layer ? UI_ALL : FEATURED;
 
   const visibleModels = useMemo(
     () =>
@@ -362,10 +459,10 @@ export function PlaceActorsDialog({
       onSelect={() => onSelect(item)}
     />
   );
-  const card = (item: PlaceActorItem, subtitle?: string, imageUrl?: string) => (
+  const card = (item: PlaceActorItem, subtitle?: string, imageUrl?: string, testId = `place-actors-item-${item.id}`) => (
     <CatalogCard
       key={item.id}
-      data-testid={`place-actors-item-${item.id}`}
+      data-testid={testId}
       title={item.title}
       subtitle={subtitle}
       visual={visualForPlaceActor(item)}
@@ -375,19 +472,64 @@ export function PlaceActorsDialog({
   );
   const assetLine = (item: PlaceActorItem) =>
     [typeLabel(assetType(item)), assetFolder(item)].filter(Boolean).join(" · ");
+  const uiGroup = layer
+    ? UI_GROUPS.find((group) => uiCategoryId(group.id) === activeCategory)
+    : undefined;
 
   let body;
   if (searching) {
     body =
-      bySearch.length === 0 ? (
+      searchResults.length === 0 ? (
         <CatalogNoMatches search={search} />
       ) : (
         <div role="group" aria-label="Search Results" className="flex flex-col">
-          {bySearch.map((item, index) =>
+          {searchResults.map((item, index) =>
             row(item, index, item.kind.type === "asset" ? assetLine(item) : item.category),
           )}
         </div>
       );
+  } else if (layer && activeCategory === UI_ALL) {
+    body = (
+      <div role="group" aria-label="All UI" className="flex flex-col gap-3">
+        {layer.recent.length > 0 ? (
+          <CatalogSection label={RECENTLY_USED_LABEL} data-testid="place-actors-recent">
+            <CatalogCardGrid label={RECENTLY_USED_LABEL} size="compact">
+              {layer.recent.map((item) =>
+                card(item, undefined, undefined, `place-actors-recent-${item.id}`),
+              )}
+            </CatalogCardGrid>
+          </CatalogSection>
+        ) : null}
+        {layer.sections.map(({ group, items: groupItems }) => (
+          <CatalogSection key={group.id} label={group.label} data-testid={`place-actors-section-${group.id}`}>
+            <CatalogCardGrid label={group.label} size="compact">
+              {groupItems.map((item) => card(item))}
+            </CatalogCardGrid>
+          </CatalogSection>
+        ))}
+      </div>
+    );
+  } else if (layer && uiGroup) {
+    body = (
+      <CatalogCardGrid label={uiGroup.label} size="compact">
+        {layer.groupItems(uiGroup.id).map((item) => card(item))}
+      </CatalogCardGrid>
+    );
+  } else if (layer && activeCategory === NON_UI) {
+    const engineCategories = [...new Set(layer.nonUi.map((item) => item.category))];
+    body = (
+      <div role="group" aria-label="Non-UI" className="flex flex-col gap-2">
+        {engineCategories.map((category) => (
+          <CatalogSection key={category} label={category} data-testid={`place-actors-non-ui-${category}`}>
+            <div className="flex flex-col">
+              {layer.nonUi
+                .filter((item) => item.category === category)
+                .map((item, index) => row(item, index))}
+            </div>
+          </CatalogSection>
+        ))}
+      </div>
+    );
   } else if (activeCategory === ALL) {
     body = (
       <div role="group" aria-label="All" className="flex flex-col gap-2">
@@ -477,14 +619,14 @@ export function PlaceActorsDialog({
       onOpenChange={onOpenChange}
       presentation="popup"
       anchor={anchor}
-      title="Place Actors"
+      title={title}
       categories={categories}
       groups={groups}
       activeCategoryId={activeCategory}
       onCategoryChange={(id) => change({ category: id, search: "" })}
       search={search}
       onSearchChange={(value) => change({ search: value })}
-      searchPlaceholder="Search actors and assets"
+      searchPlaceholder={overlay ? "Search 2D Elements" : "Search actors and assets"}
       searchAccessory={controls}
       initialScrollTop={view.scrollTop}
       onBodyScroll={(scrollTop) =>

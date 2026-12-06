@@ -6,8 +6,12 @@ import glslEditor from "../../../../engine-extensions/glsl-to-material/index.js?
 import discordManifest from "../../../../engine-extensions/discord-rich-presence/extension.json?raw";
 import discordEditor from "../../../../engine-extensions/discord-rich-presence/index.ts?raw";
 import discordGame from "../../../../engine-extensions/discord-rich-presence/game.ts?raw";
+import dialogueManifest from "../../../../engine-extensions/dialogue/extension.json?raw";
+import dialogueEditor from "../../../../engine-extensions/dialogue/index.ts?raw";
+import dialogueEditors from "../../../../engine-extensions/dialogue/code/editors.tsx?raw";
+import dialogueGame from "../../../../engine-extensions/dialogue/game.ts?raw";
 
-/** A bundled extension: its folder under `engine-extensions/`, manifest and code files by path. */
+/** A bundled extension: its folder under `engine-extensions/`, manifest and every code file by path (`code/` files too). */
 interface BundledExtension {
   folder: string;
   manifest: string;
@@ -17,6 +21,11 @@ interface BundledExtension {
 const BUNDLED: readonly BundledExtension[] = [
   { folder: "glsl-to-material", manifest: glslManifest, files: { "index.js": glslEditor } },
   { folder: "discord-rich-presence", manifest: discordManifest, files: { "index.ts": discordEditor, "game.ts": discordGame } },
+  {
+    folder: "dialogue",
+    manifest: dialogueManifest,
+    files: { "index.ts": dialogueEditor, "code/editors.tsx": dialogueEditors, "game.ts": dialogueGame },
+  },
 ];
 
 let bundled: Promise<ProjectStorage> | null = null;

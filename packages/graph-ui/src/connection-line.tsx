@@ -37,6 +37,8 @@ export type GraphConnectionLineViewProps = {
   /** Resolved wildcard types, so the hint matches what a release connects. */
   pinDisplayType?: (nodeId: string, pinId: string) => PinTypeRef | undefined;
   root?: ParentNode;
+  /** The canvas zoom; the hint's distances scale with it as the release's do. */
+  zoom: number;
   connectEndMode?: ConnectEndMode;
   pinCompatibility?: PinCompatibilityRule;
   connectionLineKind?: "default" | "animTransition";
@@ -78,6 +80,7 @@ function connectEndHintAction(
   fromNodeId: string,
   pins: ReturnType<typeof screenPinsForSafeRefs>,
   mode: ConnectEndMode,
+  zoom: number,
 ) {
   const safePins: Array<{ x: number; y: number }> = [];
   const snapPins: Array<{ x: number; y: number }> = [];
@@ -92,6 +95,7 @@ function connectEndHintAction(
     pointer,
     safePins,
     snapPins,
+    zoom,
   }, mode);
 }
 
@@ -110,6 +114,7 @@ export function GraphConnectionLineView({
   nodes,
   pinDisplayType = declaredType,
   root = document,
+  zoom,
   connectEndMode = "default",
   pinCompatibility,
   connectionLineKind = "default",
@@ -170,7 +175,7 @@ export function GraphConnectionLineView({
     ? false
     : connectEndMode === "add-node" ||
       (!isClientPointOverGraphNode(pointer, root) &&
-        connectEndHintAction(pointer, fromNode.id, screenPinsForSafeRefs(root, safeRefs), connectEndMode) === "add-node");
+        connectEndHintAction(pointer, fromNode.id, screenPinsForSafeRefs(root, safeRefs), connectEndMode, zoom) === "add-node");
   const badge = hintOffset(fromX, fromY, toX, toY);
   const hintLabel =
     connectEndMode === "zone-add-node" ? "Release to Add Node" : "Tap to Cancel";
@@ -267,6 +272,7 @@ export function GraphConnectionLineView({
 export function GraphConnectionLine(props: ConnectionLineComponentProps) {
   const nodes = useStore((state) => state.nodes);
   const flow = useStore((state) => state.domNode);
+  const zoom = useStore((state) => state.transform[2]);
   const { acceptsPinDrop, connectEndMode, connectionLineKind, connectionRefusal, pinCompatibility, pinConversionLabel, pinDisplayType } = useGraphEditorContext();
   const fromNodeId = props.fromNode.id;
   const fromPinId = props.fromHandle.id;
@@ -314,6 +320,7 @@ export function GraphConnectionLine(props: ConnectionLineComponentProps) {
       nodes={nodes}
       pinDisplayType={pinDisplayType}
       root={flow ?? document}
+      zoom={zoom}
       connectEndMode={connectEndMode}
       pinCompatibility={pinCompatibility}
       connectionLineKind={connectionLineKind}

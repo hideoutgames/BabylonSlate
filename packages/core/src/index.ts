@@ -139,7 +139,10 @@ export * from "./cable-simulation";
 export * from "./spline-component";
 export * from "./render-target";
 export * from "./overlay-layout";
+export * from "./overlay-opacity";
+export * from "./overlay-paint-order";
 export * from "./overlay-slot";
+export * from "./overlay-panel-boxes";
 export * from "./render-transform";
 export * from "./dynamic-runtime-mesh";
 export * from "./joystick2d";
@@ -148,6 +151,7 @@ export * from "./overlay-containers";
 export * from "./scene-layer-actor-switcher";
 export * from "./scene-layer-nested-preview";
 export * from "./overlay-visual-style";
+export * from "./background-blur";
 
 export * from "./save-game-rpc";
 export * from "./save-game";

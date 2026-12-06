@@ -34,14 +34,14 @@ import {
   LinearSurfaceImageProcessingBlock, registerAuthoredVariants, shareCompiledProgram,
   type AuthoredMaterialVariant, type AuthoredSurfaceVariant, type CompiledMaterial,
 } from "./material-compiler";
-import { overlayVisualStyle } from "./overlay-visual-style";
+import { drawsInOverlayPaintOrder } from "./overlay-paint-order";
 import { SceneFogBlock } from "./scene-fog-block";
 import { registerCacheableShadowMaterial } from "./shadow-material-policy";
 import { SharedOutlineIdentityBlock, SharedOutlineOutputBlock } from "./shared-outline-output-block";
 import { createSurfacePlumbing } from "./surface-material-plumbing";
 import {
   UnlitFinishBlock, UnlitOutputBlock, UnlitSurfaceBlock, UnlitUvBlock, hasUnlitBinding,
-  markPerMeshBindingMaterial, setMaterialUnlitBinding, setUnlitBinding, unlitBinding, type UnlitBinding,
+  markPerMeshBindingMaterial, setMaterialUnlitBinding, setUnlitBinding, unlitBinding, unlitNeedsBlending, type UnlitBinding,
 } from "./unlit-material-blocks";
 import { Light2DBlock, UnlitLinearColorBlock } from "./unlit-lighting-blocks";
 import { registerAlphaToCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
@@ -112,23 +112,6 @@ const instanceOf = new WeakMap<Material, UnlitInstance>();
 /** Fixed block names: every instance's generated code is byte-identical, so `shareCompiledProgram` shares its program. */
 const NAME = "unlit";
 
-/** Whether the mesh's vertex colours carry alpha (Standard's `VERTEXALPHA`). */
-function vertexAlpha(mesh: AbstractMesh): boolean {
-  return mesh.hasVertexAlpha && mesh.useVertexColors && mesh.isVerticesDataPresent(VertexBuffer.ColorKind);
-}
-
-/**
- * Standard's alpha rules, per mesh: an unlit instance draws opaque, alpha-tested and blended meshes alike, and Babylon
- * reads these for each draw.
- */
-function unlitNeedsBlending(mesh: AbstractMesh): boolean {
-  const binding = unlitBinding(mesh);
-  const style = overlayVisualStyle(mesh);
-  if (style.opacity * style.tint[3] < 1) return true;
-  // Standard's alpha test blends only while the mesh fades (its alpha test and blend); alpha and vertex alpha it ignores.
-  if (binding.cutoff > 0 && !binding.blend) return mesh.visibility > 0 && mesh.visibility < 1;
-  return binding.blend || binding.alpha < 1 || mesh.visibility < 1 || vertexAlpha(mesh);
-}
 
 function matrixInput(name: string, value: NodeMaterialSystemValues, blocks: NodeMaterialBlock[]): InputBlock {
   // Babylon's floating-origin adapter recognizes the system matrix prefix.
@@ -290,7 +273,7 @@ function litColor(
 }
 
 /** A pass variant's graph: the coverage of the surface (its texture, alpha and cutoff) over the shared surface plumbing. */
-function buildVariant(material: NodeMaterial, { textured, msdf }: SurfaceKind, kind: AuthoredSurfaceVariant, owner: NodeMaterial, blocks: NodeMaterialBlock[]): void {
+function buildVariant(material: NodeMaterial, { textured, msdf }: SurfaceKind, kind: AuthoredSurfaceVariant, blocks: NodeMaterialBlock[]): void {
   const scene = material.getScene();
   const name = `${NAME}_${kind}`;
   const plumbing: MaterialPlumbing = {};
@@ -300,7 +283,6 @@ function buildVariant(material: NodeMaterial, { textured, msdf }: SurfaceKind, k
   const surface = new UnlitSurfaceBlock(`${name}_surface`);
   surface.textured = textured;
   surface.msdf = msdf;
-  surface.alphaOwner = owner;
   if (textured) {
     const transformed = new UnlitUvBlock(`${name}_uvTransform`);
     plumbing.uv!.connectTo(transformed.uv);
@@ -401,7 +383,7 @@ function createVariant(owner: NodeMaterial, surface: SurfaceKind, kind: Authored
   material.transparencyMode = Material.MATERIAL_OPAQUE;
   material.alphaMode = Constants.ALPHA_DISABLE;
   const blocks: NodeMaterialBlock[] = [];
-  buildVariant(material, surface, kind, owner, blocks);
+  buildVariant(material, surface, kind, blocks);
   rebindPerMesh(material, blocks);
   shareCompiledProgram(material, JSON.stringify([NAME, kind, surface.textured, surface.msdf, material.shaderLanguage]));
   material.onDisposeObservable.addOnce(() => { for (const block of blocks) block.dispose(); });
@@ -430,8 +412,12 @@ function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): Unl
   if (key.wireframe) material.wireframe = true;
   material.needAlphaBlending = () => false;
   material.needAlphaTesting = () => false;
-  material.needAlphaBlendingForMesh = (mesh) => unlitNeedsBlending(mesh);
-  material.needAlphaTestingForMesh = (mesh) => { const binding = unlitBinding(mesh); return binding.cutoff > 0 && !binding.blend; };
+  // A Scene Layer's 2D visual blends whatever it draws, so it sorts with every other in its paint order (`overlay-paint-order.ts`).
+  material.needAlphaBlendingForMesh = (mesh) => unlitNeedsBlending(mesh) || drawsInOverlayPaintOrder(mesh);
+  material.needAlphaTestingForMesh = (mesh) => {
+    const binding = unlitBinding(mesh);
+    return binding.cutoff > 0 && !binding.blend && !drawsInOverlayPaintOrder(mesh);
+  };
   // An alpha-tested mesh's colour draws write alpha-to-coverage under MSAA, unless its texture's alpha steps (pixel art).
   registerAlphaToCoverage(material, (mesh) => material.needAlphaTestingForMesh(mesh) && !samplesSteppedAlpha(unlitBinding(mesh).texture));
   const activeTextures = material.getActiveTextures.bind(material);

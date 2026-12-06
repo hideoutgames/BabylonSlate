@@ -842,6 +842,8 @@ export type CommandMessage =
         joystick?: import("@haptic/core").Joystick2DProperties;
         uiControl?: { classId: string; properties: import("@haptic/core").UIControl2DProperties };
         painter?: import("@haptic/core").Painter2DProperties;
+        /** A 2D Background Blur part's Blur Strength and Corner Radius. */
+        backgroundBlur?: import("@haptic/core").BackgroundBlurProperties;
         dynamicMesh?: { meshId: number; update: import("@haptic/core").DynamicMeshUpdate };
         /** Nonvisual ancestors between this component and its nearest visual parent, nearest first. */
         parentTransforms?: import("@haptic/core").Transform[];
@@ -1196,6 +1198,13 @@ export type CommandMessage =
       style: import("@haptic/core").OverlayVisualStyle;
     }
   | {
+      /** A 2D Background Blur's Blur Strength or Corner Radius written in Play: its quad blurs with them, unrebuilt. */
+      type: "setBackgroundBlur";
+      slotId: number;
+      componentId: string;
+      properties: import("@haptic/core").BackgroundBlurProperties;
+    }
+  | {
       /**
        * A Scene Layer actor slot's whole render transform state, drawn only (never laid out or picked): its actor
        * transform, the slot whose actor-level transforms it follows (its nearest ancestor with an actor transform or
@@ -1222,6 +1231,25 @@ export type CommandMessage =
         /** The box's laid-out size in its local units. */
         size: [number, number];
       }>;
+    }
+  | {
+      /**
+       * A Scene Layer actor slot's place in its layer's 2D paint order (`overlayPaintOrder`), which breaks Z-Order ties:
+       * its actor's rank (parents before children, siblings in authored order) and its component ids in their order.
+       */
+      type: "setOverlayPaintOrder";
+      slotId: number;
+      rank: number;
+      components: string[];
+    }
+  | {
+      /**
+       * A Scene Layer actor slot's inherited Opacity (`overlayInheritedOpacity`): per visual component id, what its
+       * ancestors multiply its own Opacity by. Sent only when a value changed.
+       */
+      type: "setOverlayInheritedOpacity";
+      slotId: number;
+      components: Record<string, number>;
     }
   | {
       type: "tilemapAnimationTime";
