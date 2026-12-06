@@ -56,9 +56,11 @@ vi.mock("./app-settings-context", async () => {
   const scalability = (await import("@haptic/core")).defaultScalabilitySettings();
   return { useAppSettings: () => host.settings, useScalabilitySettings: () => scalability };
 });
-vi.mock("./use-project-rendering", () => {
+vi.mock("./use-project-rendering", async () => {
+  const { useState } = await import("react");
   const engine = { onContextRestoredObservable: { add: () => null } };
-  const rendering = {
+  // One per provider: an unmounted provider disposes its Engine and clears its refs.
+  const rendering = () => ({
     engineRef: { current: engine },
     ownedEngineRef: { current: engine },
     projectEngine: { dispose: () => {} },
@@ -71,8 +73,8 @@ vi.mock("./use-project-rendering", () => {
     renderingRetryFailure: null,
     renderingFailureDismissed: false,
     setRenderingFailureDismissed: () => {},
-  };
-  return { useProjectRendering: () => rendering };
+  });
+  return { useProjectRendering: () => useState(rendering)[0] };
 });
 vi.mock("../lib/editor-views-during-play", () => ({
   keepEditorViewsForPlay: () => host.keep,

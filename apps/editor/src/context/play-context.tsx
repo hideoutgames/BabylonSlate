@@ -1110,6 +1110,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       requestPreviewBuild,
       appSettings.debuggerDefaults,
       releasePlaySources,
+      releaseSceneViewports,
+      engineRef,
       setDiagnostics,
       loadSaveGameDefinition,
       playContentActions,
