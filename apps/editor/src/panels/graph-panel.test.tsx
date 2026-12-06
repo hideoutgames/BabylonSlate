@@ -172,6 +172,65 @@ describe("Graph panel", () => {
     await waitFor(() => expect(typeOf()).toBe("variables.get"));
   });
 
+  it("adds an event's Call Parent from Add Super Node as one graph change, selects it, then shows the item disabled", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Super", { kind: "2d" }));
+    const create = (name: string, parentClass: string) =>
+      createProjectAsset({
+        registry: seen.documents!.assetRegistry!,
+        rootId: "project",
+        folderRelative: "",
+        type: "Class",
+        name,
+        parentClass,
+      });
+    await act(() => create("Base", "Actor"));
+    const child = await act(() => create("Child", "Base"));
+    act(() => actions.noteAssetsCreated());
+    const childId = documentId({ kind: "graph", path: child.path });
+    seen.graphId = childId;
+    await act(() => actions.openDocument({ kind: "graph", path: child.path, label: "Child" }));
+    const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 80, y: 80 }, data: { title: "Event Begin Play" } };
+    const own = { id: "ping", type: "flow.event.custom", position: { x: 80, y: 400 }, data: { title: "Event Ping", name: "Ping" } };
+    await act(() =>
+      actions.applyGraphChange(childId, { ...openContent<SerializedGraph>(childId), nodes: [begin, own], edges: [] }),
+    );
+    const openMenu = async (id: string) => {
+      await waitFor(() => expect(document.querySelector(`.react-flow__node[data-id="${id}"]`)).toBeTruthy());
+      fireEvent.contextMenu(document.querySelector(`.react-flow__node[data-id="${id}"]`)!.firstElementChild!);
+      return screen.findByRole("menu");
+    };
+
+    // The Class's own custom event has no parent version to call.
+    const ownMenu = await openMenu("ping");
+    expect(within(ownMenu).queryByRole("menuitem", { name: "Add Super Node" })).toBeNull();
+    fireEvent.keyDown(ownMenu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    const change = vi.spyOn(actions, "applyGraphChange");
+    fireEvent.click(within(await openMenu("begin")).getByRole("menuitem", { name: "Add Super Node" }));
+    await waitFor(() =>
+      expect(openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")?.data)
+        .toMatchObject({ eventType: "flow.event.beginPlay", parentClassId: "Base" }),
+    );
+    expect(change).toHaveBeenCalledTimes(1);
+    const callId = openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")!.id;
+    expect(openContent<SerializedGraph>(childId).edges).toContainEqual(
+      expect.objectContaining({ source: "begin", sourceHandle: "execOut", target: callId, targetHandle: "execIn" }),
+    );
+    await waitFor(() => expect(seen.selection?.nodeIds).toEqual([callId]));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    const item = within(await openMenu("begin")).getByRole<HTMLButtonElement>("menuitem", { name: "Add Super Node" });
+    expect(item.disabled).toBe(true);
+  });
+
   it("offers a function added in another open Class tab before it is saved", async () => {
     render(
       <DocumentProvider>
