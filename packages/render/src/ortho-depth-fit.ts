@@ -19,15 +19,18 @@ export const ORTHO_DEPTH_BASE_EXTENT = 1000;
  * The covered world Z range starts at ±`ORTHO_DEPTH_BASE_EXTENT` and only grows: a mesh added, or one whose world matrix
  * or geometry the render change journal names, that reaches past it widens it by a quarter of the new span on that side,
  * so content moving outward moves the planes rarely. A reader that fell behind rescans every mesh. Steady frames drain
- * an empty journal and write two numbers. A visual whose own world matrix is first computed by the frame that draws it
- * (a component offset inside an actor, an enabled hidden mesh) is covered from the next frame when it lies past the
- * range; an actor's pose is computed where it is written, before the frame.
+ * an empty journal and write two numbers. A mesh met for the first time (its geometry applied, which the journal names
+ * at once, or Babylon's deferred new-mesh notice) is placed then (its world matrix computed), so it draws on its first
+ * frame wherever it is; a later pose change is heard once the frame that draws it computes its matrix, so a visual moved
+ * past the covered range (beyond ±1000 at first) is drawn from the next frame on.
  */
 export class OrthographicDepthFit {
   private lo = -ORTHO_DEPTH_BASE_EXTENT;
   private hi = ORTHO_DEPTH_BASE_EXTENT;
   private scanAll = true;
   private readonly added: AbstractMesh[] = [];
+  /** Meshes whose world matrix this fit computed once, so their bounds are where their pose puts them. */
+  private readonly placed = new WeakSet<AbstractMesh>();
   private readonly reader: RenderChangeReader;
   private readonly addedObserver: Observer<AbstractMesh> | null;
   private readonly visit = (node: Node): void => this.include(node);
@@ -53,7 +56,8 @@ export class OrthographicDepthFit {
       this.lo = -ORTHO_DEPTH_BASE_EXTENT;
       this.hi = ORTHO_DEPTH_BASE_EXTENT;
       for (const mesh of this.scene.meshes) {
-        mesh.computeWorldMatrix();
+        this.placed.add(mesh);
+        mesh.computeWorldMatrix(true);
         this.include(mesh);
       }
       // Its own matrix computations are not changes to read again.
@@ -61,11 +65,7 @@ export class OrthographicDepthFit {
       return;
     }
     if (this.added.length === 0) return;
-    for (const mesh of this.added) {
-      if (mesh.isDisposed()) continue;
-      mesh.computeWorldMatrix();
-      this.include(mesh);
-    }
+    for (const mesh of this.added) if (!mesh.isDisposed()) this.include(mesh);
     this.added.length = 0;
   }
 
@@ -94,6 +94,10 @@ export class OrthographicDepthFit {
   private include(node: Node): void {
     let min: number, max: number;
     if (node instanceof AbstractMesh) {
+      if (!this.placed.has(node)) {
+        this.placed.add(node);
+        node.computeWorldMatrix(true);
+      }
       const box = node.getBoundingInfo().boundingBox;
       min = box.minimumWorld.z;
       max = box.maximumWorld.z;
