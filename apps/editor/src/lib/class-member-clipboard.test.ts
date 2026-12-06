@@ -986,6 +986,18 @@ describe("pasteClassMembers events", () => {
     expect(paste(clip, emptyTarget()).graph.nodes.map((entry) => entry.type)).toEqual(["flow.event.beginPlay"]);
   });
 
+  it("pastes a native event into an engine class's child alone, and never auto-disabled", () => {
+    const source: SerializedGraph = {
+      nodes: [node("evt-begin", "flow.event.beginPlay", { title: "Event Begin Play", autoDisabled: true })],
+      edges: [],
+    };
+    const clip = copy([{ id: "evt-begin", kind: "event", name: "Event Begin Play" }], source);
+    const result = paste(clip, emptyTarget(), { eventOptions: { parentClass: "Actor" } });
+    expect(result.graph.nodes.map((entry) => entry.type)).toEqual(["flow.event.beginPlay"]);
+    expect(result.graph.edges).toEqual([]);
+    expect(result.graph.nodes[0]!.data).not.toHaveProperty("autoDisabled");
+  });
+
   it("pastes two copies of one native event as the event and then a numbered custom event", () => {
     const hero = heroGraph();
     const clip = copy(

@@ -141,9 +141,30 @@ Results you may meet while wiring:
 | **Event … appears more than once in this graph** | Error. An event can be on the graph once, so it would run twice. Keep one and use a [Sequence](class/sequence.md) to run several things. |
 | **Input "…" reads from …, which never runs** | Warning. A node with execution pins only runs when an execution wire reaches it, so the value you read from it is always empty. Wire the node into the chain before the node that reads it. |
 
-::: tip
-[Print](class/print.md), [Print String](class/print-string.md) and the Draw Debug nodes are **Development Only** by default: they run in the editor but are left out of an exported game unless **Project Settings > Export > Bundle Debugger** is on. You can set **Development Only** on any node in the **Inspector**.
-:::
+## Node states
+
+Every node in a Class graph, its functions and Scene scripts included, has a state:
+
+| State | What it does |
+| --- | --- |
+| **Enabled** | The node runs. |
+| **Disabled** | The node never runs. It is dimmed and shows a grey **Disabled** band. |
+| **Development Only** | The node runs in the editor and in builds with **Project Settings > Export > Bundle Debugger** on, and is left out of other exported games. It shows a yellow striped band. |
+
+[Print](class/print.md), [Print String](class/print-string.md), the Assert nodes and the Draw Debug nodes are **Development Only** by default; every other node is **Enabled**. Function Input and Output nodes and Reroute knots have no state.
+
+To change a state:
+
+- Right-click or long-press a node and choose **Disable Node** (**Enable Node** when it is disabled) or **Development Only**. On a node that is part of a selection, the item changes every selected node.
+- Select nodes and press <kbd>Alt</kbd>+<kbd>D</kbd> to disable or enable them, or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to toggle **Development Only** ([Keyboard shortcuts](../start/shortcuts.md#editing)).
+- Pick **Enabled**, **Disabled** or **Development Only** in **Node State** in the **Inspector**, for one node or a selection.
+
+A disabled node, or a Development Only node left out of an exported game, is skipped as if it were not there:
+
+- Execution passes straight through it to the node wired to its output.
+- Each value output gives the value wired into the input of the same name and type, or else into its only input of that type. Otherwise it gives the type's default, such as 0, false or an empty string.
+
+A new class whose parent is an engine class, such as Actor, starts with greyed-out events, such as **Event Begin Play** and **Event Tick**, which do not run. They have no band. Connect any wire to or from one and it becomes a normal event, and stays one if you remove the wires again ([The Class editor](classes.md#the-class-editor)).
 
 ## In this section
 

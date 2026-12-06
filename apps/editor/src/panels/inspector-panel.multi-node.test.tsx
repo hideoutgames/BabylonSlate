@@ -140,7 +140,10 @@ describe("Inspector multi-node selection", () => {
     const row = screen.getByTestId("property-nodeState");
     expect(row.textContent).toMatch(/^Enabled/);
     fireEvent.click(row);
-    fireEvent.click(await screen.findByRole("option", { name: "Disabled" }));
+    const option = await screen.findByRole("option", { name: "Disabled" });
+    // Base UI picks an option the pointer pressed on.
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
     const data = persistedNodeData();
     expect(data["add-1"]!.enabledState).toBe("disabled");
     expect(data["log-1"]!.enabledState).toBe("disabled");

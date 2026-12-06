@@ -819,8 +819,13 @@ describe("Graph panel", () => {
 
 describe("Graph panel node states", () => {
   const nodeEl = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+  /** Clears the selection, then clicks the nodes (Control-clicks for a group). */
   const select = async (...ids: string[]) => {
     fireEvent.pointerDown(screen.getByTestId("graph-editor"));
+    if (seen.selection?.nodeIds.length) {
+      fireEvent.click(document.querySelector(".react-flow__pane")!);
+      await waitFor(() => expect(seen.selection?.nodeIds).toEqual([]));
+    }
     if (ids.length > 1) fireEvent.keyDown(document.body, { key: "Control", code: "ControlLeft" });
     for (const id of ids) fireEvent.click(nodeEl(id));
     if (ids.length > 1) fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" });

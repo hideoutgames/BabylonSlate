@@ -14,6 +14,8 @@ import {
   graphCompileSignature,
   graphsNeedCompile,
 } from "./script-compiler";
+import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "./graph-validation";
+import { commitLogicGraph } from "../lib/logic-graph-document";
 
 const tickToLog: SerializedGraph = {
   nodes: [
@@ -507,6 +509,21 @@ describe("script compiler service", () => {
       { name: "onTick", event: "onTick", nodeId: "tick", graphId: "event-graph", title: "Event Tick", isAsync: false },
     ]);
     expect(script!.anchors.some((a) => a.nodeId === "log")).toBe(true);
+  });
+
+  it("compiles a fresh Actor Class's auto-disabled default events to no entry points, and a wired one to its entry point", () => {
+    const fresh = createDefaultLogicGraphSerialized(defaultNodeRegistry(), { parentClass: "Actor" });
+    const path = "assets/Walker.class.hasset";
+    const events = (graph: SerializedGraph) => compileGraphDocument(graph, { path })?.entryPoints.map((entry) => entry.event) ?? [];
+    expect(events(fresh)).toEqual([]);
+    // Wired through the editor's commit, Tick loses its auto-disabled mark and ticks.
+    const wired = commitLogicGraph("graph", fresh, {
+      ...fresh,
+      nodes: [...fresh.nodes, { id: "log", type: "debug.log", position: { x: 500, y: 200 }, data: { message: "tick" } }],
+      edges: [{ id: "w", source: "event-tick", sourceHandle: "execOut", target: "log", targetHandle: "execIn" }],
+    });
+    if (wired.kind !== "graph") throw new Error("A Class commits a graph.");
+    expect(events(wired.graph)).toEqual(["onTick"]);
   });
 
   it("names the Class and each entry point as the graph shows them, for the Profiler's Scripts view", () => {
