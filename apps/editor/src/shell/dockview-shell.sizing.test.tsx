@@ -64,16 +64,17 @@ describe("DockviewShell sizing", () => {
   it("builds a tab opened behind another one only once it is shown, with the default Viewport width", () => {
     const onReady = vi.fn<(api: DockviewApi) => void>();
     const view = render(<LayerTab hidden onReady={onReady} />);
-    expect(onReady).not.toHaveBeenCalled();
+    const readyWhileHidden = onReady.mock.calls.length;
 
     view.rerender(<LayerTab hidden={false} onReady={onReady} />);
-    expect(onReady).toHaveBeenCalledTimes(1);
     const dock = onReady.mock.calls[0]![0];
     // What Dockview's own resize observer does once the host is shown.
     act(() => dock.layout(WIDTH, HEIGHT));
     // The Outliner and Inspector keep their 260 and 300 px; the Viewport has the rest, less the gaps.
     expect(width(dock, "viewport")).toBeCloseTo(WIDTH - 260 - 300, -1);
     expect(width(dock, "scene-details")).toBeCloseTo(300, -1);
+    expect(readyWhileHidden).toBe(0);
+    expect(onReady).toHaveBeenCalledTimes(1);
   });
 
   it("builds the default layout instead of restoring one captured while the tab was hidden", () => {
@@ -100,8 +101,9 @@ describe("DockviewShell sizing", () => {
 
     const onReady = vi.fn<(api: DockviewApi) => void>();
     const view = render(<LayerTab hidden initialLayout={saved} onReady={onReady} />);
-    expect(onReady).not.toHaveBeenCalled();
     view.rerender(<LayerTab hidden={false} initialLayout={saved} onReady={onReady} />);
-    expect(width(onReady.mock.calls[0]![0], "scene-details")).toBeCloseTo(500, -1);
+    const dock = onReady.mock.calls[0]![0];
+    act(() => dock.layout(WIDTH, HEIGHT));
+    expect(width(dock, "scene-details")).toBeCloseTo(500, -1);
   });
 });

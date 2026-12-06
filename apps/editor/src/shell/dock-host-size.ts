@@ -33,6 +33,10 @@ export function dockHostLaidOut(host: HTMLElement): boolean {
  */
 export function useDockHostLaidOut(hostRef: RefObject<HTMLElement | null>): boolean {
   const [laidOut, setLaidOut] = useState(false);
+  // No dependency list: until laid out it checks after every render, since a
+  // render that shows the tab gives the host its size in that commit. It sets
+  // state only once, so it cannot loop.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (laidOut || !host) return;
