@@ -16,7 +16,7 @@ Returns an actor's draw order in a 2D view: higher draws in front.
 
 | Pin | Type |
 | --- | --- |
-| Z Order | Integer |
+| Z-Order | Integer |
 
 ## Notes
 

@@ -5,6 +5,7 @@ import {
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
+import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
 import { openMinimalTestProject } from "./minimal-project";
 import { openAssetFromBrowser, waitForSceneViewportReady } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
@@ -40,26 +41,34 @@ const panelActor = (id: string, color: Rgb, size: number, order: number, x: numb
       ...(extra.button ? [{ id: `${id}-button`, classId: "2DButtonComponent", properties: {} }] : [])],
   });
 
-async function project(actors: SerializedActor[], badge = false) {
+type ExtraClass = { guid: string; name: string; graph: Record<string, unknown> };
+type ExtraLayer = { guid: string; name: string; actors: SerializedActor[]; zOrder: number };
+
+async function project(actors: SerializedActor[], badge = false, extra: { classes?: ExtraClass[]; layers?: ExtraLayer[] } = {}) {
   const files = await minimalProjectFiles();
-  if (badge) {
-    const graph = { members: [], nodes: [], edges: [], components: [panel("badge-panel", ORANGE, 1.6)] };
-    files.set("assets/Badge.class.hasset", await encodeAssetDocument({
-      guid: BADGE_GUID, type: "Class", name: "Badge", version: versions.currentVersion("Class"), payload: graph,
-    }, { parentClass: "SceneLayerActor", headerMeta: classHeaderMeta(graph) }));
+  const classes: ExtraClass[] = [...(badge ? [{ guid: BADGE_GUID, name: "Badge", graph: { members: [], nodes: [], edges: [], components: [panel("badge-panel", ORANGE, 1.6)] } }] : []),
+    ...(extra.classes ?? [])];
+  for (const { guid, name, graph } of classes) {
+    files.set(`assets/${name}.class.hasset`, await encodeAssetDocument({
+      guid, type: "Class", name, version: versions.currentVersion("Class"), payload: graph,
+    }, { parentClass: "SceneLayerActor", headerMeta: classHeaderMeta(graph as never) }));
   }
-  const layer = createDefaultSceneLayer();
-  layer.actors = actors;
-  files.set(LAYER_FILE, await encodeAssetDocument({
-    guid: LAYER_GUID, type: "SceneLayer", name: "Order", version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
-  }, badge ? { dependencies: [BADGE_GUID] } : undefined));
+  const dependencies = classes.length ? { dependencies: classes.map((entry) => entry.guid) } : undefined;
+  const layers: ExtraLayer[] = [{ guid: LAYER_GUID, name: "Order", actors, zOrder: 0 }, ...(extra.layers ?? [])];
+  for (const entry of layers) {
+    const layer = createDefaultSceneLayer();
+    layer.actors = entry.actors;
+    files.set(entry.guid === LAYER_GUID ? LAYER_FILE : `assets/${entry.name}.scenelayer.hasset`, await encodeAssetDocument({
+      guid: entry.guid, type: "SceneLayer", name: entry.name, version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
+    }, dependencies));
+  }
   const scene = createDefaultScene();
   scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
   scene.settings.environmentColor = [0, 0, 0];
-  scene.settings.sceneLayers = [{ assetGuid: LAYER_GUID, zOrder: 0, enabled: true }];
+  scene.settings.sceneLayers = layers.map((entry) => ({ assetGuid: entry.guid, zOrder: entry.zOrder, enabled: true }));
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({
     guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main", version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown>,
-  }, { dependencies: [LAYER_GUID] }));
+  }, { dependencies: layers.map((entry) => entry.guid) }));
   return files;
 }
 
@@ -141,6 +150,146 @@ test("an actor at a large, sparse Z-Order draws in front in the Scene Layer tab 
   }).__hapticPlayTest.sceneLayerPickHits(points), [pickAt(0, 0), pickAt(-6, 1), pickAt(-6.8, 1), pickAt(6, -1)]);
   expect(hits.map((list) => list[0]?.split("/")[1]?.split(":").pop())).toEqual(["ninety-nine", "zero-left", "far-back", "far-front"]);
   await page.getByTestId("play-overlay-close").click();
+});
+
+test("an Outliner reorder changes which of two actors at the same Z-Order draws in front, in the tab and in Play", async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  // Equal Z-Order: the actor later in the document draws in front, so moving Green above Red in the Outliner puts Red
+  // in front at once, with no reload; undo and redo follow, and Play draws what the tab shows.
+  await openMinimalTestProject(page, await project([
+    panelActor("red", RED, 3, 0, -1, 0), panelActor("green", GREEN, 3, 0, 1, 0), panelActor("anchor", BLUE, 1, 0, 6, 2),
+  ]));
+  const viewport = await openLayerTab(page);
+  const inEditor = await editorMapping(page, { id: "red", x: -1, y: 0 }, { id: "anchor", x: 6, y: 2 });
+  const front = async (canvas: Locator, map: (x: number, y: number) => { u: number; v: number }, color: Rgb) =>
+    expect.poll(async () => close((await sample(canvas, [map(0, 0)]))[0]!, rgb255(color)), { timeout: 15_000 }).toBe(true);
+  await front(viewport, inEditor, GREEN);
+  await shot(viewport, testInfo, "z-order-reorder-before-editor.png");
+
+  // Drop Green on the top edge of Red's row: Green moves before Red in the document.
+  const greenRow = page.getByTestId("tree-row-actor:green"), redRow = page.getByTestId("tree-row-actor:red");
+  const from = (await greenRow.boundingBox())!, to = (await redRow.boundingBox())!;
+  await page.mouse.move(from.x + 24, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 24, to.y + 3, { steps: 8 });
+  await expect(redRow).toHaveAttribute("data-drop-before", "true");
+  await page.mouse.up();
+  await expect.poll(async () => (await greenRow.boundingBox())!.y < (await redRow.boundingBox())!.y).toBe(true);
+  await front(viewport, inEditor, RED);
+  await shot(viewport, testInfo, "z-order-reorder-after-editor.png");
+
+  await page.getByTestId("undo-document").click();
+  await front(viewport, inEditor, GREEN);
+  await page.getByTestId("redo-document").click();
+  await front(viewport, inEditor, RED);
+
+  await clickPlayAndWaitForOverlay(page);
+  const play = page.getByTestId("play-canvas");
+  await front(play, await playMapping(play), RED);
+  await shot(play, testInfo, "z-order-reorder-after-play.png");
+  await page.getByTestId("play-overlay-close").click();
+});
+
+const RAISER_GUID = "00000000-0000-4000-8000-000000000075";
+const OVER_GUID = "00000000-0000-4000-8000-000000000076";
+const graphNode = (id: string, type: string, data: Record<string, unknown> = {}, x = 0) => ({ id, type, data, position: { x, y: 0 } });
+const graphEdge = (source: string, sourceHandle: string, target: string, targetHandle: string) =>
+  ({ id: `${source}.${sourceHandle}>${target}.${targetHandle}`, source, sourceHandle, target, targetHandle });
+
+test("a script's Set Actor Z-Order and Set Scene Layer Z-Order change what Play draws in front", async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  // Raiser (red, Z-Order 1) sits behind Cover (green, 2). 3 s after Begin Play it sets its own Z-Order to 10, and 3 s
+  // later its layer's Z-Order to 5, above the Over layer (1), whose blue panel otherwise covers this layer's yellow one.
+  const raiser: ExtraClass = { guid: RAISER_GUID, name: "Raiser", graph: {
+    members: [], components: [panel("raiser-panel", RED, 2)],
+    nodes: [
+      graphNode("begin", "flow.event.beginPlay"),
+      graphNode("wait", "timers.delay", { "default:duration": 3 }, 120),
+      graphNode("raise", "scene-layer.setActorZOrder", { "default:zOrder": 10 }, 250),
+      graphNode("wait-again", "timers.delay", { "default:duration": 3 }, 370),
+      graphNode("owning", "scene-layer.getOwningSceneLayer", {}, 250),
+      graphNode("lift", "scene-layer.setSceneLayerZOrder", { "default:zOrder": 5 }, 500),
+    ],
+    edges: [graphEdge("begin", "execOut", "wait", "execIn"), graphEdge("wait", "execOut", "raise", "execIn"), graphEdge("raise", "execOut", "wait-again", "execIn"),
+      graphEdge("wait-again", "execOut", "lift", "execIn"), graphEdge("owning", "out", "lift", "layer")],
+  } };
+  await openMinimalTestProject(page, await project([
+    panelActor("cover", GREEN, 3, 2, -3, 0),
+    createActor("raiser", "Raiser", { classId: "Raiser", transform: transform(-3, 0, 1), components: placedInstanceRows([panel("raiser-panel", RED, 2)]) }),
+    panelActor("under", YELLOW, 3, 0, 3, 0),
+  ], false, { classes: [raiser], layers: [{ guid: OVER_GUID, name: "Over", zOrder: 1, actors: [panelActor("over", BLUE, 3, 0, 3, 0)] }] }));
+  const points = [{ x: -3, y: 0 }, { x: 3, y: 0 }];
+  const expectFront = async (canvas: Locator, map: (x: number, y: number) => { u: number; v: number }, colors: Rgb[]) =>
+    expect.poll(async () => (await sample(canvas, points.map((p) => map(p.x, p.y)))).every((actual, index) => close(actual, rgb255(colors[index]!))),
+      { timeout: 30_000 }).toBe(true);
+  // The tab runs no scripts: Cover is in front of Raiser, and this layer shows its own yellow panel.
+  const viewport = await openLayerTab(page);
+  await expectFront(viewport, await editorMapping(page, { id: "cover", x: -3, y: 0 }, { id: "under", x: 3, y: 0.0001 }), [GREEN, YELLOW]);
+  await shot(viewport, testInfo, "z-order-script-editor.png");
+  await clickPlayAndWaitForOverlay(page);
+  const play = page.getByTestId("play-canvas");
+  const inPlay = await playMapping(play);
+  // Before the script runs (3 s): as authored, Cover in front and the Over layer on top.
+  await expectFront(play, inPlay, [GREEN, BLUE]);
+  await shot(play, testInfo, "z-order-script-play-before.png");
+  // Set Actor Z-Order 10 brings Raiser in front of Cover; then Set Scene Layer Z-Order 5 puts this layer over Over.
+  await expectFront(play, inPlay, [RED, BLUE]);
+  await expectFront(play, inPlay, [RED, YELLOW]);
+  await shot(play, testInfo, "z-order-script-play-after.png");
+  await page.getByTestId("play-overlay-close").click();
+});
+
+const UNLIT_GUID = "00000000-0000-4000-8000-000000000073";
+const LIT_GUID = "00000000-0000-4000-8000-000000000074";
+
+test("a 3D mesh on a layer looks the same in its tab and in Play, with no Material, an unlit one or a lit one", async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // Layers are unlit: a lit surface Material shows its Base Color, an unlit one its Color, and a mesh with no Material
+  // the engine default's grey checker, never black.
+  const box = (id: string, x: number, materialGuid: string | null) => {
+    const mesh = createMeshComponent(`${id}-mesh`, "box");
+    mesh.properties.materialGuid = materialGuid;
+    return createActor(id, id, { classId: "SceneLayerActor", transform: transform(x, 0, 0, 2, 2), components: [{ ...mesh, transform: transform(0, 0) }] });
+  };
+  const files = await project([box("no-material", -5, null), box("unlit", 0, UNLIT_GUID), box("lit", 5, LIT_GUID)]);
+  for (const [guid, name, shading, color] of [[UNLIT_GUID, "Unlit", "unlit", [1, 0.5, 0]], [LIT_GUID, "Lit", "pbr", [0.2, 0.4, 1]]] as const) {
+    const document = createDefaultMaterialDocument(name);
+    document.shadingModel = shading;
+    document.nodes[0]!.properties.value = [...color];
+    files.set(`assets/${name}.material.hasset`, await encodeAssetDocument({
+      guid, type: "Material", name, version: versions.currentVersion("Material"), payload: document as unknown as Record<string, unknown>,
+    }));
+  }
+  await openMinimalTestProject(page, files);
+  const viewport = await openLayerTab(page);
+  const inEditor = await editorMapping(page, { id: "no-material", x: -5, y: 0 }, { id: "lit", x: 5, y: 0.0001 });
+  const points = [-5, 0, 5].map((x) => ({ x, y: 0 }));
+  // Each face's mean over a square of ±0.6 units (several checker cells), so the checker compares by its average.
+  const faces = async (canvas: Locator, map: (x: number, y: number) => { u: number; v: number }) => {
+    const rows = await Promise.all([-0.45, -0.15, 0.15, 0.45].flatMap((dy) => [-0.45, -0.15, 0.15, 0.45].map((dx) =>
+      sample(canvas, points.map((p) => map(p.x + dx, p.y + dy))))));
+    return points.map((_, index) => [0, 1, 2].map((c) => Math.round(rows.reduce((sum, row) => sum + row[index]![c]!, 0) / rows.length)));
+  };
+  const expected = { unlit: rgb255([1, 0.5, 0]), lit: rgb255([0.2, 0.4, 1]) };
+  const looksRight = (colors: number[][]) => {
+    const [checker, unlit, lit] = colors as [number[], number[], number[]];
+    const grey = checker.every((c) => c >= 150 && c <= 215) && Math.max(...checker) - Math.min(...checker) <= 12;
+    return grey && close(unlit, expected.unlit, 30) && close(lit, expected.lit, 40);
+  };
+  let editor: number[][] = [];
+  await expect.poll(async () => looksRight(editor = await faces(viewport, inEditor)), { timeout: 30_000 }).toBe(true).catch(() => {});
+  await shot(viewport, testInfo, "z-order-materials-editor.png");
+  await clickPlayAndWaitForOverlay(page);
+  const play = page.getByTestId("play-canvas");
+  const inPlay = await playMapping(play);
+  let played: number[][] = [];
+  await expect.poll(async () => looksRight(played = await faces(play, inPlay)), { timeout: 30_000 }).toBe(true).catch(() => {});
+  await shot(play, testInfo, "z-order-materials-play.png");
+  await page.getByTestId("play-overlay-close").click();
+  expect.soft(looksRight(editor), `tab ${JSON.stringify(editor)}`).toBe(true);
+  expect.soft(looksRight(played), `Play ${JSON.stringify(played)}`).toBe(true);
+  editor.forEach((inTab, index) => expect.soft(close(played[index]!, inTab, 24), `mesh ${index}: Play ${played[index]} matches the tab ${inTab}`).toBe(true));
 });
 
 /**

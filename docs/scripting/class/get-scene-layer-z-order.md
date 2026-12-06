@@ -16,7 +16,7 @@ Returns a Scene Layer's order among the layers on screen: higher draws on top.
 
 | Pin | Type |
 | --- | --- |
-| Z Order | Integer |
+| Z-Order | Integer |
 
 ## Notes
 

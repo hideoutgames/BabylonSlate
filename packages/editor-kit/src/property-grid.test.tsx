@@ -508,6 +508,8 @@ describe("PropertyGrid", () => {
     expect(humanizePropertyLabel("meshKind")).toBe("Mesh Kind");
     expect(humanizePropertyLabel("fixedTimestepMs")).toBe("Fixed Timestep MS");
     expect(humanizePropertyLabel("Name")).toBe("Name");
+    // Z-Order keeps its hyphen on Inspector rows and pins alike, however it is keyed.
+    for (const key of ["Z-Order", "zOrder", "z_order", "layerZOrder"]) expect(humanizePropertyLabel(key)).toMatch(/Z-Order$/);
   });
 
   it("keeps 2D/3D acronyms and Title Cases Details labels", () => {

@@ -74,4 +74,24 @@ describe("OrthographicDepthFit", () => {
     fit.apply(camera);
     expect([camera.minZ, camera.maxZ]).toEqual(planes);
   });
+
+  it("holds a moved actor's children before the frame that draws them", () => {
+    const { scene, camera } = layerScene();
+    const fit = new OrthographicDepthFit(scene);
+    disposers.push(() => fit.dispose());
+    const root = MeshBuilder.CreatePlane("root", {}, scene);
+    const child = MeshBuilder.CreatePlane("child", {}, scene);
+    child.parent = root;
+    child.position.z = -30;
+    fit.update();
+    scene.render();
+    // Play writes the pose and computes the root's matrix (snapshot-apply.ts); Babylon would compute the child's only
+    // during the next frame, after the planes are set.
+    root.position.copyFromFloats(0, 0, -5000);
+    root.computeWorldMatrix(true);
+    fit.update();
+    fit.apply(camera);
+    expect(keeps(camera, -5030)).toBe(true);
+    expect(child.getBoundingInfo().boundingBox.minimumWorld.z).toBe(-5030);
+  });
 });

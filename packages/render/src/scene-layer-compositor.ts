@@ -37,7 +37,7 @@ import {
   type ScenePostProcessEntry,
   type MaterialParameterValue,
 } from "@haptic/core";
-import { installEngineDefaultMaterial } from "./default-material";
+import { installEngineDefaultMaterial, syncEngineDefaultMaterialEmission } from "./default-material";
 import { flushSceneImagePages, sceneDrawBatchWork, setSceneDrawBatching, type OverlayBatchWork } from "./overlay-draw-batcher";
 import { uploadSceneGlyphPages } from "./text2d-glyph-atlas";
 import { countLayerPhase, emptyLayerFrameStats, installLayerFrameCounters, type LayerFrameStats } from "./layer-frame-stats";
@@ -244,6 +244,9 @@ export class SceneLayerCompositor {
     const scene = this.ownScene(new Scene(this.engine));
     configureCutoutSorting(scene);
     installEngineDefaultMaterial(scene);
+    // Layers are unlit (no lights draw in them), so the default checker emits as it does in a 2D viewport: a
+    // material-less mesh shows the checker the layer's Unlit viewport tab shows, not black.
+    syncEngineDefaultMaterialEmission(scene, true);
     // HUD content is many small unlit draws: batched where the output cannot change (`overlay-draw-batcher.ts`).
     setSceneDrawBatching(scene, true);
     // Most of a HUD's meshes are hidden actor roots and disabled control parts: the mesh loop and the cull read only

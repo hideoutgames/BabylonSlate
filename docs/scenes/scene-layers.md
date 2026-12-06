@@ -40,7 +40,7 @@ Overlay components work only in Scene Layers. Add them with **Add Component > Ov
 
 Sprites, tilemaps, meshes, 3D text, sound, particles, Rigid Bodies, Colliders and Physics Constraints also work on a layer. Lights, cameras, skyboxes, water, fog volumes and Scene Streaming do not.
 
-2D components that take a Material (2D Material, 2D Panel, 2D Joystick and the form controls) draw only [User Interface Materials](../graphics/materials.md#user-interface-materials), and 2D Text and 2D Rich Text only Text Materials. A mesh on a layer keeps using a Surface Material.
+2D components that take a Material (2D Material, 2D Panel, 2D Joystick and the form controls) draw only [User Interface Materials](../graphics/materials.md#user-interface-materials), and 2D Text and 2D Rich Text only Text Materials. A mesh on a layer keeps using a Surface Material. Layers have no lights, so a mesh shows its Material's colour without shading, lit Material or not, and a mesh with no Material shows the grey checker; it looks the same in the editor and while the game runs.
 
 Meshes and 3D text whose Material is **Opaque** or **Masked** hide each other by depth, as in the editor: the nearer one shows, whatever order they were placed in. With a **Translucent**, **Additive** or **Multiply** Material, or while an actor fades, they blend in their sorting order instead. 2D content keeps drawing in **Z-Order** as before.
 
@@ -48,7 +48,7 @@ Meshes and 3D text whose Material is **Opaque** or **Masked** hide each other by
 
 An actor's **Z-Order** (in the **Inspector**, beside Position) decides which of two overlapping elements draws in front: the higher one. Any whole number works, negative, large or with gaps: actors at 1, 2 and 99 draw in that order, and no Z-Order ever hides an element or makes it miss a click. A component's Z-Order counts from its actor's, and a child actor's from its parent's. The Scene Layer tab and the game draw the same order:
 
-- At the same Z-Order, the element placed later draws in front: the one lower in the **Outliner** when the layer loads, or one a script spawns afterwards.
+- At the same Z-Order, the element placed later draws in front: the one lower in the **Outliner**, or one a script spawns while the game runs. Moving an actor in the **Outliner** changes which draws in front at once, in the editor and in Play.
 - At the same Z-Order, a translucent element draws over an opaque one.
 - Meshes and 3D text draw over the layer's 2D content, whatever their Z-Order.
 

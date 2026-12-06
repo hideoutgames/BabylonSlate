@@ -76,8 +76,11 @@ function formatPropertyLabel(key: string): string {
     return split.split(/\s+/).filter(Boolean);
   });
   if (words.length === 0) return key;
-  return words.map(titleCaseToken).join(" ");
+  return words.map(titleCaseToken).join(" ").replace(Z_ORDER, "Z-Order");
 }
+
+/** Z-Order keeps its hyphen wherever it is spelled (`zOrder`, `Z-Order`, `z_order`), as node titles and docs write it. */
+const Z_ORDER = /\bZ Order\b/g;
 
 function eventBodyName(raw: string): string {
   return humanizePropertyLabel(raw)

@@ -12,7 +12,7 @@ Sets an actor's draw order in a 2D view: higher draws in front.
 | --- | --- | --- |
 | In | Exec |  |
 | Actor | Actor Reference | Left unconnected the pin shows **Self** and uses the actor running the graph. |
-| Z Order | Integer | Any whole number: negative, large or with gaps. |
+| Z-Order | Integer | Any whole number: negative, large or with gaps. |
 
 ## Outputs
 

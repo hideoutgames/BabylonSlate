@@ -12,7 +12,7 @@ Moves a Scene Layer above or below the other layers on screen.
 | --- | --- | --- |
 | In | Exec |  |
 | Layer | SceneLayer Reference | In a Scene Layer Script, wire **Self**; in a Scene Layer Actor Class, [Get Owning Scene Layer](get-owning-scene-layer.md). |
-| Z Order | Integer | Any whole number. Higher draws on top. |
+| Z-Order | Integer | Any whole number. Higher draws on top. |
 
 ## Outputs
 

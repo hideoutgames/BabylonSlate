@@ -21,8 +21,11 @@ export const ORTHO_DEPTH_BASE_EXTENT = 1000;
  * so content moving outward moves the planes rarely. A reader that fell behind rescans every mesh. Steady frames drain
  * an empty journal and write two numbers. A mesh met for the first time (its geometry applied, which the journal names
  * at once, or Babylon's deferred new-mesh notice) is placed then (its world matrix computed), so it draws on its first
- * frame wherever it is; a later pose change is heard once the frame that draws it computes its matrix, so a visual moved
- * past the covered range (beyond ±1000 at first) is drawn from the next frame on.
+ * frame wherever it is. A pose change is heard before the frame that draws it: Play computes a moved actor's world
+ * matrix when it writes the pose (`snapshot-apply.ts`), and a moved node's children that its move left out of date are
+ * computed here (Babylon would compute them during the frame, after the planes are set), so a visual moved past the
+ * covered range is never drawn clipped. A pose written without computing its matrix (`position.copyFrom` alone) is heard
+ * from the frame that computes it.
  */
 export class OrthographicDepthFit {
   private lo = -ORTHO_DEPTH_BASE_EXTENT;
@@ -92,6 +95,7 @@ export class OrthographicDepthFit {
   }
 
   private include(node: Node): void {
+    this.placeChildren(node);
     let min: number, max: number;
     if (node instanceof AbstractMesh) {
       if (!this.placed.has(node)) {
@@ -110,6 +114,21 @@ export class OrthographicDepthFit {
     if (min < this.lo) this.lo = lo - pad;
     if (max > this.hi) this.hi = hi + pad;
   }
+
+  /**
+   * Computes now the children a moved node left out of date, which the frame would compute only after the planes are
+   * set. Each computation notes the child, so the drain that called this visits it, and its children, next.
+   */
+  private placeChildren(node: Node): void {
+    const children = childrenOf(node);
+    if (!children) return;
+    for (const child of children) if (child instanceof TransformNode && !child.isSynchronized()) child.computeWorldMatrix(true);
+  }
+}
+
+/** A node's children as Babylon holds them (Babylon 9.29 internals): `getChildren` would allocate on every visit. */
+function childrenOf(node: Node): readonly Node[] | null | undefined {
+  return (node as unknown as { _children?: Node[] | null })._children;
 }
 
 /** Fits `camera()`'s planes to `scene` before each of its renders (the editor's 2D overlay viewports). */

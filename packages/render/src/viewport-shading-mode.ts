@@ -2,6 +2,7 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Material } from "@babylonjs/core/Materials/material";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
+import { setEngineDefaultMaterialViewportUnlit } from "./default-material";
 import { HapticLightingBlock } from "./haptic-lighting-block";
 import { isEditorHelperMesh } from "./helper-mesh";
 import { isSkyboxMesh } from "./skybox";
@@ -118,6 +119,7 @@ export class ViewportShadingOverlay {
       material.fillMode !== previousFill ||
       lit.unlit !== previousUnlit ||
       lit.disableLighting !== previousDisableLighting;
+    setEngineDefaultMaterialViewportUnlit(material, this.current === "unlit");
     for (const { block, unlit } of original.lightingBlocks) {
       const next = this.current === "unlit" ? true : unlit;
       if (block.unlit === next) continue;
