@@ -6804,6 +6804,42 @@ describe("Add Node history", () => {
       restoreLayout();
     }
   });
+
+  it("suggests a node picked four times without a pin, never a per-document row, and learns nothing while off", () => {
+    const palette: PaletteNode[] = [
+      { id: "debug.log", title: "Log", category: "debug", pins: debugLogPins },
+      { id: "reroute.usage:decl", title: "Mask", category: "reroute", noHistory: true },
+    ];
+    const view = (addNodeHistoryEnabled: boolean) => (
+      <GraphInteractionSettingsContext.Provider
+        value={{ assistantEnabled: false, assistantDistance: 48, shakeEnabled: false, addNodeHistoryEnabled }}
+      >
+        <GraphEditor initialGraph={{ nodes: [], edges: [] }} paletteNodes={palette} addNodeHistoryScope="script" />
+      </GraphInteractionSettingsContext.Provider>
+    );
+    const { getByTestId, queryByTestId, rerender } = render(view(false));
+    const pick = (id: string, times: number) => {
+      for (let index = 0; index < times; index++) {
+        fireEvent.click(getByTestId("graph-add-node"));
+        fireEvent.click(getByTestId(`node-palette-item-${id}`));
+      }
+    };
+    pick("debug.log", 4);
+    expect(getAddNodeHistory().isEmpty()).toBe(true);
+
+    rerender(view(true));
+    pick("reroute.usage:decl", 4);
+    expect(getAddNodeHistory().isEmpty()).toBe(true);
+    // A no-pin pick counts a quarter in the scope: four reach the Suggested threshold of 1.
+    pick("debug.log", 3);
+    fireEvent.click(getByTestId("graph-add-node"));
+    expect(queryByTestId("node-palette-item-suggested:debug.log")).toBeNull();
+    fireEvent.click(getByTestId("node-palette-item-debug.log"));
+    fireEvent.click(getByTestId("graph-add-node"));
+    expect(getByTestId("node-palette-category-Suggested")).toBeTruthy();
+    expect(queryByTestId("node-palette-item-suggested:debug.log")).not.toBeNull();
+    expect(getAddNodeHistory().scores({ scope: "script" })).toEqual(new Map([["debug.log", 1]]));
+  });
 });
 
 describe("pin conversion", () => {

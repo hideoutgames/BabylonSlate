@@ -1,4 +1,5 @@
 import { nameNewMaterialParameters } from "./parameter-authoring";
+import { materialPaletteWeight } from "./palette-weights";
 import {
   defaultNamedRerouteColor,
   nameNewNamedReroutes,
@@ -130,6 +131,10 @@ export interface MaterialPaletteNode {
   pins: MaterialGraphPin[];
   /** CSS colour of the row's chip: a Named Reroute's colour. */
   headerColor?: string;
+  /** How commonly the node is wanted, 0–9 (`materialPaletteWeight`). */
+  weight?: number;
+  /** Add Node history never records the row (its id names one graph's declaration). */
+  noHistory?: boolean;
 }
 
 /** The nodes Add Node offers: the palette without the output node, which every Material already has exactly one of. */
@@ -147,6 +152,7 @@ export function materialPaletteNodes(
     searchAliases: definition.searchAliases,
     pins: pinsForMaterialNode(definition.type, { properties: newNodeDefaults(definition.type) }),
     defaultData: { ...newNodeDefaults(definition.type), __material: true },
+    weight: materialPaletteWeight(definition.type, domain),
   }));
 }
 
@@ -379,6 +385,7 @@ export function namedReroutePaletteNodes(
     pins: pinsForMaterialNode(NAMED_REROUTE_DECLARATION_TYPE),
     defaultData: { name, color, __material: true, __headerColor: namedRerouteColorCss(color) },
     headerColor: namedRerouteColorCss(color),
+    weight: materialPaletteWeight(NAMED_REROUTE_DECLARATION_TYPE),
   };
   if (declarations.length === 0) return [create];
   const resolver = createTypeResolver(graph, context);
@@ -396,6 +403,8 @@ export function namedReroutePaletteNodes(
         pins: pinsForMaterialNode(NAMED_REROUTE_USAGE_TYPE, { namedRerouteType: resolver.namedRerouteType(declaration.nodeId) }),
         defaultData: { declarationId: declaration.nodeId, __material: true, __headerColor: headerColor },
         headerColor,
+        weight: materialPaletteWeight(NAMED_REROUTE_USAGE_TYPE),
+        noHistory: true,
       };
     }),
   ];
