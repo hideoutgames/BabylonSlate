@@ -139,12 +139,29 @@ export function installEngineDefaultMaterial(scene: Scene): Material {
   return material;
 }
 
+/** Per default Material: whether its Scene asks it to emit (2D, a layer) and whether the Unlit viewport mode draws it. */
+const emission = new WeakMap<Material, { emit: boolean; unlit: boolean }>();
+
+function writeEmission(material: Material, state: { emit: boolean; unlit: boolean }): void {
+  emission.set(material, state);
+  // Unlit draws Base Color as it is and still adds the emission, which would show the checker twice as bright.
+  compiled.get(material)!.setParameter(ENGINE_DEFAULT_EMISSION_PARAMETER, { kind: "float", value: state.emit && !state.unlit ? 1 : 0 });
+}
+
 /**
- * 2D scenes ship without lights, so a material-less primitive drawn with the lit default would be black. In 2D the
- * default also emits its checker, a uniform that keeps it visible without touching the Unlit viewport mode; 3D stays
- * purely lit.
+ * 2D scenes and Scene Layers have no lights, so a material-less primitive drawn with the lit default would be black. In
+ * 2D and on a layer the default also emits its checker, so it shows its Base Color as the Unlit viewport mode (the
+ * Scene Layer tab's) does; 3D stays purely lit.
  */
 export function syncEngineDefaultMaterialEmission(scene: Scene, emit: boolean): void {
   const material = scene.materials.find(isEngineDefaultMaterial);
-  if (material) compiled.get(material)!.setParameter(ENGINE_DEFAULT_EMISSION_PARAMETER, { kind: "float", value: emit ? 1 : 0 });
+  if (material) writeEmission(material, { emit, unlit: emission.get(material)?.unlit ?? false });
+}
+
+/** Tells the default Material whether the Unlit viewport mode draws it (`ViewportShadingOverlay`); others are left alone. */
+export function setEngineDefaultMaterialViewportUnlit(material: Material, unlit: boolean): void {
+  if (!compiled.has(material)) return;
+  const state = emission.get(material);
+  if (state?.unlit === unlit) return;
+  writeEmission(material, { emit: state?.emit ?? false, unlit });
 }

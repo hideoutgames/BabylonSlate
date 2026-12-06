@@ -398,6 +398,19 @@ export class SceneLayers implements RuntimeSubsystem {
     return layerGuid ? this.host.world().findSceneLayer(layerGuid) ?? null : null;
   }
 
+  /**
+   * Set a live layer instance's Z-Order (an integer; anything else counts as 0): it draws, takes pointer hits and owns
+   * focus navigation in its new place among the layers from the next frame. An unchanged order sends nothing.
+   */
+  setZOrder(layerGuid: string, zOrder: number): void {
+    const layer = this.host.world().findSceneLayer(layerGuid);
+    if (!layer || layer.destroyed) return;
+    const order = Math.trunc(Number(zOrder) || 0);
+    if (layer.zOrder === order) return;
+    layer.zOrder = order;
+    this.host.emit({ type: "sceneLayerZOrder", layerId: layer.guid, zOrder: order });
+  }
+
   /** Move, turn or zoom a layer instance's camera; values that are not finite numbers keep the current ones. */
   setCamera(layerGuid: string, changes: Parameters<typeof updateLayerCameraState>[1]): void {
     const layer = this.host.world().findSceneLayer(layerGuid);
@@ -566,15 +579,16 @@ interface SceneLayerHostDeps {
   layers: SceneLayers;
 }
 
-/** Script Scene Layer calls: create (immediate or latent), remove, clear, the shared Scene Layer post-processing and an actor's owning layer. */
+/** Script Scene Layer calls: create (immediate or latent), remove, reorder, clear, the shared Scene Layer post-processing and an actor's owning layer. */
 export function createSceneLayerHostBindings(deps: SceneLayerHostDeps): Pick<ScriptHostServices,
-  "createSceneLayer" | "createSceneLayerAsync" | "removeSceneLayer" | "clearSceneLayers" |
+  "createSceneLayer" | "createSceneLayerAsync" | "removeSceneLayer" | "setSceneLayerZOrder" | "clearSceneLayers" |
   "registerSceneLayerPostProcess" | "unregisterSceneLayerPostProcess" | "sceneLayerPostProcessing" | "getOwningSceneLayer"> {
   const { layers } = deps;
   return {
     createSceneLayer: (assetGuid, zOrder) => layers.create(assetGuid, zOrder),
     createSceneLayerAsync: (assetGuid, zOrder, owner) => layers.createAsync(assetGuid, zOrder, owner),
     removeSceneLayer: (layerGuid) => { layers.remove(layerGuid); },
+    setSceneLayerZOrder: (layerGuid, zOrder) => { layers.setZOrder(layerGuid, zOrder); },
     clearSceneLayers: () => { layers.clearAll(); },
     registerSceneLayerPostProcess: (materialGuid) => layers.registerPostProcess(materialGuid),
     unregisterSceneLayerPostProcess: (materialGuid) => { layers.unregisterPostProcess(materialGuid); },

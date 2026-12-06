@@ -7009,13 +7009,20 @@ describe("Play createEngine view", () => {
     const count = scrolls.length;
     canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
     expect(scrolls).toHaveLength(count);
-    blocker.metadata.overlayHitTest = "ignore";
+    // Set Scene Layer Z-Order: under the HUD, the modal no longer blocks it; back on top, it does again.
+    handle.applyCommand({ type: "sceneLayerZOrder", layerId: "modal", zOrder: -1 });
     canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
     expect(scrolls).toHaveLength(count + 1);
+    handle.applyCommand({ type: "sceneLayerZOrder", layerId: "modal", zOrder: 10 });
+    canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
+    expect(scrolls).toHaveLength(count + 1);
+    blocker.metadata.overlayHitTest = "ignore";
+    canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
+    expect(scrolls).toHaveLength(count + 2);
     handle.dispose();
     expect(canvas.listeners.get("wheel")?.size ?? 0).toBe(0);
     canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
-    expect(scrolls).toHaveLength(count + 1);
+    expect(scrolls).toHaveLength(count + 2);
   });
 
   it("scrolls overlay content through a turned and zoomed Scene Layer camera", () => {

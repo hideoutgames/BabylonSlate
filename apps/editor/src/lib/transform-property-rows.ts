@@ -1,10 +1,12 @@
 import type { PropertyRow } from "@haptic/editor-kit";
 import {
+  depthFromZOrder,
   eulerDegreesToQuaternion,
   identitySerializedTransform,
   quaternionToEulerDegrees,
   type SerializedTransform,
   type ViewportMode,
+  zOrderFromDepth,
 } from "@haptic/core";
 import type { ScaleLink } from "./linked-scale";
 
@@ -95,16 +97,4 @@ export function spatialTransformPropertyRows(
     },
   );
   return rows;
-}
-
-/**
- * The 2D camera sits on -Z looking toward +Z, so a nearer (smaller) world Z
- * draws in front. Z-Order counts the other way: a higher order is in front.
- */
-export function zOrderFromDepth(z: number): number {
-  return z === 0 ? 0 : -z;
-}
-
-export function depthFromZOrder(order: number): number {
-  return order === 0 ? 0 : -order;
 }

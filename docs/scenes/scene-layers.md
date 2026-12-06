@@ -40,11 +40,21 @@ Overlay components work only in Scene Layers. Add them with **Add Component > Ov
 
 Sprites, tilemaps, meshes, 3D text, sound, particles, Rigid Bodies, Colliders and Physics Constraints also work on a layer. Lights, cameras, skyboxes, water, fog volumes and Scene Streaming do not.
 
-2D components that take a Material (2D Material, 2D Panel, 2D Joystick and the form controls) draw only [User Interface Materials](../graphics/materials.md#user-interface-materials), and 2D Text and 2D Rich Text only Text Materials. A mesh on a layer keeps using a Surface Material.
+2D components that take a Material (2D Material, 2D Panel, 2D Joystick and the form controls) draw only [User Interface Materials](../graphics/materials.md#user-interface-materials), and 2D Text and 2D Rich Text only Text Materials. A mesh on a layer keeps using a Surface Material. Layers have no lights, so a mesh shows its Material's colour without shading, lit Material or not, and a mesh with no Material shows the grey checker; it looks the same in the editor and while the game runs.
 
 Meshes and 3D text whose Material is **Opaque** or **Masked** hide each other by depth, as in the editor: the nearer one shows, whatever order they were placed in. With a **Translucent**, **Additive** or **Multiply** Material, or while an actor fades, they blend in their sorting order instead. 2D content keeps drawing in **Z-Order** as before.
 
 A 2D actor's **Inspector** shows **Size** instead of Scale: the width and height it is drawn at, in pixels at the layer's **Pixels Per Unit**, before rotation and including its parents' scale. Editing Size sets Scale, which scripts still read and change; its link keeps the proportions as Scale's does, and **Reset** returns to Scale 1. A mirrored actor shows its size without the sign and keeps its mirroring when you edit it. For a lone **2D Text**, Size is the text box, and editing it sets **Wrap Width** and **Wrap Height**, as the box in the viewport does. With several actors selected, each keeps its own proportions. A sprite's Size is its Texture's pixels over the Sprite's **Pixels Per Unit**, times its scale. An actor with no fixed size of its own keeps its Scale row: an empty actor, a group, or one with a tilemap (its size is the tiles you paint) or particles. In a Scene Layer Actor's **Prefab**, a 2D component's Transform shows Size the same way.
+
+### Z-Order
+
+An actor's **Z-Order** (in the **Inspector**, beside Position) decides which of two overlapping elements draws in front: the higher one. Any whole number works, negative, large or with gaps: actors at 1, 2 and 99 draw in that order, and no Z-Order ever hides an element or makes it miss a click. A component's Z-Order counts from its actor's, and a child actor's from its parent's. The Scene Layer tab and the game draw the same order:
+
+- At the same Z-Order, the element placed later draws in front: the one lower in the **Outliner**, or one a script spawns while the game runs. Moving an actor in the **Outliner** changes which draws in front at once, in the editor and in Play.
+- At the same Z-Order, a translucent element draws over an opaque one.
+- Meshes and 3D text draw over the layer's 2D content, whatever their Z-Order.
+
+Buttons follow what is drawn: a tap goes to the element drawn in front. [Set Actor Z-Order](../scripting/class/set-actor-z-order.md) and [Get Actor Z-Order](../scripting/class/get-actor-z-order.md) change and read it while the game runs.
 
 An actor with a mesh or 3D text can be tilted: its **Inspector** shows Rotation and Scale on X, Y and Z, while Position stays X and Y with **Z-Order**. In the viewport it keeps the 2D box; moving or rotating it there keeps its X and Y tilt.
 
@@ -192,7 +202,7 @@ A Fullscreen canvas always fills the screen at one canvas pixel per design pixel
 - **With a scene**: in the scene's **Scene Settings**, tap **Add Layer** under **Scene Layers**, pick the asset, and set **Z-Order**. While its switch is on, the layer appears when the scene loads and goes away when the scene unloads.
 - **From a script**: [Create Scene Layer](../scripting/class/create-scene-layer.md) adds a layer and returns it. It stays across [Change Scene](../scripting/class/change-scene.md) until [Remove Scene Layer](../scripting/class/remove-scene-layer.md) or [Clear Scene Layer](../scripting/class/clear-scene-layer.md).
 
-Layers with a higher **Z-Order** draw on top. The same asset can be shown more than once.
+Layers with a higher **Z-Order** draw on top, take taps first and own keyboard and gamepad focus. Layers with the same Z-Order keep a fixed order of their own; give them different Z-Orders to choose. [Set Scene Layer Z-Order](../scripting/class/set-scene-layer-z-order.md) reorders a layer while the game runs, and [Get Scene Layer Z-Order](../scripting/class/get-scene-layer-z-order.md) reads it. The same asset can be shown more than once.
 
 ## Move the layer camera
 

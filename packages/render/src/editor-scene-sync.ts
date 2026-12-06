@@ -166,6 +166,8 @@ export class EditorSceneSync {
   private readonly preparationPriority?: NativePreparationPriority;
   private readonly constructionMaterials = new WeakMap<AbstractMesh, Material | null>();
   private sortingLayers: string[] = [...DEFAULT_SORTING_LAYERS];
+  /** The live actors of the last apply, in document order: the order their visuals were built in. */
+  private liveOrder: readonly string[] = [];
   private assets: MeshAssetContext | undefined;
   private lastAssetFingerprint: string | null = null;
   /** Remembers the serialized Tilemap, Tileset and Water payloads by revision, across installs. */
@@ -611,14 +613,17 @@ export class EditorSceneSync {
     const oldMeshes = [...this.meshes];
     const actorCount = Math.max(1, sceneData.actors.length);
     let index = 0;
+    const order: string[] = [];
     for (const actor of sceneData.actors) {
       if (isSceneLayerAnchorActor(actor)) continue;
       liveIds.add(actor.id);
+      order.push(actor.id);
       const kind = actorVisualFingerprint(actor, assets, actorIndex);
       nextKinds.set(actor.id, kind);
       if (rebuild || this.meshKinds.get(actor.id) !== kind) retired.add(actor.id);
       yield 0.1 * ++index / actorCount;
     }
+    this.retireReordered(sceneData, order, liveIds, retired);
     index = 0;
     for (const [actorId] of oldMeshes) {
       if (!liveIds.has(actorId)) retired.add(actorId);
@@ -1299,6 +1304,32 @@ export class EditorSceneSync {
       for (const slot of this.assets?.modelPayloads?.get(guid)?.materialSlots ?? []) {
         if (slot.materialGuid) this.noteMaterialUse(actor.id, slot.materialGuid);
       }
+    }
+  }
+
+  /**
+   * Visuals at the same depth draw in the order they were built (opaque by mesh `uniqueId`, blended by dispatch order),
+   * and Play builds them in document order. So when the document order of actors that already have visuals changes
+   * (an Outliner move or reparent, an undo or redo of one, a paste or duplicate inserted between them), every actor
+   * from the first place the order differs on is rebuilt, in document order, and the tab draws ties as Play will.
+   * Actors added at the end, and removals, keep the others' order and rebuild nothing. Model actors are kept: a model
+   * draws with depth, where build order cannot change what shows.
+   */
+  private retireReordered(sceneData: SerializedScene, order: readonly string[], liveIds: ReadonlySet<string>, retired: Set<string>): void {
+    const previous = this.liveOrder;
+    this.liveOrder = order;
+    let kept = 0, at = 0;
+    for (; at < order.length; at++) {
+      while (kept < previous.length && !liveIds.has(previous[kept]!)) kept++;
+      if (kept >= previous.length || previous[kept] !== order[at]) break;
+      kept++;
+    }
+    if (at >= order.length || kept >= previous.length) return;
+    const byId = new Map(sceneData.actors.map((actor) => [actor.id, actor]));
+    for (let i = at; i < order.length; i++) {
+      const id = order[i]!;
+      const actor = byId.get(id);
+      if (this.meshes.has(id) && actor && modelMeshComponentsOf(actor).length === 0) retired.add(id);
     }
   }
 

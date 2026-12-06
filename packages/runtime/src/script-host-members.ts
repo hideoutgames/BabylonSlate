@@ -721,6 +721,11 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       host.materials.releaseRetiredPostProcessPreloads();
     },
     getOwningSceneLayer: (target) => services.getOwningSceneLayer?.(target instanceof EngineObject ? target : null) ?? null,
+    getSceneLayerZOrder: (layer) => layer instanceof SceneLayer && !layer.destroyed ? layer.zOrder : 0,
+    setSceneLayerZOrder: (layer, zOrder) => {
+      const guid = sceneLayerGuidOf(layer);
+      if (guid) services.setSceneLayerZOrder?.(guid, Number(zOrder));
+    },
     getLayoutBlock: (target, block) => scriptLayoutBlock(services.getWorld?.(), target, layoutBlockName(block)),
     setLayoutBlock: (target, block, fields) => setScriptLayoutBlock(target, layoutBlockName(block), fields ?? {}, (owner, name, value) => {
       if (owner instanceof ActorComponent) host.writeComponentVariable(owner, name, value);

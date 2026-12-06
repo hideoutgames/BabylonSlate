@@ -37,6 +37,8 @@ The **Script** panel also lists the actors under **Variables**, in a **Scene Act
 
 Under **Scene Timeline Clips**, [Get Scene Timeline Clip](class/get-scene-timeline-clip.md) returns one of the document's [Timeline Clips](../scenes/timeline.md), titled with its name: **Get Intro Timeline Clip**. Connect it to **Play Timeline Clip**, **Stop Timeline Clip** and the other [Timeline Clip nodes](../scenes/timeline.md#control-a-clip-from-a-script), or bind its [events](../scenes/timeline.md#bind-to-a-clips-events).
 
+In a Scene Layer Script, [Set Actor Z-Order](class/set-actor-z-order.md) with a **Get Scene Actor** node on **Actor** moves that actor in front of or behind the others, and [Set Scene Layer Z-Order](class/set-scene-layer-z-order.md) with **Self** on **Layer** moves this copy of the layer above or below the other layers ([Z-Order](../scenes/scene-layers.md#z-order)).
+
 ## Reach a Scene Layer Script from another graph
 
 Another graph reaches a Scene Layer Script's variables and functions through a reference to that layer:

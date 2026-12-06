@@ -114,6 +114,10 @@ export const NODE_DESCRIPTIONS: Readonly<Record<string, string>> = {
   // Scene
   "scene.change": "Leaves the current Scene and loads another.",
   "scene-layer.clear": "Removes every Scene Layer and its actors.",
+  "scene-layer.getActorZOrder": "The actor's draw order in a 2D view. Higher draws in front.",
+  "scene-layer.setActorZOrder": "Sets the actor's draw order in a 2D view. Higher draws in front.",
+  "scene-layer.getSceneLayerZOrder": "The layer's order among the Scene Layers. Higher draws in front.",
+  "scene-layer.setSceneLayerZOrder": "Reorders the layer among the Scene Layers, with its pointer and focus order.",
   "gameInstance.getSceneLoadingProgress": "How far the main Scene has loaded, from 0 to 1.",
   "render-target.capture": "Requests one capture now.",
   // Input
