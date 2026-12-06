@@ -5,6 +5,7 @@ import { nextCopyName } from "@haptic/assets";
 import { cn } from "@haptic/ui/lib/utils";
 import { EditableName } from "./inline-rename";
 import { LabelHint } from "./label-hint";
+import { DocumentationHeading } from "./documentation-heading";
 import { TagPicker } from "./tag-picker";
 import { VariableTypeFields, type VariableContainer } from "./variable-type-fields";
 import { Button } from "@haptic/ui/components/button";
@@ -249,7 +250,7 @@ export function PinListEditor({
 
   return (
     <div className="flex flex-col gap-1" data-testid={testId}>
-      {title ? <div className="text-sm font-medium">{title}</div> : null}
+      {title ? <DocumentationHeading label={title} className="text-sm font-medium">{title}</DocumentationHeading> : null}
       {addPosition === "top" ? addField : null}
       {rows.map((row, index) => {
         const selected = effectiveSelectedId === row.id;

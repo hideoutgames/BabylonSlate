@@ -6,13 +6,15 @@
 /** The longest node summary Add Node and node tooltips show; a page's first paragraph stays within it. */
 export const DOCS_SUMMARY_MAX_LENGTH = 160;
 
-/** A node page: its site path, its first paragraph as plain text, and each pin row's Description cell. */
+/** A node page: its site path, its first paragraph as plain text, each pin row's Description cell and its sections. */
 export interface DocsNodeEntry {
   /** Site path without base or extension, such as `/scripting/class/branch`. */
   path: string;
   summary: string;
   /** Pin descriptions keyed by {@link docsPinKey}: `in:Condition`, `out:Out`. Rows without one are left out. */
   pins: Record<string, string>;
+  /** The fragments of the page's headings, such as `inputs` and `settings`. */
+  sections: string[];
 }
 
 /** A page other than a node page: its title and where each of its labels is. */

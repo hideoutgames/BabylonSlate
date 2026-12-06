@@ -798,6 +798,28 @@ describe("SceneDetailsPanel authoring", () => {
     expect(openRowPage("actor-transform-grid", "actor-size")).toBe("/scenes/scene-layers#size-size-limits-and-size-to-content");
   });
 
+  it("opens a Scene's settings rows at Scene Settings and a Scene Layer's at its layer settings", async () => {
+    const openPage = vi.fn();
+    const panel = () => (
+      <AppSettingsProvider store={new MemoryAppSettingsStore()}>
+        <DocumentationContext.Provider value={documentationHost(docsIndex, openPage)}>
+          <SceneDetailsPanel {...({} as IDockviewPanelProps)} />
+        </DocumentationContext.Provider>
+      </AppSettingsProvider>
+    );
+    const openNameRow = () => {
+      fireEvent.contextMenu(screen.getByTestId("scene-settings-grid").querySelector('[data-property-row-id="scene-name"]')!);
+      fireEvent.click(screen.getByTestId("open-documentation"));
+      return openPage.mock.calls.at(-1)?.[0];
+    };
+    const view = render(panel());
+    await act(async () => {});
+    expect(openNameRow()).toBe("/scenes/#scene-settings");
+    harness.documentKind = "scene-layer";
+    view.rerender(panel());
+    expect(openNameRow()).toBe("/scenes/scene-layers#layer-settings");
+  });
+
   it("keeps Scale for an actor without measured 2D content and disables a free Size To Content actor's Size", () => {
     scene().viewportMode = "2d";
     scene().actors = [

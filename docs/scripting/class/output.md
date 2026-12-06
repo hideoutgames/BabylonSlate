@@ -12,7 +12,12 @@ Returns values to the caller and ends the function.
 | --- | --- |
 | In | Exec |
 
+## Settings
+
+| Setting | Description |
+| --- | --- |
+| Outputs | The function's outputs, shown as this node's inputs. Add, edit, reorder or remove them here, or with the function selected ([Function settings](../functions.md#settings)). |
+
 ## Notes
 
 - Every function graph has one. It cannot be added or deleted.
-- Add, edit, reorder or remove the function's outputs under **Outputs** in the **Inspector** while this node or the function is selected.
