@@ -87,10 +87,13 @@ import {
   ServerCogIcon,
   SparklesIcon,
   SplineIcon,
+  SpotlightIcon,
   SquareCheckIcon,
   SquareDashedIcon,
   SquareFunctionIcon,
   StickerIcon,
+  SunIcon,
+  SunriseIcon,
   ToggleRightIcon,
   TreesIcon,
   TypeIcon,
@@ -696,9 +699,29 @@ export function resolveTypeVisual(query: TypeVisualQuery = {}): TypeVisual {
   };
 }
 
+/**
+ * Components whose authored kind (`lightKind`) says what they are: each kind listed here has its own icon and icon
+ * key; any other kind keeps its component's icon (Point Light, 2D Point Light).
+ */
+const COMPONENT_KIND_ICONS: Record<string, Record<string, readonly [TypeVisualGlyph, string]>> = {
+  LightComponent: { directional: [SunriseIcon, "DirectionalLight"], spot: [SpotlightIcon, "SpotLight"] },
+  Light2DComponent: { global: [SunIcon, "GlobalLight2D"] },
+};
+
+/** A component's visual, with the icon of its authored light kind where that kind has one of its own. */
+export function resolveComponentTypeVisual(component: {
+  classId: string;
+  properties?: Readonly<Record<string, unknown>>;
+}): TypeVisual {
+  const visual = resolveTypeVisual({ classId: component.classId, family: "class" });
+  const kind = component.properties?.lightKind;
+  const icon = typeof kind === "string" ? COMPONENT_KIND_ICONS[component.classId]?.[kind] : undefined;
+  return icon ? { ...visual, icon: icon[0], iconKey: icon[1] } : visual;
+}
+
 export function resolveActorTypeVisual(actor: {
   classId?: string;
-  components?: Array<{ classId: string }>;
+  components?: Array<{ classId: string; properties?: Readonly<Record<string, unknown>> }>;
   ancestry?: string[];
 }): TypeVisual {
   const classId = actor.classId ?? "Actor";
@@ -710,10 +733,8 @@ export function resolveActorTypeVisual(actor: {
   if (classId === "Actor" && engineId === "Actor") {
     const hint = actor.components?.find((component) =>
       COMPONENT_CLASS_IDS.has(component.classId),
-    )?.classId;
-    if (hint) {
-      return resolveTypeVisual({ classId: hint, family: "class" });
-    }
+    );
+    if (hint) return resolveComponentTypeVisual(hint);
   }
 
   return resolveTypeVisual({
