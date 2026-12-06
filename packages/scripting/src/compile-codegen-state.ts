@@ -33,7 +33,6 @@ export type BodyLine = {
 export type EpochFragment = { line: BodyLine; fragment: string; plain: string };
 export type ExecScope = { label: string; opening: BodyLine; repeats: boolean };
 export type ExecPath = Map<string, ExecScope>;
-/** A loop Break can leave; its opening gains a label once a Break uses it. */
 /** A loop a Break can leave; `label` is set by the first Break that uses it. */
 export type LoopFrame = { label?: string; opening: BodyLine };
 
