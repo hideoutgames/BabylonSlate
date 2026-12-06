@@ -714,7 +714,7 @@ describe("DocumentEditingService", () => {
       await derived.openDocumentsProject("derived-root");
       const harness = createEditing({ derivedStorage: async () => derived });
       // The registry's entry for Main's file: replaced when the file is written.
-      const entries = new Map<string, object>([[MAIN_SCENE_FILE, {}]]);
+      const entries = new Map<string, object>([[MAIN_SCENE_FILE, { rootId: "project" }]]);
       (harness.project as unknown as { registry: unknown }).registry = { getByPath: (path: string) => entries.get(path), getByGuid: () => undefined, list: () => [] };
       await harness.open(SCENE_REF, createDefaultScene("2d"));
       const saved = harness.documents.getDocument(SCENE_ID)!.content as SerializedScene;
@@ -755,7 +755,7 @@ describe("DocumentEditingService", () => {
     it("drops, only when told to, the sealed edits of a document whose file was saved since the project opened", async () => {
       const { documents, editing, derived, entries, saved, line } = await sealedRename();
       // Saved since opening: the registry indexes a new entry for the file.
-      entries.set(MAIN_SCENE_FILE, {});
+      entries.set(MAIN_SCENE_FILE, { rootId: "project" });
       expect(await editing.replayRecoveryJournal()).toEqual({ outcome: "changed", documents: ["main"] });
       expect(await readJournalLines(derived, "project-guid")).toEqual([line]);
 

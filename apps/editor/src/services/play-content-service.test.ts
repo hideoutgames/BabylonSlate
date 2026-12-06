@@ -30,13 +30,13 @@ function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: stri
   const documents = new DocumentService();
   const files = new Map(assets.map((asset) => [asset.path, asset.content]));
   const indexed = assets.map((asset) => ({
-    path: asset.path,
+    path: asset.path, rootId: "project",
     header: { guid: asset.guid, type: asset.type, name: asset.name, payload: asset.header ?? {} },
   }));
   const project = {
     guid: "project-guid",
     plugins: [],
-    registry: { generation: 0, list: () => indexed, getRoot: () => undefined },
+    registry: { generation: 0, list: () => indexed, getRoot: () => undefined, getByPath: (path: string) => indexed.find((entry) => entry.path === path) },
     loadDocument: vi.fn(async (_kind: string, path: string) => fromDisk(files.get(path))),
     documentContentFromStored: (_kind: string, stored: { payload: unknown }) => fromDisk(stored.payload),
     guidForPath: (path: string) => assets.find((asset) => asset.path === path)?.guid ?? null,
