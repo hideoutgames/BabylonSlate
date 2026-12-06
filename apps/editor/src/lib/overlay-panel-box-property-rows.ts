@@ -20,7 +20,7 @@ export function overlayPanelBoxPropertyRows(actorId: string, component: Serializ
   if (!isOverlayPanelBoxClass(classId)) return null;
   const box = parseOverlayLayoutProperties(properties, classId);
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
-  const number = (key: string, value: number, min = 0): PropertyRow => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value, min, onChange: (next) => update(key, next) });
+  const number = (key: string, value: number, min = 0): Extract<PropertyRow, { kind: "number" }> => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value, min, onChange: (next) => update(key, next) });
   const select = (key: string, value: string, values: readonly string[]): PropertyRow => ({
     kind: "enum", id: id(key), label: humanizePropertyLabel(key), value, options: values.map((option) => ({ value: option, label: humanizePropertyLabel(option) })),
     onChange: (next) => update(key, next),

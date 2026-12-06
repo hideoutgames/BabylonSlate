@@ -12,7 +12,7 @@ import { layoutText2DComponent, resolveText2DFontFace, text2DRevealedExtent, typ
 import { isUIControl2DClass, parseUIControl2DProperties, UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d";
 import { OVERLAY_CONTAINER_CLASSES, isVirtualizedOverlayClass, isOverlayScrollClass, parseOverlayContainerProperties, serializedVirtualizedItem, virtualizedOverlayWindow, type OverlaySafeAreaInsets, type VirtualizedItem, type VirtualizedOverlayWindow } from "./overlay-containers";
 import {
-  OVERLAY_GRID_PANEL_CLASS_ID, OVERLAY_GRID_TRACK_LIMIT, OVERLAY_PANEL_BOX_CLASSES, OVERLAY_SCALE_BOX_CLASS_ID, OVERLAY_SIZE_BOX_CLASS_ID, OVERLAY_UNIFORM_GRID_CLASS_ID,
+  OVERLAY_GRID_TRACK_LIMIT, OVERLAY_PANEL_BOX_CLASSES, OVERLAY_SCALE_BOX_CLASS_ID, OVERLAY_SIZE_BOX_CLASS_ID,
   OVERLAY_WRAP_BOX_CLASS_ID, overlayGridTracks, overlayPanelBoxDefaults, overlayScaleBoxFactor, overlaySizeBoxExtent, overlayWrapLines, parseOverlayGridPanelProperties,
   parseOverlayScaleBoxProperties, parseOverlaySizeBoxProperties, parseOverlayUniformGridProperties, parseOverlayWrapBoxProperties,
 } from "./overlay-panel-boxes";
