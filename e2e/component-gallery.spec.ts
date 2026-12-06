@@ -84,7 +84,7 @@ test("gallery primitives, dialogs, and editor composites", async ({ page }) => {
 
     await expect(page.getByTestId("gallery-multiline-text-editor")).toBeVisible();
     await expect(page.getByTestId("gallery-multiline-text-open-tab")).toBeVisible();
-    // Inline, markup is a plain fixed-height field; the tag catalog is in the Text Editor tab.
+    // Inline, markup is a plain fixed-height field; tag completion is in the Text Editor tab.
     await page.getByTestId("gallery-multiline-text-editor").click();
     await expect(page.getByTestId("search-item-tag:b")).toHaveCount(0);
 
