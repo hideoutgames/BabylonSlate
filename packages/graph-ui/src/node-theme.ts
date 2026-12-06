@@ -52,6 +52,10 @@ export function pinCssVar(type: PinTypeRef): string {
   if (type.kind === "map" && isPinTypeRef(type.value)) {
     return pinCssVar(type.value);
   }
+  // A host-declared pin type (an extension graph's) carries its own colour.
+  if (type.kind === "extension" && typeof type.color === "string" && type.color) {
+    return type.color;
+  }
   return pinColorVar(type.kind);
 }
 
