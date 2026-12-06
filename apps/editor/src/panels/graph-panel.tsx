@@ -854,6 +854,39 @@ export function GraphPanel(
     () => ({ parentClass, parentOf, parentGraphs: otherClassGraphs, assetType: indexed?.header.type, graph: graphContent ?? undefined }),
     [graphContent, indexed?.header.type, otherClassGraphs, parentClass, parentOf],
   );
+  /** Whether a node's menu offers Add Super Node: only on an editable Event Graph, where the event can have it. */
+  const superNodeStateFor = useCallback(
+    (nodeId: string) => graphContent && doc && !activeFunctionId && !editorReadOnly
+      ? superNodeAvailability(graphContent, nodeId, superNodeOptions)
+      : null,
+    [activeFunctionId, doc, editorReadOnly, graphContent, superNodeOptions],
+  );
+  // One graph change that adds the event's Call Parent node, then selects and frames it, as the Class panel does for
+  // an event it adds.
+  const addSuperNodeFor = useCallback((nodeId: string) => {
+    if (!graphContent || !doc) return;
+    const added = addSuperNode(graphContent, nodeId, superNodeOptions);
+    if (!added) return;
+    applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, added.graph));
+    setSelectedNodeIds([added.callNodeId]);
+    setFocusDiagnostic({
+      severity: "info",
+      code: "add-super-node",
+      message: String(added.graph.nodes.find((entry) => entry.id === added.callNodeId)?.data.title ?? ""),
+      assetGuid: doc.ref.path ?? documentId,
+      graphId: documentId,
+      nodeId: added.callNodeId,
+    });
+  }, [doc, documentActions, documentId, graphContent, setFocusDiagnostic, setSelectedNodeIds, superNodeOptions]);
+  // Add Super Node's shortcut adds it for the one selected event while the canvas has focus; otherwise the key passes.
+  const superNodeChord = useKeybindChord("graph.addSuperNode");
+  const superNodeTargetId = selectedNodeIds.length === 1 && superNodeStateFor(selectedNodeIds[0]!) === "add"
+    ? selectedNodeIds[0]!
+    : null;
+  useKeybindCommand("graph.addSuperNode", () => { if (superNodeTargetId) addSuperNodeFor(superNodeTargetId); }, {
+    enabled: superNodeTargetId !== null,
+    focusWithinRef: canvasRef,
+  });
   // The canvas commit, for node menu actions that replace nodes (declared below the menu).
   const commitConversionRef = useRef<((next: SerializedGraph) => void) | null>(null);
   const contextMenuItemsForNode = useCallback(
@@ -867,30 +900,15 @@ export function GraphPanel(
         ? [{ id: "rename-event", label: "Rename Event", shortcut: renameChord, onSelect: () => renameEvent(nodeId) }]
         : [];
       // Add Super Node: the event's Call Parent node, offered only where it can work and disabled once it is there.
-      const superNode = graphContent && doc && !activeFunctionId && !editorReadOnly
-        ? superNodeAvailability(graphContent, nodeId, superNodeOptions)
-        : null;
-      if (superNode && graphContent && doc) {
+      const superNode = superNodeStateFor(nodeId);
+      if (superNode) {
         items.push({
           id: "add-super-node",
           label: "Add Super Node",
+          shortcut: superNodeChord,
           testId: "graph-add-super-node",
           disabled: superNode === "present",
-          onSelect: () => {
-            const added = addSuperNode(graphContent, nodeId, superNodeOptions);
-            if (!added) return;
-            applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, added.graph));
-            // Select and frame the new node, as the Class panel does for an event it adds.
-            setSelectedNodeIds([added.callNodeId]);
-            setFocusDiagnostic({
-              severity: "info",
-              code: "add-super-node",
-              message: String(added.graph.nodes.find((entry) => entry.id === added.callNodeId)?.data.title ?? ""),
-              assetGuid: doc.ref.path ?? documentId,
-              graphId: documentId,
-              nodeId: added.callNodeId,
-            });
-          },
+          onSelect: () => addSuperNodeFor(nodeId),
         });
       }
       const { nodes, edges } = latestGraph.current;
@@ -928,9 +946,8 @@ export function GraphPanel(
       // The canvas adds the breakpoint items for the whole selection.
       return withExtensions(items);
     },
-    [activeFunctionId, doc, documentActions, documentId, editorReadOnly, graphContent, nodeExtensionItems, pinWatch,
-      renameChord, renameEvent, selectedNodeIds, setFocusDiagnostic, setSelectedNodeIds, superNodeOptions, watchAsset,
-      watchStore],
+    [activeFunctionId, addSuperNodeFor, doc, documentActions, documentId, graphContent, nodeExtensionItems, pinWatch,
+      renameChord, renameEvent, selectedNodeIds, superNodeChord, superNodeStateFor, watchAsset, watchStore],
   );
 
   // In a function graph, a wire dropped on the Input or Output node's body adds a pin of its type.
