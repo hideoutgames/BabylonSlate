@@ -8,6 +8,7 @@ import {
   addableComponentsForHost,
   defaultPropertiesFor,
   physicsWorldFromOpenDocuments,
+  componentScriptName,
   prefabComponentLabel,
   prefabComponentLabelParts,
   renamedComponentName,
@@ -440,6 +441,16 @@ describe("prefabComponentLabel", () => {
       name: "Title",
       detail: "(2D Rich Text)",
     });
+  });
+});
+
+describe("componentScriptName", () => {
+  const assetLabel = (guid: string) => (guid === "hero" ? "mannequin" : undefined);
+  it("is a renamed component's bare name and an unnamed one's label", () => {
+    expect(componentScriptName({ classId: "MeshComponent", name: " Head ", properties: { assetGuid: "hero" } }, assetLabel)).toBe("Head");
+    expect(componentScriptName({ classId: "MeshComponent", properties: { assetGuid: "hero" } }, assetLabel)).toBe("Mesh (mannequin)");
+    expect(componentScriptName({ classId: "MeshComponent", name: "Mesh", properties: { assetGuid: "hero" } }, assetLabel)).toBe("Mesh (mannequin)");
+    expect(componentScriptName({ classId: "2DRichTextComponent", name: "Title" })).toBe("Title");
   });
 });
 

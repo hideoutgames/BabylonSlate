@@ -31,7 +31,7 @@ import {
   type TimelineScriptAsset,
   type TimelineScriptClipAsset,
 } from "../lib/timeline-script-catalog";
-import { prefabComponentLabel } from "../panels/add-component-catalog";
+import { componentScriptName } from "../panels/add-component-catalog";
 import {
   callInterfaceTitle,
   SUBSYSTEM_GET_NODE_ID,
@@ -741,7 +741,7 @@ function scenePlacedComponentRows(
     }
     const labels = uniquifyLabels(
       entries.map(({ actor, component }) => {
-        const typeLabel = prefabComponentLabel(component);
+        const typeLabel = componentScriptName(component);
         return (classCounts.get(component.classId) ?? 0) > 1
           ? `${actor.name} ${typeLabel}`
           : typeLabel;
@@ -752,7 +752,7 @@ function scenePlacedComponentRows(
         classId,
         variable: {
           id: `scene:${scene.guid}:component:${entry.component.id}`,
-          name: labels[index] ?? prefabComponentLabel(entry.component),
+          name: labels[index] ?? componentScriptName(entry.component),
           typeId: "object",
           typeClassId: entry.component.classId,
           scope: "member",
@@ -864,7 +864,7 @@ function ownedActorPaletteNodes(
         const data = ownedGetNodeProperties({
           ...target,
           componentId: component.id,
-          componentName: component.name || prefabComponentLabel(component),
+          componentName: componentScriptName(component),
           componentClassId: component.classId,
         });
         return {
