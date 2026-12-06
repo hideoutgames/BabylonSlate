@@ -1415,7 +1415,7 @@ function PlayOverlayView({
     });
     return () => { cancelled = true; disposePresentation?.(); };
   }, [sharedEngine, injectFixtureThrow, pushLog, appendLog, sessionOwner, sessionTicket, simulating, simulationSaveStorage, simulationAssetGuids, inspectionStore, graphDebug, breakpointStore, simulationSession, diagnosticStore, testMode,
-    hudReadout, renderingReadout, moveXReadout, actorGuidsReadout, actorYsReadout]);
+    hudReadout, renderingReadout, moveXReadout, actorGuidsReadout, actorYsReadout, breakResume]);
 
   useEffect(() => {
     if (!isTestModeEnabled()) return;
