@@ -1620,6 +1620,66 @@ describe("GraphEditor", () => {
     }
   });
 
+  it.each([
+    // The cancel zone is 80px at the default zoom, three times that at the ceiling and half at the floor.
+    { zoom: 0.5, drop: { x: 82, y: 22 }, breaks: true },
+    { zoom: 1.5, drop: { x: 222, y: 22 }, breaks: true },
+    { zoom: 0.1, drop: { x: 82, y: 22 }, breaks: false },
+  ])("scales the release's cancel zone with zoom ($zoom)", ({ zoom, drop, breaks }) => {
+    const restoreLayout = stubMeasuredGraphLayout();
+    try {
+      const onChange = vi.fn();
+      const { container, queryByTestId } = render(
+        <GraphEditor
+          initialGraph={graphWithWiredPins()}
+          paletteNodes={pinDragPalette}
+          sessionViewport={{ x: 0, y: 0, zoom }}
+          onChange={onChange}
+        />,
+      );
+      const source = container.querySelector(
+        '[data-id="log-a"] [data-handleid="execOut"][data-handlepos="right"]',
+      );
+      expect(source).not.toBeNull();
+      mockHandleRect(source!, { left: 0, top: 0, width: 44, height: 44 });
+      onChange.mockClear();
+
+      act(() => {
+        dragHandle(source!, { x: 22, y: 22 }, drop);
+      });
+
+      if (breaks) {
+        expect(onChange.mock.calls.at(-1)?.[0].edges).toEqual([]);
+        expect(queryByTestId("node-palette-body")).toBeNull();
+      } else {
+        expect(onChange).not.toHaveBeenCalled();
+        expect(queryByTestId("node-palette-body")).not.toBeNull();
+      }
+    } finally {
+      restoreLayout();
+    }
+  });
+
+  it.each([
+    // 24px on screen at the default zoom, scaled like the other distances: 48 graph units from 25% up, wider below.
+    { zoom: 0.5, radius: "48" },
+    { zoom: 1.5, radius: "48" },
+    { zoom: 0.1, radius: "120" },
+  ])("sets the wire's pin snap radius for zoom $zoom", ({ zoom, radius }) => {
+    function RadiusProbe() {
+      const value = useStore((state) => state.connectionRadius);
+      return <span data-testid="connection-radius">{String(Math.round(value))}</span>;
+    }
+    render(
+      <GraphEditor
+        initialGraph={singleLogGraph()}
+        sessionViewport={{ x: 0, y: 0, zoom }}
+        toolbarExtra={<RadiusProbe />}
+      />,
+    );
+    expect(screen.getByTestId("connection-radius").textContent).toBe(radius);
+  });
+
   it("breaks links in the active graph safe zone when another graph reuses its node ids", () => {
     const restoreLayout = stubMeasuredGraphLayout();
     try {

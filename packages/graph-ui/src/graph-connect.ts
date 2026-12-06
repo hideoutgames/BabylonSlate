@@ -6,15 +6,31 @@ import {
   type SerializedPin,
 } from "./graph-types";
 import type { PinTypeNames } from "./pin-default-preview";
+import { graphDistanceScale } from "./graph-distance-scale";
 
 /**
- * Cancel zone (client px): a pin-drag release closer than this to the source pin or a compatible pin breaks the
- * dragged pin's wires instead of opening Add Node, and the live wire hides its Add Node hint.
+ * Cancel zone (client px at the default zoom, scaled by `graphDistanceScale`): a pin-drag release closer than this to
+ * the source pin or a compatible pin breaks the dragged pin's wires instead of opening Add Node, and the live wire
+ * hides its Add Node hint.
  */
-export const CONNECT_END_CANCEL_PX = 40;
+export const CONNECT_END_CANCEL_PX = 80;
 
-/** Snap radius (client px): in `zone-add-node` mode a release this close to a compatible pin on another node connects. */
+/**
+ * Snap radius (client px at the default zoom, scaled like the cancel zone): in `zone-add-node` mode a release this
+ * close to a compatible pin on another node connects. It stays wider than the cancel zone, so a release near a
+ * target pin connects rather than breaking wires.
+ */
 export const CONNECT_END_SNAP_PX = 96;
+
+/** The cancel zone's on-screen radius at `zoom`. */
+export function connectEndCancelPx(zoom: number): number {
+  return CONNECT_END_CANCEL_PX * graphDistanceScale(zoom);
+}
+
+/** The zone-add-node snap radius on screen at `zoom`. */
+export function connectEndSnapPx(zoom: number): number {
+  return CONNECT_END_SNAP_PX * graphDistanceScale(zoom);
+}
 
 export type SafeConnectPinRef = {
   nodeId: string;
@@ -26,9 +42,10 @@ export type ConnectEndDecision = {
   pointerOverNode: boolean;
   pointer: { x: number; y: number };
   safePins: Array<{ x: number; y: number }>;
-  /** Compatible non-source pin centers; zone-add-node snap-connects within `CONNECT_END_SNAP_PX` of one. */
+  /** Compatible non-source pin centers; zone-add-node snap-connects within `connectEndSnapPx(zoom)` of one. */
   snapPins?: Array<{ x: number; y: number }>;
-  thresholdPx?: number;
+  /** The canvas zoom, which scales the cancel and snap distances. */
+  zoom: number;
 };
 
 export type ConnectEndBreakDecision = ConnectEndDecision & {
@@ -910,7 +927,7 @@ function isPreferredEnumNode(node: PaletteNode, guid: string): boolean {
 export function isNearSourcePin(
   from: { x: number; y: number },
   to: { x: number; y: number },
-  thresholdPx = CONNECT_END_CANCEL_PX,
+  thresholdPx: number,
 ): boolean {
   return Math.hypot(to.x - from.x, to.y - from.y) < thresholdPx;
 }
@@ -922,16 +939,19 @@ export type SnapConnectPin = {
   y: number;
 };
 
+/** The closest compatible pin on another node within the snap radius at `zoom`. */
 export function nearestSnapConnectPin(
   pointer: { x: number; y: number },
   source: { nodeId: string; pinId: string },
   pins: readonly SnapConnectPin[],
+  zoom: number,
 ): { nodeId: string; pinId: string } | undefined {
+  const radius = connectEndSnapPx(zoom);
   let best: { nodeId: string; pinId: string; dist: number } | undefined;
   for (const pin of pins) {
     if (pin.nodeId === source.nodeId) continue;
     const dist = Math.hypot(pin.x - pointer.x, pin.y - pointer.y);
-    if (dist >= CONNECT_END_SNAP_PX) continue;
+    if (dist >= radius) continue;
     if (!best || dist < best.dist) {
       best = { nodeId: pin.nodeId, pinId: pin.pinId, dist };
     }
@@ -1041,17 +1061,19 @@ export function shouldOpenAddNodeOnConnectEnd({
   pointerOverNode,
   pointer,
   safePins,
-  thresholdPx = CONNECT_END_CANCEL_PX,
+  zoom,
 }: ConnectEndDecision): boolean {
   if (hasTargetHandle || pointerOverNode) return false;
-  return !safePins.some((pin) => isNearSourcePin(pin, pointer, thresholdPx));
+  const threshold = connectEndCancelPx(zoom);
+  return !safePins.some((pin) => isNearSourcePin(pin, pointer, threshold));
 }
 
 export type ConnectEndAction = "add-node" | "break" | "none" | "connect";
 
 function isNearSnapPin(decision: ConnectEndDecision): boolean {
+  const threshold = connectEndSnapPx(decision.zoom);
   return (decision.snapPins ?? []).some((pin) =>
-    isNearSourcePin(pin, decision.pointer, CONNECT_END_SNAP_PX),
+    isNearSourcePin(pin, decision.pointer, threshold),
   );
 }
 
@@ -1073,8 +1095,8 @@ export function connectEndAction(
 
 /**
  * The decision a connect drag from `source` would take if released at `pointer` (client coordinates), from the
- * mounted canvas under `root`: `located` holds the screen centres of the pins the dragged pin may connect to.
- * The release and a second pointer during the drag both read it, so they agree on where Add Node opens.
+ * mounted canvas under `root` at `zoom`: `located` holds the screen centres of the pins the dragged pin may connect
+ * to. The release and a second pointer during the drag both read it, so they agree on where Add Node opens.
  */
 export function connectEndDecisionAt(
   root: ParentNode,
@@ -1082,8 +1104,10 @@ export function connectEndDecisionAt(
   source: { nodeId: string; pinId: string },
   hasTargetHandle: boolean,
   located: readonly SnapConnectPin[],
+  zoom: number,
 ): ConnectEndBreakDecision {
   return {
+    zoom,
     hasTargetHandle,
     pointerOverNode: isClientPointOverGraphNode(pointer, root),
     pointerOverSourceHandle: isClientPointOverHandle(pointer, source.nodeId, source.pinId, root),

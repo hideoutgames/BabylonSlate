@@ -145,6 +145,7 @@ import {
   type GraphViewport,
 } from "./graph-viewport";
 import { formatGraphNodes, formatPinOffsetKey } from "./graph-format";
+import { graphConnectionRadius, graphDistanceScale } from "./graph-distance-scale";
 import type { GraphFormatLayout } from "./format-layout";
 import { freeNodePosition } from "./graph-placement";
 import { placeConversion } from "./graph-conversion-placement";
@@ -332,12 +333,13 @@ export interface GraphEditorProps {
   nodeDragHandle?: string;
   /**
    * Connect-end policy. Default opens Add Node on an empty-canvas drop at
-   * least 40px (`CONNECT_END_CANCEL_PX`) from the source pin and every
+   * least 80px (`CONNECT_END_CANCEL_PX`) from the source pin and every
    * compatible pin, and breaks the pin's wires on a release closer than that.
    * Behaviour trees use `add-node` so a short drag off a handle opens Add Node
    * and never breaks structural edges. Animation Graph State Machine uses
    * `zone-add-node` (a release within 96px, `CONNECT_END_SNAP_PX`, of a
    * state's pin snap-connects, otherwise it behaves as the default mode).
+   * Both distances are at the default zoom and scale with it (`graphDistanceScale`).
    */
   connectEndMode?: ConnectEndMode;
   /**
@@ -1053,6 +1055,20 @@ function withoutEdgeSelection(edges: Edge[]): Edge[] {
   return edges.some((edge) => edge.selected)
     ? edges.map((edge) => (edge.selected ? { ...edge, selected: false } : edge))
     : edges;
+}
+
+/**
+ * Keeps XYFlow's `connectionRadius` (graph units, read when a wire drag starts) at the scaled on-screen pin snap
+ * (`graphConnectionRadius`). Written to the store from here rather than passed as a prop, so a zoom that changes it
+ * renders only this component; between zoom 0.25 and the ceiling it does not change at all.
+ */
+function ConnectionRadiusSync() {
+  const storeApi = useStoreApi();
+  const radius = useStore((state) => graphConnectionRadius(state.transform[2]));
+  useEffect(() => {
+    storeApi.setState({ connectionRadius: radius });
+  }, [radius, storeApi]);
+  return null;
 }
 
 function SelectedNodeSync({ selectedNodeId }: { selectedNodeId?: string }) {
@@ -2048,7 +2064,9 @@ function GraphEditorCanvas({
       const moving = new Map(dragged.map((node) => [node.id, node]));
       const pins: ProximityPin[] = [];
       const store = storeApi.getState();
-      const maxDistance = interactions.assistantDistance / store.transform[2];
+      // The setting is the on-screen distance at the default zoom; it scales with zoom like the other connection distances.
+      const zoom = store.transform[2];
+      const maxDistance = (interactions.assistantDistance * graphDistanceScale(zoom)) / zoom;
       const enabledNodes = currentNodes.filter((node) => !isDisabledNode(node));
       const pinFor = (nodeId: string, pinId: string) =>
         connectPinOnNode(currentNodes, pinDisplayTypesRef.current, nodeId, pinId);
@@ -2760,16 +2778,18 @@ function GraphEditorCanvas({
           pinCompatibility,
         ),
       );
+      const zoom = storeApi.getState().transform[2];
       const snap = nearestSnapConnectPin(point, {
         nodeId: fromNode.id,
         pinId,
-      }, located);
+      }, located, zoom);
       const decision = connectEndDecisionAt(
         root,
         point,
         { nodeId: fromNode.id, pinId },
         Boolean(state.toHandle),
         located,
+        zoom,
       );
       const action = connectEndAction(decision, connectEndMode);
       if (action === "connect" && snap) {
@@ -4225,6 +4245,7 @@ function GraphEditorCanvas({
           { nodeId: session.nodeId, pinId: session.pinId },
           Boolean(connection.inProgress && connection.toHandle),
           located,
+          storeApi.getState().transform[2],
         ),
         connectEndModeRef.current,
       ) === "add-node";
@@ -4708,6 +4729,7 @@ function GraphEditorCanvas({
             color="var(--border)"
             bgColor="var(--graph-canvas)"
           />
+          <ConnectionRadiusSync />
           <SelectedNodeSync selectedNodeId={selectedNodeId} />
           <SelectedEdgeSync selectedEdgeId={selectedEdgeId} />
           <FocusedNodeSync
