@@ -1,14 +1,15 @@
 /**
- * Expose On Spawn: the Class variables Spawn Actor and Spawn Actor Deferred
- * take as inputs. The node keeps a snapshot of the picked Class's exposed
+ * Expose On Spawn: the Class variables Spawn Actor, Spawn Actor Deferred and
+ * Create Object take as inputs. The node keeps a snapshot of the picked Class's exposed
  * variables (`spawnVariables`, rows of `SpawnVariableRow`) and its pins follow
  * that snapshot; hydrate and materialize refresh it from the Class and its
  * parents, so the canvas, validation, Play and export agree.
  */
 import { fnv1a, type GraphClassMember, type SerializedGraph } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
+import { isCreatableObjectChain } from "@haptic/object-model";
 import { pinDefaultPropertyKey } from "@haptic/scripting";
-import { SPAWN_ACTOR_NODE_TYPE_IDS, type SpawnVariableRow } from "@haptic/scripting-nodes";
+import { SPAWN_VARIABLE_CLASS_PINS, type SpawnVariableRow } from "@haptic/scripting-nodes";
 import { isInputWired } from "../lib/reroute-wires";
 
 /** The Expose On Spawn rows of a Class, or undefined when the Class is not known here (the node keeps its snapshot). */
@@ -22,6 +23,7 @@ function spawnVariableRow(member: GraphClassMember): SpawnVariableRow {
   if (member.keyTypeClassId) row.keyTypeClassId = member.keyTypeClassId;
   if (member.signature) row.signature = member.signature;
   if (member.defaultValue !== undefined) row.defaultValue = member.defaultValue;
+  if (member.required === true) row.required = true;
   return row;
 }
 
@@ -32,6 +34,14 @@ function spawnVariableRow(member: GraphClassMember): SpawnVariableRow {
  */
 export function spawnsAsActor(parentClass: string | null, parentOf: (id: string) => string | null | undefined): boolean {
   return walkAncestry(parentClass ?? "Actor", parentOf).includes("Actor");
+}
+
+/**
+ * Whether a spawn or create node can make a Class whose parent is `parentClass` (null: Actor), so its variables
+ * offer Expose On Spawn: Spawn Actor's Actors, and Create Object's Classes whose nearest engine Class is Object.
+ */
+export function spawnsOrCreates(parentClass: string | null, parentOf: (id: string) => string | null | undefined): boolean {
+  return spawnsAsActor(parentClass, parentOf) || isCreatableObjectChain(walkAncestry(parentClass ?? "Actor", parentOf));
 }
 
 /** A Class's own Expose On Spawn variables, in declaration order (function locals never). */
@@ -79,15 +89,15 @@ export function spawnVariableLookup(options: {
   return (target) => (otherClassGraphs || target === classId ? exposedSpawnVariables(target, parentOf, graphOf) : undefined);
 }
 
-/** The Class literal picked on a spawn node's Class pin, trimmed. */
-function pickedClassId(properties: Record<string, unknown>): string {
-  const value = properties[pinDefaultPropertyKey("classId")];
+/** The Class literal picked on a spawn or create node's Class pin (`pinId`), trimmed. */
+function pickedClassId(properties: Record<string, unknown>, pinId: string): string {
+  const value = properties[pinDefaultPropertyKey(pinId)];
   return typeof value === "string" ? value.trim() : "";
 }
 
 /**
- * Refreshes a Spawn Actor or Spawn Actor Deferred node's `spawnVariables` in place: the picked Class's Expose On
- * Spawn variables, none while the Class pin is wired or empty. A Class `lookup` does not know keeps the saved rows.
+ * Refreshes a Spawn Actor, Spawn Actor Deferred or Create Object node's `spawnVariables` in place: the picked Class's
+ * Expose On Spawn variables, none while the Class pin is wired or empty. A Class `lookup` does not know keeps the saved rows.
  * Inputs set on the node (`default:<pin>`) stay with their pin ids; a removed variable's wire is dropped with its pin.
  */
 export function applySpawnVariables(
@@ -97,10 +107,11 @@ export function applySpawnVariables(
   nodeId: string,
   lookup: SpawnVariableLookup | undefined,
 ): void {
-  if (!SPAWN_ACTOR_NODE_TYPE_IDS.has(typeId)) return;
-  const classId = pickedClassId(properties);
+  const classPin = SPAWN_VARIABLE_CLASS_PINS.get(typeId);
+  if (!classPin) return;
+  const classId = pickedClassId(properties, classPin);
   let rows: SpawnVariableRow[] | undefined;
-  if (!classId || isInputWired(graph, nodeId, "classId")) rows = [];
+  if (!classId || isInputWired(graph, nodeId, classPin)) rows = [];
   else rows = lookup?.(classId);
   if (!rows) return;
   if (rows.length > 0) properties.spawnVariables = rows;
@@ -108,7 +119,7 @@ export function applySpawnVariables(
 }
 
 /**
- * A digest of the Expose On Spawn rows the spawn nodes of `content` (its Event Graph and function graphs) would
+ * A digest of the Expose On Spawn rows the spawn and create nodes of `content` (its Event Graph and function graphs) would
  * take, for a compile cache key: a change to a spawned Class's exposed variables recompiles the spawning Class.
  * Undefined when no spawn node picks a Class, so other keys do not change.
  */
@@ -122,8 +133,9 @@ export function spawnVariablesFingerprint(
   for (const node of nodes) {
     const data = (node?.data ?? {}) as Record<string, unknown>;
     const typeId = typeof data.__nodeType === "string" ? data.__nodeType : node?.type;
-    if (!typeId || !SPAWN_ACTOR_NODE_TYPE_IDS.has(typeId)) continue;
-    const classId = pickedClassId(data);
+    const classPin = typeId ? SPAWN_VARIABLE_CLASS_PINS.get(typeId) : undefined;
+    if (!classPin) continue;
+    const classId = pickedClassId(data, classPin);
     if (classId && !(classId in rows)) rows[classId] = lookup(classId) ?? null;
   }
   return Object.keys(rows).length > 0 ? fnv1a(JSON.stringify(rows)) : undefined;

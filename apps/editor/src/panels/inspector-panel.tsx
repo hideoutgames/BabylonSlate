@@ -68,7 +68,7 @@ import { isDataGraphNode } from "../lib/data-graph";
 import { isNumericOperatorNode } from "@haptic/scripting-nodes";
 import { MATH_EXPRESSION_NODE_ID } from "@haptic/scripting";
 import { classIdForGraphPath } from "../services/script-compiler";
-import { spawnsAsActor } from "../services/spawn-variables";
+import { spawnsOrCreates } from "../services/spawn-variables";
 import { useCustomEventRename } from "./use-custom-event-rename";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import { documentComponentClassId } from "../lib/linked-scale";
@@ -445,8 +445,9 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
           schemas={typeSchemas}
           enumMembers={enumMembers}
           classId={graphClassId}
-          // Spawn Actor spawns Actors only: Scene Layer Actors, not a Game Instance, a Scene Layer's script or an Object.
-          spawnable={spawnsAsActor(graphHost.parentClass, parentOf)}
+          // Spawn Actor spawns Actors (Scene Layer Actors too) and Create Object plain Objects; never a Game Instance,
+          // a subsystem or a Scene's or Scene Layer's script.
+          spawnable={spawnsOrCreates(graphHost.parentClass, parentOf)}
           delegateSignatures={delegateSignatures}
           onChange={persistGraph}
         />

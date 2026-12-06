@@ -1,5 +1,8 @@
+import { jsIdent } from "@haptic/core";
 import type { GraphNode } from "./ir";
 import type { ScriptEventName } from "./compile-types";
+
+export { jsIdent };
 
 /**
  * The event of every input event entry (Input Action and Axis, Any Key, touch, gamepad
@@ -158,11 +161,6 @@ export function eventNameForEntry(
     return guid ? globalEventEntryName(guid) : undefined;
   }
   return EVENT_BY_TYPE_ID[entry.typeId];
-}
-
-export function jsIdent(name: string): string {
-  const cleaned = name.replace(/[^A-Za-z0-9_$]/g, "_");
-  return /^[A-Za-z_$]/.test(cleaned) ? cleaned : `_${cleaned}`;
 }
 
 /**

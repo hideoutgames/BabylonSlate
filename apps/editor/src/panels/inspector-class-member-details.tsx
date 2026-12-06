@@ -103,7 +103,7 @@ function ClassMemberRows({
   enumMembers: Record<string, string[]>;
   /** This document's class id, so renames and signature edits reach only its own Calls. */
   classId?: string;
-  /** Whether Spawn Actor can spawn this Class (an Actor), so its variables offer Expose On Spawn. */
+  /** Whether Spawn Actor or Create Object can make this Class, so its variables offer Expose On Spawn. */
   spawnable?: boolean;
   /** Event Dispatchers a Delegate type can take its signature from. */
   delegateSignatures?: readonly DelegateSignatureEntry[];
@@ -243,7 +243,7 @@ function ClassMemberRows({
               onChange: (name) => commit({ name }),
             },
             categoryRow,
-            // A function's local variable is never set from outside, nor a variable of a Class no spawn node spawns.
+            // A function's local variable is never set from outside, nor a variable of a Class no spawn or create node makes.
             ...(member.functionId || !spawnable
               ? []
               : [
@@ -251,7 +251,7 @@ function ClassMemberRows({
                     id: "exposeOnSpawn",
                     kind: "boolean" as const,
                     label: "Expose On Spawn",
-                    description: "Spawn Actor and Spawn Actor Deferred show an input for it when this Class is picked.",
+                    description: "Spawn Actor and Create Object show an input for it when this Class is picked.",
                     value: member.exposeOnSpawn === true,
                     onChange: (exposeOnSpawn: boolean) =>
                       commit({ exposeOnSpawn: exposeOnSpawn ? true : undefined }),

@@ -564,6 +564,8 @@ export class EditorExtensionService {
             label: entry.settings.displayName,
             settings: resolvedExtensionSettings(entry, settingValues),
             assets: await this.libraryAssets(entry, listed, openContent),
+            // Editor platform package fills classes from `contributes.classes`.
+            classes: [],
             bundle: await linkExtensionModules(files, entry.settings.gameEntryPoint, symbols, "game"),
           });
         } catch (cause) {

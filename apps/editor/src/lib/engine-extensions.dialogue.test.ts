@@ -116,7 +116,7 @@ describe("Bundled Dialogue extension", () => {
     ];
     const bundle = await linkExtensionModules(files, settings.gameEntryPoint, platformSymbols("web", { editor: false }), "game");
     const library = loadExtensionGameLibraries([{
-      extensionGuid: GUID, libraryName: "dialogue", label: "Dialogue", settings: {}, assets, bundle,
+      extensionGuid: GUID, libraryName: "dialogue", label: "Dialogue", settings: {}, assets, classes: [], bundle,
     }]).dialogue as unknown as {
       onPresent(listener: (presentation: Record<string, unknown>) => void): () => void;
       advance(): boolean;

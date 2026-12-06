@@ -451,7 +451,10 @@ function validatePinTyping(
       const catalogPin = catalogPinOf(pin.id);
       const connected = incoming(node.id, pin.id) !== undefined;
       const stored = readPinDefaultForPin(node.properties, pin);
-      const hasStored = stored !== undefined;
+      // A pin that must be set counts an empty Class or Asset pick as unset, as the variable it fills reads it.
+      const mustBeSet = (catalogPin ?? pin).mustBeSet === true;
+      const unset = (value: unknown) => value === undefined || (mustBeSet && value === "");
+      const hasStored = !unset(stored);
       const requiresReference = pin.reference === "required" ||
         catalogPin?.reference === "required";
       if (hasStored && (requiresReference || pinRejectsStoredDefault(pin.type))) {
@@ -471,8 +474,8 @@ function validatePinTyping(
         const readsSelf = (catalogPin ?? pin).selfWhenUnwired === true;
         // A catalog default is as authored as a stored one: compile and the
         // editor both fall back to it before the type default.
-        const authored = hasStored || pin.defaultValue !== undefined ||
-          catalogPin?.defaultValue !== undefined;
+        const authored = hasStored || !unset(pin.defaultValue) ||
+          !unset(catalogPin?.defaultValue);
         const defaultClearsMissing =
           !requiresReference && authored &&
           (pinAcceptsLiteralDefault(pin.type) ||
@@ -501,7 +504,7 @@ function validatePinTyping(
           const liveRef = pin.type.kind === "objectRef" || pin.type.kind === "delegate";
           out.push(
             diagnostic({
-              severity: requiresReference || liveRef || interfaceOutput ? "error" : "warning",
+              severity: requiresReference || liveRef || interfaceOutput || mustBeSet ? "error" : "warning",
               code: "pin.missing_input",
               message: `Required input "${humanizePropertyLabel(pin.name)}" is not connected`,
               assetGuid: ctx.assetGuid,
@@ -1540,6 +1543,15 @@ export const EXTENSION_NODE_TYPE_PREFIX = "extension.";
 
 export function extensionNodeTypeId(extensionGuid: string, nodeId: string): string {
   return `${EXTENSION_NODE_TYPE_PREFIX}${extensionGuid}.${nodeId}`;
+}
+
+/**
+ * The internal node inside an extension class function's graph:
+ * `extension.<extensionGuid>.<classId>.<functionId>`. It never clashes with
+ * `extensionNodeTypeId`, whose node ids cannot contain a dot.
+ */
+export function extensionClassFunctionNodeTypeId(extensionGuid: string, classId: string, functionId: string): string {
+  return `${EXTENSION_NODE_TYPE_PREFIX}${extensionGuid}.${classId}.${functionId}`;
 }
 
 /** An extension node whose definition is not registered: its extension is disabled, Editor Only or gone. */

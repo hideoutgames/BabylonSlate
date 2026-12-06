@@ -6,7 +6,7 @@ import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { hydrateSerializedGraphForEditor, materializeLogicGraph, validateSerializedGraph } from "./graph-validation";
 import { compileGraphDocuments, GraphScriptCompileCache } from "./script-compiler";
 import { scriptCatalogPaletteNode } from "./script-palette";
-import { exposedSpawnVariables, spawnsAsActor } from "./spawn-variables";
+import { exposedSpawnVariables, spawnsOrCreates } from "./spawn-variables";
 
 const registry = createDefaultNodeRegistry();
 type Node = SerializedGraph["nodes"][number];
@@ -176,6 +176,69 @@ describe("Expose On Spawn codegen", () => {
   });
 });
 
+describe("Create Object Expose On Spawn inputs", () => {
+  /** Note (an Object) exposes Label; Memo, a Note, exposes a required Texture and Owner and a Count; Hidden is not exposed. */
+  const objectGraphs = (): Record<string, SerializedGraph> => ({
+    Note: { nodes: [], edges: [], members: [variable("var-label", "Label", "string", "none", { exposeOnSpawn: true })] },
+    Memo: { nodes: [], edges: [], members: [
+      variable("var-texture", "Texture", "asset", undefined, { typeClassId: "Texture", exposeOnSpawn: true, required: true }),
+      variable("var-owner", "Owner", "object", undefined, { typeClassId: "Actor", exposeOnSpawn: true, required: true }),
+      variable("var-count", "Count", "int", 2, { exposeOnSpawn: true }),
+      variable("var-hidden", "Hidden", "bool", false),
+    ] },
+  });
+  const objectParents: Record<string, string> = { ...parents, Note: "Object", Memo: "Note" };
+  const objectParentOf = (id: string) => objectParents[id] ?? null;
+  const makerGraph = (data: Record<string, unknown>, extra: Partial<SerializedGraph> = {}): SerializedGraph => ({
+    nodes: [node("begin", "flow.event.beginPlay"), node("make", "object.create", data, 200), ...(extra.nodes ?? [])],
+    edges: [wire("x1", "begin", "execOut", "make", "execIn"), ...(extra.edges ?? [])],
+    members: extra.members,
+  });
+  const inputsOf = (graph: SerializedGraph) => {
+    const hydrated = hydrateSerializedGraphForEditor(graph, registry, { classId: "Spawner", parentOf: objectParentOf, otherClassGraphs: objectGraphs() });
+    const pins = hydrated.nodes.find((entry) => entry.id === "make")!.data.__pins as Array<{ id: string; name: string; direction: string; type: unknown; defaultValue?: unknown }>;
+    return pins.filter((pin) => pin.direction === "in" && pin.id !== "execIn" && pin.id !== "class");
+  };
+  const missingInputs = (data: Record<string, unknown>) => validateSerializedGraph(makerGraph(data), {
+    assetGuid: "spawner", graphId: "main", classId: "Spawner", parentOf: objectParentOf, otherClassGraphs: objectGraphs(),
+  }).filter((entry) => entry.code === "pin.missing_input").map((entry) => [entry.pinId, entry.severity]);
+
+  it("adds one input per exposed variable of the picked Class and its parents, parents first", () => {
+    expect(inputsOf(makerGraph({ "default:class": "Memo" })).map((pin) => [pin.id, pin.name, pin.type, pin.defaultValue])).toEqual([
+      ["var-label", "Label", { kind: "string" }, "none"],
+      ["var-texture", "Texture", { kind: "assetRef", assetType: "Texture" }, undefined],
+      ["var-owner", "Owner", { kind: "objectRef", classId: "Actor" }, undefined],
+      ["var-count", "Count", { kind: "int" }, 2],
+    ]);
+  });
+
+  it("shows no inputs while the Class is wired in", () => {
+    const wired = makerGraph({ "default:class": "Memo", spawnVariables: [{ id: "var-count", name: "Count", typeId: "int" }] }, {
+      nodes: [node("kind", "variables.get", { variableName: "Kind", typeId: "class", typeClassId: "Memo", implicitSelf: true })],
+      edges: [wire("c1", "kind", "value", "make", "class")],
+    });
+    expect(inputsOf(wired)).toEqual([]);
+  });
+
+  it("reports an empty required input as an error, and an empty optional one not at all", () => {
+    expect(missingInputs({ "default:class": "Memo" })).toEqual([["var-texture", "error"], ["var-owner", "error"]]);
+    // An emptied Asset pick is as unset as none.
+    expect(missingInputs({ "default:class": "Memo", "default:var-texture": "" })).toEqual([["var-texture", "error"], ["var-owner", "error"]]);
+    expect(missingInputs({ "default:class": "Memo", "default:var-texture": "texture-guid" })).toEqual([["var-owner", "error"]]);
+  });
+
+  it("passes only the inputs wired or set on the node as a values record, and none when nothing is set", () => {
+    const compile = (data: Record<string, unknown>) => compileGraphDocuments([
+      { path: "assets/Spawner.class.hasset", content: makerGraph(data), parentClassId: "Actor" },
+      { path: "assets/Note.class.hasset", content: objectGraphs().Note!, parentClassId: "Object" },
+      { path: "assets/Memo.class.hasset", content: objectGraphs().Memo!, parentClassId: "Note" },
+    ])[0]!.source;
+    expect(compile({ "default:class": "Memo", "default:var-label": "Gold", "default:var-texture": "texture-guid" }))
+      .toMatch(/ctx\.createObject\("Memo", \{ Label: "Gold", Texture: "texture-guid" \}\);/);
+    expect(compile({ "default:class": "Note" })).toMatch(/ctx\.createObject\("Note"\);/);
+  });
+});
+
 describe("Spawn Actor presentation", () => {
   it.each(["actor.spawn", "actor.deferredSpawn"])("draws %s as a function in the graph and Add Node, while it still cannot run in a Pure function", (typeId) => {
     const { spawn } = hydratedPins({ nodes: [node("spawn", typeId, { "default:classId": "Hero" })], edges: [] });
@@ -203,13 +266,13 @@ describe("Expose On Spawn row", () => {
     ["a child of an Actor Class", "Hero", true],
     ["a Scene Layer Actor Class", "SceneLayerActor", true],
     ["a child of a Scene Layer Actor Class", "Badge", true],
+    ["a plain Object Class (Create Object)", "Object", true],
+    ["a child of a plain Object Class (Create Object)", "Inventory", true],
     ["a Game Instance", "GameInstance", false],
     ["a subsystem", "GameSubsystem", false],
-    ["a plain Object Class", "Object", false],
-    ["a child of a plain Object Class", "Inventory", false],
     ["a Scene Layer's script", "SceneLayer", false],
     ["a Scene's script", "Scene", false],
   ] as const)("is offered on %s: %s", (_label, parentClass, offered) => {
-    expect(spawnsAsActor(parentClass, parentOfLineage)).toBe(offered);
+    expect(spawnsOrCreates(parentClass, parentOfLineage)).toBe(offered);
   });
 });

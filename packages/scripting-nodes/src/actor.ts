@@ -2,6 +2,8 @@ import {
   pin,
   pinDefaultPropertyKey,
   pinTypeForVariable,
+  type CodegenContext,
+  type GraphPin,
   type NodeDefinition,
   type VariableTypeSpec,
   EXEC,
@@ -21,13 +23,20 @@ import { pinDefaultClassId } from "./selector-typed-output";
 /** The Actor Class picked on the Class pin, or Actor; Out is typed as it. */
 const pickedActorClass = (properties: Record<string, unknown>) => pinDefaultClassId(properties, "classId", "Actor");
 
-/** Spawn Actor and Spawn Actor Deferred: the nodes that take the picked Class's Expose On Spawn variables as inputs. */
-export const SPAWN_ACTOR_NODE_TYPE_IDS: ReadonlySet<string> = new Set(["actor.spawn", "actor.deferredSpawn"]);
+/**
+ * The nodes that take the picked Class's Expose On Spawn variables as inputs, each to the id of the pin the Class
+ * is picked on: Spawn Actor, Spawn Actor Deferred and Create Object.
+ */
+export const SPAWN_VARIABLE_CLASS_PINS: ReadonlyMap<string, string> = new Map([
+  ["actor.spawn", "classId"],
+  ["actor.deferredSpawn", "classId"],
+  ["object.create", "class"],
+]);
 
 /**
- * One Expose On Spawn variable of the Class picked on a spawn node, as the node keeps it in `spawnVariables`:
- * the variable's stable member id (its pin id), name (its runtime key and pin label), type and default.
- * The editor refreshes the rows from the Class and its parents (`applySpawnVariables`); pins follow them.
+ * One Expose On Spawn variable of the Class picked on a spawn or create node, as the node keeps it in
+ * `spawnVariables`: the variable's stable member id (its pin id), name (its runtime key and pin label), type and
+ * default. The editor refreshes the rows from the Class and its parents (`applySpawnVariables`); pins follow them.
  */
 export type SpawnVariableRow = {
   id: string;
@@ -40,9 +49,12 @@ export type SpawnVariableRow = {
   /** Delegate variables: the delegate's input types. */
   signature?: VariableTypeSpec[];
   defaultValue?: unknown;
+  /** The input must be wired or set: an empty one is an error (`pin.missing_input`). */
+  required?: true;
 };
 
-const SPAWN_FIXED_PIN_IDS: ReadonlySet<string> = new Set(["execIn", "execOut", "classId", "transform", "out"]);
+/** The fixed pins of Spawn Actor, Spawn Actor Deferred and Create Object, which a variable's pin never takes. */
+const SPAWN_FIXED_PIN_IDS: ReadonlySet<string> = new Set(["execIn", "execOut", "classId", "transform", "out", "class", "object"]);
 
 /** The pin of an Expose On Spawn variable: its member id, so a rename keeps its wire and value. */
 export function spawnVariablePinId(memberId: string): string {
@@ -56,6 +68,30 @@ export function spawnVariableRows(properties: Record<string, unknown>): SpawnVar
   return rows.filter((row): row is SpawnVariableRow =>
     !!row && typeof row === "object" && typeof (row as SpawnVariableRow).id === "string" && !!(row as SpawnVariableRow).id &&
     typeof (row as SpawnVariableRow).name === "string" && !!(row as SpawnVariableRow).name);
+}
+
+/**
+ * The input pin of one Expose On Spawn row: typed and defaulted as the variable, optional unless the variable is
+ * required, which also makes an empty input an error.
+ */
+export function spawnVariablePin(row: SpawnVariableRow): GraphPin {
+  const input = pin(spawnVariablePinId(row.id), row.name, "in", pinTypeForVariable(row), "data", row.required !== true, row.defaultValue);
+  return row.required === true ? { ...input, mustBeSet: true } : input;
+}
+
+/**
+ * The values record a spawn or create node passes: only the inputs wired or set on the node, keyed by variable
+ * name, so the others keep the Class default. Null when there are none.
+ */
+export function spawnVariableValues(ctx: CodegenContext): string | null {
+  const values = spawnVariableRows(ctx.node.properties).flatMap((row) => {
+    const pinId = spawnVariablePinId(row.id);
+    if (!ctx.isWired(pinId) && ctx.node.properties[pinDefaultPropertyKey(pinId)] === undefined) return [];
+    const type = ctx.node.pins.find((entry) => entry.id === pinId && entry.direction === "in")?.type;
+    // The new object owns its value: an array or Map passed in is shared with the caller's.
+    return [`${objectLiteralKey(row.name)}: ${shareIfContainerType(ctx, type, ctx.input(pinId))}`];
+  });
+  return values.length ? `{ ${values.join(", ")} }` : null;
 }
 
 /**
@@ -87,19 +123,12 @@ function spawnNode(
       pin("execOut", "then", "out", EXEC),
       pin("classId", "classId", "in", classRef("Actor")),
       pin("transform", "Transform", "in", TRANSFORM, "data", true),
-      ...spawnVariableRows(properties).map((row) =>
-        pin(spawnVariablePinId(row.id), row.name, "in", pinTypeForVariable(row), "data", true, row.defaultValue)),
+      ...spawnVariableRows(properties).map(spawnVariablePin),
       pin("out", "out", "out", objectRef(pickedActorClass(properties))),
     ],
     codegen: (ctx) => {
-      const values = spawnVariableRows(ctx.node.properties).flatMap((row) => {
-        const pinId = spawnVariablePinId(row.id);
-        if (!ctx.isWired(pinId) && ctx.node.properties[pinDefaultPropertyKey(pinId)] === undefined) return [];
-        const type = ctx.node.pins.find((entry) => entry.id === pinId && entry.direction === "in")?.type;
-        // The new actor owns its value: an array or Map passed in is shared with the caller's.
-        return [`${objectLiteralKey(row.name)}: ${shareIfContainerType(ctx, type, ctx.input(pinId))}`];
-      });
-      const args = [ctx.input("classId"), ctx.input("transform"), ...(values.length ? [`{ ${values.join(", ")} }`] : [])];
+      const values = spawnVariableValues(ctx);
+      const args = [ctx.input("classId"), ctx.input("transform"), ...(values ? [values] : [])];
       ctx.emit(`${ctx.output("out")} = (yield ctx.${call}(${args.join(", ")}));`);
     },
   };

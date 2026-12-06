@@ -1,3 +1,5 @@
+import { fnv1a } from "./fnv1a";
+
 /** One linked extension module: CommonJS JavaScript plus its resolved relative imports. */
 export interface ExtensionModule {
   /** Package-relative source path. */
@@ -69,6 +71,37 @@ export interface ExtensionGraphRunOptions {
   entry?: string;
   /** Passed to every node function as `context`. */
   context?: unknown;
+  /** Once `aborted` is true, the run stops at its next step and resolves `undefined`. */
+  signal?: { readonly aborted: boolean };
+}
+
+/** A class the extension declares in `contributes.classes`, as game code addresses it; built at link time, plain data. */
+export interface ExtensionLibraryClass {
+  /** The manifest id, which is the class id. */
+  id: string;
+  displayName: string;
+  /** `variable`: the runtime variable name (the property's display name). `required`: Create Object must set it. */
+  properties: { id: string; variable: string; displayName: string; required: boolean }[];
+  /** `dispatcher`: the runtime dispatcher key (`jsIdent` of the display name). `pins`: pin ids in declared order. */
+  events: { id: string; dispatcher: string; pins: string[] }[];
+}
+
+/** What the script host lends game code to reach the objects of extension classes; absent outside a running game. */
+export interface ExtensionObjectRuntime {
+  isA(object: unknown, classId: string): boolean;
+  getVariable(object: unknown, name: string): unknown;
+  setVariable(object: unknown, name: string, value: unknown): void;
+  fireDispatcher(object: unknown, dispatcher: string, values: readonly unknown[]): void;
+}
+
+/**
+ * Deterministic, UUID-shaped guid of an asset generated from an extension's
+ * manifest (`contributes.classes` / `contributes.enums`), stable across sessions
+ * and machines for the same extension, kind and id.
+ */
+export function extensionGeneratedGuid(extensionGuid: string, kind: "class" | "enum", id: string): string {
+  const h = [0, 1, 2, 3].map((index) => fnv1a(`${index}:${extensionGuid}:${kind}:${id}`)).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
 /** What game code reads from `haptic:extension`: its own extension's settings, gameplay assets and graphs. */
@@ -83,6 +116,14 @@ export interface ExtensionHostModule {
     has(asset: string | ExtensionLibraryAsset, entry?: string): boolean;
     run(asset: string | ExtensionLibraryAsset, options?: ExtensionGraphRunOptions): Promise<unknown>;
   };
+  /** The objects of classes the extension declares: fire their events and read or write their properties, by manifest id. */
+  readonly objects: {
+    fire(instance: unknown, event: string, values?: Readonly<Record<string, unknown>>): void;
+    get(instance: unknown, property: string): unknown;
+    set(instance: unknown, property: string, value: unknown): void;
+    /** `get` that throws when the value is null, undefined or "". */
+    require(instance: unknown, property: string): unknown;
+  };
 }
 
 /** The game module of an enabled gameplay (not Editor Only) extension. */
@@ -96,6 +137,8 @@ export interface ExtensionGameLibrary {
   settings: Readonly<Record<string, ExtensionJsonValue>>;
   /** The project's assets of the extension's gameplay asset types, in path order. */
   assets: readonly ExtensionLibraryAsset[];
+  /** The classes the extension declares, in manifest order. */
+  classes: readonly ExtensionLibraryClass[];
   bundle: ExtensionModuleBundle;
 }
 
@@ -152,11 +195,13 @@ function describeValue(value: unknown): string {
 /**
  * The frozen `haptic:extension` module one library's game code imports.
  * `exports` reads the library's own exports lazily (graph nodes call them);
- * `libraryName` names the library in graph errors.
+ * `libraryName` names the library in graph errors. `runtime` reaches the
+ * objects of the library's `classes` while a game runs.
  */
 export function extensionHostModule(
-  library: Pick<ExtensionGameLibrary, "settings" | "assets"> & Partial<Pick<ExtensionGameLibrary, "libraryName">>,
+  library: Pick<ExtensionGameLibrary, "settings" | "assets"> & Partial<Pick<ExtensionGameLibrary, "libraryName" | "classes">>,
   exports: () => Readonly<Record<string, unknown>>,
+  runtime?: ExtensionObjectRuntime,
 ): ExtensionHostModule {
   // Copies, so freezing never reaches the caller's data.
   const assets = library.assets.map((asset) => deepFreeze({
@@ -202,8 +247,11 @@ export function extensionHostModule(
     const { nodes, run: start } = program(graph);
     const where = (node: CompiledGraphNode) => `node ${node.title} in ${asset.name}`;
     const owner = Object.freeze({ guid: asset.guid, name: asset.name });
+    const signal = options.signal;
     let steps = 0;
     const invoke = (node: CompiledGraphNode, inputs: Record<string, unknown>): unknown => {
+      // A stopped run calls no further node: the sentinel unwinds the generated code to `run`.
+      if (signal?.aborted) throw GRAPH_RUN_ABORTED;
       const exported = exports();
       const fn = node.call !== null && Object.hasOwn(exported, node.call) ? exported[node.call] : undefined;
       if (typeof fn !== "function") throw new Error(`Extension library ${libraryName} has no function ${String(node.call)} (${where(node)}).`);
@@ -220,6 +268,7 @@ export function extensionHostModule(
         return new Promise((resume) => { setTimeout(resume, 0); }).then(() => invoke(node, inputs));
       },
       next(index, result, targets) {
+        if (signal?.aborted) throw GRAPH_RUN_ABORTED;
         const node = nodes[index]!;
         let exec: unknown;
         if (typeof result === "string") exec = result;
@@ -246,7 +295,14 @@ export function extensionHostModule(
         return isObject(outputs) && Object.hasOwn(outputs, id) ? outputs[id] : undefined;
       },
     };
-    return start(rt, graph.entries[entry]!);
+    if (signal?.aborted) return undefined;
+    try {
+      const result = await start(rt, graph.entries[entry]!);
+      return signal?.aborted ? undefined : result;
+    } catch (error) {
+      if (error === GRAPH_RUN_ABORTED) return undefined;
+      throw error;
+    }
   };
 
   return Object.freeze({
@@ -263,6 +319,69 @@ export function extensionHostModule(
       },
       run,
     }),
+    objects: extensionObjects(libraryName, library.classes ?? [], runtime),
+  });
+}
+
+/** Thrown inside a graph run whose `signal` was aborted; `run` resolves `undefined` on it. */
+const GRAPH_RUN_ABORTED: unique symbol = Symbol("extension graph run aborted");
+
+/**
+ * `objects` of one library: properties and events addressed by manifest id on
+ * an instance of one of the library's classes (or a subclass of one), mapped
+ * to the runtime names the class compiles to.
+ */
+function extensionObjects(
+  libraryName: string,
+  classes: readonly ExtensionLibraryClass[],
+  runtime: ExtensionObjectRuntime | undefined,
+): ExtensionHostModule["objects"] {
+  const prefix = `Extension library ${libraryName}: `;
+  const runtimeOrThrow = (): ExtensionObjectRuntime => {
+    if (!runtime) throw new Error(`${prefix}objects is available only while a game runs.`);
+    return runtime;
+  };
+  /** The library class `instance` is, preferring one that declares `member`; throws when it is none of them. */
+  const classOf = (lent: ExtensionObjectRuntime, instance: unknown, declares: (owner: ExtensionLibraryClass) => boolean): ExtensionLibraryClass => {
+    const owners = classes.filter((owner) => lent.isA(instance, owner.id));
+    const owner = owners.find(declares) ?? owners[0];
+    if (!owner) throw new Error(`${prefix}that value is not an object of a class this extension declares.`);
+    return owner;
+  };
+  const propertyOf = (lent: ExtensionObjectRuntime, instance: unknown, id: string) => {
+    const owner = classOf(lent, instance, (entry) => entry.properties.some((property) => property.id === id));
+    const property = owner.properties.find((entry) => entry.id === id);
+    if (!property) throw new Error(`${prefix}class ${owner.displayName} declares no property ${id}.`);
+    return { owner, property };
+  };
+  const get = (instance: unknown, id: string): unknown => {
+    const lent = runtimeOrThrow();
+    return lent.getVariable(instance, propertyOf(lent, instance, id).property.variable);
+  };
+  return Object.freeze({
+    fire(instance: unknown, id: string, values: Readonly<Record<string, unknown>> = {}): void {
+      const lent = runtimeOrThrow();
+      const owner = classOf(lent, instance, (entry) => entry.events.some((event) => event.id === id));
+      const event = owner.events.find((entry) => entry.id === id);
+      if (!event) throw new Error(`${prefix}class ${owner.displayName} declares no event ${id}.`);
+      const positional = event.pins.map((pin) => (isObject(values) && Object.hasOwn(values, pin) ? values[pin] : undefined));
+      lent.fireDispatcher(instance, event.dispatcher, positional);
+    },
+    get,
+    set(instance: unknown, id: string, value: unknown): void {
+      const lent = runtimeOrThrow();
+      lent.setVariable(instance, propertyOf(lent, instance, id).property.variable, value);
+    },
+    require(instance: unknown, id: string): unknown {
+      const lent = runtimeOrThrow();
+      const { owner, property } = propertyOf(lent, instance, id);
+      const value = lent.getVariable(instance, property.variable);
+      if (value === null || value === undefined || value === "") {
+        throw new Error(`${owner.displayName}: ${property.displayName} is not set. `
+          + `Set it on the Create Object node, or with Set ${property.displayName}, before this call.`);
+      }
+      return value;
+    },
   });
 }
 
@@ -325,10 +444,12 @@ export function evaluateExtensionBundle(
  * exports are frozen once it has loaded, so no later code changes them; the
  * result is frozen too. A library that fails is passed to `onError` and left
  * out (without `onError` it throws), so independent libraries still load.
+ * `runtime` lets each library reach the objects of its classes.
  */
 export function loadExtensionGameLibraries(
   libraries: readonly ExtensionGameLibrary[],
   onError?: (error: Error) => void,
+  runtime?: ExtensionObjectRuntime,
 ): ExtensionLibraries {
   const extensions = Object.create(null) as Record<string, Readonly<Record<string, unknown>>>;
   for (const library of libraries) {
@@ -338,7 +459,7 @@ export function loadExtensionGameLibraries(
       }
       const loaded = Object.freeze(Object.assign(Object.create(null) as Record<string, Readonly<Record<string, unknown>>>, extensions));
       extensions[library.libraryName] = Object.freeze(evaluateExtensionBundle(library.bundle, library.label, { extensions: loaded },
-        { [EXTENSION_HOST_MODULE]: extensionHostModule(library, () => extensions[library.libraryName] ?? {}) }));
+        { [EXTENSION_HOST_MODULE]: extensionHostModule(library, () => extensions[library.libraryName] ?? {}, runtime) }));
     } catch (cause) {
       const error = new Error(`Extension ${library.label} failed to load: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
       if (!onError) throw error;
