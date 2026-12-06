@@ -14,4 +14,11 @@ describe("library icons", () => {
     expect(named.getAttribute("aria-label")).toBe("Plugin");
     expect(named.getAttribute("aria-hidden")).toBeNull();
   });
+
+  it("fills a Bootstrap icon with the caller's colour, as a type visual passes it", () => {
+    expect(render(<BootstrapMaskIcon />).container.querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
+    const tinted = render(<BootstrapMaskIcon color="var(--asset-ui)" strokeWidth={2} />).container.querySelector("svg")!;
+    expect(tinted.getAttribute("fill")).toBe("var(--asset-ui)");
+    expect(tinted.getAttribute("stroke-width")).toBeNull();
+  });
 });

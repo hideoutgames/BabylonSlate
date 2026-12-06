@@ -123,18 +123,18 @@ export function phosphorIcon(Icon: PhosphorIconComponent, name: string): LucideI
   return component as LucideIcon;
 }
 
-const LUCIDE_STROKE_PROPS = new Set(["color", "strokeWidth", "absoluteStrokeWidth"]);
+const LUCIDE_STROKE_PROPS = new Set(["strokeWidth", "absoluteStrokeWidth"]);
 
-/** A filled Bootstrap icon at Lucide's size; Lucide's stroke and colour props do not apply to it. */
+/** A filled Bootstrap icon at Lucide's size, filled with Lucide's `color` (the text colour by default); Lucide's stroke props do not apply to it. */
 function bootstrapIcon(Icon: BootstrapIconComponent, name: string): LucideIcon {
-  const component = forwardRef<SVGSVGElement, LucideProps>(function BootstrapIcon({ size = 24, className, ...rest }, ref) {
+  const component = forwardRef<SVGSVGElement, LucideProps>(function BootstrapIcon({ size = 24, color = "currentColor", className, ...rest }, ref) {
     const props = Object.fromEntries(Object.entries(rest).filter(([key]) => !LUCIDE_STROKE_PROPS.has(key)));
     return createElement(Icon as ComponentType<Record<string, unknown>>, {
       ...a11y(props),
       ...props,
       ref,
       size,
-      fill: "currentColor",
+      color,
       className: cn("bootstrap-icon", `bootstrap-icon-${name}`, className),
     });
   });
