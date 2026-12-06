@@ -11,11 +11,8 @@
 
 export type StructuredFlowKind =
   | "forLoop"
-  | "forLoopWithBreak"
   | "forEach"
-  | "forEachWithBreak"
   | "forEachMap"
-  | "forEachMapWithBreak"
   | "whileLoop"
   | "break"
   | "doOnce"
@@ -29,7 +26,7 @@ export type StructuredFlowKind =
 export type StructuredFlowMeta =
   | { kind: "switchOnTag" }
   | {
-      kind: "forLoop" | "forLoopWithBreak";
+      kind: "forLoop";
       firstIndexPin: string;
       lastIndexPin: string;
       loopBodyPin: string;
@@ -37,7 +34,7 @@ export type StructuredFlowMeta =
       indexPin: string;
     }
   | {
-      kind: "forEach" | "forEachWithBreak";
+      kind: "forEach";
       arrayPin: string;
       loopBodyPin: string;
       completedPin: string;
@@ -45,7 +42,7 @@ export type StructuredFlowMeta =
       indexPin: string;
     }
   | {
-      kind: "forEachMap" | "forEachMapWithBreak";
+      kind: "forEachMap";
       mapPin: string;
       loopBodyPin: string;
       completedPin: string;
@@ -101,44 +98,28 @@ export function isFlowSwitchMeta(
   return meta.kind === "switchOnInt" || meta.kind === "switchOnString";
 }
 
-/** Loops whose body may contain Break: While Loop and the With Break variants. */
-export function isBreakableLoopKind(
-  kind: StructuredFlowKind | undefined,
-): boolean {
-  return (
-    kind === "whileLoop" ||
-    kind === "forLoopWithBreak" ||
-    kind === "forEachWithBreak" ||
-    kind === "forEachMapWithBreak"
-  );
-}
-
 export type LoopStructuredFlowMeta = Extract<
   StructuredFlowMeta,
-  {
-    kind:
-      | "forLoop"
-      | "forLoopWithBreak"
-      | "forEach"
-      | "forEachWithBreak"
-      | "forEachMap"
-      | "forEachMapWithBreak";
-  }
+  { kind: "forLoop" | "forEach" | "forEachMap" }
 >;
 
-function isLoopKind(kind: StructuredFlowKind | undefined): boolean {
-  return (
-    kind === "forLoop" ||
-    kind === "forLoopWithBreak" ||
-    kind === "forEach" ||
-    kind === "forEachWithBreak" ||
-    kind === "forEachMap" ||
-    kind === "forEachMapWithBreak"
-  );
-}
-
+/** The counted and collection loops; While Loop has its own condition-driven shape. */
 export function isLoopMeta(
   meta: StructuredFlowMeta,
 ): meta is LoopStructuredFlowMeta {
-  return isLoopKind(meta.kind);
+  return (
+    meta.kind === "forLoop" ||
+    meta.kind === "forEach" ||
+    meta.kind === "forEachMap"
+  );
+}
+
+/** Loops a Break in their body can leave: every loop kind. */
+export function isLoopKind(kind: StructuredFlowKind | undefined): boolean {
+  return (
+    kind === "forLoop" ||
+    kind === "forEach" ||
+    kind === "forEachMap" ||
+    kind === "whileLoop"
+  );
 }

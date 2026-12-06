@@ -33,8 +33,8 @@ export type BodyLine = {
 export type EpochFragment = { line: BodyLine; fragment: string; plain: string };
 export type ExecScope = { label: string; opening: BodyLine; repeats: boolean };
 export type ExecPath = Map<string, ExecScope>;
-/** A loop Break can leave; its opening gains a label once a Break uses it. */
-export type LoopFrame = { label: string; opening: BodyLine; labeled?: boolean };
+/** A loop a Break can leave; `label` is set by the first Break that uses it. */
+export type LoopFrame = { label?: string; opening: BodyLine };
 
 /**
  * Follows exec wires into their chains. compile-exec-chain passes its own, so
@@ -262,9 +262,7 @@ const NON_ESCAPING_CONTAINER_CONSUMERS: Readonly<Record<string, ReadonlySet<stri
   "map.remove": new Set(["map"]),
   "map.clear": new Set(["map"]),
   "flow.forEach": new Set(["array"]),
-  "flow.forEachWithBreak": new Set(["array"]),
   "flow.forEachMap": new Set(["map"]),
-  "flow.forEachMapWithBreak": new Set(["map"]),
 };
 
 /** Pure nodes whose output is always a freshly allocated array or Map with no external aliases. */

@@ -25,4 +25,5 @@ Runs Loop Body once for each integer from First Index to Last Index.
 ## Notes
 
 - Both indices are included. If Last Index is lower than First Index, Loop Body does not run.
-- **Completed** runs once after the final pass.
+- Connect [**Break**](break.md) inside Loop Body to leave the loop early.
+- **Completed** runs once after the final pass, or after a Break.
