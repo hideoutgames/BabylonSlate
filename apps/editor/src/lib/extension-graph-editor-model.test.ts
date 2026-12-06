@@ -12,7 +12,7 @@ const graphType: ExtensionGraphTypeContribution = {
   nodes: [
     {
       id: "start", displayName: "Start", category: "Flow", keywords: [], weight: 9, entry: true, pure: false, latent: false,
-      execOutputs: [{ id: "then", name: "" }], inputs: [], outputs: [], fields: [],
+      role: "event", execOutputs: [{ id: "then", name: "" }], inputs: [], outputs: [], fields: [],
     },
     {
       id: "say", displayName: "Say", category: "Dialogue", description: "Shows a line.", keywords: ["talk", "speak"],
@@ -62,6 +62,10 @@ describe("extensionGraphToSerialized and serializedToExtensionGraph", () => {
 
   it("stamps each node's title, colour, kind flags, pins and unwired input values", () => {
     const graph = extensionGraphToSerialized(document, graphType);
+    // A role heads the node like engine nodes of that role; a hex colour paints it; never both.
+    const start = graph.nodes.find((node) => node.id === "n1")!.data;
+    expect(start.__role).toBe("event");
+    expect(start).not.toHaveProperty("__headerColor");
     const say = graph.nodes.find((node) => node.id === "n2")!;
     expect(say.type).toBe("say");
     expect(say.data).toMatchObject({
@@ -141,6 +145,14 @@ describe("dynamic exec outputs", () => {
     expect(execOutputs(removed)).toEqual([["timeout", "Timeout"], ["choices.a", "Yes"]]);
     expect(pruneExtensionGraphEdges(removed, graphType).edges.map((edge) => edge.id)).toEqual(["to-timeout"]);
   });
+
+  it("clip a name past 32 characters to 31 and an ellipsis, so a long choice cannot widen its node without limit", () => {
+    const exactly32 = "Ask about the lantern by the old";
+    const longer = "Ask about the lantern by the old well, then leave";
+    expect(execOutputs(withChoices([{ id: "a", text: exactly32 }, { id: "b", text: longer }]))).toEqual([
+      ["timeout", "Timeout"], ["choices.a", exactly32], ["choices.b", "Ask about the lantern by the ol…"],
+    ]);
+  });
 });
 
 describe("extensionGraphPaletteNodes", () => {
@@ -154,6 +166,9 @@ describe("extensionGraphPaletteNodes", () => {
     });
     expect(rows[3]).toMatchObject({ pure: true, weight: 0 });
     expect(rows[3]!.headerColor).toBeUndefined();
+    // A role reaches the row through its node data, which the Add Node chip and the added node read.
+    expect(rows[0]!.defaultData).toMatchObject({ __role: "event" });
+    expect(rows[0]!.headerColor).toBeUndefined();
     expect(rows[4]).toMatchObject({ title: "Reroute", defaultData: { __reroute: true } });
   });
 
