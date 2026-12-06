@@ -145,6 +145,19 @@ describe("applyMarkupSuggestion", () => {
     });
   });
 
+  it("fills in only the value of a color tag that is already closed", () => {
+    const value = "[color=gr][/color]";
+    const session = markupAutocompleteAt(value, 9);
+    expect(applyMarkupSuggestion(value, session, "color:green")).toEqual({
+      value: "[color=green][/color]",
+      caret: 13,
+    });
+    expect(applyMarkupSuggestion("[color=][/color]", markupAutocompleteAt("[color=][/color]", 7), "color-hex")).toEqual({
+      value: "[color=#][/color]",
+      caret: 8,
+    });
+  });
+
   it("keeps [img=] so the user can paste a guid", () => {
     const session = markupAutocompleteAt("[img=", 5);
     expect(applyMarkupSuggestion("[img=", session!, "img-paste")).toEqual({

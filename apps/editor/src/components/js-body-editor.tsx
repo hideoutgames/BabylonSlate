@@ -194,7 +194,8 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
           },
           ".cm-content": {
             caretColor: "var(--foreground)",
-            padding: "8px 0",
+            // Prose has no gutter to set it off from the edge.
+            padding: markup ? "8px 6px" : "8px 0",
           },
           ".cm-scroller": { overflow: "auto", fontFamily: "var(--font-mono)", lineHeight: "1.6" },
           ".cm-gutters": { backgroundColor: "var(--sidebar)", color: "var(--muted-foreground)", borderRight: "1px solid var(--border)" },

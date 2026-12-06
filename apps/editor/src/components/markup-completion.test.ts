@@ -82,6 +82,8 @@ describe("markupCompletions", () => {
     expect(pick("Hi |", "Italic")).toBe("Hi [i]|[/i]");
     expect(pick("[pa|", "Pause")).toBe("[pause=|]");
     expect(pick("[color=gr|", "green")).toBe("[color=green]|[/color]");
+    // The value of the tag Color just wrote: its `]` and close stay single.
+    expect(pick("[color=gr|][/color]", "green")).toBe("[color=green]|[/color]");
     expect(pick("[color=|", "#RRGGBB")).toBe("[color=#|][/color]");
     expect(pick("[img=guid-1 |", "size")).toBe("[img=guid-1 size=|]");
   });

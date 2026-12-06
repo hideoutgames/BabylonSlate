@@ -279,12 +279,16 @@ export function applyMarkupSuggestion(
     const open = `[${tag.name}]`;
     return insertAt(value, from, to, open, `[/${tag.name}]`, open.length);
   }
+  // A `]` right after the caret is a tag already written (Color inserts `[color=][/color]`): only its value is new.
+  const closed = value.slice(to).startsWith("]");
   if (itemId.startsWith("color:")) {
     const name = itemId.slice("color:".length);
+    if (closed) return insertAt(value, from, to, `[color=${name}`, "", `[color=${name}]`.length);
     const open = `[color=${name}]`;
     return insertAt(value, from, to, open, "[/color]", open.length);
   }
   if (itemId === "color-hex") {
+    if (closed) return insertAt(value, from, to, "[color=#", "", "[color=#".length);
     const open = "[color=#]";
     return insertAt(value, from, to, open, "[/color]", open.length - 1);
   }
