@@ -47,7 +47,7 @@ export function AddNodeHistoryFields({
   return (
     <>
       <Field orientation="horizontal" className="settings-field">
-        <LabelHint hint="After you drag from a pin, nodes you often add from that pin are listed first. Turning this off keeps the saved history.">
+        <LabelHint hint="Nodes you add often are listed first, from a pin and under Suggested. Turning this off keeps the saved history.">
           <FieldLabel htmlFor="setting-graph-add-node-history">
             Add Node History
           </FieldLabel>
@@ -61,7 +61,7 @@ export function AddNodeHistoryFields({
       </Field>
       <Field orientation="horizontal" className="settings-field justify-between">
         <FieldDescription>
-          Forgets every node learned from pins on this device.
+          Forgets every node Add Node learned on this device.
         </FieldDescription>
         <Button
           type="button"

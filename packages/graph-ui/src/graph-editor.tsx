@@ -99,8 +99,9 @@ import { dimReplacedEdges, styleFlowEdges } from "./edge-style";
 import { edgeStyleForPin } from "./node-theme";
 import { NodePalette } from "./node-palette";
 import {
-  addNodeHistoryKey,
+  addNodeHistoryContexts,
   getAddNodeHistory,
+  type AddNodeHistoryContexts,
   type AddNodeHistoryScope,
 } from "./add-node-history";
 import { GraphConnectionLine } from "./connection-line";
@@ -426,7 +427,8 @@ export interface GraphEditorProps {
    */
   pinConversion?: (source: SerializedPin, target: SerializedPin) => PinConversion | null;
   /**
-   * Learn Add Node picks made from a dragged pin and rank them first next time
+   * Learn Add Node picks (from a dragged pin or not) and list them first next
+   * time: promoted pin suggestions, the **Suggested** category, search ties
    * (Engine Settings **Add Node History**). Unset keeps the default order.
    */
   addNodeHistoryScope?: AddNodeHistoryScope;
@@ -2831,31 +2833,39 @@ function GraphEditorCanvas({
   useEffect(() => {
     if (historyEnabled) getAddNodeHistory();
   }, [historyEnabled]);
-  /** Add Node history context while the palette is open from a dragged pin. */
-  const historyKey = useMemo(() => {
-    if (!historyEnabled || !pendingConnect?.pin || !pendingConnect.nodeId) {
-      return null;
-    }
+  /**
+   * Add Node history contexts of the open palette: the scope alone without a
+   * dragged pin, else also the pin's type and (with a known source node) the pin itself.
+   */
+  const historyContexts = useMemo((): AddNodeHistoryContexts | null => {
+    if (!historyEnabled) return null;
+    const pin = pendingConnect?.pin;
+    if (!pin) return addNodeHistoryContexts(addNodeHistoryScope!);
     const nodeId = pendingConnect.nodeId;
+    if (!nodeId) return addNodeHistoryContexts(addNodeHistoryScope!, pin);
     const source = nodes.find((node) => node.id === nodeId);
     const sourceType =
       typeof source?.data.__nodeType === "string"
         ? source.data.__nodeType
         : source?.type;
-    if (!sourceType) return null;
-    return addNodeHistoryKey(
+    return addNodeHistoryContexts(
       addNodeHistoryScope!,
+      overlayPin(pin, nodeId, pinDisplayTypes),
       sourceType,
-      overlayPin(pendingConnect.pin, nodeId, pinDisplayTypes),
     );
   }, [addNodeHistoryScope, historyEnabled, nodes, pendingConnect, pinDisplayTypes]);
   const rankPinSuggestions = useMemo(
     () =>
-      historyKey
+      historyContexts
         ? (suggested: PaletteNode[]) =>
-            getAddNodeHistory().rank(historyKey, suggested)
+            getAddNodeHistory().rank(historyContexts, suggested)
         : undefined,
-    [historyKey],
+    [historyContexts],
+  );
+  // Read when the palette opens: a pick closes it, so the next opening sees that pick.
+  const learnedScores = useMemo(
+    () => (historyContexts && paletteOpen ? getAddNodeHistory().scores(historyContexts) : undefined),
+    [historyContexts, paletteOpen],
   );
 
   const handleAddPaletteNode = useCallback(
@@ -2899,6 +2909,9 @@ function GraphEditorCanvas({
       const connect = pendingConnect;
       let nextEdges = withoutEdgeSelection(graphStateRef.current.edges);
       let replacedWire = false;
+      // A pick wired to the dragged pin teaches all its contexts; any other pick the scope only.
+      let learnedFrom: AddNodeHistoryContexts | null =
+        historyContexts && paletteNode.noHistory !== true ? { scope: historyContexts.scope } : null;
       if (connect?.pin && connect.nodeId) {
         const dragged = overlayPin(
           connect.pin,
@@ -2907,7 +2920,7 @@ function GraphEditorCanvas({
         );
         const match = paletteConnectPin(paletteNode, dragged, pinCompatibility);
         if (match) {
-          if (historyKey) getAddNodeHistory().record(historyKey, paletteNode.id);
+          if (learnedFrom) learnedFrom = historyContexts;
           const sourceIsDragged = connect.pin.direction === "out";
           const source = sourceIsDragged ? connect.nodeId : id;
           const sourceHandle = sourceIsDragged ? connect.pin.id : match.id;
@@ -2955,6 +2968,7 @@ function GraphEditorCanvas({
         ];
       }
       commitGraph(next, nextEdges);
+      if (learnedFrom) getAddNodeHistory().record(learnedFrom, paletteNode.id);
       if (replacedWire) noteReplacedWire();
       setPendingConnect(null);
       onPaletteNodeAddedRef.current?.(paletteNode, id);
@@ -2962,7 +2976,7 @@ function GraphEditorCanvas({
     [
       commitGraph,
       defaultEdgeOptions.type,
-      historyKey,
+      historyContexts,
       knownTypes,
       nodeDragHandle,
       noteReplacedWire,
@@ -4798,6 +4812,7 @@ function GraphEditorCanvas({
           classesRelated={classesRelated}
           sourcePins={paletteSourcePins}
           rankPinSuggestions={rankPinSuggestions}
+          learnedScores={learnedScores}
           onAddNode={handleAddPaletteNode}
           anchor={paletteAnchor}
           presentation={paletteFull ? "panel" : "popup"}

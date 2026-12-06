@@ -122,7 +122,15 @@ export interface PinTypeResolverSpec<
   group(definition: D): G | null;
   /** Whether a wired source type takes part in its target's generic group; others are skipped (default: all). */
   contributes?(type: T): boolean;
-  /** The group's type from the types wired into its generic inputs, in pin order, or `"conflict"`. */
+  /**
+   * The type an unwired generic input adds to its node's group, or null for none (default: none). A wired input
+   * ignores it: only the type wired in counts.
+   */
+  unwired?(node: N, pin: P): T | null;
+  /**
+   * The group's type from the types wired into its generic inputs and those `unwired` gives, in pin order, or
+   * `"conflict"`.
+   */
   resolve(connected: readonly T[], group: G): T | "conflict";
   /** What a `wildcard` pin reads as. */
   wildcard: T | null;
@@ -184,10 +192,15 @@ export function createPinTypeResolver<
     if (inProgress.has(nodeId)) return "conflict";
     inProgress.add(nodeId);
     const connected: T[] = [];
+    const node = nodesById.get(nodeId)!;
     for (const pin of definition.inputs) {
       if (pin.type.kind !== "generic") continue;
       const edge = incoming(nodeId, pin.id);
-      if (!edge) continue;
+      if (!edge) {
+        const own = spec.unwired?.(node, pin);
+        if (own) connected.push(own);
+        continue;
+      }
       const sourceType = outputType(edge.sourceNodeId, edge.sourcePinId);
       if (sourceType && (!spec.contributes || spec.contributes(sourceType))) connected.push(sourceType);
     }

@@ -32,17 +32,17 @@ async function loaderUv(bytes: Uint8Array) {
   }
 }
 
-/** Where the imported Material samples `uv`: Transform UV's Tiling, Rotate 2D at Rotation, then Offset. */
+/** Where the imported Material samples `uv`: Transform UV's Tiling, Rotate 2D at Rotation (degrees), then Offset. */
 async function importedUv(bytes: Uint8Array) {
   const results = await importModel(bytes, { fileName: "transformed.glb", existingGuids: new Set() });
   const document = results.find((result) => result.type === "Material")!.payload as unknown as MaterialDocument;
   const properties = document.nodes.find((node) => node.type === "texture.transformUv")!.properties;
   const [sx, sy] = properties["default:tiling"] as number[];
-  const [angle] = properties["default:rotation"] as number[];
+  const angle = ((properties["default:rotation"] as number[])[0]! * Math.PI) / 180;
   const [ox, oy] = properties["default:offset"] as number[];
   return ([u, v]: readonly number[]) => {
     const [x, y] = [sx! * u!, sy! * v!];
-    return [Math.cos(angle!) * x - Math.sin(angle!) * y + ox!, Math.sin(angle!) * x + Math.cos(angle!) * y + oy!];
+    return [Math.cos(angle) * x - Math.sin(angle) * y + ox!, Math.sin(angle) * x + Math.cos(angle) * y + oy!];
   };
 }
 
@@ -51,6 +51,7 @@ describe("an imported KHR_texture_transform", () => {
     { offset: [0.25, 0.5] },
     { scale: [2, 3] },
     { rotation: 0.6 },
+    { rotation: Math.PI / 2 },
     { offset: [0.1, -0.2], rotation: 1.2, scale: [0.5, 2] },
   ])("samples where Babylon's glTF loader sampled: %j", async (transform) => {
     const bytes = transformedGlb(transform);

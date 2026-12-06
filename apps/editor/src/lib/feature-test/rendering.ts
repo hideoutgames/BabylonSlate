@@ -254,7 +254,7 @@ function mirrorRippleMaterial(name: string): Record<string, unknown> {
     { id: "rippleY", type: "math.multiply", position: at(-1, 1), properties: { "default:b": [0.012] } },
     { id: "offset", type: "vector.combine", position: at(0, 0), properties: {} },
     { id: "reflection", type: "input.mirrorReflection", position: at(1, 0), properties: {} },
-    { id: "tint", type: "math.multiply", position: at(2, 0), properties: { "default:b": [0.75, 0.9, 1] } },
+    { id: "tint", type: "math.multiply", position: at(2, 0), properties: { "default:b": [0.75, 0.9, 1], "pinType:b": "vec3" } },
   ];
   const wires: [string, string, string, string][] = [
     ["uv", "uv", "split", "value"],
