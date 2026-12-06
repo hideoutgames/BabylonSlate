@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -18,6 +18,7 @@ import { ContextMenuOverlay } from "./context-menu-overlay";
 import { useContextMenu } from "./use-context-menu";
 import {
   documentationMenuItem,
+  useCloseOnDocumentationOpened,
   useDocumentation,
   useDocumentationGesture,
   type DocumentationTarget,
@@ -327,13 +328,21 @@ export function CatalogMenu<T extends CatalogMenuItem>({
     return key == null ? undefined : itemByKey.get(key);
   };
   const docsTargetOf = (item: T | undefined) => (item && itemDocumentation ? itemDocumentation(item) : null);
-  useDocumentationGesture(bodyRef, (element) => docsTargetOf(rowItemOf(element)), documented, close);
+  useDocumentationGesture(bodyRef, (element) => docsTargetOf(rowItemOf(element)), documented);
+  // Opening documentation, from a row or anywhere else, closes the menu and leaves focus with the page.
+  const closedForDocumentation = useCloseOnDocumentationOpened(open, close);
   const menuItemRef = useRef<T | undefined>(undefined);
+  const hoveredItemRef = useRef<T | undefined>(undefined);
+  // The row under the mouse is known again only once it moves: a menu that reopens, or rows a search replaced,
+  // never keep an earlier one.
+  useEffect(() => {
+    hoveredItemRef.current = undefined;
+  }, [open, rows]);
   const rowMenu = useContextMenu({
     enabled: documented,
     items: () => {
       const entry = documentationMenuItem(docs, docsTargetOf(menuItemRef.current));
-      return entry ? [{ ...entry, onSelect: () => { entry.onSelect(); close(); } }] : [];
+      return entry ? [entry] : [];
     },
   });
   const openRowMenu = (row: MenuRow<T> | null) => {
@@ -407,8 +416,16 @@ export function CatalogMenu<T extends CatalogMenuItem>({
         event.preventDefault();
         openRowMenu(highlightIndex >= 0 ? rows[highlightIndex]! : null);
         return;
-      default:
+      default: {
+        // Open Documentation For Selection (F1 by default): the page of the row under the mouse, else the highlighted row.
+        const options = documented ? docs?.selectionKey(event.nativeEvent) : null;
+        if (!options) return;
+        event.preventDefault();
+        const row = highlightIndex >= 0 ? rows[highlightIndex]! : null;
+        const target = docsTargetOf(hoveredItemRef.current ?? (row?.kind === "item" ? row.item : undefined));
+        if (target && docs!.canOpen(target)) docs!.open(target, options);
         return;
+      }
     }
     event.preventDefault();
     setActiveKey(rows[next]!.key);
@@ -447,6 +464,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
         data-testid={testId}
         data-presentation={presentation}
         data-popup-picker=""
+        finalFocus={() => !closedForDocumentation.current}
         portalContainer={panel ? container : undefined}
         showOverlay={!panel}
         showCloseButton={false}
@@ -533,7 +551,14 @@ export function CatalogMenu<T extends CatalogMenuItem>({
                 menuItemRef.current = rowItemOf(event.target);
                 if (menuItemRef.current) rowMenu.bind.onPointerDown(event);
               },
-              onPointerMove: rowMenu.bind.onPointerMove,
+              onPointerMove: (event: React.PointerEvent) => {
+                // A touch has no hover: its row stays the highlighted one.
+                hoveredItemRef.current = event.pointerType === "touch" ? undefined : rowItemOf(event.target);
+                rowMenu.bind.onPointerMove(event);
+              },
+              onPointerLeave: () => {
+                hoveredItemRef.current = undefined;
+              },
               onPointerUp: rowMenu.bind.onPointerUp,
               onPointerCancel: rowMenu.bind.onPointerCancel,
             }

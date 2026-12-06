@@ -10,7 +10,7 @@ import type { SettingsSectionsHost } from "../components/use-settings-sections";
 afterEach(cleanup);
 
 function docsHost(open: (target: DocumentationTarget) => void, canOpen: (target: DocumentationTarget) => boolean): DocumentationHost {
-  return { canOpen, open, gesture: () => null, nodeSummary: () => undefined, pinDescription: () => undefined };
+  return { canOpen, open, gesture: () => null, selectionKey: () => null, nodeSummary: () => undefined, pinDescription: () => undefined };
 }
 
 describe("dock documentation", () => {

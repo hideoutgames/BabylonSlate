@@ -40,6 +40,7 @@ const docs: DocumentationHost = {
   canOpen: (target) => target.kind === "node" && target.nodeId === "debug.log",
   open: (target) => opened.push(target),
   gesture: (event) => (event.altKey && event.button === 0 ? { newTab: event.shiftKey } : null),
+  selectionKey: (event) => (event.key === "F1" ? { newTab: event.shiftKey } : null),
   nodeSummary: (graph, nodeId) => (graph === "script" && nodeId === "debug.log" ? "Writes a message to the Output Log." : undefined),
   pinDescription: (graph, nodeId, direction, label) =>
     graph === "script" && nodeId === "debug.log" && direction === "in" && label === "Message" ? "Text written to the Output Log." : undefined,

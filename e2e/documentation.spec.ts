@@ -72,6 +72,19 @@ test("Documentation opens the bundled site in a tab, follows the theme and opens
   await expect(docsFrame(page).locator("h1").first()).toHaveText(/Branch/);
   await expect(page.getByTestId("documentation-title")).toHaveText(/Branch/);
   await shot(page, "node-page-alt-click");
+
+  // F1 in Add Node opens the highlighted row's page; the menu closes and the page takes focus.
+  await page.locator('[data-testid="document-tab"][data-document-kind="graph"]').click();
+  await page.getByTestId("graph-add-node").click();
+  await page.getByTestId("node-palette-search").fill("Make Array");
+  await expect(page.locator('[data-testid^="node-palette-item-"]').first()).toBeVisible();
+  await page.keyboard.press("F1");
+  await expect(page.getByTestId("node-palette-search")).toHaveCount(0);
+  await expect(docsFrame(page).locator("h1").first()).toHaveText(/Make Array/);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid"))).toBe("documentation-frame");
+  // A list pin's glyph, drawn with the editor's own pin components.
+  await expect(docsFrame(page).locator(".haptic-node-preview [data-pin-shape='list']").first()).toBeVisible();
+  await shot(page, "node-page-list-pin");
 });
 
 test("Open Documentation is offered on Inspector rows and assets, and its click shortcut is in Keybinds", async ({ page }) => {
@@ -99,5 +112,20 @@ test("Open Documentation is offered on Inspector rows and assets, and its click 
   const record = page.getByTestId("keybind-record-help.openDocumentation");
   await record.scrollIntoViewIfNeeded();
   await expect(record).toContainText(/Alt/);
+  await expect(page.getByTestId("keybind-record-help.openDocumentationForSelection")).toContainText("F1");
   await shot(page, "keybinds-open-documentation");
+
+  // Open Documentation from a Settings heading closes Settings and leaves focus with the page.
+  // Scrolled into view first: a scroll under an open menu closes it.
+  const title = page.getByTestId("settings-category-title");
+  await title.scrollIntoViewIfNeeded();
+  await expect(title).toBeInViewport();
+  await title.click({ button: "right" });
+  await expect(page.getByTestId("open-documentation")).toBeVisible();
+  await shot(page, "settings-heading-menu");
+  await page.getByTestId("open-documentation").click();
+  await expect(page.getByTestId("engine-settings-modal")).toHaveCount(0);
+  await expect(docsFrame(page).locator("h1").first()).toHaveText(/Keyboard Shortcuts/);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid"))).toBe("documentation-frame");
+  await shot(page, "settings-heading-page");
 });

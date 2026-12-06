@@ -1,6 +1,6 @@
 import { useCallback, useRef } from "react";
 import { documentId } from "@haptic/core";
-import type { OpenDocumentationOptions } from "@haptic/editor-kit";
+import { announceDocumentationOpened, type OpenDocumentationOptions } from "@haptic/editor-kit";
 import { useActiveDocumentId, useDocumentActions } from "../context/document-context";
 import type { DocumentActions } from "../context/document-context-types";
 import {
@@ -20,7 +20,8 @@ export function documentationDocumentId(sessionId: string): string {
 /**
  * Shows the page at `href` (a site path with its fragment) in a Documentation tab and brings it to the front: the
  * open one in front most recently, or a new one when there is none or `options.newTab` asks for it. A new tab returns
- * to `activeId` when it closes.
+ * to `activeId` when it closes. Open dialogs, popups and menus close (`announceDocumentationOpened`), and the tab
+ * takes focus.
  */
 export function openDocumentationPage(
   actions: TabActions,
@@ -28,6 +29,7 @@ export function openDocumentationPage(
   href: string,
   options: OpenDocumentationOptions = {},
 ): string {
+  announceDocumentationOpened();
   const open = new Set(actions.getOpenDocuments().map((doc) => doc.id));
   const reused = options.newTab ? undefined : latestDocumentationSession((id) => open.has(documentationDocumentId(id)));
   if (reused) navigateDocumentationSession(reused.id, href);

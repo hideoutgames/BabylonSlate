@@ -1,4 +1,4 @@
-import type { DocumentationOwner, DocumentationTarget } from "@haptic/editor-kit";
+import type { DocumentationGuide, DocumentationOwner, DocumentationTarget } from "@haptic/editor-kit";
 import { docsNodeKey, type DocsIndex } from "@haptic/build-config/docs-index-format";
 
 /**
@@ -85,6 +85,41 @@ export const SETTINGS_PAGES: Readonly<Record<"project" | "engine", Readonly<Reco
   },
 };
 
+const ACTOR_INSPECTOR: DocumentationLocation = { path: "/scenes/actors", fragment: "edit-in-the-inspector" };
+const ACTOR_TAGS: DocumentationLocation = { path: "/scripting/tags", fragment: "actor-tags" };
+const LAYER_SIZE: DocumentationLocation = { path: "/scenes/scene-layers", fragment: "size-size-limits-and-size-to-content" };
+
+/**
+ * The guide section that documents each group of Inspector rows, and the rows documented elsewhere (by lower-case
+ * label). A guide row opens its section, never a heading its label happens to match: a Size group's **Size** row is
+ * not the Slot table's **Size** row.
+ */
+export const GUIDE_PAGES: Readonly<Record<DocumentationGuide, {
+  location: DocumentationLocation;
+  rows?: Readonly<Record<string, DocumentationLocation>>;
+}>> = {
+  actor: { location: ACTOR_INSPECTOR, rows: { tags: ACTOR_TAGS } },
+  sceneLayerActor: {
+    location: ACTOR_INSPECTOR,
+    // A free element shows its Size here, in place of Scale.
+    rows: { tags: ACTOR_TAGS, size: LAYER_SIZE, "z-order": { path: "/scenes/scene-layers", fragment: "z-order" } },
+  },
+  sceneLayerSlot: { location: { path: "/scenes/scene-layers", fragment: "slot" } },
+  sceneLayerSize: { location: LAYER_SIZE },
+  sceneLayerOrder: { location: { path: "/scenes/scene-layers", fragment: "z-order" } },
+  sceneLayerContainer: { location: LAYER_SIZE, rows: { clipping: { path: "/scenes/scene-layers", fragment: "clipping" } } },
+  sceneLayerRenderTransform: { location: { path: "/scenes/scene-layers", fragment: "render-transform" } },
+  variable: { location: { path: "/scripting/variables", fragment: "settings" } },
+  function: { location: { path: "/scripting/functions", fragment: "settings" } },
+  eventDispatcher: { location: { path: "/scripting/event-dispatchers", fragment: "add-an-event-dispatcher" } },
+  scriptInterface: { location: { path: "/scripting/interfaces", fragment: "implement-it-in-a-class" } },
+};
+
+/** One owner per guide, for `DocumentationOwnerContext` (stable, so rows do not re-render). */
+export const GUIDE_OWNERS = Object.fromEntries(
+  Object.keys(GUIDE_PAGES).map((guide) => [guide, { kind: "guide", guide }]),
+) as Readonly<Record<DocumentationGuide, DocumentationOwner>>;
+
 const nodePaths = new WeakMap<DocsIndex, ReadonlySet<string>>();
 
 /** Whether the index knows the page at `path`. */
@@ -118,6 +153,8 @@ function ownerLocation(index: DocsIndex, owner: DocumentationOwner): Documentati
     }
     case "settings":
       return known(index, SETTINGS_PAGES[owner.scope][owner.page]);
+    case "guide":
+      return known(index, GUIDE_PAGES[owner.guide].location);
   }
 }
 
@@ -137,6 +174,7 @@ export function resolveDocumentationTarget(index: DocsIndex, target: Documentati
     case "component":
     case "assetType":
     case "settings":
+    case "guide":
       return ownerLocation(index, target);
     case "panel": {
       const page = known(index, PANEL_PAGES[target.id]);
@@ -149,6 +187,10 @@ export function resolveDocumentationTarget(index: DocsIndex, target: Documentati
       return page ? atLabel(index, { path: page.path }, target.section) : null;
     }
     case "property": {
+      if (target.owner.kind === "guide") {
+        const guide = GUIDE_PAGES[target.owner.guide];
+        return known(index, guide.rows?.[target.label.trim().toLowerCase()] ?? guide.location);
+      }
       const owner = ownerLocation(index, target.owner);
       return owner ? atLabel(index, { path: owner.path }, target.label) : null;
     }
@@ -164,16 +206,6 @@ export function documentationHref(location: DocumentationLocation): string {
 export function documentationLocation(href: string): DocumentationLocation {
   const hash = href.indexOf("#");
   return hash < 0 ? { path: href } : { path: href.slice(0, hash), fragment: href.slice(hash + 1) };
-}
-
-/**
- * The file that holds the page at `path` under the site root: every host serves it as is, where only some resolve
- * the site's clean URLs (`/editor/` is `editor/index.html`, `/editor/documentation` is `editor/documentation.html`).
- */
-export function documentationFile(path: string): string {
-  const relative = path.replace(/^\//, "");
-  if (relative === "" || relative.endsWith("/")) return `${relative}index.html`;
-  return `${relative}.html`;
 }
 
 /** A site path from a page URL's pathname under `siteRoot` (`/docs/`): `.html` and `index` dropped. */

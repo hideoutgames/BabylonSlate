@@ -19,20 +19,23 @@ The tab is not saved with the project layout. Close it like any other tab; closi
 | A node in any graph, or a row in **Add Node** | The node's page |
 | A component's card in the **Inspector**, or a row in **Add Component** | The component's page |
 | An asset in the **Content Browser** | Its asset type's page |
-| A row in the **Inspector** | Its component's or asset type's page, at the heading for that setting when there is one |
+| A row in the **Inspector** | Its component's or asset type's page, at the heading for that setting when there is one. An actor's own rows (Name, transform, Visible, Locked, Tags), a Scene Layer element's Slot, Size, Order, Container and Render Transform rows, and a variable's, function's, Event Dispatcher's or Script Interface's settings open the guide section that describes them |
 | A window's tab | The page for that window, or for the asset type the window edits |
 | A page or section heading in **Project Settings** or **Engine Settings** | The page that covers those settings |
 
-There are two ways to use it:
+There are three ways to use it:
 
 - Right-click (or touch and hold) and choose **Open Documentation**. The item sits near the bottom of the menu.
 - Hold <kbd>Alt</kbd> and click. Add <kbd>Shift</kbd> to open the page in another **Documentation** tab. To use different keys, change **Open Documentation** in **Engine Settings > Keybinds** (see [Keyboard Shortcuts](../start/shortcuts.md#change-a-shortcut)).
+- Press <kbd>F1</kbd> (**Open Documentation For Selection**) in a graph to open the page of the first selected node, or in **Add Node** for the row under the pointer, else the highlighted row. Add <kbd>Shift</kbd> for another tab.
 
-Your own Classes, functions, variables and components have no page, so their menus have no **Open Documentation**.
+A dialog, popup or menu you opened the page from, such as **Settings** or **Add Node**, closes, and the **Documentation** tab takes keyboard focus.
+
+Your own Classes, functions and components, and nodes you make yourself, have no page, so their menus have no **Open Documentation**.
 
 ## Descriptions
 
-The tooltip of a node, its pins and its row in **Add Node** show the first lines of the node's page. A node you make yourself shows the description you give it.
+The tooltip of a node, its pins and its row in **Add Node** show the first lines of the node's page, and so does a function's entry in a [Code asset's](../scripting/code.md) completions. A node you make yourself shows the description you give it.
 
 ## Move around
 

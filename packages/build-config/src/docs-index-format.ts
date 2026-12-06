@@ -75,6 +75,11 @@ export function docsNodeKey(graph: DocsNodeGraph, nodeId: string): string {
  */
 export const DOCS_PAGE_MESSAGE = "haptic-docs:page";
 export const DOCS_GO_MESSAGE = "haptic-docs:go";
+/**
+ * The tab always loads the site's home page (`index.html`, which every copy of the site has, the apps' slim copy
+ * included) with the page it wants in this query parameter, a site URL; the page goes there before it shows.
+ */
+export const DOCS_PAGE_PARAM = "haptic-page";
 
 export interface DocsPageMessage {
   type: typeof DOCS_PAGE_MESSAGE;

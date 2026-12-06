@@ -115,11 +115,11 @@ export default defineConfig({
     publicDir: path.resolve(appRoot, "public"),
     resolve: {
       dedupe: ["vue"],
-      alias: {
-        vue: path.dirname(
-          fileURLToPath(import.meta.resolve("vue/package.json")),
-        ),
-      },
+      alias: [
+        { find: "vue", replacement: path.dirname(fileURLToPath(import.meta.resolve("vue/package.json"))) },
+        // The sidebar's link list renders in the browser only (theme/sidebar-group.ts), not into every page's HTML.
+        { find: /^\.\/VPSidebarGroup\.vue$/, replacement: path.resolve(appRoot, ".vitepress/theme/sidebar-group.ts") },
+      ],
     },
     ssr: {
       noExternal: ["vue", "vitepress"],

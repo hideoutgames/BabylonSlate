@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DocsIndex } from "@haptic/build-config/docs-index-format";
-import { documentationGesture, documentationHost } from "./documentation-index";
+import { documentationGesture, documentationHost, documentationSelectionKey } from "./documentation-index";
 
 const click = (init: Partial<MouseEvent>) => ({ button: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...init });
 
@@ -22,6 +22,18 @@ describe("documentationGesture", () => {
     expect(documentationGesture(click({ metaKey: true }), ["Mod+Click"], true)).toEqual({});
     expect(documentationGesture(click({ altKey: true }), ["Mod+Click"], true)).toBeNull();
     expect(documentationGesture(click({ altKey: true }), [], false)).toBeNull();
+  });
+});
+
+describe("documentationSelectionKey", () => {
+  const press = (init: Partial<KeyboardEvent>) => ({ key: "F1", code: "F1", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...init });
+  it("matches the bound key chords, with Shift for another tab", () => {
+    expect(documentationSelectionKey(press({}), ["F1"], false)).toEqual({});
+    expect(documentationSelectionKey(press({ shiftKey: true }), ["F1"], false)).toEqual({ newTab: true });
+    expect(documentationSelectionKey(press({ key: "F2", code: "F2" }), ["F1"], false)).toBeNull();
+    expect(documentationSelectionKey(press({ ctrlKey: true }), ["F1"], false)).toBeNull();
+    expect(documentationSelectionKey(press({}), [], false)).toBeNull();
+    expect(documentationHost(INDEX).selectionKey(press({}))).toEqual({});
   });
 });
 

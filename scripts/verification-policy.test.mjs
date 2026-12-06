@@ -177,3 +177,27 @@ test("static restores tsc's build info before the workspace typecheck and saves 
     "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository",
   );
 });
+
+test("static and the e2e shards restore the documentation site before building it, and only main saves it", async () => {
+  const { jobs } = await verifyWorkflow();
+  const cacheStep = (steps, action) =>
+    steps.findIndex((step) => step.uses?.startsWith(`actions/cache/${action}@`) && step.with?.path === "apps/docs/.vitepress/dist");
+  for (const [job, build, saveIf] of [
+    ["static", (step) => step.run === "pnpm --filter docs-site build", "github.event_name == 'push'"],
+    ["e2e", (step) => step.run === "pnpm test:build", "github.event_name == 'push' && matrix.shard == 1"],
+  ]) {
+    const { steps } = jobs[job];
+    const restore = cacheStep(steps, "restore");
+    const save = cacheStep(steps, "save");
+    const built = steps.findIndex(build);
+    assert.ok(restore >= 0 && restore < built && built < save, `${job}: restore, build, then save`);
+    assert.equal(steps[save].with.key, steps[restore].with.key);
+    // Each base its own entries: a site built for another base would only be rebuilt.
+    assert.ok(steps[restore].with.key.startsWith(job === "static" ? "docs-site-pages-" : "docs-site-test-"), steps[restore].with.key);
+    assert.equal(steps[save].if, saveIf);
+    assert.equal(
+      steps[restore].if,
+      "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository",
+    );
+  }
+});

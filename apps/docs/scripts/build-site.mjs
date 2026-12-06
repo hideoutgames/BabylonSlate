@@ -69,6 +69,24 @@ function run(args, env) {
   if (result.status !== 0) throw new Error(`${path.basename(args[0])} failed (${result.status ?? result.signal})`);
 }
 
+/**
+ * A node drawing must compile to one static string, which VitePress leaves out of the page's hydration chunk
+ * (`.lean.js`); built node by node it would ship twice more per page. `stringifiableMarkup` in
+ * `src/node-previews/render.tsx` drops the attributes that stop it, so a drawing found here names a new one.
+ */
+function checkLeanChunks() {
+  const assets = path.join(distDir, "assets");
+  const offenders = readdirSync(assets).filter(
+    (file) => file.endsWith(".lean.js") && readFileSync(path.join(assets, file), "utf8").includes("haptic-node-preview"),
+  );
+  if (offenders.length > 0) {
+    throw new Error(
+      `Node drawings were not compiled to static strings in ${offenders.length} pages (first: ${offenders[0]}). ` +
+        "Drop or lowercase the attribute Vue cannot stringify in stringifiableMarkup (src/node-previews/render.tsx).",
+    );
+  }
+}
+
 /** Builds the site for the base in `environment`, unless the last build was for the same inputs. */
 export function buildSite(environment = process.env) {
   const base = siteBase(environment);
@@ -83,6 +101,7 @@ export function buildSite(environment = process.env) {
   const startedAt = Date.now() - 2000;
   const vitepress = path.join(path.dirname(createRequire(path.join(appRoot, "package.json")).resolve("vitepress/package.json")), "bin/vitepress.js");
   run([vitepress, "build", "."], env);
+  checkLeanChunks();
   // A page saved while the site built may be missing from it, so such a build records nothing.
   const changedDuringBuild = filesUnder("docs").some((file) => statSync(path.join(repoRoot, file)).mtimeMs >= startedAt);
   if (!changedDuringBuild) writeFileSync(path.join(distDir, SITE_RECORD), `${JSON.stringify({ base, fingerprint })}\n`);

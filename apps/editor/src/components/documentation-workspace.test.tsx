@@ -1,6 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DocsIndex } from "@haptic/build-config/docs-index-format";
 import {
   clearDocumentationSessions,
   createDocumentationSession,
@@ -18,17 +17,8 @@ vi.mock("../context/document-context", async () =>
   (await import("../testing/document-context-mock")).documentContextMock(() => harness),
 );
 
-const INDEX: DocsIndex = {
-  nodes: { "class/Branch": { path: "/scripting/class/branch", summary: "Runs one of two outputs.", pins: {} } },
-  components: {},
-  assets: {},
-  pages: {
-    "/": { title: "Haptic", anchors: {} },
-    "/editor/": { title: "Editor", anchors: {} },
-  },
-};
-
-vi.mock("../lib/documentation-index", () => ({ loadDocumentationIndex: async () => INDEX }));
+/** The frame URL that asks the site's home page for `route` (a site URL). */
+const shellFor = (route: string) => `/docs/index.html?haptic-page=${encodeURIComponent(route)}`;
 
 afterEach(() => {
   cleanup();
@@ -53,11 +43,11 @@ function report(pathname: string, title: string, hash = "") {
 }
 
 describe("documentationFrameUrl", () => {
-  it("loads each page's file and the site's 404 page for a page it does not have", () => {
-    expect(documentationFrameUrl(INDEX, "/", "/docs/")).toBe("/docs/index.html");
-    expect(documentationFrameUrl(INDEX, "/editor/", "/docs/")).toBe("/docs/editor/index.html");
-    expect(documentationFrameUrl(INDEX, "/scripting/class/branch#inputs", "/docs/")).toBe("/docs/scripting/class/branch.html#inputs");
-    expect(documentationFrameUrl(INDEX, "/gone", "/docs/")).toBe("/docs/404.html");
+  it("always loads the home page file, asking it for any other page", () => {
+    expect(documentationFrameUrl("/", "/docs/")).toBe("/docs/index.html");
+    expect(documentationFrameUrl("/editor/", "/docs/")).toBe("/docs/index.html?haptic-page=%2Fdocs%2Feditor%2F");
+    expect(documentationFrameUrl("/scripting/class/branch#inputs", "/app/docs/"))
+      .toBe("/app/docs/index.html?haptic-page=%2Fapp%2Fdocs%2Fscripting%2Fclass%2Fbranch%23inputs");
   });
 });
 
@@ -80,7 +70,7 @@ describe("DocumentationWorkspace", () => {
   it("shows the session's page, follows pages the site reports and names the tab after them", async () => {
     const session = createDocumentationSession("/scripting/class/branch", "graph:a");
     render(<DocumentationWorkspace sessionId={session.id} active />);
-    await waitFor(() => expect(frame().getAttribute("src")).toBe("/docs/scripting/class/branch.html"));
+    await waitFor(() => expect(frame().getAttribute("src")).toBe(shellFor("/docs/scripting/class/branch")));
     expect(frame().getAttribute("sandbox")).toBe("allow-scripts allow-same-origin");
     expect((screen.getByTestId("documentation-back") as HTMLButtonElement).disabled).toBe(true);
 
@@ -104,11 +94,11 @@ describe("DocumentationWorkspace", () => {
     expect(getDocumentationSession(session.id)?.index).toBe(1);
   });
 
-  it("loads the site's 404 page for a page it does not have and keeps the requested address", async () => {
+  it("keeps the requested address of a page the site does not have", async () => {
     const session = createDocumentationSession("/gone", null);
     render(<DocumentationWorkspace sessionId={session.id} active />);
-    await waitFor(() => expect(frame().getAttribute("src")).toBe("/docs/404.html"));
-    report("/docs/404.html", "404");
+    await waitFor(() => expect(frame().getAttribute("src")).toBe(shellFor("/docs/gone")));
+    report("/docs/gone", "404");
     expect(getDocumentationSession(session.id)?.history).toEqual(["/gone"]);
   });
 
@@ -116,7 +106,7 @@ describe("DocumentationWorkspace", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const session = createDocumentationSession("/editor/", null);
     render(<DocumentationWorkspace sessionId={session.id} active />);
-    await waitFor(() => expect(frame().getAttribute("src")).toBe("/docs/editor/index.html"));
+    await waitFor(() => expect(frame().getAttribute("src")).toBe(shellFor("/docs/editor/")));
     fireEvent.click(screen.getByTestId("documentation-open-in-browser"));
     expect(open).toHaveBeenCalledWith("https://hideoutgames.github.io/BabylonSlate/docs/editor/", "_blank", "noopener,noreferrer");
 
@@ -124,6 +114,6 @@ describe("DocumentationWorkspace", () => {
     fireEvent.click(screen.getByTestId("documentation-home"));
     await waitFor(() => expect(frame().getAttribute("src")).toBe("/docs/index.html"));
     act(() => navigateDocumentationSession(session.id, "/scripting/class/branch#outputs"));
-    await waitFor(() => expect(frame().getAttribute("src")).toBe("/docs/scripting/class/branch.html#outputs"));
+    await waitFor(() => expect(frame().getAttribute("src")).toBe(shellFor("/docs/scripting/class/branch#outputs")));
   });
 });

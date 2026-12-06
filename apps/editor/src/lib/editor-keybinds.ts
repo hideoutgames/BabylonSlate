@@ -115,6 +115,8 @@ const COMMAND_LIST = [
   { id: "code.dismissCompletion", label: "Dismiss Completion", category: "Code Editor", defaultChords: ["Escape"] },
   // Shift with it opens another Documentation tab.
   { id: "help.openDocumentation", label: "Open Documentation", category: "Help", defaultChords: ["Alt+Click"], pointer: true },
+  // A graph's first selected node, or the highlighted Add Node row; Shift with it opens another Documentation tab.
+  { id: "help.openDocumentationForSelection", label: "Open Documentation For Selection", category: "Help", defaultChords: ["F1"] },
 ] as const;
 
 export type EditorCommandId = (typeof COMMAND_LIST)[number]["id"];

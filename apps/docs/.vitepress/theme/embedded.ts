@@ -3,6 +3,7 @@ import type { Ref } from "vue";
 import {
   DOCS_GO_MESSAGE,
   DOCS_PAGE_MESSAGE,
+  DOCS_PAGE_PARAM,
   type DocsGoMessage,
   type DocsPageMessage,
 } from "@haptic/build-config/docs-index-format";
@@ -29,10 +30,17 @@ export function editorIsLight(editor: Window): boolean {
   return editor.getComputedStyle(editor.document.documentElement).colorScheme.trim() === "light";
 }
 
-/** Run in the page's head, before it paints, so the first frame already has the editor's theme. */
+/** Hides the home page the tab loads while the page it asked for (`DOCS_PAGE_PARAM`) is on its way. */
+const GOING_CLASS = "haptic-going";
+
+/**
+ * Run in the page's head, before it paints, so the first frame already has the editor's theme, and shows nothing of
+ * the home page when the tab asked for another page.
+ */
 export const EMBEDDED_HEAD_SCRIPT =
   "(()=>{try{var p=window.parent;if(p===window||p.location.origin!==location.origin)return;" +
   "var r=document.documentElement;r.classList.add('haptic-embedded');" +
+  `if(new URLSearchParams(location.search).has('${DOCS_PAGE_PARAM}'))r.classList.add('${GOING_CLASS}');` +
   "r.classList.toggle('dark',p.getComputedStyle(p.document.documentElement).colorScheme.trim()!=='light')}catch(e){}})()";
 
 export function installEmbedding(router: Router, isDark: Ref<boolean>): void {
@@ -66,7 +74,13 @@ export function installEmbedding(router: Router, isDark: Ref<boolean>): void {
     report();
   };
   window.addEventListener("hashchange", report);
-  report();
+  // The tab loads the home page and names the page it wants; that page's report is the first.
+  const asked = new URLSearchParams(location.search).get(DOCS_PAGE_PARAM);
+  if (asked) {
+    void router.go(asked).finally(() => document.documentElement.classList.remove(GOING_CLASS));
+  } else {
+    report();
+  }
 
   window.addEventListener("message", (event: MessageEvent<Partial<DocsGoMessage>>) => {
     if (event.source !== editor || event.origin !== location.origin) return;

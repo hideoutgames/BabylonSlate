@@ -1,9 +1,11 @@
 import {
   chordFromClick,
+  chordFromEvent,
   isApplePlatform,
   normalizeChord,
   type DocumentationClick,
   type DocumentationHost,
+  type KeybindEvent,
   type KeyChord,
   type OpenDocumentationOptions,
 } from "@haptic/editor-kit";
@@ -30,22 +32,39 @@ export function documentationGesture(
   chords: readonly KeyChord[],
   apple: boolean = isApplePlatform(),
 ): OpenDocumentationOptions | null {
-  const chord = chordFromClick(event, apple);
+  return boundChord(chordFromClick(event, apple), chords);
+}
+
+/**
+ * Whether a key press is **Open Documentation For Selection**: one of its bound chords (F1 by default), or one of
+ * them with Shift added, which opens another tab.
+ */
+export function documentationSelectionKey(
+  event: KeybindEvent,
+  chords: readonly KeyChord[],
+  apple: boolean = isApplePlatform(),
+): OpenDocumentationOptions | null {
+  return boundChord(chordFromEvent(event, apple), chords);
+}
+
+/** `{}` when `chord` is bound, `{ newTab }` when it is a bound chord with Shift added, else null. */
+function boundChord(chord: KeyChord | null, chords: readonly KeyChord[]): OpenDocumentationOptions | null {
   if (!chord) return null;
   if (chords.includes(chord)) return {};
-  if (!event.shiftKey) return null;
+  if (!/(^|\+)Shift\+/.test(chord)) return null;
   const withoutShift = normalizeChord(chord.replace(/(^|\+)Shift\+/, "$1"));
   return withoutShift && chords.includes(withoutShift) ? { newTab: true } : null;
 }
 
 /**
  * The host over a loaded index (or none yet: no descriptions, nothing to open). `gestureChords` are the bound
- * **Open Documentation** click chords.
+ * **Open Documentation** click chords, `selectionChords` the **Open Documentation For Selection** key chords.
  */
 export function documentationHost(
   index: DocsIndex | null,
   openPage: OpenDocumentationPage = () => {},
   gestureChords: readonly KeyChord[] = ["Alt+Click"],
+  selectionChords: readonly KeyChord[] = ["F1"],
 ): DocumentationHost {
   return {
     canOpen: (target) => index !== null && resolveDocumentationTarget(index, target) !== null,
@@ -54,6 +73,7 @@ export function documentationHost(
       if (location) openPage(documentationHref(location), options);
     },
     gesture: (event) => documentationGesture(event, gestureChords),
+    selectionKey: (event) => documentationSelectionKey(event, selectionChords),
     nodeSummary: (graph, nodeId) => index?.nodes[docsNodeKey(graph, nodeId)]?.summary || undefined,
     pinDescription: (graph, nodeId, direction, label) =>
       index?.nodes[docsNodeKey(graph, nodeId)]?.pins[docsPinKey(direction, label)],

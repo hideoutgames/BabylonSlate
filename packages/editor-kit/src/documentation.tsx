@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, type RefObject } from "react";
 import { BookOpenIcon } from "lucide-react";
+import type { KeybindEvent } from "./keybinds";
 import type { NestedMenuItem } from "./nested-menu";
 
 /**
@@ -11,11 +12,32 @@ import type { NestedMenuItem } from "./nested-menu";
 /** Node reference families: `script` covers Class, Scene and Animation Graph nodes. */
 export type DocumentationNodeGraph = "script" | "material" | "particle" | "behaviour-tree";
 
-/** Something with its own page: an engine component, an asset type, or a Project or Engine Settings page. */
+/**
+ * Inspector rows a guide page documents rather than a component or asset type page: an actor's own rows, a Scene
+ * Layer element's layout groups, and a Class member's settings.
+ */
+export type DocumentationGuide =
+  | "actor"
+  | "sceneLayerActor"
+  | "sceneLayerSlot"
+  | "sceneLayerSize"
+  | "sceneLayerOrder"
+  | "sceneLayerContainer"
+  | "sceneLayerRenderTransform"
+  | "variable"
+  | "function"
+  | "eventDispatcher"
+  | "scriptInterface";
+
+/**
+ * Something with its own page: an engine component, an asset type, a Project or Engine Settings page, or a guide
+ * section that documents a group of rows.
+ */
 export type DocumentationOwner =
   | { kind: "component"; classId: string }
   | { kind: "assetType"; type: string }
-  | { kind: "settings"; scope: "project" | "engine"; page: string };
+  | { kind: "settings"; scope: "project" | "engine"; page: string }
+  | { kind: "guide"; guide: DocumentationGuide };
 
 export type DocumentationTarget =
   | { kind: "node"; graph: DocumentationNodeGraph; nodeId: string }
@@ -43,6 +65,11 @@ export interface DocumentationHost {
    * plus Shift for a new tab. Null for any other click.
    */
   gesture(event: DocumentationClick): OpenDocumentationOptions | null;
+  /**
+   * Whether a key press is **Open Documentation For Selection** (F1 by default), and with which options: plus Shift
+   * for a new tab. Null for any other key. Graphs open their first selected node's page; Add Node its highlighted row's.
+   */
+  selectionKey(event: KeybindEvent): OpenDocumentationOptions | null;
   /** A node's description: the first paragraph of its page. */
   nodeSummary(graph: DocumentationNodeGraph, nodeId: string): string | undefined;
   /** A pin's description: the Description cell of its row (`label` as the page names the pin). */
@@ -57,6 +84,38 @@ export function useDocumentation(): DocumentationHost | null {
 }
 
 export const OPEN_DOCUMENTATION_LABEL = "Open Documentation";
+
+/** Dispatched on `window` as the editor opens a documentation page: open overlays close so the page shows. */
+export const DOCUMENTATION_OPENED_EVENT = "haptic:documentation-opened";
+
+export function announceDocumentationOpened(): void {
+  // No window outside a browser (a test of the tab logic alone): nothing is open to close.
+  globalThis.window?.dispatchEvent(new Event(DOCUMENTATION_OPENED_EVENT));
+}
+
+/**
+ * Closes an open overlay (a dialog, popup or picker) when a documentation page opens, from inside it or anywhere
+ * else. The returned ref is true from then until the overlay opens again: a dialog then leaves focus with the
+ * Documentation tab instead of returning it to what opened the dialog (`finalFocus`).
+ */
+export function useCloseOnDocumentationOpened(open: boolean, close: () => void): RefObject<boolean> {
+  const closedForDocumentation = useRef(false);
+  const latestClose = useRef(close);
+  useEffect(() => {
+    latestClose.current = close;
+  });
+  useEffect(() => {
+    if (!open) return;
+    closedForDocumentation.current = false;
+    const onOpened = () => {
+      closedForDocumentation.current = true;
+      latestClose.current();
+    };
+    window.addEventListener(DOCUMENTATION_OPENED_EVENT, onOpened);
+    return () => window.removeEventListener(DOCUMENTATION_OPENED_EVENT, onOpened);
+  }, [open]);
+  return closedForDocumentation;
+}
 
 /**
  * What the PropertyGrid rows below document: each row offers its owner's page (an engine component's, an asset
@@ -107,13 +166,11 @@ export function useDocumentationGesture(
   ref: RefObject<HTMLElement | null>,
   targetFor: (element: Element) => DocumentationTarget | null | undefined,
   enabled = true,
-  /** Called after the gesture opened a page: a menu closes itself. */
-  onOpened?: () => void,
 ): void {
   const host = useDocumentation();
-  const latest = useRef({ host, targetFor, onOpened });
+  const latest = useRef({ host, targetFor });
   useEffect(() => {
-    latest.current = { host, targetFor, onOpened };
+    latest.current = { host, targetFor };
   });
   useEffect(() => {
     if (!host || !enabled) return;
@@ -150,7 +207,6 @@ export function useDocumentationGesture(
       claim(event);
       if (Math.hypot(event.clientX - x, event.clientY - y) > CLICK_SLOP_PX) return;
       latest.current.host?.open(target, options);
-      latest.current.onOpened?.();
     };
     const events: [string, EventListener][] = [
       ["pointerdown", onPointerDown as EventListener],

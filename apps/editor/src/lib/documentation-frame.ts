@@ -1,15 +1,20 @@
 import { keepsNativeEditing } from "@haptic/editor-kit";
-import type { DocsIndex } from "@haptic/build-config/docs-index-format";
-import { documentationFile, documentationLocation, documentationPageExists } from "./documentation-targets";
+import { DOCS_PAGE_PARAM } from "@haptic/build-config/docs-index-format";
+import { documentationLocation, DOCUMENTATION_HOME } from "./documentation-targets";
 
 /** Kept by the frame, so the editor's own shortcuts and the clipboard stay the page's. */
 const PAGE_KEYS = new Set(["a", "c", "f", "v", "x", "y", "z"]);
 
-/** The frame URL of a kept page: its file, or the site's 404 page for a page the site does not have. */
-export function documentationFrameUrl(index: DocsIndex, href: string, siteRoot: string): string {
-  const { path, fragment } = documentationLocation(href);
-  const file = documentationPageExists(index, path) ? documentationFile(path) : "404.html";
-  return `${siteRoot}${file}${fragment ? `#${fragment}` : ""}`;
+/**
+ * The frame URL of a kept page: always the site's home page file, which every host serves as is and every copy of
+ * the site has (the desktop and native apps drop the other pages' HTML), asking for the page in `DOCS_PAGE_PARAM`.
+ * The site's router shows its not-found page for a page it does not have.
+ */
+export function documentationFrameUrl(href: string, siteRoot: string): string {
+  const shell = `${siteRoot}index.html`;
+  return href === DOCUMENTATION_HOME.path
+    ? shell
+    : `${shell}?${DOCS_PAGE_PARAM}=${encodeURIComponent(documentationRouteUrl(href, siteRoot))}`;
 }
 
 /** The address the framed site's router takes for a kept page (its clean URL). */

@@ -860,6 +860,7 @@ describe("NodePalette documentation", () => {
       canOpen: (target) => target.kind === "node" && target.nodeId === "debug.log",
       open: (target, options) => opened.push({ target, newTab: options?.newTab }),
       gesture: (event) => (event.altKey && event.button === 0 ? { newTab: event.shiftKey } : null),
+      selectionKey: (event) => (event.key === "F1" ? { newTab: event.shiftKey } : null),
       nodeSummary: (graph, nodeId) => (graph === "script" && nodeId === "debug.log" ? "Writes a line to the Output Log." : undefined),
       pinDescription: () => undefined,
     };
@@ -925,6 +926,30 @@ describe("NodePalette documentation", () => {
       fireEvent.pointerDown(other, { altKey: true, button: 0 });
       fireEvent.click(other, { altKey: true, button: 0 });
       expect(opened).toHaveLength(2);
+    }
+  });
+
+  it("opens the highlighted row's page, or the hovered row's, with Open Documentation For Selection", () => {
+    const opened: { target: DocumentationTarget; newTab?: boolean }[] = [];
+    const onAddNode = vi.fn();
+    const { getByPlaceholderText, getByTestId } = render(
+      <DocumentationContext.Provider value={docsHost(opened)}>
+        <NodePalette open onOpenChange={() => {}} paletteNodes={[log, begin]} documentationGraph="script" onAddNode={onAddNode} />
+      </DocumentationContext.Provider>,
+    );
+    const target = { kind: "node", graph: "script", nodeId: "debug.log" };
+    const search = getByPlaceholderText("Search nodes");
+    fireEvent.change(search, { target: { value: "output log" } });
+    fireEvent.keyDown(search, { key: "F1" });
+    expect(opened).toEqual([{ target, newTab: false }]);
+
+    fireEvent.change(search, { target: { value: "" } });
+    fireEvent.pointerMove(getByTestId("node-palette-item-debug.log"), { pointerType: "mouse" });
+    fireEvent.keyDown(search, { key: "F1", shiftKey: true });
+    expect(opened[1]).toEqual({ target, newTab: true });
+    expect(onAddNode).not.toHaveBeenCalled();
+  });
+});
 
 describe("NodePalette Suggested category", () => {
   const numberOut: SerializedPin = { id: "out", name: "Out", kind: "data", direction: "out", type: { kind: "float" } };

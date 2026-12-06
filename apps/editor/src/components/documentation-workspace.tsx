@@ -6,12 +6,10 @@ import {
   DOCS_GO_MESSAGE,
   DOCS_PAGE_MESSAGE,
   type DocsGoMessage,
-  type DocsIndex,
   type DocsPageMessage,
 } from "@haptic/build-config/docs-index-format";
 import { useDocumentActions } from "../context/document-context";
 import { documentationSiteRoot, publishedDocumentationUrl } from "../lib/documentation";
-import { loadDocumentationIndex } from "../lib/documentation-index";
 import { useOpenDocumentationPage } from "../lib/documentation-tab";
 import {
   documentationFrameUrl,
@@ -39,29 +37,19 @@ import {
 export function DocumentationWorkspace({ sessionId, active }: { sessionId: string; active: boolean }) {
   const getSnapshot = useCallback(() => getDocumentationSession(sessionId), [sessionId]);
   const session = useSyncExternalStore(subscribeDocumentationSessions, getSnapshot);
-  const [index, setIndex] = useState<DocsIndex | null>(null);
-  useEffect(() => {
-    let live = true;
-    void loadDocumentationIndex().then((loaded) => {
-      if (live) setIndex(loaded);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
   // A session ends only with its tab, which unmounts this page.
-  return session && index ? <DocumentationPage session={session} index={index} active={active} /> : null;
+  return session ? <DocumentationPage session={session} active={active} /> : null;
 }
 
 const HOME_HREF = DOCUMENTATION_HOME.path;
 
-function DocumentationPage({ session, index, active }: { session: DocumentationSession; index: DocsIndex; active: boolean }) {
+function DocumentationPage({ session, active }: { session: DocumentationSession; active: boolean }) {
   const { openTransientDocument } = useDocumentActions();
   const openPage = useOpenDocumentationPage();
   const siteRoot = documentationSiteRoot();
   const frame = useRef<HTMLIFrameElement>(null);
   const href = session.history[session.index] ?? HOME_HREF;
-  const [src, setSrc] = useState(() => documentationFrameUrl(index, href, siteRoot));
+  const [src, setSrc] = useState(() => documentationFrameUrl(href, siteRoot));
   /** The frame's window once the loaded site has joined the tab (its first report): it then takes pages by message. */
   const joined = useRef<Window | null>(null);
   /** A requested page the frame has not reported yet: its report is that page, whatever URL the frame shows. */
@@ -83,9 +71,9 @@ function DocumentationPage({ session, index, active }: { session: DocumentationS
       target.postMessage(message, location.origin);
     } else {
       joined.current = null;
-      setSrc(documentationFrameUrl(index, href, siteRoot));
+      setSrc(documentationFrameUrl(href, siteRoot));
     }
-  }, [href, index, session.request, siteRoot]);
+  }, [href, session.request, siteRoot]);
 
   // The page the frame shows, as the site reports it.
   useEffect(() => {
@@ -115,6 +103,14 @@ function DocumentationPage({ session, index, active }: { session: DocumentationS
   useEffect(() => {
     if (active) markDocumentationSessionActive(session.id);
   }, [active, session.id]);
+
+  // A page opened in the tab (from a menu, a dialog or a click elsewhere) takes focus, so its keys reach the page.
+  const focusedRequest = useRef<number | null>(null);
+  useEffect(() => {
+    if (!active || focusedRequest.current === session.request) return;
+    focusedRequest.current = session.request;
+    frame.current?.focus({ preventScroll: true });
+  }, [active, session.request]);
 
   // Alt+Left and Alt+Right outside the frame while the tab is in front.
   useEffect(() => {

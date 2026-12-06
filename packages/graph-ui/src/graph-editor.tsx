@@ -3755,9 +3755,22 @@ function GraphEditorCanvas({
     },
     [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
   );
-  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
+  /**
+   * Open Documentation For Selection (F1 by default): the first selected node's page. Returns null when the key is
+   * not that command, else whether a page opened.
+   */
+  const openSelectionDocumentation = useCallback((event: KeyboardEvent): boolean | null => {
+    const options = docsHost?.selectionKey(event);
+    if (!docsHost || !options) return null;
+    const first = graphStateRef.current.nodes.find((node) => node.selected);
+    const target = first ? docsTargetOfNode(first.id) : null;
+    if (!target || !docsHost.canOpen(target)) return false;
+    docsHost.open(target, options);
+    return true;
+  }, [docsHost, docsTargetOfNode]);
+  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand, docs: openSelectionDocumentation });
   useLayoutEffect(() => {
-    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand };
+    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand, docs: openSelectionDocumentation };
   });
 
   // React Flow's own delete key listens on the whole document, so hidden tabs
@@ -3775,7 +3788,7 @@ function GraphEditorCanvas({
     const onPointerDown = (event: PointerEvent) => { engaged = inside(event.target); };
     const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engaged = true; };
     const onKeyDown = (event: KeyboardEvent) => {
-      const { readOnly: locked, bindings, run } = commandRef.current;
+      const { readOnly: locked, bindings, run, docs } = commandRef.current;
       if (!engaged || event.defaultPrevented || event.isComposing) return;
       if (event.key === "Escape" && cutToolRef.current) {
         if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
@@ -3786,15 +3799,16 @@ function GraphEditorCanvas({
         return;
       }
       const command = graphCommandForEvent(event, bindings);
-      // Breakpoints and the view are not graph data, so a read-only canvas still takes their keys.
-      if (!command || (locked && !READ_ONLY_GRAPH_COMMANDS.has(command))) return;
+      // Breakpoints, the view and documentation are not graph data, so a read-only canvas still takes their keys.
+      if (command && locked && !READ_ONLY_GRAPH_COMMANDS.has(command)) return;
       if (event.target instanceof Element) {
         if (event.target.closest(KEY_EXEMPT_TARGETS)) return;
         const dialog = event.target.closest('[role="dialog"], [role="alertdialog"]');
         if (dialog && !dialog.contains(root)) return;
       }
       if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
-      if (run(command)) event.preventDefault();
+      // The documentation key is the graph's even with nothing to open: the browser's own Help is never wanted here.
+      if (command ? run(command) : docs(event) !== null) event.preventDefault();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("focusin", onFocusIn, true);

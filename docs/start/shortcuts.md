@@ -163,8 +163,9 @@ These act in a code editor, such as an [Execute Script](../scripting/typescript.
 | Command | Shortcut |
 | --- | --- |
 | Open Documentation | <kbd>Alt</kbd>+click |
+| Open Documentation For Selection | <kbd>F1</kbd> |
 
-A click shortcut: hold the keys and click a node, component, asset, Inspector row, window tab or settings heading to open its page in a **Documentation** tab. Adding <kbd>Shift</kbd> opens another tab. See [Documentation in the Editor](../editor/documentation.md).
+Open Documentation is a click shortcut: hold the keys and click a node, component, asset, Inspector row, window tab or settings heading to open its page in a **Documentation** tab. Open Documentation For Selection opens the page of the first selected node in a graph, or of the row under the pointer or highlighted in **Add Node**. Adding <kbd>Shift</kbd> to either opens another tab. See [Documentation in the Editor](../editor/documentation.md).
 
 ## When shortcuts work
 

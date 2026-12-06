@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { DocumentationContext, type DocumentationHost } from "@haptic/editor-kit";
+import { announceDocumentationOpened, DocumentationContext, type DocumentationHost } from "@haptic/editor-kit";
 import { AddComponentMenu } from "./add-component-menu";
 import type { AddComponentItem } from "../panels/add-component-catalog";
 
@@ -90,11 +90,13 @@ describe("AddComponentMenu", () => {
   });
 
   it("opens an engine component's page from its row menu and none for a project's own class", () => {
-    const open = vi.fn();
+    // The editor's host announces each page it opens, which closes the menu.
+    const open = vi.fn(() => announceDocumentationOpened());
     const host = {
       canOpen: (target: { kind: string; classId?: string }) => target.kind === "component" && target.classId === "LightComponent",
       open,
       gesture: () => null,
+      selectionKey: () => null,
       nodeSummary: () => undefined,
       pinDescription: () => undefined,
     } as DocumentationHost;

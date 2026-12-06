@@ -168,6 +168,7 @@ describe("PropertyGrid Open Documentation", () => {
       canOpen: (target: { owner?: { classId?: string } }) => target.owner?.classId === "LightComponent",
       open,
       gesture: (event: { altKey: boolean; button: number }) => (event.altKey && event.button === 0 ? {} : null),
+      selectionKey: () => null,
       nodeSummary: () => undefined,
       pinDescription: () => undefined,
     } as unknown as import("./documentation").DocumentationHost;

@@ -23,7 +23,9 @@ import {
   quaternionToEulerDegrees,
   sceneLayerToEditorScene,
 } from "@haptic/core";
-import { AssetCreateProvider, TagProvider } from "@haptic/editor-kit";
+import { AssetCreateProvider, DocumentationContext, TagProvider } from "@haptic/editor-kit";
+import docsIndex from "virtual:haptic-docs-index";
+import { documentationHost } from "../lib/documentation-index";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { SceneDetailsPanel } from "./scene-details-panel";
 import * as componentPropertyRowsModule from "../lib/component-property-rows";
@@ -758,6 +760,42 @@ describe("SceneDetailsPanel authoring", () => {
     expect(harness.applySceneChange.mock.calls.length).toBe(calls + 1);
     // 150 px is 3 units: the panel's scale 3, the 2 unit high texture's 1.5; the panel is linked, so its Width follows.
     expect(scales()).toEqual([[6, -3, 1], [0.25, 1.5, 1]]);
+  });
+
+  it("opens a Scene Layer actor's Size row and its own rows at the guide sections that describe them", async () => {
+    scene().viewportMode = "2d";
+    scene().actors = [
+      createActor("row", "Row", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DHorizontalBoxComponent", properties: { width: 10, height: 2 } }] }),
+      createActor("cell", "Cell", { classId: "SceneLayerActor", parentId: "row", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
+      createActor("card", "Card", { classId: "SceneLayerActor", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
+    ];
+    harness.documentKind = "scene-layer";
+    harness.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    harness.selectedActorIds = ["cell"];
+    const openPage = vi.fn();
+    const panel = () => (
+      <AppSettingsProvider store={new MemoryAppSettingsStore()}>
+        <DocumentationContext.Provider value={documentationHost(docsIndex, openPage)}>
+          <SceneDetailsPanel {...({} as IDockviewPanelProps)} />
+        </DocumentationContext.Provider>
+      </AppSettingsProvider>
+    );
+    const view = render(panel());
+    await act(async () => {});
+    const openRowPage = (grid: string, rowId: string) => {
+      fireEvent.contextMenu(screen.getByTestId(grid).querySelector(`[data-property-row-id="${rowId}"]`)!);
+      fireEvent.click(screen.getByTestId("open-documentation"));
+      return openPage.mock.calls.at(-1)?.[0];
+    };
+    // A placed element: its Size group, Slot rows and own rows.
+    expect(openRowPage("actor-size-grid", "actor-size")).toBe("/scenes/scene-layers#size-size-limits-and-size-to-content");
+    expect(openRowPage("actor-slot-grid", screen.getByTestId("actor-slot-grid").querySelector("[data-property-row-id]")!.getAttribute("data-property-row-id")!))
+      .toBe("/scenes/scene-layers#slot");
+    expect(openRowPage("actor-transform-grid", "actor-name")).toBe("/scenes/actors#edit-in-the-inspector");
+    // A free element shows its Size among its own rows, which opens the same section.
+    harness.selectedActorIds = ["card"];
+    view.rerender(panel());
+    expect(openRowPage("actor-transform-grid", "actor-size")).toBe("/scenes/scene-layers#size-size-limits-and-size-to-content");
   });
 
   it("keeps Scale for an actor without measured 2D content and disables a free Size To Content actor's Size", () => {
