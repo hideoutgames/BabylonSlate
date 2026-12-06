@@ -8,7 +8,7 @@ import { buildFloatDdsCubeFixture } from "../packages/test-kit/src/environment-f
 import { MAIN_SCENE_FILE } from "../packages/core/src/index";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene, waitForSceneViewportReady } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, dropEditorWorldDuringPlay } from "./play";
+import { clickPlayAndWaitForOverlay, dropEditorWorldDuringPlay, waitForPlayLoaded } from "./play";
 
 /** The Environment Texture's face edge; no other cube the editor or Play uploads with pixels has it. */
 const FACE_EDGE = 4;
@@ -84,7 +84,7 @@ for (const path of ["kept", "released"] as const) test(path === "kept"
 
   await markEditorLoad(page);
   await clickPlayAndWaitForOverlay(page);
-  await expect(page.getByTestId("scene-loading-dialog")).toBeHidden({ timeout: 60_000 });
+  await waitForPlayLoaded(page, 60_000);
   await expect(page.getByTestId("play-canvas")).toBeVisible();
   await expect.poll(() => page.evaluate(() =>
     (globalThis as unknown as { __hapticPlayTest?: { tickIndex: () => number | null } }).__hapticPlayTest?.tickIndex() ?? -1),

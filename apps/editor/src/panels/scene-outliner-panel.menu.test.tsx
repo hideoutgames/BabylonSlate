@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { SerializedScene } from "@haptic/core";
-import { createActor, createDefaultScene } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent, sceneLayerToEditorScene } from "@haptic/core";
 import { SceneOutlinerPanel } from "./scene-outliner-panel";
 import { SceneEditingProvider } from "../context/scene-editing-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
@@ -30,6 +30,7 @@ const applySceneChange = vi.hoisted(() =>
 const openDocument = vi.hoisted(() => vi.fn());
 const frameActor = vi.hoisted(() => vi.fn());
 const harness = vi.hoisted(() => ({
+  documentKind: "scene" as "scene" | "scene-layer",
   documentPath: "assets/Main.scene.hasset",
   phone: false,
   assetListReads: 0,
@@ -57,7 +58,7 @@ vi.mock("../shell/use-platform-layout", () => ({
 
 vi.mock("../context/document-workspace-context", () => ({
   useDocumentWorkspace: () => ({
-    documentId: `scene:${harness.documentPath}`,
+    documentId: `${harness.documentKind}:${harness.documentPath}`,
   }),
 }));
 
@@ -93,9 +94,9 @@ vi.mock("../context/scene-editing-context", async (importOriginal) => {
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   openDocuments: [
     {
-      id: `scene:${harness.documentPath}`,
+      id: `${harness.documentKind}:${harness.documentPath}`,
       ref: {
-        kind: "scene",
+        kind: harness.documentKind,
         path: harness.documentPath,
         label: "Main",
       },
@@ -117,6 +118,7 @@ afterEach(() => {
   openDocument.mockClear();
   frameActor.mockClear();
   harness.assets = [];
+  harness.documentKind = "scene";
   harness.documentPath = "assets/Main.scene.hasset";
   harness.phone = false;
   harness.assetListReads = 0;
@@ -320,6 +322,50 @@ describe("SceneOutlinerPanel menus", () => {
     expect(screen.getByTestId("place-actors-item-asset-hero-sprite")).toBeTruthy();
     expect(screen.getByTestId("place-actors-item-asset-villain-sprite")).toBeTruthy();
   });
+  it("places into the selected 2D container in one change and reveals the new child under its collapsed parent", async () => {
+    harness.documentKind = "scene-layer";
+    harness.documentPath = "assets/Hud.scenelayer.hasset";
+    const scene = sceneLayerToEditorScene(createDefaultSceneLayer());
+    scene.actors = [
+      createActor("box", "Menu", {
+        classId: "SceneLayerActor",
+        components: [{ id: "box-c", classId: "2DVerticalBoxComponent", properties: {}, parentId: null }],
+      }),
+      createActor("title", "Title", {
+        classId: "SceneLayerActor",
+        parentId: "box",
+        components: [{ id: "title-c", classId: "2DTextComponent", properties: {}, parentId: null }],
+      }),
+    ];
+    harness.scene = scene;
+    const panel = () => (
+      <SceneEditingProvider>
+        <SceneOutlinerPanel {...({} as IDockviewPanelProps)} />
+      </SceneEditingProvider>
+    );
+    const view = render(panel());
+    fireEvent.click(screen.getByTestId("outliner-menu-box"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Select" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    const tree = screen.getByRole("tree");
+    tree.focus();
+    fireEvent.keyDown(tree, { key: "ArrowLeft" });
+    expect(screen.getAllByRole("treeitem")).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId("outliner-add-actor"));
+    expect(screen.getByRole("dialog", { name: "Place In Menu" })).toBeTruthy();
+    fireEvent.click(screen.getByTestId("place-actors-item-2d-text"));
+    await waitFor(() => expect(applySceneChange).toHaveBeenCalledTimes(1));
+    const written = applySceneChange.mock.calls[0]![1];
+    const placed = written.actors.at(-1)!;
+    expect(placed.parentId).toBe("box");
+    expect(placed.transform.position.slice(0, 2)).toEqual([0, 0]);
+
+    harness.scene = written;
+    view.rerender(panel());
+    await waitFor(() => expect(screen.getAllByRole("treeitem")).toHaveLength(3));
+  });
+
   it("moves focus into the outliner while the Place Actors dialog is still closing", async () => {
     const scene = createDefaultScene();
     scene.actors = [createActor("actor-1", "Cube")];
@@ -396,6 +442,44 @@ describe("SceneOutlinerPanel menus", () => {
     fireEvent.click(screen.getByTestId("outliner-menu-actor-1"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Frame Selection" }));
     expect(frameActor).toHaveBeenCalledWith("actor-1");
+  });
+
+  it("renames an actor inline from its row menu and from the Rename shortcut, editing only its bare name", async () => {
+    const scene = createDefaultScene();
+    scene.actors = [createActor("wall", "Wall", { components: [createMeshComponent("wall-mesh", "box")] })];
+    harness.scene = scene;
+    const panel = () => (
+      <KeybindProvider>
+        <SceneEditingProvider>
+          <SceneOutlinerPanel {...({} as IDockviewPanelProps)} />
+        </SceneEditingProvider>
+      </KeybindProvider>
+    );
+    const view = render(panel());
+    expect(screen.getByTestId("tree-row-actor:wall").textContent).toContain("Wall (Mesh)");
+    fireEvent.click(screen.getByTestId("outliner-menu-wall"));
+    const rename = screen.getByTestId("outliner-rename-wall");
+    // Placed as in the Components tree: last before the Delete separator.
+    const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items.indexOf(rename.textContent)).toBe(items.findIndex((text) => text?.startsWith("Delete")) - 1);
+    fireEvent.click(rename);
+    const input = await screen.findByRole("textbox", { name: "Rename Wall (Mesh)" }) as HTMLInputElement;
+    expect(input.value).toBe("Wall");
+    fireEvent.change(input, { target: { value: "North Wall" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const renamed = applySceneChange.mock.calls.at(-1)![1];
+    expect(renamed.actors[0]!.name).toBe("North Wall");
+
+    harness.scene = renamed;
+    view.rerender(panel());
+    fireEvent.click(screen.getByTestId("outliner-menu-wall"));
+    fireEvent.click(screen.getByTestId("outliner-select-wall"));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    // From a control in the Outliner that is not the tree, which handles F2 itself.
+    const newFolder = screen.getByTestId("outliner-add-folder");
+    newFolder.focus();
+    fireEvent.keyDown(newFolder, { key: "F2" });
+    expect((await screen.findByRole("textbox", { name: "Rename North Wall (Mesh)" }) as HTMLInputElement).value).toBe("North Wall");
   });
 
   it("opens Duplicate/Delete from the row menu button", async () => {

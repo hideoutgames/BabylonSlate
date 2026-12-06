@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PropertyGrid, walkAncestry, type PropertyRow } from "@haptic/editor-kit";
+import { DocumentationOwnerContext, PropertyGrid, walkAncestry, type PropertyRow } from "@haptic/editor-kit";
 import {
   ACTOR_TAGS_PROPERTY,
   MAX_ACTOR_TICK_INTERVAL_SECONDS,
@@ -17,6 +17,7 @@ import {
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { GUIDE_OWNERS } from "../lib/documentation-targets";
 
 /** Open Class tabs override saved ancestor Actor Defaults. */
 const CLASS_KINDS = ["graph"] as const;
@@ -157,6 +158,7 @@ export function ActorDefaultsGrid({
   const ownTickInterval = normalizeActorTickInterval(defaults.tickInterval);
 
   return (
+    <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.classSettings}>
     <PropertyGrid
       title="Actor Defaults"
       data-testid="inspector-actor-defaults"
@@ -222,6 +224,7 @@ export function ActorDefaultsGrid({
         },
       ]}
     />
+    </DocumentationOwnerContext.Provider>
   );
 }
 
@@ -238,6 +241,7 @@ export function GameInstanceDefaultsGrid({
   const { ancestors, defaultsOf } = useAncestorClassDefaults(parentClass);
   const inherited = resolveGameInstanceDefaults(ancestors.map(id => defaultsOf[id]?.gameInstanceDefaults));
   return (
+    <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.classSettings}>
     <PropertyGrid
       title="Game Instance Defaults"
       data-testid="inspector-game-instance-defaults"
@@ -256,5 +260,6 @@ export function GameInstanceDefaultsGrid({
         },
       }]}
     />
+    </DocumentationOwnerContext.Provider>
   );
 }

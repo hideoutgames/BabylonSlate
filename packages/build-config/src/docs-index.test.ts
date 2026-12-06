@@ -57,6 +57,7 @@ describe("docs page parsing", () => {
         "in:Condition": "Which way to go: | piped.",
         "out:True": "Runs when the Condition is set.",
       },
+      sections: ["inputs", "outputs"],
     });
   });
 
@@ -118,7 +119,7 @@ describe("readDocsIndex", () => {
 
     const index = readDocsIndex(root);
     expect(Object.keys(index.nodes).sort()).toEqual(["class/flow.branch", "material/math.acos"]);
-    expect(index.nodes["material/math.acos"]).toEqual({ path: "/scripting/material/acos", summary: "Arc cosine.", pins: {} });
+    expect(index.nodes["material/math.acos"]).toEqual({ path: "/scripting/material/acos", summary: "Arc cosine.", pins: {}, sections: [] });
     expect(index.nodes["class/flow.branch"]!.path).toBe("/scripting/class/branch");
     expect(index.components).toEqual({ WaterOceanComponent: "/components/water", WaterLakeComponent: "/components/water" });
     expect(index.assets).toEqual({ Texture: "/assets/texture" });

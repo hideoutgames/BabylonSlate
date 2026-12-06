@@ -124,6 +124,55 @@ describe("CatalogMenu leading categories", () => {
   });
 });
 
+describe("CatalogMenu collapsed categories and row details", () => {
+  const listed: CatalogMenuItem[] = [
+    { id: "text", title: "Text", category: "Common" },
+    { id: "audio", title: "Audio", category: "Other", detail: "Sound" },
+  ];
+  function renderCollapsed(open = true) {
+    return render(
+      <CatalogMenu
+        open={open}
+        onOpenChange={() => {}}
+        title="Pick"
+        items={listed}
+        onSelect={() => {}}
+        defaultCollapsedCategories={["Other"]}
+        searchLabel="Search"
+        searchPlaceholder="Search"
+        treeLabel="Entries"
+        data-testid="menu"
+      />,
+    );
+  }
+
+  it("starts the named categories collapsed and opens them while searching", () => {
+    const view = renderCollapsed();
+    expect(view.getByTestId("menu-category-Other").getAttribute("aria-expanded")).toBe("false");
+    expect(view.queryByTestId("menu-item-audio")).toBeNull();
+    const search = view.getByPlaceholderText("Search");
+    fireEvent.change(search, { target: { value: "sound" } });
+    expect(view.getByTestId("menu-item-audio").querySelector('[data-slot="catalog-menu-detail"]')?.textContent).toBe("Sound");
+    fireEvent.change(search, { target: { value: "" } });
+    expect(view.queryByTestId("menu-item-audio")).toBeNull();
+  });
+
+  it("collapses them again each time it opens", () => {
+    const view = renderCollapsed();
+    fireEvent.click(view.getByTestId("menu-category-Other"));
+    expect(view.getByTestId("menu-item-audio")).toBeTruthy();
+    view.rerender(
+      <CatalogMenu open={false} onOpenChange={() => {}} title="Pick" items={listed} onSelect={() => {}}
+        defaultCollapsedCategories={["Other"]} searchLabel="Search" searchPlaceholder="Search" treeLabel="Entries" data-testid="menu" />,
+    );
+    view.rerender(
+      <CatalogMenu open onOpenChange={() => {}} title="Pick" items={listed} onSelect={() => {}}
+        defaultCollapsedCategories={["Other"]} searchLabel="Search" searchPlaceholder="Search" treeLabel="Entries" data-testid="menu" />,
+    );
+    expect(view.queryByTestId("menu-item-audio")).toBeNull();
+  });
+});
+
 describe("CatalogMenu anchor alignment", () => {
   function renderAnchored(anchor: { x: number; y: number }, anchorAlign?: "start" | "end") {
     const view = render(

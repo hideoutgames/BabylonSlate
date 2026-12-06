@@ -27,7 +27,8 @@ import { BabylonAudioPlaybackBackend } from "./babylon-audio-backend";
 import { createRttCanvasPresent } from "./rtt-canvas-present";
 import { directViewPresentationAllowed } from "./direct-view-presentation";
 import { admitRegisteredViewFrames, holdPresentedImage, registeredViewIsEnabled, retainOffscreenFrameDispatch, setRegisteredViewEnabled, VIEW_CANVAS_2D_ATTRIBUTES, viewCanvasHasLayoutBox, viewPresentedDirectly } from "./registered-view-admission";
-import { configureCutoutSorting, configureEditorRenderingGroups } from "./sorting";
+import { configureCutoutSorting, configureEditorRenderingGroups, RENDERING_GROUP } from "./sorting";
+import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
 import { nodeMaterialTexturesSampleReady } from "./material-compiler";
 import { hasFogVolumes, removeFogVolumes, upsertFogVolumes } from "./fog-volumes";
 import { clearDecals, refreshDecalMaterials, sceneDecalStats, removeDecals, setDecalMaterialSource, setDecalPendingListener, setDecalTimePaused, upsertDecals, warmDecalMaterials } from "./decal-pass";
@@ -209,6 +210,7 @@ import {
   applyText2DAppearCommand,
   applyText2DLetterPosesCommand,
   applyOverlayVisualStyleCommand,
+  applyBackgroundBlurCommand,
   applyComponentTransformsCommand,
   retainAssignMeshComponentTransforms,
   applyPossessCamera,
@@ -593,6 +595,8 @@ function initializeEngine(
     errorsCleared: boolean;
     /** Restarts the loading deadline (progress that is not a compile: a starting-state frame). */
     restart?: () => void;
+    /** The deadline found the view unable to present (hidden or resizing): its first frame once shown starts a full one. */
+    waitedUnshown: boolean;
   };
   const pendingPresentations = new Map<string, PendingPresentation>();
   /**
@@ -668,6 +672,8 @@ function initializeEngine(
   });
   setSceneRenderSettings(scene, options.renderSettings ?? {});
   configureCutoutSorting(scene);
+  // A Scene Layer document's view draws its 2D visuals in the background group, as Play does, in Play's paint order.
+  if (options.overlayTransformBox && !options.playMode) configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.background);
   scene.skipPointerMovePicking = true;
   scene.clearColor = options.environmentColor
     ? sceneClearColor(options.environmentColor)
@@ -886,6 +892,14 @@ function initializeEngine(
       // (the water scene copy is off at that size) and compiles the variants it then draws. Direct
       // presentation does not count such a view either.
       const noLayout = !locked && !viewCanvasHasLayoutBox(canvas);
+      if (!noLayout && scheduler.canPresentLoadingFrame()) {
+        // Shown again: a first frame whose deadline found the view hidden gets a full budget from now.
+        for (const pending of pendingPresentations.values()) {
+          if (!pending.waitedUnshown) continue;
+          pending.waitedUnshown = false;
+          pending.restart?.();
+        }
+      }
       if (noLayout) laidOut = false;
       else if (!laidOut) {
         // Shown again (a dock tab reselected): `resize` skipped this view while hidden, so size the backbuffer, fit
@@ -3558,8 +3572,22 @@ function initializeEngine(
         applyOverlayVisualStyleCommand(binding, command);
         scheduler.invalidate("asset");
       }
+      if (command.type === "setBackgroundBlur") {
+        const part = pendingOverlayAssign.get(command.slotId)?.parts?.find((entry) => entry.componentId === command.componentId);
+        if (part) part.backgroundBlur = command.properties;
+        applyBackgroundBlurCommand(binding, command);
+        scheduler.invalidate("asset");
+      }
       if (command.type === "setRenderTransforms") {
         applyRenderTransformsCommand(binding, command);
+        scheduler.invalidate("snapshot");
+      }
+      if (command.type === "setOverlayPaintOrder") {
+        sceneLayerCompositor?.setPaintOrder(command);
+        scheduler.invalidate("snapshot");
+      }
+      if (command.type === "setOverlayInheritedOpacity") {
+        sceneLayerCompositor?.setInheritedOpacity(command);
         scheduler.invalidate("snapshot");
       }
       if (command.type === "setComponentTransforms") {
@@ -4511,9 +4539,23 @@ function initializeEngine(
       const timer = createHeldThreadTimer(
         SCENE_FIRST_FRAME_TIMEOUT_MS,
         () => { if (pendingPresentations.get(key) === pending) expirePresentation(key); },
-        (now) => !pending.completionStarted && compiles.renew(now),
+        // A view that cannot present (a Simulation behind another editor tab, a hidden page) is not late: its budget
+        // runs again in full once it is shown.
+        (now) => {
+          if (pending.completionStarted) return false;
+          if (compiles.renew(now)) return true;
+          // A hidden dock tab's canvas has no layout box before the scheduler hears it is not shown.
+          if (scheduler.canPresentLoadingFrame() && (!(registeredView || presentRtt) || viewCanvasHasLayoutBox(canvas))) {
+            // Shown since the last check without an admission to restart it (no registered view): one more budget.
+            if (!pending.waitedUnshown) return false;
+            pending.waitedUnshown = false;
+            return true;
+          }
+          pending.waitedUnshown = true;
+          return true;
+        },
       );
-      const pending: PendingPresentation = { promise, resolve, reject, timer, ready: false, attempts: 0, rendered: false, owner, submission: null, copied: false, completionStarted: false, errorsCleared: false };
+      const pending: PendingPresentation = { promise, resolve, reject, timer, ready: false, attempts: 0, rendered: false, owner, submission: null, copied: false, completionStarted: false, errorsCleared: false, waitedUnshown: false };
       pending.restart = () => {
         if (pending.completionStarted || pendingPresentations.get(key) !== pending) return;
         pending.timer.restart();
@@ -4675,6 +4717,7 @@ function isOverlayOnlyMeshKind(meshKind: string | null | undefined): boolean {
     case "2dmaterial":
     case "2dbutton":
     case "2dpanel":
+    case "2dbackgroundblur":
     case "2dlayout":
     case "2dpostprocesspanel":
     case "2dpainter":

@@ -17,6 +17,8 @@ export { POPUP_PICKER_ATTRIBUTE, usePopupOutsideDismiss } from "./use-popup-outs
 export {
   CatalogCard,
   CatalogCardGrid,
+  CatalogSection,
+  CatalogSectionHeading,
   type CatalogCardProps,
 } from "./catalog-card";
 export { CatalogResultRow, type CatalogResultRowProps } from "./catalog-result-row";
@@ -54,10 +56,12 @@ export {
   type DocumentationGuide,
   type DocumentationHost,
   type DocumentationNodeGraph,
+  type DocumentationNodeSection,
   type DocumentationOwner,
   type DocumentationTarget,
   type OpenDocumentationOptions,
 } from "./documentation";
+export { DocumentationHeading } from "./documentation-heading";
 export {
   clampOverlayMenuPosition,
 } from "./clamp-overlay-menu";
@@ -322,9 +326,9 @@ export {
 } from "./search-dialog";
 export { SearchDropdown, type SearchDropdownProps } from "./search-dropdown";
 export {
-  MarkupAutocompleteTextarea,
+  applyMarkupSuggestion,
+  markupAutocompleteAt,
   type MarkupAutocompleteSession,
-  type MarkupAutocompleteTextareaProps,
   type MarkupSuggestion,
 } from "./markup-autocomplete";
 export {

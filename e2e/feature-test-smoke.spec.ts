@@ -37,14 +37,14 @@ type PlayHost = {
  */
 const BOUND_NOT_COMPILED = /^(SM_LIGHTTYPE_(SPOT|POINT)LIGHT|SM_USEDISTANCE|HAPTIC_ENVIRONMENT\w*)$/;
 
-/** Play's load: loading (the world presenting, or the Scene Loading dialog up for a layer), loaded, or not begun. */
+/** Play's load: loading (the world presenting, or a Scene or layer load the overlay publishes), loaded, or not begun. */
 async function playLoad(page: Page): Promise<"loading" | "loaded" | "closed" | null> {
   if (!(await page.getByTestId("play-overlay").count())) return "closed";
   return page.evaluate(() => {
     const admission = (globalThis as unknown as PlayHost).__hapticPlayTest?.rendering()?.frameAdmission;
     if (!admission) return null;
-    const dialog = document.querySelector('[data-testid="scene-loading-dialog"]');
-    return admission.worldLoading || admission.pendingPresentations > 0 || dialog ? "loading" : "loaded";
+    const loading = document.querySelector<HTMLElement>('[data-testid="play-overlay"]')?.dataset.sceneLoading === "true";
+    return admission.worldLoading || admission.pendingPresentations > 0 || loading ? "loading" : "loaded";
   });
 }
 

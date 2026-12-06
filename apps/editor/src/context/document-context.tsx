@@ -132,6 +132,7 @@ export {
   useDocumentActions,
   useDocumentDirty,
   useDocumentKindsRevision,
+  useDocumentSceneMode,
   useEditorShellState,
   useIntegratedSync,
   useIntegratedSyncState,

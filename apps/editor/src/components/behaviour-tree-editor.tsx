@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ComponentProps,
 } from "react";
+import { NodeDocumentation } from "./node-documentation";
 import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
 import { nodeDiagnosticDetails } from "../lib/diagnostic-details";
@@ -1093,7 +1094,10 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
   return (
     <PanelFrame>
       <div data-testid="bt-details" className="flex flex-col gap-2 p-2">
-        <PropertyGrid title={multi ? `${selectedNodes.length} Nodes` : undefined} rows={rows} />
+        {/* A selected decorator or service documents its own page, a node (or several of one class) its class's. */}
+        <NodeDocumentation graph="behaviour-tree" nodeIds={attachment ? [attachment.classId] : selectedNodes.map((node) => node.classId)}>
+          <PropertyGrid title={multi ? `${selectedNodes.length} Nodes` : undefined} rows={rows} />
+        </NodeDocumentation>
         {selected && attachment && "observedKeys" in attachment ? (
           <NamedListEditor
             title="Observed Keys"

@@ -33,6 +33,7 @@ import {
   applyUserInterfaceFallback,
 } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
+import { markEmptySurface } from "./overlay-empty-surface";
 import { createOverlayPanelMesh } from "./overlay-panel-mesh";
 import {
   beginSlotModelAnimLoad,
@@ -63,6 +64,7 @@ import { createJoystick2DMesh } from "./joystick2d-mesh";
 import { createUIControl2DMesh } from "./ui-controls2d-mesh";
 import { createPainter2DMesh } from "./painter2d-mesh";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
+import { backgroundBlurSettingsOf, createBackgroundBlurMesh } from "./overlay-background-blur";
 import { SPRING_ARM_MESH_KIND } from "./spring-arm";
 import { createLandscapeMesh } from "./landscape-mesh";
 import { createFoliageMesh } from "./foliage-mesh";
@@ -325,6 +327,11 @@ export function createPlayMesh(
     mesh.isPickable = false;
     return mesh;
   }
+  if (meshKind === "2dbackgroundblur") {
+    // A slot whose only visual is the blur draws it without an origin, and so without its part.
+    const part = illuminationPart ?? binding?.meshParts.get(slotId)?.find((candidate) => candidate.meshKind === "2dbackgroundblur");
+    return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(part?.backgroundBlur, binding?.pixelsPerUnit));
+  }
   if (meshKind === "2dcontrol" && illuminationPart?.uiControl) return createUIControl2DMesh(scene, name, illuminationPart.uiControl, binding, illuminationPart.componentId);
   if (meshKind === "2djoystick") return createJoystick2DMesh(scene, name, illuminationPart?.joystick, binding);
   if (meshKind === "2dpainter") {
@@ -435,6 +442,8 @@ export function createPlayMesh(
     const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
     if (meshKind === "2dmaterial") applyUserInterfaceFallback(mesh);
     else applyOverlayUnlitMaterial(mesh);
+    // A 2D Material with no User Interface Material, and a 2D Button's surface, draw nothing.
+    markEmptySurface(mesh);
     mesh.isPickable = meshKind === "2dbutton";
     if (meshKind === "2dmaterial" && assetGuid && binding?.resolveMaterial) {
       const compiled = binding.resolveMaterial(assetGuid, {

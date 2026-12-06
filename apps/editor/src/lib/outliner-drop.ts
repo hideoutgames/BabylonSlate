@@ -4,8 +4,13 @@ import {
   findActor,
   findFolder,
   folderSubtree,
+  isOverlayGridClass,
+  overlayActorRootBox,
+  overlaySlotInNextGridCell,
   wouldCreateCycle,
   wouldCreateFolderCycle,
+  type OverlayLayoutSlot,
+  type SerializedActor,
   type SerializedScene,
 } from "@haptic/core";
 import { moveIdsRelativeTo } from "./move-ids-relative-to";
@@ -330,6 +335,36 @@ export function applyOutlinerDropMoves(
   return {
     ...scene,
     folders,
-    actors,
+    actors: placeDroppedInGrids(scene.actors, actors, [...actorMove.keys()]),
   };
+}
+
+/**
+ * Actors dropped into a Uniform Grid or Grid Panel from another parent take its next free cells in drop order
+ * (`overlaySlotInNextGridCell`), rather than all stacking in its first cell; any other drop keeps its slot.
+ */
+function placeDroppedInGrids(before: readonly SerializedActor[], actors: SerializedActor[], moved: readonly string[]): SerializedActor[] {
+  const previousParent = new Map(before.map((actor) => [actor.id, actor.parentId]));
+  const byId = new Map(actors.map((actor) => [actor.id, actor]));
+  const pending = new Set(moved.filter((id) => {
+    const parentId = byId.get(id)?.parentId;
+    return !!parentId && previousParent.get(id) !== parentId;
+  }));
+  const slots = new Map<string, OverlayLayoutSlot | undefined>();
+  for (const id of moved) {
+    if (!pending.delete(id)) continue;
+    const actor = byId.get(id)!, parent = byId.get(actor.parentId!);
+    const box = parent ? overlayActorRootBox(parent) : undefined;
+    if (!box || !isOverlayGridClass(box.classId)) continue;
+    const siblings = actors.filter((sibling) => sibling.parentId === actor.parentId && sibling.id !== id && !pending.has(sibling.id))
+      .map((sibling) => slots.has(sibling.id) ? slots.get(sibling.id) : sibling.layoutSlot);
+    slots.set(id, overlaySlotInNextGridCell(actor.layoutSlot, box, siblings));
+  }
+  if (slots.size === 0) return actors;
+  return actors.map((actor) => {
+    if (!slots.has(actor.id)) return actor;
+    const next = { ...actor }, slot = slots.get(actor.id);
+    if (slot) next.layoutSlot = slot; else delete next.layoutSlot;
+    return next;
+  });
 }

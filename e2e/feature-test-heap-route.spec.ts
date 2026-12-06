@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { graphicsAdapter } from "./play-performance-fixture";
 import {
   createFeatureTestProject,
@@ -134,7 +134,7 @@ test("FeatureTest heap route", async ({ page }, testInfo) => {
     const editor = await measureHeap(cdp, page);
     await clickPlayAndWaitForOverlay(page);
     await expect(page.getByTestId("play-blocked-dialog")).toHaveCount(0);
-    await expect(page.getByTestId("scene-loading-dialog")).toBeHidden({ timeout: 180_000 });
+    await waitForPlayLoaded(page, 180_000);
     await expect
       .poll(() => page.evaluate(() => (globalThis as unknown as PlayHost).__hapticPlayTest?.tickIndex() ?? -1), { timeout: 180_000 })
       .toBeGreaterThan(30);

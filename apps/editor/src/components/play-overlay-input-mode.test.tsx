@@ -61,7 +61,7 @@ async function startOverlay(mode: "play" | "simulate", extra?: ReactNode, setInp
   </>);
   await act(async () => {});
   act(() => vi.mocked(startPlaySession).mock.lastCall![0].onSceneLoading?.(null));
-  await waitFor(() => expect(screen.queryByTestId("scene-loading-dialog")).toBeNull());
+  expect(screen.getByTestId("play-overlay").dataset.sceneLoading).toBe("false");
   return { owner, ticket, ownerStop, stop, setInputMode, canvas: screen.getByTestId("play-canvas") };
 }
 
@@ -175,7 +175,7 @@ it("keeps Simulation input through viewport presses, the debug toolbar and the c
   );
   await act(async () => {});
   act(() => vi.mocked(startPlaySession).mock.lastCall![0].onSceneLoading?.(null));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByTestId("play-overlay").dataset.sceneLoading).toBe("false");
   const press = async (target: Element) => {
     await act(async () => {
       fireEvent.pointerDown(target);

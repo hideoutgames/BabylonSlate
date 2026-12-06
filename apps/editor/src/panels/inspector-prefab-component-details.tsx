@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { normalizeModelPayload } from "@haptic/assets";
 import {
   componentHasTransform,
@@ -8,6 +8,7 @@ import {
   isFocusTargetClass,
   isOverlayLayoutClass,
   normalizeRenderTargetCaptureProperties,
+  OVERLAY_GRID_PANEL_CLASS_ID,
   parseOverlayPanelProperties,
   parseText2DAppearProperties,
   parseText2DProperties,
@@ -21,14 +22,19 @@ import {
 } from "@haptic/core";
 import {
   AssetPicker,
+  DocumentationOwnerContext,
   NamedListEditor,
   PropertyGrid,
   TypeVisualIcon,
+  documentationMenuItem,
   humanizePropertyLabel,
   mergePropertyRows,
   resolveTypeVisual,
+  useDocumentation,
+  useDocumentationGesture,
   walkAncestry,
   type ClassPickerEntry,
+  type DocumentationOwner,
   type PropertyRow,
 } from "@haptic/editor-kit";
 import { useRegistryState } from "../context/document-context";
@@ -45,7 +51,7 @@ import { componentRenderTransformPropertyRows, hasComponentRenderTransform } fro
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
   applyPrefabPropertyDefaults,
-  componentPropertyRows,
+  componentPropertySections,
   type AssetPickRequest,
   type ComponentPropertyContext,
   type ComponentPropertyUpdate,
@@ -61,13 +67,18 @@ import {
   useOpenDocumentsOfKinds,
 } from "../lib/use-open-documents-of-kinds";
 import { RagdollBoneNamesEditor } from "../components/ragdoll-bone-names-editor";
+import { ComponentSectionRows } from "../components/component-section-rows";
 import { ComponentTextField } from "../components/component-text-field";
 import { ClassCaptureActorsField } from "../components/class-capture-actors-field";
 import { ProjectRichTextAppearModesField } from "../components/rich-text-appear-modes-field";
+import { GridPanelFillFields } from "../components/grid-panel-fill-fields";
 import { NineSlicePreview } from "../components/nine-slice-preview";
 import { particleParameterOverrideRows } from "../lib/particle-parameter-override-rows";
 import { particleSystemGuidsOf, useParticleSystemParameters } from "../lib/use-particle-system-parameters";
 import { useProjectCustomEasingCurves } from "../lib/use-custom-easing-curves";
+import { useComponentHeaderMenu } from "../components/component-header-menu";
+import type { CopiedComponent } from "../lib/component-clipboard";
+import { componentTypeLabel, prefabComponentLabel } from "./add-component-catalog";
 
 const MODEL_KINDS = ["model"] as const;
 
@@ -261,13 +272,16 @@ export function PrefabComponentDetails({
   component,
   onUpdate,
   onUpdateTransform,
+  onPaste,
   ...shared
 }: PrefabDetailsSharedProps & {
   component: SerializedComponent;
   onUpdate: ComponentPropertyUpdate;
   onUpdateTransform: (transform: SerializedTransform) => void;
+  /** Applies a copied component of this class to this one, as one edit (the header menu's Paste). */
+  onPaste: (copied: CopiedComponent) => void;
 }) {
-  const { actorClassId, viewportMode, parentOf, pickerAssets, components } = shared;
+  const { actorClassId, viewportMode, parentOf, pickerAssets, components, assetLabel } = shared;
   // An inherited row resets each field to the parent Class's value, so Reset drops this Class's override.
   const inherited = shared.inheritedComponents?.get(component.id);
   const linkedScale = useLinkedScale();
@@ -279,7 +293,13 @@ export function PrefabComponentDetails({
       particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], onUpdate)
     : [];
   const renderTransformRows = componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, onUpdate);
+  const sections = componentPropertySections(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick });
+  sections.layout = applyPrefabPropertyDefaults(sections.layout, inherited);
+  sections.own = applyPrefabPropertyDefaults(sections.own, inherited);
+  const documentation = useComponentDocumentation(component.classId);
+  const headerMenu = useComponentHeaderMenu({ component, paste: onPaste, extraItems: documentation.menuItems });
   return (
+    <DocumentationOwnerContext.Provider value={documentation.owner}>
     <div
       className="flex flex-col gap-3 p-3"
       data-testid="inspector-prefab-component"
@@ -297,39 +317,63 @@ export function PrefabComponentDetails({
         data-testid="prefab-component-transform-grid"
       />}
       <div className="overflow-hidden rounded-lg border border-border/60 bg-sidebar">
-        <div className="flex items-center gap-2 border-b border-border/60 bg-panel-header px-2 py-1">
-          <span className="flex min-w-0 items-center gap-2 truncate text-sm font-medium">
-            <TypeVisualIcon
-              visual={resolveTypeVisual({
-                classId: component.classId,
-                ancestry: walkAncestry(component.classId, parentOf),
-              })}
-              data-testid={`inspector-prefab-type-icon-${component.id}`}
-            />
-            {component.classId}
+        <div
+          ref={documentation.header}
+          className="flex items-center gap-2 border-b border-border/60 bg-panel-header px-2 py-1"
+          data-testid={`inspector-prefab-component-header-${component.id}`}
+          {...headerMenu.bind}
+        >
+          <TypeVisualIcon
+            visual={resolveTypeVisual({
+              classId: component.classId,
+              ancestry: walkAncestry(component.classId, parentOf),
+            })}
+            data-testid={`inspector-prefab-type-icon-${component.id}`}
+          />
+          <span className="min-w-0 truncate text-sm font-medium">
+            {prefabComponentLabel(component, (guid) => assetLabel(guid))}
           </span>
         </div>
-        {component.classId === "2DRichTextComponent" ? (
-          <ProjectRichTextAppearModesField
-            value={parseText2DAppearProperties(component.properties).appearModes}
-            onChange={(appearModes) => onUpdate("appearModes", appearModes)}
-            data-testid={`rich-text-appear-modes-${component.id}`}
-          />
-        ) : null}
-        <PropertyGrid
-          rows={applyPrefabPropertyDefaults(componentPropertyRows(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick }), inherited)}
-        />
+        {headerMenu.overlay}
+        {sections.layout.length ? <PropertyGrid title="Layout" rows={sections.layout} data-testid={`layout-grid-${component.id}`} /> : null}
+        <ComponentSectionRows title={sections.layout.length || renderTransformRows.length ? componentTypeLabel(component.classId) : undefined}
+          rows={sections.own} data-testid={`own-grid-${component.id}`} inserts={[
+            ...(component.classId === "2DDropdownComponent" ? [{ before: "placeholder", node: (
+              <NamedListEditor key="options" title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => onUpdate("options", options)} />
+            ) }] : []),
+            ...(component.classId === "2DRichTextComponent" ? [{ before: "appearStart", node: (
+              <ProjectRichTextAppearModesField
+                key="appear-modes"
+                value={parseText2DAppearProperties(component.properties).appearModes}
+                onChange={(appearModes) => onUpdate("appearModes", appearModes)}
+                data-testid={`rich-text-appear-modes-${component.id}`}
+              />
+            ) }] : []),
+            ...(component.classId === "2DPanelComponent" ? [{ after: "nineSliceMargin", node: (
+              <NineSlicePreview key="nine-slice" {...parseOverlayPanelProperties(component.properties)} />
+            ) }] : []),
+            ...(component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? [{ node: (
+              <GridPanelFillFields key="grid-fill" properties={component.properties} onChange={onUpdate} data-testid={`grid-panel-fill-${component.id}`} />
+            ) }] : []),
+            ...(component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent" ? [{ node: (
+              <div key="text" className="p-2">
+                <ComponentTextField
+                  key={component.id}
+                  field={{ kind: "prefab-component", componentId: component.id }}
+                  id={`text2d-text-${component.id}`}
+                  markup={component.classId === "2DRichTextComponent"}
+                  value={parseText2DProperties(component.properties, {
+                    rich: component.classId === "2DRichTextComponent",
+                  }).text}
+                />
+              </div>
+            ) }] : []),
+          ]} />
         {parameterRows.length ? (
           <PropertyGrid title="Parameters" rows={parameterRows} data-testid={`particle-parameters-grid-${component.id}`} />
         ) : null}
         {renderTransformRows.length ? (
           <PropertyGrid title="Render Transform" rows={renderTransformRows} data-testid={`render-transform-grid-${component.id}`} />
-        ) : null}
-        {component.classId === "2DDropdownComponent" ? <NamedListEditor title="Options" values={parseUIControl2DProperties(component.classId, component.properties).options} addLabel="Add Option" onChange={(options) => onUpdate("options", options)} /> : null}
-        {component.classId === "2DPanelComponent" ? (
-          <NineSlicePreview
-            {...parseOverlayPanelProperties(component.properties)}
-          />
         ) : null}
         {component.classId === "RagdollComponent" ? (
           <RagdollBoneNamesEditor
@@ -354,18 +398,6 @@ export function PrefabComponentDetails({
           value={parseText3DProperties(component.properties).text}
         />
       ) : null}
-      {component.classId === "2DTextComponent" ||
-      component.classId === "2DRichTextComponent" ? (
-        <ComponentTextField
-          key={component.id}
-          field={{ kind: "prefab-component", componentId: component.id }}
-          id={`text2d-text-${component.id}`}
-          markup={component.classId === "2DRichTextComponent"}
-          value={parseText2DProperties(component.properties, {
-            rich: component.classId === "2DRichTextComponent",
-          }).text}
-        />
-      ) : null}
       <PrefabAssetPicker
         assetPick={assetPick}
         setAssetPick={setAssetPick}
@@ -375,7 +407,24 @@ export function PrefabComponentDetails({
         onPick={(request, guid) => onUpdate(request.property, guid, assetPickAlsoSet(component, request.property, guid, shared))}
       />
     </div>
+    </DocumentationOwnerContext.Provider>
   );
+}
+
+/**
+ * A component's page, as on a placed actor's component card: its header's menu offers it after Copy and Paste (`menuItems`), as does the Open
+ * Documentation click, and its rows open it at their labels. A project's own component class has none.
+ */
+function useComponentDocumentation(classId: string) {
+  const owner = useMemo<DocumentationOwner>(() => ({ kind: "component", classId }), [classId]);
+  const docs = useDocumentation();
+  const header = useRef<HTMLDivElement>(null);
+  useDocumentationGesture(header, () => owner);
+  const menuItems = () => {
+    const item = documentationMenuItem(docs, owner);
+    return item ? [item] : [];
+  };
+  return { owner, header, menuItems };
 }
 
 /** A Details row id without its component's own prefix, so several components' rows match by property. */
@@ -429,9 +478,12 @@ export function PrefabComponentsDetails({
         { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: shared.inheritedComponents?.get(component.id)?.transform },
       ), component, shared.components, laidOut, (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform), update), { layer }));
-  const rows = merge((component, update) => applyPrefabPropertyDefaults(
-    componentPropertyRows(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick }),
+  const sectionRows = (section: "layout" | "own") => merge((component, update) => applyPrefabPropertyDefaults(
+    componentPropertySections(PREFAB_ROOT_ID, component, update, { ...context, onPickAsset: setAssetPick })[section],
     shared.inheritedComponents?.get(component.id)));
+  const layoutRows = sectionRows("layout");
+  const rows = sectionRows("own");
+  const sameClass = selected.every((component) => component.classId === selected[0]!.classId);
   const renderTransformRows = selected.every((component) => hasComponentRenderTransform(component.classId))
     ? merge((component, update) => componentRenderTransformPropertyRows(PREFAB_ROOT_ID, component, update))
     : [];
@@ -439,7 +491,14 @@ export function PrefabComponentsDetails({
     ? merge((component, update) => particleParameterOverrideRows(PREFAB_ROOT_ID, component,
       particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], update))
     : [];
+  // Components of one class share its page, as several actors' cards of that class do.
+  const classId = selected[0]?.classId;
+  const documentationOwner = useMemo<DocumentationOwner | null>(
+    () => (classId && selected.every((component) => component.classId === classId) ? { kind: "component", classId } : null),
+    [classId, selected],
+  );
   return (
+    <DocumentationOwnerContext.Provider value={documentationOwner}>
     <div className="flex flex-col gap-3 p-3" data-testid="inspector-prefab-multi">
       {transformRows.length > 0 ? (
         <PropertyGrid title="Transform" rows={transformRows} data-testid="prefab-component-transform-grid" />
@@ -448,7 +507,11 @@ export function PrefabComponentsDetails({
         <div className="flex items-center gap-2 border-b border-border/60 bg-panel-header px-2 py-1">
           <span className="truncate text-sm font-medium">{`${selected.length} Components`}</span>
         </div>
-        {rows.length > 0 ? <PropertyGrid rows={rows} data-testid="inspector-prefab-multi-properties" /> : null}
+        {layoutRows.length > 0 ? <PropertyGrid title="Layout" rows={layoutRows} data-testid="inspector-prefab-multi-layout" /> : null}
+        {rows.length > 0 ? (
+          <PropertyGrid title={sameClass && (layoutRows.length > 0 || renderTransformRows.length > 0) ? componentTypeLabel(selected[0]!.classId) : undefined}
+            rows={rows} data-testid="inspector-prefab-multi-properties" />
+        ) : null}
         {parameterRows.length > 0 ? (
           <PropertyGrid title="Parameters" rows={parameterRows} data-testid="particle-parameters-grid-multi" />
         ) : null}
@@ -469,5 +532,6 @@ export function PrefabComponentsDetails({
         })}
       />
     </div>
+    </DocumentationOwnerContext.Provider>
   );
 }

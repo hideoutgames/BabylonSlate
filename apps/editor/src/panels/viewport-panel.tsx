@@ -1,4 +1,4 @@
-import { documentSceneMode, parseSceneDocumentLayout } from "../shell/scene-document-layout";
+import type { SceneMode } from "../shell/scene-document-layout";
 import type { TimelinePlayhead } from "../lib/timeline-playhead";
 import { timelineTransformEdit } from "../lib/timeline-transform-edit";
 import { useSceneTools } from "../context/scene-tools-context";
@@ -31,6 +31,7 @@ import {
   useProjectState,
   useRegistryState,
   useOpenDocument,
+  useDocumentSceneMode,
 } from "../context/document-context";
 import { useKeybindChord, useKeybindCommand } from "../context/keybind-context";
 import { getAppSettingsSnapshot, useDebugMode } from "../context/app-settings-context";
@@ -82,6 +83,11 @@ import {
 
 /** Twice the Hold Time: viewport touch gestures such as the 2D hold-then-drag marquee begin with a stationary hold. */
 const VIEWPORT_MENU_HOLD_SCALE = 2;
+
+/** What the viewport does differently per Scene mode: brushes, the Timeline preview, else Design (Script too). */
+function viewportSceneMode(mode: SceneMode | undefined): "design" | "landscape" | "foliage" | "timeline" {
+  return mode === "landscape" || mode === "foliage" || mode === "timeline" ? mode : "design";
+}
 
 export function ViewportPanel(_props: IDockviewPanelProps) {
   void _props;
@@ -224,9 +230,10 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   });
 
   const doc = useOpenDocument(documentId);
-  // The viewport is a Design, Landscape, Foliage or Timeline window (Timeline edits as Design); Script mode has none.
-  const layoutMode = doc?.ref.kind === "scene" ? parseSceneDocumentLayout(doc.layout).sceneMode : "design";
-  const sceneMode = layoutMode === "landscape" || layoutMode === "foliage" ? layoutMode : "design";
+  // The viewport is a Design, Landscape, Foliage or Timeline window (Timeline edits as Design); Script mode hides it
+  // and the viewport stays as Design left it. Only a change of this mode re-renders it: the layout is not content.
+  const documentMode = useDocumentSceneMode(documentId, viewportSceneMode);
+  const sceneMode = documentMode === "timeline" || doc?.ref.kind !== "scene" ? "design" : documentMode;
   const sceneTools = useSceneTools();
   const overlayTransformBox = doc?.ref.kind === "scene-layer";
   const scene = isSceneWorkspaceKind(doc?.ref.kind)
@@ -234,7 +241,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     : null;
   extensionContextRef.current = { path: doc?.ref.path ?? null, scene, selected: selectedActorIds };
   // Timeline mode: the selected clip, which the viewport shows at the playhead.
-  const timelineClip = documentSceneMode(doc?.ref.kind, doc?.layout) === "timeline"
+  const timelineClip = documentMode === "timeline"
     ? scene?.timelineClips?.find((clip) => clip.id === sceneTools.timelineClipId) ?? null
     : null;
   const { timelinePlayhead, timelineUnkeyed, timelineAutoKey, setTimelineUnkeyed } = sceneTools;

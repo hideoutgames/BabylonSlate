@@ -1,3 +1,7 @@
+---
+component: LayerComponent
+---
+
 # Layer Component
 
 Shows a Scene Layer Actor or a whole [Scene Layer](../assets/scene-layer.md) from an actor in a world scene: on a flat panel in the world, such as a sign, a screen or a control panel, or on screen where the actor is, such as a nameplate or a health bar over a character.

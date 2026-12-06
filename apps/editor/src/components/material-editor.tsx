@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
+import { NodeDocumentation } from "./node-documentation";
 import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
 import { nodeDiagnosticDetails } from "../lib/diagnostic-details";
@@ -1259,10 +1260,12 @@ function MaterialNodesDetails<T extends MaterialGraphDocument>({
     { batch: edit.batch },
   );
   return (
-    <div className="flex flex-col gap-2" data-testid="material-node-details">
-      <p className="px-3 text-xs text-muted-foreground">{`${nodes.length} Nodes`}</p>
-      {rows.length > 0 ? <PropertyGrid rows={rows} /> : null}
-    </div>
+    <NodeDocumentation graph="material" nodeIds={nodes.map((node) => node.type)}>
+      <div className="flex flex-col gap-2" data-testid="material-node-details">
+        <p className="px-3 text-xs text-muted-foreground">{`${nodes.length} Nodes`}</p>
+        {rows.length > 0 ? <PropertyGrid rows={rows} /> : null}
+      </div>
+    </NodeDocumentation>
   );
 }
 
@@ -1301,6 +1304,7 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
   const rows = materialNodeRows(node, edit, editing.functions);
 
   return (
+    <NodeDocumentation graph="material" nodeIds={[node.type]}>
     <div className="flex flex-col gap-2" data-testid="material-node-details">
       <p className="px-3 text-xs text-muted-foreground">{materialNodeDefinition(node.type)?.title ?? node.type}</p>
       {rows.length > 0 ? <PropertyGrid rows={rows} /> : null}
@@ -1377,6 +1381,7 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
         />
       ) : null}
     </div>
+    </NodeDocumentation>
   );
 }
 

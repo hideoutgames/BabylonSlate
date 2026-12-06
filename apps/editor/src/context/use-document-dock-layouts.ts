@@ -240,8 +240,10 @@ export function useDocumentDockLayouts({
     const key = dockviewApiKey(id, surface);
     dockviewApisRef.current.set(key, api);
     const sceneFocusedLayout = sceneFocusedLayoutsRef.current.get(key);
+    // A Scene mode returns to its Focus layout. The dock is relaid in place on
+    // a mode change, so windows Focus kept, the Viewport among them, stay mounted.
     if (preFocusLayoutsRef.current.has(key) && sceneFocusedLayout) {
-      api.fromJSON(sceneFocusedLayout as never);
+      api.fromJSON(sceneFocusedLayout as never, { reuseExistingPanels: true });
     }
     for (const sub of dockSubscriptionsRef.current.get(key) ?? []) {
       sub.dispose();

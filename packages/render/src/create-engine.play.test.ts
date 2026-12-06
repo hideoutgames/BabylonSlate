@@ -2027,6 +2027,44 @@ describe("Play createEngine view", () => {
   });
 
   // Software GL can take longer than the shader stall budget to produce a heavy scene's first valid frame.
+  it("holds a first frame's budget while its view is hidden, and gives it a full one once shown", async () => {
+    const engine = sharedEngine();
+    const { handle, canvas } = playHandle(engine);
+    await handle.prewarmSceneMaterials();
+    handle.setPaused(true);
+    const ready = vi.fn(() => false);
+    handle.scene.addIsReadyCheck({ isReady: ready });
+    markSceneReadinessDirty(handle.scene);
+    const frame = () => {
+      renderViews(engine);
+      engine.onEndFrameObservable.notifyObservers(engine);
+    };
+    vi.useFakeTimers();
+    let state = "pending";
+    const presented = handle.presentFirstFrame().then(() => { state = "ready"; }, (error) => { state = "failed"; return error as Error; });
+    try {
+      // A Simulation behind another editor tab: its canvas has no layout box while the scheduler still believes it shown.
+      Object.assign(canvas, { clientWidth: 0, clientHeight: 0 });
+      for (let second = 0; second < 2 * SCENE_FIRST_FRAME_TIMEOUT_MS / 1_000; second++) {
+        frame();
+        await vi.advanceTimersByTimeAsync(1_000);
+      }
+      expect(state).toBe("pending");
+      Object.assign(canvas, { clientWidth: 256, clientHeight: 256 });
+      frame();
+      await vi.advanceTimersByTimeAsync(SCENE_FIRST_FRAME_TIMEOUT_MS - 1_000);
+      expect(state).toBe("pending");
+      ready.mockReturnValue(true);
+      frame();
+      await presented;
+      expect(state).toBe("ready");
+    } finally {
+      handle.dispose();
+      await presented;
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["validates", "never validates"] as const)("gives a first frame that %s the first-frame budget", async (outcome) => {
     const engine = sharedEngine();
     const { handle } = playHandle(engine);

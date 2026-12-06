@@ -5,7 +5,7 @@ import { componentSurface, ENGINE_COMPONENT_CLASS_IDS } from "./engine-component
 // capture frames. Every descriptor must state it (the descriptor type requires `surface`); this table pins the answer.
 const FLAT = [
   "SpriteComponent", "TilemapComponent", "2DPainterComponent", "2DTextureComponent", "2DMaterialComponent",
-  "2DPanelComponent", "2DButtonComponent", "2DTextComponent", "2DRichTextComponent", "2DJoystickComponent",
+  "2DPanelComponent", "2DBackgroundBlurComponent", "2DButtonComponent", "2DTextComponent", "2DRichTextComponent", "2DJoystickComponent",
   "2DSliderComponent", "2DRangeSliderComponent", "2DCheckboxComponent", "2DRadioButtonComponent", "2DToggleComponent",
   "2DTextInputComponent", "2DNumericInputComponent", "2DDropdownComponent", "2DProgressBarComponent",
 ];
@@ -28,7 +28,7 @@ describe("componentSurface", () => {
     for (const classId of [
       "ColliderComponent", "RigidBodyComponent", "AudioComponent", "MovementComponent", "CameraComponent",
       "LightComponent", "Light2DComponent", "ParticleComponent", "WaterRemovalVolumeComponent", "FogVolumeComponent",
-      "2DAnchorComponent", "2DVerticalBoxComponent", "2DMaskPanelComponent", "2DFocusTargetComponent",
+      "2DAnchorComponent", "2DVerticalBoxComponent", "2DMaskPanelComponent", "2DFocusTargetComponent", "2DGridPanelComponent",
       "BehaviourTreeComponent", "DecalComponent", "2DPostProcessingPanelComponent", "LayerComponent", "MyScriptComponent",
     ]) {
       expect(componentSurface(classId), classId).toBeNull();

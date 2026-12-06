@@ -29,6 +29,7 @@
     "./src/mirror-reflection-block.ts",
     "./src/model-lod.worker.ts",
     "./src/multiply-blend-block.ts",
+    "./src/overlay-background-blur.ts",
     "./src/overlay-style-block.ts",
     "./src/particle-service.ts",
     "./src/scene-fog-block.ts",

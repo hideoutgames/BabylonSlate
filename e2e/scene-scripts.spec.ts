@@ -45,7 +45,8 @@ test.describe("Scene scripts", () => {
     await selectMode(page, "Script");
     const graph = page.getByTestId("graph-panel");
     await expect(graph).toBeVisible();
-    await expect(page.getByTestId("viewport-toolbar-view")).toHaveCount(0);
+    // The Viewport stays mounted, hidden, so Design returns to it without loading the scene again.
+    await expect(page.getByTestId("viewport-toolbar-view")).toBeHidden();
     await expect(page.getByTestId("my-class-panel")).toContainText("Main Scene Script");
     await expect(graph.getByText("Event Begin Play", { exact: true })).toBeVisible();
 
