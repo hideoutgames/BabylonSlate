@@ -32,7 +32,7 @@ async function openPendingPlay(strict = false) {
   const result: PlaySessionResult = {
     diagnostics: [], droppedDiagnostics: 0, textureCountBefore: 0,
     released: Promise.resolve({ textureCountAfter: 0, textureLeak: false, quarantined: false }),
-    runtimeMode: "worker", lastTrace: null,
+    runtimeMode: "worker", viewReleased: Promise.resolve(true), lastTrace: Promise.resolve(null),
   };
   const stop = vi.fn(() => result);
   vi.mocked(startPlaySession).mockReturnValue({

@@ -4,6 +4,7 @@ export * from "./create-engine";
 export { createEngine } from "./editor-engine";
 export { editorEngineFeatures, type EditorEngineFeatures } from "./editor-engine-features";
 export * from "./context-lost-error";
+export { keepsEditorViewsDuringPlay } from "./device-profile";
 export {
   currentGlobalParameterCatalog,
   globalParameterDefaults,

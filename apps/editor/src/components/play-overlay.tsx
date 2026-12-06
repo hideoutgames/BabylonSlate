@@ -18,7 +18,7 @@ import {
 } from "@haptic/render";
 import { SceneLoadingDialog } from "./scene-loading-dialog";
 import { PLAY_PROBE_KEY, playProbes } from "../services/runtime-probes";
-import { snapshotPlayBootTimings, type PlayBootTimings } from "../services/play-boot-timings";
+import { beginPlayStopTimings, snapshotPlayBootTimings, type PlayBootTimings } from "../services/play-boot-timings";
 import { clipText } from "../lib/diagnostic-info";
 import { formatRuntimeLogLine } from "../lib/output-log-line";
 import { formatSceneLoadReport, hostMemoryLine, textureMemoryLine, worldLoadLine } from "../lib/scene-load-report";
@@ -57,7 +57,7 @@ import {
   type PlayAssetSourceLoader,
 } from "../services/play-session";
 import type { GameSessionOwner, GameSessionTicket } from "../services/game-session-owner";
-import { finishPlaySessionWithTrace } from "../lib/play-trace-spill";
+import { finishPlaySession } from "../lib/play-trace-spill";
 import { recordErrorScreen } from "../lib/page-error-trail";
 import { attachLifecyclePause } from "@haptic/render/lifecycle-pause";
 import {
@@ -394,8 +394,9 @@ function emptyPlayResult(): PlaySessionResult {
       textureLeak: false,
       quarantined: false,
     }),
+    viewReleased: Promise.resolve(true),
     runtimeMode: "in-process",
-    lastTrace: null,
+    lastTrace: Promise.resolve(null),
   };
 }
 
@@ -615,7 +616,7 @@ function PlayOverlayView({
     const session = sessionRef.current;
     sessionRef.current = null;
     void (async () => {
-      const result = session ? await finishPlaySessionWithTrace(session) : emptyPlayResult();
+      const result = session ? await finishPlaySession(session) : emptyPlayResult();
       diagnosticDetachRef.current?.();
       diagnosticDetachRef.current = null;
       onCloseRef.current(result);
@@ -1036,13 +1037,14 @@ function PlayOverlayView({
       // eslint-disable-next-line prefer-const -- the Stop closure above may read it before startup assigns it.
       let diagnosticLease: ReturnType<DiagnosticResultsStore["bindSession"]> | undefined;
       if (sessionOwner && sessionTicket && !sessionOwner.attach(sessionTicket, async () => {
+        beginPlayStopTimings();
         closedRef.current = true;
         transformDetachRef.current?.();
         transformDetachRef.current = null;
         inspectionDetachRef.current?.();
         inspectionDetachRef.current = null;
         sessionRef.current = null;
-        const result = await finishPlaySessionWithTrace(session);
+        const result = await finishPlaySession(session);
         diagnosticLease?.release();
         diagnosticDetachRef.current = null;
         onCloseRef.current(result, sessionTicket);

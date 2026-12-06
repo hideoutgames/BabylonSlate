@@ -1,0 +1,257 @@
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createDefaultScene, createEmptyProject } from "@haptic/core";
+import { PlayProvider, usePlay } from "./play-context";
+import type { PlaySessionResult } from "../services/play-session";
+import type { GameSessionOwner, GameSessionTicket } from "../services/game-session-owner";
+import type { SimulationViewport } from "../services/simulation-viewport";
+
+// What Play does with the editor's open Scene viewports and the next session's worker, through the real provider and
+// session owner. Stand-ins replace
+// only what lies below it: the device class, the GPU Engine, asset preparation, the game worker and the overlay.
+const host = vi.hoisted(() => {
+  const scene = {
+    rootId: "project",
+    path: "assets/Main.scene.hasset",
+    header: { guid: "main-scene", type: "Scene", name: "Main" },
+  };
+  return {
+    scene,
+    registry: {
+      list: () => [scene],
+      getByGuid: (guid: string) => (guid === scene.header.guid ? scene : undefined),
+      getByPath: (path: string) => (path === scene.path ? scene : undefined),
+    },
+    validation: { setDiagnostics: () => {}, setFocusDiagnostic: () => {} },
+    settings: {
+      settings: { debuggerDefaults: { overlayStats: false } },
+      updateDebuggerDefaults: async () => {},
+    },
+    /** Whether this device keeps the editor's views under Play. */
+    keep: true,
+    /** Content preparation, released by the test. */
+    acquired: null as null | { resolve: () => void; reject: (error: Error) => void },
+    events: [] as string[],
+    overlay: null as null | {
+      sessionOwner: GameSessionOwner<PlaySessionResult>;
+      sessionTicket: GameSessionTicket;
+      onClose: (result: PlaySessionResult, ticket?: GameSessionTicket) => void;
+    },
+  };
+});
+
+vi.mock("./document-context", async () => {
+  const { documentContextMock } = await import("../testing/document-context-mock");
+  const project = createEmptyProject("Play");
+  project.settings.startupSceneGuid = host.scene.header.guid;
+  return documentContextMock(() => ({
+    projectDocument: project,
+    assetRegistry: host.registry,
+    projectGuid: "project-guid",
+    onSessionDiagnostic: () => () => {},
+  }));
+});
+vi.mock("./validation-context", () => ({ useValidation: () => host.validation }));
+vi.mock("./app-settings-context", async () => {
+  const scalability = (await import("@haptic/core")).defaultScalabilitySettings();
+  return { useAppSettings: () => host.settings, useScalabilitySettings: () => scalability };
+});
+vi.mock("./use-project-rendering", () => {
+  const engine = { onContextRestoredObservable: { add: () => null } };
+  const rendering = {
+    engineRef: { current: engine },
+    ownedEngineRef: { current: engine },
+    projectEngine: { dispose: () => {} },
+    projectEngineState: { phase: "idle", session: null },
+    sharedEngineGeneration: 0,
+    registerSharedEngine: () => {},
+    ensureEngine: () => engine,
+    retryRendering: async () => {},
+    renderingRetrying: false,
+    renderingRetryFailure: null,
+    renderingFailureDismissed: false,
+    setRenderingFailureDismissed: () => {},
+  };
+  return { useProjectRendering: () => rendering };
+});
+vi.mock("../lib/editor-views-during-play", () => ({
+  keepEditorViewsForPlay: () => host.keep,
+  watchEditorViewsContextLoss: () => () => {},
+}));
+vi.mock("../services/game-worker-host", () => ({
+  prewarmGameWorker: () => { host.events.push("prewarm"); },
+  preloadPrewarmedGameWorkerPhysics: () => {},
+  disposePrewarmedGameWorker: () => { host.events.push("dispose worker"); },
+}));
+vi.mock("../services/play-asset-sources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/play-asset-sources")>()),
+  requiredProjectAssets: () => [],
+  playDocumentOverrides: () => new Map(),
+  acquirePlayStartupSources: () => new Promise((resolve, reject) => {
+    host.events.push("acquire");
+    host.acquired = {
+      resolve: () => resolve({
+        prepared: {
+          game: { scenes: new Map([[host.scene.header.guid, createDefaultScene()]]), scripts: [], decodedPayloads: new Map() },
+          content: { animClipCatalog: [] },
+          sources: {},
+          diagnostics: [],
+          required: [],
+          audioChunks: new Map(),
+          release: () => {},
+        },
+        persistent: null,
+      }),
+      reject,
+    };
+  }),
+}));
+vi.mock("./use-play-content", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./use-play-content")>()),
+  preparedPlayContent: () => ({}),
+  playAudioAndNavigation: () => ({}),
+}));
+vi.mock("../components/play-overlay", () => ({
+  PlayOverlay: (props: NonNullable<typeof host.overlay>) => {
+    host.overlay = props;
+    return <div data-testid="play-overlay-probe" />;
+  },
+}));
+
+beforeEach(() => {
+  host.keep = true;
+  host.acquired = null;
+  host.events = [];
+  host.overlay = null;
+});
+afterEach(cleanup);
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+/** A Scene viewport that records what Play asks of it. */
+function sceneViewport(): SimulationViewport & { suspend: ReturnType<typeof vi.fn>; restore: ReturnType<typeof vi.fn> } {
+  return {
+    documentId: "scene:main",
+    host: document.createElement("div"),
+    suspend: vi.fn(async () => { host.events.push("suspend"); }),
+    restore: vi.fn(() => { host.events.push("restore"); }),
+  };
+}
+
+async function renderPlay() {
+  const controls = { current: null as unknown as ReturnType<typeof usePlay> };
+  function Consumer() {
+    controls.current = usePlay();
+    return null;
+  }
+  const view = render(<PlayProvider><Consumer /></PlayProvider>);
+  const viewport = sceneViewport();
+  act(() => { controls.current.registerSimulationViewport(viewport); });
+  return { controls, view, viewport };
+}
+
+/** Runs Play until its overlay presents, and attaches a stop that answers with `result`, as the overlay's does. */
+async function presentPlay(controls: { current: ReturnType<typeof usePlay> }, view: ReturnType<typeof render>, result: PlaySessionResult) {
+  let requested!: Promise<void>;
+  act(() => { requested = controls.current.requestPlay(); });
+  await waitFor(() => expect(host.acquired).not.toBeNull());
+  await act(async () => { host.acquired!.resolve(); await requested; });
+  await waitFor(() => expect(view.queryByTestId("play-overlay-probe")).not.toBeNull());
+  const { sessionOwner, sessionTicket, onClose } = host.overlay!;
+  sessionOwner.attach(sessionTicket, () => { onClose(result, sessionTicket); return result; });
+}
+
+/** A stopped session's result: as `play-session.ts` builds it, a view that does not confirm its release quarantines. */
+function playResult(viewReleased: Promise<boolean>, workerStopped: Promise<void>): PlaySessionResult {
+  return {
+    diagnostics: [],
+    droppedDiagnostics: 0,
+    textureCountBefore: 0,
+    released: Promise.all([viewReleased, workerStopped])
+      .then(([confirmed]) => ({ textureCountAfter: 0, textureLeak: false, quarantined: !confirmed })),
+    viewReleased,
+    runtimeMode: "worker",
+    lastTrace: Promise.resolve(null),
+  };
+}
+
+it("keeps the editor's Scene viewports paused under Play, and shows them again as its overlay closes, while its worker still stops", async () => {
+  const { controls, view, viewport } = await renderPlay();
+  const workerStopped = deferred<void>();
+  expect(controls.current.editorViewsPaused).toBe(false);
+  await presentPlay(controls, view, playResult(Promise.resolve(true), workerStopped.promise));
+  expect(controls.current.editorViewsPaused).toBe(true);
+
+  await act(async () => { await controls.current.sessionOwner.stop(); });
+  // The overlay closed: the kept views draw again, though the session still waits for its worker's End Play.
+  expect(view.queryByTestId("play-overlay-probe")).toBeNull();
+  expect(controls.current.sessionState.lifecycle).toBe("stopping");
+  expect(controls.current.editorViewsPaused).toBe(false);
+
+  await act(async () => { workerStopped.resolve(); });
+  await waitFor(() => expect(controls.current.sessionState.lifecycle).toBe("idle"));
+  expect(viewport.suspend).not.toHaveBeenCalled();
+  expect(viewport.restore).not.toHaveBeenCalled();
+});
+
+it("releases them beside the content's preparation where Play does not keep them, and rebuilds them once Play's view released, before its worker stops", async () => {
+  host.keep = false;
+  const { controls, view, viewport } = await renderPlay();
+  const viewReleased = deferred<boolean>();
+  const workerStopped = deferred<void>();
+  await presentPlay(controls, view, playResult(viewReleased.promise, workerStopped.promise));
+  // Released as the content's preparation starts, not after it; Play takes over the textures they share.
+  expect(host.events.filter((event) => event === "acquire" || event === "suspend")).toEqual(["suspend", "acquire"]);
+  expect(viewport.suspend).toHaveBeenCalledWith({ handOverTextures: true });
+
+  await act(async () => { await controls.current.sessionOwner.stop(); });
+  expect(viewport.restore).not.toHaveBeenCalled();
+  await act(async () => { viewReleased.resolve(true); });
+  expect(viewport.restore).toHaveBeenCalledOnce();
+  expect(controls.current.sessionState.lifecycle).toBe("stopping");
+
+  await act(async () => { workerStopped.resolve(); });
+  await waitFor(() => expect(controls.current.sessionState.lifecycle).toBe("idle"));
+  expect(viewport.restore).toHaveBeenCalledOnce();
+});
+
+it("leaves released viewports released when Play's view does not confirm its release", async () => {
+  host.keep = false;
+  const { controls, view, viewport } = await renderPlay();
+  await presentPlay(controls, view, playResult(Promise.resolve(false), Promise.resolve()));
+  await act(async () => { await controls.current.sessionOwner.stop(); });
+  await waitFor(() => expect(controls.current.sessionState.quarantined).toBe(true));
+  expect(viewport.restore).not.toHaveBeenCalled();
+});
+
+it("rebuilds the viewports a Play released when its preparation fails", async () => {
+  host.keep = false;
+  const { controls, viewport } = await renderPlay();
+  let requested!: Promise<void>;
+  act(() => { requested = controls.current.requestPlay(); });
+  await waitFor(() => expect(viewport.suspend).toHaveBeenCalledOnce());
+  await act(async () => { host.acquired!.reject(new Error("The Scene could not be read.")); await requested; });
+  await waitFor(() => expect(controls.current.sessionState.lifecycle).toBe("idle"));
+  expect(viewport.restore).toHaveBeenCalledOnce();
+  expect(controls.current.editorViewsPaused).toBe(false);
+});
+
+it("readies the next session's worker on idle time once a project is open and again after each session, and ends it with Play", async () => {
+  const { controls, view } = await renderPlay();
+  const prewarms = () => host.events.filter((event) => event === "prewarm").length;
+  // Ready before the first Play, on idle time.
+  await waitFor(() => expect(prewarms()).toBe(1));
+  await presentPlay(controls, view, playResult(Promise.resolve(true), Promise.resolve()));
+  const atPlay = prewarms();
+  await act(async () => { await controls.current.sessionOwner.stop(); });
+  await waitFor(() => expect(controls.current.sessionState.lifecycle).toBe("idle"));
+  // The session took the ready worker: the next one is readied once it ended.
+  await waitFor(() => expect(prewarms()).toBeGreaterThan(atPlay));
+  expect(host.events).not.toContain("dispose worker");
+  view.unmount();
+  expect(host.events.at(-1)).toBe("dispose worker");
+});

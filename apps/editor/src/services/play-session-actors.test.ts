@@ -344,6 +344,34 @@ describe.each(["worker", "in-process"] as const)(
       expect(terminate).toHaveBeenCalledOnce();
     });
 
+    it.runIf(mode === "worker")("confirms the view's release before End Play finishes, and keeps the trace the stopping worker finalizes", async () => {
+      let worker!: { command(command: CommandMessage): void; snapshot(buffer: Float32Array): void };
+      const runtime = await play({ onWorker: (output) => { worker = output; } });
+      await runtime.executeConsoleCommandAsync("snapshot start");
+      runtime.tick();
+      // Stop asks the game nothing first: the recording still runs when the view stops.
+      const result = session!.stop();
+      session = undefined;
+      await expect(result.viewReleased).resolves.toBe(true);
+      let trace: unknown = "pending";
+      void result.lastTrace.then((value) => { trace = value; });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(trace).toBe("pending");
+      worker.command({ type: "runtimeStopped" });
+      await result.lastTrace;
+      expect(trace).toMatchObject({ retention: { stopReason: "session-ended" } });
+      expect((trace as { frames: unknown[] }).frames.length).toBeGreaterThan(0);
+    });
+
+    it.runIf(mode === "in-process")("keeps the trace the stopped runtime finalizes", async () => {
+      const runtime = await play();
+      await runtime.executeConsoleCommandAsync("snapshot start");
+      runtime.tick();
+      const result = session!.stop();
+      session = undefined;
+      await expect(result.lastTrace).resolves.toMatchObject({ retention: { stopReason: "session-ended" } });
+    });
+
     it.runIf(mode === "worker")("terminates a stopped worker that never reports the stop finished", async () => {
       const terminate = vi.fn();
       await play({ workerTerminate: terminate });

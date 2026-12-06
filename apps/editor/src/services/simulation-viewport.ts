@@ -9,7 +9,7 @@ export interface SimulationViewport {
    * the world view that loads next on the Engine (Play's), which takes over the ones it shares.
    */
   suspend(options?: { handOverTextures?: boolean }): Promise<void>;
-  /** Reconstructs from the protected authoring document after actual game release. */
+  /** Reconstructs from the protected authoring document once the game's view confirmed its release. */
   restore(): void;
 }
 

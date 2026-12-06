@@ -71,8 +71,9 @@ import { SimulationSession } from "../services/simulation-session";
 import { simulationSceneDocument, type SimulationViewport } from "../services/simulation-viewport";
 import { GameSessionOwner, transitionClosesSessionSource, type GameSessionState, type GameSessionTicket } from "../services/game-session-owner";
 import { automatedSessionReportingHeld, publishPlaySessionClosed } from "../services/runtime-probes";
-import { preloadPrewarmedGameWorkerPhysics, prewarmGameWorker } from "../services/game-worker-host";
-import { beginPlayBootTimings, markPlayBootPhase } from "../services/play-boot-timings";
+import { disposePrewarmedGameWorker, preloadPrewarmedGameWorkerPhysics, prewarmGameWorker } from "../services/game-worker-host";
+import { keepEditorViewsForPlay, watchEditorViewsContextLoss } from "../lib/editor-views-during-play";
+import { beginPlayBootTimings, markPlayBootPhase, markPlayStopPhase } from "../services/play-boot-timings";
 import {
   canonicalPlaySceneGuid,
   editorHavokWasmUrl,
@@ -141,6 +142,23 @@ export {
 
 /** The kinds Play and Simulation find their open Scene among (see `play-physics`). */
 const PLAY_SCENE_KINDS = ["scene"] as const;
+
+/** A state update to an empty list that keeps a list already empty, so it renders nothing. */
+const emptyList = <T,>(previous: T[]): T[] => (previous.length === 0 ? previous : []);
+
+/** Run `work` on idle time (within two seconds); returns the cancel. */
+function onIdle(work: () => void): () => void {
+  const host = globalThis as {
+    requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+    cancelIdleCallback?: (handle: number) => void;
+  };
+  if (host.requestIdleCallback && host.cancelIdleCallback) {
+    const handle = host.requestIdleCallback(work, { timeout: 2000 });
+    return () => host.cancelIdleCallback!(handle);
+  }
+  const timer = setTimeout(work, 0);
+  return () => clearTimeout(timer);
+}
 
 /** High-frequency updates must not rerender the session owner or its overlays. */
 function PlayDiagnosticsProvider({ children }: { children: ReactNode }) {
@@ -265,6 +283,10 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   const [simulationAssetGuids, setSimulationAssetGuids] = useState<readonly string[] | undefined>();
   const [playSaveGame, setPlaySaveGame] = useState<import("@haptic/core").SaveGameConfiguration>();
   const [preparing, setPreparing] = useState(false);
+  // Play disposes its view before its overlay closes: the editor's views draw again from then on, while its worker
+  // finishes End Play. Other sessions hold them for as long as they hold the editor.
+  const editorViewsPaused = preparing || playOpen || sessionState.lifecycle === "preparing" ||
+    (sessionState.mode === "play" ? sessionState.quarantined : playing);
   const [prepareState, setPrepareState] = useState<{
     phase: PlayPreparePhase;
     dirtyNames: string[];
@@ -312,10 +334,11 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   } | null>(null);
   const releasePlaySources = useCallback(() => {
     releaseAllSources();
-    setPlayInputAssets([]);
+    // Lists already empty stay as they are, so a release with nothing to release renders nothing.
+    setPlayInputAssets(emptyList);
     setPlayAudioSourceLoader(undefined);
-    setScripts([]);
-    setExtensionLibraries([]);
+    setScripts(emptyList);
+    setExtensionLibraries(emptyList);
     pendingScriptsRef.current = null;
   }, [releaseAllSources]);
   const [playAudioSourceLoader, setPlayAudioSourceLoader] =
@@ -605,6 +628,28 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     const engine = engineRef.current;
     if (engine) setNearestTextures(engine, nearestTextures);
   }, [engineRef, nearestTextures, sharedEngineGeneration]);
+  // A lost context means memory pressure: Play releases the editor's views on that Engine from then on.
+  useEffect(() => {
+    const engine = engineRef.current;
+    return engine ? watchEditorViewsContextLoss(engine) : undefined;
+  }, [engineRef, sharedEngineGeneration]);
+
+  // The next session's game worker, with the open Scene's physics engine, loads on idle time once a project is open
+  // and again after each session ends, so Play never waits for it. A closed project ends it.
+  useEffect(() => {
+    if (!projectOpen || !sessionOwner.canStart()) return;
+    return onIdle(() => {
+      prewarmGameWorker();
+      const { sceneDocuments: scenes, activeDocumentId: active } = playRequestInputsRef.current;
+      if (scenes.some((document) => document.content)) {
+        preloadPrewarmedGameWorkerPhysics(playPhysicsFromOpenDocuments(scenes, active).physicsWorld, editorHavokWasmUrl());
+      }
+    });
+  }, [projectOpen, sessionOwner, sessionState]);
+  useEffect(() => {
+    if (!projectOpen) disposePrewarmedGameWorker();
+  }, [projectOpen]);
+  useEffect(() => () => disposePrewarmedGameWorker(), []);
 
   useEffect(() => {
     const mount = ++providerMountRef.current;
@@ -655,13 +700,16 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   }, [sessionOwner]);
 
   /**
-   * Play and Preview Build release every open Scene viewport's authoring Scene, as Simulation releases its own:
-   * kept beside the game's, its GPU memory (shadow maps, probe cubes) doubled Play's, which iPad WebKit answers
-   * by losing the context. Stop rebuilds them. Play, on the same Engine, takes over the textures it shares with
-   * them; Preview Build's own Engine takes none. False when the session ended or the release failed.
+   * Preview Build, and Play on a device that does not keep them (`keepEditorViewsForPlay`), release every open Scene
+   * viewport's authoring Scene, as Simulation releases its own: kept beside the game's, its GPU memory (shadow maps,
+   * probe cubes) doubled Play's, which iPad WebKit answers by losing the context. Stop rebuilds them. Play, on the same
+   * Engine, takes over the textures it shares with them; Preview Build's own Engine takes none. Elsewhere Play keeps
+   * them, paused (`editorViewsPaused`), and Stop shows them again at once. False when the session ended or the release
+   * failed.
    */
   const releaseSceneViewports = useCallback(async (ticket: GameSessionTicket): Promise<boolean> => {
-    const viewports = [...simulationViewports.current.values()];
+    // A viewport opened since an earlier release of this session's preparation is released too.
+    const viewports = [...simulationViewports.current.values()].filter((viewport) => !releasedViewportsRef.current.includes(viewport));
     if (!viewports.length) return true;
     releasedViewportsRef.current.push(...viewports);
     const handOverTextures = ticket.mode === "play";
@@ -675,15 +723,26 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       return false;
     }
   }, [sessionOwner]);
+  /** The release a Play preparation started beside its content (`requestPlay`), which its launch then awaits. */
+  const playViewportReleaseRef = useRef<{ ticket: GameSessionTicket; released: Promise<boolean> } | null>(null);
+
+  /** Rebuild the Scene viewports a session released that are still open. */
+  const restoreReleasedViewports = useCallback(() => {
+    for (const viewport of releasedViewportsRef.current.splice(0)) {
+      if (simulationViewports.current.get(viewport.documentId) === viewport) viewport.restore();
+    }
+  }, []);
 
   useEffect(() => {
     // A game that halted (a fatal diagnostic) ends its session while its presentation stays up for Stop.
-    if (playOpen || !sessionOwner.canStart() || !releasedViewportsRef.current.length) return;
-    const viewports = releasedViewportsRef.current.splice(0);
+    if (playOpen || !sessionOwner.canStart()) return;
+    markPlayStopPhase("idleMs");
+    if (!releasedViewportsRef.current.length) return;
     // As for Simulation: a quarantined release leaves them released.
-    if (sessionState.quarantined) return;
-    for (const viewport of viewports) if (simulationViewports.current.get(viewport.documentId) === viewport) viewport.restore();
-  }, [playOpen, sessionOwner, sessionState]);
+    if (sessionState.quarantined) { releasedViewportsRef.current.length = 0; return; }
+    markPlayStopPhase("editorRestoreStartMs");
+    restoreReleasedViewports();
+  }, [playOpen, sessionOwner, sessionState, restoreReleasedViewports]);
 
   useEffect(() => {
     const simulation = simulationRef.current;
@@ -701,8 +760,12 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       const launchable = () => Boolean(ticket && sessionOwner.isCurrent(ticket) && ticket.mode !== "preview" &&
         sessionOwner.getSnapshot().lifecycle === "preparing");
       if (!ticket || !launchable()) return;
-      // Simulation released its own viewport while it prepared.
-      if (ticket.mode === "play" && (!await releaseSceneViewports(ticket) || !launchable())) return;
+      // Simulation released its own viewport while it prepared; Play released them beside its content, if at all.
+      if (ticket.mode === "play") {
+        const started = playViewportReleaseRef.current;
+        if (started?.ticket === ticket && (!await started.released || !await releaseSceneViewports(ticket) || !launchable())) return;
+      }
+      markPlayBootPhase("viewportsReleasedMs");
       if (!ensureEngine()) {
         appendLog("Play failed: could not create Engine.");
         sessionOwner.fail(ticket, "Play could not create Engine.");
@@ -822,8 +885,13 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       if (!ticket) return;
       sessionTicketRef.current = ticket;
       beginPlayBootTimings();
-      // The session's game worker loads while its content is prepared; the ticket ending first discards it.
-      prewarmGameWorker(ticket.signal);
+      // Normally ready since the editor went idle; otherwise it loads while the content is prepared.
+      prewarmGameWorker();
+      markPlayBootPhase("workerReadyMs");
+      // Where Play keeps the editor's Scene viewports they only pause (`editorViewsPaused`); elsewhere they are released
+      // beside the content's preparation, once its saves are written.
+      const releaseViewports = !simulating && !keepEditorViewsForPlay(engineRef.current);
+      playViewportReleaseRef.current = null;
       sessionSourceDocumentRef.current = simulating ? simulationTarget?.id ?? null : playFromScene ? openPlaySceneDocumentId : null;
       pendingScriptsRef.current = null;
       let presentationRequested = false;
@@ -871,6 +939,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           startupSceneGuid: projectDocument.settings.startupSceneGuid ?? null,
         });
         if (!effectiveGuid) { setStartupAlertOpen(true); return; }
+        // Not awaited here: a release that fails or ends with the session leaves the launch below to stop.
+        if (releaseViewports) playViewportReleaseRef.current = { ticket, released: releaseSceneViewports(ticket) };
         releasePlaySources();
         const lifetime = new AbortController();
         const sourceSignal = AbortSignal.any([lifetime.signal, ticket.signal]);
@@ -947,21 +1017,24 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           prepared.release();
           throw new DOMException("Session changed during Play preparation", "AbortError");
         }
-        if (persistent) {
-          playSourceSetsRef.current.add(persistent);
-          setSessionSources(persistent.sources);
-        }
+        if (persistent) playSourceSetsRef.current.add(persistent);
         playSourceSetsRef.current.add(prepared);
         initialPlaySourceRef.current = prepared;
         const { game } = prepared;
         const scene = game.scenes.get(effectiveGuid);
         if (!scene) throw new Error(`${describePlayAssetForMessage(assetRegistry, effectiveGuid)} did not produce a Scene document.`);
         preloadPrewarmedGameWorkerPhysics(playPhysicsFromSceneSettings(scene.settings).physicsWorld, editorHavokWasmUrl());
-        const resolvedScene = { sceneAssetGuid: effectiveGuid, scene, path: assetRegistry.getByGuid(effectiveGuid)?.path };
-        setSessionPlayScene(resolvedScene);
         const nextScripts = game.scripts;
         const nextDiagnostics: Diagnostic[] = [...prepared.diagnostics];
-        setExtensionLibraries(await current(libraries));
+        const [nextLibraries, nextInputAssets, nextSaveGame] = await current(Promise.all([
+          libraries,
+          collectPlayInputAssets(prepared.required, prepared.game.decodedPayloads),
+          saveGame ?? prepareSaveGame(),
+        ]));
+        // Published together, so every Play consumer renders the prepared session once.
+        if (persistent) setSessionSources(persistent.sources);
+        setSessionPlayScene({ sceneAssetGuid: effectiveGuid, scene, path: assetRegistry.getByGuid(effectiveGuid)?.path });
+        setExtensionLibraries(nextLibraries);
         setScripts(nextScripts);
         setDiagnostics(nextDiagnostics);
         playContentActions.setPrepared(preparedPlayContent(prepared, {
@@ -969,7 +1042,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           settings: projectDocument.settings,
           sceneGuid: effectiveGuid,
         }));
-        setPlayInputAssets(await current(collectPlayInputAssets(prepared.required, prepared.game.decodedPayloads)));
+        setPlayInputAssets(nextInputAssets);
         playContentActions.setAudioAndNavigation(playAudioAndNavigation(prepared, effectiveGuid));
         setPlayAudioSourceLoader(() => async ({ assetGuid, chunkId }: Parameters<PlayAudioSourceLoader>[0]) => {
           for (const entry of playSourceSetsRef.current) {
@@ -978,7 +1051,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           }
           throw new Error(`${describePlayAssetForMessage(assetRegistry, assetGuid)} (${chunkId}) is not prepared for an active consumer.`);
         });
-        setPlaySaveGame(await current(saveGame ?? prepareSaveGame()));
+        setPlaySaveGame(nextSaveGame);
         setPrepareState(null);
 
         if (!inject && projectHasBlockingErrors(nextDiagnostics)) {
@@ -1072,6 +1145,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     (result: PlaySessionResult, ticket?: GameSessionTicket) => {
       if (ticket && sessionOwner.getSnapshot().generation !== ticket.generation) return;
       playSourceLifetimeRef.current?.abort();
+      markPlayStopPhase("overlayClosedMs");
       setPlayOpen(false);
       setSessionPlayScene(null);
       setDropped(result.droppedDiagnostics);
@@ -1082,6 +1156,12 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       }
       publishPlaySessionClosed(result);
       appendLog(`Play ended (${result.runtimeMode})`);
+      // Released Scene viewports rebuild once Play's view has released its own, while its worker still runs End Play.
+      void result.viewReleased.then((confirmed) => {
+        if (!confirmed || !releasedViewportsRef.current.length) return;
+        markPlayStopPhase("editorRestoreStartMs");
+        restoreReleasedViewports();
+      });
       void result.released.then(({ textureCountAfter, textureLeak, quarantined, textureLeakDetail }) => {
         if (quarantined) appendLog("Game resources did not confirm release. Reload the editor before starting another session.");
         appendLog(
@@ -1093,11 +1173,11 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           );
         }
       });
-      if (result.lastTrace) {
-        void openRecordedTrace(result.lastTrace, { keep: appSettings.tracesKept });
-      }
+      void result.lastTrace.then((trace) => {
+        if (trace) void openRecordedTrace(trace, { keep: appSettings.tracesKept });
+      });
     },
-    [appSettings.tracesKept, appendLog, openRecordedTrace, sessionOwner, playSourceLifetimeRef],
+    [appSettings.tracesKept, appendLog, openRecordedTrace, sessionOwner, playSourceLifetimeRef, restoreReleasedViewports],
   );
 
   // Built after the value below; read when a source is opened, so it is always the latest.
@@ -1136,6 +1216,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       registerSimulationViewport,
       playing,
       preparing,
+      editorViewsPaused,
       requestPlay,
       canPlay,
       previewBuild,
@@ -1174,6 +1255,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       registerSimulationViewport,
       playing,
       preparing,
+      editorViewsPaused,
       requestPlay,
       canPlay,
       previewBuild,

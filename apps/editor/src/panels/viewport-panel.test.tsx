@@ -147,6 +147,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
       sharedEngineGeneration: 1,
       playing: false,
       preparing: false,
+      editorViewsPaused: false,
       reportSceneViewportLoading: vi.fn(),
       registerSimulationViewport: undefined as ((viewport: SimulationViewport) => () => void) | undefined,
     },
@@ -1162,20 +1163,34 @@ describe("ViewportPanel engine", () => {
     selection.mode = "3d";
   });
 
-  it("pauses the editor viewport while Preview Build is preparing", async () => {
+  it("pauses its view while a session holds the editor's views, and draws the same view again, without reloading, once released", async () => {
+    documents.openDocuments = [{
+      id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+      content: createDefaultScene(),
+    }];
     const { rerender } = renderViewport();
-    await waitFor(() => expect(createEngineMock).toHaveBeenCalledOnce());
-    play.preparing = true;
-    rerender(
+    await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    const loads = handle.loadSceneAsync.mock.calls.length;
+    const rerenderPanel = () => rerender(
       <DocumentWorkspaceProvider documentId="scene:S">
         <ViewportPanel {...({} as IDockviewPanelProps)} />
       </DocumentWorkspaceProvider>,
     );
-    expect(syncEditorPlayState).toHaveBeenCalledWith(
-      expect.anything(),
-      true,
-    );
-    play.preparing = false;
+    try {
+      play.editorViewsPaused = true;
+      rerenderPanel();
+      expect(syncEditorPlayState).toHaveBeenLastCalledWith(handle, true);
+      play.editorViewsPaused = false;
+      rerenderPanel();
+      expect(syncEditorPlayState).toHaveBeenLastCalledWith(handle, false);
+      // Kept, not released: the same Engine view and Scene, ready throughout.
+      expect(handle.dispose).not.toHaveBeenCalled();
+      expect(createEngineMock).toHaveBeenCalledOnce();
+      expect(handle.loadSceneAsync).toHaveBeenCalledTimes(loads);
+      expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true");
+    } finally {
+      play.editorViewsPaused = false;
+    }
   });
 
   it.each(["Material", "MaterialFunction"])("refreshes a saved %s without reloading the scene", async (type) => {

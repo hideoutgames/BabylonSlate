@@ -32,8 +32,26 @@ async function countEnvironmentUploads(page: Page): Promise<void> {
 const uploads = (page: Page) =>
   page.evaluate(() => (globalThis as unknown as { __environmentUploads: { uploads: number } }).__environmentUploads.uploads);
 
-test("Play takes over the editor view's textures and hands them back on Stop instead of uploading them again", async ({ page }) => {
+/** Marks the editor's last Scene viewport load, so a Stop that reloads it can be told from one that keeps it. */
+const markEditorLoad = (page: Page) =>
+  page.evaluate(() => {
+    const host = globalThis as unknown as { __hapticEditorLoadTimings?: object; __markedEditorLoad?: object };
+    host.__markedEditorLoad = host.__hapticEditorLoadTimings;
+  });
+const editorReloaded = (page: Page) =>
+  page.evaluate(() => {
+    const host = globalThis as unknown as { __hapticEditorLoadTimings?: object; __markedEditorLoad?: object };
+    return host.__hapticEditorLoadTimings !== host.__markedEditorLoad;
+  });
+
+for (const path of ["kept", "released"] as const) test(path === "kept"
+  ? "Play shares the kept editor view's textures and Stop shows that view again without reloading or uploading them"
+  : "Play takes over the released editor view's textures and hands them back on Stop instead of uploading them again", async ({ page }) => {
   test.setTimeout(180_000);
+  // A desktop keeps the editor's view under Play; a phone or tablet releases it, which this forces.
+  if (path === "released") await page.addInitScript(() => {
+    (globalThis as unknown as { __hapticForceEditorViewRelease: boolean }).__hapticForceEditorViewRelease = true;
+  });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   // Editor Play's leak report: what the handover holds for the editor's reload is not Play's leak.
@@ -66,6 +84,7 @@ test("Play takes over the editor view's textures and hands them back on Stop ins
   // Six faces, uploaded once by the editor's view.
   await expect.poll(() => uploads(page)).toBe(6);
 
+  await markEditorLoad(page);
   await clickPlayAndWaitForOverlay(page);
   await expect(page.getByTestId("scene-loading-dialog")).toBeHidden({ timeout: 60_000 });
   await expect(page.getByTestId("play-canvas")).toBeVisible();
@@ -77,6 +96,7 @@ test("Play takes over the editor view's textures and hands them back on Stop ins
   await page.getByTestId("play-overlay-close").click();
   await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 60_000 });
   await waitForSceneViewportReady(page);
-  expect(await uploads(page), "the editor's reloaded view uploaded Play's Environment Texture again").toBe(6);
+  expect(await editorReloaded(page), "whether Stop reloaded the editor's view").toBe(path === "released");
+  expect(await uploads(page), "the editor's view uploaded Play's Environment Texture again").toBe(6);
   expect(errors).toEqual([]);
 });

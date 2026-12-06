@@ -64,11 +64,19 @@ export interface PlaySessionResult {
     /** When `textureLeak`: the retained textures by name, size, references and owner. */
     textureLeakDetail?: string;
   }>;
+  /**
+   * Settles once the session's view confirms its native release, before the worker's End Play finishes: true when it
+   * confirmed. The editor's released Scene viewports rebuild from then on. Never rejects.
+   */
+  viewReleased: Promise<boolean>;
   /** Which runtime host was used. */
   runtimeMode: "worker" | "in-process";
   liveObjectCounts?: { meshes: number; textures: number };
-  /** Finalized recorder payload, if snapshot start ran this session. */
-  lastTrace: TracePayload | null;
+  /**
+   * The recorder payload `snapshot start` began this session, finalized by `snapshot stop` or by the runtime's own stop
+   * phase: settles once the stopped runtime finished (null without a recording). Never rejects.
+   */
+  lastTrace: Promise<TracePayload | null>;
 }
 
 export interface PlaySession {

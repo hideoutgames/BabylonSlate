@@ -3,7 +3,7 @@ import { MemoryStorageAdapter } from "@haptic/vfs";
 import type { TracePayload } from "@haptic/debugger";
 import { readTraceDocument } from "@haptic/assets";
 import {
-  finishPlaySessionWithTrace,
+  finishPlaySession,
   recordedTraceFileName,
   spillRecordedTraceDocument,
 } from "./play-trace-spill";
@@ -29,7 +29,7 @@ const payload: TracePayload = {
 };
 
 function baseResult(
-  lastTrace: PlaySessionResult["lastTrace"],
+  trace: TracePayload | null,
 ): PlaySessionResult {
   return {
     diagnostics: [],
@@ -40,8 +40,9 @@ function baseResult(
       textureLeak: false,
       quarantined: false,
     }),
+    viewReleased: Promise.resolve(true),
     runtimeMode: "in-process",
-    lastTrace,
+    lastTrace: Promise.resolve(trace),
   };
 }
 
@@ -71,48 +72,16 @@ describe("play trace spill", () => {
     expect(loaded?.guid).toBe("trace-guid");
   });
 
-  it("runs snapshot stop before session stop so lastTrace is captured", async () => {
-    const calls: string[] = [];
-    const result = await finishPlaySessionWithTrace({
-      executeConsoleCommand: async (line) => {
-        calls.push(line);
-      },
-      stop: () => {
-        calls.push("stop");
-        return baseResult(payload);
-      },
-    });
-    expect(calls).toEqual(["snapshot stop", "stop"]);
-    expect(result.lastTrace?.seed).toBe(11);
-  });
-
-  it("stops after two seconds if the Worker never replies, and consumes a late rejection", async () => {
+  it("stops at once without asking the game anything, leaving no timer", async () => {
     vi.useFakeTimers();
     try {
-      let reject!: (error: Error) => void;
-      const reply = new Promise<void>((_resolve, fail) => { reject = fail; });
       const stop = vi.fn(() => baseResult(null));
-      const result = finishPlaySessionWithTrace({ executeConsoleCommand: () => reply, stop });
-      await vi.advanceTimersByTimeAsync(1_999);
-      expect(stop).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1);
-      expect((await result).lastTrace).toBeNull();
-      expect(stop).toHaveBeenCalledOnce();
-      expect(vi.getTimerCount()).toBe(0);
-      reject(new Error("Worker terminated"));
+      const finishing = finishPlaySession({ stop });
+      // One microtask for the (idle) diagnostics: no reply from the game is awaited.
       await Promise.resolve();
       expect(stop).toHaveBeenCalledOnce();
-    } finally { vi.useRealTimers(); }
-  });
-
-  it("clears the deadline when trace finalization succeeds promptly", async () => {
-    vi.useFakeTimers();
-    try {
-      const stop = vi.fn(() => baseResult(payload));
-      expect((await finishPlaySessionWithTrace({ executeConsoleCommand: async () => {}, stop })).lastTrace).toBe(payload);
+      await finishing;
       expect(vi.getTimerCount()).toBe(0);
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(stop).toHaveBeenCalledOnce();
     } finally { vi.useRealTimers(); }
   });
 
@@ -120,7 +89,7 @@ describe("play trace spill", () => {
     let detached!: () => void;
     const releasing = new Promise<void>(resolve => { detached = resolve; });
     const stop = vi.fn(() => baseResult(null));
-    const finishing = finishPlaySessionWithTrace({ executeConsoleCommand: async () => {},
+    const finishing = finishPlaySession({
       diagnostics: { dispose: () => releasing }, stop });
     await Promise.resolve(); await Promise.resolve();
     expect(stop).not.toHaveBeenCalled();
