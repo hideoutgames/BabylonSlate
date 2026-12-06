@@ -44,6 +44,8 @@ export function nodePagesById(docsRoot: string): Map<string, NodePage> {
       const node = /^---\n(?:.*\n)*?node: "?([^"\n]+)"?\n/.exec(text)?.[1];
       if (!node) continue;
       const summary = /^# .+\n\n([^\n#|<][^\n]*)/m.exec(text)?.[1] ?? "";
+      // Engine functions are Script nodes: where another graph has a node of the same id, the Class page wins.
+      if (pages.has(node) && entry.name !== "class") continue;
       // Its links are relative to the node's folder; the text alone reads the same here.
       pages.set(node, { path: `${entry.name}/${file}`, summary: summary.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim() });
     }

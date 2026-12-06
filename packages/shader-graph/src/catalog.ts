@@ -140,6 +140,7 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "math.ceil": ["ceil","ceil(x)","⌈x⌉"],
   "math.round": ["round(x)"],
   "math.fract": ["fract","frac","fract(x)","x-floor(x)"],
+  "math.truncate": ["trunc","trunc(x)","integer part","remove decimals","int"],
   "math.mod": ["%","mod","fmod","a % b","mod(a,b)","remainder"],
   "math.min": ["min","min(a,b)","darken","blend darken"],
   "math.max": ["max","max(a,b)","lighten","blend lighten"],
@@ -152,6 +153,7 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   // Names from other engines and shading languages.
   "math.oneMinus": ["1-x","1 - x","one minus","invert","complement","oneminus"],
   "math.remap": ["remap(x,a,b,c,d)","map range","remap range","fit"],
+  "math.sphereMask": ["spheremask","radial mask","distance mask","falloff","circle mask","radial gradient"],
   "math.saturate": ["clamp(x,0,1)","saturate(x)","clamp01","clamp 0 1"],
   "vector.combine": ["append","make","merge","make vector","float2","float3","float4"],
   "vector.split": ["break","separate","components","break vector"],
@@ -709,6 +711,8 @@ const MATH_NODES: MaterialNodeDefinition[] = [
   unaryGeneric("math.ceil", "Ceiling"),
   unaryGeneric("math.round", "Round"),
   unaryGeneric("math.fract", "Fraction"),
+  // Toward zero, sign(x) × floor(|x|): -2.7 becomes -2, where Floor gives -3.
+  unaryGeneric("math.truncate", "Truncate", "Math", 2),
   generic("math.mod", "Modulo", "Math", ["a", "b"], 2, { b: 1 }),
   generic("math.min", "Minimum", "Math", ["a", "b"]),
   generic("math.max", "Maximum", "Math", ["a", "b"]),
@@ -726,6 +730,20 @@ const MATH_NODES: MaterialNodeDefinition[] = [
     { edgeB: 1 },
   ),
   generic("math.remap", "Remap", "Math", ["value", "fromMin", "fromMax", "toMin", "toMax"], 3, { fromMax: 1, toMax: 1 }),
+  {
+    // Unreal's SphereMask with Hardness 0 to 1: saturate((1 - |A - B| / Radius) / (1 - Hardness)), 1 at B, 0 at Radius.
+    type: "math.sphereMask",
+    title: "Sphere Mask",
+    category: "Math",
+    cost: 6,
+    inputs: [
+      { id: "a", name: "A", type: GENERIC, defaultValue: [0] },
+      { id: "b", name: "B", type: GENERIC, defaultValue: [0] },
+      { id: "radius", name: "Radius", type: FLOAT, defaultValue: [0.5] },
+      { id: "hardness", name: "Hardness", type: FLOAT, defaultValue: [0.5] },
+    ],
+    outputs: [{ id: "out", name: "Mask", type: FLOAT }],
+  },
 ];
 
 const NOISE_NODES: MaterialNodeDefinition[] = [
@@ -989,7 +1007,7 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
     inputs: [
       { id: "uv", name: "UV", type: VEC2 },
       { id: "tiling", name: "Tiling", type: VEC2, defaultValue: [1, 1] },
-      { id: "rotation", name: "Rotation (Radians)", type: FLOAT, defaultValue: [0] },
+      { id: "rotation", name: "Rotation (Degrees)", type: FLOAT, defaultValue: [0] },
       { id: "offset", name: "Offset", type: VEC2, defaultValue: [0, 0] },
     ],
     outputs: [{ id: "out", name: "Out", type: VEC2 }],
@@ -1015,7 +1033,7 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
     inputs: [
       { id: "uv", name: "UV", type: VEC2 },
       { id: "center", name: "Center", type: VEC2, defaultValue: [0.5, 0.5] },
-      { id: "angle", name: "Angle (Radians)", type: FLOAT, defaultValue: [0] },
+      { id: "angle", name: "Angle (Degrees)", type: FLOAT, defaultValue: [0] },
     ],
     outputs: [{ id: "out", name: "Out", type: VEC2 }],
   },
@@ -1419,7 +1437,7 @@ const UI_NODES: MaterialNodeDefinition[] = [
     type: "ui.roundedRectangle",
     title: "Rounded Rectangle",
     category: "User Interface",
-    searchAliases: ["rounded box", "sdf", "panel", "rectangle", "border"],
+    searchAliases: ["rounded box", "sdf", "panel", "rectangle", "border", "capsule", "pill"],
     domains: ["ui"],
     stages: ["fragment"],
     requires: ["derivatives"],
@@ -1449,6 +1467,82 @@ const UI_NODES: MaterialNodeDefinition[] = [
     inputs: [
       { id: "position", name: "Position (Pixels)", type: VEC2 },
       { id: "size", name: "Size (Pixels)", type: VEC2 },
+      { id: "border", name: "Border Width (Pixels)", type: FLOAT, defaultValue: [0] },
+    ],
+    outputs: [
+      { id: "fill", name: "Fill", type: FLOAT },
+      { id: "borderMask", name: "Border", type: FLOAT },
+      { id: "distance", name: "Distance (Pixels)", type: FLOAT },
+    ],
+  },
+  {
+    // A regular polygon with its corners on the ellipse that fits Size.
+    type: "ui.polygon",
+    title: "Polygon",
+    category: "User Interface",
+    searchAliases: ["triangle", "pentagon", "hexagon", "octagon", "ngon", "regular polygon", "sdf"],
+    domains: ["ui"],
+    stages: ["fragment"],
+    requires: ["derivatives"],
+    cost: 20,
+    inputs: [
+      { id: "position", name: "Position (Pixels)", type: VEC2 },
+      { id: "size", name: "Size (Pixels)", type: VEC2 },
+      // Rounded to a whole number, at least 3.
+      { id: "sides", name: "Sides", type: FLOAT, defaultValue: [6] },
+      { id: "radius", name: "Corner Radius (Pixels)", type: FLOAT, defaultValue: [0] },
+      // 0 puts a corner up, positive is clockwise.
+      { id: "rotation", name: "Rotation (Degrees)", type: FLOAT, defaultValue: [0] },
+      { id: "border", name: "Border Width (Pixels)", type: FLOAT, defaultValue: [0] },
+    ],
+    outputs: [
+      { id: "fill", name: "Fill", type: FLOAT },
+      { id: "borderMask", name: "Border", type: FLOAT },
+      { id: "distance", name: "Distance (Pixels)", type: FLOAT },
+    ],
+  },
+  {
+    // A star with its outer points on the ellipse that fits Size.
+    type: "ui.star",
+    title: "Star",
+    category: "User Interface",
+    searchAliases: ["star", "burst", "sdf"],
+    domains: ["ui"],
+    stages: ["fragment"],
+    requires: ["derivatives"],
+    cost: 20,
+    inputs: [
+      { id: "position", name: "Position (Pixels)", type: VEC2 },
+      { id: "size", name: "Size (Pixels)", type: VEC2 },
+      // Rounded to a whole number, at least 3.
+      { id: "points", name: "Points", type: FLOAT, defaultValue: [5] },
+      // The inner corners' distance from the centre as a share of the outer points', 0.05 to 1.
+      { id: "innerRadius", name: "Inner Radius", type: FLOAT, defaultValue: [0.5] },
+      // 0 puts a point up, positive is clockwise.
+      { id: "rotation", name: "Rotation (Degrees)", type: FLOAT, defaultValue: [0] },
+      { id: "border", name: "Border Width (Pixels)", type: FLOAT, defaultValue: [0] },
+    ],
+    outputs: [
+      { id: "fill", name: "Fill", type: FLOAT },
+      { id: "borderMask", name: "Border", type: FLOAT },
+      { id: "distance", name: "Distance (Pixels)", type: FLOAT },
+    ],
+  },
+  {
+    // A segment from Start to End with round caps, Thickness wide.
+    type: "ui.line",
+    title: "Line",
+    category: "User Interface",
+    searchAliases: ["segment", "capsule line", "stroke", "sdf"],
+    domains: ["ui"],
+    stages: ["fragment"],
+    requires: ["derivatives"],
+    cost: 8,
+    inputs: [
+      { id: "position", name: "Position (Pixels)", type: VEC2 },
+      { id: "start", name: "Start (Pixels)", type: VEC2, defaultValue: [0, 0] },
+      { id: "end", name: "End (Pixels)", type: VEC2, defaultValue: [100, 100] },
+      { id: "thickness", name: "Thickness (Pixels)", type: FLOAT, defaultValue: [4] },
       { id: "border", name: "Border Width (Pixels)", type: FLOAT, defaultValue: [0] },
     ],
     outputs: [

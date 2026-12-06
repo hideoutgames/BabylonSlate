@@ -51,10 +51,11 @@ export function importedGltfMaterial(name: string, material: GlbBrowseMaterial, 
     const id = `uv-${uvSources.size}`;
     let source = { node: add(id, "input.uv", texCoord === 1 ? { channel: 1 } : {}), pin: "uv" };
     if (transformed) {
-      // Babylon's loader turns the texture by -rotation (wAng) around the UV origin; Transform UV turns UV by Rotation.
+      // Babylon's loader turns the texture by -rotation (wAng, radians) around the UV origin; Transform UV turns UV by
+      // Rotation in degrees.
       const transform = add(`${id}-transform`, "texture.transformUv", {
         [materialPinDefaultPropertyKey("tiling")]: scale,
-        [materialPinDefaultPropertyKey("rotation")]: [-rotation],
+        [materialPinDefaultPropertyKey("rotation")]: [(-rotation * 180) / Math.PI],
         [materialPinDefaultPropertyKey("offset")]: offset,
       });
       wire(source.node, source.pin, transform, "uv");
