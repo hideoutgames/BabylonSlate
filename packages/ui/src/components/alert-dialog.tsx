@@ -156,10 +156,17 @@ function AlertDialogDescription({
   )
 }
 
+/**
+ * The dialog's action button. Unlike `AlertDialogCancel` it does not close the dialog: the caller's `onClick` does the
+ * action and closes the controlled dialog itself (or keeps it open while the action runs), so `onClick` is required.
+ * An action without it does nothing when pressed, and a pointer user cannot dismiss the dialog any other way.
+ */
 function AlertDialogAction({
   className,
   ...props
-}: React.ComponentProps<typeof Button>) {
+}: React.ComponentProps<typeof Button> & {
+  onClick: NonNullable<React.ComponentProps<typeof Button>["onClick"]>
+}) {
   return (
     <Button
       data-slot="alert-dialog-action"
