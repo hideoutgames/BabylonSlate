@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { deviceProfile, deviceTextureLimits, isMobileGpuDevice, keepsEditorViewsDuringPlay } from "./device-profile";
+import { deviceProfile, deviceTextureLimits, isMobileGpuDevice } from "./device-profile";
 
 const IPAD = { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0.1 Safari/605.1.15", maxTouchPoints: 5 };
 const MAC = { ...IPAD, maxTouchPoints: 0 };
@@ -36,9 +36,4 @@ it("classes a navigator's user agent once, and another navigator's afresh", () =
   expect(deviceProfile(MAC).mobile).toBe(false);
   expect(deviceProfile(counted).mobile).toBe(true);
   expect(reads).toBe(2);
-});
-
-it("keeps the editor's Scene views under Play on a desktop, and releases them on a phone or tablet", () => {
-  expect(keepsEditorViewsDuringPlay(MAC)).toBe(true);
-  expect(keepsEditorViewsDuringPlay(IPAD)).toBe(false);
 });

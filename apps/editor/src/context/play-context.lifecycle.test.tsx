@@ -8,7 +8,7 @@ import type { SimulationViewport } from "../services/simulation-viewport";
 
 // What Play does with the editor's open Scene viewports and the next session's worker, through the real provider and
 // session owner. Stand-ins replace
-// only what lies below it: the device class, the GPU Engine, asset preparation, the game worker and the overlay.
+// only what lies below it: the GPU Engine, asset preparation, the game worker and the overlay.
 const host = vi.hoisted(() => {
   const scene = {
     rootId: "project",
@@ -24,11 +24,10 @@ const host = vi.hoisted(() => {
     },
     validation: { setDiagnostics: () => {}, setFocusDiagnostic: () => {} },
     settings: {
-      settings: { debuggerDefaults: { overlayStats: false } },
+      // Engine Settings' Drop Editor World During Simulation And Play is the only setting these tests change.
+      settings: { debuggerDefaults: { overlayStats: false }, dropEditorWorldDuringPlay: false },
       updateDebuggerDefaults: async () => {},
     },
-    /** Whether this device keeps the editor's views under Play. */
-    keep: true,
     /** Content preparation, released by the test. */
     acquired: null as null | { resolve: () => void; reject: (error: Error) => void },
     events: [] as string[],
@@ -58,7 +57,7 @@ vi.mock("./app-settings-context", async () => {
 });
 vi.mock("./use-project-rendering", async () => {
   const { useState } = await import("react");
-  const engine = { onContextRestoredObservable: { add: () => null } };
+  const engine = { onContextRestoredObservable: { add: () => null }, onContextLostObservable: { add: () => null, remove: () => {} } };
   // One per provider: an unmounted provider disposes its Engine and clears its refs.
   const rendering = () => ({
     engineRef: { current: engine },
@@ -76,10 +75,6 @@ vi.mock("./use-project-rendering", async () => {
   });
   return { useProjectRendering: () => useState(rendering)[0] };
 });
-vi.mock("../lib/editor-views-during-play", () => ({
-  keepEditorViewsForPlay: () => host.keep,
-  watchEditorViewsContextLoss: () => () => {},
-}));
 vi.mock("../services/game-worker-host", () => ({
   prewarmGameWorker: () => { host.events.push("prewarm"); },
   preloadPrewarmedGameWorkerPhysics: () => {},
@@ -121,7 +116,7 @@ vi.mock("../components/play-overlay", () => ({
 }));
 
 beforeEach(() => {
-  host.keep = true;
+  host.settings.settings.dropEditorWorldDuringPlay = false;
   host.acquired = null;
   host.events = [];
   host.overlay = null;
@@ -181,7 +176,7 @@ function playResult(viewReleased: Promise<boolean>, workerStopped: Promise<void>
   };
 }
 
-it("keeps the editor's Scene viewports paused under Play, and shows them again as its overlay closes, while its worker still stops", async () => {
+it("keeps the editor's Scene viewports paused under Play by default, and shows them again as its overlay closes, while its worker still stops", async () => {
   const { controls, view, viewport } = await renderPlay();
   const workerStopped = deferred<void>();
   expect(controls.current.editorViewsPaused).toBe(false);
@@ -200,8 +195,8 @@ it("keeps the editor's Scene viewports paused under Play, and shows them again a
   expect(viewport.restore).not.toHaveBeenCalled();
 });
 
-it("releases them beside the content's preparation where Play does not keep them, and rebuilds them once Play's view released, before its worker stops", async () => {
-  host.keep = false;
+it("releases them beside the content's preparation with Drop Editor World During Simulation And Play, and rebuilds them once Play's view released, before its worker stops", async () => {
+  host.settings.settings.dropEditorWorldDuringPlay = true;
   const { controls, view, viewport } = await renderPlay();
   const viewReleased = deferred<boolean>();
   const workerStopped = deferred<void>();
@@ -222,7 +217,7 @@ it("releases them beside the content's preparation where Play does not keep them
 });
 
 it("leaves released viewports released when Play's view does not confirm its release", async () => {
-  host.keep = false;
+  host.settings.settings.dropEditorWorldDuringPlay = true;
   const { controls, view, viewport } = await renderPlay();
   await presentPlay(controls, view, playResult(Promise.resolve(false), Promise.resolve()));
   await act(async () => { await controls.current.sessionOwner.stop(); });
@@ -231,7 +226,7 @@ it("leaves released viewports released when Play's view does not confirm its rel
 });
 
 it("rebuilds the viewports a Play released when its preparation fails", async () => {
-  host.keep = false;
+  host.settings.settings.dropEditorWorldDuringPlay = true;
   const { controls, viewport } = await renderPlay();
   let requested!: Promise<void>;
   act(() => { requested = controls.current.requestPlay(); });

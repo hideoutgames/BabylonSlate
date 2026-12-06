@@ -271,6 +271,11 @@ export const engineSettingsSchema = z.object({
   }, z.number().min(MIN_VIEWPORT_FRAME_CAP).max(MAX_VIEWPORT_FRAME_CAP).default(60)),
   /** Editor viewports draw at half `viewportFrameCap` after a second without activity (`RenderScheduler.setIdleHalfRate`). */
   viewportIdleHalfRate: z.boolean().default(true),
+  /**
+   * Play and Simulation release the editor's Scene viewports (their authoring Scenes and GPU memory) while the game
+   * runs and rebuild them when it stops, instead of keeping them built and paused (`keepEditorViewsForPlay`).
+   */
+  dropEditorWorldDuringPlay: z.boolean().default(false),
   cameraPreviewFrameRate: z.preprocess((value) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
     return Math.min(MAX_CAMERA_PREVIEW_FRAME_RATE, Math.max(MIN_CAMERA_PREVIEW_FRAME_RATE, value));

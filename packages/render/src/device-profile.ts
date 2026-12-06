@@ -15,11 +15,6 @@ interface DeviceProfile {
   textureByteCeiling: number;
   /** The shadow atlas edge ceiling in texels (`shadowAtlasEdge`), or null for none. */
   shadowAtlasCap: number | null;
-  /**
-   * Whether the editor's Scene views stay built, paused, under overlay Play. Keeping them makes Play's start and stop
-   * instant, but holds both worlds' GPU memory (shadow maps, probe cubes, geometry) at once.
-   */
-  keepEditorViewsDuringPlay: boolean;
 }
 
 /** Desktops and laptops. */
@@ -27,22 +22,19 @@ const DESKTOP: DeviceProfile = {
   mobile: false,
   textureByteCeiling: TEXTURE_BYTE_CEILING,
   shadowAtlasCap: null,
-  keepEditorViewsDuringPlay: true,
 };
 
 /**
  * Phones and tablets: the desktop's shadow map sizes and light limits (`HAPTIC_LIGHT_MAXIMUM`), so the quality level
  * alone sizes their shadows and lights. Only textures stay lower: WKWebView kills a page past its memory limit, and the texture cache is the
  * largest share a scene holds. For the same reason the shadow atlas stops at 8192, every quality level's own edge:
- * a Custom 8192 Directional Map Size's 16384 atlas (1 GiB) falls back to 4096 maps there. And the editor's Scene views
- * are released under Play: beside the game's, their GPU memory made iPad WebKit lose the context.
+ * a Custom 8192 Directional Map Size's 16384 atlas (1 GiB) falls back to 4096 maps there.
  */
 const MOBILE: DeviceProfile = {
   ...DESKTOP,
   mobile: true,
   textureByteCeiling: 768 * MIB,
   shadowAtlasCap: 8192,
-  keepEditorViewsDuringPlay: false,
 };
 
 /**
@@ -66,11 +58,6 @@ export function deviceProfile(nav: DeviceNavigator | undefined = globalThis.navi
   if (!nav) return DESKTOP;
   if (profiled?.nav !== nav) profiled = { nav, profile: isMobileGpuDevice(nav) ? MOBILE : DESKTOP };
   return profiled.profile;
-}
-
-/** Whether this device keeps the editor's Scene views, paused, while overlay Play runs (`DeviceProfile`). */
-export function keepsEditorViewsDuringPlay(nav?: DeviceNavigator): boolean {
-  return deviceProfile(nav).keepEditorViewsDuringPlay;
 }
 
 /** The limit a texture budget of `requested` bytes meets on this device, for `qualityLimits`. */

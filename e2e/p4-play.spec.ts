@@ -1,6 +1,6 @@
 import { WEBKIT_SMOKE_TAG } from "./ipad-tag";
 import { createContentBrowserAsset, openMainScene, openTestProject, waitForSceneViewportReady } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons, waitForPlayOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, dropEditorWorldDuringPlay, showOverlayButtons, waitForPlayOverlay } from "./play";
 import { previewPhysicsScene } from "./preview-scene-fixture";
 import { expectSpheresRollDownhill, setPreviewScene } from "./preview-parity";
 import { expect, test } from "./profile-context";
@@ -97,10 +97,8 @@ test.describe("P4 Play overlay and session report", () => {
     page,
   }) => {
     test.setTimeout(180_000);
-    // A desktop keeps the editor's Scene view under Play; a phone or tablet releases and rebuilds it, which this forces.
-    if (path === "released") await page.addInitScript(() => {
-      (globalThis as unknown as { __hapticForceEditorViewRelease: boolean }).__hapticForceEditorViewRelease = true;
-    });
+    // The editor keeps its Scene view under Play unless Drop Editor World During Simulation And Play is on.
+    if (path === "released") await dropEditorWorldDuringPlay(page);
     await openTestProject(page);
     await openMainScene(page);
     const editorLoad = () => page.evaluate(() => {

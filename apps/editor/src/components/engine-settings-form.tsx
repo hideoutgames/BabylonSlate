@@ -536,6 +536,23 @@ export function EngineSettingsForm({
             />
           </Field>
         </SettingsSection>
+        <SettingsSection id="editorWorld" title="Editor World">
+          <Field orientation="horizontal" className="settings-field">
+            <LabelHint hint="Frees the Scene viewports while Play or a Simulation runs, which uses less memory but rebuilds them when it stops.">
+              <FieldLabel htmlFor="setting-drop-editor-world">
+                Drop Editor World During Simulation And Play
+              </FieldLabel>
+            </LabelHint>
+            <Switch
+              id="setting-drop-editor-world"
+              data-testid="setting-drop-editor-world"
+              checked={settings.dropEditorWorldDuringPlay}
+              onCheckedChange={(checked) =>
+                void onChange({ dropEditorWorldDuringPlay: checked === true })
+              }
+            />
+          </Field>
+        </SettingsSection>
         <SettingsSection id="cameraPlacement" title="Camera And Placement">
           <Field className="settings-field">
             <LabelHint hint="World units per second.">

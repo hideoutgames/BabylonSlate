@@ -707,12 +707,12 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   }, [sessionOwner]);
 
   /**
-   * Preview Build, and Play on a device that does not keep them (`keepEditorViewsForPlay`), release every open Scene
-   * viewport's authoring Scene, as Simulation releases its own: kept beside the game's, its GPU memory (shadow maps,
-   * probe cubes) doubled Play's, which iPad WebKit answers by losing the context. Stop rebuilds them. Play, on the same
-   * Engine, takes over the textures it shares with them; Preview Build's own Engine takes none. Elsewhere Play keeps
-   * them, paused (`editorViewsPaused`), and Stop shows them again at once. False when the session ended or the release
-   * failed.
+   * Preview Build always, and Play when it does not keep them (`keepEditorViewsForPlay`: Drop Editor World During
+   * Simulation And Play, a lost context), release every open Scene viewport's authoring Scene, as such a Simulation
+   * releases its own: their GPU memory (shadow maps, probe cubes) is then never held beside the game's. Stop rebuilds
+   * them. Play, on the same Engine, takes over the textures it shares with them; Preview Build's own Engine takes none.
+   * Otherwise Play keeps them, paused (`editorViewsPaused`), and Stop shows them again at once. False when the session
+   * ended or the release failed.
    */
   const releaseSceneViewports = useCallback(async (ticket: GameSessionTicket): Promise<boolean> => {
     // A viewport opened since an earlier release of this session's preparation is released too.
@@ -895,9 +895,10 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       // Normally ready since the editor went idle; otherwise it loads while the content is prepared.
       prewarmGameWorker();
       markPlayBootPhase("workerReadyMs");
-      // Where Play keeps the editor's Scene viewports they only pause (`editorViewsPaused`); elsewhere they are released
-      // beside the content's preparation, once its saves are written.
-      const releaseViewports = !simulating && !keepEditorViewsForPlay(engineRef.current);
+      // Kept, the editor's Scene viewports only pause (`editorViewsPaused`); with Drop Editor World During Simulation And
+      // Play they are released, Play's beside the content's preparation once its saves are written.
+      const keepViews = keepEditorViewsForPlay(engineRef.current, appSettings.dropEditorWorldDuringPlay);
+      const releaseViewports = !simulating && !keepViews;
       playViewportReleaseRef.current = null;
       sessionSourceDocumentRef.current = simulating ? simulationTarget?.id ?? null : playFromScene ? openPlaySceneDocumentId : null;
       pendingScriptsRef.current = null;
@@ -1074,7 +1075,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
 
         if (simulating) {
           setPrepareState({ phase: "releasing", dirtyNames: [] });
-          await simulationRef.current!.suspendAuthoring(sessionOwner);
+          await simulationRef.current!.suspendAuthoring(sessionOwner, { release: !keepViews });
         }
         setPrepareState(null);
         presentationRequested = true;
@@ -1116,6 +1117,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       previewBuild,
       requestPreviewBuild,
       appSettings.debuggerDefaults,
+      appSettings.dropEditorWorldDuringPlay,
       releasePlaySources,
       releaseSceneViewports,
       engineRef,

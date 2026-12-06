@@ -8,7 +8,7 @@ import { buildFloatDdsCubeFixture } from "../packages/test-kit/src/environment-f
 import { MAIN_SCENE_FILE } from "../packages/core/src/index";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene, waitForSceneViewportReady } from "./open-test-project";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, dropEditorWorldDuringPlay } from "./play";
 
 /** The Environment Texture's face edge; no other cube the editor or Play uploads with pixels has it. */
 const FACE_EDGE = 4;
@@ -48,10 +48,8 @@ for (const path of ["kept", "released"] as const) test(path === "kept"
   ? "Play shares the kept editor view's textures and Stop shows that view again without reloading or uploading them"
   : "Play takes over the released editor view's textures and hands them back on Stop instead of uploading them again", async ({ page }) => {
   test.setTimeout(180_000);
-  // A desktop keeps the editor's view under Play; a phone or tablet releases it, which this forces.
-  if (path === "released") await page.addInitScript(() => {
-    (globalThis as unknown as { __hapticForceEditorViewRelease: boolean }).__hapticForceEditorViewRelease = true;
-  });
+  // The editor keeps its view under Play unless Drop Editor World During Simulation And Play is on.
+  if (path === "released") await dropEditorWorldDuringPlay(page);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   // Editor Play's leak report: what the handover holds for the editor's reload is not Play's leak.
