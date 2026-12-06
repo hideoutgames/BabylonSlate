@@ -478,8 +478,11 @@ export class GraphDebugStore {
     this.notifyValues();
   }
 
-  /** Back to the live run: the canvases keep what the last tick ran. */
-  private endReview(): void {
+  /**
+   * Back to the live run: the canvases keep what the last tick ran. Releasing the hold ends a review; a
+   * session that resumes while staying held (editor Play's wait for its first tick) ends it here.
+   */
+  endReview(): void {
     this.continueNext = false;
     if (!this.review) return;
     this.review = null;

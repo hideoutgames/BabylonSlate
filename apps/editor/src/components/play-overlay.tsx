@@ -691,6 +691,8 @@ function PlayOverlayView({
         setPlayBreak(null);
       } else if (breakResume.begin(resumeMark)) {
         // Resumed from a Play stop: the stop stays presented while the game runs one tick behind the editor.
+        // Its graphs stay held, but a step review ends: the next stop shows the tick that made it.
+        graphDebug?.endReview();
         setResumingFromBreak(true);
         showPlayAfterTick(session, resumeMark);
       }
@@ -743,8 +745,9 @@ function PlayOverlayView({
       : null,
     [simulating, playBreak, paused, pausePending, stepPending, resumingFromBreak, inputMode, inputPending, simulationKeepChanges, stoppedAt],
   );
-  // While a Simulation, or Play at a stop, is paused, its graphs keep what ran last lit.
-  const debuggingPaused = paused && (simulating || playBreak !== null);
+  // While a Simulation, or Play at a stop, is paused, its graphs keep what ran last lit. Resuming from a Play
+  // stop keeps them held until the view shows: a stop in that tick lights its own trace in place of the last.
+  const debuggingPaused = (paused || resumingFromBreak) && (simulating || playBreak !== null);
   useEffect(() => {
     graphDebug?.setHeld(debuggingPaused);
   }, [graphDebug, debuggingPaused]);
