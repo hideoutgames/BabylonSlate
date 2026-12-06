@@ -18,7 +18,6 @@ import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
 import { overlayPaintKeysByName, sceneOverlayPaintOrder } from "./overlay-paint-order";
 import { replaceOverlayInheritedOpacity } from "./overlay-visual-style";
-import { RENDERING_GROUP } from "./sorting";
 import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./user-interface-material";
 import { samePose } from "./scene-transform-edit";
 import type {
@@ -1307,7 +1306,6 @@ export class EditorSceneSync {
       applyEditorBillboardFromActor(mesh, actor);
       for (const child of visualMeshesOfActorRoot(mesh)) applyEditorBillboardFromActor(child, actor);
       applyActorComponentSorting(mesh, actor, this.sortingLayers);
-      if (sceneOverlayPaintOrder(this.scene)) placeSceneLayerSortingBands(mesh, actor.id);
       this.bindActorMaterials(actor, mesh);
     });
   }
@@ -1736,29 +1734,6 @@ function assignActorMeshMaterial(target: AbstractMesh, material: Material | null
  * `root` and the meshes under it whose Material the editor writes: a static model's pooled leaves among them, not a
  * pooled primitive's leaf, which follows its root.
  */
-/**
- * Sprites and Tilemaps in the editor's Scene Layer view draw in the bands Play draws them in. Play draws a layer's 2D
- * elements in the Background group, so a Background Sprite sorts among them by Z-Order and hierarchy and a Default or
- * later one draws above them all; the view draws its 2D elements one group up (the world group, with the grid), so its
- * Sprites move one group up too: Background into the 2D elements' group, Default beside Foreground, where Babylon's
- * sort keeps their Sorting Layer order (`alphaIndex` leads with the layer's index). Idempotent after the sorting step,
- * which sets each group from the Sorting Layer.
- */
-function placeSceneLayerSortingBands(root: Mesh, actorId: string): void {
-  const own = `${EDITOR_ACTOR_MESH_PREFIX}${actorId}${"|"}`;
-  const visit = (node: Node) => {
-    // Another actor's root and everything under it is placed by its own actor.
-    if (node !== root && node.name.startsWith(EDITOR_ACTOR_MESH_PREFIX) && !node.name.startsWith(own)) return;
-    const group = (node.metadata as { sortingGroupId?: unknown } | null)?.sortingGroupId;
-    if (node instanceof AbstractMesh && typeof group === "string" && group.startsWith(`${actorId}|`)) {
-      if (node.renderingGroupId === RENDERING_GROUP.background) node.renderingGroupId = RENDERING_GROUP.world;
-      else if (node.renderingGroupId === RENDERING_GROUP.world) node.renderingGroupId = RENDERING_GROUP.foreground;
-    }
-    for (const child of node.getChildren()) visit(child);
-  };
-  visit(root);
-}
-
 /**
  * A 2D surface's own meshes: `visual` and its descendants, but not another actor's root or another component's visual
  * parented under it (a child actor's 2D Texture, a second component), nor anything beneath those.

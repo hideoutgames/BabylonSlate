@@ -669,8 +669,8 @@ function initializeEngine(
   });
   setSceneRenderSettings(scene, options.renderSettings ?? {});
   configureCutoutSorting(scene);
-  // A Scene Layer document's view draws its 2D visuals (the world group, with its 3D ones) in Play's paint order.
-  if (options.overlayTransformBox && !options.playMode) configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.world);
+  // A Scene Layer document's view draws its 2D visuals in the background group, as Play does, in Play's paint order.
+  if (options.overlayTransformBox && !options.playMode) configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.background);
   scene.skipPointerMovePicking = true;
   scene.clearColor = options.environmentColor
     ? sceneClearColor(options.environmentColor)

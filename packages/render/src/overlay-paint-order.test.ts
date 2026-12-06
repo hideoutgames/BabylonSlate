@@ -222,7 +222,7 @@ describe("Scene Layer 2D paint order", () => {
     camera.orthoLeft = -8; camera.orthoRight = 8; camera.orthoTop = 4.5; camera.orthoBottom = -4.5;
     scene.activeCamera = camera;
     const order = new OverlayPaintOrder();
-    configureOverlayPaintOrder(scene, order, RENDERING_GROUP.world);
+    configureOverlayPaintOrder(scene, order, RENDERING_GROUP.background);
     const graph = new ForwardSceneFrameGraph(scene, {});
     disposers.push(() => { graph.dispose(); scene.dispose(); });
     const actors = [
@@ -232,8 +232,8 @@ describe("Scene Layer 2D paint order", () => {
     // Roots as the editor names them; the child's visual first.
     const roots = new Map(actors.map((actor) => [actor.id, new Mesh(editorMeshName(actor.id), scene)]));
     roots.get("item")!.parent = roots.get("panel")!;
-    visual(scene, editorComponentMeshName("item", "surface"), childKind, roots.get("item")!, RENDERING_GROUP.world);
-    visual(scene, editorComponentMeshName("panel", "surface"), parentKind, roots.get("panel")!, RENDERING_GROUP.world);
+    visual(scene, editorComponentMeshName("item", "surface"), childKind, roots.get("item")!, RENDERING_GROUP.background);
+    visual(scene, editorComponentMeshName("panel", "surface"), parentKind, roots.get("panel")!, RENDERING_GROUP.background);
     order.replace(overlayPaintKeysByName(overlayPaintOrder(actors), editorMeshName, editorComponentMeshName));
     await graph.prepare(camera);
     const frame = () => {

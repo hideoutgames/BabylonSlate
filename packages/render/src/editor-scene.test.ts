@@ -61,7 +61,7 @@ import {
   isEditorActorOrigin,
 } from "./scene-loader";
 import { RENDERING_GROUP } from "./sorting";
-import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
+import { configureOverlayPaintOrder, drawsInOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
 import { overlayVisualStyle } from "./overlay-visual-style";
 import { isUnlitMaterial } from "./unlit-material";
 import { unlitBinding } from "./unlit-material-blocks";
@@ -1089,25 +1089,30 @@ describe("EditorSceneSync", () => {
 
   it("draws Sprites in a Scene Layer view in the bands Play draws them in: Background with the 2D elements, Default above", () => {
     const { scene } = createHandle();
-    configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.world);
+    configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.background);
     const sync = new EditorSceneSync(scene);
     const sprite = (id: string, sortingLayer: string) => createActor(id, id, { classId: "SceneLayerActor",
       components: [{ id: "visual", classId: "SpriteComponent", properties: { sortingLayer, orderInLayer: 3 } }] });
     const panel = createActor("panel", "Panel", { classId: "SceneLayerActor", components: [{ id: "quad", classId: "2DTextureComponent", properties: {} }] });
     const layers = ["back", "default", "front", "ui"].map((id, index) => sprite(id, ["Background", "Default", "Foreground", "UI"][index]!));
     sync.apply(sceneWith([panel, ...layers]));
-    const group = (id: string) => sync.visualMeshesForActor(id)[0]!.renderingGroupId;
-    expect([group("panel"), group("back"), group("default"), group("front"), group("ui")]).toEqual([
-      RENDERING_GROUP.world, RENDERING_GROUP.world, RENDERING_GROUP.foreground, RENDERING_GROUP.foreground, RENDERING_GROUP.ui,
-    ]);
+    const visual = (id: string) => sync.visualMeshesForActor(id)[0]!;
+    const group = (id: string) => visual(id).renderingGroupId;
+    // Play's layer Scene: 2D elements and Background Sprites in the ordered background group, each later Sorting Layer
+    // in its own group (`renderingGroupForLayer`).
+    const playBands = [RENDERING_GROUP.background, RENDERING_GROUP.background, RENDERING_GROUP.world, RENDERING_GROUP.foreground, RENDERING_GROUP.ui];
+    expect([group("panel"), group("back"), group("default"), group("front"), group("ui")]).toEqual(playBands);
+    expect(drawsInOverlayPaintOrder(visual("panel"))).toBe(true);
+    expect(drawsInOverlayPaintOrder(visual("back"))).toBe(true);
+    expect(drawsInOverlayPaintOrder(visual("default"))).toBe(false);
     // Applied again (an edit), the bands stay where they are.
     sync.apply(sceneWith([structuredClone(panel), ...layers.map((actor) => structuredClone(actor))]));
-    expect([group("back"), group("default")]).toEqual([RENDERING_GROUP.world, RENDERING_GROUP.foreground]);
+    expect([group("panel"), group("back"), group("default"), group("front"), group("ui")]).toEqual(playBands);
   });
 
   it("draws a faded container's opaque, cut-out and blended descendants at their own Opacity times the container's, and follows a re-edit", () => {
     const { scene } = createHandle();
-    configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.world);
+    configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.background);
     const sync = new EditorSceneSync(scene);
     const card = (opacity: number) => createActor("card", "Card", { classId: "SceneLayerActor", components: [
       { id: "box", classId: "2DVerticalBoxComponent", properties: { opacity } },
