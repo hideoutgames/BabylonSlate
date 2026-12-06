@@ -516,6 +516,42 @@ describe("Scene Layer slots in Play", () => {
     } finally { session.runtime.stop(); }
   });
 
+  it("lays out again as a script sets a Grid Panel's Column Fill or a Scale Box's Stretch, and not for the same values", () => {
+    const layer = createDefaultSceneLayer();
+    const cell = (id: string, parentId: string, column: number) => createActor(id, id, { classId: "SceneLayerActor", parentId,
+      layoutSlot: { column, horizontalAlignment: "fill", verticalAlignment: "fill" }, components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }] });
+    layer.actors = [
+      createActor("grid", "grid", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DGridPanelComponent", properties: { width: 4, height: 1, columnFill: [1, 1] } }] }),
+      cell("left", "grid", 0), cell("right", "grid", 1),
+      createActor("scaler", "scaler", { classId: "SceneLayerActor", transform: { position: [0, 3, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        components: [{ id: "box", classId: "2DScaleBoxComponent", properties: { width: 4, height: 2, stretch: "none" } }] }),
+      createActor("label", "label", { classId: "SceneLayerActor", parentId: "scaler", components: [{ id: "text", classId: "2DTextComponent", properties: { text: "Hi", size: 32, wrapWidth: 0, wrapHeight: 0 } }] }),
+    ];
+    const session = play(layer);
+    try {
+      expect(session.rect("left", "surface").width).toBeCloseTo(2);
+      const grid = session.world.findActor(`${session.liveLayer.guid}:grid`)!.components[0]!;
+      const scaler = session.world.findActor(`${session.liveLayer.guid}:scaler`)!.components[0]!;
+      const label = session.world.findActor(`${session.liveLayer.guid}:label`)!;
+      const before = session.published();
+      grid.setVariable("columnFill", [1, 3]);
+      session.runtime.tick();
+      expect(session.published()).toBe(before + 1);
+      expect(session.rect("left", "surface").width).toBeCloseTo(1);
+      expect(session.rect("right", "surface").width).toBeCloseTo(3);
+      grid.setVariable("columnFill", [1, 3]);
+      session.runtime.tick();
+      expect(session.published()).toBe(before + 1);
+      const unscaled = actorWorldTransform(label, session.world.liveActorsByGuid())!.scale.x;
+      scaler.setVariable("stretch", "userSpecified");
+      scaler.setVariable("userSpecifiedScale", 2);
+      session.runtime.tick();
+      expect(session.published()).toBe(before + 2);
+      // The text is laid out at its own size and drawn twice as large.
+      expect(actorWorldTransform(label, session.world.liveActorsByGuid())!.scale.x).toBeCloseTo(unscaled * 2);
+    } finally { session.runtime.stop(); }
+  });
+
   it("carries a Clip container's clip on its contents' layout entries, and lays out again when a script sets Clipping", () => {
     const layer = labelLayer("A label much wider than its panel");
     layer.actors[0] = { ...layer.actors[0]!, layoutContainer: undefined, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 0.5, 1] } };
