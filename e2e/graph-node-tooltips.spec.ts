@@ -29,7 +29,7 @@ test("a node title's tooltip never takes a press, so the node still drags by its
   const grab = await box(title);
   await page.mouse.move(grab.x + grab.width / 2, grab.y + grab.height / 2);
   await expect(tooltip).toHaveText(
-    "Returns the load progress from 0 to 1. It never decreases, and reaches 1 only when the Handle is Loaded.",
+    "Returns how much of a load has finished, from 0 to 1.",
   );
 
   // An opening tooltip slides over its label (on a zoomed-out canvas, over all of it), so a press

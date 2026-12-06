@@ -4,21 +4,21 @@ node: actor.finishDeferredSpawn
 
 # Finish Deferred Spawn Actor
 
-Puts an actor created by **Spawn Actor Deferred (Async)** or **Spawn Actor Deferred (Blocking)** into the game, running its **Event Begin Play**.
+Puts an actor created by **Spawn Actor Deferred** into the game, running its **Event Begin Play**.
 
 ## Inputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Actor | Actor Reference | The result of [**Spawn Actor Deferred (Async)**](spawn-actor-deferred-async.md) or [**Spawn Actor Deferred (Blocking)**](spawn-actor-deferred-blocking.md). |
+| Actor | Actor Reference | The result of [**Spawn Actor Deferred**](spawn-actor-deferred.md). |
 
 ## Outputs
 
-| Pin | Type |
-| --- | --- |
-| Out | Exec |
-| Out | Actor Reference |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | Exec |  |
+| Out | Actor Reference | The same actor, typed as the Class of what is connected to **Actor**, so you reach its variables without a [**Cast To**](cast-to.md). |
 
 ## Notes
 

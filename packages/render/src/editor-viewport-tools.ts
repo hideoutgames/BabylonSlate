@@ -1,3 +1,4 @@
+import type { EditorLayerPreviews } from "./editor-layer-previews";
 import { renderLayoutWorldBounds } from "./render-transform";
 import { deformerBindings, sceneDefaultCameraActor } from "@haptic/core";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
@@ -76,6 +77,8 @@ import { mapCanvasPointer } from "./pick-coords";
 import { meshNamesInCanvasRect } from "./two-d";
 import { overlayMarqueeMeetsVisible, overlayTapActor } from "./overlay-pick";
 import { EditorDebugOverlay } from "./editor-debug-overlay";
+import { fitOrthographicDepthBeforeRender } from "./ortho-depth-fit";
+import { configureOverlayRenderingGroups, RENDERING_GROUP } from "./sorting";
 
 import type { CreateEngineOptions, EditorTools } from "./create-engine-types";
 
@@ -85,6 +88,8 @@ export interface EditorViewportToolsContext {
   scene: Scene;
   options: CreateEngineOptions;
   editorSync: EditorSceneSync;
+  /** Layer Components' previews (`EditorTools.setLayerPreviews`). */
+  layerPreviews: EditorLayerPreviews | null;
   scheduler: RenderScheduler;
   outlineHost: SceneOutlineHost;
   worldRenderer: SceneRenderCoordinator;
@@ -112,6 +117,7 @@ export function createEditorViewportTools({
   scene,
   options,
   editorSync,
+  layerPreviews,
   scheduler,
   outlineHost,
   worldRenderer,
@@ -137,12 +143,19 @@ export function createEditorViewportTools({
   scene.activeCamera?.dispose();
   const cameraController = createEditorCamera(scene, { mode, scheduler });
   onRollback(() => cameraController.dispose());
+  // A 2D overlay's Z-Order only orders its draws: the planes hold every actor, whatever its Z-Order (as Play's layers).
+  if (options.overlayTransformBox) onRollback(fitOrthographicDepthBeforeRender(scene, () => cameraController.camera));
   let previewGameCamera = false;
   const grid = createEditorGrid(scene, {
     mode,
     camera: cameraController.camera,
   });
   onRollback(() => grid.dispose());
+  if (options.overlayTransformBox) {
+    // As a Play layer: 2D visuals and the grid in `background`, 3D visuals over them in `world` after a depth clear.
+    grid.mesh.renderingGroupId = RENDERING_GROUP.background;
+    configureOverlayRenderingGroups(scene);
+  }
   const selection = outlineHost.selection;
   onRollback(() => selection.dispose());
   let multiSelectDrag: GizmoMultiSelectDrag | null = null;
@@ -595,6 +608,10 @@ export function createEditorViewportTools({
     },
     setDrawMeshCollision: (enabled: boolean) => {
       editorSync.setDrawMeshCollision(enabled);
+      scheduler.invalidate("asset");
+    },
+    setLayerPreviews: (entries) => {
+      layerPreviews?.set(entries);
       scheduler.invalidate("asset");
     },
     setOcclusionCulling: (enabled: boolean) => {

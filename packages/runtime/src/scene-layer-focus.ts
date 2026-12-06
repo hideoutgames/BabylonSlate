@@ -153,7 +153,8 @@ export class SceneLayerFocusNavigation {
   private candidates(): Candidate[] {
     if (!this.settings.enabled) return [];
     // Focus targets live only on Scene Layer actors; a world without a live layer has none to walk.
-    const liveLayers = this.world.getSceneLayers().filter((layer) => !layer.destroyed);
+    // A Layer Component's hosted layer takes no focus navigation: it shows content in the world or beside it.
+    const liveLayers = this.world.getSceneLayers().filter((layer) => !layer.destroyed && !layer.ownerComponent);
     if (liveLayers.length === 0) return [];
     const targets = this.focusTargets();
     const result: Candidate[] = [];
@@ -407,7 +408,7 @@ export class SceneLayerFocusNavigation {
     // The last live layer in the walk's order (zOrder, then guid).
     let top: { guid: string; zOrder: number } | null = null;
     for (const layer of this.world.getSceneLayers()) {
-      if (layer.destroyed) continue;
+      if (layer.destroyed || layer.ownerComponent) continue;
       if (!Number.isFinite(layer.zOrder)) return false;
       if (!top || layer.zOrder > top.zOrder || (layer.zOrder === top.zOrder && layer.guid.localeCompare(top.guid) > 0)) top = layer;
     }

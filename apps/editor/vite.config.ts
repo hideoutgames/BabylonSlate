@@ -6,6 +6,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import {
+  docsIndexVitePlugin,
   engineDefaultSkyboxVitePlugin,
   havokHostedWasmVitePlugin,
   leaveOutUnusedBabylonModules,
@@ -17,6 +18,7 @@ import { kenneyMannequinVitePlugin } from "./vite-kenney-mannequin.ts";
 import { engineBillboardsVitePlugin } from "./vite-engine-billboards.ts";
 import { featureTestEngineContentVitePlugin } from "./vite-engine-content.ts";
 import { playerHostVitePlugin } from "./vite-player-host.ts";
+import { docsSiteVitePlugin } from "./vite-docs-site.ts";
 import { hostLoadedModulePreload } from "./vite-module-preload.ts";
 import { validateChangelog, validatePatchNotes } from "../../scripts/distribution/changelog.mjs";
 
@@ -111,10 +113,17 @@ export default defineConfig({
     engineDefaultSkyboxVitePlugin(repoRoot, path.join(rootDir, "public")),
     engineBillboardsVitePlugin(repoRoot, path.join(rootDir, "public")),
     featureTestEngineContentVitePlugin(repoRoot, path.join(rootDir, "public")),
+    docsIndexVitePlugin(path.join(repoRoot, "docs")),
     playerHostVitePlugin(
       path.join(rootDir, "../player/dist"),
       path.join(rootDir, "dist"),
     ),
+    // The documentation site, served at <base>docs/ for the Documentation tab.
+    docsSiteVitePlugin({
+      siteDist: path.join(rootDir, "../docs/.vitepress/dist"),
+      buildScript: path.join(rootDir, "../docs/scripts/build-site.mjs"),
+      editorDist: path.join(rootDir, "dist"),
+    }),
   ],
   build: {
     modulePreload: { resolveDependencies: modulePreload.resolveDependencies },

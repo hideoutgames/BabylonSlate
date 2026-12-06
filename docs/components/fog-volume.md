@@ -1,3 +1,7 @@
+---
+component: FogVolumeComponent
+---
+
 # Fog Volume
 
 A local box or sphere of fog with soft edges.

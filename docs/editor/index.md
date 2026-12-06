@@ -59,3 +59,4 @@ Widening the window, for example leaving Split View on iPad, returns to the full
 - [Global Search](search.md)
 - [Undo and Saving](undo-and-saving.md)
 - [Settings](settings.md)
+- [Documentation in the Editor](documentation.md)

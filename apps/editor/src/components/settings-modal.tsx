@@ -216,6 +216,7 @@ export function SettingsModal({
     scope === "engine" ? "undo" : "general",
   );
   const sections = useSettingsSectionsHost(scope, activeCategoryId);
+  const settingsPage = useMemo(() => ({ scope, page: activeCategoryId }), [scope, activeCategoryId]);
   const store = useMemo(() => createAppSettingsStore(), []);
   const [engineSettings, setEngineSettings] = useState<EngineSettings>(
     defaultEngineSettings(),
@@ -412,9 +413,10 @@ export function SettingsModal({
         <SettingsCategoryHeader
           title={source.find((category) => category.id === activeCategoryId)?.label ?? ""}
           host={sections}
+          page={settingsPage}
         />
       ) : null}
-      <SettingsSectionsProvider value={sections.value}>
+      <SettingsSectionsProvider value={sections.value} page={settingsPage}>
       {scope === "engine" ? (
         <EngineSettingsForm
           settings={engineSettings}

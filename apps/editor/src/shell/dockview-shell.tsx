@@ -36,7 +36,13 @@ import {
 } from "./function-graph-panels";
 import { profileComponents } from "../lib/render-profile";
 import { HapticDockTab } from "./dock-tab";
+import { DockAssetTypeContext, dockAssetType, dockDocumentationOwner } from "./dock-documentation";
+import { DocumentationOwnerContext } from "@haptic/editor-kit";
 import { withoutUnknownPanels } from "./restored-dock-layout";
+import {
+  dockLayoutFitsGrid,
+  useDockHostLaidOut,
+} from "./dock-host-size";
 
 type DockviewLayout = ReturnType<DockviewApi["toJSON"]>;
 
@@ -140,6 +146,9 @@ export function DockviewShell({
   const hiddenWindowsRef = useRef({ actorPrefab });
   hiddenWindowsRef.current = { actorPrefab };
   const platformOptions = usePlatformLayoutOptions();
+  // Dockview mounts, builds and reports its API only once the host has a real
+  // size, never behind another tab (`dock-host-size.ts`).
+  const hostLaidOut = useDockHostLaidOut(hostRef);
 
   const handleReady = useCallback(
     (event: DockviewReadyEvent) => {
@@ -152,9 +161,13 @@ export function DockviewShell({
         ...windows,
         ...listDockWindows(documentKind, { sceneMode, sourceControlIntegrated }),
       ].map((window) => window.id));
-      const savedLayout = initialLayoutRef.current
+      // A layout whose windows overflow its grid holds only their minimum
+      // sizes: a dock laid out at a real size builds the default instead.
+      const initial = initialLayoutRef.current;
+      const sized = (hostRef.current?.clientWidth ?? 0) > 0;
+      const savedLayout = initial && (dockLayoutFitsGrid(initial) || !sized)
         ? withoutUnknownPanels(
-            initialLayoutRef.current as unknown as DockviewLayout,
+            initial as unknown as DockviewLayout,
             (id) => catalogIds.has(id) || isGraphContentPanelId(id),
           )
         : null;
@@ -168,12 +181,11 @@ export function DockviewShell({
       if (hostLayout) {
         event.api.fromJSON(hostLayout);
       } else {
-        createDefaultLayoutForKind(
-          event.api,
-          documentKind,
-          { actorPrefab, sceneMode, sourceControlIntegrated },
-          hostRef.current?.clientWidth ?? 0,
-        );
+        createDefaultLayoutForKind(event.api, documentKind, {
+          actorPrefab,
+          sceneMode,
+          sourceControlIntegrated,
+        });
       }
       closeHiddenWindows(event.api, { actorPrefab });
       // A phone returns to the saved floating and popout groups, not the
@@ -294,19 +306,23 @@ export function DockviewShell({
           !platformOptions.singleWindow && "dockview-frame",
         )}
       >
-        <DockviewReact
-          className={cn(
-            "dockview-theme-haptic h-full w-full",
-            platformOptions.singleWindow && "phone-dockview",
-          )}
-          theme={platformOptions.singleWindow ? themeAbyss : SPACED_THEME}
-          dndStrategy={platformOptions.dndStrategy}
-          disableDnd={platformOptions.singleWindow}
-          disableFloatingGroups={platformOptions.disableFloatingGroups}
-          onReady={handleReady}
-          components={profiledDockPanelComponents()}
-          defaultTabComponent={HapticDockTab}
-        />
+        <DockAssetTypeContext.Provider value={dockAssetType(documentKind)}>
+          <DocumentationOwnerContext.Provider value={dockDocumentationOwner(documentKind)}>
+            {hostLaidOut && <DockviewReact
+              className={cn(
+                "dockview-theme-haptic h-full w-full",
+                platformOptions.singleWindow && "phone-dockview",
+              )}
+              theme={platformOptions.singleWindow ? themeAbyss : SPACED_THEME}
+              dndStrategy={platformOptions.dndStrategy}
+              disableDnd={platformOptions.singleWindow}
+              disableFloatingGroups={platformOptions.disableFloatingGroups}
+              onReady={handleReady}
+              components={profiledDockPanelComponents()}
+              defaultTabComponent={HapticDockTab}
+            />}
+          </DocumentationOwnerContext.Provider>
+        </DockAssetTypeContext.Provider>
       </div>
       {platformOptions.singleWindow && (
         <PhoneWindowSwitcher

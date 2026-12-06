@@ -1,5 +1,6 @@
 import { access, cp, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { slimDocsSite } from "../../../scripts/docs-site-slim.mjs";
 
 const markerNames = new Set([".nojekyll", ".keep", ".gitkeep"]);
 
@@ -22,4 +23,6 @@ export async function stageRenderer(source, destination) {
   await inspect(source);
   for (const required of ["index.html", "player/index.html", "build-manifest.json", "engine-plugins", "assets"]) await access(join(source, required));
   await cp(source, destination, { recursive: true, errorOnExist: true, force: false, filter: candidate => !skippedMarkers.has(candidate) });
+  // The app's Documentation tab loads only the documentation's home page and page chunks (scripts/docs-site-slim.mjs).
+  await slimDocsSite(join(destination, "docs"));
 }

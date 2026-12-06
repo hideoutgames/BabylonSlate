@@ -245,6 +245,11 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       rt.sceneRealizer.change(scene);
     },
     ...createSceneLayerHostBindings({ layers: rt.layers }),
+    getLayerActor: (component) => rt.layerComponents.layerActor(component),
+    getLayerComponentSceneLayer: (component) => rt.layerComponents.sceneLayer(component),
+    requestLayerRedraw: (component) => { rt.layerComponents.requestRedraw(component); },
+    projectCursorToLayerComponent: (component) => rt.camera.projectCursorToLayerComponent(component, rt.layerComponents.sceneLayer(component)),
+    projectTouchToLayerComponent: (component, finger) => rt.camera.projectTouchToLayerComponent(component, rt.layerComponents.sceneLayer(component), finger),
     ...createCameraHostBindings({
       world: () => rt.world,
       layers: rt.layers,

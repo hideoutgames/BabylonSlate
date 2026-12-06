@@ -14,3 +14,9 @@ interface ImportMetaEnv {
   /** `true` builds against `react-dom/profiling` for the editor-edit profiling harness. */
   readonly VITE_REACT_PROFILING?: string;
 }
+
+/** The documentation index, read from `docs/` at build time (`docsIndexVitePlugin`). Import it lazily. */
+declare module "virtual:haptic-docs-index" {
+  const index: import("@haptic/build-config/docs-index-format").DocsIndex;
+  export default index;
+}

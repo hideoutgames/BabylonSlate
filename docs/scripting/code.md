@@ -205,7 +205,7 @@ override async beginPlay() {
 }
 ```
 
-- **Names**: `Engine.<Category>.<function>`. The category is the node's category in **Add Node** without spaces (**Scene Layer** is `SceneLayer`), and the function is the node's title in camelCase: **Set Actor Location** is `setActorLocation`, **Sin (Degrees)** is `sinDegrees`, **Spawn Actor (Blocking)** is `spawnActorBlocking`.
+- **Names**: `Engine.<Category>.<function>`. The category is the node's category in **Add Node** without spaces (**Scene Layer** is `SceneLayer`), and the function is the node's title in camelCase: **Set Actor Location** is `setActorLocation`, **Sin (Degrees)** is `sinDegrees`, **Spawn Actor Deferred** is `spawnActorDeferred`.
 - **Parameters** are the node's inputs, in the order the node shows them. Leave one out and it has the value its pin has with nothing connected: its default, or **Self** for a **Target** that shows **Self**, so `Engine.Transform.getActorLocation()` reads this actor's location.
 - **Results**: a node with no outputs returns nothing, one with one output returns that value, and one with several returns an object with a field per output, named in camelCase: `{ hit, location, normal, distance, actor }`. A node that ends in **Completed** or **Failed** returns its outputs either way; its `error` is empty on success.
 - **Waiting**: a node that takes time, such as **Delay**, a tween or **Load Asset (Async)**, is an `async` function. Call it with `await` inside an `async` method; calling one without `await` in a method that is not `async` is reported as a problem. If the object is destroyed while it waits, the method stops there, as a graph does.
@@ -227,7 +227,7 @@ override async beginPlay() {
   await Engine.Material.setMaterialTextureParameter(this.material, "Albedo", rock);
 
   const enemy = Engine.Assets.loadAsset<Class>("assets/Enemy.class.hasset#91c4…");
-  await Engine.Actor.spawnActorBlocking(enemy);
+  await Engine.Actor.spawnActor(enemy);
 }
 ```
 

@@ -1,3 +1,7 @@
+---
+component: WaterRiverComponent
+---
+
 # Water River
 
 Water that follows a path of points, with a current along the path.

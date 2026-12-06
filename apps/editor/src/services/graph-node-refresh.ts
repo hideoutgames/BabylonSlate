@@ -64,6 +64,7 @@ import {
   type DataGraphAssetEntry,
 } from "../lib/data-graph";
 import { rerouteNodeIdLookup, wiredSource } from "../lib/reroute-wires";
+import type { SpawnVariableLookup } from "./spawn-variables";
 import { globalEventNodePins, type GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 
 export function catalogTypeId(node: {
@@ -243,6 +244,9 @@ function pinClassId(type: unknown): string | undefined {
 /**
  * The Class wired into `pinId`: the Class its source pin is typed as, else
  * `fallbackClassId` (the selector's declared class). Undefined while unwired.
+ * A source that is itself selector-typed resolves its own wire first, so a
+ * chain (Spawn Actor Deferred with a wired Class into Finish Deferred Spawn
+ * Actor) keeps the Class; `seen` stops a cycle.
  */
 function connectedSelectorClassId(
   graph: SerializedGraph,
@@ -250,6 +254,7 @@ function connectedSelectorClassId(
   pinId: string,
   fallbackClassId: string,
   nodeRegistry: NodeRegistry,
+  seen: ReadonlySet<string> = new Set([nodeId]),
 ): string | undefined {
   const edge = wiredSource(graph, nodeId, pinId);
   if (!edge) return undefined;
@@ -262,7 +267,10 @@ function connectedSelectorClassId(
   delete properties.__pins;
   delete properties.__nodeType;
   delete properties.title;
-  const pins = def ? def.pins(properties) : [];
+  const chained = SELECTOR_TYPED_OUTPUT_NODES.has(typeId) && !seen.has(source.id)
+    ? selectorPinProperties(typeId, properties, graph, source.id, nodeRegistry, new Set([...seen, source.id]))
+    : properties;
+  const pins = def ? def.pins(chained) : [];
   const sourcePin = pins.find(
     (pin) => pin.id === edge.pinId || pin.name === edge.pinId,
   );
@@ -394,7 +402,9 @@ export function retypeNumericOperatorNodes<N extends RetypeNode>(
  * (`SELECTOR_TYPED_OUTPUT_NODES`: Create Object, Spawn Actor, Get Component,
  * Create Scene Layer and the rest), the way Cast types its Result: while the
  * selector is wired, the wired Class stands in for the picked one. A wired
- * Scene Layer asset types a plain Scene Layer. Get Timeline Object Reference
+ * Scene Layer asset types a plain Scene Layer. An Object selector (Finish
+ * Deferred Spawn Actor) takes the Class of the Object wired in, never a value
+ * of its own. Get Timeline Object Reference
  * From Timeline Asset follows its Timeline Asset input. Every other node's
  * properties come back unchanged.
  */
@@ -404,6 +414,7 @@ export function selectorPinProperties(
   graph: SerializedGraph,
   nodeId: string,
   nodeRegistry: NodeRegistry,
+  seen: ReadonlySet<string> = new Set([nodeId]),
 ): Record<string, unknown> {
   if (typeId === TIMELINE_FROM_ASSET_NODE_ID) return timelineFromAssetPinProperties(properties, graph, nodeId);
   const selector = SELECTOR_TYPED_OUTPUT_NODES.get(typeId);
@@ -412,7 +423,12 @@ export function selectorPinProperties(
   if (selector.selector === "sceneLayerAsset") {
     return wiredSource(graph, nodeId, selector.pinId) ? { ...properties, [key]: "" } : properties;
   }
-  const wiredClassId = connectedSelectorClassId(graph, nodeId, selector.pinId, selector.baseClassId, nodeRegistry);
+  const wiredClassId = connectedSelectorClassId(graph, nodeId, selector.pinId, selector.baseClassId, nodeRegistry, seen);
+  if (selector.selector === "object") {
+    const next = { ...properties };
+    delete next[key];
+    return wiredClassId ? { ...next, [key]: wiredClassId } : next;
+  }
   return wiredClassId ? { ...properties, [key]: wiredClassId } : properties;
 }
 
@@ -700,6 +716,11 @@ export type HydrateGraphOptions = {
   }>;
   /** The project's Global Events: their nodes' pins and titles follow these. */
   globalEvents?: readonly GlobalEventCatalogEntry[];
+  /**
+   * Expose On Spawn variables by Class, for Spawn Actor and Spawn Actor Deferred's inputs. Without it they come
+   * from `classId`'s own members and `otherClassGraphs` (a function slice has no members, so its compile passes it).
+   */
+  spawnVariables?: SpawnVariableLookup;
   /**
    * Refresh Node (`refreshScriptGraphNodes`): these nodes rebuild their pins, title and canvas
    * metadata from their catalog definition even when their type keeps saved pins

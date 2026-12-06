@@ -20,6 +20,8 @@ import type { SurfaceShadingMode } from "@haptic/core";
 
 /** Bytes and payloads the editor / Play mesh builders use for authored content. */
 export interface MeshAssetContext {
+  /** Editor views: a Layer Component's preview of its source (`EditorLayerPreviews.texture`). */
+  layerPreviewTexture?: (properties: Record<string, unknown>) => import("@babylonjs/core/Materials/Textures/baseTexture").BaseTexture | null;
   renderTargets?: ReadonlyMap<string, import("@haptic/core").RenderTargetPayload>;
   renderTargetTextures?: ReadonlyMap<string, import("@haptic/core").RenderTargetTexturePayload>;
   waters?: ReadonlyMap<string, import("@haptic/core").WaterDefinition>;

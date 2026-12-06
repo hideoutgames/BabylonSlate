@@ -23,8 +23,8 @@ interface ActorHostDeps {
   classAssetGuids: ReadonlyMap<string, string>;
   /** The host prepares class assets on demand, so spawns must wait for them. */
   demandAssetCatalog: boolean;
-  assetPreloads: Pick<RuntimeAssetPreloads, "acquire" | "release" | "transferOwner" | "getState">;
-  /** A blocking spawn holds the simulation while its Class prepares. */
+  assetPreloads: Pick<RuntimeAssetPreloads, "acquire" | "release" | "releaseOwner" | "transferOwner" | "getState">;
+  /** A spawn holds the simulation while its Class prepares. */
   blocks: Pick<SimulationBlocks, "hold">;
   spawn(options: SpawnOptions): Actor | null;
   /** `spawn` in two steps for Spawn Actor Deferred: the actor outside the World, then its realization. */
@@ -36,7 +36,13 @@ interface ActorHostDeps {
   emit(command: CommandMessage): void;
 }
 
-type SpawnOptions = { classId: string; transform?: Transform; streamOwner?: EngineObject | null };
+type SpawnOptions = { classId: string; transform?: Transform; streamOwner?: EngineObject | null; variables?: Record<string, unknown> };
+type Prepared = { actor: Actor | null; preloadId: string | null };
+
+/** `next` of a value now, or of a Promise once it settles: a prepared spawn stays synchronous. */
+function then<T, R>(value: T | Promise<T>, next: (value: T) => R): R | Promise<R> {
+  return value instanceof Promise ? value.then(next) : next(value);
+}
 
 /** Script actor calls: spawning, destruction, added components and bone attachment. */
 export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostServices,
@@ -47,36 +53,47 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
   const release = (preloadId: string | null) => {
     if (preloadId) deps.assetPreloads.release(preloadId);
   };
-  // The latent half of the Spawn Actor nodes: prepare the Class for `owner`, wait for the owner's simulation, then
-  // `create`. A blocking spawn prepares at High priority and holds the simulation meanwhile, like Load Class
-  // Blocking, so no game time passes before the actor exists. The preload is the caller's to hand on or release.
-  const createPrepared = async (
+  // The Spawn Actor nodes: a Class that is already prepared spawns at once, in the caller's stack, and the actor takes
+  // its own hold on the Class. Otherwise the Class prepares at High priority while the simulation is held, like Load
+  // Class (Blocking), so no game time passes before the actor exists. The preload is the caller's to hand on or release.
+  const createPrepared = (
     classId: string,
     transform: unknown,
     owner: EngineObject | null | undefined,
     create: (options: SpawnOptions) => Actor | null,
     options: SpawnActorOptions | undefined,
-  ): Promise<{ actor: Actor | null; preloadId: string | null } | null> => {
+  ): Prepared | null | Promise<Prepared | null> => {
     const id = String(classId ?? "").trim();
     if (!id || deps.stopped() || owner?.destroyed) return null;
     const guid = deps.classAssetGuids.get(id);
     if (deps.demandAssetCatalog && !guid && !isLockedEngineClassId(id)) throw new Error(`Class ${id} is missing from the asset catalog`);
-    const blocking = options?.blocking === true;
-    const acquiring = deps.demandAssetCatalog && guid
-      ? deps.assetPreloads.acquire([guid], owner?.guid ?? deps.world().currentScene?.guid ?? "session", blocking ? { priority: "High" } : {})
-      : null;
-    const preload = acquiring ? await (blocking ? deps.blocks.hold(acquiring) : acquiring) : null;
-    try {
-      // Ends quietly, like any continuation, when the session stopped or the owner was destroyed meanwhile,
-      // including by another continuation that resumed in the same flush.
-      for (let pending = deps.continueSimulation(owner ?? null); pending; pending = deps.continueSimulation(owner ?? null)) await pending;
-      if (preload && !preload.success) throw new Error(`Cannot spawn ${id} requested by ${owner?.guid ?? "session"}: ${preload.errorMessage}`);
-      const actor = create({ classId: id, transform: coerceTransform(transform), streamOwner: owner });
-      return { actor, preloadId: preload?.preloadId ?? null };
-    } catch (error) {
-      release(preload?.preloadId ?? null);
-      throw error;
+    const spawn: SpawnOptions = {
+      classId: id,
+      transform: coerceTransform(transform),
+      streamOwner: owner,
+      ...(options?.values ? { variables: { ...options.values } } : {}),
+    };
+    const loads = deps.demandAssetCatalog && guid ? guid : null;
+    if ((!loads || deps.assetPreloads.getState(loads) === "ready") && !deps.continueSimulation(owner ?? null)) {
+      const actor = create(spawn);
+      if (actor && loads) void deps.assetPreloads.acquire([loads], actor.guid, { priority: "High" });
+      return { actor, preloadId: null };
     }
+    return (async () => {
+      const preload = loads
+        ? await deps.blocks.hold(deps.assetPreloads.acquire([loads], owner?.guid ?? deps.world().currentScene?.guid ?? "session", { priority: "High" }))
+        : null;
+      try {
+        // Ends quietly, like any continuation, when the session stopped or the owner was destroyed meanwhile,
+        // including by another continuation that resumed in the same flush.
+        for (let pending = deps.continueSimulation(owner ?? null); pending; pending = deps.continueSimulation(owner ?? null)) await pending;
+        if (preload && !preload.success) throw new Error(`Cannot spawn ${id} requested by ${owner?.guid ?? "session"}: ${preload.errorMessage}`);
+        return { actor: create(spawn), preloadId: preload?.preloadId ?? null };
+      } catch (error) {
+        release(preload?.preloadId ?? null);
+        throw error;
+      }
+    })();
   };
   // A live actor owns its Class preload, so the preload outlives the spawner; otherwise it is released.
   const handOver = (preloadId: string | null, actor: Actor | null): void => {
@@ -88,8 +105,10 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
     destroyActor: (actor) => {
       if (!actor) return;
       if (deferred.has(actor)) {
-        // An unfinished Spawn Actor Deferred result never entered play: its preparation is cancelled.
+        // An unfinished Spawn Actor Deferred result never entered play: its preparation, or its own hold on a
+        // Class that was already prepared, is cancelled.
         release(deferred.get(actor) ?? null);
+        deps.assetPreloads.releaseOwner(actor.guid);
         deferred.delete(actor);
         deps.world().destroyActorInstance(actor);
       } else {
@@ -127,7 +146,7 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
       if (!id) return null;
       const guid = deps.classAssetGuids.get(id);
       if (deps.demandAssetCatalog && guid && deps.assetPreloads.getState(guid) !== "ready") {
-        throw new Error(`Class ${id} (${guid}) is not prepared; use Spawn Actor (Async) or Spawn Actor (Blocking), or load the Class first with Load Class (Async) or Load Class (Blocking)`);
+        throw new Error(`Class ${id} (${guid}) is not prepared; use Spawn Actor, or load the Class first with Load Class (Async) or Load Class (Blocking)`);
       }
       return deps.spawn({
         classId: id,
@@ -135,23 +154,21 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
         streamOwner: owner,
       });
     },
-    spawnActorAsync: async (classId, transform, owner, options) => {
-      const prepared = await createPrepared(classId, transform, owner, deps.spawn, options);
+    spawnActorAsync: (classId, transform, owner, options) => then(createPrepared(classId, transform, owner, deps.spawn, options), (prepared) => {
       if (!prepared) return null;
       handOver(prepared.preloadId, prepared.actor);
       return prepared.actor;
-    },
-    beginDeferredSpawnAsync: async (classId, transform, owner, options) => {
-      const prepared = await createPrepared(classId, transform, owner, deps.prepareSpawn, options);
+    }),
+    beginDeferredSpawnAsync: (classId, transform, owner, options) => then(createPrepared(classId, transform, owner, deps.prepareSpawn, options), (prepared) => {
       if (!prepared) return null;
       handOver(prepared.preloadId, prepared.actor);
       if (prepared.actor) deferred.set(prepared.actor, prepared.preloadId);
       return prepared.actor;
-    },
+    }),
     finishDeferredSpawn: (actor) => {
       if (!deferred.has(actor)) {
         if (actor.destroyed) return null;
-        throw new Error(`${actor.classId} (${actor.guid}) is not waiting to finish spawning; pass the result of Spawn Actor Deferred (Async) or Spawn Actor Deferred (Blocking) to Finish Deferred Spawn Actor once`);
+        throw new Error(`${actor.classId} (${actor.guid}) is not waiting to finish spawning; pass the result of Spawn Actor Deferred to Finish Deferred Spawn Actor once`);
       }
       const preloadId = deferred.get(actor) ?? null;
       deferred.delete(actor);

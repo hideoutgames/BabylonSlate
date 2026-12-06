@@ -417,7 +417,7 @@ const PinRow = memo(function PinRow({
               disabled={disabled || !onPinDefaultChange} onChange={(value) => onPinDefaultChange?.(nodeId, incoming.id, value)}
               renderer={renderPinDefaultEditor}
             /> : null}
-            <PinHint pin={incoming}>
+            <PinHint pin={incoming} data={data}>
               <span
                 data-pin-label={incoming.name}
                 className="shrink-0 whitespace-nowrap text-base leading-snug text-foreground"
@@ -439,7 +439,7 @@ const PinRow = memo(function PinRow({
       >
         {outgoing ? (
           <>
-            <PinHint pin={outgoing}>
+            <PinHint pin={outgoing} data={data}>
               <span
                 data-pin-label={outgoing.name}
                 className="shrink-0 whitespace-nowrap text-right text-base leading-snug text-foreground"
@@ -607,9 +607,11 @@ function headerPinsOf(data: Record<string, unknown> | undefined): SerializedPin[
  */
 const GRAPH_HINT_DELAY_MS = 1000;
 
-/** A pin name with a `description` explains it as a tooltip (`LabelHint`). */
-function PinHint({ pin, children }: { pin: SerializedPin; children: ReactElement }) {
-  return pin.description ? <LabelHint hint={pin.description} delay={GRAPH_HINT_DELAY_MS}>{children}</LabelHint> : children;
+/** A pin name its node page describes explains it as a tooltip (`LabelHint`). */
+function PinHint({ pin, data, children }: { pin: SerializedPin; data: Record<string, unknown>; children: ReactElement }) {
+  const { describePinDocs } = useGraphEditorContext();
+  const hint = describePinDocs?.(String(data.__nodeType ?? ""), data, pin);
+  return hint ? <LabelHint hint={hint} delay={GRAPH_HINT_DELAY_MS}>{children}</LabelHint> : children;
 }
 
 export function BlueprintNodeShell({

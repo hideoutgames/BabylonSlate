@@ -4,6 +4,7 @@ import {
   normalizeClassMemberCategory,
   parseMapDefaultEntries,
   type GraphClassMember,
+  type GraphClassMemberKind,
   type GraphClassMemberPin,
   type SerializedGraph,
 } from "@haptic/core";
@@ -13,6 +14,7 @@ import {
   AssetPickerControl,
   CLASS_PIN_PICKER_TYPES,
   ClassPicker,
+  DocumentationOwnerContext,
   EntryListEditor,
   PinListEditor,
   PropertyGrid,
@@ -24,6 +26,7 @@ import {
   ASSET_REF_PICKER_TYPES,
   type ClassPickerEntry,
   type DelegateSignatureEntry,
+  type DocumentationGuide,
   type PinListRow,
   type VariableTypeFieldsValue,
 } from "@haptic/editor-kit";
@@ -36,6 +39,7 @@ import {
 import { unitPatchForType, valueUnitRow } from "../lib/value-unit-row";
 import { defaultValueForMember, keepsTypeClassId } from "@haptic/scripting";
 import { patchClassMember } from "../lib/class-members";
+import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import type { typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 import {
   asArrayDefaults,
@@ -51,7 +55,26 @@ import {
 } from "./inspector-member-rows";
 import { FunctionPinListEditors } from "./inspector-function-pins";
 
-export function ClassMemberDetails({
+/** The guide each member kind's settings rows open (Open Documentation); events have no details here. */
+const MEMBER_GUIDES: Readonly<Record<GraphClassMemberKind, DocumentationGuide | null>> = {
+  variable: "variable",
+  function: "function",
+  dispatcher: "eventDispatcher",
+  interface: "scriptInterface",
+  event: null,
+};
+
+/** A selected Class member's settings in the Inspector. */
+export function ClassMemberDetails(props: Parameters<typeof ClassMemberRows>[0]) {
+  const guide = MEMBER_GUIDES[props.member.kind];
+  return (
+    <DocumentationOwnerContext.Provider value={guide ? GUIDE_OWNERS[guide] : null}>
+      <ClassMemberRows {...props} />
+    </DocumentationOwnerContext.Provider>
+  );
+}
+
+function ClassMemberRows({
   graph,
   member,
   interfaceAssets,
@@ -61,6 +84,7 @@ export function ClassMemberDetails({
   schemas,
   enumMembers,
   classId,
+  spawnable = false,
   delegateSignatures = [],
   onChange,
 }: {
@@ -79,6 +103,8 @@ export function ClassMemberDetails({
   enumMembers: Record<string, string[]>;
   /** This document's class id, so renames and signature edits reach only its own Calls. */
   classId?: string;
+  /** Whether Spawn Actor can spawn this Class (an Actor), so its variables offer Expose On Spawn. */
+  spawnable?: boolean;
   /** Event Dispatchers a Delegate type can take its signature from. */
   delegateSignatures?: readonly DelegateSignatureEntry[];
   onChange: (next: SerializedGraph) => void;
@@ -217,6 +243,20 @@ export function ClassMemberDetails({
               onChange: (name) => commit({ name }),
             },
             categoryRow,
+            // A function's local variable is never set from outside, nor a variable of a Class no spawn node spawns.
+            ...(member.functionId || !spawnable
+              ? []
+              : [
+                  {
+                    id: "exposeOnSpawn",
+                    kind: "boolean" as const,
+                    label: "Expose On Spawn",
+                    description: "Spawn Actor and Spawn Actor Deferred show an input for it when this Class is picked.",
+                    value: member.exposeOnSpawn === true,
+                    onChange: (exposeOnSpawn: boolean) =>
+                      commit({ exposeOnSpawn: exposeOnSpawn ? true : undefined }),
+                  },
+                ]),
           ]}
         />
         <VariableTypeFields

@@ -59,7 +59,6 @@ export const globalEventNodes: NodeDefinition[] = [
     id: GLOBAL_EVENT_EVENT_TYPE,
     title: "Global Event",
     category: GLOBAL_EVENT_CATEGORY,
-    description: "Runs when any graph calls this Global Event.",
     pure: true,
     pins: (properties) => [
       pin("execOut", "then", "out", EXEC),
@@ -80,7 +79,6 @@ export const globalEventNodes: NodeDefinition[] = [
     id: GLOBAL_EVENT_CALL_TYPE,
     title: "Call Global Event",
     category: GLOBAL_EVENT_CATEGORY,
-    description: "Runs the Global Event on every object that receives it, in the order they began, then continues.",
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),

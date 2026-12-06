@@ -7,7 +7,7 @@ import {
 import { identitySerializedTransform, isSceneLayerAnchorActor, type SerializedActor, type SerializedComponent, type SerializedTransform } from "./scene";
 import { parseJoystick2DProperties } from "./joystick2d";
 import { parsePainter2DProperties } from "./painter2d";
-import { parseText2DProperties } from "./text2d";
+import { parseText2DProperties, text2DWrapPixels, text2DWrapUnits } from "./text2d";
 import { layoutText2DComponent, resolveText2DFontFace, text2DRevealedExtent, type Text2DFontCatalog, type Text2DFontSource, type Text2DLayout } from "./text2d-layout";
 import { isUIControl2DClass, parseUIControl2DProperties, UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d";
 import { OVERLAY_CONTAINER_CLASSES, isVirtualizedOverlayClass, isOverlayScrollClass, parseOverlayContainerProperties, serializedVirtualizedItem, virtualizedOverlayWindow, type OverlaySafeAreaInsets, type VirtualizedItem, type VirtualizedOverlayWindow } from "./overlay-containers";
@@ -52,6 +52,16 @@ export type OverlayLayoutResult = {
   actors: SerializedActor[]; entries: Map<string, OverlayLayoutEntry>;
   /** Each laid-out element's drawn width and height in layer units, before rotation, by `overlayLayoutKey`. */
   sizes: Map<string, readonly [number, number]>;
+  /**
+   * What each element's own X and Y scale size: its rectangle at its own scale 1 in layer units, before the scale it
+   * inherits and before rotation, by `overlayLayoutKey`. 0 on an axis its own scale does not size: a free box's Content
+   * axis, a Size To Content element, a slotted element layout resizes through its properties (text, controls, boxes).
+   * A free actor counts only its own components, never its child actors. Its drawn size there is this times its own
+   * scale times `inheritedScales`.
+   */
+  naturalSizes: Map<string, readonly [number, number]>;
+  /** The absolute X and Y world scale each element's own scale multiplies: its spatial parent's; 1, 1 at the root and when slotted. */
+  inheritedScales: Map<string, readonly [number, number]>;
 };
 /** How texts measure their glyphs: the fonts' faces and the host's raw glyph measurements. Without a source, glyphs take the bundled face's cells, as a host without a 2D canvas draws them. */
 export type OverlayLayoutText = { fonts?: Text2DFontCatalog; source?: Text2DFontSource | null };
@@ -64,6 +74,12 @@ export type OverlayLayoutOptions = {
   virtualItems?: Readonly<Record<string, VirtualizedItem>>;
   pixelsPerUnit?: number;
   textureSize?: (guid: string) => { width: number; height: number } | undefined;
+  /**
+   * A Sprite asset's drawn width and height at scale 1, layer units (its Texture's pixels over its own Pixels Per Unit),
+   * by Sprite guid (`""` for none): what `naturalSizes` reads for an actor's Sprites. Slot layout does not read it.
+   * Without it, a Sprite adds nothing to its actor's natural size.
+   */
+  spriteSize?: (guid: string) => { width: number; height: number };
   text?: OverlayLayoutText;
   /** Measure authored bounds even without layout components. */
   includeUnmanagedBounds?: boolean;
@@ -154,12 +170,12 @@ function cachedTextLayout(properties: Record<string, unknown>, rich: boolean, pp
 export function overlayTextSize(properties: Record<string, unknown>, classId: string, options: { pixelsPerUnit?: number; text?: OverlayLayoutText }, width?: number): Size {
   const ppu = positive(options.pixelsPerUnit, 100) || 100, rich = classId === "2DRichTextComponent";
   const parsed = parseText2DProperties(properties, { rich });
-  const wrap = width !== undefined ? width * ppu : parsed.wrapWidth;
+  const wrap = width !== undefined ? text2DWrapPixels(width, ppu) : parsed.wrapWidth;
   const layout = cachedTextLayout(properties, rich, ppu, options.text, width !== undefined ? wrap : undefined);
   const started = properties[OVERLAY_LAYOUT_REVEALED_KEY];
   // The runtime sets the key only while a Size To Revealed reveal plays (`Text2DAppearRuntime.revealedUnits`).
   const extent = rich && typeof started === "number" ? text2DRevealedExtent(layout, started) : layout;
-  return [wrap > 0 ? wrap / ppu : extent.width, parsed.wrapHeight > 0 ? parsed.wrapHeight / ppu : extent.height];
+  return [wrap > 0 ? text2DWrapUnits(wrap, ppu) : extent.width, parsed.wrapHeight > 0 ? text2DWrapUnits(parsed.wrapHeight, ppu) : extent.height];
 }
 
 /**
@@ -205,7 +221,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
   }
   const hasLayout = slotted.size > 0 || containerLayout || source.some(a => a.components.some(c => isOverlayLayoutClass(c.classId)));
-  if (!hasLayout && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map() };
+  if (!hasLayout && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map() };
   const anchorActors = new Set(source.filter(isSceneLayerAnchorActor).map(actor => actor.id));
   const actors = source.map(a => ({ ...a, transform: anchorActors.has(a.id) ? identitySerializedTransform() : copyTransform(a.transform), components: a.components.map(c => ({ ...c, properties: { ...c.properties }, transform: c.transform ? copyTransform(c.transform) : identitySerializedTransform() })) }));
   const nodes = new Map<string, Node>(), actorNodes = new Map<string, Node>();
@@ -526,7 +542,25 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   for (const [, owner] of masks) for (const node of nodes.values()) if (node.actor === owner.actor) maskOwners.add(node);
   const entries = new Map<string, OverlayLayoutEntry>();
   const drawnSizes = new Map<string, readonly [number, number]>();
+  const naturalSizes = new Map<string, readonly [number, number]>();
+  const inheritedScales = new Map<string, readonly [number, number]>();
   const arranged = new Set<string>();
+  /** A free actor's own components' extent at its scale 1: what its own scale sizes, its child actors aside. */
+  const ownExtent = (n: Node): Size => {
+    let w = 0, h = 0;
+    for (const part of ownParts(n)) {
+      if (!participates(part)) continue;
+      let size: Size;
+      if (part.classId === "SpriteComponent") {
+        // A Sprite draws its asset's quad, which slot layout does not measure.
+        const sprite = options.spriteSize?.(typeof part.component?.properties.assetGuid === "string" ? part.component.properties.assetGuid : "");
+        if (!sprite) continue;
+        size = [sprite.width, sprite.height];
+      } else size = measure(part);
+      w = Math.max(w, size[0] * Math.abs(part.local.scale[0])); h = Math.max(h, size[1] * Math.abs(part.local.scale[1]));
+    }
+    return [w, h];
+  };
   /** Lay a slotted node out at `world` (centre and rotation from its cell) with `size` (world units). */
   function arrangeSlotted(n: Node, parentWorld: Pose, center: [number, number], size: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping) {
     const sx = parentWorld.sx || 1, sy = parentWorld.sy || 1;
@@ -552,6 +586,10 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       }
     }
     n.managed = "all";
+    // Only a scale-sized visual's own scale sizes it in a slot (its stored scale is its size); it inherits none.
+    const scaleSized = n.component ? isOverlayScaleSizedClass(n.classId) : !n.proxy && scaleSizedActor(n);
+    naturalSizes.set(n.key, scaleSized ? local : [0, 0]);
+    inheritedScales.set(n.key, [1, 1]);
     arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: scale[0], sy: scale[1] }, local, clip, scrollAncestors, realized, mode);
   }
   /**
@@ -668,6 +706,13 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     else if (isOverlayScaleSizedClass(n.classId)) local = surfaceNative(n);
     else if (n.classId === "2DButtonComponent" || !resizable(n) && !TEXT_CLASSES.has(n.classId)) local = [1, 1];
     else local = measure(n);
+    // A Content axis of a box is its content whatever its scale; Size To Content ignores its scale.
+    const box = n.classId === "actor" ? n.proxy : isBox(n) ? n : undefined;
+    const natural: Size = n.managed === "scale" ? [0, 0]
+      : box ? [box.props.widthMode === "fixed" ? local[0] : 0, box.props.heightMode === "fixed" ? local[1] : 0]
+      : n.classId === "actor" && !scaleSizedActor(n) ? ownExtent(n) : local;
+    naturalSizes.set(n.key, natural);
+    inheritedScales.set(n.key, [Math.abs(parentWorld.sx), Math.abs(parentWorld.sy)]);
     arrange(n, world, local, clip, scrollAncestors, realized, mode);
   }
   /** A free box's local size: its Width and Height, or its content (layer units) over its world scale. */
@@ -705,5 +750,5 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     node.local.scale[0] = local.sx; node.local.scale[1] = local.sy;
     node.local.rotation = [0, 0, Math.sin(local.angle / 2), Math.cos(local.angle / 2)];
   }
-  return { actors: hasLayout ? actors : source as SerializedActor[], entries, sizes: drawnSizes };
+  return { actors: hasLayout ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales };
 }

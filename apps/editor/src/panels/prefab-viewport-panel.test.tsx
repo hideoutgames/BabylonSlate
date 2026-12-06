@@ -51,6 +51,7 @@ const {
   const handle = {
     engine: { id: "created" },
     editor: {
+      setLayerPreviews: vi.fn(),
       camera: {
         importSessionState: vi.fn(),
         exportSessionState: vi.fn(() => ({})),

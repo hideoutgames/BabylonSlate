@@ -292,11 +292,14 @@ export class ScriptRuntime {
     }
   }
 
-  /** Whether a script spawn may create an actor of this class. */
-  canSpawnActorClass(classId: string): boolean {
+  /**
+   * Whether a script spawn may create an actor of this class: a Scene Layer Actor class spawns only into a Scene Layer
+   * (`sceneLayer`), any other actor class only into the world.
+   */
+  canSpawnActorClass(classId: string, sceneLayer = false): boolean {
     if (!shouldSpawnScriptedActor(classId)) return false;
     const classes = this.host.world().classRegistry;
-    if (classes.isA(classId, "SceneLayerActor")) return false;
+    if (classes.isA(classId, "SceneLayerActor") !== sceneLayer) return false;
     // Registration copies the parent's kind; a repaired parent (see
     // registerScriptClass) can change it, so read it from the engine base.
     const engineBase = classes.ancestry(classId).find(isLockedEngineClassId);

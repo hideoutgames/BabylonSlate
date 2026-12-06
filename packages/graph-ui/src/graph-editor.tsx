@@ -51,11 +51,17 @@ import { graphToolbarOverflow } from "./graph-toolbar-layout";
 import { leaveGraphCutLinks, setGraphToolMode, toggleGraphCutLinks, useGraphToolMode } from "./graph-tool-mode";
 import {
   AssetOpenProvider,
+  documentationMenuItem,
   doubleTapWindowMs,
   normalizeChord,
+  useDocumentation,
+  useDocumentationGesture,
   useEditorReadOnly,
+  type DocumentationNodeGraph,
+  type DocumentationTarget,
   type NestedMenuItem,
 } from "@haptic/editor-kit";
+import { docsPinLabel } from "./docs-pin-label";
 import {
   addPinOf,
   hasSerializedPins,
@@ -223,6 +229,16 @@ export interface GraphNodeDrag {
   toRect: GraphNodeRect | null;
 }
 
+/** Which node reference a graph's nodes belong to, for their descriptions and Open Documentation. */
+export interface GraphDocumentation {
+  graph: DocumentationNodeGraph;
+  /**
+   * The node id its page is filed under, or null for a node with no page. Defaults to the node's type
+   * (`data.__nodeType`); Behaviour Trees pass the node's class id.
+   */
+  nodeId?: (nodeType: string, data: Record<string, unknown>) => string | null;
+}
+
 export interface GraphEditorProps {
   renderNodeBody?: (nodeId: string, data: Record<string, unknown>) => React.ReactNode;
   initialGraph: GraphDocument;
@@ -282,10 +298,11 @@ export interface GraphEditorProps {
    */
   breakpoints?: GraphBreakpoints;
   /**
-   * What a node does, from the host's catalog, shown as its title's tooltip. Pins show their own
-   * `description`. Undefined for a node shows no tooltip.
+   * Which node reference the graph's nodes belong to. A node's page (`DocumentationContext`) gives its title's
+   * tooltip, its pins' tooltips and Add Node's row descriptions, and its menu and the Open Documentation gesture
+   * open it. Without it the graph shows no descriptions and offers no documentation.
    */
-  describeNode?: (nodeType: string, data: Record<string, unknown>) => string | undefined;
+  documentation?: GraphDocumentation;
   /** Pan/zoom only: no connect, node drag, palette, or Cut/Paste/Delete/Format. */
   readOnly?: boolean;
   /** Override or extend the default pin/log node components. */
@@ -1171,7 +1188,7 @@ function GraphEditorCanvas({
   readOnly: readOnlyProp = false,
   runTrace,
   breakpoints,
-  describeNode,
+  documentation,
   onPinSelect,
   nodeTypes: nodeTypesProp,
   edgeTypes,
@@ -1364,6 +1381,42 @@ function GraphEditorCanvas({
     graphStateRef.current = { nodes, edges };
   });
   const runGraph = useCallback(() => graphStateRef.current, []);
+  // Node and pin descriptions and Open Documentation, all from the node pages.
+  const docsHost = useDocumentation();
+  const docsGraph = documentation?.graph;
+  const docsNodeIdOf = documentation?.nodeId;
+  const docsNodeId = useCallback(
+    (nodeType: string, data: Record<string, unknown>): string | null =>
+      docsNodeIdOf ? docsNodeIdOf(nodeType, data) : nodeType || null,
+    [docsNodeIdOf],
+  );
+  const describeNode = useMemo(() => {
+    if (!docsHost || !docsGraph) return undefined;
+    return (nodeType: string, data: Record<string, unknown>) => {
+      const id = docsNodeId(nodeType, data);
+      return id ? docsHost.nodeSummary(docsGraph, id) : undefined;
+    };
+  }, [docsGraph, docsHost, docsNodeId]);
+  const describePinDocs = useMemo(() => {
+    if (!docsHost || !docsGraph) return undefined;
+    return (nodeType: string, data: Record<string, unknown>, pin: SerializedPin) => {
+      const id = docsNodeId(nodeType, data);
+      return id ? docsHost.pinDescription(docsGraph, id, pin.direction, docsPinLabel(docsGraph, pin)) : undefined;
+    };
+  }, [docsGraph, docsHost, docsNodeId]);
+  const docsTargetOfNode = useCallback((nodeId: string): DocumentationTarget | null => {
+    if (!docsGraph) return null;
+    const node = graphStateRef.current.nodes.find((candidate) => candidate.id === nodeId);
+    if (!node) return null;
+    const data = node.data as Record<string, unknown>;
+    const id = docsNodeId(typeof data.__nodeType === "string" ? data.__nodeType : (node.type ?? ""), data);
+    return id ? { kind: "node", graph: docsGraph, nodeId: id } : null;
+  }, [docsGraph, docsNodeId]);
+  // Alt+Click (the bound gesture) on a node opens its page, without selecting or dragging it.
+  useDocumentationGesture(wrapperRef, (element) => {
+    const nodeId = element.closest(".react-flow__node")?.getAttribute("data-id");
+    return nodeId ? docsTargetOfNode(nodeId) : null;
+  }, Boolean(docsGraph));
   const proximityDragRef = useRef(false);
   const [proximityPaths, setProximityPaths] = useState<Array<{
     connection: OrientedConnection;
@@ -3702,9 +3755,22 @@ function GraphEditorCanvas({
     },
     [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
   );
-  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
+  /**
+   * Open Documentation For Selection (F1 by default): the first selected node's page. Returns null when the key is
+   * not that command, else whether a page opened.
+   */
+  const openSelectionDocumentation = useCallback((event: KeyboardEvent): boolean | null => {
+    const options = docsHost?.selectionKey(event);
+    if (!docsHost || !options) return null;
+    const first = graphStateRef.current.nodes.find((node) => node.selected);
+    const target = first ? docsTargetOfNode(first.id) : null;
+    if (!target || !docsHost.canOpen(target)) return false;
+    docsHost.open(target, options);
+    return true;
+  }, [docsHost, docsTargetOfNode]);
+  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand, docs: openSelectionDocumentation });
   useLayoutEffect(() => {
-    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand };
+    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand, docs: openSelectionDocumentation };
   });
 
   // React Flow's own delete key listens on the whole document, so hidden tabs
@@ -3722,7 +3788,7 @@ function GraphEditorCanvas({
     const onPointerDown = (event: PointerEvent) => { engaged = inside(event.target); };
     const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engaged = true; };
     const onKeyDown = (event: KeyboardEvent) => {
-      const { readOnly: locked, bindings, run } = commandRef.current;
+      const { readOnly: locked, bindings, run, docs } = commandRef.current;
       if (!engaged || event.defaultPrevented || event.isComposing) return;
       if (event.key === "Escape" && cutToolRef.current) {
         if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
@@ -3733,15 +3799,16 @@ function GraphEditorCanvas({
         return;
       }
       const command = graphCommandForEvent(event, bindings);
-      // Breakpoints and the view are not graph data, so a read-only canvas still takes their keys.
-      if (!command || (locked && !READ_ONLY_GRAPH_COMMANDS.has(command))) return;
+      // Breakpoints, the view and documentation are not graph data, so a read-only canvas still takes their keys.
+      if (command && locked && !READ_ONLY_GRAPH_COMMANDS.has(command)) return;
       if (event.target instanceof Element) {
         if (event.target.closest(KEY_EXEMPT_TARGETS)) return;
         const dialog = event.target.closest('[role="dialog"], [role="alertdialog"]');
         if (dialog && !dialog.contains(root)) return;
       }
       if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
-      if (run(command)) event.preventDefault();
+      // The documentation key is the graph's even with nothing to open: the browser's own Help is never wanted here.
+      if (command ? run(command) : docs(event) !== null) event.preventDefault();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("focusin", onFocusIn, true);
@@ -3864,7 +3931,8 @@ function GraphEditorCanvas({
           commandBindings,
         )
         : [];
-      const groups = [hostItems, breakpointItems];
+      const docsItem = documentationMenuItem(docsHost, docsTargetOfNode(nodeId));
+      const groups = [hostItems, breakpointItems, docsItem ? [docsItem] : []];
       if (!readOnly) groups.push(graphItems(currentNodes, currentEdges));
       return joinMenuGroups(groups);
     },
@@ -3872,6 +3940,8 @@ function GraphEditorCanvas({
       breakpoints,
       commandBindings,
       contextMenuItemsForNode,
+      docsHost,
+      docsTargetOfNode,
       graphItems,
       readOnly,
     ],
@@ -3943,10 +4013,10 @@ function GraphEditorCanvas({
         }
       }
       // A read-only canvas with nothing for nodes neither opens a node menu nor moves the selection.
-      if (readOnly && !contextMenuItemsForNode && !breakpoints) return { items: [] };
+      if (readOnly && !contextMenuItemsForNode && !breakpoints && !docsGraph) return { items: [] };
       return { items: resolveNodeMenu(nodeId) };
     },
-    [breakpoints, claimPinMenuGesture, contextMenuItemsForNode, readOnly, resolveNodeMenu, resolvePinMenu],
+    [breakpoints, claimPinMenuGesture, contextMenuItemsForNode, docsGraph, readOnly, resolveNodeMenu, resolvePinMenu],
   );
   const nodeMenu = useMemo(
     () => ({
@@ -4568,6 +4638,7 @@ function GraphEditorCanvas({
       runTrace,
       breakpoints,
       describeNode,
+      describePinDocs,
       onNodeRenameCommit,
       onNodeRenameCancel,
       titleDoubleClick: hasTitleRename ? titleDoubleClick : undefined,
@@ -4607,6 +4678,7 @@ function GraphEditorCanvas({
       runTrace,
       breakpoints,
       describeNode,
+      describePinDocs,
       onNodeRenameCommit,
       onNodeRenameCancel,
       hasTitleRename,
@@ -4876,6 +4948,7 @@ function GraphEditorCanvas({
             if (!next) setPendingConnect(null);
           }}
           paletteNodes={paletteNodes}
+          documentationGraph={docsGraph}
           filterPin={
             pendingConnect?.pin
               ? pendingConnect.nodeId

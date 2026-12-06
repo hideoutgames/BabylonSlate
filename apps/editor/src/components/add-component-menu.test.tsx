@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { announceDocumentationOpened, DocumentationContext, type DocumentationHost } from "@haptic/editor-kit";
 import { AddComponentMenu } from "./add-component-menu";
 import type { AddComponentItem } from "../panels/add-component-catalog";
 
@@ -86,5 +87,35 @@ describe("AddComponentMenu", () => {
       screen.getByTestId("add-component-catalog-item-LightComponent"),
     );
     expect(onSelect).toHaveBeenCalledWith({ classId: "LightComponent" });
+  });
+
+  it("opens an engine component's page from its row menu and none for a project's own class", () => {
+    // The editor's host announces each page it opens, which closes the menu.
+    const open = vi.fn(() => announceDocumentationOpened());
+    const host = {
+      canOpen: (target: { kind: string; classId?: string }) => target.kind === "component" && target.classId === "LightComponent",
+      open,
+      gesture: () => null,
+      selectionKey: () => null,
+      nodeSummary: () => undefined,
+      pinDescription: () => undefined,
+    } as DocumentationHost;
+    const onOpenChange = vi.fn();
+    render(
+      <DocumentationContext.Provider value={host}>
+        <AddComponentMenu
+          open
+          onOpenChange={onOpenChange}
+          onSelect={vi.fn()}
+          projectItems={[{ id: "class-hero", classId: "Hero", label: "Hero", description: "Class", category: "Project" }]}
+        />
+      </DocumentationContext.Provider>,
+    );
+    fireEvent.contextMenu(screen.getByTestId("add-component-catalog-item-LightComponent"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(open).toHaveBeenCalledWith({ kind: "component", classId: "LightComponent" });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    fireEvent.contextMenu(screen.getByTestId("add-component-catalog-item-class-hero"));
+    expect(screen.queryByTestId("open-documentation")).toBeNull();
   });
 });

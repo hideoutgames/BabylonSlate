@@ -673,8 +673,10 @@ const LIB_WAVE: GraphClassMember = {
 const SCORE = varMember("ft-game-var-score", "Score", "int", 0, { category: "Score" });
 const ADD_SCORE = fnMember("ft-game-fn-add-score", "AddScore", [{ name: "Amount", typeId: "int", direction: "in" }]);
 const GI_BOOTED = varMember("ft-game-var-booted", "Booted", "bool", false);
-/** Set by the Game Instance's Spawn Actor Deferred (Async) before Begin Play; `ft_spawn` keeps the default. */
+/** Set by the Game Instance on its Spawn Actor Deferred result before Begin Play; `ft_spawn` keeps the default. */
 const SPAWNED_BY = varMember("ft-script-var-spawned-by", "SpawnedBy", "string", "ft_spawn");
+/** Expose On Spawn: the Game Instance's Spawn Actor Deferred sets it through its own input; `ft_spawn` keeps the default. */
+const SPAWN_ZONE = varMember("ft-script-var-spawn-zone", "SpawnZone", "string", "none", { exposeOnSpawn: true });
 const GI_OBJECT_CLASS = varMember("ft-game-var-object-class", "ObjectClass", "class", CLASS.dataObject, {
   typeClassId: CLASS.dataObject,
 });
@@ -884,20 +886,22 @@ async function savePulseComponent(ctx: FeatureTestContext): Promise<void> {
   await saveClass(ctx, CLASS.pulseComponent, "ActorComponent", graph);
 }
 
-/** Spawn target (the Game Instance's Spawn Actor Deferred (Async) and `ft_spawn`); Begin Play prints who set it up. */
+/** Spawn target (the Game Instance's Spawn Actor Deferred and `ft_spawn`); Begin Play prints who set it up, and where. */
 async function saveSpawned(ctx: FeatureTestContext, materialGuid: string | null): Promise<void> {
   const graph = classGraph({
-    members: [SPAWNED_BY],
+    members: [SPAWNED_BY, SPAWN_ZONE],
     components: [scaledMesh("prefab-mesh", "sphere", 0.5, materialGuid)],
     nodes: [
       gNode("begin", "flow.event.beginPlay", 0, 0),
       getVar("get-spawned-by", SPAWNED_BY, 0, 160),
-      format("ready-text", 240, 160, "FT_ScriptSpawned entered play (spawned by {by})"),
+      getVar("get-spawn-zone", SPAWN_ZONE, 0, 260),
+      format("ready-text", 240, 160, "FT_ScriptSpawned entered play (spawned by {by} in {zone})"),
       printText("ready", 480, 0, "ft-script-spawned", undefined, 3),
     ],
     edges: [
       gExec("begin", "ready"),
       gWire("get-spawned-by", "value", "ready-text", fmtArg("by")),
+      gWire("get-spawn-zone", "value", "ready-text", fmtArg("zone")),
       gWire("ready-text", "out", "ready", "inString"),
     ],
   });
@@ -1209,8 +1213,10 @@ async function saveSceneWatcher(ctx: FeatureTestContext): Promise<void> {
 /**
  * Game Instance (Project Settings): On Init flags Booted; On First Scene
  * Loaded prints the scene, spawns `FT_ScriptSpawned` with Spawn Actor
- * Deferred (Async) (setting its SpawnedBy before Begin Play) when the Scripting zone
- * exists and runs the `ft_stats` console command. On Game Loaded prints once
+ * Deferred when the Scripting zone exists (its SpawnZone through the node's
+ * Expose On Spawn input, its SpawnedBy with a Set on the typed result before
+ * Begin Play; Finish Deferred Spawn Actor's typed Out reads SpawnZone back
+ * without a Cast) and runs the `ft_stats` console command. On Game Loaded prints once
  * a Load Game, such as the Save Probe's, has restored the saved state.
  */
 async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes): Promise<void> {
@@ -1233,11 +1239,18 @@ async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes):
         "default:location": vec(zonePoint("scripting", [0, 4, 5])),
         "default:rotation": ZERO_ROTATOR,
       }),
-      gNode("spawn", "actor.deferredSpawn", 1180, 240, { "default:classId": CLASS.spawned }),
-      cast("as-spawned", 1420, 240, CLASS.spawned),
+      gNode("spawn", "actor.deferredSpawn", 1180, 240, {
+        "default:classId": CLASS.spawned,
+        // The Expose On Spawn input of SpawnZone, by its member id.
+        [`default:${SPAWN_ZONE.id}`]: "Scripting",
+      }),
       setVarOn("set-spawned-by", SPAWNED_BY, CLASS.spawned, 1660, 240, "FT_GameInstance"),
       gNode("finish-spawn", "actor.finishDeferredSpawn", 1900, 240),
       gNode("assert-spawned", "debug.assertIsValid", 2140, 240, { "default:message": "Game Instance could not spawn FT_ScriptSpawned" }),
+      getVarOn("spawned-zone", SPAWN_ZONE, CLASS.spawned, 2140, 420),
+      gNode("assert-zone", "debug.assertEqual", 2260, 240, {
+        "default:expected": "Scripting", "default:message": "Expose On Spawn did not set SpawnZone",
+      }),
       delay("stats-delay", 2380, 240, 1),
       gNode("stats", "debug.executeConsoleCommand", 2620, 240, { "default:command": "ft_stats" }),
       gNode("assert-stats", "debug.assert", 2860, 400, { "default:condition": false, "default:message": "The ft_stats console command failed" }),
@@ -1257,14 +1270,16 @@ async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes):
       gWire("has-scripting-zone", "out", "zone-branch", "condition"),
       gWire("zone-branch", "true", "spawn", "execIn"),
       gWire("spawn-pose", "out", "spawn", "transform"),
-      ...gChain("spawn", "as-spawned", "set-spawned-by", "finish-spawn", "assert-spawned", "stats-delay", "stats"),
+      ...gChain("spawn", "set-spawned-by", "finish-spawn", "assert-spawned", "assert-zone", "stats-delay", "stats"),
       // The command prints its numbers from Completed; Failed trips the assert.
       gExec("stats", "stats-print", "completed"),
       gExec("stats", "assert-stats", "failed"),
-      gWire("spawn", "out", "as-spawned", "object"),
-      gWire("as-spawned", "result", "set-spawned-by", "target"),
+      // Spawn Actor Deferred's Out is typed as FT_ScriptSpawned, and Finish Deferred Spawn Actor's as what it is given.
+      gWire("spawn", "out", "set-spawned-by", "target"),
       gWire("spawn", "out", "finish-spawn", "actor"),
       gWire("finish-spawn", "out", "assert-spawned", "object"),
+      gWire("finish-spawn", "out", "spawned-zone", "target"),
+      gWire("spawned-zone", "value", "assert-zone", "actual"),
       gWire("stats", "output", "stats-print", "inString"),
     ],
     // Its Object Ticks counter keeps counting while `ft_system pause` pauses the game.

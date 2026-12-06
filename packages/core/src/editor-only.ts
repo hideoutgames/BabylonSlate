@@ -120,6 +120,10 @@ export type ClassHeaderVariable = {
   unit?: string;
   /** Delegate variables: the signature's input types. */
   signature?: DelegateSignatureType[];
+  /** Expose On Spawn (`GraphClassMember.exposeOnSpawn`): a closed Class's spawn nodes still show the input. */
+  exposeOnSpawn?: true;
+  /** Expose On Spawn variables only: the default, which the spawn node's input shows. */
+  defaultValue?: unknown;
 };
 
 export type ClassHeaderEvent = {
@@ -280,6 +284,8 @@ export function classHeaderMeta(graph: {
     loading?: "hard";
     unit?: string;
     signature?: DelegateSignatureType[];
+    exposeOnSpawn?: boolean;
+    defaultValue?: unknown;
   }>;
   components?: Array<Partial<ClassHeaderComponent>>;
   actorDefaults?: { properties?: Record<string, unknown> };
@@ -336,6 +342,10 @@ export function classHeaderMeta(graph: {
       const unit = declaredValueUnit(member.typeId, member.unit);
       if (unit) variable.unit = unit;
       if (member.typeId === "delegate") variable.signature = copySignature(member.signature);
+      if (member.exposeOnSpawn === true) {
+        variable.exposeOnSpawn = true;
+        if (member.defaultValue !== undefined) variable.defaultValue = member.defaultValue;
+      }
       variables.push(variable);
       continue;
     }

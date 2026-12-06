@@ -127,7 +127,6 @@ export const sceneLayerNodes: NodeDefinition[] = [
   {
     id: "scene-layer.registerPostProcess",
     title: "Register Scene Layer Post-Processing",
-    description: "Adds a post-process Material after the passes every Scene Layer shares and returns the new pass's Material Object.",
     category: "scene-layer",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -144,7 +143,6 @@ export const sceneLayerNodes: NodeDefinition[] = [
   {
     id: "scene-layer.unregisterPostProcess",
     title: "Unregister Scene Layer Post-Processing",
-    description: "Removes the first pass that uses a Material from the post-processing every Scene Layer shares.",
     category: "scene-layer",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -170,9 +168,54 @@ export const sceneLayerNodes: NodeDefinition[] = [
       out: `ctx.getOwningSceneLayer(${ctx.input("actor")})`,
     }),
   },
+  ...zOrderNodes(),
   ...layoutNodes(),
 ];
 
+/**
+ * Z-Order from scripts. An actor's Z-Order is its draw order in a 2D view (the Details panel's Z-Order row: its negated
+ * local Z), for any actor in or outside a Scene Layer, slotted or not; a layer's is its order among the live layers.
+ * A higher order draws in front; equal orders keep their tie rule.
+ */
+function zOrderNodes(): NodeDefinition[] {
+  const exec = () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)];
+  return [
+    {
+      id: "scene-layer.getActorZOrder",
+      title: "Get Actor Z-Order",
+      category: "scene-layer",
+      pure: true,
+      pins: () => [selfActorPin("actor", "Actor"), pin("zOrder", "Z-Order", "out", INT)],
+      codegen: (ctx) => ({ zOrder: `ctx.getActorZOrder(${ctx.input("actor")})` }),
+    },
+    {
+      id: "scene-layer.setActorZOrder",
+      title: "Set Actor Z-Order",
+      category: "scene-layer",
+      pins: () => [...exec(), selfActorPin("actor", "Actor"), pin("zOrder", "Z-Order", "in", INT)],
+      codegen: (ctx) => {
+        ctx.emit(`ctx.setActorZOrder(${ctx.input("actor")}, ${ctx.input("zOrder")});`);
+      },
+    },
+    {
+      id: "scene-layer.getSceneLayerZOrder",
+      title: "Get Scene Layer Z-Order",
+      category: "scene-layer",
+      pure: true,
+      pins: () => [subject(pin("layer", "Layer", "in", LAYER)), pin("zOrder", "Z-Order", "out", INT)],
+      codegen: (ctx) => ({ zOrder: `ctx.getSceneLayerZOrder(${ctx.input("layer")})` }),
+    },
+    {
+      id: "scene-layer.setSceneLayerZOrder",
+      title: "Set Scene Layer Z-Order",
+      category: "scene-layer",
+      pins: () => [...exec(), subject(pin("layer", "Layer", "in", LAYER)), pin("zOrder", "Z-Order", "in", INT)],
+      codegen: (ctx) => {
+        ctx.emit(`ctx.setSceneLayerZOrder(${ctx.input("layer")}, ${ctx.input("zOrder")});`);
+      },
+    },
+  ];
+}
 
 /**
  * Scene Layer layout from scripts, on a Scene Layer actor or a 2D component alike (`scriptLayoutBlock` in the runtime):

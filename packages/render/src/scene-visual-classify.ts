@@ -40,6 +40,8 @@ export const VISUAL_COMPONENT_CLASS_IDS = new Set([
   "AudioComponent",
   "SkyboxComponent",
   "Text3DComponent",
+  // Its canvas's preview on a quad (World) or camera-facing (Screen).
+  "LayerComponent",
   "2DTextComponent",
   "2DRichTextComponent",
   "2DJoystickComponent",

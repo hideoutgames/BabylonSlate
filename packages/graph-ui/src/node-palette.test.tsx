@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isAssignable, type PinType } from "@haptic/scripting";
 import { basicParticleStageRole } from "@haptic/ui/lib/data-types";
+import { DocumentationContext, type DocumentationHost, type DocumentationTarget } from "@haptic/editor-kit";
 import { NodePalette } from "./node-palette";
 import { nodeRoleClass } from "./node-theme";
 import type { PaletteNode, SerializedPin } from "./graph-types";
@@ -846,6 +847,107 @@ describe("NodePalette Class member categories", () => {
     fireEvent.click(getByTestId("node-palette-context-sensitive"));
     expect(categoryOf("struct.break:stats-guid")).toBe("node-palette-category-Class Variables");
     expect(categoryOf("struct.break:loot-guid")).toBe("node-palette-category-struct");
+  });
+});
+
+function itemIds() {
+  return [...document.querySelectorAll('[data-testid^="node-palette-item-"]')].map((el) => el.getAttribute("data-testid"));
+}
+
+describe("NodePalette documentation", () => {
+  function docsHost(opened: { target: DocumentationTarget; newTab?: boolean }[]): DocumentationHost {
+    return {
+      canOpen: (target) => target.kind === "node" && target.nodeId === "debug.log",
+      open: (target, options) => opened.push({ target, newTab: options?.newTab }),
+      gesture: (event) => (event.altKey && event.button === 0 ? { newTab: event.shiftKey } : null),
+      selectionKey: (event) => (event.key === "F1" ? { newTab: event.shiftKey } : null),
+      nodeSummary: (graph, nodeId) => (graph === "script" && nodeId === "debug.log" ? "Writes a line to the Output Log." : undefined),
+      pinDescription: () => undefined,
+    };
+  }
+
+  it("describes rows with their node page's summary, finds them by it, and hands the host its own row", () => {
+    const onAddNode = vi.fn();
+    const { getByPlaceholderText, getByTestId } = render(
+      <DocumentationContext.Provider value={docsHost([])}>
+        <NodePalette open onOpenChange={() => {}} paletteNodes={[log, begin]} documentationGraph="script" onAddNode={onAddNode} />
+      </DocumentationContext.Provider>,
+    );
+    fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "output log" } });
+    const row = getByTestId("node-palette-item-debug.log");
+    expect(itemIds()).toEqual(["node-palette-item-debug.log"]);
+    expect(row.getAttribute("aria-description")).toBe("Writes a line to the Output Log.");
+    fireEvent.click(row);
+    expect(onAddNode).toHaveBeenCalledWith(log);
+  });
+
+  it("keeps a host's own description and shows none without the node reference", () => {
+    const own = { ...log, description: "Host text." };
+    const { getByTestId, unmount } = render(
+      <DocumentationContext.Provider value={docsHost([])}>
+        <NodePalette open onOpenChange={() => {}} paletteNodes={[own]} documentationGraph="script" onAddNode={() => {}} />
+      </DocumentationContext.Provider>,
+    );
+    expect(getByTestId("node-palette-item-debug.log").getAttribute("aria-description")).toBe("Host text.");
+    unmount();
+    const { getByTestId: get } = render(
+      <DocumentationContext.Provider value={docsHost([])}>
+        <NodePalette open onOpenChange={() => {}} paletteNodes={[log]} onAddNode={() => {}} />
+      </DocumentationContext.Provider>,
+    );
+    expect(get("node-palette-item-debug.log").getAttribute("aria-description")).toBeNull();
+  });
+
+  it("opens a row's page from its context menu and with Alt+Click, without adding the node", () => {
+    const opened: { target: DocumentationTarget; newTab?: boolean }[] = [];
+    const onAddNode = vi.fn();
+    const onOpenChange = vi.fn();
+    const { getByTestId, queryByTestId } = render(
+      <DocumentationContext.Provider value={docsHost(opened)}>
+        <NodePalette open onOpenChange={onOpenChange} paletteNodes={[log, begin]} documentationGraph="script" onAddNode={onAddNode} />
+      </DocumentationContext.Provider>,
+    );
+    const target = { kind: "node", graph: "script", nodeId: "debug.log" };
+
+    fireEvent.contextMenu(getByTestId("node-palette-item-debug.log"));
+    fireEvent.click(getByTestId("open-documentation"));
+    expect(opened).toEqual([{ target, newTab: undefined }]);
+
+    const row = getByTestId("node-palette-item-debug.log");
+    fireEvent.pointerDown(row, { altKey: true, shiftKey: true, button: 0 });
+    fireEvent.click(row, { altKey: true, shiftKey: true, button: 0 });
+    expect(opened[1]).toEqual({ target, newTab: true });
+    expect(onAddNode).not.toHaveBeenCalled();
+
+    // A row without a page offers nothing and adds as usual.
+    const other = queryByTestId("node-palette-item-flow.event.beginPlay");
+    if (other) {
+      fireEvent.contextMenu(other);
+      fireEvent.pointerDown(other, { altKey: true, button: 0 });
+      fireEvent.click(other, { altKey: true, button: 0 });
+      expect(opened).toHaveLength(2);
+    }
+  });
+
+  it("opens the highlighted row's page, or the hovered row's, with Open Documentation For Selection", () => {
+    const opened: { target: DocumentationTarget; newTab?: boolean }[] = [];
+    const onAddNode = vi.fn();
+    const { getByPlaceholderText, getByTestId } = render(
+      <DocumentationContext.Provider value={docsHost(opened)}>
+        <NodePalette open onOpenChange={() => {}} paletteNodes={[log, begin]} documentationGraph="script" onAddNode={onAddNode} />
+      </DocumentationContext.Provider>,
+    );
+    const target = { kind: "node", graph: "script", nodeId: "debug.log" };
+    const search = getByPlaceholderText("Search nodes");
+    fireEvent.change(search, { target: { value: "output log" } });
+    fireEvent.keyDown(search, { key: "F1" });
+    expect(opened).toEqual([{ target, newTab: false }]);
+
+    fireEvent.change(search, { target: { value: "" } });
+    fireEvent.pointerMove(getByTestId("node-palette-item-debug.log"), { pointerType: "mouse" });
+    fireEvent.keyDown(search, { key: "F1", shiftKey: true });
+    expect(opened[1]).toEqual({ target, newTab: true });
+    expect(onAddNode).not.toHaveBeenCalled();
   });
 });
 

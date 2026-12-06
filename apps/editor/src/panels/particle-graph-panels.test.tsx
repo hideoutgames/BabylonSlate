@@ -21,6 +21,9 @@ import {
   normalizeParticleGraphDocument,
   type ParticleGraphDocument,
 } from "@haptic/particle-graph";
+import docsIndex from "virtual:haptic-docs-index";
+import { DocumentationContext } from "@haptic/editor-kit";
+import { documentationHost } from "../lib/documentation-index";
 import { ParticleGraphEditingProvider } from "../context/particle-graph-editing-context";
 import {
   ParticleGraphCanvasPanel,
@@ -144,7 +147,12 @@ function renderDetails(initial: ParticleGraphDocument, selected: string | readon
       />
     );
   }
-  render(<History />);
+  // Node and pin descriptions come from the node pages.
+  render(
+    <DocumentationContext.Provider value={documentationHost(docsIndex)}>
+      <History />
+    </DocumentationContext.Provider>,
+  );
   return { stack, read: () => normalizeParticleGraphDocument(current), changes: () => changes };
 }
 
@@ -264,12 +272,12 @@ describe("ParticleGraphDetails", () => {
   it("explains the selected node in its heading's tooltip, not as text in the Inspector", () => {
     renderDetails(createDefaultParticleGraphDocument("Embers"), "create");
     const stage = screen.getByTestId("module-stage-node");
-    expect(stage.textContent).not.toContain("Starts the particle spine");
+    expect(stage.textContent).not.toContain("Starts the Particle chain");
     const heading = within(stage).getByText("Create Particle");
     expect(heading.closest("[data-label-hint]")).toBeTruthy();
     fireEvent.pointerDown(heading, { pointerType: "touch" });
     fireEvent.click(heading);
-    expect(document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent).toContain("Starts the particle spine");
+    expect(document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent).toContain("Starts the Particle chain");
   });
 
   it("edits a node's unconnected inputs within the pin range, one undo entry per gesture", () => {

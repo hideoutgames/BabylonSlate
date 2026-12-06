@@ -473,6 +473,12 @@ export interface GraphClassMember {
   loading?: "hard";
   /** Number and vector variables: display unit (`VALUE_UNITS`). Missing is none. */
   unit?: string;
+  /**
+   * Class variables only: Spawn Actor and Spawn Actor Deferred with this Class
+   * picked show an input for the variable, set on the new actor before its
+   * Begin Play. Missing is off; never stored as false.
+   */
+  exposeOnSpawn?: true;
 }
 
 export interface SerializedGraph {

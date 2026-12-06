@@ -8,6 +8,7 @@ import {
 import { componentPropertyRows, type ComponentPropertyContext } from "./component-property-rows";
 import { spatialTransformPropertyRows } from "./transform-property-rows";
 import { overlayLaidOut } from "./overlay-laid-out";
+import { previewSceneFor } from "./prefab-preview";
 
 const context: ComponentPropertyContext = { sortingLayers: ["Default"], collisionLayers: ["Default"], assetLabel: () => undefined, physicsWorld: "2d", onPickAsset: () => {} };
 
@@ -30,7 +31,7 @@ function document() {
   const update = (ids: string[]) => (change: (actor: SerializedActor) => SerializedActor) => {
     actors = actors.map((actor) => ids.includes(actor.id) ? change(actor) : actor);
   };
-  return { lookup, update, get: (id: string) => lookup(id)! };
+  return { lookup, update, get: (id: string) => lookup(id)!, ids: actors.map((actor) => actor.id) };
 }
 const row = (rows: readonly PropertyRow[], id: string) => rows.find((entry) => entry.id === id)!;
 
@@ -88,34 +89,38 @@ describe("transform groups", () => {
   const transform = (actor: SerializedActor, onChange: (scale: number[]) => void = () => {}) =>
     spatialTransformPropertyRows("actor", "2d", actor.transform, (next) => onChange(next.scale));
 
-  it("give a slotted element no Position, Rotation or Scale, its Size as Width and Height, and keep its Z-Order", () => {
+  it("give a slotted element no Position, Rotation or Scale, its Size in pixels, and keep its Z-Order", () => {
     const doc = document();
-    const writes: number[][] = [];
-    const groups = overlayTransformGroups(transform(doc.get("d"), (scale) => writes.push(scale)), [doc.get("d")], doc.lookup);
+    const groups = overlayTransformGroups(transform(doc.get("d")), [doc.get("d")], doc.lookup);
     expect(groups.transform).toEqual([]);
     expect(groups.zOrder.map((entry) => entry.id)).toEqual(["actor-z-order"]);
-    expect(groups.size.map((entry) => entry.label)).toEqual(["Width", "Height"]);
-    // The column's children fill its width by default: Width says why it cannot be set.
-    // Empty, not the stored scale, which is not what draws.
-    expect(groups.size[0]).toMatchObject({ kind: "text", value: "", readOnly: true, disabled: true, status: "Fill sets the width" });
-    // Its Fill Size sets its height along the column too.
-    expect(groups.size[1]).toMatchObject({ kind: "text", value: "", disabled: true, status: "Fill sets the height" });
+    // The column's children fill its width by default, and its Fill Size sets its height: Size says why it cannot be
+    // set, and stays empty (not the stored scale, which is not what draws) until the layout inputs are ready.
+    expect(groups.size).toMatchObject([{ kind: "text", label: "Size", value: "", readOnly: true, disabled: true, status: "Fill sets the width; Fill sets the height" }]);
     // An Auto slot is its own height along the column, whatever its alignment: Height edits its scale.
     const auto = { ...doc.get("d"), layoutSlot: {} };
-    const height = overlayTransformGroups(transform(auto, (scale) => writes.push(scale)), [auto], doc.lookup).size[1]!;
-    if (height.kind !== "number") throw new Error("expected a number row");
-    height.onChange(2.5);
-    expect(writes).toEqual([[1, 2.5, 1]]);
+    const laidOut = overlayLaidOut(doc.ids.map(doc.get).map((actor) => actor.id === "d" ? auto : actor), { pixelsPerUnit: 100 });
+    const size = overlayTransformGroups(transform(auto), [auto], doc.lookup, laidOut, doc.update(["d"])).size[0]!;
+    expect(size).toMatchObject({ kind: "vector3", value: [400, 100, 0], disabledAxes: [true, false, false], status: "Fill sets the width" });
+    if (size.kind !== "vector3") throw new Error("expected a vector row");
+    size.onAxisChange!(1, 250);
+    expect(doc.get("d").transform.scale).toEqual([1, 2.5, 1]);
     // A text sizes itself through its own rows.
     expect(overlayTransformGroups(transform(doc.get("c")), [doc.get("c")], doc.lookup).size).toEqual([]);
   });
 
-  it("keep a free element's rows, with Scale disabled while Size To Content sizes it", () => {
+  it("show a free 2D element's Size for its Scale, and keep Scale for one with nothing measured", () => {
     const doc = document();
     expect(overlayTransformGroups(transform(doc.get("free")), [doc.get("free")], doc.lookup).transform.map((entry) => entry.id))
       .toEqual(["actor-position", "actor-z-order", "actor-rotation", "actor-scale"]);
+    const panel = { ...doc.get("panel"), transform: { ...identitySerializedTransform(), scale: [2, -0.5, 1] as [number, number, number] } };
+    const laidOut = overlayLaidOut([panel], { pixelsPerUnit: 100 });
+    expect(overlayTransformGroups(transform(panel), [panel], doc.lookup).transform.map((entry) => entry.id))
+      .toEqual(["actor-position", "actor-z-order", "actor-rotation", "actor-size"]);
+    expect(row(overlayTransformGroups(transform(panel), [panel], doc.lookup, laidOut).transform, "actor-size"))
+      .toMatchObject({ kind: "vector3", label: "Size", value: [200, 50, 0], defaultValue: [100, 100, 0] });
     const sized = { ...doc.get("panel"), layoutContainer: { sizeToContent: true } };
-    expect(row(overlayTransformGroups(transform(sized), [sized], doc.lookup).transform, "actor-scale")).toMatchObject({ disabled: true, status: "Size To Content sets the size" });
+    expect(row(overlayTransformGroups(transform(sized), [sized], doc.lookup).transform, "actor-size")).toMatchObject({ kind: "text", disabled: true, status: "Size To Content sets the size" });
   });
 
   it("keep slotted actors' stored X and Y when a mixed selection's Position is edited", () => {
@@ -232,9 +237,8 @@ describe("component rows", () => {
     const inset: SerializedComponent = { id: "inset", classId: "2DPanelComponent", parentId: "hit", properties: { layoutSlot: { verticalAlignment: "fill" } } };
     const transform = spatialTransformPropertyRows("inset", "2d", identitySerializedTransform(), () => {});
     const slotted = slottedComponentTransformRows(transform, inset, [hit, inset]);
-    expect(slotted.map((entry) => entry.label)).toEqual(["Z-Order", "Width", "Height"]);
-    expect(slotted[2]).toMatchObject({ kind: "text", value: "", disabled: true, status: "Fill sets the height" });
-    expect(slotted[1]).toMatchObject({ kind: "number", value: 1 });
+    expect(slotted.map((entry) => entry.label)).toEqual(["Z-Order", "Size"]);
+    expect(slotted[1]).toMatchObject({ kind: "text", value: "", disabled: true, status: "Fill sets the height" });
     expect(slottedComponentTransformRows(transform, label, [hit, label]).map((entry) => entry.id)).toEqual(["inset-z-order"]);
   });
 });
@@ -261,11 +265,10 @@ describe("laid-out sizes", () => {
     const doc = layout([panel("fill", "row", { layoutSlot: { size: "fill" } }, [9, 9, 1])]);
     // 10 less the Auto panel's 3; the row's Fill vertical alignment gives its 2.
     expect(size(doc, ["fill"])).toMatchObject([
-      { kind: "number", label: "Width", value: 7, mixed: false, disabled: true, status: "Fill sets the width" },
-      { kind: "number", label: "Height", value: 2, disabled: true, status: "Fill sets the height" },
+      { kind: "vector3", label: "Size", value: [700, 200, 0], mixed: false, disabled: true, status: "Fill sets the width; Fill sets the height" },
     ]);
     // An Auto slot keeps its own, editable Width along the row.
-    expect(size(doc, ["auto"])[0]).toMatchObject({ kind: "number", value: 3, disabled: undefined });
+    expect(size(doc, ["auto"])[0]).toMatchObject({ kind: "vector3", value: [300, 200, 0], disabledAxes: [false, true, false], status: "Fill sets the height" });
   });
 
   it("share a stack's Fill space by weight, and show a multi-selection's differing sizes as mixed", () => {
@@ -273,33 +276,30 @@ describe("laid-out sizes", () => {
       panel("one", "row", { layoutSlot: { size: "fill" } }),
       panel("three", "row", { layoutSlot: { size: "fill", fillWeight: 3 } }),
     ]);
-    expect(size(doc, ["one"])[0]).toMatchObject({ value: 1.75 });
-    expect(size(doc, ["three"])[0]).toMatchObject({ value: 5.25 });
-    expect(size(doc, ["one", "three"])).toMatchObject([{ kind: "number", mixed: true }, { kind: "number", value: 2, mixed: false }]);
+    expect(size(doc, ["one"])[0]).toMatchObject({ value: [175, 200, 0] });
+    expect(size(doc, ["three"])[0]).toMatchObject({ value: [525, 200, 0] });
+    expect(size(doc, ["one", "three"])).toMatchObject([{ kind: "vector3", mixed: true, mixedAxes: [true, false, false] }]);
     // With an Auto panel too, layout still sets the width of some: shown, not edited, as the scale would not draw.
-    expect(size(doc, ["auto", "one"])[0]).toMatchObject({ kind: "number", mixed: true, disabled: true, status: "Layout sets the width" });
+    expect(size(doc, ["auto", "one"])[0]).toMatchObject({ kind: "vector3", mixed: true, disabled: true, status: "Layout sets the width; Fill sets the height" });
   });
 
   it("clamp a Fill size by its Min and Max limits", () => {
     const doc = layout([panel("capped", "row", { layoutSlot: { size: "fill" }, layoutSize: { maxWidth: 4, minHeight: 3 } })]);
-    expect(size(doc, ["capped"]).map((entry) => entry.kind === "number" ? entry.value : null)).toEqual([4, 3]);
+    expect(size(doc, ["capped"])[0]).toMatchObject({ value: [400, 300, 0] });
   });
 
-  it("show a Size To Content element's laid-out size: Width and Height when slotted, its laid-out Scale when free", () => {
+  it("show a Size To Content element's laid-out size, slotted or free", () => {
     const content = (id: string, parentId: string | null) => panel(id, parentId, { layoutContainer: { sizeToContent: true, paddingLeft: 0.5, paddingRight: 0.5 } }, [8, 8, 1]);
     const doc = layout([content("slotted", "row"), panel("inner", "slotted", {}, [2, 1, 1]), content("free", null), panel("child", "free", {}, [1.5, 0.5, 1])]);
-    expect(size(doc, ["slotted"])).toMatchObject([
-      { kind: "number", value: 3, status: "Size To Content sets the size" },
-      { kind: "number", value: 2, status: "Size To Content sets the size" },
-    ]);
-    const scale = row(overlayTransformGroups(transform(doc.get("free")), [doc.get("free")], doc.lookup, doc.laidOut).transform, "actor-scale");
-    // Its children's 1.5 x 0.5 plus Padding; the stored 8, 8 is not what draws, and Z stays as stored.
-    expect(scale).toMatchObject({ kind: "vector3", value: [2.5, 0.5, 1], disabled: true, status: "Size To Content sets the size" });
+    expect(size(doc, ["slotted"])).toMatchObject([{ kind: "vector3", value: [300, 200, 0], disabled: true, status: "Size To Content sets the size" }]);
+    const free = row(overlayTransformGroups(transform(doc.get("free")), [doc.get("free")], doc.lookup, doc.laidOut).transform, "actor-size");
+    // Its children's 1.5 x 0.5 plus Padding; the stored 8, 8 is not what draws.
+    expect(free).toMatchObject({ kind: "vector3", value: [250, 50, 0], disabled: true, status: "Size To Content sets the size" });
   });
 
   it("show nothing until the layout inputs are ready", () => {
     const doc = layout([panel("fill", "row", { layoutSlot: { size: "fill" } })]);
-    expect(overlayTransformGroups(transform(doc.get("fill")), [doc.get("fill")], doc.lookup, null).size[0]).toMatchObject({ kind: "text", value: "", status: "Fill sets the width" });
+    expect(overlayTransformGroups(transform(doc.get("fill")), [doc.get("fill")], doc.lookup, null).size[0]).toMatchObject({ kind: "text", value: "", status: "Fill sets the width; Fill sets the height" });
   });
 
   it("show a Fill text's Wrap Width in pixels and a slotted component's Size from its own layout", () => {
@@ -316,9 +316,9 @@ describe("laid-out sizes", () => {
     expect(row(rows, "button-label-wrapHeight")).toMatchObject({ kind: "slider" });
     const inset: SerializedComponent = { id: "inset", classId: "2DPanelComponent", parentId: "hit", properties: { layoutSlot: { verticalAlignment: "fill", marginTop: 0.25 } } };
     const holder = createActor("holder", "Holder", { classId: "SceneLayerActor", components: [{ ...hit, transform: { ...identitySerializedTransform(), scale: [5, 2, 1] } }, inset] });
-    const holderLaidOut = overlayLaidOut([holder], options);
-    const slotted = slottedComponentTransformRows(spatialTransformPropertyRows("inset", "2d", identitySerializedTransform(), () => {}), inset, holder.components,
-      { size: holderLaidOut.size("holder", "inset"), scale: holderLaidOut.scale("holder", "inset") });
+    // A SceneLayerActor Class's components lay out as its Prefab's stand-ins, by component id.
+    const holderLaidOut = overlayLaidOut(previewSceneFor(holder.components).actors, options);
+    const slotted = slottedComponentTransformRows(spatialTransformPropertyRows("inset", "2d", identitySerializedTransform(), () => {}), inset, holder.components, holderLaidOut);
     // A Joystick filling a 1.5 high panel takes half the smaller side as its radius: 0.75, not its own 1.
     const pad: SerializedComponent = { id: "pad", classId: "2DJoystickComponent", parentId: "hit", properties: { radius: 1, layoutSlot: { verticalAlignment: "fill" } } };
     const stick = createActor("stick", "Stick", { classId: "SceneLayerActor", components: [{ ...hit, transform: { ...identitySerializedTransform(), scale: [5, 1.5, 1] } }, pad] });
@@ -334,7 +334,7 @@ describe("laid-out sizes", () => {
     }), "stick-pad-radius");
     expect(free).toMatchObject({ kind: "number", value: 1 });
     expect(free.disabled).toBeFalsy();
-    // The 2 high panel less the 0.25 Top margin.
-    expect(slotted[2]).toMatchObject({ kind: "number", value: 1.75, disabled: true, status: "Fill sets the height" });
+    // The 2 high panel less the 0.25 Top margin; its own Width is its scale 1.
+    expect(slotted[1]).toMatchObject({ kind: "vector3", value: [100, 175, 0], disabledAxes: [false, true, false], status: "Fill sets the height" });
   });
 });

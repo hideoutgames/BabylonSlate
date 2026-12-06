@@ -1,3 +1,7 @@
+---
+component: 2DFocusTargetComponent
+---
+
 # 2D Focus Target
 
 Lets keyboard and gamepad navigation reach any overlay element.

@@ -148,6 +148,14 @@ interface PlacedClass {
 }
 
 const layerGuidsByContext = new WeakMap<FeatureTestContext, { hud: string; overlayPhysics: string; badge: string; layerGrade: string }>();
+const layerClassesByContext = new WeakMap<FeatureTestContext, { clickButton: FeatureTestClassRef; cardA: FeatureTestClassRef; overlayMaterial: string; font: string }>();
+
+/** The Scene Layer Actor Classes and assets the Layer Components zone shows (`layer-components.ts`). */
+export function featureTestSceneLayerClasses(ctx: FeatureTestContext): { clickButton: FeatureTestClassRef; cardA: FeatureTestClassRef; overlayMaterial: string; font: string } {
+  const classes = layerClassesByContext.get(ctx);
+  if (!classes) throw new Error("FeatureTest Scene Layers were not built before the Layer Components zone.");
+  return classes;
+}
 
 /**
  * SceneLayerActor Classes (list and grid items, two switchable cards, a click
@@ -235,6 +243,7 @@ export async function buildFeatureTestSceneLayers(ctx: FeatureTestContext): Prom
     order: SCENE_SAVE_ORDER.sceneLayer,
   });
   layerGuidsByContext.set(ctx, { hud: hud.guid, overlayPhysics: overlayPhysics.guid, badge: badge.guid, layerGrade: gradeLayer.guid });
+  layerClassesByContext.set(ctx, { clickButton: refs.classes.clickButton.ref, cardA: refs.classes.cardA.ref, overlayMaterial, font });
 
   await bindJoystickToMove(ctx);
   const confirm = ctx.registry
@@ -1402,12 +1411,20 @@ async function saveCameraRig(ctx: FeatureTestContext): Promise<PlacedClass> {
       // The rig's own layer shakes once its camera has moved: Play Camera Shake On Scene Layer.
       gNode("own-layer", "scene-layer.getOwningSceneLayer", 1920, 200),
       gNode("layer-shake", "camera.playShakeOnSceneLayer", 1920, 0, { "default:shake": shakes.hit, "default:scale": 0.3 }),
+      // Set Scene Layer Z-Order re-sorts the layers (draw, pointer and focus order); the pit keeps the order it was
+      // created with, read by Get Scene Layer Z-Order.
+      gNode("layer-order", "scene-layer.getSceneLayerZOrder", 2160, 200),
+      gNode("reorder", "scene-layer.setSceneLayerZOrder", 2160, 0),
     ],
     edges: [
       ...gChain("begin", "pan", "zoom-in", "turn", "reset-rotation", "reset-zoom", "reset-location"),
       gWire("reset-location", "execOut", "offset", "exec"),
       gWire("offset", "execOut", "layer-shake", "execIn"),
       gWire("own-layer", "out", "layer-shake", "sceneLayer"),
+      gWire("layer-shake", "execOut", "reorder", "execIn"),
+      gWire("own-layer", "out", "layer-order", "layer"),
+      gWire("own-layer", "out", "reorder", "layer"),
+      gWire("layer-order", "zOrder", "reorder", "zOrder"),
       ...["location", "zoom", "rotation", "reset-rotation", "reset-zoom", "reset-location", "offset", "pan", "zoom-in", "turn"]
         .map((target) => gWire("camera", "value", target, "target")),
       gWire("location", "value", "pan", "a"),
@@ -1617,12 +1634,22 @@ async function saveClickButton(ctx: FeatureTestContext, refs: ClassBase): Promis
       gNode("check-turn", "debug.assertEqual", 720, 600, {
         "default:expected": -2, "default:message": "Get Render Transform did not read back the Render Rotation Set Render Transform Rotation wrote",
       }),
+      // The slotted button lifts itself over its row (Set Actor Z-Order on Self; its slot places only X and Y) and reads
+      // its order back.
+      gNode("lift", "scene-layer.setActorZOrder", 960, 600, { "default:zOrder": 2 }),
+      gNode("read-order", "scene-layer.getActorZOrder", 960, 800),
+      gNode("check-order", "debug.assertEqual", 1200, 600, {
+        "default:expected": 2, "default:message": "Get Actor Z-Order did not read back the Z-Order Set Actor Z-Order wrote",
+      }),
     ],
     edges: [
       gWire("begin", "execOut", "pop", "execIn"),
       gWire("pop", "execOut", "settle", "execIn"),
       gWire("settle", "execOut", "check-turn", "execIn"),
       gWire("read", "rotation", "check-turn", "actual"),
+      gWire("check-turn", "execOut", "lift", "execIn"),
+      gWire("lift", "execOut", "check-order", "execIn"),
+      gWire("read-order", "zOrder", "check-order", "actual"),
       gWire("click", "execOut", "set-clicks", "execIn"),
       gWire("get-clicks", "value", "plus-one", "a"),
       gWire("plus-one", "out", "set-clicks", "value"),

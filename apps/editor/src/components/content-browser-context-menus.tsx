@@ -2,7 +2,13 @@ import { isThumbnailableAssetType, normalizeFontPayload } from "@haptic/assets";
 import { isClassAssetType } from "@haptic/core";
 import { useCallback, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import { FolderPlusIcon, Grid2x2Icon, PlusIcon, UploadIcon } from "lucide-react";
-import { useContextMenu, useContextMenuGesture, type ContextMenuItem } from "@haptic/editor-kit";
+import {
+  documentationMenuItem,
+  useContextMenu,
+  useContextMenuGesture,
+  useDocumentation,
+  type ContextMenuItem,
+} from "@haptic/editor-kit";
 import {
   canAssignSkeleton,
   canRetargetSelectedAssets,
@@ -288,6 +294,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     [assetRegistry, classParentOf, projectGuid, thumbnailsEnabled],
   );
 
+  const docs = useDocumentation();
   const openSelectionMenu = useCallback(
     (
       clientX: number,
@@ -335,6 +342,13 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
         items.splice(deleteIndex < 0 ? items.length : deleteIndex, 0, sourceControl);
         if (deleteIndex >= 0) deleteIndex += 1;
       }
+      // One asset: its asset type's page, above Delete.
+      const assetType = guids.length === 1 && folders.length === 0 ? assetRegistry?.getByGuid(guids[0]!)?.header.type : undefined;
+      const documentation = assetType ? documentationMenuItem(docs, { kind: "assetType", type: assetType }) : null;
+      if (documentation) {
+        items.splice(deleteIndex < 0 ? items.length : deleteIndex, 0, documentation);
+        if (deleteIndex >= 0) deleteIndex += 1;
+      }
       if (deleteIndex > 0)
         items.splice(deleteIndex, 0, { type: "separator", id: "delete-separator" });
       // Extension entries apply to a selection of only assets or only folders.
@@ -345,7 +359,9 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     [
       assetExtensionItems,
       folderExtensionItems,
+      assetRegistry,
       closeEmptyGridMenu,
+      docs,
       openMenuAt,
       rootPrefixes,
       selectedFolderPaths,

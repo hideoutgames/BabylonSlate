@@ -1,3 +1,7 @@
+---
+component: WaterRemovalVolumeComponent
+---
+
 # Water Removal Volume
 
 Removes water inside a box, sphere, cylinder or capsule, such as the inside of a boat hull.

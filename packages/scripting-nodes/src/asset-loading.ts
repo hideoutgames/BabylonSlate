@@ -13,8 +13,6 @@ const priorityPin = () => pin("priority", "Priority", "in", enumRef(ENGINE_ASSET
 const sessionWidePin = () => pin("sessionWide", "Session Wide", "in", BOOL, "data", true, false);
 const handleIn = () => pin("handle", "Handle", "in", STRING);
 
-const OWNERSHIP = "The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops.";
-const POLICY = "Soft (Load On Demand) references need this; Hard (Load With Owner) references already load with their owner.";
 
 type Subject = "asset" | "assets" | "class";
 
@@ -24,14 +22,14 @@ type Subject = "asset" | "assets" | "class";
  * Blocking) until the load settles.
  */
 function loadNode(
-  id: string, title: string, subject: Subject, blocking: boolean, description: string, searchAliases: readonly string[],
+  id: string, title: string, subject: Subject, blocking: boolean, searchAliases: readonly string[],
 ): NodeDefinition {
   const input = subject === "class" ? pin("class", "Class", "in", CLASS)
     : subject === "assets" ? pin("assets", "Assets", "in", ASSETS) : pin("asset", "Asset", "in", ASSET);
   // The Asset(s) pass through to an output of their own: an input and an output must not share an id.
   const passThrough = `${input.id}Out`;
   return {
-    id, title, category: "assets", latent: true, description, searchAliases,
+    id, title, category: "assets", latent: true, searchAliases,
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),
       pin("completed", "Completed", "out", EXEC), pin("failed", "Failed", "out", EXEC),
@@ -61,26 +59,19 @@ function loadNode(
 
 export const assetLoadingNodes: NodeDefinition[] = [
   loadNode("assets.asyncLoad", "Load Asset (Async)", "asset", false,
-    `Loads the Asset and its required dependencies while gameplay continues, then runs Completed; runs Failed with an Error if it cannot load. ${OWNERSHIP} ${POLICY}`,
     ["preload", "streamable", "soft", "soft reference", "load asset", "request async load", "stream"]),
   loadNode("assets.asyncLoadMany", "Load Assets (Async)", "assets", false,
-    `Loads every Asset and its required dependencies as one request while gameplay continues, then runs Completed; runs Failed with an Error if any cannot load, and none stay loaded. ${OWNERSHIP} ${POLICY}`,
     ["preload", "preload assets", "streamable", "soft", "soft reference", "load assets", "stream"]),
   loadNode("assets.asyncLoadClass", "Load Class (Async)", "class", false,
-    `Loads the Class (its scripts and required resources) while gameplay continues, then runs Completed; runs Failed with an Error if it cannot load. Spawn Actor (Async) or Spawn Actor (Blocking) can then create it without waiting. ${OWNERSHIP}`,
     ["preload", "preload class", "streamable", "soft", "soft class", "load class", "stream"]),
   loadNode("assets.loadBlocking", "Load Asset (Blocking)", "asset", true,
-    `Loads the Asset at High priority and pauses game simulation (ticks, physics, timers, tweens) until it settles; loading and rendering preparation continue. Runs Completed or Failed with an Error. ${OWNERSHIP}`,
     ["load synchronous", "synchronous", "sync load", "flush async loading", "blocking load", "preload", "loading screen"]),
   loadNode("assets.loadManyBlocking", "Load Assets (Blocking)", "assets", true,
-    `Loads every Asset at High priority as one request and pauses game simulation until it settles; loading and rendering preparation continue. Runs Completed or Failed with an Error. ${OWNERSHIP}`,
     ["load synchronous", "synchronous", "sync load", "flush async loading", "blocking load", "preload assets", "loading screen"]),
   loadNode("assets.loadClassBlocking", "Load Class (Blocking)", "class", true,
-    `Loads the Class at High priority and pauses game simulation until it settles; loading and rendering preparation continue. Runs Completed or Failed with an Error. ${OWNERSHIP}`,
     ["load synchronous", "synchronous", "sync load", "flush async loading", "blocking load", "preload class", "loading screen"]),
   {
     id: "assets.requestLoad", title: "Request Load (Async)", category: "assets",
-    description: `Starts loading the Assets and returns a Handle at once, without waiting. Follow it with Wait For Load Handle, Get Load Handle State or Get Load Handle Progress. ${OWNERSHIP}`,
     searchAliases: ["preload", "streamable", "soft", "request load", "stream", "async load"],
     pins: () => [
       pin("execIn", "Exec", "in", EXEC), pin("execOut", "Then", "out", EXEC),
@@ -93,7 +84,6 @@ export const assetLoadingNodes: NodeDefinition[] = [
   },
   {
     id: "assets.waitForHandle", title: "Wait For Load Handle", category: "assets", latent: true,
-    description: "Waits until the Handle is Loaded, then runs Completed (immediately when it already is). Runs Failed with the stored Error when the load failed, or when the Handle was released or never existed. Gameplay continues while it waits.",
     searchAliases: ["await load", "wait for load", "wait for streamable", "wait for preload", "wait for asset"],
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),
@@ -109,42 +99,36 @@ export const assetLoadingNodes: NodeDefinition[] = [
   },
   {
     id: "assets.getHandleState", title: "Get Load Handle State", category: "assets", pure: true,
-    description: "Returns Loading, Loaded, Failed or Released. A Failed Handle stays queryable until it is released; a released or unknown Handle reads Released.",
     searchAliases: ["streamable state", "is loading", "load status"],
     pins: () => [handleIn(), pin("state", "State", "out", enumRef(ENGINE_ASSET_LOAD_HANDLE_STATE_ENUM_ID))],
     codegen: ctx => ({ state: `ctx.getAssetLoadHandleState(${ctx.input("handle")})` }),
   },
   {
     id: "assets.getHandleProgress", title: "Get Load Handle Progress", category: "assets", pure: true,
-    description: "Returns the load progress from 0 to 1. It never decreases, and reaches 1 only when the Handle is Loaded.",
     searchAliases: ["streamable progress", "loading progress", "percent loaded"],
     pins: () => [handleIn(), pin("progress", "Progress", "out", FLOAT)],
     codegen: ctx => ({ progress: `ctx.getAssetLoadHandleProgress(${ctx.input("handle")})` }),
   },
   {
     id: "assets.releaseHandle", title: "Release Load Handle", category: "assets",
-    description: "Cancels the load if it is pending and drops this Handle's ownership; the Handle then reads Released. Assets other owners hold stay loaded.",
     searchAliases: ["release preload", "release streamable", "cancel load", "free handle"],
     pins: () => [pin("execIn", "Exec", "in", EXEC), pin("execOut", "Then", "out", EXEC), handleIn()],
     codegen: ctx => { ctx.emit(`ctx.releaseAssetLoad(${ctx.input("handle")});`); },
   },
   {
     id: "assets.unload", title: "Unload Asset", category: "assets",
-    description: "Releases every load handle that includes the Asset and belongs to the calling object (or the session with Session Wide). A handle is released whole, so load assets in separate requests to unload them individually. Assets other owners hold, and on-demand loads by sounds, spawned actors and material assignments, are not affected.",
     searchAliases: ["release asset", "free asset", "unload", "evict"],
     pins: () => [pin("execIn", "Exec", "in", EXEC), pin("execOut", "Then", "out", EXEC), pin("asset", "Asset", "in", ASSET), sessionWidePin()],
     codegen: ctx => { ctx.emit(`ctx.unloadAsset(${ctx.input("asset")}, { sessionWide: ${ctx.input("sessionWide")} });`); },
   },
   {
     id: "assets.getLoadState", title: "Get Asset Load State", category: "assets", pure: true,
-    description: "Returns Unloaded, Loading, Loaded or Failed. Loaded includes the runtime preparation of the Asset's resources, and an Asset nothing has loaded reads Unloaded.",
     searchAliases: ["is loaded", "asset status", "load status"],
     pins: () => [pin("asset", "Asset", "in", ASSET), pin("state", "State", "out", enumRef(ENGINE_ASSET_LOAD_STATE_ENUM_ID))],
     codegen: ctx => ({ state: `ctx.getAssetLoadState(${ctx.input("asset")})` }),
   },
   {
     id: "assets.isLoaded", title: "Is Asset Loaded", category: "assets", pure: true,
-    description: "True when the Asset is Loaded: its resources are prepared and ready to use right now.",
     searchAliases: ["is asset ready", "has loaded", "load status"],
     pins: () => [pin("asset", "Asset", "in", ASSET), pin("loaded", "Loaded", "out", BOOL)],
     codegen: ctx => ({ loaded: `(ctx.getAssetLoadState(${ctx.input("asset")}) === "Loaded")` }),

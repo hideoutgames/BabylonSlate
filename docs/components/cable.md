@@ -1,3 +1,7 @@
+---
+component: CableComponent
+---
+
 # Cable
 
 A simulated rope or wire that hangs between two points as a tube, with optional collision.

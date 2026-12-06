@@ -140,26 +140,42 @@ describe("script load handles in a running session", () => {
     } finally { runtime.stop(); }
   });
 
-  it.each([
-    // Blocking: High priority, gameplay ticks held until the Class is prepared.
-    [true, "gameplay", 0, [true, false]],
-    // Async: Normal priority, gameplay keeps ticking and nothing is held.
-    [false, "preload", 1, []],
-  ] as const)("a spawn with blocking %s prepares its Class at %s priority, then spawns it", async (blockingSpawn, priority, ticksWhileLoading, holds) => {
+  it("a spawn prepares a cold Class at High priority, holding gameplay ticks until it is prepared, then spawns it", async () => {
     const { runtime, commands, world, actor } = await start(`export async function begin(ctx) {
-      const boss = await ctx.spawnActorAsync("Boss", undefined, { blocking: ${blockingSpawn} });
+      const boss = await ctx.spawnActorAsync("Boss");
       ctx.setVariable("spawned", boss ? boss.classId : "none");
     }`, { Boss: "boss-class" });
     try {
       const [request] = requests(commands);
-      expect(request).toMatchObject({ assetGuids: ["boss-class"], ownerId: "actor", priority });
+      expect(request).toMatchObject({ assetGuids: ["boss-class"], ownerId: "actor", priority: "gameplay" });
       runtime.tick();
-      expect(world.clock.tickIndex).toBe(ticksWhileLoading);
+      expect(world.clock.tickIndex).toBe(0);
       await runtime.loadScripts([{ classId: "Boss", parentClassId: "Actor", assetGuid: "boss-class", anchors: [], source: "", entryPoints: [] }]);
       runtime.setAssetLoadStates([{ guid: "boss-class", state: "ready" }]);
       runtime.notifyAssetPreloadResult({ preloadId: request!.preloadId, success: true });
       await vi.waitFor(() => expect(actor.getVariable("spawned")).toBe("Boss"));
-      expect(blocking(commands)).toEqual(holds);
+      expect(blocking(commands)).toEqual([true, false]);
+    } finally { runtime.stop(); }
+  });
+
+  it("spawns a prepared Class in the caller's stack, holding nothing, and the actor holds its own Class load", async () => {
+    // The scene's Loader waits; a Loader spawned once Boss is prepared spawns it at once.
+    const { runtime, commands, world } = await start(`export function begin(ctx) {
+      if (ctx.self.guid === "actor") return;
+      const boss = ctx.spawnActorAsync("Boss");
+      ctx.setVariable("spawned", boss && typeof boss.then !== "function" ? boss.guid : "waiting");
+    }`, { Boss: "boss-class" });
+    try {
+      await runtime.loadScripts([{ classId: "Boss", parentClassId: "Actor", assetGuid: "boss-class", anchors: [], source: "", entryPoints: [] }]);
+      runtime.setAssetLoadStates([{ guid: "boss-class", state: "ready" }, { guid: "loader-script", state: "ready" }]);
+      commands.length = 0;
+      const spawner = runtime.spawnScriptedActor({ classId: "Loader" })!;
+      await vi.waitFor(() => expect(spawner.getVariable("spawned")).toBeTypeOf("string"));
+      const guid = spawner.getVariable("spawned") as string;
+      expect(world.findActor(guid)?.classId).toBe("Boss");
+      expect(blocking(commands)).toEqual([]);
+      expect(requests(commands).filter((request) => request.assetGuids.includes("boss-class")))
+        .toMatchObject([{ assetGuids: ["boss-class"], ownerId: guid }]);
     } finally { runtime.stop(); }
   });
 

@@ -113,6 +113,7 @@ import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDeleteWithReferenceCheck } from "./use-delete-with-reference-check";
 import { applyDataGraphAssetPicks, collectDataGraphAssets } from "../lib/data-graph";
 import { documentBatch } from "../lib/document-batch";
+import { SCRIPT_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 
 const DATA_TREE_KINDS = ["data-tree"] as const;
 const NO_SUBSCRIBE = () => () => {};
@@ -840,6 +841,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             key={openTransition.id}
             initialGraph={ruleGraph}
             commitPositionsOnDragEnd
+            documentation={SCRIPT_GRAPH_DOCUMENTATION}
             paletteNodes={rulePalette}
             classesRelated={classesRelated}
             reroute={scriptGraphReroute()}
@@ -1054,6 +1056,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
             key={stateId}
             initialGraph={poseGraph}
             commitPositionsOnDragEnd
+            documentation={SCRIPT_GRAPH_DOCUMENTATION}
             paletteNodes={posePalette}
             classesRelated={classesRelated}
             reroute={scriptGraphReroute()}

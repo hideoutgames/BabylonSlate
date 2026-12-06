@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -60,6 +61,13 @@ import { MarginField } from "./margin-field";
 import type { MarginValue } from "./margin-values";
 import { editVectorAxis } from "./linked-axes";
 import { ContextMenuOverlay } from "./context-menu-overlay";
+import {
+  DocumentationOwnerContext,
+  documentationMenuItems,
+  useDocumentation,
+  useDocumentationGesture,
+  type DocumentationTarget,
+} from "./documentation";
 import { claimContextMenuEvent, useContextMenu, type ContextMenuItem } from "./use-context-menu";
 import { canCopyPropertyRow, canPastePropertyRow, copyPropertyRow, pastePropertyRow } from "./property-clipboard";
 import { LabelHint } from "./label-hint";
@@ -145,6 +153,8 @@ export type PropertyRow =
       /** Axis labels; 2D mode hides the Z axis by passing two entries. */
       axes?: string[];
       mixedAxes?: boolean[];
+      /** Axes shown but not editable (something else sets them); `status` says why. */
+      disabledAxes?: boolean[];
       sensitivity?: number;
       onChange: (value: Vector3Value) => void;
       /** Optional per-axis edit; `onChange` still handles whole-row reset. */
@@ -662,7 +672,7 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
             accent={axis.toLowerCase() as "x" | "y" | "z"}
             sensitivity={row.sensitivity}
             unit={inlineUnit(row)}
-            disabled={row.disabled}
+            disabled={row.disabled || row.disabledAxes?.[index] === true}
             onChange={(next) => {
               if (linked) {
                 editLinked(index, next);
@@ -1124,20 +1134,29 @@ function isEditingText(target: Element): boolean {
  */
 function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
   const gridRef = useRef<HTMLDivElement>(null);
-  const latestRef = useRef({ rows, readOnly });
+  const docs = useDocumentation();
+  const owner = useContext(DocumentationOwnerContext);
+  const latestRef = useRef({ rows, readOnly, docs, owner });
   useLayoutEffect(() => {
-    latestRef.current = { rows, readOnly };
+    latestRef.current = { rows, readOnly, docs, owner };
   });
+  /** The documentation of this grid's row `id`: its owner's page at the row's label. */
+  const rowDocumentation = (id: string | null): DocumentationTarget | null => {
+    const { rows: current, owner: rowOwner } = latestRef.current;
+    const row = current.find((entry) => entry.id === id);
+    return row && rowOwner ? { kind: "property", owner: rowOwner, label: humanizePropertyLabel(row.label) } : null;
+  };
   const rowIdRef = useRef<string | null>(null);
   // A right press focuses a field before contextmenu fires, so whether the
   // user was typing is read at the press.
   const pressRef = useRef<{ target: EventTarget | null; editing: boolean } | null>(null);
   const { menu, closeMenu, bind } = useContextMenu({
     items: (): ContextMenuItem[] => {
-      const { rows: current, readOnly: locked } = latestRef.current;
+      const { rows: current, readOnly: locked, docs: host } = latestRef.current;
       const source = current.find((row) => row.id === rowIdRef.current);
       if (!source) return [];
       const row = locked ? readOnlyPropertyRow(source) : source;
+      const documentation = documentationMenuItems(host, rowDocumentation(source.id));
       return [
         {
           id: "property-copy",
@@ -1153,9 +1172,15 @@ function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
           disabled: !canPastePropertyRow(row),
           onSelect: () => pastePropertyRow(row),
         },
+        ...documentation,
       ];
     },
   });
+  useDocumentationGesture(
+    gridRef,
+    (element) => rowDocumentation(rowIdFor({ target: element }, false)),
+    Boolean(owner),
+  );
   /** The row of this grid under the event, unless it belongs to a nested grid or the user is typing. */
   const rowIdFor = (event: { target: EventTarget | null }, editing: boolean): string | null => {
     const target = event.target;

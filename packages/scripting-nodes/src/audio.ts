@@ -16,9 +16,9 @@ const execPins = (): GraphPin[] => [pin("execIn", "exec", "in", EXEC), pin("exec
 const handleIn = (): GraphPin => pin("handle", "Handle", "in", SOUND_HANDLE);
 
 /** An exec node on a playing sound by its handle. */
-function soundAction(id: string, title: string, description: string, inputs: () => GraphPin[], call: (ctx: Parameters<NodeDefinition["codegen"]>[0]) => string): NodeDefinition {
+function soundAction(id: string, title: string, inputs: () => GraphPin[], call: (ctx: Parameters<NodeDefinition["codegen"]>[0]) => string): NodeDefinition {
   return {
-    id, title, category: "audio", description,
+    id, title, category: "audio",
     pins: () => [...execPins(), handleIn(), ...inputs()],
     codegen: (ctx) => {
       ctx.emit(`${call(ctx)};`);
@@ -55,7 +55,6 @@ export const audioNodes: NodeDefinition[] = [
     id: "audio.playAtLocation",
     title: "Play Sound At Location",
     category: "audio",
-    description: "Plays the Audio at a fixed world Location. It is heard from there when the Audio has a Sound Attenuation, else like Play Sound.",
     pins: () => [
       ...execPins(),
       pin("asset", "Sound", "in", assetRef("Audio")),
@@ -68,17 +67,17 @@ export const audioNodes: NodeDefinition[] = [
       ctx.emit(`${ctx.output("handle")} = ctx.playSoundAtLocation(${ctx.input("asset")}, ${ctx.input("location")}, ${volumeExpr(ctx)}, ${ctx.input("pitch")});`);
     },
   },
-  soundAction("audio.stopSound", "Stop Sound", "Stops the sound at once.", () => [],
+  soundAction("audio.stopSound", "Stop Sound", () => [],
     (ctx) => `ctx.stopSoundHandle(${ctx.input("handle")})`),
-  soundAction("audio.setSoundVolume", "Set Sound Volume", "Changes the playing sound's volume, from 0 to 1, and ends a fade in progress.", () => [volumePin()],
+  soundAction("audio.setSoundVolume", "Set Sound Volume", () => [volumePin()],
     (ctx) => `ctx.setSoundVolume(${ctx.input("handle")}, ${ctx.input("volume")})`),
-  soundAction("audio.setSoundPitch", "Set Sound Pitch", "Multiplies the Audio's own pitch: 2 plays an octave higher and twice as fast, 0.5 an octave lower. From 0.25 to 4.",
+  soundAction("audio.setSoundPitch", "Set Sound Pitch",
     () => [pin("pitch", "Pitch Multiplier", "in", FLOAT, "data", true, 1)],
     (ctx) => `ctx.setSoundPitch(${ctx.input("handle")}, ${ctx.input("pitch")})`),
-  soundAction("audio.fadeIn", "Fade In Sound", "Starts the sound silent and raises it to Volume over Fade In Duration seconds.",
+  soundAction("audio.fadeIn", "Fade In Sound",
     () => [pin("duration", "Fade In Duration", "in", FLOAT, "data", true, 1), volumePin()],
     (ctx) => `ctx.fadeInSound(${ctx.input("handle")}, ${ctx.input("duration")}, ${ctx.input("volume")})`),
-  soundAction("audio.fadeOut", "Fade Out Sound", "Lowers the sound to silent over Fade Out Duration seconds, then stops it.",
+  soundAction("audio.fadeOut", "Fade Out Sound",
     () => [pin("duration", "Fade Out Duration", "in", FLOAT, "data", true, 1)],
     (ctx) => `ctx.fadeOutSound(${ctx.input("handle")}, ${ctx.input("duration")})`),
   {
@@ -86,7 +85,6 @@ export const audioNodes: NodeDefinition[] = [
     title: "Get Sound Volume",
     category: "audio",
     pure: true,
-    description: "The playing sound's volume, mid-fade included. 0 once it has ended.",
     pins: () => [handleIn(), pin("volume", "Volume", "out", FLOAT)],
     codegen: (ctx) => ({ volume: `ctx.getSoundVolume(${ctx.input("handle")})` }),
   },
@@ -95,7 +93,6 @@ export const audioNodes: NodeDefinition[] = [
     title: "Is Sound Playing",
     category: "audio",
     pure: true,
-    description: "True from Play Sound until the sound ends, is stopped or fades out.",
     pins: () => [handleIn(), pin("playing", "Playing", "out", BOOL)],
     codegen: (ctx) => ({ playing: `ctx.isSoundPlaying(${ctx.input("handle")})` }),
   },

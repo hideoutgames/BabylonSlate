@@ -55,6 +55,40 @@ async function boot(storage: MemoryStorage, options: { sceneId?: string; onComma
 function hero(runtime: RuntimeDriver) { return runtime.getWorld().findActor("hero")!; }
 
 describe("runtime Save Game", () => {
+  it("re-hosts a Layer Component whose selected variables a load changed", async () => {
+    const storage = new MemoryStorage();
+    const badge: CompiledScript = { assetGuid: "badge-asset", classId: "Badge", parentClassId: "SceneLayerActor", anchors: [], entryPoints: [], source: "",
+      components: [{ id: "label", classId: "2DTextComponent", properties: { text: "Hi" } }] };
+    const start = async (onCommand?: (command: CommandMessage) => void) => {
+      const scene = createDefaultScene();
+      scene.actors = [createActor("sign", "Sign", { components: [
+        { id: "sign-save", classId: "SaveGameComponent", properties: { componentVariables: { "sign-layer": ["space", "drawSize"] } } },
+        { id: "sign-layer", classId: "LayerComponent", properties: { layerActorClassId: "Badge", drawSize: [300, 100] } },
+      ] })];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene, playSceneGuid: "level", onCommand });
+      const service = runtime.configureSaveGame({ projectId: "project", definition, storage });
+      await runtime.loadScripts([badge]);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      runtime.tick();
+      return { runtime, service, layer: () => runtime.getWorld().findActor("sign")!.components.find((component) => component.classId === "LayerComponent")! };
+    };
+    const first = await start();
+    try {
+      first.layer().setVariable("space", "screen");
+      first.layer().setVariable("drawSize", { x: 640, y: 200 });
+      expect((await first.service.saveGame()).ok).toBe(true);
+    } finally { first.runtime.stop(); }
+    const commands: CommandMessage[] = [];
+    const next = await start((command) => commands.push(command));
+    try {
+      commands.length = 0;
+      expect((await next.service.loadGame()).ok).toBe(true);
+      const hosts = commands.flatMap((command) => command.type === "sceneLayerHost" ? [command.host] : []);
+      expect(hosts.at(-1)).toMatchObject({ space: "screen", drawSize: [640, 200] });
+    } finally { next.runtime.stop(); }
+  });
+
   it("runs virtualized overlay actor and component creation after restore and before On Game Loaded", async () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [createActor("menu", "Menu", { classId: "SceneLayerActor", components: [

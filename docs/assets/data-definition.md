@@ -1,3 +1,7 @@
+---
+asset: DataDefinition
+---
+
 # Data Definition
 
 The fields, defaults and validation rules for the entries of a Data Tree, such as a weapon's damage, price and icon.

@@ -1,3 +1,7 @@
+---
+component: 2DTextureComponent
+---
+
 # 2D Texture
 
 Draws a Texture as a flat image on a Scene Layer.
