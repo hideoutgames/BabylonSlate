@@ -11,6 +11,8 @@ A Scene Layer is a flat 2D overlay that draws on top of the world: a HUD, a paus
 
 With several actors selected, the **Inspector** shows what they all have and edits them together, as in a scene ([Several actors](actors.md#several-actors)).
 
+### Layer settings
+
 With nothing selected, the **Inspector** shows the layer's settings:
 
 | Setting | Description |
@@ -72,7 +74,20 @@ In a Scene Layer Actor's **Prefab**, the orange frame shows the space the actor 
 | Custom | The frame is the size you type in the **W** and **H** fields that appear beside the menu, in pixels. |
 | Root Pivot | The point of a Fullscreen or Custom frame that sits on the Prefab Root, picked on a grid of nine points: the corners, edge centres or the centre. Default **Center**. A Desired frame follows the content instead. |
 
-The frame is saved with the Class and only changes the editor view; it does not affect the game. The **2D Scene Layer Actor Switcher** shows one Scene Layer Actor Class at a time from its list; **Initial Index** picks the first one (−1 starts empty), and the **Switch Scene Layer Actor** function changes it. Play loads every Class in the list with the layer, as it loads the **Item Class** of a 2D Virtualized List or Grid, so a Switcher or list inside another layer actor's Class works at any depth.
+The frame is saved with the Class and only changes the editor view; it does not affect the game.
+
+## Scene Layer Actor Switcher
+
+The **2D Scene Layer Actor Switcher** shows one Scene Layer Actor Class at a time from its list, and the **Switch Scene Layer Actor** function changes it. Play loads every Class in the list with the layer, as it loads the **Item Class** of a 2D Virtualized List or Grid, so a Switcher or list inside another layer actor's Class works at any depth.
+
+Select a placed Switcher, or open a Class whose parent is **Scene Layer Actor Switcher**, to edit its **Scene Layer Actors** in the **Inspector**:
+
+| Setting | Description |
+| --- | --- |
+| Initial Index | The entry shown when the game starts. 0, the default, is the first; −1 starts empty. |
+| Preview Entry | The entry the viewport shows. It only changes the editor view ([Nested Classes in the editor](#nested-classes-in-the-editor)). |
+| Actor 1 Class | One row per entry (**Actor 1 Class**, **Actor 2 Class** and so on): the Scene Layer Actor Class it shows. **Add Scene Layer Actor** adds an entry. |
+| Defaults | Per entry, the **Name** and **Visible** its actor starts with, and a starting value for each of its Class's variables. |
 
 ## Draw order
 

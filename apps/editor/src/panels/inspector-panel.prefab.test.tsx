@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { IDockviewPanelProps } from "dockview-react";
 import type { SerializedGraph } from "@haptic/core";
 import { createMeshComponent } from "@haptic/core";
-import { AssetCreateProvider } from "@haptic/editor-kit";
+import { AssetCreateProvider, DocumentationContext, type DocumentationHost } from "@haptic/editor-kit";
+import docsIndex from "virtual:haptic-docs-index";
+import { documentationHost } from "../lib/documentation-index";
 import { InspectorPanel } from "./inspector-panel";
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { PrefabEditingProvider } from "../context/prefab-editing-context";
@@ -148,6 +150,7 @@ function renderInspector(options?: {
   selectedComponentIds?: string[];
   selectedMemberId?: string | null;
   createAsset?: (request: { type: string }) => Promise<string>;
+  documentation?: DocumentationHost;
 }) {
   const inspector = (
     <PrefabEditingProvider
@@ -162,9 +165,13 @@ function renderInspector(options?: {
     </PrefabEditingProvider>
   );
   const createAsset = options?.createAsset;
-  return render(createAsset
-    ? <AssetCreateProvider value={{ canCreate: (type) => type === "Material" || type === "MaterialInstance", typeLabel: (type) => type, createAsset }}>{inspector}</AssetCreateProvider>
-    : inspector);
+  return render(
+    <DocumentationContext.Provider value={options?.documentation ?? null}>
+      {createAsset
+        ? <AssetCreateProvider value={{ canCreate: (type) => type === "Material" || type === "MaterialInstance", typeLabel: (type) => type, createAsset }}>{inspector}</AssetCreateProvider>
+        : inspector}
+    </DocumentationContext.Provider>,
+  );
 }
 
 afterEach(() => {
@@ -182,6 +189,25 @@ describe("Inspector prefab component details", () => {
     expect(
       screen.getByTestId("property-prefab-root-prefab-mesh-meshKind"),
     ).toBeTruthy();
+  });
+
+  it("documents a selected component as a placed actor's: its header opens its page, its rows their settings", () => {
+    const openPage = vi.fn();
+    renderInspector({ selectedComponentId: "prefab-mesh", documentation: documentationHost(docsIndex, openPage) });
+    fireEvent.contextMenu(screen.getByTestId("inspector-prefab-component-header-prefab-mesh"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(openPage.mock.calls.at(-1)?.[0]).toBe("/components/mesh");
+    fireEvent.contextMenu(screen.getByTestId("property-prefab-root-prefab-mesh-meshKind"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(openPage.mock.calls.at(-1)?.[0]).toBe("/components/mesh#settings");
+  });
+
+  it("opens Actor Defaults rows at the Class page's Settings", () => {
+    const openPage = vi.fn();
+    renderInspector({ selectedComponentId: PREFAB_ROOT_ID, documentation: documentationHost(docsIndex, openPage) });
+    fireEvent.contextMenu(screen.getByTestId("property-generateHitEvents"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(openPage.mock.calls.at(-1)?.[0]).toBe("/assets/class#settings");
   });
 
   it("lists only User Interface Materials for a 2D Material and creates one in that domain", async () => {

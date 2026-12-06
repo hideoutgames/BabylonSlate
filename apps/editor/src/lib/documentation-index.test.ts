@@ -5,7 +5,7 @@ import { documentationGesture, documentationHost, documentationSelectionKey } fr
 const click = (init: Partial<MouseEvent>) => ({ button: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...init });
 
 const INDEX: DocsIndex = {
-  nodes: { "class/Branch": { path: "/scripting/class/branch", summary: "Runs one of two outputs.", pins: { "in:Condition": "Which output runs." } } },
+  nodes: { "class/Branch": { path: "/scripting/class/branch", summary: "Runs one of two outputs.", pins: { "in:Condition": "Which output runs." }, sections: [] } },
   components: { LightComponent: "/components/light" },
   assets: {},
   pages: { "/components/light": { title: "Light", anchors: { intensity: "intensity" } } },

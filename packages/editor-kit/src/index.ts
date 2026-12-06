@@ -56,10 +56,12 @@ export {
   type DocumentationGuide,
   type DocumentationHost,
   type DocumentationNodeGraph,
+  type DocumentationNodeSection,
   type DocumentationOwner,
   type DocumentationTarget,
   type OpenDocumentationOptions,
 } from "./documentation";
+export { DocumentationHeading } from "./documentation-heading";
 export {
   clampOverlayMenuPosition,
 } from "./clamp-overlay-menu";

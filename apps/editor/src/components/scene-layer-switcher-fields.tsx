@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, PropertyGrid, classRowIdentity, humanizePropertyLabel, walkAncestry, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
+import { AssetPicker, ClassPicker, DisclosureSection, DocumentationOwnerContext, EntryListEditor, PropertyGrid, classRowIdentity, humanizePropertyLabel, walkAncestry, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
 import { isClassAssetType, parseMapDefaultEntries, sceneLayerActorSwitcherStartIndex, type GraphClassMember, type SerializedGraph } from "@haptic/core";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@haptic/ui/components/field";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { useEditorSessionState, useSwitcherPreviewEntries } from "../context/editor-session-state-context";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
 import { collectEnumMemberNames, variableDefaultPropertyRows } from "../lib/graph-inspector";
@@ -66,7 +67,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
   }, [assets, classDocuments, entryClassIds, loadGraphDocument, parentOf]);
   // `properties` shows inherited Class defaults; an edit stores only its own field.
   const changeEntries = (sceneLayerActors: SwitcherEntry[]) => onChange({ ...authoredProperties, sceneLayerActors });
-  return <Field className="p-2" data-testid="scene-layer-switcher-fields">
+  return <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerSwitcher}><Field className="p-2" data-testid="scene-layer-switcher-fields">
     <FieldLabel>Scene Layer Actors</FieldLabel>
     <PropertyGrid density="compact" rows={[{ kind: "number", id: "switcher-initial-index", label: "Initial Index", value: typeof properties.initialIndex === "number" ? properties.initialIndex : 0, min: -1, max: Math.max(0, entries.length - 1), precision: 0, sensitivity: 1, description: "Zero selects the first entry. Use -1 to start empty.", onChange: initialIndex => onChange({ ...authoredProperties, initialIndex: Math.trunc(initialIndex) }) },
       ...(preview && entries.length > 0 ? [{
@@ -86,7 +87,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
     {error ? <FieldError>{error}</FieldError> : null}
     {entries.length === 0 ? <FieldDescription>Add the Scene Layer Actor classes available to this switcher.</FieldDescription> : null}
     <ClassPicker open={picking !== null} onOpenChange={open => { if (!open) setPicking(null); }} classes={classes} createBaseClass="SceneLayerActor" allowNone={false} title="Pick Scene Layer Actor Class" onPick={classId => { if (!classId || picking === null) return; const next = [...entries]; next[picking] = { classId, defaults: entries[picking]?.classId === classId ? entries[picking]!.defaults : {} }; changeEntries(next); setPicking(null); }} data-testid="switcher-class-picker" />
-  </Field>;
+  </Field></DocumentationOwnerContext.Provider>;
 }
 
 function SwitcherDefaults({ index, defaults, members, schemas, enumMembers, classes, assets, onChange }: { index: number; defaults: Record<string, unknown>; members: GraphClassMember[]; schemas: ReturnType<typeof typeSchemasFromGraphAssets>; enumMembers: Record<string, readonly string[]>; classes: ClassPickerEntry[]; assets: Array<{ guid: string; name: string; type: string; path: string }>; onChange: (defaults: Record<string, unknown>) => void }) {

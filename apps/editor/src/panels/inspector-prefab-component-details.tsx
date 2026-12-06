@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { normalizeModelPayload } from "@haptic/assets";
 import {
   componentHasTransform,
@@ -22,14 +22,19 @@ import {
 } from "@haptic/core";
 import {
   AssetPicker,
+  DocumentationOwnerContext,
   NamedListEditor,
   PropertyGrid,
   TypeVisualIcon,
+  documentationMenuItem,
   humanizePropertyLabel,
   mergePropertyRows,
   resolveTypeVisual,
+  useDocumentation,
+  useDocumentationGesture,
   walkAncestry,
   type ClassPickerEntry,
+  type DocumentationOwner,
   type PropertyRow,
 } from "@haptic/editor-kit";
 import { useRegistryState } from "../context/document-context";
@@ -277,7 +282,6 @@ export function PrefabComponentDetails({
   onPaste: (copied: CopiedComponent) => void;
 }) {
   const { actorClassId, viewportMode, parentOf, pickerAssets, components, assetLabel } = shared;
-  const headerMenu = useComponentHeaderMenu({ component, paste: onPaste });
   // An inherited row resets each field to the parent Class's value, so Reset drops this Class's override.
   const inherited = shared.inheritedComponents?.get(component.id);
   const linkedScale = useLinkedScale();
@@ -292,7 +296,10 @@ export function PrefabComponentDetails({
   const sections = componentPropertySections(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick });
   sections.layout = applyPrefabPropertyDefaults(sections.layout, inherited);
   sections.own = applyPrefabPropertyDefaults(sections.own, inherited);
+  const documentation = useComponentDocumentation(component.classId);
+  const headerMenu = useComponentHeaderMenu({ component, paste: onPaste, extraItems: documentation.menuItems });
   return (
+    <DocumentationOwnerContext.Provider value={documentation.owner}>
     <div
       className="flex flex-col gap-3 p-3"
       data-testid="inspector-prefab-component"
@@ -311,6 +318,7 @@ export function PrefabComponentDetails({
       />}
       <div className="overflow-hidden rounded-lg border border-border/60 bg-sidebar">
         <div
+          ref={documentation.header}
           className="flex items-center gap-2 border-b border-border/60 bg-panel-header px-2 py-1"
           data-testid={`inspector-prefab-component-header-${component.id}`}
           {...headerMenu.bind}
@@ -399,7 +407,24 @@ export function PrefabComponentDetails({
         onPick={(request, guid) => onUpdate(request.property, guid, assetPickAlsoSet(component, request.property, guid, shared))}
       />
     </div>
+    </DocumentationOwnerContext.Provider>
   );
+}
+
+/**
+ * A component's page, as on a placed actor's component card: its header's menu offers it after Copy and Paste (`menuItems`), as does the Open
+ * Documentation click, and its rows open it at their labels. A project's own component class has none.
+ */
+function useComponentDocumentation(classId: string) {
+  const owner = useMemo<DocumentationOwner>(() => ({ kind: "component", classId }), [classId]);
+  const docs = useDocumentation();
+  const header = useRef<HTMLDivElement>(null);
+  useDocumentationGesture(header, () => owner);
+  const menuItems = () => {
+    const item = documentationMenuItem(docs, owner);
+    return item ? [item] : [];
+  };
+  return { owner, header, menuItems };
 }
 
 /** A Details row id without its component's own prefix, so several components' rows match by property. */
@@ -466,7 +491,14 @@ export function PrefabComponentsDetails({
     ? merge((component, update) => particleParameterOverrideRows(PREFAB_ROOT_ID, component,
       particleParameters.get(String(component.properties.particleSystemGuid ?? "")) ?? [], update))
     : [];
+  // Components of one class share its page, as several actors' cards of that class do.
+  const classId = selected[0]?.classId;
+  const documentationOwner = useMemo<DocumentationOwner | null>(
+    () => (classId && selected.every((component) => component.classId === classId) ? { kind: "component", classId } : null),
+    [classId, selected],
+  );
   return (
+    <DocumentationOwnerContext.Provider value={documentationOwner}>
     <div className="flex flex-col gap-3 p-3" data-testid="inspector-prefab-multi">
       {transformRows.length > 0 ? (
         <PropertyGrid title="Transform" rows={transformRows} data-testid="prefab-component-transform-grid" />
@@ -500,5 +532,6 @@ export function PrefabComponentsDetails({
         })}
       />
     </div>
+    </DocumentationOwnerContext.Provider>
   );
 }

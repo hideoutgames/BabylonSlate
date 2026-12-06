@@ -19,7 +19,8 @@ The tab is not saved with the project layout. Close it like any other tab; closi
 | A node in any graph, or a row in **Add Node** | The node's page |
 | A component's card in the **Inspector**, or a row in **Add Component** | The component's page |
 | An asset in the **Content Browser** | Its asset type's page |
-| A row in the **Inspector** | Its component's or asset type's page, at the heading for that setting when there is one. An actor's own rows (Name, transform, Visible, Locked, Tags), a Scene Layer element's Slot, Size, Order, Container and Render Transform rows, and a variable's, function's, Event Dispatcher's or Script Interface's settings open the guide section that describes them |
+| A row in the **Inspector** | Its component's or asset type's page, at the heading for that setting when there is one, also for a component selected in a Class's **Components**. A selected node's settings open the node's page at its **Settings**, and its **Defaults** at its **Inputs**. Other rows open the guide section that describes them: an actor's own rows (Name, transform, Visible, Locked, Tags), a Scene Layer element's Slot, Size, Order, Container and Render Transform rows, a Scene's or Scene Layer's settings, a Scene Layer Actor Switcher's, a Class's own settings, a variable's, function's, Event Dispatcher's or Script Interface's settings, and the rows of the Timeline, Play and Simulation **Inspectors** |
+| A list heading in the **Inspector**, such as a function's **Inputs** | The section that describes the list |
 | A window's tab | The page for that window, or for the asset type the window edits |
 | A page or section heading in **Project Settings** or **Engine Settings** | The page that covers those settings |
 
@@ -31,7 +32,7 @@ There are three ways to use it:
 
 A dialog, popup or menu you opened the page from, such as **Settings** or **Add Node**, closes, and the **Documentation** tab takes keyboard focus.
 
-Your own Classes, functions and components, and nodes you make yourself, have no page, so their menus have no **Open Documentation**.
+Your own Classes, functions and components, and nodes you make yourself, have no page, so their menus have no **Open Documentation**. Neither do the settings of several selected nodes of different kinds.
 
 ## Descriptions
 
