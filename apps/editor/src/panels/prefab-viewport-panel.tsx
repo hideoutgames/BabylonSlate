@@ -49,7 +49,6 @@ import {
   classParentLookup,
 } from "../lib/content-browser-helpers";
 import { useSceneEditing } from "../context/scene-editing-context";
-import { editorViewportPausedForSession } from "../lib/preview-build-handoff";
 import { attachViewportRenderGate } from "../lib/viewport-render-gate";
 import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
 import { useEditorAudioDebug } from "../lib/use-editor-audio-debug";
@@ -263,6 +262,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     registerScheduler,
     playing,
     preparing,
+    editorViewsPaused,
     ensureSharedEngine,
     sharedEngineGeneration,
   } = usePlay();
@@ -412,12 +412,9 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
 
   useEffect(() => {
     if (engineRef.current) {
-      syncEditorPlayState(
-        engineRef.current,
-        editorViewportPausedForSession({ playing, preparing }),
-      );
+      syncEditorPlayState(engineRef.current, editorViewsPaused);
     }
-  }, [playing, preparing]);
+  }, [editorViewsPaused]);
 
   const previewLoadKey = useMemo(() => prefabPreviewLoadKey(previewComponents), [previewComponents]);
   const previewTransformKey = useMemo(() => prefabPreviewTransformKey(previewComponents), [previewComponents]);

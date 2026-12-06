@@ -37,6 +37,7 @@ import {
 import { isLoopKind } from "./structured-flow";
 import { eventNameForEntry, localVariableIdent } from "./compile";
 import { collapseReroutes } from "./reroute";
+import { isSkippedNode, wiredNodeIds } from "./node-enabled-state";
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as FunctionConstructor;
 
@@ -1452,12 +1453,14 @@ export function singletonEventKey(
 function validateDuplicateEvents(
   graph: LogicGraph,
   ctx: TypeContext,
+  compiled: ReadonlySet<string>,
   registry: ValidateOptions["registry"],
   incoming: IncomingEdge,
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   const firstByKey = new Map<string, GraphNode>();
-  for (const node of entryNodes(graph)) {
+  // A disabled or auto-disabled event is not compiled, so it never runs twice.
+  for (const node of entryNodes(graph).filter((entry) => compiled.has(entry.id))) {
     const key = singletonEventKey(node, incoming(node.id, "binding") !== undefined);
     if (key === undefined) continue;
     const first = firstByKey.get(key);
@@ -1503,11 +1506,13 @@ function validateEventsInFunctions(
  * An impure node (one with exec pins) that no event reaches never runs, so
  * its outputs keep their type defaults: the compiler declares each impure
  * output slot at the top of the entry and only the node's own run fills it.
+ * A skipped (disabled) source is not reported: its outputs pass an input through by design.
  */
 function validateUnexecutedSources(
   graph: LogicGraph,
   ctx: TypeContext,
   compiled: ReadonlySet<string>,
+  skipped: (node: GraphNode) => boolean,
   registry: ValidateOptions["registry"],
   incoming: IncomingEdge,
 ): Diagnostic[] {
@@ -1515,7 +1520,7 @@ function validateUnexecutedSources(
   for (const edge of graph.edges) {
     const source = findNode(graph, edge.sourceNodeId);
     const target = findNode(graph, edge.targetNodeId);
-    if (!source || !target || compiled.has(source.id) || !compiled.has(target.id)) continue;
+    if (!source || !target || compiled.has(source.id) || !compiled.has(target.id) || skipped(source)) continue;
     const sp = findPin(source, edge.sourcePinId);
     const tp = findPin(target, edge.targetPinId);
     if (sp?.kind !== "data" || sp.direction !== "out" || tp?.kind !== "data" || tp.direction !== "in") continue;
@@ -1578,8 +1583,13 @@ export function validateGraphs(
   const graphs = authoredGraphs.map(collapseReroutes);
   const diagnostics: Diagnostic[] = [];
   const compiledByGraph = new Map<string, ReadonlySet<string>>();
-  for (const graph of graphs) {
-    const compiled = compiledNodeIds(graph);
+  for (const [graphIndex, graph] of graphs.entries()) {
+    // Disabled and auto-disabled nodes are never compiled, so nothing is reported on them. An
+    // event's wires are judged as authored, where a wire to a Reroute counts. Development Only
+    // nodes run in Play, so they are validated.
+    const wired = wiredNodeIds(authoredGraphs[graphIndex]!.edges);
+    const skipped = (node: GraphNode) => isSkippedNode(node, wired.has(node.id), false);
+    const compiled = compiledNodeIds(graph, skipped);
     compiledByGraph.set(graph.id, compiled);
     const keep = (diags: readonly Diagnostic[]) =>
       keepCompiledNodeDiagnostics(diags, compiled);
@@ -1589,10 +1599,10 @@ export function validateGraphs(
     );
     diagnostics.push(...keep(validateBreakContext(graph, ctx, compiled, options)));
     diagnostics.push(...keep(validatePinTyping(graph, ctx, options.registry, incoming)));
-    diagnostics.push(...keep(validateDuplicateEvents(graph, ctx, options.registry, incoming)));
+    diagnostics.push(...keep(validateDuplicateEvents(graph, ctx, compiled, options.registry, incoming)));
     diagnostics.push(...validateEventsInFunctions(graph, ctx, options.registry));
     diagnostics.push(
-      ...keep(validateUnexecutedSources(graph, ctx, compiled, options.registry, incoming)),
+      ...keep(validateUnexecutedSources(graph, ctx, compiled, skipped, options.registry, incoming)),
     );
     diagnostics.push(...keep(validateExecuteScript(graph, ctx, options.transformScriptBody)));
     diagnostics.push(...keep(validateMemberBindings(graph, ctx)));

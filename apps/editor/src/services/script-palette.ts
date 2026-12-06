@@ -402,9 +402,6 @@ function catalogPaletteRow(def: NodeDefinition): PaletteNode {
     defaultData.severity = "log";
     defaultData.category = "Script";
   }
-  if (def.developmentOnlyByDefault) {
-    defaultData.developmentOnly = true;
-  }
   if (def.id === "string.format") {
     defaultData["default:format"] = "{input}";
   }

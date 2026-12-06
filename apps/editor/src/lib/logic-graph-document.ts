@@ -21,6 +21,7 @@ import {
 } from "@haptic/core";
 import { diffGraphCommands, graphEditMergeKey } from "@haptic/edit";
 import { pruneEventMembersToNodes } from "./class-members";
+import { clearAutoDisabledOnWiredNodes } from "./graph-node-states";
 import { codeHeaderMeta } from "./code-compile";
 import { loadedCodeTools } from "./code-tools";
 import {
@@ -844,13 +845,17 @@ export function applyLogicGraphCommit(
   else void actions.applyAssetDocumentChange(documentId, commit.payload, commit.mergeKey);
 }
 
-/** Persist a logic graph as a Class body, Animation Object or Scene / Scene Layer script. */
+/**
+ * Persist a logic graph as a Class body, Animation Object or Scene / Scene Layer script. Every logic graph edit passes
+ * here, so a default event that got its first wire loses its auto-disabled mark in the same change, and Undo puts it
+ * back with the wire.
+ */
 export function commitLogicGraph(
   kind: string,
   content: unknown,
   next: SerializedGraph,
 ): LogicGraphCommit {
-  next = pruneEventMembersToNodes(next);
+  next = clearAutoDisabledOnWiredNodes(pruneEventMembersToNodes(next));
   if ((kind === "scene" || kind === "scene-layer") && isRecord(content)) {
     // A script has no prefab: never store components or Actor Defaults on it.
     const { components: _components, actorDefaults: _actorDefaults, gameInstanceDefaults: _gameInstanceDefaults, overlayDesign: _overlayDesign, ...script } = next;

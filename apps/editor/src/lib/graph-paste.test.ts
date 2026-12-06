@@ -138,6 +138,18 @@ describe("prepareClassGraphPaste singleton events", () => {
     expect(alone.notice).toBeUndefined();
   });
 
+  it("pastes a copy of an auto-disabled default event as a running one, and keeps a state the user set", () => {
+    const pasted = graphOf([
+      canvasNode("tick", "flow.event.tick", { title: "Event Tick", autoDisabled: true }),
+      canvasNode("log", "debug.log", { enabledState: "disabled" }),
+    ]);
+    const result = prepareClassGraphPaste(pasted, graphOf([]), null, null);
+    expect(result.nodes.map((node) => node.data)).toEqual([
+      { __nodeType: "flow.event.tick", title: "Event Tick" },
+      { __nodeType: "debug.log", enabledState: "disabled" },
+    ]);
+  });
+
   it("names every event it left out", () => {
     const current = graphOf([
       canvasNode("tick", "flow.event.tick"),

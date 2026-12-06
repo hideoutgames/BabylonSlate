@@ -8,12 +8,12 @@ import {
   containerConstructorPropertyRows,
   dataNodePathOptions,
   dataNodePropertyRows,
-  developmentOnlyPropertyRows,
   enumNodePropertyRows,
   graphDataLiteralField,
   inputEventPropertyRows,
   inspectorLiteralPinDefaults,
   logNodePropertyRows,
+  nodeStatePropertyRows,
   numericOperandPropertyRows,
   pinDefaultPropertyRows,
   sequencePropertyRows,
@@ -38,7 +38,7 @@ export const GRAPH_NODE_ROW_SECTIONS = [
   { section: "inputEvent", testId: "inspector-input-event" },
   { section: "timelineProxy", testId: "inspector-timeline-proxy" },
   { section: "log", testId: "inspector-log-properties" },
-  { section: "developmentOnly", testId: "inspector-development-only" },
+  { section: "nodeState", testId: "inspector-node-state" },
   { section: "enum", testId: "inspector-enum-properties" },
   { section: "struct", testId: "inspector-struct-properties" },
   { section: "data", testId: "inspector-data-properties" },
@@ -146,8 +146,8 @@ export function graphNodeInspectorRows(node: GraphNode, env: GraphNodeRowsEnv) {
     inputEvent: inputEventPropertyRows(node.type, node.data, updateNodeData, mapping.assetEntries, dataPinWired("binding")),
     timelineProxy: timelineProxyPickerRows(node.type, node.data, env.proxyClip, updateNodeData),
     log: node.type === "debug.log" ? logNodePropertyRows(node.data, updateNodeData) : [],
-    // A knot is compiled away, so it has nothing to strip from a release.
-    developmentOnly: knot ? [] : developmentOnlyPropertyRows(node.type, node.data, updateNodeData),
+    // A knot is compiled away, so it has no state.
+    nodeState: knot ? [] : nodeStatePropertyRows(node.type, node.data, updateNodeData),
     enum: node.type.startsWith("enum.")
       ? enumNodePropertyRows(node.type, node.data, updateNodeData, {
           enums: typeCatalog.enums,

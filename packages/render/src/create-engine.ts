@@ -4095,7 +4095,8 @@ function initializeEngine(
       if (registeredView) setRegisteredViewEnabled(registeredView, enabled);
     },
     releaseViewResources: () => {
-      if (!disposed) worldRenderer.releaseResources();
+      // The shadow maps go with the graph that draws them; the atlas is parked for Play's Scene to take.
+      if (!disposed && worldRenderer.releaseResources()) findSceneShadowController(scene)?.releaseMaps();
     },
     liveObjectCounts: () => ({
       meshes: liveMeshCount(scene),
@@ -4674,6 +4675,11 @@ function waitForSceneTextureProgress(scene: Scene): Promise<void> {
       resolve();
     };
     const timer = setTimeout(finish, 32);
+    // Work no texture event reports (an RGBD decode, environment prefiltering) progresses on Engine frames: check again
+    // after the next one rather than only at the fallback tick.
+    const engine = scene.getEngine();
+    const frame = engine.onEndFrameObservable.addOnce(finish);
+    if (frame) cleanups.push(() => engine.onEndFrameObservable.remove(frame));
     const watch = (texture: BaseTexture) => {
       if (texture.isRenderTarget || texture.isReady()) return;
       const withLoad = texture as BaseTexture & { onLoadObservable?: BaseTexture["onDisposeObservable"] };

@@ -1804,6 +1804,12 @@ async function saveDataProbe(
         "default:in_B": 4,
       }),
       gNode("assert-math-expression", "debug.assertEqual", 13420, -200, { "default:expected": 5, "default:message": "Math Expression computed the wrong Length" }),
+      // A disabled node never runs: this failing Assert is skipped and the chain goes on to the report.
+      gNode("assert-disabled-skipped", "debug.assert", 13660, -200, {
+        enabledState: "disabled",
+        "default:condition": false,
+        "default:message": "A disabled node ran",
+      }),
       gNode("assert-found", "debug.assert", 700, 0, { "default:message": "Data Probe could not read Weapons/Sword" }),
       gNode("assert-weapons", "debug.assertEqual", 700, 400, { "default:expected": 2, "default:message": "Data Probe expected two Weapons" }),
       printText("print", 2380, 0, "ft-data-probe", undefined, 8),
@@ -1818,7 +1824,7 @@ async function saveDataProbe(
       gWire("assert-loot-step", "execOut", "call-rewind-loot", "exec"),
       gWire("call-rewind-loot", "then", "assert-loot-rewound", "execIn"),
       ...gChain("assert-loot-rewound", "set-global-seed", "assert-global-roll", "assert-global-step", "assert-weighted", "assert-shuffled",
-        "assert-own-tag", "assert-class-tag", "assert-tagged-found", "assert-not-hidden", "assert-mesh-visible", "assert-is-actor", "assert-mesh-at-origin", "assert-math-expression", "print"),
+        "assert-own-tag", "assert-class-tag", "assert-tagged-found", "assert-not-hidden", "assert-mesh-visible", "assert-is-actor", "assert-mesh-at-origin", "assert-math-expression", "assert-disabled-skipped", "print"),
       gWire("own-tag", "out", "assert-own-tag", "condition"),
       gWire("class-tag", "out", "assert-class-tag", "condition"),
       gWire("tagged", "actors", "tagged-count", "array"),

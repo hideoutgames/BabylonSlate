@@ -15,7 +15,6 @@ import { usePlay } from "../context/play-context";
 import { useDocumentActions, useProjectState } from "../context/document-context";
 import { SceneEditingProvider, useSceneEditing } from "../context/scene-editing-context";
 import { useTimelineClip } from "../context/use-timeline-clip";
-import { editorViewportPausedForSession } from "../lib/preview-build-handoff";
 import { attachViewportRenderGate } from "../lib/viewport-render-gate";
 import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
 import { editorDracoPublicBase, editorKtx2PublicBase, editorMeshoptPublicBase } from "../lib/public-engine-assets";
@@ -75,7 +74,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
   const { flySpeed, gridSize, snapTranslate, snapRotateDeg, snapScale } = useEditorViewportPrefs();
   const flySpeedRef = useRef(flySpeed);
   flySpeedRef.current = flySpeed;
-  const { registerScheduler, playing, preparing, ensureSharedEngine, sharedEngineGeneration } = usePlay();
+  const { registerScheduler, playing, preparing, editorViewsPaused, ensureSharedEngine, sharedEngineGeneration } = usePlay();
   const { projectDocument } = useProjectState();
   const {
     collectPlayModelBytes,
@@ -196,8 +195,8 @@ function ClipPreview(_props: IDockviewPanelProps) {
   }, [sharedEngine, twoD, viewportId, documentId]);
 
   useEffect(() => {
-    if (engineRef.current) syncEditorPlayState(engineRef.current, editorViewportPausedForSession({ playing, preparing }));
-  }, [playing, preparing, engineEpoch]);
+    if (engineRef.current) syncEditorPlayState(engineRef.current, editorViewsPaused);
+  }, [editorViewsPaused, engineEpoch]);
 
   const renderSettings = useRenderSettings(projectDocument?.settings.render);
   useEffect(() => {

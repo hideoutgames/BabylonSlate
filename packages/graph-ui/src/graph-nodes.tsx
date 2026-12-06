@@ -26,7 +26,7 @@ import {
   useDoubleTap,
   useTags,
 } from "@haptic/editor-kit";
-import { isDevelopmentOnlyNode, MATH_EXPRESSION_NODE_ID, mathExpressionNodeState } from "@haptic/scripting";
+import { AUTO_DISABLED_PROPERTY, MATH_EXPRESSION_NODE_ID, mathExpressionNodeState, nodeEnabledState } from "@haptic/scripting";
 import { MathExpressionFormulaField } from "./math-expression-formula";
 import { Badge } from "@haptic/ui/components/badge";
 import { cn } from "@haptic/ui/lib/utils";
@@ -588,18 +588,53 @@ export function NodeBreakpointTab({ nodeId, data, placement }: {
   );
 }
 
-function shellIsDevelopmentOnly(
-  nodeId: string,
-  data: Record<string, unknown> | undefined,
-): boolean {
-  if (!data) return false;
-  return isDevelopmentOnlyNode({
-    id: nodeId,
+/**
+ * How a node's enabled state draws: `disabled` (the user disabled it: dimmed, with the grey Disabled band),
+ * `auto-disabled` (a default event nobody has wired yet: dimmed, no band; the editor removes the mark on its first
+ * wire), `development-only` (the Development Only band), or undefined for an enabled node. Unrelated to `__disabled`,
+ * which also locks the pins; a disabled node stays fully editable.
+ */
+type NodeStateDisplay = "disabled" | "auto-disabled" | "development-only" | undefined;
+
+function nodeStateDisplay(data: Record<string, unknown> | undefined): NodeStateDisplay {
+  if (!data) return undefined;
+  const state = nodeEnabledState({
     typeId: typeof data.__nodeType === "string" ? data.__nodeType : "",
-    position: { x: 0, y: 0 },
-    pins: [],
     properties: data,
   });
+  if (state === "disabled") return "disabled";
+  if (data[AUTO_DISABLED_PROPERTY] === true) return "auto-disabled";
+  return state === "developmentOnly" ? "development-only" : undefined;
+}
+
+/** Whether the node draws dimmed for its state. */
+function nodeStateDimmed(state: NodeStateDisplay): boolean {
+  return state === "disabled" || state === "auto-disabled";
+}
+
+/** The striped band under a Disabled or Development Only node. */
+function NodeStateTape({ state, className }: { state: NodeStateDisplay; className?: string }) {
+  if (state === "disabled") {
+    return (
+      <div
+        className={cn("graph-node-disabled-tape pointer-events-none h-5 select-none", className)}
+        data-testid="disabled-banner"
+        role="img"
+        aria-label="Disabled"
+      />
+    );
+  }
+  if (state === "development-only") {
+    return (
+      <div
+        className={cn("graph-node-dev-only-tape pointer-events-none h-5 select-none", className)}
+        data-testid="development-only-banner"
+        role="img"
+        aria-label="Development Only"
+      />
+    );
+  }
+  return null;
 }
 
 /** Pins drawn in the title bar rather than in a pin row. */
@@ -650,11 +685,11 @@ export function BlueprintNodeShell({
   const renameValue = rename.value ?? title;
   const headerColor = typeof data?.__headerColor === "string" && data.__headerColor ? data.__headerColor : undefined;
   const description = data ? describeNode?.(String(data.__nodeType ?? ""), data) : undefined;
+  const nodeState = nodeStateDisplay(data);
   const hostIcon = data ? nodeIcon?.(String(data.__nodeType ?? ""), data) : undefined;
   const icon = hostIcon != null
     ? <span data-node-icon="" className="inline-flex size-5 shrink-0 items-center justify-center [&>svg]:size-full">{hostIcon}</span>
     : kind ? <NodeKindIcon kind={kind} className="size-5" /> : null;
-  const developmentOnly = shellIsDevelopmentOnly(nodeId, data);
   const editorOnly = data?.__editorOnly === true;
   const disabled = data?.__disabled === true;
   const headerPins = card ? [] : headerPinsOf(data);
@@ -668,6 +703,7 @@ export function BlueprintNodeShell({
       <div
         data-node-role={role}
         data-disabled={disabled ? "true" : undefined}
+        data-node-state={nodeState}
         data-selected={card ? (selected ? "true" : "false") : undefined}
         className={cn(
           "overflow-hidden border border-border bg-graph-node text-card-foreground shadow-sm",
@@ -678,7 +714,7 @@ export function BlueprintNodeShell({
               // A previewed node keeps its warning ring; selection then draws outside it.
               previewed ? cn("ring-2 ring-(--warning)", selected && "outline-2 outline-offset-2 outline-primary") : selected && "ring-2 ring-primary",
             ),
-          disabled && "opacity-50",
+          (disabled || nodeStateDimmed(nodeState)) && "opacity-50",
         )}
       >
         {card ? null : (
@@ -714,14 +750,7 @@ export function BlueprintNodeShell({
           </div>
         )}
         {children}
-        {developmentOnly ? (
-          <div
-            className="graph-node-dev-only-tape pointer-events-none h-5 select-none"
-            data-testid="development-only-banner"
-            role="img"
-            aria-label="Development Only"
-          />
-        ) : null}
+        <NodeStateTape state={nodeState} />
         {editorOnly ? (
           <div
             className="graph-node-editor-only-tape pointer-events-none h-5 select-none"
@@ -839,6 +868,7 @@ const VariableGetNode = memo(function VariableGetNode({
     ? (outgoingDisplayType ?? outgoing.type)
     : { kind: "wildcard" };
   const disabled = data.__disabled === true;
+  const nodeState = nodeStateDisplay(data);
   const nodeMenu = useNodeMenu(id);
 
   const isPending = (pin: SerializedPin) => pendingPinId === pin.id;
@@ -850,10 +880,11 @@ const VariableGetNode = memo(function VariableGetNode({
         data-node-role="variable"
         data-node-kind="variable-get"
         data-disabled={disabled ? "true" : undefined}
+        data-node-state={nodeState}
         className={cn(
           "flex min-h-14 w-max items-center gap-4 rounded-full border-2 bg-card px-4 text-card-foreground shadow-md",
           selected && "ring-2 ring-primary",
-          disabled && "opacity-50",
+          (disabled || nodeStateDimmed(nodeState)) && "opacity-50",
         )}
         style={{ borderColor: pinCssVar(valueType) }}
       >
@@ -885,6 +916,8 @@ const VariableGetNode = memo(function VariableGetNode({
           </>
         ) : null}
       </div>
+      {/* Under the pill, which has no body to hold it. */}
+      <NodeStateTape state={nodeState} className="mx-6 mt-1 h-2 rounded-sm" />
       {nodeMenu.overlay}
     </div>
   );
@@ -956,6 +989,7 @@ const MathExpressionNode = memo(function MathExpressionNode({ id, data, selected
   const formula = typeof data.formula === "string" ? data.formula : "";
   const { error } = mathExpressionNodeState(data);
   const disabled = data.__disabled === true;
+  const nodeState = nodeStateDisplay(data);
   const editable = Boolean(onFormulaCommit) && !disabled;
   const [editing, setEditing] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -992,9 +1026,14 @@ const MathExpressionNode = memo(function MathExpressionNode({ id, data, selected
         <NodeBreakpointTab nodeId={id} data={data} placement="cardTop" />
         <div
           ref={cardRef}
-          className={cn("math-expression-node border border-border shadow-sm rounded-lg", selected && "ring-2 ring-primary", disabled && "opacity-50")}
+          className={cn(
+            "math-expression-node border border-border shadow-sm rounded-lg",
+            selected && "ring-2 ring-primary",
+            (disabled || nodeStateDimmed(nodeState)) && "opacity-50",
+          )}
           data-node-kind="math-expression"
           data-disabled={disabled ? "true" : undefined}
+          data-node-state={nodeState}
           data-testid={`math-expression-${id}`}
           onDoubleClick={(event) => {
             if (!editable || !onBody(event.target)) return;
@@ -1036,6 +1075,7 @@ const MathExpressionNode = memo(function MathExpressionNode({ id, data, selected
               ))}
             </div>
           ) : null}
+          <NodeStateTape state={nodeState} className="rounded-b-lg" />
         </div>
       </div>
       {nodeMenu.overlay}

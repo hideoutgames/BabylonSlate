@@ -142,7 +142,7 @@ describe("My Class members", () => {
     const next = ensureEventNodeOnGraph(
       { nodes: [], edges: [] },
       "flow.event.beginPlay",
-      { parentClassId: "Actor", idFactory: () => "evt-1" },
+      { parentClassId: "HeroBase", idFactory: () => "evt-1" },
     );
     expect(next.nodes.some((node) => node.type === "flow.event.callParent")).toBe(
       true,

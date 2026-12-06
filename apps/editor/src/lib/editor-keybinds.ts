@@ -86,6 +86,9 @@ const COMMAND_LIST = [
   { id: "graph.cutLinks", label: "Cut Links", category: "Editing", defaultChords: ["Alt+X"] },
   // Matched by physical key, so Option+S on macOS adds the node instead of typing "ß".
   { id: "graph.addSuperNode", label: "Add Super Node", category: "Editing", defaultChords: ["Alt+S"] },
+  // Matched by physical key, so Option+D and Option+Shift+D on macOS toggle instead of typing "∂" or "Î".
+  { id: "graph.toggleNodeDisabled", label: "Disable Or Enable Node", category: "Editing", defaultChords: ["Alt+D"] },
+  { id: "graph.toggleDevelopmentOnly", label: "Toggle Development Only", category: "Editing", defaultChords: ["Alt+Shift+D"] },
   // Matched by physical key, so Option+Shift+F on macOS formats instead of typing a character.
   { id: "graph.format", label: "Format Graph", category: "Editing", defaultChords: ["Alt+Shift+F"] },
   // Mod+0 is the browser's and the desktop app's Actual Size, which a page cannot reliably take.

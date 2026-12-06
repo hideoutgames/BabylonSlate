@@ -886,9 +886,21 @@ describe("createDefaultLogicGraphSerialized", () => {
     }
   });
 
-  it("seeds Call Parent wires when a parent class is set", () => {
+  it("seeds a fresh Actor Class's events auto-disabled, with no Call Parent and no wires", () => {
+    const graph = createDefaultLogicGraphSerialized(registry, { parentClass: "Actor" });
+    expect(graph.nodes.map((node) => [node.type, node.data.autoDisabled])).toEqual([
+      ["flow.event.beginPlay", true],
+      ["flow.event.tick", true],
+    ]);
+    expect(graph.edges).toEqual([]);
+    // A new project's main Class has no parent set.
+    expect(createDefaultLogicGraphSerialized(registry).nodes.map((node) => node.data.autoDisabled)).toEqual([true, true]);
+  });
+
+  it("seeds Call Parent wires when the parent is a project Class", () => {
     const graph = createDefaultLogicGraphSerialized(registry, {
-      parentClass: "Actor",
+      parentClass: "HeroBase",
+      parentOf: (id) => (id === "HeroBase" ? "Actor" : engineParentOf(id) ?? null),
     });
     expect(graph.nodes.map((node) => node.type)).toEqual([
       "flow.event.beginPlay",
@@ -929,14 +941,17 @@ describe("createDefaultLogicGraphSerialized", () => {
         ?.data,
     ).toMatchObject({
       title: "Call Begin Play Parent",
-      parentClassId: "Actor",
+      parentClassId: "HeroBase",
       eventType: "flow.event.beginPlay",
     });
+    // A wired event runs: only an event left without a wire is auto-disabled.
+    expect(graph.nodes.some((node) => "autoDisabled" in node.data)).toBe(false);
   });
 
   it("lays each event row out clear of its Call Parent and of the next row", () => {
     const graph = createDefaultLogicGraphSerialized(registry, {
-      parentClass: "Actor",
+      parentClass: "HeroBase",
+      parentOf: (id) => (id === "HeroBase" ? "Actor" : engineParentOf(id) ?? null),
     });
     const at = (id: string) => graph.nodes.find((node) => node.id === id)?.position;
     // Event nodes are at least 320 wide, so Call Parent sits 320 + an 80 gap to the right.
@@ -1002,10 +1017,7 @@ describe("createDefaultLogicGraphSerialized", () => {
     const graph = createDefaultLogicGraphSerialized(registry, {
       parentClass: "BTDecorator",
     });
-    expect(graph.nodes.map((node) => node.type)).toEqual([
-      "bt.event.evaluate",
-      "flow.event.callParent",
-    ]);
+    expect(graph.nodes.map((node) => node.type)).toEqual(["bt.event.evaluate"]);
     expect(graph.nodes.some((node) => node.type === "flow.event.beginPlay")).toBe(
       false,
     );
@@ -1020,9 +1032,10 @@ describe("createDefaultLogicGraphSerialized", () => {
       "bt.event.tick",
       "bt.event.abort",
     ]);
+    // An engine base has no script for Call Parent to run.
     expect(
       graph.nodes.filter((node) => node.type === "flow.event.callParent"),
-    ).toHaveLength(3);
+    ).toHaveLength(0);
   });
 
   it("seeds editor lifecycle events for an EditorUtilityObject class", () => {
@@ -1464,14 +1477,15 @@ describe("scriptPaletteNodes", () => {
       false,
     );
     expect(nodes.some((node) => node.id === "navigation.moveTo")).toBe(true);
+    // Print and Draw Debug nodes are Development Only by their type's default, so a new one stores no state.
     const print = nodes.find((node) => node.id === "debug.print");
-    expect(print?.defaultData).toMatchObject({ developmentOnly: true });
+    expect(print?.defaultData ?? {}).not.toHaveProperty("enabledState");
     const printString = nodes.find((node) => node.id === "debug.printString");
     expect(printString?.title).toBe("Print String");
-    expect(printString?.defaultData).toMatchObject({ developmentOnly: true });
+    expect(printString?.defaultData ?? {}).not.toHaveProperty("enabledState");
     const drawLine = nodes.find((node) => node.id === "debug.drawLine");
     expect(drawLine?.title).toBe("Draw Debug Line");
-    expect(drawLine?.defaultData).toMatchObject({ developmentOnly: true });
+    expect(drawLine?.defaultData ?? {}).not.toHaveProperty("enabledState");
   });
 
   it("keeps Is Valid on Object and Actor palettes", () => {
@@ -4153,16 +4167,11 @@ describe("subsystems", () => {
   }
 
   it.each(["GameSubsystem", "SceneSubsystem"])(
-    "seeds only Event On Init wired to its parent for a new %s class",
+    "seeds only an auto-disabled Event On Init for a new %s class",
     (parentClass) => {
       const graph = createDefaultLogicGraphSerialized(registry, { parentClass });
-      expect(graph.nodes.map((node) => node.type)).toEqual([
-        "flow.event.init",
-        "flow.event.callParent",
-      ]);
-      expect(graph.edges).toEqual([
-        expect.objectContaining({ source: "event-on-init", sourceHandle: "execOut", targetHandle: "execIn" }),
-      ]);
+      expect(graph.nodes.map((node) => [node.type, node.data.autoDisabled])).toEqual([["flow.event.init", true]]);
+      expect(graph.edges).toEqual([]);
     },
   );
 

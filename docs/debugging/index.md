@@ -226,7 +226,7 @@ For a selected actor you can also:
 | [Assert](../scripting/class/assert.md), [Assert Equal](../scripting/class/assert-equal.md), [Assert Is Valid](../scripting/class/assert-is-valid.md) | Report an error for the node when a check fails, so a broken assumption shows up in the **Output Log** and the **Preview Session Report**. |
 | [Draw Debug Line](../scripting/class/draw-debug-line.md), [Draw Debug Box](../scripting/class/draw-debug-box.md), [Draw Debug Sphere](../scripting/class/draw-debug-sphere.md) and other Draw Debug nodes | Draw shapes in the world for a set **Duration**. |
 
-Print, Assert and Draw Debug nodes are **Development Only** by default: release exports leave them out. Turn off **Development Only** in the node's **Inspector** to keep one in the exported game.
+Print, Assert and Draw Debug nodes are **Development Only** by default: release exports leave them out. Set a node's **Node State** to **Enabled** in the **Inspector** to keep it in the exported game, or **Disabled** to stop it running anywhere ([Node states](../scripting/index.md#node-states)).
 
 ## After Play
 

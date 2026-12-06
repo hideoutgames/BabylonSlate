@@ -1,6 +1,6 @@
 import { WEBKIT_SMOKE_TAG } from "./ipad-tag";
-import { createContentBrowserAsset, openMainScene, openTestProject } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, showOverlayButtons, waitForPlayOverlay, waitForPlayLoaded } from "./play";
+import { createContentBrowserAsset, openMainScene, openTestProject, waitForSceneViewportReady } from "./open-test-project";
+import { clickPlayAndWaitForOverlay, dropEditorWorldDuringPlay, showOverlayButtons, waitForPlayOverlay, waitForPlayLoaded } from "./play";
 import { previewPhysicsScene } from "./preview-scene-fixture";
 import { expectSpheresRollDownhill, setPreviewScene } from "./preview-parity";
 import { expect, test } from "./profile-context";
@@ -93,12 +93,25 @@ test.describe("P4 Play overlay and session report", () => {
     await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 30_000 });
   });
 
-  test("repeated Play cycles keep live mesh and texture counts stable", async ({
+  for (const path of ["kept", "released"] as const) test(`repeated Play cycles keep live mesh and texture counts stable, the editor's view ${path}`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(180_000);
+    // The editor keeps its Scene view under Play unless Drop Editor World During Simulation And Play is on.
+    if (path === "released") await dropEditorWorldDuringPlay(page);
     await openTestProject(page);
     await openMainScene(page);
+    const editorLoad = () => page.evaluate(() => {
+      const host = globalThis as unknown as { __hapticEditorLoadTimings?: object; __editorLoads?: WeakSet<object>; __editorLoadCount?: number };
+      const load = host.__hapticEditorLoadTimings;
+      host.__editorLoads ??= new WeakSet();
+      if (load && !host.__editorLoads.has(load)) {
+        host.__editorLoads.add(load);
+        host.__editorLoadCount = (host.__editorLoadCount ?? 0) + 1;
+      }
+      return host.__editorLoadCount ?? 0;
+    });
+    const loadsBefore = await editorLoad();
     const samples: Array<{ meshes: number; textures: number }> = [];
     for (let cycle = 0; cycle < 3; cycle += 1) {
       await clickPlayAndWaitForOverlay(page);
@@ -151,8 +164,23 @@ test.describe("P4 Play overlay and session report", () => {
       expect(sample!.meshes).toBeGreaterThan(0);
       expect(sample!.textures).toBeGreaterThan(0);
       samples.push(sample!);
+      // Every Play start publishes its phases, in order, so a slower phase shows in the report where it happened.
+      const boot = await page.evaluate(() => (globalThis as unknown as {
+        __hapticPlayTest: { bootTimings(): Record<string, number | null> | null };
+      }).__hapticPlayTest.bootTimings());
+      await testInfo.attach(`play-boot-${path}-${cycle}.json`, { body: JSON.stringify(boot, null, 1), contentType: "application/json" });
+      const ordered = ["workerReadyMs", "sourcesAcquiredMs", "contentPreparedMs", "viewportsReleasedMs", "overlayMountedMs",
+        "sessionStartMs", "workerPostedMs", "engineCreatedMs", "firstCommandMs", "sceneLoadingEndMs", "worldReadyMs"];
+      const marks = ordered.map((phase) => boot?.[phase] ?? null);
+      expect(marks, `cycle ${cycle} boot phases ${JSON.stringify(boot)}`).not.toContain(null);
+      for (let index = 1; index < marks.length; index++) {
+        expect(marks[index]!, `${ordered[index]} after ${ordered[index - 1]}`).toBeGreaterThanOrEqual(marks[index - 1]!);
+      }
       await page.getByTestId("play-overlay-close").click();
       await expect(page.getByTestId("play-overlay")).toHaveCount(0);
+      // Kept, the editor's view shows again as it was; released, Stop rebuilds it with one load.
+      await waitForSceneViewportReady(page);
+      await expect.poll(editorLoad).toBe(loadsBefore + (path === "released" ? cycle + 1 : 0));
     }
     expect(
       new Set(samples.map((sample) => sample.textures)).size,

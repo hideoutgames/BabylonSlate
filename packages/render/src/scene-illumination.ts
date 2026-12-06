@@ -324,22 +324,35 @@ const authoredCameraAspects = new WeakMap<Camera, number>();
 
 function setAuthoredCameraAspect(camera: Camera, aspect: number): void {
   if (!authoredCameraAspects.has(camera)) {
+    // The read below recomputes, and notifies again, whenever Babylon's projection cache cannot synchronize (a render
+    // size of 0 or NaN, as while the context is lost): the nested notification adjusts nothing, or it would recurse
+    // until the stack overflows.
+    let adjusting = false;
     camera.onProjectionMatrixChangedObservable.add((current) => {
-      if (current.mode !== Camera.PERSPECTIVE_CAMERA) return;
-      // Babylon has populated its projection cache before this notification.
-      // Keep its depth calculation live: skybox draws temporarily set maxZ to 0.
-      const projection = current.getProjectionMatrix();
-      const m = projection.m;
-      const authoredAspect = authoredCameraAspects.get(current)!;
-      if (current.fovMode === Camera.FOVMODE_VERTICAL_FIXED) {
-        projection.setRowFromFloats(0, m[5]! / authoredAspect, m[1]!, m[2]!, m[3]!);
-      } else {
-        projection.setRowFromFloats(1, m[4]!, m[0]! * authoredAspect, m[6]!, m[7]!);
+      if (current.mode !== Camera.PERSPECTIVE_CAMERA || adjusting) return;
+      adjusting = true;
+      try {
+        adjustAuthoredProjection(current);
+      } finally {
+        adjusting = false;
       }
     });
   }
   authoredCameraAspects.set(camera, aspect);
   camera.getProjectionMatrix(true);
+}
+
+function adjustAuthoredProjection(current: Camera): void {
+  // Babylon has populated its projection cache before this notification.
+  // Keep its depth calculation live: skybox draws temporarily set maxZ to 0.
+  const projection = current.getProjectionMatrix();
+  const m = projection.m;
+  const authoredAspect = authoredCameraAspects.get(current)!;
+  if (current.fovMode === Camera.FOVMODE_VERTICAL_FIXED) {
+    projection.setRowFromFloats(0, m[5]! / authoredAspect, m[1]!, m[2]!, m[3]!);
+  } else {
+    projection.setRowFromFloats(1, m[4]!, m[0]! * authoredAspect, m[6]!, m[7]!);
+  }
 }
 
 export function cameraRenderAspect(width: number, height: number): number {

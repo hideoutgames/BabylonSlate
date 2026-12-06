@@ -87,7 +87,7 @@ import {
 } from "./shadow-map-factory";
 import { ShadowViewMaps, type ViewShadows } from "./shadow-view-maps";
 import {
-  AtlasCascadedShadowGenerator, AtlasShadowGenerator, discardParkedShadowAtlas, liveShadowAtlasEdge, parkedShadowAtlasEdge,
+  AtlasCascadedShadowGenerator, AtlasShadowGenerator, discardParkedShadowAtlas, liveShadowAtlasEdge, parkEmptyShadowAtlas, parkedShadowAtlasEdge,
   releaseEmptyShadowAtlas, SHADOW_ATLAS_BYTES_PER_TEXEL, shadowAtlasBytes, shadowAtlasRenderTarget,
 } from "./shadow-atlas";
 import { ShadowCasterVariants } from "./shadow-caster-variants";
@@ -1088,6 +1088,35 @@ export class SceneShadowController {
     this.resetRequested = true;
     for (const entry of this.entries.values()) entry.resetAllocation = true;
     markSceneReadinessDirty(this.scene, "shadowMap");
+  }
+  /**
+   * Releases every map now, the views' own included, and parks the emptied atlas on the Engine (`parkEmptyShadowAtlas`)
+   * for the next Scene that builds one of its edge: a view paused under Play holds no shadow memory, and Play's Scene
+   * takes its atlas instead of allocating a second. The view's next sync builds its maps again, taking the atlas back.
+   * Call only while nothing draws the Scene. Whether anything was released.
+   */
+  releaseMaps(): boolean {
+    let released = false;
+    for (const entry of this.entries.values()) {
+      if (entry.generator) {
+        entry.generator.dispose();
+        released = true;
+      }
+      entry.generator = null;
+      entry.standby = false;
+      entry.effectiveBias.length = 0;
+      entry.key = null;
+    }
+    if (this.views.yieldAtlasTiles()) released = true;
+    if (liveShadowAtlasEdge(this.scene) !== 0) {
+      parkEmptyShadowAtlas(this.scene);
+      released = true;
+    }
+    if (released) {
+      markSceneReadinessDirty(this.scene, "shadowMap");
+      invalidateShadowReceiverHandoffs(this.scene);
+    }
+    return released;
   }
   /**
    * The maps held now, standby ones left out and the views' own included, and how many of them redraw every frame

@@ -34,28 +34,38 @@ function describeWorkerError(event: ErrorEvent): string {
   return `The Play worker failed to start: ${event.message || "its module could not be loaded"}${where}`;
 }
 
-/** The next session's worker, started during Play preparation. */
+/** The next session's worker, kept ready while the editor is idle (`prewarmGameWorker`). */
 let prewarmed: { host: GameWorkerHost; failed: boolean; physics: Set<string> } | null = null;
 
 /**
- * Start the next session's game worker while Play prepares its content, so the
- * worker module loads and evaluates meanwhile and {@link preloadPrewarmedGameWorkerPhysics}
- * can compile its physics engine. The next {@link createGameWorkerHost} takes it;
- * if `signal` ends first (the session was cancelled or failed), it is terminated.
+ * Keep one game worker ready for the next session, so Play's start never waits for the worker module to load and
+ * evaluate, nor (after {@link preloadPrewarmedGameWorkerPhysics}) for its physics engine to compile. The editor calls
+ * it on idle time after a project opens and after each session ends, and at Play in case none is ready. The next
+ * {@link createGameWorkerHost} takes it; {@link disposePrewarmedGameWorker} ends it when the project closes. A worker
+ * that failed to start is replaced.
  */
-export function prewarmGameWorker(signal: AbortSignal): void {
-  if (prewarmed || signal.aborted) return;
+export function prewarmGameWorker(): void {
+  if (prewarmed && !prewarmed.failed) return;
+  disposePrewarmedGameWorker();
   let host: GameWorkerHost;
   // A host without module workers falls back in-process when the session starts.
   try { host = spawnGameWorkerHost(); } catch { return; }
   const entry = { host, failed: false, physics: new Set<string>() };
   host.onFailure(() => { entry.failed = true; });
   prewarmed = entry;
-  signal.addEventListener("abort", () => {
-    if (prewarmed !== entry) return;
-    prewarmed = null;
-    host.terminate();
-  }, { once: true });
+}
+
+/** Terminate the worker kept for the next session, if any: the project closed, or a development update changed code. */
+export function disposePrewarmedGameWorker(): void {
+  const entry = prewarmed;
+  prewarmed = null;
+  entry?.host.terminate();
+}
+
+// A development update can change the worker's modules: the next session starts a worker with the new code.
+if (import.meta.hot) {
+  import.meta.hot.on("vite:beforeUpdate", disposePrewarmedGameWorker);
+  import.meta.hot.dispose(disposePrewarmedGameWorker);
 }
 
 /** Have the prewarmed worker, if any, load the physics engine a `physicsWorld` Scene runs on. */

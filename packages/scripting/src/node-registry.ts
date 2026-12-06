@@ -1,7 +1,7 @@
 import type { ScriptBodyTransform, TrustGateKind } from "@haptic/core";
 import type { PinType } from "./types";
 import type { GraphNode, GraphPin, LogicGraph } from "./ir";
-import { registerDevelopmentOnlyByDefaultTypeId } from "./development-only";
+import { registerDevelopmentOnlyByDefaultTypeId } from "./node-enabled-state";
 import type { StructuredFlowMeta } from "./structured-flow";
 
 /** 1-based line in a hoist chunk mapped to an Execute Script body line. */
@@ -176,9 +176,9 @@ export type NodeDefinition = {
    */
   targetClasses?: readonly string[];
   /**
-   * When the Inspector flag is omitted, export compiles strip this node.
-   * Print, Print String, and Draw Debug opt in so shipping games stay clean
-   * unless the author unchecks Development Only.
+   * The node's default enabled state is Development Only (`defaultNodeEnabledState`): a node that
+   * stores no `enabledState` runs in editor Play and is skipped by release export compiles. Print,
+   * Print String and Draw Debug opt in so shipping games stay clean unless the author enables them.
    */
   developmentOnlyByDefault?: boolean;
   /**

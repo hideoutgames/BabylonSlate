@@ -768,7 +768,25 @@ describe("Class tree drag to the graph", () => {
 });
 
 describe("Events add menu", () => {
-  it("adds a native event of a Class with a parent wired to Call Parent, like its inherited row", () => {
+  it("adds a native event of a Class with a parent Class wired to Call Parent, like its inherited row", () => {
+    harness.path = "assets/Child.class.hasset";
+    harness.graphs = { "assets/Child.class.hasset": { nodes: [], edges: [] } };
+    harness.assets = [
+      { path: "assets/Child.class.hasset", header: { type: "Class", name: "Child", guid: "child", parentClass: "Base" } },
+      { path: "assets/Base.class.hasset", header: { type: "Class", name: "Base", guid: "base", parentClass: "Actor" } },
+    ];
+    render(panel());
+    fireEvent.click(screen.getByTestId("class-add-events"));
+    fireEvent.click(
+      within(screen.getByTestId("add-event-menu")).getByTestId("search-item-native:flow.event.beginPlay"),
+    );
+    const next = applyGraphChange.mock.calls[0]![1];
+    expect(next.nodes.map((node) => node.type)).toEqual(["flow.event.beginPlay", "flow.event.callParent"]);
+    expect(next.nodes[1]!.data).toMatchObject({ eventType: "flow.event.beginPlay", parentClassId: "Base" });
+    expect(next.edges).toHaveLength(1);
+  });
+
+  it("adds a native event of an engine class's child alone, enabled", () => {
     harness.path = "assets/Child.class.hasset";
     harness.graphs = { "assets/Child.class.hasset": { nodes: [], edges: [] } };
     harness.assets = [
@@ -780,9 +798,9 @@ describe("Events add menu", () => {
       within(screen.getByTestId("add-event-menu")).getByTestId("search-item-native:flow.event.beginPlay"),
     );
     const next = applyGraphChange.mock.calls[0]![1];
-    expect(next.nodes.map((node) => node.type)).toEqual(["flow.event.beginPlay", "flow.event.callParent"]);
-    expect(next.nodes[1]!.data).toMatchObject({ eventType: "flow.event.beginPlay", parentClassId: "Actor" });
-    expect(next.edges).toHaveLength(1);
+    expect(next.nodes.map((node) => node.type)).toEqual(["flow.event.beginPlay"]);
+    expect(next.nodes[0]!.data).not.toHaveProperty("autoDisabled");
+    expect(next.edges).toEqual([]);
   });
 });
 

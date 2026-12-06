@@ -3530,7 +3530,7 @@ describe("GraphEditor", () => {
           position: { x: 0, y: 0 },
           data: {
             title: "Print",
-            developmentOnly: false,
+            enabledState: "enabled",
             __category: "debug",
             __pins: [],
           },
@@ -3573,7 +3573,7 @@ describe("GraphEditor", () => {
           position: { x: 0, y: 0 },
           data: {
             title: "Branch",
-            developmentOnly: true,
+            enabledState: "developmentOnly",
             __category: "flow",
             __pins: [],
           },
@@ -3584,6 +3584,61 @@ describe("GraphEditor", () => {
 
     const { getByTestId } = render(<GraphEditor initialGraph={graph} />);
     expect(getByTestId("development-only-banner")).toBeTruthy();
+  });
+
+  it("dims a disabled node under a grey Disabled band, in place of its Development Only band, and keeps its pins connectable", () => {
+    const pins = debugLogPins.slice(0, 2);
+    const graph: GraphDocument = {
+      nodes: [
+        { id: "print", type: "debug.print", position: { x: 0, y: 0 }, data: { title: "Print", enabledState: "disabled", __category: "debug", __pins: pins } },
+        { id: "locked", type: "flow.sequence", position: { x: 0, y: 200 }, data: { title: "Rule", __disabled: true, __category: "flow", __pins: pins } },
+      ],
+      edges: [],
+    };
+
+    const { getByTestId, queryByTestId, container } = render(<GraphEditor initialGraph={graph} />);
+    const banner = getByTestId("disabled-banner");
+    expect(banner.getAttribute("aria-label")).toBe("Disabled");
+    expect(banner.className).toMatch(/graph-node-disabled-tape/);
+    expect(queryByTestId("development-only-banner")).toBeNull();
+    const shell = (id: string) => container.querySelector(`.react-flow__node[data-id="${id}"] [data-node-role]`)!;
+    expect(shell("print").getAttribute("data-node-state")).toBe("disabled");
+    expect(shell("print").className).toMatch(/\bopacity-50\b/);
+    // Only the canvas lock (`__disabled`) takes the pins away; a disabled node stays editable.
+    expect(shell("print").hasAttribute("data-disabled")).toBe(false);
+    const handles = (id: string) => [...container.querySelectorAll(`.react-flow__node[data-id="${id}"] .react-flow__handle`)];
+    expect(handles("print").length).toBe(2);
+    for (const handle of handles("print")) expect(handle.classList.contains("connectable")).toBe(true);
+    for (const handle of handles("locked")) expect(handle.classList.contains("connectable")).toBe(false);
+  });
+
+  it("dims an auto-disabled default event without a band", () => {
+    const graph: GraphDocument = {
+      nodes: [
+        {
+          id: "tick",
+          type: "flow.event.tick",
+          position: { x: 0, y: 0 },
+          data: { title: "Event Tick", autoDisabled: true, __category: "events", __pins: [] },
+        },
+        {
+          id: "begin",
+          type: "flow.event.beginPlay",
+          position: { x: 0, y: 200 },
+          data: { title: "Event Begin Play", __category: "events", __pins: [] },
+        },
+      ],
+      edges: [],
+    };
+
+    const { queryByTestId, container } = render(<GraphEditor initialGraph={graph} />);
+    const shell = (id: string) => container.querySelector(`.react-flow__node[data-id="${id}"] [data-node-role]`)!;
+    expect(shell("tick").getAttribute("data-node-state")).toBe("auto-disabled");
+    expect(shell("tick").className).toMatch(/\bopacity-50\b/);
+    expect(shell("begin").hasAttribute("data-node-state")).toBe(false);
+    expect(shell("begin").className).not.toMatch(/\bopacity-50\b/);
+    expect(queryByTestId("disabled-banner")).toBeNull();
+    expect(queryByTestId("development-only-banner")).toBeNull();
   });
 
   it("clips the Development Only tape to the shell without clipping the error badge", () => {
