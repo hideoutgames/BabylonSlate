@@ -889,7 +889,7 @@ function addContainers(refs: LayerRefs, add: AddActor): void {
  * Bottom Horizontal Box (with padding): Texture, Material, the click
  * counter Button, an untextured tinted Texture, a tinted half-transparent
  * Texture, an empty Panel holding a label, a tinted translucent Texture Panel
- * holding one, a Spacer, Overlay Box, Mask Panel, Mask and a Focus Target.
+ * holding one, a Background Blur holding one, a Spacer, Overlay Box, Mask Panel, Mask and a Focus Target.
  */
 function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
   const row = "ft-ui-widget-row";
@@ -929,6 +929,12 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
     source: "texture", textureGuid: refs.panelTexture, ...margins(0.0625), tint: [0.55, 0.35, 0.9, 1], opacity: 0.6,
   })], { parentId: row }), layoutContainer: { paddingLeft: 0.06, paddingTop: 0.06, paddingRight: 0.06, paddingBottom: 0.06, sizeToContent: true } });
   panelLabel("ft-ui-faded-panel-label", "Faded Panel Label", "Faded Panel", "ft-ui-faded-panel");
+  // A 2D Background Blur sized to its label: it blurs the world and everything drawn before it under its rounded
+  // rectangle, tinted, and its label draws sharp over it.
+  add({ ...layerActor("ft-ui-frosted-panel", "Frosted Panel", [ui("ft-ui-frosted-panel-blur", "2DBackgroundBlurComponent", {
+    blurStrength: 12, cornerRadius: 0.08, tint: [0.8, 0.88, 1, 1], opacity: 0.9,
+  })], { parentId: row }), layoutContainer: { paddingLeft: 0.08, paddingTop: 0.06, paddingRight: 0.08, paddingBottom: 0.06, sizeToContent: true } });
+  panelLabel("ft-ui-frosted-panel-label", "Frosted Panel Label", "Frosted Panel", "ft-ui-frosted-panel");
   add(layerActor("ft-ui-widget-spacer", "Widget Spacer", [
     ui("ft-ui-widget-spacer-fill", "2DSpacerComponent", { width: 0, height: 0 }),
   ], { parentId: row, slot: { size: "fill" } }));
