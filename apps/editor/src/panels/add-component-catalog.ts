@@ -157,6 +157,7 @@ export const ADDABLE_COMPONENT_CLASSES: readonly AddComponentItem[] = [
     "Unlit plane shaded by a surface Material",
     "Overlay",
   ),
+  engineComponent("2DBackgroundBlurComponent", "2D Background Blur", "Blurs what is drawn behind its rectangle", "Overlay"),
   engineComponent(
     "2DTextureComponent",
     "2D Texture",

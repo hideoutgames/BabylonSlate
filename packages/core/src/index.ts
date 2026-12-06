@@ -148,6 +148,7 @@ export * from "./overlay-containers";
 export * from "./scene-layer-actor-switcher";
 export * from "./scene-layer-nested-preview";
 export * from "./overlay-visual-style";
+export * from "./background-blur";
 
 export * from "./save-game-rpc";
 export * from "./save-game";

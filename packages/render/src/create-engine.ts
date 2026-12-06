@@ -209,6 +209,7 @@ import {
   applyText2DAppearCommand,
   applyText2DLetterPosesCommand,
   applyOverlayVisualStyleCommand,
+  applyBackgroundBlurCommand,
   applyComponentTransformsCommand,
   retainAssignMeshComponentTransforms,
   applyPossessCamera,
@@ -3537,6 +3538,12 @@ function initializeEngine(
         applyOverlayVisualStyleCommand(binding, command);
         scheduler.invalidate("asset");
       }
+      if (command.type === "setBackgroundBlur") {
+        const part = pendingOverlayAssign.get(command.slotId)?.parts?.find((entry) => entry.componentId === command.componentId);
+        if (part) part.backgroundBlur = command.properties;
+        applyBackgroundBlurCommand(binding, command);
+        scheduler.invalidate("asset");
+      }
       if (command.type === "setRenderTransforms") {
         applyRenderTransformsCommand(binding, command);
         scheduler.invalidate("snapshot");
@@ -4640,6 +4647,7 @@ function isOverlayOnlyMeshKind(meshKind: string | null | undefined): boolean {
     case "2dmaterial":
     case "2dbutton":
     case "2dpanel":
+    case "2dbackgroundblur":
     case "2dlayout":
     case "2dpostprocesspanel":
     case "2dpainter":

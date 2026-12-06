@@ -1340,6 +1340,16 @@ export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
     ],
   },
   {
+    classId: "2DBackgroundBlurComponent",
+    variables: [
+      { name: "Blur Strength", typeId: "float", propertyKey: "blurStrength" },
+      { name: "Corner Radius", typeId: "float", propertyKey: "cornerRadius" },
+      { name: "Opacity", typeId: "float", propertyKey: "opacity" },
+      { name: "Tint", typeId: "color", propertyKey: "tint" },
+      HIT_TEST,
+    ],
+  },
+  {
     classId: "2DPostProcessingPanelComponent",
     variables: [
       { name: "Enabled", typeId: "bool", propertyKey: "enabled" },

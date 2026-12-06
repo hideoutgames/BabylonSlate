@@ -72,6 +72,7 @@ export type PlaceActorKind =
         | "2DPainterComponent"
         | "2DTextureComponent"
         | "2DMaterialComponent"
+        | "2DBackgroundBlurComponent"
         | "2DButtonComponent"
         | "2DFocusTargetComponent"
         | "2DPanelComponent"
@@ -257,6 +258,7 @@ const OVERLAY_PLACE_ACTORS: PlaceActorItem[] = [
     category: "Overlay",
     kind: { type: "overlay-2d", classId: "2DMaterialComponent" },
   },
+  { id: "2d-background-blur", title: "2D Background Blur", category: "Overlay", kind: { type: "overlay-2d", classId: "2DBackgroundBlurComponent" } },
   {
     id: "2d-button",
     title: "2D Button",
