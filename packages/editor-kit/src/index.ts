@@ -474,3 +474,4 @@ export {
 } from "./pin-shape-glyph";
 
 export { TagPicker, TagProvider, useTags, tagDisplayName, type TagApi, type TagPickerProps } from "./tag-picker";
+export * from "./library-icons";

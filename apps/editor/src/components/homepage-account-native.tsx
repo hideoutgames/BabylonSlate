@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  CloudOffIcon,
   LockIcon,
   RotateCwIcon,
 } from "lucide-react";
+import { TablerCloudOffIcon } from "@haptic/editor-kit";
 import Apple from "react-bootstrap-icons/dist/icons/apple";
 import Discord from "react-bootstrap-icons/dist/icons/discord";
 import Github from "react-bootstrap-icons/dist/icons/github";
@@ -242,7 +242,7 @@ export default function HomepageNativeAccount({
     return (
       <Frame>
         <HomepageAccountNotice
-          icon={<CloudOffIcon aria-hidden="true" />}
+          icon={<TablerCloudOffIcon aria-hidden="true" />}
           tone="destructive"
           title="Let’s Get You Connected"
         />

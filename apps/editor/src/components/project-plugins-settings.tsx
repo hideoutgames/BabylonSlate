@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import { OctagonAlertIcon, PuzzleIcon } from "lucide-react";
-import { LabelHint, NamePromptDialog, SelectableText } from "@haptic/editor-kit";
+import { OctagonAlertIcon } from "lucide-react";
+import { LabelHint, NamePromptDialog, SelectableText, PhosphorPuzzlePieceIcon } from "@haptic/editor-kit";
 import type { PluginDescriptor } from "@haptic/assets";
 import { hostImportAccept, isMobilePlatform, pickImportFiles } from "@haptic/vfs";
 import { Badge } from "@haptic/ui/components/badge";
@@ -235,7 +235,7 @@ export function ProjectPluginsSettings() {
         ) : null}
         {rows.map(({ plugin, enabled }) => {
           const maturity = maturityLabels(plugin);
-          const Icon = resolvePluginIcon(plugin.settings.iconKey) ?? PuzzleIcon;
+          const Icon = resolvePluginIcon(plugin.settings.iconKey) ?? PhosphorPuzzlePieceIcon;
           const status = pluginDependencyStatus(
             plugin.pluginGuid,
             pluginDiagnostics,

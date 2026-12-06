@@ -1,4 +1,5 @@
-import { BuildingIcon, MonitorIcon, SmartphoneIcon, type LucideIcon } from "lucide-react";
+import { MonitorIcon, SmartphoneIcon, type LucideIcon } from "lucide-react";
+import { PhosphorBuildingsIcon } from "@haptic/editor-kit";
 import type { HostPlatform } from "@haptic/vfs";
 import type { HapticPlanId } from "./homepage-account-types";
 
@@ -43,7 +44,7 @@ export const HAPTIC_PLANS: ReadonlyArray<{
     price: "Let’s Talk",
     summary: "Everything in Haptic Pro",
     features: ["Seats for your whole team", "Individual terms"],
-    icon: BuildingIcon,
+    icon: PhosphorBuildingsIcon,
   },
 ];
 

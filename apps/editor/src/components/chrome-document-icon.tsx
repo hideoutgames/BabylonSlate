@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { BookOpenIcon, FileCodeIcon, FileTextIcon, GitBranchIcon, LayoutGridIcon } from "lucide-react";
+import { BookOpenTextIcon, FileCodeIcon, FileTextIcon, GitBranchIcon, LayoutGridIcon } from "lucide-react";
 import type { ChromeDocumentKind, DocumentRef } from "@haptic/core";
 import {
   getTextEditorSession,
@@ -15,7 +15,7 @@ export function ChromeDocumentIcon({ kind, className }: { kind: ChromeDocumentKi
 /** A transient tab's icon: the book for Documentation; for Text Editor, code for code and formula sessions, else text. */
 export function TransientDocumentIcon({ documentRef: { kind, path }, className }: { documentRef: DocumentRef; className?: string }) {
   return kind === "documentation"
-    ? <BookOpenIcon className={className} />
+    ? <BookOpenTextIcon className={className} />
     : <TextEditorDocumentIcon sessionId={path} className={className} />;
 }
 

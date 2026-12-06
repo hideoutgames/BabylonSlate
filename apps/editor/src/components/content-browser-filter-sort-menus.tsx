@@ -1,11 +1,11 @@
 import type { Dispatch, SetStateAction } from "react";
 import {
   ArrowUpDownIcon,
-  ListFilterIcon,
 } from "lucide-react";
 import {
   TypeVisualIcon,
   resolveTypeVisual,
+  PhosphorFunnelSimpleIcon,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -61,7 +61,7 @@ export function ContentBrowserFilterSortMenus({
             />
           }
         >
-          <ListFilterIcon data-icon="inline-start" />
+          <PhosphorFunnelSimpleIcon data-icon="inline-start" />
           {!phone
             ? `Filter${typeFilters.length > 0 ? ` (${typeFilters.length})` : ""}`
             : null}

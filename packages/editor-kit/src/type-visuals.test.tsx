@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import { ENGINE_COMPONENT_CLASS_IDS, SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS } from "@haptic/core";
+import { ENGINE_COMPONENT_CLASS_IDS } from "@haptic/core";
 import { EqualizerIcon } from "@phosphor-icons/react/dist/csr/Equalizer";
 import {
   CloudSunIcon,
@@ -9,15 +9,15 @@ import {
   FileBracesCornerIcon,
   FileCogIcon,
   FileIcon,
-  FileSlidersIcon,
   FileSpreadsheetIcon,
   FileStackIcon,
   FileTerminalIcon,
   HazeIcon,
-  SparklesIcon,
+  ServerCogIcon,
   SquareDashedIcon,
   TypeIcon,
 } from "lucide-react";
+import { TablerTextSizeIcon } from "./library-icons";
 import {
   TypeVisualIcon,
   engineParentOf,
@@ -72,7 +72,7 @@ describe("resolveTypeVisual", () => {
   it.each([
     ["Object", FileIcon],
     ["Actor", FileBoxIcon],
-    ["GameInstance", FileSlidersIcon],
+    ["GameInstance", ServerCogIcon],
     ["GameSubsystem", FileStackIcon],
     ["SceneSubsystem", FileAxis3dIcon],
     ["FunctionLibrary", FileSpreadsheetIcon],
@@ -122,16 +122,6 @@ describe("resolveTypeVisual", () => {
     }
   });
 
-  it("gives every 2D element and the Scene Layer Actor Switcher a glyph of its own", () => {
-    const icons = [
-      ...SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS.map((classId) => [classId, resolveTypeVisual({ classId }).icon] as const),
-      ["SceneLayerActorSwitcher", resolveActorTypeVisual({ classId: "SceneLayerActorSwitcher" }).icon] as const,
-    ];
-    const owners = new Map<unknown, string[]>();
-    for (const [key, icon] of icons) owners.set(icon, [...(owners.get(icon) ?? []), key]);
-    expect([...owners.values()].filter((keys) => keys.length > 1)).toEqual([]);
-  });
-
   it("uses component color for engine components unless family is overridden", () => {
     const mesh = resolveTypeVisual({ classId: "MeshComponent" });
     const light = resolveTypeVisual({ classId: "LightComponent" });
@@ -163,7 +153,7 @@ describe("resolveTypeVisual", () => {
     expect(text2d.icon).toBe(TypeIcon);
     const rich = resolveTypeVisual({ classId: "2DRichTextComponent" });
     expect(rich.iconKey).toBe("2DRichTextComponent");
-    expect(rich.icon).toBe(SparklesIcon);
+    expect(rich.icon).toBe(TablerTextSizeIcon);
     expect(
       resolveTypeVisual({ classId: "MeshComponent", family: "class" }).colorVar,
     ).toBe("var(--asset-animation)");

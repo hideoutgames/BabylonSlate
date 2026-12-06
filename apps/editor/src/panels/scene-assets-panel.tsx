@@ -15,11 +15,7 @@ import {
   ArrowUpDownIcon,
   FolderIcon,
   LayoutGridIcon,
-  ListFilterIcon,
-  ListIcon,
-  MousePointerClickIcon,
   PlusIcon,
-  PuzzleIcon,
   SquareArrowOutUpRightIcon,
   XIcon,
 } from "lucide-react";
@@ -43,6 +39,10 @@ import {
   type NestedMenuItem,
   type TreeSelectOptions,
   type TreeViewNode,
+  PhosphorFunnelSimpleIcon,
+  PhosphorListDashesIcon,
+  TablerClickIcon,
+  PhosphorPuzzlePieceIcon,
 } from "@haptic/editor-kit";
 import { GraphDropHint, type GraphDropHintState } from "@haptic/graph-ui";
 import { Button } from "@haptic/ui/components/button";
@@ -223,7 +223,7 @@ function PluginMark({ name }: { name: string }) {
       className="flex shrink-0 text-muted-foreground"
       data-testid="scene-assets-plugin-mark"
     >
-      <PuzzleIcon aria-hidden className="size-2.5" />
+      <PhosphorPuzzlePieceIcon aria-hidden className="size-2.5" />
     </span>
   );
 }
@@ -482,7 +482,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
           ? [{
               id: "deselect",
               label: "Deselect",
-              icon: <MousePointerClickIcon />,
+              icon: <TablerClickIcon />,
               testId: "scene-assets-menu-deselect",
               onSelect: () => {
                 const rest = groupIds.filter((entryId) => entryId !== id);
@@ -493,7 +493,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
             ? [{
                 id: "select",
                 label: "Select",
-                icon: <MousePointerClickIcon />,
+                icon: <TablerClickIcon />,
                 testId: "scene-assets-menu-select",
                 onSelect: () => setSelection({ ids: [...previous, id], anchor: id }),
               }]
@@ -759,7 +759,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
                     />
                   }
                 >
-                  <ListFilterIcon />
+                  <PhosphorFunnelSimpleIcon />
                 </TooltipTrigger>
                 <TooltipContent>Filter</TooltipContent>
               </Tooltip>
@@ -785,7 +785,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
                     data-testid="scene-assets-show-plugins"
                     onCheckedChange={(checked) => updatePreferences({ showPluginContent: checked === true })}
                   >
-                    <PuzzleIcon className="size-4 text-muted-foreground" />
+                    <PhosphorPuzzlePieceIcon className="size-4 text-muted-foreground" />
                     Show Plugin Content
                   </DropdownMenuCheckboxItem>
                 </DropdownMenuGroup>
@@ -860,7 +860,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
                 <LayoutGridIcon />
               </ToggleGroupItem>
               <ToggleGroupItem value="list" aria-label="List" title="List" data-testid="scene-assets-view-list">
-                <ListIcon />
+                <PhosphorListDashesIcon />
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
