@@ -257,15 +257,16 @@ export function placedActorBaseNames(): string[] {
 let layerEngineItems: PlaceActorItem[] | null = null;
 
 /**
- * Engine items that still make something in a Scene Layer: placing one there strips the components a layer denies
- * (`applyOverlayPlace`), so an item whose own component is denied (lights, cameras, water, a Mirror) would leave an
- * empty actor and is not offered. The Empty Actor stays.
+ * Engine items that work whole in a Scene Layer: placing one there strips the components a layer denies
+ * (`applyOverlayPlace`), so an item that would lose any (lights, cameras, water, a Mirror, Scene Streaming) would
+ * leave a broken or empty actor and is not offered.
  */
 function engineItemsForLayers(): PlaceActorItem[] {
   if (layerEngineItems) return layerEngineItems;
   const probe = createDefaultScene("2d");
-  layerEngineItems = ENGINE_PLACE_ACTORS.filter((item) =>
-    item.kind.type === "empty" || spawnPlacedActor(probe, item, "probe", [0, 0, 0], { overlay: true }).components.length > 0);
+  const componentCount = (item: PlaceActorItem, overlay: boolean) =>
+    spawnPlacedActor(probe, item, "probe", [0, 0, 0], { overlay }).components.length;
+  layerEngineItems = ENGINE_PLACE_ACTORS.filter((item) => componentCount(item, true) === componentCount(item, false));
   return layerEngineItems;
 }
 

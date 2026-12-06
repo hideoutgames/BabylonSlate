@@ -55,6 +55,7 @@ const viewportDropApi = vi.hoisted(() => ({
 const harness = vi.hoisted(() => ({
   scene: null as unknown,
   kind: "scene" as "scene" | "scene-layer",
+  selectedActorIds: [] as string[],
 }));
 
 vi.mock("../context/document-workspace-context", () => ({
@@ -64,7 +65,7 @@ vi.mock("../context/document-workspace-context", () => ({
 
 vi.mock("../context/scene-editing-context", () => ({
   FALLBACK_PLACE_POSITION: [0, 0, 0],
-  useSceneEditing: () => ({ setSelectedActorIds, viewportDropApi }),
+  useSceneEditing: () => ({ setSelectedActorIds, viewportDropApi, selectedActorIds: harness.selectedActorIds }),
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
@@ -87,13 +88,15 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 afterEach(() => {
   cleanup();
   harness.kind = "scene";
+  harness.selectedActorIds = [];
   applySceneChange.mockClear();
   viewportDropApi.restOnSurface.mockClear();
   setSelectedActorIds.mockClear();
 });
 
-function renderPanel(kind: "scene" | "scene-layer" = "scene") {
+function renderPanel(kind: "scene" | "scene-layer" = "scene", actors: SerializedScene["actors"] = []) {
   const scene = createDefaultScene();
+  scene.actors = [...scene.actors, ...actors];
   harness.scene = scene;
   harness.kind = kind;
   render(<SceneAssetsPanel {...({} as IDockviewPanelProps)} />);
@@ -215,13 +218,46 @@ describe("SceneAssetsPanel", () => {
     ]);
   });
 
-  it("lists a Scene Layer's built-in 2D elements before its Layer Actor Classes and Models", () => {
+  it("lists a Scene Layer's built-in 2D elements by group, each once, before its Layer Actor Classes and Models", () => {
     renderPanel("scene-layer");
     const ids = cardIds();
-    expect(ids[0]).toBe("2d-panel");
+    expect(ids.slice(0, 6)).toEqual(["2d-panel", "2d-text", "2d-rich-text", "2d-button", "2d-texture", "2d-material"]);
+    expect(ids.filter((id) => id === "2d-button")).toHaveLength(1);
     expect(ids.slice(-3)).toEqual(["asset-cone", "asset-crate", "asset-health"]);
     expect(ids).not.toContain("asset-door");
     expect(ids).not.toContain("asset-stack");
+    const headings = within(screen.getByTestId("scene-assets-grid")).getAllByRole("heading").map((heading) => heading.textContent);
+    expect(headings).toEqual(["Common", "Layout", "Input", "Form Controls", "Clip And Repeat", "Helpers", "Project"]);
+
+    // The list names each element's group where an asset shows its type.
+    fireEvent.click(screen.getByTestId("scene-assets-view-list"));
+    expect(within(screen.getByTestId("tree-row-2d-slider")).getByText("Form Controls")).toBeTruthy();
+    expect(within(screen.getByTestId("tree-row-asset-crate")).getByText("Model")).toBeTruthy();
+  });
+
+  it("places a Scene Layer element into the one selected container, and a drag where it drops", () => {
+    const box = createActor("box", "Menu", {
+      classId: "SceneLayerActor",
+      components: [{ id: "box-c", classId: "2DUniformGridComponent", properties: {} }],
+    });
+    const taken = { ...createActor("first", "First", { classId: "SceneLayerActor", parentId: "box" }), layoutSlot: { row: 0, column: 0 } };
+    harness.selectedActorIds = ["box"];
+    const scene = renderPanel("scene-layer", [box, taken]);
+    fireEvent.click(screen.getByTestId("scene-assets-card-2d-text"));
+    fireEvent.contextMenu(screen.getByTestId("scene-assets-card-2d-text"), { clientX: 5, clientY: 5 });
+    expect(screen.getByTestId("scene-assets-menu-place").textContent).toContain("Place In Menu");
+    fireEvent.click(screen.getByTestId("scene-assets-place"));
+    const [child] = (applySceneChange.mock.calls[0]![1] as SerializedScene).actors.slice(scene.actors.length);
+    expect(child).toMatchObject({ name: "2D Text", parentId: "box", layoutSlot: { column: 1 } });
+
+    act(() => {
+      dispatchPointer(screen.getByTestId("scene-assets-card-2d-text"), "pointerdown", 10, 20);
+      dispatchPointer(window, "pointermove", 260, 80);
+      dispatchPointer(window, "pointerup", 260, 80);
+    });
+    const [dropped] = (applySceneChange.mock.calls[1]![1] as SerializedScene).actors.slice(scene.actors.length);
+    expect(dropped!.parentId).toBeNull();
+    expect(dropped!.transform.position.slice(0, 2)).toEqual([4, 5]);
   });
 
   it("builds a selection with Ctrl and Shift and places it around the view centre as one change", async () => {
