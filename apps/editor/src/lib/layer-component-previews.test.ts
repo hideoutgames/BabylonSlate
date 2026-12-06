@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { createActor, createDefaultSceneLayer, type SerializedComponent } from "@haptic/core";
+import { layerComponentPreviews } from "./layer-component-previews";
+
+const layer = (id: string, properties: Record<string, unknown>): SerializedComponent => ({ id, classId: "LayerComponent", properties });
+const text: SerializedComponent = { id: "prefab-label", classId: "2DTextComponent", properties: { text: "Hi" } };
+
+describe("layerComponentPreviews", () => {
+  const hud = { ...createDefaultSceneLayer(), name: "Hud", actors: [createActor("panel", "Panel", { classId: "SceneLayerActor" })] };
+  hud.settings.canvas = { ...hud.settings.canvas, rootAnchor: "topLeft" };
+  const sources = {
+    classOf: (classId: string) => classId === "Badge" ? { components: [text], properties: {}, switcher: false, name: "Badge" } : null,
+    layerDocument: (guid: string) => guid === "hud" ? hud : null,
+  };
+
+  it("previews each source once per Draw Size: a Class as its Prefab stand-ins, a Scene Layer as its actors with its Root", () => {
+    const { entries, contentActors } = layerComponentPreviews([
+      createActor("a", "A", { components: [layer("l1", { layerActorClassId: "Badge", drawSize: [200, 60] }), layer("l2", { layerAssetGuid: "hud" })] }),
+      createActor("b", "B", { components: [layer("l3", { layerActorClassId: "Badge", drawSize: [200, 60] }), layer("l4", { layerActorClassId: "Badge" })] }),
+    ], sources);
+    expect(entries.map((entry) => [entry.key, entry.drawSize, entry.rootAnchor])).toEqual([
+      ["class:Badge@200x60", [200, 60], undefined],
+      ["asset:hud@500x500", [500, 500], "topLeft"],
+      ["class:Badge@500x500", [500, 500], undefined],
+    ]);
+    // The Class's components stand in as actors, as its Prefab editor shows them.
+    expect(entries[0]!.scene.actors.some((actor) => actor.components.some((component) => component.classId === "2DTextComponent"))).toBe(true);
+    expect(entries[1]!.scene.actors.map((actor) => actor.id)).toEqual(["panel"]);
+    // Every previewed actor joins the asset collection under an id of its own.
+    expect(contentActors.every((actor) => actor.id.startsWith("layerPreview:"))).toBe(true);
+    expect(new Set(contentActors.map((actor) => actor.id)).size).toBe(contentActors.length);
+  });
+
+  it("previews nothing for a missing source or one still loading", () => {
+    const { entries } = layerComponentPreviews([
+      createActor("a", "A", { components: [layer("l1", { layerActorClassId: "Door" }), layer("l2", { layerAssetGuid: "loading" }), layer("l3", {})] }),
+    ], sources);
+    expect(entries).toEqual([]);
+  });
+});

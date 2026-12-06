@@ -83,6 +83,7 @@ import { estimateTextureMemory } from "./texture-memory-estimate";
 import { preserveDrawingBufferSetting, setPreserveDrawingBufferSetting } from "./preserve-drawing-buffer-setting";
 import { nativePreparationForEngine, prepareTogether } from "./native-preparation";
 import { createSceneStreamAdmission, isSceneStreamSlotPending } from "./scene-stream-admission";
+import type { EditorLayerPreviews } from "./editor-layer-previews";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { EngineView } from "@babylonjs/core/Engines/AbstractEngine/abstractEngine.views";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
@@ -1701,8 +1702,11 @@ function initializeEngine(
     : null;
   // Set once the editor tools exist; an apply can finish before then.
   const editorToolsRef: { current: EditorTools | null } = { current: null };
+  // Layer Components' previews of their sources: offscreen 2D Scenes drawn into targets the viewport's quads sample.
+  const layerPreviewsRef: { current: EditorLayerPreviews | null } = { current: null };
   const editorSync = options.editor && editorFeatures
     ? editorFeatures.createSceneSync(scene, scheduler, {
+        layerPreviewTexture: (properties) => layerPreviewsRef.current?.texture(properties) ?? null,
         resolveMaterial: (guid, options) => binding.resolveMaterial?.(guid, options) ?? null,
         releaseMaterialInstance: (key, guid) => binding.releaseMaterialInstance?.(key, guid),
         validateMaterialParameter: (guid, name, value) => binding.validateMaterialParameter?.(guid, name, value) ?? false,
@@ -1713,6 +1717,11 @@ function initializeEngine(
       })
     : null;
   onRollback(() => editorSync?.dispose());
+  const layerPreviews = editorSync && editorFeatures
+    ? editorFeatures.createLayerPreviews(engine, () => editorSync.meshAssets(), () => scheduler.invalidate("asset"))
+    : null;
+  layerPreviewsRef.current = layerPreviews;
+  onRollback(() => layerPreviews?.dispose());
   const syncEditorDeformers = () => {
     const data = editorSync?.serializedScene();
     if (!editorSync || !data) return;
@@ -2096,6 +2105,7 @@ function initializeEngine(
       scene,
       options,
       editorSync,
+      layerPreviews,
       scheduler,
       outlineHost,
       worldRenderer,
@@ -2866,6 +2876,11 @@ function initializeEngine(
           if (pendingPresentations.get(key) === pending) cancelPresentation(error instanceof Error ? error : new Error(String(error)), key);
         });
       };
+      // Layer Component previews draw into their targets before the editor view samples them.
+      if (layerPreviews) {
+        layerPreviews.renderPending();
+        if (layerPreviews.pending) scheduler.invalidate("asset");
+      }
       // The layers' atlas uploads and cell copies, before the world, so none falls in the backbuffer's pass after it.
       if (sceneLayerCompositor && !layersHidden) {
         enterDrawPass(engine, "layers", true);

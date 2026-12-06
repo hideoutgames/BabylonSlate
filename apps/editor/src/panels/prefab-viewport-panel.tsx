@@ -26,6 +26,7 @@ import { isTestModeEnabled } from "@haptic/vfs";
 import { ViewportToolbar } from "../components/viewport-toolbar";
 import { ViewportFpsCounter } from "../components/viewport-fps-counter";
 import { ViewportJoystickOverlay } from "../components/viewport-joystick";
+import { useLayerComponentPreviews } from "../lib/use-layer-component-previews";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import { SceneLayerActorFrameControls } from "../components/scene-layer-actor-frame-controls";
 import { usePrefabEditing } from "../context/prefab-editing-context";
@@ -200,6 +201,12 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     ? { ...previewBaseScene, actors: [...nestedPreview.actors] } : previewBaseScene, [nestedPreview, previewBaseScene]);
   const previewSceneRef = useRef(previewScene);
   previewSceneRef.current = previewScene;
+  // A Layer Component previews its source's content on its quad; its actors join the asset collection only.
+  const layerPreviews = useLayerComponentPreviews(overlayPrefab ? null : previewScene.actors);
+  const layerPreviewsRef = useRef(layerPreviews);
+  layerPreviewsRef.current = layerPreviews;
+  const layerPreviewLoadKey = useMemo(() => JSON.stringify((layerPreviews?.contentActors ?? []).map((actor) => [actor.id, actor.components])),
+    [layerPreviews]);
   // Changes only when generated actors do; their components' payload keys what their assets load.
   const nestedSceneKey = nestedPreviewKey(nestedPreview);
   const nestedLoadKey = useMemo(() => prefabPreviewLoadKey([...new Set(nestedPreview?.generated.map((actor) => actor.components) ?? [])].flat()),
@@ -479,7 +486,9 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     const handle = engineRef.current;
     if (!handle) return;
     setDropReady(null);
-    const scene = previewSceneRef.current;
+    const shown = previewSceneRef.current;
+    const previewActors = layerPreviewsRef.current?.contentActors ?? [];
+    const scene = previewActors.length ? { ...shown, actors: [...shown.actors, ...previewActors] } : shown;
     let cancelled = false;
     void (async () => {
       try {
@@ -574,6 +583,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   }, [
     previewLoadKey,
     nestedLoadKey,
+    layerPreviewLoadKey,
     workingDocumentKey,
     materialLibraryKey,
     areaEmissionKey,
@@ -635,6 +645,9 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   useEffect(() => {
     engineRef.current?.editor?.camera.setPivotAroundCenter(pivotAroundCenter);
   }, [pivotAroundCenter, engineEpoch]);
+  useEffect(() => {
+    engineRef.current?.editor?.setLayerPreviews(layerPreviews?.entries ?? []);
+  }, [layerPreviews, engineEpoch]);
 
   useEffect(() => {
     setFrameActorHandler((actorId) => {

@@ -302,3 +302,22 @@ export function layerComponentTargetSize(
   if (area > LAYER_COMPONENT_MAX_TARGET_PIXELS) factor *= Math.sqrt(LAYER_COMPONENT_MAX_TARGET_PIXELS / area);
   return { width: Math.max(1, Math.floor(drawSize[0] * factor)), height: Math.max(1, Math.floor(drawSize[1] * factor)) };
 }
+
+/** What makes Layer Components share one editor preview: the same source drawn at the same Draw Size. */
+export function layerComponentPreviewKey(properties: unknown): string | null {
+  const parsed = parseLayerComponentProperties(properties);
+  const source = layerComponentSource(parsed);
+  if (!source) return null;
+  return `${source.kind === "class" ? `class:${source.classId}` : `asset:${source.assetGuid}`}@${parsed.drawSize[0]}x${parsed.drawSize[1]}`;
+}
+
+/** One source the editor previews for its Layer Components: its content as a 2D Scene, at a Draw Size. */
+export type LayerComponentPreview = {
+  /** `layerComponentPreviewKey` of the components that show it. */
+  key: string;
+  /** The content laid out as the Scene Layer or Prefab editor shows it (a Class's Prefab stand-ins, a layer's actors). */
+  scene: import("./scene").SerializedScene;
+  drawSize: readonly [number, number];
+  /** The source's canvas Root: a Scene Layer asset's own; a Class's is the centre. */
+  rootAnchor?: SceneLayerAnchor;
+};

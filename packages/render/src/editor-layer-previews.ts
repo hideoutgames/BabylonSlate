@@ -1,0 +1,187 @@
+import { Camera } from "@babylonjs/core/Cameras/camera";
+import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
+import { Color4 } from "@babylonjs/core/Maths/math.color";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Scene } from "@babylonjs/core/scene";
+import {
+  layerComponentCanvasDesign,
+  layerComponentCanvasRect,
+  layerComponentPreviewKey,
+  parseLayerComponentProperties,
+  type LayerComponentPreview,
+  type SceneLayerRect,
+} from "@haptic/core";
+import { createDepthTextureTarget } from "./depth-texture-target";
+import { EditorSceneSync } from "./editor-scene-sync";
+import type { MeshAssetContext } from "./mesh-assets";
+import { pinFullRenderQuality } from "./render-settings";
+import { SceneRenderCoordinator } from "./scene-render-coordinator";
+
+/** One source the editor previews (`LayerComponentPreview`). */
+export type EditorLayerPreviewEntry = LayerComponentPreview;
+
+/** What makes components share one preview (`layerComponentPreviewKey`). */
+export const layerPreviewKey = layerComponentPreviewKey;
+
+type Preview = {
+  key: string;
+  scene: Scene;
+  camera: UniversalCamera;
+  sync: EditorSceneSync;
+  renderer: SceneRenderCoordinator;
+  target: RenderTargetTexture;
+  /** The entry whose content the Scene holds, or is being applied. */
+  applied: EditorLayerPreviewEntry | null;
+  /** The target holds the applied content. */
+  drawn: boolean;
+  applying: Promise<void> | null;
+  controller: AbortController | null;
+};
+
+/** The project 2D Pixels Per Unit when the viewport has not loaded its assets yet. */
+const DEFAULT_PIXELS_PER_UNIT = 100;
+
+/**
+ * The Scene and Prefab editors' Layer Component previews: per source and Draw Size, an offscreen 2D Scene on the
+ * project Engine holding the content as the Scene Layer or Prefab editor shows it, drawn once into a target whenever
+ * its content changes. Components' meshes sample that target (`texture`), so an edit reaches every component showing
+ * the source without rebuilding them. Previews never draw on the viewport's canvas, and run no scripts.
+ */
+export class EditorLayerPreviews {
+  private readonly previews = new Map<string, Preview>();
+  private readonly engine: AbstractEngine;
+  private readonly assets: () => MeshAssetContext | undefined;
+  private readonly onDrawn: () => void;
+  private entries = new Map<string, EditorLayerPreviewEntry>();
+  private disposed = false;
+
+  constructor(engine: AbstractEngine, assets: () => MeshAssetContext | undefined, onDrawn: () => void) {
+    this.engine = engine;
+    this.assets = assets;
+    this.onDrawn = onDrawn;
+  }
+
+  /** The sources the open document shows: new content is applied and drawn; sources no longer listed are released. */
+  set(entries: readonly EditorLayerPreviewEntry[]): void {
+    this.entries = new Map(entries.map((entry) => [entry.key, entry]));
+    for (const [key, preview] of [...this.previews]) {
+      if (!this.entries.has(key)) {
+        this.previews.delete(key);
+        this.release(preview);
+      }
+    }
+    for (const entry of this.entries.values()) {
+      const preview = this.previews.get(entry.key);
+      if (preview && preview.applied !== entry) this.apply(preview, entry);
+    }
+  }
+
+  /** A component's texture for its source at its Draw Size (`layerPreviewKey`); its content appears once drawn. */
+  texture(properties: Record<string, unknown>): RenderTargetTexture | null {
+    if (this.disposed) return null;
+    const key = layerPreviewKey(properties);
+    if (!key) return null;
+    let preview = this.previews.get(key);
+    if (!preview) {
+      preview = this.create(key, parseLayerComponentProperties(properties).drawSize);
+      this.previews.set(key, preview);
+      const entry = this.entries.get(key);
+      if (entry) this.apply(preview, entry);
+    }
+    return preview.target;
+  }
+
+  /** Draws every preview whose content changed and is ready, before the viewport draws; called once a frame. */
+  renderPending(): void {
+    let drew = false;
+    for (const preview of this.previews.values()) {
+      if (preview.drawn || preview.applying || !preview.applied) continue;
+      const frame = preview.renderer.render(true);
+      if (frame.rendered && frame.readyForPresentation) {
+        preview.drawn = true;
+        drew = true;
+      }
+    }
+    if (drew) this.onDrawn();
+  }
+
+  /** Whether any preview still has content to draw. */
+  get pending(): boolean {
+    for (const preview of this.previews.values()) if (!preview.drawn && preview.applied) return true;
+    return false;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const preview of this.previews.values()) this.release(preview);
+    this.previews.clear();
+  }
+
+  private create(key: string, drawSize: readonly [number, number]): Preview {
+    const scene = new Scene(this.engine);
+    scene.lightsEnabled = false;
+    scene.skipPointerMovePicking = true;
+    scene.autoClear = true;
+    scene.autoClearDepthAndStencil = true;
+    scene.clearColor = new Color4(0, 0, 0, 0);
+    pinFullRenderQuality(scene);
+    const camera = new UniversalCamera("layerPreviewCamera", new Vector3(0, 0, -10), scene);
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.setTarget(Vector3.Zero());
+    scene.activeCamera = camera;
+    const target = createDepthTextureTarget(`layerPreview:${key}`, { width: Math.max(1, drawSize[0]), height: Math.max(1, drawSize[1]) }, scene);
+    target.hasAlpha = true;
+    camera.outputRenderTarget = target;
+    const sync = new EditorSceneSync(scene, undefined, { preparationPriority: "background" });
+    return { key, scene, camera, sync, renderer: new SceneRenderCoordinator(scene), target, applied: null, drawn: false, applying: null, controller: null };
+  }
+
+  private apply(preview: Preview, entry: EditorLayerPreviewEntry): void {
+    preview.applied = entry;
+    preview.drawn = false;
+    const assets = this.assets();
+    // The content's layer units: the project's 2D Pixels Per Unit, as Play lays the hosted layer out.
+    const canvas = layerComponentCanvasRect(layerComponentCanvasDesign(entry.drawSize, entry.rootAnchor), assets?.pixelsPerUnit ?? DEFAULT_PIXELS_PER_UNIT);
+    frameCanvas(preview.camera, canvas);
+    preview.controller?.abort();
+    const controller = new AbortController();
+    preview.controller = controller;
+    const applying = preview.sync.applyAsync(entry.scene, { signal: controller.signal, assets: assets ?? {} })
+      .catch(() => {})
+      .then(() => {
+        if (preview.applying !== applying) return;
+        preview.applying = null;
+        // The authored background stays out: the preview is transparent where nothing draws.
+        preview.scene.clearColor = new Color4(0, 0, 0, 0);
+        this.onDrawn();
+      });
+    preview.applying = applying;
+  }
+
+  private release(preview: Preview): void {
+    preview.applying = null;
+    preview.controller?.abort();
+    preview.camera.outputRenderTarget = null;
+    preview.sync.dispose();
+    void preview.renderer.retire().catch(() => {});
+    void preview.renderer.whenReleased().then(() => {
+      preview.target.dispose();
+      preview.scene.dispose();
+    }, () => {
+      preview.target.dispose();
+      preview.scene.dispose();
+    });
+  }
+}
+
+/** An orthographic window of exactly the canvas. */
+function frameCanvas(camera: UniversalCamera, canvas: SceneLayerRect): void {
+  camera.position.set(canvas.center[0], canvas.center[1], -10);
+  camera.setTarget(new Vector3(canvas.center[0], canvas.center[1], 0));
+  camera.orthoLeft = -canvas.width / 2;
+  camera.orthoRight = canvas.width / 2;
+  camera.orthoTop = canvas.height / 2;
+  camera.orthoBottom = -canvas.height / 2;
+}
