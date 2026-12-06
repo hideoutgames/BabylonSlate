@@ -1,4 +1,4 @@
-import type { DockviewApi } from "dockview-react";
+import { Orientation, type DockviewApi } from "dockview-react";
 import {
   dockLayoutHostWidth,
   listDockWindows,
@@ -36,7 +36,8 @@ export function createDefaultLayoutForKind(
       def.defaultPosition,
       hostWidth,
     );
-    const panel = api.addPanel({
+    // A window `rebuildDefaultLayout` kept stays where it is.
+    const panel = api.getPanel(def.id) ?? api.addPanel({
       id: def.id,
       component: def.component,
       title: def.title,
@@ -54,4 +55,41 @@ export function createDefaultLayoutForKind(
     if (def.id === primaryId) primary = panel;
   }
   primary?.api.setActive();
+}
+
+/**
+ * Replaces a live dock's windows with the kind's default layout. An open
+ * primary window stays mounted: a Scene's Viewport keeps its Engine view and
+ * loaded scene when a Scene mode change reaches a mode never laid out.
+ */
+export function rebuildDefaultLayout(
+  api: DockviewApi,
+  kind: DockviewDocumentKind,
+  options?: DockWindowOptions,
+): void {
+  const primaryId = primaryDockPanel(kind, options);
+  const primary = api.getPanel(primaryId);
+  if (!primary) {
+    api.clear();
+  } else {
+    const { width, height } = api;
+    api.fromJSON({
+      grid: {
+        root: {
+          type: "branch",
+          size: height,
+          data: [{
+            type: "leaf",
+            size: width,
+            data: { id: primary.group.id, views: [primaryId], activeView: primaryId },
+          }],
+        },
+        width,
+        height,
+        orientation: Orientation.HORIZONTAL,
+      },
+      panels: { [primaryId]: primary.toJSON() },
+    }, { reuseExistingPanels: true });
+  }
+  createDefaultLayoutForKind(api, kind, options);
 }

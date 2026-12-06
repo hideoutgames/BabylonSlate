@@ -171,6 +171,37 @@ test.describe("Scene modes", () => {
     await waitForSceneViewportReady(page);
     expect((await foliage())[0]!.properties).toMatchObject({ batches, data: painted.properties.data });
   });
+  test("switches Scene modes without reloading the scene or replacing the Viewport", async ({ page }) => {
+    test.setTimeout(120_000);
+    await openMinimalTestProject(page, await minimalProjectFiles()); await openMainScene(page);
+    // Remember this Viewport, its last load and whether a Scene Loading dialog ever opens from here on.
+    await page.evaluate(() => {
+      const host = globalThis as unknown as { __hapticEditorLoadTimings?: unknown; __modeSwitch?: { panel: Element | null; timings: unknown; dialogs: number } };
+      const probe = { panel: document.querySelector('[data-testid="viewport-panel"]'), timings: host.__hapticEditorLoadTimings, dialogs: 0 };
+      host.__modeSwitch = probe;
+      new MutationObserver(() => {
+        if (document.querySelector('[data-testid="scene-loading-dialog"]')) probe.dialogs += 1;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    for (const mode of ["Landscape", "Foliage", "Timeline", "Script", "Design"]) {
+      await page.getByTestId("scene-mode-select").click();
+      await page.getByRole("option", { name: mode, exact: true }).click();
+      await expect(page.getByTestId("scene-mode-select")).toContainText(mode);
+      if (mode !== "Script") {
+        await expect(page.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true");
+      }
+    }
+    await expect(page.getByTestId("viewport-canvas")).toBeVisible();
+    const probe = await page.evaluate(() => {
+      const host = globalThis as unknown as { __hapticEditorLoadTimings?: unknown; __modeSwitch: { panel: Element | null; timings: unknown; dialogs: number } };
+      return {
+        samePanel: host.__modeSwitch.panel === document.querySelector('[data-testid="viewport-panel"]'),
+        sameLoad: host.__modeSwitch.timings === host.__hapticEditorLoadTimings,
+        dialogs: host.__modeSwitch.dialogs,
+      };
+    });
+    expect(probe).toEqual({ samePanel: true, sameLoad: true, dialogs: 0 });
+  });
   test("creates, renames and keeps a Timeline Clip in Timeline mode, with the Clips and Timeline windows", async ({ page }) => {
     test.setTimeout(120_000);
     await openMinimalTestProject(page, await minimalProjectFiles()); await openMainScene(page);
