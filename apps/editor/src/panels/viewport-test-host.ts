@@ -42,6 +42,20 @@ export type ViewportTestHost = {
     hardwareScalingLevel: () => number | null;
     /** The editor camera's zoom: 3D orbit radius and 2D orthographic half height (both shrink as it zooms in). */
     editorCameraZoom: () => { mode: "2d" | "3d"; radius: number; orthoHalfHeight: number } | null;
+    /**
+     * What the viewport shows against its box, read-only: the view canvas's CSS box, the Engine canvas's drawing buffer
+     * (sized on `setSize`), the presented frame (the view canvas bitmap, sized only by a coherent frame) and the aspect
+     * of the projection the editor camera last drew with. A presented size unlike the buffer is a held, scaled frame.
+     */
+    presentationSizes: () => {
+      box: { width: number; height: number };
+      scaling: number;
+      buffer: { width: number; height: number } | null;
+      presented: { width: number; height: number };
+      projectionAspect: number | null;
+    } | null;
+    /** The renderer's presentation diagnostics, read-only: held-frame reasons, renderer work and frame admission. */
+    presentationDiagnostics: () => Record<string, unknown> | null;
     postProcessPassCount: () => number | null;
     /** The editor Scene's decals (`sceneDecalStats`): authored, visible, batches drawn and pending. */
     decalStats: () => import("@haptic/render").SceneDecalStats | null;
@@ -395,6 +409,28 @@ export function installViewportTestHost({
       }));
     },
     hardwareScalingLevel: () => engineRef.current?.scaling.getLevel() ?? null,
+    presentationSizes: () => {
+      const handle = engineRef.current;
+      const canvas = canvasRef.current;
+      if (!handle || !canvas) return null;
+      const source = handle.engine.getRenderingCanvas();
+      // The cached projection, as the last draw used it: reading `getProjectionMatrix()` would recompute it.
+      const projection = (handle.editor?.camera.camera as unknown as { _projectionMatrix?: { m: ArrayLike<number> } } | undefined)
+        ?._projectionMatrix?.m;
+      return {
+        box: { width: canvas.clientWidth, height: canvas.clientHeight },
+        scaling: handle.engine.getHardwareScalingLevel(),
+        buffer: source ? { width: source.width, height: source.height } : null,
+        presented: { width: canvas.width, height: canvas.height },
+        projectionAspect: projection && projection[0] ? projection[5]! / projection[0]! : null,
+      };
+    },
+    presentationDiagnostics: () => {
+      const diagnostics = engineRef.current?.renderDiagnostics() as Record<string, unknown> | undefined;
+      return diagnostics
+        ? { presentation: diagnostics.presentation, rendererWork: diagnostics.rendererWork, frameAdmission: diagnostics.frameAdmission }
+        : null;
+    },
     editorCameraZoom: () => {
       const camera = engineRef.current?.editor?.camera;
       return camera ? { mode: camera.mode, radius: camera.camera.radius, orthoHalfHeight: camera.orthoHalfHeight() } : null;
