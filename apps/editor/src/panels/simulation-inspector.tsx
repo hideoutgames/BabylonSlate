@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { runtimeIdentityKey, type RuntimeInspectorValue, type RuntimeObjectIdentity, type RuntimePropertyDescriptor } from "@haptic/bridge";
 import type { MaterialParameterValue, SerializedTransform, ViewportMode } from "@haptic/core";
-import { AssetPicker, EditorReadOnlyContext, PanelFrame, PropertyGrid, SearchInput, type AssetPickerEntry, type PropertyRow } from "@haptic/editor-kit";
+import { AssetPicker, DocumentationOwnerContext, EditorReadOnlyContext, PanelFrame, PropertyGrid, SearchInput, type AssetPickerEntry, type DocumentationOwner, type PropertyRow } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { useRegistryState } from "../context/document-context";
 import { useOptionalSceneEditing } from "../context/scene-editing-context";
@@ -19,6 +19,7 @@ import {
   type MaterialDomainLookup,
 } from "../lib/material-asset-filters";
 import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { GUIDE_OWNERS } from "../lib/documentation-targets";
 
 const MATERIAL_ASSET_TYPES = ["Material", "MaterialInstance"];
 const TEXTURE_ASSET_TYPES = ["Texture"];
@@ -201,16 +202,26 @@ export function SimulationInspector({ store, panel }: { store: SimulationInspect
   const identity = state.selected ? runtimeIdentityKey(state.selected) : null;
   const selectedRow = state.rows.find(row => runtimeIdentityKey(row.identity) === identity);
   const materialGuid = selection?.materialGuid ?? selection?.properties.find(property => property.key === "materialGuid")?.value;
+  // A component's properties are its settings, documented as in Edit mode; the rest is the Simulation Inspector's own.
+  const componentClassId = selection?.target.componentGuid ? selection.classId : null;
+  const propertyDocumentation = useMemo<DocumentationOwner>(
+    () => componentClassId ? { kind: "component", classId: componentClassId } : GUIDE_OWNERS.simulationInspector,
+    [componentClassId],
+  );
   return <PanelFrame data-testid="simulation-inspector">
     <div className="p-2"><SearchInput value={search} onChange={setSearch} placeholder="Search Runtime Properties" /></div>
     <p className="px-2 pb-2 text-xs text-muted-foreground">{selectedRow ? `${selectedRow.name || selectedRow.classId} · Tick ${state.tickIndex}` : state.selected ? "Selected Runtime Object" : "Select a runtime object in the Outliner or viewport."}</p>
     {state.selectionError ? <p role="status" className="p-2 text-xs text-destructive">{state.selectionError}</p> : null}
     {selection ? <EditorReadOnlyContext.Provider value={false}><div key={identity} className="space-y-2 pb-2">
-      {!search ? <RuntimeTransformFields store={store} target={selection.target} transform={selection.transform} mode={mode}
-        disabled={selection.transformCapability !== "live"} reason={selection.transformReason} /> : null}
+      {!search ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.simulationInspector}>
+        <RuntimeTransformFields store={store} target={selection.target} transform={selection.transform} mode={mode}
+          disabled={selection.transformCapability !== "live"} reason={selection.transformReason} />
+      </DocumentationOwnerContext.Provider> : null}
+      <DocumentationOwnerContext.Provider value={propertyDocumentation}>
       {selection.properties.filter(property => `${property.name} ${property.typeId}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())).map(descriptor =>
         <RuntimePropertyField key={descriptor.key} descriptor={descriptor} target={selection.target} store={store} assets={assets}
           materialGuid={typeof materialGuid === "string" ? materialGuid : undefined} materialDomain={componentMaterialDomain(selection.classId)} domainOf={domainOf} />)}
+      </DocumentationOwnerContext.Provider>
       {selection.nextOffset !== undefined ? <Button size="sm" variant="outline" className="mx-2" onClick={store.loadMoreProperties}>Next Property Page</Button> : null}
       <Button size="sm" variant="ghost" className="mx-2" onClick={store.firstProperties}>First Property Page</Button>
     </div></EditorReadOnlyContext.Provider> : state.selected && !state.selectionError ? <p role="status" className="p-2 text-xs">Loading Selection…</p> : null}

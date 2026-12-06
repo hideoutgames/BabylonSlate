@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openMinimalTestProject } from "./minimal-project";
-import { openMainScene } from "./open-test-project";
+import { openMainScene, waitForSceneViewportReady } from "./open-test-project";
 
 async function shot(page: Page, name: string) {
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
@@ -128,4 +128,58 @@ test("Open Documentation is offered on Inspector rows and assets, and its click 
   await expect(docsFrame(page).locator("h1").first()).toHaveText(/Keyboard Shortcuts/);
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid"))).toBe("documentation-frame");
   await shot(page, "settings-heading-page");
+});
+
+test("Timeline Inspector, Class settings and node settings rows open the sections that document them", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openMinimalTestProject(page);
+  await openMainScene(page);
+  const workspace = page.getByTestId("document-workspace-documentation");
+  const sceneTab = page.locator('[data-testid="document-tab"][data-document-kind="scene"]');
+
+  // A Timeline Inspector row opens the Timeline page's Inspector section from its menu.
+  await page.keyboard.press("Shift+5");
+  await waitForSceneViewportReady(page);
+  await page.getByTestId("timeline-clips-new").click();
+  await page.getByTestId("timeline-clips-list").getByRole("textbox").press("Enter");
+  const loopMode = page.getByTestId("timeline-inspector-clip").locator('[data-property-row-id="timeline-clip-loop-mode"]');
+  await loopMode.getByText("Loop Mode").click({ button: "right" });
+  await expect(page.getByTestId("open-documentation")).toBeVisible();
+  await shot(page, "timeline-inspector-row-menu");
+  await page.getByTestId("open-documentation").click();
+  await expect(workspace).toBeVisible();
+  await expect(docsFrame(page).locator("h1").first()).toHaveText(/Timeline/);
+  await expect(docsFrame(page).locator("h2#inspector")).toBeInViewport();
+  await shot(page, "timeline-inspector-row-page");
+
+  // With nothing selected, a Class's Actor Defaults rows open the Class page's Settings.
+  await sceneTab.click();
+  await page.locator('[data-testid="document-tab"][data-document-kind="content-browser"]').click();
+  await page.locator('[data-asset-path="assets/main.class.hasset"]').dblclick();
+  const hitEvents = page.getByTestId("inspector-actor-defaults").locator('[data-property-row-id="generateHitEvents"]');
+  await hitEvents.getByText("Generate Hit Events").click({ button: "right" });
+  await expect(page.getByTestId("open-documentation")).toBeVisible();
+  await shot(page, "class-defaults-row-menu");
+  await page.getByTestId("open-documentation").click();
+  await expect(docsFrame(page).locator("h1").first()).toHaveText(/^Class/);
+  await expect(docsFrame(page).locator("h2#settings")).toBeInViewport();
+  await shot(page, "class-defaults-row-page");
+
+  // A selected node's setting opens its page's Settings with the Open Documentation click.
+  await page.locator('[data-testid="document-tab"][data-document-kind="graph"]').click();
+  await page.getByTestId("graph-add-node").click();
+  await page.getByTestId("node-palette-search").fill("Print");
+  await page.locator('[data-testid^="node-palette-item-"]').filter({ hasText: /^Print/ }).first().click();
+  const node = page.getByTestId("graph-panel").locator(".react-flow__node").filter({ hasText: "Print" }).first();
+  await node.click();
+  const developmentOnly = page.getByTestId("inspector-development-only").getByText("Development Only");
+  await developmentOnly.click({ button: "right" });
+  await expect(page.getByTestId("open-documentation")).toBeVisible();
+  await shot(page, "node-settings-row-menu");
+  await page.keyboard.press("Escape");
+  await developmentOnly.click({ modifiers: ["Alt"] });
+  await expect(workspace).toBeVisible();
+  await expect(docsFrame(page).locator("h1").first()).toHaveText(/^Print/);
+  await expect(docsFrame(page).locator("h2#settings")).toBeInViewport();
+  await shot(page, "node-settings-row-page");
 });

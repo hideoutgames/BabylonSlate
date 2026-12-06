@@ -6,6 +6,7 @@ import { normalizeClassMemberCategory, isAnimGraphDocumentKind } from "@haptic/c
 import { useMemo, useState } from "react";
 import {
   ClassPicker,
+  DocumentationOwnerContext,
   PanelFrame,
   PropertyGrid,
   walkAncestry,
@@ -78,6 +79,7 @@ import { PrefabComponentDetails, PrefabComponentsDetails } from "./inspector-pre
 import { GraphNodeDetails, GraphNodesDetails } from "./inspector-graph-node-details";
 import type { CommittedPinRowIds } from "./inspector-member-rows";
 import { useInspectorCatalogs } from "./use-inspector-catalogs";
+import { GUIDE_OWNERS } from "../lib/documentation-targets";
 
 const WORLD_KINDS = ["scene", "scene-layer"] as const;
 const INTERFACE_KINDS = ["script-interface"] as const;
@@ -394,6 +396,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
           data-testid="inspector-member-component"
         >
           <div className="text-sm font-medium">{name}</div>
+          <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.componentVariable}>
           <PropertyGrid
             rows={[
               {
@@ -413,6 +416,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
               },
             ]}
           />
+          </DocumentationOwnerContext.Provider>
         </div>
       </PanelFrame>
     );

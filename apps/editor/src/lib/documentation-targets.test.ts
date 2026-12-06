@@ -17,7 +17,11 @@ import {
 } from "./documentation-targets";
 
 const INDEX: DocsIndex = {
-  nodes: { "class/Branch": { path: "/scripting/class/branch", summary: "Runs one of two outputs.", pins: {} } },
+  nodes: {
+    "class/Branch": { path: "/scripting/class/branch", summary: "Runs one of two outputs.", pins: {}, sections: ["inputs", "outputs"] },
+    "class/debug.print": { path: "/scripting/class/print", summary: "Shows a value.", pins: {}, sections: ["inputs", "outputs", "settings"] },
+    "behaviour-tree/bt.task.wait": { path: "/scripting/behaviour-tree/wait", summary: "Waits.", pins: {}, sections: ["settings"] },
+  },
   components: { LightComponent: "/components/light" },
   assets: { Material: "/assets/material" },
   pages: {
@@ -71,6 +75,25 @@ describe("resolveDocumentationTarget", () => {
     expect(resolveDocumentationTarget(index, { kind: "property", owner: GUIDE_OWNERS.variable, label: "Name" })).toBeNull();
   });
 
+  it("opens a node's rows at its Settings, its Defaults at its Inputs, and the page where it has no such section", () => {
+    const print = { kind: "node", graph: "script", nodeId: "debug.print" } as const;
+    // The node itself (its menu, F1) opens the top of its page.
+    expect(resolveDocumentationTarget(INDEX, print)).toEqual({ path: "/scripting/class/print" });
+    // A row opens the Settings section whatever its label names, even a pin's name.
+    expect(resolveDocumentationTarget(INDEX, { kind: "property", owner: print, label: "Development Only" }))
+      .toEqual({ path: "/scripting/class/print", fragment: "settings" });
+    expect(resolveDocumentationTarget(INDEX, { kind: "property", owner: print, label: "Inputs" }))
+      .toEqual({ path: "/scripting/class/print", fragment: "settings" });
+    expect(resolveDocumentationTarget(INDEX, { kind: "property", owner: { ...print, section: "inputs" }, label: "Duration" }))
+      .toEqual({ path: "/scripting/class/print", fragment: "inputs" });
+    const branch = { kind: "node", graph: "script", nodeId: "Branch" } as const;
+    expect(resolveDocumentationTarget(INDEX, { kind: "property", owner: branch, label: "Condition" })).toEqual({ path: "/scripting/class/branch" });
+    expect(resolveDocumentationTarget(INDEX, { kind: "property", owner: { kind: "node", graph: "behaviour-tree", nodeId: "bt.task.wait" }, label: "Wait Time" }))
+      .toEqual({ path: "/scripting/behaviour-tree/wait", fragment: "settings" });
+    // A user's own node (a Call Function) offers nothing.
+    expect(resolveDocumentationTarget(INDEX, { kind: "property", owner: { kind: "node", graph: "script", nodeId: "MyFunction" }, label: "Target" })).toBeNull();
+  });
+
   it("opens windows, falling back to their asset type, and settings pages at their sections", () => {
     expect(resolveDocumentationTarget(INDEX, { kind: "panel", id: "scene-outliner" })).toEqual({ path: "/scenes/actors", fragment: "organise-the-outliner" });
     expect(resolveDocumentationTarget(INDEX, { kind: "panel", id: "material-preview", assetType: "Material" })).toEqual({ path: "/assets/material" });
@@ -122,6 +145,18 @@ describe("documentation coverage", () => {
     ].filter(([, location]) => !exact(location)).map(([name]) => name);
     expect(broken).toEqual([]);
     expect(PROJECT_CATEGORIES.map((page) => page.id).filter((id) => !SETTINGS_PAGES.project[id])).toEqual([]);
+  });
+
+  it("documents the Inspector settings of nodes whose settings have their own section", () => {
+    // Nodes whose Inspector shows settings beyond their pins: the Settings table documents them.
+    const settings = (graph: "script" | "material" | "particle" | "behaviour-tree", nodeId: string) =>
+      resolveDocumentationTarget(index, { kind: "property", owner: { kind: "node", graph, nodeId }, label: "Any" });
+    for (const nodeId of ["flow.function.input", "flow.function.output", "math.expression", "debug.print", "flow.event.custom"]) {
+      expect(settings("script", nodeId), nodeId).toEqual({ path: expect.any(String), fragment: "settings" });
+    }
+    expect(resolveDocumentationTarget(index, {
+      kind: "property", owner: { kind: "node", graph: "script", nodeId: "debug.print", section: "inputs" }, label: "Duration",
+    })).toEqual({ path: "/scripting/class/print", fragment: "inputs" });
     expect(ENGINE_CATEGORIES.map((page) => page.id).filter((id) => !SETTINGS_PAGES.engine[id])).toEqual([]);
   });
 });
