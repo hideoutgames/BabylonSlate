@@ -10,39 +10,44 @@ export interface PlayReadinessSpan {
   durationMs: number;
 }
 
-export interface PlayBootTimings {
-  /** The session's game worker was spawned or taken from the idle prewarm. */
-  workerReadyMs: number | null;
-  sourcesAcquiredMs: number | null;
-  contentPreparedMs: number | null;
+/**
+ * The milestones of one Play start, in the order they normally occur, each in ms from the Play request. A phase that
+ * did not occur (no Scene Layer, a preparation that did not need it) stays null.
+ */
+export const PLAY_BOOT_PHASES = [
+  /** The session's game worker was taken from the idle prewarm, or spawned. */
+  "workerReadyMs",
+  /** The startup Scene's closure was read, compiled and packed. */
+  "sourcesAcquiredMs",
+  /** The enabled gameplay Extensions' libraries were linked. */
+  "librariesMs",
+  /** The Input Action and Input Axis assets were read. */
+  "inputAssetsMs",
+  /** The Save Game configuration was prepared. */
+  "saveGameMs",
+  /** Everything above was published to the overlay in one batch. */
+  "contentPreparedMs",
   /** The editor's Scene viewports were paused or released for Play. */
-  viewportsReleasedMs: number | null;
-  sessionStartMs: number | null;
-  workerPostedMs: number | null;
-  engineCreatedMs: number | null;
-  firstCommandMs: number | null;
-  sceneLoadingStartMs: number | null;
-  sceneLoadingEndMs: number | null;
-  firstSnapshotMs: number | null;
-  worldReadyMs: number | null;
-  lastLayerReadyMs: number | null;
-  readinessSpans: PlayReadinessSpan[];
-}
+  "viewportsReleasedMs",
+  /** The Play overlay mounted and ran its start effect (the React commit of the presentation). */
+  "overlayMountedMs",
+  "sessionStartMs",
+  "workerPostedMs",
+  "engineCreatedMs",
+  /** The host received the worker's first command. */
+  "firstCommandMs",
+  "sceneLoadingStartMs",
+  /** The host received `sceneRealized`. */
+  "sceneLoadingEndMs",
+  "firstSnapshotMs",
+  /** The world's first frame was presented. */
+  "worldReadyMs",
+  "lastLayerReadyMs",
+] as const;
 
-export type PlayBootPhase =
-  | "workerReadyMs"
-  | "sourcesAcquiredMs"
-  | "contentPreparedMs"
-  | "viewportsReleasedMs"
-  | "sessionStartMs"
-  | "workerPostedMs"
-  | "engineCreatedMs"
-  | "firstCommandMs"
-  | "sceneLoadingStartMs"
-  | "sceneLoadingEndMs"
-  | "firstSnapshotMs"
-  | "worldReadyMs"
-  | "lastLayerReadyMs";
+export type PlayBootPhase = (typeof PLAY_BOOT_PHASES)[number];
+
+export type PlayBootTimings = Record<PlayBootPhase, number | null> & { readinessSpans: PlayReadinessSpan[] };
 
 let startAt = 0;
 let current: PlayBootTimings | null = null;
@@ -50,22 +55,8 @@ let current: PlayBootTimings | null = null;
 /** Begins a new Play launch timing window anchored at `performance.now()`. */
 export function beginPlayBootTimings(): void {
   startAt = performance.now();
-  current = {
-    workerReadyMs: null,
-    sourcesAcquiredMs: null,
-    contentPreparedMs: null,
-    viewportsReleasedMs: null,
-    sessionStartMs: null,
-    workerPostedMs: null,
-    engineCreatedMs: null,
-    firstCommandMs: null,
-    sceneLoadingStartMs: null,
-    sceneLoadingEndMs: null,
-    firstSnapshotMs: null,
-    worldReadyMs: null,
-    lastLayerReadyMs: null,
-    readinessSpans: [],
-  };
+  const phases = Object.fromEntries(PLAY_BOOT_PHASES.map((phase) => [phase, null])) as Record<PlayBootPhase, null>;
+  current = { ...phases, readinessSpans: [] };
 }
 
 /** Records the first occurrence of `phase` relative to `beginPlayBootTimings()`. */

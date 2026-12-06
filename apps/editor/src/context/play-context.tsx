@@ -581,10 +581,13 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   /** Editor Play stopped at a breakpoint or an error, its view hidden behind the editor until Resume. */
   const [playBreak, setPlayBreak] = useState<SessionPauseCause | null>(null);
   const playStopped = playBreak !== null;
-  // Play and Preview Build cover the editor, so its background work waits; a Simulation runs inside it,
-  // and stopped Play shows it.
-  const gameCoversEditor = playOpen && sessionState.mode !== null && sessionState.mode !== "simulate" && !playStopped;
-  useEffect(() => {
+  // Play and Preview Build cover the editor, so its background work waits, from their preparation on: thumbnail
+  // captures, previews and autosave would otherwise compete with it for the main thread. A Simulation runs inside the
+  // editor, and stopped Play shows it.
+  const gameCoversEditor = (playOpen || preparing || sessionState.lifecycle === "preparing") && sessionState.mode !== null &&
+    sessionState.mode !== "simulate" && !playStopped && !playBlockedOpen;
+  // A layout effect: background work stops in the commit that starts the preparation, before its first await.
+  useLayoutEffect(() => {
     setEditorQuiet(gameCoversEditor);
   }, [gameCoversEditor]);
   useEffect(() => () => setEditorQuiet(false), []);
@@ -1034,10 +1037,12 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         preloadPrewarmedGameWorkerPhysics(playPhysicsFromSceneSettings(scene.settings).physicsWorld, editorHavokWasmUrl());
         const nextScripts = game.scripts;
         const nextDiagnostics: Diagnostic[] = [...prepared.diagnostics];
+        const marked = <T,>(phase: "librariesMs" | "inputAssetsMs" | "saveGameMs", pending: Promise<T>) =>
+          pending.then((value) => { markPlayBootPhase(phase); return value; });
         const [nextLibraries, nextInputAssets, nextSaveGame] = await current(Promise.all([
-          libraries,
-          collectPlayInputAssets(prepared.required, prepared.game.decodedPayloads),
-          saveGame ?? prepareSaveGame(),
+          marked("librariesMs", libraries),
+          marked("inputAssetsMs", collectPlayInputAssets(prepared.required, prepared.game.decodedPayloads)),
+          marked("saveGameMs", saveGame ?? prepareSaveGame()),
         ]));
         // Published together, so every Play consumer renders the prepared session once.
         if (persistent) setSessionSources(persistent.sources);

@@ -19,7 +19,7 @@ import {
 import { CopyDetailsButton } from "./scene-loading-dialog";
 import { useBlockingSceneLoad } from "../lib/blocking-scene-loads";
 import { PLAY_PROBE_KEY, playProbes } from "../services/runtime-probes";
-import { beginPlayStopTimings, snapshotPlayBootTimings, type PlayBootTimings } from "../services/play-boot-timings";
+import { beginPlayStopTimings, markPlayBootPhase, snapshotPlayBootTimings, type PlayBootTimings } from "../services/play-boot-timings";
 import { clipText } from "../lib/diagnostic-info";
 import { formatRuntimeLogLine } from "../lib/output-log-line";
 import { formatSceneLoadReport, hostMemoryLine, textureMemoryLine, worldLoadLine } from "../lib/scene-load-report";
@@ -999,11 +999,13 @@ function PlayOverlayView({
     setInspectorOpen((open) => nextPlayInspectorOpen(open, overlayInspector));
   }, [overlayInspector]);
 
-  useEffect(() => {
+  // A layout effect: the session starts in the commit that mounts the overlay, not after the browser paints it.
+  useLayoutEffect(() => {
     const overlay = overlayRef.current;
     const canvas = canvasRef.current;
     if (!overlay || !canvas) return;
     if (sessionOwner && sessionTicket && !sessionOwner.isCurrent(sessionTicket)) return;
+    markPlayBootPhase("overlayMountedMs");
     // StrictMode probes effects with setup/cleanup/setup. Defer acquisition so
     // the abandoned setup cannot allocate a second shared-Engine consumer.
     let cancelled = false;
