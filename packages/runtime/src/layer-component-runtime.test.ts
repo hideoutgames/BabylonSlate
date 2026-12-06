@@ -36,6 +36,7 @@ type ScriptContextLike = {
   callComponentFunction(target: unknown, name: string, args: Record<string, unknown>): Record<string, unknown>;
   setVariableOn(target: unknown, name: string, value: unknown): void;
   destroyActor(actor: unknown): void;
+  addComponent(actor: unknown, classId: string): unknown;
 };
 
 async function play(scene: SerializedScene) {
@@ -122,6 +123,26 @@ describe("Layer Component hosted layers", () => {
       expect(f.world.getSceneLayers().filter((layer) => layer.ownerComponent)).toHaveLength(LAYER_COMPONENT_MAX_LIVE);
       expect(f.commands.some((command) => command.type === "log" && command.severity === "warning" &&
         command.message.includes(`at most ${LAYER_COMPONENT_MAX_LIVE} Layer Components`))).toBe(true);
+      const hosted = () => f.world.getSceneLayers().filter((layer) => layer.ownerComponent && !layer.destroyed);
+      const extra = (index: number) => f.world.getActors().find((actor) => actor.guid === `extra-${index}`)!;
+      const refused = extra(LAYER_COMPONENT_MAX_LIVE).components.find((component) => component.classId === "LayerComponent")!;
+      expect(hosted().some((layer) => layer.ownerComponent === refused)).toBe(false);
+      // A destroyed owner frees its place: the refused component shows.
+      f.ctx.destroyActor(extra(0));
+      f.runtime.tick();
+      // From the next tick, once the leaving owner's slot is gone.
+      f.runtime.tick();
+      expect(hosted()).toHaveLength(LAYER_COMPONENT_MAX_LIVE);
+      expect(hosted().some((layer) => layer.ownerComponent === refused)).toBe(true);
+      // One added at runtime counts against the same cap, and shows once a place frees.
+      const added = f.ctx.addComponent(f.sign, "LayerComponent") as ActorComponent;
+      f.set(added, "layerActorClassId", "Badge");
+      expect(hosted()).toHaveLength(LAYER_COMPONENT_MAX_LIVE);
+      expect(f.call(added, "getLayerComponentSceneLayer").layer ?? null).toBeNull();
+      f.ctx.destroyActor(extra(1));
+      f.runtime.tick();
+      f.runtime.tick();
+      expect(hosted().some((layer) => layer.ownerComponent === added)).toBe(true);
     } finally { f.runtime.stop(); }
   });
 });

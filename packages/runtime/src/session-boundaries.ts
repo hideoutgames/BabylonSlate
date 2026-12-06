@@ -16,6 +16,7 @@ import type { SceneRealizer } from "./scene-realizer";
 import type { SceneStreams } from "./scene-streams";
 import type { ScriptHost } from "./script-host";
 import type { SimulationBlocks } from "./simulation-blocks";
+import type { LayerComponents } from "./layer-components";
 
 export type RuntimeSaveGameOptions = Omit<SaveGameServiceOptions,
   "atBoundary" | "captureState" | "stageState" | "applyState" | "resetState" | "onGameLoaded">;
@@ -33,6 +34,8 @@ interface SessionBoundariesHost {
   blocks(): Pick<SimulationBlocks, "active">;
   sceneRealizer(): Pick<SceneRealizer, "blocked" | "realizing" | "loadId">;
   physics(): Pick<RuntimePhysicsWorlds, "main">;
+  /** Layer Components re-host what a loaded save changed (their writes bypass the runtime's property writes). */
+  layerComponents(): Pick<LayerComponents, "attach">;
   /** Display interpolation: Save Game stores a blended actor's true pose. */
   physicsInterpolation(): Pick<PhysicsInterpolation, "copyTruePose">;
   actorHooks(): SceneActorHooks;
@@ -145,6 +148,8 @@ export class SessionBoundaries {
       synchronize: (actors) => {
         this.host.physics().main.syncFromWorld(world);
         for (const actor of actors) this.host.physics().main.teleportActor(actor, world);
+        // A Layer Component whose selected variables the save changed (Source, Space, Draw Size) follows them.
+        for (const actor of actors) if (!actor.destroyed && actor.world === world) this.host.layerComponents().attach(actor);
         this.host.publishSnapshot();
       },
       copyTruePose: (actor, out) => this.host.physicsInterpolation().copyTruePose(actor, out),

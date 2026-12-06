@@ -43,6 +43,7 @@ const sourceKey = (source: LayerComponentSource): string => source.kind === "cla
 export class LayerComponents {
   private readonly hosted = new Map<ActorComponent, Hosted>();
   private readonly refused = new WeakSet<ActorComponent>();
+  private admitPending = false;
   private readonly host: LayerComponentsHost;
 
   constructor(host: LayerComponentsHost) {
@@ -112,8 +113,9 @@ export class LayerComponents {
     if (!hosted) return;
     this.hosted.delete(component);
     if (!hosted.layer.destroyed) this.host.layers().remove(hosted.layer.guid);
-    // A component refused at the cap may fit now.
-    if (this.hosted.size === LAYER_COMPONENT_MAX_LIVE - 1) this.retryRefused();
+    // A component refused at the cap may fit now: from the next tick (`admitRefused`), never in the middle of the
+    // removal or destruction that freed the place, while the leaving owner may still hold its render slot.
+    this.admitPending = true;
   }
 
   /** The hosted layer of a component; null when it shows nothing. */
@@ -137,16 +139,21 @@ export class LayerComponents {
   /** Stop: forget every hosted layer (the World ends them). */
   clear(): void {
     this.hosted.clear();
+    this.admitPending = false;
   }
 
-  private retryRefused(): void {
+  /** At the start of a tick: hosts components refused at the cap while places have freed since. */
+  admitRefused(): void {
+    if (!this.admitPending) return;
+    this.admitPending = false;
+    if (this.hosted.size >= LAYER_COMPONENT_MAX_LIVE) return;
     for (const actor of this.host.world().getActors()) {
       if (actor.sceneLayerId) continue;
       for (const component of actor.components) {
         if (this.refused.has(component) && !this.hosted.has(component)) {
           this.refused.delete(component);
           this.sync(component);
-          return;
+          if (this.hosted.size >= LAYER_COMPONENT_MAX_LIVE) return;
         }
       }
     }

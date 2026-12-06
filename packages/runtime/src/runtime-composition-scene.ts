@@ -131,6 +131,7 @@ export function createBoundaries(rt: RuntimeComposition): SessionBoundaries {
     blocks: () => rt.blocks,
     sceneRealizer: () => rt.sceneRealizer,
     physics: () => rt.physics,
+    layerComponents: () => rt.layerComponents,
     physicsInterpolation: () => rt.physicsInterpolation,
     actorHooks: () => rt.actors.sceneActorHooks,
     canSpawnActorClass: (classId) => rt.scriptRuntime.canSpawnActorClass(classId),
