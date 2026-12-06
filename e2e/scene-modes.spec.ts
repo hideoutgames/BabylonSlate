@@ -11,6 +11,8 @@ import { openMainScene, waitForSceneViewportReady, waitForEditorInteractive } fr
 import { closeProjectViaSettings } from "./close-project";
 import { saveAllIfEnabled } from "./save-all";
 import { IPAD_TEST_TAG } from "./ipad-tag";
+import { waitForPlayLoaded } from "./play";
+import { acceptUnsavedPlayPrompts } from "./unsaved-play";
 
 async function selectMode(page: Page, label: string) {
   await page.getByTestId("scene-mode-select").click();
@@ -202,6 +204,43 @@ test.describe("Scene modes", () => {
     });
     expect(probe).toEqual({ samePanel: true, sameLoad: true, dialogs: 0 });
   });
+  test("plays and simulates from every Scene mode, keeping the Viewport paused, and shows it again sized without a reload", async ({ page }) => {
+    test.setTimeout(300_000);
+    await openMinimalTestProject(page, await minimalProjectFiles()); await openMainScene(page);
+    await page.evaluate(() => {
+      const host = globalThis as unknown as { __hapticEditorLoadTimings?: unknown; __modePlay?: unknown };
+      host.__modePlay = host.__hapticEditorLoadTimings;
+    });
+    const lifecycle = () => page.evaluate(() =>
+      (globalThis as unknown as { __hapticSimulationTest: { state(): { lifecycle: string } } }).__hapticSimulationTest.state().lifecycle);
+    for (const mode of ["Landscape", "Foliage", "Timeline", "Script", "Design"]) {
+      await page.getByTestId("scene-mode-select").click();
+      await page.getByRole("option", { name: mode, exact: true }).click();
+      await expect(page.getByTestId("scene-mode-select")).toContainText(mode);
+      await acceptUnsavedPlayPrompts(page);
+      await page.getByTestId("play-preview").click();
+      await waitForPlayLoaded(page);
+      await page.getByTestId("play-overlay-close").click();
+      await expect(page.getByTestId("play-overlay")).toHaveCount(0);
+      await expect.poll(lifecycle).toBe("idle");
+      // A Simulation runs in the Scene viewport's own area, which Script mode hides; it starts and stops all the same.
+      await page.evaluate(() => (globalThis as unknown as { __hapticSimulationTest: { start(): Promise<void> } }).__hapticSimulationTest.start());
+      await expect.poll(lifecycle, { timeout: 60_000 }).toBe("running");
+      await page.evaluate(() => (globalThis as unknown as { __hapticSimulationTest: { stop(): Promise<unknown> } }).__hapticSimulationTest.stop());
+      await expect.poll(lifecycle, { timeout: 30_000 }).toBe("idle");
+    }
+    // Back in Design, the kept view draws again at its panel's size, never reloaded by any of it.
+    await waitForSceneViewportReady(page);
+    const shown = await page.evaluate(() => {
+      const host = globalThis as unknown as { __hapticEditorLoadTimings?: unknown; __modePlay?: unknown };
+      const canvas = document.querySelector('[data-testid="viewport-canvas"]') as HTMLCanvasElement;
+      return { reloaded: host.__hapticEditorLoadTimings !== host.__modePlay, width: canvas.clientWidth, height: canvas.clientHeight };
+    });
+    expect(shown.reloaded).toBe(false);
+    expect(shown.width).toBeGreaterThan(100);
+    expect(shown.height).toBeGreaterThan(100);
+  });
+
   test("creates, renames and keeps a Timeline Clip in Timeline mode, with the Clips and Timeline windows", async ({ page }) => {
     test.setTimeout(120_000);
     await openMinimalTestProject(page, await minimalProjectFiles()); await openMainScene(page);

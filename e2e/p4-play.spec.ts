@@ -95,7 +95,7 @@ test.describe("P4 Play overlay and session report", () => {
 
   for (const path of ["kept", "released"] as const) test(`repeated Play cycles keep live mesh and texture counts stable, the editor's view ${path}`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(180_000);
     // The editor keeps its Scene view under Play unless Drop Editor World During Simulation And Play is on.
     if (path === "released") await dropEditorWorldDuringPlay(page);
@@ -164,6 +164,18 @@ test.describe("P4 Play overlay and session report", () => {
       expect(sample!.meshes).toBeGreaterThan(0);
       expect(sample!.textures).toBeGreaterThan(0);
       samples.push(sample!);
+      // Every Play start publishes its phases, in order, so a slower phase shows in the report where it happened.
+      const boot = await page.evaluate(() => (globalThis as unknown as {
+        __hapticPlayTest: { bootTimings(): Record<string, number | null> | null };
+      }).__hapticPlayTest.bootTimings());
+      await testInfo.attach(`play-boot-${path}-${cycle}.json`, { body: JSON.stringify(boot, null, 1), contentType: "application/json" });
+      const ordered = ["workerReadyMs", "sourcesAcquiredMs", "contentPreparedMs", "viewportsReleasedMs", "overlayMountedMs",
+        "sessionStartMs", "workerPostedMs", "engineCreatedMs", "firstCommandMs", "sceneLoadingEndMs", "worldReadyMs"];
+      const marks = ordered.map((phase) => boot?.[phase] ?? null);
+      expect(marks, `cycle ${cycle} boot phases ${JSON.stringify(boot)}`).not.toContain(null);
+      for (let index = 1; index < marks.length; index++) {
+        expect(marks[index]!, `${ordered[index]} after ${ordered[index - 1]}`).toBeGreaterThanOrEqual(marks[index - 1]!);
+      }
       await page.getByTestId("play-overlay-close").click();
       await expect(page.getByTestId("play-overlay")).toHaveCount(0);
       // Kept, the editor's view shows again as it was; released, Stop rebuilds it with one load.
