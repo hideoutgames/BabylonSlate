@@ -28,6 +28,7 @@ import {
   type MaterialGraphNode,
 } from "./document";
 import { isNumericType, typesAreAssignable, type MaterialValueType } from "./types";
+import { readMaterialPinType } from "./pin-type";
 import { isMaterialParameterNode, materialParameterName } from "./parameters";
 import { customGlslDefinition, newCustomGlslProperties } from "./custom-glsl";
 import { callDefinition, createTypeResolver, namedRerouteDefinition, plumbingDefinition } from "./resolve";
@@ -322,8 +323,14 @@ export function hydrateMaterialGraphForEditor(
         }
         if (node.type === "output.surface") pin.group = ({ baseColor: "Surface", emissive: "Emission", opacity: "Transparency", worldPositionOffset: "Geometry" } as Record<string, string>)[pin.id];
         const resolved = pin.direction === "in" ? resolver.inputType(node.id, pin.id) : resolver.outputType(node.id, pin.id);
-        if (pin.type.kind === "generic" && resolved && resolved !== "float") pin.type = { kind: resolved };
-        pin.typeLabel = pinTypeLabel(resolved ?? pin.type.kind);
+        if (pin.type.kind === "generic") {
+          // An unwired generic input shows its own type (what its default holds); every other generic pin its
+          // group's. Only a group that does not resolve leaves a pin generic.
+          const unwired = pin.direction === "in" && !resolver.incoming(node.id, pin.id);
+          const shown = unwired ? readMaterialPinType(data, pin.id) : resolved;
+          if (shown) pin.type = { kind: shown };
+        }
+        pin.typeLabel = pinTypeLabel(pin.type.kind);
       }
       const definition = resolver.definitionOf(node.id);
       const reroute = declaration

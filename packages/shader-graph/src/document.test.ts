@@ -173,6 +173,18 @@ describe("material document", () => {
     expect(fn.nodes.some((node) => node.type === "function.output")).toBe(true);
   });
 
+  it("keeps only pin types that are vectors on a generic input of the node", () => {
+    const doc = normalizeMaterialDocument({
+      nodes: [
+        { id: "mul", type: "math.multiply", position: { x: 0, y: 0 }, properties: { "pinType:a": "vec3", "pinType:b": "float", "pinType:out": "vec2", "pinType:gone": "vec4", "default:b": [2] } },
+        { id: "uv", type: "texture.transformUv", position: { x: 0, y: 0 }, properties: { "pinType:tiling": "vec3" } },
+      ],
+      edges: [],
+    });
+    expect(doc.nodes.find((node) => node.id === "mul")?.properties).toEqual({ "pinType:a": "vec3", "default:b": [2] });
+    expect(doc.nodes.find((node) => node.id === "uv")?.properties).toEqual({});
+  });
+
   it("keeps stable function pin ids when normalizing", () => {
     const fn = normalizeMaterialFunctionDocument({
       name: "Tint",

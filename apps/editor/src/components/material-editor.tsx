@@ -35,6 +35,7 @@ import {
 } from "@haptic/ui/components/toggle-group";
 import { GraphEditor, type GraphPasteElements, type PaletteNode } from "@haptic/graph-ui";
 import { useGraphSessionViewport } from "../lib/graph-session-viewport";
+import { useMaterialPinMenu } from "../lib/material-pin-menu";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
 import { useDockPanelShown } from "../lib/use-dock-panel-shown";
 import { primaryDockPanel } from "../shell/window-catalog";
@@ -172,7 +173,7 @@ function materialPinDefaultRows(
             }),
         };
       }
-      if (entry.type === "float" || entry.type === "generic") {
+      if (entry.type === "float") {
         return {
           id: entry.pinId,
           kind: "number",
@@ -584,6 +585,7 @@ export function MaterialGraphPanel(_props: IDockviewPanelProps) {
     focusWithinRef: canvasRef,
   });
   const previewMenu = usePreviewNodeMenu(document, previewChord);
+  const pinMenu = useMaterialPinMenu(document, commit, functions);
   const staticPalette = useMemo(() => materialAddNodePalette(document.domain), [document.domain]);
   const reroutes = useMaterialCanvasNaming(document, commit, staticPalette, { functions }, editing.focusNode);
   const rerouteMenu = reroutes.menu;
@@ -618,6 +620,7 @@ export function MaterialGraphPanel(_props: IDockviewPanelProps) {
           focusRequest={editing.focusRequest}
           commitPositionsOnDragEnd
           contextMenuItemsForNode={nodeMenu}
+          contextMenuItemsForPin={pinMenu}
           previewedNode={previewedNode}
           onChange={(next, meta) => {
             const nextDocument = serializedToMaterialGraph(next, document);
@@ -639,6 +642,7 @@ export function MaterialFunctionGraphPanel(_props: IDockviewPanelProps) {
   const { document, documentId, commit } = useMaterialFunctionDocument();
   const editing = useMaterialEditing();
   const conversionMenu = useMaterialConversionMenu(document, commit);
+  const pinMenu = useMaterialPinMenu(document, commit, editing.functions);
   const { sessionViewport, onSessionViewportChange } =
     useGraphSessionViewport(documentId);
   const globalParameters = useGlobalParameterCatalog();
@@ -694,6 +698,7 @@ export function MaterialFunctionGraphPanel(_props: IDockviewPanelProps) {
           focusRequest={editing.focusRequest}
           commitPositionsOnDragEnd
           contextMenuItemsForNode={nodeMenu}
+          contextMenuItemsForPin={pinMenu}
           onChange={(next, meta) => {
             const nextDocument = serializedToMaterialFunctionGraph(next, document);
             commit(

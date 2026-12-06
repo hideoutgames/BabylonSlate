@@ -715,7 +715,7 @@ function uiHealthBarMaterial(name: string): MaterialDocument {
   });
   node(doc, "filled", "math.mix", 2, 3);
   // A light rim on the border ring.
-  node(doc, "rim", "math.mix", 3, 2, { "default:b": [0.9, 0.95, 1] });
+  node(doc, "rim", "math.mix", 3, 2, { "default:b": [0.9, 0.95, 1], "pinType:b": "vec3" });
   node(doc, "output", "output.ui", 4, 1);
   wire(doc, "element", "elementPosition", "shape", "position");
   wire(doc, "element", "elementSize", "shape", "size");
@@ -748,7 +748,7 @@ function uiCooldownMaterial(name: string): MaterialDocument {
   node(doc, "disc", "ui.ellipse", 1, 0, { "default:border": [3] });
   node(doc, "wedge", "ui.radialProgress", 3, 1);
   node(doc, "charged", "math.mix", 4, 4);
-  node(doc, "ring", "math.mix", 5, 2, { "default:b": [1, 1, 1] });
+  node(doc, "ring", "math.mix", 5, 2, { "default:b": [1, 1, 1], "pinType:b": "vec3" });
   node(doc, "output", "output.ui", 6, 1);
   wire(doc, "element", "elementPosition", "disc", "position");
   wire(doc, "element", "elementSize", "disc", "size");
@@ -773,7 +773,7 @@ function uiCooldownMaterial(name: string): MaterialDocument {
 /** A round mask over the decal's projected UV: 1 inside radius 0.3, fading to 0 at the box's edge (radius 0.5). */
 function decalRoundMask(doc: MaterialDocument, column: number, row: number): string {
   node(doc, "maskUv", "input.uv", column, row);
-  node(doc, "maskDistance", "vector.distance", column + 1, row, { "default:b": [0.5, 0.5] });
+  node(doc, "maskDistance", "vector.distance", column + 1, row, { "default:b": [0.5, 0.5], "pinType:b": "vec2" });
   node(doc, "maskEdge", "math.smoothstep", column + 2, row, { "default:edgeA": [0.3], "default:edgeB": [0.5] });
   node(doc, "mask", "math.oneMinus", column + 3, row);
   wire(doc, "maskUv", "uv", "maskDistance", "a");
@@ -874,7 +874,7 @@ function decalOpaqueMaterial(name: string): MaterialDocument {
   node(doc, "count", "math.multiply", 2, 0, { "default:b": [4] });
   node(doc, "band", "math.fract", 3, 0);
   node(doc, "on", "math.step", 4, 0, { "default:edge": [0.5] });
-  node(doc, "paint", "math.mix", 5, 1, { "default:a": [0.08, 0.08, 0.1] });
+  node(doc, "paint", "math.mix", 5, 1, { "default:a": [0.08, 0.08, 0.1], "pinType:a": "vec3" });
   node(doc, "output", "output.decal", 6, 1);
   wire(doc, "uv", "uv", "split", "value");
   wire(doc, "split", "x", "count", "a");
@@ -956,7 +956,7 @@ function postGradeMaterial(name: string): MaterialDocument {
   node(doc, "amount", "param.float", 0, 2, { name: "Desaturation", value: [0.15] });
   node(doc, "vignette", "param.float", 0, 3, { name: "Vignette", value: [0.25] });
   node(doc, "sceneColor", "input.sceneColor", 1, 0);
-  node(doc, "distance", "vector.distance", 1, 2, { "default:b": [0.5, 0.5] });
+  node(doc, "distance", "vector.distance", 1, 2, { "default:b": [0.5, 0.5], "pinType:b": "vec2" });
   node(doc, "edge", "math.subtract", 1, 3, { "default:a": [1] });
   node(doc, "desaturate", "color.desaturate", 2, 0);
   node(doc, "falloff", "math.remap", 2, 2, {
@@ -996,7 +996,7 @@ function particleSoftMaterial(name: string): MaterialDocument {
   node(doc, "uv", "input.uv", 0, 0);
   node(doc, "particleColor", "input.particleColor", 0, 2);
   node(doc, "intensity", "param.float", 0, 3, { name: "Intensity", value: [1.2] });
-  node(doc, "distance", "vector.distance", 1, 0, { "default:b": [0.5, 0.5] });
+  node(doc, "distance", "vector.distance", 1, 0, { "default:b": [0.5, 0.5], "pinType:b": "vec2" });
   node(doc, "falloff", "math.remap", 2, 0, {
     "default:fromMin": [0],
     "default:fromMax": [0.5],
@@ -1029,7 +1029,7 @@ function particleGlowMaterial(name: string): MaterialDocument {
   node(doc, "power", "param.float", 0, 1, { name: "Falloff", value: [2.5] });
   node(doc, "particleColor", "input.particleColor", 0, 2);
   node(doc, "intensity", "param.float", 0, 3, { name: "Intensity", value: [2] });
-  node(doc, "distance", "vector.distance", 1, 0, { "default:b": [0.5, 0.5] });
+  node(doc, "distance", "vector.distance", 1, 0, { "default:b": [0.5, 0.5], "pinType:b": "vec2" });
   node(doc, "falloff", "math.remap", 2, 0, {
     "default:fromMin": [0],
     "default:fromMax": [0.5],
