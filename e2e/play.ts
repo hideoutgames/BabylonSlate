@@ -165,3 +165,18 @@ export async function waitForPreviewBuildBoot(page: Page) {
   }
   return previewPlayerRoot(page);
 }
+
+/**
+ * Turn on Engine Settings' Drop Editor World During Simulation And Play for every load: Play and Simulation release the
+ * editor's Scene viewports and rebuild them after Stop instead of keeping them paused.
+ */
+export async function dropEditorWorldDuringPlay(page: Page): Promise<void> {
+  await page.addInitScript((key) => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
+      localStorage.setItem(key, JSON.stringify({ ...stored, dropEditorWorldDuringPlay: true }));
+    } catch {
+      // Frames without storage (about:blank) keep their defaults.
+    }
+  }, "haptic:engine-settings");
+}

@@ -177,6 +177,7 @@ const {
       registerScheduler: vi.fn(() => () => {}),
       playing: false,
       preparing: false,
+      editorViewsPaused: false,
     },
   };
 });

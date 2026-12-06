@@ -292,6 +292,9 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Half Rate When Idle", "setting-viewport-idle-half-rate"],
       ["Camera Preview Frame Rate", "setting-camera-preview-frame-rate"],
     ]],
+    ["editorWorld", "Editor World", [
+      ["Drop Editor World During Simulation And Play", "setting-drop-editor-world"],
+    ]],
     ["cameraPlacement", "Camera And Placement", [
       ["Camera Speed", "setting-fly-speed"],
       ["Joystick", "setting-viewport-joystick"],

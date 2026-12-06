@@ -399,6 +399,22 @@ describe("EngineSettingsForm assets", () => {
     fireEvent.click(toggle);
     expect(onChange).toHaveBeenCalledWith({ viewportIdleHalfRate: false });
   });
+
+  it("shows Drop Editor World During Simulation And Play off by default and reports turning it on", () => {
+    const onChange = vi.fn();
+    const { getByTestId } = render(
+      <EngineSettingsForm
+        settings={defaultEngineSettings()}
+        onChange={onChange}
+        categoryId="viewport"
+      />,
+    );
+    const toggle = getByTestId("setting-drop-editor-world");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(getByTestId("settings-section-editorWorld").contains(toggle)).toBe(true);
+    fireEvent.click(toggle);
+    expect(onChange).toHaveBeenCalledWith({ dropEditorWorldDuringPlay: true });
+  });
 });
 
 describe("EngineSettingsForm focus", () => {

@@ -136,9 +136,10 @@ function depthTarget(name: string, edge: number, page: number, scene: Scene): Re
 }
 
 /**
- * How long an atlas a disposed Scene left (`parkSceneAtlas`) waits for the next Scene of its Engine. Overlay Play
- * disposes the editor's Scene as it starts and the editor loads its Scene again as Play stops: the next Scene's first
- * shadow sync comes about one to four seconds later on a desktop and later on a phone.
+ * How long an atlas a disposed or paused Scene left (`parkSceneAtlas`, `parkEmptyShadowAtlas`) waits for the next
+ * Scene of its Engine. Overlay Play pauses (or, with Drop Editor World During Simulation And Play, disposes) the editor's
+ * Scene as it starts and the editor draws (or loads) its Scene again as Play stops: the next Scene's first shadow sync
+ * comes about one to four seconds later on a desktop and later on a phone.
  */
 export const PARKED_SHADOW_ATLAS_MS = 10_000;
 
@@ -276,6 +277,16 @@ function sceneAtlas(scene: Scene, edge: number, sizes: readonly number[]): Atlas
     });
   }
   return atlas;
+}
+
+/**
+ * Parks the Scene's atlas on its Engine (`ParkedAtlas`) once it holds no tile, as its Scene's disposal would: a paused
+ * view under Play (`SceneShadowController.releaseMaps`) hands its atlas to Play's Scene, and takes one back when it draws
+ * again, instead of the two holding one each.
+ */
+export function parkEmptyShadowAtlas(scene: Scene): void {
+  const atlas = atlases.get(scene);
+  if (atlas?.tiles.empty) parkSceneAtlas(scene, atlas);
 }
 
 /** Disposes the Scene's atlas once it holds no tile, as its last map is released: its memory follows its use. */

@@ -48,7 +48,6 @@ import { ViewportJoystickOverlay } from "../components/viewport-joystick";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import { SceneLoadingDialog } from "../components/scene-loading-dialog";
 import { isTestModeEnabled } from "@haptic/vfs";
-import { editorViewportPausedForSession } from "../lib/preview-build-handoff";
 import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
 import { useEditorAudioDebug } from "../lib/use-editor-audio-debug";
 import {
@@ -135,6 +134,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     registerSimulationViewport,
     playing,
     preparing,
+    editorViewsPaused,
     ensureSharedEngine,
     reportSceneViewportLoading,
   } = usePlay();
@@ -559,14 +559,12 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
 
   useEffect(() => {
     if (engineRef.current) {
-      syncEditorPlayState(
-        engineRef.current,
-        editorViewportPausedForSession({ playing, preparing }),
-      );
+      // Paused, not released, while Play keeps it (`keepEditorViewsForPlay`): Stop shows it again at once.
+      syncEditorPlayState(engineRef.current, editorViewsPaused);
       // Keep the view registered so its loading permit can present one frame.
       if (!sceneReady) engineRef.current.setPaused(true);
     }
-  }, [playing, preparing, sceneReady, engineEpoch]);
+  }, [editorViewsPaused, sceneReady, engineEpoch]);
 
   useViewportSceneLoad({
     scene,
@@ -703,7 +701,10 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       />
       <canvas
         ref={canvasRef}
+        // A view paused for a session (kept under Play, shown again when Play stops at a breakpoint) takes no pointer
+        // input: a pick or gizmo drag would change what it shows while it draws nothing and the documents are locked.
         className="h-full min-h-0 min-w-0 w-full flex-1 touch-none"
+        style={editorViewsPaused ? { pointerEvents: "none" } : undefined}
         data-testid="viewport-canvas"
       />
       {sceneLoad.failed && !sceneLoad.open ? (

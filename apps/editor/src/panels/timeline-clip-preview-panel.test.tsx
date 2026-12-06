@@ -58,7 +58,7 @@ vi.mock("@haptic/render", async (importOriginal) => ({
 vi.mock("../context/play-context", () => {
   // Stable like the provider's: a fresh Engine or callback per render would remount the viewport each time.
   const sharedEngine = { id: "shared" };
-  const play = { ensureSharedEngine: () => sharedEngine, sharedEngineGeneration: 1, registerScheduler: () => () => {}, playing: false, preparing: false };
+  const play = { ensureSharedEngine: () => sharedEngine, sharedEngineGeneration: 1, registerScheduler: () => () => {}, playing: false, preparing: false, editorViewsPaused: false };
   return { usePlay: () => play };
 });
 vi.mock("../context/document-workspace-context", () => ({ useDocumentWorkspace: () => ({ documentId: DOC }) }));
