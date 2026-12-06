@@ -9,7 +9,7 @@ import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunc
 import { EditorExtensionService } from "./editor-extension-service";
 import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, withExclusiveWriter, withProjectWriter, type ProjectSceneWriter, type ProjectWriteLease, type ProjectWriteLockOptions } from "./project-write-admission";
 import { guardProjectAssetRegistry } from "./project-authoring-ports";
-import { CODE_REFERENCES_META, codeAssetReferences, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, resolveExtensionFieldValues, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
+import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, resolveExtensionFieldValues, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
 import type {
   AssetDocumentKind,
   PluginEnableOverride,
@@ -155,7 +155,6 @@ import {
   openOwnedDocumentsProject,
   projectFolderIsEmpty,
   scaffoldFeatureTest,
-  scaffoldPixelArtFonts,
   scaffoldKenneyMannequinEmpty,
   scaffoldOwnedProject,
   type OwnedFolder,
@@ -369,6 +368,7 @@ export class ProjectService {
       blobs: this.blobs,
       registry: () => this.assetRegistry,
       emitRegistryChange: () => this.emitRegistryChange(),
+      pushDiagnostic: (line) => this.pushDiagnostic(line),
     });
     this.textures = new ProjectTextureEncoding({
       writeAdmission: this.writeAdmission,
@@ -1420,6 +1420,8 @@ export class ProjectService {
       render,
       pixelArt: renderOptions?.pixelArt === true,
     });
+    // A built-in starter's Default Font is a built-in Font, which every project mounts and nothing copies.
+    document.settings.fonts = { ...document.settings.fonts, defaultFontGuid: newProjectDefaultFontGuid(renderOptions?.pixelArt === true) };
     const appearance = normalizeProjectAppearance(renderOptions?.appearance);
     if (appearance) {
       // The picture's bytes go to its cover file; the document keeps the picture in memory for the editor.
@@ -1472,10 +1474,6 @@ export class ProjectService {
     }
     if (kind === "feature-test") {
       await scaffoldFeatureTest(this.starterHost(), document);
-      progress?.advance();
-    }
-    if (renderOptions?.pixelArt) {
-      await scaffoldPixelArtFonts(this.starterHost(), document);
       progress?.advance();
     }
     // Starter assets are written without thumbnails; the editor generates them.

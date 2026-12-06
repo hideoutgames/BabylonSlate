@@ -669,4 +669,19 @@ describe("ProjectService built-in Engine Content", () => {
     expect(fontNames(service)).toEqual(FONT_NAMES);
     await expect(service.exportPlugin(ENGINE_CONTENT_PLUGIN_GUID)).rejects.toThrow(/built into Haptic/);
   });
+
+  it("warns once in the Output Log when the bundled catalog has no Engine Content, and not when it has", async () => {
+    const empty = new MemoryStorageAdapter("opfs");
+    await empty.openDocumentsProject("engine-plugins");
+    const { service } = await scaffolded();
+    service.setEnginePluginStorage(empty);
+    await service.loadCurrentProject();
+    await service.loadCurrentProject();
+    expect(service.sessionDiagnostics.filter((line) => line.startsWith("Engine Content could not be loaded"))).toHaveLength(1);
+
+    const healthy = await scaffolded();
+    healthy.service.setEnginePluginStorage(await engineContentStorage());
+    await healthy.service.loadCurrentProject();
+    expect(healthy.service.sessionDiagnostics.filter((line) => line.startsWith("Engine Content"))).toEqual([]);
+  });
 });
