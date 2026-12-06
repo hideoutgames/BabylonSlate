@@ -109,6 +109,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
         id: string;
         ref: { kind: string; path: string; label: string };
         content: unknown;
+        layout?: Record<string, unknown> | null;
       }>,
       collectPlayWaterContent: vi.fn(async () => new Map()),
       collectPlayRenderTargets: vi.fn(async () => ({ renderTargets: new Map(), renderTargetTextures: new Map() })),

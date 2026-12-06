@@ -57,10 +57,10 @@ import {
   useProjectState,
   useRegistryState,
   useOpenDocument,
+  useDocumentSceneMode,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useOptionalSceneTools } from "../context/scene-tools-context";
-import { documentSceneMode } from "../shell/scene-document-layout";
 import { TimelineInspector } from "./timeline-inspector";
 import {
   useSceneEditing,
@@ -143,10 +143,11 @@ export function SceneDetailsPanel(props: IDockviewPanelProps) {
   const simulationDocumentId = usePlaySimulationDocumentId();
   const store = useSimulationInspectionStore();
   const doc = useOpenDocument(documentId);
+  const sceneMode = useDocumentSceneMode(documentId);
   const sceneTools = useOptionalSceneTools();
   if (store && simulationDocumentId === documentId) return <SimulationInspector store={store} panel={props} />;
   // Timeline mode edits the selected clip's keys, tracks and settings here.
-  const timelineClip = documentSceneMode(doc?.ref.kind, doc?.layout) === "timeline" && sceneTools?.timelineClipId
+  const timelineClip = sceneMode === "timeline" && sceneTools?.timelineClipId
     ? (doc?.content as SerializedScene | undefined)?.timelineClips?.some((clip) => clip.id === sceneTools.timelineClipId)
     : false;
   return timelineClip ? <TimelineInspector /> : <AuthoringSceneDetailsPanel {...props} />;
