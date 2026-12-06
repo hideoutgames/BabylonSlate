@@ -268,7 +268,7 @@ function memberIcon(member: MyClassMember) {
     return shape === "circle" ? (
       <TypeColorMark colorVar={color} shape={pinPickerShape(variablePickerType(member))} data-testid={testId} />
     ) : (
-      <PinShapeGlyph shape={shape} connected outlined={false} color={color} size={12} data-testid={testId} />
+      <PinShapeGlyph shape={shape} connected color={color} size={12} data-testid={testId} />
     );
   }
   return <NodeKindIcon kind={memberNodeKind(member)} className="size-4" decorative />;

@@ -1,6 +1,6 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { useState } from "react";
-import { ChevronDownIcon, PuzzleIcon, Trash2Icon } from "lucide-react";
+import { ChevronDownIcon, Trash2Icon } from "lucide-react";
 import {
   ClassPicker,
   MultilineTextField,
@@ -8,6 +8,7 @@ import {
   PropertyGrid,
   SearchDropdown,
   type PropertyRow,
+  PhosphorPuzzlePieceIcon,
 } from "@haptic/editor-kit";
 import {
   normalizePluginSettings,
@@ -85,7 +86,7 @@ export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
         commit({ [field.id]: value } as Partial<PluginSettingsPayload>);
       },
     }));
-  const SelectedIcon = resolvePluginIcon(settings.iconKey) ?? PuzzleIcon;
+  const SelectedIcon = resolvePluginIcon(settings.iconKey) ?? PhosphorPuzzlePieceIcon;
   const iconLabel =
     PLUGIN_ICON_OPTIONS.find(
       (option) => option.icon === resolvePluginIcon(settings.iconKey),
@@ -142,7 +143,7 @@ export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
             title="Plugin Icon"
             placeholder="Search Icons"
             items={[
-              { id: "default", label: "Default", leading: <PuzzleIcon /> },
+              { id: "default", label: "Default", leading: <PhosphorPuzzlePieceIcon /> },
               ...PLUGIN_ICON_OPTIONS.map(({ key, label, icon: Icon }) => ({
                 id: key,
                 label,
@@ -261,7 +262,7 @@ export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
             emptyLabel="No Other Plugins Available"
             items={availableDependencies.map((plugin) => {
               const Icon =
-                resolvePluginIcon(plugin.settings.iconKey) ?? PuzzleIcon;
+                resolvePluginIcon(plugin.settings.iconKey) ?? PhosphorPuzzlePieceIcon;
               return {
                 id: plugin.pluginGuid,
                 label: plugin.settings.displayName,

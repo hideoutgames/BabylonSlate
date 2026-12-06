@@ -1,6 +1,5 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useMemo } from "react";
-import { documentSceneMode } from "../shell/scene-document-layout";
 import { isDockviewDocumentKind, primaryDockPanel } from "../shell/window-catalog";
 import {
   EVENT_GRAPH_PANEL_ID,
@@ -33,6 +32,7 @@ import {
   useActiveDocumentState,
   useOpenDocumentTabs,
   useOpenDocument,
+  useDocumentSceneMode,
   useRegistryState,
 } from "../context/document-context";
 import { useOptionalDocumentWorkspace } from "../context/document-workspace-context";
@@ -130,9 +130,10 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   const sceneEditing = useOptionalSceneEditing();
   const documentId = workspace?.documentId;
   const doc = useOpenDocument(documentId);
+  const documentMode = useDocumentSceneMode(documentId);
   // In Script mode the graph publishes its own diagnostics into this list.
   const sceneKind = (doc?.ref.kind === "scene" || doc?.ref.kind === "scene-layer") &&
-    documentSceneMode(doc.ref.kind, doc.layout) !== "script";
+    documentMode !== "script";
   const mainScene = doc?.ref.kind === "scene";
   const scenePath = doc?.ref.path;
   const sceneContent = doc?.content;

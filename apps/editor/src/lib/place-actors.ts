@@ -18,9 +18,11 @@ import {
 import {
   resolveActorTypeVisual,
   resolveTypeVisual,
+  TablerCylinderIcon,
   walkAncestry,
   type TypeVisual,
 } from "@haptic/editor-kit";
+import { CircleIcon, MountainIcon, SpotlightIcon, SquareIcon, SunIcon, SunriseIcon, type LucideIcon } from "lucide-react";
 import { defaultPropertiesFor } from "../panels/add-component-catalog";
 import {
   authoredPrefabComponents,
@@ -445,13 +447,36 @@ export function projectPlaceActors(
     }));
 }
 
+/**
+ * Place Actors entries that share one component class but each get their own icon, keyed by kind: the shapes of a
+ * MeshComponent, the 3D light kinds of a LightComponent and the 2D Global Light. A kind missing here shows its
+ * component's icon (Box, Point Light, 2D Point Light).
+ */
+const SHAPE_ICONS: Record<string, [LucideIcon, string]> = {
+  sphere: [CircleIcon, "Sphere"],
+  cylinder: [TablerCylinderIcon, "Cylinder"],
+  plane: [SquareIcon, "Plane"],
+  ground: [MountainIcon, "Ground"],
+};
+const LIGHT_ICONS: Record<string, [LucideIcon, string]> = {
+  directional: [SunriseIcon, "DirectionalLight"],
+  spot: [SpotlightIcon, "SpotLight"],
+};
+const LIGHT_2D_ICONS: Record<string, [LucideIcon, string]> = {
+  global: [SunIcon, "GlobalLight2D"],
+};
+
+function withKindIcon(visual: TypeVisual, override: [LucideIcon, string] | undefined): TypeVisual {
+  return override ? { ...visual, icon: override[0], iconKey: override[1] } : visual;
+}
+
 export function visualForPlaceActor(item: PlaceActorItem): TypeVisual {
   const kind = item.kind;
   if (kind.type === "shape") {
-    return resolveTypeVisual({ classId: "MeshComponent", family: "class" });
+    return withKindIcon(resolveTypeVisual({ classId: "MeshComponent", family: "class" }), SHAPE_ICONS[kind.meshKind]);
   }
   if (kind.type === "light") {
-    return resolveTypeVisual({ classId: "LightComponent", family: "class" });
+    return withKindIcon(resolveTypeVisual({ classId: "LightComponent", family: "class" }), LIGHT_ICONS[kind.lightKind]);
   }
   if (kind.type === "hemispheric-fill") {
     return resolveTypeVisual({
@@ -459,7 +484,7 @@ export function visualForPlaceActor(item: PlaceActorItem): TypeVisual {
       family: "class",
     });
   }
-  if (kind.type === "light-2d") return resolveTypeVisual({ classId: "Light2DComponent", family: "class" });
+  if (kind.type === "light-2d") return withKindIcon(resolveTypeVisual({ classId: "Light2DComponent", family: "class" }), LIGHT_2D_ICONS[kind.lightKind]);
   if (kind.type === "camera") {
     return resolveTypeVisual({ classId: "CameraComponent", family: "class" });
   }

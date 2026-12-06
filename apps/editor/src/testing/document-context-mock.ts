@@ -40,6 +40,7 @@ import { documentKindsRevision, type DocumentRevisions, type OpenDocument } from
 import type { ExtensionSnapshot } from "../services/editor-extension-service";
 import { SourceControlService } from "../services/source-control-service";
 import { SourceControlSyncService } from "../services/source-control-sync";
+import { documentSceneMode } from "../shell/scene-document-layout";
 
 type DocumentContextModule = typeof import("../context/document-context");
 /** What every mocked hook reads: the context's fields plus the open-document state behind the subscription hooks. */
@@ -402,6 +403,14 @@ export function documentContextMock(
     useDocumentDirty: (id: string | null | undefined) => {
       const { openDocuments } = useMockValue();
       return Boolean(id && openDocuments.find((doc) => doc.id === id)?.dirty);
+    },
+    useDocumentSceneMode: (
+      id: string | null | undefined,
+      select: (mode: ReturnType<typeof documentSceneMode>) => unknown = (mode) => mode,
+    ) => {
+      const { openDocuments } = useMockValue();
+      const doc = id ? openDocuments.find((entry) => entry.id === id) : undefined;
+      return select(doc ? documentSceneMode(doc.ref.kind, doc.layout) : undefined);
     },
     useDocumentKindsRevision: (kinds: readonly DocumentKind[]) =>
       documentKindsRevision(useMockValue().documentRevisions, kinds),

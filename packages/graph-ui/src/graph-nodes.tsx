@@ -16,10 +16,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { UserFocusIcon } from "@phosphor-icons/react/dist/csr/UserFocus";
 import { CircleAlertIcon, EyeIcon, OctagonPauseIcon } from "lucide-react";
-import ImageGlyph from "react-bootstrap-icons/dist/icons/image";
-import ImageFillGlyph from "react-bootstrap-icons/dist/icons/image-fill";
+import { IconCookieMan, IconCookieManFilled, IconPhoto, IconPhotoFilled } from "@tabler/icons-react";
 import {
   humanizePropertyLabel,
   LabelHint,
@@ -296,8 +294,9 @@ const WiredPinHandle = memo(function WiredPinHandle(props: Omit<Parameters<typeo
  * Pose pin's box is larger for the figure to read as large as the Frame pin's picture.
  */
 function AnimPinGlyph({ kind, color, connected }: { kind: "pose" | "frame"; color: string; connected: boolean }) {
-  const size = `calc(var(--graph-pin-glyph, var(--graph-pin-size, 22px)) * ${kind === "pose" ? 1.6 : 1.4})`;
-  const FrameGlyph = connected ? ImageFillGlyph : ImageGlyph;
+  // Tabler's glyphs leave about an eighth of the box free on each side, so they are drawn larger than the pin box.
+  const size = "calc(var(--graph-pin-glyph, var(--graph-pin-size, 22px)) * 1.6)";
+  const Glyph = kind === "pose" ? (connected ? IconCookieManFilled : IconCookieMan) : connected ? IconPhotoFilled : IconPhoto;
   return (
     <span
       className="graph-pin-visual relative block"
@@ -306,11 +305,7 @@ function AnimPinGlyph({ kind, color, connected }: { kind: "pose" | "frame"; colo
       style={{ width: size, height: size, color }}
       aria-hidden="true"
     >
-      {kind === "pose" ? (
-        <UserFocusIcon className="absolute inset-0 size-full" size="100%" weight={connected ? "fill" : "regular"} />
-      ) : (
-        <FrameGlyph className="absolute inset-0 size-full" size="100%" />
-      )}
+      <Glyph className="absolute inset-0 size-full" size="100%" />
     </span>
   );
 }

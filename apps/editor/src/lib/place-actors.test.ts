@@ -5,6 +5,7 @@ import {
   createMeshComponent,
   type SerializedComponent,
 } from "@haptic/core";
+import { resolveTypeVisual } from "@haptic/editor-kit";
 import {
   ENGINE_PLACE_ACTORS,
   featuredPlaceActors,
@@ -261,6 +262,18 @@ describe("ENGINE_PLACE_ACTORS", () => {
     expect(actor.components.map((component) => component.classId)).toEqual([
       "SpriteComponent",
     ]);
+  });
+
+  it("gives each shape and light kind its own icon while the base kinds keep their component's", () => {
+    const iconKey = (id: string) => visualForPlaceActor(ENGINE_PLACE_ACTORS.find((entry) => entry.id === id)!).iconKey;
+    expect(
+      ["shape-box", "shape-sphere", "shape-cylinder", "shape-plane", "shape-ground", "light-point", "light-directional", "light-spot", "light-2d-point", "light-2d-global"].map(iconKey),
+    ).toEqual(["MeshComponent", "Sphere", "Cylinder", "Plane", "Ground", "LightComponent", "DirectionalLight", "SpotLight", "Light2DComponent", "GlobalLight2D"]);
+    // The override swaps only the icon: the family colour stays the component's.
+    const mesh = resolveTypeVisual({ classId: "MeshComponent", family: "class" });
+    const sphere = visualForPlaceActor(ENGINE_PLACE_ACTORS.find((entry) => entry.id === "shape-sphere")!);
+    expect(sphere.colorVar).toBe(mesh.colorVar);
+    expect(sphere.icon).not.toBe(mesh.icon);
   });
 
   it("places an Audio actor with an AudioComponent", () => {

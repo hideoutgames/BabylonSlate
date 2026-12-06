@@ -81,11 +81,11 @@ describe("AlignmentControl", () => {
     expect(glyph("Left")).toContain("lucide-align-start-vertical");
     cleanup();
     renderControl({ axis: "vertical", options: [{ value: "top", label: "Top", glyph: "start" }, { value: "fill", label: "Fill", glyph: "fill" }], value: "top" });
-    expect([glyph("Top"), glyph("Fill")]).toEqual([expect.stringContaining("lucide-align-start-horizontal"), expect.stringContaining("lucide-stretch-vertical")]);
+    expect([glyph("Top"), glyph("Fill")]).toEqual([expect.stringContaining("lucide-align-start-horizontal"), expect.stringContaining("phosphor-icon-arrows-out-line-vertical")]);
     cleanup();
     renderControl({ options: three, variant: "text" });
     expect(screen.getAllByRole("button").map((element) => element.getAttribute("aria-label"))).toEqual(["Left", "Center", "Right"]);
-    expect(glyph("Left")).toContain("lucide-text-align-start");
+    expect(glyph("Left")).toContain("phosphor-icon-text-align-left");
     cleanup();
     renderControl({ options: [...three, { value: "justify", label: "Justify", glyph: "justify" }], variant: "text" });
     expect(screen.getByRole("button", { name: "Justify" })).toBeTruthy();
