@@ -165,10 +165,14 @@ describe("Editor Extensions in a project", () => {
     await service.closeProject();
   });
 
-  it("authors an enabled extension's asset type from its code, keeps its type and name on save and links it into the game library", async () => {
+  it("authors an enabled extension's asset type from its code, keeps its type and name on save, records its asset references and links it into the game library", async () => {
     const { service, storage } = await setup();
     const contributes = normalizeExtensionContributions({ assetTypes: [{ id: "preset", title: "Weather Preset", editorOnly: false,
-      sections: [{ id: "sky", title: "Sky", fields: [{ id: "rain", label: "Rain", type: "number", default: 1, max: 10 }] }] }] });
+      sections: [{ id: "sky", title: "Sky", fields: [
+        { id: "rain", label: "Rain", type: "number", default: 1, max: 10 },
+        { id: "sky", label: "Sky", type: "asset", assetTypes: ["Texture"] },
+        { id: "sounds", label: "Sounds", type: "list", item: { type: "asset" } },
+      ] }] }] });
     const entry = await writeProjectExtension(storage, "weather", { ...createExtensionSettings("Weather", "weather"), editorOnly: false, contributes }, `
       export function activate(api) {
         api.registerCommand({ id: "make", title: "Make", async execute() {
@@ -184,13 +188,16 @@ describe("Editor Extensions in a project", () => {
     expect(await service.extensions.run(entry.extensionGuid, "make", {})).toBe("Extension cannot author this asset type: extension.other.preset");
     const rain = service.registry?.getByPath("assets/Rain.hasset");
     expect(rain?.header.type).toBe("extension.weather.preset");
-    expect(await service.loadDocument("extension-asset", "assets/Rain.hasset")).toEqual({ rain: 10 });
+    expect(await service.loadDocument("extension-asset", "assets/Rain.hasset")).toEqual({ rain: 10, sky: null, sounds: [] });
 
-    await service.saveDocument("extension-asset", "assets/Rain.hasset", { rain: 4 });
+    const values = { rain: 4, sky: "tex-clouds", sounds: ["snd-rain", null, "tex-clouds"] };
+    await service.saveDocument("extension-asset", "assets/Rain.hasset", values);
     const saved = service.registry?.getByPath("assets/Rain.hasset");
     expect([saved?.header.type, saved?.header.name]).toEqual(["extension.weather.preset", "Rain"]);
+    // Show References and delete guards read the asset fields' guids from the header.
+    expect(saved?.header.dependencies).toEqual(["tex-clouds", "snd-rain"]);
     const [library] = await service.extensions.gameLibraries(WEB_PLAY);
-    expect(library!.assets).toEqual([{ guid: rain!.header.guid, name: "Rain", type: "preset", values: { rain: 4 } }]);
+    expect(library!.assets).toEqual([{ guid: rain!.header.guid, name: "Rain", type: "preset", values }]);
     await service.closeProject();
   });
 

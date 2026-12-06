@@ -867,15 +867,34 @@ function normalizePluginOverrides(value: unknown): Record<string, PluginEnableOv
   return out;
 }
 
-function normalizeExtensionSettingValues(value: unknown): Record<string, Record<string, string | number | boolean>> {
+/**
+ * Whether `value` is plain JSON: strings, finite numbers, booleans, null, and
+ * arrays and plain objects of them (no cycles, `undefined`, functions or class instances).
+ */
+export function isExtensionJsonValue(value: unknown): value is ExtensionJsonValue {
+  const visiting = new Set<object>();
+  const check = (entry: unknown): boolean => {
+    if (entry === null || typeof entry === "string" || typeof entry === "boolean") return true;
+    if (typeof entry === "number") return Number.isFinite(entry);
+    if (typeof entry !== "object" || visiting.has(entry)) return false;
+    if (!Array.isArray(entry) && Object.getPrototypeOf(entry) !== Object.prototype && Object.getPrototypeOf(entry) !== null) return false;
+    visiting.add(entry);
+    const valid = Array.isArray(entry) ? entry.every(check) : Object.values(entry).every(check);
+    visiting.delete(entry);
+    return valid;
+  };
+  return check(value);
+}
+
+function normalizeExtensionSettingValues(value: unknown): Record<string, Record<string, ExtensionJsonValue>> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const out: Record<string, Record<string, string | number | boolean>> = {};
+  const out: Record<string, Record<string, ExtensionJsonValue>> = {};
   for (const [rawGuid, raw] of Object.entries(value as Record<string, unknown>)) {
     const guid = rawGuid.trim();
     if (!guid || !raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const values: Record<string, string | number | boolean> = {};
+    const values: Record<string, ExtensionJsonValue> = {};
     for (const [key, entry] of Object.entries(raw as Record<string, unknown>)) {
-      if (typeof entry === "string" || typeof entry === "boolean" || (typeof entry === "number" && Number.isFinite(entry))) values[key] = entry;
+      if (isExtensionJsonValue(entry)) values[key] = structuredClone(entry);
     }
     if (Object.keys(values).length) out[guid] = values;
   }

@@ -513,17 +513,24 @@ describe("project schema", () => {
     });
   });
 
-  it("keeps extension settings values that are plain text, numbers or toggles", () => {
+  it("keeps extension settings values that are JSON, and drops values JSON cannot hold", () => {
     expect(
       normalizeProjectSettings({
         extensionSettings: {
-          " discord ": { applicationId: "123", showElapsed: true, refresh: 15, nested: { a: 1 }, broken: Number.NaN },
+          " discord ": {
+            applicationId: "123", showElapsed: true, refresh: 15, cleared: null,
+            tint: [1, 0.5, 0, 1], choices: [{ id: "item-1", text: "Yes" }],
+            broken: Number.NaN, deep: [{ bad: Number.POSITIVE_INFINITY }], when: new Date(0), missing: undefined,
+          },
           "": { applicationId: "lost" },
-          empty: { nested: [] },
+          empty: { broken: Number.NaN },
           invalid: "text",
         },
       } as unknown as Partial<ProjectSettings>).extensionSettings,
-    ).toEqual({ discord: { applicationId: "123", showElapsed: true, refresh: 15 } });
+    ).toEqual({ discord: {
+      applicationId: "123", showElapsed: true, refresh: 15, cleared: null,
+      tint: [1, 0.5, 0, 1], choices: [{ id: "item-1", text: "Yes" }],
+    } });
     expect(normalizeProjectSettings({}).extensionSettings).toEqual({});
   });
 

@@ -1,8 +1,9 @@
 import { PuzzleIcon } from "lucide-react";
-import { extensionAssetType, isExtensionAssetType } from "@haptic/core";
+import { EXTENSION_GRAPH_PAYLOAD_KEY, extensionAssetType, isExtensionAssetType, isExtensionJsonValue, type ExtensionJsonValue } from "@haptic/core";
 import {
-  extensionSectionFields, resolveExtensionFieldValues,
-  type ExtensionDescriptor, type ExtensionField, type ExtensionFieldValues, type ExtensionSettingsSection,
+  emptyExtensionGraphDocument, extensionFieldAssetReferences, extensionGraphAssetReferences, extensionSectionFields,
+  normalizeExtensionGraphDocument, resolveExtensionFieldValues,
+  type ExtensionDescriptor, type ExtensionField, type ExtensionFieldValues, type ExtensionGraphDocument, type ExtensionSettingsSection,
 } from "@haptic/assets";
 import { resolveTypeVisual, type TypeVisual } from "@haptic/editor-kit";
 import { extensionGraphTypes, type ExtensionGraphTypeDescriptor } from "./extension-graph-types";
@@ -76,9 +77,36 @@ export function findExtensionAssetType(types: readonly ExtensionAssetTypeDescrip
   return isExtensionAssetType(type) ? types.find((entry) => entry.type === type) : undefined;
 }
 
-/** The payload a new asset of the type starts with: every field's default. */
+/** The payload a new asset of the type starts with: every field's default, and an empty graph for a graph type. */
 export function newExtensionAssetPayload(type: ExtensionAssetTypeDescriptor): ExtensionFieldValues {
-  return resolveExtensionFieldValues(type.fields);
+  const values = resolveExtensionFieldValues(type.fields);
+  return type.graph ? { ...values, [EXTENSION_GRAPH_PAYLOAD_KEY]: graphPayload(emptyExtensionGraphDocument(type.graph)) } : values;
+}
+
+/**
+ * A stored payload resolved against the type: every field's value and, for a
+ * graph type, the reserved `graph` key kept as stored (an empty graph when it
+ * is not a JSON object; its readers normalize it). Other keys are dropped.
+ */
+export function resolveExtensionAssetPayload(type: ExtensionAssetTypeDescriptor, payload: Readonly<Record<string, unknown>> = {}): ExtensionFieldValues {
+  const values = resolveExtensionFieldValues(type.fields, payload);
+  if (!type.graph) return values;
+  const graph = payload[EXTENSION_GRAPH_PAYLOAD_KEY];
+  const stored = graph && typeof graph === "object" && !Array.isArray(graph) && isExtensionJsonValue(graph);
+  return { ...values, [EXTENSION_GRAPH_PAYLOAD_KEY]: stored ? structuredClone(graph) : graphPayload(emptyExtensionGraphDocument(type.graph)) };
+}
+
+/** Header `dependencies` of an asset of the type: its asset fields' guids, and its graph's for a graph type. */
+export function extensionAssetPayloadReferences(type: ExtensionAssetTypeDescriptor, payload: Readonly<Record<string, unknown>>): string[] {
+  const graph = type.graph
+    ? extensionGraphAssetReferences(normalizeExtensionGraphDocument(payload[EXTENSION_GRAPH_PAYLOAD_KEY], type.graph), type.graph)
+    : [];
+  return [...new Set([...extensionFieldAssetReferences(type.fields, payload), ...graph])];
+}
+
+/** A graph document as the JSON payload value it is stored as. */
+function graphPayload(document: ExtensionGraphDocument): ExtensionJsonValue {
+  return structuredClone(document) as unknown as ExtensionJsonValue;
 }
 
 /** The Content Browser and tab visual of an extension asset; without its type (extension off) a plain one. */

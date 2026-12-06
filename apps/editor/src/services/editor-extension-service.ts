@@ -157,6 +157,8 @@ export class EditorExtensionService {
   private cleanupDiagnostics: string[] = [];
   private packageDiagnostics: string[] = [];
   private unsubscribeHost: () => void = () => {};
+  /** The host's `uiRevision` when last published. */
+  private hostUiRevision = 0;
   /** Enabled packages of the last refresh, dependencies first. */
   private order: ExtensionDescriptor[] = [];
   private readonly runAuthoringWrite: <T>(operation: () => Promise<T>) => Promise<T>;
@@ -209,11 +211,16 @@ export class EditorExtensionService {
   }
   private createHost(): EditorExtensionHost {
     const host = new EditorExtensionHost(this.services);
+    // The previous host's components are gone, so the next publish changes uiRevision.
+    this.hostUiRevision = -1;
     this.unsubscribeHost = host.subscribe(() => this.publishHostState());
     return host;
   }
   private publishHostState(entries = this.state.entries): void {
-    this.publish({ entries, commands: this.host.listCommands(), diagnostics: [
+    // Each host counts its own UI changes, and a new host starts with none: any difference is a change.
+    const uiRevision = this.host.uiRevision === this.hostUiRevision ? this.state.uiRevision : this.state.uiRevision + 1;
+    this.hostUiRevision = this.host.uiRevision;
+    this.publish({ entries, commands: this.host.listCommands(), uiRevision, diagnostics: [
       ...this.packageDiagnostics, ...this.cleanupDiagnostics, ...this.host.getDiagnostics().map((value) => value.message),
     ] });
   }

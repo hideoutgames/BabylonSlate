@@ -72,6 +72,67 @@ describe("linkExtensionModules", () => {
     await expect(link(files)).rejects.toThrow(message);
   });
 
+  it("compiles .tsx JSX to the haptic:editor-ui automatic runtime, keeping lines, and resolves .tsx and .jsx imports", async () => {
+    const editor = [
+      `import { Button } from "haptic:editor-ui";`,
+      `import { label } from "./label";`,
+      `export function Choices({ count }: { count: number }) {`,
+      `  return <>`,
+      `    <Button size="sm">{label(count)}</Button>`,
+      `    <span {...{ title: "t" }} key="k" />`,
+      `  </>;`,
+      `}`,
+      `export const marker = "here";`,
+    ].join("\n");
+    const bundle = await link({
+      "index.ts": `export { Choices } from "./code/editors.js";`,
+      "code/editors.tsx": editor,
+      "code/label.jsx": `export const label = (count) => <b>{count} Choices</b>;`,
+    });
+    expect(bundle.modules.map((module) => module.path)).toEqual(["index.ts", "code/editors.tsx", "code/label.jsx"]);
+    const editors = bundle.modules[1]!;
+    expect(editors.imports).toEqual({
+      "haptic:editor-ui/jsx-runtime": "haptic:editor-ui/jsx-runtime",
+      "haptic:editor-ui": "haptic:editor-ui",
+      "./label": "code/label.jsx",
+    });
+    expect(editors.code.split("\n").findIndex((line) => line.includes(`"here"`))).toBe(8);
+
+    // Evaluated against a stand-in runtime, the JSX becomes the calls the runtime receives.
+    const calls: unknown[] = [];
+    const element = (kind: string) => (type: unknown, props: Record<string, unknown>, key?: unknown) => {
+      calls.push([kind, typeof type === "string" ? type : (type as { name?: string }).name ?? type, Object.keys(props).sort(), key]);
+      return { type, props };
+    };
+    const Button = function Button() { return null; };
+    const Fragment = Symbol("Fragment");
+    const exports = evaluateExtensionBundle(bundle, "Dialogue", {}, {
+      "haptic:editor-ui": { Button, createElement: element("createElement") },
+      "haptic:editor-ui/jsx-runtime": { jsx: element("jsx"), jsxs: element("jsxs"), Fragment },
+    });
+    (exports.Choices as (props: { count: number }) => unknown)({ count: 2 });
+    expect(calls).toEqual([
+      ["jsxs", "b", ["children"], undefined],
+      ["jsx", "Button", ["children", "size"], undefined],
+      // A key after a spread falls back to createElement, which the host module therefore exports.
+      ["createElement", "span", ["key", "title"], undefined],
+      ["jsxs", Fragment, ["children"], undefined],
+    ]);
+  });
+
+  it.each([
+    ["JSX", { "game.tsx": "export const view = () => <div />;" }, "game.tsx: haptic:editor-ui is available in editor code only, so game code cannot import it or use JSX."],
+    ["the UI host module", { "game.ts": "import { Button } from 'haptic:editor-ui';\nexport const b = Button;" }, "game.ts: haptic:editor-ui is available in editor code only, so game code cannot import it or use JSX."],
+  ])("refuses %s in a game library, naming the file", async (_name, files, message) => {
+    const [entry] = Object.keys(files);
+    await expect(linkExtensionModules(Object.entries(files).map(([path, source]) => ({ path, source })), entry!, WEB, "game")).rejects.toThrow(message);
+  });
+
+  it("points React imports at haptic:editor-ui", async () => {
+    await expect(link({ "index.tsx": "import { useState } from 'react';\nexport const s = useState;" }, "index.tsx"))
+      .rejects.toThrow(`index.tsx: Import React and its hooks from "haptic:editor-ui", not "react".`);
+  });
+
   it("ignores require text inside strings, comments and regular expressions", async () => {
     const bundle = await link({ "index.ts": "// require('./comment')\nexport const text = \"require('./string')\";\nexport const pattern = /require\\('x'\\)/;" });
     expect(bundle.modules[0]!.imports).toEqual({});

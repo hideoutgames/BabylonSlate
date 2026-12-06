@@ -9,7 +9,7 @@ import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunc
 import { EditorExtensionService } from "./editor-extension-service";
 import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, withExclusiveWriter, withProjectWriter, type ProjectSceneWriter, type ProjectWriteLease, type ProjectWriteLockOptions } from "./project-write-admission";
 import { guardProjectAssetRegistry } from "./project-authoring-ports";
-import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, resolveExtensionFieldValues, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
+import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
 import type {
   AssetDocumentKind,
   PluginEnableOverride,
@@ -122,6 +122,7 @@ import { runImportOffMainThread } from "@haptic/assets/import-worker-client";
 import { isTestModeEnabled, TEST_PROJECT_NAME } from "@haptic/vfs";
 import { NAVMESH_CHUNK_ID, navmeshChunk } from "@haptic/navigation/chunk";
 import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
+import { extensionAssetPayloadReferences, resolveExtensionAssetPayload } from "../lib/extension-asset-types";
 import {
   SEARCH_CATALOG_CLASS_IDS,
   searchNodeTitles,
@@ -291,8 +292,8 @@ export class ProjectService {
       }
     };
     const codePath = (path: string) => {
-      if (!isExtensionPackagePath(path) || !path.startsWith("code/") || !/\.(?:ts|js)$/.test(path)) {
-        throw new Error("Extension code APIs require a project code/*.ts or code/*.js path.");
+      if (!isExtensionPackagePath(path) || !path.startsWith("code/") || !/\.(?:tsx?|jsx?)$/.test(path)) {
+        throw new Error("Extension code APIs require a project code/ path ending in .ts, .tsx, .js or .jsx.");
       }
     };
     const writeAsset = async (path: string, document: Pick<AssetDocument, "type" | "name" | "payload">) => {
@@ -309,7 +310,7 @@ export class ProjectService {
         throw new Error(`Extension cannot author this asset type: ${document.type}`);
       }
       await this.saveDocument(kind, path,
-        extensionType ? resolveExtensionFieldValues(extensionType.fields, document.payload) : document.payload,
+        extensionType ? resolveExtensionAssetPayload(extensionType, document.payload) : document.payload,
         extensionType ? { type: document.type } : undefined);
       this.emitRegistryChange();
     };
@@ -2010,6 +2011,21 @@ export class ProjectService {
       : null;
     // A Code class's parent is what its source's `extends` names, stamped on every save.
     if (codeSave) parentClass = codeSave.parentClass;
+    const dependencyMetadata = assetHeaderDependencyMetadata(
+      type,
+      code ? { ...codeAssetSettings(code) } : payloadToSave,
+      this.assetRegistry?.list(),
+      parentClass,
+    );
+    // An extension asset's references are its asset fields' guids and its graph's; the type declares where they are.
+    const extensionType = isExtensionDocumentKind(kind)
+      ? this.extensions.getSnapshot().assetTypes.find((entry) => entry.type === type)
+      : undefined;
+    if (extensionType) {
+      dependencyMetadata.dependencies = [...new Set([
+        ...dependencyMetadata.dependencies, ...extensionAssetPayloadReferences(extensionType, payloadToSave as Record<string, unknown>),
+      ])];
+    }
     const bytes = await encodeAssetDocument(
       {
         type,
@@ -2042,12 +2058,7 @@ export class ProjectService {
           // A Code asset's stored dependencies leave out its source's references: the registry indexes those from
           // its `.ts` (`codeHeaderWithSourceReferences`), so a reference dropped outside the editor never takes the
           // parent's dependency with it.
-          ...assetHeaderDependencyMetadata(
-            type,
-            code ? { ...codeAssetSettings(code) } : payloadToSave,
-            this.assetRegistry?.list(),
-            parentClass,
-          ),
+          ...dependencyMetadata,
           // A Code Debug Command registers its console command as a graph one does, from its header.
           ...(codeSave?.consoleCommand ? { consoleCommand: codeSave.consoleCommand } : {}),
         },
