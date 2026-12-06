@@ -159,7 +159,24 @@ describe("particle graph document", () => {
     });
   });
 
-  it("fills Angle Unit with Radians on Create Particle and Cone Shape, so older graphs load unchanged", () => {
+  it("starts new Create Particle and Cone Shape nodes in degrees and Align Angle at 90 degrees", () => {
+    expect(newParticleNodeProperties("particle.create")).toEqual({ angleUnit: "degrees" });
+    expect(newParticleNodeProperties("shape.cone")).toEqual({ emitFromSpawnPointOnly: false, angleUnit: "degrees" });
+    expect(newParticleNodeProperties("update.alignAngle")).toEqual({ alignment: 90 });
+    expect(createDefaultParticleGraphDocument().nodes.find((entry) => entry.id === "create")!.properties.angleUnit).toBe("degrees");
+    // A stored Alignment is kept as authored; a missing or broken one becomes 90.
+    const doc = normalizeParticleGraphDocument({
+      nodes: [
+        { id: "kept", type: "update.alignAngle", properties: { alignment: 45 } },
+        { id: "missing", type: "update.alignAngle", properties: {} },
+        { id: "broken", type: "update.alignAngle", properties: { alignment: "up" } },
+      ],
+    });
+    const alignment = (id: string) => doc.nodes.find((entry) => entry.id === id)!.properties.alignment;
+    expect([alignment("kept"), alignment("missing"), alignment("broken")]).toEqual([45, 90, 90]);
+  });
+
+  it("fills a missing Angle Unit with Radians on Create Particle and Cone Shape, so a stored angle keeps its meaning", () => {
     const doc = normalizeParticleGraphDocument({
       nodes: [
         { id: "create", type: "particle.create", properties: { "default:angle": [0.5] } },

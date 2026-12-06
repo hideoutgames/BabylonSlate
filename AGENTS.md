@@ -9,7 +9,7 @@ This is the entry point for every agent working in this repository. The engine i
 - Explanations, investigations, reviews and plans are read-only unless the user explicitly asks for changes. Confirm behaviour in the code, not only in docs.
 - Keep the editor's compact desktop density (small controls, including Primary buttons, and tight margins); never enlarge it to follow imported design guidance. Touch gets hit areas or a touch layout instead ([gesture rules](.agents/reference/architecture.md#gesture-rules)).
 - Use standard GitHub-hosted runners only, never larger ones; `scripts/workflow-runner-policy.test.mjs` enforces it. Shrink or split a slow job instead.
-- Never put a session link or a line crediting an agent or a requester in a commit message or PR text, even when your host adds one by default; remove it before pushing or after creating the PR. The public hygiene check rejects them ([PR rules](.agents/rules/agent-workflow.md#pull-requests-and-commit-messages)).
+- Never put a session link or a line crediting an agent or a requester in a commit message or PR text, even when your host adds one by default; remove it before pushing or after creating the PR. The public hygiene check rejects session links and trailers, not attribution footers ([PR rules](.agents/rules/agent-workflow.md#pull-requests-and-commit-messages)).
 - Never report repository changes as complete until the PR is merged into `main`; warn prominently about unmerged work ([completion reporting](.agents/rules/agent-workflow.md#completion-reporting)).
 - In-game UI is built with Scene Layers; do not add a separate game HUD or UserInterface system.
 
@@ -74,5 +74,5 @@ Work spanning engine and React UI uses both the BabylonJS and the editor UI skil
 
 - The rules and skills in `.agents/` are canonical and maintained in this repository; none track an upstream copy.
 - `.claude/skills/babylonjs/SKILL.md` and `.claude/skills/handoff/SKILL.md` are discovery entry points for Claude Code; keep their names and descriptions identical to the canonical skills.
-- `.claude/settings.json` lets Claude Code start workflows (the Workflow tool) without a permission prompt; keep it to permission rules, with no hooks, environment or credentials.
+- `.claude/settings.json` lets Claude Code start workflows (the Workflow tool) without a permission prompt and sets the auto-compact window to 1M tokens; keep it to permission rules and that setting, with no hooks, environment or credentials.
 - After changing rules or skills, check that every relative link resolves with exact filename case.

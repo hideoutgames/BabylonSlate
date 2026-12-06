@@ -682,7 +682,10 @@ function writeActorTransform(mesh: Mesh, actor: ActorSlot): void {
   } else {
     if (mesh.isWorldMatrixFrozen) unfreezeActorWorldMatrix(mesh);
     // Update off-screen casters too: active-mesh evaluation does not necessarily
-    // visit them before the shadow hierarchy is queried.
-    mesh.computeWorldMatrix();
+    // visit them before the shadow hierarchy is queried. Forced: the TRS above changed, but Babylon skips a node it
+    // already computed during the current render id, and the last frame's id is still current between frames. The
+    // frame then finds it synchronized, and readers of the render change journal (a Scene Layer's depth fit) hear the
+    // move before the frame that draws it.
+    mesh.computeWorldMatrix(true);
   }
 }

@@ -25,6 +25,7 @@ import type { OwnerAdmission } from "./owner-admission";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { RenderSlots } from "./render-slots";
 import { captureComponent } from "./render-targets";
+import { callerSceneLayerId } from "./runtime-host-physics";
 import type { RuntimeSubsystems } from "./runtime-subsystems";
 import type { SceneLayerOverlay } from "./scene-layer-overlay";
 import type { SceneStreams } from "./scene-streams";
@@ -45,7 +46,7 @@ interface ActorRealizationHost {
   renderSlots(): RenderSlots;
   renderEmitter(): Pick<RenderCommandEmitter, "emitMeshAssignment">;
   audioParticles(): Pick<AudioParticleEmitter, "emitAudio" | "emitParticles" | "stopAudio" | "stopParticles">;
-  overlay(): Pick<SceneLayerOverlay, "retireSwitcher" | "forgetActor">;
+  overlay(): Pick<SceneLayerOverlay, "retireSwitcher" | "forgetActor" | "placeSpawned" | "initializeSpawned">;
   movement(): Pick<MovementWorldSync, "initialize">;
   dynamicMeshes(): Pick<DynamicRuntimeMeshSync, "remove">;
   textAppear(): Pick<Text2DAppearRuntime, "remove">;
@@ -63,6 +64,7 @@ export interface ScriptedActorSpawn {
   variables?: Record<string, unknown>;
   implementedInterfaces?: string[];
   transform?: Transform;
+  /** The object that spawns it: a streamed Scene's actor adopts it, and a Scene Layer Actor joins its Scene Layer instance. */
   streamOwner?: EngineObject | null;
 }
 
@@ -196,15 +198,30 @@ export class ActorRealization {
   /**
    * A script-spawned actor with its class defaults, components and stream
    * adoption, outside the World: no render slot and no Begin Play until
-   * `finishScripted` realizes it (Deferred Spawn Actor).
+   * `finishScripted` realizes it (Deferred Spawn Actor). A Scene Layer Actor
+   * class spawns into the Scene Layer instance of the object that spawns it
+   * (a SceneLayerScript, or an actor or component in that layer); spawned from
+   * anywhere else it has no layer to draw in, so it is refused with a warning.
    */
   prepareScripted(options: ScriptedActorSpawn): Actor | null {
     if (this.host.stopped()) return null;
     const streams = this.host.streams();
     if (!streams.canSpawnFor(options.streamOwner)) return null;
-    if (!this.host.scriptRuntime().canSpawnActorClass(options.classId)) return null;
     const scripts = this.host.scripts();
     const world = this.host.world();
+    let sceneLayerId: string | null = null;
+    if (world.classRegistry.isA(options.classId, "SceneLayerActor")) {
+      sceneLayerId = callerSceneLayerId(options.streamOwner);
+      if (!sceneLayerId || !world.findSceneLayer(sceneLayerId)) {
+        this.host.reportLog(
+          `Spawn Actor: ${options.classId} is a Scene Layer Actor, which spawns only into a Scene Layer. Spawn it from the layer's script or from an actor in the layer.`,
+          "warning",
+          "actor",
+        );
+        return null;
+      }
+    }
+    if (!this.host.scriptRuntime().canSpawnActorClass(options.classId, sceneLayerId !== null)) return null;
     const hooks = scripts.hooksFor(options.classId) ??
       (world.classRegistry.isA(options.classId, "RenderTargetCapture") ? {} : undefined);
     if (!hooks) return null;
@@ -213,6 +230,7 @@ export class ActorRealization {
       variables: options.variables,
       implementedInterfaces: options.implementedInterfaces,
       transform: options.transform,
+      sceneLayerId,
       hooks: {
         onCreation: (self) => this.admission.runCreation(self, () => hooks.onCreation?.(self)),
         // Like scene actors, a class without a tick hook adds no per-frame call.
@@ -240,8 +258,15 @@ export class ActorRealization {
    */
   finishScripted(actor: Actor): Actor | null {
     if (actor.destroyed || actor.world || this.host.world().isSpawnQueued(actor) || this.host.stopped()) return null;
+    // A layer removed while its deferred actor waited takes the actor with it.
+    if (actor.sceneLayerId && !this.host.world().findSceneLayer(actor.sceneLayerId)) {
+      this.remove(actor);
+      return null;
+    }
     try {
+      if (actor.sceneLayerId) this.host.overlay().placeSpawned(actor);
       this.realize(actor);
+      if (actor.sceneLayerId) this.host.overlay().initializeSpawned(actor);
     } catch (error) {
       if (!isInfiniteLoopError(error)) throw error;
       // The loop is already reported and ends the session; the half-spawned

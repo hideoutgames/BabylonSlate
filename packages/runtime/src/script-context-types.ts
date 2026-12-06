@@ -57,7 +57,7 @@ import type { CompiledModuleExports } from "./module-loader";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { ScriptDebugTrace } from "./script-debug";
 import type { EventDelegate } from "./script-dispatchers";
-import type { ScriptAssetLoadResult, ScriptColor, SpawnActorOptions } from "./script-host-services";
+import type { ScriptAssetLoadResult, ScriptColor } from "./script-host-services";
 
 /** A Vector2 and a Vector4 as graphs hold them; a Vector3 is physics' `Vec3`. */
 export type Vec2 = { x: number; y: number };
@@ -179,6 +179,16 @@ export interface ScriptContext {
     y: number,
     z: number,
   ): void;
+  /**
+   * Get Actor Z-Order: the actor's draw order in a 2D view, its negated local Z (`zOrderFromDepth`), as the Z-Order
+   * row shows it. 0 for anything that is not a live actor with a pose.
+   */
+  getActorZOrder(actor: unknown): number;
+  /**
+   * Set Actor Z-Order: writes the local Z that stores an integer order (`depthFromZOrder`), in or outside a Scene Layer,
+   * slotted or not; the renderer and pointer picks follow on the next frame.
+   */
+  setActorZOrder(actor: unknown, zOrder: number): void;
   addActorWorldOffset(
     actor: EngineObject | null | undefined,
     offset: { x: number; y: number; z: number },
@@ -501,8 +511,9 @@ export interface ScriptContext {
     transform?: unknown,
   ): unknown;
   spawnActor(classId: string, transform?: unknown): Actor | null;
-  spawnActorAsync(classId: string, transform?: unknown, options?: SpawnActorOptions): Promise<Actor | null>;
-  beginDeferredSpawnActorAsync(classId: string, transform?: unknown, options?: SpawnActorOptions): Promise<Actor | null>;
+  /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it; `values` are its Expose On Spawn values. */
+  spawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
+  beginDeferredSpawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
   finishDeferredSpawnActor(actor: unknown): Actor | null;
   isA(instance: unknown, classId: string): boolean;
   getSceneLoadingProgress(): number;
@@ -761,6 +772,10 @@ export interface ScriptContext {
   registerScenePostProcess(materialGuid: string): PostProcessMaterialObject | null;
   unregisterScenePostProcess(materialGuid: string): void;
   getOwningSceneLayer(target: unknown): SceneLayer | null;
+  /** Get Scene Layer Z-Order: a live layer instance's order among the layers; 0 for anything else. */
+  getSceneLayerZOrder(layer: unknown): number;
+  /** Set Scene Layer Z-Order: the layer instance draws, takes pointer hits and owns focus in its new order. */
+  setSceneLayerZOrder(layer: unknown, zOrder: number): void;
   /** A Scene Layer actor's or 2D component's layout block (`slot`, `container`, `size`) as scripts read it (`scriptLayoutBlock`). */
   getLayoutBlock(target: unknown, block: string): Record<string, unknown>;
   /** Write fields of a Scene Layer actor's or 2D component's layout block; the layout runs again from it. */
@@ -949,7 +964,7 @@ export type HostContextKey =
   | "setGlobalVolume" | "changeScene" | "createSceneLayer" | "removeSceneLayer" | "clearSceneLayers"
   | "registerSceneLayerPostProcess" | "unregisterSceneLayerPostProcess"
   | "registerScenePostProcess" | "unregisterScenePostProcess"
-  | "getOwningSceneLayer" | "getLayoutBlock" | "setLayoutBlock"
+  | "getOwningSceneLayer" | "getSceneLayerZOrder" | "setSceneLayerZOrder" | "getLayoutBlock" | "setLayoutBlock"
   | "getScalability" | "requestScalability" | "possessCamera" | "possessCameraWithBlend" | "getSceneCameraManager" | "getRenderTargetMode"
   | "getRenderTargetTextureTarget" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
   | "setRenderTargetCaptureProperty" | "getCameraFieldOfView" | "setCameraFieldOfView" | "getCameraOrthographicSize"

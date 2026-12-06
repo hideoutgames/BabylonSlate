@@ -290,7 +290,8 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   /** A group's name: its open tab's, the asset's (`FT DataProbe Class`), or its Class and function. */
   const groupLabel = (graphId: string, assetGuid: string) => {
     const open = openDocuments.find((entry) => entry.id === graphId);
-    if (open) return open.ref.label;
+    // Tabs name the asset alone; a group also names its type.
+    if (open) return isAssetDocumentKind(open.ref.kind) ? `${open.ref.label} ${documentKindLabel(open.ref.kind)}` : open.ref.label;
     const parsed = parseDocumentId(graphId);
     const named = parsed && isAssetDocumentKind(parsed.kind)
       ? assetRegistry?.getByPath?.(parsed.path)?.header.name

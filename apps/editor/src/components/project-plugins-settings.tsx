@@ -37,7 +37,7 @@ import {
   pluginEnableNeedsConfirm,
   pluginRootId,
 } from "../lib/plugin-ui";
-import { resolvePluginEnabled } from "@haptic/assets";
+import { isBuiltInPlugin, resolveDescriptorEnabled } from "@haptic/assets";
 import { resolvePluginIcon } from "../lib/plugin-icons";
 import { PluginExportDialog } from "./plugin-export-dialog";
 import { ExecuteScriptImportDialog } from "./execute-script-import-dialog";
@@ -119,9 +119,10 @@ export function ProjectPluginsSettings() {
 
   const rows = useMemo(
     () =>
-      pluginDescriptors.map((plugin) => {
-        const enabled = resolvePluginEnabled(
-          plugin.settings.enabledByDefault,
+      // Built-in Engine Content is not a plugin to switch: it is always on and is not listed.
+      pluginDescriptors.filter((plugin) => !isBuiltInPlugin(plugin)).map((plugin) => {
+        const enabled = resolveDescriptorEnabled(
+          plugin,
           overrides[plugin.pluginGuid]?.enabled,
         );
         return { plugin, enabled };

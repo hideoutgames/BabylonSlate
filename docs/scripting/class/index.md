@@ -81,10 +81,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Flip Flop](flip-flop.md) | Alternates between two outputs each time it runs, starting with A. |
 | [For Each](for-each.md) | Runs Loop Body once for every element of an array. |
 | [For Each Map](for-each-map.md) | Runs Loop Body once for every key and value pair in a map. |
-| [For Each Map With Break](for-each-map-with-break.md) | Runs Loop Body once for every key and value pair in a map, and can stop early. |
-| [For Each With Break](for-each-with-break.md) | Runs Loop Body once for every element of an array, and can stop early. |
 | [For Loop](for-loop.md) | Runs Loop Body once for each integer from First Index to Last Index. |
-| [For Loop With Break](for-loop-with-break.md) | Runs Loop Body once for each integer from First Index to Last Index, and can stop early. |
 | [Gate](gate.md) | Passes execution through only while the gate is open. |
 | [Input](input.md) | Starts a function and provides the values its caller passed in. |
 | [Output](output.md) | Returns values to the caller and ends the function. |
@@ -630,7 +627,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Attach To Bone](attach-to-bone.md) | Attaches an actor to a named bone of another actor's model so it follows that bone. |
 | [Destroy Actor](destroy-actor.md) | Removes an actor, and all of its components, from the game. |
 | [Detach Actor](detach-actor.md) | Removes an actor's parent so it no longer follows another actor. |
-| [Finish Deferred Spawn Actor](finish-deferred-spawn-actor.md) | Puts an actor created by **Spawn Actor Deferred (Async)** or **Spawn Actor Deferred (Blocking)** into the game, running its **Event Begin Play**. |
+| [Finish Deferred Spawn Actor](finish-deferred-spawn-actor.md) | Puts an actor created by **Spawn Actor Deferred** into the game, running its **Event Begin Play**. |
 | [Get Actor Name](get-actor-name.md) | Returns the name of an actor as text. |
 | [Get Actor Of Class](get-actor-of-class.md) | Returns one actor of a Class, or an empty reference when none exists. |
 | [Get All Actors Of Class](get-all-actors-of-class.md) | Returns every actor in the game that is an instance of a Class. |
@@ -642,10 +639,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Is Valid](is-valid.md) | Returns true when an object reference points to an object, and false when it is empty. |
 | [Set Actor Hidden In Game](set-actor-hidden-in-game.md) | Hides or shows the actor and all its components. |
 | [Set Owner](set-owner.md) | Records an actor as the owner of another actor, without attaching or moving it. |
-| [Spawn Actor (Async)](spawn-actor-async.md) | Creates a new actor from a Class and returns a reference to it, while the game keeps running. |
-| [Spawn Actor (Blocking)](spawn-actor-blocking.md) | Creates a new actor from a Class and returns a reference to it, pausing the game until it exists. |
-| [Spawn Actor Deferred (Async)](spawn-actor-deferred-async.md) | Creates a new actor from a Class without starting it, so you can set it up before its **Event Begin Play** runs. The game keeps running while the Class loads. |
-| [Spawn Actor Deferred (Blocking)](spawn-actor-deferred-blocking.md) | Creates a new actor from a Class without starting it, so you can set it up before its **Event Begin Play** runs. The game pauses until the actor exists. |
+| [Spawn Actor](spawn-actor.md) | Creates a new actor from a Class, runs its **Event Begin Play** and returns a reference to it. |
+| [Spawn Actor Deferred](spawn-actor-deferred.md) | Creates a new actor from a Class without starting it, so you can set it up before its **Event Begin Play** runs. |
 
 ## Object
 
@@ -854,13 +849,16 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Clear Scene Layer](clear-scene-layer.md) | Removes every Scene Layer and all of their actors. |
 | [Create Scene Layer](create-scene-layer.md) | Creates a Scene Layer from an asset and waits until it is ready. |
+| [Get Actor Z-Order](get-actor-z-order.md) | Returns an actor's draw order in a 2D view: higher draws in front. |
 | [Get Layout Container](get-layout-container.md) | Returns the padding a Scene Layer actor or 2D component keeps around its children, whether it sizes itself to them and how it clips them. |
 | [Get Layout Slot](get-layout-slot.md) | Returns the slot that places a Scene Layer actor or 2D component in its parent. |
 | [Get Owning Scene Layer](get-owning-scene-layer.md) | Returns the Scene Layer an actor belongs to. |
 | [Get Render Transform](get-render-transform.md) | Returns the render transform of a Scene Layer actor or component. |
+| [Get Scene Layer Z-Order](get-scene-layer-z-order.md) | Returns a Scene Layer's order among the layers on screen: higher draws on top. |
 | [Get Size Limits](get-size-limits.md) | Returns the smallest and largest size a Scene Layer actor or 2D component may take. |
 | [Register Scene Layer Post-Processing](register-scene-layer-post-processing.md) | Adds a post-process Material to the passes every Scene Layer shares and returns the new pass's Material Object. |
 | [Remove Scene Layer](remove-scene-layer.md) | Removes a Scene Layer and all of its actors. |
+| [Set Actor Z-Order](set-actor-z-order.md) | Sets an actor's draw order in a 2D view: higher draws in front. |
 | [Set Clipping](set-clipping.md) | Sets whether a Scene Layer container draws its children outside its rectangle. |
 | [Set Container Padding](set-container-padding.md) | Sets the space a Scene Layer actor or 2D component keeps between its edges and its children. |
 | [Set Render Transform](set-render-transform.md) | Sets every value of the render transform of a Scene Layer actor or component. |
@@ -869,6 +867,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Render Transform Scale](set-render-transform-scale.md) | Sets the render scale of a Scene Layer actor or component, keeping its other render transform values. |
 | [Set Render Transform Shear](set-render-transform-shear.md) | Sets the render shear of a Scene Layer actor or component, keeping its other render transform values. |
 | [Set Render Transform Translation](set-render-transform-translation.md) | Sets the render translation of a Scene Layer actor or component, keeping its other render transform values. |
+| [Set Scene Layer Z-Order](set-scene-layer-z-order.md) | Moves a Scene Layer above or below the other layers on screen. |
 | [Set Size Limits](set-size-limits.md) | Sets the smallest and largest size a Scene Layer actor or 2D component may take. |
 | [Set Size To Content](set-size-to-content.md) | Turns Size To Content on or off for a Scene Layer panel, button, texture or material. |
 | [Set Slot Alignment](set-slot-alignment.md) | Sets where a Scene Layer actor or 2D component sits in the cell its parent gives it. |

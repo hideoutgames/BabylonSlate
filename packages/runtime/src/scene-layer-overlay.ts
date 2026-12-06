@@ -583,10 +583,9 @@ export class SceneLayerOverlay {
         .find((script) => script.components !== undefined)?.components;
       if (components) attachSerializedComponents(world, actor, components, { freshIds: true });
       scripts.bindInterfaceHandlers(actor);
-      this.ensureDesignPose(actor);
-      for (const _ of this.applyAnchors([actor])) { void _; }
+      this.placeSpawned(actor);
       this.host.realizeActor(actor);
-      this.switchers.initialize(actor);
+      this.initializeSpawned(actor);
       return actor.destroyed ? null : actor;
     } catch (error) {
       if (actor) this.host.removeActor(actor);
@@ -594,6 +593,17 @@ export class SceneLayerOverlay {
     } finally {
       this.spawnDepth--;
     }
+  }
+
+  /** An actor spawned into its layer after the layer loaded: its design pose is where it spawned, anchored before it realizes. */
+  placeSpawned(actor: Actor): void {
+    this.ensureDesignPose(actor);
+    for (const _ of this.applyAnchors([actor])) { void _; }
+  }
+
+  /** A spawned layer actor that has realized: a Scene Layer Actor Switcher on it spawns its selected actor. */
+  initializeSpawned(actor: Actor): void {
+    this.switchers.initialize(actor);
   }
 
   /** Selection-owned descendants must never outlive their removed screen. */

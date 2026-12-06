@@ -57,7 +57,7 @@ describe("material validation", () => {
   it("accepts the default User Interface material and one using every User Interface node, unwired", () => {
     const doc = createDefaultMaterialDocument("Panel", "ui");
     expect(validateMaterialDocument(doc)).toEqual([]);
-    const types = ["input.ui", "ui.roundedRectangle", "ui.ellipse", "ui.linearProgress", "ui.radialProgress", "input.uv", "input.screenUv", "input.screenSize", "input.time"];
+    const types = ["input.ui", "ui.roundedRectangle", "ui.ellipse", "ui.polygon", "ui.star", "ui.line", "ui.linearProgress", "ui.radialProgress", "input.uv", "input.screenUv", "input.screenSize", "input.time"];
     doc.nodes.push(...types.map((type, index) => ({ id: `n${index}`, type, position: { x: 0, y: index * 100 }, properties: {} })));
     doc.edges.push({ id: "fill", sourceNodeId: "n1", sourcePinId: "fill", targetNodeId: "output", targetPinId: "opacity" });
     expect(validateMaterialDocument(doc)).toEqual([]);
@@ -66,7 +66,7 @@ describe("material validation", () => {
   it("flags the User Interface nodes and output in every other domain, naming the domain", () => {
     for (const domain of ["surface", "landscape", "postProcess", "particle", "text"] as const) {
       const doc = createDefaultMaterialDocument("Other", domain);
-      const types = ["input.ui", "ui.roundedRectangle", "ui.ellipse", "ui.linearProgress", "ui.radialProgress", "output.ui"];
+      const types = ["input.ui", "ui.roundedRectangle", "ui.ellipse", "ui.polygon", "ui.star", "ui.line", "ui.linearProgress", "ui.radialProgress", "output.ui"];
       doc.nodes.push(...types.map((type) => ({ id: type, type, position: { x: 0, y: 0 }, properties: {} })));
       const mismatches = validateMaterialDocument(doc).filter((row) => row.code === "material.domainMismatch");
       expect(mismatches.map((row) => row.nodeId).sort(), domain).toEqual([...types].sort());

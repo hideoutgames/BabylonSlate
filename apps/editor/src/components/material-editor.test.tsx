@@ -290,6 +290,28 @@ describe("Material preview panel", () => {
       receiveActiveAppSettingsUpdate({ viewportZoomButtons: false });
     }
   });
+
+  it("stores the 2D mesh and hides the zoom buttons while a Surface Material previews flat", () => {
+    receiveActiveAppSettingsUpdate({ viewportZoomButtons: true });
+    try {
+      const { rerender } = render(<MaterialPreviewPanel {...panelProps} />);
+      const flat = screen.getByTestId("material-preview-mesh-flat");
+      expect(flat.getAttribute("aria-label")).toBe("2D");
+      fireEvent.click(flat);
+      expect(lastCommit().preview).toEqual({ mesh: "flat", customMeshGuid: null });
+      harness.content = lastCommit() as unknown as Record<string, unknown>;
+      rerender(<MaterialPreviewPanel {...panelProps} />);
+      // The mesh choice stays, so Plane or any other shape returns to the orbit view.
+      expect(screen.getByTestId("material-preview-mesh")).toBeTruthy();
+      expect(screen.queryByTestId("material-preview-zoom-controls")).toBeNull();
+      fireEvent.click(screen.getByTestId("material-preview-mesh-plane"));
+      harness.content = lastCommit() as unknown as Record<string, unknown>;
+      rerender(<MaterialPreviewPanel {...panelProps} />);
+      expect(screen.getByTestId("material-preview-zoom-controls")).toBeTruthy();
+    } finally {
+      receiveActiveAppSettingsUpdate({ viewportZoomButtons: false });
+    }
+  });
 });
 
 describe("Material details panel", () => {
@@ -851,6 +873,28 @@ describe("Material graph panel", () => {
     expect((await screen.findByTestId("context-menu-item-pin-type")).textContent).toBe("Vector3");
     // A pin's menu leaves the Material alone.
     expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
+  });
+  it("converts an unwired math pin from its menu as one change, and offers no Convert Pin on a wired one", async () => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "mul", type: "math.multiply", position: { x: 300, y: 0 }, properties: { "default:b": [2] } });
+    doc.edges.push({ id: "color-mul", sourceNodeId: "baseColor", sourcePinId: "out", targetNodeId: "mul", targetPinId: "a" });
+    harness.content = doc as unknown as Record<string, unknown>;
+    const { container } = render(<MaterialGraphPanel {...panelProps} />);
+    const handle = (pinId: string) => container.querySelector(`[data-id="mul"] .react-flow__handle[data-handleid="${pinId}"]`);
+    await waitFor(() => expect(handle("b")).not.toBeNull());
+    fireEvent.contextMenu(handle("b")!);
+    expect((await screen.findByTestId("context-menu-item-pin-type")).textContent).toBe("Float");
+    fireEvent.click(screen.getByTestId("material-pin-convert"));
+    expect(screen.getAllByRole("menuitemradio").map((item) => `${item.textContent}${item.getAttribute("aria-checked") === "true" ? " (checked)" : ""}`))
+      .toEqual(["Float (checked)", "Vector2", "Vector3", "Vector4"]);
+    fireEvent.click(screen.getByTestId("material-pin-convert-vec3"));
+    expect(harness.applyAssetDocumentChange).toHaveBeenCalledTimes(1);
+    expect(lastCommit().nodes.find((node) => node.id === "mul")?.properties).toEqual({ "pinType:b": "vec3", "default:b": [2, 2, 2] });
+    expect(lastCommit().edges).toEqual(doc.edges);
+
+    fireEvent.contextMenu(handle("a")!);
+    expect(await screen.findByTestId("context-menu-item-pin-type")).toBeTruthy();
+    expect(screen.queryByTestId("material-pin-convert")).toBeNull();
   });
   it("previews a node from its menu without editing the Material, and stops from that node or the output node", async () => {
     harness.content = createDefaultMaterialDocument() as unknown as Record<string, unknown>;

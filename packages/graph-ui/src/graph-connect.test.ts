@@ -2618,3 +2618,37 @@ describe("any-kind Reroute chains held to one kind", () => {
     expect(connects(edges, ["k2", "out"], ["x", "execIn"])).toBe(true);
   });
 });
+
+describe("filterPaletteForPin row weights", () => {
+  // A Material-like rule: every numeric pin, generic or sized, connects to every other.
+  const numericKinds = ["float", "vec2", "generic"];
+  const numeric: PinCompatibilityRule = (outgoing, incoming) =>
+    numericKinds.includes(outgoing.type.kind) && numericKinds.includes(incoming.type.kind);
+  const pin = (id: string, direction: "in" | "out", kind: string): SerializedPin =>
+    ({ id, name: id, kind: "data", direction, type: { kind } });
+  const row = (id: string, kind: string, weight?: number): PaletteNode => ({
+    id,
+    title: id,
+    category: "Math",
+    pins: [pin("a", "in", kind), pin("out", "out", kind)],
+    ...(weight === undefined ? {} : { weight }),
+  });
+  const floatOut = pin("value", "out", "float");
+  const ranked = (rows: PaletteNode[]) => filterPaletteForPin(rows, floatOut, numeric).map((node) => node.id);
+
+  it("ranks heavier rows above exact-type rows, and the exact type first among equal weights", () => {
+    const rows = [
+      row("rounded", "float", 0),
+      row("perlin", "float", 6),
+      row("multiply", "generic", 9),
+      row("clamp", "generic", 7),
+      row("combine", "float", 7),
+    ];
+    expect(ranked(rows)).toEqual(["multiply", "combine", "clamp", "perlin", "rounded"]);
+  });
+
+  it("keeps type match quality, then catalog order, for rows without a weight", () => {
+    const rows = [row("rounded", "float"), row("perlin", "float"), row("multiply", "generic"), row("clamp", "generic"), row("combine", "float")];
+    expect(ranked(rows)).toEqual(["rounded", "perlin", "combine", "multiply", "clamp"]);
+  });
+});

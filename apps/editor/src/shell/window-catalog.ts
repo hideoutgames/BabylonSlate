@@ -229,7 +229,7 @@ export interface DockWindowDefaultPosition {
   initialHeight?: number;
 }
 
-/** DockView host width, or 0 while the dock has not been laid out (a hidden tab). */
+/** DockView host width, or 0 while the dock has not been laid out. */
 export function dockLayoutHostWidth(api: { width?: number }): number {
   return typeof api.width === "number" && Number.isFinite(api.width) && api.width > 0
     ? api.width

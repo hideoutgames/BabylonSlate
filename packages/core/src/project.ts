@@ -473,6 +473,12 @@ export interface GraphClassMember {
   loading?: "hard";
   /** Number and vector variables: display unit (`VALUE_UNITS`). Missing is none. */
   unit?: string;
+  /**
+   * Class variables only: Spawn Actor and Spawn Actor Deferred with this Class
+   * picked show an input for the variable, set on the new actor before its
+   * Begin Play. Missing is off; never stored as false.
+   */
+  exposeOnSpawn?: true;
 }
 
 export interface SerializedGraph {
@@ -1171,6 +1177,29 @@ function createDefaultCameraActor(viewportMode: ViewportMode, orthographicSize =
       },
     ],
   });
+}
+
+/**
+ * A scene with no actors, folders, sky or Default Camera, on a black background: a new Scene asset and the Blank
+ * template. `framing` (`projectSceneCameraFraming`) replaces the Layer Camera bounds, as in `createDefaultScene`.
+ */
+export function createEmptyScene(
+  viewportMode: ViewportMode = "3d",
+  framing?: SceneCameraFraming | null,
+): SerializedScene {
+  return {
+    name: "Main",
+    viewportMode,
+    settings: {
+      ...createDefaultSceneSettings(viewportMode),
+      ...(framing ? { cameraBounds2D: { ...framing.cameraBounds2D } } : {}),
+      environmentColor: [0, 0, 0],
+      environmentSource: "none",
+      defaultCameraActorId: null,
+    },
+    folders: [],
+    actors: [],
+  };
 }
 
 /** Horizon blue so a deleted skybox does not flash near-black in 3D. */

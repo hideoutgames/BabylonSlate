@@ -6,7 +6,7 @@ import {
 } from "@haptic/editor-kit";
 import { estimateGraphNodeSize } from "@haptic/graph-ui";
 import { flowNodes } from "@haptic/scripting-nodes";
-import { NATIVE_EVENT_TITLES, type ClassEventOptions } from "./class-event-catalog";
+import { NATIVE_EVENT_TITLES, nativeEventStubs, type ClassEventOptions } from "./class-event-catalog";
 import { nextId } from "./class-member-nodes";
 
 /** Left edge of the event column a Class graph seeds its events into. */
@@ -161,6 +161,24 @@ function callParentDisplayTitle(
   return `Call ${body || "Event"} Parent`;
 }
 
+/** The event's Call Parent node on the graph: its deterministic id, or any Call Parent of the same event. */
+function findCallParentNode(
+  graph: SerializedGraph,
+  eventType: string,
+  eventName?: string,
+): SerializedGraph["nodes"][number] | undefined {
+  const callId = callParentNodeId(eventType, eventName);
+  return graph.nodes.find(
+    (node) =>
+      node.id === callId ||
+      (node.type === "flow.event.callParent" &&
+        node.data.eventType === eventType &&
+        (eventType !== "flow.event.custom" ||
+          formatEventMemberName(String(node.data.eventName ?? "")) ===
+            formatEventMemberName(eventName ?? ""))),
+  );
+}
+
 /**
  * Insert Call Parent for an event if missing, and default-wire Event → Call Parent
  * when neither side already has conflicting exec/data edges for those pins.
@@ -183,15 +201,7 @@ export function ensureCallParentForEvent(
   if (!eventNode) return graph;
 
   const callId = callParentNodeId(options.eventType, options.eventName);
-  const existingCall = graph.nodes.find(
-    (node) =>
-      node.id === callId ||
-      (node.type === "flow.event.callParent" &&
-        node.data.eventType === options.eventType &&
-        (options.eventType !== "flow.event.custom" ||
-          formatEventMemberName(String(node.data.eventName ?? "")) ===
-            formatEventMemberName(options.eventName ?? ""))),
-  );
+  const existingCall = findCallParentNode(graph, options.eventType, options.eventName);
   const pins = (options.pins ?? eventDataPinsFromNode(graph, options.eventNodeId)).filter(
     (pin) => pin.typeId !== "exec" && pin.direction !== "in",
   );
@@ -340,4 +350,93 @@ export function inheritedCustomEventSeeds(
     }
   }
   return rows;
+}
+
+/** A custom event node's name, from its `name` or else its title. */
+function customEventNodeName(node: SerializedGraph["nodes"][number]): string {
+  const raw =
+    typeof node.data.name === "string"
+      ? node.data.name
+      : typeof node.data.title === "string"
+        ? node.data.title
+        : "";
+  return formatEventMemberName(raw);
+}
+
+/**
+ * The parent call an event node of the Class's Event Graph can have, or null when it can have none: the node is not a
+ * native event of the Class's lineage or a custom event the parent Class declares, it is bound to a component, or the
+ * Class has no parent Class to call (none, or the Scene or Scene Layer an embedded script runs as).
+ */
+function superNodeTarget(
+  graph: SerializedGraph,
+  eventNodeId: string,
+  options: ClassEventOptions,
+): { eventType: string; eventName?: string; parentClassId: string } | null {
+  const parentClassId = options.parentClass?.trim();
+  if (!parentClassId || parentClassId === "Scene" || parentClassId === "SceneLayer") return null;
+  const node = graph.nodes.find((entry) => entry.id === eventNodeId);
+  if (!node || nodeComponentId(node)) return null;
+  if (node.type === "flow.event.custom") {
+    const name = customEventNodeName(node);
+    // A Class's own custom event has no parent version to run.
+    if (!name || !inheritedCustomEventSeeds(options).some((seed) => seed.name === name)) return null;
+    return { eventType: node.type, eventName: name, parentClassId };
+  }
+  if (!nativeEventStubs(options).some((stub) => stub.eventType === node.type)) return null;
+  return { eventType: node.type, parentClassId };
+}
+
+/**
+ * Whether an Event Graph node's menu offers Add Super Node: null when the node cannot have a parent call, "present"
+ * when its Call Parent node is already on the graph, "add" when Add Super Node adds it.
+ */
+export function superNodeAvailability(
+  graph: SerializedGraph,
+  eventNodeId: string,
+  options: ClassEventOptions,
+): "add" | "present" | null {
+  const target = superNodeTarget(graph, eventNodeId, options);
+  if (!target) return null;
+  return findCallParentNode(graph, target.eventType, target.eventName) ? "present" : "add";
+}
+
+/** Whether two nodes' estimated boxes overlap. */
+function nodesOverlap(
+  a: SerializedGraph["nodes"][number],
+  b: SerializedGraph["nodes"][number],
+): boolean {
+  const width = estimateGraphNodeSize().width;
+  return (
+    a.position.x < b.position.x + width &&
+    b.position.x < a.position.x + width &&
+    a.position.y < b.position.y + estimatedNodeHeight(b) &&
+    b.position.y < a.position.y + estimatedNodeHeight(a)
+  );
+}
+
+/**
+ * Add Super Node: adds an event's Call Parent node, which runs the parent Class's version of the event, beside the
+ * event. It wires the event's exec output to it only while that output is free, never rewiring the user's edges, and
+ * moves it down past any node it would cover. Returns null when the event has no parent call or already has it.
+ */
+export function addSuperNode(
+  graph: SerializedGraph,
+  eventNodeId: string,
+  options: ClassEventOptions,
+): { graph: SerializedGraph; callNodeId: string } | null {
+  const target = superNodeTarget(graph, eventNodeId, options);
+  if (!target || findCallParentNode(graph, target.eventType, target.eventName)) return null;
+  const next = ensureCallParentForEvent(graph, { eventNodeId, ...target });
+  const call = findCallParentNode(next, target.eventType, target.eventName);
+  if (!call) return null;
+  const others = next.nodes.filter((node) => node.id !== call.id);
+  let placed = call;
+  for (let blocker = others.find((node) => nodesOverlap(placed, node)); blocker; blocker = others.find((node) => nodesOverlap(placed, node))) {
+    placed = { ...placed, position: { x: placed.position.x, y: blocker.position.y + estimatedNodeHeight(blocker) + EVENT_ROW_GAP_Y } };
+  }
+  return {
+    graph: placed === call ? next : { ...next, nodes: next.nodes.map((node) => (node.id === call.id ? placed : node)) },
+    callNodeId: call.id,
+  };
 }

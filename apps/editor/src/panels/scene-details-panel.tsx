@@ -971,7 +971,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       }),
     };
   })();
-  // Scene Layer layout splits the transform: a slotted selection's Size and Z-Order go to their own groups.
+  // Scene Layer layout splits the transform: 2D content shows Size (pixels) for Scale, and a slotted selection's Size
+  // and Z-Order go to their own groups.
   const layoutTransform = overlayTransformGroups(spatialActors.length === 0 ? [] : multiSelection
     ? selectionTransformPropertyRows(
         spatialActors,
@@ -985,7 +986,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         actor.transform,
         (transform) => updateActor((entry) => ({ ...entry, transform })),
         { scaleLink: linkedScale.link(scaleLinkKey.actor(actor.id)) },
-      ), overlay ? spatialActors : [], sceneActorById, laidOut);
+      ), overlay ? spatialActors : [], sceneActorById, laidOut, updateSelectedActors);
   const transformRows: PropertyRow[] = [
     {
       kind: "text",

@@ -12,7 +12,7 @@ Creates a Scene Layer from an asset and waits until it is ready.
 | --- | --- | --- |
 | In | Exec |  |
 | Asset | SceneLayer Asset |  |
-| Z Order | Integer | Draw order between layers. A layer with a higher value draws on top of one with a lower value. |
+| Z-Order | Integer | Draw order between layers. A layer with a higher value draws on top of one with a lower value. |
 
 ## Outputs
 

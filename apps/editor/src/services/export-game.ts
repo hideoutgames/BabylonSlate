@@ -45,11 +45,14 @@ import {
 import {
   normalizeFontPayload,
   resolveAssetCatalogDependencies,
-  resolvePluginEnabled,
+  resolveDescriptorEnabled,
+  ENGINE_BUILT_IN_ASSET_GUIDS,
+  ENGINE_BUILT_IN_FONTS,
   resolvePluginGraph,
   sceneLayerPostProcessAssetGuids,
   type IndexedAsset,
   type PluginGraphInput,
+  type PluginSource,
 } from "@haptic/assets";
 import {
   missingPackedMaterialTextureGuids,
@@ -98,18 +101,21 @@ export function exportRootSettings(settings: {
   renderSettings: RenderProjectSettings;
   sceneLayerPostProcessStack?: readonly SceneLayerPostProcessEntry[];
   alwaysPackageFolders?: readonly string[];
-}): Pick<ExportRootInput, "saveGameDefinitionGuid" | "gameInstanceClass" | "audioMixerGuid" | "renderAssetGuids" | "alwaysPackageFolders"> {
+}): Pick<ExportRootInput, "saveGameDefinitionGuid" | "gameInstanceClass" | "audioMixerGuid" | "renderAssetGuids" | "defaultFontGuid" | "alwaysPackageFolders"> {
   return {
     saveGameDefinitionGuid: settings.saveGameDefinitionGuid,
     gameInstanceClass: settings.gameInstanceClass,
     audioMixerGuid: settings.audioMixerGuid,
     renderAssetGuids: [...renderEffectsAssetGuids(settings.renderSettings.effects),
-      ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack), ...(settings.defaultFontGuid ? [settings.defaultFontGuid] : [])],
+      ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack)],
+    // Not a root: an export ships it only when a reached text may draw with it.
+    defaultFontGuid: settings.defaultFontGuid ?? null,
     alwaysPackageFolders: settings.alwaysPackageFolders,
   };
 }
 
-export type ExportPluginDescriptor = PluginGraphInput;
+/** A plugin as export resolves it; `source` tells a bundled built-in plugin (always on) from the rest. */
+export type ExportPluginDescriptor = PluginGraphInput & { source?: PluginSource };
 
 export type CollectExportGameParams = {
   projectId?: string;
@@ -187,14 +193,28 @@ export type CollectExportGameParams = {
   appIcon?: import("@haptic/exporter").AppIconImages;
 };
 
+/**
+ * Built-in Engine Content the game needs that this editor could not load (its bundled catalog failed): exporting
+ * without it would pack a game whose text cannot find its Font, so the export stops and says why.
+ */
+export function missingBuiltInAssetError(unresolvedRefs: ReadonlySet<string>, defaultFontGuid?: string | null): string | null {
+  const missing = [...unresolvedRefs].filter((guid) => ENGINE_BUILT_IN_ASSET_GUIDS.has(guid));
+  if (missing.length === 0) return null;
+  const names = missing.map((guid) => ENGINE_BUILT_IN_FONTS.find((font) => font.guid === guid)?.name ?? guid).sort();
+  const what = missing.length === 1 && missing[0] === defaultFontGuid
+    ? `the Default Font, built-in ${names[0]},`
+    : `the built-in ${names.join(", ")}`;
+  return `The game uses ${what} but Engine Content could not be loaded. Reopen the project when Haptic can read its files, then export again.`;
+}
+
 export function resolveExportPluginGraph(
   plugins: readonly ExportPluginDescriptor[],
   projectOverrides: Record<string, PluginEnableOverride>,
   preset: ExportPreset,
 ): ReturnType<typeof resolvePluginGraph> {
   const enabled = plugins.filter((plugin) =>
-    resolvePluginEnabled(
-      plugin.settings.enabledByDefault,
+    resolveDescriptorEnabled(
+      { ...plugin, source: plugin.source ?? "project" },
       projectOverrides[plugin.pluginGuid]?.enabled,
       preset.pluginOverrides[plugin.pluginGuid]?.enabled,
     ),
@@ -389,6 +409,8 @@ export async function collectAndExportGame(
   if (isErr(closure)) {
     return { ok: false, error: closure.error };
   }
+  const missingBuiltIn = missingBuiltInAssetError(closure.value.unresolvedRefs, params.defaultFontGuid);
+  if (missingBuiltIn) return { ok: false, error: missingBuiltIn };
 
   const startup = params.startupSceneGuid!;
   const graphDocs: Array<{
@@ -746,7 +768,8 @@ export async function collectAndExportGame(
     reverbDecayScale: params.reverbDecayScale,
     reverbDampingScale: params.reverbDampingScale,
     renderSettings: params.renderSettings,
-    defaultFontGuid: params.defaultFontGuid,
+    // The game names its Default Font only when it ships it; text without a Font then draws with Global Fallback.
+    defaultFontGuid: params.defaultFontGuid && closure.value.guids.includes(params.defaultFontGuid) ? params.defaultFontGuid : null,
     globalFallback: params.globalFallback,
     playFrameCap: params.playFrameCap,
     garbageCollectionIntervalSeconds: params.garbageCollectionIntervalSeconds,

@@ -19,6 +19,7 @@ import {
   RICH_TEXT_2D_LETTER_CLASS_ID, RICH_TEXT_DECORATE_FUNCTION, RICH_TEXT_GET_KEYS_FUNCTION, RICH_TEXT_GET_TAG_FUNCTION,
   type EngineOverridableFunction, type EngineScriptFunction,
 } from "@haptic/object-model";
+import { ENGINE_FONT_ARK_PIXEL_10_MONOSPACED_GUID } from "@haptic/assets";
 import { OWNED_COMPONENT_GET_NODE_ID, ownedGetNodeProperties } from "@haptic/scripting-nodes";
 import {
   comp,
@@ -508,6 +509,15 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
       alignment: "left",
     }),
   ], { position: [-7.32, 3.78], folderId }));
+  // A built-in Font: Ark Pixel 10px Monospaced comes from Engine Content, which every project has without a copy.
+  add(layerActor("ft-ui-built-in-font-text", "Built-in Font Text", [
+    ui("ft-ui-built-in-font-text-label", "2DTextComponent", text(refs, "Built-in Ark Pixel 10px", 10, [240, 20], {
+      fontAssetGuid: ENGINE_FONT_ARK_PIXEL_10_MONOSPACED_GUID,
+      pixelScale: 1,
+      alignment: "left",
+      color: [0.75, 0.95, 0.8],
+    })),
+  ], { position: [-7.32, 3.42], folderId }));
   // Each Onest style twice, side by side: Bitmap glyphs, then MSDF from the Font's attached atlas, which stays sharp
   // at any zoom (bold is a distance threshold and italic a shear of the one atlas).
   const styles = [
@@ -1538,12 +1548,20 @@ async function saveCameraRig(ctx: FeatureTestContext): Promise<PlacedClass> {
       // The rig's own layer shakes once its camera has moved: Play Camera Shake On Scene Layer.
       gNode("own-layer", "scene-layer.getOwningSceneLayer", 1920, 200),
       gNode("layer-shake", "camera.playShakeOnSceneLayer", 1920, 0, { "default:shake": shakes.hit, "default:scale": 0.3 }),
+      // Set Scene Layer Z-Order re-sorts the layers (draw, pointer and focus order); the pit keeps the order it was
+      // created with, read by Get Scene Layer Z-Order.
+      gNode("layer-order", "scene-layer.getSceneLayerZOrder", 2160, 200),
+      gNode("reorder", "scene-layer.setSceneLayerZOrder", 2160, 0),
     ],
     edges: [
       ...gChain("begin", "pan", "zoom-in", "turn", "reset-rotation", "reset-zoom", "reset-location"),
       gWire("reset-location", "execOut", "offset", "exec"),
       gWire("offset", "execOut", "layer-shake", "execIn"),
       gWire("own-layer", "out", "layer-shake", "sceneLayer"),
+      gWire("layer-shake", "execOut", "reorder", "execIn"),
+      gWire("own-layer", "out", "layer-order", "layer"),
+      gWire("own-layer", "out", "reorder", "layer"),
+      gWire("layer-order", "zOrder", "reorder", "zOrder"),
       ...["location", "zoom", "rotation", "reset-rotation", "reset-zoom", "reset-location", "offset", "pan", "zoom-in", "turn"]
         .map((target) => gWire("camera", "value", target, "target")),
       gWire("location", "value", "pan", "a"),
@@ -1753,12 +1771,22 @@ async function saveClickButton(ctx: FeatureTestContext, refs: ClassBase): Promis
       gNode("check-turn", "debug.assertEqual", 720, 600, {
         "default:expected": -2, "default:message": "Get Render Transform did not read back the Render Rotation Set Render Transform Rotation wrote",
       }),
+      // The slotted button lifts itself over its row (Set Actor Z-Order on Self; its slot places only X and Y) and reads
+      // its order back.
+      gNode("lift", "scene-layer.setActorZOrder", 960, 600, { "default:zOrder": 2 }),
+      gNode("read-order", "scene-layer.getActorZOrder", 960, 800),
+      gNode("check-order", "debug.assertEqual", 1200, 600, {
+        "default:expected": 2, "default:message": "Get Actor Z-Order did not read back the Z-Order Set Actor Z-Order wrote",
+      }),
     ],
     edges: [
       gWire("begin", "execOut", "pop", "execIn"),
       gWire("pop", "execOut", "settle", "execIn"),
       gWire("settle", "execOut", "check-turn", "execIn"),
       gWire("read", "rotation", "check-turn", "actual"),
+      gWire("check-turn", "execOut", "lift", "execIn"),
+      gWire("lift", "execOut", "check-order", "execIn"),
+      gWire("read-order", "zOrder", "check-order", "actual"),
       gWire("click", "execOut", "set-clicks", "execIn"),
       gWire("get-clicks", "value", "plus-one", "a"),
       gWire("plus-one", "out", "set-clicks", "value"),

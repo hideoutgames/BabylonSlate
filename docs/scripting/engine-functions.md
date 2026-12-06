@@ -14,10 +14,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`destroyActor`](class/destroy-actor.md)`(target?: Actor)` | `void` | Removes an actor, and all of its components, from the game. Also `this.destroyActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`getActorName`](class/get-actor-name.md)`(target?: Actor)` | `String` | Returns the name of an actor as text. Also `this.getActorName()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`isValid`](class/is-valid.md)`(object: Object)` | `Bool` | True for an object that exists and is not destroyed. |
-| [`spawnActorAsync`](class/spawn-actor-async.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Loads the Class without holding the game, then spawns. Waits: use `await`. |
-| [`spawnActorBlocking`](class/spawn-actor-blocking.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Holds the game while the Class loads, then spawns. Waits: use `await`. |
-| [`spawnActorDeferredAsync`](class/spawn-actor-deferred-async.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates the actor without starting it. Finish with Finish Deferred Spawn Actor. Waits: use `await`. |
-| [`spawnActorDeferredBlocking`](class/spawn-actor-deferred-blocking.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates the actor without starting it. Finish with Finish Deferred Spawn Actor. Waits: use `await`. |
+| [`spawnActor`](class/spawn-actor.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates and starts an actor of Class; at once when the Class is already loaded. Waits: use `await`. |
+| [`spawnActorDeferred`](class/spawn-actor-deferred.md)`(classId: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates the actor without starting it. Finish with Finish Deferred Spawn Actor. Waits: use `await`. |
 | [`finishDeferredSpawnActor`](class/finish-deferred-spawn-actor.md)`(actor: Actor)` | `Actor` | Starts a deferred actor and runs its Begin Play. Also `this.finishDeferredSpawnActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`getAllActorsOfClass`](class/get-all-actors-of-class.md)`(classValue: Class<Actor>)` | `Actor[]` | Every actor of Class or a subclass. |
 | [`getActorOfClass`](class/get-actor-of-class.md)`(classValue: Class<Actor>)` | `Actor` | The first actor of Class or a subclass. |
@@ -83,7 +81,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`getAssetByPath`](class/get-asset-by-path.md)`(path: String)` | `{ assetData: AssetData, found: Bool }` | Looks up an asset by its full storage path, such as assets/Weapons/Rifle.class.hasset. Found is false when no packaged asset has that path. |
 | [`getAssetsByPath`](class/get-assets-by-path.md)`(folder?: String, recursive?: Bool)` | `AssetData[]` | Lists the assets in a folder, sorted by path. Recursive includes subfolders. An empty folder with Recursive lists everything. |
 | [`getAssetsByType`](class/get-assets-by-type.md)`(type: AssetType, folder?: String, recursive?: Bool)` | `AssetData[]` | Lists the assets of one type, sorted by path. Folder limits the search; empty searches every folder. |
-| [`getAssetsByClass`](class/get-assets-by-class.md)`(classValue: Class<Object>, includeSubclasses?: Bool, folder?: String, recursive?: Bool)` | `{ assets: AssetData[], classes: Class<Object>[] }` | Lists the Class assets of a Class, and with Include Subclasses the Classes that inherit from it, without loading them. Classes holds their Class values, typed as the selected Class so a Class that inherits from Actor can feed Spawn Actor (Async) or Spawn Actor (Blocking). |
+| [`getAssetsByClass`](class/get-assets-by-class.md)`(classValue: Class<Object>, includeSubclasses?: Bool, folder?: String, recursive?: Bool)` | `{ assets: AssetData[], classes: Class<Object>[] }` | Lists the Class assets of a Class, and with Include Subclasses the Classes that inherit from it, without loading them. Classes holds their Class values, typed as the selected Class so a Class that inherits from Actor can feed Spawn Actor. |
 | [`findAssets`](class/find-assets.md)`(filter: AssetFilter)` | `AssetData[]` | Lists the assets matching every part of the filter: folders, types, Classes, and a name fragment (not case sensitive). An empty part does not constrain the search. |
 | [`getSubFolders`](class/get-sub-folders.md)`(folder?: String, recursive?: Bool)` | `String[]` | Lists the full paths of the folders below a folder. Exported games know only the folders of packaged assets. |
 | [`folderHasAssets`](class/folder-has-assets.md)`(folder?: String, recursive?: Bool)` | `Bool` | True when the folder holds at least one packaged asset. |
@@ -96,7 +94,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | --- | --- | --- |
 | [`loadAssetAsync`](class/load-asset-async.md)`(asset: Asset<Asset>, priority?: AssetLoadPriority, sessionWide?: Bool)` | `Promise<{ asset: Asset<Asset>, handle: String, error: String }>` | Loads the Asset and its required dependencies while gameplay continues, then runs Completed; runs Failed with an Error if it cannot load. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Soft (Load On Demand) references need this; Hard (Load With Owner) references already load with their owner. Waits: use `await`. |
 | [`loadAssetsAsync`](class/load-assets-async.md)`(assets: Asset<Asset>[], priority?: AssetLoadPriority, sessionWide?: Bool)` | `Promise<{ assets: Asset<Asset>[], handle: String, error: String }>` | Loads every Asset and its required dependencies as one request while gameplay continues, then runs Completed; runs Failed with an Error if any cannot load, and none stay loaded. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Soft (Load On Demand) references need this; Hard (Load With Owner) references already load with their owner. Waits: use `await`. |
-| [`loadClassAsync`](class/load-class-async.md)`(classValue: Class<Object>, priority?: AssetLoadPriority, sessionWide?: Bool)` | `Promise<{ handle: String, error: String }>` | Loads the Class (its scripts and required resources) while gameplay continues, then runs Completed; runs Failed with an Error if it cannot load. Spawn Actor (Async) or Spawn Actor (Blocking) can then create it without waiting. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Waits: use `await`. |
+| [`loadClassAsync`](class/load-class-async.md)`(classValue: Class<Object>, priority?: AssetLoadPriority, sessionWide?: Bool)` | `Promise<{ handle: String, error: String }>` | Loads the Class (its scripts and required resources) while gameplay continues, then runs Completed; runs Failed with an Error if it cannot load. Spawn Actor can then create it in the same frame, without holding the game. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Waits: use `await`. |
 | [`loadAssetBlocking`](class/load-asset-blocking.md)`(asset: Asset<Asset>, sessionWide?: Bool)` | `Promise<{ asset: Asset<Asset>, handle: String, error: String }>` | Loads the Asset at High priority and pauses game simulation (ticks, physics, timers, tweens) until it settles; loading and rendering preparation continue. Runs Completed or Failed with an Error. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Waits: use `await`. |
 | [`loadAssetsBlocking`](class/load-assets-blocking.md)`(assets: Asset<Asset>[], sessionWide?: Bool)` | `Promise<{ assets: Asset<Asset>[], handle: String, error: String }>` | Loads every Asset at High priority as one request and pauses game simulation until it settles; loading and rendering preparation continue. Runs Completed or Failed with an Error. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Waits: use `await`. |
 | [`loadClassBlocking`](class/load-class-blocking.md)`(classValue: Class<Object>, sessionWide?: Bool)` | `Promise<{ handle: String, error: String }>` | Loads the Class at High priority and pauses game simulation until it settles; loading and rendering preparation continue. Runs Completed or Failed with an Error. The load handle belongs to the calling object (the current Scene without one, or the session with Session Wide) and keeps the load owned until it is released, that owner is destroyed or Play stops. Waits: use `await`. |
@@ -387,13 +385,13 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`add`](particle/add.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | Returns the sum of two values, component by component. |
+| [`add`](class/add.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | Returns the sum of two numbers or vectors. |
 | [`subtract`](class/subtract.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | Returns the first number or vector minus the second. |
 | [`multiply`](class/multiply.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | A times B, per component for vectors. A number scales a vector. |
 | [`divide`](class/divide.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | A divided by B. Integers round toward zero. 0 where B is 0. |
-| [`modulo`](particle/modulo.md)`(a: Float, b: Float)` | `Float` | Remainder of A / B, with the sign of A. 0 when B is 0. |
-| [`negate`](particle/negate.md)`(value: Float \| Vector)` | `Float \| Vector` | Flips the sign of the input. |
-| [`abs`](particle/absolute.md)`(value: Float)` | `Float` | Returns the input with any negative sign removed. |
+| [`modulo`](class/modulo.md)`(a: Float, b: Float)` | `Float` | Remainder of A / B, with the sign of A. 0 when B is 0. |
+| [`negate`](class/negate.md)`(value: Float \| Vector)` | `Float \| Vector` | Flips the sign of a number, or points a vector the opposite way. |
+| [`abs`](class/abs.md)`(value: Float)` | `Float` | Returns the input with any negative sign removed. |
 | [`nearlyEqual`](class/nearly-equal.md)`(a: Float, b: Float, tolerance?: Float)` | `Bool` | True when A and B differ by no more than Tolerance. |
 | [`equal`](class/equal.md)`(a: Float, b: Float)` | `Bool` | Returns true when two numbers are exactly equal. |
 | [`notEqual`](class/not-equal.md)`(a: Float, b: Float)` | `Bool` | Returns true when two numbers are not exactly equal. |
@@ -404,33 +402,33 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`andBool`](class/and-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true only when both inputs are true. |
 | [`orBool`](class/or-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when at least one input is true. |
 | [`notBool`](class/not-bool.md)`(value: Bool)` | `Bool` | Returns the opposite of the input: true becomes false and false becomes true. |
-| [`lerp`](particle/lerp.md)`(a: Float, b: Float, alpha: Float)` | `Float` | A to B by Alpha. Alpha is not clamped. |
-| [`clamp`](particle/clamp.md)`(value: Float, min: Float, max: Float)` | `Float` | Limits a value so that it stays between a minimum and a maximum. |
-| [`min`](particle/minimum.md)`(a: Float, b: Float)` | `Float` | Returns the smaller of two values, component by component. |
-| [`max`](particle/maximum.md)`(a: Float, b: Float)` | `Float` | Returns the larger of two values, component by component. |
-| [`sinRadians`](particle/sine.md)`(value: Float)` | `Float` | Returns the sine of an angle in radians. |
-| [`sinDegrees`](particle/sine-degrees.md)`(value: Float)` | `Float` | Returns the sine of an angle in degrees. |
-| [`cosRadians`](particle/cosine.md)`(value: Float)` | `Float` | Returns the cosine of an angle in radians. |
-| [`cosDegrees`](particle/cosine-degrees.md)`(value: Float)` | `Float` | Returns the cosine of an angle in degrees. |
-| [`tanRadians`](particle/tangent.md)`(value: Float)` | `Float` | Returns the tangent of an angle in radians. |
-| [`tanDegrees`](particle/tangent-degrees.md)`(value: Float)` | `Float` | Returns the tangent of an angle in degrees. |
-| [`asinRadians`](particle/arcsine.md)`(value: Float)` | `Float` | Returns the arcsine of the input as an angle in radians. |
-| [`asinDegrees`](particle/arcsine-degrees.md)`(value: Float)` | `Float` | Returns the arcsine of the input as an angle in degrees. |
-| [`acosRadians`](particle/arccosine.md)`(value: Float)` | `Float` | Returns the arccosine of the input as an angle in radians. |
-| [`acosDegrees`](particle/arccosine-degrees.md)`(value: Float)` | `Float` | Returns the arccosine of the input as an angle in degrees. |
-| [`atanRadians`](particle/arctangent.md)`(value: Float)` | `Float` | Returns the arctangent of the input as an angle in radians. |
-| [`atanDegrees`](particle/arctangent-degrees.md)`(value: Float)` | `Float` | Returns the arctangent of the input as an angle in degrees. |
-| [`atan2Radians`](material/arctangent-2.md)`(y: Float, x: Float)` | `Float` | Returns the angle in radians of the point (X, Y), measured from the positive X axis. |
-| [`atan2Degrees`](material/arctangent-2-degrees.md)`(y: Float, x: Float)` | `Float` | Returns the angle in degrees of the point (X, Y), measured from the positive X axis. |
-| [`radiansToDegrees`](particle/radians-to-degrees.md)`(value: Float)` | `Float` | Converts the input from radians to degrees. |
-| [`degreesToRadians`](particle/degrees-to-radians.md)`(value: Float)` | `Float` | Converts the input from degrees to radians. |
-| [`floor`](particle/floor.md)`(value: Float)` | `Float` | Rounds down. |
-| [`ceil`](particle/ceiling.md)`(value: Float)` | `Float` | Rounds up. |
-| [`round`](particle/round.md)`(value: Float)` | `Float` | Rounds to the nearest whole number. |
-| [`sign`](particle/sign.md)`(value: Float)` | `Float` | -1, 0 or 1 by the sign of the input. |
+| [`lerp`](class/lerp.md)`(a: Float, b: Float, alpha: Float)` | `Float` | A to B by Alpha. Alpha is not clamped. |
+| [`clamp`](class/clamp.md)`(value: Float, min: Float, max: Float)` | `Float` | Limits a value so that it stays between a minimum and a maximum. |
+| [`min`](class/min.md)`(a: Float, b: Float)` | `Float` | Returns the smaller of two numbers. |
+| [`max`](class/max.md)`(a: Float, b: Float)` | `Float` | Returns the larger of two numbers. |
+| [`sinRadians`](class/sin.md)`(value: Float)` | `Float` | Returns the sine of an angle in radians. |
+| [`sinDegrees`](class/sin-degrees.md)`(value: Float)` | `Float` | Returns the sine of an angle in degrees. |
+| [`cosRadians`](class/cos.md)`(value: Float)` | `Float` | Returns the cosine of an angle in radians. |
+| [`cosDegrees`](class/cos-degrees.md)`(value: Float)` | `Float` | Returns the cosine of an angle in degrees. |
+| [`tanRadians`](class/tan.md)`(value: Float)` | `Float` | Returns the tangent of an angle in radians. |
+| [`tanDegrees`](class/tan-degrees.md)`(value: Float)` | `Float` | Returns the tangent of an angle in degrees. |
+| [`asinRadians`](class/asin.md)`(value: Float)` | `Float` | Returns the arcsine of the input as an angle in radians. |
+| [`asinDegrees`](class/asin-degrees.md)`(value: Float)` | `Float` | Returns the arcsine of the input as an angle in degrees. |
+| [`acosRadians`](class/acos.md)`(value: Float)` | `Float` | Returns the arccosine of the input as an angle in radians. |
+| [`acosDegrees`](class/acos-degrees.md)`(value: Float)` | `Float` | Returns the arccosine of the input as an angle in degrees. |
+| [`atanRadians`](class/atan.md)`(value: Float)` | `Float` | Returns the arctangent of the input as an angle in radians. |
+| [`atanDegrees`](class/atan-degrees.md)`(value: Float)` | `Float` | Returns the arctangent of the input as an angle in degrees. |
+| [`atan2Radians`](class/atan2.md)`(y: Float, x: Float)` | `Float` | Returns the angle in radians of the point (X, Y), measured from the positive X axis. |
+| [`atan2Degrees`](class/atan2-degrees.md)`(y: Float, x: Float)` | `Float` | Returns the angle in degrees of the point (X, Y), measured from the positive X axis. |
+| [`radiansToDegrees`](class/radians-to-degrees.md)`(value: Float)` | `Float` | Converts the input from radians to degrees. |
+| [`degreesToRadians`](class/degrees-to-radians.md)`(value: Float)` | `Float` | Converts the input from degrees to radians. |
+| [`floor`](class/floor.md)`(value: Float)` | `Float` | Rounds down. |
+| [`ceil`](class/ceil.md)`(value: Float)` | `Float` | Rounds up. |
+| [`round`](class/round.md)`(value: Float)` | `Float` | Rounds to the nearest whole number. |
+| [`sign`](class/sign.md)`(value: Float)` | `Float` | -1, 0 or 1 by the sign of the input. |
 | [`power`](class/power.md)`(base: Float, exp: Float)` | `Float` | Base raised to Exp. |
-| [`sqrt`](particle/square-root.md)`(value: Float)` | `Float` | Square root. 0 for a negative input. |
-| [`exp`](particle/exponential.md)`(value: Float)` | `Float` | e raised to the power of Value. |
+| [`sqrt`](class/sqrt.md)`(value: Float)` | `Float` | Square root. 0 for a negative input. |
+| [`exp`](class/exp.md)`(value: Float)` | `Float` | e raised to the power of Value. |
 | [`naturalLog`](class/natural-log.md)`(value: Float)` | `Float` | The logarithm of Value to base e. 0 when Value is not above 0. |
 | [`logarithm`](class/logarithm.md)`(value: Float, base?: Float)` | `Float` | The logarithm of Value to Base. 0 when Value or Base is not above 0, or Base is 1. |
 | [`truncate`](class/truncate.md)`(value: Float)` | `Int` | Value without its fraction, rounded toward zero. 0 when Value is not a finite number. |
@@ -688,6 +686,10 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`registerSceneLayerPostProcessing`](class/register-scene-layer-post-processing.md)`(material: Asset<Material>)` | `MaterialObject` | Adds a post-process Material after the passes every Scene Layer shares and returns the new pass's Material Object. |
 | [`unregisterSceneLayerPostProcessing`](class/unregister-scene-layer-post-processing.md)`(material: Asset<Material>)` | `void` | Removes the first pass that uses a Material from the post-processing every Scene Layer shares. |
 | [`getOwningSceneLayer`](class/get-owning-scene-layer.md)`(actor?: Actor)` | `SceneLayer` | Returns the Scene Layer an actor belongs to. Also `this.getOwningSceneLayer()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`getActorZOrder`](class/get-actor-z-order.md)`(actor?: Actor)` | `Int` | The actor's draw order in a 2D view. Higher draws in front. Also `this.getActorZOrder()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`setActorZOrder`](class/set-actor-z-order.md)`(actor?: Actor, zOrder: Int)` | `void` | Sets the actor's draw order in a 2D view. Higher draws in front. Also `this.setActorZOrder()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
+| [`getSceneLayerZOrder`](class/get-scene-layer-z-order.md)`(layer: SceneLayer)` | `Int` | The layer's order among the Scene Layers. Higher draws in front. |
+| [`setSceneLayerZOrder`](class/set-scene-layer-z-order.md)`(layer: SceneLayer, zOrder: Int)` | `void` | Reorders the layer among the Scene Layers, with its pointer and focus order. |
 | [`getLayoutSlot`](class/get-layout-slot.md)`(target?: Object)` | `{ horizontalAlignment: String, verticalAlignment: String, margin: Vector4, size: String, fillWeight: Float, fillEmptySpace: Bool, row: Int, column: Int, rowSpan: Int, columnSpan: Int }` | Returns the slot that places a Scene Layer actor or 2D component in its parent. Also `this.getLayoutSlot()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSlotAlignment`](class/set-slot-alignment.md)`(target?: Object, horizontalAlignment: String, verticalAlignment: String)` | `void` | Sets where a Scene Layer actor or 2D component sits in the cell its parent gives it. Also `this.setSlotAlignment()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSlotMargin`](class/set-slot-margin.md)`(target?: Object, margin: Vector4)` | `void` | Sets the space a Scene Layer actor or 2D component keeps from the edges of its cell. Also `this.setSlotMargin()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |

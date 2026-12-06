@@ -61,6 +61,7 @@ import type { SubsystemClassEntry } from "../lib/logic-graph-document";
 import type { GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 import { dataGraphDefinitionGuid, dataGraphMetadata, isDataGraphNode, type DataGraphAssetEntry } from "../lib/data-graph";
 import { editorLatentFunctions, parentLookup } from "./graph-class-symbols";
+import { spawnVariableLookup } from "./spawn-variables";
 import { defaultNodeRegistry, materializeLogicGraph } from "./graph-hydration";
 import {
   dataLiteralEntry,
@@ -448,6 +449,13 @@ export function validateSerializedGraph(
     // A Cast's Result kind follows the project Class hierarchy, as on the canvas.
     parentOf: options.parentOf,
     globalEvents: options.globalEvents,
+    // Spawn nodes check the inputs of the picked Class's Expose On Spawn variables, function graphs included.
+    spawnVariables: spawnVariableLookup({
+      classId: options.classId,
+      members: content.members,
+      otherClassGraphs: options.otherClassGraphs,
+      parentOf: parentLookup(options.parentOf),
+    }),
   };
   const eventGraph = materializeLogicGraph(
     content,

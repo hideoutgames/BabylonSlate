@@ -6,6 +6,8 @@ import {
   classIdsFromVariableMembers,
   assetVariableGuidsFromGraph,
   areaEmissionTextureGuids,
+  CODE_ASSET_TYPE,
+  documentMayUseDefaultFont,
   err,
   isEditorOnlyAsset,
   isFolderWithin,
@@ -254,11 +256,14 @@ function walkClosure(
   index: ClosureIndex,
   scenes: readonly string[],
   expand: RefExpander,
+  /** References that ship with the first Scene without loading at startup. */
+  extraRootRefs: readonly string[] = [],
 ): Result<ExportReachability, string> {
   const roots = rootsFromIndex(input, index);
   const bySceneGuid = new Map<string, Set<string>>();
   const pendingScenes = [...scenes].reverse();
   const traversedScenes = new Set<string>();
+  const unresolvedRefs = new Set<string>();
 
   while (pendingScenes.length) {
     const sceneRoot = pendingScenes.pop()!;
@@ -272,7 +277,7 @@ function walkClosure(
 
     const enqueue = (ref: string): void => {
       const asset = resolveReference(input, index, ref);
-      if (!asset) return;
+      if (!asset) { unresolvedRefs.add(ref); return; }
       if (asset.type === "Scene" && asset.guid !== sceneRoot) {
         if (!traversedScenes.has(asset.guid)) pendingScenes.push(asset.guid);
         return;
@@ -285,6 +290,7 @@ function walkClosure(
 
     if (sceneRoot === scenes[0]) {
       for (const ref of roots.startupRefs) enqueue(ref);
+      for (const ref of extraRootRefs) enqueue(ref);
       for (const guid of roots.alwaysPackageGuids) enqueue(guid);
     }
 
@@ -306,7 +312,7 @@ function walkClosure(
   ].sort();
   const reached = new Set(guids);
   const startupGuids = new Set(roots.startupGuids.filter((guid) => reached.has(guid)));
-  return ok({ guids, bySceneGuid, startupGuids });
+  return ok({ guids, bySceneGuid, startupGuids, unresolvedRefs });
 }
 
 export function collectExportReachability(
@@ -331,6 +337,14 @@ export function collectExportReachability(
     return classId ? [{ guid: entry.guid, classId }] : [];
   });
 
+  /**
+   * The Default Font is not a root: it ships when a reached document may draw text with it (a 2D Text without a Font,
+   * or a Class graph that may add one at runtime) or a Code asset, whose components the walk cannot see, is reached.
+   */
+  const defaultFontGuid = input.defaultFontGuid?.trim() || null;
+  const mayUseDefaultFont = (asset: ExportIndexedAsset, document: unknown) =>
+    asset.type === CODE_ASSET_TYPE || documentMayUseDefaultFont(document);
+
   /** Scans the document and payload of an asset for the references its header omits. */
   const expand: RefExpander = (asset, refs) => {
     const collectOverrides = (value: unknown) => {
@@ -344,6 +358,7 @@ export function collectExportReachability(
     if (asset.type === "Scene") {
       const scene: SerializedScene | null = input.sceneByGuid(asset.guid);
       if (scene) {
+        if (defaultFontGuid && mayUseDefaultFont(asset, scene)) refs.add(defaultFontGuid);
         collectTypedRefs(scene, refs);
         collectOverrides(scene);
         for (const guid of text2dImageGuidsFromScene(scene)) refs.add(guid);
@@ -351,6 +366,7 @@ export function collectExportReachability(
     } else if (asset.type === "Class") {
       const graph: SerializedGraph | null = input.graphByGuid(asset.guid);
       if (graph) {
+        if (defaultFontGuid && mayUseDefaultFont(asset, graph)) refs.add(defaultFontGuid);
         collectTypedRefs(graph, refs);
         collectOverrides({ classId: classIdOf(asset) ?? asset.guid, properties: graph.actorDefaults?.properties, graph });
         for (const classId of classIdsFromVariableMembers(graph.members ?? [])) refs.add(classId);
@@ -362,6 +378,7 @@ export function collectExportReachability(
       }
     }
     const payload = input.payloadByGuid?.(asset.guid);
+    if (defaultFontGuid && mayUseDefaultFont(asset, payload)) refs.add(defaultFontGuid);
     if (payload) {
       if (asset.type === "SaveGame" && typeof payload === "object" && "dataDefinitionId" in payload && typeof payload.dataDefinitionId === "string") {
         refs.add(payload.dataDefinitionId);
@@ -401,5 +418,7 @@ export function collectHeaderReachability(
     .map((guid) => guid?.trim() ?? "")
     .filter((guid, position, list) => guid !== "" && list.indexOf(guid) === position && index.byGuid.get(guid)?.type === "Scene");
   if (scenes.length === 0) return err(MISSING_STARTUP_SCENE_MESSAGE);
-  return walkClosure(input, index, scenes, () => undefined);
+  // Without documents the walk cannot tell whether text uses the Default Font, so the listed set keeps it.
+  const defaultFont = input.defaultFontGuid?.trim();
+  return walkClosure(input, index, scenes, () => undefined, defaultFont ? [defaultFont] : []);
 }

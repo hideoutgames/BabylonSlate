@@ -111,6 +111,7 @@ import {
   shouldShowPlayAudioUnlockHint,
   type FontAssetEntry,
 } from "@haptic/render";
+import { PLAY_BREAK_RESUME_FALLBACK_MS, PlayBreakResume } from "../lib/play-break-resume";
 import { useInspectWorldPoll } from "../lib/use-inspect-world-poll";
 import { useDebugConsoleLogs } from "../lib/use-debug-console-logs";
 import { usePlay } from "../context/play-context";
@@ -551,6 +552,14 @@ function PlayOverlayView({
   const [stoppedAt, setStoppedAt] = useState<SessionPauseCause | null>(null);
   /** Editor Play stopped at a breakpoint or an error: its view hides until Resume. */
   const [playBreak, setPlayBreak] = useState<SessionPauseCause | null>(null);
+  const playBreakRef = useRef(playBreak);
+  playBreakRef.current = playBreak;
+  /**
+   * Resumed from a Play stop, the session runs one tick behind the editor before its view shows again
+   * (`PlayBreakResume`): a breakpoint that tick hits moves the stop with no frame of the game in between.
+   */
+  const [resumingFromBreak, setResumingFromBreak] = useState(false);
+  const [breakResume] = useState(() => new PlayBreakResume());
   /** The running session, for the graph debugger's requests. */
   const [graphDebugSession, setGraphDebugSession] = useState<PlaySession | null>(null);
   const [pausePending, setPausePending] = useState(false);
@@ -658,22 +667,50 @@ function PlayOverlayView({
       if (sessionRef.current === session && inputSequenceRef.current === sequence) setInputPending(false);
     });
   };
+  /** Resumed Play shows its view once a tick ran without stopping again, or after the fallback. */
+  const showPlayAfterTick = (session: PlaySession, mark: number) => {
+    let settled = false;
+    const show = (ticked: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(fallback);
+      // Stopped during the wait (Stop, Escape, the session ended): the overlay closes as it is.
+      if (!ticked || sessionRef.current !== session || closedRef.current || !breakResume.settle(mark)) return;
+      setResumingFromBreak(false);
+      setStoppedAt(null);
+      // Play shows its view again; the canvas takes game input once it is laid out (see below).
+      setPlayBreak(null);
+    };
+    // Only for ticks that never come: the session reports each one it completes.
+    const fallback = window.setTimeout(() => show(true), PLAY_BREAK_RESUME_FALLBACK_MS);
+    void session.afterNextTick().then(show, () => show(true));
+  };
   const pauseRef = useRef<(reason: "user" | "lifecycle", next: boolean) => void>(() => {});
   pauseRef.current = (reason, next) => {
     const session = sessionRef.current;
     if (!session || closedRef.current) return;
     if (reason === "user") setPausePending(true);
     setControlError(null);
+    const resumeMark = breakResume.mark();
     void session.setPauseReason(reason, next).then((result) => {
       if (sessionRef.current !== session) return;
       if (!result.success) { setControlError(result.reason ?? "Pause could not reach a completed runtime boundary."); return; }
       userPausedRef.current = result.pauseReasons.includes("user");
       setPaused(result.paused);
-      if (!result.paused) {
+      if (result.paused) {
+        // Paused again while resuming from a stop: Play stays stopped where it was.
+        if (breakResume.cancel()) setResumingFromBreak(false);
+      } else if (simulating || !playBreakRef.current) {
         setStoppedAt(null);
-        // Play shows its view again; the canvas takes game input once it is laid out (see below).
         setPlayBreak(null);
+      } else if (breakResume.begin(resumeMark)) {
+        // Resumed from a Play stop: the stop stays presented while the game runs one tick behind the editor.
+        // Its graphs stay held, but a step review ends: the next stop shows the tick that made it.
+        graphDebug?.endReview();
+        setResumingFromBreak(true);
+        showPlayAfterTick(session, resumeMark);
       }
+      // Otherwise Play stopped again before this Resume completed: that stop stands.
       if (sessionOwner && sessionTicket) sessionOwner.acknowledgePaused(sessionTicket, result.paused);
       if (result.paused) session.requestPausedRedraw();
       // Pause keeps Simulation's input mode; resumed game input returns to the canvas.
@@ -707,9 +744,10 @@ function PlayOverlayView({
     () => simulating || playBreak
       ? {
           mode: simulating ? "simulate" as const : "play" as const,
-          paused,
-          pausePending,
-          stepPending,
+          // Resuming from a Play stop still presents the stop, its Resume and stepping pending, until the view shows.
+          paused: paused || resumingFromBreak,
+          pausePending: pausePending || resumingFromBreak,
+          stepPending: stepPending || resumingFromBreak,
           inputMode,
           inputPending,
           keepChanges: simulationKeepChanges,
@@ -719,10 +757,11 @@ function PlayOverlayView({
           setInputMode: (mode: "game" | "edit") => changeInputModeRef.current(mode),
         }
       : null,
-    [simulating, playBreak, paused, pausePending, stepPending, inputMode, inputPending, simulationKeepChanges, stoppedAt],
+    [simulating, playBreak, paused, pausePending, stepPending, resumingFromBreak, inputMode, inputPending, simulationKeepChanges, stoppedAt],
   );
-  // While a Simulation, or Play at a stop, is paused, its graphs keep what ran last lit.
-  const debuggingPaused = paused && (simulating || playBreak !== null);
+  // While a Simulation, or Play at a stop, is paused, its graphs keep what ran last lit. Resuming from a Play
+  // stop keeps them held until the view shows: a stop in that tick lights its own trace in place of the last.
+  const debuggingPaused = (paused || resumingFromBreak) && (simulating || playBreak !== null);
   useEffect(() => {
     graphDebug?.setHeld(debuggingPaused);
   }, [graphDebug, debuggingPaused]);
@@ -1128,10 +1167,15 @@ function PlayOverlayView({
             if (!simulating) userPausedRef.current = next;
             setPaused(next);
             if (!next) {
+              breakResume.cancel();
+              setResumingFromBreak(false);
               setStoppedAt(null);
               setPlayBreak(null);
             }
             if (!cause) return;
+            // A stop while resuming from the last one replaces it; the view never shows in between.
+            breakResume.stopped();
+            setResumingFromBreak(false);
             if (cause.code === BREAKPOINT_PAUSE_CODE) {
               setStoppedAt(cause);
               // The graph shows the object that stopped, from the frame it stopped in (the runtime sends that frame).
@@ -1390,7 +1434,7 @@ function PlayOverlayView({
     });
     return () => { cancelled = true; disposePresentation?.(); };
   }, [sharedEngine, injectFixtureThrow, pushLog, appendLog, sessionOwner, sessionTicket, simulating, simulationSaveStorage, simulationAssetGuids, inspectionStore, graphDebug, breakpointStore, simulationSession, diagnosticStore, testMode,
-    hudReadout, renderingReadout, moveXReadout, actorGuidsReadout, actorYsReadout, onSceneLoading]);
+    hudReadout, renderingReadout, moveXReadout, actorGuidsReadout, actorYsReadout, onSceneLoading, breakResume]);
 
   useEffect(() => {
     if (!isTestModeEnabled()) return;

@@ -33,6 +33,7 @@ import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/docum
 import { WatchStoreContext } from "../context/watch-store-context";
 import { WatchStore } from "../services/watch-store";
 import { EditorReadOnlyContext } from "@haptic/editor-kit";
+import { KeybindProvider } from "../context/keybind-context";
 import { GraphPanel } from "./graph-panel";
 
 // jsdom has no PointerEvent; the palette's Base UI checkbox dispatches one on click.
@@ -109,6 +110,7 @@ function MainClassGraph() {
     return null;
   }
   return (
+    <KeybindProvider>
     <ValidationProvider>
       <GraphEditingProvider>
         <GraphSelectionProbe />
@@ -118,6 +120,7 @@ function MainClassGraph() {
         </DocumentWorkspaceProvider>
       </GraphEditingProvider>
     </ValidationProvider>
+    </KeybindProvider>
   );
 }
 
@@ -170,6 +173,141 @@ describe("Graph panel", () => {
     await waitFor(() => expect(typeOf()).toBe("variables.getValidated"));
     await convert("Convert to Get");
     await waitFor(() => expect(typeOf()).toBe("variables.get"));
+  });
+
+  it("adds an event's Call Parent from Add Super Node as one graph change, selects it, then shows the item disabled", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Super", { kind: "2d" }));
+    const create = (name: string, parentClass: string) =>
+      createProjectAsset({
+        registry: seen.documents!.assetRegistry!,
+        rootId: "project",
+        folderRelative: "",
+        type: "Class",
+        name,
+        parentClass,
+      });
+    await act(() => create("Base", "Actor"));
+    const child = await act(() => create("Child", "Base"));
+    act(() => actions.noteAssetsCreated());
+    const childId = documentId({ kind: "graph", path: child.path });
+    seen.graphId = childId;
+    await act(() => actions.openDocument({ kind: "graph", path: child.path, label: "Child" }));
+    const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 80, y: 80 }, data: { title: "Event Begin Play" } };
+    const own = { id: "ping", type: "flow.event.custom", position: { x: 80, y: 400 }, data: { title: "Event Ping", name: "Ping" } };
+    await act(() =>
+      actions.applyGraphChange(childId, { ...openContent<SerializedGraph>(childId), nodes: [begin, own], edges: [] }),
+    );
+    const openMenu = async (id: string) => {
+      await waitFor(() => expect(document.querySelector(`.react-flow__node[data-id="${id}"]`)).toBeTruthy());
+      fireEvent.contextMenu(document.querySelector(`.react-flow__node[data-id="${id}"]`)!.firstElementChild!);
+      return screen.findByRole("menu");
+    };
+
+    // The Class's own custom event has no parent version to call.
+    const ownMenu = await openMenu("ping");
+    expect(within(ownMenu).queryByRole("menuitem", { name: "Add Super Node" })).toBeNull();
+    fireEvent.keyDown(ownMenu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    const change = vi.spyOn(actions, "applyGraphChange");
+    const offered = within(await openMenu("begin")).getByRole("menuitem", { name: "Add Super Node" });
+    // The item shows its keybind.
+    expect(offered.getAttribute("aria-keyshortcuts")).toBe("Alt+S");
+    fireEvent.click(offered);
+    await waitFor(() =>
+      expect(openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")?.data)
+        .toMatchObject({ eventType: "flow.event.beginPlay", parentClassId: "Base" }),
+    );
+    expect(change).toHaveBeenCalledTimes(1);
+    const callId = openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")!.id;
+    expect(openContent<SerializedGraph>(childId).edges).toContainEqual(
+      expect.objectContaining({ source: "begin", sourceHandle: "execOut", target: callId, targetHandle: "execIn" }),
+    );
+    await waitFor(() => expect(seen.selection?.nodeIds).toEqual([callId]));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    const item = within(await openMenu("begin")).getByRole<HTMLButtonElement>("menuitem", { name: "Add Super Node" });
+    expect(item.disabled).toBe(true);
+  });
+
+  it("adds the one selected event's Call Parent from Alt+S, and lets the key pass when it cannot", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Super Key", { kind: "2d" }));
+    const create = (name: string, parentClass: string) =>
+      createProjectAsset({
+        registry: seen.documents!.assetRegistry!,
+        rootId: "project",
+        folderRelative: "",
+        type: "Class",
+        name,
+        parentClass,
+      });
+    await act(() => create("Base", "Actor"));
+    const child = await act(() => create("Child", "Base"));
+    act(() => actions.noteAssetsCreated());
+    const childId = documentId({ kind: "graph", path: child.path });
+    seen.graphId = childId;
+    await act(() => actions.openDocument({ kind: "graph", path: child.path, label: "Child" }));
+    const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 80, y: 80 }, data: { title: "Event Begin Play" } };
+    const tick = { id: "tick", type: "flow.event.tick", position: { x: 80, y: 400 }, data: { title: "Event Tick" } };
+    const own = { id: "ping", type: "flow.event.custom", position: { x: 80, y: 700 }, data: { title: "Event Ping", name: "Ping" } };
+    await act(() =>
+      actions.applyGraphChange(childId, { ...openContent<SerializedGraph>(childId), nodes: [begin, tick, own], edges: [] }),
+    );
+    const nodeEl = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+    await waitFor(() => expect(nodeEl("ping")).toBeTruthy());
+    const select = async (...ids: string[]) => {
+      fireEvent.pointerDown(screen.getByTestId("graph-editor"));
+      if (ids.length > 1) fireEvent.keyDown(document.body, { key: "Control", code: "ControlLeft" });
+      for (const id of ids) fireEvent.click(nodeEl(id));
+      if (ids.length > 1) fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" });
+      await waitFor(() => expect(seen.selection?.nodeIds).toEqual(ids));
+      nodeEl(ids[0]!).focus();
+    };
+    /** Alt+S on the canvas, pressed and released (React Flow tracks held keys); true when nothing took the key. */
+    const press = () => {
+      const init = { key: "s", code: "KeyS", altKey: true };
+      const passed = fireEvent.keyDown(document.activeElement!, init);
+      fireEvent.keyUp(document.activeElement!, init);
+      return passed;
+    };
+    const change = vi.spyOn(actions, "applyGraphChange");
+
+    // Two selected events are not one; the Class's own custom event has no parent version. (A plain click on a node
+    // outside the group replaces the selection.)
+    await select("begin", "tick");
+    expect(press()).toBe(true);
+    await select("ping");
+    expect(press()).toBe(true);
+    expect(change).not.toHaveBeenCalled();
+
+    await select("begin");
+    expect(press()).toBe(false);
+    await waitFor(() =>
+      expect(openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")?.data)
+        .toMatchObject({ eventType: "flow.event.beginPlay", parentClassId: "Base" }),
+    );
+    expect(change).toHaveBeenCalledTimes(1);
+    const callId = openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")!.id;
+    await waitFor(() => expect(seen.selection?.nodeIds).toEqual([callId]));
+
+    // Once the event has its Call Parent, the key passes again.
+    await select("begin");
+    expect(press()).toBe(true);
+    expect(change).toHaveBeenCalledTimes(1);
   });
 
   it("offers a function added in another open Class tab before it is saved", async () => {

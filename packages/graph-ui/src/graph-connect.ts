@@ -668,34 +668,48 @@ export function filterPaletteForPin(
   return nodes
     .map((node, index) => ({ node, index }))
     .filter(({ node }) => paletteRowAcceptsPin(node, dragged, rule, classesRelated))
-    .sort((left, right) => {
-      const score =
-        paletteRelevanceScore(right.node, dragged, rule, sourcePins) -
-        paletteRelevanceScore(left.node, dragged, rule, sourcePins);
-      return score !== 0 ? score : left.index - right.index;
-    })
+    .map((entry) => ({ ...entry, score: paletteRelevanceScore(entry.node, dragged, rule, sourcePins) }))
+    .sort((left, right) => compareRelevance(right.score, left.score) || left.index - right.index)
     .map(({ node }) => node);
 }
 
-const CATALOG_PREF_BAND = 1_000_000;
-const TARGET_BAND = 100_000;
-const TYPE_QUALITY_BAND = 10_000;
-const CLASS_AFFINITY_BAND = 1_000;
-const PIN_OVERLAP_BAND = 10;
-
+/**
+ * Pin-drag relevance as bands compared in order, so each band strictly
+ * dominates every band after it whatever their ranges: catalog preference
+ * (0–2), Target affinity (0–2), row weight (0–9), type match quality (0–4),
+ * class affinity (0–4), matching pin count. Weight sits above type quality so
+ * a Material's staples (generic math pins) lead rows that merely share the
+ * dragged pin's exact type; weightless rows (Script, Particle) keep the order
+ * the later bands give them.
+ */
 function paletteRelevanceScore(
   node: PaletteNode,
   dragged: SerializedPin,
   rule?: PinCompatibilityRule,
   sourcePins?: SerializedPin[],
-): number {
-  return (
-    catalogPreferenceScore(node, dragged) * CATALOG_PREF_BAND +
-    targetAffinity(node, dragged, rule) * TARGET_BAND +
-    primaryMatchQuality(node, dragged, rule) * TYPE_QUALITY_BAND +
-    objectClassAffinity(node, dragged, rule) * CLASS_AFFINITY_BAND +
-    matchingPinCount(node, dragged, sourcePins, rule) * PIN_OVERLAP_BAND
-  );
+): readonly number[] {
+  return [
+    catalogPreferenceScore(node, dragged),
+    targetAffinity(node, dragged, rule),
+    paletteWeight(node),
+    primaryMatchQuality(node, dragged, rule),
+    objectClassAffinity(node, dragged, rule),
+    matchingPinCount(node, dragged, sourcePins, rule),
+  ];
+}
+
+function compareRelevance(left: readonly number[], right: readonly number[]): number {
+  for (let band = 0; band < left.length; band++) {
+    const difference = left[band]! - right[band]!;
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+/** `PaletteNode.weight` as an integer 0–9; unset or invalid reads 0. */
+export function paletteWeight(node: PaletteNode): number {
+  const weight = node.weight;
+  return typeof weight === "number" && Number.isFinite(weight) ? Math.min(9, Math.max(0, Math.round(weight))) : 0;
 }
 
 function isWildcardType(type: { kind: string }): boolean {

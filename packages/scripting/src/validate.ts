@@ -34,7 +34,7 @@ import {
   normalizeIntSwitchCases,
   normalizeStringSwitchCases,
 } from "./flow-switch-pins";
-import { isBreakableLoopKind } from "./structured-flow";
+import { isLoopKind } from "./structured-flow";
 import { eventNameForEntry, localVariableIdent } from "./compile";
 import { collapseReroutes } from "./reroute";
 
@@ -128,6 +128,9 @@ function hasCycle(
   return null;
 }
 
+/** The loop nodes a Break can leave, for graphs validated without a registry. */
+const LOOP_TYPE_IDS: ReadonlySet<string> = new Set(["flow.forLoop", "flow.forEach", "flow.forEachMap", "flow.whileLoop"]);
+
 function validateBreakContext(
   graph: LogicGraph,
   ctx: TypeContext,
@@ -148,13 +151,7 @@ function validateBreakContext(
     if (!compiled.has(node.id)) continue;
     const meta = registry?.get(node.typeId)?.structuredFlow;
     const kind = meta?.kind;
-    const breakable =
-      isBreakableLoopKind(kind) ||
-      node.typeId === "flow.whileLoop" ||
-      node.typeId === "flow.forLoopWithBreak" ||
-      node.typeId === "flow.forEachWithBreak" ||
-      node.typeId === "flow.forEachMapWithBreak";
-    if (!breakable) continue;
+    if (!isLoopKind(kind) && !LOOP_TYPE_IDS.has(node.typeId)) continue;
     const loopBodyPin =
       meta && "loopBodyPin" in meta
         ? meta.loopBodyPin
@@ -189,7 +186,7 @@ function validateBreakContext(
     out.push(
       diagnostic({
         code: "flow.break_outside_loop",
-        message: "Break must be inside a While Loop or a For Loop / For Each With Break body",
+        message: "Break must be inside a loop body",
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId: brk.id,

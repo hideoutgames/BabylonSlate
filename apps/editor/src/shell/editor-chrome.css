@@ -328,6 +328,25 @@
   padding-inline: 0.5rem;
 }
 
+/* Every document tab has one width, so a long name is cut with an ellipsis
+   (the name only: its "*", lock and close button stay) and a short one leaves
+   space before the close button. Chrome tabs keep their natural width. */
+.chrome-tab-document {
+  width: var(--chrome-document-tab-width, 160px);
+}
+
+.chrome-tab-document .chrome-tab-label {
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+/* Someone else's red lock tones down on an inactive tab, as its muted text does. */
+.chrome-tab:not(.chrome-tab-active):not(:hover) .lock-glyph[data-lock-state="theirs"] {
+  opacity: 0.7;
+}
+
 .chrome-tab-label:focus-visible,
 .chrome-tab-close:focus-visible {
   outline: 2px solid var(--ring);

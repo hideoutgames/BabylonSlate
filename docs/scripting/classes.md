@@ -16,7 +16,7 @@ The **Parent Class** list shows engine classes by their class names.
 | Parent Class | Use it for |
 | --- | --- |
 | **Object** | The root of every class. A class parented directly to it has no transform and is not placed in scenes; make one with [Create Object](class/create-object.md). See [Objects and lifetime](object-lifetime.md). |
-| **Actor** | Objects you place in a scene or create with [Spawn Actor (Async)](class/spawn-actor-async.md) or [Spawn Actor (Blocking)](class/spawn-actor-blocking.md). Actors have a transform and components. |
+| **Actor** | Objects you place in a scene or create with [Spawn Actor](class/spawn-actor.md). Actors have a transform and components. |
 | **RenderTargetCapture** | An actor that starts with a capture component. See [Render targets](../graphics/render-targets.md). |
 | **SceneLayerActor** | Actors that live in a [Scene Layer](../scenes/scene-layers.md). |
 | **SceneLayerActorSwitcher** | A Scene Layer actor that shows one of several Scene Layer actor classes at a time. |
@@ -85,7 +85,7 @@ A class inherits its parent's variables, functions, events, interfaces and compo
 
 - Inherited members appear in the **Class** window with an **Inherited** badge. Double-tap one, or choose **Open Parent Class** from its context menu, to edit it in the parent.
 - To let child classes replace a function, turn on **Overridable** for it in the parent. The child then picks it from the **Functions** **+** menu.
-- A new class's starting events, and the native events and inherited custom events you add from the **Events** **+** menu, come wired to a [Call Parent Event](class/call-parent-event.md) node so the parent's logic still runs. Delete that node to replace the parent's behaviour.
+- A new class's starting events, and the native events and inherited custom events you add from the **Events** **+** menu, come wired to a [Call Parent Event](class/call-parent-event.md) node so the parent's logic still runs. Delete that node to replace the parent's behaviour; choose **Add Super Node** from the event's context menu to add it again.
 - Input events, such as [Event Input Action](class/event-input-action.md), add to the parent's instead of replacing them: on each tick the parent's input events run first, then the child's, then [Event Tick](class/event-tick.md).
 - To change an actor class's parent, choose **Parent Class** in the **Inspector** while nothing is selected, or with **Prefab Root** selected in **Components**. Only actor parents are offered.
 - Classes can inherit up to 16 levels deep.

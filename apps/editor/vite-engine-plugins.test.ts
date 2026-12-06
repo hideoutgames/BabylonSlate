@@ -36,6 +36,25 @@ describe("enginePluginsVitePlugin", () => {
     }
   });
 
+  it("serves built-in Engine Content from catalog parts only, with no archive", async () => {
+    const dest = mkdtempSync(join(tmpdir(), "engine-plugins-builtin-"));
+    try {
+      const plugin = enginePluginsVitePlugin({ sourceDir: join(REPO_ROOT, "engine-plugins"), publicDir: dest });
+      await (plugin.configResolved as () => Promise<void>)();
+      const index = JSON.parse(readFileSync(join(dest, "index.json"), "utf8")) as {
+        plugins: Array<{ id: string; file: string }>; files: Array<{ path: string }>;
+      };
+      expect(index.plugins.map((entry) => entry.id)).not.toContain("engine-content");
+      expect(readdirSync(dest)).not.toContain("engine-content.hplugin");
+      // Other bundled plugins keep their archives.
+      expect(index.plugins.map((entry) => entry.id)).toContain("starter-content");
+      expect(index.files.map((file) => file.path)).toContain("engine-content/assets/Fonts/Onest.hasset");
+      expect(index.files.some((file) => file.path.startsWith("engine-content/assets/.blobs/"))).toBe(true);
+    } finally {
+      rmSync(dest, { recursive: true, force: true });
+    }
+  });
+
   it("rebuilds the catalog when a watched engine plugin file changes", async () => {
     const root = mkdtempSync(join(tmpdir(), "engine-plugins-watch-"));
     try {

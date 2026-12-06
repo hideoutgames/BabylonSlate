@@ -640,6 +640,27 @@ describe("Clipping", () => {
   });
 });
 
+describe("resolveOverlayLayout natural sizes of Sprites", () => {
+  const sprite = (id: string, guid: string, scale: [number, number, number] = [1, 1, 1]): SerializedActor => {
+    const part = component(`${id}-sprite`, "SpriteComponent", { assetGuid: guid });
+    return { ...actor(id, [{ ...part, transform: { ...identitySerializedTransform(), scale } }]), transform: { ...identitySerializedTransform(), scale: [3, 2, 1] } };
+  };
+  const spriteSize = (guid: string) => guid === "hero" ? { width: 1.28, height: 0.64 } : { width: 1, height: 1 };
+
+  it("are the Sprite's quad times its component scale, from spriteSize", () => {
+    const result = resolveOverlayLayout([sprite("a", "hero", [2, 1, 1]), sprite("b", "")], { includeUnmanagedBounds: true, spriteSize });
+    expect(result.naturalSizes.get(overlayLayoutKey("a"))).toEqual([2.56, 0.64]);
+    // No Sprite picked: the default quad, as the renderer draws it.
+    expect(result.naturalSizes.get(overlayLayoutKey("b"))).toEqual([1, 1]);
+    expect(result.inheritedScales.get(overlayLayoutKey("a"))).toEqual([1, 1]);
+  });
+
+  it("are nothing without spriteSize, so nothing is shown for them", () => {
+    const result = resolveOverlayLayout([sprite("a", "hero")], { includeUnmanagedBounds: true });
+    expect(result.naturalSizes.get(overlayLayoutKey("a"))).toEqual([0, 0]);
+  });
+});
+
 describe("panel boxes", () => {
   const visual = (id: string, parentId: string, scale: [number, number], slot?: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
     const entry = component(id, "2DMaterialComponent", { ...(slot ? { layoutSlot: slot } : {}), ...extra }, parentId);

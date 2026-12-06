@@ -124,6 +124,20 @@ export interface SerializedActor {
 }
 
 /**
+ * A 2D view's camera sits on -Z looking toward +Z, so a nearer (smaller) local Z draws in front. Z-Order counts the
+ * other way: a higher order is in front. The editor's Z-Order rows and the Set and Get Actor Z-Order nodes read and
+ * write an actor's Z-Order through these two, so both store the same local Z.
+ */
+export function zOrderFromDepth(z: number): number {
+  return z === 0 ? 0 : -z;
+}
+
+/** The local Z that stores `order` (`zOrderFromDepth`'s inverse). */
+export function depthFromZOrder(order: number): number {
+  return order === 0 ? 0 : -order;
+}
+
+/**
  * An Outliner-only anchor carrier has no authored spatial pose: it has live
  * components and every one is a 2D Anchor. One pass that allocates nothing,
  * since the snapshot publish asks it for every actor.

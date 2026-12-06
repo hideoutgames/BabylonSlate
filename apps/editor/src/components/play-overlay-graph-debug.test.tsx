@@ -7,6 +7,7 @@ import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-c
 import type { GraphDebugStore } from "../services/graph-debug-store";
 import { startPlaySession, type PlaySession } from "../services/play-session";
 import { PlayOverlay } from "./play-overlay";
+import { SimulationControlsProvider, useSimulationControls, type SimulationControls } from "../context/simulation-controls-context";
 
 vi.mock("../services/play-session", () => ({ startPlaySession: vi.fn() }));
 // Stable: a new callback each render would restart the session effect.
@@ -38,6 +39,14 @@ type Trace = Extract<CommandMessage, { type: "executionTrace" }>;
 type BtState = Extract<CommandMessage, { type: "btState" }>;
 
 let store: GraphDebugStore | null = null;
+let controls: SimulationControls | null = null;
+function Toolbar() {
+  controls = useSimulationControls();
+  return null;
+}
+/** Waits for the session's next tick; `settleTicks` completes them, as a runtime tick does. */
+let tickWaiters: Array<(ticked: boolean) => void> = [];
+const settleTicks = async () => { await act(async () => { for (const resolve of tickWaiters.splice(0)) resolve(true); }); };
 /** The editor has a graph focused before the session starts. */
 function Focused({ target }: { target: DebugObserveTarget }) {
   const current = useGraphDebugStore();
@@ -52,6 +61,7 @@ async function openSession(mode: "simulate" | "play", target: DebugObserveTarget
     handle: { resize() {}, setSize() {}, scheduler: { setResizing() {} } },
     executeConsoleCommand: () => Promise.resolve({ success: true, output: "" }),
     observeGraphDebug,
+    afterNextTick: () => new Promise<boolean>((resolve) => { tickWaiters.push(resolve); }),
     setPauseReason: async (_reason: string, paused: boolean) => ({ success: true, paused, pauseReasons: paused ? ["user"] : [] }),
     requestPausedRedraw() {},
     stop: () => ({
@@ -60,15 +70,19 @@ async function openSession(mode: "simulate" | "play", target: DebugObserveTarget
       runtimeMode: "worker", lastTrace: null,
     }),
   } as unknown as PlaySession);
+  tickWaiters = [];
   render(
-    <GraphDebugProvider>
-      <Focused target={target} />
-      <PlayOverlay sharedEngine={{} as Engine} sessionTicket={{ mode } as never} onClose={() => {}} />
-    </GraphDebugProvider>,
+    <SimulationControlsProvider>
+      <GraphDebugProvider>
+        <Focused target={target} />
+        <PlayOverlay sharedEngine={{} as Engine} sessionTicket={{ mode } as never} onClose={() => {}} />
+      </GraphDebugProvider>
+      <Toolbar />
+    </SimulationControlsProvider>,
   );
   await act(async () => {});
   const options = vi.mocked(startPlaySession).mock.calls.at(-1)![0] as unknown as {
-    onSessionPaused?: (paused: boolean, cause?: { code: string; message: string; assetGuid?: string; nodeId?: string }) => void;
+    onSessionPaused?: (paused: boolean, cause?: { code: string; message: string; assetGuid?: string; nodeId?: string; instanceId?: string }) => void;
     onDebugRoster?: (roster: Roster) => void;
     onExecutionTrace?: (trace: Trace) => void;
     onBtState?: (state: BtState) => void;
@@ -138,5 +152,49 @@ describe("Graph debugging in the Play overlay", () => {
     // Back in the game, the runtime stops watching.
     await act(async () => options.onSessionPaused!(false));
     expect(observeGraphDebug).toHaveBeenLastCalledWith(null, null);
+  });
+
+  it("keeps a resumed Play stop's graphs held through its next tick, lit by the tick that stops again", async () => {
+    const { options } = await openSession("play");
+    const stopAt = (nodeId: string) => ({ code: "runtime.breakpoint", message: "Breakpoint", assetGuid: "Door.class", nodeId, instanceId: "d1" });
+    const trace = (tickIndex: number, nodeId: string): Trace => ({
+      type: "executionTrace", target: DOOR, instanceId: "d1", tickIndex,
+      graphs: [{ assetGuid: "Door.class", graphId: "event-graph", nodes: [nodeId], edges: [], values: [[nodeId, "p", "out", `${tickIndex}`]] }],
+      steps: [[0, nodeId, null, []]],
+    });
+    await act(async () => options.onSessionPaused!(true, stopAt("open")));
+    act(() => options.onDebugRoster!(roster(["d1"])));
+    act(() => options.onExecutionTrace!(trace(5, "open")));
+    // Reviewing the stop's tick (which retakes the hold on its path), then Resume.
+    expect(store!.stepBack()).toBe(true);
+    expect(store!.stepPosition()).toMatchObject({ tickIndex: 5, nodeId: "open" });
+    const held: boolean[] = [];
+    store!.subscribeHold((value) => held.push(value));
+    const lit: string[] = [];
+    store!.subscribeTrace((run) => lit.push(`${run.tickIndex}:${run.graphs[0]!.nodes.join()}`));
+    await act(async () => { controls!.togglePause(); });
+    // Still held while the game runs its tick behind the editor; the review is over.
+    expect(store!.stepPosition()).toBeNull();
+    expect(held).toEqual([true]);
+
+    // The tick stops again at another node: its trace, then its pause, then the tick completes.
+    act(() => options.onExecutionTrace!(trace(6, "close")));
+    await act(async () => options.onSessionPaused!(true, stopAt("close")));
+    await settleTicks();
+    expect(held).toEqual([true]);
+    expect(lit).toEqual(["6:close"]);
+    expect(store!.value("Door.class", "event-graph", "close", "p", "out")).toBe("6");
+    expect(store!.stepPosition()).toBeNull();
+    // Step Back reviews the new stop's tick first.
+    expect(store!.stepBack()).toBe(true);
+    expect(store!.stepPosition()).toMatchObject({ tickIndex: 6, nodeId: "close" });
+    held.length = 0;
+
+    // Resume from there into a tick that does not stop: the graphs are released as Play shows again.
+    await act(async () => { controls!.togglePause(); });
+    expect(held).toEqual([]);
+    await settleTicks();
+    expect(held).toEqual([false]);
+    expect(controls).toBeNull();
   });
 });

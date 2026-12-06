@@ -3720,6 +3720,10 @@ function initializeEngine(
         sceneLayerCompositor?.setCamera(command.layerId, command.camera);
         scheduler.invalidate("camera");
       }
+      if (command.type === "sceneLayerZOrder") {
+        sceneLayerCompositor?.setZOrder(command.layerId, command.zOrder);
+        scheduler.invalidate("snapshot");
+      }
       if (command.type === "sceneCamera") {
         setLayerCamera(command.camera, command.bounds, command.poseTimeMs);
         scheduler.invalidate("camera");

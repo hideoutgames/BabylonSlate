@@ -21,6 +21,7 @@ export * from "./scene-streaming-actor";
 export * from "./skybox";
 export * from "./text3d";
 export * from "./text2d";
+export * from "./text-fonts";
 export * from "./text2d-layout";
 export * from "./text2d-appear";
 export * from "./painter2d";

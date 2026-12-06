@@ -42,6 +42,16 @@ export class SceneLayerLayout {
   private authored(target: Actor | ActorComponent): SerializedTransform {
     const current = serialize(target.transform), cached = this.poses.get(target);
     if (cached && samePlainData(cached.applied, current)) return cached.authored;
+    if (cached && cached.applied.position[2] !== current.position[2]) {
+      // Layout never places Z (the Z-Order): a write of Z alone (Set Actor Z-Order) keeps the rest of the design pose.
+      const appliedZ = cached.applied.position[2];
+      cached.applied.position[2] = current.position[2];
+      if (samePlainData(cached.applied, current)) {
+        cached.authored = { ...cached.authored, position: [cached.authored.position[0], cached.authored.position[1], current.position[2]] };
+        return cached.authored;
+      }
+      cached.applied.position[2] = appliedZ;
+    }
     this.poses.set(target, { authored: current, applied: current });
     return current;
   }

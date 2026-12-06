@@ -43,6 +43,12 @@ describe("material document", () => {
     expect(doc.preview).toEqual({ mesh: "cube", customMeshGuid: null });
   });
 
+  it("keeps the 2D preview and drops an unknown preview mesh to cube", () => {
+    expect(normalizeMaterialDocument({ preview: { mesh: "flat", customMeshGuid: "model-1" } }).preview)
+      .toEqual({ mesh: "flat", customMeshGuid: null });
+    expect(normalizeMaterialDocument({ preview: { mesh: "quad" } }).preview).toEqual({ mesh: "cube", customMeshGuid: null });
+  });
+
   it("fills missing fields when normalizing an unknown payload", () => {
     const doc = normalizeMaterialDocument({}, "Fallback");
     expect(doc.name).toBe("Fallback");
@@ -173,6 +179,18 @@ describe("material document", () => {
     expect(fn.nodes.some((node) => node.type === "function.output")).toBe(true);
   });
 
+  it("keeps only pin types that are vectors on a generic input of the node", () => {
+    const doc = normalizeMaterialDocument({
+      nodes: [
+        { id: "mul", type: "math.multiply", position: { x: 0, y: 0 }, properties: { "pinType:a": "vec3", "pinType:b": "float", "pinType:out": "vec2", "pinType:gone": "vec4", "default:b": [2] } },
+        { id: "uv", type: "texture.transformUv", position: { x: 0, y: 0 }, properties: { "pinType:tiling": "vec3" } },
+      ],
+      edges: [],
+    });
+    expect(doc.nodes.find((node) => node.id === "mul")?.properties).toEqual({ "pinType:a": "vec3", "default:b": [2] });
+    expect(doc.nodes.find((node) => node.id === "uv")?.properties).toEqual({});
+  });
+
   it("keeps stable function pin ids when normalizing", () => {
     const fn = normalizeMaterialFunctionDocument({
       name: "Tint",
@@ -248,6 +266,23 @@ describe("switching material domain", () => {
     const back = setMaterialDomain(decal, "surface");
     expect(back.nodes.find((node) => node.id === "output")).toMatchObject({ type: "output.surface", properties: { "default:metallic": [1] } });
     expect(back.edges.map((edge) => edge.id)).toEqual(["e-color-output"]);
+  });
+
+  it("puts a replaced output node where the old one was, without the old one's wires", () => {
+    const doc = createDefaultMaterialDocument("Badge");
+    doc.nodes = doc.nodes.map((node) => node.id === "output" ? { ...node, position: { x: 980, y: -40 } } : node);
+    doc.nodes.push({ id: "sample", type: "texture.sample", position: { x: 340, y: 0 }, properties: {} });
+
+    const ui = setMaterialDomain(doc, "ui");
+    expect(ui.nodes.filter((node) => node.type === "output.ui")).toEqual([
+      { id: "output", type: "output.ui", position: { x: 980, y: -40 }, properties: {} },
+    ]);
+    expect(ui.edges).toEqual([]);
+
+    const particle = setMaterialDomain(ui, "particle");
+    expect(particle.nodes.find((node) => node.type === "output.particle")).toMatchObject({ id: "output", position: { x: 980, y: -40 } });
+    // Particle Color goes 400 left of the leftmost kept node (the sample; the untouched Base Color seed is dropped), level with the output.
+    expect(particle.nodes.find((node) => node.type === "input.particleColor")!.position).toEqual({ x: -60, y: -40 });
   });
 
   it("keeps Multiply in every domain with blend modes, Text's blending ones included", () => {

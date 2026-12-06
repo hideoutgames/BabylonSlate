@@ -6,6 +6,9 @@ import {
   terminalNodeTypeFor,
 } from "./catalog";
 import type { MaterialValueType } from "./types";
+import { materialPinTypePropertyKey, storedMaterialPinType } from "./pin-type";
+
+const PIN_TYPE_PREFIX = materialPinTypePropertyKey("");
 
 export type MaterialBlendMode =
   | "opaque"
@@ -33,6 +36,7 @@ export type MaterialPreviewMesh =
   | "cylinder"
   | "cone"
   | "plane"
+  | "flat"
   | "custom";
 
 export const MATERIAL_PREVIEW_MESHES: readonly MaterialPreviewMesh[] = [
@@ -41,6 +45,7 @@ export const MATERIAL_PREVIEW_MESHES: readonly MaterialPreviewMesh[] = [
   "cylinder",
   "cone",
   "plane",
+  "flat",
   "custom",
 ];
 
@@ -139,7 +144,21 @@ function normalizeNodeProperties(
   if (type === "param.vec4") {
     return { ...properties, value: [asNumber(value[0], 0), asNumber(value[1], 0), asNumber(value[2], 0), asNumber(value[3], 0)] };
   }
-  return properties;
+  return withValidPinTypes(type, properties);
+}
+
+/** `properties` without `pinType:` keys that hold no vector type or name no generic input of the node type. */
+function withValidPinTypes(type: string, properties: Record<string, unknown>): Record<string, unknown> {
+  let kept: Record<string, unknown> | undefined;
+  for (const [key, value] of Object.entries(properties)) {
+    if (!key.startsWith(PIN_TYPE_PREFIX)) continue;
+    const pinId = key.slice(PIN_TYPE_PREFIX.length);
+    const generic = materialNodeDefinition(type)?.inputs.some((pin) => pin.id === pinId && pin.type.kind === "generic");
+    if (generic && storedMaterialPinType(value)) continue;
+    kept ??= { ...properties };
+    delete kept[key];
+  }
+  return kept ?? properties;
 }
 
 function normalizeNodes(value: unknown): MaterialGraphNode[] {
@@ -404,6 +423,11 @@ export function setMaterialDomain(
     }
     return (definition.domains ? definition.domains.includes(domain) || (domain === "landscape" && definition.domains.includes("surface")) : true) ? [node] : [];
   });
+  // A replaced terminal's successor takes its place (and id), so it never lands on the nodes around it.
+  const replaced = keepsTerminal || retypesTerminal ? undefined : doc.nodes.find((node) => node.type === previousTerminal);
+  if (replaced && !kept.some((node) => node.type === terminalType)) {
+    kept.push({ id: replaced.id, type: terminalType, position: { ...replaced.position }, properties: {} });
+  }
   const keptIds = new Set(kept.map((node) => node.id));
   const retyped = new Set(retypesTerminal ? kept.filter((node) => node.type === terminalType).map((node) => node.id) : []);
   // Text and User Interface force unlit, translucent and two-sided, so those
@@ -420,7 +444,7 @@ export function setMaterialDomain(
     nodes: kept,
     edges: doc.edges.filter(
       (edge) =>
-        keptIds.has(edge.sourceNodeId) && keptIds.has(edge.targetNodeId) &&
+        keptIds.has(edge.sourceNodeId) && keptIds.has(edge.targetNodeId) && edge.targetNodeId !== replaced?.id &&
         (!retyped.has(edge.targetNodeId) || terminalPins.has(edge.targetPinId)),
     ),
   });

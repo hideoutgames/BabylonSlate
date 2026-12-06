@@ -13,6 +13,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./hasset": "./src/hasset.ts",
+    "./engine-content": "./src/engine-content.ts",
     "./area-emission-client": "./src/area-emission-client.ts",
     "./asset-diff": "./src/asset-diff.ts",
     "./asset-diff-client": "./src/asset-diff-client.ts",

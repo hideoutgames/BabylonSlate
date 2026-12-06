@@ -46,6 +46,7 @@ import {
   convertParticleConstantToParameter,
   convertParticleParameterToConstant,
   createDefaultParticleGraphSettings,
+  PARTICLE_ALIGN_ANGLE_DEFAULT_DEGREES,
   hydrateParticleGraphForEditor,
   listUnconnectedParticlePinDefaults,
   normalizeParticleGraphSettings,
@@ -461,8 +462,8 @@ function nodePropertyRows(
         id: "alignment",
         kind: "number",
         label: "Alignment",
-        unit: "rad",
-        value: Number(node.properties.alignment ?? Math.PI / 2),
+        unit: "°",
+        value: Number(node.properties.alignment ?? PARTICLE_ALIGN_ANGLE_DEFAULT_DEGREES),
         onChange: (alignment) => setProperties({ alignment }, field("alignment")),
       });
       break;

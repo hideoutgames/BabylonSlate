@@ -98,6 +98,28 @@ describe("createPlayContentService", () => {
     expect(await runStaleGlobalEventScripts(bundles)).toEqual(STALE_DELIVERY);
   });
 
+  it("compiles Create Scene Layer of a Scene Layer without a script, its Layer typed as that layer's class", async () => {
+    const graph: SerializedGraph = {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "create", type: "scene-layer.create", position: { x: 200, y: 0 }, data: { "default:asset": "hud" } },
+        { id: "remove", type: "scene-layer.remove", position: { x: 400, y: 0 }, data: {} },
+      ],
+      edges: [
+        { id: "x1", source: "begin", target: "create", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "x2", source: "create", target: "remove", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "d1", source: "create", target: "remove", sourceHandle: "out", targetHandle: "layer" },
+      ],
+    };
+    const { playContent } = createPlayContent([
+      { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: graph },
+      { guid: "hud", type: "SceneLayer", name: "Hud", path: "Hud.scenelayer.hasset", content: { name: "Hud", actors: [] } },
+    ]);
+    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts();
+    expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error").map((diagnostic) => diagnostic.message)).toEqual([]);
+    expect(bundles.find((bundle) => bundle.classId === "Hero")?.source).toContain("ctx.createSceneLayerAsync(");
+  });
+
   it("leaves a Class edit made while a whole-project compile loads closed Classes uncompiled", async () => {
     // Goblin loads from disk before the compile reaches the open Hero tab.
     const { documents, project, playContent, compiled, open } = createPlayContent([

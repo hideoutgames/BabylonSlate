@@ -402,6 +402,12 @@ describe("SceneLayerCompositor", () => {
       "b",
       "front",
     ]);
+    // Set Scene Layer Z-Order (`sceneLayerZOrder`) re-sorts the layers; ties still fall back to the layer id.
+    compositor.setZOrder("b", 9);
+    expect(compositor.sortedLayers().map((layer) => layer.layerId)).toEqual(["a", "front", "b"]);
+    compositor.setZOrder("front", -3);
+    compositor.setZOrder("a", 9);
+    expect(compositor.sortedLayers().map((layer) => [layer.layerId, layer.zOrder])).toEqual([["front", -3], ["a", 9], ["b", 9]]);
   });
 
   it("maps spawned slots onto the overlay scene and drops them on remove", () => {
