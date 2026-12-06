@@ -69,6 +69,8 @@ const TEXTURE_PREPARATION_TIMEOUT_MS = 30_000;
 export const TEXTURE_HANDOVER_CLAIM_MS = 10_000;
 /** Longest a claimed handover keeps what its view has not leased, for a view that never presents. */
 const TEXTURE_HANDOVER_MS = 120_000;
+/** Most uploaded bytes a stopped Play keeps for the Engine's next Play (`retainForNextPlay`); a quarter of the budget at most. */
+export const RETAINED_PLAY_TEXTURE_BYTES = 256 * 1024 * 1024;
 
 /**
  * Six-face cubemap bound to the Engine, not a Scene. Scene.dispose must not
@@ -332,7 +334,7 @@ export interface EngineTextureDescription {
   resourceCache: { assetGuid: string; leases: number } | null;
 }
 
-/** The native textures `engine`'s ResourceCache holds, with no lease on them, for the Engine's next world view. */
+/** The native textures `engine`'s ResourceCache holds, with no lease on them, for the Engine's next world view or Play. */
 export function texturesHeldForHandover(engine: AbstractEngine): ReadonlySet<InternalTexture> {
   const cache = caches.get(engine);
   return cache ? ResourceCache.heldTextures(cache) : new Set();
@@ -374,6 +376,8 @@ export class ResourceCache {
   private totalBytes = 0;
   private handover: TextureHandover | null = null;
   private handoverGeneration = 0;
+  /** Entries the last stopped Play leased, kept uploaded for the next Play (`retainForNextPlay`). */
+  private readonly retained = new Set<string>();
 
   /** True when this exact texture variant is already live in `cache` and ready (zero decode work); static to keep the per-handle owner surface unchanged. */
   static hasReadyTexture(
@@ -390,6 +394,15 @@ export class ResourceCache {
     const existing = cache.entries.get(`${assetGuid}\0${contentKey(bytes)}`);
     const texture = existing ? liveTexture(existing, samplingKey(normalized)) : undefined;
     return Boolean(texture && texture.isReady());
+  }
+
+  /** True when `cache` holds these bytes of `assetGuid` uploaded and ready in any sampling; static like `hasReadyTexture`. */
+  static hasAnyReadyTexture(cache: ResourceCache, assetGuid: string, bytes: Uint8Array | Blob): boolean {
+    const existing = cache.entries.get(`${assetGuid}\0${contentKey(bytes)}`);
+    if (!existing) return false;
+    for (const texture of existing.textures.values())
+      if (!isDisposedGpuTexture(texture) && texture.isReady()) return true;
+    return false;
   }
 
   /** A lease owns one exact generation. Reading its resource never acquires again. */
@@ -458,13 +471,25 @@ export class ResourceCache {
     return null;
   }
 
-  /** The native textures of the held entries no lease holds; static to keep the per-handle owner surface unchanged. */
+  /**
+   * The native textures of the held entries no lease holds, and of the samplings retained for the next Play that no
+   * lease holds; static to keep the per-handle owner surface unchanged.
+   */
   static heldTextures(cache: ResourceCache): Set<InternalTexture> {
     const textures = new Set<InternalTexture>();
     for (const key of cache.handover?.keys ?? []) {
       const entry = cache.entries.get(key);
       if (!entry || !cache.isUnreferenced(entry)) continue;
       for (const wrapper of entry.textures.values()) {
+        const native = wrapper.getInternalTexture();
+        if (native) textures.add(native);
+      }
+    }
+    for (const key of cache.retained) {
+      const entry = cache.entries.get(key);
+      if (!entry) continue;
+      for (const [sampling, wrapper] of entry.textures) {
+        if (!cache.isUnreferenced(entry) && entry.samplingLeases?.get(sampling)) continue;
         const native = wrapper.getInternalTexture();
         if (native) textures.add(native);
       }
@@ -486,6 +511,35 @@ export class ResourceCache {
     const generation = ++this.handoverGeneration;
     this.handover = { keys: held, claimed: false, generation,
       timer: setTimeout(() => this.endHandover(generation), TEXTURE_HANDOVER_CLAIM_MS) };
+  }
+
+  /**
+   * Keep `keys`, the entries a stopping Play view leases, uploaded for the Engine's next Play, in place of the previous
+   * Play's: called before that view releases anything (its Scene's Materials release their textures as it is disposed),
+   * so neither its samplings nor its entries are disposed as they go. They stay accounted and an LRU trim may still
+   * evict them; beyond `RETAINED_PLAY_TEXTURE_BYTES` (or a quarter of the budget) the least recently used are flushed
+   * now. A texture already on the GPU is then ready at once for the next
+   * Play, whatever else (the editor's world) holds of it.
+   */
+  retainForNextPlay(keys: Iterable<string>): void {
+    const next = new Set([...keys].filter((key) => this.entries.has(key)));
+    const dropped = [...this.retained].filter((key) => !next.has(key));
+    this.retained.clear();
+    for (const key of next) this.retained.add(key);
+    for (const key of dropped) {
+      const entry = this.entries.get(key);
+      if (entry) this.flushEntry(entry, "retained");
+    }
+    const ceiling = this.effectiveCeiling();
+    const cap = Math.min(RETAINED_PLAY_TEXTURE_BYTES, ceiling === null ? Infinity : ceiling / 4);
+    const kept = [...this.retained].flatMap((key) => this.entries.get(key) ?? []).sort((a, b) => b.lastUsed - a.lastUsed);
+    let total = 0;
+    for (const entry of kept) {
+      total += entry.bytes;
+      if (total <= cap) continue;
+      this.retained.delete(entry.key);
+      this.flushEntry(entry, "retained");
+    }
   }
 
   /**
@@ -940,7 +994,7 @@ export class ResourceCache {
     if (entry.refCount === 0) {
       for (const cancel of [...entry.preparations ?? []])
         cancel("Texture preparation cancelled after its final owner released it");
-    } else if (samplingReleased) this.retireSampling(entry, sampling!);
+    } else if (samplingReleased && !this.retained.has(entry.key)) this.retireSampling(entry, sampling!);
   }
 
   /**
@@ -1060,11 +1114,12 @@ export class ResourceCache {
 
   flushUnreferenced(): void {
     for (const entry of [...this.entries.values()])
-      // A held entry waits for the Engine's next world view, which ends the hold.
-      if (!this.handover?.keys.has(entry.key)) this.flushEntry(entry, "flush");
+      // A held entry waits for the Engine's next world view, which ends the hold; a retained one for the next Play.
+      if (!this.handover?.keys.has(entry.key) && !this.retained.has(entry.key)) this.flushEntry(entry, "flush");
   }
 
   private flushEntry(entry: CacheEntry, reason: string): void {
+    if (reason !== "retained" && this.retained.has(entry.key)) return;
     if (this.isUnreferenced(entry)) {
       this.evictEntry(entry.key, reason);
     } else if (entry.refCount > 0) {
@@ -1079,6 +1134,7 @@ export class ResourceCache {
     const entry = this.entries.get(this.resourceKey(assetGuid));
     if (!entry) return;
     this.handover?.keys.delete(entry.key);
+    this.retained.delete(entry.key);
     this.totalBytes -= entry.bytes;
     this.entries.delete(entry.key);
     this.blobs.delete(entry.key);
@@ -1093,6 +1149,7 @@ export class ResourceCache {
   dispose(): void {
     if (this.handover) clearTimeout(this.handover.timer);
     this.handover = null;
+    this.retained.clear();
     for (const guid of [...this.entries.keys()]) {
       this.evictEntry(guid, "dispose");
     }
@@ -1108,7 +1165,7 @@ export interface ResourceLease<T> {
 }
 
 /** The public ResourceCache surface a per-view owner forwards; raw accounting and the Engine's handover stay on the cache. */
-export type TextureResources = Omit<ResourceCache, "account" | "holdForHandover" | "claimHandover">;
+export type TextureResources = Omit<ResourceCache, "account" | "holdForHandover" | "claimHandover" | "retainForNextPlay">;
 
 /** A view retains only its currently outstanding leases, never acquisition history. */
 export class ResourceCacheOwner implements TextureResources {

@@ -981,6 +981,7 @@ function PlayOverlayView({
   const initialPlayPreviewRef = useRef(playPreview);
   const { settings: localEngineSettings } = useAppSettings();
   const initialTraceByteBudgetRef = useRef(localEngineSettings.traceByteBudget);
+  const initialDropEditorWorldRef = useRef(localEngineSettings.dropEditorWorldDuringPlay);
   const initialRenderRef = useRef(render);
   const runtimeRenderRef = useRef(render);
   const initialConsoleRenderRef = useRef({ ...render, quality: resolveRenderingQuality(render, {}, localRenderingQualityOverrides(localEngineSettings)) });
@@ -1076,6 +1077,7 @@ function PlayOverlayView({
           onProfile: profile => diagnosticLease?.publishProfile(profile),
           onRetentionUnavailable: reason => simulationSession?.reportRetentionUnavailable(reason),
           injectFixtureThrow,
+          retainTexturesForNextPlay: !initialDropEditorWorldRef.current,
           scripts: scriptsRef.current,
           ...(extensionLibrariesRef.current?.length ? { extensionLibraries: extensionLibrariesRef.current } : {}),
           physics: physicsRef.current,

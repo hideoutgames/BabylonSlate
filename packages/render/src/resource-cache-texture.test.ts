@@ -824,6 +824,67 @@ describe("bindResourceCacheToHandle", () => {
     engine.dispose();
   });
 
+  it("keeps a stopped Play's textures uploaded for the next Play, in place of the previous Play's", async () => {
+    const engine = textureEngine();
+    const inner = new ResourceCache();
+    const editor = bindResourceCacheToHandle(inner);
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    const other = new Uint8Array([5, 6, 7, 8]);
+    // The editor holds the entry through another sampling; Play alone holds its own.
+    const editorLease = editor.cache.acquireTexture("albedo", engine, bytes, { noMipmap: true });
+    const firstPlay = bindResourceCacheToHandle(inner);
+    const playLease = firstPlay.cache.acquireTexture("albedo", engine, bytes);
+    const onlyPlay = firstPlay.cache.acquireTexture("play-only", engine, other);
+    await Promise.all([playLease.ready, onlyPlay.ready]);
+    // Retained first, as a stopping Play view does: its Scene's Materials then release their leases as it is disposed.
+    inner.retainForNextPlay(firstPlay.cache.leasedKeys());
+    playLease.release();
+    firstPlay.dispose();
+    // Neither the sampling the editor's lease shares the entry with nor the entry only Play leased was disposed.
+    expect(isDisposedGpuTexture(playLease.resource)).toBe(false);
+    expect(isDisposedGpuTexture(onlyPlay.resource)).toBe(false);
+    inner.flushUnreferenced();
+    expect(isDisposedGpuTexture(onlyPlay.resource)).toBe(false);
+    // Play's leak check counts neither: the cache holds them for the next Play.
+    const held = ResourceCache.heldTextures(inner);
+    expect(held.has(onlyPlay.resource.getInternalTexture()!)).toBe(true);
+    expect(held.has(playLease.resource.getInternalTexture()!)).toBe(true);
+    expect(held.has(editorLease.resource.getInternalTexture()!)).toBe(false);
+    // The next Play leases the very uploads, ready at once.
+    const secondPlay = bindResourceCacheToHandle(inner);
+    const again = secondPlay.cache.acquireTexture("albedo", engine, bytes);
+    expect(again.resource).toBe(playLease.resource);
+    expect(again.resource.isReady()).toBe(true);
+    // A Play that no longer uses "play-only" retains only what it leased: the previous Play's other entry goes.
+    inner.retainForNextPlay(secondPlay.cache.leasedKeys());
+    secondPlay.dispose();
+    expect(isDisposedGpuTexture(onlyPlay.resource)).toBe(true);
+    expect(isDisposedGpuTexture(playLease.resource)).toBe(false);
+    editorLease.release();
+    editor.dispose();
+    inner.dispose();
+    expect(isDisposedGpuTexture(playLease.resource)).toBe(true);
+    engine.dispose();
+  });
+
+  it("retains no more of a stopped Play's textures than a quarter of the budget, least recently used first", async () => {
+    const engine = textureEngine();
+    const inner = new ResourceCache();
+    const play = bindResourceCacheToHandle(inner);
+    play.cache.setByteCeiling(4000);
+    const older = accountedEntry(inner, "older", 600);
+    const newer = accountedEntry(inner, "newer", 600);
+    const keys = [older.key, newer.key];
+    older.release();
+    newer.release();
+    inner.retainForNextPlay(keys);
+    // 1000 bytes may stay: the newer entry does, the older is flushed.
+    expect(inner.accountedBytes()).toBe(600);
+    play.dispose();
+    inner.dispose();
+    engine.dispose();
+  });
+
   it("keeps textures still retained by another handle", () => {
     const engine = textureEngine();
     const inner = new ResourceCache();

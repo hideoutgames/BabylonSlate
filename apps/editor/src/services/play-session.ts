@@ -1092,6 +1092,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       // The Engine's next world view (an editor view Play released, rebuilding, or the next Play) takes over the
       // textures it shares with this one; what no view claims is flushed after the claim window.
       if (options.mode !== "simulate") handle.handOverTextures();
+      if (options.mode !== "simulate" && options.retainTexturesForNextPlay) handle.retainTexturesForNextPlay?.();
       handle.dispose();
       sourceTracker.releaseSessionSources();
       sourceTracker.releaseInitialSources();

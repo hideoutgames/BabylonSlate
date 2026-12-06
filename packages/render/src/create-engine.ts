@@ -170,6 +170,7 @@ import {
   releaseResourceCacheForEngine,
   ResourceCache,
   resourceCacheForEngine,
+  type TextureSamplingOptions,
 } from "./resource-cache";
 import { largeWorldEngineOptions } from "./large-world";
 import { HardwareScalingController } from "./hardware-scaling";
@@ -627,6 +628,8 @@ function initializeEngine(
   const presentationKey = (owner?: SceneLayerLoadIdentity) => owner ? `layer:${owner.layerId}` : "world";
   /** Set by `handOverTextures`: disposal holds what this view leases for the Engine's next world view. */
   let handOverTexturesOnDispose = false;
+  /** Set by `retainTexturesForNextPlay`: disposal keeps what this view leases uploaded for the Engine's next Play. */
+  let retainTexturesOnDispose = false;
   /** Ends the texture handover this view claimed (`claimTextureHandover`), flushing what it left unleased. */
   let endClaimedTextureHandover: (() => void) | null = null;
   const endTextureHandover = () => {
@@ -1197,6 +1200,11 @@ function initializeEngine(
       const bytes = binding.textureBytes?.get(guid);
       if (!bytes) return null;
       return acquireMaterialTexture(resourceCache, guid, engine, bytes, materialTextureSampling(filter));
+    },
+    textureReady: (guid, filter) => {
+      if (binding.renderTargetTextures?.has(guid)) return false;
+      const bytes = binding.textureBytes?.get(guid);
+      return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(filter) });
     },
     onTextureError: (diagnostic) => {
       options.onMaterialDiagnostic?.(diagnostic);
@@ -3257,6 +3265,8 @@ function initializeEngine(
       // And, once released, the textures this view leases now (`handOverTextures`). A handover it claimed and has not
       // ended joins that hold; without one, it ends here.
       const handedOverTextures = handOverTexturesOnDispose && !ownsEngine ? resourceCache.leasedKeys() : undefined;
+      // Before anything is released: disposing the Scene releases its Materials' textures.
+      if (retainTexturesOnDispose && !ownsEngine) sharedCache.retainForNextPlay(resourceCache.leasedKeys());
       if (handedOverTextures) endClaimedTextureHandover = null;
       else endTextureHandover();
       resetJoysticks();
@@ -3419,6 +3429,7 @@ function initializeEngine(
     },
     whenReleased: () => releasedHandle ?? Promise.resolve(),
     handOverTextures: () => { handOverTexturesOnDispose = true; },
+    retainTexturesForNextPlay: () => { retainTexturesOnDispose = true; },
     resize,
     setSize,
     loadScene,
@@ -4294,15 +4305,35 @@ function initializeEngine(
           preparation.signal?.throwIfAborted();
           const prepared = sourceOwners.get(owner)!;
           const check = () => { preparation.signal?.throwIfAborted(); if (disposed) throw new Error("The render Scene is disposed."); };
-          const textures = [...prepared.assets?.textureBytes ?? []];
-          if (textures.length) check();
-          await prepareTogether(preparation.signal, textures.map(([guid, bytes]) => (signal) => {
-            const size = prepared.assets?.texturePixelSizes?.get(guid);
-            const sourceSize = bytes instanceof Blob ? bytes.size : bytes.byteLength;
+          // The samplings the scope's Materials take each texture in (a Texture Sample's Filter picks one).
+          const materialSamplings = new Map<string, Map<string, TextureSamplingOptions>>();
+          for (const [, document] of prepared.materialDocuments ?? []) {
+            const lowered = materialLibrary.planFor(document);
+            if (!lowered.ok) continue;
+            for (const binding of lowered.plan.textures) {
+              let samplings = materialSamplings.get(binding.textureGuid);
+              if (!samplings) materialSamplings.set(binding.textureGuid, samplings = new Map());
+              samplings.set(binding.filter ?? "linear", { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(binding.filter) });
+            }
+          }
+          type TexturePreparation = { guid: string; bytes: Uint8Array | Blob; isCube: boolean; sampling: TextureSamplingOptions };
+          const textures = [...prepared.assets?.textureBytes ?? []].flatMap(([guid, bytes]): TexturePreparation[] => {
             const isCube = bytes instanceof Blob
               ? bytes.type === "application/vnd.babylon.env" || bytes.type === "image/vnd-ms.dds"
               : environmentTextureContainer(bytes) !== null;
-            const sampling = isCube ? { isCube } : MATERIAL_TEXTURE_SAMPLING;
+            if (isCube) return [{ guid, bytes, isCube, sampling: { isCube } as TextureSamplingOptions }];
+            const sampled = materialSamplings.get(guid);
+            if (sampled) return [...sampled.values()].map((sampling) => ({ guid, bytes, isCube, sampling }));
+            // No Material here samples it: its consumer (a sprite, a 2D image, a Material of another scope) takes its own
+            // sampling. One already on the GPU in any sampling is decoded and uploaded: preparing it in a sampling nobody
+            // may take would upload it again. Otherwise warm the sampling Materials take, as most textures are theirs.
+            if (ResourceCache.hasAnyReadyTexture(sharedCache, guid, bytes)) return [];
+            return [{ guid, bytes, isCube, sampling: MATERIAL_TEXTURE_SAMPLING }];
+          });
+          if (textures.length) check();
+          await prepareTogether(preparation.signal, textures.map(({ guid, bytes, isCube, sampling }) => (signal) => {
+            const size = prepared.assets?.texturePixelSizes?.get(guid);
+            const sourceSize = bytes instanceof Blob ? bytes.size : bytes.byteLength;
             if (ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, sampling)) {
               check();
               const lease = resourceCache.acquireTexture(guid, engine, bytes, sampling);
@@ -4332,7 +4363,8 @@ function initializeEngine(
             return document.domain === "surface" ? material.material : null;
           };
           const spawnableMaterials = (await prepareTogether(preparation.signal, materials.map(([guid, document]) => (signal) =>
-            materialLibrary.isCompiled(scene, guid, document)
+            // Compiled here, or prepared on the Engine with its textures uploaded: a JavaScript build, never queued.
+            materialLibrary.isPreparedOnEngine(scene, guid, document)
               ? acquirePreparedMaterial(guid, document)
               : nativePreparation.schedule(
                   { label: `Material ${guid}`, signal, priority: preparation.priority, temporaryBytes: 1024 * 1024 },

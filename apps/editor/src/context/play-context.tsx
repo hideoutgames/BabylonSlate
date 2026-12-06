@@ -1,6 +1,7 @@
 import { DiagnosticResultsProvider, useDiagnosticResultsStore } from "./diagnostic-results-context";
 import { createPortal } from "react-dom";
 import { SimulationInspectionProvider } from "./simulation-inspection-context";
+import { createStoredDocumentMemo } from "../services/stored-document-memo";
 import { prepareSaveGameConfiguration } from "../services/save-game-configuration";
 import { projectTypeSchemas, requireSaveGameDefinition } from "../lib/save-game-catalog";
 import { createSaveGameStorage, editorBuildPlatform, isTestModeEnabled } from "@haptic/vfs";
@@ -524,14 +525,18 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     playRequestInputsRef.current = playRequestInputs;
   });
+  /** The Save Game definition as stored at the last Play, read again only once it changed (`createStoredDocumentMemo`). */
+  const saveGameDocumentMemo = useMemo(() => createStoredDocumentMemo(), []);
   /** Loads the project's Save Game definition from the documents as they are when Play reads it. */
   const loadSaveGameDefinition = useCallback(async (guid: string) => {
     const registry = playRequestInputsRef.current.assetRegistry;
     const asset = registry?.getByGuid(guid);
-    if (!asset) throw new Error("The default Save Game definition is missing.");
-    const stored = await loadAssetDocument("save-game", asset.path);
-    return requireSaveGameDefinition(stored, projectTypeSchemas(registry?.list() ?? [], getOpenDocuments()));
-  }, [getOpenDocuments, loadAssetDocument]);
+    if (!registry || !asset) throw new Error("The default Save Game definition is missing.");
+    const openDocuments = getOpenDocuments();
+    const open = openDocuments.some((document) => document.ref.kind === "save-game" && document.ref.path === asset.path);
+    const stored = await saveGameDocumentMemo(registry, guid, open, (path) => loadAssetDocument("save-game", path));
+    return requireSaveGameDefinition(stored, projectTypeSchemas(registry.list(), openDocuments));
+  }, [getOpenDocuments, loadAssetDocument, saveGameDocumentMemo]);
 
   useEffect(
     () => onSessionDiagnostic(appendLog),
