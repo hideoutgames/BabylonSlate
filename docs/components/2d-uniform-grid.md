@@ -18,6 +18,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Min Desired Slot Width, Min Desired Slot Height | The smallest size a cell asks for, in layer units. Default 0. |
 | Slot Padding | Space kept inside every cell, in layer units: Left, Top, Right, Bottom. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the grid are drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
+| Opacity | Fades the grid and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 

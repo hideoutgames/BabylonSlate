@@ -16,7 +16,7 @@ Add one radio button per choice and give them the same Group.
 | Width, Height | Size of the button in layer units. Default 0.6 by 0.6. |
 | Checked | Whether this button is the chosen one. Default off. |
 | Group | The name of the group. Buttons with the same Group form one set. Default empty. |
-| Opacity | Fades the whole control, from 0 to 1. Default 1. |
+| Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Colour and alpha multiplied into every part. Default white. |
 | Background Material, Background Texture | Replace the default look of the button, a round disc. A Texture, or a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. A Material wins when both are set. |
 | Indicator Material, Indicator Texture | Replace the dot shown while the button is checked. |

@@ -12,7 +12,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Tex
 | --- | --- |
 | Texture | The [Texture](../assets/texture.md) to draw. With none, the component draws a solid square in its Tint. |
 | Tint | A colour and alpha multiplied into the image. Default white. |
-| Opacity | How opaque the image is, from 0 (invisible) to 1 (default). |
+| Opacity | How opaque the image is, from 0 (invisible) to 1 (default). Child actors fade with it, each at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Hit Test | Whether taps hit the image. Ignore (default) lets them pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |
 
 ## Notes

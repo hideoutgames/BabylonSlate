@@ -62,6 +62,8 @@ const FEATURE_TEST_SCENE_LAYER_NAMES = {
   cameraRig: "FT_UICameraRig",
   /** A Progress Bar Event Tick sweeps from Delta Seconds, as `FT_PhysTickMeter` sweeps its glow. */
   frameMeter: "FT_UIFrameMeter",
+  /** An Overlay Box at Opacity 0.5 whose Begin Play fades it there from 1 with Tween 2D Opacity: its content fades with it. */
+  fader: "FT_UIFader",
   /** Rich Text 2D Appear Mode: each letter's Opacity and Tint follow its reveal Alpha. */
   richTextMode: "FT_RichTextRiseMode",
   /** Rich Text 2D Letter Effect: tilts the letters inside its `[fx]` tag by the tag's own `tilt` keyword. */
@@ -111,6 +113,8 @@ const LIST = { width: 2.46, height: 1.02, itemHeight: 0.204, gap: 0.036, oversca
 const GRID = { width: 2.46, height: 0.96, item: 0.36, gap: 0.048, overscan: 1 } as const;
 const CARD = { width: 1.68, height: 0.51 } as const;
 const BUTTON = { width: 1.56, height: 0.42 } as const;
+const FADER_SIZE = { width: 2.4, height: 1.2 } as const;
+const FADER_POSITION: [number, number] = [0, -0.6];
 
 /** Guids and Classes the layers are written from. */
 interface LayerRefs {
@@ -132,7 +136,7 @@ interface LayerRefs {
   /** Class ids of the custom Appear Mode and Letter Effect the rich text uses, and the rich text's own Class. */
   richText: { mode: string; effect: string; label: PlacedClass };
   icons: Record<"camera" | "audio" | "particles" | "point_light" | "spot_light" | "navmesh" | "default", string>;
-  classes: Record<"listItem" | "gridItem" | "cardA" | "cardB" | "switcher" | "clickButton" | "pitCounter" | "cameraRig" | "frameMeter", PlacedClass>;
+  classes: Record<"listItem" | "gridItem" | "cardA" | "cardB" | "switcher" | "clickButton" | "pitCounter" | "cameraRig" | "frameMeter" | "fader", PlacedClass>;
   /** FT_Timeline and its FT_HudPulse clip asset, which FT_HUD's script plays. */
   timeline: { timeline: string; hudPulse: string };
 }
@@ -197,6 +201,7 @@ export async function buildFeatureTestSceneLayers(ctx: FeatureTestContext): Prom
       pitCounter: await savePitCounter(ctx, base),
       cameraRig: await saveCameraRig(ctx),
       frameMeter: await saveFrameMeter(ctx, base),
+      fader: await saveFader(ctx),
     },
     timeline: { timeline: requireRef(ctx.assets.timeline, "FT_Timeline"), hudPulse: requireRef(ctx.assets.hudPulse, "FT_HudPulse") },
     richText: await saveRichTextClasses(ctx, base),
@@ -303,6 +308,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
     { id: "ft-ui-folder-slots", name: "Slots", parentFolderId: null },
     { id: "ft-ui-folder-clipping", name: "Clipping", parentFolderId: null },
     { id: "ft-ui-folder-layout-boxes", name: "Layout Boxes", parentFolderId: null },
+    { id: "ft-ui-folder-opacity", name: "Inherited Opacity", parentFolderId: null },
   ];
   const add = (actor: SerializedActor) => addLayerActor(layer, actor);
   addHeader(refs, add);
@@ -316,6 +322,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
   addSlots(refs, add);
   addClipping(refs, add);
   addLayoutBoxes(refs, add);
+  addInheritedOpacity(refs, add);
   // The SceneLayerScript of every FT_HUD instance probes its own title.
   const title = layer.actors.find((actor) => actor.id === "ft-ui-title");
   if (!title) throw new Error("FT_HUD has no title for its Scene Layer Script.");
@@ -1180,6 +1187,27 @@ function addLayoutBoxes(refs: LayerRefs, add: AddActor): void {
   ], { position: [4.8, y], folderId }));
 }
 
+/**
+ * Inherited Opacity: `FT_UIFader`, an Overlay Box at Opacity 0.5 (its Begin Play fades it there from 1), holding an
+ * opaque 9-slice backdrop, an icon whose transparent pixels cut it out, a translucent swatch and a label. Each draws at
+ * its own Opacity times the box's, so the whole card fades as one.
+ */
+function addInheritedOpacity(refs: LayerRefs, add: AddActor): void {
+  const folderId = "ft-ui-folder-opacity";
+  const fader = "ft-ui-fader";
+  add(classInstance(refs.classes.fader, fader, "Faded Card", { position: FADER_POSITION, folderId }));
+  add(layerActor(`${fader}-backdrop`, "Faded Card Backdrop", [texturePanel(`${fader}-backdrop-panel`, refs.panelTexture)],
+    { parentId: fader, scale: [0.1, 0.1], slot: { horizontalAlignment: "fill", verticalAlignment: "fill" } }));
+  add(layerActor(`${fader}-icon`, "Faded Card Icon", [ui(`${fader}-icon-image`, "2DTextureComponent", { textureGuid: refs.icons.camera })],
+    { parentId: fader, scale: [0.6, 0.6], slot: { horizontalAlignment: "left", verticalAlignment: "top", marginLeft: 0.12, marginTop: 0.1 } }));
+  add(layerActor(`${fader}-swatch`, "Faded Card Swatch", [ui(`${fader}-swatch-quad`, "2DMaterialComponent", {
+    materialGuid: refs.overlayMaterial, tint: [0.95, 0.4, 0.3, 1], opacity: 0.6,
+  })], { parentId: fader, scale: [0.6, 0.6], slot: { horizontalAlignment: "right", verticalAlignment: "top", marginRight: 0.12, marginTop: 0.1 } }));
+  add(layerActor(`${fader}-label`, "Faded Card Label", [
+    ui(`${fader}-label-text`, "2DTextComponent", text(refs, "Opacity 0.5 fades all of this", 13.2, [0, 0], { bold: true, color: [1, 1, 1] })),
+  ], { parentId: fader, slot: { verticalAlignment: "bottom", marginBottom: 0.1 } }));
+}
+
 function padding4(value: number): Record<string, number> {
   return { paddingLeft: value, paddingTop: value, paddingRight: value, paddingBottom: value };
 }
@@ -1405,6 +1433,23 @@ async function savePitCounter(ctx: FeatureTestContext, refs: ClassBase): Promise
  * writes the sweep each frame (`FEATURE_TEST_FRAME_METER_FORMULA`, shared with `FT_PhysTickMeter`). The bar moves by
  * the same amount per second at any frame rate, and as smoothly as frames are presented. Nothing prints.
  */
+/** `FT_UIFader`: an Overlay Box at Opacity 0.5; Begin Play tweens it there from 1 with Tween 2D Opacity. */
+async function saveFader(ctx: FeatureTestContext): Promise<PlacedClass> {
+  const components = [ui("prefab-box", "2DOverlayBoxComponent", { width: FADER_SIZE.width, height: FADER_SIZE.height, opacity: 0.5 })];
+  const graph = classGraph({
+    components,
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("box", "component.getNamed", 0, 200, { componentClassId: "2DOverlayBoxComponent", implicitSelf: true }),
+      gNode("fade", "tween.opacity", 240, 0, { "default:a": 1, "default:b": 0.5, "default:duration": 1.5, "default:curve": "linear" }),
+    ],
+    edges: [gExec("begin", "fade"), gWire("box", "out", "fade", "target")],
+    actorDefaults: { eventTick: "disabled" },
+  });
+  const ref = await ctx.saveClass({ folder: FOLDER, name: NAMES.fader, parentClass: "SceneLayerActor", graph });
+  return { ref, components };
+}
+
 async function saveFrameMeter(ctx: FeatureTestContext, refs: ClassBase): Promise<PlacedClass> {
   const phase = varMember("ft-ui-var-frame-meter-phase", "Phase", "float", 0, { category: "Frame Meter" });
   const rate = varMember("ft-ui-var-frame-meter-rate", "Rate", "float", FEATURE_TEST_FRAME_METER_RATE, { category: "Frame Meter" });

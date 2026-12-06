@@ -12,7 +12,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Mat
 | --- | --- |
 | Material | The [Material](../assets/material.md) or Material Instance to draw: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. |
 | Tint | A colour and alpha multiplied into the Material's colour and opacity. Default white. |
-| Opacity | How opaque the square is, from 0 (invisible) to 1 (default), multiplied into the Material's opacity. |
+| Opacity | How opaque the square is, from 0 (invisible) to 1 (default), multiplied into the Material's opacity. Child actors fade with it, each at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Hit Test | Whether taps hit the square. Ignore (default) lets them pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |
 
 ## Notes

@@ -14,6 +14,7 @@ Everything on the actor and under it in the Outliner is the panel's content: its
 | --- | --- |
 | Enabled | Off, the content draws as under any other actor and the panel costs nothing. Default on. |
 | Material | A [Material](../assets/material.md) whose **Domain** is **Post Process**, or a Material Instance of one. It runs over the panel's content in the game. **None** (the default) draws the content as if the panel were not there. |
+| Opacity | Fades the panel and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## How it draws
 

@@ -73,7 +73,19 @@ So a backdrop needs no Z-Order of its own: make it the parent of what it backs, 
 
 A [2D Panel](../components/2d-panel.md) with no Texture or no User Interface Material, a [2D Material](../components/2d-material.md) with no User Interface Material and a [2D Button](../components/2d-button.md) draw nothing, so use them as invisible containers and tap areas; you can still select them in the viewport. A [2D Texture](../components/2d-texture.md) with no Texture draws a solid square in its **Tint**.
 
-**Tint** and **Opacity** in the **Inspector** colour and fade one 2D element. A 2D Texture, 2D Material, 2D Panel and the form controls show both; 2D Text, 2D Rich Text, 2D Painter and 2D Joystick show **Opacity**. Child actors keep their own.
+**Tint** and **Opacity** in the **Inspector** colour and fade a 2D element. A 2D Texture, 2D Material, 2D Panel and the form controls show both; 2D Text, 2D Rich Text, 2D Painter and 2D Joystick show **Opacity**. Every layout box, the 2D Button and the Post Processing Panel show **Opacity** too, since they hold other elements. The 2D Spacer, 2D Mask, 2D Focus Target and 2D Anchor have neither.
+
+### Opacity
+
+**Opacity** fades an element and everything under it, as **Render Opacity** does in Unreal: an element draws at its own Opacity times the Opacity of every element above it, so a box at 0.5 holding a text at 0.5 draws the text at 0.25. **Tint** colours only its own element. The editor and the game fade alike.
+
+- On one actor, a component fades with the component it is attached beneath.
+- Child actors fade with their parent actor's container: the layout box at the top of its components, which places them, or else its first top-level component with an Opacity. An actor with neither, such as an anchor helper or a 2D Mask or 2D Focus Target helper, passes its parent's fade through to its children.
+- A 2D Virtualized List's or Grid's items fade with the list, and a Switcher's entry with the Switcher.
+- Opaque, cut-out and translucent content fades the same way. A cut-out icon keeps its cut, and its edges fade with the rest.
+- A 2D Mask or 2D Mask Panel still clips what it holds. A Mask Panel's Opacity fades what it clips.
+- A [Post Processing Panel](../components/post-processing-panel.md)'s content draws faded into the panel's image, so its Material reads the faded content in Scene Color. Its result is drawn as the Material leaves it.
+- A script's **Opacity** variable is the element's own value, never the faded result. [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) animates any element with an Opacity, so tweening a box fades all it holds.
 
 ## Nested Classes in the editor
 

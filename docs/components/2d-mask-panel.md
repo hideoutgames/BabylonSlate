@@ -15,6 +15,7 @@ The panel arranges its actor's child actors and any components attached beneath 
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the largest child. Default Fixed. To fill its parent, set **Fill** in its own Slot rows. |
 | Width, Height | Size of the panel in layer units. Shown when the mode is Fixed. Default 4. |
 | Padding | Space between the panel edge and its children, in layer units. The clipped area is inside this padding. |
+| Opacity | Fades the panel and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 
