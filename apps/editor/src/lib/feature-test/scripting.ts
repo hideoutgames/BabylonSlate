@@ -675,7 +675,7 @@ const ADD_SCORE = fnMember("ft-game-fn-add-score", "AddScore", [{ name: "Amount"
 const GI_BOOTED = varMember("ft-game-var-booted", "Booted", "bool", false);
 /** Set by the Game Instance on its Spawn Actor Deferred result before Begin Play; `ft_spawn` keeps the default. */
 const SPAWNED_BY = varMember("ft-script-var-spawned-by", "SpawnedBy", "string", "ft_spawn");
-/** Expose on Spawn: the Game Instance's Spawn Actor Deferred sets it through its own input; `ft_spawn` keeps the default. */
+/** Expose On Spawn: the Game Instance's Spawn Actor Deferred sets it through its own input; `ft_spawn` keeps the default. */
 const SPAWN_ZONE = varMember("ft-script-var-spawn-zone", "SpawnZone", "string", "none", { exposeOnSpawn: true });
 const GI_OBJECT_CLASS = varMember("ft-game-var-object-class", "ObjectClass", "class", CLASS.dataObject, {
   typeClassId: CLASS.dataObject,
@@ -1214,7 +1214,7 @@ async function saveSceneWatcher(ctx: FeatureTestContext): Promise<void> {
  * Game Instance (Project Settings): On Init flags Booted; On First Scene
  * Loaded prints the scene, spawns `FT_ScriptSpawned` with Spawn Actor
  * Deferred when the Scripting zone exists (its SpawnZone through the node's
- * Expose on Spawn input, its SpawnedBy with a Set on the typed result before
+ * Expose On Spawn input, its SpawnedBy with a Set on the typed result before
  * Begin Play; Finish Deferred Spawn Actor's typed Out reads SpawnZone back
  * without a Cast) and runs the `ft_stats` console command. On Game Loaded prints once
  * a Load Game, such as the Save Probe's, has restored the saved state.
@@ -1241,7 +1241,7 @@ async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes):
       }),
       gNode("spawn", "actor.deferredSpawn", 1180, 240, {
         "default:classId": CLASS.spawned,
-        // The Expose on Spawn input of SpawnZone, by its member id.
+        // The Expose On Spawn input of SpawnZone, by its member id.
         [`default:${SPAWN_ZONE.id}`]: "Scripting",
       }),
       setVarOn("set-spawned-by", SPAWNED_BY, CLASS.spawned, 1660, 240, "FT_GameInstance"),
@@ -1249,7 +1249,7 @@ async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes):
       gNode("assert-spawned", "debug.assertIsValid", 2140, 240, { "default:message": "Game Instance could not spawn FT_ScriptSpawned" }),
       getVarOn("spawned-zone", SPAWN_ZONE, CLASS.spawned, 2140, 420),
       gNode("assert-zone", "debug.assertEqual", 2260, 240, {
-        "default:expected": "Scripting", "default:message": "Expose on Spawn did not set SpawnZone",
+        "default:expected": "Scripting", "default:message": "Expose On Spawn did not set SpawnZone",
       }),
       delay("stats-delay", 2380, 240, 1),
       gNode("stats", "debug.executeConsoleCommand", 2620, 240, { "default:command": "ft_stats" }),

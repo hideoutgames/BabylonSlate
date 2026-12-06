@@ -1,5 +1,5 @@
 /**
- * Expose on Spawn: the Class variables Spawn Actor and Spawn Actor Deferred
+ * Expose On Spawn: the Class variables Spawn Actor and Spawn Actor Deferred
  * take as inputs. The node keeps a snapshot of the picked Class's exposed
  * variables (`spawnVariables`, rows of `SpawnVariableRow`) and its pins follow
  * that snapshot; hydrate and materialize refresh it from the Class and its
@@ -11,7 +11,7 @@ import { pinDefaultPropertyKey } from "@haptic/scripting";
 import { SPAWN_ACTOR_NODE_TYPE_IDS, type SpawnVariableRow } from "@haptic/scripting-nodes";
 import { isInputWired } from "../lib/reroute-wires";
 
-/** The Expose on Spawn rows of a Class, or undefined when the Class is not known here (the node keeps its snapshot). */
+/** The Expose On Spawn rows of a Class, or undefined when the Class is not known here (the node keeps its snapshot). */
 export type SpawnVariableLookup = (classId: string) => SpawnVariableRow[] | undefined;
 
 function spawnVariableRow(member: GraphClassMember): SpawnVariableRow {
@@ -25,14 +25,23 @@ function spawnVariableRow(member: GraphClassMember): SpawnVariableRow {
   return row;
 }
 
-/** A Class's own Expose on Spawn variables, in declaration order (function locals never). */
+/**
+ * Whether Spawn Actor can spawn a Class whose parent is `parentClass` (null: a Class document's default, Actor), so its
+ * variables offer Expose On Spawn: Actors and Scene Layer Actors, never a Game Instance, a subsystem, a plain Object
+ * Class or a Scene's or Scene Layer's script.
+ */
+export function spawnsAsActor(parentClass: string | null, parentOf: (id: string) => string | null | undefined): boolean {
+  return walkAncestry(parentClass ?? "Actor", parentOf).includes("Actor");
+}
+
+/** A Class's own Expose On Spawn variables, in declaration order (function locals never). */
 export function exposedOwnVariables(members: readonly GraphClassMember[] | undefined): GraphClassMember[] {
   return (members ?? []).filter((member) =>
     member.kind === "variable" && !member.functionId && member.exposeOnSpawn === true && !!member.id && !!member.name);
 }
 
 /**
- * The Expose on Spawn variables of `classId` and its parents, parents first, each Class's in declaration order.
+ * The Expose On Spawn variables of `classId` and its parents, parents first, each Class's in declaration order.
  * `graphOf` gives a project Class's graph; an engine Class has none and adds nothing.
  */
 export function exposedSpawnVariables(
@@ -77,7 +86,7 @@ function pickedClassId(properties: Record<string, unknown>): string {
 }
 
 /**
- * Refreshes a Spawn Actor or Spawn Actor Deferred node's `spawnVariables` in place: the picked Class's Expose on
+ * Refreshes a Spawn Actor or Spawn Actor Deferred node's `spawnVariables` in place: the picked Class's Expose On
  * Spawn variables, none while the Class pin is wired or empty. A Class `lookup` does not know keeps the saved rows.
  * Inputs set on the node (`default:<pin>`) stay with their pin ids; a removed variable's wire is dropped with its pin.
  */
@@ -99,7 +108,7 @@ export function applySpawnVariables(
 }
 
 /**
- * A digest of the Expose on Spawn rows the spawn nodes of `content` (its Event Graph and function graphs) would
+ * A digest of the Expose On Spawn rows the spawn nodes of `content` (its Event Graph and function graphs) would
  * take, for a compile cache key: a change to a spawned Class's exposed variables recompiles the spawning Class.
  * Undefined when no spawn node picks a Class, so other keys do not change.
  */

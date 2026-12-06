@@ -449,7 +449,7 @@ export function validateSerializedGraph(
     // A Cast's Result kind follows the project Class hierarchy, as on the canvas.
     parentOf: options.parentOf,
     globalEvents: options.globalEvents,
-    // Spawn nodes check the inputs of the picked Class's Expose on Spawn variables, function graphs included.
+    // Spawn nodes check the inputs of the picked Class's Expose On Spawn variables, function graphs included.
     spawnVariables: spawnVariableLookup({
       classId: options.classId,
       members: content.members,

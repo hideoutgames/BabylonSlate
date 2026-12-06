@@ -61,6 +61,7 @@ export function ClassMemberDetails({
   schemas,
   enumMembers,
   classId,
+  spawnable = false,
   delegateSignatures = [],
   onChange,
 }: {
@@ -79,6 +80,8 @@ export function ClassMemberDetails({
   enumMembers: Record<string, string[]>;
   /** This document's class id, so renames and signature edits reach only its own Calls. */
   classId?: string;
+  /** Whether Spawn Actor can spawn this Class (an Actor), so its variables offer Expose On Spawn. */
+  spawnable?: boolean;
   /** Event Dispatchers a Delegate type can take its signature from. */
   delegateSignatures?: readonly DelegateSignatureEntry[];
   onChange: (next: SerializedGraph) => void;
@@ -217,14 +220,14 @@ export function ClassMemberDetails({
               onChange: (name) => commit({ name }),
             },
             categoryRow,
-            // A function's local variable is never set from outside.
-            ...(member.functionId
+            // A function's local variable is never set from outside, nor a variable of a Class no spawn node spawns.
+            ...(member.functionId || !spawnable
               ? []
               : [
                   {
                     id: "exposeOnSpawn",
                     kind: "boolean" as const,
-                    label: "Expose on Spawn",
+                    label: "Expose On Spawn",
                     description: "Spawn Actor and Spawn Actor Deferred show an input for it when this Class is picked.",
                     value: member.exposeOnSpawn === true,
                     onChange: (exposeOnSpawn: boolean) =>

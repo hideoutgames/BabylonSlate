@@ -191,7 +191,7 @@ function recordingProperties(properties: Record<string, unknown>, reads: Set<str
 
 /**
  * Property reads that do not change what a node function does: a literal default (every input
- * arrives as an argument), the node's authored title (null-access messages), and the Expose on
+ * arrives as an argument), the node's authored title (null-access messages), and the Expose On
  * Spawn rows of Spawn Actor and Spawn Actor Deferred, which only add inputs a graph's picked Class
  * gives them (without the rows the node is the plain call).
  */

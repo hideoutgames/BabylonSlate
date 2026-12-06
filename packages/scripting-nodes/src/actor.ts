@@ -21,11 +21,11 @@ import { pinDefaultClassId } from "./selector-typed-output";
 /** The Actor Class picked on the Class pin, or Actor; Out is typed as it. */
 const pickedActorClass = (properties: Record<string, unknown>) => pinDefaultClassId(properties, "classId", "Actor");
 
-/** Spawn Actor and Spawn Actor Deferred: the nodes that take the picked Class's Expose on Spawn variables as inputs. */
+/** Spawn Actor and Spawn Actor Deferred: the nodes that take the picked Class's Expose On Spawn variables as inputs. */
 export const SPAWN_ACTOR_NODE_TYPE_IDS: ReadonlySet<string> = new Set(["actor.spawn", "actor.deferredSpawn"]);
 
 /**
- * One Expose on Spawn variable of the Class picked on a spawn node, as the node keeps it in `spawnVariables`:
+ * One Expose On Spawn variable of the Class picked on a spawn node, as the node keeps it in `spawnVariables`:
  * the variable's stable member id (its pin id), name (its runtime key and pin label), type and default.
  * The editor refreshes the rows from the Class and its parents (`applySpawnVariables`); pins follow them.
  */
@@ -44,7 +44,7 @@ export type SpawnVariableRow = {
 
 const SPAWN_FIXED_PIN_IDS: ReadonlySet<string> = new Set(["execIn", "execOut", "classId", "transform", "out"]);
 
-/** The pin of an Expose on Spawn variable: its member id, so a rename keeps its wire and value. */
+/** The pin of an Expose On Spawn variable: its member id, so a rename keeps its wire and value. */
 export function spawnVariablePinId(memberId: string): string {
   return memberArgPinId(memberId, SPAWN_FIXED_PIN_IDS);
 }
@@ -65,7 +65,7 @@ export function spawnVariableRows(properties: Record<string, unknown>): SpawnVar
  * (it compiles as latent) but reads as an ordinary function call. Load Class
  * (Async) first avoids the hold. The deferred node stops before Begin Play,
  * for Finish Deferred Spawn Actor. Out is typed as the Class picked on the
- * node, or the Class wired in. A picked Class adds one input per Expose on
+ * node, or the Class wired in. A picked Class adds one input per Expose On
  * Spawn variable (`spawnVariables`); only a wired input or a value set on the
  * node is passed, so the others keep the Class default.
  */

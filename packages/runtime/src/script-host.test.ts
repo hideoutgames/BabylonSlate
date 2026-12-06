@@ -1615,7 +1615,7 @@ describe("script host runs compiled graphs", () => {
     runtime.stop();
   });
 
-  it.each(["actor.spawn", "actor.deferredSpawn"])("%s sets its Expose on Spawn inputs before the actor's Begin Play reads them", async (typeId) => {
+  it.each(["actor.spawn", "actor.deferredSpawn"])("%s sets its Expose On Spawn inputs before the actor's Begin Play reads them", async (typeId) => {
     const registry = createDefaultNodeRegistry();
     const childGraph: LogicGraph = {
       id: "event-graph",

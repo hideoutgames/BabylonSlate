@@ -6,7 +6,7 @@ import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { hydrateSerializedGraphForEditor, materializeLogicGraph, validateSerializedGraph } from "./graph-validation";
 import { compileGraphDocuments, GraphScriptCompileCache } from "./script-compiler";
 import { scriptCatalogPaletteNode } from "./script-palette";
-import { exposedSpawnVariables } from "./spawn-variables";
+import { exposedSpawnVariables, spawnsAsActor } from "./spawn-variables";
 
 const registry = createDefaultNodeRegistry();
 type Node = SerializedGraph["nodes"][number];
@@ -47,7 +47,7 @@ function hydratedPins(graph: SerializedGraph, graphs = classGraphs()) {
 const extraInputs = (pins: ReturnType<typeof hydratedPins>["pins"]) =>
   pins.filter((pin) => pin.direction === "in" && !["execIn", "classId", "transform"].includes(pin.id));
 
-describe("Expose on Spawn inputs", () => {
+describe("Expose On Spawn inputs", () => {
   it("adds one input per exposed variable of the picked Class and its parents, parents first, typed and defaulted as the variable", () => {
     const { pins, spawn } = hydratedPins(spawnerGraph({ "default:classId": "Champion" }));
     expect(extraInputs(pins)).toEqual([
@@ -129,7 +129,7 @@ describe("Expose on Spawn inputs", () => {
   });
 });
 
-describe("Expose on Spawn codegen", () => {
+describe("Expose On Spawn codegen", () => {
   function compileSpawner(spawnData: Record<string, unknown>, extra: Partial<SerializedGraph> = {}, graphs = classGraphs(), cache?: GraphScriptCompileCache) {
     return compileGraphDocuments([
       { path: "assets/Spawner.class.hasset", content: spawnerGraph(spawnData, extra), parentClassId: "Actor" },
@@ -188,5 +188,28 @@ describe("Spawn Actor presentation", () => {
     };
     const diagnostics = validateSerializedGraph(graph, { assetGuid: "spawner", graphId: "main", classId: "Spawner", parentOf });
     expect(diagnostics.map((entry) => entry.code)).toContain("function.pure_latent");
+  });
+});
+
+describe("Expose On Spawn row", () => {
+  const lineage: Record<string, string> = {
+    Hero: "Actor", Badge: "SceneLayerActor", SceneLayerActor: "Actor", GameInstance: "Object", Actor: "Object",
+    SceneLayer: "Object", Scene: "Object", GameSubsystem: "Object", Inventory: "Object",
+  };
+  const parentOfLineage = (id: string) => lineage[id] ?? null;
+  it.each([
+    ["an Actor Class", "Actor", true],
+    ["a Class document with no parent yet (Actor)", null, true],
+    ["a child of an Actor Class", "Hero", true],
+    ["a Scene Layer Actor Class", "SceneLayerActor", true],
+    ["a child of a Scene Layer Actor Class", "Badge", true],
+    ["a Game Instance", "GameInstance", false],
+    ["a subsystem", "GameSubsystem", false],
+    ["a plain Object Class", "Object", false],
+    ["a child of a plain Object Class", "Inventory", false],
+    ["a Scene Layer's script", "SceneLayer", false],
+    ["a Scene's script", "Scene", false],
+  ] as const)("is offered on %s: %s", (_label, parentClass, offered) => {
+    expect(spawnsAsActor(parentClass, parentOfLineage)).toBe(offered);
   });
 });

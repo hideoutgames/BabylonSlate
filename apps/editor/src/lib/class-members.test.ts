@@ -1360,8 +1360,8 @@ describe("droppedRowsNotice", () => {
   });
 });
 
-describe("patchClassMember Expose on Spawn", () => {
-  it("stores Expose on Spawn only while it is on", () => {
+describe("patchClassMember Expose On Spawn", () => {
+  it("stores Expose On Spawn only while it is on", () => {
     const graph = addClassMember(emptyGraph(), "variable", "Label", () => "var-label");
     const on = patchClassMember(graph, "var-label", { exposeOnSpawn: true });
     expect(on.members?.[0]?.exposeOnSpawn).toBe(true);

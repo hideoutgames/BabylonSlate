@@ -729,7 +729,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...compileGraphDocuments(documents, {
         // A Call of an `async` Code method waits for it.
         codeClasses: codeGraphCompileClasses(code.bundles, assets),
-        // Spawn nodes take the Expose on Spawn inputs of Classes Play loads on demand.
+        // Spawn nodes take the Expose On Spawn inputs of Classes Play loads on demand.
         spawnClassGraphs: classGraphs,
         inputAssets,
         globalEvents,

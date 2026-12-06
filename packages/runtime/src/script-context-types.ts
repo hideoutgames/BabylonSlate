@@ -501,7 +501,7 @@ export interface ScriptContext {
     transform?: unknown,
   ): unknown;
   spawnActor(classId: string, transform?: unknown): Actor | null;
-  /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it; `values` are its Expose on Spawn values. */
+  /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it; `values` are its Expose On Spawn values. */
   spawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
   beginDeferredSpawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
   finishDeferredSpawnActor(actor: unknown): Actor | null;

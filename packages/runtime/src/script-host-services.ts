@@ -118,7 +118,7 @@ export type ScriptColor = { x: number; y: number; z: number; w: number };
 
 /** How a load handle settled: Loaded succeeds; a Failed handle carries its error. */
 export type ScriptAssetLoadResult = Pick<RuntimeAssetPreloadResult, "success" | "errorMessage">;
-/** `values`: Expose on Spawn values by variable name, set before the actor's Begin Play over its class defaults. */
+/** `values`: Expose On Spawn values by variable name, set before the actor's Begin Play over its class defaults. */
 export type SpawnActorOptions = { values?: Readonly<Record<string, unknown>> };
 
 /**

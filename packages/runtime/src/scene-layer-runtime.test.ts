@@ -1473,7 +1473,7 @@ describe("SceneLayer runtime compositor", () => {
       runtime.start();
       const layer = runtime.createSceneLayer("hud", 0)!;
       const owner = layer.guid === spawnerGuid(layer) ? layer : runtime.getWorld().findActor(spawnerGuid(layer))!;
-      // A Class that needs no preparation spawns in the caller's stack, its Expose on Spawn value set before Begin Play.
+      // A Class that needs no preparation spawns in the caller's stack, its Expose On Spawn value set before Begin Play.
       const badge = owner.getVariable("badge") as Actor;
       expect(badge?.classId).toBe("HudBadge");
       expect(badge.sceneLayerId).toBe(layer.guid);

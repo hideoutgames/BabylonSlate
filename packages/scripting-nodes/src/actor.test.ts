@@ -192,7 +192,7 @@ describe("actor nodes", () => {
     expect(spawns.every((entry) => entry.searchAliases?.includes("spawn"))).toBe(true);
   });
 
-  it("adds one input per Expose on Spawn row, by member id, labelled, typed and defaulted as the variable", () => {
+  it("adds one input per Expose On Spawn row, by member id, labelled, typed and defaulted as the variable", () => {
     const spawn = actorNodes.find((entry) => entry.id === "actor.spawn")!;
     const pins = spawn.pins({
       "default:classId": "Hero",

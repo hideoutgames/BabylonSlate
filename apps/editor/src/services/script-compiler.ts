@@ -154,7 +154,7 @@ export function compileGraphDocument(
     latentFunctions?: ReadonlySet<string>;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
-    /** Every project Class's graph or header, for the Expose on Spawn inputs of spawn nodes; `otherClassGraphs` when absent. */
+    /** Every project Class's graph or header, for the Expose On Spawn inputs of spawn nodes; `otherClassGraphs` when absent. */
     spawnClassGraphs?: Record<string, SerializedGraph>;
     /** Strips Execute Script bodies' types (`typeScriptStripperFor`); without it they compile as JavaScript. */
     transformScriptBody?: ScriptBodyTransform;
@@ -176,7 +176,7 @@ export function compileGraphDocument(
     options.parentOf ??
     ((id: string) =>
       id === classId ? (options.parentClassId ?? null) : null);
-  // Spawn nodes take the picked Class's Expose on Spawn inputs, in function graphs too (which carry no members).
+  // Spawn nodes take the picked Class's Expose On Spawn inputs, in function graphs too (which carry no members).
   typeOptions.spawnVariables = serialized ? spawnVariableLookupForCompile(classId, serialized, options) : undefined;
   const bound = serialized
     ? bindUnboundComponentEvents(serialized, {
@@ -604,7 +604,7 @@ function globalEventsFingerprint(globalEvents: GraphCompileCacheOptions["globalE
   return globalEvents && globalEvents.length > 0 ? fnv1a(JSON.stringify(globalEvents)) : undefined;
 }
 
-/** The Expose on Spawn lookup a Class's compile uses: its own members, the other Classes' graphs, the hierarchy. */
+/** The Expose On Spawn lookup a Class's compile uses: its own members, the other Classes' graphs, the hierarchy. */
 function spawnVariableLookupForCompile(
   classId: string,
   content: SerializedGraph,
@@ -667,7 +667,7 @@ function graphDocumentCompileCacheKey(
     dataAssets: options.dataFingerprint ?? fnv1a(JSON.stringify(options.dataAssets ?? [])),
     tags: tagRegistryCompileFingerprint(options.tagRegistry),
     stripsTypeScript: options.transformScriptBody !== undefined,
-    // A spawned Class's Expose on Spawn variables are this Class's spawn node inputs.
+    // A spawned Class's Expose On Spawn variables are this Class's spawn node inputs.
     spawnVariables: isLogicGraphPayload(doc.content)
       ? undefined
       : spawnVariablesFingerprint(doc.content, spawnVariableLookupForCompile(classId, doc.content, {
@@ -940,7 +940,7 @@ export type GraphDocumentsCompileOptions = GraphCompileCacheOptions & {
   cache?: GraphScriptCompileCache;
   throwOnError?: boolean;
   /**
-   * Every project Class's graph (a closed one's from its header), for the Expose on Spawn inputs of spawn nodes
+   * Every project Class's graph (a closed one's from its header), for the Expose On Spawn inputs of spawn nodes
    * whose Class is not among `documents`, as when Play loads a spawned Class on demand.
    */
   spawnClassGraphs?: Record<string, SerializedGraph>;
@@ -964,6 +964,9 @@ export function compileGraphDocuments(
   const dataFingerprint = fnv1a(JSON.stringify(options.dataAssets ?? []));
   const project = projectLatentFunctions(documents, options.codeClasses);
   const otherClassGraphs = serializedGraphsByClassId(documents);
+  // A spawned Class Play loads on demand is not compiled with its spawner, yet its exposed variables are inputs.
+  // Merged once: each document's lookup reads only the Classes its spawn nodes pick.
+  const spawnClassGraphs = options.spawnClassGraphs ? { ...options.spawnClassGraphs, ...otherClassGraphs } : otherClassGraphs;
   const scripts: ScriptBundleEntry[] = [];
   for (const doc of documents) {
     const script = compileGraphDocumentCached(doc, {
@@ -973,8 +976,7 @@ export function compileGraphDocuments(
       latentFunctions: project.latentFunctions,
       parentOf: project.parentOf,
       otherClassGraphs,
-      // A spawned Class Play loads on demand is not compiled with its spawner, yet its exposed variables are inputs.
-      spawnClassGraphs: options.spawnClassGraphs ? { ...options.spawnClassGraphs, ...otherClassGraphs } : otherClassGraphs,
+      spawnClassGraphs,
     });
     if (script) scripts.push(script);
   }

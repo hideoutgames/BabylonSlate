@@ -9,7 +9,7 @@ describe("spawnsUnseenClasses", () => {
   it.each([
     ["Spawn Actor", 'out = (yield ctx.spawnActorAsync("Torch", transform));'],
     ["Spawn Actor Deferred", 'out = (yield ctx.beginDeferredSpawnActorAsync("Torch", transform));'],
-    ["Spawn Actor with Expose on Spawn values", 'out = (yield ctx.spawnActorAsync("Torch", transform, { Label: "Gold" }));'],
+    ["Spawn Actor with Expose On Spawn values", 'out = (yield ctx.spawnActorAsync("Torch", transform, { Label: "Gold" }));'],
   ])("counts the Class of %s", (_node, source) => {
     const spawner = script("Spawner", source);
     const load = (scripts: ScriptBundleEntry[]) => spawnsUnseenClasses({ scripts, assets: [], isClass: () => true });

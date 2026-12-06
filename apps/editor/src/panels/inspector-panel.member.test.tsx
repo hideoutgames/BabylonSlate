@@ -365,7 +365,7 @@ describe("Inspector class member details", () => {
     expect(next?.members?.find((member) => member.id === "fn-1")?.pure).toBe(true);
   });
 
-  it("turns Expose on Spawn on for a Class variable, never offering it for a local", () => {
+  it("turns Expose On Spawn on for a Class variable, never offering it for a local", () => {
     renderMemberInspector("var-1");
     fireEvent.click(screen.getByTestId("property-exposeOnSpawn"));
     const exposed = applyGraphChange.mock.calls.at(-1)?.[1];
