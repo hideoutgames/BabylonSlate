@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createContentBrowserAsset, openMainScene, openTestProject } from "./open-test-project";
 import { pickCatalogItem } from "./pick-catalog-item";
+import { waitForPlayLoaded } from "./play";
 
 type TestHost = typeof globalThis & {
   __hapticSimulationTest: { start(): Promise<void> };
@@ -86,7 +87,7 @@ test("a Simulation shows a Behaviour Tree and an Animation Graph run for the ins
 
   await page.evaluate(() => (globalThis as TestHost).__hapticSimulationTest.start());
   await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-mode", "simulate", { timeout: 60_000 });
-  await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 60_000 });
+  await waitForPlayLoaded(page, 60_000);
 
   // Editing a tree shows no instance picker; the Simulation shows one once the tree is in focus.
   await page.locator('[data-testid="document-tab"][data-document-kind="behaviour-tree"]').click();

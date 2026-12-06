@@ -151,6 +151,7 @@ export { formatGlErrorTrace, glErrorTraceActive, glErrorTraceEntries, installGlE
 export { captureShadowDiagnostics, type ShadowDiagnosticOptions, type ShadowDiagnostics } from "./shadow-diagnostics";
 export { shadowCasterWalks } from "./shadow-controller";
 export { createSceneLoadReadiness, waitForSceneLoadingPaint, type SceneLoadIdentity, type SceneLayerLoadIdentity, type SceneLoadPhase, type SceneLoadProgress, type SceneLoadCount } from "./scene-load-readiness";
+export { publishGameSceneLoading, waitForGameLoadingPaint, type GameSceneLoadingState } from "./game-scene-loading";
 export { createSceneStreamingReadiness, type SceneStreamIdentity } from "./scene-streaming-readiness";
 export type { SceneSourceAssets } from "./scene-source-assets";
 export { spawnableLightsFromScripts, spawnableLightsOfLoad, spawnsLights2D, spawnsUnseenClasses, type SpawnableLight, type SpawnableLightLoad } from "./spawnable-lights";

@@ -8,7 +8,7 @@ import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { openMinimalTestProject } from "./minimal-project";
 import { openAssetFromBrowser, waitForSceneViewportReady } from "./open-test-project";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { placedInstanceRows } from "./class-instance";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -121,6 +121,6 @@ test("Play creates a Switcher Class's entry that nothing else names, with its pa
   await openMinimalTestProject(page, files);
   await clickPlayAndWaitForOverlay(page);
   await expect.poll(() => drawnTexts(page), { timeout: 30_000 }).toBe(1);
-  await expect(page.getByText("Loading Scene")).toHaveCount(0, { timeout: 30_000 });
+  await waitForPlayLoaded(page, 30_000);
   await page.screenshot({ path: testInfo.outputPath("switcher-entry-play.png") });
 });
