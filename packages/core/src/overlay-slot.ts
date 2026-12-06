@@ -1,4 +1,8 @@
 import { UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d-classes";
+import {
+  OVERLAY_GRID_PANEL_CLASS_ID, OVERLAY_GRID_TRACK_LIMIT, OVERLAY_PANEL_BOX_CLASSES, OVERLAY_UNIFORM_GRID_CLASS_ID, OVERLAY_WRAP_BOX_CLASS_ID, overlayNextGridCell,
+  parseOverlayGridPanelProperties,
+} from "./overlay-panel-boxes";
 
 /**
  * Scene Layer slots, in the manner of Unreal's panel slots: every element reports a desired size, and the element that
@@ -30,6 +34,14 @@ export interface OverlayLayoutSlot {
   size?: OverlaySlotSizeRule;
   /** Stack parents only: a Fill child's share of the space Auto children leave. */
   fillWeight?: number;
+  /** Wrap Box parents only: the child grows to take what its line leaves. */
+  fillEmptySpace?: boolean;
+  /** Uniform Grid and Grid Panel parents only: the child's cell, from 0. */
+  row?: number;
+  column?: number;
+  /** Grid Panel parents only: how many rows and columns the child's cell spans, at least 1. */
+  rowSpan?: number;
+  columnSpan?: number;
 }
 
 /** A slot with every field its parent's schema gives it. */
@@ -42,6 +54,11 @@ export interface ResolvedOverlaySlot {
   marginBottom: number;
   size: OverlaySlotSizeRule;
   fillWeight: number;
+  fillEmptySpace: boolean;
+  row: number;
+  column: number;
+  rowSpan: number;
+  columnSpan: number;
 }
 
 /**
@@ -84,12 +101,18 @@ export const OVERLAY_CONTAINER_PADDING_KEYS = ["paddingLeft", "paddingTop", "pad
 export const OVERLAY_LAYOUT_SIZE_KEYS = ["minWidth", "maxWidth", "minHeight", "maxHeight"] as const;
 
 const length = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : undefined;
+/** A grid index: a whole number from `min`, at most the track limit. */
+const index = (value: unknown, min: number): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? Math.min(OVERLAY_GRID_TRACK_LIMIT - 1 + min, Math.max(min, Math.floor(value))) : undefined;
 const member = <T extends string>(options: readonly T[], value: unknown): T | undefined =>
   (options as readonly unknown[]).includes(value) ? value as T : undefined;
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
-/** The slot data an element stores, or undefined when it stores none (the block is then omitted). Zero margins, Auto and weight 1 are left out. */
+/**
+ * The slot data an element stores, or undefined when it stores none (the block is then omitted). Zero margins, Auto,
+ * weight 1, Fill Empty Space off, row and column 0 and spans of 1 are left out.
+ */
 export function normalizeOverlayLayoutSlot(value: unknown): OverlayLayoutSlot | undefined {
   const source = record(value);
   if (!source) return undefined;
@@ -105,6 +128,15 @@ export function normalizeOverlayLayoutSlot(value: unknown): OverlayLayoutSlot | 
   if (source.size === "fill") slot.size = "fill";
   const weight = length(source.fillWeight);
   if (weight !== undefined && weight !== 1) slot.fillWeight = weight;
+  if (source.fillEmptySpace === true) slot.fillEmptySpace = true;
+  for (const key of ["row", "column"] as const) {
+    const cell = index(source[key], 0);
+    if (cell) slot[key] = cell;
+  }
+  for (const key of ["rowSpan", "columnSpan"] as const) {
+    const span = index(source[key], 1);
+    if (span !== undefined && span > 1) slot[key] = span;
+  }
   return Object.keys(slot).length > 0 ? slot : undefined;
 }
 
@@ -173,7 +205,7 @@ export function clampOverlaySize(size: number, axis: 0 | 1, limits: OverlayLayou
 export const OVERLAY_SCALE_SIZED_CLASS_IDS = ["2DPanelComponent", "2DButtonComponent", "2DTextureComponent", "2DMaterialComponent", "2DPostProcessingPanelComponent"] as const;
 /** Layout boxes whose resolved rectangle holds slotted children (Spacer, Mask and Anchor are not boxes). */
 export const OVERLAY_SLOT_BOX_CLASS_IDS = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent",
-  "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DMaskPanelComponent", "2DSafeAreaComponent"] as const;
+  "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DMaskPanelComponent", "2DSafeAreaComponent", ...OVERLAY_PANEL_BOX_CLASSES] as const;
 const SLOT_PARENT_CLASSES: ReadonlySet<string> = new Set<string>([...OVERLAY_SCALE_SIZED_CLASS_IDS, ...UI_CONTROL_2D_CLASS_IDS, ...OVERLAY_SLOT_BOX_CLASS_IDS]);
 const SCALE_SIZED_CLASSES: ReadonlySet<string> = new Set<string>(OVERLAY_SCALE_SIZED_CLASS_IDS);
 const SLOT_BOX_CLASSES: ReadonlySet<string> = new Set<string>(OVERLAY_SLOT_BOX_CLASS_IDS);
@@ -223,13 +255,20 @@ export function overlayActorSizesToContent(actor: SlotActor): boolean {
 export type OverlaySlotSchema =
   /** Vertical Box, Horizontal Box, Scroll Box along its scroll axis: Size (Auto / Fill) and Fill Weight on `axis`, alignments and margins. */
   | { kind: "stack"; axis: "horizontal" | "vertical"; defaults: ResolvedOverlaySlot }
-  /** Overlay Box, Mask Panel, Safe Area, scale-sized visuals, UI controls: one cell, the parent's rectangle less its padding. */
+  /** Overlay Box, Mask Panel, Safe Area, Size Box, Scale Box, scale-sized visuals, UI controls: one cell, the parent's rectangle less its padding. */
   | { kind: "cell"; defaults: ResolvedOverlaySlot }
+  /** Wrap Box: lines along `axis` that wrap; Fill Empty Space, alignments (across the line) and margins. */
+  | { kind: "wrap"; axis: "horizontal" | "vertical"; defaults: ResolvedOverlaySlot }
+  /** Uniform Grid: equal cells by Row and Column; alignments and margins. */
+  | { kind: "uniformGrid"; defaults: ResolvedOverlaySlot }
+  /** Grid Panel: cells by Row, Column, Row Span and Column Span over sized tracks; alignments and margins. */
+  | { kind: "grid"; defaults: ResolvedOverlaySlot }
   /** Virtualized List and Grid: their items are generated and placed in item cells, with no authored slot. */
   | { kind: "generated"; defaults: ResolvedOverlaySlot };
 
-const STACK_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "fill", verticalAlignment: "fill", marginLeft: 0, marginTop: 0, marginRight: 0, marginBottom: 0, size: "auto", fillWeight: 1 });
-const CELL_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "center", verticalAlignment: "center", marginLeft: 0, marginTop: 0, marginRight: 0, marginBottom: 0, size: "auto", fillWeight: 1 });
+const SLOT_FIELD_DEFAULTS = { marginLeft: 0, marginTop: 0, marginRight: 0, marginBottom: 0, size: "auto", fillWeight: 1, fillEmptySpace: false, row: 0, column: 0, rowSpan: 1, columnSpan: 1 } as const;
+const STACK_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "fill", verticalAlignment: "fill", ...SLOT_FIELD_DEFAULTS });
+const CELL_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "center", verticalAlignment: "center", ...SLOT_FIELD_DEFAULTS });
 
 /** The schema a slot-parent component (`{ classId, properties }`) gives its slotted children. */
 export function overlaySlotSchemaForComponent(parent: { classId: string; properties?: Readonly<Record<string, unknown>> }): OverlaySlotSchema {
@@ -237,6 +276,10 @@ export function overlaySlotSchemaForComponent(parent: { classId: string; propert
   if (parent.classId === "2DVerticalBoxComponent") return { kind: "stack", axis: "vertical", defaults: STACK_DEFAULTS };
   if (parent.classId === "2DHorizontalBoxComponent") return { kind: "stack", axis: "horizontal", defaults: STACK_DEFAULTS };
   if (parent.classId === "2DScrollBoxComponent") return { kind: "stack", axis: parent.properties?.scrollAxis === "horizontal" ? "horizontal" : "vertical", defaults: STACK_DEFAULTS };
+  // A Wrap Box's children fill their line's thickness by default, as Unreal's; grid cells centre theirs, as every cell here does.
+  if (parent.classId === OVERLAY_WRAP_BOX_CLASS_ID) return { kind: "wrap", axis: parent.properties?.orientation === "vertical" ? "vertical" : "horizontal", defaults: STACK_DEFAULTS };
+  if (parent.classId === OVERLAY_UNIFORM_GRID_CLASS_ID) return { kind: "uniformGrid", defaults: CELL_DEFAULTS };
+  if (parent.classId === OVERLAY_GRID_PANEL_CLASS_ID) return { kind: "grid", defaults: CELL_DEFAULTS };
   return { kind: "cell", defaults: CELL_DEFAULTS };
 }
 
@@ -251,17 +294,26 @@ export function overlaySlotSchema(parent: { components: readonly { classId: stri
   return box ? overlaySlotSchemaForComponent(box) : { kind: "cell", defaults: CELL_DEFAULTS };
 }
 
-/** A stored slot completed with its parent schema's defaults; Size and Fill Weight only apply in a stack. */
+/**
+ * A stored slot completed with its parent schema's defaults. Size and Fill Weight only apply in a stack, Fill Empty
+ * Space in a Wrap Box, Row and Column in either grid and the spans in a Grid Panel; elsewhere they take their defaults.
+ */
 export function resolveOverlaySlot(stored: unknown, schema: OverlaySlotSchema): ResolvedOverlaySlot {
   const slot = normalizeOverlayLayoutSlot(stored) ?? {};
   const defaults = schema.defaults;
   if (schema.kind === "generated") return defaults;
+  const grid = schema.kind === "uniformGrid" || schema.kind === "grid";
   return {
     horizontalAlignment: slot.horizontalAlignment ?? defaults.horizontalAlignment,
     verticalAlignment: slot.verticalAlignment ?? defaults.verticalAlignment,
     marginLeft: slot.marginLeft ?? 0, marginTop: slot.marginTop ?? 0, marginRight: slot.marginRight ?? 0, marginBottom: slot.marginBottom ?? 0,
     size: schema.kind === "stack" ? slot.size ?? defaults.size : "auto",
     fillWeight: schema.kind === "stack" ? slot.fillWeight ?? defaults.fillWeight : 1,
+    fillEmptySpace: schema.kind === "wrap" && slot.fillEmptySpace === true,
+    row: grid ? slot.row ?? 0 : 0,
+    column: grid ? slot.column ?? 0 : 0,
+    rowSpan: schema.kind === "grid" ? slot.rowSpan ?? 1 : 1,
+    columnSpan: schema.kind === "grid" ? slot.columnSpan ?? 1 : 1,
   };
 }
 
@@ -329,4 +381,25 @@ export function resolvedOverlayActorSlot(actor: { layoutSlot?: unknown }, parent
 /** A slotted component's slot as layout applies it, from its parent component's schema. */
 export function resolvedOverlayComponentSlot(component: { properties?: Readonly<Record<string, unknown>> }, parent: { classId: string; properties?: Readonly<Record<string, unknown>> }): ResolvedOverlaySlot {
   return resolveOverlaySlot(component.properties?.layoutSlot, overlaySlotSchemaForComponent(parent));
+}
+
+/**
+ * The slot an element joining the box `parent` (a component; undefined for a parent without a root box) stores: in a
+ * Uniform Grid or Grid Panel, its stored slot with Row and Column of the next free cell after `siblings` (the slots its
+ * new siblings store, cells their spans cover counting as taken), so children dropped in one by one fill the grid
+ * rather than stacking in the first cell; any other parent keeps the stored slot as it is.
+ */
+export function overlaySlotInNextGridCell(stored: unknown, parent: { classId: string; properties?: Readonly<Record<string, unknown>> } | undefined,
+  siblings: readonly unknown[]): OverlayLayoutSlot | undefined {
+  const slot = normalizeOverlayLayoutSlot(stored);
+  const schema = parent ? overlaySlotSchemaForComponent(parent) : undefined;
+  if (!schema || schema.kind !== "uniformGrid" && schema.kind !== "grid") return slot;
+  const taken: Array<{ row: number; column: number }> = [];
+  for (const sibling of siblings) {
+    const cell = resolveOverlaySlot(sibling, schema);
+    for (let row = cell.row; row < cell.row + cell.rowSpan; row++) for (let column = cell.column; column < cell.column + cell.columnSpan; column++) taken.push({ row, column });
+  }
+  const columns = schema.kind === "grid" ? parseOverlayGridPanelProperties(parent!.properties).columnFill.length : 0;
+  const { row, column } = overlayNextGridCell(taken, columns);
+  return normalizeOverlayLayoutSlot({ ...slot, row, column });
 }
