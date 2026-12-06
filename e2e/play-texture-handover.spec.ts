@@ -45,8 +45,8 @@ const editorReloaded = (page: Page) =>
   });
 
 for (const path of ["kept", "released"] as const) test(path === "kept"
-  ? "Play shares the kept editor view's textures and Stop shows that view again without reloading or uploading them"
-  : "Play takes over the released editor view's textures and hands them back on Stop instead of uploading them again", async ({ page }) => {
+  ? "Play shares the kept editor view's textures and Stop shows that view again without reloading or uploading them, nor does the next Play"
+  : "Play takes over the released editor view's textures and hands them back on Stop instead of uploading them again, nor does the next Play", async ({ page }) => {
   test.setTimeout(180_000);
   // The editor keeps its view under Play unless Drop Editor World During Simulation And Play is on.
   if (path === "released") await dropEditorWorldDuringPlay(page);
@@ -96,5 +96,14 @@ for (const path of ["kept", "released"] as const) test(path === "kept"
   await waitForSceneViewportReady(page);
   expect(await editorReloaded(page), "whether Stop reloaded the editor's view").toBe(path === "released");
   expect(await uploads(page), "the editor's view uploaded Play's Environment Texture again").toBe(6);
+
+  // A warm Play: what the first Play held stays on the GPU (the editor's view, the handover or the Play retention).
+  await clickPlayAndWaitForOverlay(page);
+  await waitForPlayLoaded(page, 60_000);
+  expect(await uploads(page), "the second Play uploaded the Environment Texture again").toBe(6);
+  await page.getByTestId("play-overlay-close").click();
+  await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 60_000 });
+  await waitForSceneViewportReady(page);
+  expect(await uploads(page)).toBe(6);
   expect(errors).toEqual([]);
 });
