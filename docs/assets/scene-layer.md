@@ -1,3 +1,7 @@
+---
+asset: SceneLayer
+---
+
 # Scene Layer
 
 An unlit 2D overlay that draws on top of world Scenes: a HUD, a pause menu or a title screen.

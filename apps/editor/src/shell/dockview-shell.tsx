@@ -36,6 +36,8 @@ import {
 } from "./function-graph-panels";
 import { profileComponents } from "../lib/render-profile";
 import { HapticDockTab } from "./dock-tab";
+import { DockAssetTypeContext, dockAssetType, dockDocumentationOwner } from "./dock-documentation";
+import { DocumentationOwnerContext } from "@haptic/editor-kit";
 import { withoutUnknownPanels } from "./restored-dock-layout";
 
 type DockviewLayout = ReturnType<DockviewApi["toJSON"]>;
@@ -294,19 +296,23 @@ export function DockviewShell({
           !platformOptions.singleWindow && "dockview-frame",
         )}
       >
-        <DockviewReact
-          className={cn(
-            "dockview-theme-haptic h-full w-full",
-            platformOptions.singleWindow && "phone-dockview",
-          )}
-          theme={platformOptions.singleWindow ? themeAbyss : SPACED_THEME}
-          dndStrategy={platformOptions.dndStrategy}
-          disableDnd={platformOptions.singleWindow}
-          disableFloatingGroups={platformOptions.disableFloatingGroups}
-          onReady={handleReady}
-          components={profiledDockPanelComponents()}
-          defaultTabComponent={HapticDockTab}
-        />
+        <DockAssetTypeContext.Provider value={dockAssetType(documentKind)}>
+          <DocumentationOwnerContext.Provider value={dockDocumentationOwner(documentKind)}>
+            <DockviewReact
+              className={cn(
+                "dockview-theme-haptic h-full w-full",
+                platformOptions.singleWindow && "phone-dockview",
+              )}
+              theme={platformOptions.singleWindow ? themeAbyss : SPACED_THEME}
+              dndStrategy={platformOptions.dndStrategy}
+              disableDnd={platformOptions.singleWindow}
+              disableFloatingGroups={platformOptions.disableFloatingGroups}
+              onReady={handleReady}
+              components={profiledDockPanelComponents()}
+              defaultTabComponent={HapticDockTab}
+            />
+          </DocumentationOwnerContext.Provider>
+        </DockAssetTypeContext.Provider>
       </div>
       {platformOptions.singleWindow && (
         <PhoneWindowSwitcher

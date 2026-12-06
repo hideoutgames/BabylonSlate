@@ -1,3 +1,7 @@
+---
+asset: Font
+---
+
 # Font
 
 A typeface for 2D Text, 2D Rich Text and 3D Text, imported from a font file.

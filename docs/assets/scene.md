@@ -1,3 +1,7 @@
+---
+asset: Scene
+---
+
 # Scene
 
 A 3D or 2D world: the actors you place, plus settings for the environment, physics and the editing grid.

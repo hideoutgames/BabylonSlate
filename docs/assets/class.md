@@ -1,3 +1,7 @@
+---
+asset: Class
+---
+
 # Class
 
 A class with a parent and a logic graph: the variables, functions and events of an actor, a component, a game object or an editor tool.

@@ -17,6 +17,7 @@ import {
 } from "./document-service";
 import { ProjectService } from "./project-service";
 import { clearTextEditorSessions, getTextEditorSession, upsertTextEditorSession } from "./text-editor-sessions";
+import { createDocumentationSession, getDocumentationSession } from "./documentation-sessions";
 
 function activeDocument(service: DocumentService) {
   const id = service.getState().activeDocumentId;
@@ -151,6 +152,52 @@ describe("DocumentService Text Editor tabs", () => {
     expect(service.getState().tabOrder).toEqual([CONTENT_BROWSER_ID]);
     expect(service.getDocument(textId)).toBeUndefined();
     expect(getTextEditorSession(sessionId("graph:assets/Other.class.hasset"))).toBeUndefined();
+  });
+});
+
+describe("DocumentService Documentation tabs", () => {
+  const docsRef = (session: string, label = "Documentation") => ({ kind: "documentation" as const, path: session, label });
+
+  it("opens a closable tab that takes a new label and returns to its opener when closed", async () => {
+    const service = new DocumentService();
+    service.ensureContentBrowserTab();
+    const graph = await service.openDocument(createMockProjectService(), { kind: "graph", path: MAIN_CLASS_FILE, label: "Main" });
+    const session = createDocumentationSession("/", graph);
+    const id = service.openTransientDocument(docsRef(session.id));
+    expect(id).toBe(`documentation:${session.id}`);
+    expect(service.getState().tabOrder).toEqual([CONTENT_BROWSER_ID, graph, id]);
+    expect(service.getDirtyDocuments()).toEqual([]);
+
+    // A page title renames the tab without bringing it to the front.
+    service.setActiveDocument(CONTENT_BROWSER_ID);
+    expect(service.openTransientDocument(docsRef(session.id, "Documentation: Branch"), false)).toBe(id);
+    expect(service.getDocument(id)?.ref.label).toBe("Documentation: Branch");
+    expect(service.getState().activeDocumentId).toBe(CONTENT_BROWSER_ID);
+
+    service.setActiveDocument(id);
+    service.closeDocument(id);
+    expect(service.getState().activeDocumentId).toBe(graph);
+    expect(getDocumentationSession(session.id)).toBeUndefined();
+  });
+
+  it("is never saved in layout.json and its sessions end with the project", async () => {
+    const service = new DocumentService();
+    service.ensureContentBrowserTab();
+    const graph = await service.openDocument(createMockProjectService(), { kind: "graph", path: MAIN_CLASS_FILE, label: "Main" });
+    const session = createDocumentationSession("/editor/", graph);
+    const id = service.openTransientDocument(docsRef(session.id));
+    const layouts = service.buildLayouts();
+    expect(layouts.tabOrder).toEqual([CONTENT_BROWSER_ID, graph]);
+    expect(layouts.activeDocumentId).toBe(graph);
+
+    const project = { ...createMockProjectService(), documentExists: vi.fn(async () => true) } as unknown as ProjectService;
+    await service.initializeFromProject(project, createEmptyProject("Restore"), {
+      ...createEmptyLayouts(),
+      tabOrder: [CONTENT_BROWSER_ID, id],
+      activeDocumentId: id,
+    });
+    expect(service.getState().tabOrder).toEqual([CONTENT_BROWSER_ID]);
+    expect(getDocumentationSession(session.id)).toBeUndefined();
   });
 });
 

@@ -11,6 +11,7 @@ import { docsSidebar, NODE_GRAPHS } from "../src/sidebar";
 import { installNodePreviews } from "../src/node-previews/markdown";
 import { installEngineFunctionLines, readEngineFunctions } from "../src/engine-functions";
 import type { NodePreviews } from "../src/node-previews/types";
+import { EMBEDDED_HEAD_SCRIPT } from "./theme/embedded";
 
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(appRoot, "../..");
@@ -49,6 +50,8 @@ export default defineConfig({
     ["meta", { property: "og:type", content: "website" }],
     ["meta", { property: "og:image", content: new URL(docsBrand.favicon.replace(/^\//, ""), SITE_URL).href }],
     ["meta", { name: "twitter:card", content: "summary" }],
+    // Inside the editor's Documentation tab: its theme from the first frame (theme/embedded.ts).
+    ["script", {}, EMBEDDED_HEAD_SCRIPT],
   ],
   // Each page's share title, description and address.
   transformHead({ pageData, title, description }) {

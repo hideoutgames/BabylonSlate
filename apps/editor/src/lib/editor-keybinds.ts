@@ -10,7 +10,8 @@ export type EditorCommandCategory =
   | "Content Browser"
   | "Material"
   | "Tilemap Paint"
-  | "Code Editor";
+  | "Code Editor"
+  | "Help";
 
 export interface EditorCommandDefinition {
   id: EditorCommandId;
@@ -23,6 +24,11 @@ export interface EditorCommandDefinition {
   repeat?: boolean;
   /** The chord's browser action (Save Page As) never runs, even when the command cannot. */
   blocksBrowserDefault?: boolean;
+  /**
+   * A click gesture instead of a key press: its chords are modifiers plus `Click` (`Alt+Click`), recorded by clicking,
+   * and the surfaces that offer it match them (`chordFromClick`); key presses never run it.
+   */
+  pointer?: boolean;
 }
 
 /** How long a multi-step shortcut, or its recording, waits for the next step. */
@@ -105,6 +111,8 @@ const COMMAND_LIST = [
   { id: "code.complete", label: "Show Completions", category: "Code Editor", defaultChords: ["Ctrl+Space"] },
   { id: "code.acceptCompletion", label: "Accept Completion", category: "Code Editor", defaultChords: ["Enter"] },
   { id: "code.dismissCompletion", label: "Dismiss Completion", category: "Code Editor", defaultChords: ["Escape"] },
+  // Shift with it opens another Documentation tab.
+  { id: "help.openDocumentation", label: "Open Documentation", category: "Help", defaultChords: ["Alt+Click"], pointer: true },
 ] as const;
 
 export type EditorCommandId = (typeof COMMAND_LIST)[number]["id"];
@@ -122,6 +130,7 @@ export const EDITOR_COMMAND_CATEGORIES: readonly EditorCommandCategory[] = [
   "Material",
   "Tilemap Paint",
   "Code Editor",
+  "Help",
 ];
 
 /**

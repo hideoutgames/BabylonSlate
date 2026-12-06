@@ -1,3 +1,7 @@
+---
+asset: ParticleEmitter
+---
+
 # Basic Particle Emitter
 
 A particle emitter built from a stack of modules for spawning, shape, motion and colour, with no scripting.

@@ -1,3 +1,7 @@
+---
+asset: ParticleGraph
+---
+
 # Particle Graph
 
 A particle emitter built as a node graph, for custom per-particle behaviour. It always runs on the CPU.

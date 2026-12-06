@@ -9,7 +9,7 @@ import {
   isChromeDocumentKind,
   isTransientDocumentKind,
 } from "@haptic/core";
-import { ChromeDocumentIcon, TextEditorDocumentIcon } from "./chrome-document-icon";
+import { ChromeDocumentIcon, TransientDocumentIcon } from "./chrome-document-icon";
 import { TypeVisualIcon, ShortcutKeys, ariaKeyShortcuts, useTouchUi } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -132,7 +132,7 @@ export function DocumentSwitcher({
                 {isChromeDocumentKind(doc.ref.kind) ? (
                   <ChromeDocumentIcon kind={doc.ref.kind} />
                 ) : isTransientDocumentKind(doc.ref.kind) ? (
-                  <TextEditorDocumentIcon sessionId={doc.ref.path} />
+                  <TransientDocumentIcon documentRef={doc.ref} />
                 ) : (
                   <TypeVisualIcon
                     visual={resolveVisual(doc.ref)}

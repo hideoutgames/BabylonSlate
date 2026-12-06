@@ -159,3 +159,44 @@ describe("PropertyGrid Copy and Paste", () => {
     expect(screen.getByTestId("list-row-menu")).toBeTruthy();
   });
 });
+
+describe("PropertyGrid Open Documentation", () => {
+  async function documented(open: (target: unknown, options?: unknown) => void, owner: boolean) {
+    // The grid was imported fresh: take the documentation contexts from the same module graph.
+    const docs = await import("./documentation");
+    const host = {
+      canOpen: (target: { owner?: { classId?: string } }) => target.owner?.classId === "LightComponent",
+      open,
+      gesture: (event: { altKey: boolean; button: number }) => (event.altKey && event.button === 0 ? {} : null),
+      nodeSummary: () => undefined,
+      pinDescription: () => undefined,
+    } as unknown as import("./documentation").DocumentationHost;
+    render(
+      <docs.DocumentationContext.Provider value={host}>
+        <docs.DocumentationOwnerContext.Provider value={owner ? { kind: "component", classId: "LightComponent" } : null}>
+          <PropertyGrid rows={[numberRow("lightIntensity", 1)]} />
+        </docs.DocumentationOwnerContext.Provider>
+      </docs.DocumentationContext.Provider>,
+    );
+  }
+
+  it("opens the owner's page at the row from the row menu and the Open Documentation click", async () => {
+    const open = vi.fn();
+    await documented(open, true);
+    openMenuOn("Light Intensity");
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(open).toHaveBeenCalledWith({ kind: "property", owner: { kind: "component", classId: "LightComponent" }, label: "Light Intensity" });
+
+    const label = screen.getByText("Light Intensity");
+    act(() => dispatchPointerEvent(label, "pointerdown", { pointerType: "mouse", altKey: true, button: 0 }));
+    fireEvent.click(label, { altKey: true });
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers no page without an owner", async () => {
+    await documented(vi.fn(), false);
+    openMenuOn("Light Intensity");
+    expect(screen.queryByTestId("open-documentation")).toBeNull();
+    expect(screen.getByTestId("context-menu-item-property-copy")).toBeTruthy();
+  });
+});

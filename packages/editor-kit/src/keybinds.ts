@@ -127,6 +127,23 @@ export function chordFromEvent(
   return formatChord({ modifiers, key });
 }
 
+/** The key of a pointer chord: a primary-button click with the chord's modifiers (`Alt+Click`). */
+export const CLICK_KEY = "Click";
+
+/**
+ * The canonical chord for a primary-button click (`Alt+Click`, `Mod+Shift+Click`), or null for any other button.
+ * Pointer commands match it; key presses never produce it.
+ */
+export function chordFromClick(
+  event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
+  apple: boolean = isApplePlatform(),
+): KeyChord | null {
+  if (event.button !== 0) return null;
+  // Event modifiers are prototype getters: name each one.
+  const { metaKey, ctrlKey, altKey, shiftKey } = event;
+  return chordFromEvent({ key: CLICK_KEY, code: "", metaKey, ctrlKey, altKey, shiftKey }, apple);
+}
+
 /** Whether every step uses a command modifier, so the chord can fire from text fields. */
 export function chordHasCommandModifier(chord: KeyChord): boolean {
   const steps = chordSteps(chord);

@@ -68,3 +68,22 @@ export function scriptGraphFolder(id: string): "animation" | "class" {
 export function docsNodeKey(graph: DocsNodeGraph, nodeId: string): string {
   return `${graph === "script" ? scriptGraphFolder(nodeId) : graph}/${nodeId}`;
 }
+
+/**
+ * Messages between a documentation page and the editor's Documentation tab that frames it (same origin). The page
+ * reports each page it shows (`pathname`, `hash`, `title`); the tab asks it to show another (`href`, a site URL).
+ */
+export const DOCS_PAGE_MESSAGE = "haptic-docs:page";
+export const DOCS_GO_MESSAGE = "haptic-docs:go";
+
+export interface DocsPageMessage {
+  type: typeof DOCS_PAGE_MESSAGE;
+  pathname: string;
+  hash: string;
+  title: string;
+}
+
+export interface DocsGoMessage {
+  type: typeof DOCS_GO_MESSAGE;
+  href: string;
+}

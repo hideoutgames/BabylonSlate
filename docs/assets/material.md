@@ -1,3 +1,7 @@
+---
+asset: Material
+---
+
 # Material
 
 A node graph that decides how a surface, landscape, particle, piece of text, 2D interface element or full-screen pass looks.

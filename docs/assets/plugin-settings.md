@@ -1,3 +1,7 @@
+---
+asset: PluginSettings
+---
+
 # Plugin Settings
 
 The settings document of a plugin: how it is listed, what it depends on and which editor classes it runs.

@@ -1,3 +1,7 @@
+---
+component: 2DMaskPanelComponent
+---
+
 # 2D Mask Panel
 
 A box that clips everything inside it to its own rectangle.

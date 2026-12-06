@@ -1,3 +1,7 @@
+---
+component: NavAgentComponent
+---
+
 # Nav Agent
 
 Lets an actor find and follow paths across the baked NavMesh.

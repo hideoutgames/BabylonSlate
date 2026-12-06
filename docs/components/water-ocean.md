@@ -1,3 +1,7 @@
+---
+component: WaterOceanComponent
+---
+
 # Water Ocean
 
 A large rectangle of water with broad waves.

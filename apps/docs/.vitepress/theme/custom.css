@@ -343,3 +343,10 @@
     transition: none;
   }
 }
+
+/* Inside the editor's Documentation tab the editor's theme decides light or dark (theme/embedded.ts). */
+.haptic-embedded .VPNavBarAppearance,
+.haptic-embedded .VPNavScreenAppearance,
+.haptic-embedded .VPNavBarExtra .group:has(.VPSwitchAppearance) {
+  display: none;
+}

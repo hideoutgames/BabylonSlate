@@ -37,6 +37,11 @@ import {
   repathTextEditorSessions,
   textEditorSourceDocumentId,
 } from "./text-editor-sessions";
+import {
+  clearDocumentationSessions,
+  documentationReturnDocumentId,
+  removeDocumentationSession,
+} from "./documentation-sessions";
 
 export type DocumentContent =
   | SerializedScene
@@ -110,8 +115,14 @@ const DOCUMENT_KINDS: readonly DocumentKind[] = [
   "content-browser",
   "source-control",
   "text-editor",
+  "documentation",
   ...ASSET_DOCUMENT_KINDS,
 ];
+
+/** Where a closed transient tab returns: a Text Editor tab's field document, a Documentation tab's opener. */
+function transientReturnDocumentId(ref: DocumentRef): string | null {
+  return ref.kind === "documentation" ? documentationReturnDocumentId(ref.path) : textEditorSourceDocumentId(ref.path);
+}
 
 function initialDocumentRevisions(): DocumentRevisions {
   return Object.fromEntries(
@@ -422,8 +433,9 @@ export class DocumentService {
     this.pendingLoads.clear();
     for (const scope of this.assetScopes.values()) scope.dispose();
     this.assetScopes.clear();
-    // Text Editor tabs edit the documents of the project being dropped.
+    // Text Editor tabs edit the documents of the project being dropped; no tab outlives it.
     clearTextEditorSessions();
+    clearDocumentationSessions();
     const closedKinds = [...this.state.openDocuments.values()].map(
       (doc) => doc.ref.kind,
     );
@@ -625,15 +637,19 @@ export class DocumentService {
 
   /**
    * Opens (or activates) a transient tab: no asset, no content, never dirty,
-   * saved, persisted or restored. Synchronous; the Text Editor tab's body
-   * reads its session from `text-editor-sessions`.
+   * saved, persisted or restored. Synchronous; the tab's body reads its session
+   * from `text-editor-sessions` or `documentation-sessions`. An open tab takes
+   * the ref's label (a Documentation tab names the page it shows).
    */
   openTransientDocument(ref: DocumentRef, setActive = true): string {
     if (!isTransientDocumentKind(ref.kind)) throw new Error(`${ref.kind} is not a transient document kind.`);
     const id = documentId(ref);
-    if (!this.state.openDocuments.has(id)) {
+    const open = this.state.openDocuments.get(id);
+    if (!open) {
       this.state.openDocuments.set(id, { id, ref, content: null, layout: null, dirty: false });
       this.state.tabOrder.push(id);
+    } else if (open.ref.label !== ref.label) {
+      this.state.openDocuments.set(id, { ...open, ref: { ...open.ref, label: ref.label } });
     }
     if (setActive) this.state.activeDocumentId = id;
     this.pinStickyTabs();
@@ -657,10 +673,13 @@ export class DocumentService {
     this.state.tabOrder = this.state.tabOrder.filter((tabId) => tabId !== id);
     delete this.state.panelPlacements[id];
     const transient = closed !== undefined && isTransientDocumentKind(closed.ref.kind);
-    if (transient) removeTextEditorSession(closed.ref.path);
+    const returnTo = transient ? transientReturnDocumentId(closed.ref) : null;
+    if (closed?.ref.kind === "text-editor") removeTextEditorSession(closed.ref.path);
+    if (closed?.ref.kind === "documentation") removeDocumentationSession(closed.ref.path);
     if (this.state.activeDocumentId === id) {
-      // A closed Text Editor tab returns to the document its field belongs to.
-      const source = transient ? this.state.openDocuments.get(textEditorSourceDocumentId(closed.ref.path)) : undefined;
+      // A closed Text Editor tab returns to the document its field belongs to; a Documentation tab to the tab it
+      // opened from.
+      const source = returnTo ? this.state.openDocuments.get(returnTo) : undefined;
       this.state.activeDocumentId = source && !source.background && (source.content !== null || !isAssetDocumentKind(source.ref.kind))
         ? source.id
         : this.state.tabOrder.find((tabId) => !this.state.openDocuments.get(tabId)?.background) ?? CONTENT_BROWSER_ID;
@@ -989,9 +1008,11 @@ export class DocumentService {
     const tabOrder = this.state.tabOrder.filter(persisted);
     let activeDocumentId = this.state.activeDocumentId;
     if (activeDocumentId && isTransientDocumentId(activeDocumentId)) {
-      // An active Text Editor tab saves its field's document as active instead.
-      const source = textEditorSourceDocumentId(this.state.openDocuments.get(activeDocumentId)?.ref.path ?? "");
-      activeDocumentId = tabOrder.includes(source) ? source : CONTENT_BROWSER_ID;
+      // An active Text Editor tab saves its field's document as active instead, a Documentation tab the tab it
+      // opened from.
+      const ref = this.state.openDocuments.get(activeDocumentId)?.ref;
+      const source = ref ? transientReturnDocumentId(ref) : null;
+      activeDocumentId = source && tabOrder.includes(source) ? source : CONTENT_BROWSER_ID;
     }
     return {
       documents,

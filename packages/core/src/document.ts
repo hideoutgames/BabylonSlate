@@ -65,9 +65,10 @@ export type ChromeDocumentKind = "content-browser" | "source-control";
 
 /**
  * Closable tabs with no asset behind them that live only for the session: never dirty, saved,
- * persisted in `layout.json` or restored. The Text Editor tab edits one Inspector field full size.
+ * persisted in `layout.json` or restored. The Text Editor tab edits one Inspector field full size;
+ * the Documentation tab shows a page of the bundled documentation.
  */
-export type TransientDocumentKind = "text-editor";
+export type TransientDocumentKind = "text-editor" | "documentation";
 
 export type DocumentKind = ChromeDocumentKind | TransientDocumentKind | AssetDocumentKind;
 
@@ -114,12 +115,12 @@ export function isChromeDocumentId(id: string): boolean {
 }
 
 export function isTransientDocumentKind(kind: string): kind is TransientDocumentKind {
-  return kind === "text-editor";
+  return kind === "text-editor" || kind === "documentation";
 }
 
-/** A transient tab's id (`text-editor:<session>`): closable, never persisted or restored. */
+/** A transient tab's id (`text-editor:<session>`, `documentation:<session>`): closable, never persisted or restored. */
 export function isTransientDocumentId(id: string): boolean {
-  return id.startsWith("text-editor:");
+  return id.startsWith("text-editor:") || id.startsWith("documentation:");
 }
 
 export interface DocumentRef {

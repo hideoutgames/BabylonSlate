@@ -20,7 +20,8 @@ export type DocumentationOwner =
 export type DocumentationTarget =
   | { kind: "node"; graph: DocumentationNodeGraph; nodeId: string }
   | DocumentationOwner
-  | { kind: "panel"; id: string }
+  /** An editor window; an asset editor's window that has no page of its own opens its asset type's page. */
+  | { kind: "panel"; id: string; assetType?: string }
   | { kind: "settingsSection"; scope: "project" | "engine"; page: string; section: string }
   /** A row of its owner: the owner's page at the heading or settings row named `label`, else the page. */
   | { kind: "property"; owner: DocumentationOwner; label: string };
@@ -56,6 +57,21 @@ export function useDocumentation(): DocumentationHost | null {
 }
 
 export const OPEN_DOCUMENTATION_LABEL = "Open Documentation";
+
+/**
+ * What the PropertyGrid rows below document: each row offers its owner's page (an engine component's, an asset
+ * type's, a settings page's), at the heading or settings row its label names. Without one, rows offer nothing.
+ */
+export const DocumentationOwnerContext = createContext<DocumentationOwner | null>(null);
+
+/** The documentation item for a menu that already has items: a separator, then the item; nothing without a page. */
+export function documentationMenuItems(
+  host: DocumentationHost | null,
+  target: DocumentationTarget | null | undefined,
+): NestedMenuItem[] {
+  const item = documentationMenuItem(host, target);
+  return item ? [{ type: "separator", id: "open-documentation-separator" }, item] : [];
+}
 
 /** A plain (non-submenu) context menu item. */
 export type DocumentationMenuItem = Extract<NestedMenuItem, { onSelect: () => void }>;

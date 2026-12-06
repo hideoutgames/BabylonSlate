@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { RotateCcwIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import {
+  chordFromClick,
   chordFromEvent,
   isApplePlatform,
   ShortcutKeys,
@@ -30,6 +31,17 @@ import {
   withKeybindOverride,
   type EditorCommandId,
 } from "../lib/editor-keybinds";
+
+/** The click that ends a recorded press belongs to the recording, not to what was under the pointer. */
+function swallowNextClick(): void {
+  const swallow = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.removeEventListener("click", swallow, true);
+  };
+  window.addEventListener("click", swallow, true);
+  setTimeout(() => window.removeEventListener("click", swallow, true), 1000);
+}
 
 /** Keys the viewport already uses for WASD fly while nothing is focused. */
 const VIEWPORT_FLY_CHORDS = new Set<KeyChord>(["W", "A", "S", "D"]);
@@ -102,11 +114,32 @@ export function KeybindSettings({
     };
     // A first step with no second one in time stays a one-step shortcut.
     const timer = firstStep ? setTimeout(stop, KEY_SEQUENCE_TIMEOUT_MS) : undefined;
-    window.addEventListener("keydown", capture, true);
+    // A click gesture records the modifiers of the next click that has some; a plain click acts as usual (clicking
+    // the shortcut again stops recording).
+    const pointer = editorCommand(recording)?.pointer === true;
+    const captureClick = (event: PointerEvent) => {
+      const chord = chordFromClick(event, apple);
+      if (!chord || chord === "Click") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      swallowNextClick();
+      void onChange({ keybinds: withKeybindOverride(overrides, recording, [chord]) });
+      stop();
+    };
+    const captureKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" || (event.key === "Tab" && !event.shiftKey)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        stop();
+      }
+    };
+    window.addEventListener("keydown", pointer ? captureKey : capture, true);
+    if (pointer) window.addEventListener("pointerdown", captureClick, true);
     window.addEventListener("blur", stop);
     return () => {
       clearTimeout(timer);
-      window.removeEventListener("keydown", capture, true);
+      window.removeEventListener("keydown", pointer ? captureKey : capture, true);
+      window.removeEventListener("pointerdown", captureClick, true);
       window.removeEventListener("blur", stop);
     };
   }, [recording, firstStep, overrides, onChange]);
@@ -117,7 +150,8 @@ export function KeybindSettings({
     <>
       <Field orientation="horizontal" className="justify-between">
         <FieldDescription>
-          Select a shortcut, then press the new keys. Press more keys straight after for a two-step shortcut. Escape cancels.
+          Select a shortcut, then press the new keys. Press more keys straight after for a two-step shortcut. For a click
+          shortcut, hold the modifiers and click. Escape cancels.
         </FieldDescription>
         <Button
           type="button"
@@ -167,7 +201,7 @@ export function KeybindSettings({
                               then…
                             </span>
                           ) : (
-                            <span aria-live="polite">Press Keys…</span>
+                            <span aria-live="polite">{command.pointer ? "Hold Keys and Click…" : "Press Keys…"}</span>
                           )
                         ) : chords.length ? (
                           chords.map((chord, index) => (

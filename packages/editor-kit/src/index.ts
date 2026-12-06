@@ -41,8 +41,10 @@ export {
 export { useToolbarOverflowEntry } from "./toolbar-overflow-registry";
 export {
   DocumentationContext,
+  DocumentationOwnerContext,
   OPEN_DOCUMENTATION_LABEL,
   documentationMenuItem,
+  documentationMenuItems,
   useDocumentation,
   useDocumentationGesture,
   type DocumentationClick,
@@ -63,8 +65,10 @@ export {
 } from "./ios-editing-gestures";
 export {
   ariaKeyShortcuts,
+  chordFromClick,
   chordFromEvent,
   chordHasCommandModifier,
+  CLICK_KEY,
   chordStartsWith,
   chordSteps,
   describeChord,

@@ -1,3 +1,7 @@
+---
+asset: Prefab
+---
+
 # Prefab
 
 A reusable set of components without logic. Lighter than an Actor [Class](class.md): no graph, events, variables or tick.

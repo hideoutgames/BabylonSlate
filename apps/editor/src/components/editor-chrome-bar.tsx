@@ -48,7 +48,7 @@ import {
   type DocumentRef,
   type SerializedGraph,
 } from "@haptic/core";
-import { ChromeDocumentIcon, TextEditorDocumentIcon } from "./chrome-document-icon";
+import { ChromeDocumentIcon, TransientDocumentIcon } from "./chrome-document-icon";
 import {
   ShortcutKeys,
   ToolbarOverflow,
@@ -86,7 +86,8 @@ import {
 import { cn } from "@haptic/ui/lib/utils";
 import { usePhoneLayout } from "../shell/use-platform-layout";
 import { TOOLBAR_OVERFLOW_PRIORITY } from "../lib/toolbar-overflow-priority";
-import { openDocumentation } from "../lib/documentation";
+import { useOpenDocumentationPage } from "../lib/documentation-tab";
+import { DOCUMENTATION_HOME } from "../lib/documentation-targets";
 import { ProjectIdentityMark } from "./project-identity-mark";
 import { DocumentSwitcher } from "./document-switcher";
 import {
@@ -157,7 +158,7 @@ function kindIcon(ref: DocumentRef, resolveVisual: DocumentTypeVisualResolver) {
     return <ChromeDocumentIcon kind={ref.kind} className="size-4 shrink-0" />;
   }
   if (isTransientDocumentKind(ref.kind)) {
-    return <TextEditorDocumentIcon sessionId={ref.path} className="size-4 shrink-0" />;
+    return <TransientDocumentIcon documentRef={ref} className="size-4 shrink-0" />;
   }
   const visual = resolveVisual(ref);
   return <TypeVisualIcon visual={visual} className="size-4 shrink-0" />;
@@ -337,6 +338,8 @@ export function EditorChromeBar({
   // Tabs re-render for opens, closes, moves, labels and dirty flags, not for
   // each content edit.
   const openDocuments = useOpenDocumentTabs();
+  const openDocumentationPage = useOpenDocumentationPage();
+  const openDocumentationHome = useCallback(() => openDocumentationPage(DOCUMENTATION_HOME.path), [openDocumentationPage]);
   const { projectName, projectDocument } = useProjectState();
   const {
     activeDocumentId,
@@ -796,7 +799,7 @@ export function EditorChromeBar({
             id: "documentation",
             label: "Documentation",
             icon: <BookOpenIcon />,
-            onSelect: () => openDocumentation(),
+            onSelect: openDocumentationHome,
           },
           ...settingsExtensionItems,
         ],
@@ -876,7 +879,7 @@ export function EditorChromeBar({
           ) : null}
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuItem data-testid="documentation" onClick={() => openDocumentation()}>
+            <DropdownMenuItem data-testid="documentation" onClick={openDocumentationHome}>
               <BookOpenIcon />
               Documentation
             </DropdownMenuItem>

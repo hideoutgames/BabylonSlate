@@ -1,3 +1,7 @@
+---
+component: FoliageComponent
+---
+
 # Foliage
 
 Holds the instances of trees, grass and rocks that you paint onto surfaces in the viewport.

@@ -1,3 +1,7 @@
+---
+component: NavMeshComponent
+---
+
 # NavMesh
 
 Settings for baking the walkable surface that Nav Agents use to find paths.

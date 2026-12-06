@@ -1,3 +1,7 @@
+---
+component: SkyboxComponent
+---
+
 # Skybox
 
 A cubemap sky that surrounds the scene.

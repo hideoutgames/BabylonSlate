@@ -1,3 +1,7 @@
+---
+component: 2DTextComponent
+---
+
 # 2D Text
 
 Draws text from a Font on a Scene Layer.

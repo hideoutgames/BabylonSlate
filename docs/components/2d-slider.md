@@ -1,3 +1,7 @@
+---
+component: 2DSliderComponent
+---
+
 # 2D Slider
 
 A draggable handle that picks a number between Min and Max.
