@@ -2,6 +2,7 @@ import { setSceneGameTimePaused } from "./scene-game-time";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { ArcTan2Block } from "@babylonjs/core/Materials/Node/Blocks/arcTan2Block";
+import { ClampBlock } from "@babylonjs/core/Materials/Node/Blocks/clampBlock";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { FragmentOutputBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/fragmentOutputBlock";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
@@ -104,6 +105,117 @@ describe("material node contracts", () => {
     expect([operation(mod.left), operation(mod.right)]).toEqual([T.Abs, T.Abs]);
     const scaled = mod.output.endpoints.map((point) => point.ownerBlock).find((block): block is MultiplyBlock => block instanceof MultiplyBlock)!;
     expect(operation(scaled.left)).toBe(T.Sign);
+  });
+
+  /**
+   * The value at `point`, evaluated over the compiled blocks feeding it with each block's GLSL (componentwise, a Float
+   * operand filling every component). Covers the blocks Truncate and Sphere Mask compose.
+   */
+  function evaluate(point: NodeMaterialConnectionPoint): number[] {
+    const block = point.ownerBlock;
+    const input = (index: number) => evaluate(block.inputs[index]!.connectedPoint!);
+    const each = (combine: (a: number, b: number) => number) => {
+      const [a, b] = [input(0), input(1)];
+      return Array.from({ length: Math.max(a.length, b.length) }, (_, index) => combine(a[index] ?? a[0]!, b[index] ?? b[0]!));
+    };
+    if (block instanceof InputBlock) {
+      const held = block.value as number | { asArray(): number[] };
+      return typeof held === "number" ? [held] : held.asArray();
+    }
+    if (block instanceof TrigonometryBlock) {
+      const operation = { [T.Abs]: Math.abs, [T.Floor]: Math.floor, [T.Sign]: Math.sign }[block.operation as number];
+      if (!operation) throw new Error(`No evaluation for Trigonometry operation ${block.operation}`);
+      return input(0).map(operation);
+    }
+    if (block instanceof ClampBlock) return input(0).map((value) => Math.min(Math.max(value, block.minimum), block.maximum));
+    switch (block.getClassName()) {
+      case "SubtractBlock": return each((a, b) => a - b);
+      case "MultiplyBlock": return each((a, b) => a * b);
+      case "DivideBlock": return each((a, b) => a / b);
+      case "MaxBlock": return each(Math.max);
+      case "OneMinusBlock": return input(0).map((value) => 1 - value);
+      case "DistanceBlock": return [Math.hypot(...each((a, b) => a - b))];
+    }
+    throw new Error(`No evaluation for ${block.getClassName()}`);
+  }
+
+  it.each([
+    [[2.7], [2]],
+    [[-2.7], [-2]],
+    [[-0.5], [0]],
+    [[3], [3]],
+    [[-3], [-3]],
+    [[2.7, -2.7, -0.5], [2, -2, 0]],
+  ])("truncates %j toward zero to %j", async (value, expected) => {
+    const doc = createDefaultMaterialDocument();
+    node(doc, "value", value.length === 1 ? "const.float" : "const.vec3", { value });
+    node(doc, "truncate", "math.truncate");
+    wire(doc, "value", "out", "truncate", "value");
+    wire(doc, "truncate", "out", "output", "emissive");
+    const result = await compile(doc);
+    const block = result.material.getBlockByName(nodeBlockName(doc, "truncate"))!;
+    const actual = evaluate(block.outputs[0]!);
+    expect(actual).toHaveLength(expected.length);
+    actual.forEach((component, index) => expect(component).toBeCloseTo(expected[index]!, 12));
+  });
+
+  it("compiles Truncate as the sign of the value times the floor of its absolute value", async () => {
+    const doc = createDefaultMaterialDocument();
+    node(doc, "time", "input.time");
+    node(doc, "truncate", "math.truncate");
+    wire(doc, "time", "time", "truncate", "value");
+    wire(doc, "truncate", "out", "output", "emissive");
+    const result = await compile(doc);
+    const product = result.material.getBlockByName(nodeBlockName(doc, "truncate")) as MultiplyBlock;
+    const sign = trigChain(product.left.connectedPoint!.ownerBlock);
+    const floor = trigChain(product.right.connectedPoint!.ownerBlock);
+    expect([sign.operations, floor.operations]).toEqual([[T.Sign], [T.Floor, T.Abs]]);
+    // The one input reaches Sign and Abs directly, not through a pass-through block.
+    expect([sign.source?.name, floor.source?.name]).toEqual([nodeBlockName(doc, "time"), nodeBlockName(doc, "time")]);
+  });
+
+  it.each([
+    // [A, Radius, Hardness, Mask] with B at the origin: saturate((1 - |A| / Radius) / (1 - Hardness)).
+    [[0, 0], 0.5, 0.5, 1],
+    [[0.15, 0.2], 0.5, 0.5, 1],
+    [[0.3, 0], 0.5, 0.5, 0.8],
+    [[0.3, 0.4], 0.5, 0.5, 0],
+    [[0.6, 0.8], 0.5, 0.5, 0],
+    [[0.15, 0.2], 0.5, 0, 0.5],
+    [[0.3, 0.399], 0.5, 1, 1],
+    [[0.36, 0.48], 0.5, 1, 0],
+    [[0, 0], 0, 0.5, 1],
+    [[0.1, 0], 0, 0.5, 0],
+    [[-0.4], 0.5, 0, 0.2],
+    [[0.2, 0, 0, 0], 1, 0, 0.8],
+  ])("masks A = %j with Radius %d and Hardness %d to %d", async (a, radius, hardness, expected) => {
+    const doc = createDefaultMaterialDocument();
+    node(doc, "a", a.length === 1 ? "const.float" : a.length === 2 ? "const.vec2" : "const.vec4", { value: a });
+    node(doc, "mask", "math.sphereMask", { "default:radius": [radius], "default:hardness": [hardness] });
+    wire(doc, "a", "out", "mask", "a");
+    wire(doc, "mask", "out", "output", "roughness");
+    const result = await compile(doc);
+    const [mask] = evaluate(result.material.getBlockByName(nodeBlockName(doc, "mask"))!.outputs[0]!);
+    expect(mask).toBeCloseTo(expected, 9);
+  });
+
+  it("compiles Sphere Mask over the distance between A and B, measuring a Float pair by its absolute difference", async () => {
+    for (const [source, pin] of [["input.uv", "uv"], ["input.time", "time"]] as const) {
+      const doc = createDefaultMaterialDocument();
+      node(doc, "source", source);
+      node(doc, "mask", "math.sphereMask");
+      wire(doc, "source", pin, "mask", "a");
+      wire(doc, "mask", "out", "output", "roughness");
+      const result = await compile(doc);
+      const clamp = result.material.getBlockByName(nodeBlockName(doc, "mask")) as ClampBlock;
+      expect([clamp.minimum, clamp.maximum]).toEqual([0, 1]);
+      const scaled = clamp.value.connectedPoint!.ownerBlock;
+      const inside = scaled.inputs[0]!.connectedPoint!.ownerBlock;
+      const ratio = inside.inputs[0]!.connectedPoint!.ownerBlock;
+      const distance = ratio.inputs[0]!.connectedPoint!.ownerBlock;
+      expect([scaled.getClassName(), inside.getClassName(), ratio.getClassName()]).toEqual(["DivideBlock", "OneMinusBlock", "DivideBlock"]);
+      expect(distance.getClassName()).toBe(source === "input.uv" ? "DistanceBlock" : "TrigonometryBlock");
+    }
   });
   it.each([["color.desaturate", "out"], ["shading.normalMap", "normal"]])("builds a %s whose inputs are all unwired", async (type, output) => {
     const doc = createDefaultMaterialDocument();
@@ -535,9 +647,12 @@ describe("material node contracts", () => {
       },
     );
     it.each([
-      ["ui.roundedRectangle", "hapticUiRoundedRectangleDistance("],
-      ["ui.ellipse", "hapticUiEllipseDistance("],
-    ])("compiles %s unwired on the element's position and size, and wired, for each output", async (type, call) => {
+      ["ui.roundedRectangle", "hapticUiRoundedRectangleDistance(", { radius: ["const.vec4", [4, 8, 12, 16]] }],
+      ["ui.ellipse", "hapticUiEllipseDistance(", {}],
+      ["ui.polygon", "hapticUiPolygonDistance(", { sides: ["param.float", [5]], radius: ["const.float", [6]], rotation: ["const.float", [15]] }],
+      ["ui.star", "hapticUiStarDistance(", { points: ["param.float", [6]], innerRadius: ["const.float", [0.4]], rotation: ["const.float", [15]] }],
+      ["ui.line", "hapticUiLineDistance(", { start: ["const.vec2", [10, 10]], end: ["param.vec2", [90, 30]], thickness: ["const.float", [6]] }],
+    ] as const)("compiles %s unwired on the element's position and size, and wired, for each output", async (type, call, pins) => {
       for (const output of ["fill", "borderMask", "distance"]) {
         const unwired = uiDocument();
         node(unwired, "shape", type);
@@ -548,14 +663,16 @@ describe("material node contracts", () => {
         const wired = uiDocument();
         node(wired, "element", "input.ui");
         node(wired, "shape", type);
-        node(wired, "size", "const.vec2", { value: [120, 40] });
         node(wired, "width", "param.float", { name: "Border", value: [2] });
         wire(wired, "element", "elementPosition", "shape", "position");
-        wire(wired, "size", "out", "shape", "size");
         wire(wired, "width", "out", "shape", "border");
-        if (type === "ui.roundedRectangle") {
-          node(wired, "radius", "const.vec4", { value: [4, 8, 12, 16] });
-          wire(wired, "radius", "out", "shape", "radius");
+        if (type !== "ui.line") {
+          node(wired, "size", "const.vec2", { value: [120, 40] });
+          wire(wired, "size", "out", "shape", "size");
+        }
+        for (const [pin, [source, value]] of Object.entries(pins)) {
+          node(wired, pin, source, { value, ...(source.startsWith("param.") ? { name: pin } : {}) });
+          wire(wired, pin, "out", "shape", pin);
         }
         replaceInto(wired, "shape", output, "opacity");
         expect((await compile(wired)).material.compiledShaders).toContain(call);

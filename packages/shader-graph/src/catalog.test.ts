@@ -4,6 +4,7 @@ import {
   materialNodeDefinition,
   materialPaletteEntries,
   nodeIsLegalInDomain,
+  nodeIsLegalInStage,
   parseMaterialDomain,
 } from "./catalog";
 
@@ -179,7 +180,7 @@ describe("material node catalog", () => {
     expect(parseMaterialDomain("UI")).toBe("surface");
   });
 
-  const USER_INTERFACE_NODES = ["input.ui", "ui.roundedRectangle", "ui.ellipse", "ui.linearProgress", "ui.radialProgress"];
+  const USER_INTERFACE_NODES = ["input.ui", "ui.roundedRectangle", "ui.ellipse", "ui.polygon", "ui.star", "ui.line", "ui.linearProgress", "ui.radialProgress"];
 
   it("offers the User Interface palette its output, its own nodes and the element and screen inputs, and no surface-only node", () => {
     const ui = materialPaletteEntries("ui").map((row) => row.type);
@@ -200,6 +201,18 @@ describe("material node catalog", () => {
         expect(nodeIsLegalInDomain(type, domain), `${type} in ${domain}`).toBe(false);
       }
     }
+  });
+
+  it("offers Truncate and Sphere Mask in every domain and stage, Sphere Mask reducing to a Float mask", () => {
+    for (const type of ["math.truncate", "math.sphereMask"]) {
+      for (const domain of ["surface", "landscape", "postProcess", "particle", "text", "decal", "ui"] as const) {
+        expect(nodeIsLegalInDomain(type, domain), `${type} in ${domain}`).toBe(true);
+      }
+      expect([nodeIsLegalInStage(type, "vertex"), nodeIsLegalInStage(type, "fragment")], type).toEqual([true, true]);
+    }
+    const sphereMask = materialNodeDefinition("math.sphereMask")!;
+    expect(sphereMask.inputs.map((pin) => [pin.id, pin.type.kind])).toEqual([["a", "generic"], ["b", "generic"], ["radius", "float"], ["hardness", "float"]]);
+    expect(sphereMask.outputs.map((pin) => [pin.name, pin.type.kind])).toEqual([["Mask", "float"]]);
   });
 
   it("filters palette entries by domain", () => {

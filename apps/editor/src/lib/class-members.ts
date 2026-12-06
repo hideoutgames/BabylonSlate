@@ -77,11 +77,13 @@ export {
   type VariableAccessKind,
 } from "./class-member-nodes";
 export {
+  addSuperNode,
   ensureCallParentForEvent,
   ensureEventNodeOnGraph,
   EVENT_COLUMN_X,
   inheritedCustomEventSeeds,
   nextEventRowY,
+  superNodeAvailability,
 } from "./class-event-nodes";
 export {
   canDropClassMember,

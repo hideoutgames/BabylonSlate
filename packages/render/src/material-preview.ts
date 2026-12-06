@@ -77,7 +77,7 @@ export function isDecalDomainMaterial(material: Material | null | undefined): bo
 }
 
 export const MATERIAL_PREVIEW_MESH_NAME = "materialPreviewMesh";
-/** The quad a User Interface Material previews on, filling the view (`MaterialPreviewScene.flat`). */
+/** The quad a flat preview draws on, filling the view (`MaterialPreviewScene.flat`). */
 export const MATERIAL_PREVIEW_USER_INTERFACE_NAME = "materialPreviewUserInterface";
 
 /** Keep orbit/pinch pivoted on the mesh, including custom Models that are off-origin. */
@@ -101,7 +101,8 @@ export function aimPreviewCameraAtMesh(
  * Build the preview primitive for a Material document.
  *
  * Cone is a cylinder with a zero top diameter, and Plane is the 2D quad so a
- * sprite-style material can be judged flat-on.
+ * sprite-style material can be judged flat-on. 2D (`flat`) draws on the flat
+ * state's own quad instead, so its mesh is a hidden plane.
  */
 export function createMaterialPreviewMesh(
   scene: Scene,
@@ -124,6 +125,7 @@ export function createMaterialPreviewMesh(
         scene,
       );
     case "plane":
+    case "flat":
       return MeshBuilder.CreatePlane(name, { size: 1.8 }, scene);
     case "custom":
       // Hierarchy loads asynchronously in `setMesh`. Missing bytes stay a cube.
@@ -166,10 +168,11 @@ export interface MaterialPreviewScene {
   setPostProcessParameter: (name: string, value: MaterialParameterValue | null) => boolean;
   applyParticleMaterial: (material: NodeMaterial | null) => void;
   /**
-   * True while a User Interface Material previews: one quad that exactly fills the view under an orthographic,
-   * front-on camera, so Element UV spans the view and Element Size is the preview buffer's size. Orbit and zoom do
-   * nothing then (`attachMaterialPreviewGestures`), the mesh choice is not shown, and the presenter draws at the
-   * canvas's device pixels. Applying another domain's Material restores the orbit camera as it was.
+   * True while a User Interface Material, or a Surface or Landscape Material with the 2D (`flat`) mesh, previews: one
+   * quad that exactly fills the view under an orthographic, front-on camera, so UV spans the view and Element Size is
+   * the preview buffer's size. Orbit and zoom do nothing then (`attachMaterialPreviewGestures`) and the presenter draws
+   * at the canvas's device pixels. Leaving it (another mesh, or a Material that does not draw flat) restores the
+   * orbit camera as it was.
    */
   readonly flat: boolean;
   /** The Decal domain's stage meshes while a Decal Material is previewed, else none. */
@@ -221,7 +224,8 @@ export function createMaterialPreviewScene(
   // Previews never draw planar water reflections.
   const renderer = new SceneRenderCoordinator(scene, { waterPlanarReflections: false });
 
-  let mesh = createMaterialPreviewMesh(scene, options.mesh ?? "cube");
+  let meshKind: MaterialPreviewMesh = options.mesh ?? "cube";
+  let mesh = createMaterialPreviewMesh(scene, meshKind);
   aimPreviewCameraAtMesh(camera, mesh);
   let postProcess: AttachedPostProcessStack | null = null;
   let currentMaterial: Material | null = mesh.material;
@@ -233,10 +237,10 @@ export function createMaterialPreviewScene(
   setDecalMaterialSource(scene, { resolve: () => decalMaterial });
   const disposeDecalStage = () => { decalStage?.dispose(); decalStage = null; decalMaterial = null; mesh.setEnabled(true); };
   const disposeParticles = () => { particlePlane?.dispose(); particlePlane = null; mesh.setEnabled(true); };
-  // The User Interface state: its quad, and the orbit camera it replaced.
+  // The flat state (a User Interface Material, or the 2D mesh): its quad, and the orbit camera it replaced.
   let flatQuad: Mesh | null = null;
   let orbit: { alpha: number; beta: number; radius: number; target: Vector3 } | null = null;
-  const showFlat = (material: Material) => {
+  const showFlat = (material: Material | null) => {
     mesh.setEnabled(false);
     if (!flatQuad) {
       orbit = { alpha: camera.alpha, beta: camera.beta, radius: camera.radius, target: camera.target.clone() };
@@ -296,6 +300,10 @@ export function createMaterialPreviewScene(
     return released;
   };
 
+  // The 2D mesh draws flat what the chosen mesh would draw: not a Decal's stage, a Text's glyphs, a particle plane or a
+  // post process, which ignore the mesh choice.
+  const flatByMesh = () => meshKind === "flat" && !decalStage && !textPreview && !particlePlane && !postProcess;
+
   const host: MaterialPreviewScene = {
     scene,
     camera,
@@ -308,6 +316,7 @@ export function createMaterialPreviewScene(
     },
     setMesh: async (kind, customMeshBytes) => {
       const generation = ++meshGeneration;
+      meshKind = kind;
       disposeCustomContainer();
       mesh.dispose();
       mesh = createMaterialPreviewMesh(scene, kind);
@@ -334,6 +343,8 @@ export function createMaterialPreviewScene(
       }
       if (generation !== meshGeneration) return mesh;
       applyMaterialToVisualMeshes(mesh, decalStage ? null : currentMaterial);
+      if (flatByMesh()) showFlat(currentMaterial);
+      else if (currentMaterial?.metadata?.materialDomain !== "ui") disposeFlat();
       if (particlePlane || textPreview || flatQuad || decalStage) mesh.setEnabled(false);
       else aimPreviewCameraAtMesh(camera, mesh);
       return mesh;
@@ -342,7 +353,8 @@ export function createMaterialPreviewScene(
       if (material) disposeParticles();
       disposeTextPreview();
       currentMaterial = material;
-      if (material?.metadata?.materialDomain === "ui") {
+      const domain = material?.metadata?.materialDomain;
+      if (domain === "ui" || (meshKind === "flat" && domain !== "text" && !isDecalDomainMaterial(material) && !particlePlane && !postProcess)) {
         disposeDecalStage();
         showFlat(material);
         return;
@@ -427,6 +439,7 @@ export function createMaterialPreviewScene(
       return releasePreview();
     },
   };
+  if (meshKind === "flat") showFlat(currentMaterial);
   if (
     (options.mesh ?? "cube") === "custom" &&
     options.customMeshBytes &&
@@ -524,8 +537,8 @@ export function attachMaterialPreviewGestures(
     scheduler?: Pick<RenderScheduler, "acquireContinuous">;
   },
 ): { dispose: () => void; zoomDrive: ViewportZoomDrive } {
-  // A flat preview (a User Interface Material, `MaterialPreviewScene.flat`) is the only orthographic one: it neither
-  // orbits nor zooms.
+  // A flat preview (a User Interface Material or the 2D mesh, `MaterialPreviewScene.flat`) is the only orthographic
+  // one: it neither orbits nor zooms.
   const flat = () => camera.mode === Camera.ORTHOGRAPHIC_CAMERA;
   // Zoom buttons: the same clamped zoom as pinch and wheel, ending a press at the radius limit.
   const zoomDrive = createViewportZoomDrive(

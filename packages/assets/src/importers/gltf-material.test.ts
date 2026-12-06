@@ -58,10 +58,11 @@ describe("imported glTF material graphs", () => {
       const result = imported(reference);
       expect(node(result, uvOf(result, "albedo")?.sourceNodeId)).toMatchObject({ type: "input.uv", properties: { channel: 1 } });
     }
-    const transform = { extensions: { KHR_texture_transform: { offset: [0.5, 0.25], rotation: 0.5, scale: [2, 3] } } };
+    // glTF rotates in radians; Transform UV's Rotation is degrees, turning UV the other way: π/2 is -90.
+    const transform = { extensions: { KHR_texture_transform: { offset: [0.5, 0.25], rotation: Math.PI / 2, scale: [2, 3] } } };
     const transformed = imported(transform, transform);
     const xform = node(transformed, uvOf(transformed, "albedo")?.sourceNodeId);
-    expect(xform).toMatchObject({ type: "texture.transformUv", properties: { "default:tiling": [2, 3], "default:rotation": [-0.5], "default:offset": [0.5, 0.25] } });
+    expect(xform).toMatchObject({ type: "texture.transformUv", properties: { "default:tiling": [2, 3], "default:rotation": [-90], "default:offset": [0.5, 0.25] } });
     expect(node(transformed, transformed.document.edges.find((edge) => edge.targetNodeId === xform?.id)?.sourceNodeId)).toMatchObject({ type: "input.uv", properties: {} });
     expect(uvOf(transformed, "emission")?.sourceNodeId).toBe(xform?.id);
     expect([transformed.leaveSlotEmpty, lowerMaterialDocument(transformed.document).ok]).toEqual([false, true]);

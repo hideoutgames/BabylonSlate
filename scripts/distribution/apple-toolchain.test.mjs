@@ -3,8 +3,8 @@ import test from "node:test";
 import { inspectAppleToolchain } from "./apple-toolchain.mjs";
 import { buildManifest } from "./metadata.mjs";
 
-const env = { DEVELOPER_DIR: "/Applications/Xcode_26.6.app/Contents/Developer" };
-function runner(version = "Xcode 26.6\nBuild version 17F113\n", sdk = "26.5\n") {
+const env = { DEVELOPER_DIR: "/Applications/Xcode_27.2.app/Contents/Developer" };
+function runner(version = "Xcode 27.2\nBuild version 27B52\n", sdk = "27.2\n") {
   const results = new Map([
     ["xcodebuild -version", version],
     ["xcrun --sdk iphoneos --show-sdk-version", sdk],
@@ -27,7 +27,7 @@ test("inspected tool versions survive the public build manifest allowlist", () =
     patchNotes: { version: "0.0.1", title: "Updates", changes: ["New editor features."] },
   });
   assert.deepEqual(manifest.toolchains, {
-    xcode: "26.6", iosSdk: "26.5", ruby: "3.3.12", bundler: "2.5.22", fastlane: "2.239.0", cocoapods: "1.16.2",
+    xcode: "27.2", iosSdk: "27.2", ruby: "3.3.12", bundler: "2.5.22", fastlane: "2.239.0", cocoapods: "1.16.2",
   });
 });
 
@@ -37,17 +37,18 @@ test("inspection needs only the installed Xcode and SDK, without Ruby or signing
     assert.ok(command === "xcodebuild" || command === "xcrun");
     return read(command, args);
   };
-  assert.deepEqual(inspectAppleToolchain({ platform: "darwin", env, run, xcodeOnly: true }), { xcode: "26.6", iosSdk: "26.5" });
+  assert.deepEqual(inspectAppleToolchain({ platform: "darwin", env, run, xcodeOnly: true }), { xcode: "27.2", iosSdk: "27.2" });
 });
 
 test("distribution rejects a changed, incomplete or malformed Xcode/SDK before reading other tools", () => {
   for (const [version, sdk] of [
-    ["Xcode 26.5\nBuild version 17F113", "26.5"],
-    ["Xcode 26.6\nBuild version 17F999", "26.5"],
-    ["Xcode 26.6", "26.5"],
-    ["unexpected output", "26.5"],
-    ["Xcode 26.6\nBuild version 17F113", "26.6"],
-    ["Xcode 26.6\nBuild version 17F113", ""],
+    ["Xcode 26.6\nBuild version 17F113", "26.5"],
+    ["Xcode 27.1\nBuild version 27B52", "27.2"],
+    ["Xcode 27.2\nBuild version 27B99", "27.2"],
+    ["Xcode 27.2", "27.2"],
+    ["unexpected output", "27.2"],
+    ["Xcode 27.2\nBuild version 27B52", "27.1"],
+    ["Xcode 27.2\nBuild version 27B52", ""],
   ]) {
     assert.throws(() => inspectAppleToolchain({ platform: "darwin", env, run: runner(version, sdk) }), /inspect and review toolchain changes/);
   }

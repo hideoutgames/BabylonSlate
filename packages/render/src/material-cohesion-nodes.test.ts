@@ -150,7 +150,7 @@ describe("Material UV nodes", () => {
 describe("Material composite nodes", () => {
   it.each([
     ["math.mod", { "default:a": [5], "default:b": [3] }, "roughness"],
-    ["vector.reflect", { "default:incident": [0, 0, -1], "default:normal": [0, 0, 1] }, "emissive"],
+    ["vector.reflect", { "default:incident": [0, 0, -1], "pinType:incident": "vec3", "default:normal": [0, 0, 1], "pinType:normal": "vec3" }, "emissive"],
   ] as const)("reads the constants wired into %s in the fragment stage, without a varying for each", async (type, properties, pin) => {
     const doc = surface();
     node(doc, "composite", type, properties);

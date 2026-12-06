@@ -69,12 +69,6 @@ export const contentRules = [
     hint: "Remove the agent session/attachment link; describe the change instead.",
   },
   {
-    id: "agent-attribution",
-    regex:
-      /\[(?:written|generated|created) by (?:devin|cursor|copilot)[^\]]*\]|(?:generated|written|created) (?:with|by) \[?claude\b|🤖\s*generated with/i,
-    hint: "Remove the agent attribution footer.",
-  },
-  {
     id: "agent-request-attribution",
     // Commit trailers and footers that credit an agent or its requester.
     regex:

@@ -2670,6 +2670,8 @@ describe("GraphEditor", () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(() => true),
     }));
+    // Search focus is skipped only on a touch screen in the touch layout (Compact Mode off).
+    document.documentElement.classList.toggle("touch-ui", coarse);
     try {
       const { getByPlaceholderText, getByTestId, container } = render(
         <GraphEditor
@@ -2683,6 +2685,7 @@ describe("GraphEditor", () => {
       const body = getByTestId("node-palette-body");
       await waitFor(() => expect(document.activeElement).toBe(coarse ? body : search));
     } finally {
+      document.documentElement.classList.remove("touch-ui");
       window.matchMedia = previousMatchMedia;
     }
   });
@@ -6803,6 +6806,42 @@ describe("Add Node history", () => {
     } finally {
       restoreLayout();
     }
+  });
+
+  it("suggests a node picked twice without a pin, never a per-document row, and learns nothing while off", () => {
+    const palette: PaletteNode[] = [
+      { id: "debug.log", title: "Log", category: "debug", pins: debugLogPins },
+      { id: "reroute.usage:decl", title: "Mask", category: "reroute", noHistory: true },
+    ];
+    const view = (addNodeHistoryEnabled: boolean) => (
+      <GraphInteractionSettingsContext.Provider
+        value={{ assistantEnabled: false, assistantDistance: 48, shakeEnabled: false, addNodeHistoryEnabled }}
+      >
+        <GraphEditor initialGraph={{ nodes: [], edges: [] }} paletteNodes={palette} addNodeHistoryScope="script" />
+      </GraphInteractionSettingsContext.Provider>
+    );
+    const { getByTestId, queryByTestId, rerender } = render(view(false));
+    const pick = (id: string, times: number) => {
+      for (let index = 0; index < times; index++) {
+        fireEvent.click(getByTestId("graph-add-node"));
+        fireEvent.click(getByTestId(`node-palette-item-${id}`));
+      }
+    };
+    pick("debug.log", 4);
+    expect(getAddNodeHistory().isEmpty()).toBe(true);
+
+    rerender(view(true));
+    pick("reroute.usage:decl", 4);
+    expect(getAddNodeHistory().isEmpty()).toBe(true);
+    // A no-pin pick counts a quarter in the scope: two reach the Suggested threshold of 0.5.
+    pick("debug.log", 1);
+    fireEvent.click(getByTestId("graph-add-node"));
+    expect(queryByTestId("node-palette-item-suggested:debug.log")).toBeNull();
+    fireEvent.click(getByTestId("node-palette-item-debug.log"));
+    fireEvent.click(getByTestId("graph-add-node"));
+    expect(getByTestId("node-palette-category-Suggested")).toBeTruthy();
+    expect(queryByTestId("node-palette-item-suggested:debug.log")).not.toBeNull();
+    expect(getAddNodeHistory().scores({ scope: "script" })).toEqual(new Map([["debug.log", 0.5]]));
   });
 });
 

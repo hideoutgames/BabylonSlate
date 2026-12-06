@@ -499,6 +499,7 @@ export function createEmptyLayouts(): ProjectLayouts {
   };
 }
 
+/** An asset's file name without its folders and type suffix, exactly as named (`main`, `rock_wall`). */
 export function labelFromPath(path: string): string {
   const base =
     path
@@ -510,12 +511,14 @@ export function labelFromPath(path: string): string {
       )
       .replace(/\.hasset$/i, "")
       .replace(/\.htrace$/i, "") ?? path;
-  return base
-    .split(/[-_]/)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
+  return base;
 }
 
+/**
+ * A document's ref, labelled with its asset's own name and nothing else: the
+ * payload's `name`, or the file name, with no type suffix and no reformatting.
+ * A Scene is labelled by its file name. The type is the tab icon's to show.
+ */
 export function createDocumentRef(
   kind: AssetDocumentKind,
   path: string,
@@ -534,5 +537,5 @@ export function createDocumentRef(
         ? fromPath
         : namedLabel || fromPath
       : namedLabel || fromPath;
-  return { kind, path, label: `${baseLabel} ${documentKindLabel(kind)}` };
+  return { kind, path, label: baseLabel };
 }

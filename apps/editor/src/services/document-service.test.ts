@@ -249,16 +249,16 @@ describe("DocumentService", () => {
     const id = await service.openDocument(project, { kind: "material", path, label: "Shiny Material" });
 
     service.applyAssetRename(id, "Glossy");
-    expect(service.getDocument(id)).toMatchObject({ dirty: false, content: { name: "Glossy", roughness: 0.5 }, ref: { label: "Glossy Material" } });
+    expect(service.getDocument(id)).toMatchObject({ dirty: false, content: { name: "Glossy", roughness: 0.5 }, ref: { label: "Glossy" } });
     // A later edit writes the new name back, so the tab never reverts.
     const content = service.getDocument(id)!.content as Record<string, unknown>;
     service.updateAssetDocument(id, { ...content, roughness: 0.9 });
-    expect(service.getDocument(id)).toMatchObject({ dirty: true, ref: { label: "Glossy Material" } });
+    expect(service.getDocument(id)).toMatchObject({ dirty: true, ref: { label: "Glossy" } });
 
     service.applyAssetRename(id, "Matte");
-    expect(service.getDocument(id)).toMatchObject({ dirty: true, content: { name: "Matte", roughness: 0.9 }, ref: { label: "Matte Material" } });
+    expect(service.getDocument(id)).toMatchObject({ dirty: true, content: { name: "Matte", roughness: 0.9 }, ref: { label: "Matte" } });
     const moved = service.repathDocument("material", path, "assets/Matte.material.hasset")!;
-    expect(service.getDocument(moved.newId)?.ref.label).toBe("Matte Material");
+    expect(service.getDocument(moved.newId)?.ref.label).toBe("Matte");
   });
 
   it("leaves scenes and payloads without a name alone when an asset is renamed", async () => {
@@ -1079,11 +1079,11 @@ describe("DocumentService", () => {
     expect(service.getState().openDocuments.get(newId)?.ref.path).toBe(newPath);
     expect(service.getState().tabOrder).toContain(newId);
     expect(service.getState().openDocuments.get(newId)?.ref.label).toBe(
-      "Main Scene",
+      "main",
     );
   });
 
-  it("opens Enum documents with the Enum tab suffix", async () => {
+  it("retitles an Enum tab with its payload name alone", async () => {
     const service = new DocumentService();
     const project = createMockProjectService({
       loadDocument: vi.fn(async () => ({
@@ -1109,7 +1109,7 @@ describe("DocumentService", () => {
     });
     const doc = service.getDocument(id);
     expect(doc?.dirty).toBe(true);
-    expect(doc?.ref.label).toBe("Palette Enum");
+    expect(doc?.ref.label).toBe("Palette");
     expect((doc?.content as { members: unknown[] }).members).toHaveLength(2);
   });
 

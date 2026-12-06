@@ -298,7 +298,7 @@ export function useProjectLifecycle({
   const createEmptyProject = useCallback(
     async (name: string, options?: CreateProjectOptions): Promise<CreateProjectOutcome> => {
       if (!await documentTransitions.check({ kind: "replace-project" })) return "refused";
-      const progress = createStepProgress(starterStepCount(options?.kind, options?.pixelArt), options?.onProgress);
+      const progress = createStepProgress(starterStepCount(options?.kind), options?.onProgress);
       await attachEnginePlugins({ reviewExecuteScript: options?.reviewExecuteScript });
       progress.advance();
       const { document, layouts, created } =

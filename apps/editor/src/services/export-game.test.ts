@@ -16,8 +16,9 @@ import {
   normalizeRenderSettings,
 } from "@haptic/core";
 import { createImportedMaterialDocument } from "@haptic/shader-graph";
-import { AUDIO_REVERB_CHUNK_ID, collectAssetDependencyMetadata, createDefaultPluginSettings, createExtensionSettings, normalizeExtensionContributions, type IndexedAsset } from "@haptic/assets";
+import { AUDIO_REVERB_CHUNK_ID, collectAssetDependencyMetadata, createDefaultPluginSettings, ENGINE_BUILT_IN_FONTS, ENGINE_CONTENT_PLUGIN_GUID, createExtensionSettings, normalizeExtensionContributions, type IndexedAsset } from "@haptic/assets";
 import { MISSING_STARTUP_SCENE_MESSAGE } from "@haptic/exporter";
+import { readRepoFile } from "@haptic/assets/test-support/engine-content-node";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { assetsFromIndexed, collectAndExportGame, resolveExportPluginGraph } from "./export-game";
 import { syncExtensionNodes } from "./extension-nodes";
@@ -1604,5 +1605,127 @@ describe("collectAndExportGame", () => {
       result.value.manifest.assets.find((entry) => entry.guid === "font-1")
         ?.name,
     ).toBe("Display");
+  });
+});
+
+describe("collectAndExportGame with built-in Engine Content", () => {
+  const ENGINE_ROOT = `plugin:${ENGINE_CONTENT_PLUGIN_GUID}`;
+  const ONEST = "c0ffee00-0002-4000-8000-000000000101";
+  const ARK_10_MONO = "c0ffee00-0002-4000-8000-000000000105";
+  const ARK_12_PROPORTIONAL = "c0ffee00-0002-4000-8000-000000000102";
+  const bytes = new Map<string, Uint8Array>();
+  beforeAll(async () => {
+    for (const font of ENGINE_BUILT_IN_FONTS) {
+      bytes.set(font.guid, await readRepoFile(font.sourcePath));
+      if (font.msdf) {
+        bytes.set(`msdf:${font.guid}`, await readRepoFile(font.msdf.json));
+        bytes.set(`msdf-png:${font.guid}`, await readRepoFile(font.msdf.png));
+      }
+    }
+  });
+
+  const label = (id: string, fontAssetGuid: string | null) =>
+    createActor(id, id, { components: [{ ...createText2DComponent(`${id}-text`), properties: { ...createText2DComponent(`${id}-text`).properties, text: "Hi", fontAssetGuid } }] });
+
+  async function exportWith(options: {
+    actors?: ReturnType<typeof createActor>[];
+    graphs?: Record<string, SerializedGraph>;
+    extra?: ExportIndexedAsset[];
+    payloads?: Record<string, unknown>;
+    defaultFontGuid?: string | null;
+    builtInsLoaded?: boolean;
+    disableEngineContent?: boolean;
+  }) {
+    const scene = { ...createDefaultScene(), actors: options.actors ?? [] };
+    const builtIns = options.builtInsLoaded === false ? [] : ENGINE_BUILT_IN_FONTS.map((font) =>
+      asset({ guid: font.guid, type: "Font", name: font.name, rootId: ENGINE_ROOT, path: `engine-content/assets/Fonts/${font.name}.hasset` }));
+    const off: Record<string, { enabled: boolean }> = options.disableEngineContent ? { [ENGINE_CONTENT_PLUGIN_GUID]: { enabled: false } } : {};
+    const result = await collectAndExportGame({
+      platform: "web",
+      startupSceneGuid: "scene-1",
+      assets: [asset({ guid: "scene-1", type: "Scene", name: "Main" }), ...builtIns, ...(options.extra ?? [])],
+      plugins: [{ pluginGuid: ENGINE_CONTENT_PLUGIN_GUID, source: "engine", settings: createDefaultPluginSettings({ pluginGuid: ENGINE_CONTENT_PLUGIN_GUID, displayName: "Engine Content" }) }],
+      projectPluginOverrides: off,
+      preset: { ...defaultExportPreset(), pluginOverrides: off },
+      parentOf: () => null,
+      sceneByGuid: (guid) => guid === "scene-1" ? scene : null,
+      graphByGuid: (guid) => options.graphs?.[guid] ?? null,
+      payloadByGuid: (guid) => {
+        const font = ENGINE_BUILT_IN_FONTS.find((entry) => entry.guid === guid);
+        if (font) return { family: font.name, pixelSize: font.pixelSize, representations: { source: true, msdfJson: Boolean(font.msdf), msdfPng: Boolean(font.msdf), msdf: Boolean(font.msdf) } };
+        return options.payloads?.[guid] ?? null;
+      },
+      bytesByGuid: (guid) => guid === "scene-1" ? new TextEncoder().encode(JSON.stringify(scene)) : bytes.get(guid) ?? new Uint8Array([1, 2, 3]),
+      fontMsdfJsonByGuid: (guid) => bytes.get(`msdf:${guid}`) ?? null,
+      fontMsdfPngByGuid: (guid) => bytes.get(`msdf-png:${guid}`) ?? null,
+      defaultFontGuid: options.defaultFontGuid === undefined ? ONEST : options.defaultFontGuid,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
+      playFrameCap: 60,
+      physicsWorld: "2d",
+      playerFiles,
+    });
+    return result;
+  }
+  const fontEntries = (artifact: ExportArtifact) =>
+    artifact.manifest.assets.filter((entry) => entry.type.startsWith("Font")).map((entry) => entry.guid).sort();
+  const packedBytes = (artifact: ExportArtifact) =>
+    artifact.manifest.assets.reduce((sum, entry) => sum + (entry.byteLength ?? 0), 0);
+
+  it("ships no built-in Font, and names no Default Font, for a game without text", async () => {
+    const result = await exportWith({});
+    if (!isOk(result)) throw new Error(result.error);
+    expect(fontEntries(result.value)).toEqual([]);
+    expect(result.value.manifest.defaultFontGuid).toBeUndefined();
+    // Not a byte of any built-in Font is packed.
+    expect(packedBytes(result.value)).toBeLessThan(bytes.get(ONEST)!.byteLength);
+  });
+
+  it("ships only the one built-in Font a text names, not the unused Default Font", async () => {
+    const result = await exportWith({ actors: [label("pixel", ARK_10_MONO)] });
+    if (!isOk(result)) throw new Error(result.error);
+    expect(fontEntries(result.value)).toEqual([ARK_10_MONO]);
+    expect(result.value.manifest.assets.find((entry) => entry.guid === ARK_10_MONO)).toMatchObject({ byteLength: bytes.get(ARK_10_MONO)!.byteLength, pixelSize: 10 });
+    expect(result.value.manifest.defaultFontGuid).toBeUndefined();
+  });
+
+  it("ships the built-in Default Font with its MSDF pair when a text has no Font of its own", async () => {
+    const result = await exportWith({ actors: [label("plain", null)] });
+    if (!isOk(result)) throw new Error(result.error);
+    expect(fontEntries(result.value)).toEqual([ONEST, `font-msdf-png:${ONEST}`, `font-msdf:${ONEST}`].sort());
+    expect(result.value.manifest.defaultFontGuid).toBe(ONEST);
+  });
+
+  it("ships the Default Font for a Class that may add a 2D Text at runtime, but not for one adding a Mesh", async () => {
+    const graph = (classId: string): SerializedGraph => ({
+      nodes: [{ id: "add", type: "component.add", position: { x: 0, y: 0 }, data: { "default:classId": classId } }], edges: [],
+    });
+    const spawner = asset({ guid: "spawner", type: "Class", name: "Spawner", parentClass: "Actor" });
+    const placed = createActor("spawner-1", "Spawner", { classId: "Spawner" });
+    const scene = (classId: string) => exportWith({ actors: [placed], extra: [spawner], graphs: { spawner: graph(classId) } });
+    const text = await scene("2DTextComponent");
+    if (!isOk(text)) throw new Error(text.error);
+    expect(fontEntries(text.value)).toContain(ONEST);
+    const mesh = await scene("MeshComponent");
+    if (!isOk(mesh)) throw new Error(mesh.error);
+    expect(fontEntries(mesh.value)).toEqual([]);
+  });
+
+  it("ships a built-in Font named as a project Font's fallback, and keeps Engine Content on when the project and preset turn it off", async () => {
+    const result = await exportWith({
+      actors: [label("body", "body-font")],
+      extra: [asset({ guid: "body-font", type: "Font", name: "Body", dependencies: [ARK_12_PROPORTIONAL] })],
+      payloads: { "body-font": { family: "Body", fallbackGuids: [ARK_12_PROPORTIONAL] } },
+      disableEngineContent: true,
+    });
+    if (!isOk(result)) throw new Error(result.error);
+    expect(fontEntries(result.value)).toEqual([ARK_12_PROPORTIONAL, "body-font"].sort());
+  });
+
+  it("stops with a clear error when a needed built-in Font is not loaded, and exports a game that does not need one", async () => {
+    const needed = await exportWith({ actors: [label("plain", null)], builtInsLoaded: false });
+    expect(isErr(needed) && needed.error).toBe("The game uses the Default Font, built-in Onest, but Engine Content could not be loaded. Reopen the project when Haptic can read its files, then export again.");
+    const explicit = await exportWith({ actors: [label("pixel", ARK_10_MONO)], builtInsLoaded: false, defaultFontGuid: null });
+    expect(isErr(explicit) && explicit.error).toMatch(/built-in Ark Pixel 10px Monospaced but Engine Content could not be loaded/);
+    expect(isOk(await exportWith({ builtInsLoaded: false }))).toBe(true);
   });
 });

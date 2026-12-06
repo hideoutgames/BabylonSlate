@@ -9,6 +9,7 @@ import { BREAKPOINT_PAUSE_CODE } from "@haptic/bridge";
 import { BreakpointStoreProvider } from "../context/breakpoints-context";
 import { SimulationControlsProvider, useSimulationControls, type SimulationControls } from "../context/simulation-controls-context";
 import { BreakpointStore } from "../services/breakpoint-store";
+import { PLAY_BREAK_RESUME_FALLBACK_MS } from "../lib/play-break-resume";
 import { Dialog, DialogContent, DialogTitle } from "@haptic/ui/components/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@haptic/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
@@ -286,34 +287,39 @@ it("starts a Simulation with the enabled breakpoints and sends it each change", 
   expect(setBreakpoints.mock.calls).toEqual([[[at("on"), at("off")]], [[at("off")]]]);
 });
 
-it("stops editor Play at a breakpoint behind the editor, and Resume returns to the game", async () => {
-  const result: PlaySessionResult = {
-    diagnostics: [], droppedDiagnostics: 0, textureCountBefore: 0,
-    released: Promise.resolve({ textureCountAfter: 0, textureLeak: false, quarantined: false }),
-    runtimeMode: "worker", lastTrace: null,
-  };
+/**
+ * Editor Play with breakpoints and Pause On Errors, inside the toolbar's controls. Its session's ticks are the
+ * test's: `tick()` settles every `afterNextTick` waiting so far, as a completed runtime tick does.
+ */
+async function startStoppablePlay() {
   const boundary = (paused: boolean) => ({
     sessionGeneration: 0, requestId: 1, success: true, paused, pauseReasons: paused ? ["user" as const] : [],
     tickIndex: 3, sceneAssetGuid: "scene", sceneLoadId: 0, commandRevision: 0,
   });
   const setPauseReason = vi.fn<PlaySession["setPauseReason"]>(async (_reason, paused) => boundary(paused));
+  const tickWaiters: Array<(ticked: boolean) => void> = [];
+  const settleTicks = (ticked: boolean) => { for (const resolve of tickWaiters.splice(0)) resolve(ticked); };
+  const afterNextTick = vi.fn<PlaySession["afterNextTick"]>(() => new Promise((resolve) => { tickWaiters.push(resolve); }));
+  // The session ends any wait for a tick when it stops.
+  const stop = vi.fn(() => { settleTicks(false); return sessionResult(); });
   vi.mocked(startPlaySession).mockReturnValue({
     handle: { resize() {}, setSize() {}, scheduler: { setResizing() {} } },
     executeConsoleCommand: () => Promise.resolve({ success: true, output: "" }),
     setPauseReason,
+    afterNextTick,
     setBreakpoints() {},
     observeGraphDebug() {},
     requestPausedRedraw() {},
-    stop: () => result,
+    stop,
   } as unknown as PlaySession);
-  let controls: SimulationControls | null = null;
+  const controls: { current: SimulationControls | null } = { current: null };
   function Toolbar() {
-    controls = useSimulationControls();
+    controls.current = useSimulationControls();
     return null;
   }
-  const at = { assetGuid: "Content/Hero.class", graphId: "event-graph", nodeId: "print" };
+  const at = (nodeId: string) => ({ assetGuid: "Content/Hero.class", graphId: "event-graph", nodeId });
   const store = new BreakpointStore();
-  store.toggle(at, { className: "Hero", graphName: "Event Graph", nodeTitle: "Print" });
+  store.toggle(at("print"), { className: "Hero", graphName: "Event Graph", nodeTitle: "Print" });
   const owner = new GameSessionOwner<PlaySessionResult>();
   const ticket = owner.begin("play")!;
   const onPausedAt = vi.fn();
@@ -328,24 +334,120 @@ it("stops editor Play at a breakpoint behind the editor, and Resume returns to t
     </SimulationControlsProvider>,
   );
   await act(async () => {});
-  // Play runs with the breakpoints and Pause On Errors, as a Simulation does.
   const options = vi.mocked(startPlaySession).mock.lastCall![0];
-  expect(options.breakpoints).toEqual([at]);
-  expect(options.pauseOnErrors).toBe(true);
-  expect(controls).toBeNull();
-
-  const cause = { code: BREAKPOINT_PAUSE_CODE, message: "Breakpoint", ...at, instanceId: "hero", instanceLabel: "Hero" };
-  await act(async () => { options.onSessionPaused?.(true, cause); });
+  act(() => options.onSceneLoading?.(null));
+  await waitFor(() => expect(screen.queryByTestId("scene-loading-dialog")).toBeNull());
+  const breakpointAt = (nodeId: string) =>
+    ({ code: BREAKPOINT_PAUSE_CODE, message: "Breakpoint", ...at(nodeId), instanceId: "hero", instanceLabel: "Hero" });
   const overlay = screen.getByTestId("play-overlay");
+  // The overlay root after each change of its class or its stop marker.
+  const shown: string[] = [];
+  const observer = new MutationObserver(() => shown.push(
+    `${overlay.classList.contains("hidden") ? "hidden" : "shown"}${overlay.hasAttribute("data-play-break") ? "+break" : ""}`));
+  observer.observe(overlay, { attributes: true, attributeFilter: ["class", "data-play-break"] });
+  return {
+    owner, ticket, options, at, breakpointAt, overlay, controls, onPausedAt, onPlayBreak,
+    setPauseReason, afterNextTick, stop,
+    // The game canvas takes input back when the view shows (jsdom cannot focus a canvas without a tab index).
+    focusCanvas: vi.spyOn(screen.getByTestId("play-canvas"), "focus"),
+    /** What the overlay told the Play provider from the first stop on (it reports no stop once it mounts). */
+    playBreaks: () => {
+      const values = onPlayBreak.mock.calls.map(([value]) => value as unknown);
+      return values.slice(values.findIndex((value) => value !== null));
+    },
+    /** The overlay root's states so far, distinct in a row (MutationObserver records arrive one per attribute). */
+    shown: async () => { await act(async () => {}); return shown.filter((state, index) => state !== shown[index - 1]); },
+    tick: async () => { await act(async () => { settleTicks(true); }); },
+  };
+}
+
+it("stops editor Play at a breakpoint behind the editor, and Resume returns to the game after a tick that does not stop", async () => {
+  const play = await startStoppablePlay();
+  const { options, at, overlay, controls, onPausedAt, onPlayBreak, setPauseReason, afterNextTick, focusCanvas } = play;
+  // Play runs with the breakpoints and Pause On Errors, as a Simulation does.
+  expect(options.breakpoints).toEqual([at("print")]);
+  expect(options.pauseOnErrors).toBe(true);
+  expect(controls.current).toBeNull();
+
+  const cause = play.breakpointAt("print");
+  await act(async () => { options.onSessionPaused?.(true, cause); });
   expect(setPauseReason).toHaveBeenLastCalledWith("user", true);
   expect(onPausedAt).toHaveBeenCalledWith(cause);
   expect(onPlayBreak).toHaveBeenLastCalledWith(cause);
   expect(overlay.classList.contains("hidden")).toBe(true);
-  expect(controls).toMatchObject({ mode: "play", paused: true, stoppedAt: cause });
+  expect(controls.current).toMatchObject({ mode: "play", paused: true, pausePending: false, stoppedAt: cause });
 
-  await act(async () => { controls!.togglePause(); });
+  await act(async () => { controls.current!.togglePause(); });
   expect(setPauseReason).toHaveBeenLastCalledWith("user", false);
-  expect(onPlayBreak).toHaveBeenLastCalledWith(null);
+  // The game runs one tick behind the editor, which still presents the stop with Resume and stepping pending.
+  expect(afterNextTick).toHaveBeenCalledTimes(1);
+  expect(overlay.classList.contains("hidden")).toBe(true);
+  expect(play.playBreaks()).toEqual([cause]);
+  expect(controls.current).toMatchObject({ mode: "play", paused: true, pausePending: true, stepPending: true, stoppedAt: cause });
+
+  await play.tick();
+  expect(play.playBreaks()).toEqual([cause, null]);
   expect(overlay.classList.contains("hidden")).toBe(false);
-  expect(controls).toBeNull();
+  expect(overlay.hasAttribute("data-play-break")).toBe(false);
+  expect(focusCanvas).toHaveBeenCalledTimes(1);
+  expect(controls.current).toBeNull();
+  expect(await play.shown()).toEqual(["hidden+break", "shown"]);
+});
+
+it("moves a Play stop to the breakpoint the tick after Resume hits, never showing the game in between", async () => {
+  const play = await startStoppablePlay();
+  const { options, overlay, controls, onPausedAt, setPauseReason, focusCanvas } = play;
+  const first = play.breakpointAt("print");
+  const second = play.breakpointAt("set-health");
+  await act(async () => { options.onSessionPaused?.(true, first); });
+  await act(async () => { controls.current!.togglePause(); });
+  expect(setPauseReason).toHaveBeenLastCalledWith("user", false);
+
+  // The tick stops at the next node: its pause arrives before the tick is reported complete.
+  await act(async () => { options.onSessionPaused?.(true, second); });
+  await play.tick();
+  expect(setPauseReason).toHaveBeenLastCalledWith("user", true);
+  expect(onPausedAt.mock.calls).toEqual([[first], [second]]);
+  expect(play.playBreaks()).toEqual([first, second]);
+  expect(await play.shown()).toEqual(["hidden+break"]);
+  expect(overlay.classList.contains("hidden")).toBe(true);
+  expect(focusCanvas).not.toHaveBeenCalled();
+  expect(controls.current).toMatchObject({ mode: "play", paused: true, pausePending: false, stepPending: false, stoppedAt: second });
+
+  // Resume from the second stop returns to the game as usual.
+  await act(async () => { controls.current!.togglePause(); });
+  await play.tick();
+  expect(play.playBreaks()).toEqual([first, second, null]);
+  expect(overlay.classList.contains("hidden")).toBe(false);
+});
+
+it("keeps stopped Play hidden when it ends while Resume waits for a tick", async () => {
+  const play = await startStoppablePlay();
+  const { options, owner, ticket, overlay, controls, stop } = play;
+  const cause = play.breakpointAt("print");
+  await act(async () => { options.onSessionPaused?.(true, cause); });
+  await act(async () => { controls.current!.togglePause(); });
+  // Stop before the tick: the session ends the wait, and the overlay closes as it is.
+  await act(async () => { await owner.stop(ticket); });
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(await play.shown()).toEqual(["hidden+break"]);
+  expect(overlay.classList.contains("hidden")).toBe(true);
+  expect(play.playBreaks()).toEqual([cause]);
+});
+
+it("shows resumed Play after a short wait when no tick is reported", async () => {
+  const play = await startStoppablePlay();
+  const { options, overlay, controls, onPlayBreak } = play;
+  await act(async () => { options.onSessionPaused?.(true, play.breakpointAt("print")); });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => { controls.current!.togglePause(); });
+    await act(async () => { vi.advanceTimersByTime(PLAY_BREAK_RESUME_FALLBACK_MS - 1); });
+    expect(overlay.classList.contains("hidden")).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(1); });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(overlay.classList.contains("hidden")).toBe(false);
+  expect(onPlayBreak).toHaveBeenLastCalledWith(null);
 });

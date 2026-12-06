@@ -8,10 +8,10 @@ permissions:
 
 jobs:
   inspect:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 5
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,10 +31,10 @@ jobs:
           xcodebuild -help
 
   ipados-build:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       # The editor build, packaging and native sync scripts run on the 7 GB macOS runner, whose default Node heap is
       # about 2 GB. The editor typecheck sets its own heap per program and drops this one.
       NODE_OPTIONS: --max-old-space-size=4096
@@ -64,10 +64,10 @@ jobs:
   # iOS game packaging as the macOS desktop app runs it, up to signing: the
   # Xcode project template with a small game, built unsigned for devices.
   ios-game:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

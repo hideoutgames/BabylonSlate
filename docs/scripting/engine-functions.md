@@ -385,13 +385,13 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`add`](particle/add.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | Returns the sum of two values, component by component. |
+| [`add`](class/add.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | Returns the sum of two numbers or vectors. |
 | [`subtract`](class/subtract.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | Returns the first number or vector minus the second. |
 | [`multiply`](class/multiply.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | A times B, per component for vectors. A number scales a vector. |
 | [`divide`](class/divide.md)`(a: Float \| Vector, b: Float \| Vector)` | `Float \| Vector` | A divided by B. Integers round toward zero. 0 where B is 0. |
-| [`modulo`](particle/modulo.md)`(a: Float, b: Float)` | `Float` | Remainder of A / B, with the sign of A. 0 when B is 0. |
-| [`negate`](particle/negate.md)`(value: Float \| Vector)` | `Float \| Vector` | Flips the sign of the input. |
-| [`abs`](particle/absolute.md)`(value: Float)` | `Float` | Returns the input with any negative sign removed. |
+| [`modulo`](class/modulo.md)`(a: Float, b: Float)` | `Float` | Remainder of A / B, with the sign of A. 0 when B is 0. |
+| [`negate`](class/negate.md)`(value: Float \| Vector)` | `Float \| Vector` | Flips the sign of a number, or points a vector the opposite way. |
+| [`abs`](class/abs.md)`(value: Float)` | `Float` | Returns the input with any negative sign removed. |
 | [`nearlyEqual`](class/nearly-equal.md)`(a: Float, b: Float, tolerance?: Float)` | `Bool` | True when A and B differ by no more than Tolerance. |
 | [`equal`](class/equal.md)`(a: Float, b: Float)` | `Bool` | Returns true when two numbers are exactly equal. |
 | [`notEqual`](class/not-equal.md)`(a: Float, b: Float)` | `Bool` | Returns true when two numbers are not exactly equal. |
@@ -402,33 +402,33 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`andBool`](class/and-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true only when both inputs are true. |
 | [`orBool`](class/or-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when at least one input is true. |
 | [`notBool`](class/not-bool.md)`(value: Bool)` | `Bool` | Returns the opposite of the input: true becomes false and false becomes true. |
-| [`lerp`](particle/lerp.md)`(a: Float, b: Float, alpha: Float)` | `Float` | A to B by Alpha. Alpha is not clamped. |
-| [`clamp`](particle/clamp.md)`(value: Float, min: Float, max: Float)` | `Float` | Limits a value so that it stays between a minimum and a maximum. |
-| [`min`](particle/minimum.md)`(a: Float, b: Float)` | `Float` | Returns the smaller of two values, component by component. |
-| [`max`](particle/maximum.md)`(a: Float, b: Float)` | `Float` | Returns the larger of two values, component by component. |
-| [`sinRadians`](particle/sine.md)`(value: Float)` | `Float` | Returns the sine of an angle in radians. |
-| [`sinDegrees`](particle/sine-degrees.md)`(value: Float)` | `Float` | Returns the sine of an angle in degrees. |
-| [`cosRadians`](particle/cosine.md)`(value: Float)` | `Float` | Returns the cosine of an angle in radians. |
-| [`cosDegrees`](particle/cosine-degrees.md)`(value: Float)` | `Float` | Returns the cosine of an angle in degrees. |
-| [`tanRadians`](particle/tangent.md)`(value: Float)` | `Float` | Returns the tangent of an angle in radians. |
-| [`tanDegrees`](particle/tangent-degrees.md)`(value: Float)` | `Float` | Returns the tangent of an angle in degrees. |
-| [`asinRadians`](particle/arcsine.md)`(value: Float)` | `Float` | Returns the arcsine of the input as an angle in radians. |
-| [`asinDegrees`](particle/arcsine-degrees.md)`(value: Float)` | `Float` | Returns the arcsine of the input as an angle in degrees. |
-| [`acosRadians`](particle/arccosine.md)`(value: Float)` | `Float` | Returns the arccosine of the input as an angle in radians. |
-| [`acosDegrees`](particle/arccosine-degrees.md)`(value: Float)` | `Float` | Returns the arccosine of the input as an angle in degrees. |
-| [`atanRadians`](particle/arctangent.md)`(value: Float)` | `Float` | Returns the arctangent of the input as an angle in radians. |
-| [`atanDegrees`](particle/arctangent-degrees.md)`(value: Float)` | `Float` | Returns the arctangent of the input as an angle in degrees. |
-| [`atan2Radians`](material/arctangent-2.md)`(y: Float, x: Float)` | `Float` | Returns the angle in radians of the point (X, Y), measured from the positive X axis. |
-| [`atan2Degrees`](material/arctangent-2-degrees.md)`(y: Float, x: Float)` | `Float` | Returns the angle in degrees of the point (X, Y), measured from the positive X axis. |
-| [`radiansToDegrees`](particle/radians-to-degrees.md)`(value: Float)` | `Float` | Converts the input from radians to degrees. |
-| [`degreesToRadians`](particle/degrees-to-radians.md)`(value: Float)` | `Float` | Converts the input from degrees to radians. |
-| [`floor`](particle/floor.md)`(value: Float)` | `Float` | Rounds down. |
-| [`ceil`](particle/ceiling.md)`(value: Float)` | `Float` | Rounds up. |
-| [`round`](particle/round.md)`(value: Float)` | `Float` | Rounds to the nearest whole number. |
-| [`sign`](particle/sign.md)`(value: Float)` | `Float` | -1, 0 or 1 by the sign of the input. |
+| [`lerp`](class/lerp.md)`(a: Float, b: Float, alpha: Float)` | `Float` | A to B by Alpha. Alpha is not clamped. |
+| [`clamp`](class/clamp.md)`(value: Float, min: Float, max: Float)` | `Float` | Limits a value so that it stays between a minimum and a maximum. |
+| [`min`](class/min.md)`(a: Float, b: Float)` | `Float` | Returns the smaller of two numbers. |
+| [`max`](class/max.md)`(a: Float, b: Float)` | `Float` | Returns the larger of two numbers. |
+| [`sinRadians`](class/sin.md)`(value: Float)` | `Float` | Returns the sine of an angle in radians. |
+| [`sinDegrees`](class/sin-degrees.md)`(value: Float)` | `Float` | Returns the sine of an angle in degrees. |
+| [`cosRadians`](class/cos.md)`(value: Float)` | `Float` | Returns the cosine of an angle in radians. |
+| [`cosDegrees`](class/cos-degrees.md)`(value: Float)` | `Float` | Returns the cosine of an angle in degrees. |
+| [`tanRadians`](class/tan.md)`(value: Float)` | `Float` | Returns the tangent of an angle in radians. |
+| [`tanDegrees`](class/tan-degrees.md)`(value: Float)` | `Float` | Returns the tangent of an angle in degrees. |
+| [`asinRadians`](class/asin.md)`(value: Float)` | `Float` | Returns the arcsine of the input as an angle in radians. |
+| [`asinDegrees`](class/asin-degrees.md)`(value: Float)` | `Float` | Returns the arcsine of the input as an angle in degrees. |
+| [`acosRadians`](class/acos.md)`(value: Float)` | `Float` | Returns the arccosine of the input as an angle in radians. |
+| [`acosDegrees`](class/acos-degrees.md)`(value: Float)` | `Float` | Returns the arccosine of the input as an angle in degrees. |
+| [`atanRadians`](class/atan.md)`(value: Float)` | `Float` | Returns the arctangent of the input as an angle in radians. |
+| [`atanDegrees`](class/atan-degrees.md)`(value: Float)` | `Float` | Returns the arctangent of the input as an angle in degrees. |
+| [`atan2Radians`](class/atan2.md)`(y: Float, x: Float)` | `Float` | Returns the angle in radians of the point (X, Y), measured from the positive X axis. |
+| [`atan2Degrees`](class/atan2-degrees.md)`(y: Float, x: Float)` | `Float` | Returns the angle in degrees of the point (X, Y), measured from the positive X axis. |
+| [`radiansToDegrees`](class/radians-to-degrees.md)`(value: Float)` | `Float` | Converts the input from radians to degrees. |
+| [`degreesToRadians`](class/degrees-to-radians.md)`(value: Float)` | `Float` | Converts the input from degrees to radians. |
+| [`floor`](class/floor.md)`(value: Float)` | `Float` | Rounds down. |
+| [`ceil`](class/ceil.md)`(value: Float)` | `Float` | Rounds up. |
+| [`round`](class/round.md)`(value: Float)` | `Float` | Rounds to the nearest whole number. |
+| [`sign`](class/sign.md)`(value: Float)` | `Float` | -1, 0 or 1 by the sign of the input. |
 | [`power`](class/power.md)`(base: Float, exp: Float)` | `Float` | Base raised to Exp. |
-| [`sqrt`](particle/square-root.md)`(value: Float)` | `Float` | Square root. 0 for a negative input. |
-| [`exp`](particle/exponential.md)`(value: Float)` | `Float` | e raised to the power of Value. |
+| [`sqrt`](class/sqrt.md)`(value: Float)` | `Float` | Square root. 0 for a negative input. |
+| [`exp`](class/exp.md)`(value: Float)` | `Float` | e raised to the power of Value. |
 | [`naturalLog`](class/natural-log.md)`(value: Float)` | `Float` | The logarithm of Value to base e. 0 when Value is not above 0. |
 | [`logarithm`](class/logarithm.md)`(value: Float, base?: Float)` | `Float` | The logarithm of Value to Base. 0 when Value or Base is not above 0, or Base is 1. |
 | [`truncate`](class/truncate.md)`(value: Float)` | `Int` | Value without its fraction, rounded toward zero. 0 when Value is not a finite number. |

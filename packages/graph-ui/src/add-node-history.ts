@@ -1,9 +1,13 @@
 /**
- * Learned Add Node picks per dragged pin. Each context (graph scope, source
- * node type, pin and its resolved type) keeps decayed pick scores; nodes
- * picked often enough rise to the top of the pin-filtered palette while every
- * other row keeps its default relevance order. Device-local and disposable:
- * an unreadable or outdated store is discarded rather than migrated.
+ * Learned Add Node picks. One pick teaches three contexts: the exact dragged
+ * pin (graph scope, source node type, pin and its resolved type), every pin of
+ * that type kind dragged the same way, and the whole graph scope (picks with
+ * or without a dragged pin). A lookup blends them (`exact + ½ type + ¼ scope`,
+ * each decayed): a node picked twice from one pin rises there, picks from
+ * other pins of its type promote it after a few more, and the scope's picks
+ * feed the no-pin **Suggested** category and search tie-breaks. Device-local
+ * and disposable: an unreadable or outdated store is discarded rather than
+ * migrated.
  */
 import type { SerializedPin } from "./graph-types";
 
@@ -17,6 +21,19 @@ export interface AddNodeHistoryRecord {
   picks: Record<string, [score: number, day: number]>;
 }
 
+/**
+ * The contexts one Add Node opening reads and one pick records: the scope key
+ * always, the pin and type keys only for a dragged pin.
+ */
+export interface AddNodeHistoryContexts {
+  /** `addNodeHistoryKey`: this exact pin on this node type. */
+  exact?: string;
+  /** `addNodeHistoryTypeKey`: any pin of this type kind dragged this way. */
+  type?: string;
+  /** `addNodeHistoryScopeKey`: every pick in this kind of graph. */
+  scope: string;
+}
+
 /** Persistence port; failures are swallowed by the store. */
 export interface AddNodeHistoryBackend {
   loadAll(): Promise<AddNodeHistoryRecord[]>;
@@ -26,7 +43,12 @@ export interface AddNodeHistoryBackend {
 
 /** A pick loses half its weight every three weeks. */
 export const HALF_LIFE_DAYS = 21;
-/** Two recent picks are needed before a node moves up. */
+/** How much each context counts in a blended score. */
+const BLEND = { exact: 1, type: 0.5, scope: 0.25 } as const;
+/**
+ * Blended score that moves a pin-filtered row to the front: two recent picks
+ * from the same pin (2 + 1 + 0.5), or three from other pins of its type (3 × 0.75).
+ */
 const PROMOTE_MIN_SCORE = 2;
 const MAX_PROMOTED = 5;
 export const MAX_PICKS_PER_CONTEXT = 16;
@@ -64,6 +86,34 @@ export function addNodeHistoryKey(
   pin: SerializedPin,
 ): string {
   return [scope, sourceNodeType, pin.direction, pin.id, JSON.stringify(pin.type)].join("|");
+}
+
+/** Context key for any pin of `pin`'s type kind dragged in its direction. */
+export function addNodeHistoryTypeKey(scope: AddNodeHistoryScope, pin: SerializedPin): string {
+  return [scope, pin.direction, pin.type.kind].join("|");
+}
+
+/** Context key for every pick in a kind of graph, with or without a dragged pin. */
+export function addNodeHistoryScopeKey(scope: AddNodeHistoryScope): string {
+  return scope;
+}
+
+/**
+ * The contexts of one Add Node opening: from a dragged `pin` the type and
+ * scope keys, plus the exact key when its source node type is known; without
+ * a pin the scope key alone.
+ */
+export function addNodeHistoryContexts(
+  scope: AddNodeHistoryScope,
+  pin?: SerializedPin | null,
+  sourceNodeType?: string,
+): AddNodeHistoryContexts {
+  if (!pin) return { scope: addNodeHistoryScopeKey(scope) };
+  return {
+    ...(sourceNodeType ? { exact: addNodeHistoryKey(scope, sourceNodeType, pin) } : {}),
+    type: addNodeHistoryTypeKey(scope, pin),
+    scope: addNodeHistoryScopeKey(scope),
+  };
 }
 
 export class AddNodeHistory {
@@ -113,19 +163,31 @@ export class AddNodeHistory {
   }
 
   /**
-   * Moves up to `MAX_PROMOTED` nodes picked often enough in `key` to the
-   * front, highest decayed score first (ties keep the given order); every
-   * other node keeps its place in the given order.
+   * Blended decayed score per node id over `contexts`:
+   * `exact + ½ type + ¼ scope`. Nodes never picked in any of them are absent.
    */
-  rank<T extends { id: string }>(key: string, ordered: readonly T[]): T[] {
-    const context = this.contexts.get(key);
-    if (!context) return [...ordered];
+  scores(contexts: AddNodeHistoryContexts): Map<string, number> {
     const today = this.today();
     const scores = new Map<string, number>();
-    for (const [id, [score, day]] of Object.entries(context.picks)) {
-      const value = decayed(score, day, today);
-      if (value >= PROMOTE_MIN_SCORE) scores.set(id, value);
+    for (const part of ["exact", "type", "scope"] as const) {
+      const key = contexts[part];
+      const context = key === undefined ? undefined : this.contexts.get(key);
+      if (!context) continue;
+      for (const [id, [score, day]] of Object.entries(context.picks)) {
+        scores.set(id, (scores.get(id) ?? 0) + BLEND[part] * decayed(score, day, today));
+      }
     }
+    return scores;
+  }
+
+  /**
+   * Moves up to `MAX_PROMOTED` nodes whose blended score reaches
+   * `PROMOTE_MIN_SCORE` to the front, highest first (ties keep the given
+   * order); every other node keeps its place in the given order.
+   */
+  rank<T extends { id: string }>(contexts: AddNodeHistoryContexts, ordered: readonly T[]): T[] {
+    const scores = this.scores(contexts);
+    for (const [id, score] of scores) if (score < PROMOTE_MIN_SCORE) scores.delete(id);
     if (scores.size === 0) return [...ordered];
     const promoted = ordered
       .filter((node) => scores.has(node.id))
@@ -135,8 +197,21 @@ export class AddNodeHistory {
     return [...promoted, ...ordered.filter((node) => !front.has(node))];
   }
 
-  record(key: string, nodeId: string): void {
+  /**
+   * Records one pick of `nodeId` in every given context. Each moves to the
+   * recent end, so the coarse keys a pick shares stay as fresh as its pin key
+   * and are never evicted first for having been created earlier.
+   */
+  record(contexts: AddNodeHistoryContexts, nodeId: string): void {
     const today = this.today();
+    for (const key of [contexts.exact, contexts.type, contexts.scope]) {
+      if (key !== undefined) this.recordIn(key, nodeId, today);
+    }
+    this.evict();
+    this.scheduleSave();
+  }
+
+  private recordIn(key: string, nodeId: string, today: number): void {
     const context = this.contexts.get(key) ?? { key, day: today, picks: {} };
     const previous = context.picks[nodeId];
     const picked: [number, number] = [
@@ -160,8 +235,6 @@ export class AddNodeHistory {
     this.contexts.set(key, context);
     this.dirty.add(key);
     this.removed.delete(key);
-    this.evict();
-    this.scheduleSave();
   }
 
   /** Forgets every context, saved or not. */

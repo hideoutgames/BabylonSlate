@@ -228,6 +228,7 @@ afterEach(async () => {
   docs.encodingTextures = new Set();
   layout.phone = false;
   docs.openDocument.mockClear();
+  docs.setActiveDocument.mockClear();
   docs.repathDocument.mockClear();
   docs.repathProjectFolder.mockClear();
   docs.refreshAssetRegistry.mockReset();
@@ -822,6 +823,45 @@ describe("ContentBrowserWorkspace grid window", () => {
     await waitFor(() => expect(renameAsset).toHaveBeenCalledWith(asset.header.guid, "Renamed"));
   });
 
+  it("opens an asset from a tree row double-click outside its name, as its tile does", async () => {
+    const asset = texture(0);
+    installRegistry([asset]);
+    render(<ContentBrowserWorkspace />);
+    const tree = screen.getByTestId("content-browser-folder-tree");
+    const row = within(tree).getByTestId(`tree-row-${asset.path}`);
+    tapTreeRow(row);
+    tapTreeRow(row);
+    await waitFor(() =>
+      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: asset.path, label: "tex-0" }),
+    );
+    expect(docs.openDocument).toHaveBeenCalledOnce();
+    expect(within(tree).queryByRole("textbox")).toBeNull();
+  });
+
+  it("opens the active asset row with Enter in the tree", async () => {
+    const asset = texture(0);
+    installRegistry([asset]);
+    render(<ContentBrowserWorkspace />);
+    const tree = screen.getByTestId("content-browser-folder-tree");
+    tapTreeRow(within(tree).getByTestId(`tree-row-${asset.path}`));
+    fireEvent.keyDown(tree, { key: "Enter" });
+    await waitFor(() =>
+      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: asset.path, label: "tex-0" }),
+    );
+  });
+
+  it("opens nothing and renames nothing from a folder row double-click outside its name", () => {
+    installRegistry([texture(0)], ["Characters"]);
+    render(<ContentBrowserWorkspace />);
+    const tree = screen.getByTestId("content-browser-folder-tree");
+    const row = within(tree).getByTestId("tree-row-assets/Characters");
+    tapTreeRow(row);
+    tapTreeRow(row);
+    expect(docs.openDocument).not.toHaveBeenCalled();
+    expect(docs.setActiveDocument).not.toHaveBeenCalled();
+    expect(within(tree).queryByRole("textbox")).toBeNull();
+  });
+
   it("renames the selected asset inline with F2 once its clicked tile has focus; Escape keeps the name", async () => {
     const asset = texture(0);
     installRegistry([asset]);
@@ -866,7 +906,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(screen.getByTestId("content-browser-deselect-all").textContent).toBe("Deselect");
     fireEvent.click(screen.getByTestId("content-browser-open-selected"));
     await waitFor(() =>
-      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-0.hasset", label: "Tex 0" }),
+      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-0.hasset", label: "tex-0" }),
     );
   });
 
@@ -1394,7 +1434,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(within(dialog).queryByTestId("graph-add-node")).toBeNull();
     fireEvent.click(within(dialog).getByTestId("asset-reference-node-tex-1"));
     fireEvent.click(within(dialog).getByRole("button", { name: "Open Asset" }));
-    await waitFor(() => expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-1.hasset", label: "Tex 1" }));
+    await waitFor(() => expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-1.hasset", label: "tex-1" }));
   });
   it("explains a failed New Folder and creates the folder on the next try", async () => {
     installRegistry([]);
@@ -2081,7 +2121,7 @@ describe("ContentBrowserWorkspace grid window", () => {
       expect(docs.openDocument).toHaveBeenCalledWith({
         kind: "texture",
         path: "assets/tex-0.hasset",
-        label: "Tex 0",
+        label: "tex-0",
       }),
     );
     fireEvent.click(screen.getByTestId("content-browser-deselect-all"));

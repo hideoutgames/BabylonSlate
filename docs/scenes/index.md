@@ -9,7 +9,7 @@ A scene is a world: the actors you place in 3D or 2D space, plus settings for th
 
 Only one scene is open at a time. Opening another scene closes the current one; if it has unsaved changes, the editor asks you to save or discard them first.
 
-A new Scene starts in 3D with an empty actor, a skybox, a directional light and a camera. The **Basic 2D** starter on the Homepage creates a 2D scene with only a camera. See [2D](../2d/index.md).
+A new Scene starts in 3D and empty, on a black background. The **Basic 3D** starter on the Homepage creates a scene with an empty actor, a skybox, a directional light and a camera; the **Basic 2D** starter creates a 2D scene with only a camera; the **Blank** starter's scene is empty. See [2D](../2d/index.md).
 
 ## Move around the viewport
 
