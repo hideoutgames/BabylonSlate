@@ -2,7 +2,7 @@ import type { IndexedAsset } from "@haptic/assets";
 import type { SerializedComponent } from "@haptic/core";
 import type { OpenDocument } from "../services/document-service";
 import { classIdForGraphPath } from "../services/script-compiler";
-import { overriddenComponentFields } from "./component-overrides";
+import { overriddenComponentFields, PREFAB_MATERIAL_INSTANCE_OVERRIDE } from "./component-overrides";
 import { collectClassGraphsForPalette } from "./logic-graph-document";
 import { mergePrefabComponents, type PrefabComponentView } from "./prefab-preview";
 
@@ -33,6 +33,11 @@ export function authoredPrefabComponentsFromViews(
     const base = views[index]!.inheritedFrom ? inherited.get(row.id) : undefined;
     if (!base) return [row];
     const keys = overriddenComponentFields(row, base);
+    // A field the row dropped (a pasted component without it) overrides too, so it stays dropped.
+    for (const key of Object.keys(base.properties)) {
+      if (!Object.hasOwn(row.properties, key) && base.properties[key] !== undefined) keys.add(key);
+    }
+    if (base.materialInstance !== undefined && row.materialInstance === undefined) keys.add(PREFAB_MATERIAL_INSTANCE_OVERRIDE);
     return keys.size > 0 ? [{ ...row, overrideKeys: [...keys] }] : [];
   });
 }
@@ -74,6 +79,7 @@ export function stripInheritance(
       properties: { ...rest.properties },
       parentId: rest.parentId ?? null,
       ...(rest.transform ? { transform: rest.transform } : {}),
+      ...(rest.materialInstance ? { materialInstance: rest.materialInstance } : {}),
     };
   });
 }

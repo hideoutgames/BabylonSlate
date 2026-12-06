@@ -32,10 +32,10 @@ import {
   SearchInput,
   TreeView,
   TypeVisualIcon,
+  CatalogSectionHeading,
   WINDOWED_SLICE_OVERSCAN,
   doubleTapWindowMs,
   useContextMenu,
-  windowedSlice,
   type NestedMenuItem,
   type TreeSelectOptions,
   type TreeViewNode,
@@ -90,12 +90,14 @@ import {
   sceneAssetFilterKinds,
   sceneAssetFolders,
   sceneAssetItems,
+  sceneAssetSections,
   selectSceneAsset,
   sortSceneAssets,
   type SceneAssetItem,
   type SceneAssetSelection,
   type SceneAssetSort,
 } from "../lib/scene-assets";
+import { selectedPlaceContainer } from "../lib/add-into-container";
 import { useDockPanelShown } from "../lib/use-dock-panel-shown";
 import { useDragOutGestures } from "../lib/use-drag-out-gestures";
 import { usePlaceActorItems } from "../lib/use-place-actor-items";
@@ -113,16 +115,31 @@ const SCENE_ASSET_CARD_FOOTER_PX = 28;
 /** Mount every card below this threshold without virtualization overhead. */
 const SCENE_ASSET_VIRTUALIZE_THRESHOLD = 48;
 
+/** A section heading's height (`CatalogSectionHeading`). */
+const SCENE_ASSET_HEADING_PX = 20;
+
+/** One row of the cards grid: a section heading spanning every column, or a row of cards. */
+type CardGridRow =
+  | { kind: "heading"; label: string }
+  | { kind: "cards"; entries: SceneAssetItem[] };
+
 type CardGridWindow = {
+  rows: CardGridRow[];
+  /** First mounted row. */
   firstRow: number;
+  /** One past the last mounted row. */
   lastRow: number;
   columns: number;
-  rowStride: number;
-  viewportWidth: number;
-  viewportHeight: number;
+  topSpacerPx: number;
+  bottomSpacerPx: number;
 };
 
+/**
+ * The rows of the cards grid to mount for a scroll offset: headings and card rows, each a grid row, `gap` apart.
+ * Null below the windowing threshold or before the body is measured: every card mounts then.
+ */
 function computeSceneAssetGridWindow(
+  sections: ReadonlyArray<{ label: string | null; items: SceneAssetItem[] }>,
   itemCount: number,
   viewportWidth: number,
   viewportHeight: number,
@@ -140,17 +157,39 @@ function computeSceneAssetGridWindow(
     SCENE_ASSET_CARD_MIN_WIDTH_PX,
     (innerWidth - (columns - 1) * SCENE_ASSET_CARD_GAP_PX) / columns,
   );
-  const rowHeight = Math.ceil(cardWidth + SCENE_ASSET_CARD_FOOTER_PX);
-  const rowStride = rowHeight + SCENE_ASSET_CARD_GAP_PX;
-  const rowCount = Math.ceil(itemCount / columns);
-  const { firstIndex: firstRow, lastIndex: lastRow } = windowedSlice({
-    itemCount: rowCount,
-    rowHeight: rowStride,
-    scrollTop: Math.max(0, scrollTop - SCENE_ASSET_CARD_PAD_PX),
-    viewportHeight,
-    overscan: WINDOWED_SLICE_OVERSCAN,
-  });
-  return { firstRow, lastRow, columns, rowStride, viewportWidth, viewportHeight };
+  const cardRowHeight = Math.ceil(cardWidth + SCENE_ASSET_CARD_FOOTER_PX);
+  const rows: CardGridRow[] = [];
+  for (const section of sections) {
+    if (section.label !== null) rows.push({ kind: "heading", label: section.label });
+    for (let index = 0; index < section.items.length; index += columns) {
+      rows.push({ kind: "cards", entries: section.items.slice(index, index + columns) });
+    }
+  }
+  const heights = rows.map((row) => row.kind === "heading" ? SCENE_ASSET_HEADING_PX : cardRowHeight);
+  const offsets: number[] = [];
+  let total = 0;
+  for (const height of heights) {
+    offsets.push(total);
+    total += height + SCENE_ASSET_CARD_GAP_PX;
+  }
+  total = Math.max(0, total - SCENE_ASSET_CARD_GAP_PX);
+  const top = Math.max(0, scrollTop - SCENE_ASSET_CARD_PAD_PX);
+  const bottom = top + viewportHeight;
+  let first = 0;
+  while (first < rows.length - 1 && offsets[first + 1]! <= top) first += 1;
+  let last = first;
+  while (last < rows.length && offsets[last]! < bottom) last += 1;
+  const firstRow = Math.max(0, first - WINDOWED_SLICE_OVERSCAN);
+  const lastRow = Math.min(rows.length, last + WINDOWED_SLICE_OVERSCAN);
+  const mountedEnd = lastRow > 0 ? offsets[lastRow - 1]! + heights[lastRow - 1]! : 0;
+  return {
+    rows,
+    firstRow,
+    lastRow,
+    columns,
+    topSpacerPx: offsets[firstRow] ?? 0,
+    bottomSpacerPx: Math.max(0, total - mountedEnd),
+  };
 }
 
 const NO_PLACE_ACTOR_ITEMS: PlaceActorItem[] = [];
@@ -253,7 +292,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
   const thumbnailVersions = useThumbnailVersions();
   const { assetRegistry, registryEpoch, pluginDescriptors } = useRegistryState();
   const projectSearch = useOptionalProjectSearch();
-  const { viewportDropApi } = useSceneEditing();
+  const { viewportDropApi, selectedActorIds } = useSceneEditing();
   const sessionState = useEditorSessionState();
 
   const [preferences, setPreferences] = useState<AssetsPanelPreferences>(() =>
@@ -320,21 +359,21 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
   const cardsShown = Boolean(scene) && view === "cards" && visible.length > 0;
   const shouldWindowCards = cardsShown && visible.length >= SCENE_ASSET_VIRTUALIZE_THRESHOLD;
 
+  const sections = useMemo(() => sceneAssetSections(visible), [visible]);
   const cardWindow = useMemo(
     () =>
       shouldWindowCards
-        ? computeSceneAssetGridWindow(visible.length, gridMetrics.width, gridMetrics.height, gridMetrics.scrollTop)
+        ? computeSceneAssetGridWindow(sections, visible.length, gridMetrics.width, gridMetrics.height, gridMetrics.scrollTop)
         : null,
-    [gridMetrics.height, gridMetrics.scrollTop, gridMetrics.width, shouldWindowCards, visible.length],
+    [gridMetrics.height, gridMetrics.scrollTop, gridMetrics.width, sections, shouldWindowCards, visible.length],
   );
 
   // Only decode thumbnails for cards in or adjacent to the visible window (or visible filtered set when unwindowed).
   const thumbnailGuids = useMemo(() => {
     const slice = cardWindow
-      ? visible.slice(
-          Math.max(0, (cardWindow.firstRow - 1) * cardWindow.columns),
-          Math.min(visible.length, (cardWindow.lastRow + 1) * cardWindow.columns),
-        )
+      ? cardWindow.rows
+          .slice(Math.max(0, cardWindow.firstRow - 1), cardWindow.lastRow + 1)
+          .flatMap((row) => (row.kind === "cards" ? row.entries : []))
       : visible;
     return slice.filter(hasThumbnail).map((entry) => entry.guid!).sort();
   }, [cardWindow, visible]);
@@ -347,8 +386,11 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
 
   const placeItems = usePlaceActorItems({ documentId, scene, overlay, graphForPath });
   const canPlace = Boolean(scene) && !simulating;
+  // In a Scene Layer, Place puts entries into the one selected container; a drag still lands where it drops.
+  const placeContainer = overlay && scene ? selectedPlaceContainer(scene.actors, selectedActorIds) : null;
+  const placeContainerId = placeContainer?.id ?? null;
   const placeAt = useCallback(
-    (ids: readonly string[], placement: SurfacePlacement) => {
+    (ids: readonly string[], placement: SurfacePlacement, containerId: string | null = null) => {
       if (!canPlace || !scene) return;
       const entries = ids.flatMap((id) => byId.get(id) ?? []);
       if (entries.length === 0) return;
@@ -358,13 +400,14 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
         sceneAssetDropPositions(placement.position, entries.length, plane),
         undefined,
         placement.normal,
+        { containerId },
       );
     },
     [byId, canPlace, overlay, placeItems, scene],
   );
   const placeAtViewCenter = useCallback(
-    (ids: readonly string[]) => placeAt(ids, viewportDropApi.placementAtViewCenter()),
-    [placeAt, viewportDropApi],
+    (ids: readonly string[]) => placeAt(ids, viewportDropApi.placementAtViewCenter(), placeContainerId),
+    [placeAt, placeContainerId, viewportDropApi],
   );
 
   const select = useCallback(
@@ -427,7 +470,9 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
       return [
         {
           id: "place",
-          label: count > 1 ? `Place ${count} Assets` : overlay ? "Place in Scene Layer" : "Place in Scene",
+          label: placeContainer
+            ? `Place ${count > 1 ? `${count} Assets ` : ""}In ${placeContainer.name}`
+            : count > 1 ? `Place ${count} Assets` : overlay ? "Place In Scene Layer" : "Place in Scene",
           icon: <PlusIcon />,
           disabled: !canPlace,
           testId: "scene-assets-menu-place",
@@ -476,7 +521,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
         },
       ];
     },
-    [byId, canPlace, openDocument, overlay, placeAtViewCenter, projectSearch],
+    [byId, canPlace, openDocument, overlay, placeAtViewCenter, placeContainer, projectSearch],
   );
   const { menu, closeMenu, openMenuAt } = useContextMenu({ items: [] });
   const openEntryMenu = useCallback(
@@ -531,7 +576,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
         trailing: (
           <span className="flex shrink-0 items-center gap-1.5 pl-1 text-[11px] text-muted-foreground">
             {entry.pluginName ? <PluginMark name={entry.pluginName} /> : null}
-            {SCENE_ASSET_KIND_LABELS[entry.kind]}
+            {entry.group ?? SCENE_ASSET_KIND_LABELS[entry.kind]}
           </span>
         ),
       })),
@@ -638,12 +683,13 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
       />
     );
   } else {
-    const startIndex = cardWindow ? cardWindow.firstRow * cardWindow.columns : 0;
-    const endIndex = cardWindow ? Math.min(visible.length, cardWindow.lastRow * cardWindow.columns) : visible.length;
-    const totalRows = cardWindow ? Math.ceil(visible.length / cardWindow.columns) : 0;
-    const topSpacerPx = cardWindow ? cardWindow.firstRow * cardWindow.rowStride : 0;
-    const bottomSpacerPx = cardWindow ? Math.max(0, totalRows - cardWindow.lastRow) * cardWindow.rowStride : 0;
-    const renderedCards = cardWindow ? visible.slice(startIndex, endIndex) : visible;
+    // Headings span the grid and start a new row; windowed, only the rows near the view mount.
+    const rows: CardGridRow[] = cardWindow
+      ? cardWindow.rows.slice(cardWindow.firstRow, cardWindow.lastRow)
+      : sections.flatMap((section): CardGridRow[] => [
+          ...(section.label !== null ? [{ kind: "heading" as const, label: section.label }] : []),
+          { kind: "cards" as const, entries: section.items },
+        ]);
     body = (
         <CatalogCardGrid
           label="Assets"
@@ -654,23 +700,31 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
           style={
             cardWindow
               ? {
-                  paddingTop: topSpacerPx,
-                  paddingBottom: bottomSpacerPx,
+                  paddingTop: cardWindow.topSpacerPx,
+                  paddingBottom: cardWindow.bottomSpacerPx,
                 }
               : undefined
           }
         >
-          {renderedCards.map((entry) => (
-            <AssetCard
-              key={entry.id}
-              entry={entry}
-              selected={selectedSet.has(entry.id)}
-              imageUrl={entry.guid ? thumbnails[entry.guid] : undefined}
-              onSelect={onCardSelect}
-              onPointerDown={gestures.pointerDown}
-              onContextMenu={openEntryMenu}
-            />
-          ))}
+          {rows.flatMap((row) =>
+            row.kind === "heading"
+              ? [
+                  <div key={`heading-${row.label}`} role="presentation" className="col-span-full" data-testid={`scene-assets-section-${row.label}`}>
+                    <CatalogSectionHeading>{row.label}</CatalogSectionHeading>
+                  </div>,
+                ]
+              : row.entries.map((entry) => (
+                  <AssetCard
+                    key={entry.id}
+                    entry={entry}
+                    selected={selectedSet.has(entry.id)}
+                    imageUrl={entry.guid ? thumbnails[entry.guid] : undefined}
+                    onSelect={onCardSelect}
+                    onPointerDown={gestures.pointerDown}
+                    onContextMenu={openEntryMenu}
+                  />
+                )),
+          )}
         </CatalogCardGrid>
     );
   }
@@ -838,8 +892,8 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
             if (!shouldWindowCards) return;
             const nextScrollTop = event.currentTarget.scrollTop;
             setGridMetrics((prev) => {
-              const prevWindow = computeSceneAssetGridWindow(visible.length, prev.width, prev.height, prev.scrollTop);
-              const nextWindow = computeSceneAssetGridWindow(visible.length, prev.width, prev.height, nextScrollTop);
+              const prevWindow = computeSceneAssetGridWindow(sections, visible.length, prev.width, prev.height, prev.scrollTop);
+              const nextWindow = computeSceneAssetGridWindow(sections, visible.length, prev.width, prev.height, nextScrollTop);
               if (
                 prevWindow &&
                 nextWindow &&

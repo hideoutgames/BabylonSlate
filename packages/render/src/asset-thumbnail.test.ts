@@ -213,7 +213,8 @@ describe("asset thumbnail capture", () => {
     const panel = (id: string, position: [number, number, number], panelScale: readonly number[]) =>
       createActor(id, id, {
         transform: { ...identitySerializedTransform(), position, scale: [...panelScale] as [number, number, number] },
-        components: [{ id: `${id}-panel`, classId: "2DPanelComponent", properties: { source: "color" } }],
+        // A 2D Texture with no texture draws a solid quad (an empty 2D Panel draws nothing).
+        components: [{ id: `${id}-panel`, classId: "2DTextureComponent", properties: {} }],
       });
     const prefab = {
       ...createDefaultScene(),

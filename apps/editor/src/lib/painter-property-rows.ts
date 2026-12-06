@@ -1,5 +1,6 @@
 import { parsePainter2DProperties, SCENE_LAYER_HIT_TESTS, SCENE_LAYER_HIT_TEST_LABELS, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
+import { overlayVisualStylePropertyRows } from "./overlay-visual-style-property-rows";
 
 export function painterPropertyRows(actorId: string, component: SerializedComponent, update: (property: string, value: unknown) => void): PropertyRow[] {
   const value = parsePainter2DProperties(component.properties), defaults = parsePainter2DProperties({});
@@ -23,6 +24,7 @@ export function painterPropertyRows(actorId: string, component: SerializedCompon
     { kind: "enum", id: id("lineCap"), label: "Line Cap", value: value.lineCap, defaultValue: defaults.lineCap, options: ["butt", "round", "square"].map((entry) => ({ value: entry, label: entry[0]!.toUpperCase() + entry.slice(1) })), onChange: (next) => update("lineCap", next) },
     { kind: "enum", id: id("lineJoin"), label: "Line Join", value: value.lineJoin, defaultValue: defaults.lineJoin, options: ["miter", "round", "bevel"].map((entry) => ({ value: entry, label: entry[0]!.toUpperCase() + entry.slice(1) })), onChange: (next) => update("lineJoin", next) },
     { kind: "enum", id: id("fillRule"), label: "Fill Rule", value: value.fillRule, defaultValue: defaults.fillRule, options: [{ value: "nonzero", label: "Nonzero" }, { value: "evenodd", label: "Even Odd" }], onChange: (next) => update("fillRule", next) },
+    ...overlayVisualStylePropertyRows(actorId, component, update),
     { kind: "enum", id: id("hitTest"), label: "Hit Test", value: value.hitTest, defaultValue: defaults.hitTest, options: SCENE_LAYER_HIT_TESTS.map((entry) => ({ value: entry, label: SCENE_LAYER_HIT_TEST_LABELS[entry] })), description: "Uses the drawing bounds. Add 2D Button or 2D Focus Target for interaction.", onChange: (next) => update("hitTest", next) },
   ];
 }

@@ -15,7 +15,9 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
-import { ALPHA_COVERAGE_UNIFORM, coverageClip, drawsAlphaCoverage } from "./alpha-to-coverage";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { ALPHA_COVERAGE_UNIFORM, coverageClip, drawsAlphaCoverage, drawsMultisampled, samplesSteppedAlpha } from "./alpha-to-coverage";
+import { drawsInOverlayPaintOrder } from "./overlay-paint-order";
 import { geometryOutputWrite } from "./geometry-surface-output-block";
 import { DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchValue } from "./draw-batch-world-block";
 import { SPRITE_BATCH_FINISH_KIND, SPRITE_BATCH_TEXEL_KIND, spriteBatchValue, spriteBatchVarying } from "./sprite-batch-block";
@@ -171,8 +173,39 @@ function vertexAlpha(mesh: AbstractMesh): boolean {
   return mesh.hasVertexAlpha && mesh.useVertexColors;
 }
 
+/**
+ * Standard's alpha rules, per mesh: an unlit instance draws opaque, alpha-tested and blended meshes alike, and Babylon
+ * reads these for each draw.
+ */
+export function unlitNeedsBlending(mesh: AbstractMesh): boolean {
+  const binding = unlitBinding(mesh);
+  const style = overlayVisualStyle(mesh);
+  if (style.opacity * style.tint[3] < 1) return true;
+  // Standard's alpha test blends only while the mesh fades (its alpha test and blend); alpha and vertex alpha it ignores.
+  if (binding.cutoff > 0 && !binding.blend) return mesh.visibility > 0 && mesh.visibility < 1;
+  return binding.blend || binding.alpha < 1 || mesh.visibility < 1 || drawsVertexAlpha(mesh);
+}
+
+/** Whether the mesh's vertex colours carry alpha (Standard's `VERTEXALPHA`). */
+function drawsVertexAlpha(mesh: AbstractMesh): boolean {
+  return mesh.hasVertexAlpha && mesh.useVertexColors && mesh.isVerticesDataPresent(VertexBuffer.ColorKind);
+}
+
+/**
+ * What the colour draw does with the surface's alpha (`U.alpha.y`): 1 keeps it (the mesh blends by its own rules); 0
+ * writes 1 where an alpha-tested surface passes its cutoff. A mesh that blends only because it draws in a Scene Layer's
+ * paint order (`drawsInOverlayPaintOrder`) draws as it would unblended: -1 writes 1 (passed cutoff included), -2 the
+ * cutout's edge coverage, as alpha-to-coverage would under MSAA, so its edges stay smooth.
+ */
+export function unlitAlphaUse(mesh: AbstractMesh, binding: UnlitBinding): number {
+  if (unlitNeedsBlending(mesh)) return 1;
+  if (!drawsInOverlayPaintOrder(mesh)) return 0;
+  const cutout = binding.cutoff > 0 && !binding.blend;
+  return cutout && drawsMultisampled(mesh.getScene().getEngine()) && !samplesSteppedAlpha(binding.texture) ? -2 : -1;
+}
+
 /** Every per-mesh uniform, bound by the surface block (and again by the frozen-material rebind hook). */
-function bindUnlitUniforms(effect: Effect, material: NodeMaterial, mesh: AbstractMesh, fallback: BaseTexture | null, textured: boolean, msdf: boolean): void {
+function bindUnlitUniforms(effect: Effect, mesh: AbstractMesh, fallback: BaseTexture | null, textured: boolean, msdf: boolean): void {
   const binding = unlitBinding(mesh);
   if (textured) {
     const texture = binding.texture ?? fallback;
@@ -188,8 +221,7 @@ function bindUnlitUniforms(effect: Effect, material: NodeMaterial, mesh: Abstrac
     effect.setFloat4(U.msdf, stroke?.strokeColor[0] ?? 0, stroke?.strokeColor[1] ?? 0, stroke?.strokeColor[2] ?? 0, Math.max(0, stroke?.strokeWidth ?? 0));
     effect.setFloat4(U.msdfField, Math.max(1e-3, stroke?.distanceRange ?? MSDF_DEFAULT_RANGE), Math.max(0, stroke?.weight ?? 0), 0, 0);
   }
-  const keepAlpha = material.needAlphaBlendingForMesh(mesh);
-  effect.setFloat4(U.alpha, binding.cutoff, keepAlpha ? 1 : 0, textured && binding.textureAlpha && binding.texture?.hasAlpha ? 1 : 0, vertexAlpha(mesh) ? 1 : 0);
+  effect.setFloat4(U.alpha, binding.cutoff, unlitAlphaUse(mesh, binding), textured && binding.textureAlpha && binding.texture?.hasAlpha ? 1 : 0, vertexAlpha(mesh) ? 1 : 0);
   effect.setFloat4(U.finish, mesh.visibility, 0, 0, 0);
   const { opacity, tint } = overlayVisualStyle(mesh);
   effect.setFloat4(U.tint, tint[0], tint[1], tint[2], tint[3] * opacity);
@@ -267,8 +299,6 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
   textured = false;
   /** Build-time: the bound texture is an MSDF atlas (`UnlitMaterialKey.msdf`). */
   msdf = false;
-  /** The Material whose blending decides whether alpha is kept (a pass variant's surface); the drawing one otherwise. */
-  alphaOwner: NodeMaterial | null = null;
   /** Build-time: the colour graph, which writes alpha-to-coverage for an alpha-tested mesh under MSAA. */
   coverage = false;
   private fallback: RawTexture | null = null;
@@ -296,7 +326,7 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
 
   override bind(effect: Effect, material: NodeMaterial, mesh?: Mesh): void {
     if (!mesh) return;
-    bindUnlitUniforms(effect, this.alphaOwner ?? material, mesh, this.fallback, this.textured, this.msdf);
+    bindUnlitUniforms(effect, mesh, this.fallback, this.textured, this.msdf);
     if (this.coverage) effect.setFloat(ALPHA_COVERAGE_UNIFORM, drawsAlphaCoverage(material.getScene().getEngine(), material, mesh) ? 1 : 0);
   }
 
@@ -370,9 +400,11 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
       const color = this.vertexColor.associatedVariableName;
       state.compilationString += `#ifdef VERTEXCOLOR_NME\n${rgb} *= ${color}.rgb;\n${a} *= mix(1.0, ${color}.a, ${U.alpha}.w);\n#endif\n`;
     }
-    if (this.coverage) coverageClip(state, a, `${U.alpha}.x`);
-    else state.compilationString += `if (${a} < ${U.alpha}.x) { discard; }\n`;
-    state.compilationString += `if (${U.alpha}.x > 0.0 && ${U.alpha}.y < 0.5) { ${a} = 1.0; }\n`;
+    // A mesh blended only for its paint order (`unlitAlphaUse` -2) keeps a cutout's edge as its coverage.
+    const coverage = this.coverage ? coverageClip(state, a, `${U.alpha}.x`, `${U.alpha}.y < -1.5`) : null;
+    if (!coverage) state.compilationString += `if (${a} < ${U.alpha}.x) { discard; }\n`;
+    state.compilationString += `if (${U.alpha}.y < -0.5) { ${a} = ${coverage ? `${U.alpha}.y < -1.5 ? ${coverage} : 1.0` : "1.0"}; }\n`
+      + `else if (${U.alpha}.x > 0.0 && ${U.alpha}.y < 0.5) { ${a} = 1.0; }\n`;
     state.compilationString += `${rgb} = max(${rgb}, ${vec3}(0.0));\n`;
     return this;
   }

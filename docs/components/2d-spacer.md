@@ -8,7 +8,7 @@ Adds empty space inside a box: its own size, or a share of what is left when its
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Spacer**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Spacer**. Put it between the elements it should separate, inside a 2D Vertical Box or 2D Horizontal Box.
+Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Spacer**. You can also place a ready-made actor from **Place Actors > Layout > 2D Spacer**. Put it between the elements it should separate, inside a 2D Vertical Box or 2D Horizontal Box.
 
 ## Settings
 

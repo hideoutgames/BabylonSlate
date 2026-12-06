@@ -156,8 +156,14 @@ export function canCacheShadowMesh(mesh: AbstractMesh): boolean {
   );
 }
 
-/** What `needAlphaBlendingForMesh` reads of a fully visible mesh: its visibility and whether it has vertex alpha. */
-const fullyVisible = [{ visibility: 1, hasVertexAlpha: false }, { visibility: 1, hasVertexAlpha: true }] as unknown as readonly [AbstractMesh, AbstractMesh];
+/**
+ * What `needAlphaBlendingForMesh` reads of a fully visible mesh: its visibility and whether it has vertex alpha; and,
+ * for the unlit Material, its Scene and rendering group (`drawsInOverlayPaintOrder`): a stand-in in no Scene draws in
+ * no Scene Layer paint order, as no shadow caster does.
+ */
+const fullyVisible = [false, true].map((hasVertexAlpha) => ({
+  visibility: 1, hasVertexAlpha, renderingGroupId: -1, getScene: () => null,
+})) as unknown as readonly [AbstractMesh, AbstractMesh];
 
 /**
  * The Material's part of `canCacheShadowMaterial` for a mesh that passes `canCacheShadowMesh` (so fully visible), given

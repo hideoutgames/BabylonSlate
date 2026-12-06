@@ -53,7 +53,7 @@ async function openPlay() {
   await act(async () => {});
   const callbacks = vi.mocked(startPlaySession).mock.lastCall![0];
   act(() => callbacks.onSceneLoading?.(null));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByTestId("play-overlay").dataset.sceneLoading).toBe("false");
   return callbacks;
 }
 

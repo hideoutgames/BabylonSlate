@@ -8,7 +8,7 @@ Runs a post-process Material over the part of a Scene Layer inside its rectangle
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > Post Processing Panel**. You can also place a ready-made actor from **Place Actors > Overlay > Post Processing Panel**.
+Select an actor in a Scene Layer, then choose **Add Component > Helpers > Post Processing Panel**. You can also place a ready-made actor from **Place Actors > Helpers > Post Processing Panel**.
 
 Everything on the actor and under it in the Outliner is the panel's content: its own visuals and every child, grandchild and further descendant.
 
@@ -18,6 +18,7 @@ Everything on the actor and under it in the Outliner is the panel's content: its
 | --- | --- |
 | Enabled | Off, the content draws as under any other actor and the panel costs nothing. Default on. |
 | Material | A [Material](../assets/material.md) whose **Domain** is **Post Process**, or a Material Instance of one. It runs over the panel's content in the game. **None** (the default) draws the content as if the panel were not there. |
+| Opacity | Fades the panel and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## How it draws
 
@@ -41,7 +42,7 @@ Everything on the actor and under it in the Outliner is the panel's content: its
 - Switch the panel on and off with its **Enabled** variable.
 - A Material a script sets that has not loaded yet, such as one from a **Soft (Load On Demand)** variable, loads first: the panel keeps its current Material until then. See [Soft and Hard assets](../scripting/variables.md#soft-and-hard-assets).
 - If the game draws the panel without its Material, the **Output Log** warns that the post-process Material is missing and names it: it was not loaded, or the game does not include it.
-- **Clipping** in its Container rows decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
+- **Clipping** in the **Layout** section of its card decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

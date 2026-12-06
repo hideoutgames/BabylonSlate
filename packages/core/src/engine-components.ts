@@ -83,6 +83,11 @@ export const ENGINE_COMPONENT_DESCRIPTORS = [
   { classId: "2DMaskPanelComponent", placement: "overlay", surface: null },
   { classId: "2DMaskComponent", placement: "overlay", surface: null },
   { classId: "2DSafeAreaComponent", placement: "overlay", surface: null },
+  { classId: "2DSizeBoxComponent", placement: "overlay", surface: null },
+  { classId: "2DScaleBoxComponent", placement: "overlay", surface: null },
+  { classId: "2DWrapBoxComponent", placement: "overlay", surface: null },
+  { classId: "2DUniformGridComponent", placement: "overlay", surface: null },
+  { classId: "2DGridPanelComponent", placement: "overlay", surface: null },
   { classId: "2DButtonComponent", placement: "overlay", surface: "2d" },
   { classId: "2DFocusTargetComponent", placement: "overlay", surface: null },
   { classId: "2DMaterialComponent", placement: "overlay", surface: "2d" },
@@ -90,6 +95,7 @@ export const ENGINE_COMPONENT_DESCRIPTORS = [
   { classId: "2DTextComponent", placement: "overlay", surface: "2d" },
   { classId: "2DRichTextComponent", placement: "overlay", surface: "2d" },
   { classId: "2DPanelComponent", placement: "overlay", surface: "2d" },
+  { classId: "2DBackgroundBlurComponent", placement: "overlay", surface: "2d" },
   { classId: "2DPostProcessingPanelComponent", placement: "overlay", surface: null },
 ] as const satisfies readonly {
   readonly classId: string;

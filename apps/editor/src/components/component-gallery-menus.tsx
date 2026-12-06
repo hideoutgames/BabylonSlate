@@ -4,6 +4,7 @@ import {
   CatalogCard,
   CatalogCardGrid,
   CatalogResultRow,
+  CatalogSection,
   ContextMenuOverlay,
   NestedMenu,
   ToolbarOverflow,
@@ -195,6 +196,27 @@ export function GalleryCatalogRows() {
             />
           ))}
         </CatalogCardGrid>
+      </div>
+      <h3 className="text-sm font-medium">Catalog Sections (Place Actors All UI)</h3>
+      <div className="flex max-w-xl flex-col gap-3" data-testid="gallery-catalog-sections">
+        {[
+          { label: "Recently Used", items: [["2D Text", "2DTextComponent"], ["2D Slider", "2DSliderComponent"]] },
+          { label: "Layout", items: [["2D Vertical Box", "2DVerticalBoxComponent"], ["2D Horizontal Box", "2DHorizontalBoxComponent"], ["2D Uniform Grid", "2DUniformGridComponent"]] },
+        ].map((section) => (
+          <CatalogSection key={section.label} label={section.label}>
+            <CatalogCardGrid label={section.label} size="compact">
+              {section.items.map(([title, classId]) => (
+                <CatalogCard
+                  key={title}
+                  title={title!}
+                  visual={resolveTypeVisual({ classId: classId! })}
+                  density="compact"
+                  onSelect={() => setSelected(title!)}
+                />
+              ))}
+            </CatalogCardGrid>
+          </CatalogSection>
+        ))}
       </div>
       <h3 className="text-sm font-medium">Compact Cards (Assets Panel)</h3>
       <div className="max-w-xs" data-testid="gallery-catalog-cards-compact">

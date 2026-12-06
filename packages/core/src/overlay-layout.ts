@@ -11,8 +11,14 @@ import { parseText2DProperties, text2DWrapPixels, text2DWrapUnits } from "./text
 import { layoutText2DComponent, resolveText2DFontFace, text2DRevealedExtent, type Text2DFontCatalog, type Text2DFontSource, type Text2DLayout } from "./text2d-layout";
 import { isUIControl2DClass, parseUIControl2DProperties, UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d";
 import { OVERLAY_CONTAINER_CLASSES, isVirtualizedOverlayClass, isOverlayScrollClass, parseOverlayContainerProperties, serializedVirtualizedItem, virtualizedOverlayWindow, type OverlaySafeAreaInsets, type VirtualizedItem, type VirtualizedOverlayWindow } from "./overlay-containers";
+import {
+  OVERLAY_GRID_TRACK_LIMIT, OVERLAY_PANEL_BOX_CLASSES, OVERLAY_SCALE_BOX_CLASS_ID, OVERLAY_SIZE_BOX_CLASS_ID,
+  OVERLAY_WRAP_BOX_CLASS_ID, overlayGridTracks, overlayPanelBoxDefaults, overlayScaleBoxFactor, overlaySizeBoxExtent, overlayWrapLines, parseOverlayGridPanelProperties,
+  parseOverlayScaleBoxProperties, parseOverlaySizeBoxProperties, parseOverlayUniformGridProperties, parseOverlayWrapBoxProperties,
+} from "./overlay-panel-boxes";
 
-export const OVERLAY_LAYOUT_CLASSES = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent", "2DSpacerComponent", ...OVERLAY_CONTAINER_CLASSES] as const;
+export const OVERLAY_LAYOUT_CLASSES = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent", "2DSpacerComponent", ...OVERLAY_CONTAINER_CLASSES,
+  ...OVERLAY_PANEL_BOX_CLASSES] as const;
 export function isOverlayLayoutClass(classId: string): boolean { return (OVERLAY_LAYOUT_CLASSES as readonly string[]).includes(classId); }
 export type OverlayLayoutRect = { x: number; y: number; width: number; height: number };
 /** A box's own size on one axis: its Width or Height, or its children's desired size. Fill is a slot's, never a box's. */
@@ -28,14 +34,28 @@ const mode = (v: unknown, fallback: OverlayLayoutMode): OverlayLayoutMode => v =
 export function parseOverlayLayoutProperties(value: Record<string, unknown> = {}, classId = "2DOverlayBoxComponent"): OverlayLayoutProperties {
   const spacer = classId === "2DSpacerComponent";
   const box = isOverlayLayoutClass(classId) && !spacer;
+  // A Size Box has no Width or Height of its own: it is always its overrides or its content, clamped.
+  const sizeBox = classId === OVERLAY_SIZE_BOX_CLASS_ID;
   return {
     width: positive(value.width, box ? 4 : 1), height: positive(value.height, box ? 4 : 1),
-    widthMode: spacer ? "fixed" : mode(value.widthMode, box ? "fixed" : "content"),
-    heightMode: spacer ? "fixed" : mode(value.heightMode, box ? "fixed" : "content"),
+    widthMode: spacer ? "fixed" : sizeBox ? "content" : mode(value.widthMode, box ? "fixed" : "content"),
+    heightMode: spacer ? "fixed" : sizeBox ? "content" : mode(value.heightMode, box ? "fixed" : "content"),
     gap: positive(value.gap),
     paddingLeft: positive(value.paddingLeft), paddingRight: positive(value.paddingRight), paddingTop: positive(value.paddingTop), paddingBottom: positive(value.paddingBottom),
     scrollX: positive(value.scrollX), scrollY: positive(value.scrollY), scrollAxis: value.scrollAxis === "horizontal" || value.scrollAxis === "both" ? value.scrollAxis : "vertical",
   };
+}
+/**
+ * The properties a new Size Box, Scale Box, Wrap Box, Uniform Grid or Grid Panel is authored with: the box fields it
+ * has (a Size Box only Padding; only a Wrap Box a Gap) and its own; undefined for any other class.
+ */
+export function overlayPanelBoxAuthoringProperties(classId: string): Record<string, unknown> | undefined {
+  const own = overlayPanelBoxDefaults(classId);
+  if (!own) return undefined;
+  const { width, height, widthMode, heightMode, gap, paddingLeft, paddingRight, paddingTop, paddingBottom } = parseOverlayLayoutProperties({}, classId);
+  const padding = { paddingLeft, paddingRight, paddingTop, paddingBottom };
+  if (classId === OVERLAY_SIZE_BOX_CLASS_ID) return { ...padding, ...own };
+  return { width, height, widthMode, heightMode, ...(classId === OVERLAY_WRAP_BOX_CLASS_ID ? { gap } : {}), ...padding, ...own };
 }
 export type OverlayLayoutEntry = {
   actorId: string; componentId?: string; rect: OverlayLayoutRect; clip: OverlayLayoutRect | null;
@@ -50,7 +70,10 @@ export type OverlayLayoutEntry = {
 };
 export type OverlayLayoutResult = {
   actors: SerializedActor[]; entries: Map<string, OverlayLayoutEntry>;
-  /** Each laid-out element's drawn width and height in layer units, before rotation, by `overlayLayoutKey`. */
+  /**
+   * Each laid-out element's drawn width and height in layer units, before rotation, by `overlayLayoutKey`; inside a
+   * Scale Box, before its scale (the size its own layout gave it).
+   */
   sizes: Map<string, readonly [number, number]>;
   /**
    * What each element's own X and Y scale size: its rectangle at its own scale 1 in layer units, before the scale it
@@ -138,7 +161,7 @@ type Node = {
 };
 
 const TEXT_CLASSES: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichTextComponent"]);
-const SURFACE_CLASSES: ReadonlySet<string> = new Set<string>([...UI_CONTROL_2D_CLASS_IDS, "2DJoystickComponent", "2DTextureComponent", "2DMaterialComponent", "2DPanelComponent", "2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "SpriteComponent", "MeshComponent"]);
+const SURFACE_CLASSES: ReadonlySet<string> = new Set<string>([...UI_CONTROL_2D_CLASS_IDS, "2DJoystickComponent", "2DTextureComponent", "2DMaterialComponent", "2DPanelComponent", "2DBackgroundBlurComponent", "2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "SpriteComponent", "MeshComponent"]);
 /** A float a resize may leave on a size it did not change. */
 const SAME = 1e-9;
 
@@ -327,22 +350,27 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
     return p;
   }
-  const stackAxis = (n: Node): 0 | 1 | null => {
-    if (!n.component) return null;
-    const schema = overlaySlotSchemaForComponent(n.component);
-    return schema.kind === "stack" ? schema.axis === "horizontal" ? 0 : 1 : null;
-  };
-
-  type Placement = { child: Node; center: [number, number]; size: Size };
+  /** A child placed in its cell: its centre and final size, and inside a Scale Box the scale it draws at. */
+  type Placement = { child: Node; center: [number, number]; size: Size; scale?: Size };
+  type Inner = [number | undefined, number | undefined];
+  type Placed = { placements: Placement[]; content: Size };
+  const margins = (s: ResolvedOverlaySlot, a: 0 | 1) => a === 0 ? s.marginLeft + s.marginRight : s.marginTop + s.marginBottom;
+  /** Whether a slot's alignment on `axis` is Fill. */
+  const fills = (s: ResolvedOverlaySlot, axis: 0 | 1) => (axis === 0 ? s.horizontalAlignment : s.verticalAlignment) === "fill";
   /**
-   * Arrange `n`'s slotted children inside an inner box of `inner` (world units; undefined on an axis being measured),
+   * Arrange `n`'s slotted children inside an inner box of `inner` (layout units; undefined on an axis being measured),
    * centred on the origin: each child's cell, final size and centre. `content` is the extent the children take.
    */
-  function place(n: Node, inner: [number | undefined, number | undefined]): { placements: Placement[]; content: Size } {
+  function place(n: Node, inner: Inner): Placed {
     const children = items(n), placements: Placement[] = [];
-    const axis = stackAxis(n);
-    const scroll = n.classId === "2DScrollBoxComponent";
     if (isVirtualizedOverlayClass(n.classId)) return { placements, content: [0, 0] };
+    const schema = n.component ? overlaySlotSchemaForComponent(n.component) : null;
+    if (schema?.kind === "wrap") return placeWrap(n, children, inner, schema.axis === "horizontal" ? 0 : 1);
+    if (schema?.kind === "uniformGrid") return placeUniformGrid(n, children, inner);
+    if (schema?.kind === "grid") return placeGrid(n, children, inner);
+    if (n.classId === OVERLAY_SCALE_BOX_CLASS_ID) return placeScaled(n, children, inner);
+    const axis = schema?.kind === "stack" ? schema.axis === "horizontal" ? 0 : 1 : null;
+    const scroll = n.classId === "2DScrollBoxComponent";
     if (axis === null) {
       // One cell: the inner box.
       let cw = 0, ch = 0;
@@ -360,7 +388,6 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
     const main = axis, cross = main === 0 ? 1 : 0;
     const gap = n.props.gap * Math.max(0, children.length - 1);
-    const margins = (s: ResolvedOverlaySlot, a: 0 | 1) => a === 0 ? s.marginLeft + s.marginRight : s.marginTop + s.marginBottom;
     const crossFill = (s: ResolvedOverlaySlot) => (cross === 0 ? s.horizontalAlignment : s.verticalAlignment) === "fill";
     const mainFill = (s: ResolvedOverlaySlot) => (main === 0 ? s.horizontalAlignment : s.verticalAlignment) === "fill";
     // A box that scrolls on its cross axis lets children pass its inner size there.
@@ -429,6 +456,145 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     });
     return { placements, content: main === 0 ? [total, crossExtent] : [crossExtent, total] };
   }
+  /**
+   * A Scale Box: each child measured at its desired size, scaled by the box's Stretch to its area (less margins), and
+   * aligned there at its scaled size; on a Fill axis its unscaled size is what fills the area once scaled. Its content is
+   * its children's unscaled desired size, so a Content axis takes that and scales by 1.
+   */
+  function placeScaled(n: Node, children: Node[], inner: Inner): Placed {
+    const stretch = parseOverlayScaleBoxProperties(n.component!.properties), placements: Placement[] = [];
+    let cw = 0, ch = 0;
+    for (const child of children) {
+      const s = child.slot!, mh = margins(s, 0), mv = margins(s, 1), natural = measure(child);
+      cw = Math.max(cw, natural[0] + mh); ch = Math.max(ch, natural[1] + mv);
+      const area: Size = [inner[0] !== undefined ? Math.max(0, inner[0] - mh) : natural[0], inner[1] !== undefined ? Math.max(0, inner[1] - mv) : natural[1]];
+      const scale = overlayScaleBoxFactor(stretch, area, natural);
+      const w = fills(s, 0) && scale[0] > 0 ? clamp(child, 0, area[0] / scale[0]) : natural[0];
+      const h = fills(s, 1) && scale[1] > 0 ? clamp(child, 1, area[1] / scale[1]) : measure(child, w)[1];
+      placements.push({ child, center: [0, 0], size: [w, h], scale });
+    }
+    const W = inner[0] ?? cw, H = inner[1] ?? ch;
+    for (const placement of placements) {
+      const [w, h] = placement.size, [sx, sy] = placement.scale!;
+      placement.center = align(placement.child.slot!, [0, 0], [W, H], [w * sx, h * sy]);
+    }
+    return { placements, content: [cw, ch] };
+  }
+  /**
+   * A Wrap Box: children in order along lines of its wrap length (its Wrap Size, else its inner size on the line axis,
+   * else no wrapping while measuring a Content axis), Gap apart, lines Line Gap apart from its top-left. A line is as
+   * thick as its thickest child; Fill across the line stretches a child to it, and Fill Empty Space children share what
+   * their line leaves (filling it on a Fill alignment).
+   */
+  function placeWrap(n: Node, children: Node[], inner: Inner, main: 0 | 1): Placed {
+    const cross = main === 0 ? 1 : 0, placements: Placement[] = [];
+    const wrap = parseOverlayWrapBoxProperties(n.component!.properties), pad = padding(n), gap = n.props.gap;
+    const own = main === 0 ? n.props.widthMode === "fixed" ? n.props.width - pad.left - pad.right : undefined
+      : n.props.heightMode === "fixed" ? n.props.height - pad.top - pad.bottom : undefined;
+    const wrapLength = wrap.wrapSize ?? inner[main] ?? (own !== undefined ? Math.max(0, own) : Infinity);
+    const naturals = children.map((child) => measure(child));
+    const mains = children.map((child, index) => naturals[index]![main] + margins(child.slot!, main));
+    const starts = overlayWrapLines(mains, wrapLength, gap);
+    const cells: number[] = [], sizes: Size[] = [], thicknesses: number[] = [];
+    let mainExtent = 0, crossExtent = 0;
+    starts.forEach((from, line) => {
+      const to = starts[line + 1] ?? children.length;
+      let used = gap * (to - from - 1), fillers = 0;
+      for (let index = from; index < to; index++) { used += mains[index]!; if (children[index]!.slot!.fillEmptySpace) fillers++; }
+      const share = fillers > 0 && Number.isFinite(wrapLength) ? Math.max(0, wrapLength - used) / fillers : 0;
+      let thickness = 0;
+      for (let index = from; index < to; index++) {
+        const child = children[index]!, s = child.slot!;
+        cells[index] = mains[index]! + (s.fillEmptySpace ? share : 0);
+        const along = s.fillEmptySpace && fills(s, main) ? clamp(child, main, Math.max(0, cells[index]! - margins(s, main))) : naturals[index]![main];
+        const across = main === 0 ? measure(child, along)[1] : naturals[index]![0];
+        sizes[index] = main === 0 ? [along, across] : [across, along];
+        thickness = Math.max(thickness, across + margins(s, cross));
+      }
+      for (let index = from; index < to; index++) {
+        const child = children[index]!, s = child.slot!;
+        if (fills(s, cross)) sizes[index]![cross] = clamp(child, cross, Math.max(0, thickness - margins(s, cross)));
+      }
+      thicknesses.push(thickness);
+      mainExtent = Math.max(mainExtent, used + share * fillers);
+      crossExtent += thickness + (line > 0 ? wrap.lineGap : 0);
+    });
+    const content: Size = main === 0 ? [mainExtent, crossExtent] : [crossExtent, mainExtent];
+    const W = inner[0] ?? content[0], H = inner[1] ?? content[1];
+    let crossCursor = 0;
+    starts.forEach((from, line) => {
+      const to = starts[line + 1] ?? children.length, thickness = thicknesses[line]!;
+      let cursor = 0;
+      for (let index = from; index < to; index++) {
+        const child = children[index]!, cell = cells[index]!;
+        const center: [number, number] = main === 0 ? [-W / 2 + cursor + cell / 2, H / 2 - crossCursor - thickness / 2] : [-W / 2 + crossCursor + thickness / 2, H / 2 - cursor - cell / 2];
+        placements.push({ child, center: align(child.slot!, center, main === 0 ? [cell, thickness] : [thickness, cell], sizes[index]!), size: sizes[index]! });
+        cursor += cell + gap;
+      }
+      crossCursor += thickness + wrap.lineGap;
+    });
+    return { placements, content };
+  }
+  /**
+   * A Uniform Grid: Row and Column cells of one size, the largest child (margins and Slot Padding included, at least the
+   * Min Desired Slot size); in a given box the cells divide it evenly. Children align inside their cell less Slot Padding.
+   */
+  function placeUniformGrid(n: Node, children: Node[], inner: Inner): Placed {
+    const grid = parseOverlayUniformGridProperties(n.component!.properties), placements: Placement[] = [];
+    const padH = grid.slotPaddingLeft + grid.slotPaddingRight, padV = grid.slotPaddingTop + grid.slotPaddingBottom;
+    let columns = 0, rows = 0, cw = grid.minDesiredSlotWidth, ch = grid.minDesiredSlotHeight;
+    for (const child of children) {
+      const s = child.slot!;
+      columns = Math.max(columns, s.column + 1); rows = Math.max(rows, s.row + 1);
+      cw = Math.max(cw, measure(child)[0] + margins(s, 0) + padH);
+    }
+    const cellW = inner[0] !== undefined && columns > 0 ? inner[0] / columns : cw;
+    const widths = children.map((child) => fills(child.slot!, 0) ? clamp(child, 0, Math.max(0, cellW - margins(child.slot!, 0) - padH)) : measure(child)[0]);
+    children.forEach((child, index) => { ch = Math.max(ch, measure(child, widths[index])[1] + margins(child.slot!, 1) + padV); });
+    const cellH = inner[1] !== undefined && rows > 0 ? inner[1] / rows : ch;
+    const W = inner[0] ?? cw * columns, H = inner[1] ?? ch * rows;
+    children.forEach((child, index) => {
+      const s = child.slot!, w = widths[index]!;
+      const h = fills(s, 1) ? clamp(child, 1, Math.max(0, cellH - margins(s, 1) - padV)) : measure(child, w)[1];
+      const center: [number, number] = [-W / 2 + (s.column + 0.5) * cellW + (grid.slotPaddingLeft - grid.slotPaddingRight) / 2,
+        H / 2 - (s.row + 0.5) * cellH + (grid.slotPaddingBottom - grid.slotPaddingTop) / 2];
+      placements.push({ child, center: align(s, center, [Math.max(0, cellW - padH), Math.max(0, cellH - padV)], [w, h]), size: [w, h] });
+    });
+    return { placements, content: [cw * columns, ch * rows] };
+  }
+  /**
+   * A Grid Panel: Row, Column and span cells over column and row tracks sized by `overlayGridTracks` (columns first,
+   * then rows from each child's height at its width), from its top-left. Its content is every track at its content size.
+   */
+  function placeGrid(n: Node, children: Node[], inner: Inner): Placed {
+    const grid = parseOverlayGridPanelProperties(n.component!.properties), placements: Placement[] = [];
+    let columns = grid.columnFill.length, rows = grid.rowFill.length;
+    for (const child of children) {
+      const s = child.slot!;
+      columns = Math.max(columns, Math.min(OVERLAY_GRID_TRACK_LIMIT, s.column + s.columnSpan));
+      rows = Math.max(rows, Math.min(OVERLAY_GRID_TRACK_LIMIT, s.row + s.rowSpan));
+    }
+    const sum = (tracks: readonly number[], from = 0, count = tracks.length) => { let total = 0; for (let index = from; index < Math.min(tracks.length, from + count); index++) total += tracks[index]!; return total; };
+    const columnItems = children.map((child) => ({ start: child.slot!.column, span: child.slot!.columnSpan, size: measure(child)[0] + margins(child.slot!, 0) }));
+    const contentColumns = overlayGridTracks(columns, grid.columnFill, columnItems);
+    const columnSizes = inner[0] === undefined ? contentColumns : overlayGridTracks(columns, grid.columnFill, columnItems, inner[0], n.props.widthMode === "content");
+    const widths = children.map((child) => {
+      const s = child.slot!;
+      return fills(s, 0) ? clamp(child, 0, Math.max(0, sum(columnSizes, s.column, s.columnSpan) - margins(s, 0))) : measure(child)[0];
+    });
+    const rowItems = children.map((child, index) => ({ start: child.slot!.row, span: child.slot!.rowSpan, size: measure(child, widths[index])[1] + margins(child.slot!, 1) }));
+    const contentRows = overlayGridTracks(rows, grid.rowFill, rowItems);
+    const rowSizes = inner[1] === undefined ? contentRows : overlayGridTracks(rows, grid.rowFill, rowItems, inner[1], n.props.heightMode === "content");
+    const W = inner[0] ?? sum(columnSizes), H = inner[1] ?? sum(rowSizes);
+    children.forEach((child, index) => {
+      const s = child.slot!, w = widths[index]!;
+      const cellW = sum(columnSizes, s.column, s.columnSpan), cellH = sum(rowSizes, s.row, s.rowSpan);
+      const h = fills(s, 1) ? clamp(child, 1, Math.max(0, cellH - margins(s, 1))) : measure(child, w)[1];
+      const center: [number, number] = [-W / 2 + sum(columnSizes, 0, s.column) + cellW / 2, H / 2 - sum(rowSizes, 0, s.row) - cellH / 2];
+      placements.push({ child, center: align(s, center, [cellW, cellH], [w, h]), size: [w, h] });
+    });
+    return { placements, content: [sum(contentColumns), sum(contentRows)] };
+  }
   /** A child of `size` placed in a cell (centre and size, world units) by its alignment and margins; Fill clamped smaller stays centred. */
   function align(s: ResolvedOverlaySlot, center: [number, number], cell: Size, size: Size): [number, number] {
     const availW = Math.max(0, cell[0] - s.marginLeft - s.marginRight), availH = Math.max(0, cell[1] - s.marginTop - s.marginBottom);
@@ -477,6 +643,12 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       }
       const p = n.component!.properties;
       if (n.classId === "2DSpacerComponent") return [n.props.width, n.props.height];
+      if (n.classId === OVERLAY_SIZE_BOX_CLASS_ID) {
+        // Its overrides, else its content (at the width it takes) clamped by its Min and Max Desired sizes.
+        const box = parseOverlaySizeBoxProperties(p);
+        const w = width ?? box.widthOverride ?? overlaySizeBoxExtent(contentSize(n, undefined)[0], undefined, box.minDesiredWidth, box.maxDesiredWidth);
+        return [w, box.heightOverride ?? overlaySizeBoxExtent(contentSize(n, w)[1], undefined, box.minDesiredHeight, box.maxDesiredHeight)];
+      }
       if (isBox(n)) {
         const scrollAxis = n.classId === "2DScrollBoxComponent" ? n.props.scrollAxis : null;
         const fixedW = n.props.widthMode === "fixed" || scrollAxis === "horizontal" || scrollAxis === "both" || isVirtualizedOverlayClass(n.classId);
@@ -561,8 +733,12 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
     return [w, h];
   };
-  /** Lay a slotted node out at `world` (centre and rotation from its cell) with `size` (world units). */
-  function arrangeSlotted(n: Node, parentWorld: Pose, center: [number, number], size: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping) {
+  /**
+   * Lay a slotted node out at `world` (centre and rotation from its cell, `center` an offset in world units) with `size`
+   * (layout units). `scale` is the layout scale of the space it is laid out in: 1 at the top, a Scale Box's (times its
+   * own) inside one, so the node and everything it holds draws at that scale while laying out in its unscaled units.
+   */
+  function arrangeSlotted(n: Node, parentWorld: Pose, center: [number, number], size: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size) {
     const sx = parentWorld.sx || 1, sy = parentWorld.sy || 1;
     const at = compose(parentWorld, { ...origin, x: center[0] / sx, y: center[1] / sy });
     let local: Size = size, scale: Size = [1, 1];
@@ -590,13 +766,14 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     const scaleSized = n.component ? isOverlayScaleSizedClass(n.classId) : !n.proxy && scaleSizedActor(n);
     naturalSizes.set(n.key, scaleSized ? local : [0, 0]);
     inheritedScales.set(n.key, [1, 1]);
-    arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: scale[0], sy: scale[1] }, local, clip, scrollAncestors, realized, mode);
+    arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: scale[0] * layoutScale[0], sy: scale[1] * layoutScale[1] }, local, clip, scrollAncestors, realized, mode, layoutScale);
   }
   /**
    * `clip` bounds what `n` draws (its clipping ancestors' rectangles intersected); `mode` is the effective Clipping of the
-   * nearest slot container holding it, which an Inherit container takes.
+   * nearest slot container holding it, which an Inherit container takes. `layoutScale` is the layout scale of its space
+   * (`arrangeSlotted`): its world units over its layout units, in which padding, margins and its children's sizes count.
    */
-  function arrange(n: Node, world: Pose, localSize: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping) {
+  function arrange(n: Node, world: Pose, localSize: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size) {
     if (arranged.has(n.key)) return;
     arranged.add(n.key);
     n.world = world;
@@ -605,24 +782,26 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     const entry: OverlayLayoutEntry = { actorId: n.actor.id, ...(n.component ? { componentId: n.component.id } : {}), rect, clip, scrollAncestors, realized,
       interactive: realized && visible(n) && (!n.parent || entries.get(n.parent.key)?.interactive !== false) };
     entries.set(n.key, entry);
-    drawnSizes.set(n.key, [localSize[0] * Math.abs(world.sx), localSize[1] * Math.abs(world.sy)]);
+    const [lsx, lsy] = layoutScale;
+    drawnSizes.set(n.key, [localSize[0] * Math.abs(world.sx) / lsx, localSize[1] * Math.abs(world.sy) / lsy]);
     if (isBox(n)) { n.component!.properties.layoutResolvedWidth = localSize[0]; n.component!.properties.layoutResolvedHeight = localSize[1]; }
     if (n.classId === "2DPanelComponent") {
-      // Every panel slices for the size it draws: its own world scale, whichever actor or component holds it.
-      n.component!.properties.layoutDestWidth = Math.abs(world.sx);
-      n.component!.properties.layoutDestHeight = Math.abs(world.sy);
+      // Every panel slices for the size it draws: its own world scale, whichever actor or component holds it. Inside a
+      // Scale Box it slices for its unscaled size, so its borders scale with the rest of what the box holds.
+      n.component!.properties.layoutDestWidth = Math.abs(world.sx) / lsx;
+      n.component!.properties.layoutDestHeight = Math.abs(world.sy) / lsy;
     }
     let childClip = clip, ancestors = scrollAncestors, childMode = mode;
-    // The node's rectangle in world units, its padded inner box, and that box's centre in its local units.
+    // The node's rectangle in world units, its padded inner box (padding counts in layout units), and that box's centre.
     const absX = Math.abs(world.sx) || 1, absY = Math.abs(world.sy) || 1;
     const W = localSize[0] * absX, H = localSize[1] * absY, pad = padding(n);
-    const innerW = Math.max(0, W - pad.left - pad.right), innerH = Math.max(0, H - pad.top - pad.bottom);
-    const innerCenter: [number, number] = [(pad.left - pad.right) / 2, (pad.bottom - pad.top) / 2];
+    const innerW = Math.max(0, W - (pad.left + pad.right) * lsx), innerH = Math.max(0, H - (pad.top + pad.bottom) * lsy);
+    const innerCenter: [number, number] = [(pad.left - pad.right) * lsx / 2, (pad.bottom - pad.top) * lsy / 2];
     const proxied = !!n.proxy;
     if (proxied) {
       // A root box lends the actor its rectangle; the actor's children belong to it.
       const proxy = n.proxy!;
-      arrange(proxy, compose(world, pose(proxy.local)), localSize, childClip, ancestors, realized, childMode);
+      arrange(proxy, compose(world, pose(proxy.local)), localSize, childClip, ancestors, realized, childMode, layoutScale);
     }
     const slotParent = !proxied && (n.component ? isOverlaySlotParentClass(n.classId) : isOverlaySlotParent(n.actor));
     if (maskOwners.has(n)) childMode = "clip";
@@ -631,7 +810,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       const scroll = isOverlayScrollClass(n.classId);
       const children = items(n);
       let scrollX = 0, scrollY = 0;
-      const placed = virtual ? { placements: [] as Placement[], content: [0, 0] as Size } : place(n, [innerW, innerH]);
+      const placed = virtual ? { placements: [] as Placement[], content: [0, 0] as Size } : place(n, [innerW / lsx, innerH / lsy]);
       const placements = placed.placements;
       // Clipping: one that always clips does so below (its padded box); a Clip container bounds what it holds by its
       // full laid-out rectangle, padding aside, and its own visual (the actor's own parts) keeps its incoming clip.
@@ -643,8 +822,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       if (virtualWindow) entry.virtual = virtualWindow;
       if (scroll) {
         // A Scroll Box stacks from its start, so its content may run past its inner box on its scroll axis.
-        const contentW = virtualWindow ? virtualWindow.contentWidth * absX : Math.max(innerW, placed.content[0]);
-        const contentH = virtualWindow ? virtualWindow.contentHeight * absY : Math.max(innerH, placed.content[1]);
+        const contentW = virtualWindow ? virtualWindow.contentWidth * absX : Math.max(innerW, placed.content[0] * lsx);
+        const contentH = virtualWindow ? virtualWindow.contentHeight * absY : Math.max(innerH, placed.content[1] * lsy);
         const axis = n.classId === "2DVirtualizedGridComponent" ? "vertical" : n.props.scrollAxis;
         const maxX = axis === "vertical" ? 0 : Math.max(0, contentW - innerW) / absX, maxY = axis === "horizontal" ? 0 : Math.max(0, contentH - innerH) / absY;
         scrollX = Math.min(n.props.scrollX, maxX); scrollY = Math.min(n.props.scrollY, maxY);
@@ -660,7 +839,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       const done = new Set<Node>();
       for (const placement of placements) {
         done.add(placement.child);
-        arrangeSlotted(placement.child, world, [placement.center[0] + offsetX, placement.center[1] + offsetY], placement.size, childClip, ancestors, realized, childMode);
+        const scale: Size = placement.scale ? [lsx * placement.scale[0], lsy * placement.scale[1]] : layoutScale;
+        arrangeSlotted(placement.child, world, [placement.center[0] * lsx + offsetX, placement.center[1] * lsy + offsetY], placement.size, childClip, ancestors, realized, childMode, scale);
       }
       if (virtualWindow) {
         const p = parseOverlayContainerProperties(n.component?.properties);
@@ -673,20 +853,20 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
           const itemRealized = realized && index >= virtualWindow.first && index < virtualWindow.end;
           done.add(child);
           // Generated items keep their own size, centred in their item cell.
-          arrangeSlotted(child, world, [x + offsetX, y + offsetY], measure(child), childClip, ancestors, itemRealized, childMode);
+          arrangeSlotted(child, world, [x + offsetX, y + offsetY], measure(child), childClip, ancestors, itemRealized, childMode, layoutScale);
         });
       }
       // Slotted children that take no cell (hidden, or drawing nothing) keep their size at the inner box's centre.
-      for (const child of n.children) if (child.slotted && !done.has(child)) arrangeSlotted(child, world, [offsetX, offsetY], measure(child), childClip, ancestors, realized, childMode);
+      for (const child of n.children) if (child.slotted && !done.has(child)) arrangeSlotted(child, world, [offsetX, offsetY], measure(child), childClip, ancestors, realized, childMode, layoutScale);
     }
     for (const child of n.children) {
       if (child.slotted || child === n.proxy) continue;
       // An actor's own components draw its own visual: its own Clipping never clips them.
-      free(child, world, n.classId === "actor" && child.component ? clip : childClip, ancestors, realized, childMode);
+      free(child, world, n.classId === "actor" && child.component ? clip : childClip, ancestors, realized, childMode, layoutScale);
     }
   }
-  /** A free node: placed by its own transform under its parent, sized by what it draws. */
-  function free(n: Node, parentWorld: Pose, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping) {
+  /** A free node: placed by its own transform under its parent (which carries the layout scale), sized by what it draws. */
+  function free(n: Node, parentWorld: Pose, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size) {
     if (arranged.has(n.key)) return;
     let world = compose(parentWorld, pose(n.local));
     const absX = Math.abs(world.sx) || 1, absY = Math.abs(world.sy) || 1;
@@ -695,14 +875,14 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       // Size To Content: its drawn size is its children's, about its centre; its stored scale is not read.
       const size = measure(n);
       const nat = n.component ? surfaceNative(n) : actorNative(n);
-      world = { ...world, sx: (Math.sign(world.sx) || 1) * size[0] / nat[0], sy: (Math.sign(world.sy) || 1) * size[1] / nat[1] };
+      world = { ...world, sx: (Math.sign(world.sx) || 1) * size[0] / nat[0] * layoutScale[0], sy: (Math.sign(world.sy) || 1) * size[1] / nat[1] * layoutScale[1] };
       n.managed = "scale";
       local = nat;
     } else if (n.classId === "actor") {
-      if (n.proxy) local = freeBoxSize(n.proxy, absX, absY);
+      if (n.proxy) local = freeBoxSize(n.proxy, absX / layoutScale[0], absY / layoutScale[1]);
       else if (scaleSizedActor(n)) local = actorNative(n);
       else { const size = measure(n); local = [size[0], size[1]]; }
-    } else if (isBox(n)) local = freeBoxSize(n, absX, absY);
+    } else if (isBox(n)) local = freeBoxSize(n, absX / layoutScale[0], absY / layoutScale[1]);
     else if (isOverlayScaleSizedClass(n.classId)) local = surfaceNative(n);
     else if (n.classId === "2DButtonComponent" || !resizable(n) && !TEXT_CLASSES.has(n.classId)) local = [1, 1];
     else local = measure(n);
@@ -713,15 +893,15 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       : n.classId === "actor" && !scaleSizedActor(n) ? ownExtent(n) : local;
     naturalSizes.set(n.key, natural);
     inheritedScales.set(n.key, [Math.abs(parentWorld.sx), Math.abs(parentWorld.sy)]);
-    arrange(n, world, local, clip, scrollAncestors, realized, mode);
+    arrange(n, world, local, clip, scrollAncestors, realized, mode, layoutScale);
   }
-  /** A free box's local size: its Width and Height, or its content (layer units) over its world scale. */
+  /** A free box's local size: its Width and Height, or its content (layout units) over its own scale (`absX`, `absY`: its world scale less the layout scale). */
   function freeBoxSize(n: Node, absX: number, absY: number): Size {
     const size = measure(n);
     return [n.props.widthMode === "fixed" ? n.props.width : size[0] / absX, n.props.heightMode === "fixed" ? n.props.height : size[1] / absY];
   }
   // A top-level container set to Inherit allows overflow.
-  for (const node of nodes.values()) if (!node.parent) free(node, origin, null, [], true, "overflow");
+  for (const node of nodes.values()) if (!node.parent) free(node, origin, null, [], true, "overflow", [1, 1]);
   // A Mask is an actor decorator: its authored rect clips the owning actor,
   // sibling components and actor descendants without changing their layout.
   for (const [mask, owner] of masks) {

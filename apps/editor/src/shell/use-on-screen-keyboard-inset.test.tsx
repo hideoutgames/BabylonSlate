@@ -1,6 +1,6 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useOnScreenKeyboardInset, type OnScreenKeyboardInset } from "./use-on-screen-keyboard-inset";
+import { useOnScreenKeyboardInset, visibleViewportRect, type OnScreenKeyboardInset } from "./use-on-screen-keyboard-inset";
 
 /** A `window.visualViewport` stand-in that counts its listeners. */
 class FakeVisualViewport extends EventTarget {
@@ -84,5 +84,22 @@ describe("useOnScreenKeyboardInset", () => {
     vi.stubGlobal("visualViewport", undefined);
     render(<Probe />);
     expect(seen).toEqual({ top: 0, bottom: 0 });
+  });
+});
+
+describe("visibleViewportRect", () => {
+  it("is the visual viewport's area of the layout viewport, so a popup placed in it stays above the keyboard", () => {
+    Object.assign(viewport, { width: 390, offsetLeft: 0 });
+    viewport.set({ height: 508, offsetTop: 0 });
+    expect(visibleViewportRect()).toEqual({ left: 0, top: 0, right: 390, bottom: 508 });
+    // iOS scrolled the visual viewport down to reveal the caret.
+    viewport.set({ height: 400, offsetTop: 120 });
+    expect(visibleViewportRect()).toEqual({ left: 0, top: 120, right: 390, bottom: 520 });
+  });
+
+  it("is the whole window without a visual viewport", () => {
+    vi.stubGlobal("visualViewport", undefined);
+    vi.stubGlobal("innerWidth", 1024);
+    expect(visibleViewportRect()).toEqual({ left: 0, top: 0, right: 1024, bottom: 844 });
   });
 });

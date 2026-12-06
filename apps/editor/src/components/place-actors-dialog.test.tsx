@@ -2,6 +2,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
+import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { PlaceActorsDialog } from "./place-actors-dialog";
 
 /**
@@ -111,7 +112,7 @@ describe("PlaceActorsDialog", () => {
     expect(screen.getByTestId("place-actors-project-filter").textContent).toBe("Filter (1)");
 
     rerender(session("layer", true));
-    expect(screen.getByRole("group", { name: "Featured" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "All UI" })).toBeTruthy();
     expect(screen.getByTestId("place-actors-catalog-body").scrollTop).toBe(0);
   });
 
@@ -267,5 +268,85 @@ describe("PlaceActorsDialog", () => {
     fireEvent.change(screen.getByTestId("place-actors-catalog-search"), { target: { value: "door" } });
     expect(sort.disabled).toBe(true);
     expect((screen.getByTestId("place-actors-project-filter") as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("PlaceActorsDialog in a Scene Layer", () => {
+  const layerAsset = {
+    id: "asset-hud",
+    title: "Hud",
+    category: "Project",
+    kind: { type: "asset" as const, name: "Hud", guid: "hud", assetType: "Class", path: "assets/Hud.class.hasset" },
+  };
+  const renderLayer = (onSelect = vi.fn()) => {
+    render(
+      <PlaceActorsDialog open onOpenChange={() => {}} onSelect={onSelect} projectItems={[layerAsset]} overlay />,
+    );
+    return onSelect;
+  };
+  const sectionTitles = (testId: string) =>
+    [...screen.getByTestId(testId).querySelectorAll(".catalog-card")].map((card) => card.getAttribute("title"));
+
+  it("groups the sidebar as UI, Content and Other and opens on All UI", () => {
+    renderLayer();
+    const nav = screen.getByTestId("place-actors-catalog-categories");
+    expect([...nav.querySelectorAll("p")].map((label) => label.textContent)).toEqual(["UI", "Content", "Other"]);
+    expect([...nav.querySelectorAll("button")].map((button) => button.querySelector("span")?.textContent)).toEqual([
+      "All UI", "Common", "Layout", "Input", "Form Controls", "Clip And Repeat", "Helpers", "Project", "Non-UI",
+    ]);
+    expect(screen.getByTestId("place-actors-catalog-category-ui-all").getAttribute("aria-current")).toBe("true");
+    expect(screen.getByTestId("place-actors-catalog-search").getAttribute("placeholder")).toBe("Search 2D Elements");
+  });
+
+  it("shows every group as cards on All UI, each element once, after Recently Used", () => {
+    receiveActiveAppSettingsUpdate({ sceneLayerRecentPlaceActors: ["2d-slider", "gone", "2d-button"] });
+    onTestFinished(() => receiveActiveAppSettingsUpdate({ sceneLayerRecentPlaceActors: [] }));
+    const onSelect = renderLayer();
+    const allUi = screen.getByRole("group", { name: "All UI" });
+    expect([...allUi.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
+      "Recently Used", "Common", "Layout", "Input", "Form Controls", "Clip And Repeat", "Helpers",
+    ]);
+    expect(sectionTitles("place-actors-recent")).toEqual(["2D Slider", "2D Button"]);
+    expect(sectionTitles("place-actors-section-common")).toEqual([
+      "2D Panel", "2D Text", "2D Rich Text", "2D Button", "2D Texture", "2D Material",
+    ]);
+    expect(sectionTitles("place-actors-section-input")).toEqual(["2D Focus Target", "2D Joystick"]);
+    expect(screen.getAllByTestId("place-actors-item-2d-button")).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("place-actors-recent-2d-slider"));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "2d-slider" }));
+  });
+
+  it("hides Recently Used while it is empty, and shows one group alone, Common members included", () => {
+    renderLayer();
+    expect(screen.queryByTestId("place-actors-recent")).toBeNull();
+    fireEvent.click(screen.getByTestId("place-actors-catalog-category-ui-input"));
+    expect([...screen.getByRole("group", { name: "Input" }).querySelectorAll(".catalog-card")].map((card) => card.getAttribute("title")))
+      .toEqual(["2D Button", "2D Focus Target", "2D Joystick"]);
+  });
+
+  it("lists the other engine actors that work on a layer under Non-UI, by category", () => {
+    renderLayer();
+    fireEvent.click(screen.getByTestId("place-actors-catalog-category-non-ui"));
+    expect(screen.getByTestId("place-actors-non-ui-Shapes")).toBeTruthy();
+    expect(screen.getByTestId("place-actors-item-sprite")).toBeTruthy();
+    expect(screen.getByTestId("place-actors-item-text3d")).toBeTruthy();
+    expect(screen.queryByTestId("place-actors-item-mirror")).toBeNull();
+    expect(screen.queryByTestId("place-actors-item-camera")).toBeNull();
+  });
+
+  it("searches 2D elements first, by title, then keywords, then Content and Non-UI", () => {
+    renderLayer();
+    const results = (query: string) => {
+      fireEvent.change(screen.getByTestId("place-actors-catalog-search"), { target: { value: query } });
+      return [...screen.getByRole("group", { name: "Search Results" }).querySelectorAll(":scope > [data-testid]")]
+        .map((row) => row.getAttribute("data-testid")!.replace("place-actors-item-", ""));
+    };
+    const text = results("text");
+    // Title prefixes (ignoring "2D") first, in catalog order, then a later title word.
+    expect(text.slice(0, 4)).toEqual(["2d-text", "2d-texture", "2d-text-input", "2d-rich-text"]);
+    expect(text.indexOf("text3d")).toBeGreaterThan(text.indexOf("2d-rich-text"));
+    expect(results("image")).toEqual(expect.arrayContaining(["2d-texture"]));
+    expect(results("widget switcher")).toEqual(["scene-layer-switcher"]);
+    expect(results("hud")).toEqual(["asset-hud"]);
   });
 });

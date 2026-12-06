@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openMainScene, openTestProject } from "./open-test-project";
 import { pickCatalogItem } from "./pick-catalog-item";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { guidForPath } from "./material-graph";
 
 async function showContentBrowser(page: Page): Promise<void> {
@@ -157,8 +157,8 @@ test.describe("P11 behaviour tree and navigation acceptance", () => {
     await page.getByRole("tab", { name: "Output Log", exact: true }).click();
     try {
       await clickPlayAndWaitForOverlay(page);
-      // Play loads the Scene behind its modal Scene Loading dialog (cold: Play releases the editor's).
-      await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 30_000 });
+      // Play loads the Scene cold (Play releases the editor's); the overlay publishes when the load finishes.
+      await waitForPlayLoaded(page, 30_000);
       await page.getByTestId("play-overlay-close").click({ timeout: 5_000 });
       await expect(page.getByTestId("preview-session-report")).toBeVisible();
       const treeGroup = page.locator(

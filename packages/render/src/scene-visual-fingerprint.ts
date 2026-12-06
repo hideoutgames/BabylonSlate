@@ -4,6 +4,8 @@
  * `scene-loader.ts` re-exports the public names.
  */
 import {
+  BACKGROUND_BLUR_CLASS_ID,
+  parseBackgroundBlurProperties,
   isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, overlayPanelDest, parseCableProperties,
   POST_PROCESSING_PANEL_CLASS_ID,
   parseFogVolumeProperties, parseDecalProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
@@ -128,6 +130,10 @@ function componentVisualKind(
   }
   if (component.classId === "2DMaterialComponent") {
     return `2dmaterial:${stringProp(component.properties.materialGuid) ?? ""}:${String(component.properties.hitTest ?? "ignore")}`;
+  }
+  if (component.classId === BACKGROUND_BLUR_CLASS_ID) {
+    const { blurStrength, cornerRadius } = parseBackgroundBlurProperties(component.properties);
+    return `2dbackgroundblur:${blurStrength}:${cornerRadius}:${String(component.properties.hitTest ?? "ignore")}:${assets?.pixelsPerUnit ?? 100}`;
   }
   // A render transform is a pivot on the built visual (`render-transform.ts`), never a rebuild.
   if (isUIControl2DClass(component.classId)) return `2dcontrol:${component.classId}:${JSON.stringify(withoutRenderTransform(component.properties))}`;
@@ -268,6 +274,8 @@ export function editorMeshKindOf(
     (component) => component.classId === "2DPanelComponent",
   );
   if (panel2dComponent) return componentVisualKind(panel2dComponent, assets, actor);
+  const blur2dComponent = actor.components.find((component) => component.classId === BACKGROUND_BLUR_CLASS_ID);
+  if (blur2dComponent) return componentVisualKind(blur2dComponent, assets, actor);
   const control2dComponent = actor.components.find(component => isUIControl2DClass(component.classId));
   if (control2dComponent) return componentVisualKind(control2dComponent, assets, actor);
   const joystick2dComponent = actor.components.find(component => component.classId === "2DJoystickComponent");

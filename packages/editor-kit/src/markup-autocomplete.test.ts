@@ -1,10 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import {
-  applyMarkupSuggestion,
-  MarkupAutocompleteTextarea,
-  markupAutocompleteAt,
-} from "./markup-autocomplete";
+import { describe, expect, it } from "vitest";
+import { applyMarkupSuggestion, markupAutocompleteAt } from "./markup-autocomplete";
 
 function idsAt(value: string, caret = value.length): string[] {
   return (markupAutocompleteAt(value, caret)?.items ?? []).map((item) => item.id);
@@ -150,6 +145,19 @@ describe("applyMarkupSuggestion", () => {
     });
   });
 
+  it("fills in only the value of a color tag that is already closed", () => {
+    const value = "[color=gr][/color]";
+    const session = markupAutocompleteAt(value, 9);
+    expect(applyMarkupSuggestion(value, session, "color:green")).toEqual({
+      value: "[color=green][/color]",
+      caret: 13,
+    });
+    expect(applyMarkupSuggestion("[color=][/color]", markupAutocompleteAt("[color=][/color]", 7), "color-hex")).toEqual({
+      value: "[color=#][/color]",
+      caret: 8,
+    });
+  });
+
   it("keeps [img=] so the user can paste a guid", () => {
     const session = markupAutocompleteAt("[img=", 5);
     expect(applyMarkupSuggestion("[img=", session!, "img-paste")).toEqual({
@@ -166,94 +174,5 @@ describe("applyMarkupSuggestion", () => {
         caret: 17,
       },
     );
-  });
-});
-
-describe("MarkupAutocompleteTextarea", () => {
-  afterEach(() => {
-    cleanup();
-  });
-
-  it("lists tags above the textarea when the caret is after [", () => {
-    render(
-      <MarkupAutocompleteTextarea
-        value="["
-        onChange={() => {}}
-        data-testid="markup"
-      />,
-    );
-    const field = screen.getByTestId("markup") as HTMLTextAreaElement;
-    field.setSelectionRange(1, 1);
-    fireEvent.select(field);
-    expect(screen.getByTestId("markup-suggestions")).toBeTruthy();
-    expect(screen.getByTestId("search-item-tag:b")).toBeTruthy();
-    expect(screen.getByTestId("search-item-tag:b").getAttribute("role")).toBe(
-      "option",
-    );
-  });
-
-  it("inserts a tapped suggestion without taking focus from the text, so the on-screen keyboard stays up", () => {
-    const onChange = vi.fn();
-    render(<MarkupAutocompleteTextarea value="[" onChange={onChange} data-testid="markup" />);
-    const field = screen.getByTestId("markup") as HTMLTextAreaElement;
-    field.focus();
-    field.setSelectionRange(1, 1);
-    fireEvent.select(field);
-    const blur = vi.fn();
-    field.addEventListener("blur", blur);
-    const option = screen.getByTestId("search-item-tag:b");
-    const at = { clientX: 10, clientY: 10 };
-    // A finger tap; a touchend left uncancelled would be followed by a mousedown that focuses the option.
-    fireEvent.pointerDown(option, { pointerType: "touch", ...at });
-    fireEvent.touchStart(option, { touches: [at], changedTouches: [at] });
-    if (fireEvent.touchEnd(option, { touches: [], changedTouches: [at] })) {
-      if (fireEvent.mouseDown(option)) option.focus();
-      fireEvent.click(option);
-    }
-    expect(onChange.mock.calls.map(([value]) => value)).toEqual(["[b][/b]"]);
-    expect(blur).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(field);
-  });
-
-  it("scrolls the suggestions on a drag without inserting", () => {
-    const onChange = vi.fn();
-    render(<MarkupAutocompleteTextarea value="[" onChange={onChange} data-testid="markup" />);
-    const option = screen.getByTestId("search-item-tag:b");
-    fireEvent.touchStart(option, { touches: [{ clientX: 10, clientY: 40 }] });
-    fireEvent.touchMove(option, { touches: [{ clientX: 10, clientY: 10 }] });
-    fireEvent.touchEnd(option, { touches: [], changedTouches: [{ clientX: 10, clientY: 10 }] });
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it("keeps the suggestion panel when the filter matches nothing", () => {
-    render(
-      <MarkupAutocompleteTextarea
-        value="[zzz"
-        onChange={() => {}}
-        data-testid="markup"
-      />,
-    );
-    const field = screen.getByTestId("markup") as HTMLTextAreaElement;
-    field.setSelectionRange(4, 4);
-    fireEvent.select(field);
-    expect(screen.getByTestId("markup-suggestions")).toBeTruthy();
-    expect(screen.queryByTestId("search-item-tag:b")).toBeNull();
-    expect(screen.getByText("No matches")).toBeTruthy();
-  });
-
-  it("inserts wrapper close tags when a suggestion is chosen", () => {
-    const onChange = vi.fn();
-    render(
-      <MarkupAutocompleteTextarea
-        value="["
-        onChange={onChange}
-        data-testid="markup"
-      />,
-    );
-    const field = screen.getByTestId("markup") as HTMLTextAreaElement;
-    field.setSelectionRange(1, 1);
-    fireEvent.select(field);
-    screen.getByTestId("search-item-tag:b").click();
-    expect(onChange).toHaveBeenCalledWith("[b][/b]", 3);
   });
 });

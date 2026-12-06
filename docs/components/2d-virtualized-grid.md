@@ -8,7 +8,7 @@ A scrolling grid of identical items that creates only the items in view.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Virtualized Grid**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Virtualized Grid**.
+Select an actor in a Scene Layer, then choose **Add Component > Clip And Repeat > 2D Virtualized Grid**. You can also place a ready-made actor from **Place Actors > Clip And Repeat > 2D Virtualized Grid**.
 
 Make a Class whose parent is **SceneLayerActor** for one item, then pick it as the **Item Class**. Without an Item Class, the grid lays out its own child actors in the same cells and draws only the ones in view.
 
@@ -27,6 +27,7 @@ Make a Class whose parent is **SceneLayerActor** for one item, then pick it as t
 | Item Width, Item Height | Size of every cell in layer units. Default 1. |
 | Overscan | Extra rows kept beyond the top and bottom so items are ready before they scroll in. Default 1, up to 64. |
 | Columns | Number of columns. 0 fits as many as the window width allows. Default 0. |
+| Opacity | Fades the grid and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 

@@ -8,6 +8,7 @@ import { updateText2DAppear, updateText2DLetterPoses } from "./text2d-mesh";
 import { uiControl2DMesh } from "./ui-controls2d-mesh";
 import { updatePainter2DMesh } from "./painter2d-mesh";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
+import { backgroundBlurSettingsOf, setBackgroundBlurSettings } from "./overlay-background-blur";
 import {
   attachmentParentFor,
   setSpringArmAuthoredTransform,
@@ -248,6 +249,19 @@ export function applyOverlayVisualStyleCommand(binding: SnapshotSceneBinding, co
   for (const root of prepared && prepared !== live ? [live, prepared] : [live]) {
     const mesh = root && playVisualComponents.get(root)?.get(command.componentId);
     if (mesh && !mesh.isDisposed()) applyOverlayVisualStyle(mesh, style);
+  }
+}
+
+/** A Background Blur's new Blur Strength or Corner Radius: the live and prepared quads draw with it, unrebuilt. */
+export function applyBackgroundBlurCommand(binding: SnapshotSceneBinding, command: Extract<CommandMessage, { type: "setBackgroundBlur" }>): void {
+  const part = binding.meshParts.get(command.slotId)?.find((entry) => entry.componentId === command.componentId);
+  if (part) part.backgroundBlur = command.properties;
+  const settings = backgroundBlurSettingsOf(command.properties, binding.pixelsPerUnit);
+  const live = binding.meshes.get(command.slotId);
+  const prepared = pendingVisualReplacements.get(binding)?.get(command.slotId);
+  for (const root of prepared && prepared !== live ? [live, prepared] : [live]) {
+    const mesh = root && playVisualComponents.get(root)?.get(command.componentId);
+    if (mesh && !mesh.isDisposed()) setBackgroundBlurSettings(mesh, settings);
   }
 }
 
