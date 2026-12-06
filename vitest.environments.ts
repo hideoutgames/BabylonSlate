@@ -1,7 +1,7 @@
 /** Tests with a real DOM dependency, including transitive browser services. */
 export const domLogicTests = [
   "apps/player/src/boot.test.ts",
-  "apps/player/src/scene-loading-state.test.ts",
+  "packages/render/src/game-scene-loading.test.ts",
   "apps/editor/src/lib/audio-preview.test.ts",
   "apps/editor/src/lib/journal-buffer.test.ts",
   "apps/editor/src/services/project-service.test.ts",

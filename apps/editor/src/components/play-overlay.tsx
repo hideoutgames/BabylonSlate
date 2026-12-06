@@ -14,18 +14,19 @@ import {
   captureShadowDiagnostics, currentGlobalParameterCatalog, drawOcclusionOverlay, globalParameterDefaults, lightsDebugText, verifyRenderChangeJournal, verifyRetainedOverlayBatches,
   verifyCaptureActorLists, verifyLayerDrawLists, verifyMirrorContentPolls, verifyMirrorFootprintCrops, verifyScopedReadinessProbes, verifySharedOutlineCulls,
   verifyLeanPreparation, drawLayersFullPath, forceClusterRebuilds, verifyLightClusterSlots, verifyMirrorSharedCulls, walkMirrorCullsUnshared,
-  verifyKeptOcclusionBuffers, forceOcclusionEveryFrame, redrawMirrorReflections,
+  verifyKeptOcclusionBuffers, forceOcclusionEveryFrame, redrawMirrorReflections, publishGameSceneLoading,
 } from "@haptic/render";
-import { SceneLoadingDialog } from "./scene-loading-dialog";
+import { CopyDetailsButton } from "./scene-loading-dialog";
+import { useBlockingSceneLoad } from "../lib/blocking-scene-loads";
 import { PLAY_PROBE_KEY, playProbes } from "../services/runtime-probes";
 import { snapshotPlayBootTimings, type PlayBootTimings } from "../services/play-boot-timings";
 import { clipText } from "../lib/diagnostic-info";
 import { formatRuntimeLogLine } from "../lib/output-log-line";
 import { formatSceneLoadReport, hostMemoryLine, textureMemoryLine, worldLoadLine } from "../lib/scene-load-report";
 import { nextStatGroups, type StatGroup } from "@haptic/debugger";
-import type { SceneLoadProgress, SpawnableLight } from "@haptic/render";
+import type { GameSceneLoadingState, SceneLoadProgress, SpawnableLight } from "@haptic/render";
 import type { RenderDiagnostics } from "@haptic/render";
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   clampRenderResolution,
   pixelatedExtend,
@@ -573,14 +574,21 @@ function PlayOverlayView({
   const userPausedRef = useRef(pauseOnPlay);
   const [postProcessPasses, setPostProcessPasses] = useState(0);
   const [assignedMaterials, setAssignedMaterials] = useState("");
+  // Play shows no loading popup: authored Scene Layers present loading through Game Instance events, as in Preview
+  // Build and exported players. The load is published as data on the overlay root for tests, probes and Copy Details.
   // The Worker can take time to initialize before its first scene token arrives.
-  const [sceneLoading, setSceneLoading] = useState<Pick<SceneLoadProgress, "phase" | "progress" | "count"> | null>({
+  const [sceneLoading, setSceneLoading] = useState<(GameSceneLoadingState & Pick<SceneLoadProgress, "count">) | null>({
     phase: "Preparing Scene",
     progress: 0,
   });
-  // A failed load stays pending until Play stops, which the failure starts: the
-  // dialog closes at once, so it stops pausing background captures.
+  // A failed load stays pending until Play stops, which the failure starts: it
+  // stops pausing background captures at once.
   const [sceneLoadFailed, setSceneLoadFailed] = useState(false);
+  // A load in progress holds background captures on the shared Engine, whose shader compiles would count as its own.
+  useBlockingSceneLoad(sceneLoading !== null && !sceneLoadFailed);
+  useLayoutEffect(() => {
+    if (overlayRef.current) publishGameSceneLoading(overlayRef.current, sceneLoading);
+  }, [sceneLoading]);
   const printRef = useRef<PrintHudPrint | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -1201,6 +1209,8 @@ function PlayOverlayView({
       }
       sessionRef.current = session;
       setGraphDebugSession(session);
+      // Game input is owned by the focused canvas, which the session has made focusable.
+      canvas.focus({ preventScroll: true });
       // Breakpoints set, removed or switched off while the session runs apply from its next run of the node.
       const unsubscribeBreakpoints = breakpointStore?.subscribe(() => session.setBreakpoints(breakpointStore.enabledBreakpoints()));
       // Global Parameter Collection defaults edited while it runs reach the session's Class graphs.
@@ -1605,9 +1615,6 @@ function PlayOverlayView({
       data-assigned-materials={testMode ? assignedMaterials : undefined}
     >
       {simulationSession ? <SimulationRetentionDialog session={simulationSession} onStop={() => finishSessionRef.current()} /> : null}
-      <SceneLoadingDialog open={sceneLoading !== null && !sceneLoadFailed} progress={sceneLoading?.progress ?? 0}
-        phase={sceneLoading?.phase ?? "Preparing Scene"} count={sceneLoading?.count} onStop={() => finishSessionRef.current()} finalFocus={canvasRef}
-        onCopyDetails={localEngineSettings.debugMode ? copyLoadDetails : undefined} />
       <PlayOverlayChrome
         paused={paused}
         statsOpen={statsOpen}
@@ -1635,6 +1642,10 @@ function PlayOverlayView({
         extras={
           <>
             <PrintHud printRef={printRef} />
+            {loadingWithDetails && !sceneLoadFailed ? (
+              <CopyDetailsButton label="Copy Load Details" build={copyLoadDetails} variant="ghost" size="xs"
+                className="pointer-events-auto self-start text-muted-foreground hover:text-foreground" />
+            ) : null}
             {simulationSession ? <SimulationRetentionHint session={simulationSession} /> : null}
             {controlError ? <p role="alert" className="pointer-events-auto text-xs text-destructive">{controlError}</p> : null}
             {simulating && inputMode === "edit" ? <>

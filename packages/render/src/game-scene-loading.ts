@@ -1,22 +1,24 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import type { SceneLoadProgress } from "@haptic/render";
+import type { SceneLoadProgress } from "./scene-load-readiness";
+
+/** The loading state a game host publishes: before the first Scene token a host may report its own phase, without an id. */
+export type GameSceneLoadingState = Pick<SceneLoadProgress, "phase" | "progress"> & { sceneLoadId?: number };
 
 /**
- * Preview Build and exported players own no loading chrome: authored Scene
- * Layers present loading through Game Instance events. The host only mirrors
- * the transaction onto the player root so tests and embedders can observe it.
- * When loading ends, phase and progress are removed; the load id remains to
+ * Game hosts (editor Play and Simulate, Preview Build, exported players) own no loading chrome: authored Scene Layers
+ * present loading through Game Instance events. A host only mirrors the transaction onto its root element so tests,
+ * probes and embedders can observe it. When loading ends, phase and progress are removed; the load id remains to
  * identify the last transaction.
  */
-export function publishPlayerSceneLoading(
+export function publishGameSceneLoading(
   root: HTMLElement,
-  state: SceneLoadProgress | null,
+  state: GameSceneLoadingState | null,
 ): void {
   if (state) {
     root.dataset.sceneLoading = "true";
     root.dataset.sceneLoadPhase = state.phase;
     root.dataset.sceneLoadProgress = String(Math.round(state.progress));
-    root.dataset.sceneLoadId = String(state.sceneLoadId);
+    if (state.sceneLoadId !== undefined) root.dataset.sceneLoadId = String(state.sceneLoadId);
     return;
   }
   root.dataset.sceneLoading = "false";
@@ -25,11 +27,11 @@ export function publishPlayerSceneLoading(
 }
 
 /**
- * Cross one engine end-frame so an authored loading layer can present before
- * the painted acknowledgement. When the loop is not producing end-frames
- * (paused or stopped), two animation frames still cross a browser paint.
+ * A game host's loading paint barrier: cross one engine end-frame so an authored loading layer can present before the
+ * painted acknowledgement. When the loop is not producing end-frames (paused or stopped), two animation frames still
+ * cross a browser paint.
  */
-export function waitForPlayerLoadingPaint(
+export function waitForGameLoadingPaint(
   engine: AbstractEngine,
   signal: AbortSignal,
 ): Promise<void> {
