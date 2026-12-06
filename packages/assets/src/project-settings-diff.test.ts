@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeProjectSettings } from "@haptic/core";
 import type { AssetDiff } from "./asset-diff";
+import { normalizeExtensionFields } from "./extension-fields";
 import {
   diffProjectVersions,
   EMPTY_PROJECT_DIFF_LOOKUP,
@@ -235,6 +236,37 @@ describe("diffProjectVersions", () => {
     const glsl = groupsOf(result).find((group) => group.id === "extension:ext-glsl")!;
     expect(glsl.title).toBe("GLSL");
     expect(glsl.rows.find((row) => row.label === "Precision")).toMatchObject({ base: "High Precision", compare: "High Precision", changed: false });
+  });
+
+  it("shows asset, vector, colour, list and custom extension settings readably", () => {
+    const lookup: ProjectDiffLookup = {
+      ...LOOKUP,
+      extension: (guid) => guid === "ext-dialogue" ? {
+        name: "Dialogue",
+        enabledByDefault: true,
+        settings: { title: "Dialogue", sections: [{ id: "main", title: "Main", fields: normalizeExtensionFields([
+          { id: "scene", label: "Start Scene", type: "asset" },
+          { id: "offset", label: "Box Offset", type: "vector2", unit: "px" },
+          { id: "tint", label: "Box Tint", type: "color" },
+          { id: "lines", label: "Lines", type: "list", item: { type: "text" } },
+          { id: "layout", label: "Layout", type: "custom", editor: "layout" },
+        ]) }] },
+      } : null,
+    };
+    const result = diff(
+      manifest(),
+      manifest({ settings: { extensionSettings: { "ext-dialogue": {
+        scene: "scene-forest", offset: [4, 0.5], tint: [1, 0, 0, 1], lines: ["Hi", "Bye", "Again"], layout: { columns: 2 },
+      } } } }),
+      lookup,
+    );
+    expect(changes(result).filter(([group]) => group === "extension:ext-dialogue")).toEqual([
+      ["extension:ext-dialogue", "Start Scene", "None", "Forest"],
+      ["extension:ext-dialogue", "Box Offset", "0, 0 px", "4, 0.5 px"],
+      ["extension:ext-dialogue", "Box Tint", "1, 1, 1, 1", "1, 0, 0, 1"],
+      ["extension:ext-dialogue", "Lines", "0 Items", "3 Items"],
+      ["extension:ext-dialogue", "Layout", "None", "{\"columns\":2}"],
+    ]);
   });
 
   it("is added or removed when one version has no project.json", () => {

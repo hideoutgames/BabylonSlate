@@ -68,6 +68,14 @@ describe("property clipboard", () => {
     expect(canCopyPropertyRow(margin({ mixedSides: [false, false, true, false] }))).toBe(false);
   });
 
+  it("neither copies from nor pastes into a host-rendered row, whose value only its control understands", () => {
+    const custom: PropertyRow = { ...base, kind: "custom", value: { choices: [] }, onChange: () => {}, render: () => null };
+    expect(canCopyPropertyRow(custom)).toBe(false);
+    expect(copyPropertyRow(custom)).toBe(false);
+    expect(pastedPropertyValue(custom, { kind: "custom", value: { choices: [] } })).toBeUndefined();
+    expect(pastedPropertyValue(custom, { kind: "text", value: "x" })).toBeUndefined();
+  });
+
   it("pastes the copied value as one finished edit, with its own copy each time", () => {
     const source: PropertyRow = { ...base, kind: "vector3", value: [1, 2, 3], onChange: () => {} };
     expect(copyPropertyRow(source)).toBe(true);

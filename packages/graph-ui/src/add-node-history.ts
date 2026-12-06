@@ -12,7 +12,7 @@
 import type { SerializedPin } from "./graph-types";
 
 /** Graphs that learn from Add Node picks; other graphs keep the default order. */
-export type AddNodeHistoryScope = "script" | "material" | "particle";
+export type AddNodeHistoryScope = "script" | "material" | "particle" | "extension";
 
 /** One saved context: last-used day and `[score, day]` per palette node id. */
 export interface AddNodeHistoryRecord {

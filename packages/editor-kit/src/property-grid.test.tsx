@@ -898,6 +898,39 @@ describe("PropertyGrid", () => {
     expect(onChange).toHaveBeenCalledWith([1, 1, 1, 1]);
   });
 
+  it("renders a custom row's host control and resets it to a structurally equal copy of its default", () => {
+    const render_ = vi.fn((control: { id: string; name: string; disabled: boolean }) => (
+      <span data-testid="custom-control" id={control.id} data-disabled={String(control.disabled)}>{control.name}</span>
+    ));
+    const onChange = vi.fn();
+    const defaultValue = { choices: [{ id: "item-1", text: "Yes" }] };
+    const { rerender } = render(
+      <PropertyGrid rows={[{ kind: "custom", id: "choices", label: "Choices", value: { choices: [] }, defaultValue, onChange, render: render_ }]} />,
+    );
+    const control = screen.getByTestId("custom-control");
+    expect(control.id).toBe("property-choices");
+    expect(control.textContent).toBe("Choices");
+    expect(control.dataset.disabled).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset Choices" }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(defaultValue);
+    // A copy, so the control cannot change the default it was reset to.
+    expect(onChange.mock.calls[0]![0]).not.toBe(defaultValue);
+
+    // A structurally equal value is at its default.
+    rerender(
+      <PropertyGrid rows={[{ kind: "custom", id: "choices", label: "Choices", value: { choices: [{ text: "Yes", id: "item-1" }] }, defaultValue, onChange, render: render_ }]} />,
+    );
+    expect((screen.getByRole("button", { name: "Reset Choices" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Without onChange nothing can reset it, so no Reset is offered.
+    rerender(<PropertyGrid rows={[{ kind: "custom", id: "choices", label: "Choices", value: 1, defaultValue: 2, render: render_ }]} />);
+    expect(screen.queryByRole("button", { name: "Reset Choices" })).toBeNull();
+    rerender(<PropertyGrid rows={[{ kind: "custom", id: "choices", label: "Choices", value: 1, defaultValue: 2, onChange, disabled: true, render: render_ }]} />);
+    expect(screen.getByTestId("custom-control").dataset.disabled).toBe("true");
+    expect(screen.queryByRole("button", { name: "Reset Choices" })).toBeNull();
+  });
+
   it("applies a mixed text row's edit when it finishes, and Escape leaves every item's own text", () => {
     const onChange = vi.fn();
     const onCommit = vi.fn();

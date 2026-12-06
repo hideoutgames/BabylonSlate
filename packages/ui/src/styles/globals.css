@@ -13,6 +13,8 @@
 @source "../../../editor-kit/src";
 @source "../../../graph-ui/src";
 @source "../../../../apps/editor/src";
+/* The bundled Engine Extensions' editor components use editor utilities too. */
+@source "../../../../engine-extensions";
 
 /* Menu positioning reads this token through getComputedStyle. Register a
  * length so the standalone max() expression resolves to pixels for JS too. */

@@ -1,15 +1,16 @@
-
-import { extensionAssetType, isExtensionAssetType } from "@haptic/core";
+import { EXTENSION_GRAPH_PAYLOAD_KEY, extensionAssetType, isExtensionAssetType, isExtensionJsonValue, type ExtensionJsonValue } from "@haptic/core";
 import {
-  extensionSectionFields, resolveExtensionFieldValues,
-  type ExtensionDescriptor, type ExtensionField, type ExtensionFieldValues, type ExtensionSettingsSection,
+  emptyExtensionGraphDocument, extensionFieldAssetReferences, extensionGraphAssetReferences, extensionSectionFields,
+  normalizeExtensionGraphDocument, resolveExtensionFieldValues,
+  type ExtensionDescriptor, type ExtensionField, type ExtensionFieldValues, type ExtensionGraphDocument, type ExtensionSettingsSection,
 } from "@haptic/assets";
 import { resolveTypeVisual, type TypeVisual, PhosphorPuzzlePieceIcon } from "@haptic/editor-kit";
+import { extensionGraphTypes, type ExtensionGraphTypeDescriptor } from "./extension-graph-types";
 import { resolvePluginIcon } from "./plugin-icons";
 
 /** An asset type an enabled extension declares, as New Asset, the Content Browser and its editor use it. */
 export interface ExtensionAssetTypeDescriptor {
-  /** Header type: `extension.<extensionGuid>.<id>`. */
+  /** Header type: `extension.<extensionGuid>.<id>`, with `.graph` appended when the type declares a graph. */
   type: string;
   extensionGuid: string;
   extensionName: string;
@@ -24,39 +25,87 @@ export interface ExtensionAssetTypeDescriptor {
   editorOnly: boolean;
   sections: ExtensionSettingsSection[];
   fields: ExtensionField[];
+  /** The graph type its assets are graphs of, when it declares one. */
+  graph?: ExtensionGraphTypeDescriptor;
 }
 
 /** Asset types of the enabled, valid packages of a resolved order, in that order. */
 export function extensionAssetTypes(order: readonly ExtensionDescriptor[]): ExtensionAssetTypeDescriptor[] {
-  return order.flatMap((entry) => entry.invalid ? [] : (entry.settings.contributes.assetTypes ?? []).map((declared) => ({
-    type: extensionAssetType(entry.extensionGuid, declared.id),
-    extensionGuid: entry.extensionGuid,
-    extensionName: entry.settings.displayName,
-    id: declared.id,
-    title: declared.title,
-    category: declared.category ?? entry.settings.displayName,
-    ...(declared.description ? { description: declared.description } : {}),
-    iconKey: declared.iconKey ?? entry.settings.iconKey,
-    editorOnly: declared.editorOnly,
-    sections: declared.sections,
-    fields: extensionSectionFields(declared.sections),
-  })));
+  return order.flatMap((entry) => {
+    if (entry.invalid) return [];
+    const graphTypes = extensionGraphTypes([entry]);
+    return (entry.settings.contributes.assetTypes ?? []).map((declared): ExtensionAssetTypeDescriptor => {
+      const graph = declared.graph === undefined ? undefined : graphTypes.find((graphType) => graphType.id === declared.graph);
+      return {
+        type: extensionAssetType(entry.extensionGuid, declared.id, Boolean(declared.graph)),
+        extensionGuid: entry.extensionGuid,
+        extensionName: entry.settings.displayName,
+        id: declared.id,
+        title: declared.title,
+        category: declared.category ?? entry.settings.displayName,
+        ...(declared.description ? { description: declared.description } : {}),
+        iconKey: declared.iconKey ?? entry.settings.iconKey,
+        editorOnly: declared.editorOnly,
+        sections: declared.sections,
+        fields: extensionSectionFields(declared.sections),
+        ...(graph ? { graph } : {}),
+      };
+    });
+  });
 }
 
-/** Gameplay asset types reach games through the game library, which an Editor Only package does not have. */
+/**
+ * Gameplay asset types and graph types reach games through the game library, which an Editor Only package does not
+ * have; an asset type whose graph type is not declared cannot open or compile.
+ */
 export function extensionAssetTypeDiagnostics(order: readonly ExtensionDescriptor[]): string[] {
-  return order.filter((entry) => !entry.invalid && entry.settings.editorOnly
-    && entry.settings.contributes.assetTypes?.some((declared) => !declared.editorOnly))
-    .map((entry) => `${entry.settings.displayName}: its gameplay asset types reach games only while Editor Only is off.`);
+  return order.filter((entry) => !entry.invalid).flatMap((entry) => {
+    const { displayName, editorOnly, contributes } = entry.settings;
+    const graphTypeIds = new Set(contributes.graphTypes?.map((graphType) => graphType.id));
+    return [
+      ...(editorOnly && contributes.assetTypes?.some((declared) => !declared.editorOnly)
+        ? [`${displayName}: its gameplay asset types reach games only while Editor Only is off.`] : []),
+      ...(editorOnly && contributes.graphTypes?.length ? [`${displayName}: its graph types compile only while Editor Only is off.`] : []),
+      ...(contributes.assetTypes ?? []).filter((declared) => declared.graph !== undefined && !graphTypeIds.has(declared.graph))
+        .map((declared) => `${displayName}: asset type ${declared.title} names graph type ${declared.graph}, which the extension does not declare.`),
+    ];
+  });
 }
 
 export function findExtensionAssetType(types: readonly ExtensionAssetTypeDescriptor[], type: string): ExtensionAssetTypeDescriptor | undefined {
   return isExtensionAssetType(type) ? types.find((entry) => entry.type === type) : undefined;
 }
 
-/** The payload a new asset of the type starts with: every field's default. */
+/** The payload a new asset of the type starts with: every field's default, and an empty graph for a graph type. */
 export function newExtensionAssetPayload(type: ExtensionAssetTypeDescriptor): ExtensionFieldValues {
-  return resolveExtensionFieldValues(type.fields);
+  const values = resolveExtensionFieldValues(type.fields);
+  return type.graph ? { ...values, [EXTENSION_GRAPH_PAYLOAD_KEY]: graphPayload(emptyExtensionGraphDocument(type.graph)) } : values;
+}
+
+/**
+ * A stored payload resolved against the type: every field's value and, for a
+ * graph type, the reserved `graph` key kept as stored (an empty graph when it
+ * is not a JSON object; its readers normalize it). Other keys are dropped.
+ */
+export function resolveExtensionAssetPayload(type: ExtensionAssetTypeDescriptor, payload: Readonly<Record<string, unknown>> = {}): ExtensionFieldValues {
+  const values = resolveExtensionFieldValues(type.fields, payload);
+  if (!type.graph) return values;
+  const graph = payload[EXTENSION_GRAPH_PAYLOAD_KEY];
+  const stored = graph && typeof graph === "object" && !Array.isArray(graph) && isExtensionJsonValue(graph);
+  return { ...values, [EXTENSION_GRAPH_PAYLOAD_KEY]: stored ? structuredClone(graph) : graphPayload(emptyExtensionGraphDocument(type.graph)) };
+}
+
+/** Header `dependencies` of an asset of the type: its asset fields' guids, and its graph's for a graph type. */
+export function extensionAssetPayloadReferences(type: ExtensionAssetTypeDescriptor, payload: Readonly<Record<string, unknown>>): string[] {
+  const graph = type.graph
+    ? extensionGraphAssetReferences(normalizeExtensionGraphDocument(payload[EXTENSION_GRAPH_PAYLOAD_KEY], type.graph), type.graph)
+    : [];
+  return [...new Set([...extensionFieldAssetReferences(type.fields, payload), ...graph])];
+}
+
+/** A graph document as the JSON payload value it is stored as. */
+function graphPayload(document: ExtensionGraphDocument): ExtensionJsonValue {
+  return structuredClone(document) as unknown as ExtensionJsonValue;
 }
 
 /** The Content Browser and tab visual of an extension asset; without its type (extension off) a plain one. */

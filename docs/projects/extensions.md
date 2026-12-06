@@ -1,6 +1,6 @@
 # Extensions
 
-Extensions are small JavaScript or TypeScript packages. Every extension can add editor commands that read and create assets and project code, place them in editor menus, and add its own asset types. An extension with **Editor Only** turned off also adds a game library and content to Play and packaged games.
+Extensions are small JavaScript or TypeScript packages. Every extension can add editor commands that read and create assets and project code, place them in editor menus, add its own asset types, and draw its own controls in the **Inspector**. An extension with **Editor Only** turned off also adds a game library, content, Class graph nodes and its own kinds of graph to Play and packaged games.
 
 For editor tools built with visual scripting instead of code, see [Editor Scripting](../scripting/editor-scripting.md).
 
@@ -71,6 +71,41 @@ It works in Windows, macOS and Linux games, and in Play in the Haptic desktop ap
 
 Each node waits for Discord's answer, then sets its first output (**Connected**, **Updated** or **Cleared**) and **Error**. Text can be up to 128 characters, and image names up to 256.
 
+## Dialogue
+
+**Dialogue** is a bundled, Experimental gameplay extension, off by default. It adds branching conversations, and its code is a worked example of [asset types](#asset-types), [graph types](#graph-types) and [custom property editors](#custom-property-editors): choose **Edit** in its row to read it.
+
+1. Enable **Dialogue** in **Project Settings > Project Extensions**.
+2. Choose its **Create Sample Dialogue** command, in its row or by right-clicking empty space in the Content Browser. It creates a Speaker, **Guide**, and a Dialogue, **Sample Dialogue**, in the folder the Content Browser shows (or `assets`).
+3. Open **Sample Dialogue**. Select a node to edit it in the **Inspector**.
+4. In a Class graph, add **Start Dialogue** with the Dialogue's name. It plays the Dialogue and continues when it ends; **Found** is false when no Dialogue has that name.
+
+| Asset type | Holds |
+| --- | --- |
+| **Speaker** | The **Name** and **Color** the game shows with a speaker's lines. |
+| **Dialogue** | A Dialogue graph. |
+
+| Node | Does |
+| --- | --- |
+| **Start** | Where the conversation begins. |
+| **Say** | Shows a line, its **Text**, from its **Speaker**, and waits until the player moves on. The node shows the speaker and the line. |
+| **Choice** | Offers its **Choices** with an optional **Prompt**, which is also its title. Each choice is an exec output named by its text; **Add Choice** in the **Inspector** adds one. |
+| **Set Flag** | Remembers **Value** under the name **Flag**. |
+| **Branch On Flag** | Continues from **True** when the flag is set, else from **False**. |
+| **End** | Ends the conversation. |
+
+Your game shows the conversation. Its game library, `dialogue`, is what [Execute Script](../scripting/typescript.md) nodes reach as `extensions.dialogue`:
+
+| Function | Does |
+| --- | --- |
+| `onPresent(listener)` | Calls `listener` with each `{ kind: "line", dialogue, speaker, text }`, `{ kind: "choice", dialogue, prompt, choices }` and `{ kind: "end", dialogue }`. `speaker` is `{ name, color }` or `null`, and each choice `{ id, text }`. Returns a function that stops it. |
+| `advance()` | Moves past the line shown. |
+| `choose(id)` | Picks the choice with this `id`. |
+| `getFlag(flag)` | A flag's value; false until Set Flag sets it. |
+| `startDialogue(name)` | What **Start Dialogue** calls. |
+
+While nothing listens, each line and choice is logged (in Play, to the **Output Log**) and the first choice is taken, so a conversation never waits for a player who cannot see it.
+
 ## Create an extension
 
 1. In **Project Settings > Project Extensions**, choose **New Extension**.
@@ -87,7 +122,7 @@ Each node waits for Discord's answer, then sets its first output (**Connected**,
 | Library Name | Shown when Editor Only is off. The name games use to reach the game library. |
 | Appear In Content Browser | Shown when Editor Only is off, and off by default. Shows the extension's content folder in the Content Browser. |
 | Extension Dependencies | Other extensions it needs. |
-| Contributions | What the extension adds to the editor, as JSON. See [Project Settings](#project-settings), [Menus](#menus), [Asset types](#asset-types) and [Graph nodes](#graph-nodes). |
+| Contributions | What the extension adds to the editor, as JSON. See [Project Settings](#project-settings), [Menus](#menus), [Asset types](#asset-types), [Graph nodes](#graph-nodes) and [Graph types](#graph-types). |
 | Code Files | Chooses the file the code editor shows. **New Code File** and **Add Code File** add files; **Remove Code File** removes an added file. |
 
 ### Code files
@@ -99,12 +134,17 @@ Each extension is a folder in the project's `extensions` folder:
 | `extension.json` | The settings above. |
 | `index.ts` | The editor entry. |
 | `game.ts` | The game entry, for gameplay extensions. Haptic creates it when you turn Editor Only off and save. |
-| `code/` | Files you create with **New Code File** or add with **Add Code File**. |
+| `code/` | Files you create with **New Code File** or add with **Add Code File**: `.ts`, `.tsx`, `.js` or `.jsx`. |
 | `assets/` | Content for gameplay extensions. |
 
 You can edit code files in the **Edit Extension** dialog or open the folder in another code editor. Haptic reads the files again when it reloads extensions, when Play starts and when you export.
 
-Files import each other with relative paths, such as `import { clamp } from "./code/math";`. You can leave out `.ts` and `.js`, and import a folder's `index` file by the folder name. Imports of packages or of files outside the extension are not supported. Type-only imports are ignored, so they can name anything.
+Files import each other with relative paths, such as `import { clamp } from "./code/math";`. You can leave out `.ts`, `.tsx`, `.js` and `.jsx`, import a `.ts` or `.tsx` file by its `.js` name, and import a folder's `index` file by the folder name. Imports of packages or of files outside the extension are not supported. Type-only imports are ignored, so they can name anything.
+
+`.tsx` and `.jsx` files can use JSX for [property editors and node bodies](#custom-property-editors):
+
+- JSX builds elements with the React that the editor uses, which `haptic:editor-ui` provides. Do not import `react` or `react-dom`; an import of either stops the extension with a message pointing at `haptic:editor-ui`.
+- Only editor code can use JSX or `haptic:editor-ui`. A game entry that imports it, or a file it imports that uses JSX, stops Play and export with an error naming the file.
 
 ### Writing the code
 
@@ -125,7 +165,8 @@ TypeScript is accepted without type checking: Haptic removes the types and keeps
 | `api.assets.read(path)` | Read an asset document. |
 | `api.assets.create(path, { type, name, payload })` | Create an asset under `assets/`. Fails if the path exists. An [extension asset type](#asset-types) is written as `extension.<Extension ID>.<id>`. |
 | `api.assets.update(path, document)` | Change an asset. Close its tab first. |
-| `api.code.read(path)` / `api.code.write(path, source)` | Read or write `.ts` and `.js` files under `code/`. |
+| `api.code.read(path)` / `api.code.write(path, source)` | Read or write `.ts`, `.tsx`, `.js` and `.jsx` files under `code/`. |
+| `api.ui.registerPropertyEditor(id, Component)` / `api.ui.registerNodeBody(id, Component)` | Show your own React components in the Inspector and in graph nodes. See [Custom property editors](#custom-property-editors). |
 | `api.materials.convertGlsl(source, options)` | Convert GLSL to a Material document without saving it. |
 | `api.log(message)` | Write a message to the editor's diagnostics. |
 
@@ -185,6 +226,35 @@ Settings and command fields share these types. Each field has an `id`, a `label`
 | `number` | A number | `min`, `max`, `integer`, `unit` |
 | `toggle` | On or off | |
 | `choice` | One of a list | `options`: a list of `{ "value", "label" }` |
+| `asset` | An asset's ID, or `null` for none | `assetTypes`: the asset types it accepts; empty or left out accepts any |
+| `vector2` | Two numbers, `[x, y]` | `unit`; the default is `[0, 0]` |
+| `vector3` | Three numbers, `[x, y, z]` | `unit`; the default is `[0, 0, 0]` |
+| `color` | Red, green, blue and alpha from 0 to 1, `[r, g, b, a]` | The default is white, `[1, 1, 1, 1]` |
+| `list` | A list of values, or of items with several fields | `item` or `fields`, `labelField`, `minItems`, `maxItems`, `editor` |
+| `custom` | Any JSON value | `editor`: the [property editor](#custom-property-editors) that shows it |
+
+```json
+[
+  { "id": "portrait", "label": "Portrait", "type": "asset", "assetTypes": ["Texture"] },
+  { "id": "offset", "label": "Offset", "type": "vector2", "default": [0, 8], "unit": "px" },
+  { "id": "spawn", "label": "Spawn", "type": "vector3", "default": [1, 2, 3] },
+  { "id": "tint", "label": "Tint", "type": "color", "default": [1, 0.8, 0.6, 1] },
+  { "id": "tags", "label": "Tags", "type": "list", "item": { "type": "text", "default": "tag" }, "maxItems": 4, "default": ["intro"] },
+  {
+    "id": "choices", "label": "Choices", "type": "list",
+    "fields": [{ "id": "text", "label": "Text", "type": "text" }],
+    "labelField": "text",
+    "default": [{ "text": "Yes" }, { "text": "No" }]
+  },
+  { "id": "rating", "label": "Rating", "type": "custom", "editor": "stars", "default": 3 }
+]
+```
+
+- **Asset types** are written as the Content Browser's asset types are stored, such as `Texture`, `Sound` or `Material`. An extension's own asset type is `extension.<Extension ID>.<id>`.
+- **Lists** hold single values of the field `item` describes (it may leave out `id` and `label`), or, with `fields`, items of several fields. Each item of a `fields` list keeps an `id` of its own, so it keeps its identity when items move. Haptic gives a new item the next free `item-1`, `item-2`… ID; no item field may be called `id`. `labelField` names the field whose text labels an item.
+- A list cannot hold another list, but it can hold `custom` fields. A list starts with `minItems` items of defaults when it has no `default`, and Haptic keeps it between `minItems` and `maxItems`.
+- With `editor`, a list shows that [property editor](#custom-property-editors) in place of the built-in list. Its value is still the list, so items keep their IDs and the limits still apply.
+- **Search settings** finds list and custom fields by their label, and opens their category.
 
 ## Menus
 
@@ -265,6 +335,8 @@ An extension can add its own asset types. Declare them under `assetTypes` in **C
 - `iconKey` names one of the icons the extension's **Icon** field offers, such as `Sparkles`. Without it, the type uses the extension's icon.
 - Assets are ordinary `.hasset` files, named after the asset. They stay in the project when the extension is disabled or removed, but cannot be edited until an enabled extension declares their type again.
 - `editorOnly` is on unless you turn it off. Editor Only assets never reach games.
+- With `graph`, the type's assets are graphs of one of the extension's [graph types](#graph-types). Such a type always reaches games, so it cannot be Editor Only. Its `sections` may be left out, and none of its fields may have the id `graph`.
+- Saving an asset records the assets its `asset` fields name, so **Show References** lists them and deleting one lists the asset under **Referenced By**. An extension's own gameplay assets always ship with the game. Other assets an `asset` field names do not ship because of it: add their folder to **Project Settings > Export > Always Package Folders** if the game needs them.
 
 ### Assets in games
 
@@ -287,6 +359,69 @@ export function wettest() {
 - Assets ship with the game whether or not anything else uses them. Play uses the values open tabs show, saved or not; Preview Build and packaged games use saved values.
 - The values are read-only. A field the extension no longer declares is left out, and a missing value takes its default.
 - An Editor Only extension has no game library, so its gameplay asset types do not reach games. Project Extensions lists this as a diagnostic.
+
+## Custom property editors
+
+An extension can draw its own controls for a field, and its own content inside the nodes of its [graph types](#graph-types). Write them as React components in `.tsx` or `.jsx` files, and register them when the extension starts:
+
+```tsx
+// code/stars.tsx
+import { Button, Icon } from "haptic:editor-ui";
+
+export function Stars({ value, onChange, readOnly }) {
+  return (
+    <div className="flex gap-1">
+      {[1, 2, 3, 4, 5].map((star) => (
+        <Button key={star} size="icon-xs" variant={star <= value ? "default" : "ghost"} disabled={readOnly}
+          aria-label={`${star} Stars`} onClick={() => onChange(star)}>
+          <Icon name="Star" />
+        </Button>
+      ))}
+    </div>
+  );
+}
+```
+
+```ts
+// index.ts
+import { Stars } from "./code/stars";
+
+export function activate(api) {
+  api.ui.registerPropertyEditor("stars", Stars);
+}
+```
+
+A field shows the editor when it names it: `{ "id": "rating", "label": "Rating", "type": "custom", "editor": "stars", "default": 3 }`. A `list` field can name one too.
+
+| Call | Registers |
+| --- | --- |
+| `api.ui.registerPropertyEditor(id, Component)` | A property editor. `custom` and `list` fields name it with `editor`. |
+| `api.ui.registerNodeBody(id, Component)` | A node body. [Graph type](#graph-types) nodes name it with `body`. |
+
+- IDs belong to the extension, so two extensions can use the same ID. Each ID can be registered once; both calls return a function that removes the component.
+- Components registered while `activate` runs appear once it finishes. Disabling or reloading the extension, or closing the project, removes them.
+- A property editor receives `{ value, onChange(value), field, readOnly }`: the field's value, a function that stores a new one, the field as the manifest declares it, and whether the field can be edited. A list field's new value is checked as a list: new items get their IDs, and `minItems` and `maxItems` still apply.
+- A node body receives `{ nodeId, type, fields, readOnly }`: the node's ID, its node type's `id` and its field values. It is shown below the node's pins and cannot change the node.
+- While an editor is not registered, or after it fails, its field shows **Property editor *id* is not available.** A list field keeps its built-in list below the message, so its items stay editable. A node body that fails shows **Node body *id* is not available.** in its node. Registering the component again brings it back.
+- Property editors work in Project Settings, command dialogs, the asset **Inspector** and graph node fields.
+
+### The haptic:editor-ui module
+
+Editor code imports the editor's React and its controls from `haptic:editor-ui`:
+
+| Export | What it is |
+| --- | --- |
+| `React`, `createElement`, `Fragment`, `useState`, `useEffect`, `useMemo`, `useCallback`, `useRef` | React, as the editor uses it. |
+| `Button`, `Input`, `Textarea`, `Switch`, `Checkbox`, `Label`, `Badge`, `Separator` | The editor's basic controls. |
+| `Select`, `SelectContent`, `SelectGroup`, `SelectItem`, `SelectLabel`, `SelectSeparator`, `SelectTrigger`, `SelectValue` | The editor's drop-down list. |
+| `PropertyGrid`, `PropertySectionTitle`, `NumericDragField`, `ColorField`, `LabelHint`, `EntryListEditor` | The rows, number and colour fields, label tooltips and reorderable lists of the **Inspector**. |
+| `AssetField({ value, onChange, assetTypes, label, disabled })` | An asset picker. `value` is an asset ID or `null`. |
+| `FieldList({ fields, values, onChange(fieldId, value), disabled })` | Fields written as in `extension.json`, drawn as the **Inspector** draws them, `custom` fields with your editors included. |
+| `Icon({ name })` | One of the icons `iconKey` accepts, such as `Star` or `Plus`. |
+
+- `.tsx` and `.jsx` files use it without importing anything, through `haptic:editor-ui/jsx-runtime`.
+- Style elements with the controls' own options (`size`, `variant`) and with class names the editor already uses; class names it does not use have no style.
+- It is available only in editor code. Game code cannot import it.
 
 ## Graph nodes
 
@@ -398,6 +533,154 @@ Each place your code runs has its own platform:
 - **Editor code** uses the editor's platform, with `WITH_EDITOR`.
 
 A directive that is malformed or names an unknown symbol stops Play and packaging, naming the file and line.
+
+## Graph types
+
+A [gameplay extension](#gameplay-extensions) can add its own kind of graph: nodes it declares, wired in a graph editor like Haptic's own. Haptic compiles each graph asset to script, and the extension's game code runs it. Declare graph types under `graphTypes` in **Contributions**, and an [asset type](#asset-types) whose assets are graphs of one with `graph`:
+
+```json
+{
+  "graphTypes": [
+    {
+      "id": "quest",
+      "displayName": "Quest",
+      "pinTypes": [{ "id": "item", "displayName": "Item", "color": "#f59e0b" }],
+      "nodes": [
+        { "id": "start", "displayName": "Start", "entry": true, "color": "#16a34a", "iconKey": "Zap" },
+        {
+          "id": "give", "displayName": "Give Item", "category": "Items", "description": "Gives the player an item.",
+          "keywords": ["reward"], "weight": 7, "call": "give",
+          "inputs": [{ "id": "item", "name": "Item", "type": "item" }, { "id": "count", "name": "Count", "type": "int", "default": 1 }],
+          "fields": [{ "id": "note", "label": "Note", "type": "text" }],
+          "titleField": "note"
+        },
+        {
+          "id": "pick", "displayName": "Pick Item", "category": "Items", "call": "pick", "pure": true,
+          "outputs": [{ "id": "item", "name": "Item", "type": "item" }]
+        },
+        {
+          "id": "ask", "displayName": "Ask", "call": "ask", "latent": true, "execOutputs": [],
+          "dynamicExecOutputs": { "field": "answers" },
+          "fields": [{ "id": "answers", "label": "Answers", "type": "list", "fields": [{ "id": "text", "label": "Text", "type": "text" }], "labelField": "text" }]
+        },
+        { "id": "done", "displayName": "Done", "call": "done", "execOutputs": [] }
+      ]
+    }
+  ],
+  "assetTypes": [{ "id": "quest", "title": "Quest", "graph": "quest" }]
+}
+```
+
+### Nodes
+
+| Key | Use |
+| --- | --- |
+| `id`, `displayName` | The node type's ID and the name nodes show. |
+| `category`, `keywords`, `weight` | Where **Add Node** lists the node, words its search also finds, and how high it ranks: a whole number from 0 to 9 (default 0). Nodes of weight 7 or more also appear under **Suggested**. `category` defaults to the graph type's name. |
+| `description` | The node's title tooltip and its text in **Add Node**. |
+| `color`, `iconKey` | The node's title bar colour (`#rgb` or `#rrggbb`) and its icon, one of the icons `iconKey` accepts elsewhere. |
+| `titleField` | A field whose text is the node's title; while it is empty, the node shows `displayName`. |
+| `entry` | Where a run starts. An entry node has no exec input, and needs no `call`. |
+| `call` | The game library function the node calls. Required unless the node is an entry. |
+| `pure` | A node without exec pins, called where another node reads its outputs. It needs an output. |
+| `latent` | Draws the node as one that waits. Every exec node's function is awaited either way. |
+| `execOutputs` | The node's exec outputs, `[{ "id", "name" }]`. Without it, the node has one unnamed output, `then`; `[]` ends the run at this node. |
+| `dynamicExecOutputs` | `{ "field": "<list field>" }`: one more exec output for each item of that list, named by the item's `labelField` text, or `<Field Label> <n>` while that is empty. |
+| `inputs`, `outputs` | Data pins: `{ "id", "name", "type", "default"? }`. |
+| `fields` | Values set in the **Inspector**, with the [field types](#field-types). |
+| `body` | A [node body](#custom-property-editors) shown below the pins. |
+
+- Graph type, pin type, node and exec output IDs start with a letter and use letters, digits, `_` or `-`. Data pin IDs and `call` are JavaScript names. IDs are unique where they are declared, and no pin may be called `execIn`.
+- Each graph type needs an entry node type. The node ID `reroute` is reserved.
+- A pin's `type` is one of the [Class node pin types](#graph-nodes), `asset` (with optional `assetTypes`, written as for `asset` fields) or one of the graph type's `pinTypes`. Inputs of `bool`, `int`, `float` and `string` can have a `default`.
+- `pinTypes` add your own pin types: `{ "id", "displayName", "color" }`. Their pins and wires use the colour, and wires join only pins of the same type. Their IDs cannot be a built-in type's name or `asset`.
+- A node without `call` has no data pins. A pure node has no `latent`, `entry`, `execOutputs` or `dynamicExecOutputs`.
+- `dynamicExecOutputs` names a list field of the node with `fields`. Its outputs come after `execOutputs`.
+- An Editor Only extension's graph types do not compile, and **Project Extensions** says so.
+
+### Edit a graph
+
+While the extension is enabled, **New Asset** lists the graph's asset type. A new graph holds the first entry node. The graph opens with three windows:
+
+| Window | Shows |
+| --- | --- |
+| **Graph** | The nodes and wires. |
+| **Inspector** | The fields of the selected node under its title, or **No Properties**. With no node or several selected, the asset's own fields. |
+| **Compiler Results** | The graph's errors and warnings, also shown as badges on their nodes. Selecting a row selects and frames its node; double-clicking it brings the Graph forward. **No Issues** when the graph compiles. |
+
+- The Graph works like Haptic's other graphs: **Add Node**, copy and paste, duplicate, delete, Break Links, **Format** and the node menu, with your [menu](#menus) entries for `graph.node`. The node menu's `context` is `{ asset, graphId: null, node: { id, type } }`.
+- **Add Node** leaves out an entry node type once the graph holds one. A pasted second one is an error in **Compiler Results**.
+- Every exec output carries one wire; a new wire from it replaces the old one.
+- **Add Node** always offers a **Reroute** knot, which carries an exec or a data wire. Double-clicking a wire also adds one.
+- Unwired `bool`, `int`, `float` and `string` inputs show a value control in the node, and `asset` inputs an asset picker.
+- Dynamic exec outputs follow their list items: moving an item keeps its wire, and removing one removes its wire too.
+- Each node drag, each field edit in the **Inspector** and each change in the Graph is one undo step.
+- The graph has no comment nodes: none of Haptic's graph editors has them yet.
+- While the extension is off, all three windows show **Extension Unavailable** and the asset is left as it is. A node whose type the extension no longer declares shows as **Unknown Node** and keeps its wires and values until you delete it.
+
+### Node functions
+
+Each node's `call` names a function the game entry exports. It receives one object:
+
+| Property | Holds |
+| --- | --- |
+| `fields` | The node's field values. |
+| `inputs` | The data inputs by pin ID: the wired value, else the value set on the node, else the pin's `default`. |
+| `context` | What the game passed to `graphs.run`. |
+| `node` | `{ id, type }` of this node. |
+| `asset` | `{ guid, name }` of the graph asset. |
+| `execOutputs` | The IDs of the node's exec outputs, dynamic ones included: `<field id>.<item id>`. |
+
+Everything in it is read-only. An exec node's function may return a promise, which the run waits for. What it returns, or what its promise gives, picks the exec output the run continues from:
+
+| Returns | Continues from |
+| --- | --- |
+| Nothing, `undefined` or `null` | The first exec output. |
+| A string | The exec output with that ID. |
+| `{ exec, outputs }` | `exec`, or the first exec output; `outputs` sets the node's data outputs by ID. |
+
+- Returning anything else, or an exec output ID the node does not have, stops the run with an error naming the node.
+- A pure node is called, without waiting, in each step that reads it. With one output it returns that output's value; with several, an object of them by output ID.
+- Reading an exec node's output before that node has run gives `undefined`.
+- A node with no exec outputs ends the run, and `graphs.run` gives what it returned. A run also ends, with `undefined`, at an exec output that has no wire.
+
+```js
+import { assets, graphs } from "haptic:extension";
+
+export function give({ inputs }) { inventory.add(inputs.item, inputs.count); }
+export function pick() { return "lantern"; }
+export function ask({ fields }) { return new Promise((answer) => showAnswers(fields.answers, (id) => answer(`answers.${id}`))); }
+export function done() { return "finished"; }
+
+export function startQuest(name) {
+  return graphs.run(assets.list("quest").find((asset) => asset.name === name), { context: { player: "Ada" } });
+}
+```
+
+### Run a graph
+
+| Call | Does |
+| --- | --- |
+| `graphs.run(asset, { entry, context })` | Runs the graph `asset` (an asset from `assets`, or its ID) from its entry node and resolves to what its last node returned. `entry` picks an entry node type when there are several; the default is the first the graph type declares. |
+| `graphs.has(asset, entry)` | Whether `asset` is a graph with an entry node, or with an entry node of type `entry`. |
+
+- A run that names an unknown asset, an asset that is not a graph, or an entry node the graph does not have, or reaches a `call` the game library does not export, fails with an error that says which.
+- Every 10,000 nodes a run pauses until the game's other work has run, so a loop of nodes that do not wait cannot freeze the game.
+
+### Compiler Results
+
+| Message | Means |
+| --- | --- |
+| Node type *x* is not part of the *Graph* graph type. | The extension no longer declares it. Delete the node, or turn on the extension that declares it. |
+| The graph has no entry node, so it cannot run. | Add an entry node. |
+| The graph has more than one *Start* node. | Delete all but one. |
+| A wire names a node or pin that does not exist. | Delete the wire. |
+| A wire joins the *x* pin *A* to the *y* pin *B*, which do not match. | Delete the wire. |
+| *Node* reads its own output through other pure nodes. | Remove a wire to break the loop. |
+| *Field* is required. | Enter a value in the field marked `required`. |
+| No entry node leads here, so this node never runs. | A warning: the node is not connected to an entry. |
+
+Errors stop the graph from compiling. Haptic compiles every graph when you play, Preview Build or package, using the version open tabs show in Play and the saved version otherwise. A graph with an error stops them, naming the asset, the node and the problem. Games get the compiled graphs only, never the graph assets themselves.
 
 ## Share extensions
 

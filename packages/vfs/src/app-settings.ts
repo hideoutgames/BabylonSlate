@@ -142,6 +142,7 @@ const DEFAULT_FOCUS_KEEP_PANELS = {
   trace: ["trace-timeline"],
   texture: ["texture-preview"],
   "extension-asset": ["extension-asset-details"],
+  "extension-graph": ["extension-graph-canvas"],
 } as const;
 
 type FocusKeepPanelKey = keyof typeof DEFAULT_FOCUS_KEEP_PANELS;

@@ -42,6 +42,11 @@ export const PANEL_PAGES: Readonly<Record<string, DocumentationLocation>> = {
   locks: { path: "/projects/source-control" },
   "diff-actors": { path: "/projects/source-control" },
   diff: { path: "/projects/source-control" },
+  // Extension asset types have no page of their own; their windows open the extensions guide.
+  "extension-asset-details": { path: "/projects/extensions", fragment: "asset-types" },
+  "extension-graph-canvas": { path: "/projects/extensions", fragment: "edit-a-graph" },
+  "extension-graph-details": { path: "/projects/extensions", fragment: "edit-a-graph" },
+  "extension-graph-compiler-results": { path: "/projects/extensions", fragment: "compiler-results" },
 };
 
 const ENGINE_SETTINGS: DocumentationLocation = { path: "/editor/settings", fragment: "engine-settings-pages" };

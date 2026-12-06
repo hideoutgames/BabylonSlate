@@ -10,11 +10,36 @@ export interface ExtensionModule {
 
 /** The host module game code imports for its own extension's data. */
 export const EXTENSION_HOST_MODULE = "haptic:extension";
+/** The host module editor code imports for React and the editor's UI components. */
+export const EXTENSION_UI_HOST_MODULE = "haptic:editor-ui";
+/** The automatic JSX runtime of `haptic:editor-ui`. */
+export const EXTENSION_UI_JSX_RUNTIME_MODULE = "haptic:editor-ui/jsx-runtime";
+/** Payload key of a graph asset's graph; never a field id. */
+export const EXTENSION_GRAPH_PAYLOAD_KEY = "graph";
+
+/** Any JSON value: what extension settings, asset fields and graph node fields store. */
+export type ExtensionJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | ExtensionJsonValue[]
+  | { [key: string]: ExtensionJsonValue };
 
 /** Every module an entry reaches, linked in the editor; plain data, so it crosses workers and ships in game.json. */
 export interface ExtensionModuleBundle {
   entry: string;
   modules: ExtensionModule[];
+}
+
+/** A graph asset compiled to script in the editor; only this ships, never the graph itself. */
+export interface ExtensionCompiledGraph {
+  /** The graph type's id in the manifest. */
+  graphType: string;
+  /** Function body; `new Function(source)()` returns `{ nodes, run }`. */
+  source: string;
+  /** Entry node type id -> state index. */
+  entries: Readonly<Record<string, number>>;
 }
 
 /** One asset of a gameplay asset type its extension declares, with values resolved when linked. */
@@ -23,16 +48,40 @@ export interface ExtensionLibraryAsset {
   name: string;
   /** The asset type's id in the manifest (`weatherPreset`). */
   type: string;
-  values: Readonly<Record<string, string | number | boolean>>;
+  values: Readonly<Record<string, ExtensionJsonValue>>;
+  /** The compiled graph, for an asset whose type declares a graph type. */
+  graph?: ExtensionCompiledGraph;
 }
 
-/** What game code reads from `haptic:extension`: its own extension's settings and gameplay assets. */
+/** The single argument of a graph node's game function. */
+export interface ExtensionGraphNodeCall {
+  fields: Readonly<Record<string, ExtensionJsonValue>>;
+  inputs: Readonly<Record<string, unknown>>;
+  context: unknown;
+  node: { id: string; type: string };
+  asset: { guid: string; name: string };
+  execOutputs: readonly string[];
+}
+
+/** Options of `graphs.run`. */
+export interface ExtensionGraphRunOptions {
+  /** Entry node type id; the first entry in manifest order when omitted. */
+  entry?: string;
+  /** Passed to every node function as `context`. */
+  context?: unknown;
+}
+
+/** What game code reads from `haptic:extension`: its own extension's settings, gameplay assets and graphs. */
 export interface ExtensionHostModule {
-  readonly settings: Readonly<Record<string, string | number | boolean>>;
+  readonly settings: Readonly<Record<string, ExtensionJsonValue>>;
   readonly assets: {
     /** Every asset, or those of one asset type id. */
     list(type?: string): readonly ExtensionLibraryAsset[];
     get(guid: string): ExtensionLibraryAsset | null;
+  };
+  readonly graphs: {
+    has(asset: string | ExtensionLibraryAsset, entry?: string): boolean;
+    run(asset: string | ExtensionLibraryAsset, options?: ExtensionGraphRunOptions): Promise<unknown>;
   };
 }
 
@@ -44,21 +93,175 @@ export interface ExtensionGameLibrary {
   /** Display name, used in errors and source URLs. */
   label: string;
   /** The extension's Project Settings values, resolved against its fields when linked. */
-  settings: Readonly<Record<string, string | number | boolean>>;
+  settings: Readonly<Record<string, ExtensionJsonValue>>;
   /** The project's assets of the extension's gameplay asset types, in path order. */
   assets: readonly ExtensionLibraryAsset[];
   bundle: ExtensionModuleBundle;
 }
 
-/** The frozen `haptic:extension` module one library's game code imports. */
-export function extensionHostModule(library: Pick<ExtensionGameLibrary, "settings" | "assets">): ExtensionHostModule {
-  const assets = library.assets.map((asset) => Object.freeze({ ...asset, values: Object.freeze({ ...asset.values }) }));
+/** Exec steps a graph run takes between yields to a macrotask, so a cycle of non-waiting nodes cannot freeze the page. */
+const GRAPH_STEPS_PER_YIELD = 10_000;
+
+/** One entry of a compiled graph's `nodes` table (see `compileExtensionGraph` in `@haptic/assets`). */
+interface CompiledGraphNode {
+  readonly id: string;
+  readonly type: string;
+  /** The node type's display name, for errors. */
+  readonly title: string;
+  readonly call: string | null;
+  readonly pure: boolean;
+  readonly fields: Readonly<Record<string, ExtensionJsonValue>>;
+  readonly exec: readonly string[];
+  readonly outputs: readonly string[];
+}
+
+/** What a compiled graph's generated code calls back into: `rt`. */
+interface CompiledGraphRuntime {
+  /** Calls node `index`'s library function with its inputs. */
+  call(index: number, inputs: Record<string, unknown>): unknown;
+  /** The state the exec output node `index` chose leads to; -1 when that output is not wired. */
+  next(index: number, result: unknown, targets: readonly number[]): number;
+  /** Data output `id` of node `index` from its call's result. */
+  out(index: number, result: unknown, id: string): unknown;
+}
+
+interface CompiledGraphProgram {
+  nodes: readonly CompiledGraphNode[];
+  run(rt: CompiledGraphRuntime, state: number): Promise<unknown>;
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const item of Object.values(value)) deepFreeze(item);
+  }
+  return value;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+function describeValue(value: unknown): string {
+  if (typeof value === "string") return JSON.stringify(value);
+  if (Array.isArray(value)) return "an array";
+  if (typeof value === "function") return "a function";
+  if (isObject(value)) return "an object";
+  return String(value);
+}
+
+/**
+ * The frozen `haptic:extension` module one library's game code imports.
+ * `exports` reads the library's own exports lazily (graph nodes call them);
+ * `libraryName` names the library in graph errors.
+ */
+export function extensionHostModule(
+  library: Pick<ExtensionGameLibrary, "settings" | "assets"> & Partial<Pick<ExtensionGameLibrary, "libraryName">>,
+  exports: () => Readonly<Record<string, unknown>>,
+): ExtensionHostModule {
+  // Copies, so freezing never reaches the caller's data.
+  const assets = library.assets.map((asset) => deepFreeze({
+    ...asset, values: structuredClone(asset.values),
+    ...(asset.graph ? { graph: structuredClone(asset.graph) } : {}),
+  }));
   const byGuid = new Map(assets.map((asset) => [asset.guid, asset]));
+  const libraryName = library.libraryName ?? "extension";
+  // Each graph's source is evaluated once, on its first run.
+  const programs = new WeakMap<ExtensionCompiledGraph, CompiledGraphProgram>();
+
+  const resolve = (asset: string | ExtensionLibraryAsset | null | undefined): ExtensionLibraryAsset | null => {
+    if (typeof asset === "string") return byGuid.get(asset) ?? null;
+    if (isObject(asset) && typeof asset.guid === "string") return byGuid.get(asset.guid) ?? asset;
+    return null;
+  };
+  const program = (graph: ExtensionCompiledGraph): CompiledGraphProgram => {
+    let loaded = programs.get(graph);
+    if (!loaded) {
+      // Generated from data only by compileExtensionGraph: project text appears in it as JSON string literals.
+      loaded = new Function(graph.source)() as CompiledGraphProgram;
+      deepFreeze(loaded.nodes);
+      programs.set(graph, loaded);
+    }
+    return loaded;
+  };
+
+  const run = async (target: string | ExtensionLibraryAsset, options: ExtensionGraphRunOptions = {}): Promise<unknown> => {
+    const asset = resolve(target);
+    if (!asset) {
+      throw new Error(typeof target === "string"
+        ? `Extension library ${libraryName} has no asset ${target}.`
+        : `Extension library ${libraryName}: graphs.run needs one of the library's assets or its guid.`);
+    }
+    const graph = asset.graph;
+    if (!graph) throw new Error(`Extension library ${libraryName}: asset ${asset.name} is not a graph.`);
+    const entry = options.entry ?? Object.keys(graph.entries)[0];
+    if (entry === undefined || !Object.hasOwn(graph.entries, entry)) {
+      throw new Error(options.entry === undefined
+        ? `Extension library ${libraryName}: graph ${asset.name} has no entry node.`
+        : `Extension library ${libraryName}: graph ${asset.name} has no entry node ${options.entry}.`);
+    }
+    const { nodes, run: start } = program(graph);
+    const where = (node: CompiledGraphNode) => `node ${node.title} in ${asset.name}`;
+    const owner = Object.freeze({ guid: asset.guid, name: asset.name });
+    let steps = 0;
+    const invoke = (node: CompiledGraphNode, inputs: Record<string, unknown>): unknown => {
+      const exported = exports();
+      const fn = node.call !== null && Object.hasOwn(exported, node.call) ? exported[node.call] : undefined;
+      if (typeof fn !== "function") throw new Error(`Extension library ${libraryName} has no function ${String(node.call)} (${where(node)}).`);
+      const call: ExtensionGraphNodeCall = Object.freeze({
+        fields: node.fields, inputs: Object.freeze(inputs), context: options.context,
+        node: Object.freeze({ id: node.id, type: node.type }), asset: owner, execOutputs: node.exec,
+      });
+      return (fn as (call: ExtensionGraphNodeCall) => unknown)(call);
+    };
+    const rt: CompiledGraphRuntime = {
+      call(index, inputs) {
+        const node = nodes[index]!;
+        if (node.pure || ++steps % GRAPH_STEPS_PER_YIELD !== 0) return invoke(node, inputs);
+        return new Promise((resume) => { setTimeout(resume, 0); }).then(() => invoke(node, inputs));
+      },
+      next(index, result, targets) {
+        const node = nodes[index]!;
+        let exec: unknown;
+        if (typeof result === "string") exec = result;
+        else if (isObject(result)) exec = result.exec;
+        else if (result !== undefined && result !== null) {
+          throw new Error(`Extension library ${libraryName}: ${where(node)} returned ${describeValue(result)}; `
+            + "a graph node returns nothing, an exec output id, or an object with exec and outputs.");
+        }
+        if (exec === undefined) return targets[0] ?? -1;
+        const position = typeof exec === "string" ? node.exec.indexOf(exec) : -1;
+        if (position < 0) {
+          throw new Error(`Extension library ${libraryName}: ${where(node)} chose the exec output ${describeValue(exec)}, which it does not have; `
+            + `its exec outputs are ${node.exec.join(", ")}.`);
+        }
+        return targets[position] ?? -1;
+      },
+      out(index, result, id) {
+        const node = nodes[index]!;
+        if (node.pure) {
+          if (node.outputs.length === 1) return result;
+          return isObject(result) && Object.hasOwn(result, id) ? result[id] : undefined;
+        }
+        const outputs = isObject(result) ? result.outputs : undefined;
+        return isObject(outputs) && Object.hasOwn(outputs, id) ? outputs[id] : undefined;
+      },
+    };
+    return start(rt, graph.entries[entry]!);
+  };
+
   return Object.freeze({
     settings: Object.freeze({ ...library.settings }),
     assets: Object.freeze({
       list: (type?: string) => Object.freeze(assets.filter((asset) => type === undefined || asset.type === type)),
       get: (guid: string) => byGuid.get(guid) ?? null,
+    }),
+    graphs: Object.freeze({
+      has: (target: string | ExtensionLibraryAsset, entry?: string) => {
+        const graph = resolve(target)?.graph;
+        if (!graph) return false;
+        return entry === undefined ? Object.keys(graph.entries).length > 0 : Object.hasOwn(graph.entries, entry);
+      },
+      run,
     }),
   });
 }
@@ -98,6 +301,9 @@ export function evaluateExtensionBundle(
       const target = module.imports[specifier]!;
       if (target.startsWith("haptic:")) {
         if (!Object.hasOwn(hostModules, target)) {
+          if (target === EXTENSION_UI_HOST_MODULE || target.startsWith(`${EXTENSION_UI_HOST_MODULE}/`)) {
+            throw new Error(`${EXTENSION_UI_HOST_MODULE} is available in editor code only.`);
+          }
           throw new Error(`${target} is available in game code only. Editor code reads its settings with api.settings.`);
         }
         return hostModules[target];
@@ -132,7 +338,7 @@ export function loadExtensionGameLibraries(
       }
       const loaded = Object.freeze(Object.assign(Object.create(null) as Record<string, Readonly<Record<string, unknown>>>, extensions));
       extensions[library.libraryName] = Object.freeze(evaluateExtensionBundle(library.bundle, library.label, { extensions: loaded },
-        { [EXTENSION_HOST_MODULE]: extensionHostModule(library) }));
+        { [EXTENSION_HOST_MODULE]: extensionHostModule(library, () => extensions[library.libraryName] ?? {}) }));
     } catch (cause) {
       const error = new Error(`Extension ${library.label} failed to load: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
       if (!onError) throw error;

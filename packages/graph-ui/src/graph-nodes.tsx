@@ -635,7 +635,7 @@ export function BlueprintNodeShell({
   /** Fixed-width flat card without the role title bar; children render their own header. */
   card?: boolean;
 }) {
-  const { describeNode, onNodeRenameCommit, onNodeRenameCancel } = useGraphEditorContext();
+  const { describeNode, nodeIcon, onNodeRenameCommit, onNodeRenameCancel } = useGraphEditorContext();
   const errorCount = useNodeErrorCount(nodeId);
   const previewed = usePreviewedNode(nodeId);
   const rename = useNodeRename(nodeId);
@@ -644,6 +644,10 @@ export function BlueprintNodeShell({
   const renameValue = rename.value ?? title;
   const headerColor = typeof data?.__headerColor === "string" && data.__headerColor ? data.__headerColor : undefined;
   const description = data ? describeNode?.(String(data.__nodeType ?? ""), data) : undefined;
+  const hostIcon = data ? nodeIcon?.(String(data.__nodeType ?? ""), data) : undefined;
+  const icon = hostIcon != null
+    ? <span data-node-icon="" className="inline-flex size-5 shrink-0 items-center justify-center [&>svg]:size-full">{hostIcon}</span>
+    : kind ? <NodeKindIcon kind={kind} className="size-5" /> : null;
   const developmentOnly = shellIsDevelopmentOnly(nodeId, data);
   const editorOnly = data?.__editorOnly === true;
   const disabled = data?.__disabled === true;
@@ -676,7 +680,7 @@ export function BlueprintNodeShell({
             data-node-title=""
             className={cn(
               "group/title relative flex items-center gap-2 rounded-t-lg py-2.5 text-base font-semibold leading-snug whitespace-nowrap text-node-title",
-              kind ? "pl-3 pr-4" : "px-4",
+              icon ? "pl-3 pr-4" : "px-4",
               headerPins.length > 0 && "pr-12",
               headerColor ? undefined : nodeRoleClass(role),
             )}
@@ -684,7 +688,7 @@ export function BlueprintNodeShell({
             data-header-color={headerColor ? "" : undefined}
             {...(renaming ? undefined : titleGestures)}
           >
-            {kind ? <NodeKindIcon kind={kind} className="size-5" /> : null}
+            {icon}
             {renaming ? (
               <NodeRenameField
                 title={renameValue}

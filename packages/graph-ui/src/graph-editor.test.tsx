@@ -1083,6 +1083,43 @@ describe("GraphEditor", () => {
     }
   });
 
+  it("draws the host's node icon in place of the kind icon on the canvas and in Add Node, and keeps the kind icon where it gives none", () => {
+    const nodeIcon = (nodeType: string, data: Record<string, unknown>) =>
+      nodeType === "custom.say" ? <svg data-testid={`host-icon-${String(data.title)}`} /> : undefined;
+    const graph: GraphDocument = {
+      nodes: [
+        { id: "say", type: "custom.say", position: { x: 0, y: 0 }, data: { __nodeType: "custom.say", title: "Say", __pins: debugLogPins } },
+        ...singleLogGraph().nodes,
+      ],
+      edges: [],
+    };
+    const { container, getByRole, getByTestId } = render(
+      <GraphEditor
+        initialGraph={graph}
+        nodeIcon={nodeIcon}
+        describeNode={(nodeType) => (nodeType === "custom.say" ? "Shows a line." : undefined)}
+        paletteNodes={[
+          { id: "custom.say", title: "Say", category: "Dialogue", defaultData: { title: "Row" } },
+          { id: "debug.log", title: "Log", category: "Debug" },
+        ]}
+      />,
+    );
+    const say = container.querySelector('.react-flow__node[data-id="say"] [data-node-title]')!;
+    expect(say.querySelector('[data-testid="host-icon-Say"]')).not.toBeNull();
+    expect(say.querySelector("[data-node-kind]")).toBeNull();
+    // The host's description titles the node when no documentation page does.
+    expect(say.querySelector("[data-node-title-hint]")?.textContent).toBe("Say");
+    const log = container.querySelector('.react-flow__node[data-id="log-1"] [data-node-title]')!;
+    expect(log.querySelector("[data-node-icon]")).toBeNull();
+    expect(log.querySelector("[data-node-kind]")).not.toBeNull();
+    expect(log.querySelector("[data-node-title-hint]")).toBeNull();
+
+    fireEvent.click(getByRole("button", { name: "Add Node" }));
+    const palette = getByTestId("node-palette");
+    expect(palette.querySelector('[data-testid="host-icon-Row"]')).not.toBeNull();
+    expect(palette.querySelectorAll("[data-node-kind]").length).toBeGreaterThan(0);
+  });
+
   it("renders an empty canvas without nodes", () => {
     const { container } = render(
       <GraphEditor initialGraph={{ nodes: [], edges: [] }} />,
