@@ -19,6 +19,7 @@ import {
   RICH_TEXT_2D_LETTER_CLASS_ID, RICH_TEXT_DECORATE_FUNCTION, RICH_TEXT_GET_KEYS_FUNCTION, RICH_TEXT_GET_TAG_FUNCTION,
   type EngineOverridableFunction, type EngineScriptFunction,
 } from "@haptic/object-model";
+import { ENGINE_FONT_ARK_PIXEL_10_MONOSPACED_GUID } from "@haptic/assets";
 import { OWNED_COMPONENT_GET_NODE_ID, ownedGetNodeProperties } from "@haptic/scripting-nodes";
 import {
   comp,
@@ -502,6 +503,15 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
       alignment: "left",
     }),
   ], { position: [-7.32, 3.78], folderId }));
+  // A built-in Font: Ark Pixel 10px Monospaced comes from Engine Content, which every project has without a copy.
+  add(layerActor("ft-ui-built-in-font-text", "Built-in Font Text", [
+    ui("ft-ui-built-in-font-text-label", "2DTextComponent", text(refs, "Built-in Ark Pixel 10px", 10, [240, 20], {
+      fontAssetGuid: ENGINE_FONT_ARK_PIXEL_10_MONOSPACED_GUID,
+      pixelScale: 1,
+      alignment: "left",
+      color: [0.75, 0.95, 0.8],
+    })),
+  ], { position: [-7.32, 3.42], folderId }));
   // Each Onest style twice, side by side: Bitmap glyphs, then MSDF from the Font's attached atlas, which stays sharp
   // at any zoom (bold is a distance threshold and italic a shear of the one atlas).
   const styles = [

@@ -65,6 +65,8 @@ import {
   type MaterialFunctionDocument,
 } from "@haptic/shader-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
+import { ENGINE_BUILT_IN_ASSET_GUIDS } from "@haptic/assets";
+import { engineContentStorage } from "@haptic/assets/test-support/engine-content-node";
 import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
 import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
 import { classIdFromClassAsset } from "../lib/class-asset-lookup";
@@ -102,9 +104,13 @@ describe("FeatureTest starter", () => {
   let document: ProjectDocument;
 
   beforeAll(async () => {
+    // Engine Content, as the editor's bundled catalog serves it: FT_HUD draws one text in a built-in Font.
+    const engine = await engineContentStorage();
     created = new ProjectService(storage, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
+    created.setEnginePluginStorage(engine);
     await created.createEmptyProject("FeatureTest", { kind: "feature-test" });
     reopened = new ProjectService(storage, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
+    reopened.setEnginePluginStorage(engine);
     const loaded = await reopened.loadCurrentProject();
     document = loaded.document;
   }, 300_000);
@@ -313,6 +319,19 @@ describe("FeatureTest starter", () => {
     }
     expect({ direct: [...shown.direct].sort(), targeted: [...shown.targeted].sort(), overEarlier: shown.overEarlier })
       .toEqual({ direct: ["text", "ui"], targeted: ["text", "ui"], overEarlier: true });
+  });
+
+  it("draws a 2D Text in a built-in Font from read-only Engine Content, which the project holds no copy of", async () => {
+    const texts = (await sceneDocuments()).flatMap((scene) => scene.actors.flatMap((actor) => actor.components))
+      .filter((component) => component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent");
+    const builtIn = texts.filter((component) => ENGINE_BUILT_IN_ASSET_GUIDS.has(String(component.properties.fontAssetGuid ?? "")));
+    expect(builtIn.length).toBeGreaterThan(0);
+    for (const component of builtIn) {
+      const font = reopened.registry!.getByGuid(String(component.properties.fontAssetGuid))!;
+      expect(font.header.type).toBe("Font");
+      expect(reopened.registry!.getRoot(font.rootId)?.readOnly).toBe(true);
+    }
+    expect(await storage.exists("plugins/engine-content")).toBe(false);
   });
 
   it("draws 2D Text as MSDF from its Font's attached atlas beside Bitmap twins in every style, and from the Default Font's", async () => {

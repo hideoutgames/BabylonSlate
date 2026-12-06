@@ -114,9 +114,9 @@ export function createStepProgress(total: number, report?: (percent: number) => 
  * project files, plugin defaults, the asset registry, then the starter's own assets) and the
  * create's end. Keep in step with `scaffoldNewProject`.
  */
-export function starterStepCount(kind: BuiltInStarterKind = "empty", pixelArt = false): number {
+export function starterStepCount(kind: BuiltInStarterKind = "empty"): number {
   const withAssets = kind === "empty" || kind === "feature-test";
-  return 3 + 4 + (withAssets ? 2 : 0) + (kind === "feature-test" ? 1 : 0) + (pixelArt ? 1 : 0);
+  return 3 + 4 + (withAssets ? 2 : 0) + (kind === "feature-test" ? 1 : 0);
 }
 
 /**

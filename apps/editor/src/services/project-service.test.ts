@@ -5,6 +5,8 @@ import { createEmptyProject, isProjectOpenElsewhere, MAIN_SCENE_FILE, PROJECT_FI
 import { MemoryStorageAdapter, OpfsStorageAdapter, pickImportFiles } from "@haptic/vfs";
 import { encodeAssetDocument, SPECULATIVE_CATALOG_READ_BYTES } from "@haptic/assets";
 import { encodeHasset, decodeHasset } from "@haptic/assets/hasset";
+import { engineContentStorage } from "@haptic/assets/test-support/engine-content-node";
+import { createEmptyProjectFiles } from "@haptic/assets/test-support/project-files";
 import { convertHdrEnvironmentOffMainThread } from "@haptic/assets/import-worker-client";
 import { buildFloatDdsCubeFixture, buildRadianceHdrFixture } from "@haptic/test-kit/environment-fixtures";
 import { createStepProgress, starterStepCount } from "../lib/create-project";
@@ -63,7 +65,7 @@ describe("ProjectService lifecycle", () => {
   ] as const)("ticks a %s starter's progress (pixel art %s) once per step the count promises, ending at 100 only on the final step", async (kind, pixelArt) => {
     const service = new ProjectService(new MemoryStorageAdapter("documents"));
     const percents: number[] = [];
-    const progress = createStepProgress(starterStepCount(kind, pixelArt), (percent) => percents.push(percent));
+    const progress = createStepProgress(starterStepCount(kind), (percent) => percents.push(percent));
     // The editor's attach step comes first and its final step last.
     progress.advance();
     await service.createEmptyProject(`Counted ${kind}`, { kind, pixelArt }, progress);
@@ -1276,40 +1278,44 @@ describe("texture encode diagnostics", () => {
   });
 });
 
-describe("Pixel Art Optimized projects", () => {
-  it("import the Ark Pixel Fonts as pixel Fonts and make Ark Pixel 12px Proportional the default Font", async () => {
+describe("built-in starter Default Font", () => {
+  const ONEST = "c0ffee00-0002-4000-8000-000000000101";
+  const ARK_PIXEL_12_PROPORTIONAL = "c0ffee00-0002-4000-8000-000000000102";
+
+  it("makes built-in Ark Pixel 12px Proportional a Pixel Art Optimized project's Default Font without importing Fonts", async () => {
     const storage = new MemoryStorageAdapter("documents");
     const service = new ProjectService(storage);
+    service.setEnginePluginStorage(await engineContentStorage());
     const project = await service.createEmptyProject("PixelFonts", { kind: "2d", pixelArt: true, renderWidth: 640, renderHeight: 360 });
-    const fonts = service.registry!.list({ type: "Font" }).map((asset) => ({
-      guid: asset.header.guid,
-      name: asset.header.name,
-      path: asset.path,
-      family: (asset.header.payload as { family?: string }).family,
-      pixelSize: (asset.header.payload as { pixelSize?: number }).pixelSize,
-    }));
-    expect(fonts.map(({ name, family, pixelSize }) => ({ name, family, pixelSize })).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
-      { name: "Ark_Pixel_10px_Monospaced", family: "Ark Pixel 10px Monospaced", pixelSize: 10 },
-      { name: "Ark_Pixel_10px_Proportional", family: "Ark Pixel 10px Proportional", pixelSize: 10 },
-      { name: "Ark_Pixel_12px_Monospaced", family: "Ark Pixel 12px Monospaced", pixelSize: 12 },
-      { name: "Ark_Pixel_12px_Proportional", family: "Ark Pixel 12px Proportional", pixelSize: 12 },
-    ]);
-    expect(fonts.every((font) => font.path.startsWith("assets/Fonts/"))).toBe(true);
-    const proportional = fonts.find((font) => font.family === "Ark Pixel 12px Proportional")!;
-    expect(project.document.settings.fonts.defaultFontGuid).toBe(proportional.guid);
+    expect(project.document.settings.fonts.defaultFontGuid).toBe(ARK_PIXEL_12_PROPORTIONAL);
+    const stored = JSON.parse(await storage.readText(PROJECT_FILE)) as { settings: { fonts: { defaultFontGuid: string } } };
+    expect(stored.settings.fonts.defaultFontGuid).toBe(ARK_PIXEL_12_PROPORTIONAL);
+    // The Default Font resolves to the built-in pixel Font; the project owns no Font of its own.
+    const font = service.registry!.getByGuid(ARK_PIXEL_12_PROPORTIONAL)!;
+    expect(font.rootId).not.toBe("project");
+    expect((font.header.payload as { pixelSize?: number }).pixelSize).toBe(12);
+    expect(service.registry!.list({ type: "Font" }).filter((asset) => asset.rootId === "project")).toEqual([]);
+    expect(await storage.exists("assets/Fonts")).toBe(false);
     // The starter scene frames the 640 x 360 design resolution at one design pixel per texel.
     const scene = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
     expect(project.document.settings.render).toMatchObject({ width: 640, height: 360 });
     expect(scene.settings.cameraBounds2D).toEqual({ width: 6.4, height: 3.6 });
     expect(scene.actors.flatMap((actor) => actor.components).find((component) => component.classId === "CameraComponent")?.properties.orthographicSize).toBe(1.8);
-    const stored = JSON.parse(await storage.readText(PROJECT_FILE)) as { settings: { fonts: { defaultFontGuid: string } } };
-    expect(stored.settings.fonts.defaultFontGuid).toBe(proportional.guid);
   });
 
-  it("leaves other projects without bundled Fonts", async () => {
+  it.each(["blank", "empty", "2d"] as const)("makes built-in Onest a %s project's Default Font", async (kind) => {
     const service = new ProjectService(new MemoryStorageAdapter("documents"));
-    const project = await service.createEmptyProject("PlainFonts", { kind: "2d" });
-    expect(service.registry!.list({ type: "Font" })).toEqual([]);
-    expect(project.document.settings.fonts.defaultFontGuid).toBeNull();
+    service.setEnginePluginStorage(await engineContentStorage());
+    const project = await service.createEmptyProject(`Plain ${kind}`, { kind });
+    expect(project.document.settings.fonts.defaultFontGuid).toBe(ONEST);
+    expect(service.registry!.getByGuid(ONEST)?.header.name).toBe("Onest");
+    expect(service.registry!.list({ type: "Font" }).filter((asset) => asset.rootId === "project")).toEqual([]);
+  });
+
+  it("leaves a template project's own Default Font as the template has it", async () => {
+    const service = new ProjectService(new MemoryStorageAdapter("documents"));
+    service.setEnginePluginStorage(await engineContentStorage());
+    const loaded = await service.createFromTemplate({ name: "FromTemplate", templateFiles: createEmptyProjectFiles({ guid: "template", name: "Template" }) });
+    expect(loaded.document.settings.fonts.defaultFontGuid).toBeNull();
   });
 });
