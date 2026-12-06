@@ -146,6 +146,12 @@ describe("dynamic exec outputs", () => {
     expect(pruneExtensionGraphEdges(removed, graphType).edges.map((edge) => edge.id)).toEqual(["to-timeout"]);
   });
 
+  it("mark only the list item outputs as the user's own text, shown as written; declared outputs keep Title Case", () => {
+    const pins = pinsOf(extensionGraphToSerialized(withChoices([{ id: "a", text: "Of course, show me where it is" }]), graphType), "c");
+    expect(pins.filter((pin) => pin.direction === "out").map((pin) => [pin.id, pin.literalLabel ?? false]))
+      .toEqual([["timeout", false], ["choices.a", true]]);
+  });
+
   it("clip a name past 32 characters to 31 and an ellipsis, so a long choice cannot widen its node without limit", () => {
     const exactly32 = "Ask about the lantern by the old";
     const longer = "Ask about the lantern by the old well, then leave";

@@ -42,7 +42,13 @@ function execOutputName(name: string): string {
   return chars.length > EXEC_OUTPUT_NAME_LIMIT ? `${chars.slice(0, EXEC_OUTPUT_NAME_LIMIT - 1).join("")}…` : name;
 }
 
-function canvasPins(pins: readonly ExtensionGraphPin[], graphType: ExtensionGraphTypeContribution): SerializedPin[] {
+function canvasPins(
+  pins: readonly ExtensionGraphPin[],
+  type: ExtensionGraphNodeContribution,
+  graphType: ExtensionGraphTypeContribution,
+): SerializedPin[] {
+  // A dynamic exec output (`<field>.<item id>`) is named by the user's list item text, shown as written.
+  const dynamic = type.dynamicExecOutputs ? `${type.dynamicExecOutputs.field}.` : null;
   return pins.map((pin): SerializedPin => ({
     id: pin.id,
     name: pin.kind === "exec" && pin.direction === "out" ? execOutputName(pin.name) : pin.name,
@@ -50,6 +56,7 @@ function canvasPins(pins: readonly ExtensionGraphPin[], graphType: ExtensionGrap
     direction: pin.direction,
     type: extensionPinCanvasType(pin, graphType),
     ...(pin.default !== undefined ? { defaultValue: pin.default } : {}),
+    ...(dynamic && pin.kind === "exec" && pin.direction === "out" && pin.id.startsWith(dynamic) ? { literalLabel: true } : {}),
   }));
 }
 
@@ -98,7 +105,7 @@ export function extensionGraphToSerialized(document: ExtensionGraphDocument, gra
           ...defaults,
           __nodeType: node.type,
           [EXTENSION_GRAPH_FIELDS_KEY]: node.fields,
-          __pins: type ? canvasPins(extensionGraphNodePins(type, node.fields), graphType) : unknownNodePins(node, document),
+          __pins: type ? canvasPins(extensionGraphNodePins(type, node.fields), type, graphType) : unknownNodePins(node, document),
           title: type ? extensionGraphNodeTitle(type, node.fields) : `Unknown Node: ${node.type}`,
           __category: type?.category ?? "",
           __pure: type?.pure === true,
@@ -169,7 +176,7 @@ export function extensionGraphPaletteNodes(graphType: ExtensionGraphTypeContribu
       pure: node.pure,
       latent: node.latent,
       ...(node.color ? { headerColor: node.color } : {}),
-      pins: canvasPins(extensionGraphNodePins(node, fields), graphType),
+      pins: canvasPins(extensionGraphNodePins(node, fields), node, graphType),
       defaultData: { [EXTENSION_GRAPH_FIELDS_KEY]: fields, ...headerData(node) },
     };
   });

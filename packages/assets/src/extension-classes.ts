@@ -125,6 +125,9 @@ function normalizeFunction(value: unknown, classId: string, scope: ExtensionPinS
   const where = `Class ${classId} function ${id}`;
   const { call, pure, latent, inputs, outputs } = normalizeExtensionCall(raw, where, scope);
   uniquePinNames([...inputs, ...outputs], where);
+  // The generated function's own exec rows are the pins named exec and then.
+  const reserved = [...inputs, ...outputs].find((pin) => pin.name === "exec" || pin.name === "then");
+  if (reserved) throw new Error(`${where} pin ${reserved.id} cannot be named exec or then.`);
   return {
     id, displayName: text(raw.displayName, `${where} displayName`),
     ...(optionalText(raw.category) ? { category: optionalText(raw.category) } : {}),
