@@ -14,6 +14,11 @@ export const FORMAT_GAP_X = 120;
 export const FORMAT_GAP_Y = 64;
 /** Branch rows sit a little further apart than nodes within a block. */
 const ROW_GAP = FORMAT_GAP_Y * 1.5;
+/**
+ * Clearance around each block one Format lays out (a chain with its parameter blocks, or a sink
+ * group): a later block whose bounds come closer moves down, as one, until it keeps this distance.
+ */
+const BLOCK_GAP = ROW_GAP;
 
 // Clearance between a wire or a knot and the box of another node.
 const WIRE_CLEARANCE = 8;
@@ -86,7 +91,11 @@ export type FormatWork = { tests: number };
 /** The counter of the Format run in progress (Format is synchronous), if one was asked for. */
 let work: FormatWork | undefined;
 
-export type FormatResult = { nodes: FormatNode[]; knots: FormatKnot[] };
+/**
+ * The nodes after Format (moved where laid out, without the removed ones), the knots to add, and
+ * the dead Reroutes Format removed (`deadReroutes`): the host deletes them and their wires.
+ */
+export type FormatResult = { nodes: FormatNode[]; knots: FormatKnot[]; removed: string[] };
 
 type Position = { x: number; y: number };
 type Box = Position & { width: number; height: number };
@@ -506,37 +515,6 @@ function boxAt(graph: GraphIndex, id: string, position: Position): Box {
   return { ...position, ...nodeSize(graph.byId.get(id)!) };
 }
 
-function clearVerticalOffset(
-  moving: readonly Box[],
-  blockers: readonly Box[],
-): number {
-  // Each horizontally intersecting pair excludes one interval of Y offsets.
-  // Sweeping these intervals gives a clear position without a pass limit and
-  // moves entire trees together instead of tearing individual nodes off them.
-  const intervals: { from: number; to: number }[] = [];
-  for (const mover of moving) {
-    if (work) work.tests += blockers.length;
-    for (const blocker of blockers) {
-      if (
-        mover.x >= blocker.x + blocker.width ||
-        mover.x + mover.width <= blocker.x
-      ) {
-        continue;
-      }
-      const to = blocker.y + blocker.height - mover.y;
-      if (to <= 0) continue;
-      intervals.push({ from: blocker.y - mover.y - mover.height, to });
-    }
-  }
-  intervals.sort((a, b) => a.from - b.from);
-  let offset = 0;
-  for (const interval of intervals) {
-    if (interval.from < offset && interval.to > offset)
-      offset = interval.to + FORMAT_GAP_Y;
-  }
-  return offset;
-}
-
 type Interval = { from: number; to: number };
 
 /** The first value at or above `start` inside none of the open intervals: one sweep, no pass limit. */
@@ -626,7 +604,7 @@ type Layout = {
   boxes: BoxList<Obstacle>;
   /** Straight wires and escape lanes, as zero-height boxes. */
   lanes: BoxList<Box>;
-  /** Boxes of chains formatted earlier, and of nodes Format leaves where they are. */
+  /** Boxes of the chains this Format laid out earlier. Nodes it does not lay out are no obstacle. */
   earlier: BoxList<Obstacle>;
 };
 
@@ -870,18 +848,18 @@ function layoutChain(
   startIds: readonly string[],
   graph: GraphIndex,
   placed: Map<string, Position>,
-  fixed: ReadonlyMap<string, Position>,
+  blocks: Box[],
   knot: { width: number; height: number },
 ): void {
   const startId = startIds[0]!;
   const start = graph.byId.get(startId)!;
   const origin = placed.get(startId) ?? start.position;
   const walk = chainWalkKind(startId, graph);
-  const earlier = boxList([...placed, ...fixed].map(([id, position]) => ({ id, ...boxAt(graph, id, position) })));
+  const earlier = boxList([...placed].map(([id, position]) => ({ id, ...boxAt(graph, id, position) })));
   if (walk === "data") {
     const layout: Layout = { graph, positions: new Map(), placed, boxes: boxList(), lanes: boxList(), earlier };
     layoutSinks(layout, startIds);
-    settle(layout, placed);
+    settle(layout, placed, blocks);
     return;
   }
   // Exec branches follow their output pins (True before False, Then 0 before Then 1), which a
@@ -908,34 +886,51 @@ function layoutChain(
     (id) => graph.boundEvents.get(id) ?? [],
   );
   const owners = claimDataInputs(tree, graph, new Set(placed.keys()));
-  const blocks = new Map<string, ParameterBlock>();
+  const parameterBlocks = new Map<string, ParameterBlock>();
   const ownerOf = new Map<string, string>();
   for (const [owner, members] of owners) {
-    blocks.set(owner, parameterBlock(owner, members, graph));
+    parameterBlocks.set(owner, parameterBlock(owner, members, graph));
     for (const member of members) ownerOf.set(member, owner);
   }
   const chainOrder = [...tree.order].sort(
     (a, b) => tree.ranks.get(a)! - tree.ranks.get(b)!,
   );
   const layout: Layout = { graph, positions: new Map(), placed, boxes: boxList(), lanes: boxList(), earlier };
-  layoutExecChain(layout, tree, blocks, ownerOf, chainOrder, origin, knot);
-  settle(layout, placed);
+  layoutExecChain(layout, tree, parameterBlocks, ownerOf, chainOrder, origin, knot);
+  settle(layout, placed, blocks);
 }
 
 /**
- * Moves a laid-out chain down, as one, below the chains formatted before it that it would overlap,
- * and records its positions. (Members already keep clear of nodes Format leaves where they are.)
+ * Moves a laid-out block (a chain or a sink group: the nodes it placed, not those placed before)
+ * down, as one, until its bounds keep `BLOCK_GAP` from the bounds of every block placed before it
+ * in this Format, records its positions and adds its bounds to `blocks`. A block with room where
+ * it was laid out stays there.
  */
-function settle(layout: Layout, placed: Map<string, Position>): void {
-  const { graph } = layout;
+function settle(layout: Layout, placed: Map<string, Position>, blocks: Box[]): void {
   const moving = [...layout.positions].filter(([id]) => !placed.has(id));
-  const offset = clearVerticalOffset(
-    moving.map(([id, position]) => boxAt(graph, id, position)),
-    [...placed].map(([id, position]) => boxAt(graph, id, position)),
-  );
-  for (const [id, position] of moving) {
-    placed.set(id, { x: position.x, y: position.y + offset });
+  if (moving.length === 0) return;
+  const boxes = moving.map(([id, position]) => boxAt(layout.graph, id, position));
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const bounds = {
+    x: left,
+    y: top,
+    width: Math.max(...boxes.map((box) => box.x + box.width)) - left,
+    height: Math.max(...boxes.map((box) => box.y + box.height)) - top,
+  };
+  // Each earlier block it shares columns with (gap included) excludes one interval of offsets.
+  const intervals: Interval[] = [];
+  for (const block of blocks) {
+    if (work) work.tests++;
+    if (bounds.x >= block.x + block.width + BLOCK_GAP || bounds.x + bounds.width + BLOCK_GAP <= block.x) continue;
+    intervals.push({
+      from: block.y - BLOCK_GAP - bounds.height - bounds.y,
+      to: block.y + block.height + BLOCK_GAP - bounds.y,
+    });
   }
+  const offset = firstFree(0, intervals);
+  for (const [id, position] of moving) placed.set(id, { x: position.x, y: position.y + offset });
+  blocks.push({ ...bounds, y: bounds.y + offset });
 }
 
 /**
@@ -1781,7 +1776,6 @@ function cheaper(cost: readonly number[], than: readonly number[]): boolean {
 function routeWires(
   graph: GraphIndex,
   positions: ReadonlyMap<string, Position>,
-  fixed: ReadonlyMap<string, Position>,
   lanes: LaneGraph,
   knotNodes: ReadonlyMap<string, FormatNode>,
   insertKnots: boolean,
@@ -1789,7 +1783,8 @@ function routeWires(
 ): { moved: Map<string, Position>; knots: FormatKnot[] } {
   const moved = new Map<string, Position>();
   const knots: FormatKnot[] = [];
-  const obstacles = obstaclesOf(graph, new Map([...fixed, ...positions]));
+  // Only what this Format lays out is in the way: wires never bend around nodes it leaves alone.
+  const obstacles = obstaclesOf(graph, positions);
   let placedKnots = 0;
   const index: WireIndex = { runs: boxList(), cells: new Map(), byNode: new Map(), byPair: new Map(), query: 0 };
   const endsOf = new Map<FormatEdge, { from: Point; to: Point }>();
@@ -1997,7 +1992,8 @@ function formatChainRoots(
 /**
  * Lays out the chains of the selected nodes: exec runs left to right on rows, each exec node's
  * data inputs below-left of it with level wires where they fit, and returns the moved nodes plus
- * the knots to add (`insertKnots`) where a data wire would run through another node.
+ * the knots to add (`insertKnots`) where a data wire would run through another node. Dead
+ * Reroutes in what it formats are left out of the result and listed in `removed`.
  */
 export function formatGraphNodes(
   nodes: FormatNode[],
@@ -2013,49 +2009,105 @@ export function formatGraphNodes(
   }
 }
 
+/**
+ * Every node the roots' chains reach: each chain (an exec chain forward, or a sink's upstream) with
+ * the data feeding its nodes, up to nodes with incoming exec wires. This is what Format lays out.
+ */
+function reachedFrom(roots: readonly string[], graph: GraphIndex): Set<string> {
+  const reached = new Set<string>();
+  const stack = roots.flatMap((root) => collectChain(root, graph));
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (reached.has(id)) continue;
+    reached.add(id);
+    for (const source of graph.dataInputs.get(id) ?? []) {
+      if (!reached.has(source) && !graph.incomingExec.has(source)) stack.push(source);
+    }
+  }
+  return reached;
+}
+
+/**
+ * Reroutes that go nowhere: a knot with no wire in or no wire out, and, once its wires are gone,
+ * each knot that leaves without a wire in or out, to a fixed point. Only knots in scope go: every
+ * knot when nothing is selected, else those in what the selection formats. Never another node.
+ */
+function deadReroutes(nodes: readonly FormatNode[], edges: readonly FormatEdge[], selectedIds: readonly string[]): Set<string> {
+  const dead = new Set<string>();
+  const knots = nodes.filter((node) => node.reroute).map((node) => node.id);
+  if (knots.length === 0) return dead;
+  let scope = new Set(knots);
+  if (selectedIds.length > 0) {
+    const graph = indexGraph(nodes, edges);
+    const formatted = reachedFrom(formatChainRoots(selectedIds, graph), graph);
+    scope = new Set(knots.filter((id) => formatted.has(id)));
+  }
+  const ids = new Set(nodes.map((node) => node.id));
+  const wires = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
+  const into = new Map<string, number>();
+  const outOf = new Map<string, number>();
+  const touching = new Map<string, FormatEdge[]>();
+  for (const edge of wires) {
+    outOf.set(edge.source, (outOf.get(edge.source) ?? 0) + 1);
+    into.set(edge.target, (into.get(edge.target) ?? 0) + 1);
+    for (const end of new Set([edge.source, edge.target])) touching.set(end, [...(touching.get(end) ?? []), edge]);
+  }
+  const goesNowhere = (id: string) => (into.get(id) ?? 0) === 0 || (outOf.get(id) ?? 0) === 0;
+  const pending = [...scope].filter(goesNowhere);
+  const cut = new Set<FormatEdge>();
+  while (pending.length > 0) {
+    const id = pending.pop()!;
+    if (dead.has(id)) continue;
+    dead.add(id);
+    for (const edge of touching.get(id) ?? []) {
+      if (cut.has(edge)) continue;
+      cut.add(edge);
+      outOf.set(edge.source, outOf.get(edge.source)! - 1);
+      into.set(edge.target, into.get(edge.target)! - 1);
+      for (const end of [edge.source, edge.target]) {
+        if (scope.has(end) && !dead.has(end) && goesNowhere(end)) pending.push(end);
+      }
+    }
+  }
+  return dead;
+}
+
 function formatNodes(
   nodes: FormatNode[],
   edges: readonly FormatEdge[],
   selectedIds: readonly string[],
   options: FormatOptions,
 ): FormatResult {
-  if (nodes.length === 0) return { nodes, knots: [] };
+  if (nodes.length === 0) return { nodes, knots: [], removed: [] };
   const { displayType, insertKnots = false, knotSize = REROUTE_KNOT_SIZE } = options;
   // A Reroute's any-kind pins take the kind their wires bound them to, so an exec knot sits on
   // the exec row and a data knot is a pure node or a lane knot.
-  const effective = displayType
+  const resolved = displayType
     ? nodes.map((node) =>
         node.pins?.some((pin) => pin.anyKind)
           ? { ...node, pins: node.pins.map((pin) => (pin.anyKind ? pinWithDisplayType(pin, displayType(node.id, pin.id)) : pin)) }
           : node,
       )
     : nodes;
-  const lanes = collapseLaneKnots(effective, edges);
+  // Dead Reroutes go first, with their wires: nothing lays out or routes around them.
+  const dead = deadReroutes(resolved, edges, selectedIds);
+  const live = dead.size === 0 ? nodes : nodes.filter((node) => !dead.has(node.id));
+  const effective = dead.size === 0 ? resolved : resolved.filter((node) => !dead.has(node.id));
+  const liveEdges = dead.size === 0 ? edges : edges.filter((edge) => !dead.has(edge.source) && !dead.has(edge.target));
+  const removed = [...dead];
+  const lanes = collapseLaneKnots(effective, liveEdges);
   const graph = indexGraph(lanes.nodes, lanes.edges);
   // Nothing selected formats the whole graph: every exec chain, and every sink with what feeds it.
+  // A selection of dead Reroutes alone formats nothing more.
   const roots = formatChainRoots(selectedIds.length > 0 ? selectedIds : [...graph.byId.keys()], graph);
-  if (roots.length === 0) return { nodes, knots: [] };
+  if (roots.length === 0) return { nodes: live, knots: [], removed };
   const positions = new Map<string, Position>();
   const remaining = new Set(roots);
   const chains = new Map(
     roots.map((root) => [root, new Set(collectChain(root, graph))]),
   );
-  // Nodes no root reaches (an exec chain with the data feeding it, or a sink's upstream) stay
-  // where they are, and layout and wires keep clear of them like any other node.
-  const reached = new Set<string>();
-  for (const chain of chains.values()) {
-    const stack = [...chain];
-    while (stack.length > 0) {
-      const id = stack.pop()!;
-      if (reached.has(id)) continue;
-      reached.add(id);
-      for (const source of graph.dataInputs.get(id) ?? []) {
-        if (!reached.has(source) && !graph.incomingExec.has(source)) stack.push(source);
-      }
-    }
-  }
-  const fixed = new Map<string, Position>();
-  for (const [id, node] of graph.byId) if (!reached.has(id)) fixed.set(id, node.position);
+  // Bounds of the blocks laid out so far: each later block keeps `BLOCK_GAP` from them (`settle`).
+  const blocks: Box[] = [];
   for (const root of roots) {
     if (
       !remaining.delete(root) ||
@@ -2073,14 +2125,14 @@ function formatNodes(
         group.push(other);
       }
     }
-    // Selected roots which meet at a join share ranks and lanes. Disconnected
-    // roots remain separate blocks, anchored at their own original positions.
-    layoutChain(group, graph, positions, fixed, knotSize);
+    // Selected roots which meet at a join share ranks and lanes. Disconnected roots remain
+    // separate blocks, anchored at their own original positions where they keep clear of the
+    // blocks before them. Nodes no root reaches stay where they are and are in nobody's way.
+    layoutChain(group, graph, positions, blocks, knotSize);
   }
   const routed = routeWires(
     graph,
     positions,
-    fixed,
     lanes,
     new Map(effective.map((node) => [node.id, node])),
     insertKnots,
@@ -2088,7 +2140,7 @@ function formatNodes(
   );
   for (const [id, position] of routed.moved) positions.set(id, position);
   return {
-    nodes: nodes.map((node) => {
+    nodes: live.map((node) => {
       const position = positions.get(node.id);
       if (
         !position ||
@@ -2098,5 +2150,6 @@ function formatNodes(
       return { ...node, position };
     }),
     knots: routed.knots,
+    removed,
   };
 }

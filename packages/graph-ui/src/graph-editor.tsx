@@ -3418,9 +3418,9 @@ function GraphEditorCanvas({
     [breakpoints],
   );
 
-  // The Script graph formatter: lays out the chains of `selectedIds` (every chain when empty), moving the nodes and
-  // adding the knots it asks for as one graph change (one undo step); the selection stays as it was. A Format that
-  // changes nothing emits nothing.
+  // The Script graph formatter: lays out the chains of `selectedIds` (every chain when empty), moving the nodes,
+  // deleting the dead Reroutes it removed with their wires and adding the knots it asks for as one graph change (one
+  // undo step); the selection stays as it was, less the removed knots. A Format that changes nothing emits nothing.
   const formatScriptGraph = useCallback((selectedIds: readonly string[]) => {
     const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
     if (currentNodes.length === 0) return;
@@ -3455,8 +3455,12 @@ function GraphEditorCanvas({
     const positions = new Map(
       formatted.nodes.map((node) => [node.id, node.position]),
     );
-    let changed = false;
-    const nextNodes = currentNodes.map((node) => {
+    const removed = new Set(formatted.removed);
+    let changed = removed.size > 0;
+    const liveEdges = removed.size > 0
+      ? currentEdges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target))
+      : currentEdges;
+    const nextNodes = currentNodes.filter((node) => !removed.has(node.id)).map((node) => {
       const position = positions.get(node.id);
       if (
         !position ||
@@ -3471,10 +3475,10 @@ function GraphEditorCanvas({
     const wires: Edge[] = [];
     const replaced = new Set<string>();
     if (paletteNode && formatted.knots.length > 0) {
-      const edgesById = new Map(currentEdges.map((edge) => [edge.id, edge]));
+      const edgesById = new Map(liveEdges.map((edge) => [edge.id, edge]));
       const setup: RerouteKnotSetup = {
         paletteNode,
-        nodes: currentNodes,
+        nodes: nextNodes,
         displayTypes,
         pinCompatibility,
         knownTypes,
@@ -3503,8 +3507,8 @@ function GraphEditorCanvas({
     commitGraph(
       [...nextNodes, ...knots],
       replaced.size > 0
-        ? [...currentEdges.filter((edge) => !replaced.has(edge.id)), ...wires]
-        : currentEdges,
+        ? [...liveEdges.filter((edge) => !replaced.has(edge.id)), ...wires]
+        : liveEdges,
     );
   }, [addPinEnabled, commitGraph, defaultEdgeOptions.type, knownTypes, nodeDragHandle, pinCompatibility, readOnly, storeApi]);
 
