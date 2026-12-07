@@ -1,3 +1,4 @@
+import { engineGlyphAtlasTextures } from "./text2d-glyph-atlas";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { afterEach, describe, expect, it } from "vitest";
 import type { RichTextStyle } from "@haptic/core";
@@ -186,7 +187,7 @@ describe("pixel font 2D Text", () => {
     const metadata = mesh.metadata as { text2dRenderer?: string; text2dPixelSize?: number };
     expect(metadata.text2dRenderer).toBe("bitmap");
     expect(metadata.text2dPixelSize).toBe(PIXEL_SIZE);
-    const atlas = scene.textures.find((texture) => texture.name.startsWith("text2d-glyph-atlas:"));
+    const atlas = engineGlyphAtlasTextures(scene.getEngine()).find((texture) => texture.name.startsWith("text2d-glyph-atlas:"));
     expect(atlas?.samplingMode).toBe(Texture.NEAREST_SAMPLINGMODE);
     const glyphs = text2DMeshLayout(mesh)!.items.filter((item) => item.kind === "glyph");
     expect(glyphs).toHaveLength(2);

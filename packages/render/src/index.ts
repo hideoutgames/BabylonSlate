@@ -39,6 +39,7 @@ export * from "./scene-loader";
 export * from "./viewport";
 export * from "./perf-ceilings";
 export * from "./resource-cache";
+export { engineSharedInternalTextures } from "./engine-shared-textures";
 export { parkedShadowAtlasTextures } from "./shadow-atlas";
 export { discardParkedFilteredEnvironments, parkedFilteredEnvironmentTextures } from "./environment-prefilter";
 export * from "./scene-texture-references";

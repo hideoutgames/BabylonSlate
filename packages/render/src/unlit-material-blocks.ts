@@ -7,8 +7,6 @@ import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
-import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
-import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -24,6 +22,7 @@ import { SPRITE_BATCH_FINISH_KIND, SPRITE_BATCH_TEXEL_KIND, spriteBatchValue, sp
 import { overlayVisualStyle } from "./overlay-visual-style";
 import { noteRenderChange } from "./render-change-journal";
 import { TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE as MSDF_DEFAULT_RANGE } from "@haptic/core";
+import { whiteTexelView } from "./engine-shared-textures";
 
 /**
  * What one mesh draws with the unlit Material (`unlit-material.ts`). Bound per draw, so meshes with different textures,
@@ -301,7 +300,7 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
   msdf = false;
   /** Build-time: the colour graph, which writes alpha-to-coverage for an alpha-tested mesh under MSAA. */
   coverage = false;
-  private fallback: RawTexture | null = null;
+  private fallback: BaseTexture | null = null;
 
   constructor(name: string) {
     super(name, Targets.Fragment);
@@ -333,8 +332,7 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
     if (this.textured && !this.fallback) {
-      this.fallback = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1,
-        state.sharedData.nodeMaterial.getScene(), false, false, Texture.NEAREST_SAMPLINGMODE);
+      this.fallback = whiteTexelView(state.sharedData.nodeMaterial.getScene(), "haptic:unlitFallback");
     }
     // Per-mesh values: the compiler's frozen-material hook rebinds them when Babylon skips frozen forced bindings.
     state.sharedData.forcedBindableBlocks.push(this);

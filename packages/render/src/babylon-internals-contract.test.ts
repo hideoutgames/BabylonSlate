@@ -477,6 +477,15 @@ const INVENTORY: Record<string, Row[]> = {
     referenced("ThinParticleSystem", "_shadersLoaded"),
     patched("GPUParticleSystem", "animate", "`paused` holds the simulation", ["this.paused"]),
     patched("GPUParticleSystem", "render", "`paused` draws the last buffers without simulating", ["this.paused"]),
+    // `reset()` clears them so a paused frame after it draws nothing instead of binding released vertex arrays.
+    patched("GPUParticleSystem", "render", "a paused frame without source or target buffers draws nothing",
+      ["!this._sourceBuffer || !this._targetBuffer"]),
+    referenced("GPUParticleSystem", "_sourceBuffer"), referenced("GPUParticleSystem", "_targetBuffer"),
+    // `dispose()` releases the instanced wireframe index buffer Babylon leaves behind.
+    referenced("GPUParticleSystem", "_linesIndexBufferUseInstancing"),
+    // The Engine's random tables replace each system's own.
+    referenced("GPUParticleSystem", "_randomTexture"), referenced("GPUParticleSystem", "_randomTexture2"),
+    field("GPUParticleSystem", "_randomTextureSize", "number"),
   ],
   "particle-update-compiler.ts": [
     field("ThinParticleSystem", "_actualFrame", "number"), referenced("ThinParticleSystem", "_scaledUpdateSpeed"),

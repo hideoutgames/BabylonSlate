@@ -7,6 +7,7 @@ import {
   parkedFilteredEnvironmentTextures,
   parkedShadowAtlasTextures,
   texturesHeldForHandover,
+  engineSharedInternalTextures,
   type EngineHandle,
 } from "@haptic/render";
 import {
@@ -219,7 +220,9 @@ export function applyPlayBreakpoints(
  * BRDF table, which it releases when it closes. Nor is one the ResourceCache
  * holds, with no lease on it, for the editor's views that reload after Play
  * (`handOverTextures`): their load leases it or flushes it, or keeps for the next Play
- * (`retainTexturesForNextPlay`), which leases it or replaces it. Nor is the shadow
+ * (`retainTexturesForNextPlay`), which leases it or replaces it. Nor is a texture the Engine keeps for all its
+ * Scenes (`engineSharedInternalTextures`: the environment BRDF table, glyph pages, particle random data, placeholders),
+ * which a Play may have been the first to ask for. Nor is the shadow
  * atlas the Play Scene parked on the Engine for the next Scene
  * (`parkedShadowAtlasTextures`), which frees it unless it takes it. A texture no live
  * Scene references, or that only one of `playScenes` does, stays retained.
@@ -235,6 +238,7 @@ export function texturesRetainedAfterPlay(
   if (created.length === 0) return created;
   const heldByOthers = new Set<unknown>([
     ...texturesHeldForHandover(engine),
+    ...engineSharedInternalTextures(engine),
     ...parkedShadowAtlasTextures(engine),
     ...parkedFilteredEnvironmentTextures(engine),
   ]);

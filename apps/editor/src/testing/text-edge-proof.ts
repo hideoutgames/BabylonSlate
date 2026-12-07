@@ -13,7 +13,7 @@ import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 // The engine-wide registrations a shipped Engine loads before it exists (multiple render targets among them).
 import "@haptic/render/babylon-registrations";
-import { SceneLayerCompositor } from "@haptic/render/editor-proofs";
+import { engineGlyphAtlasTextures, SceneLayerCompositor } from "@haptic/render/editor-proofs";
 import { createText2DMesh, ResourceCache } from "@haptic/render";
 
 const WIDTH = 480;
@@ -130,7 +130,8 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
       const a = project(rect.x0, rect.y1), b = project(rect.x1, rect.y0);
       return { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
     });
-    const page = layer.scene.textures.find((texture) => texture.name.startsWith("text2d-glyph-atlas:bilinear:"));
+    // Glyph pages are the Engine's, shared by every Scene on it.
+    const page = engineGlyphAtlasTextures(layer.scene.getEngine()).find((texture) => texture.name.startsWith("text2d-glyph-atlas:bilinear:"));
     const size2 = page?.getSize();
     const pagePixels = page ? await page.readPixels() : null;
     return {
