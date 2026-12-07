@@ -1,0 +1,27 @@
+{
+  "kind": "extension",
+  "formatVersion": 1,
+  "extensionGuid": "a1e00000-0000-4000-8000-000000000004",
+  "displayName": "Palette Converter",
+  "version": "0.1.0",
+  "description": "Experimental import of GIMP, hex list, Adobe Swatch Exchange, Adobe Color, JASC and RIFF palette files into the project's Color Palettes, and conversion to .hpalette.",
+  "author": "Haptic",
+  "category": "Colors",
+  "iconKey": "Palette",
+  "experimental": true,
+  "beta": false,
+  "enabledByDefault": false,
+  "engineVersion": "0.0.1",
+  "extensionDependencies": [],
+  "entryPoint": "index.ts",
+  "editorOnly": true,
+  "gameEntryPoint": "game.ts",
+  "libraryName": "paletteConverter",
+  "appearInContentBrowser": false,
+  "contributes": {
+    "menus": [
+      { "menu": "settings", "command": "import-palette" },
+      { "menu": "settings", "command": "convert-palette" }
+    ]
+  }
+}
