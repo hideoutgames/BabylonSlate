@@ -24,7 +24,7 @@ Double-tap a Sprite to open it.
 | Setting | Description |
 | --- | --- |
 | Texture | The image to show. |
-| Pixels Per Unit | Image pixels per world unit. The sprite's size in the world is its Texture's size divided by this. Default 100. |
+| Pixels Per Unit | Image pixels per world unit. The sprite's size in the world is its Texture's size divided by this. New Sprites take the project's **Pixels Per Unit** (default 1). |
 | Pivot | The point of the image that sits at the actor's position, as fractions of the image. 0.5, 0.5 is the centre and 0, 0 the top-left corner. |
 | Collision | The collision shapes, each with what it **Blocks**. The default is one Physics And Light box over the whole image. |
 

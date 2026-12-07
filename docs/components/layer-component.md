@@ -20,7 +20,7 @@ Pick what it shows in **Source**, then choose its **Space**.
 | Space | **World** draws the content on a panel in the world, placed by the component. **Screen** draws it on screen at the point the component shows, always facing you and at the same size whatever the distance. Default World. |
 | Draw Size | The canvas in design pixels: the content lays out on it as in a Scene Layer whose canvas is that size. Default 500 × 500. |
 | Pivot | The point of the canvas placed at the component: 0, 0 is the top left, 1, 1 the bottom right. Default 0.5, 0.5 (the centre). |
-| Pixels Per Unit | World only. Design pixels per world unit: the panel is Draw Size divided by this, then scaled by the actor and component. Default 100. |
+| Pixels Per Unit | World only. Design pixels per world unit: the panel is Draw Size divided by this, then scaled by the actor and component. Default 1. |
 | Blend Mode | World only. **Translucent** blends the content over what is behind it. **Masked** keeps only its solid parts and hides the rest. **Opaque** fills the whole panel, with **Background Color** where nothing is drawn. Default Translucent. |
 | Two Sided | World only. Shows the content, mirrored, from behind too. Default off. |
 | Background Color, Background Opacity | What the canvas shows where nothing is drawn. Default fully transparent. |
