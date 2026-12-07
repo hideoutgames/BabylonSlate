@@ -17,6 +17,8 @@ import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import {
   DEFAULT_CAMERA_FIELD_OF_VIEW,
+  DEFAULT_CAMERA_FAR_CLIP,
+  DEFAULT_CAMERA_NEAR_CLIP,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
   normalizeRenderTargetCaptureProperties,
   normalizeRenderTargetPayload,
@@ -95,6 +97,8 @@ type LensDebug = {
 };
 
 const DEBUG_FAR_MIN = 8 * UNITS_PER_METRE;
+/** Smallest near plane, and gap from it to the far plane, a Camera's preview takes (1 cm). */
+const MIN_CLIP = 0.01 * UNITS_PER_METRE;
 const DEBUG_FAR_NEAR_SCALE = 40;
 
 function debugFarDistance(nearClip: number, farClip: number): number {
@@ -197,8 +201,8 @@ class DashedGuide {
 }
 
 function buildFrustumCornersLocal(lens: AuthoredCameraProperties, aspect: number, scene: Scene): Vector3[] {
-  const near = asNumber(lens.nearClip, 0.1);
-  const far = debugFarDistance(near, asNumber(lens.farClip, 1000));
+  const near = asNumber(lens.nearClip, DEFAULT_CAMERA_NEAR_CLIP);
+  const far = debugFarDistance(near, asNumber(lens.farClip, DEFAULT_CAMERA_FAR_CLIP));
   let nearH: number;
   let nearW: number;
   let farH: number;
@@ -700,7 +704,7 @@ export class EditorDebugOverlay {
 
   /** Camera lenses keep the fixed 16:9 PIP aspect and preview every scene mesh but editor helpers and debug guides. */
   private cameraLens(component: SerializedComponent): LensDebug {
-    const nearClip = Math.max(0.01, asNumber(component.properties.nearClip, 0.1));
+    const nearClip = Math.max(MIN_CLIP, asNumber(component.properties.nearClip, DEFAULT_CAMERA_NEAR_CLIP));
     return {
       lens: {
         projectionMode:
@@ -713,7 +717,7 @@ export class EditorDebugOverlay {
           DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
         ),
         nearClip,
-        farClip: Math.max(nearClip + 0.01, asNumber(component.properties.farClip, 1000)),
+        farClip: Math.max(nearClip + MIN_CLIP, asNumber(component.properties.farClip, DEFAULT_CAMERA_FAR_CLIP)),
       },
       aspect: CAMERA_PREVIEW_ASPECT,
       renderList: this.cameraRenderList(),

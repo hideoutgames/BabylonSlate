@@ -955,8 +955,8 @@ describe("EditorDebugOverlay", () => {
     ]);
     overlay.sync({ sceneData, selectedActorIds: ["cam"] });
     const points = frustumWorldPoints(overlay.frustumMesh as TransformNode);
-    expect(maxAbs(points, "x")).toBeGreaterThan(6);
-    expect(maxAbs(points, "z")).toBeLessThan(4);
+    expect(maxAbs(points, "x")).toBeGreaterThan(600);
+    expect(maxAbs(points, "z")).toBeLessThan(400);
     overlay.dispose();
   });
 
@@ -969,8 +969,8 @@ describe("EditorDebugOverlay", () => {
           fieldOfView: 90,
           orthographicSize: 5,
           projectionMode: "perspective",
-          nearClip: 1,
-          farClip: 20,
+          nearClip: 100,
+          farClip: 2000,
         },
       }),
     ]);
@@ -983,15 +983,15 @@ describe("EditorDebugOverlay", () => {
             fieldOfView: 30,
             orthographicSize: 5,
             projectionMode: "perspective",
-            nearClip: 1,
-            farClip: 20,
+            nearClip: 100,
+            farClip: 2000,
           },
         }),
       ]),
       selectedActorIds: ["cam"],
     });
     const narrow = frustumWorldPoints(overlay.frustumMesh as TransformNode);
-    expect(maxAbs(wide, "z")).toBeCloseTo(20, 0);
+    expect(maxAbs(wide, "z")).toBeCloseTo(2000, 0);
     expect(maxAbs(wide, "x")).toBeGreaterThan(maxAbs(narrow, "x") * 1.5);
     overlay.dispose();
   });
