@@ -4,6 +4,8 @@ import { newGuid, type Result } from "./guid-result";
 export type SaveGameValue = null | boolean | number | string | SaveGameValue[] | { [key: string]: SaveGameValue };
 export type SaveGameFieldType =
   | "bool" | "int" | "float" | "string" | "tag" | "enum" | "vector2" | "vector3" | "vector4" | "rotator" | "quat" | "color"
+  /** A swatch of a project color palette, saved as its reference `{ paletteId, swatchId }`. */
+  | "paletteColor"
   | "transform" | "actor" | "class" | "asset" | "struct";
 /** Map keys hold any value type except Actor references, which have no stable value identity. */
 export type SaveGameMapKeyType = Exclude<SaveGameFieldType, "actor">;
@@ -101,8 +103,8 @@ export interface SaveGameServiceOptions<TData extends object = Record<string, Sa
 
 const forbiddenKeys = new Set(["__proto__", "prototype", "constructor"]);
 const fieldTypes = new Set<string>([
-  "bool", "int", "float", "string", "tag", "enum", "vector2", "vector3", "vector4", "rotator", "quat", "color", "transform",
-  "actor", "class", "asset", "struct",
+  "bool", "int", "float", "string", "tag", "enum", "vector2", "vector3", "vector4", "rotator", "quat", "color", "paletteColor",
+  "transform", "actor", "class", "asset", "struct",
 ] satisfies SaveGameFieldType[]);
 const MAX_TAG = 0xffff_ffff;
 const MAX_JSON_NODES = 250_000;
@@ -179,6 +181,8 @@ function isSaveGameTypeValue(type: SaveGameFieldType, entry: unknown): boolean {
       case "quat":
       case "color": return isNumberRecord(entry, ["x", "y", "z", "w"]);
       case "rotator": return isNumberRecord(entry, ["pitch", "yaw", "roll"]);
+      case "paletteColor": return isSaveGameRecord(entry) && Object.keys(entry).length === 2 &&
+        typeof entry.paletteId === "string" && typeof entry.swatchId === "string";
       case "transform": return isSaveGameRecord(entry) && Object.keys(entry).length === 3 && isNumberRecord(entry.position, ["x", "y", "z"]) &&
         isNumberRecord(entry.rotation, ["x", "y", "z", "w"]) && isNumberRecord(entry.scale, ["x", "y", "z"]);
       case "struct": return isSaveGameRecord(entry);
@@ -278,6 +282,7 @@ export function generateSaveGameTypes(definition: SaveGameDefinition, typeName =
   const types: Record<SaveGameFieldType, string> = {
     bool: "boolean", int: "number", float: "number", string: "string", tag: "number", enum: "string",
     vector2: "{ x: number; y: number }", vector3, vector4, rotator: "{ pitch: number; yaw: number; roll: number }", quat: vector4, color: vector4,
+    paletteColor: "{ paletteId: string; swatchId: string }",
     transform: `{ position: ${vector3}; rotation: ${vector4}; scale: ${vector3} }`,
     actor: "string | null", class: "string | null", asset: "string | null", struct: "Record<string, unknown>",
   };
