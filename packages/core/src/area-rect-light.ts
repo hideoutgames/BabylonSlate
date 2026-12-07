@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 import { componentAttachmentTransforms } from "./component-attachment";
 import type { SerializedComponent, SerializedTransform } from "./scene";
 
@@ -41,8 +42,8 @@ export function parseAreaRectLightProperties(value: unknown): AreaRectLightPrope
     ? source.color.map((v: number) => Math.min(1, Math.max(0, v))) as [number, number, number] : [1, 1, 1] as [number, number, number];
   return {
     enabled: source.enabled !== false,
-    width: positive(source.width, 1),
-    height: positive(source.height, 1),
+    width: positive(source.width, UNITS_PER_METRE),
+    height: positive(source.height, UNITS_PER_METRE),
     color,
     intensity: source.intensity === 0 ? 0 : positive(source.intensity, 1),
     textureGuid: typeof source.textureGuid === "string" && source.textureGuid.trim() ? source.textureGuid.trim() : null,

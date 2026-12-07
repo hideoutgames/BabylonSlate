@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 import { identitySerializedTransform, type SerializedComponent, type SerializedTransform } from "./scene";
 import type { MaterialInstanceOverrides } from "./material-parameter-value";
 
@@ -27,7 +28,7 @@ export const DEFAULT_DECAL_PROPERTIES: DecalProperties = {
   materialGuid: null,
   tint: [1, 1, 1],
   opacity: 1,
-  size: [2, 1, 2],
+  size: [2 * UNITS_PER_METRE, UNITS_PER_METRE, 2 * UNITS_PER_METRE],
   fadeAngle: 75,
   sortOrder: 0,
   cullDistance: 0,

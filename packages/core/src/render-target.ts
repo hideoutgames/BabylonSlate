@@ -1,3 +1,5 @@
+import { UNITS_PER_METRE } from "./world-units";
+import { DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP } from "./project";
 import { parseMapDefaultEntries } from "./map-default";
 import type { GraphClassMember, SerializedGraph } from "./project";
 import { normalizeUpdateRate, type UpdateRate } from "./update-rate";
@@ -95,8 +97,8 @@ export function createDefaultRenderTargetCaptureProperties(): RenderTargetCaptur
     captureOnlyActors: false,
     actorIds: [],
     fieldOfView: 60,
-    nearClip: 0.1,
-    farClip: 1000,
+    nearClip: DEFAULT_CAMERA_NEAR_CLIP,
+    farClip: DEFAULT_CAMERA_FAR_CLIP,
     quality: "fast",
     updateRate: "everyFrame",
   };
@@ -107,7 +109,7 @@ function normalizeRenderTargetCaptureQuality(value: unknown): RenderTargetCaptur
 }
 export function normalizeRenderTargetCaptureProperties(value: unknown): RenderTargetCaptureProperties {
   const source = record(value);
-  const nearClip = finite(source.nearClip, 0.1, 0.001, 999999);
+  const nearClip = finite(source.nearClip, DEFAULT_CAMERA_NEAR_CLIP, 0.001 * UNITS_PER_METRE, 999999 * UNITS_PER_METRE);
   return {
     renderTargetGuid: nullableGuid(source.renderTargetGuid),
     enabled: source.enabled !== false,
@@ -117,7 +119,7 @@ export function normalizeRenderTargetCaptureProperties(value: unknown): RenderTa
       .flatMap((entry) => { const id = nullableGuid(entry); return id ? [id] : []; }))],
     fieldOfView: finite(source.fieldOfView, 60, 1, 179),
     nearClip,
-    farClip: Math.max(nearClip + 0.001, finite(source.farClip, 1000, 0.002, 1000000)),
+    farClip: Math.max(nearClip + 0.001 * UNITS_PER_METRE, finite(source.farClip, DEFAULT_CAMERA_FAR_CLIP, 0.002 * UNITS_PER_METRE, 1000000 * UNITS_PER_METRE)),
     quality: normalizeRenderTargetCaptureQuality(source.quality),
     updateRate: normalizeUpdateRate(source.updateRate),
   };

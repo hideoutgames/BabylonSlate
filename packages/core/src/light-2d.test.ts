@@ -6,13 +6,13 @@ import { parseSurfaceShadingMode } from "./surface-shading";
 describe("2D Light authoring", () => {
   it("defaults a missing light to a white full-circle Point light", () => {
     expect(parseLight2DProperties(undefined)).toEqual({
-      enabled: true, lightKind: "point", color: [1, 1, 1], intensity: 1, radius: 3, innerRadius: 0, outerAngle: 360, innerAngle: 360,
+      enabled: true, lightKind: "point", color: [1, 1, 1], intensity: 1, radius: 300, innerRadius: 0, outerAngle: 360, innerAngle: 360,
       castShadows: true,
     });
   });
 
   it.each([
-    ["a non-positive radius", { radius: 0 }, { radius: 3 }],
+    ["a non-positive radius", { radius: 0 }, { radius: 300 }],
     ["an inner radius past the radius", { radius: 2, innerRadius: 5 }, { radius: 2, innerRadius: 2 }],
     ["a negative inner radius", { innerRadius: -1 }, { innerRadius: 0 }],
     ["an outer angle past a full turn", { outerAngle: 400 }, { outerAngle: 360, innerAngle: 360 }],

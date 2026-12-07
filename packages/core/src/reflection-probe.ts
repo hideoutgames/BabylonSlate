@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 import { identitySerializedTransform, type SerializedComponent, type SerializedTransform } from "./scene";
 
 export const REFLECTION_PROBE_CLASS_ID = "ReflectionProbeComponent";
@@ -17,7 +18,7 @@ export function parseReflectionProbeProperties(value: unknown): ReflectionProbeP
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const size = Array.isArray(source.size) ? source.size : [];
   const dimension = (entry: unknown): number =>
-    typeof entry === "number" && Number.isFinite(entry) && entry > 0 ? entry : 10;
+    typeof entry === "number" && Number.isFinite(entry) && entry > 0 ? entry : 10 * UNITS_PER_METRE;
   return {
     enabled: source.enabled !== false,
     size: [dimension(size[0]), dimension(size[1]), dimension(size[2])],

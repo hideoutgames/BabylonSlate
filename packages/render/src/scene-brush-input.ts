@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -24,7 +25,7 @@ export interface SceneBrushState {
 }
 
 const RING_SEGMENTS = 48;
-const RING_LIFT = 0.03;
+const RING_LIFT = 0.03 * UNITS_PER_METRE;
 const RING_COLOR = new Color4(0.95, 0.65, 0.2, 1);
 const RING_INNER_COLOR = new Color4(0.95, 0.65, 0.2, 0.5);
 

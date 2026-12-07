@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Constants } from "@babylonjs/core/Engines/constants";
@@ -93,7 +94,7 @@ type LensDebug = {
   capture?: RenderTargetCaptureProperties;
 };
 
-const DEBUG_FAR_MIN = 8;
+const DEBUG_FAR_MIN = 8 * UNITS_PER_METRE;
 const DEBUG_FAR_NEAR_SCALE = 40;
 
 function debugFarDistance(nearClip: number, farClip: number): number {

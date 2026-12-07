@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { PositionGizmo } from "@babylonjs/core/Gizmos/positionGizmo";
 import { RotationGizmo } from "@babylonjs/core/Gizmos/rotationGizmo";
@@ -115,7 +116,7 @@ export const GIZMO_COLLIDER_SCALE = 2.5;
  * Floor for Babylon's perspective gizmo `scaleRatio * depth`. Depth ~0 when the
  * attached mesh sits on the editor eye (default Camera actor).
  */
-export const GIZMO_MIN_CAMERA_DISTANCE = 2;
+export const GIZMO_MIN_CAMERA_DISTANCE = 2 * UNITS_PER_METRE;
 
 /**
  * Visible rotation ring tube multiplier (Babylon draws `0.005 × thickness`).

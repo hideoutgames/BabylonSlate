@@ -2,7 +2,7 @@ import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Scene } from "@babylonjs/core/scene";
-import type { ViewportMode } from "@haptic/core";
+import { UNITS_PER_METRE, type ViewportMode } from "@haptic/core";
 import type { RenderScheduler } from "./render-scheduler";
 import {
   pixelPerfectOrthoBounds,
@@ -13,11 +13,17 @@ import {
 import { worldPositionFromCanvas } from "./editor-place";
 import { EDITOR_CAMERA_MODEL_LAYER } from "./editor-camera-model";
 
-export const DEFAULT_CAMERA_RADIUS = 12;
-export const MIN_CAMERA_RADIUS = 0.5;
-export const MAX_CAMERA_RADIUS = 400;
+export const DEFAULT_CAMERA_RADIUS = 12 * UNITS_PER_METRE;
+export const MIN_CAMERA_RADIUS = 0.5 * UNITS_PER_METRE;
+export const MAX_CAMERA_RADIUS = 400 * UNITS_PER_METRE;
+/**
+ * The editor camera's near and far planes in 3D: 1 m and 10 km, Babylon's default 1 : 10,000 depth ratio at the
+ * engine's centimetre scale.
+ */
+export const EDITOR_CAMERA_NEAR_CLIP = UNITS_PER_METRE;
+export const EDITOR_CAMERA_FAR_CLIP = 10_000 * UNITS_PER_METRE;
 /** Smallest 2D orthographic half-height: the free 2D zoom-in limit. */
-export const MIN_ORTHO_HALF_HEIGHT = 0.01;
+export const MIN_ORTHO_HALF_HEIGHT = 0.01 * UNITS_PER_METRE;
 /** Smallest pixel-perfect zoom: the pixel-perfect zoom-out limit. */
 export const MIN_PIXEL_ZOOM = 0.01;
 
@@ -152,6 +158,8 @@ export function createEditorCamera(
     scene,
   );
   camera.lowerRadiusLimit = MIN_CAMERA_RADIUS;
+  camera.minZ = EDITOR_CAMERA_NEAR_CLIP;
+  camera.maxZ = EDITOR_CAMERA_FAR_CLIP;
   camera.layerMask |= EDITOR_CAMERA_MODEL_LAYER;
   camera.upperRadiusLimit = MAX_CAMERA_RADIUS;
   camera.inertia = 0;

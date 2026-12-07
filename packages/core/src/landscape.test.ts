@@ -19,7 +19,7 @@ import {
 import { createActor, normalizeScene } from "./scene";
 import { createDefaultScene } from "./project";
 
-const brush: LandscapeBrush = { tool: "raise", radius: 1.5, strength: 2, falloff: 1, height: 4, layer: 2 };
+const brush: LandscapeBrush = { tool: "raise", radius: 150, strength: 2, falloff: 1, height: 400, layer: 2 };
 
 /** The terrain after one dab, from a fresh session over `terrain` (which the session never mutates). */
 function sculpted(terrain: LandscapeProperties, x: number, z: number, dab: LandscapeBrush): LandscapeProperties {
@@ -30,7 +30,7 @@ function sculpted(terrain: LandscapeProperties, x: number, z: number, dab: Lands
 
 describe("landscape binary HPLD codec & authoring", () => {
   it("encodes and decodes HPLD binary chunks losslessly and rejects malformed bytes", () => {
-    const data = parseLandscapeProperties({ width: 16, depth: 16, subdivisions: 8, collisionsEnabled: true });
+    const data = parseLandscapeProperties({ width: 1600, depth: 1600, subdivisions: 8, collisionsEnabled: true });
     data.heights[0] = -3.25;
     data.heights[40] = 12.5;
     quantizeVertexWeights(0.5, 0.25, 0.15, 0.1, data.weights, 40 * 4);
@@ -53,7 +53,7 @@ describe("landscape binary HPLD codec & authoring", () => {
     ).toBe(255);
 
     const parsedFromBytes = parseLandscapeProperties(
-      { width: 16, depth: 16, subdivisions: 8, collisionsEnabled: true },
+      { width: 1600, depth: 1600, subdivisions: 8, collisionsEnabled: true },
       bytes,
     );
     expect(parsedFromBytes.heights).toEqual(decoded.heights);
@@ -68,7 +68,7 @@ describe("landscape binary HPLD codec & authoring", () => {
   });
 
   it("reports unreadable field data as null and parses it as flat terrain without throwing", () => {
-    const meta = { width: 16, depth: 16, subdivisions: 8, materialGuid: "ground", collisionsEnabled: true };
+    const meta = { width: 1600, depth: 1600, subdivisions: 8, materialGuid: "ground", collisionsEnabled: true };
     const raised = parseLandscapeProperties(meta);
     raised.heights[40] = 4;
     const bytes = encodeLandscapeChunk(raised);
@@ -101,7 +101,7 @@ describe("landscape binary HPLD codec & authoring", () => {
     expect(isFlatDefaultLandscape(flat)).toBe(true);
     expect(serializeLandscapeProperties(flat).data).toBeNull();
 
-    const data = parseLandscapeProperties({ width: 4, depth: 4, subdivisions: 4, collisionsEnabled: true });
+    const data = parseLandscapeProperties({ width: 400, depth: 400, subdivisions: 4, collisionsEnabled: true });
     const painted = sculpted(data, 0, 0,{ ...brush, tool: "paint", strength: 0.25 });
     expect(Array.from(painted.weights.slice(48, 52))).toEqual([191, 0, 64, 0]);
     const serialized = serializeLandscapeProperties(painted);
@@ -124,32 +124,33 @@ describe("landscape binary HPLD codec & authoring", () => {
   });
 
   it("sculpts within the footprint without mutating the undo snapshot", () => {
-    const before = parseLandscapeProperties({ width: 4, depth: 4, subdivisions: 4 });
+    const before = parseLandscapeProperties({ width: 400, depth: 400, subdivisions: 4 });
+    // Strength 2 raises 2 m (200 cm) at the brush centre.
     const after = sculpted(before, 0, 0, brush);
-    expect(after.heights[12]).toBe(2);
+    expect(after.heights[12]).toBe(200);
     expect(after.heights[0]).toBe(0);
     expect(after.heights[11]).toBeGreaterThan(0);
-    expect(after.heights[11]).toBeLessThan(2);
+    expect(after.heights[11]).toBeLessThan(200);
     expect(before.heights.every((height) => height === 0)).toBe(true);
     expect(sculpted(after, 0, 0, { ...brush, tool: "lower" }).heights[12]).toBe(0);
   });
 
   it("smooths from the previous heightfield and flattens toward the specified height", () => {
-    const data = parseLandscapeProperties({ width: 4, depth: 4, subdivisions: 4 });
-    data.heights[12] = 9;
+    const data = parseLandscapeProperties({ width: 400, depth: 400, subdivisions: 4 });
+    data.heights[12] = 900;
     const smooth = sculpted(data, 0, 0, { ...brush, tool: "smooth", strength: 1 });
-    expect(smooth.heights[12]).toBe(1);
+    expect(smooth.heights[12]).toBe(100);
     expect(smooth.heights[11]).toBeGreaterThan(0);
     const flat = sculpted(data, 0, 0,{ ...brush, tool: "flatten", strength: 0.5 });
-    expect(flat.heights[12]).toBe(6.5);
+    expect(flat.heights[12]).toBe(650);
   });
 
   it("resamples a planar heightfield, exposes heightfield collider descriptor, and rejects nonfinite brush coordinates", () => {
     const heights = new Float32Array(25);
     for (let i = 0; i < 25; i++) heights[i] = i % 5;
-    const data = parseLandscapeProperties({ width: 4, depth: 4, subdivisions: 4, heights, collisionsEnabled: true });
+    const data = parseLandscapeProperties({ width: 400, depth: 400, subdivisions: 4, heights, collisionsEnabled: true });
     const hf = landscapeHeightField(data)!;
-    expect(hf).toEqual({ kind: "heightfield", numXSamples: 5, numZSamples: 5, width: 4, depth: 4, heights: data.heights });
+    expect(hf).toEqual({ kind: "heightfield", numXSamples: 5, numZSamples: 5, width: 400, depth: 400, heights: data.heights });
     expect(landscapeHeightField({ ...data, collisionsEnabled: false })).toBeNull();
     const resized = resizeLandscape(data, 8);
     expect(resized.heights[1]).toBe(0.5);
@@ -165,7 +166,7 @@ describe("landscape binary HPLD codec & authoring", () => {
 
 describe("landscape sculpt session", () => {
   const initial = (() => {
-    const data = parseLandscapeProperties({ width: 20, depth: 12, subdivisions: 24, materialGuid: "ground", collisionsEnabled: true });
+    const data = parseLandscapeProperties({ width: 2000, depth: 1200, subdivisions: 24, materialGuid: "ground", collisionsEnabled: true });
     for (let i = 0; i < data.heights.length; i++) data.heights[i] = Math.sin(i) * 3;
     return serializeLandscapeProperties(data);
   })();
@@ -174,14 +175,14 @@ describe("landscape sculpt session", () => {
     let seed = 7;
     const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0)) / 0x100000000;
     return Array.from({ length: count }, (_, n) => ({
-      x: n === 40 ? NaN : random() * 24 - 12,
-      z: random() * 16 - 8,
+      x: n === 40 ? NaN : (random() * 24 - 12) * 100,
+      z: (random() * 16 - 8) * 100,
       brush: {
         tool: tools[n % tools.length]!,
-        radius: 0.5 + random() * 4.5,
+        radius: (0.5 + random() * 4.5) * 100,
         strength: n % 23 === 0 ? 0 : random() * 2,
         falloff: 0.05 + random() * 0.95,
-        height: random() * 10 - 5,
+        height: (random() * 10 - 5) * 100,
         layer: Math.floor(random() * 4),
       } satisfies LandscapeBrush,
     }));
@@ -206,8 +207,8 @@ describe("landscape sculpt session", () => {
     { strength: 0.05, expected: 255 },
     { strength: 0.2, expected: 255 },
   ])("accumulates 400 paint dabs of strength $strength as unrounded maths does", ({ strength, expected }) => {
-    const session = new LandscapeSculptSession({ width: 8, depth: 8, subdivisions: 8 });
-    for (let n = 0; n < 400; n++) session.dab(0, 0, { tool: "paint", radius: 2, strength, falloff: 1, height: 0, layer: 1 });
+    const session = new LandscapeSculptSession({ width: 800, depth: 800, subdivisions: 8 });
+    for (let n = 0; n < 400; n++) session.dab(0, 0, { tool: "paint", radius: 200, strength, falloff: 1, height: 0, layer: 1 });
     const centre = (4 * 9 + 4) * 4;
     const weights = session.liveProperties().weights;
     expect(Math.abs(weights[centre + 1]! - expected)).toBeLessThanOrEqual(1);
@@ -217,13 +218,13 @@ describe("landscape sculpt session", () => {
   });
 
   it("reports the samples each preview must re-upload, once", () => {
-    const session = new LandscapeSculptSession({ width: 32, depth: 32, subdivisions: 32 });
-    session.dab(-10, -10, { ...brush, radius: 2 });
-    session.dab(-8, -10, { ...brush, tool: "paint", radius: 2 });
-    // Local (-10, -10) is sample 6: a radius of 2 reaches samples 4..8, and the second dab 6..10 in X.
+    const session = new LandscapeSculptSession({ width: 3200, depth: 3200, subdivisions: 32 });
+    session.dab(-1000, -1000, { ...brush, radius: 200 });
+    session.dab(-800, -1000, { ...brush, tool: "paint", radius: 200 });
+    // Local (-10, -10) m is sample 6: a radius of 2 m reaches samples 4..8, and the second dab 6..10 in X.
     expect(session.takeDirtyRegion()).toEqual({ x0: 4, z0: 4, x1: 10, z1: 8 });
     expect(session.takeDirtyRegion()).toBeNull();
-    session.dab(15, 15, { ...brush, radius: 3 });
+    session.dab(1500, 1500, { ...brush, radius: 300 });
     expect(session.takeDirtyRegion()).toEqual({ x0: 28, z0: 28, x1: 32, z1: 32 });
   });
 
@@ -232,8 +233,8 @@ describe("landscape sculpt session", () => {
     const frozen = structuredClone(initial);
     const session = new LandscapeSculptSession(source);
     session.dab(0, 0, brush);
-    session.dab(2, 1, { ...brush, tool: "paint", strength: 0.5 });
-    session.dab(-3, 2, { ...brush, tool: "lower" });
+    session.dab(200, 100, { ...brush, tool: "paint", strength: 0.5 });
+    session.dab(-300, 200, { ...brush, tool: "lower" });
     expect(source).toEqual(frozen);
     expect(session.liveProperties().heights).not.toEqual(parseLandscapeProperties(frozen).heights);
   });

@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
@@ -14,7 +15,7 @@ const AGENT_COLOR = new Color3(0.4, 1, 0.45);
 type Point = { x: number; y: number; z: number };
 type Slot = { mesh: Mesh; key: string };
 /** Labels show speed rounded to this step, so crowd jitter and steady acceleration do not remesh every update. */
-const LABEL_SPEED_STEP = 0.5;
+const LABEL_SPEED_STEP = 0.5 * UNITS_PER_METRE;
 
 function vector(point: Point): Vector3 {
   return new Vector3(point.x, point.y, point.z);

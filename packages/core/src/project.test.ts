@@ -210,7 +210,7 @@ describe("project schema", () => {
     expect(look(createEmptyProject("Three").settings)).toEqual(["sceneLinear", "neutral"]);
     expect(look(createEmptyProject("Two", { kind: "2d" }).settings)).toEqual(["displaySpace", "neutral"]);
     expect(look(createEmptyProject("Pixels", { pixelArt: true }).settings)).toEqual(["displaySpace", "neutral"]);
-    expect(createEmptyProject("Three").settings.render.effects?.volumetricLighting.density).toBe(0.003);
+    expect(createEmptyProject("Three").settings.render.effects?.volumetricLighting.density).toBe(0.00003);
   });
 
   it("filters textures nearest only when Nearest Texture Filtering and Pixel-Perfect Mode are both on", () => {
@@ -658,7 +658,7 @@ describe("project schema", () => {
   it("keeps no Scalability in a project: a saved project's quality and the device's Shadows fields are dropped on load", () => {
     const created = createEmptyProject("Demo").settings;
     expect(created.render).not.toHaveProperty("quality");
-    expect(created.render.shadows).toEqual({ filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 });
+    expect(created.render.shadows).toEqual({ filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.5, fadeFraction: 0.1 });
     expect(created.render).toMatchObject({ antiAliasing: { method: "msaa" }, occlusionCulling: true });
     expect(normalizeProjectSettings(JSON.parse(JSON.stringify(created)))).toEqual(created);
     const saved = normalizeRenderProjectSettings({
@@ -668,7 +668,7 @@ describe("project schema", () => {
     expect(saved.mode).toBe("cel");
     expect(Object.keys(saved)).not.toContain("quality");
     // Only the project's shadow fields stay; an unknown method takes the default.
-    expect(saved.shadows).toEqual({ filter: "pcss", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 });
+    expect(saved.shadows).toEqual({ filter: "pcss", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.5, fadeFraction: 0.1 });
     expect(saved.antiAliasing).toEqual({ method: "msaa" });
   });
 

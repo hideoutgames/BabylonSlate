@@ -10,18 +10,18 @@ import {
 describe("shadow settings", () => {
   it("inherits live project values after removing an independent scene override", () => {
     const project = normalizeShadowSettings({
-      distance: 350,
-      normalBias: 0.02,
+      distance: 35000,
+      normalBias: 2,
     });
-    expect(resolveShadowSettings(project, { distance: 75 })).toMatchObject({
-      distance: 75,
-      normalBias: 0.02,
+    expect(resolveShadowSettings(project, { distance: 7500 })).toMatchObject({
+      distance: 7500,
+      normalBias: 2,
     });
     expect(resolveShadowSettings(project, {})).toMatchObject({
-      distance: 350,
-      normalBias: 0.02,
+      distance: 35000,
+      normalBias: 2,
     });
-    expect(normalizeShadowSettings(undefined).distance).toBe(250);
+    expect(normalizeShadowSettings(undefined).distance).toBe(25000);
   });
   it("preserves user budgets and PBR filters without hardware policy caps", () => {
     const requested = normalizeShadowSettings({
@@ -70,7 +70,7 @@ describe("shadow settings", () => {
       normalBias: NaN,
       filter: "pcss",
     });
-    expect(requested.distance).toBe(250);
+    expect(requested.distance).toBe(25000);
     expect(
       effectiveShadowSettings(requested, false, "cel").settings,
     ).toMatchObject({ cascades: 1, filter: "pcf" });

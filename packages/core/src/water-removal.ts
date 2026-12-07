@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 import type { Quat, Transform, Vec3 } from "./math-rng";
 import type { LandscapeProperties } from "./landscape";
 
@@ -24,9 +25,9 @@ export function normalizeWaterRemoval(value: unknown): WaterRemovalProperties {
   return {
     enabled: v.enabled !== false,
     shape: WATER_REMOVAL_SHAPES.includes(v.shape as WaterRemovalShape) ? v.shape as WaterRemovalShape : "box",
-    width: finite(v.width, 4, 0.01, 10000),
-    height: finite(v.height, 4, 0.01, 10000),
-    length: finite(v.length, 4, 0.01, 10000),
+    width: finite(v.width, 4 * UNITS_PER_METRE, 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE),
+    height: finite(v.height, 4 * UNITS_PER_METRE, 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE),
+    length: finite(v.length, 4 * UNITS_PER_METRE, 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE),
   };
 }
 
