@@ -51,7 +51,7 @@ describe("collider visual", () => {
     const { scene } = createHandle();
     const mesh = createColliderVisualMesh(scene, "col", {
       kind: "box",
-      halfExtents: { x: 0.5, y: 0.5, z: 0.5 },
+      halfExtents: { x: 50, y: 50, z: 50 },
     });
     expect(isColliderVisualMesh(mesh)).toBe(true);
     expect(mesh).not.toBeInstanceOf(LinesMesh);
@@ -72,7 +72,7 @@ describe("collider visual", () => {
     const { scene } = createHandle();
     const mesh = createColliderVisualMesh(scene, "sphere", {
       kind: "sphere",
-      radius: 0.5,
+      radius: 50,
     });
     expect(dashCenters(mesh).length).toBeGreaterThan(8);
   });
@@ -81,15 +81,15 @@ describe("collider visual", () => {
     const { scene } = createHandle();
     const mesh = createColliderVisualMesh(scene, "capsule", {
       kind: "capsule",
-      radius: 0.5,
-      halfHeight: 1,
+      radius: 50,
+      halfHeight: 100,
     });
     const centers = dashCenters(mesh);
     for (const sign of [-1, 1]) {
-      const cap = centers.filter((point) => point.y * sign > 1.1);
-      expect(cap.some((point) => Math.abs(point.x) > 0.1 && Math.abs(point.z) < 0.01)).toBe(true);
-      expect(cap.some((point) => Math.abs(point.z) > 0.1 && Math.abs(point.x) < 0.01)).toBe(true);
-      expect(Math.max(...cap.map((point) => point.y * sign))).toBeGreaterThan(1.45);
+      const cap = centers.filter((point) => point.y * sign > 110);
+      expect(cap.some((point) => Math.abs(point.x) > 10 && Math.abs(point.z) < 1)).toBe(true);
+      expect(cap.some((point) => Math.abs(point.z) > 10 && Math.abs(point.x) < 1)).toBe(true);
+      expect(Math.max(...cap.map((point) => point.y * sign))).toBeGreaterThan(145);
     }
   });
 
@@ -97,8 +97,8 @@ describe("collider visual", () => {
     const { scene } = createHandle();
     const mesh = createColliderVisualMesh(scene, "cyl", {
       kind: "cylinder",
-      radius: 0.5,
-      height: 1,
+      radius: 50,
+      height: 100,
     });
     expect(isColliderVisualMesh(mesh)).toBe(true);
     expect(dashCenters(mesh).length).toBeGreaterThan(8);
