@@ -15,6 +15,7 @@ import {
   parseAnimBoneModifyMode,
   parseAnimBoneSpace,
   parseAnimTargetSpace,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import {
   type AnimGraphDimension,
@@ -246,12 +247,12 @@ function springBonesRows(data: Record<string, unknown>, onPatch: (patch: Record<
     fraction("damping", "Damping"),
     fraction("worldDampingLocation", "World Damping Location", "How much of the actor's movement the chain ignores; 0 lets it trail fully."),
     fraction("worldDampingRotation", "World Damping Rotation", "How much of the actor's turning the chain ignores; 0 lets it swing fully."),
-    vector("gravity", "Gravity", "A world-space acceleration, such as 0, -9.8, 0."),
+    vector("gravity", "Gravity", "A world-space acceleration in cm/s², such as 0, -981, 0."),
     vector("windDirection", "Wind Direction"),
-    distance("windStrength", "Wind Strength", "m/s²"),
+    distance("windStrength", "Wind Strength", "cm/s²"),
     { kind: "number", id: "windSeed", label: "Wind Seed", value: settings.windSeed, defaultValue: d.windSeed, precision: 0, sensitivity: 0.1,
       description: "Shapes the wind's gusts; chains with the same seed gust together.", onChange: (value) => onPatch({ windSeed: Math.round(value) }) },
-    distance("radius", "Radius", "m", "Each bone's collision radius against the colliders."),
+    distance("radius", "Radius", "cm", "Each bone's collision radius against the colliders."),
     angle("limitDegrees", "Limit Angle", "The furthest a bone turns from its pose; 0 is no limit."),
     curve("stiffnessCurve", "Stiffness Curve"),
     curve("dampingCurve", "Damping Curve"),
@@ -263,9 +264,9 @@ function springBonesRows(data: Record<string, unknown>, onPatch: (patch: Record<
       description: "Keeps the chain from moving along one of the actor's axes.",
       onChange: (planarConstraint) => onPatch({ planarConstraint }),
     },
-    distance("teleportDistance", "Teleport Distance", "m", "A move of the actor further than this in one tick resets the chain to its pose; 0 never resets."),
+    distance("teleportDistance", "Teleport Distance", "cm", "A move of the actor further than this in one tick resets the chain to its pose; 0 never resets."),
     angle("teleportDegrees", "Teleport Angle", "A turn of the actor further than this in one tick resets the chain; 0 never resets."),
-    distance("tipLength", "Tip Length", "m", "Adds a tip past each last bone, so that bone swings too."),
+    distance("tipLength", "Tip Length", "cm", "Adds a tip past each last bone, so that bone swings too."),
   ];
 }
 
@@ -285,12 +286,12 @@ function footPlacementRows(data: Record<string, unknown>, bones: readonly string
       onChange: (next) => onPatch({ pelvisBone: next || undefined }),
     },
     {
-      kind: "number", id: "traceUp", label: "Trace Up", unit: "m", min: 0, value: settings.traceUp, defaultValue: 0.5,
+      kind: "number", id: "traceUp", label: "Trace Up", unit: "cm", min: 0, value: settings.traceUp, defaultValue: 0.5 * UNITS_PER_METRE,
       description: "How far above each foot its trace for the ground starts.",
       onChange: (traceUp) => onPatch({ traceUp: Math.max(0, traceUp) }),
     },
     {
-      kind: "number", id: "traceDown", label: "Trace Down", unit: "m", min: 0, value: settings.traceDown, defaultValue: 0.5,
+      kind: "number", id: "traceDown", label: "Trace Down", unit: "cm", min: 0, value: settings.traceDown, defaultValue: 0.5 * UNITS_PER_METRE,
       description: "How far below each foot its trace looks for ground.",
       onChange: (traceDown) => onPatch({ traceDown: Math.max(0, traceDown) }),
     },

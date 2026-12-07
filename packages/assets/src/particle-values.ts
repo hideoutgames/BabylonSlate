@@ -23,8 +23,10 @@ export type ParticleCurveDomain = "particleAge" | "emitterTime";
 export type ParticleValueUnit =
   | "particlesPerSecond"
   | "seconds"
-  | "meters"
-  | "metersPerSecond"
+  /** World units (centimetres). */
+  | "units"
+  /** World units per second. */
+  | "unitsPerSecond"
   | "multiplier"
   | "radians"
   | "radiansPerSecond"
@@ -117,7 +119,7 @@ export const PARTICLE_VALUE_SPECS: Readonly<
     ["range", "constant"],
     0,
     1000 * M,
-    "metersPerSecond",
+    "unitsPerSecond",
     null,
     { mode: "range", min: M, max: 2 * M },
     flat(1.5 * M),
@@ -126,7 +128,7 @@ export const PARTICLE_VALUE_SPECS: Readonly<
     ["range", "constant", "curve"],
     0,
     100 * M,
-    "meters",
+    "units",
     "particleAge",
     { mode: "range", min: 0.2 * M, max: 0.4 * M },
     flat(0.3 * M),
@@ -183,7 +185,7 @@ export const PARTICLE_VALUE_SPECS: Readonly<
     ["constant", "curve"],
     0,
     1000 * M,
-    "metersPerSecond",
+    "unitsPerSecond",
     "particleAge",
     { mode: "constant", value: 5 * M },
     flat(5 * M),
