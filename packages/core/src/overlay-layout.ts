@@ -377,8 +377,11 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   const helperOnly = (n: Node) => n.classId === "actor" && n.children.length > 0 && n.children.every(interactionOnly);
   /** A node's own stored Visibility (`overlay-visibility.ts`). */
   const stored = (n: Node): OverlayVisibility => n.component ? overlayComponentVisibility(n.component) : overlayActorVisibility(n.actor);
-  /** Whether a node takes a cell: all but Collapsed (a Hidden one keeps its cell and desired size) and a disabled component. */
-  const visible = (n: Node) => overlayVisibilityLaidOut(stored(n)) && n.component?.properties.enabled !== false;
+  /**
+   * Whether a node takes a cell: all but Collapsed (a Hidden one keeps its cell and desired size) and a disabled
+   * component. A 2D Button's Is Enabled only stops its input: a disabled button keeps its place and draws.
+   */
+  const visible = (n: Node) => overlayVisibilityLaidOut(stored(n)) && (n.classId === "2DButtonComponent" || n.component?.properties.enabled !== false);
   const participation = new Map<Node, boolean>();
   function participates(n: Node): boolean {
     const known = participation.get(n);

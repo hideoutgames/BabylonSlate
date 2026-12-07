@@ -78,6 +78,26 @@ describe("empty 2D surfaces", () => {
     expect(build("2dmaterial", "ui").visibility).toBe(1);
   });
 
+  it.each(["editor", "Play"] as const)("draws a 2D Button with its User Interface state Material in the %s, and nothing without one", (mode) => {
+    const scene = testScene();
+    const { byGuid, resolveMaterial } = materials(scene);
+    const actor = createActor("a", "A", { classId: "SceneLayerActor" });
+    // The editor resolves the Normal Material (Disabled while Is Enabled is off); Play is sent the current state's.
+    const build = (properties: Record<string, unknown>, played: string | null) => mode === "editor"
+      ? createMeshForComponent(scene, "editorActor:a|b", actor, component("2DButtonComponent", properties), { resolveMaterial })
+      : createPlayMesh(scene, 1, "2dbutton", played, Object.assign(createSnapshotSceneBinding(), { resolveMaterial }), "actor-1|b");
+    const shown = build({ normalMaterialGuid: "ui" }, "ui");
+    expect([shown.visibility, shown.material]).toEqual([1, byGuid.get("ui")]);
+    expect(build({ normalMaterialGuid: "surface" }, "surface").visibility).toBe(0);
+    expect(build({ hoveredMaterialGuid: "ui" }, null).visibility).toBe(0);
+    if (mode === "editor") {
+      expect(build({ normalMaterialGuid: "surface", disabledMaterialGuid: "ui", enabled: false }, null).visibility).toBe(1);
+      expect(build({ normalMaterialGuid: "ui", disabledMaterialGuid: "surface", enabled: false }, null).visibility).toBe(0);
+    }
+    // Still a hit area in Play.
+    if (mode === "Play") expect(shown.isPickable).toBe(true);
+  });
+
   it("draws a 2D Texture with no texture as a solid 1 × 1 quad in its Tint", () => {
     const scene = testScene();
     const actor = createActor("a", "A", { classId: "SceneLayerActor" });

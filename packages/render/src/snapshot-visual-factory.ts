@@ -29,7 +29,6 @@ import {
 } from "./mesh-assets";
 import {
   createOverlayTextureQuad,
-  applyOverlayUnlitMaterial,
   applyUserInterfaceFallback,
 } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
@@ -440,12 +439,11 @@ export function createPlayMesh(
       return mesh;
     }
     const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
-    if (meshKind === "2dmaterial") applyUserInterfaceFallback(mesh);
-    else applyOverlayUnlitMaterial(mesh);
-    // A 2D Material with no User Interface Material, and a 2D Button's surface, draw nothing.
+    // A 2D Material, and a 2D Button (its current state's Material), draw only a User Interface Material; with none they draw nothing.
+    applyUserInterfaceFallback(mesh);
     markEmptySurface(mesh);
     mesh.isPickable = meshKind === "2dbutton";
-    if (meshKind === "2dmaterial" && assetGuid && binding?.resolveMaterial) {
+    if (assetGuid && binding?.resolveMaterial) {
       const compiled = binding.resolveMaterial(assetGuid, {
         scene,
         unlit: true,

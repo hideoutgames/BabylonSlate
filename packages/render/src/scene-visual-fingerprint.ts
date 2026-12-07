@@ -13,6 +13,7 @@ import {
   parseText3DProperties,
   parseLayerComponentProperties, SKYBOX_FACE_KEYS, SPRING_ARM_COMPONENT_CLASS_ID, waterKindForClass, type SerializedActor,
   type SerializedComponent,
+  overlayButtonCurrentMaterial,
 } from "@haptic/core";
 import { meshCollisionFingerprint } from "@haptic/assets";
 import { editorBillboardKind, light2DBillboardIcon, lightBillboardIcon } from "./editor-billboard";
@@ -157,7 +158,7 @@ function componentVisualKind(
     );
   }
   if (component.classId === "2DButtonComponent") {
-    return `2dbutton:${String(component.properties.hitTest ?? "block")}`;
+    return `2dbutton:${String(component.properties.hitTest ?? "block")}:${overlayButtonCurrentMaterial(component.properties) ?? ""}`;
   }
   if (component.classId === "ParticleComponent") {
     return editorBillboardKind("particle");

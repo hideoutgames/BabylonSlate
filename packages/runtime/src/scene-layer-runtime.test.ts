@@ -1490,6 +1490,136 @@ describe("SceneLayer runtime compositor", () => {
     ).toHaveLength(0);
   });
 
+  describe("2D Button states", () => {
+    const STATE_MATERIALS = { normalMaterialGuid: "mat-normal", hoveredMaterialGuid: "mat-hovered", pressedMaterialGuid: "mat-pressed", disabledMaterialGuid: "mat-disabled", focusedMaterialGuid: "mat-focused" };
+    /** A layer holding one button actor (`properties` on its button) whose Class logs every pointer event, and a way to send them. */
+    async function buttonSession(properties: Record<string, unknown>) {
+      const commands: CommandMessage[] = [];
+      const hud = overlayLayer();
+      hud.actors[0] = createActor("banner", "Banner", { classId: "SceneLayerActor", components: [{ id: "btn", classId: "2DButtonComponent", properties }] });
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command) });
+      const events = ["onMouseEnter", "onMouseLeave", "onPressStart", "onPressEnd", "onClick"] as const;
+      await runtime.loadScripts([{
+        assetGuid: "hud-script", classId: "SceneLayerActor", parentClassId: "Actor",
+        source: events.map((event) => `export function ${event}(ctx) { ctx.log("log", "Button", "${event}"); }`).join("\n"),
+        anchors: [], entryPoints: events.map((event) => ({ name: event, event, isAsync: false, componentId: "btn" })),
+      }]);
+      runtime.realizePlayWorld();
+      const layer = runtime.createSceneLayer("hud", 0);
+      runtime.start(); runtime.tick();
+      const button = runtime.getWorld().findActor(inLayer(layer, "banner"))!.components[0]!;
+      const send = (event: (typeof events)[number]) => runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: layer!.guid, actorGuid: inLayer(layer, "banner"), event, componentId: "btn" });
+      const heard = () => commands.flatMap((command) => command.type === "log" && command.category === "Button" ? [command.message] : []);
+      /** The Material the button was last sent: its assignment's, or a later Material assignment's. */
+      const material = () => {
+        const last = commands.filter((command) => command.type === "assignMaterial" || command.type === "assignMesh" && command.actorGuid === inLayer(layer, "banner")).at(-1)!;
+        return last.type === "assignMaterial" ? last.materialAssetGuid : (last as Extract<CommandMessage, { type: "assignMesh" }>).meshAssetGuid;
+      };
+      return { runtime, button, send, heard, material, commands };
+    }
+
+    it("tracks Hovered and Pressed from the pointer, runs each event once, and draws each state's Material by priority", async () => {
+      const { runtime, button, send, heard, material } = await buttonSession(STATE_MATERIALS);
+      try {
+        expect(material()).toBe("mat-normal");
+        send("onMouseEnter");
+        expect(button.getVariable("hovered")).toBe(true);
+        expect(material()).toBe("mat-hovered");
+        send("onPressStart");
+        // Pressed wins over Hovered, and over the Focused the press gave it.
+        expect(button.getVariable("pressed")).toBe(true);
+        expect(button.getVariable("focused")).toBe(true);
+        expect(material()).toBe("mat-pressed");
+        send("onPressEnd"); send("onClick");
+        expect(button.getVariable("pressed")).toBe(false);
+        expect(material()).toBe("mat-hovered");
+        send("onMouseLeave");
+        expect(button.getVariable("hovered")).toBe(false);
+        expect(material()).toBe("mat-focused");
+        expect(heard()).toEqual(["onMouseEnter", "onPressStart", "onPressEnd", "onClick", "onMouseLeave"]);
+        // A release outside it (no Click from the host) ends the press with no Click.
+        send("onPressStart"); send("onPressEnd");
+        expect(heard().filter((event) => event === "onClick")).toHaveLength(1);
+      } finally { runtime.stop(); }
+    });
+
+    it("falls back to the Normal Material for a state without one, and draws nothing with none", async () => {
+      const partial = await buttonSession({ normalMaterialGuid: "mat-normal", pressedMaterialGuid: "mat-pressed" });
+      try {
+        partial.send("onMouseEnter");
+        expect(partial.material()).toBe("mat-normal");
+        partial.send("onPressStart");
+        expect(partial.material()).toBe("mat-pressed");
+      } finally { partial.runtime.stop(); }
+      const plain = await buttonSession({});
+      try {
+        plain.send("onMouseEnter"); plain.send("onPressStart");
+        expect(plain.commands.some((command) => command.type === "assignMaterial")).toBe(false);
+        expect(plain.button.getVariable("pressed")).toBe(true);
+      } finally { plain.runtime.stop(); }
+    });
+
+    it("with Is Enabled off runs no pointer event and takes no focus, and draws Disabled", async () => {
+      const { runtime, button, send, heard, material } = await buttonSession({ ...STATE_MATERIALS, enabled: false });
+      try {
+        expect(material()).toBe("mat-disabled");
+        send("onMouseEnter"); send("onPressStart"); send("onPressEnd"); send("onClick");
+        expect(heard()).toEqual([]);
+        expect(button.getVariable("hovered")).toBe(false);
+        expect(button.getVariable("pressed")).toBe(false);
+        expect(button.getVariable("focused")).not.toBe(true);
+        // Enabled again while the pointer stays over it: Hovered at the next tick, with no event of its own.
+        button.setVariable("enabled", true);
+        runtime.tick();
+        expect(button.getVariable("hovered")).toBe(true);
+        expect(material()).toBe("mat-hovered");
+      } finally { runtime.stop(); }
+    });
+
+    it("ends a press with On Press End and no On Click when a script turns Is Enabled off mid-press", async () => {
+      const { runtime, button, send, heard, material } = await buttonSession(STATE_MATERIALS);
+      try {
+        send("onMouseEnter"); send("onPressStart");
+        button.setVariable("enabled", false);
+        runtime.tick();
+        expect(button.getVariable("pressed")).toBe(false);
+        expect(button.getVariable("hovered")).toBe(false);
+        expect(material()).toBe("mat-disabled");
+        // The host's release that follows runs nothing more, even once it is enabled again.
+        button.setVariable("enabled", true);
+        send("onPressEnd"); send("onClick");
+        expect(heard()).toEqual(["onMouseEnter", "onPressStart", "onPressEnd"]);
+      } finally { runtime.stop(); }
+    });
+
+    it("ends a press when the button is collapsed", async () => {
+      const { runtime, button, send, heard } = await buttonSession(STATE_MATERIALS);
+      try {
+        send("onPressStart");
+        button.owner!.setVariable("visibility", "collapsed");
+        runtime.tick();
+        expect(button.getVariable("pressed")).toBe(false);
+        expect(heard()).toEqual(["onPressStart", "onPressEnd"]);
+      } finally { runtime.stop(); }
+    });
+
+    it("draws its own rectangle beside another visual only while it names a state Material", async () => {
+      const assigned = async (properties: Record<string, unknown>) => {
+        const commands: CommandMessage[] = [];
+        const hud = overlayLayer();
+        hud.actors[0] = createActor("banner", "Banner", { classId: "SceneLayerActor", components: [
+          { id: "tex", classId: "2DTextureComponent", properties: {} }, { id: "btn", classId: "2DButtonComponent", properties }] });
+        const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command) });
+        runtime.realizePlayWorld();
+        const layer = runtime.createSceneLayer("hud", 0);
+        runtime.stop();
+        return commands.find((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && command.actorGuid === inLayer(layer, "banner"))!;
+      };
+      expect((await assigned({})).parts).toBeUndefined();
+      expect((await assigned({ normalMaterialGuid: "mat-normal" })).parts?.map((part) => part.meshKind)).toEqual(["2dtexture", "2dbutton"]);
+    });
+  });
+
   /** A Scene Layer Actor Class with a Label variable and a Sprite, recording the Label its Begin Play saw. */
   const BADGE = {
     assetGuid: "badge-script",

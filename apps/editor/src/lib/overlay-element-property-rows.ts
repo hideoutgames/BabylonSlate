@@ -1,6 +1,9 @@
 import {
   BACKGROUND_BLUR_MAX_STRENGTH,
   DEFAULT_BACKGROUND_BLUR_STRENGTH,
+  OVERLAY_BUTTON_MATERIAL_KEYS,
+  OVERLAY_BUTTON_STATE_LABELS,
+  OVERLAY_BUTTON_STATES,
   parseBackgroundBlurProperties,
   parseJoystick2DProperties,
   parseOverlayPanelProperties,
@@ -124,8 +127,22 @@ export function visual2DPropertyRows(
         ),
       ]
     : [];
+  const button = component.classId === "2DButtonComponent";
+  // A button's Material per state, each a User Interface Material, all empty by default; then Is Enabled.
+  const buttonRows: PropertyRow[] = button
+    ? [
+        ...OVERLAY_BUTTON_STATES.map((state) => assetRow(actorId, component, OVERLAY_BUTTON_MATERIAL_KEYS[state], `${OVERLAY_BUTTON_STATE_LABELS[state]} Material`,
+          ["Material", "MaterialInstance"], update, context, `Pick ${OVERLAY_BUTTON_STATE_LABELS[state]} Material`, "None", "ui")),
+        {
+          kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Is Enabled", value: component.properties.enabled !== false, defaultValue: true,
+          description: "Off, the button takes no clicks, hover or focus and draws its Disabled Material.",
+          onChange: (next) => update("enabled", next),
+        },
+      ]
+    : [];
   return [
     ...assetRows,
+    ...buttonRows,
     ...overlayVisualStylePropertyRows(actorId, component, update),
     ...(component.classId === "2DButtonComponent" ? focusPropertyRows(actorId, component, update, context.focusTargets) : []),
     {
@@ -147,7 +164,7 @@ export function visual2DPropertyRows(
         "hitTest",
         ...OVERLAY_VISUAL_STYLE_KEYS,
         ...(assetProperty ? [assetProperty] : []),
-        ...(component.classId === "2DButtonComponent" ? ["focusEnabled", "focusInitial", "focusUp", "focusDown", "focusLeft", "focusRight", "focused"] : []),
+        ...(component.classId === "2DButtonComponent" ? ["focusEnabled", "focusInitial", "focusUp", "focusDown", "focusLeft", "focusRight", "focused", "hovered", "pressed", "enabled", ...Object.values(OVERLAY_BUTTON_MATERIAL_KEYS)] : []),
       ]),
     ),
   ];

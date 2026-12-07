@@ -147,6 +147,7 @@ export * from "./overlay-paint-order";
 export * from "./overlay-slot";
 export * from "./overlay-visibility";
 export * from "./overlay-panel-boxes";
+export * from "./overlay-button";
 export * from "./render-transform";
 export * from "./dynamic-runtime-mesh";
 export * from "./joystick2d";

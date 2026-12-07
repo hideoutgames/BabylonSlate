@@ -12,6 +12,7 @@ import { withNetMaterialChanges } from "./material-change-batch";
 import {
   DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, isSceneLayerAnchorActor, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
   overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, type OverlayLayoutOptions,
+  overlayButtonCurrentMaterial,
 } from "@haptic/core";
 import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
 import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
@@ -1587,7 +1588,7 @@ export class EditorSceneSync {
     refreshJoystick2DMaterials(root, { resolveMaterial });
     refreshText2DMaterials(root, { resolveMaterial });
     for (const component of actor.components) {
-      if (component.classId === "2DMaterialComponent" || component.classId === "2DPanelComponent") {
+      if (component.classId === "2DMaterialComponent" || component.classId === "2DPanelComponent" || component.classId === "2DButtonComponent") {
         if (component.classId === "2DPanelComponent" && component.properties.source !== "material") continue;
         // The component's own surface only: never the actor's other components or its child actors.
         const visual = visualForMeshComponent(root, actor.id, component.id);
@@ -1595,7 +1596,8 @@ export class EditorSceneSync {
         this.bindMaterialOverride(
           actor.id,
           visual,
-          authoredMaterialGuid(component.properties.materialGuid),
+          // A button shows its Normal Material, or its Disabled one while Is Enabled is off.
+          authoredMaterialGuid(component.classId === "2DButtonComponent" ? overlayButtonCurrentMaterial(component.properties) : component.properties.materialGuid),
           { unlit: true, userInterface: true },
         );
         continue;

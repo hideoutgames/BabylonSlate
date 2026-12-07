@@ -13,6 +13,9 @@ import {
   type SerializedGraph,
   type SerializedSceneLayer,
   type SerializedTransform,
+  OVERLAY_BUTTON_MATERIAL_KEYS,
+  OVERLAY_BUTTON_STATES,
+  type OverlayButtonState,
 } from "@haptic/core";
 import {
   engineScriptApiFor, RICH_TEXT_2D_APPEAR_MODE_CLASS_ID, RICH_TEXT_2D_DECORATOR_CLASS_ID, RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,
@@ -133,6 +136,8 @@ interface LayerRefs {
   textMultiplyMaterial: string;
   /** The User Interface showcase Materials, and the Instance the Progress Bar's track draws. */
   uiMaterials: Record<"roundedPanel" | "roundedPanelInstance" | "healthBar" | "cooldown", string>;
+  /** A solid colour Material Instance per 2D Button state. */
+  buttonStates: Record<OverlayButtonState, string>;
   /** The post-process grade, which the Texture Icon's Post Processing Panel names, switched off. */
   postProcessMaterial: string;
   panelTexture: string;
@@ -185,6 +190,13 @@ export async function buildFeatureTestSceneLayers(ctx: FeatureTestContext): Prom
       roundedPanelInstance: featureTestMaterialAssetGuid(ctx, "MaterialInstance", FEATURE_TEST_MATERIAL_NAMES.uiRoundedPanelInstance),
       healthBar: featureTestMaterialAssetGuid(ctx, "Material", FEATURE_TEST_MATERIAL_NAMES.uiHealthBar),
       cooldown: featureTestMaterialAssetGuid(ctx, "Material", FEATURE_TEST_MATERIAL_NAMES.uiCooldown),
+    },
+    buttonStates: {
+      normal: featureTestMaterialAssetGuid(ctx, "MaterialInstance", FEATURE_TEST_MATERIAL_NAMES.uiButtonNormal),
+      hovered: featureTestMaterialAssetGuid(ctx, "MaterialInstance", FEATURE_TEST_MATERIAL_NAMES.uiButtonHovered),
+      pressed: featureTestMaterialAssetGuid(ctx, "MaterialInstance", FEATURE_TEST_MATERIAL_NAMES.uiButtonPressed),
+      disabled: featureTestMaterialAssetGuid(ctx, "MaterialInstance", FEATURE_TEST_MATERIAL_NAMES.uiButtonDisabled),
+      focused: featureTestMaterialAssetGuid(ctx, "MaterialInstance", FEATURE_TEST_MATERIAL_NAMES.uiButtonFocused),
     },
     postProcessMaterial: requireRef(ctx.assets.materials.postProcess, "the post-process Material"),
     panelTexture: requireRef(ctx.assets.textures.colormapPixelArt, "the pixel art colormap Texture"),
@@ -319,6 +331,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
     { id: "ft-ui-folder-input", name: "Joystick And Painter", parentFolderId: null },
     { id: "ft-ui-folder-multiply", name: "Multiply", parentFolderId: null },
     { id: "ft-ui-folder-ui-materials", name: "User Interface Materials", parentFolderId: null },
+    { id: "ft-ui-folder-button-states", name: "Button States", parentFolderId: null },
     { id: "ft-ui-folder-slots", name: "Slots", parentFolderId: null },
     { id: "ft-ui-folder-clipping", name: "Clipping", parentFolderId: null },
     { id: "ft-ui-folder-layout-boxes", name: "Layout Boxes", parentFolderId: null },
@@ -333,6 +346,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
   addJoystickAndPainter(add);
   addMultiply(refs, add, "ft-ui-multiply", "Multiply", [-4.9, -2.4], "ft-ui-folder-multiply");
   addUserInterfaceMaterials(refs, add);
+  addButtonStates(refs, add);
   addSlots(refs, add);
   addClipping(refs, add);
   addLayoutBoxes(refs, add);
@@ -1077,6 +1091,29 @@ function addUserInterfaceMaterials(refs: LayerRefs, add: AddActor): void {
     ui("ft-ui-materials-cooldown", "2DMaterialComponent", { materialGuid: uiMaterials.cooldown }, at(0, -0.42, 0, 1.2, 1.2)),
   ], { position: [-8.07, -1.74], folderId }));
   add(classInstance(refs.classes.frameMeter, "ft-ui-frame-meter", "Frame Meter", { position: [-8.07, -2.92], folderId }));
+}
+
+/**
+ * 2D Button state Materials: in a content-sized row, a button with a solid colour Material per state (Normal, Hovered,
+ * Pressed, Disabled, Focused) hugging its label, and the same button with Is Enabled off, which draws Disabled and
+ * takes no clicks or focus.
+ */
+function addButtonStates(refs: LayerRefs, add: AddActor): void {
+  const folderId = "ft-ui-folder-button-states";
+  const row = "ft-ui-button-states";
+  add(layerActor(row, "Button States Row", [
+    ui(`${row}-box`, "2DHorizontalBoxComponent", { widthMode: "content", heightMode: "content", gap: 12 }),
+  ], { position: [-4.8, -0.9], folderId }));
+  const materials = Object.fromEntries(OVERLAY_BUTTON_STATES.map((state) => [OVERLAY_BUTTON_MATERIAL_KEYS[state], refs.buttonStates[state]]));
+  const button = (id: string, name: string, label: string, enabled: boolean) => {
+    add({ ...layerActor(id, name, [ui(`${id}-button`, "2DButtonComponent", { ...materials, enabled })], { parentId: row }),
+      layoutSlot: { verticalAlignment: "center" }, layoutContainer: padding4(8) });
+    add(layerActor(`${id}-label`, `${name} Label`, [
+      ui(`${id}-label-text`, "2DTextComponent", text(refs, label, 14.4, [0, 0], { alignment: "center" })),
+    ], { parentId: id }));
+  };
+  button(`${row}-live`, "State Button", "Hover, Press, Focus", true);
+  button(`${row}-disabled`, "Disabled Button", "Disabled", false);
 }
 
 /** Joystick (own bottom-left Anchor) and a persistent Painter (anchored by a child anchor-only helper). */

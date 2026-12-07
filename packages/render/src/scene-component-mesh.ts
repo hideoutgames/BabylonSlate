@@ -14,6 +14,7 @@ import {
   parseCableProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
   parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
   type SerializedActor, type SerializedComponent,
+  overlayButtonCurrentMaterial,
 } from "@haptic/core";
 import type { TilemapPayload } from "@haptic/assets";
 import { parseColliderProperties } from "@haptic/physics";
@@ -43,7 +44,7 @@ import { applyAlbedoTexture, applyTilemapAlbedoTextures, type MeshAssetContext }
 import { attachMeshCollisionDashes } from "./mesh-collision-dashes";
 import { createMirrorSurfaceMesh } from "./mirrors";
 import { createOverlayPanelMesh } from "./overlay-panel-mesh";
-import { applyOverlayUnlitMaterial, applyUserInterfaceFallback, createOverlayTextureQuad } from "./overlay-texture-quad";
+import { applyUserInterfaceFallback, createOverlayTextureQuad } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
 import { markEmptySurface } from "./overlay-empty-surface";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
@@ -394,10 +395,15 @@ function createComponentMesh(
     return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(component.properties, assets?.pixelsPerUnit));
   }
   if (component.classId === "2DButtonComponent") {
-    // Its surface is its hit area alone: it draws nothing.
+    // Its surface is its hit area, drawn with its Normal Material (Disabled while Is Enabled is off) when it names one.
     const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
-    applyOverlayUnlitMaterial(mesh);
+    applyUserInterfaceFallback(mesh);
     markEmptySurface(mesh);
+    const guid = overlayButtonCurrentMaterial(component.properties);
+    if (guid && assets?.resolveMaterial) {
+      const compiled = assets.resolveMaterial(guid, { scene, unlit: true });
+      if (acceptsUserInterfaceMaterial(compiled)) mesh.material = compiled;
+    }
     return mesh;
   }
   if (isUIControl2DClass(component.classId)) return createUIControl2DMesh(scene, name, component, assets, component.id);
