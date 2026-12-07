@@ -23,7 +23,8 @@ import { assetHeaderDependencyMetadata, classIdFromClassAsset } from "../lib/con
 import { registryClassParentLookup } from "../lib/class-asset-lookup";
 import { instanceTemplatesForDocuments, syncSceneActorsFromPrefabs } from "../lib/prefab-instance-sync";
 import {
-  PLAY_MISSING_ASSET_CODE, PLAY_UNREADABLE_ASSET_CODE, PLAY_UNSUPPORTED_ASSET_FORMAT_CODE, describePlayAssetForMessage,
+  PLAY_MISSING_ASSET_CODE, PLAY_UNREADABLE_ASSET_CODE, PLAY_UNSUPPORTED_ASSET_FORMAT_CODE, PlayAssetPreparationError, PlayScriptCompileError,
+  describePlayAssetForMessage, describePlayAssetsForMessage,
   playRequiredAssetError, playRequiredAssetErrorOf, type PlayAssetFailure, type PlayAssetProblemContext,
 } from "./play-asset-problems";
 import { ownedActorsOfScene, ownedTimelineClipsOfScene } from "../lib/owned-actor-gets";
@@ -497,8 +498,16 @@ async function acquireWithRetries(
     try { return await acquirePlayAssetSourcesAttempt(host, roots, options, attempt === 1, scriptsFrom); }
     catch (error) {
       options.signal.throwIfAborted();
-      if (!isAssetSourceRevisionChanged(error)) throw error;
-      if (attempt === 3) throw new Error(`Asset preparation for ${options.consumer} could not stabilize after 3 attempts; wait for saving or baking to finish, then retry. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      const text = error instanceof Error ? error.message : String(error);
+      const assets = describePlayAssetsForMessage(host.registry, roots);
+      if (!isAssetSourceRevisionChanged(error)) {
+        throw new PlayAssetPreparationError(`Asset preparation for ${options.consumer} failed: ${text}`, { assets, reason: text, cause: error });
+      }
+      if (attempt === 3) {
+        const reason = `Preparation could not stabilize after 3 attempts; wait for saving or baking to finish, then retry. ${text}`;
+        throw new PlayAssetPreparationError(`Asset preparation for ${options.consumer} could not stabilize after 3 attempts; wait for saving or baking to finish, then retry. ${text}`,
+          { assets, reason, cause: error });
+      }
     }
   }
 }
@@ -919,8 +928,8 @@ async function acquirePlayAssetSourcesAttempt(
     const compiled = await compiling;
     // Before anything of the acquisition reaches the runtime: Play, Simulate and every slot pass here.
     checkTrustGatedNodes(host, compiled.bundles);
-    const failure = compiled.diagnostics.find((entry) => entry.severity === "error");
-    if (failure && !options.allowCompileErrors) throw new Error(failure.message);
+    const errors = compiled.diagnostics.filter((entry) => entry.severity === "error");
+    if (errors.length && !options.allowCompileErrors) throw new PlayScriptCompileError(host.registry, errors);
     game.scripts = compiled.bundles;
     options.signal.throwIfAborted();
     const cpuBytes = documentBytes * 8;
@@ -1005,7 +1014,7 @@ async function acquirePlayAssetSourcesAttempt(
       && !options.signal.aborted && !playRequiredAssetErrorOf(error)) {
       throw await playRequiredAssetError(problemContext(host, referrers, options.signal), [{ guid: error.assetId, code: PLAY_UNREADABLE_ASSET_CODE, cause: error }]);
     }
-    throw new Error(`Asset preparation for ${options.consumer} failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    throw error;
   }
 }
 
