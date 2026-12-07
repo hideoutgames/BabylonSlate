@@ -34,7 +34,7 @@ The toolbar is three groups that keep their place in every viewport: the tools d
 | **Drag Select** | The next drag draws a selection box (<kbd>B</kbd>). |
 | **Drop** | Drops the selected actors straight down onto the nearest collision surface (<kbd>End</kbd>). |
 | **2D** / **3D** | One switch: tap anywhere on it to flip the scene between 2D and 3D (<kbd>Alt</kbd>+<kbd>V</kbd>). The active side is highlighted. |
-| **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Navmesh**, **Show Collisions** and **Show FPS**. |
+| **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Outlines**, **Show Navmesh**, **Show Collisions** and **Show FPS**. |
 | **Game Camera** | Looks through the scene's Default Camera (<kbd>Shift</kbd>+<kbd>C</kbd>); viewport navigation then moves that camera. A hold or right-click on it opens **Camera Speed** instead. Not shown for Scene Layers, whose camera only scripts move. |
 | **Viewport Settings** | **Joystick**, **Pivot Around Center**, and the **Grid Settings** and **Camera Speed** panels, which open beside the menu. |
 
@@ -42,7 +42,13 @@ Scene Layers have no gizmo tools, so their toolbar starts with **Snap Grid** at 
 
 In a narrow viewport the toolbar first drops its labels (**World**, the snap step and the shading name), leaving the icons. Narrower still, **World** / **Local**, **Drag Select** and **Drop** move into a **More** menu (**…**) beside **Snap Grid**, and **2D** / **3D** and **Game Camera** move to the top of the **View** menu; **Camera Speed** is then in **Viewport Settings** only. The tools on the left always stay.
 
+**Show Outlines** (on by default, <kbd>Alt</kbd>+<kbd>O</kbd>) draws the orange selection outlines: around a selected 3D actor's shape, and around a selected 2D element's box ([2D elements](#selection-outlines)). Turn it off to see the selection without them. Selecting, the gizmos, the Scene Layer box's handles, collision and light guides and the camera outline keep working and showing; only the outlines go, along with the line the Scene Layer box draws between its handles. It applies to the viewport you change it in until you close that tab, and never changes Play or the game: **Outline** components and CEL outlines still draw.
+
 **Show FPS** (off by default) shows the frames the viewport draws per second as plain text under the view controls, at the right, as a whole number that updates four times a second. It is green from 55, yellow from 25, orange from 15 and red below 15. It is an editor preference: it applies to every viewport and stays on until you turn it off. The viewport draws no faster than **Viewport Frame Cap (FPS)** in [Engine Settings](../editor/settings.md) (default 60), and at half that while it sits idle when **Half Rate When Idle** is on (the default).
+
+### Selection outlines
+
+A selected 3D actor is outlined around its shape. A selected 2D element is outlined by its box instead, the rectangle it takes up, whatever its transparent parts: a sprite by its whole image, a 2D Text by its text box rather than its letters, and a Scene Layer element placed by its parent by the space its parent gives it. The box turns and scales with the element. With several actors selected, each has its own outline. An actor with both 2D and 3D parts is outlined around its shape. The outline stays one pixel wide at any zoom.
 
 **Grid Settings** holds **Grid Size** (visible cell spacing), **Grid Snap** (move increment), **Rotation Snap** and **Scale Snap**. From **Viewport Settings** it opens beside the menu; from **Snap Grid** or the arrow beside it, it opens as a small popup under the button. Changes apply when you press Enter or close it by tapping outside. New scenes use 1, 1, 15 and 0.25.
 
