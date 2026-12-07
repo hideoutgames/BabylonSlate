@@ -19,6 +19,7 @@ import {
   type SerializedGraph,
   createDefaultCameraShakePayload,
   type CameraShakePayload,
+  type ColorPalette,
 } from "@haptic/core";
 import { CUSTOM_EASING_CURVE_CLASS_ID, CUSTOM_EASING_CURVE_EVALUATE_FUNCTION } from "@haptic/object-model";
 import { newAssetFileName } from "../content-browser-helpers";
@@ -94,6 +95,7 @@ const CLASS = {
   dataObject: "FT_ScriptDataObject",
   ticker: "FT_ScriptTicker",
   objectProbe: "FT_ScriptObjectProbe",
+  paletteProbe: "FT_ScriptPaletteProbe",
   cameraShakeProbe: "FT_ScriptCameraShakeProbe",
   pulseComponent: "FT_ScriptPulseComponent",
   spawned: "FT_ScriptSpawned",
@@ -232,6 +234,7 @@ interface ScriptingRefs {
   spinner: PlacedClass;
   interfaceProbe: PlacedClass;
   objectProbe: PlacedClass;
+  paletteProbe: PlacedClass;
   cameraShakeProbe: PlacedClass;
   touchProbe: PlacedClass;
   dataProbe: PlacedClass;
@@ -423,6 +426,7 @@ export async function buildFeatureTestScripting(ctx: FeatureTestContext): Promis
   await saveGameInstance(ctx, types);
   const interfaceProbe = await saveInterfaceProbe(ctx, types, font, materials.surfaceInstance ?? null);
   const objectProbe = await saveObjectProbe(ctx, font, materials.surfaceInstance ?? null);
+  const paletteProbe = await savePaletteProbe(ctx, font, materials.surfaceInstance ?? null);
   const cameraShakeProbe = await saveCameraShakeProbe(ctx, await saveCameraShakes(ctx), font, materials.surfaceInstance ?? null);
   const touchProbe = await saveTouchProbe(ctx, types, font, materials.surfaceInstance ?? null);
   const dataProbe = await saveDataProbe(ctx, types, font, materials.surfaceInstance ?? null);
@@ -443,7 +447,7 @@ export async function buildFeatureTestScripting(ctx: FeatureTestContext): Promis
     garbageCollectionIntervalSeconds: 0.5,
     editorUtilityObjects: [...new Set([...settings.editorUtilityObjects, CLASS.editorProbe])],
   }));
-  refsByContext.set(ctx, { spinner, interfaceProbe, objectProbe, cameraShakeProbe, touchProbe, dataProbe, saveProbe, streamLoader, marker, roomGuid: room });
+  refsByContext.set(ctx, { spinner, interfaceProbe, objectProbe, paletteProbe, cameraShakeProbe, touchProbe, dataProbe, saveProbe, streamLoader, marker, roomGuid: room });
 }
 
 /** Scripting zone (Spinner grid, Fast Spinner, probes, Prefab instances) and the Stream Loader. */
@@ -1529,6 +1533,87 @@ async function saveObjectProbe(ctx: FeatureTestContext, font: string, materialGu
 }
 
 /**
+ * `FT_ScriptPalette`, the project color palette the Palette Probe reads. Its ids are fixed so graph literals can
+ * name them; it is added beside any palettes the project already has. A different palette with its name fails the
+ * build, since the probe also finds it by name.
+ */
+const FT_PALETTE: ColorPalette = {
+  id: "ft-script-palette",
+  name: "FT_ScriptPalette",
+  swatches: [
+    { id: "ft-script-palette-signal", name: "Signal", color: [0.95, 0.4, 0.1, 1] },
+    { id: "ft-script-palette-calm", name: "Calm", color: [0.15, 0.55, 0.9, 1] },
+  ],
+};
+
+function addFeatureTestPalette(ctx: FeatureTestContext): void {
+  ctx.patchSettings((settings) => {
+    const palettes = settings.colorPalettes;
+    if (palettes.some((palette) => palette.id === FT_PALETTE.id)) return settings;
+    const sameName = palettes.find((palette) => palette.name.trim().toLowerCase() === FT_PALETTE.name.toLowerCase());
+    if (sameName) throw new Error(`FeatureTest palette "${FT_PALETTE.name}" is taken by palette ${sameName.id}.`);
+    return { ...settings, colorPalettes: [...palettes, structuredClone(FT_PALETTE)] };
+  });
+}
+
+/**
+ * Palette Color: a Tint variable and an Accents array reference `FT_ScriptPalette` swatches; Begin Play resolves
+ * Tint (Get Palette Color), finds colors and palettes by name, compares references and prints the Tint color.
+ */
+async function savePaletteProbe(ctx: FeatureTestContext, font: string, materialGuid: string | null): Promise<PlacedClass> {
+  addFeatureTestPalette(ctx);
+  const [signal, calm] = FT_PALETTE.swatches.map((swatch) => ({ paletteId: FT_PALETTE.id, swatchId: swatch.id }));
+  const tint = varMember("ft-script-var-tint", "Tint", "paletteColor", signal, { category: "Palette" });
+  const accents = varMember("ft-script-var-accents", "Accents", "paletteColor", [signal, calm], { container: "array", category: "Palette" });
+  const names = { "default:paletteName": FT_PALETTE.name.toLowerCase(), "default:colorName": "SIGNAL" };
+  const components = [
+    scaledMesh("prefab-mesh", "box", 0.6, materialGuid),
+    textLabel("prefab-label", "Palette Probe", font, [0, 1, 0]),
+  ];
+  const graph = classGraph({
+    members: [tint, accents],
+    components,
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      getVar("get-tint", tint, 0, 200),
+      gNode("tint-color", "colorPalettes.getColor", 240, 200),
+      gNode("assert-valid", "debug.assert", 480, 0, { "default:message": "The Tint Palette Color did not resolve to FT_ScriptPalette's Signal" }),
+      gNode("by-name", "colorPalettes.make", 480, 200, names),
+      gNode("same", "colorPalettes.equals", 720, 200),
+      gNode("assert-same", "debug.assert", 720, 0, { "default:message": "Make Palette Color by name did not give the Tint reference" }),
+      gNode("calm-by-name", "colorPalettes.getColorByName", 960, 200, { "default:paletteName": FT_PALETTE.name, "default:colorName": "Calm" }),
+      gNode("assert-calm", "debug.assert", 960, 0, { "default:message": "Get Palette Color By Name did not find FT_ScriptPalette's Calm" }),
+      getVar("get-accents", accents, 960, 400),
+      gNode("accent-count", "array.length", 1200, 400),
+      gNode("color-names", "colorPalettes.getColorNames", 1200, 560, { "default:paletteName": FT_PALETTE.name }),
+      gNode("name-count", "array.length", 1440, 560),
+      gNode("assert-names", "debug.assertEqual", 1200, 0, { "default:message": "The Accents array and FT_ScriptPalette's color names differ in length" }),
+      gNode("palette-names", "colorPalettes.getPaletteNames", 1440, 720),
+      format("report-text", 1440, 200, "Palette: Tint {tint}, palettes {palettes}"),
+      printText("report", 1680, 0, "ft-script-palette", undefined, 8),
+    ],
+    edges: [
+      ...gChain("begin", "assert-valid", "assert-same", "assert-calm", "assert-names", "report"),
+      gWire("get-tint", "value", "tint-color", "value"),
+      gWire("tint-color", "isValid", "assert-valid", "condition"),
+      gWire("by-name", "out", "same", "a"),
+      gWire("get-tint", "value", "same", "b"),
+      gWire("same", "out", "assert-same", "condition"),
+      gWire("calm-by-name", "isValid", "assert-calm", "condition"),
+      gWire("get-accents", "value", "accent-count", "array"),
+      gWire("color-names", "names", "name-count", "array"),
+      gWire("accent-count", "out", "assert-names", "actual"),
+      gWire("name-count", "out", "assert-names", "expected"),
+      gWire("tint-color", "color", "report-text", fmtArg("tint")),
+      gWire("palette-names", "names", "report-text", fmtArg("palettes")),
+      gWire("report-text", "out", "report", "inString"),
+    ],
+  });
+  const ref = await saveClass(ctx, CLASS.paletteProbe, "Actor", graph);
+  return { ref, components };
+}
+
+/**
  * Every touch node: a new touch casts into the scene and reports the touch list,
  * a moving touch is followed by its finger, and an ending touch says whether it was cancelled.
  * The gesture inputs bind the gestures Pulse and Nudge do not; a gesture also
@@ -2411,6 +2496,7 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
 
   placeClass("ft-scripting-interface-probe", "Interface Probe", refs.interfaceProbe, zone.at(4.5, 0.6, -9), probesFolder);
   placeClass("ft-scripting-object-probe", "Object Probe", refs.objectProbe, zone.at(7, 0.6, -6), probesFolder);
+  placeClass("ft-scripting-palette-probe", "Palette Probe", refs.paletteProbe, zone.at(0, 0.6, -3), probesFolder);
   placeClass("ft-scripting-camera-shake-probe", "Camera Shake Probe", refs.cameraShakeProbe, zone.at(9.5, 0.6, -6), probesFolder);
   placeClass("ft-scripting-touch-probe", "Touch Probe", refs.touchProbe, zone.at(4.5, 0.6, -6), probesFolder);
   // The placed probe overrides its Class's Tags, adding Perf.Heavy.
