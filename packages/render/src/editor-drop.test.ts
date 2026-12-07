@@ -66,16 +66,16 @@ function setup(
 
 describe("editor Drop", () => {
   it("drops onto the sculpted Landscape only when its collisions are enabled", () => {
-    const data = parseLandscapeProperties({ width: 8, depth: 8, subdivisions: 4, heights: new Float32Array(25).fill(2) });
+    const data = parseLandscapeProperties({ width: 800, depth: 800, subdivisions: 4, heights: new Float32Array(25).fill(200) });
     const component = { id: "terrain", classId: "LandscapeComponent", properties: { ...data } };
-    const { drop, sceneData } = setup([box("selected", [0, 10, 0]), createActor("landscape", "Landscape", {
-      transform: { ...identitySerializedTransform(), position: [0, 1, 0] }, components: [component],
+    const { drop, sceneData } = setup([box("selected", [0, 1000, 0]), createActor("landscape", "Landscape", {
+      transform: { ...identitySerializedTransform(), position: [0, 100, 0] }, components: [component],
     })]);
     expect(drop(["selected"])).toEqual([]);
     sceneData.actors[1]!.components[0]!.properties.collisionsEnabled = true;
-    expect(drop(["selected"])[0]?.position).toEqual([0, 3.75, 0]); // Built-in box is 1.5 units tall.
-    sceneData.actors[1]!.components[0]!.properties.heights = new Float32Array(25).fill(4);
-    expect(drop(["selected"])[0]?.position).toEqual([0, 5.75, 0]);
+    expect(drop(["selected"])[0]?.position).toEqual([0, 375, 0]); // Built-in box is 150 units tall.
+    sceneData.actors[1]!.components[0]!.properties.heights = new Float32Array(25).fill(400);
+    expect(drop(["selected"])[0]?.position).toEqual([0, 575, 0]);
   });
 
   it.each([
@@ -83,17 +83,17 @@ describe("editor Drop", () => {
     { title: "on Z", scale: [1, 1, -2] as [number, number, number] },
     { title: "on X and Z", scale: [-1, 1, -1] as [number, number, number] },
   ])("drops onto a Landscape mirrored $title where its drawn triangles are", ({ scale }) => {
-    // 4 x 4 cells over 8 x 8, uneven so the diagonal each cell is split along changes the height between samples.
-    const heights = Float32Array.from({ length: 25 }, (_, i) => ((i * 7) % 11) / 2);
-    const properties = { ...parseLandscapeProperties({ width: 8, depth: 8, subdivisions: 4, heights }), collisionsEnabled: true };
+    // 4 x 4 cells over 8 m x 8 m, uneven so the diagonal each cell is split along changes the height between samples.
+    const heights = Float32Array.from({ length: 25 }, (_, i) => ((i * 7) % 11) * 50);
+    const properties = { ...parseLandscapeProperties({ width: 800, depth: 800, subdivisions: 4, heights }), collisionsEnabled: true };
     const scene: SerializedScene = { ...createDefaultScene(), actors: [createActor("landscape", "Landscape", {
       transform: { ...identitySerializedTransform(), scale }, components: [{ id: "terrain", classId: "LandscapeComponent", properties }],
     })] };
     const surfaces = collisionSurfaces(scene);
     /** The drawn surface's height over world (x, z): the mesh splits each local cell along (1,0)–(0,1). */
     const drawn = (x: number, z: number) => {
-      const fx = (x / scale[0] + 4) / 2;
-      const fz = (z / scale[2] + 4) / 2;
+      const fx = (x / scale[0] + 400) / 200;
+      const fz = (z / scale[2] + 400) / 200;
       const ix = Math.min(3, Math.floor(fx));
       const iz = Math.min(3, Math.floor(fz));
       const u = fx - ix;
@@ -103,64 +103,65 @@ describe("editor Drop", () => {
         ? at(0, 0) + u * (at(1, 0) - at(0, 0)) + v * (at(0, 1) - at(0, 0))
         : at(1, 1) + (1 - u) * (at(0, 1) - at(1, 1)) + (1 - v) * (at(1, 0) - at(1, 1));
     };
-    for (const lx of [-3.3, -1.7, 0.6, 2.4]) {
-      for (const lz of [-3.4, -0.7, 1.3, 3.6]) {
+    for (const lx of [-330, -170, 60, 240]) {
+      for (const lz of [-340, -70, 130, 360]) {
         const x = lx * Math.abs(scale[0]);
         const z = lz * Math.abs(scale[2]);
-        const t = surfaceHit(surfaces[0]!, new Vector3(x, 20, z));
-        expect(20 - t!).toBeCloseTo(drawn(x, z), 5);
+        const t = surfaceHit(surfaces[0]!, new Vector3(x, 2000, z));
+        // Within 10 µm, as at metre scale.
+        expect(2000 - t!).toBeCloseTo(drawn(x, z), 3);
       }
     }
   });
 
   it("uses a configurable strict limit, including distances above the default", () => {
-    const { drop } = setup([box("selected", [0, 20_000, 0]), box("floor", [0, 0, 0])]);
+    const { drop } = setup([box("selected", [0, 2_000_000, 0]), box("floor", [0, 0, 0])]);
     expect(drop(["selected"])).toEqual([]);
-    expect(drop(["selected"], 19_998.5)).toEqual([]);
-    expect(drop(["selected"], 19_998.6)[0]?.position).toEqual([0, 1.5, 0]);
+    expect(drop(["selected"], 1_999_850)).toEqual([]);
+    expect(drop(["selected"], 1_999_860)[0]?.position).toEqual([0, 150, 0]);
     for (const limit of [0, -1, Infinity, NaN]) expect(drop(["selected"], limit)).toEqual([]);
   });
   it("lands each object's bottom on its nearest collision surface without mutating the viewport", () => {
     const { drop, sync, sceneData } = setup([
-      box("left", [0, 10, 0]),
-      box("right", [4, 15, 0]),
-      box("lower", [0, -3, 0]),
+      box("left", [0, 1000, 0]),
+      box("right", [400, 1500, 0]),
+      box("lower", [0, -300, 0]),
       box("left-floor", [0, 0, 0]),
-      box("right-floor", [4, 2, 0]),
+      box("right-floor", [400, 200, 0]),
     ]);
     const before = structuredClone(sceneData);
     const transforms = drop(["left", "right"]);
     expect(
       transforms.map(({ actorId, position }) => ({ actorId, position })),
     ).toEqual([
-      { actorId: "left", position: [0, 1.5, 0] },
-      { actorId: "right", position: [4, 3.5, 0] },
+      { actorId: "left", position: [0, 150, 0] },
+      { actorId: "right", position: [400, 350, 0] },
     ]);
     expect(drop(["right", "left"])).toEqual(transforms);
     expect(sceneData).toEqual(before);
-    expect(sync.meshForActor("left")!.position.y).toBe(10);
+    expect(sync.meshForActor("left")!.position.y).toBe(1000);
   });
 
   it("accounts for geometry offset from the actor pivot", () => {
-    const raised = box("raised", [0, 10, 0]);
-    raised.components[0]!.transform!.position = [0, 2, 0];
+    const raised = box("raised", [0, 1000, 0]);
+    raised.components[0]!.transform!.position = [0, 200, 0];
     expect(
       setup([raised, box("floor", [0, 0, 0])]).drop(["raised"])[0]?.position,
-    ).toEqual([0, -0.5, 0]);
+    ).toEqual([0, -50, 0]);
   });
 
   it("drops a camera's optical origin, without treating its editor model as collision", () => {
     const camera = createActor("camera", "Camera", {
-      transform: { ...identitySerializedTransform(), position: [0, 10, 0] },
+      transform: { ...identitySerializedTransform(), position: [0, 1000, 0] },
       components: [{ id: "camera", classId: "CameraComponent", properties: {} }],
     });
     expect(setup([camera, box("floor", [0, 0, 0])]).drop(["camera"])[0]?.position)
-      .toEqual([0, 0.75, 0]);
+      .toEqual([0, 75, 0]);
   });
 
   it("uses imported visual bounds through TransformNode wrappers and ignores debug lines", () => {
     const model = createActor("model", "Model", {
-      transform: { ...identitySerializedTransform(), position: [0, 10, 0] },
+      transform: { ...identitySerializedTransform(), position: [0, 1000, 0] },
       components: [
         {
           ...createMeshComponent("model-mesh", "box"),
@@ -174,26 +175,27 @@ describe("editor Drop", () => {
     wrapper.parent = root;
     const visual = MeshBuilder.CreateBox(
       "imported-part",
-      { size: 2 },
+      { size: 200 },
       root.getScene(),
     );
     visual.parent = wrapper;
-    visual.position.y = 2;
+    visual.position.y = 200;
     const debug = MeshBuilder.CreateLines(
       "debugFrustum:model",
-      { points: [new Vector3(0, -100, 0), new Vector3(0, 100, 0)] },
+      { points: [new Vector3(0, -10_000, 0), new Vector3(0, 10_000, 0)] },
       root.getScene(),
     );
     debug.parent = wrapper;
-    expect(drop(["model"])[0]?.position).toEqual([0, -0.25, 0]);
+    expect(drop(["model"])[0]?.position).toEqual([0, -25, 0]);
   });
 
   it.each([
-    { height: 10001.499, moves: true },
-    { height: 10001.5, moves: false },
-    { height: 10001.501, moves: false },
+    // 32-bit world matrices hold 1,000,150 to an eighth of a unit, so the cases straddle the limit by a millimetre.
+    { height: 1_000_149.9, moves: true },
+    { height: 1_000_150, moves: false },
+    { height: 1_000_150.1, moves: false },
   ])(
-    "requires a surface strictly less than 10,000 below the bottom: $height",
+    "requires a surface strictly less than 10 km below the bottom: $height",
     ({ height, moves }) => {
       const { drop } = setup([
         box("selected", [0, height, 0]),
@@ -201,21 +203,22 @@ describe("editor Drop", () => {
       ]);
       const result = drop(["selected"]);
       expect(result).toHaveLength(moves ? 1 : 0);
-      if (moves) expect(result[0]!.position[1]).toBeCloseTo(1.5);
+      // Within 5 mm, as at metre scale.
+      if (moves) expect(result[0]!.position[1]).toBeCloseTo(150, 0);
     },
   );
 
   it("ignores triggers and disabled mesh collision but accepts an invisible locked collider", () => {
-    const ignored = box("disabled", [0, 6, 0]);
+    const ignored = box("disabled", [0, 600, 0]);
     ignored.components[0]!.properties.collisionMode = "none";
     const trigger = createActor("trigger", "Trigger", {
-      transform: { ...identitySerializedTransform(), position: [0, 5, 0] },
+      transform: { ...identitySerializedTransform(), position: [0, 500, 0] },
       components: [
         {
           id: "trigger-shape",
           classId: "ColliderComponent",
           properties: {
-            shape: { kind: "box", halfExtents: { x: 2, y: 0.5, z: 2 } },
+            shape: { kind: "box", halfExtents: { x: 200, y: 50, z: 200 } },
             isTrigger: true,
           },
         },
@@ -224,30 +227,30 @@ describe("editor Drop", () => {
     const support = createActor("support", "Support", {
       visible: false,
       locked: true,
-      transform: { ...identitySerializedTransform(), position: [0, 2, 0] },
+      transform: { ...identitySerializedTransform(), position: [0, 200, 0] },
       components: [
         {
           id: "shape",
           classId: "ColliderComponent",
           properties: {
-            shape: { kind: "box", halfExtents: { x: 2, y: 2, z: 2 } },
+            shape: { kind: "box", halfExtents: { x: 200, y: 200, z: 200 } },
           },
         },
       ],
     });
     expect(
-      setup([box("selected", [0, 10, 0]), ignored, trigger, support]).drop([
+      setup([box("selected", [0, 1000, 0]), ignored, trigger, support]).drop([
         "selected",
       ])[0]?.position,
-    ).toEqual([0, 4.75, 0]);
+    ).toEqual([0, 475, 0]);
   });
 
   it("keeps a selected child at its original world position when only its parent finds a surface", () => {
     const parent = createActor("parent", "Parent", {
-      transform: { ...identitySerializedTransform(), position: [0, 10, 0] },
+      transform: { ...identitySerializedTransform(), position: [0, 1000, 0] },
       components: [],
     });
-    const child = { ...box("child", [4, 5, 0]), parentId: "parent" };
+    const child = { ...box("child", [400, 500, 0]), parentId: "parent" };
     const { drop } = setup([parent, child, box("floor", [0, 0, 0])]);
     expect(
       drop(["child", "parent"]).map(({ actorId, position }) => ({
@@ -255,15 +258,15 @@ describe("editor Drop", () => {
         position,
       })),
     ).toEqual([
-      { actorId: "parent", position: [0, 0.75, 0] },
-      { actorId: "child", position: [4, 14.25, 0] },
+      { actorId: "parent", position: [0, 75, 0] },
+      { actorId: "child", position: [400, 1425, 0] },
     ]);
   });
 
   it("translates in world -Y under a rotated and scaled parent while preserving local rotation and scale", () => {
     const parent = createActor("parent", "Parent", {
       transform: {
-        position: [0, 10, 0],
+        position: [0, 1000, 0],
         rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2],
         scale: [2, 2, 2],
       },
@@ -273,7 +276,7 @@ describe("editor Drop", () => {
     const { drop } = setup([parent, child, box("floor", [0, 0, 0])]);
     const result = drop(["child"])[0]!;
     expect(result).toBeDefined();
-    expect(result.position[0]).toBeCloseTo(-3.875);
+    expect(result.position[0]).toBeCloseTo(-387.5);
     expect(result.position[1]).toBeCloseTo(0);
     expect(result.rotation).toEqual(child.transform.rotation);
     expect(result.scale).toEqual(child.transform.scale);
@@ -282,45 +285,45 @@ describe("editor Drop", () => {
       new Quaternion(...parent.transform.rotation),
       rotated,
     );
-    expect(rotated.y + 10).toBeCloseTo(2.25);
+    expect(rotated.y + 1000).toBeCloseTo(225);
   });
 
   // Authored ColliderComponent rows: mesh shapes keep object-per-vertex data.
   it.each<{ shape: Exclude<ColliderShape, { kind: "mesh" }> | { kind: "mesh"; vertices: Vec3[]; indices: number[] }; x: number; y: number }>([
-    { shape: { kind: "sphere", radius: 2 }, x: 1, y: Math.sqrt(3) + 0.75 },
+    { shape: { kind: "sphere", radius: 200 }, x: 100, y: 100 * Math.sqrt(3) + 75 },
     {
-      shape: { kind: "capsule", radius: 1, halfHeight: 2 },
-      x: 0.5,
-      y: 2 + Math.sqrt(0.75) + 0.75,
+      shape: { kind: "capsule", radius: 100, halfHeight: 200 },
+      x: 50,
+      y: 200 + 100 * Math.sqrt(0.75) + 75,
     },
-    { shape: { kind: "cylinder", radius: 2, height: 4 }, x: 1, y: 2.75 },
+    { shape: { kind: "cylinder", radius: 200, height: 400 }, x: 100, y: 275 },
     {
       shape: {
         kind: "mesh",
         vertices: [
-          { x: -2, y: 0, z: -2 },
-          { x: 2, y: 0, z: -2 },
-          { x: 0, y: 2, z: 2 },
+          { x: -200, y: 0, z: -200 },
+          { x: 200, y: 0, z: -200 },
+          { x: 0, y: 200, z: 200 },
         ],
         indices: [0, 1, 2],
       },
       x: 0,
-      y: 1.75,
+      y: 175,
     },
     {
       shape: {
         kind: "convex",
         points: [
-          { x: -2, y: 0, z: -2 },
-          { x: 2, y: 0, z: -2 },
-          { x: -2, y: 0, z: 2 },
-          { x: 2, y: 0, z: 2 },
-          { x: -2, y: 2, z: -2 },
-          { x: -2, y: 2, z: 2 },
+          { x: -200, y: 0, z: -200 },
+          { x: 200, y: 0, z: -200 },
+          { x: -200, y: 0, z: 200 },
+          { x: 200, y: 0, z: 200 },
+          { x: -200, y: 200, z: -200 },
+          { x: -200, y: 200, z: 200 },
         ],
       },
       x: 0,
-      y: 1.75,
+      y: 175,
     },
   ])(
     "hits configured $shape.kind geometry rather than its bounding box",
@@ -330,7 +333,7 @@ describe("editor Drop", () => {
           { id: "shape", classId: "ColliderComponent", properties: { shape } },
         ],
       });
-      const result = setup([box("selected", [x, 10, 0]), surface]).drop([
+      const result = setup([box("selected", [x, 1000, 0]), surface]).drop([
         "selected",
       ]);
       expect(result).toHaveLength(1);
@@ -349,7 +352,7 @@ describe("editor Drop", () => {
     });
     const volume = createActor("volume", "Volume", {
       transform: {
-        position: [4, 2, 0],
+        position: [400, 200, 0],
         rotation: [0, 0, 0, 1],
         scale: [2, 4, 2],
       },
@@ -362,7 +365,7 @@ describe("editor Drop", () => {
       ],
     });
     const { drop } = setup(
-      [box("left", [0, 10, 0]), box("right", [4, 10, 0]), model, volume],
+      [box("left", [0, 1000, 0]), box("right", [400, 1000, 0]), model, volume],
       {
         modelPayloads: new Map([
           [
@@ -376,8 +379,8 @@ describe("editor Drop", () => {
                   id: "hull",
                   name: "Hull",
                   kind: "sphere",
-                  radius: 1,
-                  position: [0, 5, 0],
+                  radius: 100,
+                  position: [0, 500, 0],
                   rotation: [0, 0, 0, 1],
                   scale: [2, 2, 2],
                 },
@@ -389,8 +392,8 @@ describe("editor Drop", () => {
       },
     );
     expect(drop(["left", "right"]).map((entry) => entry.position)).toEqual([
-      [0, 7.75, 0],
-      [4, 4.75, 0],
+      [0, 775, 0],
+      [400, 475, 0],
     ]);
   });
 
@@ -404,8 +407,8 @@ describe("editor Drop", () => {
             shape: {
               kind: "chain",
               points: [
-                { x: -2, y: 1 },
-                { x: 2, y: 3 },
+                { x: -200, y: 100 },
+                { x: 200, y: 300 },
               ],
             },
           },
@@ -413,11 +416,11 @@ describe("editor Drop", () => {
       ],
     });
     const { drop } = setup(
-      [box("selected", [0, 10, 0]), box("visual", [0, 6, 0]), support],
+      [box("selected", [0, 1000, 0]), box("visual", [0, 600, 0]), support],
       undefined,
       "2d",
     );
-    expect(drop(["selected"])[0]?.position).toEqual([0, 2.75, 0]);
+    expect(drop(["selected"])[0]?.position).toEqual([0, 275, 0]);
   });
 
   it("matches runtime sphere radius baking under nonuniform scale", () => {
@@ -427,14 +430,14 @@ describe("editor Drop", () => {
         {
           id: "shape",
           classId: "ColliderComponent",
-          properties: { shape: { kind: "sphere", radius: 1 } },
+          properties: { shape: { kind: "sphere", radius: 100 } },
         },
       ],
     });
     expect(
-      setup([box("selected", [0, 10, 0]), surface]).drop(["selected"])[0]
+      setup([box("selected", [0, 1000, 0]), surface]).drop(["selected"])[0]
         ?.position,
-    ).toEqual([0, 2.75, 0]);
+    ).toEqual([0, 275, 0]);
   });
 
   it("keeps runtime radius axes when a component rotates under nonuniform actor scale", () => {
@@ -444,7 +447,7 @@ describe("editor Drop", () => {
         {
           id: "shape",
           classId: "ColliderComponent",
-          properties: { shape: { kind: "cylinder", radius: 1, height: 2 } },
+          properties: { shape: { kind: "cylinder", radius: 100, height: 200 } },
           transform: {
             ...identitySerializedTransform(),
             rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2],
@@ -453,9 +456,9 @@ describe("editor Drop", () => {
       ],
     });
     expect(
-      setup([box("selected", [0, 10, 0]), surface]).drop(["selected"])[0]
+      setup([box("selected", [0, 1000, 0]), surface]).drop(["selected"])[0]
         ?.position[1],
-    ).toBeCloseTo(2.75);
+    ).toBeCloseTo(275);
   });
 
   it("supports small invertible colliders and parent transforms", () => {
@@ -468,19 +471,19 @@ describe("editor Drop", () => {
         {
           id: "shape",
           classId: "ColliderComponent",
-          properties: { shape: { kind: "sphere", radius: 1 } },
+          properties: { shape: { kind: "sphere", radius: 100 } },
         },
       ],
     });
     expect(
-      setup([box("selected", [0, 10, 0]), support]).drop(["selected"])[0]
+      setup([box("selected", [0, 1000, 0]), support]).drop(["selected"])[0]
         ?.position[1],
-    ).toBeCloseTo(0.751);
+    ).toBeCloseTo(75.1);
     const parent = createActor("parent", "Parent", {
       components: [],
       transform: {
         ...identitySerializedTransform(),
-        position: [0, 10, 0],
+        position: [0, 1000, 0],
         scale: [0.001, 0.001, 0.001],
       },
     });
@@ -488,7 +491,8 @@ describe("editor Drop", () => {
     expect(
       setup([parent, child, box("floor", [0, 0, 0])]).drop(["child"])[0]
         ?.position[1],
-    ).toBeCloseTo(-9249.25, 1);
+    // Within 5 local cm (5 mm in the world), as at metre scale: the parent's 32-bit matrix holds 1000 to 6e-5.
+    ).toBeCloseTo(-924_925, -1);
   });
 
   it("composes model collider offsets before nonuniform actor scale", () => {
@@ -505,7 +509,7 @@ describe("editor Drop", () => {
         },
       ],
     });
-    const result = setup([box("selected", [0, 10, 0]), surface], {
+    const result = setup([box("selected", [0, 1000, 0]), surface], {
       modelPayloads: new Map([
         [
           "model-guid",
@@ -518,8 +522,8 @@ describe("editor Drop", () => {
                 id: "offset-sphere",
                 name: "Offset Sphere",
                 kind: "sphere",
-                radius: 1,
-                position: [1, 0, 0],
+                radius: 100,
+                position: [100, 0, 0],
                 rotation: [0, 0, 0, 1],
                 scale: [1, 1, 1],
               },
@@ -530,7 +534,7 @@ describe("editor Drop", () => {
       ]),
     }).drop(["selected"]);
     expect(result).toHaveLength(1);
-    expect(result[0]!.position[1]).toBeCloseTo(3.75);
+    expect(result[0]!.position[1]).toBeCloseTo(375);
   });
 
   it("in 2D stands only on Colliders that affect navigation: not on a moving body unless Always", () => {
@@ -538,22 +542,22 @@ describe("editor Drop", () => {
       components: [
         { id: "body", classId: "RigidBodyComponent", properties: { motionType } },
         { id: "chain", classId: "ColliderComponent", properties: {
-          shape: { kind: "chain", points: [{ x: -2, y: 1 }, { x: 2, y: 3 }] },
+          shape: { kind: "chain", points: [{ x: -200, y: 100 }, { x: 200, y: 300 }] },
           ...(affectsNavigation ? { affectsNavigation } : {}),
         } },
       ],
     });
-    const dropOn = (actor: SerializedActor) => setup([box("selected", [0, 10, 0]), actor], undefined, "2d").drop(["selected"]);
-    expect(dropOn(support("static"))[0]?.position).toEqual([0, 2.75, 0]);
+    const dropOn = (actor: SerializedActor) => setup([box("selected", [0, 1000, 0]), actor], undefined, "2d").drop(["selected"]);
+    expect(dropOn(support("static"))[0]?.position).toEqual([0, 275, 0]);
     expect(dropOn(support("dynamic"))).toEqual([]);
-    expect(dropOn(support("dynamic", "always"))[0]?.position).toEqual([0, 2.75, 0]);
+    expect(dropOn(support("dynamic", "always"))[0]?.position).toEqual([0, 275, 0]);
     expect(dropOn(support("static", "never"))).toEqual([]);
     // A bodiless Collider stays in place and stands under Drop, unless a Nav Agent steers its actor.
     const bodiless = (extra: SerializedActor["components"]) => {
       const actor = support("static");
       return { ...actor, components: [...actor.components.filter((component) => component.classId !== "RigidBodyComponent"), ...extra] };
     };
-    expect(dropOn(bodiless([]))[0]?.position).toEqual([0, 2.75, 0]);
+    expect(dropOn(bodiless([]))[0]?.position).toEqual([0, 275, 0]);
     expect(dropOn(bodiless([{ id: "agent", classId: "NavAgentComponent", properties: {} }]))).toEqual([]);
   });
 
@@ -567,10 +571,10 @@ describe("editor Drop", () => {
             shape: {
               kind: "polygon",
               points: [
-                { x: -2, y: -2 },
-                { x: 2, y: -2 },
-                { x: 2, y: 2 },
-                { x: -2, y: 2 },
+                { x: -200, y: -200 },
+                { x: 200, y: -200 },
+                { x: 200, y: 200 },
+                { x: -200, y: 200 },
               ],
             },
           },
@@ -578,7 +582,7 @@ describe("editor Drop", () => {
       ],
     });
     expect(
-      setup([box("selected", [0, 1, 0]), polygon], undefined, "2d").drop([
+      setup([box("selected", [0, 100, 0]), polygon], undefined, "2d").drop([
         "selected",
       ]),
     ).toEqual([]);
@@ -593,8 +597,8 @@ describe("editor Drop", () => {
           properties: {
             shape: {
               kind: "convex",
-              points: [-2, 2].flatMap((x) =>
-                [-2, 2].flatMap((y) => [-2, 2].map((z) => ({ x, y, z }))),
+              points: [-200, 200].flatMap((x) =>
+                [-200, 200].flatMap((y) => [-200, 200].map((z) => ({ x, y, z }))),
               ),
             },
           },
@@ -603,9 +607,9 @@ describe("editor Drop", () => {
     });
     expect(
       setup([
-        box("selected", [0, 1, 0]),
+        box("selected", [0, 100, 0]),
         enclosing,
-        box("floor", [0, -5, 0]),
+        box("floor", [0, -500, 0]),
       ]).drop(["selected"]),
     ).toEqual([]);
   });
@@ -618,9 +622,9 @@ describe("editor Drop", () => {
       components: [],
       transform: { ...identitySerializedTransform(), scale: [0, 1, 1] },
     });
-    const child = { ...box("child", [4, 10, 0]), parentId: "flat-parent" };
+    const child = { ...box("child", [400, 1000, 0]), parentId: "flat-parent" };
     expect(
-      setup([box("selected", [0, 10, 0]), helper, parent, child]).drop([
+      setup([box("selected", [0, 1000, 0]), helper, parent, child]).drop([
         "selected",
         "child",
       ]),
@@ -641,7 +645,7 @@ describe("editor Drop", () => {
     });
     const assets = { spritePayloads: new Map([["sprite-guid", sprite]]) };
     expect(
-      setup([box("selected", [0, 10, 0]), surface], assets, "2d").drop([
+      setup([box("selected", [0, 1000, 0]), surface], assets, "2d").drop([
         "selected",
       ]),
     ).toEqual([]);
@@ -651,23 +655,23 @@ describe("editor Drop", () => {
       properties: { isTrigger: true, shape: { kind: "sprite" } },
     });
     expect(
-      setup([box("selected", [0, 10, 0]), surface], assets, "2d").drop([
+      setup([box("selected", [0, 1000, 0]), surface], assets, "2d").drop([
         "selected",
       ]),
     ).toEqual([]);
     surface.components[2]!.properties.isTrigger = false;
     surface.components[2]!.transform = {
       ...identitySerializedTransform(),
-      position: [0, 2, 0],
+      position: [0, 200, 0],
     };
     expect(
-      setup([box("selected", [0, 10, 0]), surface], assets, "2d").drop([
+      setup([box("selected", [0, 1000, 0]), surface], assets, "2d").drop([
         "selected",
       ])[0]?.position,
-    ).toEqual([0, 3.25, 0]);
+    ).toEqual([0, 325, 0]);
     sprite.collision = [{ ...sprite.collision[0]!, blocks: "light" }];
     expect(
-      setup([box("selected", [0, 10, 0]), surface], assets, "2d").drop([
+      setup([box("selected", [0, 1000, 0]), surface], assets, "2d").drop([
         "selected",
       ]),
     ).toEqual([]);
@@ -700,7 +704,7 @@ describe("editor Drop", () => {
       ],
     });
     const result = setup(
-      [box("selected", [0.5, 10, 0]), surface],
+      [box("selected", [50, 1000, 0]), surface],
       {
         tilemaps: new Map([["map", tilemap]]),
         tilesets: new Map([
@@ -712,6 +716,7 @@ describe("editor Drop", () => {
       },
       "2d",
     ).drop(["selected"]);
-    expect(result[0]?.position).toEqual([0.5, 1.75, 0]);
+    expect(result[0]?.position).toEqual([50, 175, 0]);
+
   });
 });

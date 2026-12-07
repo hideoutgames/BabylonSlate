@@ -186,9 +186,9 @@ function parsePlayColliderShape(encoded: string): AuthoredColliderShape {
       return parseColliderProperties({ shape: parsed }, world, { validation: "authoring" }).shape;
     }
   } catch {
-    // Fall through to a unit box so Play still has a visible collider.
+    // Fall through to the default Collider box so Play still has a visible collider.
   }
-  return { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } };
+  return parseColliderProperties({}, "3d").shape;
 }
 
 /** The component ids of the parts Set Visibility turned off. */

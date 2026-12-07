@@ -18,6 +18,7 @@ import {
   type SerializedScene,
   type SerializedTransform,
   DEFAULT_EDITOR_DROP_DISTANCE,
+  VOLUME_UNIT_SIZE,
 } from "@haptic/core";
 import {
   colliderAffectsNavigation,
@@ -220,8 +221,8 @@ export function collisionSurfaces(
         add(
           actor.id,
           worldKind === "2d"
-            ? { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } }
-            : { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } },
+            ? { kind: "box2d", halfExtents: { x: VOLUME_UNIT_SIZE / 2, y: VOLUME_UNIT_SIZE / 2 } }
+            : { kind: "box", halfExtents: { x: VOLUME_UNIT_SIZE / 2, y: VOLUME_UNIT_SIZE / 2, z: VOLUME_UNIT_SIZE / 2 } },
           world,
         );
       } else if (

@@ -2438,20 +2438,20 @@ describe("Play createEngine view", () => {
       const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true, editorViewportId });
       handles.push(handle);
       handle.loadScene({ ...createDefaultScene(), actors: [
-        createActor("selected", "Selected", { transform: { position: [0, 10, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [createMeshComponent("mesh", "box")] }),
+        createActor("selected", "Selected", { transform: { position: [0, 1000, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [createMeshComponent("mesh", "box")] }),
         createActor("floor", "Floor", { transform: { position: [0, floorY, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [createMeshComponent("floor-mesh", "box", "simple")] }),
       ] });
       return handle;
     };
     const scene = make("scene-viewport", 0);
-    const prefab = make("prefab-viewport", 3);
-    expect(requestEditorDrop("scene-viewport", ["selected"])[0]?.position).toEqual([0, 1.5, 0]);
-    expect(requestEditorDrop("prefab-viewport", ["selected"])[0]?.position).toEqual([0, 4.5, 0]);
-    expect(requestEditorDrop("scene-viewport", ["selected"], 8.5)).toEqual([]);
-    expect(requestEditorDrop("scene-viewport", ["selected"], 8.6)[0]?.position).toEqual([0, 1.5, 0]);
-    expect(requestEditorDrop("prefab-viewport", ["selected"], 5.5)).toEqual([]);
-    expect(requestEditorDrop("prefab-viewport", ["selected"], 5.6)[0]?.position).toEqual([0, 4.5, 0]);
-    expect(scene.editor!.sync.meshForActor("selected")!.position.y).toBe(10);
+    const prefab = make("prefab-viewport", 300);
+    expect(requestEditorDrop("scene-viewport", ["selected"])[0]?.position).toEqual([0, 150, 0]);
+    expect(requestEditorDrop("prefab-viewport", ["selected"])[0]?.position).toEqual([0, 450, 0]);
+    expect(requestEditorDrop("scene-viewport", ["selected"], 850)).toEqual([]);
+    expect(requestEditorDrop("scene-viewport", ["selected"], 860)[0]?.position).toEqual([0, 150, 0]);
+    expect(requestEditorDrop("prefab-viewport", ["selected"], 550)).toEqual([]);
+    expect(requestEditorDrop("prefab-viewport", ["selected"], 560)[0]?.position).toEqual([0, 450, 0]);
+    expect(scene.editor!.sync.meshForActor("selected")!.position.y).toBe(1000);
     prefab.dispose(); handles.pop();
     expect(requestEditorDrop("prefab-viewport", ["selected"])).toEqual([]);
   });
@@ -5454,7 +5454,7 @@ describe("Play createEngine view", () => {
     const layerCamera = handle.scene.getCameraByName("playLayerCamera");
     expect(handle.scene.activeCamera).toBe(layerCamera);
     handle.applyCommand({ type: "sceneCamera", camera: { x: 3, y: -1, rotation: 0, zoom: 2 }, bounds: { width: 20, height: 10 }, poseTimeMs: 0 });
-    expect(layerCamera?.position.asArray()).toEqual([3, -1, -500]);
+    expect(layerCamera?.position.asArray()).toEqual([3, -1, -50_000]);
     expect(layerCamera?.orthoTop).toBeCloseTo(2.5);
     handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "cam", classId: "Actor" });
     handle.applyCommand({ type: "assignMesh", slotId: 1, meshKind: "camera", meshAssetGuid: null, camera: { projectionMode: "perspective" } });
