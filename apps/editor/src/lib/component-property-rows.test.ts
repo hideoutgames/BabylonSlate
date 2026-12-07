@@ -74,7 +74,8 @@ it("authors a Post Processing Panel with Enabled and a post-process Material pic
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
   // A Post Processing Panel draws a rectangle, so its children get its Container rows (its Layout section, first); it is
   // scale-sized, so it may size to them.
-  expect(rows.map((row) => row.label)).toEqual(["Padding", "Size To Content", "Clipping", "Enabled", "Material", "Opacity"]);
+  // Like every 2D component it ends with its Visibility.
+  expect(rows.map((row) => row.label)).toEqual(["Padding", "Size To Content", "Clipping", "Enabled", "Material", "Opacity", "Visibility"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
   if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");
@@ -1967,6 +1968,21 @@ describe("componentPropertySections", () => {
     expect(blur.own[0]).toBe("Blur Strength");
     const box = sections(component("box", "2DHorizontalBoxComponent"), []);
     expect(box.layout).toEqual([]);
-    expect(box.own.slice(-2)).toEqual(["Opacity", "Clipping"]);
+    expect(box.own.slice(-3)).toEqual(["Opacity", "Clipping", "Visibility"]);
+  });
+
+  it("ends a 2D component's own rows with a Visibility dropdown that stores the state, omitted at Visible", () => {
+    const writes: Array<[string, unknown]> = [];
+    const rows = componentPropertyRows("actor", { id: "label", classId: "2DTextComponent", properties: { visibility: "hidden" } }, (key, value) => writes.push([key, value]), { sortingLayers: ["Default"], collisionLayers: ["Default"], assetLabel: () => undefined, physicsWorld: "2d", onPickAsset: () => {} });
+    const row = rows.at(-1)!;
+    expect(row).toMatchObject({ kind: "enum", id: "actor-label-visibility", label: "Visibility", value: "hidden", defaultValue: "visible" });
+    if (row.kind !== "enum") throw new Error("expected an enum row");
+    expect(row.options.map((option) => option.label)).toEqual(["Visible", "Collapsed", "Hidden", "Not Hit-Testable (Self And All Children)", "Not Hit-Testable (Self Only)"]);
+    row.onChange("selfHitTestInvisible");
+    row.onChange("visible");
+    expect(writes).toEqual([["visibility", "selfHitTestInvisible"], ["visibility", undefined]]);
+    // A 3D component keeps no Visibility row.
+    expect(componentPropertyRows("actor", { id: "mesh", classId: "MeshComponent", properties: {} }, () => {}, { sortingLayers: ["Default"], collisionLayers: ["Default"], assetLabel: () => undefined, physicsWorld: "3d", onPickAsset: () => {} })
+      .some((entry) => entry.label === "Visibility")).toBe(false);
   });
 });

@@ -261,6 +261,17 @@ function layoutNodes(): NodeDefinition[] {
     setter("setContainerPadding", "Set Container Padding", "container", [["padding", "Padding", VEC4]], ["padding"]),
     setter("setSizeToContent", "Set Size To Content", "container", [["sizeToContent", "Size To Content", BOOL]], ["sizeToContent"]),
     setter("setClipping", "Set Clipping", "container", [["clipping", "Clipping", STRING]], ["clipping"]),
+    // Visibility (`overlay-visibility.ts`): visible, collapsed, hidden, hitTestInvisible or selfHitTestInvisible.
+    {
+      id: "scene-layer.getVisibility", title: "Get Element Visibility", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
+      pins: () => [elementPin(), pin("visibility", "Visibility", "out", STRING)],
+      codegen: (ctx) => ({ visibility: `ctx.getElementVisibility(${ctx.input("target")})` }),
+    },
+    {
+      id: "scene-layer.setVisibility", title: "Set Element Visibility", category: "scene-layer", targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
+      pins: () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC), elementPin(), pin("visibility", "Visibility", "in", STRING)],
+      codegen: (ctx) => { ctx.emit(`ctx.setElementVisibility(${ctx.input("target")}, ${ctx.input("visibility")});`); },
+    },
     {
       id: "scene-layer.getSizeLimits", title: "Get Size Limits", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
       pins: () => [elementPin(), pin("minWidth", "Min Width", "out", FLOAT), pin("maxWidth", "Max Width", "out", FLOAT),

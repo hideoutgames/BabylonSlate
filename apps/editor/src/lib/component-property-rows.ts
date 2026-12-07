@@ -1,9 +1,10 @@
+import { overlayVisibilityRow } from "./overlay-visibility-rows";
 import { componentPaddingPropertyRows, componentSizeLimitPropertyRows, componentSlotPropertyRows, withComponentLayoutAxes } from "./overlay-slot-property-rows";
 import { saveGamePropertyRows } from "./save-game-property-rows";
 import { isClassAssetType, isUIControl2DClass } from "@haptic/core";
 import { uiControlPropertyRows } from "./ui-control-property-rows";
 import { waterKindForClass } from "@haptic/core";
-import { isOverlayLayoutClass, overlaySlotParentClassUsesPadding } from "@haptic/core";
+import { isOverlayLayoutClass, isOverlayVisibilityComponentClass, overlayComponentVisibility, overlaySlotParentClassUsesPadding, storedOverlayVisibility } from "@haptic/core";
 import { overlayLayoutPropertyRows } from "./overlay-layout-property-rows";
 import type { MarginValue, PropertyRow } from "@haptic/editor-kit";
 import {
@@ -215,6 +216,9 @@ export function componentPropertySections(
       // An axis a slot sizes shows its laid-out size, disabled (a Fill text's wraps, a Fill control's Width and Height).
       ...withComponentLayoutAxes(builderFor(component.classId)(actorId, component, update, context), actorId, component, context.componentLayoutAxes?.(actorId, component)),
       ...(boxContainer ? container : []),
+      // A 2D component's Visibility (`overlay-visibility.ts`) ends its own rows.
+      ...(isOverlayVisibilityComponentClass(component.classId) ? [overlayVisibilityRow(`${actorId}-${component.id}-visibility`, [overlayComponentVisibility(component)],
+        (state) => update("visibility", storedOverlayVisibility(state)))] : []),
     ],
   };
 }

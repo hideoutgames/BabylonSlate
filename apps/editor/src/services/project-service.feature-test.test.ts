@@ -389,6 +389,20 @@ describe("FeatureTest starter", () => {
     expect(layout.sizes.get(overlayLayoutKey(shown!.id, blur.id))).toEqual([expect.closeTo(width + 0.16), expect.closeTo(height + 0.12)]);
   });
 
+  it("shows every Visibility in FT_HUD: a Hidden element keeps its place, a Collapsed one frees it, a Not Hit-Testable one draws", async () => {
+    const layer = (await sceneDocuments()).find((document): document is SerializedSceneLayer => !("viewportMode" in document) && document.name === "FT_HUD")!;
+    const byId = new Map(layer.actors.map((actor) => [actor.id, actor]));
+    const placed = (state: string) => layer.actors.filter((actor) => actor.visibility === state && overlaySlotParent(actor, (id) => byId.get(id)));
+    for (const state of ["hidden", "collapsed", "hitTestInvisible"]) expect(placed(state).length).toBeGreaterThan(0);
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const hidden = placed("hidden")[0]!, collapsed = placed("collapsed")[0]!, ghost = placed("hitTestInvisible")[0]!;
+    expect(layout.entries.get(hidden.id)).toMatchObject({ drawn: false, hitTestable: false });
+    expect(layout.sizes.get(hidden.id)![0]).toBeGreaterThan(0);
+    expect(layout.entries.get(collapsed.id)).toMatchObject({ drawn: false });
+    expect(layout.entries.get(ghost.id)).toMatchObject({ interactive: true, hitTestable: false });
+    expect(layout.entries.get(ghost.id)!.drawn).toBeUndefined();
+  });
+
   it("draws a 2D Text in a built-in Font from read-only Engine Content, which the project holds no copy of", async () => {
     const texts = (await sceneDocuments()).flatMap((scene) => scene.actors.flatMap((actor) => actor.components))
       .filter((component) => component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent");

@@ -115,7 +115,8 @@ describe("Movement Vector 2D", () => {
       stick.setVariable("enabled", true);
       runtime.tick();
       expect(vector()).toEqual({ x: 0.8, y: -0.2 });
-      actor.setVariable("visible", false);
+      // A Collapsed actor (its Visibility) draws nothing and takes no input.
+      actor.setVariable("visibility", "collapsed");
       runtime.tick();
       expect(vector()).toEqual({ x: 0, y: 0 });
     } finally { runtime.stop(); }

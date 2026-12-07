@@ -119,6 +119,24 @@ A [2D Panel](../components/2d-panel.md) with no Texture or no User Interface Mat
 - A [Post Processing Panel](../components/post-processing-panel.md)'s content draws faded into the panel's image, so its Material reads the faded content in Scene Color. Its result is drawn as the Material leaves it.
 - A script's **Opacity** variable is the element's own value, never the faded result. [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) animates any element with an Opacity, so tweening a box fades all it holds.
 
+## Visibility
+
+Every Scene Layer actor and every 2D component has a **Visibility** in the **Inspector**, as a widget has in Unreal. It replaces the **Visible** checkbox a scene's actors have.
+
+| Setting | Draws | Keeps its place in the layout | Taps, clicks and focus |
+| --- | --- | --- | --- |
+| Visible | Yes | Yes | Yes. Default. |
+| Collapsed | No | No: the elements beside it close the gap | No |
+| Hidden | No | Yes: it keeps its size and the gap stays | No |
+| Not Hit-Testable (Self And All Children) | Yes | Yes | No, for it and everything it holds |
+| Not Hit-Testable (Self Only) | Yes | Yes | No for its own visuals; the elements it holds still take them |
+
+- Collapsed and Hidden apply to everything an element holds: its child actors and the components attached beneath it are not drawn either.
+- A Not Hit-Testable element lets taps and clicks pass through to what is under it, as **Hit Test** Ignore does, and keyboard and gamepad focus skips it. Its own **Hit Test** setting stays as it is for when it is Visible again. For an actor, its own visuals are its components.
+- In the viewport a Collapsed or Hidden element is not drawn either and cannot be tapped; select it in the **Outliner**. A Not Hit-Testable one is drawn and can still be selected.
+- The eye in the **Outliner** switches a layer actor between **Visible** and **Collapsed**, and shows the closed eye for a Collapsed or Hidden one.
+- Scripts read and set it with [Get Element Visibility](../scripting/class/get-element-visibility.md) and [Set Element Visibility](../scripting/class/set-element-visibility.md). [Set Actor Hidden In Game](../scripting/class/set-actor-hidden-in-game.md) and [Set Visibility](../scripting/class/set-visibility.md) still work: hiding sets Collapsed and showing sets Visible, and [Is Actor Hidden In Game](../scripting/class/is-actor-hidden-in-game.md) and [Is Visible](../scripting/class/is-visible.md) read whether the element's own setting draws. A Timeline's **Visible** track on a layer actor sets Visible or Collapsed.
+
 ## Nested Classes in the editor
 
 The Scene Layer viewport and a Scene Layer Actor's **Prefab** draw what Play shows inside a Switcher or a list when the game starts, laid out exactly as Play lays it out:

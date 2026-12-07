@@ -25,13 +25,12 @@ const label = (text: string, extra: Record<string, unknown> = {}) => ({ text, si
 
 describe("nested SceneLayer layout", () => {
   it("makes hidden actors and disabled or hidden component ancestors unavailable to scroll input", () => {
-    const hiddenActor = actor("hidden", [component("scroll", "2DScrollBoxComponent")]);
-    hiddenActor.visible = false;
+    const hiddenActor = { ...actor("hidden", [component("scroll", "2DScrollBoxComponent")]), visibility: "hidden" as const };
     const source = [hiddenActor, actor("child", [component("scroll", "2DScrollBoxComponent")], "hidden"),
       actor("visible", [
         component("disabled", "2DOverlayBoxComponent", { enabled: false }),
         component("disabled-scroll", "2DScrollBoxComponent", {}, "disabled"),
-        component("hidden", "2DOverlayBoxComponent", { visible: false }),
+        component("hidden", "2DOverlayBoxComponent", { visibility: "collapsed" }),
         component("hidden-scroll", "2DScrollBoxComponent", {}, "hidden"),
         component("active-scroll", "2DScrollBoxComponent"),
       ])];
@@ -123,7 +122,7 @@ describe("nested SceneLayer layout", () => {
   });
 
   it("measures content boxes in child order and reflows when children become hidden", () => {
-    const root = actor("root", [component("row", "2DHorizontalBoxComponent", { widthMode: "content", heightMode: "content", gap: 50 }), component("a", "2DMaterialComponent", {}, "row"), component("b", "2DMaterialComponent", { visible: false }, "row"), component("c", "2DMaterialComponent", {}, "row")]);
+    const root = actor("root", [component("row", "2DHorizontalBoxComponent", { widthMode: "content", heightMode: "content", gap: 50 }), component("a", "2DMaterialComponent", {}, "row"), component("b", "2DMaterialComponent", { visibility: "collapsed" }, "row"), component("c", "2DMaterialComponent", {}, "row")]);
     const result = resolveOverlayLayout([root]);
     expect(result.entries.get("root/row")!.rect.width).toBe(2.5);
     expect(result.entries.get("root/a")!.rect.x).toBe(-0.75);
@@ -1104,7 +1103,7 @@ describe("Unreal-style text, cells and Size To Content", () => {
   it("keeps an empty Size To Content element at its own size", () => {
     const empty = button("button", [3, 1], { sized: true, padding: 20 });
     const hidden = caption("label", "button", "abc");
-    hidden.visible = false;
+    hidden.visibility = "collapsed";
     const result = resolveOverlayLayout([empty, hidden], { ...measured, includeUnmanagedBounds: true });
     expect(rect(result, "button/hit")).toEqual({ x: 0, y: 0, width: 3, height: 1 });
     expect(result.contentSized.has("button")).toBe(false);
@@ -1135,5 +1134,85 @@ describe("Unreal-style text, cells and Size To Content", () => {
     sized.layoutSlot = { horizontalAlignment: "fill" };
     const result = resolveOverlayLayout([column, sized, caption("label", "button", "abcde")], measured);
     expect(rect(result, "button/hit")).toEqual({ x: 0, y: 1.835, width: 4, height: 0.33 });
+  });
+});
+
+describe("Visibility", () => {
+  /** A 4-wide Vertical Box whose children are 1-high Materials, the middle one in `state`. */
+  const column = (state?: string, extra: Record<string, unknown> = {}) => [actor("column", [
+    component("box", "2DVerticalBoxComponent", { width: 400, heightMode: "content" }),
+    component("a", "2DMaterialComponent", {}, "box"),
+    component("b", "2DMaterialComponent", { ...(state ? { visibility: state } : {}), ...extra }, "box"),
+    component("c", "2DMaterialComponent", {}, "box"),
+  ])];
+
+  it("lets a Collapsed element free its cell and a Hidden one keep it, neither drawn nor interactive", () => {
+    const shown = resolveOverlayLayout(column());
+    expect(rect(shown, "column/c")).toMatchObject({ y: -1 });
+    expect(shown.entries.get("column/b")).toMatchObject({ interactive: true });
+    expect(shown.entries.get("column/b")!.drawn).toBeUndefined();
+    const hidden = resolveOverlayLayout(column("hidden"));
+    // Hidden keeps the stack's spacing: c stays where it was, the box keeps its 3 high.
+    expect(rect(hidden, "column/c")).toMatchObject({ y: -1 });
+    expect(rect(hidden, "column/box")).toMatchObject({ height: 3 });
+    expect(hidden.entries.get("column/b")).toMatchObject({ drawn: false, interactive: false, hitTestable: false });
+    expect(laid(hidden, "column").components.find(c => c.id === "b")!.properties.visible).toBe(false);
+    const collapsed = resolveOverlayLayout(column("collapsed"));
+    // Collapsed closes the gap: c moves up to b's place and the box is 2 high.
+    expect(rect(collapsed, "column/c")).toMatchObject({ y: -0.5 });
+    expect(rect(collapsed, "column/box")).toMatchObject({ height: 2 });
+    expect(collapsed.entries.get("column/b")).toMatchObject({ drawn: false, interactive: false });
+  });
+
+  it("draws and lays out the Not Hit-Testable states, which take no pointer input", () => {
+    for (const state of ["hitTestInvisible", "selfHitTestInvisible"]) {
+      const result = resolveOverlayLayout(column(state));
+      expect(rect(result, "column/c")).toMatchObject({ y: -1 });
+      expect(result.entries.get("column/b")).toMatchObject({ interactive: true, hitTestable: false });
+      expect(result.entries.get("column/b")!.drawn).toBeUndefined();
+      expect(laid(result, "column").components.find(c => c.id === "b")!.properties.visible).toBeUndefined();
+    }
+  });
+
+  it("applies a parent's Hidden, Collapsed and Not Hit-Testable (Self And All Children) to all it holds, Self Only to its own visuals", () => {
+    const tree = (state: string) => {
+      const parent = { ...actor("parent", [component("quad", "2DPanelComponent"), component("inner", "2DMaterialComponent", {}, "quad")]), visibility: state as SerializedActor["visibility"] };
+      return [parent, actor("child", [component("visual", "2DMaterialComponent")], "parent"), actor("grandchild", [component("visual", "2DMaterialComponent")], "child")];
+    };
+    for (const state of ["hidden", "collapsed"]) {
+      const result = resolveOverlayLayout(tree(state));
+      for (const key of ["parent", "parent/quad", "parent/inner", "child", "child/visual", "grandchild/visual"]) {
+        expect(result.entries.get(key)).toMatchObject({ drawn: false, interactive: false, hitTestable: false });
+      }
+      // What draws: the laid-out actors carry it for the viewport and Play.
+      expect(result.actors.map(entry => entry.visible)).toEqual([false, false, false]);
+      expect(laid(result, "child").components[0]!.properties.visible).toBe(false);
+    }
+    const all = resolveOverlayLayout(tree("hitTestInvisible"));
+    for (const key of ["parent", "parent/quad", "parent/inner", "child/visual", "grandchild/visual"]) {
+      expect(all.entries.get(key)).toMatchObject({ interactive: true, hitTestable: false });
+    }
+    const self = resolveOverlayLayout(tree("selfHitTestInvisible"));
+    for (const key of ["parent", "parent/quad", "parent/inner"]) expect(self.entries.get(key)).toMatchObject({ hitTestable: false });
+    for (const key of ["child", "child/visual", "grandchild/visual"]) expect(self.entries.get(key)!.hitTestable).toBeUndefined();
+    expect(self.actors.every(entry => entry.visible)).toBe(true);
+  });
+
+  it("keeps a Hidden label's size in a placed panel, which a Collapsed one frees", () => {
+    const box = actor("box", [component("overlay", "2DOverlayBoxComponent", { width: 1000, height: 1000 })]);
+    const panel = { ...actor("panel", [component("quad", "2DPanelComponent")], "box"), layoutContainer: { paddingLeft: 10, paddingRight: 10 } };
+    const label = (state: SerializedActor["visibility"]) => ({ ...actor("label", [component("text", "2DTextComponent", label5())], "panel"), ...(state ? { visibility: state } : {}) });
+    const label5 = () => ({ text: "abcde", size: 32, wrapWidth: 0, wrapHeight: 0 });
+    expect(rect(resolveOverlayLayout([box, panel, label("hidden")], measured), "panel/quad")).toMatchObject({ width: 1.2, height: 0.33 });
+    expect(rect(resolveOverlayLayout([box, panel, label("collapsed")], measured), "panel/quad")).toMatchObject({ width: 0.2, height: 0 });
+  });
+
+  it("does not read a 2D component's stored visible, nor change a world actor's", () => {
+    const result = resolveOverlayLayout(column(undefined, { visible: false }));
+    expect(result.entries.get("column/b")!.drawn).toBeUndefined();
+    expect(rect(result, "column/c")).toMatchObject({ y: -1 });
+    expect(laid(result, "column").components.find(c => c.id === "b")!.properties).not.toHaveProperty("visible");
+    const world = { ...actor("world", []), visible: false };
+    expect(resolveOverlayLayout([world]).actors[0]).toBe(world);
   });
 });

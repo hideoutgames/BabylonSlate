@@ -34,6 +34,8 @@ import {
   isFocusTargetClass,
   isSceneLayer3DActor,
   isSceneLayerAnchorActor,
+  overlayActorVisibility,
+  withOverlayActorVisibility,
   patchComponentProperties,
   setSceneStreamingTarget,
   type SerializedActor,
@@ -98,6 +100,7 @@ import {
 import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-asset-filters";
 import { spatialTransformPropertyRows, type TransformRowsMode } from "../lib/transform-property-rows";
 import { selectionTransformPropertyRows } from "../lib/selection-transform-property-rows";
+import { overlayVisibilityRow } from "../lib/overlay-visibility-rows";
 import { componentLayoutAxes, keepSlottedPosition, overlayContainerPropertyRows, overlayElementSizeToContent, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
 import { useOverlayLaidOut } from "../lib/overlay-laid-out";
 import { useSceneLayerNestedPreview } from "../lib/use-scene-layer-nested-preview";
@@ -1011,7 +1014,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       onChange: (name) => updateSelectedActors((entry) => ({ ...entry, name })),
     },
     ...layoutTransform.transform,
-    ...(spatialActors.length === 0 ? [] : [{
+    // A Scene Layer actor's Visibility replaces Visible (`overlay-visibility.ts`); anchors draw nothing.
+    ...(spatialActors.length === 0 || !overlay ? [] : [overlayVisibilityRow("actor-visibility", spatialActors.map(overlayActorVisibility),
+      (state) => updateSelectedActors((entry) => isSceneLayerAnchorActor(entry) ? entry : withOverlayActorVisibility(entry, state)))]),
+    ...(spatialActors.length === 0 || overlay ? [] : [{
       kind: "boolean",
       id: "actor-visible",
       label: "Visible",

@@ -43,6 +43,7 @@ import {
 import { MaterialObject, type Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
 import { overlayPanelLayoutDest } from "./scene-layer-layout";
+import { layerActorTakesPointer, layerComponentTakesInput } from "./scene-layer-visibility";
 import type { CableWorldSync } from "./cable-sync";
 import type { SpringArmProbeSync } from "./spring-arm-probe";
 import type { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
@@ -612,8 +613,11 @@ function overlayMeshInteraction(
   if (buttons.length === 0) {
     for (const child of overlayButtonChildren(world, actor)) buttons.push(...liveOverlayButtons(child));
   }
+  // Not Hit-Testable (and what such an actor holds) takes no pointer input: its picks fall through as Ignore does.
+  const takesPointer = !actor.sceneLayerId || layerActorTakesPointer(actor, (guid) => world.findActor(guid))
+    && (!buttons[0] || buttons[0].owner !== actor || layerComponentTakesInput(buttons[0]));
   return {
-    hitTest: overlayHitTestOf(actor, buttons[0]),
+    hitTest: takesPointer ? overlayHitTestOf(actor, buttons[0]) : "ignore",
     hasButton: buttons.length > 0,
     ...(buttons.length === 1 ? { buttonComponentId: buttons[0]!.guid } : {}),
   };

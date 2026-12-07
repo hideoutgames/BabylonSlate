@@ -790,11 +790,21 @@ describe("SceneDetailsPanel authoring", () => {
     harness.documentKind = "scene-layer";
     harness.selectedActorIds = ["pin"];
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-    for (const id of ["actor-position-x", "actor-rotation-z", "actor-scale-x", "actor-z-order", "actor-visible"]) {
+    for (const id of ["actor-position-x", "actor-rotation-z", "actor-scale-x", "actor-z-order", "actor-visible", "actor-visibility"]) {
       expect(screen.queryByTestId(`property-${id}`)).toBeNull();
     }
     fireEvent.change(screen.getByTestId("property-pin-anchor-offsetX"), { target: { value: "3" } });
     expect(harness.applySceneChange.mock.calls.at(-1)![1].actors[0]!.components[0]!.properties.offsetX).toBe(3);
+  });
+
+  it("shows a Scene Layer actor's Visibility dropdown in place of Visible", () => {
+    scene().actors = [{ ...createActor("card", "Card", { components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }), visibility: "hidden" }];
+    scene().viewportMode = "2d";
+    harness.documentKind = "scene-layer";
+    harness.selectedActorIds = ["card"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    expect(screen.queryByTestId("property-actor-visible")).toBeNull();
+    expect(screen.getByTestId("property-row-actor-visibility").textContent).toContain("Hidden");
   });
 
   it("rotates and scales Scene Layer 3D geometry in 3D with 2D placement, and keeps 2D actors and mixed selections 2D", () => {

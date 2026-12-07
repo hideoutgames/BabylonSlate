@@ -9,6 +9,7 @@ import {
   springArmChildOffset,
   isOverlayGridClass,
   normalizeOverlayLayoutBlocks,
+  storedOverlayVisibility,
   normalizeRenderTransform,
   overlaySlotInNextGridCell,
   wouldCreateComponentCycle,
@@ -539,6 +540,8 @@ export function previewSceneFor(
           parentId: component.parentId ?? null,
           // A stand-in is placed by its parent stand-in as the component is by its parent component.
           ...normalizeOverlayLayoutBlocks(component.properties),
+          // Its component's Visibility reaches the stand-ins it holds, as it reaches its child components.
+          ...(storedOverlayVisibility(component.properties.visibility) ? { visibility: storedOverlayVisibility(component.properties.visibility) } : {}),
           transform: previewTransformFor(components, component),
           components: component.classId === "DeformerComponent" ? [] : [previewVisualComponent(components, component),
             ...(deformersByTarget.has(component.id) ? [{

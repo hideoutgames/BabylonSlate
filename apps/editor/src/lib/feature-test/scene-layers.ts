@@ -944,9 +944,17 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
   add(layerActor("ft-ui-tint-swatch", "Tint Swatch", [
     ui("ft-ui-tint-swatch-quad", "2DTextureComponent", { tint: [0.3, 0.75, 0.45, 1] }, at(0, 0, 0, 0.48)),
   ], { parentId: row }));
-  add(layerActor("ft-ui-faded-icon", "Faded Icon", [
+  // Visibility: the Faded Icon draws but takes no taps (Not Hit-Testable (Self And All Children)); after it a Hidden swatch
+  // keeps its place in the row as a gap, and a Collapsed one gives its place up.
+  add({ ...layerActor("ft-ui-faded-icon", "Faded Icon", [
     ui("ft-ui-faded-icon-image", "2DTextureComponent", { textureGuid: refs.icons.navmesh, tint: [1, 0.7, 0.35, 1], opacity: 0.5 }, at(0, 0, 0, 0.6)),
-  ], { parentId: row }));
+  ], { parentId: row }), visibility: "hitTestInvisible" });
+  add({ ...layerActor("ft-ui-hidden-swatch", "Hidden Swatch", [
+    ui("ft-ui-hidden-swatch-quad", "2DTextureComponent", { tint: [0.9, 0.3, 0.3, 1] }, at(0, 0, 0, 0.48)),
+  ], { parentId: row }), visibility: "hidden" });
+  add({ ...layerActor("ft-ui-collapsed-swatch", "Collapsed Swatch", [
+    ui("ft-ui-collapsed-swatch-quad", "2DTextureComponent", { tint: [0.3, 0.3, 0.9, 1] }, at(0, 0, 0, 0.48)),
+  ], { parentId: row }), visibility: "collapsed" });
   // A 2D Panel with no Texture draws nothing: here it only sizes to and pads its label (a placed panel is its content
   // and Padding). Beside it a Texture Panel drawn with its own Tint and Opacity, which reach neither its label nor any other child.
   const panelLabel = (id: string, name: string, value: string, parentId: string) => add(layerActor(id, name, [

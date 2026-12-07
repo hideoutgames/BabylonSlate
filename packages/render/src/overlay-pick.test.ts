@@ -136,6 +136,19 @@ describe("overlay viewport picking", () => {
     expect(tap(0, 0, null)).toBeNull();
   });
 
+  it("draws and picks nothing Hidden or Collapsed, nor what it holds, and still selects a Not Hit-Testable element", () => {
+    const at0 = (id: string, extra: Partial<SerializedActor> = {}) => ({ ...layerActor(id, [0, 0, 0], [{ ...panel(), id: `${id}-m` }]), ...extra });
+    for (const visibility of ["hidden", "collapsed"] as const) {
+      show([at0("parent", { visibility }), at0("child", { parentId: "parent" })]);
+      expect(tap(0, 0, null)).toBeNull();
+      expect(sync.meshForActor("child")!.isVisible).toBe(false);
+    }
+    // Editor selection is not game input: a Not Hit-Testable element is still tapped and selected.
+    show([at0("ghost", { visibility: "hitTestInvisible" })]);
+    expect(tap(0, 0, null)).toBe("ghost");
+    expect(sync.meshForActor("ghost")!.isVisible).toBe(true);
+  });
+
   it("marquee-selects an overlay layout plane only when invisible meshes count", () => {
     show([layerActor("column", [0, 0, 0], [{ id: "v", classId: "2DVerticalBoxComponent", properties: {} }])]);
     const point = at(0, 0);

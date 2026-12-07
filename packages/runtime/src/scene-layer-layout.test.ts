@@ -70,12 +70,12 @@ describe("unchanged layer detection", () => {
 
   it("reads no variable of a layer nothing wrote to, and ignores rewriting a value with itself", () => {
     const f = settled();
-    f.actor.setVariable("visible", true);
+    f.actor.setVariable("visibility", undefined);
     f.update();
     const reads = readsVariables(f.actor, f.box, f.child);
     expect(f.update()).toBeNull();
     f.box.setVariable("width", 400);
-    f.actor.setVariable("visible", true);
+    f.actor.setVariable("visibility", undefined);
     expect(f.update()).toBeNull();
     expect(reads.flatMap((read) => read.mock.calls)).toHaveLength(0);
   });
@@ -133,7 +133,7 @@ describe("unchanged layer detection", () => {
   it.each([
     ["its name", (f: ReturnType<typeof settled>) => { f.actor.setVariable("name", "Row"); }],
     ["its parent", (f: ReturnType<typeof settled>) => { f.actor.setVariable("parentId", "other"); }],
-    ["its visibility", (f: ReturnType<typeof settled>) => { f.actor.setVariable("visible", false); }],
+    ["its visibility", (f: ReturnType<typeof settled>) => { f.actor.setVariable("visibility", "collapsed"); }],
     ["its enabled state", (f: ReturnType<typeof settled>) => { f.actor.setVariable("enabled", false); }],
     ["the virtualized item it stands for", (f: ReturnType<typeof settled>) => {
       f.actor.setVariable("virtualizedContainerId", "list"); f.actor.setVariable("itemIndex", 2);

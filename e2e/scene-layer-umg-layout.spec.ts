@@ -296,3 +296,57 @@ test("a 2D Panel placed in an Overlay Box hugs its text with no Size To Content,
   await save("p2-panel-min-width-viewport", viewport);
   await save("p2-panel-min-width-inspector", inspector);
 });
+
+test("a Hidden element keeps its place in a Vertical Box, a Collapsed one closes the gap, and neither draws", async ({ page }) => {
+  test.setTimeout(120_000);
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  const layer = createDefaultSceneLayer();
+  layer.settings.canvas = { sizeMode: "custom", customSizePx: { width: 400, height: 225 }, rootAnchor: "center", scaling: "fitToScreen" };
+  /** A 1-high Texture swatch in the column, drawn in its Tint. */
+  const swatch = (id: string, tint: number[]) => createActor(id, id, { classId: "SceneLayerActor", parentId: "column",
+    components: [{ id: `${id}-quad`, classId: "2DTextureComponent", properties: { tint } }] });
+  layer.actors = [
+    createActor("column", "Column", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DVerticalBoxComponent", properties: { width: 200, heightMode: "content", gap: 10 } }] }),
+    swatch("first", [0.9, 0.3, 0.3, 1]), swatch("middle", [0.3, 0.9, 0.3, 1]), swatch("last", [0.3, 0.3, 0.9, 1]),
+  ];
+  files.set(LAYER, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000094", type: "SceneLayer", name: "Hud",
+    version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
+    version: versions.currentVersion("Scene"), payload: createDefaultScene() as unknown as Record<string, unknown> }));
+  await openMinimalTestProject(page, files);
+  await openAssetFromBrowser(page, LAYER);
+  const workspace = page.getByTestId("document-workspace-scene-layer");
+  await waitForSceneViewportReady(page);
+  const viewport = workspace.getByTestId("viewport-panel");
+  const inspector = workspace.getByTestId("scene-details-panel");
+  /** The space between the first swatch's bottom and the last one's top (the column re-centres as it shrinks). */
+  const between = async () => {
+    const [first, last] = [await bounds(page, "first"), await bounds(page, "last")];
+    return first && last ? first.minY - last.maxY : null;
+  };
+  // The 1-unit middle swatch and two 0.1 gaps.
+  await expect.poll(between).toBeCloseTo(1.2, 3);
+
+  const visibility = async (label: string, state: string) => {
+    await workspace.getByTestId("tree-row-actor:middle").click();
+    await inspector.getByTestId("property-actor-visibility").click();
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === "middle")?.visibility).toBe(state);
+  };
+  // Hidden: the middle swatch is not drawn, and the last keeps its place below the gap.
+  await visibility("Hidden", "hidden");
+  await expect.poll(() => bounds(page, "middle")).toBeNull();
+  expect(await between()).toBeCloseTo(1.2, 3);
+  await expect(workspace.getByTestId("outliner-visibility-middle")).toHaveAttribute("aria-pressed", "false");
+  await save("p2-visibility-hidden-viewport", viewport);
+  await save("p2-visibility-hidden-inspector", inspector);
+  // Collapsed: the gap closes to the column's one 0.1 gap.
+  await visibility("Collapsed", "collapsed");
+  await expect.poll(between).toBeCloseTo(0.1, 3);
+  await save("p2-visibility-collapsed-viewport", viewport);
+  await save("p2-visibility-collapsed-inspector", inspector);
+  // The Outliner's eye shows it again: Visible, back in its place.
+  await workspace.getByTestId("outliner-visibility-middle").click();
+  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === "middle")?.visibility).toBeUndefined();
+  await expect.poll(between).toBeCloseTo(1.2, 3);
+});
