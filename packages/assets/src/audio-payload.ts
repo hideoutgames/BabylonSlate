@@ -927,7 +927,7 @@ export function attenuationPlotPoints(
 
 /** The distance the Sound Attenuation plot ends at: a tenth past Max Radius, so a cut there shows; at least 1 m. */
 export function attenuationPlotEnd(attenuation: Pick<SoundAttenuationPayload, "maxRadius">): number {
-  return Math.max(attenuation.maxRadius * 1.1, UNITS_PER_METRE);
+  return Math.max((attenuation.maxRadius * 11) / 10, UNITS_PER_METRE);
 }
 
 /**
