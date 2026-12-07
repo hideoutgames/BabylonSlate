@@ -5,7 +5,7 @@ import type {
 } from "@haptic/core";
 import { engineParentOf, formatEventMemberName, formatEventTitle, walkAncestry } from "@haptic/editor-kit";
 import { TICKABLE_OBJECT_INTERFACE_GUID, TICKABLE_OBJECT_INTERFACE_NAME, engineScriptEventsFor } from "@haptic/object-model";
-import { nodeComponentId } from "./class-event-nodes";
+import { ensureEventNodeOnGraph, nodeComponentId } from "./class-event-nodes";
 import {
   DEFAULT_FUNCTION_PINS,
   nativeEventStubs,
@@ -322,12 +322,12 @@ export function customEventsFromGraph(
   return rows;
 }
 
-function graphHasEventBinding(
+function eventBindingNode(
   graph: SerializedGraph | undefined,
   eventType: string,
   componentId = "",
   customName?: string,
-): boolean {
+): SerializedGraph["nodes"][number] | undefined {
   for (const node of graph?.nodes ?? []) {
     if (node.type !== eventType) continue;
     if (nodeComponentId(node) !== componentId) continue;
@@ -340,9 +340,43 @@ function graphHasEventBinding(
             : "";
       if (formatEventMemberName(raw) !== customName) continue;
     }
-    return true;
+    return node;
   }
-  return false;
+  return undefined;
+}
+
+function graphHasEventBinding(
+  graph: SerializedGraph | undefined,
+  eventType: string,
+  componentId = "",
+  customName?: string,
+): boolean {
+  return eventBindingNode(graph, eventType, componentId, customName) !== undefined;
+}
+
+/** The events a component of the Class can implement in its graph: the engine's for its class, then a scripted component's own. */
+export function componentEventRows(rows: readonly OverridableEventRow[], componentId: string): OverridableEventRow[] {
+  return rows.filter((row) => row.kind === "component" && row.componentId === componentId);
+}
+
+/**
+ * Implements a component's event on the graph, or finds the node that already does. Returns the graph (the same one
+ * when the event was implemented) and the event node's id.
+ */
+export function implementComponentEvent(
+  graph: SerializedGraph,
+  row: OverridableEventRow,
+): { graph: SerializedGraph; nodeId: string | undefined } {
+  const customName = row.eventType === "flow.event.custom" ? row.name : undefined;
+  const existing = eventBindingNode(graph, row.eventType, row.componentId, customName);
+  if (existing) return { graph, nodeId: existing.id };
+  const next = ensureEventNodeOnGraph(graph, row.eventType, {
+    name: customName,
+    pins: row.pins,
+    componentId: row.componentId,
+    eventQualifier: row.eventQualifier,
+  });
+  return { graph: next, nodeId: eventBindingNode(next, row.eventType, row.componentId, customName)?.id };
 }
 
 export function collectOverridableEventRows(options: {

@@ -160,8 +160,9 @@ export function featureTestCodeHopTree(): BehaviourTreeDocument {
 }
 
 /**
- * `ft_code`'s graph: spawns the Spinner, the Host and the Hopper in the Scripting zone, then Calls the Spinner's async
- * Boost, which it waits for, before it reports.
+ * `ft_code`'s graph: spawns the Spinner, the Host and the Hopper in the Scripting zone (Preload Class on, so the three
+ * Classes load with the command's Class and spawn in the same frame), then Calls the Spinner's async Boost, which it
+ * waits for, before it reports.
  */
 export function featureTestCodeCommandGraph(): SerializedGraph {
   const spinnerAt = zonePoint("scripting", [-6, 1, -4]);

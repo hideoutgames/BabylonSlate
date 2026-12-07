@@ -46,6 +46,18 @@ import { parseSpriteAnimationPayload, spriteAnimationDependencyGuids } from "./s
 /** Header dependency metadata layout this engine writes and reads (`.hasset` headers, export catalogs). */
 export const ASSET_DEPENDENCY_METADATA_VERSION = 1;
 
+/**
+ * Spawn Actor's **Preload Class** node setting: on (any value but `false`, so a node that stores none preloads), the
+ * Class picked on its Class pin is a required dependency of the graph's owner, so it is prepared before the first
+ * spawn and the spawn takes the warm path. Off, or with the Class pin wired, the Class is a soft reference.
+ */
+export const SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY = "preloadClass";
+
+/** Whether a Spawn Actor node with these node properties preloads the Class picked on it. */
+export function spawnActorPreloadsClass(properties: Readonly<Record<string, unknown>>): boolean {
+  return properties[SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY] !== false;
+}
+
 export interface AssetDependencyMetadata {
   dependencyMetadataVersion: number;
   /** Every declared reference, including later gameplay and editor previews. */
@@ -487,6 +499,12 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         for (const key of ["classId", "classRef", "actorClass", "componentClass"]) addClass(properties[`default:${key}`] ?? properties[key], nodeType === "functions.call");
         // Create Object (`object.create`) runs at once, so the Class picked on it loads with the owner.
         if (nodeType === "object.create") addClass(properties["default:class"], true);
+        // Spawn Actor with Preload Class on loads the Class picked on it with the owner, so its first spawn holds
+        // nothing. A wired Class pin ignores the picked one, and Spawn Actor Deferred always leaves it soft.
+        if (nodeType === "actor.spawn" && spawnActorPreloadsClass(properties)
+          && !incomingEdges(String(node.id)).some(edge => String(edge.targetHandle ?? edge.targetPinId ?? "") === "classId")) {
+          addClass(properties["default:classId"], true);
+        }
         // Create <Name> Timeline Clip answers at once, so its clip asset loads with the owner.
         if (nodeType === "timeline.createClip") add(properties.timelineClipDocument, true);
         // A Global Event's nodes name it by guid; they compile to that guid, so it never loads with the owner.
