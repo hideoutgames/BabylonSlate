@@ -603,8 +603,8 @@ describe("Water Cut", () => {
       (mesh.material as NodeMaterial).bindForSubMesh(mesh.computeWorldMatrix(true), mesh as Mesh, mesh.subMeshes[0]!);
     };
     bind(near);
-    // A sphere 2 wide: shape code 2, then the half extents.
-    expect(vectors.get("hapticWaterRemovalShape0")).toEqual([2, 1, 2, 2]);
+    // A sphere 2 wide: shape code 2, then the half extents (Height and Length keep their 4 m defaults).
+    expect(vectors.get("hapticWaterRemovalShape0")).toEqual([2, 1, 200, 200]);
     expect(matrices.get("hapticWaterRemoval0")!.getTranslation().asArray()).toEqual([-2, 0, -1]);
     for (let i = 1; i < 4; i++) expect(vectors.get(`hapticWaterRemovalShape${i}`), `slot ${i}`).toEqual([0, 0, 0, 0]);
     bind(far);

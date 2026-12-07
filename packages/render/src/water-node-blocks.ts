@@ -130,8 +130,8 @@ const REFRACTION_SHIFT_PX = BUILT_IN_REFRACTION_SHIFT_PX.map((px) => px * WATER_
 const EMPTY_TEXTURE = new ThinTexture(null);
 
 const f = (n: number) => n.toFixed(6);
-/** The scene copy's sky depth in world units, as `swSceneTexel` and `swSceneDepth` read it. */
-const COPY_SKY = WATER_SCENE_COPY_SKY_DEPTH * UNITS_PER_METRE;
+/** The scene copy's sky depth in world units, as `swSceneTexel` and `swSceneDepth` read it (read at build: the copy module may load after this one). */
+const copySky = () => WATER_SCENE_COPY_SKY_DEPTH * UNITS_PER_METRE;
 /** Binds GLSL-shaped node code: GLSL names the `U.` uniforms without a prefix. */
 function bind(code: string): string {
   return `${stripShaderComments(code.replace(/\bU\./g, ""))}\n`;
@@ -594,7 +594,7 @@ swnDepth = mix(swnDepth, min(swnDepth, max(swnSceneZ - swnWaterZ, 0.0) * swnDrop
 // beside it, one copy texel in: a silhouette there against open sky (an underwater landscape's border) has its colour
 // blended with the background by the view's multisampled resolve, while its depth is one sample's, the surface's.
 float swnNearSky = max(max(swnNear.x, swnNear.y), max(swnNear.z, swnNear.w));
-swnOpenSky = step(${f(COPY_SKY * 0.9)}, max(swnSceneZ, swnNearSky));
+swnOpenSky = step(${f(copySky() * 0.9)}, max(swnSceneZ, swnNearSky));
 `)
       + "#endif\n"
       + (this.depth.hasEndpoints ? `${depth} = swnDepth;\n` : "")
@@ -678,7 +678,7 @@ float swnZ1 = swSceneDepth(swnBent);
 // Never what is in front of the water, nor open sky (the copy's sky depth: nothing behind the water) where something
 // lies behind the unbent point: Water Depth Fade lets light through by the unbent point's depth, so past a submerged
 // edge (an underwater landscape's) the bent lookup showed the empty background through it, dashes along the waves.
-float swnLeak = max(step(swnZ1, swnWaterZ), step(${f(COPY_SKY * 0.9)}, swnZ1) * step(swnZ0, ${f(COPY_SKY * 0.9)}));
+float swnLeak = max(step(swnZ1, swnWaterZ), step(${f(copySky() * 0.9)}, swnZ1) * step(swnZ0, ${f(copySky() * 0.9)}));
 swnBent = mix(swnBent, swnUv, swnLeak);
 float swnSceneZ = mix(swnZ1, swnZ0, swnLeak);
 ${silhouetteFallbackSource("swnBent", "swnUv", "swnSceneZ", "swnWaterZ")}
