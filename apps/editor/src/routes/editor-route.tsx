@@ -30,6 +30,7 @@ import { AssetOpenDocumentsProvider } from "../context/asset-open-provider";
 import { AssetThumbnailDocumentsProvider } from "../context/asset-thumbnail-provider";
 import { AssetCreateDocumentsProvider } from "../context/asset-create-provider";
 import { TagDocumentsProvider } from "../context/tag-documents-provider";
+import { ReadOnlyColorPaletteProvider } from "../context/read-only-color-palette-provider";
 import { GraphPinDefaultsProvider } from "../context/graph-pin-defaults-provider";
 import { BreakpointsProvider } from "../context/breakpoints-context";
 import { WatchesProvider } from "../context/watches-context";
@@ -558,7 +559,7 @@ export default function EditorRoute({
       <AssetOpenDocumentsProvider>
         <AssetThumbnailDocumentsProvider>
           <AssetCreateDocumentsProvider>
-            <TagDocumentsProvider>
+            <TagDocumentsProvider><ReadOnlyColorPaletteProvider>
               <GraphPinDefaultsProvider>
                 <DocumentValidationProvider>
                   <BreakpointsProvider>
@@ -587,7 +588,7 @@ export default function EditorRoute({
                   </BreakpointsProvider>
                 </DocumentValidationProvider>
               </GraphPinDefaultsProvider>
-            </TagDocumentsProvider>
+            </ReadOnlyColorPaletteProvider></TagDocumentsProvider>
           </AssetCreateDocumentsProvider>
         </AssetThumbnailDocumentsProvider>
       </AssetOpenDocumentsProvider>
