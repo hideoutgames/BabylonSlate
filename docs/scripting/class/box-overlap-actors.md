@@ -12,7 +12,7 @@ Returns the actors whose colliders overlap a box at a given point.
 | --- | --- | --- |
 | In | Exec |  |
 | Center | Vector3 |  |
-| Half Size | Vector3 | Half the box's size along each axis, in world units. Defaults to 0.5. |
+| Half Size | Vector3 | Half the box's size along each axis, in world units. Defaults to 50 (a 1 m box). |
 | Orientation | Rotator | Turns the shape. Defaults to no turn. |
 | Channel | CollisionChannel | Limits which colliders count, as on [**Line Trace**](line-trace.md). Defaults to All. |
 
