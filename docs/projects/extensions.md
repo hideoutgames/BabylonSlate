@@ -75,6 +75,30 @@ Each node waits for Discord's answer, then sets its first output (**Connected**,
 
 **Dialogue** is a bundled, Experimental gameplay extension, off by default. It adds Speaker and Dialogue assets, a Dialogue graph, and a **Dialogue Player** Class that runs a Dialogue and tells your Class graphs what to show. See [Dialogue](dialogue.md).
 
+## Palette Converter
+
+**Palette Converter** is a bundled, Experimental extension, off by default. It turns palette files from other tools into Haptic [color palettes](../editor/color-palettes.md). Haptic itself reads and writes only `.hpalette` files. Enable it, then choose a command from the **Settings** menu or from its row in **Project Settings > Project Extensions**:
+
+| Command | Does |
+| --- | --- |
+| **Import Palette File…** | Asks for one or more palette files and adds each one to the project's color palettes. A message lists each palette it added, such as **Added palette "Sunset" with 16 colors.**, and says why any file was not added. |
+| **Convert Palette File To .hpalette…** | Asks for one palette file and saves it as an `.hpalette` file named after the palette. The project does not change. |
+
+| Format | Files | Notes |
+| --- | --- | --- |
+| GIMP | `.gpl` | Takes the palette name from its `Name:` line. Aseprite's `Channels: RGBA` files keep their alpha; other GIMP palettes have none. |
+| Hex list (Lospec) | `.hex`, `.txt` | One colour per line: `rrggbb`, `#rrggbb` or `rrggbbaa`. Lines starting with `;`, `//` or `# ` are comments. |
+| Paint.NET | `.txt` | Files that start with the Paint.NET header. Colours are `aarrggbb`, so they keep their alpha. |
+| Adobe Swatch Exchange | `.ase` | RGB, CMYK, Gray and LAB colours, with their names. A file with exactly one group is named after it. No alpha. |
+| Adobe Color | `.aco` | RGB, HSB, CMYK, Lab and Grayscale colours, with their names when the file has them. Other colour spaces, such as Pantone, are refused. No alpha. |
+| JASC and RIFF | `.pal` | The palettes of pixel-art tools such as Aseprite and Pyxel Edit, and Windows palettes. No names. |
+| Haptic | `.hpalette` | Read as Haptic reads it. |
+
+- Haptic recognises a file by what it contains first, then by its extension, so a palette saved with an unusual extension still works.
+- A palette is named after its file unless the file names it. A colour without a name is named **Color**, **Color 2**…, and a palette whose name is taken gets a number, such as **Sunset 2**.
+- CMYK, HSB and Lab colours are converted to the screen colours you work with. CMYK uses no colour profile, so its colours only approximate print colours.
+- A file can hold up to 4,096 colours. A file that is not a palette, holds no colours or more than that, or ends early is not added, and the message says why.
+
 ## Create an extension
 
 1. In **Project Settings > Project Extensions**, choose **New Extension**.
@@ -137,6 +161,11 @@ TypeScript is accepted without type checking: Haptic removes the types and keeps
 | `api.code.read(path)` / `api.code.write(path, source)` | Read or write `.ts`, `.tsx`, `.js` and `.jsx` files under `code/`. |
 | `api.ui.registerPropertyEditor(id, Component)` / `api.ui.registerNodeBody(id, Component)` | Show your own React components in the Inspector and in graph nodes. See [Custom property editors](#custom-property-editors). |
 | `api.materials.convertGlsl(source, options)` | Convert GLSL to a Material document without saving it. |
+| `api.files.open({ extensions, multiple })` | Ask the person for files, such as `{ extensions: [".gpl"], multiple: true }`. Resolves to `[{ name, bytes }]`, with every byte as a `Uint8Array`, or `[]` when they cancel. iPhone and iPad offer every file, so check what you get. |
+| `api.files.save(name, data, type)` | Save text or a `Uint8Array` as a file, the way Haptic saves exports. Resolves to `"saved"`, `"downloaded"`, `"shared"` or `"cancelled"`. |
+| `api.palettes.list()` | The project's [color palettes](../editor/color-palettes.md): `[{ id, name, swatches: [{ id, name, color }] }]`, with colours as `[r, g, b, a]` from 0 to 1. Changing the list changes nothing. |
+| `api.palettes.add({ name, swatches: [{ name, color }] })` | Add a palette to the project and return its ID. It gets new IDs, a name no other palette has, and **Color**, **Color 2**… for swatches without a name. Each call is one Project Settings change. |
+| `api.palettes.serialize(palette)` / `api.palettes.parse(text)` | Write a palette as `.hpalette` text, or read one: `{ ok: true, palette }` or `{ ok: false, error }`. |
 | `api.log(message)` | Write a message to the editor's diagnostics. |
 
 ```js
