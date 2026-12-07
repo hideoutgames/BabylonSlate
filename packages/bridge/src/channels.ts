@@ -510,7 +510,8 @@ export type ControlMessage =
       generation: number;
       reason: import("@haptic/core").ParticlePlaybackEndReason;
     }
-  | { type: "assetPreloadResult"; preloadId: string; success: boolean; error?: string; progress?: number }
+  /** A load request's progress or result; a failure names the requested assets and where its cause lies. */
+  | ({ type: "assetPreloadResult" } & import("@haptic/core").RuntimeAssetPreloadHostResult)
   | { type: "assetLoadStates"; states: Array<{ guid: string; state: import("@haptic/core").RuntimeAssetLoadState }> }
   | { type: "sceneLoadingPainted"; sceneAssetGuid: string; sceneLoadId: number }
   | { type: "sceneLayerLoadingPainted"; layerId: string; layerLoadId: number }

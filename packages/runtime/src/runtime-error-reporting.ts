@@ -1,5 +1,6 @@
 import { BREAKPOINT_PAUSE_CODE } from "@haptic/bridge";
 import { INFINITE_LOOP_DIAGNOSTIC_CODE, isInfiniteLoopError } from "@haptic/debugger";
+import { RuntimeAssetLoadError } from "./asset-preloads";
 import type { RuntimeDiagnostic } from "./diagnostics";
 import type { RuntimeComposition } from "./runtime-composition";
 import type { BreakpointHit } from "./script-breakpoints";
@@ -19,7 +20,21 @@ export function reportRuntimeError(
   const stack = err.stack ?? "";
   const anchor = mapStackToAnchor(stack, rt.anchors);
   const location = isInfiniteLoopError(err) ? err.scriptLocation : undefined;
-  const diag: RuntimeDiagnostic = {
+  // A load that failed in the project (a script of a loaded asset does not compile) is reported where its cause is,
+  // not at the script that asked for the load, which is fine; the stack still shows that caller.
+  const [source, ...furtherSources] = err instanceof RuntimeAssetLoadError ? err.sources : [];
+  const diag: RuntimeDiagnostic = source ? {
+    code: "runtime.uncaught",
+    message: err.message,
+    severity: "error",
+    assetGuid: source.assetGuid,
+    graphId: source.graphId,
+    nodeId: source.nodeId,
+    bodyLine: source.bodyLine,
+    stack,
+    frameId,
+    tickIndex: rt.world.clock.tickIndex,
+  } : {
     code: isInfiniteLoopError(err)
       ? INFINITE_LOOP_DIAGNOSTIC_CODE
       : "runtime.uncaught",
@@ -55,6 +70,18 @@ export function reportRuntimeError(
     frameId,
     severity: "error",
   });
+  // The load's further causes (more compile errors) each get their own row at their own node. They do not pause
+  // again: the first already did, for the same failure.
+  for (const further of furtherSources) {
+    const extra: RuntimeDiagnostic = {
+      code: further.code, message: further.message, severity: "error",
+      assetGuid: further.assetGuid, graphId: further.graphId, nodeId: further.nodeId, bodyLine: further.bodyLine,
+      frameId, tickIndex: rt.world.clock.tickIndex,
+    };
+    rt.diagnostics.push(extra);
+    rt.emit({ type: "diagnostic", code: extra.code, message: extra.message, assetGuid: extra.assetGuid,
+      graphId: extra.graphId, nodeId: extra.nodeId, bodyLine: extra.bodyLine, frameId, severity: "error" });
+  }
   return diag;
 }
 

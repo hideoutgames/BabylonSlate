@@ -5,7 +5,7 @@ import {
 } from "@haptic/core";
 import type { RegisteredPostProcess } from "./scene-post-process";
 import { hydrateScenePropertyReferences, sceneLayerAssetClassId, type Actor, type ActorComponent, type EngineObject, type LifecycleHooks, type SceneLayer, type SceneLayerPostProcessing, type World } from "@haptic/object-model";
-import type { RuntimeAssetPreloads } from "./asset-preloads";
+import { assetLoadError, type RuntimeAssetPreloads } from "./asset-preloads";
 import type { OwnerAdmission } from "./owner-admission";
 import { callerSceneLayerId } from "./runtime-host-physics";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
@@ -205,9 +205,10 @@ export class SceneLayers implements RuntimeSubsystem {
     try {
       // Rechecked after each wait: another continuation resumed in the same flush may have destroyed the owner.
       for (let pending = this.host.continueSimulation(owner); pending; pending = this.host.continueSimulation(owner)) await pending;
-      if (preload && !preload.success) throw new Error(`Cannot create SceneLayer ${assetGuid}: ${preload.errorMessage}`);
+      // The host names the layer; a host that does not (a packaged game) leaves its id.
+      if (preload && !preload.success) throw assetLoadError(preload, "created", `Scene Layer ${assetGuid}`);
       layer = this.create(assetGuid, zOrder);
-      if (!layer || layer.destroyed) throw new Error(`SceneLayer ${assetGuid} could not be prepared`);
+      if (!layer || layer.destroyed) throw new Error(`${preload?.assetLabel ?? `Scene Layer ${assetGuid}`} could not be prepared`);
       if (preload) preloads.transferOwner(preload.preloadId, layer.guid);
       if (!this.loads.get(layer.guid)?.ready) {
         const layerId = layer.guid;
