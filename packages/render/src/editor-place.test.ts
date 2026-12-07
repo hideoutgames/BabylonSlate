@@ -53,16 +53,16 @@ describe("editor place position", () => {
         new Vector3(position[0], position[1], position[2]),
         controller.camera.target,
       ),
-    ).toBeGreaterThan(0.5);
+    ).toBeGreaterThan(50);
     expect(Vector3.Cross(offset.normalize(), toTarget.normalize()).length()).toBeLessThan(
       0.05,
     );
-    expect(DEFAULT_CAMERA_RADIUS).toBe(12);
+    expect(DEFAULT_CAMERA_RADIUS).toBe(1200);
   });
 
-  it("keeps a zoomed-out 3D spawn near the look-at instead of 4 units from the lens", () => {
+  it("keeps a zoomed-out 3D spawn near the look-at instead of 4 m from the lens", () => {
     const controller = createEditorCamera(scene, { mode: "3d" });
-    controller.camera.radius = 40;
+    controller.camera.radius = 4000;
     controller.camera.getViewMatrix();
     const position = viewCenterWorldPosition(controller.camera, "3d");
     const origin = controller.camera.position;
@@ -70,12 +70,12 @@ describe("editor place position", () => {
       origin,
       new Vector3(position[0], position[1], position[2]),
     );
-    expect(distance).toBeGreaterThan(20);
+    expect(distance).toBeGreaterThan(2000);
   });
 
   it("clamps a zoomed-in 3D spawn so it is not in the camera lens", () => {
     const controller = createEditorCamera(scene, { mode: "3d" });
-    controller.camera.radius = 0.5;
+    controller.camera.radius = 50;
     controller.camera.getViewMatrix();
     const position = viewCenterWorldPosition(controller.camera, "3d");
     const origin = controller.camera.position;
@@ -110,7 +110,7 @@ describe("editor place position", () => {
       right[1] - center[1],
       right[2] - center[2],
     );
-    expect(Vector3.Dot(delta, cameraRight)).toBeGreaterThan(0.5);
+    expect(Vector3.Dot(delta, cameraRight)).toBeGreaterThan(50);
   });
 
   it("places the 2D view center at the camera target on the XY plane", () => {
