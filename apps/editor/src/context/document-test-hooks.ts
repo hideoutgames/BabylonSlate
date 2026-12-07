@@ -34,6 +34,7 @@ export interface EditorTestHookDeps {
   applyGraphChange: DocumentContextValue["applyGraphChange"];
   applySceneChange: DocumentContextValue["applySceneChange"];
   applyAssetDocumentChange: DocumentContextValue["applyAssetDocumentChange"];
+  updateProjectSettings: DocumentContextValue["updateProjectSettings"];
   sourceControlSync: SourceControlSyncService;
 }
 
@@ -69,6 +70,7 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
     applyGraphChange,
     applySceneChange,
     applyAssetDocumentChange,
+    updateProjectSettings,
     sourceControlSync,
   } = deps;
   const host = globalThis as {
@@ -95,6 +97,8 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
         components: SerializedGraph["components"],
       ) => Promise<boolean>;
       setActiveSceneContent: (scene: SerializedScene) => Promise<boolean>;
+      /** Patches Project Settings as one undoable edit, as a settings page does. */
+      updateProjectSettings: (settings: Partial<ProjectDocument["settings"]>) => void;
       activeSceneContent: () => SerializedScene | null;
       /** Edits the open asset document of `path` (a Material, a Tileset) as its editor would: unsaved, one Undo step. */
       setOpenAssetDocument: (path: string, content: Record<string, unknown>) => Promise<boolean>;
@@ -340,6 +344,7 @@ export function installEditorTestHooks(deps: EditorTestHookDeps): () => void {
       if (!openScene) return false;
       return applySceneChange(openScene.id, structuredClone(scene));
     },
+    updateProjectSettings: (settings) => updateProjectSettings(structuredClone(settings)),
     guidForPath: (path: string) => projectService.guidForPath(path),
     readAssetChunk: (path: string, chunkId: string) =>
       projectService.readAssetChunk(path, chunkId),
