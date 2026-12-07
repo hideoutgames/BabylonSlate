@@ -26,6 +26,7 @@ const removeSelected = vi.hoisted(() => vi.fn());
 const setSelectedMemberId = vi.hoisted(() => vi.fn());
 const setSelectedNodeIds = vi.hoisted(() => vi.fn());
 const setActiveFunctionId = vi.hoisted(() => vi.fn());
+const reparentComponent = vi.hoisted(() => vi.fn());
 const setFocusDiagnostic = vi.hoisted(() => vi.fn());
 const applyGraphChange = vi.hoisted(() => vi.fn(async () => true));
 const harness = vi.hoisted(() => ({
@@ -35,6 +36,8 @@ const harness = vi.hoisted(() => ({
   assets: [] as ProjectAddComponentAsset[],
   /** The open Class graph, when a test needs its nodes. */
   graph: null as Record<string, unknown> | null,
+  /** The open graph canvas a row can be dropped on. */
+  canvas: null as { containsClientPoint: (x: number, y: number) => boolean; clientToFlow: (x: number, y: number) => { x: number; y: number } } | null,
 }));
 
 vi.mock("../context/prefab-editing-context", () => ({
@@ -45,7 +48,7 @@ vi.mock("../context/prefab-editing-context", () => ({
     setSelectedIds,
     addComponent: vi.fn(),
     removeSelected,
-    reparentComponent: vi.fn(),
+    reparentComponent,
     renameComponent,
   }),
 }));
@@ -55,6 +58,8 @@ vi.mock("../context/graph-editing-context", () => ({
     setSelectedMemberId,
     setSelectedNodeIds,
     setActiveFunctionId,
+    activeFunctionId: null,
+    canvasDropApi: harness.canvas,
   }),
 }));
 
@@ -122,6 +127,8 @@ afterEach(() => {
   setActiveFunctionId.mockClear();
   setFocusDiagnostic.mockClear();
   applyGraphChange.mockClear();
+  reparentComponent.mockClear();
+  harness.canvas = null;
   harness.assets = [];
   harness.graph = null;
 });
@@ -339,6 +346,53 @@ describe("ActorPrefabPanel", () => {
       expect(applyGraphChange).not.toHaveBeenCalled();
       expect(setSelectedNodeIds).toHaveBeenLastCalledWith(["overlap-1"]);
       expect(setFocusDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ nodeId: "overlap-1" }));
+    });
+
+    const drag = (rowId: string, to: { x: number; y: number }) => {
+      const tree = screen.getByTestId("prefab-tree");
+      tree.getBoundingClientRect = () => ({ top: 0, left: 0, right: 200, bottom: 300, width: 200, height: 300 }) as DOMRect;
+      const row = screen.getByTestId(`tree-row-${rowId}`);
+      const fire = (type: string, x: number, y: number) => {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+        Object.defineProperty(event, "pointerId", { value: 1 });
+        Object.defineProperty(event, "pointerType", { value: "mouse" });
+        row.dispatchEvent(event);
+      };
+      fire("pointerdown", 10, 40);
+      fire("pointermove", to.x, to.y);
+      fire("pointerup", to.x, to.y);
+    };
+
+    it("adds a component's Get node where it is dropped on the graph, without moving it in the hierarchy", async () => {
+      useHero();
+      harness.canvas = { containsClientPoint: (x) => x > 200, clientToFlow: (x, y) => ({ x: x - 200, y }) };
+      render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+      drag("col-1", { x: 500, y: 120 });
+      expect(reparentComponent).not.toHaveBeenCalled();
+      fireEvent.click(await screen.findByTestId("member-access-get"));
+      expect(applyGraphChange).toHaveBeenCalledOnce();
+      const graph = (applyGraphChange.mock.calls[0] as unknown as [string, { nodes: Array<{ type: string; position: { x: number; y: number }; data: Record<string, unknown> }> }])[1];
+      expect(graph.nodes).toHaveLength(1);
+      expect(graph.nodes[0]).toMatchObject({ type: "variables.get", position: { x: 300, y: 120 }, data: { componentId: "col-1" } });
+    });
+
+    it("ignores a drop outside both the tree and the graph", () => {
+      useHero();
+      harness.canvas = { containsClientPoint: () => false, clientToFlow: (x, y) => ({ x, y }) };
+      render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+      drag("col-1", { x: 500, y: 120 });
+      expect(screen.queryByTestId("member-access-chooser")).toBeNull();
+      expect(applyGraphChange).not.toHaveBeenCalled();
+      expect(reparentComponent).not.toHaveBeenCalled();
+    });
+
+    it("still reorders a component dragged within the tree", () => {
+      useHero();
+      harness.canvas = { containsClientPoint: (x) => x > 200, clientToFlow: (x, y) => ({ x, y }) };
+      render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+      drag("col-1", { x: 20, y: 250 });
+      expect(reparentComponent).toHaveBeenCalledOnce();
+      expect(applyGraphChange).not.toHaveBeenCalled();
     });
 
     it("offers no Events for a component without events, or in a Prefab asset", async () => {
