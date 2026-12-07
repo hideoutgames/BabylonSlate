@@ -759,7 +759,9 @@ describe("FeatureTest starter", () => {
   });
 
   it("authors a color palette with stable ids for pickers and Palette Color values", () => {
-    expect(document.settings.colorPalettes).toEqual([FEATURE_TEST_COLOR_PALETTE]);
+    // The Scripting module appends its own palette for the Palette Color probe.
+    expect(document.settings.colorPalettes[0]).toEqual(FEATURE_TEST_COLOR_PALETTE);
+    expect(document.settings.colorPalettes.map((palette) => palette.name)).toEqual(["FT_Palette", "FT_ScriptPalette"]);
     // Pickers show opaque and translucent swatches.
     expect(FEATURE_TEST_COLOR_PALETTE.swatches.some((swatch) => swatch.color[3] < 1)).toBe(true);
   });
