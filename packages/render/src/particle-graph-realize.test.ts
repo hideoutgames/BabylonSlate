@@ -506,7 +506,8 @@ describe("realizeParticleGraph", () => {
     const seen: Array<Record<string, unknown>> = [];
     const run = (doc: ParticleGraphDocument, space: ParticleSpace) => {
       const { scene, emitter } = host();
-      emitter.position.set(5, 0, 0);
+      // 5 m along X: particles fire within 2 m of it.
+      emitter.position.set(500, 0, 0);
       emitter.computeWorldMatrix(true);
       const result = realizeParticleGraph(planOf(doc), { scene, name: "graph", emitter, space,
         spawn: (properties) => { seen.push(properties); return sink as never; } });
@@ -523,12 +524,12 @@ describe("realizeParticleGraph", () => {
     const world = run(graph(true), "world");
     expect(fires.length).toBeGreaterThan(5);
     expect(fires.at(-1)!.now).toBeCloseTo((world as unknown as { _actualFrame: number })._actualFrame, 9);
-    for (const fire of fires) expect(fire.position[0]).toBeGreaterThan(3);
+    for (const fire of fires) expect(fire.position[0]).toBeGreaterThan(300);
     // Local Space particles are carried to world space.
     fires.length = 0;
     run(graph(true), "local");
     expect(fires.length).toBeGreaterThan(5);
-    for (const fire of fires) expect(fire.position[0]).toBeGreaterThan(3);
+    for (const fire of fires) expect(fire.position[0]).toBeGreaterThan(300);
   });
 
   it("emits fractional and computed Emit Rates", () => {
