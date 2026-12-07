@@ -161,7 +161,7 @@ function previewRenderSettings(render: RenderSettings | undefined): RenderShadin
 }
 
 /** A finite Lake: its layout depends only on the body, never on the orbiting preview camera. */
-const PREVIEW_BODY = { width: 24, length: 24, waveScale: 1, depth: 5 };
+const PREVIEW_BODY = { width: 24 * M, length: 24 * M, waveScale: 1, depth: 5 * M };
 
 /**
  * Live preview of the open Water asset. The scene and mesh are built once per engine, Custom Material and
@@ -216,9 +216,9 @@ export function WaterPreviewPanel(_props: IDockviewPanelProps) {
     sceneRef.current = host.scene;
     const sun = new DirectionalLight("water-preview-sun", new Vector3(-0.3, -1, 0.6), host.scene);
     sun.intensity = 1.4;
-    host.camera.radius = 28;
-    host.camera.lowerRadiusLimit = 8;
-    host.camera.upperRadiusLimit = 80;
+    host.camera.radius = 28 * M;
+    host.camera.lowerRadiusLimit = 8 * M;
+    host.camera.upperRadiusLimit = 80 * M;
     // Orbit pivots on the lake's centre, above or below its surface.
     host.camera.target = Vector3.Zero();
     const presenter = createMaterialPreviewPresenter(host, canvas, { onError: setError });
