@@ -763,10 +763,11 @@ function primitiveTriangles(meshKind: unknown): { positions: number[]; indices: 
     case "tilemap":
     case "pivot":
       return null;
-    default:
+    default: {
       // `createPrimitiveMesh` draws a 1.5 m box for "box" and unknown kinds.
       const { size } = PRIMITIVE_MESH_DIMENSIONS;
       return solidBlockerMesh({ kind: "box", pose: ORIGIN, size: { x: size, y: size, z: size } });
+    }
   }
 }
 

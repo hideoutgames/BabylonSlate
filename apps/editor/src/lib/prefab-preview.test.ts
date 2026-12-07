@@ -240,7 +240,7 @@ describe("previewSceneFor", () => {
     const components = createSceneStreamingActor("stream", "target-scene", "A").components;
     const streaming = components[0]!;
     const text = components[1]!;
-    streaming.transform!.position = [4, 0, 0];
+    streaming.transform!.position = [400, 0, 0];
     text.properties.text = "Stale authored label";
     const { scene, engine } = createTestEngine();
     try {
@@ -250,8 +250,9 @@ describe("previewSceneFor", () => {
       expect(label.billboardMode).toBe(Mesh.BILLBOARDMODE_ALL);
       expect(label.parent).toBe(scene.getMeshByName(editorMeshName(streaming.id)));
       label.computeWorldMatrix(true);
-      expect(label.absolutePosition.x).toBeCloseTo(4);
-      expect(label.absolutePosition.y).toBeCloseTo(0.8);
+      expect(label.absolutePosition.x).toBeCloseTo(400);
+      // The label floats 80 cm above the streaming origin.
+      expect(label.absolutePosition.y).toBeCloseTo(80);
       expect(scene.getMeshByName(editorComponentMeshName(streaming.id, `${streaming.id}:label`))).toBeNull();
       const width = label.getBoundingInfo().boundingBox.extendSize.x;
 
