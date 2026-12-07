@@ -188,6 +188,7 @@ function spawnOverlayButton(
   renderFrame: () => void,
   layerId = "hud",
   canvas: ReturnType<typeof layerCanvas> = layerCanvas(3200, 1800),
+  pose: { x: number; y: number; scale: number } = { x: 0, y: 0, scale: 1 },
 ): void {
   handle.applyCommand({
     type: "sceneLayerCreate",
@@ -224,9 +225,9 @@ function spawnOverlayButton(
   });
   writeActorSlot(snapshot, 0, {
     slotId: 1,
-    position: { x: 0, y: 0, z: 0 },
+    position: { x: pose.x, y: pose.y, z: 0 },
     rotation: { x: 0, y: 0, z: 0, w: 1 },
-    scale: { x: 1, y: 1, z: 1 },
+    scale: { x: pose.scale, y: pose.scale, z: 1 },
     flags: SNAPSHOT_FLAG_VISIBLE | SNAPSHOT_FLAG_OVERLAY,
   });
   handle.pushSnapshot(snapshot);
@@ -6989,6 +6990,33 @@ describe("Play createEngine view", () => {
     canvas.emit("touchstart", {});
     canvas.emit("touchmove", {});
     expect(canvas.prevented).toBe(beforeTouch + 2);
+  });
+
+  it("hits a 2D Button authored in layer pixels at those canvas pixels, and nothing past its edge", () => {
+    const engine = sharedEngine();
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(256);
+    const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
+    const canvas = new FakeCanvas();
+    const events: string[] = [];
+    const handle = createEngine(canvas as unknown as HTMLCanvasElement, {
+      sharedEngine: engine, playMode: true, onSceneLayerPointer: (event) => events.push(`${event.event}:${event.actorGuid}`),
+    });
+    handles.push(handle);
+    // A 256 × 256 px canvas on a 256 × 256 output: one layer unit is one output pixel. The button is 60 px square (scale
+    // 0.6 of the 100 px surface, wider than the 44 px touch minimum) centred at layer (64, 32): output pixel (192, 96).
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(256, 256), { x: 64, y: 32, scale: 0.6 });
+    const press = (x: number, y: number, pointerId: number) => {
+      canvas.emit("pointerdown", pointerAt(x, y, { pointerId }));
+      canvas.emit("pointerup", pointerAt(x, y, { pointerId }));
+    };
+    press(192 + 25, 96 - 25, 1);
+    expect(events).toEqual(expect.arrayContaining(["onPressStart:btn", "onClick:btn"]));
+    events.length = 0;
+    press(192 + 36, 96, 2);
+    press(192, 96 + 36, 3);
+    press(192 - 36, 96 - 36, 4);
+    expect(events.filter((event) => event.startsWith("onPressStart") || event.startsWith("onClick"))).toEqual([]);
   });
 
   it("cancels held SceneLayer input on Edit and requires a fresh game gesture after return", () => {

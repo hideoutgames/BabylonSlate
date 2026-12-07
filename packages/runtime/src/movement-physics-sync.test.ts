@@ -5,6 +5,35 @@ import { ClassRegistry, World } from "@haptic/object-model";
 import { createPhysicsBackend, createSoftwarePhysicsBackend } from "@haptic/physics";
 import { PhysicsWorldSync } from "./physics-sync";
 
+it("a Scene Layer's world scales its character controllers' skin and ground snap to layer pixels", () => {
+  const created = (sceneLayerId: string | undefined) => {
+    const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
+    const actor = world.createActor({ classId: "Actor", guid: "mover", transform: identityTransform() });
+    if (sceneLayerId) actor.sceneLayerId = sceneLayerId;
+    actor.attachComponent(world.createComponent({ classId: "RigidBodyComponent", variables: { motionType: "kinematic", gravityScale: 0 } }));
+    actor.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: { shape: { kind: "box2d", halfExtents: { x: 40, y: 40 } } } }));
+    world.spawnActorNow(actor);
+    const backend = createSoftwarePhysicsBackend("2d", { x: 0, y: 0, z: 0 });
+    const descs: Array<{ offset: number; groundSnapDistance?: number }> = [];
+    const create = backend.createCharacterController.bind(backend);
+    backend.createCharacterController = (desc) => {
+      descs.push({ offset: desc.offset, groundSnapDistance: desc.groundSnapDistance });
+      create(desc);
+    };
+    const sync = new PhysicsWorldSync(backend, sceneLayerId ? { sceneLayerId } : undefined);
+    try {
+      sync.syncFromWorld(world);
+      sync.moveCharacter(actor, { x: 1, y: 0, z: 0 }, 1 / 60);
+      return descs;
+    } finally {
+      sync.dispose();
+    }
+  };
+  // Metres in the world; a layer simulates in pixels at 100 per metre: 1 cm of skin and 10 cm of snap either way.
+  expect(created(undefined)).toEqual([{ offset: 0.01, groundSnapDistance: 0.1 }]);
+  expect(created("hud")).toEqual([{ offset: 1, groundSnapDistance: 10 }]);
+});
+
 it.each(["3d", "2d"] as const)("%s Movement alone creates a capsule, updates dimensions and retires on removal", (kind) => {
   const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
   const actor = world.createActor({ classId: "Actor", guid: "moving", transform: identityTransform() });

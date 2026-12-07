@@ -769,12 +769,12 @@ describe("overlayBoxLocalBounds", () => {
     expect(bounds.maxY).toBeCloseTo(0.5);
   });
 
-  it("falls back to a unit box when every candidate is a pick proxy", () => {
+  it("falls back to a 100 px box when every candidate is a pick proxy", () => {
     const { scene } = createHandle();
     const origin = MeshBuilder.CreateBox("origin", { size: 10 }, scene);
     origin.metadata = { editorPickProxy: true };
     const bounds = overlayBoxLocalBounds(origin, [origin]);
-    expect(bounds).toEqual({ minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 });
+    expect(bounds).toEqual({ minX: -50, maxX: 50, minY: -50, maxY: 50 });
   });
 
   it("uses only the wrap plane for 2D text, ignoring overflowing glyphs", () => {

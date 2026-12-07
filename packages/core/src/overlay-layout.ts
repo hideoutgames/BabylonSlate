@@ -662,7 +662,9 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       if (n.classId === "2DJoystickComponent") { const joystick = parseJoystick2DProperties(p); return [width ?? joystick.radius * 2, joystick.radius * 2]; }
       if (n.classId === "2DPainterComponent") { const painter = parsePainter2DProperties(p); return [width ?? painter.width, painter.height]; }
       if (stc(n)) return contentSize(n, width);
-      const nat = isOverlayScaleSizedClass(n.classId) ? surfaceNative(n) : [1, 1];
+      // A lone Focus Target is a 2D Button's 100 px square; a 3D mesh's unit is one layer pixel.
+      const nat = isOverlayScaleSizedClass(n.classId) ? surfaceNative(n)
+        : n.classId === "2DFocusTargetComponent" ? [OVERLAY_SURFACE_SIZE, OVERLAY_SURFACE_SIZE] : [1, 1];
       return [width ?? nat[0] * Math.abs(n.local.scale[0]), nat[1] * Math.abs(n.local.scale[1])];
     })();
     return [width ?? clamp(n, 0, result[0]), clamp(n, 1, result[1])];
@@ -883,7 +885,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       else { const size = measure(n); local = [size[0], size[1]]; }
     } else if (isBox(n)) local = freeBoxSize(n, absX / layoutScale[0], absY / layoutScale[1]);
     else if (isOverlayScaleSizedClass(n.classId)) local = surfaceNative(n);
-    else if (n.classId === "2DButtonComponent") local = [OVERLAY_SURFACE_SIZE, OVERLAY_SURFACE_SIZE];
+    else if (n.classId === "2DButtonComponent" || n.classId === "2DFocusTargetComponent") local = [OVERLAY_SURFACE_SIZE, OVERLAY_SURFACE_SIZE];
     else if (!resizable(n) && !TEXT_CLASSES.has(n.classId)) local = [1, 1];
     else local = measure(n);
     // A Content axis of a box is its content whatever its scale; Size To Content ignores its scale.

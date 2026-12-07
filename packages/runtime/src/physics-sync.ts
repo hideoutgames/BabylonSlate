@@ -1,6 +1,6 @@
 import { WaterWorld } from "./water-world";
 import { componentColliderPhysicsId } from "./physics-collider-id";
-import type { CollisionFilter, CollisionPreset, MovementProperties, Transform } from "@haptic/core";
+import { SCENE_LAYER_PIXELS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
   multiplyQuat,
   parseRigidBodyProperties,
@@ -63,6 +63,8 @@ export class PhysicsWorldSync {
   private readonly eligibilityRevision: (() => number) | undefined;
   private readonly contactReportingRevision: (() => number) | undefined;
   private readonly observedLayerId: string | null | undefined;
+  /** World units per metre: a Scene Layer's world simulates in layer pixels, so its character tolerances scale with it. */
+  private readonly lengthUnit: number;
   private readonly actorsOf: ((world: World) => readonly Actor[]) | undefined;
   private readonly observesContacts: ((actor: Actor) => boolean) | undefined;
   /** Contact reporting last asked of the backend per actor guid; absent means the default, reporting. */
@@ -340,6 +342,7 @@ export class PhysicsWorldSync {
     this.eligibilityRevision = options?.eligibilityRevision;
     this.contactReportingRevision = options?.contactReportingRevision;
     this.observedLayerId = options?.sceneLayerId;
+    this.lengthUnit = typeof this.observedLayerId === "string" ? SCENE_LAYER_PIXELS_PER_METRE : 1;
     this.colliders = new PhysicsColliderSets(backend, options?.collisionPresets, options?.onCollidersPublished, this.collisionOff);
     this.collidersPublished = options?.onCollidersPublished;
     this.interpolation = options?.interpolation;
@@ -1610,11 +1613,13 @@ export class PhysicsWorldSync {
     const bodyId = this.bodyByActor.get(actor.guid);
     if (!bodyId) return;
     if (!this.characterByActor.has(actor.guid)) {
-      const skin = offset != null && offset > 0 ? offset : 0.01;
+      // 1 cm of skin and 10 cm of ground snap, in the world's units (layer pixels on a Scene Layer).
+      const skin = offset != null && offset > 0 ? offset : 0.01 * this.lengthUnit;
       this.backend.createCharacterController({
         id: actor.guid,
         bodyId,
         offset: skin,
+        groundSnapDistance: 0.1 * this.lengthUnit,
       });
       this.characterByActor.set(actor.guid, actor.guid);
     }
@@ -1662,7 +1667,7 @@ export class PhysicsWorldSync {
     const descriptor = [props.radius, props.height, props.maxSlopeAngle, props.groundSnapDistance];
     if (!sameDescriptor(this.movementControllerDescriptors.get(actor.guid), descriptor)) {
       this.backend.createCharacterController({
-        id: actor.guid, bodyId, offset: Math.min(0.01, props.radius * 0.1),
+        id: actor.guid, bodyId, offset: Math.min(0.01 * this.lengthUnit, props.radius * 0.1),
         radius: props.radius, height: props.height,
         maxSlopeAngle: props.maxSlopeAngle, groundSnapDistance: props.groundSnapDistance,
       });

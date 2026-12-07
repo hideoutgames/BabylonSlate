@@ -17,7 +17,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { UtilityLayerRenderer } from "@babylonjs/core/Rendering/utilityLayerRenderer";
-import { text2DWrapForDrawnSize } from "@haptic/core";
+import { OVERLAY_SURFACE_SIZE, text2DWrapForDrawnSize } from "@haptic/core";
 import { SELECTION_COLOR } from "./selection-style";
 import type { RenderScheduler } from "./render-scheduler";
 import { overlayMinTargetWorldSize } from "./overlay-touch-target";
@@ -339,13 +339,15 @@ export function overlayBoxLocalBounds(
   return boundsOfSources(origin, fillOverlayBoxSources([], origin, visuals));
 }
 
+/** An actor that draws nothing gets a box the size of an unscaled 2D Panel: 100 layer pixels square. */
+const EMPTY_HALF = OVERLAY_SURFACE_SIZE / 2;
+const emptyBounds = (): OverlayBoxLocalBounds => ({ minX: -EMPTY_HALF, maxX: EMPTY_HALF, minY: -EMPTY_HALF, maxY: EMPTY_HALF });
+
 function boundsOfSources(
   origin: AbstractMesh,
   sources: readonly AbstractMesh[],
 ): OverlayBoxLocalBounds {
-  if (sources.length === 0) {
-    return { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
-  }
+  if (sources.length === 0) return emptyBounds();
   origin.computeWorldMatrix(true);
   // The laid-out rectangle: a render transform moves only what is drawn, never the box or the hit area.
   renderLayoutWorldMatrix(origin, scratchLayoutWorld).invertToRef(scratchInv);
@@ -364,9 +366,7 @@ function boundsOfSources(
       maxY = Math.max(maxY, scratchLocal.y);
     }
   }
-  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) {
-    return { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
-  }
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return emptyBounds();
   return { minX, maxX, minY, maxY };
 }
 

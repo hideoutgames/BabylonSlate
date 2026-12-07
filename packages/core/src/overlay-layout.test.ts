@@ -19,7 +19,7 @@ const source: Text2DFontSource = {
   pixelLine: () => null,
 };
 const measured = { text: { source } };
-/** An unwrapped 32 px text: each glyph 0.2 wide, lines 0.33 high, a space 0.128. */
+/** An unwrapped 32 px text: each glyph 20 px wide, lines 33 px high, a space 12.8 px. */
 const label = (text: string, extra: Record<string, unknown> = {}) => ({ text, size: 32, wrapWidth: 0, wrapHeight: 0, ...extra });
 
 describe("nested SceneLayer layout", () => {
@@ -52,8 +52,8 @@ describe("nested SceneLayer layout", () => {
     const before = structuredClone(source);
     const result = resolveOverlayLayout(source, { includeUnmanagedBounds: true, textureSize: () => ({ width: 200, height: 100 }) });
     expect(result.entries.get("standalone/surface")!.rect).toEqual({ x: 900, y: 300, width: 200, height: 100 });
-    // A Focus Target draws nothing: its rectangle is the unit (one pixel) square its scale sizes.
-    expect(result.entries.get("standalone/child")!.rect).toEqual({ x: 1000, y: 400, width: 1, height: 1 });
+    // A Focus Target draws nothing: its rectangle is a 2D Button's 100 px square, which its scale sizes.
+    expect(result.entries.get("standalone/child")!.rect).toEqual({ x: 1000, y: 400, width: 100, height: 100 });
     expect(result.actors).toBe(source);
     expect(source).toEqual(before);
   });
@@ -281,6 +281,26 @@ describe("stacks", () => {
     expect(rect(result, "c/text")).toEqual({ x: 0, y: 50, width: 60, height: 66 });
     expect(result.entries.get("c/column")!.rect.height).toBeCloseTo(166);
     expect(rect(result, "c/after")).toEqual({ x: 0, y: -33, width: 60, height: 100 });
+  });
+});
+
+describe("layer pixels", () => {
+  it("lands content authored in pixels at those pixels of a 320 × 180 canvas", () => {
+    const at = (x: number, y: number, scale = 1) => ({ ...identitySerializedTransform(), position: [x, y, 0] as [number, number, number], scale: [scale, scale, 1] as [number, number, number] });
+    const box = { ...actor("box", [component("column", "2DVerticalBoxComponent", { width: 120, height: 60 })]), transform: at(-100, 40) };
+    const button = { ...actor("button", [component("surface", "2DPanelComponent"), component("press", "2DButtonComponent")]), transform: at(50, -30, 0.4) };
+    const text = { ...actor("text", [component("label", "2DTextComponent", label("ab"))]), transform: at(100, 60) };
+    const result = resolveOverlayLayout([box, button, text], measured);
+    // Layer (x, y) is canvas pixel (160 + x, 90 - y): one layer unit is one pixel of the canvas.
+    const canvasPixel = (key: string) => {
+      const { x, y, width, height } = rect(result, key);
+      return { left: 160 + x - width / 2, top: 90 - y - height / 2, width, height };
+    };
+    expect(canvasPixel("box/column")).toEqual({ left: 0, top: 20, width: 120, height: 60 });
+    // Scale 0.4 of the 100 px surface: a 40 px square.
+    expect(canvasPixel("button/surface")).toEqual({ left: 190, top: 100, width: 40, height: 40 });
+    // Two 20 px glyphs on one 33 px line.
+    expect(canvasPixel("text/label")).toEqual({ left: 240, top: 13.5, width: 40, height: 33 });
   });
 });
 
