@@ -50,7 +50,7 @@ export type ConstraintDesc = ConstraintBase & (
       /** Signed angles in radians about the hinge axis. */
       limits?: { min: number; max: number };
     }
-  | { kind: "distance"; /** Exact anchor separation in metres; 3D only. */ distance: number }
+  | { kind: "distance"; /** Exact anchor separation in world units; 3D only. */ distance: number }
 );
 
 export type HeightFieldColliderShape = {

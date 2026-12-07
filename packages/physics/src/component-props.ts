@@ -54,7 +54,7 @@ export function parseConstraintProperties(
     frameA: frame(source.frameA), frameB: frame(source.frameB),
     limitsEnabled: source.limitsEnabled === true,
     minAngle: constraintNumber(source.minAngle, -45), maxAngle: constraintNumber(source.maxAngle, 45),
-    distance: constraintNumber(source.distance, 1),
+    distance: constraintNumber(source.distance, UNITS_PER_METRE),
   };
 }
 
