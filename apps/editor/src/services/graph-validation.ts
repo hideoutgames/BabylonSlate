@@ -150,7 +150,8 @@ function missingPaletteColorReason(palettes: readonly ColorPalette[], stored: un
   const value = normalizePaletteColorValue(stored);
   if (!isPaletteColorSet(value)) return null;
   if (!findColorPalette(palettes, value.paletteId)) return "names a palette that is no longer in Project Settings";
-  if (!findPaletteSwatch(palettes, value)) return "names a color that is no longer in its palette";
+  // A palette picked before its color is not yet a choice, so nothing is missing.
+  if (value.swatchId && !findPaletteSwatch(palettes, value)) return "names a color that is no longer in its palette";
   return null;
 }
 

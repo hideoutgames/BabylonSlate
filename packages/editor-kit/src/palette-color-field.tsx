@@ -85,7 +85,7 @@ export function PaletteColorField({
   const colorText = mixed ? MIXED_VALUES_LABEL
     : summary.state === "set" ? summary.name
       : summary.state === "missing" ? MISSING_PALETTE_COLOR_LABEL : "Select Color";
-  return <div id={id} className={cn("flex min-w-0 items-center gap-1", className)} data-testid={testId} data-state={mixed ? "mixed" : summary.state}>
+  return <div id={id} className={cn("flex min-w-0 flex-wrap items-center gap-1", className)} data-testid={testId} data-state={mixed ? "mixed" : summary.state}>
     <Select
       value={palette?.id ?? null}
       disabled={disabled}
@@ -95,7 +95,7 @@ export function PaletteColorField({
         onChange(mixed ? { paletteId: next, swatchId: "" } : paletteColorForPalette(palettes, value, next));
       }}
     >
-      <SelectTrigger size="sm" className="min-h-[var(--chrome-row,28px)] min-w-0 flex-1" disabled={disabled}
+      <SelectTrigger size="sm" className="min-h-[var(--chrome-row,28px)] min-w-24 flex-1" disabled={disabled}
         aria-label={`${label} Palette`} data-testid={`${testId}-palette`}>
         <SelectValue placeholder="Select Palette">
           {() => <span className={cn("min-w-0 truncate", (mixed || paletteMissing) && "text-muted-foreground", paletteMissing && "text-(--warning)")}>
@@ -114,7 +114,7 @@ export function PaletteColorField({
       onSelect={(swatchId) => { if (palette) onChange({ paletteId: palette.id, swatchId }); }}
       data-testid={`${testId}-swatches`}>
       <Button type="button" variant="outline" size="sm" disabled={disabled || !palette}
-        className={cn("min-w-0 flex-1 justify-start", !mixed && summary.state === "missing" && "text-(--warning)")}
+        className={cn("min-w-24 flex-1 justify-start", !mixed && summary.state === "missing" && "text-(--warning)")}
         aria-label={`${label} Color`} title={colorText} data-testid={`${testId}-color`}>
         {!mixed && summary.state === "set" ? <PaletteSwatchChip color={summary.color} /> : null}
         {!mixed && summary.state === "missing" ? <TriangleAlertIcon data-icon="inline-start" /> : null}

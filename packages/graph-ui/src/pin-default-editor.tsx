@@ -119,7 +119,7 @@ export function PinDefaultEditor(request: EditorProps) {
       break;
     case "palette-color":
       control = <PaletteColorField value={preview.value} onChange={onChange} disabled={disabled}
-        className="graph-pin-default-palette-color w-[var(--graph-pin-default-max-width,12rem)]" aria-label={label} data-testid={testId} />;
+        className="graph-pin-default-palette-color w-56" aria-label={label} data-testid={testId} />;
       break;
     case "bool":
       // Label dims under a disabled `group`; `peer-disabled` misses the checkbox it wraps.

@@ -4504,6 +4504,7 @@ describe("Palette Color defaults", () => {
       { id: "accents", kind: "variable", name: "Accents", typeId: "paletteColor", container: "array",
         defaultValue: [reference("brand", "primary"), reference("brand", "gone")] },
       { id: "unset", kind: "variable", name: "Unset", typeId: "paletteColor", defaultValue: reference("", "") },
+      { id: "palette-only", kind: "variable", name: "Palette Only", typeId: "paletteColor", defaultValue: reference("brand", "") },
     ],
   });
   const missing = (content: SerializedGraph, colorPalettes?: typeof palettes) =>
