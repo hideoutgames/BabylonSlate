@@ -103,6 +103,7 @@ describe("Playwright iPad project filter", () => {
       "graph-pan-mode.spec.ts",
       "graph-pinch-zoom.spec.ts",
       "graph-reroute.spec.ts",
+      "graph-wire-auto-pan.spec.ts",
       "p10-tilemap.spec.ts",
       "panel-header-touch-sizes.spec.ts",
       "play-touch-trace.spec.ts",

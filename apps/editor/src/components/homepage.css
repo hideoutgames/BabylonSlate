@@ -834,16 +834,20 @@
     transform: translateY(-3px) scale(1.06);
     color: var(--foreground);
   }
+  /* A card with keyboard focus inside shows its actions: the card's own `:has()` sets the opacity they read,
+   * since a `:has()` that styles a descendant restyles the whole document on every DOM change. */
+  .homepage-project-card:has(:focus-visible) {
+    --homepage-project-actions-opacity: 1;
+  }
   .homepage-project-card:not([data-touch-input="true"])
     .homepage-project-actions {
-    opacity: 0;
+    opacity: var(--homepage-project-actions-opacity, 0);
     transition: opacity 140ms ease;
   }
   .homepage-project-card:not([data-touch-input="true"]):hover
     .homepage-project-actions,
   .homepage-project-card .homepage-project-actions:focus-visible,
-  .homepage-project-card .homepage-project-actions[aria-expanded="true"],
-  .homepage-project-card:has(:focus-visible) .homepage-project-actions {
+  .homepage-project-card .homepage-project-actions[aria-expanded="true"] {
     opacity: 1;
   }
   .homepage-project-card[data-layout="list"]:not(
@@ -2060,8 +2064,10 @@ svg.homepage-profile-menu-avatar {
 }
 
 /* ------------------------------------------------------- Menus/overlays */
-body:has(.homepage-theme) [data-slot="dialog-overlay"],
-body:has(.homepage-theme) [data-slot="alert-dialog-overlay"] {
+/* This sheet is mounted only inside a `.homepage-theme` root (Homepage, the mobile account gate), so it needs no
+ * `body:has(.homepage-theme)`: a `:has()` that styles a descendant restyles the whole document on every DOM change. */
+body [data-slot="dialog-overlay"],
+body [data-slot="alert-dialog-overlay"] {
   background: oklch(0 0 0 / 55%);
   backdrop-filter: blur(6px);
 }
