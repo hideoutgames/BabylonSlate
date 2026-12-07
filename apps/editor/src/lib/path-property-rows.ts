@@ -1,4 +1,4 @@
-import { parseSplineProperties, type SerializedComponent } from "@haptic/core";
+import { parseSplineProperties, UNITS_PER_METRE, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { rowId, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 
@@ -50,7 +50,8 @@ export function pathPropertyRows({
         const next = points.slice(0, length);
         while (next.length < length) {
           const last = next[next.length - 1]!;
-          next.push([last[0], last[1], last[2] + 5]);
+          // A new point continues 5 m along Z from the last one.
+          next.push([last[0], last[1], last[2] + 5 * UNITS_PER_METRE]);
         }
         update("points", next);
       },
@@ -60,6 +61,7 @@ export function pathPropertyRows({
         kind: "vector3",
         id: `${idPrefix}-point-${index}`,
         label: `Path Point ${index + 1}`,
+        unit: "cm",
         value: point,
         onChange: (value) => update(
           "points",

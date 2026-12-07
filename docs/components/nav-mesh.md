@@ -39,7 +39,7 @@ Advanced shape settings, which you can usually leave alone: **Max Edge Length** 
 ## Notes
 
 - Works in world scenes and in Scene Layers.
-- Heights and radii are counted in cells, not world units. To require 2 units of headroom with a Cell Height of 0.2, set Walkable Height to 10.
+- Heights and radii are counted in cells, not world units. To require 200 units (2 m) of headroom with a Cell Height of 20, set Walkable Height to 10.
 - In 3D the bake uses the geometry of Mesh components that affect navigation (by default those on actors that stay in place: not on a dynamic or kinematic Rigid Body, a Movement actor or a Nav Agent; see the [Mesh](mesh.md)'s **Affects Navigation**), the shapes of Colliders whose **Affects Navigation** is **Always**, and static unwalkable [NavMesh Blockers](nav-mesh-blocker.md). In 2D it uses 2D Colliders that affect navigation (by default those that stay in place: not triggers, Light Only Colliders, or Colliders on a dynamic or kinematic Rigid Body, a Movement actor or a Nav Agent; see the [Collider](collider.md)'s **Affects Navigation**), Tilemaps with collision (where each Tilemap actor places its map), and those blockers.
 - Dynamic and Cost blockers are not baked. They apply in Play.
 - Runtime obstacles from [Add Obstacle](../scripting/class/add-obstacle.md) need Support Dynamic Obstacles.

@@ -16,7 +16,7 @@ Select an actor, then choose **Add Component > General > Spline**.
 | --- | --- |
 | Closed Loop | Joins the last point to the first. Needs at least three points. Default off. |
 | Curvature | 0 joins points with straight segments. 1 bends the path smoothly through every point. Default 1. |
-| Path Point Count | Number of points, 2 to 128. New points continue 5 units along Z from the last one. Default 2. |
+| Path Point Count | Number of points, 2 to 128. New points continue 500 units (5 m) along Z from the last one. Default 2. |
 | Path Point 1, 2, ... | The position of each point in the component's local space. |
 
 ## Edit in the viewport
