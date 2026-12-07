@@ -10,7 +10,7 @@ function runner(version = "Xcode 27.2\nBuild version 27B52\n", sdk = "27.2\n") {
     ["xcrun --sdk iphoneos --show-sdk-version", sdk],
     ["ruby -e print RUBY_VERSION", "3.3.12"],
     ["bundle --version", "Bundler version 2.5.22\n"],
-    ['bundle exec ruby -e print Gem.loaded_specs.fetch("fastlane").version', "2.239.0"],
+    ['bundle exec ruby -e print Gem.loaded_specs.fetch("fastlane").version', "2.242.0"],
     ['bundle exec ruby -e print Gem.loaded_specs.fetch("cocoapods").version', "1.16.2"],
   ]);
   return (command, args) => {
@@ -27,7 +27,7 @@ test("inspected tool versions survive the public build manifest allowlist", () =
     patchNotes: { version: "0.0.1", title: "Updates", changes: ["New editor features."] },
   });
   assert.deepEqual(manifest.toolchains, {
-    xcode: "27.2", iosSdk: "27.2", ruby: "3.3.12", bundler: "2.5.22", fastlane: "2.239.0", cocoapods: "1.16.2",
+    xcode: "27.2", iosSdk: "27.2", ruby: "3.3.12", bundler: "2.5.22", fastlane: "2.242.0", cocoapods: "1.16.2",
   });
 });
 
