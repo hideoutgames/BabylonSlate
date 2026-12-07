@@ -3,38 +3,11 @@ import { FieldError } from "@haptic/ui/components/field";
 import { NumericDragField } from "./numeric-drag-field";
 import { SelectAllInput } from "./select-all-input";
 import { MIXED_VALUES_LABEL } from "./numeric-expression";
+import { ColorPicker } from "./color-picker";
+import { colorFromHex, colorToHex, parseHexColor, type ColorValue } from "./color-hex";
 
-export type ColorValue = [number, number, number];
 
 const FULL_HEX = /^#?[0-9a-fA-F]{6}$/;
-
-export function colorToHex(color: ColorValue): string {
-  const channel = (value: number) =>
-    Math.max(0, Math.min(255, Math.round(value * 255)))
-      .toString(16)
-      .padStart(2, "0");
-  return `#${channel(color[0])}${channel(color[1])}${channel(color[2])}`;
-}
-
-export function parseHexColor(text: string): ColorValue | undefined {
-  const raw = text.trim().replace(/^#/, "");
-  const hex = /^[0-9a-fA-F]{3}$/.test(raw)
-    ? raw
-        .split("")
-        .map((digit) => digit + digit)
-        .join("")
-    : raw;
-  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return undefined;
-  return [
-    Number.parseInt(hex.slice(0, 2), 16) / 255,
-    Number.parseInt(hex.slice(2, 4), 16) / 255,
-    Number.parseInt(hex.slice(4, 6), 16) / 255,
-  ];
-}
-
-export function colorFromHex(hex: string): ColorValue {
-  return parseHexColor(hex) ?? [0, 0, 0];
-}
 
 export interface ColorFieldProps {
   id?: string;
@@ -44,6 +17,11 @@ export interface ColorFieldProps {
   /** 0–1 opacity; when set, a trailing A field edits it. */
   alpha?: number;
   onAlphaChange?: (alpha: number) => void;
+  /**
+   * Called instead of `onChange` and `onAlphaChange` when the picker's Done changes color and alpha together, for a
+   * host that writes one RGBA value (two calls would each start from the old value).
+   */
+  onRgbaChange?: (value: [number, number, number, number]) => void;
   /** A multi-selection's colors differ: the hex field reads `Mixed Values` until one is picked. */
   mixed?: boolean;
   /** A multi-selection's alphas differ. */
@@ -52,7 +30,7 @@ export interface ColorFieldProps {
   "data-testid"?: string;
 }
 
-/** Native color swatch plus a pasteable `#rrggbb` field and optional alpha. */
+/** Color picker swatch plus a pasteable `#rrggbb` field and optional alpha. */
 export function ColorField({
   id,
   "aria-label": ariaLabel,
@@ -60,16 +38,17 @@ export function ColorField({
   onChange,
   alpha,
   onAlphaChange,
+  onRgbaChange,
   mixed = false,
   alphaMixed = false,
   disabled,
   "data-testid": testId,
 }: ColorFieldProps) {
   const committed = value && !mixed ? colorToHex(value) : "";
-  const swatch = value ? colorToHex(value) : "#000000";
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const errorId = useId();
+  const withAlpha = alpha !== undefined && onAlphaChange !== undefined;
   // A `#rgb` draft applies on blur or Enter. Typing `#00ff00` passes through
   // `#00f`, which must not apply blue on the way.
   const finishDraft = () => {
@@ -89,17 +68,26 @@ export function ColorField({
       data-invalid={error || undefined}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <input
-          type="color"
+        <ColorPicker
           id={id}
           aria-label={ariaLabel}
-          className="min-h-[var(--chrome-row,28px)] w-10 shrink-0 rounded-md border border-input bg-background"
-          value={swatch}
+          className="w-14 shrink-0"
+          value={[...(value ?? [0, 0, 0]), alpha ?? 1]}
+          withAlpha={withAlpha}
+          mixed={mixed || (withAlpha && alphaMixed)}
           disabled={disabled}
-          onChange={(event) => {
+          onChange={(next) => {
             setDraft(null);
             setError(false);
-            onChange(colorFromHex(event.target.value));
+            const rgb: ColorValue = [next[0], next[1], next[2]];
+            const rgbChanged = mixed || !value || rgb.some((channel, index) => channel !== value[index]);
+            const alphaChanged = withAlpha && (alphaMixed || next[3] !== alpha);
+            if (rgbChanged && alphaChanged && onRgbaChange) {
+              onRgbaChange([...rgb, next[3]]);
+              return;
+            }
+            if (rgbChanged) onChange(rgb);
+            if (alphaChanged) onAlphaChange?.(next[3]);
           }}
           data-testid={testId}
         />

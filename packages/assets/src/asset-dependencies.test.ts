@@ -358,6 +358,33 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredClassReferences).toEqual(["Counter"]);
   });
 
+  it("loads the Class picked on Spawn Actor with its owner while Preload Class is on, and leaves it soft otherwise", () => {
+    const classes = ["Guard", "Boss", "Drone", "Ghost"].map((classId) => ({ guid: `${classId.toLowerCase()}-class`, classId }));
+    const metadata = (assetType: string, payload: Record<string, unknown>) => collectAssetDependencyMetadata(assetType, payload, { classes });
+    const graph = {
+      nodes: [
+        // Preload Class stored nowhere is on.
+        { id: "guard", type: "actor.spawn", data: { "default:classId": "Guard" } },
+        { id: "boss", type: "actor.spawn", data: { "default:classId": "Boss", preloadClass: false } },
+        // A wired Class pin spawns what the wire gives; the stale pick stays a reference.
+        { id: "pick", type: "literal.makeClass", data: {} },
+        { id: "drone", type: "actor.spawn", data: { "default:classId": "Drone" } },
+        { id: "ghost", type: "actor.deferredSpawn", data: { "default:classId": "Ghost" } },
+      ],
+      edges: [{ source: "pick", sourceHandle: "out", target: "drone", targetHandle: "classId" }],
+    };
+    for (const [assetType, payload] of [
+      ["Class", graph],
+      ["Scene", { actors: [], settings: {}, script: graph }],
+      ["SceneLayer", { actors: [], settings: {}, script: graph }],
+    ] as const) {
+      const result = metadata(assetType, payload);
+      expect(result.dependencies).toEqual(["boss-class", "drone-class", "ghost-class", "guard-class"]);
+      expect(result.requiredDependencies).toEqual(["guard-class"]);
+      expect(result.requiredClassReferences).toEqual(["Guard"]);
+    }
+  });
+
   it("loads the Classes a Scene Layer Actor Switcher or a Virtualized List or Grid creates with their owner, wherever they are set", () => {
     const classes = ["Card", "Badge", "Row", "Tile", "Frame"].map((classId) => ({ guid: `${classId.toLowerCase()}-class`, classId }));
     const list = (itemClassId: string, classId = "2DVirtualizedListComponent") => ({ id: "list", classId, properties: { itemClassId, itemCount: 3 } });

@@ -2,7 +2,7 @@ import { act, fireEvent, render, cleanup, screen, waitFor } from "@testing-libra
 import { useReactFlow, useStore } from "@xyflow/react";
 import { StrictMode, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DRAG_ARM_MS, EditorReadOnlyContext, TagProvider, setGestureTiming } from "@haptic/editor-kit";
+import { ColorPaletteProvider, DRAG_ARM_MS, EditorReadOnlyContext, TagProvider, setGestureTiming } from "@haptic/editor-kit";
 import {
   GRAPH_DEFAULT_ZOOM,
   GRAPH_MIN_ZOOM,
@@ -1658,10 +1658,10 @@ describe("GraphEditor", () => {
   });
 
   it.each([
-    // The cancel zone is 80px at the default zoom, three times that at the ceiling and half at the floor.
-    { zoom: 0.5, drop: { x: 82, y: 22 }, breaks: true },
-    { zoom: 1.5, drop: { x: 222, y: 22 }, breaks: true },
-    { zoom: 0.1, drop: { x: 82, y: 22 }, breaks: false },
+    // The cancel zone is 40px at the default zoom, three times that at the ceiling and half at the floor.
+    { zoom: 0.5, drop: { x: 22, y: 55 }, breaks: true },
+    { zoom: 1.5, drop: { x: 22, y: 122 }, breaks: true },
+    { zoom: 0.1, drop: { x: 52, y: 22 }, breaks: false },
   ])("scales the release's cancel zone with zoom ($zoom)", ({ zoom, drop, breaks }) => {
     const restoreLayout = stubMeasuredGraphLayout();
     try {
@@ -6668,6 +6668,32 @@ it("edits a Tag pin through its hierarchy and serializes the numeric default", (
   expect(screen.getByTestId("pin-tag-tag-node-value").hasAttribute("disabled")).toBe(true);
 });
 
+it("edits a Palette Color pin with its palette's swatches and stores the reference, read only while the graph is", () => {
+  const onChange = vi.fn();
+  const palettes = [{ id: "brand", name: "Brand", swatches: [
+    { id: "primary", name: "Primary", color: [1, 0, 0, 1] as [number, number, number, number] },
+    { id: "accent", name: "Accent", color: [0, 1, 0, 1] as [number, number, number, number] },
+  ] }];
+  const graph: GraphDocument = { nodes: [{ id: "get", type: "colorPalettes.getColor", position: { x: 0, y: 0 }, data: {
+    __nodeType: "colorPalettes.getColor", title: "Get Palette Color", "default:value": { paletteId: "brand", swatchId: "primary" },
+    __pins: [{ id: "value", name: "Palette Color", kind: "data", direction: "in", type: { kind: "paletteColor" } }],
+  } }], edges: [] };
+  const editor = (readOnly: boolean) => <EditorReadOnlyContext.Provider value={readOnly}>
+    <ColorPaletteProvider value={{ palettes, activePaletteId: "brand", setActivePaletteId: () => {} }}>
+      <GraphEditor initialGraph={graph} onChange={onChange} />
+    </ColorPaletteProvider>
+  </EditorReadOnlyContext.Provider>;
+  const { rerender } = render(editor(false));
+  const swatch = screen.getByTestId("pin-default-get-value-color");
+  expect(swatch.textContent).toContain("Primary");
+  fireEvent.click(swatch);
+  screen.getByTestId("search-item-accent").click();
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ nodes: [expect.objectContaining({
+    data: expect.objectContaining({ "default:value": { paletteId: "brand", swatchId: "accent" } }),
+  })] }), expect.anything());
+  rerender(editor(true));
+  expect(screen.getByTestId("pin-default-get-value-color").hasAttribute("disabled")).toBe(true);
+});
 
 it.each([
   [{ kind: "tag" }, "pin-tag-select-option:8", 8],

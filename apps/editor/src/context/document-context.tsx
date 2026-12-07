@@ -892,6 +892,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         applyGraphChange,
         applySceneChange,
         applyAssetDocumentChange,
+        updateProjectSettings,
       });
     });
     return () => {
@@ -905,6 +906,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     reparentClassDocument,
     applySceneChange,
     applyAssetDocumentChange,
+    updateProjectSettings,
     bump,
     documentService,
     ensureDerived,

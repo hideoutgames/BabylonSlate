@@ -105,6 +105,7 @@ import {
 } from "../lib/logic-graph-document";
 import {
   collectOverridableEventRows,
+  implementComponentEvent,
   collectOverridableFunctionRows,
 } from "../lib/overridable-functions";
 import { componentGraphMembersForClass } from "../lib/component-graph-members";
@@ -819,26 +820,24 @@ function ClassMembersView({
     if (!graph) return;
     const row = overridableEventRows.find((entry) => entry.id === id);
     if (!row || row.overwritten) return;
+    if (row.kind === "component") {
+      const result = implementComponentEvent(graph, row);
+      onGraphChange(result.graph);
+      if (result.nodeId) onFocusEventNode?.(result.nodeId, row.name);
+      return;
+    }
     const next =
       row.kind === "native"
         ? ensureEventNodeOnGraph(graph, row.eventType, { parentClassId: membersOptions?.parentClass })
-        : row.kind === "component"
-          ? ensureEventNodeOnGraph(graph, row.eventType, {
-              name: row.eventType === "flow.event.custom" ? row.name : undefined,
-              pins: row.pins,
-              componentId: row.componentId,
-              eventQualifier: row.eventQualifier,
-            })
-          : ensureEventNodeOnGraph(graph, "flow.event.custom", {
-              name: row.name,
-              pins: row.pins,
-              parentClassId: row.parentClassId,
-              eventQualifier: row.eventQualifier ?? "Inherited",
-            });
+        : ensureEventNodeOnGraph(graph, "flow.event.custom", {
+            name: row.name,
+            pins: row.pins,
+            parentClassId: row.parentClassId,
+            eventQualifier: row.eventQualifier ?? "Inherited",
+          });
     onGraphChange(next);
     const node = next.nodes.find((entry) => {
       if (entry.type !== row.eventType) return false;
-      if (row.componentId) return entry.data.componentId === row.componentId;
       if (row.eventType !== "flow.event.custom") return true;
       return entry.data.name === row.name;
     });

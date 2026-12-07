@@ -437,9 +437,7 @@ describe("PropertyGrid", () => {
     expect(
       (screen.getByTestId("property-name") as HTMLInputElement).value,
     ).toBe("Cube");
-    expect(
-      (screen.getByTestId("property-tint") as HTMLInputElement).value,
-    ).toBe("#ff0000");
+    expect(screen.getByTestId("property-tint").getAttribute("title")).toBe("#ff0000");
     expect(
       (screen.getByTestId("property-tint-hex") as HTMLInputElement).value,
     ).toBe("#ff0000");

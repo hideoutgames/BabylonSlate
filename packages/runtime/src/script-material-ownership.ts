@@ -1,6 +1,7 @@
 import { MaterialObject, PostProcessMaterialObject, type EngineObject, type MaterialInstanceObject } from "@haptic/object-model";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import type { ScriptHostServices } from "./script-host-services";
+import { assetLoadError } from "./asset-preloads";
 
 /** What `ScriptMaterialOwnership` reads from its `ScriptHost`. */
 export interface MaterialOwnershipHost {
@@ -35,7 +36,7 @@ export class ScriptMaterialOwnership {
   async prepareMaterialAsset(guid: string, owner: EngineObject | null): Promise<string> {
     if (!this.host.services.acquireAssets) { await this.host.services.prepareAssets?.([guid], owner); return ""; }
     const result = await this.host.services.acquireAssets([guid], owner);
-    if (!result.success) throw new Error(`Asset ${guid}, requested by ${owner?.guid ?? "scene"}: ${result.errorMessage}`);
+    if (!result.success) throw assetLoadError(result, "loaded", `Asset ${guid}`);
     return result.preloadId;
   }
 

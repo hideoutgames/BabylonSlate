@@ -184,6 +184,8 @@ export type GameManifest = {
   platform: import("@haptic/core").BuildPlatform;
   /** Project Collision Presets. */
   collisionPresets: import("@haptic/core").CollisionPreset[];
+  /** Project color palettes, every one of them; read only at runtime. */
+  colorPalettes: import("@haptic/core").ColorPalette[];
   /** Linked game modules of enabled gameplay Extensions, dependencies first; absent when there are none. */
   extensionLibraries?: import("@haptic/core").ExtensionGameLibrary[];
   assets: GameAssetIndexEntry[];
@@ -234,6 +236,8 @@ export type ExportGameOptions = {
   platform: import("@haptic/core").BuildPlatform;
   /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`). */
   collisionPresets?: readonly import("@haptic/core").CollisionPreset[];
+  /** Project color palettes (`ProjectSettings.colorPalettes`); every palette ships. */
+  colorPalettes?: readonly import("@haptic/core").ColorPalette[];
   infiniteLoopDetection?: boolean;
   loopCount?: number;
   scripts: readonly ScriptBundleEntry[];

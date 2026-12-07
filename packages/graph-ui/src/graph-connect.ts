@@ -13,7 +13,7 @@ import { graphDistanceScale } from "./graph-distance-scale";
  * the source pin or a compatible pin breaks the dragged pin's wires instead of opening Add Node, and the live wire
  * hides its Add Node hint.
  */
-export const CONNECT_END_CANCEL_PX = 80;
+export const CONNECT_END_CANCEL_PX = 40;
 
 /**
  * Snap radius (client px at the default zoom, scaled like the cancel zone): in `zone-add-node` mode a release this
@@ -405,6 +405,7 @@ const PIN_TYPE_LABEL: Record<string, string> = {
   rotator: "Rotator",
   quat: "Quaternion",
   color: "Color",
+  paletteColor: "Palette Color",
   transform: "Transform",
   objectRef: "Object",
   classRef: "Class",
@@ -864,6 +865,9 @@ function catalogPreferenceScore(
     kind === "color" &&
     (node.id === "struct.makeColor" || node.id === "struct.breakColor")
   ) {
+    return 2;
+  }
+  if (kind === "paletteColor" && (node.id === "colorPalettes.getColor" || node.id === "colorPalettes.make")) {
     return 2;
   }
   if (

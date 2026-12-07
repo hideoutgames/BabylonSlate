@@ -217,6 +217,7 @@ export function playLoadControl(options: {
   physicsWorld?: PhysicsWorldKind;
   gravity?: [number, number, number];
   collisionPresets?: readonly import("@haptic/core").CollisionPreset[];
+  colorPalettes?: readonly import("@haptic/core").ColorPalette[];
   gameInstanceClass?: string;
   scenes?: Array<{ guid: string; scene: SerializedScene }>;
   sceneNavmeshBytes?: Record<string, Uint8Array>;
@@ -283,6 +284,7 @@ export function playLoadControl(options: {
     physicsWorld: physics.physicsWorld,
     gravity: physics.gravity,
     ...(options.collisionPresets ? { collisionPresets: options.collisionPresets.map((preset) => ({ ...preset })) } : {}),
+    ...(options.colorPalettes ? { colorPalettes: structuredClone([...options.colorPalettes]) } : {}),
     havokWasmUrl: editorHavokWasmUrl(),
     gameInstanceClass: options.gameInstanceClass,
     scenes: options.scenes,

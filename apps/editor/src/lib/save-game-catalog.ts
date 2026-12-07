@@ -77,7 +77,7 @@ export function saveableStructures<T extends { guid: string; name: string }>(
 const PIN_TYPE_IDS: Partial<Record<SaveGameFieldType, string>> = { vector2: "vec2", vector3: "vec3", vector4: "vec4" };
 const FIELD_TYPES_BY_PIN: Readonly<Record<string, SaveGameFieldType>> = {
   bool: "bool", int: "int", float: "float", string: "string", tag: "tag", enum: "enum", vec2: "vector2", vec3: "vector3",
-  vec4: "vector4", rotator: "rotator", quat: "quat", color: "color", transform: "transform", class: "class", asset: "asset", struct: "struct",
+  vec4: "vector4", rotator: "rotator", quat: "quat", color: "color", paletteColor: "paletteColor", transform: "transform", class: "class", asset: "asset", struct: "struct",
 };
 
 export function saveFieldPinTypeId(type: SaveGameFieldType): string {

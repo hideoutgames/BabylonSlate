@@ -35,12 +35,45 @@ export function assetLoadStateName(state: RuntimeAssetLoadState | undefined): As
   return state ? HOST_STATE_NAMES[state] : "Unloaded";
 }
 
+/**
+ * Where a failed load's cause lies in the project: a node of a script the load needed that does not compile, or
+ * the reference to an asset that does not exist. The runtime reports the failure at this location, not at the
+ * script that asked for the load.
+ */
+export interface RuntimeAssetLoadSource {
+  /** The cause's own diagnostic code (`member.missing_function`, `play.missing_asset`). */
+  code: string;
+  /** The cause in the user's terms, naming its asset: `Class "Widget" does not compile. Function "Go" is not declared.` */
+  message: string;
+  /** The asset, by guid or path, as session diagnostics name it. */
+  assetGuid: string;
+  graphId: string;
+  nodeId?: string;
+  bodyLine?: number;
+}
+
+/** What the host reports for a load request (`assetPreloadResult`): progress, then success or the failure. */
+export interface RuntimeAssetPreloadHostResult {
+  preloadId: string;
+  success: boolean;
+  /** The failure's cause in the user's terms, without the requested assets or the requester. */
+  error?: string;
+  progress?: number;
+  /** A failure's requested assets as the editor names them: `Scene Layer "HUD"`. */
+  assetLabel?: string;
+  /** A failure's causes in the project; the first is the one `error` states. */
+  sources?: RuntimeAssetLoadSource[];
+}
+
 /** A load request's result: the handle it created and how it settled. */
 export interface RuntimeAssetPreloadResult {
   preloadId: string;
   success: boolean;
   progress: number;
   errorMessage: string;
+  /** As `RuntimeAssetPreloadHostResult`; absent when the host names nothing. */
+  assetLabel?: string;
+  sources?: readonly RuntimeAssetLoadSource[];
 }
 
 export interface RuntimeAssetPreloadOptions {

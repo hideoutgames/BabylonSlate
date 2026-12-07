@@ -6,7 +6,8 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { ColorField, parseHexColor } from "./color-field";
+import { ColorField } from "./color-field";
+import { parseHexColor } from "./color-hex";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
 
 afterEach(() => {
@@ -29,16 +30,20 @@ describe("parseHexColor", () => {
 });
 
 describe("ColorField", () => {
-  it("shows the committed hex next to the native picker", () => {
-    render(
-      <ColorField value={[1, 0, 0]} onChange={() => {}} data-testid="tint" />,
+  it("shows the committed hex next to the picker swatch, and a neutral swatch for mixed values", () => {
+    const { rerender } = render(
+      <ColorField value={[1, 0, 0]} onChange={() => {}} aria-label="Tint" data-testid="tint" />,
     );
-    expect((screen.getByTestId("tint") as HTMLInputElement).value).toBe(
-      "#ff0000",
-    );
+    const trigger = screen.getByTestId("tint");
+    expect(trigger.tagName).toBe("BUTTON");
+    expect(trigger.getAttribute("title")).toBe("#ff0000");
+    expect(screen.getByRole("button", { name: "Tint" })).toBe(trigger);
     expect((screen.getByTestId("tint-hex") as HTMLInputElement).value).toBe(
       "#ff0000",
     );
+    rerender(<ColorField value={[1, 0, 0]} mixed onChange={() => {}} aria-label="Tint" data-testid="tint" />);
+    expect(screen.getByTestId("tint").getAttribute("title")).toBe("Mixed Values");
+    expect((screen.getByTestId("tint-hex") as HTMLInputElement).value).toBe("");
   });
 
   it("commits RGB from pasted or typed hex", () => {
@@ -136,15 +141,60 @@ describe("ColorField", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("commits from the native color picker", () => {
+  it("commits RGB from the picker once, on Done", () => {
     const onChange = vi.fn();
     render(
       <ColorField value={[1, 0, 0]} onChange={onChange} data-testid="tint" />,
     );
-    fireEvent.change(screen.getByTestId("tint"), {
-      target: { value: "#0000ff" },
-    });
-    expect(onChange).toHaveBeenCalledWith([0, 0, 1]);
+    fireEvent.click(screen.getByTestId("tint"));
+    expect(screen.queryByTestId("tint-dialog-alpha")).toBeNull();
+    fireEvent.change(screen.getByTestId("tint-dialog-hex"), { target: { value: "#0000ff" } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onChange.mock.calls).toEqual([[[0, 0, 1]]]);
+  });
+
+  it("commits only what the picker changed when it edits alpha", () => {
+    const onChange = vi.fn();
+    const onAlphaChange = vi.fn();
+    render(
+      <ColorField value={[1, 0, 0]} alpha={0.5} onChange={onChange} onAlphaChange={onAlphaChange} data-testid="tint" />,
+    );
+    fireEvent.click(screen.getByTestId("tint"));
+    fireEvent.change(screen.getByTestId("tint-dialog-alpha"), { target: { value: "0.25" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onAlphaChange.mock.calls).toEqual([[0.25]]);
+
+    fireEvent.click(screen.getByTestId("tint"));
+    fireEvent.change(screen.getByTestId("tint-dialog-hex"), { target: { value: "#00ff00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onChange.mock.calls).toEqual([[[0, 1, 0]]]);
+    expect(onAlphaChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands a combined color and alpha change to onRgbaChange as one value", () => {
+    const onChange = vi.fn();
+    const onAlphaChange = vi.fn();
+    const onRgbaChange = vi.fn();
+    render(
+      <ColorField value={[1, 0, 0]} alpha={0.5} onChange={onChange} onAlphaChange={onAlphaChange} onRgbaChange={onRgbaChange} data-testid="tint" />,
+    );
+    fireEvent.click(screen.getByTestId("tint"));
+    fireEvent.change(screen.getByTestId("tint-dialog-hex"), { target: { value: "#0000ff" } });
+    fireEvent.change(screen.getByTestId("tint-dialog-alpha"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onRgbaChange.mock.calls).toEqual([[[0, 0, 1, 1]]]);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onAlphaChange).not.toHaveBeenCalled();
+  });
+
+  it("applies the picked color to a mixed selection even when it matches the first item", () => {
+    const onChange = vi.fn();
+    render(<ColorField value={[1, 0, 0]} mixed onChange={onChange} data-testid="tint" />);
+    fireEvent.click(screen.getByTestId("tint"));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onChange.mock.calls).toEqual([[[1, 0, 0]]]);
   });
 
   it("selects the hex value on tap so typing overwrites it", async () => {

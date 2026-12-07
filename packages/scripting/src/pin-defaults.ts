@@ -13,6 +13,7 @@ const LITERAL_DEFAULT_KINDS = new Set<PinType["kind"]>([
   "rotator",
   "quat",
   "color",
+  "paletteColor",
   "enumRef",
   "classRef",
   "assetRef",
@@ -68,6 +69,8 @@ export function defaultJsValue(type: PinType): unknown {
       return { x: 0, y: 0, z: 0, w: 1 };
     case "color":
       return { x: 0, y: 0, z: 0, w: 0 };
+    case "paletteColor":
+      return { paletteId: "", swatchId: "" };
     case "transform":
       return {
         position: { x: 0, y: 0, z: 0 },

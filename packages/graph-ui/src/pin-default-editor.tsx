@@ -2,6 +2,7 @@ import { useId, useRef, useState, type KeyboardEvent } from "react";
 import {
   ColorPicker,
   NumericDragField,
+  PaletteColorField,
   TagPicker,
   humanizePropertyLabel,
 } from "@haptic/editor-kit";
@@ -115,6 +116,10 @@ export function PinDefaultEditor(request: EditorProps) {
     case "tag-container":
       control = <TagPicker mode="multiple" value={preview.value} onChange={onChange} disabled={disabled}
         className="max-w-[var(--graph-pin-default-max-width,12rem)]" aria-label={`${label} Tags`} data-testid={`pin-tags-${nodeId}-${pin.id}`} />;
+      break;
+    case "palette-color":
+      control = <PaletteColorField value={preview.value} onChange={onChange} disabled={disabled}
+        className="graph-pin-default-palette-color w-56" aria-label={label} data-testid={testId} />;
       break;
     case "bool":
       // Label dims under a disabled `group`; `peer-disabled` misses the checkbox it wraps.

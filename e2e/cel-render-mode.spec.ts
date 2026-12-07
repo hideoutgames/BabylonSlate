@@ -94,7 +94,7 @@ async function setupCelColorFixture(page: Page, saveTimeout?: number) {
     .getByTestId("material-graph-editor")
     .locator('.react-flow__node[data-id="baseColor"]')
     .click();
-  await page.getByTestId("property-color").fill("#33994d");
+  await page.getByTestId("property-color-hex").fill("#33994d");
   await saveAllIfEnabled(page, saveTimeout);
   const materialGuid = await guidForPath(page, materialPath);
   expect(materialGuid).not.toBe("");

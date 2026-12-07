@@ -2,7 +2,7 @@ import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isS
 import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
-import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, MemoryStorageAdapter, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
+import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, MemoryStorageAdapter, PendingWriteStorage, pickImportFiles, saveFile, type PendingFlushResult } from "@haptic/vfs";
 import { staticAudioGeometryFingerprint } from "../lib/audio-reverb-bake";
 import { clearDownsampledTextureCache } from "../lib/texture-downsample-client";
 import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunctionDocument, validateMaterialParameterNames } from "@haptic/shader-graph";
@@ -352,6 +352,11 @@ export class ProjectService {
         },
       },
       materials: { convertGlsl: convertGlslToMaterial },
+      // The pickers every import and export uses, so each host (web, desktop, iPad) behaves as it does elsewhere.
+      files: {
+        open: (options = {}) => pickImportFiles({ multiple: options.multiple === true, accept: options.extensions?.join(",") || undefined }),
+        save: (name, data, type) => saveFile(name, new Blob([data as BlobPart], { type: type ?? "application/octet-stream" })),
+      },
       // Kept with the session's other diagnostics, under the same cap.
       log: (id, message) => this.pushDiagnostic(`[Extension ${id}] ${message}`),
     }, {

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { Dialog, DialogContent, DialogTitle } from "@haptic/ui/components/dialog";
@@ -8,9 +8,12 @@ import { Separator } from "@haptic/ui/components/separator";
 import { Slider } from "@haptic/ui/components/slider";
 import { cn } from "@haptic/ui/lib/utils";
 import { popupMenuFrame } from "./catalog-menu";
-import { colorToHex, parseHexColor, type ColorValue } from "./color-field";
+import { colorToHex, parseHexColor, type ColorValue } from "./color-hex";
 import { useTouchUi } from "./touch-ui";
 import { SelectAllInput } from "./select-all-input";
+import { useColorPalettes } from "./color-palette-context";
+import { ColorPickerPaletteSection } from "./color-picker-palette";
+import { MIXED_VALUES_LABEL } from "./numeric-expression";
 
 type Rgba = [number, number, number, number];
 type Hsv = [number, number, number];
@@ -21,7 +24,11 @@ export interface ColorPickerProps {
   withAlpha?: boolean;
   /** Emitted once on Done, only when the authored color has changed. */
   onChange: (value: Rgba) => void;
+  /** A multi-selection's colors differ: the swatch is neutral and Done applies even an unchanged color. */
+  mixed?: boolean;
   disabled?: boolean;
+  /** The trigger's id, for a `<label htmlFor>` naming it. */
+  id?: string;
   className?: string;
   "aria-label"?: string;
   "data-testid"?: string;
@@ -93,22 +100,33 @@ function fromHsv([hue, saturation, brightness]: Hsv): ColorValue {
   return channels.map((channel) => channel + offset) as ColorValue;
 }
 
+function withColor(draft: ColorDraft, color: Rgba): ColorDraft {
+  return { ...draft, color, hsv: toHsv(color), hex: colorToHex(rgb(color)), alpha: String(color[3]) };
+}
+
 function editHsv(draft: ColorDraft, hsv: Hsv): ColorDraft {
   const color: Rgba = [...fromHsv(hsv), draft.color[3]];
   return { ...draft, color, hsv, hex: colorToHex(rgb(color)) };
 }
 
-/** A compact swatch opening a direct color palette with a single final commit. */
+/**
+ * A compact swatch opening a color popup with a single final commit. Under a `ColorPaletteProvider` with a project
+ * the popup adds the project's palette swatches.
+ */
 export function ColorPicker({
   value,
   withAlpha = true,
   onChange,
+  mixed = false,
   disabled = false,
   className,
-  "aria-label": ariaLabel = "Select Color",
+  id: triggerId,
+  "aria-label": ariaLabel,
   "data-testid": testId = "color-picker",
 }: ColorPickerProps) {
   const [draft, setDraft] = useState<ColorDraft | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const palettes = useColorPalettes();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ pointerId: number; start: ColorDraft } | null>(null);
@@ -123,7 +141,9 @@ export function ColorPicker({
     dragRef.current = null;
     setDraft(null);
   };
-  usePopupOutsideDismiss(current !== null, close);
+  // A prompt the palette section opened over the popup is part of it.
+  usePopupOutsideDismiss(current !== null && !blocked, close);
+  const onBlockingChange = useCallback((next: boolean) => setBlocked(next), []);
   const updatePalette = (event: PointerEvent<HTMLDivElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
     if (bounds.width <= 0 || bounds.height <= 0) return;
@@ -154,10 +174,12 @@ export function ColorPicker({
   );
 
   return <>
-    <Button ref={triggerRef} type="button" variant="outline" size="sm" disabled={disabled}
+    <Button ref={triggerRef} id={triggerId} type="button" variant="outline" size="sm" disabled={disabled}
       className={cn("min-w-0 gap-1.5 px-1.5 pointer-coarse:min-h-11", className)}
-      aria-label={ariaLabel} aria-haspopup="dialog" aria-expanded={Boolean(current)} data-testid={testId}
-      title={colorToHex(rgb(value))}
+      // With an id, a `<label htmlFor>` may name the trigger instead.
+      aria-label={ariaLabel ?? (triggerId ? undefined : "Select Color")} aria-haspopup="dialog" aria-expanded={Boolean(current)} data-testid={testId}
+      data-mixed={mixed || undefined}
+      title={mixed ? MIXED_VALUES_LABEL : colorToHex(rgb(value))}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
@@ -166,7 +188,7 @@ export function ColorPicker({
         setDraft({ source: [...value], color: [...value], hsv: toHsv(value), withAlpha,
           hex: colorToHex(rgb(value)), alpha: String(value[3]), anchor: { x: bounds.left, y: bounds.bottom + 4 } });
       }}>
-      <span className="h-3.5 min-w-6 flex-1 rounded-sm border border-border" style={{ background: colorBackground(value) }} aria-hidden="true" />
+      <span className={cn("h-3.5 min-w-6 flex-1 rounded-sm border border-border", mixed && "bg-muted")} style={mixed ? undefined : { background: colorBackground(value) }} aria-hidden="true" />
       <ChevronDownIcon data-icon="inline-end" />
     </Button>
     {current ? <Dialog open onOpenChange={(open, details) => {
@@ -180,7 +202,7 @@ export function ColorPicker({
         finalFocus={triggerRef} initialFocus={paletteRef}
         className="catalog-menu catalog-menu-popup max-w-none translate-x-0 translate-y-0 rounded-lg sm:max-w-none"
         bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
-        style={popupMenuFrame(current.anchor, { width: 360, height: withAlpha ? (touch ? 492 : 440) : (touch ? 420 : 368) })}
+        style={popupMenuFrame(current.anchor, { width: 360, height: (withAlpha ? (touch ? 492 : 440) : (touch ? 420 : 368)) + (palettes ? (touch ? 196 : 124) : 0) })}
         data-popup-picker=""
         data-testid={`${testId}-dialog`}
         onPointerDown={(event) => event.stopPropagation()}
@@ -193,7 +215,7 @@ export function ColorPicker({
             aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(current.hsv[1] * 100)}
             aria-valuetext={`Saturation ${Math.round(current.hsv[1] * 100)}%, Brightness ${Math.round(current.hsv[2] * 100)}%`}
             aria-describedby={`${id}-palette-help`}
-            data-testid={`${testId}-palette`}
+            data-testid={`${testId}-dialog-area`}
             className="relative h-40 min-h-40 shrink-0 touch-none rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
             style={{ background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(${current.hsv[0]} 100% 50%)` }}
             onKeyDown={paletteKey}
@@ -244,7 +266,7 @@ export function ColorPicker({
               <SelectAllInput id={`${id}-hex`} value={current.hex} spellCheck={false} autoComplete="off"
                 className="h-7 min-h-7 font-mono pointer-coarse:min-h-11"
                 aria-invalid={invalidHex || undefined} aria-describedby={invalidHex ? `${id}-hex-error` : undefined}
-                data-testid={`${testId}-hex`}
+                data-testid={`${testId}-dialog-hex`}
                 onChange={(event) => {
                   const hex = event.target.value;
                   setDraft((previous) => {
@@ -271,7 +293,7 @@ export function ColorPicker({
               <SelectAllInput id={`${id}-alpha`} aria-label="Alpha Value" value={current.alpha} inputMode="decimal"
                 className="h-7 min-h-7 w-16 pointer-coarse:min-h-11"
                 aria-invalid={invalidAlpha || undefined} aria-describedby={invalidAlpha ? `${id}-alpha-error` : undefined}
-                data-testid={`${testId}-alpha`}
+                data-testid={`${testId}-dialog-alpha`}
                 onChange={(event) => {
                   const alpha = event.target.value;
                   const parsed = Number(alpha);
@@ -280,6 +302,9 @@ export function ColorPicker({
             </div>
             {invalidAlpha ? <FieldError id={`${id}-alpha-error`}>Use an alpha value from 0 to 1.</FieldError> : null}
           </Field> : null}
+          {palettes ? <ColorPickerPaletteSection palettes={palettes} color={current.color} withAlpha={withAlpha}
+            onPick={(color) => setDraft((previous) => previous ? withColor(previous, color) : null)}
+            onClosePicker={close} onBlockingChange={onBlockingChange} testId={testId} /> : null}
         </FieldGroup>
         <Separator />
         <div className="flex shrink-0 items-center justify-end gap-2 px-3 py-2">
@@ -287,7 +312,7 @@ export function ColorPicker({
           <Button type="button" size={touch ? "touch" : "sm"} disabled={invalidHex || invalidAlpha}
             onClick={() => {
               if (disabled || invalidHex || invalidAlpha) return;
-              const changed = !sameColor(current.color, value);
+              const changed = mixed || !sameColor(current.color, value);
               const next = current.color;
               close();
               if (changed) onChange(next);

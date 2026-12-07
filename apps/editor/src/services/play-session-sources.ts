@@ -5,10 +5,11 @@ import {
   type AcquireRuntimeScene,
   type RuntimeDriver,
 } from "@haptic/runtime";
-import type { SerializedScene } from "@haptic/core";
+import type { RuntimeAssetPreloadHostResult, SerializedScene } from "@haptic/core";
 import { measureText2DGlyphs, type EngineHandle } from "@haptic/render";
 import type { CommandMessage, ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
 import type { GameWorkerHost } from "./game-worker-host";
+import { playAssetPreparationErrorOf } from "./play-asset-problems";
 import type {
   PlaySceneSourceLoader,
   PlaySessionOptions,
@@ -55,6 +56,23 @@ export interface PlaySourceTracker {
   releaseSessionSources(): void;
   /** Rejects pending source requests and drops every preload and prepared Scene when the session stops. */
   dispose(): void;
+}
+
+/**
+ * A failed load request as the game worker reports it: the cause in the user's terms, the requested assets by name
+ * and where the cause lies (a node that does not compile, a missing asset's reference), so the runtime names the
+ * assets and reports the failure there. Never the requester's object id, which means nothing to the user.
+ */
+export function preloadFailure(preloadId: string, error: unknown): RuntimeAssetPreloadHostResult {
+  const preparation = playAssetPreparationErrorOf(error);
+  if (!preparation) return { preloadId, success: false, error: error instanceof Error ? error.message : String(error) };
+  return {
+    preloadId, success: false, error: preparation.reason, assetLabel: preparation.assets,
+    ...(preparation.diagnostics.length ? { sources: preparation.diagnostics.map((entry) => ({
+      code: entry.code, message: entry.message, assetGuid: entry.assetGuid, graphId: entry.graphId,
+      ...(entry.nodeId ? { nodeId: entry.nodeId } : {}), ...(entry.bodyLine !== undefined ? { bodyLine: entry.bodyLine } : {}),
+    })) } : {}),
+  };
 }
 
 /**
@@ -336,7 +354,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     send: (control) => ctx.worker()?.postControl(control),
   }) : undefined;
   const preloads = new Map<string, { controller: AbortController; release?: () => void; guids: string[] }>();
-  const publishPreloadResult = (result: { preloadId: string; success: boolean; error?: string; progress?: number }) => {
+  const publishPreloadResult = (result: RuntimeAssetPreloadHostResult) => {
     const worker = ctx.worker();
     if (worker) worker.postControl({ type: "assetPreloadResult", ...result });
     else ctx.runtime()?.notifyAssetPreloadResult(result);
@@ -377,7 +395,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       if (preloads.get(preloadId) !== request) return;
       releasePreload(preloadId);
       publishAssetStates(assetGuids, "failed");
-      publishPreloadResult({ preloadId, success: false, error: `Assets requested by ${ownerId}: ${error instanceof Error ? error.message : String(error)}` });
+      publishPreloadResult(preloadFailure(preloadId, error));
     });
     return true;
   };
