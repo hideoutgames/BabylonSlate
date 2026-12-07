@@ -17,7 +17,7 @@ import { isUIControl2DClass, parseUIControl2DProperties, UI_CONTROL_2D_CLASS_IDS
 import { OVERLAY_CONTAINER_CLASSES, isVirtualizedOverlayClass, isOverlayScrollClass, parseOverlayContainerProperties, serializedVirtualizedItem, virtualizedOverlayWindow, type OverlaySafeAreaInsets, type VirtualizedItem, type VirtualizedOverlayWindow } from "./overlay-containers";
 import {
   OVERLAY_GRID_TRACK_LIMIT, OVERLAY_PANEL_BOX_CLASSES, OVERLAY_SCALE_BOX_CLASS_ID, OVERLAY_SIZE_BOX_CLASS_ID,
-  OVERLAY_WRAP_BOX_CLASS_ID, overlayGridTracks, overlayPanelBoxDefaults, overlayScaleBoxFactor, overlaySizeBoxExtent, overlayWrapLines, parseOverlayGridPanelProperties,
+  OVERLAY_WRAP_BOX_CLASS_ID, overlayGridTracks, overlayPanelBoxDefaults, overlayScaleBoxFactor, overlaySizeBoxAspectArea, overlaySizeBoxExtent, overlayWrapLines, parseOverlayGridPanelProperties,
   parseOverlayScaleBoxProperties, parseOverlaySizeBoxProperties, parseOverlayUniformGridProperties, parseOverlayWrapBoxProperties,
 } from "./overlay-panel-boxes";
 
@@ -498,13 +498,16 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     const axis = schema?.kind === "stack" ? schema.axis === "horizontal" ? 0 : 1 : null;
     const scroll = n.classId === "2DScrollBoxComponent";
     if (axis === null) {
-      // One cell: the inner box.
+      // One cell: the inner box, or the part of it a Size Box's aspect ratio bounds leave (`overlaySizeBoxAspectArea`),
+      // which the child's alignment still places in the whole inner box.
       let cw = 0, ch = 0;
+      const area: Inner = n.classId === OVERLAY_SIZE_BOX_CLASS_ID && inner[0] !== undefined && inner[1] !== undefined
+        ? overlaySizeBoxAspectArea([inner[0], inner[1]], parseOverlaySizeBoxProperties(n.component!.properties)) : inner;
       for (const child of children) {
         const s = child.slot!, mh = slotPadding(s, 0), mv = slotPadding(s, 1);
         const natural = measure(child);
-        const w = fit(child, 0, natural[0], inner[0] !== undefined ? inner[0] - mh : undefined, fills(s, 0));
-        const h = fit(child, 1, measure(child, w)[1], inner[1] !== undefined ? inner[1] - mv : undefined, fills(s, 1));
+        const w = fit(child, 0, natural[0], area[0] !== undefined ? area[0] - mh : undefined, fills(s, 0));
+        const h = fit(child, 1, measure(child, w)[1], area[1] !== undefined ? area[1] - mv : undefined, fills(s, 1));
         cw = Math.max(cw, w + mh); ch = Math.max(ch, h + mv);
         placements.push({ child, center: [0, 0], size: [w, h] });
       }
