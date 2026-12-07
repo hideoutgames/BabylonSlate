@@ -25,7 +25,7 @@ import { useSceneEditing } from "../context/scene-editing-context";
 import { useSceneTools } from "../context/scene-tools-context";
 import { isMaterialAssetType, materialDomainsFromAssets } from "../lib/content-browser-helpers";
 import { materialDomainMatches, materialSlotRowState } from "../lib/material-asset-filters";
-import { landscapeCellSizeDescription } from "../lib/landscape-property-rows";
+import { landscapeCellSizeDescription, landscapeSize } from "../lib/landscape-property-rows";
 
 const NEW_LANDSCAPE_SIZE = 64;
 const NEW_LANDSCAPE_CELLS = 64;
@@ -148,7 +148,7 @@ export function LandscapeSettingsPanel(_props: IDockviewPanelProps) {
     <PropertyGrid rows={brushRows} />
     {data && selected ? <PropertyGrid title="Landscape" readOnly={selected.actor.locked} rows={[
       { id: "name", label: "Name", kind: "text", value: selected.actor.name, onChange: (name) => { if (scene) void commit({ ...scene, actors: scene.actors.map((a) => a.id === selected.actor.id ? { ...a, name } : a) }); } },
-      { id: "size", label: "Size", kind: "vector3", axes: ["W", "D"], value: [data.width, data.depth, 0], onChange: ([width, depth]) => setData({ ...data, width: Math.min(4096, Math.max(1, width)), depth: Math.min(4096, Math.max(1, depth)) }) },
+      { id: "size", label: "Size", kind: "vector3", axes: ["W", "D"], value: [data.width, data.depth, 0], onChange: ([width, depth]) => setData({ ...data, width: landscapeSize(width), depth: landscapeSize(depth) }) },
       { id: "cells", label: "Cells", kind: "number", value: data.subdivisions, min: 4, max: 256, sensitivity: 1, description: landscapeCellSizeDescription(data), onChange: (value) => setData(resizeLandscape(data, value)) },
       { id: "landscape-collisions", label: "Landscape Collisions", kind: "boolean", value: data.collisionsEnabled, onChange: (collisionsEnabled) => setData({ ...data, collisionsEnabled }) },
       { id: "material", label: "Landscape Material", kind: "asset", value: data.materialGuid, displayLabel: materials.find((m) => m.guid === data.materialGuid)?.name, displayType: "Material", visual: { assetType: "Material" }, placeholder: "Default", assetTypes: ["Material", "MaterialInstance"], ...materialSlotRowState("landscape", data.materialGuid, (guid) => domains[guid]), onPick: () => setMaterialPicker(true), onChange: (materialGuid) => setData({ ...data, materialGuid }) },

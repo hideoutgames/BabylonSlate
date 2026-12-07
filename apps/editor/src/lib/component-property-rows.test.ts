@@ -1775,6 +1775,11 @@ it("edits a Landscape's size, cells, collisions and landscape Material without e
   const { rows, update, onPickAsset } = rowsFor({ id: "terrain", classId: "LandscapeComponent",
     properties: { ...sculpted } });
   expect(rows.map((row) => row.label)).toEqual(["Size", "Cells", "Landscape Collisions", "Landscape Material"]);
+  // Size is centimetres within 1 m to 4096 m: the 64 m default fits, and a larger value stops at the limit.
+  const size = rows.find((row) => row.label === "Size");
+  if (size?.kind !== "vector3") throw new Error("Missing Size row");
+  size.onChange([6400, 500_000, 0]);
+  expect(update).toHaveBeenLastCalledWith("width", 6400, { depth: 409_600 });
 
   const cells = rows.find((row) => row.label === "Cells");
   if (cells?.kind !== "number") throw new Error("Missing Cells row");
