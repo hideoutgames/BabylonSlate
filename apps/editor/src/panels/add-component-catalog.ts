@@ -168,6 +168,9 @@ export const ADDABLE_COMPONENT_CLASSES: readonly AddComponentItem[] = [
   ),
 ];
 
+/** 2D elements that start with Size To Content on when placed or added; Textures, Materials, blurs and Post Processing Panels do not. */
+const SIZED_TO_CONTENT_WHEN_NEW: ReadonlySet<string> = new Set(["2DButtonComponent", "2DPanelComponent"]);
+
 export function defaultPropertiesFor(
   classId: string,
   physicsWorld: PhysicsWorldKind = "3d",
@@ -175,6 +178,8 @@ export function defaultPropertiesFor(
   siblings: readonly SerializedComponent[] = [],
 ): Record<string, unknown> {
   const defaults = defaultComponentAuthoringProperties(classId, physicsWorld, viewportMode);
+  // A new 2D Button or 2D Panel sizes itself to what it holds (it keeps its own size while it holds nothing).
+  if (SIZED_TO_CONTENT_WHEN_NEW.has(classId)) return { ...defaults, layoutContainer: { sizeToContent: true } };
   if (classId === "DeformerComponent") {
     // Target the first sibling Mesh and apply at once, so the viewport cage edits and previews it.
     // Zero offsets leave the mesh unchanged until a control moves.

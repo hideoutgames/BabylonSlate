@@ -225,9 +225,11 @@ describe("ENGINE_PLACE_ACTORS", () => {
         expect(actor.transform.position).toEqual([7, 8, 9]);
       }
       if (classId === "2DTextComponent" || classId === "2DRichTextComponent") {
-        expect(actor.components[0]?.properties.wrapWidth).toBe(200);
-        expect(actor.components[0]?.properties.wrapHeight).toBe(64);
+        // A placed text is the size of its letters and wraps at the width its parent gives it.
+        expect(actor.components[0]?.properties).toMatchObject({ wrapWidth: 0, wrapHeight: 0, autoWrap: true });
       }
+      // A placed 2D Button or 2D Panel sizes itself to what it holds; other visuals keep their own size.
+      expect(actor.components[0]?.properties.layoutContainer).toEqual(classId === "2DButtonComponent" || classId === "2DPanelComponent" ? { sizeToContent: true } : undefined);
     }
   });
 

@@ -98,7 +98,7 @@ import {
 import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-asset-filters";
 import { spatialTransformPropertyRows, type TransformRowsMode } from "../lib/transform-property-rows";
 import { selectionTransformPropertyRows } from "../lib/selection-transform-property-rows";
-import { componentLayoutAxes, keepSlottedPosition, overlayContainerPropertyRows, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
+import { componentLayoutAxes, keepSlottedPosition, overlayContainerPropertyRows, overlayElementSizeToContent, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
 import { useOverlayLaidOut } from "../lib/overlay-laid-out";
 import { useSceneLayerNestedPreview } from "../lib/use-scene-layer-nested-preview";
 import { actorRenderTransformPropertyRows, componentRenderTransformPropertyRows } from "../lib/render-transform-property-rows";
@@ -647,6 +647,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           }
         : undefined,
       componentClipping: laidOut ? (targetId, component) => laidOut.clipping(targetId, component.id) : undefined,
+      elementSizeToContent: (targetId, component) => {
+        const target = sceneRef.current?.actors.find((candidate) => candidate.id === targetId);
+        return target ? overlayElementSizeToContent(target, component, (update) => updateActorById(targetId, update)) : undefined;
+      },
       actorComponents: (targetId) =>
         ownersById.get(targetId)?.components
           ?? cableTargetComponents.get(targetId)
