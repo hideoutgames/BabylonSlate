@@ -233,6 +233,8 @@ Print, Assert and Draw Debug nodes are **Development Only** by default: release 
 Errors and warnings from the session appear in the **Output Log** window. When Play, Simulate or Preview Build stops after errors or warnings, the **Preview Session Report** opens at the top right of the editor (centered on a phone). It lists the entries under the asset that reported each one; the groups start collapsed.
 
 - Select an entry to open the asset that caused it. A Class opens at the node, including a node inside a function, and a behaviour tree opens at the node.
+- When something a script loads while the game runs cannot be prepared, such as a Scene Layer it creates or a Class it spawns, the entry names what was loaded and why, for example `Scene Layer "HUD" could not be created: Class "Widget" does not compile. Function "Appear" is not declared.` It sits under the asset that does not compile and opens at the node with the error. Each further compile error in that load gets its own entry at its own node.
+- A long message wraps onto up to three lines, so its cause stays visible. Right-click or long-press an entry for **Copy Error** (the message) and **Copy Details** (the message, its location and the error stack).
 - The report stays open while you work through the entries, and the editor behind it stays usable.
 - An entry that names no asset, or one the project no longer has, shows **No Source**. Selecting it says why nothing opens. If an asset cannot be opened, for example while a Simulation is still stopping, the report says why; select the entry again.
 - **Copy Report** copies every entry as text, with the error stack indented under each entry that has one. The button briefly reads **Copied**, or **Copy Failed** when the clipboard refuses the copy.

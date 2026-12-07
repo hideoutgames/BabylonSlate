@@ -350,6 +350,24 @@ it("copies an entry's stack under it", () => {
     "Maximum call stack size exceeded.\n    RangeError: Maximum call stack size exceeded.\n    realizeActor@worker.js:10:5"));
 });
 
+it("wraps a row's message instead of cutting off its cause, and copies its details with location and stack", async () => {
+  const writeText = vi.fn(async () => undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const message = 'Scene Layer "HUD_Main" could not be created: Class "Hero" does not compile. Function "Trigger Appear" is not declared.';
+  renderReport([entry({ assetGuid: HERO.path, nodeId: "print", message, stack: "Error: boom\n    at begin (hero.js:3:1)" })], sources());
+  await screen.findByText("Hero");
+  const row = within(expand("Hero")).getByTestId("session-report-row");
+  await waitFor(() => expect(row.textContent).toContain("Hero › Print String"));
+  // The message is not one truncated line: it wraps, so its end (the cause) stays visible.
+  const text = within(row).getByText(message);
+  expect(text.className).not.toMatch(/\btruncate\b/);
+  expect(text.className).toMatch(/\bline-clamp-3\b/);
+  fireEvent.contextMenu(row, { clientX: 20, clientY: 10 });
+  fireEvent.click(screen.getByTestId("diagnostic-menu-copy-details"));
+  await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(
+    `error: runtime.uncaught\n${message}\nHero › Print String\nError: boom\n    at begin (hero.js:3:1)`));
+});
+
 it("shows an empty report as such when the last session reported nothing", () => {
   renderReport([], sources());
   expect(screen.getByTestId("session-report-empty").textContent).toContain("No Entries");

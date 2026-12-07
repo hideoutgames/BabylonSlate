@@ -45,6 +45,19 @@ The command system is always present; only the debugger UI and debug-tier comman
 - `instrumentJsLoops` rewrites `while` / `for` / `do` bodies with a check carrying asset/graph/node identity; it must not rewrite strings, comments, templates, regexes or property names.
 - `runtime.infinite_loop` is session-fatal in overlay Play and Preview Build; ordinary `runtime.uncaught` is not. There is no time-based worker watchdog.
 
+## Runtime error locations
+
+`reportRuntimeError` ([`runtime-error-reporting.ts`](../../../packages/runtime/src/runtime-error-reporting.ts)) places a `runtime.uncaught` diagnostic, in order:
+
+- `RuntimeAssetLoadError.sources[0]` ([`asset-preloads.ts`](../../../packages/runtime/src/asset-preloads.ts)): a consumer's on-demand load (Create Scene Layer, Spawn Actor, a Material or other asset preparation) failed for a cause in the project. The cause's asset, graph, node and body line win over the calling node, which is fine; the stack still shows the caller. Each further source (another compile error of the same load) becomes its own diagnostic with its own code and message, recorded and emitted without pausing again.
+- An infinite-loop error's `scriptLocation`, else the stack anchor; a behaviour tree hint or current BT node overrides the asset.
+
+Failure chain, all structured (no message parsing):
+
+- Editor preparation (`play-asset-sources.ts`): compile errors of the closure throw `PlayScriptCompileError` (every error as a `Diagnostic` whose message names its asset: `Class "Widget" does not compile. …`; the message is the first plus the count of the rest). `acquireWithRetries` wraps every failure in `PlayAssetPreparationError` (`assets`: the requested roots by name; `reason`: the cause without the consumer; `diagnostics`: from a `PlayScriptCompileError` or `PlayRequiredAssetError` cause). The message keeps `Asset preparation for <consumer> …` for Play start; `playRequiredAssetErrorOf` still finds a missing-asset cause.
+- `preloadFailure` (`play-session-sources.ts`) turns it into `assetPreloadResult` (`RuntimeAssetPreloadHostResult` in `@haptic/core`): `error` = reason, `assetLabel`, `sources` (`RuntimeAssetLoadSource`). The requester's object id (`ownerId`) never reaches a message. The exported player sends only `error`.
+- `RuntimeAssetPreloads` keeps them on the result; consumers throw `assetLoadError(result, outcome, fallback)`: `<assetLabel ?? fallback> could not be <created|spawned|loaded>: <error>`, the fallback naming the asset as the runtime knows it (a host that names nothing). Script load handles return `errorMessage` (the reason) only.
+
 ## Stats and overlay
 
 - Worker emits `{ type: "stats" }` every `STATS_COMMAND_INTERVAL_MS` (200 ms), not per frame. Its `scriptMs`, `physicsMs`, `phaseMs` and `publishMs` are means over the ticks (`TickPipeline.takeStatsPhaseMeans`) and publishes (`SnapshotPublisher.takeMeanPublishMs`) since the previous command, the last tick's when none ran: WebKit steps `performance.now()` in 1 ms outside cross-origin isolation (20 µs inside), so one tick reads a whole number of milliseconds, and the mean of the window's readings converges on the real time. Trace frames and profile samples keep each tick's own. The HUD's `cpu` is `RenderDiagnostics.cpuMeanMs` (`TrailingMean` of the last 30 rendered frames) where present; `cpuMs` stays the last frame's, which the Feature Test Check samples. The command also carries `framesPerSecond` and `physicsStepsPerSecond` (the window's ticks and physics steps over its length; absent on the first command) and `physicsStepMs` (the window's physics phase time over its steps), so `stat unit` reports logic frames and physics steps apart.
