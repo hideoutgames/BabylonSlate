@@ -2139,7 +2139,10 @@ async function saveSystemCommand(ctx: FeatureTestContext): Promise<void> {
   await saveClass(ctx, CLASS.systemCommand, "DebugCommand", graph);
 }
 
-/** `ft_spawn [count]`: For Loop of Spawn Actor in a 10 × 10 grid, stacked in layers. */
+/**
+ * `ft_spawn [count]`: For Loop of Spawn Actor in a 10 × 10 grid, stacked in layers. Its Preload Class is off, so
+ * `FT_ScriptSpawned` stays a Load On Demand reference of the command's Class (`ft_code` keeps the default, on).
+ */
 async function saveSpawnCommand(ctx: FeatureTestContext): Promise<void> {
   const origin = zonePoint("scripting", [-10, 3, 1]);
   const spacing = 1;
@@ -2162,7 +2165,7 @@ async function saveSpawnCommand(ctx: FeatureTestContext): Promise<void> {
       gNode("z", "math.add", 1280, 320, { "default:b": origin[2] }),
       gNode("location", "vector.make3", 1480, 320),
       gNode("pose", "struct.makeTransform", 1680, 320, { "default:rotation": ZERO_ROTATOR }),
-      gNode("spawn", "actor.spawn", 1900, 0, { "default:classId": CLASS.spawned }),
+      gNode("spawn", "actor.spawn", 1900, 0, { "default:classId": CLASS.spawned, preloadClass: false }),
       format("done-text", 680, 600, "Spawned {count} FT_ScriptSpawned"),
       report("report", 900, 560, true),
     ],

@@ -1,6 +1,7 @@
 import {
   ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer,
 } from "@haptic/core";
+import { SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY, spawnActorPreloadsClass } from "@haptic/assets";
 import { dataGraphMetadata, dataGraphNodeTitle, isDataGraphNode, type DataGraphAssetEntry } from "./data-graph";
 import { projectCustomEasingCurves } from "./custom-easing-curves";
 import type {
@@ -952,6 +953,24 @@ export function sequencePropertyRows(
 ): PropertyRow[] {
   if (typeId !== "flow.sequence") return [];
   return pinListCountRows(typeId, data, "Outputs", onPatch);
+}
+
+/** Spawn Actor's **Preload Class** row: whether the Class picked on the node loads with the graph's owner. */
+export function spawnActorPropertyRows(
+  typeId: string,
+  data: Record<string, unknown>,
+  onPatch: (patch: Record<string, unknown>) => void,
+): PropertyRow[] {
+  if (typeId !== "actor.spawn") return [];
+  return [{
+    kind: "boolean",
+    id: SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY,
+    label: "Preload Class",
+    value: spawnActorPreloadsClass(data),
+    defaultValue: true,
+    description: "Loads the picked Class with the Scene, Scene Layer or Class that owns this graph, so the first spawn does not stall the game.",
+    onChange: (value) => onPatch({ [SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY]: value }),
+  }];
 }
 
 export function isFlowSwitchTypeId(typeId: string): boolean {

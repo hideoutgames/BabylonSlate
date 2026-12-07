@@ -116,10 +116,10 @@ The scene spawns the `FT_HUD`, `FT_OverlayPhysics` and `FT_Badge` Scene Layers i
 | `ft_cel` / `ft_pbr` | Switch the shading mode |
 | `ft_occlusion` | Turn occlusion culling on for the session with Set Occlusion Culling (the starter's project setting is on; this keeps it on where a session turned it off); `stat draws` shows what it culls |
 | `ft_fxaa` / `ft_msaa` | Override the project's Anti-Aliasing Method (MSAA) for the session with Set Anti-Aliasing Method; the device's Anti-Aliasing Quality still sets MSAA's samples |
-| `ft_spawn [count]` | Spawn `FT_ScriptSpawned` actors (default 10); exercises Play's load-time warm-up of spawnables and the per-mesh hide of a missed one |
+| `ft_spawn [count]` | Spawn `FT_ScriptSpawned` actors (default 10) with Preload Class off, so the Class stays Load On Demand; exercises Play's load-time warm-up of spawnables and the per-mesh hide of a missed one |
 | `ft_stream` | Toggle loading `FT_StreamedRoom` |
 | `ft_stats` | Print score, spinner and spawn counts |
-| `ft_code` | Spawn the Code showcase (`FT_CodeSpinner`, `FT_CodeHost` with its Code Component, and `FT_CodeHopper` running the Code Behaviour Tree task) in the Scripting zone, then wait for the Spinner's async Boost |
+| `ft_code` | Spawn the Code showcase (`FT_CodeSpinner`, `FT_CodeHost` with its Code Component, and `FT_CodeHopper` running the Code Behaviour Tree task) in the Scripting zone with Preload Class on, so the three Classes load with the command's Class, then wait for the Spinner's async Boost |
 | `ft_code_echo <word> [plain\|shout]` | Echo a word from the Code Debug Command `FT_CodeEcho`, in capitals with `shout` |
 | `ft_system <info\|copy\|docs\|slomo\|pause\|resume\|quit> [value]` | `info` reports platform, touch, editor, development build, view size, locale, game and real time, dilation and game pause; `copy` copies that report; `docs` opens the documentation; `slomo` sets time dilation to `value` (default 1); `pause` and `resume` run Set Game Paused; `quit` ends the session |
 

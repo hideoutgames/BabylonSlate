@@ -104,3 +104,23 @@ describe("Inspector operand type rows of the math nodes", () => {
     expect(update.mock.lastCall?.[0]).toStrictEqual({ aType: "vec3", bType: "float", "default:a": undefined, "default:b": undefined });
   });
 });
+
+describe("Inspector Preload Class row of Spawn Actor", () => {
+  const spawn = (type: string, data: Record<string, unknown>): Node => ({ ...node("spawn", type), data });
+
+  it("is on when the node stores nothing, and turning it off writes the setting the dependency policy reads", () => {
+    const update = vi.fn();
+    const [row] = rows({ nodes: [spawn("actor.spawn", { "default:classId": "Guard" })], edges: [] }, "spawn", update).sections.spawn;
+    expect(row).toMatchObject({ kind: "boolean", label: "Preload Class", value: true, defaultValue: true });
+    if (row?.kind !== "boolean") throw new Error("Preload Class is a boolean row");
+    row.onChange(false);
+    expect(update.mock.lastCall?.[0]).toStrictEqual({ preloadClass: false });
+    expect(rows({ nodes: [spawn("actor.spawn", { preloadClass: false })], edges: [] }, "spawn").sections.spawn)
+      .toMatchObject([{ value: false }]);
+  });
+
+  it("is not offered on Spawn Actor Deferred", () => {
+    expect(rows({ nodes: [spawn("actor.deferredSpawn", { "default:classId": "Guard" })], edges: [] }, "spawn").sections.spawn)
+      .toEqual([]);
+  });
+});
