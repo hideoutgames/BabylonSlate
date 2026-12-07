@@ -13,7 +13,7 @@ import { graphDistanceScale } from "./graph-distance-scale";
  * the source pin or a compatible pin breaks the dragged pin's wires instead of opening Add Node, and the live wire
  * hides its Add Node hint.
  */
-export const CONNECT_END_CANCEL_PX = 80;
+export const CONNECT_END_CANCEL_PX = 40;
 
 /**
  * Snap radius (client px at the default zoom, scaled like the cancel zone): in `zone-add-node` mode a release this
