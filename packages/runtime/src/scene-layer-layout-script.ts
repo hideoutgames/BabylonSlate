@@ -53,7 +53,7 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
     const slot = resolveOverlaySlot(target.getVariable("layoutSlot"), schemaOf(world, target));
     return {
       horizontalAlignment: slot.horizontalAlignment, verticalAlignment: slot.verticalAlignment,
-      margin: { x: slot.marginLeft, y: slot.marginTop, z: slot.marginRight, w: slot.marginBottom }, size: slot.size, fillWeight: slot.fillWeight,
+      padding: { x: slot.paddingLeft, y: slot.paddingTop, z: slot.paddingRight, w: slot.paddingBottom }, size: slot.size, fillWeight: slot.fillWeight,
       fillEmptySpace: slot.fillEmptySpace, row: slot.row, column: slot.column, rowSpan: slot.rowSpan, columnSpan: slot.columnSpan,
     };
   }
@@ -73,7 +73,7 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
 }
 
 /**
- * Write `fields` of `target`'s layout block: for a slot `horizontalAlignment`, `verticalAlignment`, `margin`, `size`,
+ * Write `fields` of `target`'s layout block (lengths in pixels, as stored): for a slot `horizontalAlignment`, `verticalAlignment`, `padding`, `size`,
  * `fillWeight`, `fillEmptySpace`, `row`, `column`, `rowSpan`, `columnSpan`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
  * Invalid values leave their field as it was. `write` stores a variable.
  */
@@ -84,8 +84,8 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
     const slot = plain(target.getVariable("layoutSlot"));
     if ((OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS as readonly unknown[]).includes(fields.horizontalAlignment)) slot.horizontalAlignment = fields.horizontalAlignment;
     if ((OVERLAY_SLOT_VERTICAL_ALIGNMENTS as readonly unknown[]).includes(fields.verticalAlignment)) slot.verticalAlignment = fields.verticalAlignment;
-    const margin = vec4Of(fields.margin);
-    if (margin) Object.assign(slot, { marginLeft: margin.x, marginTop: margin.y, marginRight: margin.z, marginBottom: margin.w });
+    const padding = vec4Of(fields.padding);
+    if (padding) Object.assign(slot, { paddingLeft: padding.x, paddingTop: padding.y, paddingRight: padding.z, paddingBottom: padding.w });
     if (fields.size === "auto" || fields.size === "fill") slot.size = fields.size;
     if (finite(fields.fillWeight) !== undefined) slot.fillWeight = fields.fillWeight;
     if (typeof fields.fillEmptySpace === "boolean") slot.fillEmptySpace = fields.fillEmptySpace;

@@ -39,7 +39,7 @@ function componentVisualKind(
   actor?: SerializedActor,
 ): string {
   if (isOverlayLayoutClass(component.classId)) {
-    const props = parseOverlayLayoutProperties(component.properties, component.classId);
+    const props = parseOverlayLayoutProperties(component.properties, component.classId, assets?.pixelsPerUnit);
     return `layout:${component.classId}:${component.properties.layoutResolvedWidth ?? props.width}:${component.properties.layoutResolvedHeight ?? props.height}`;
   }
   if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) return "postProcessingPanel";

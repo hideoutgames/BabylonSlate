@@ -251,7 +251,8 @@ function createComponentMesh(
   allActors?: SceneActorSource,
 ): Mesh {
   if (isOverlayLayoutClass(component.classId)) {
-    const props = parseOverlayLayoutProperties(component.properties, component.classId);
+    // The box's laid-out size (layer units), else its own Width and Height (pixels) in layer units.
+    const props = parseOverlayLayoutProperties(component.properties, component.classId, assets?.pixelsPerUnit);
     const mesh = MeshBuilder.CreatePlane(name, { width: Number(component.properties.layoutResolvedWidth ?? props.width) || 0.001, height: Number(component.properties.layoutResolvedHeight ?? props.height) || 0.001 }, scene);
     mesh.visibility = 0;
     return mesh;
@@ -401,7 +402,7 @@ function createComponentMesh(
   }
   if (isUIControl2DClass(component.classId)) return createUIControl2DMesh(scene, name, component, assets, component.id);
   if (component.classId === "2DJoystickComponent") return createJoystick2DMesh(scene, name, component.properties, assets);
-  if (component.classId === "2DPainterComponent") return createPainter2DMesh(scene, name, component.properties);
+  if (component.classId === "2DPainterComponent") return createPainter2DMesh(scene, name, component.properties, assets?.pixelsPerUnit);
   if (component.classId === "ParticleComponent") {
     return createEditorBillboard(scene, name, "particle");
   }

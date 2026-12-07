@@ -224,7 +224,7 @@ describe("SceneLayer control runtime integration", () => {
       const assignments = commands.filter((command) => command.type === "assignMesh").length;
       runtime.invokeScriptEvent("Controls", "Set", actor);
       expect([actor.getVariable("success"), actor.getVariable("readback"), actor.getVariable("eventValue")]).toEqual([true, 8, 8]);
-      expect(actor.getVariable("defaults")).toEqual([4, true, 1]);
+      expect(actor.getVariable("defaults")).toEqual([400, true, 1]);
       const input: Extract<ControlMessage, { type: "sceneLayerControl" }> = {
         type: "sceneLayerControl", layerId: liveLayer.guid, actorGuid: actor.guid, componentId: "slider", action: "change", value: 3,
       };

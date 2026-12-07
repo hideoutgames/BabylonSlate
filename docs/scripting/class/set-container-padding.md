@@ -12,7 +12,7 @@ Sets the space a Scene Layer actor or 2D component keeps between its edges and i
 | --- | --- | --- |
 | In | Exec |  |
 | Target | Object Reference | A Scene Layer actor or a 2D component. Left unconnected the pin shows **Self** and uses the object running the graph. |
-| Padding | Vector4 | Left (x), Top (y), Right (z) and Bottom (w), in layer units. Negative values count as 0. |
+| Padding | Vector4 | Left (x), Top (y), Right (z) and Bottom (w), in pixels. Negative values count as 0. |
 
 ## Outputs
 
@@ -22,5 +22,5 @@ Sets the space a Scene Layer actor or 2D component keeps between its edges and i
 
 ## Notes
 
-- On a layout box it sets the box's own Padding. See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
+- On a layout box it sets the box's own Padding. To set the space kept around the element in its own cell, use [Set Slot Padding](set-slot-padding.md). See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
 - The layer is laid out again on the next frame. If **Target** is empty when the node runs, nothing happens and an error is logged.

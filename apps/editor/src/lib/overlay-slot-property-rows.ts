@@ -37,6 +37,7 @@ import {
   overlayComponentSizeCandidate, overlaySizeCandidate, overlaySizeDrivable, overlaySizeItem, overlaySizeRow, overlaySizeText, pendingOverlaySizeRow,
   withOverlaySizeEdit, type OverlaySizeEdit, type OverlaySizeItem, type SizeLink,
 } from "./overlay-size-rows";
+import { LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
 
 type ActorLookup = (id: string) => SerializedActor | undefined;
 type UpdateActors = (update: (actor: SerializedActor) => SerializedActor) => void;
@@ -76,9 +77,12 @@ function clippingRow(id: string, stored: readonly OverlayClipping[], resolved: R
 }
 const SIZE_LIMIT_LABELS: Record<(typeof OVERLAY_LAYOUT_SIZE_KEYS)[number], string> = { minWidth: "Min Width", maxWidth: "Max Width", minHeight: "Min Height", maxHeight: "Max Height" };
 
-const NO_MARGIN: MarginValue = [0, 0, 0, 0];
-const slotMargin = (slot: ResolvedOverlaySlot): MarginValue => [slot.marginLeft, slot.marginTop, slot.marginRight, slot.marginBottom];
-const slotMargins = ([marginLeft, marginTop, marginRight, marginBottom]: MarginValue) => ({ marginLeft, marginTop, marginRight, marginBottom });
+const NO_PADDING: MarginValue = [0, 0, 0, 0];
+/** Tooltips that tell the slot's Padding (around the element) from the container's (around its children). */
+export const SLOT_PADDING_DESCRIPTION = "Space kept around this element inside its cell.";
+export const CONTAINER_PADDING_DESCRIPTION = "Space kept between this element's edges and its children.";
+const slotPaddingValue = (slot: ResolvedOverlaySlot): MarginValue => [slot.paddingLeft, slot.paddingTop, slot.paddingRight, slot.paddingBottom];
+const slotPaddingFields = ([paddingLeft, paddingTop, paddingRight, paddingBottom]: MarginValue) => ({ paddingLeft, paddingTop, paddingRight, paddingBottom });
 const containerPadding = (container: OverlayLayoutContainer | undefined): MarginValue =>
   [container?.paddingLeft ?? 0, container?.paddingTop ?? 0, container?.paddingRight ?? 0, container?.paddingBottom ?? 0];
 const paddingFields = ([paddingLeft, paddingTop, paddingRight, paddingBottom]: MarginValue) => ({ paddingLeft, paddingTop, paddingRight, paddingBottom });
@@ -171,7 +175,7 @@ function fillStatus(width: boolean, height: boolean, sized: boolean): { width?: 
 /**
  * The Slot rows of elements placed by parents of one kind, from that kind's schema (`overlaySlotSchema`): Size and Fill
  * Weight in a stack, Row and Column in a grid (and Row Span and Column Span in a Grid Panel), Fill Empty Space in a Wrap
- * Box, then Horizontal and Vertical Alignment and Margin. Each shows the value the layout applies (a field
+ * Box, then Horizontal and Vertical Alignment and Padding (pixels). Each shows the value the layout applies (a field
  * the element does not store shows its parent's default); Reset clears the stored field.
  */
 function slotRows(idPrefix: string, slots: readonly ResolvedOverlaySlot[], schemas: readonly OverlaySlotSchema[],
@@ -190,7 +194,7 @@ function slotRows(idPrefix: string, slots: readonly ResolvedOverlaySlot[], schem
       onChange: (value) => writeAll(() => ({ [key]: value ?? undefined })),
     };
   };
-  const margins = slots.map(slotMargin), sides = mixedSides(margins);
+  const paddings = slots.map(slotPaddingValue), sides = mixedSides(paddings);
   const fill = slots.every((slot) => slot.size === "fill");
   const grid = schemas.every((entry) => entry.kind === "uniformGrid" || entry.kind === "grid");
   const spans = schemas.every((entry) => entry.kind === "grid");
@@ -218,20 +222,20 @@ function slotRows(idPrefix: string, slots: readonly ResolvedOverlaySlot[], schem
     alignment("horizontal", SLOT_HORIZONTAL_ALIGNMENT_OPTIONS),
     alignment("vertical", SLOT_VERTICAL_ALIGNMENT_OPTIONS),
     {
-      kind: "margin", id: `${idPrefix}-slot-margin`, label: "Margin", value: margins[0]!, defaultValue: NO_MARGIN, min: 0,
-      mixed: sides.some(Boolean), mixedSides: sides, itemValues: margins,
-      onChange: (value) => writeAll(() => slotMargins(value)),
-      onItemValuesChange: (values) => values.forEach((value, index) => write(index, slotMargins(value))),
+      kind: "margin", id: `${idPrefix}-slot-padding`, label: "Padding", value: paddings[0]!, defaultValue: NO_PADDING, min: 0, ...LAYOUT_PIXEL_ROW, description: SLOT_PADDING_DESCRIPTION,
+      mixed: sides.some(Boolean), mixedSides: sides, itemValues: paddings,
+      onChange: (value) => writeAll(() => slotPaddingFields(value)),
+      onItemValuesChange: (values) => values.forEach((value, index) => write(index, slotPaddingFields(value))),
     },
   ];
 }
 
-/** Rows for the four size limits (`layoutSize`): a number, or empty for none. */
+/** Rows for the four size limits (`layoutSize`, pixels): a number, or empty for none. */
 function sizeLimitRows(idPrefix: string, limits: ReadonlyArray<OverlayLayoutSize | undefined>, writeAll: (key: keyof OverlayLayoutSize, value: number | undefined) => void): PropertyRow[] {
   return OVERLAY_LAYOUT_SIZE_KEYS.map((key): PropertyRow => {
     const text = (entry: OverlayLayoutSize | undefined) => entry?.[key] === undefined ? "" : String(entry[key]);
     return {
-      kind: "text", id: `${idPrefix}-size-${key}`, label: SIZE_LIMIT_LABELS[key], value: text(limits[0]),
+      kind: "text", id: `${idPrefix}-size-${key}`, label: SIZE_LIMIT_LABELS[key], value: text(limits[0]), unit: LAYOUT_PIXEL_ROW.unit,
       mixed: limits.some((entry) => text(entry) !== text(limits[0])), defaultValue: "",
       onChange: (value) => {
         const trimmed = value.trim();
@@ -273,7 +277,7 @@ export function overlayContainerPropertyRows(actors: readonly SerializedActor[],
   const sized = actors.map(asksSizeToContent);
   return [
     {
-      kind: "margin", id: "actor-padding", label: "Padding", value: paddings[0]!, defaultValue: NO_MARGIN, min: 0,
+      kind: "margin", id: "actor-padding", label: "Padding", value: paddings[0]!, defaultValue: NO_PADDING, min: 0, ...LAYOUT_PIXEL_ROW, description: CONTAINER_PADDING_DESCRIPTION,
       mixed: sides.some(Boolean), mixedSides: sides, itemValues: paddings,
       onChange: (value) => update((actor) => apply(actor, paddingFields(value))),
       onItemValuesChange: (values) => {
@@ -433,7 +437,7 @@ export function componentPaddingPropertyRows(actorId: string, component: Seriali
   if (!overlaySlotParentClassUsesPadding(component.classId)) return [clipping];
   return [
     {
-      kind: "margin", id: `${actorId}-${component.id}-padding`, label: "Padding", value: containerPadding(container), defaultValue: NO_MARGIN, min: 0,
+      kind: "margin", id: `${actorId}-${component.id}-padding`, label: "Padding", value: containerPadding(container), defaultValue: NO_PADDING, min: 0, ...LAYOUT_PIXEL_ROW, description: CONTAINER_PADDING_DESCRIPTION,
       onChange: (value) => write(paddingFields(value)),
     },
     ...(overlayClassSizesToContent(component.classId) ? [{
@@ -545,24 +549,23 @@ export function componentLayoutAxes(actor: SerializedActor, component: Serialize
 
 /**
  * A component's own size rows with the axes layout sets (`componentLayoutAxes`) disabled, saying why and showing the
- * laid-out size: a 2D Text's Wrap Width and Wrap Height in pixels, a UI control's or Painter's Width and Height in layer
- * units, a Joystick's Background Radius (half its laid-out smaller side). Other rows pass through.
+ * laid-out size in pixels, the unit those properties store: a 2D Text's Wrap Width and Wrap Height, a UI control's or
+ * Painter's Width and Height, a Joystick's Background Radius (half its laid-out smaller side). Other rows pass through.
  */
 export function withComponentLayoutAxes(rows: readonly PropertyRow[], actorId: string, component: SerializedComponent, axes: ComponentLayoutAxes | null | undefined): PropertyRow[] {
   if (!axes) return [...rows];
   if (component.classId === JOYSTICK) {
     const id = `${actorId}-${component.id}-radius`;
-    const radius = axes.size ? { value: Math.min(Math.abs(axes.size[0]), Math.abs(axes.size[1])) / 2, mixed: false } : undefined;
-    return rows.map((row) => row.id === id ? laidOutAxisRow(id, row.label, RADIUS_STATUS, radius) : row);
+    const radius = axes.size ? { value: Math.min(Math.abs(axes.size[0]), Math.abs(axes.size[1])) / 2 * axes.pixelsPerUnit, mixed: false } : undefined;
+    return rows.map((row) => row.id === id ? laidOutAxisRow(id, row.label, RADIUS_STATUS, radius, 0, "px") : row);
   }
   const text = RESIZED_TEXT.has(component.classId);
   const keys: Record<"width" | "height", string> = text ? { width: "wrapWidth", height: "wrapHeight" } : { width: "width", height: "height" };
-  const scale = text ? axes.pixelsPerUnit : 1;
   return rows.map((row) => {
     for (const [axis, index] of [["width", 0], ["height", 1]] as const) {
       const reason = axes[axis];
       if (!reason || row.id !== `${actorId}-${component.id}-${keys[axis]}`) continue;
-      return laidOutAxisRow(row.id, row.label, reason, laidOutValue([axes.size], index, scale), text ? 0 : 2, text ? "px" : undefined);
+      return laidOutAxisRow(row.id, row.label, reason, laidOutValue([axes.size], index, axes.pixelsPerUnit), 0, "px");
     }
     return row;
   });

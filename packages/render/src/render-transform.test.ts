@@ -196,10 +196,10 @@ describe("editor render transforms", () => {
       transform: { position: [1, 0, 0], rotation: rollZ(0), scale: [4, 3, 1] },
       components: [
         { id: "panel", classId: "2DPanelComponent", properties: {} },
-        { id: "box", classId: "2DVerticalBoxComponent", parentId: "panel", properties: { width: 2, height: 2, ...(transforms ? { renderTransform: renderTransformOf({ rotation: 90 }) } : {}) } },
+        { id: "box", classId: "2DVerticalBoxComponent", parentId: "panel", properties: { width: 200, height: 200, ...(transforms ? { renderTransform: renderTransformOf({ rotation: 90 }) } : {}) } },
         { id: "a", classId: "2DMaterialComponent", parentId: "box", properties: {} },
         { id: "b", classId: "2DMaterialComponent", parentId: "box", properties: transforms ? { renderTransform: renderTransformOf({ scale: [2, 2] }) } : {} },
-        { id: "inner", classId: "2DOverlayBoxComponent", parentId: "box", properties: { width: 1, height: 0.5, ...(transforms ? { renderTransform: renderTransformOf({ translation: [0.5, 0] }) } : {}) } },
+        { id: "inner", classId: "2DOverlayBoxComponent", parentId: "box", properties: { width: 100, height: 50, ...(transforms ? { renderTransform: renderTransformOf({ translation: [0.5, 0] }) } : {}) } },
         { id: "c", classId: "2DMaterialComponent", parentId: "inner", properties: {} },
       ],
     });
@@ -226,7 +226,7 @@ describe("editor render transforms", () => {
 
   it.each(["2DScrollBoxComponent", "2DMaskPanelComponent"])("turns a %s's contents with its own transform but clips them to its untransformed rectangle", (classId) => {
     const clipper = actor("clipper", { components: [
-      { id: "box", classId, properties: { width: 4, height: 3, renderTransform: renderTransformOf({ rotation: 45, scale: [1.5, 1.5] }) } },
+      { id: "box", classId, properties: { width: 400, height: 300, renderTransform: renderTransformOf({ rotation: 45, scale: [1.5, 1.5] }) } },
       { id: "content", classId: "2DMaterialComponent", parentId: "box", properties: {} },
     ] });
     sync.apply({ ...createDefaultScene("2d"), actors: [clipper] });
@@ -290,7 +290,7 @@ describe("editor render transforms", () => {
     const list = actor("list", {
       transform: { position: [1, 2, 0], rotation: rollZ(30), scale: [1, 1, 1] },
       components: [
-        { id: "box", classId: "2DVerticalBoxComponent", properties: { width: 3, height: 2, renderTransform: boxTransform } },
+        { id: "box", classId: "2DVerticalBoxComponent", properties: { width: 300, height: 200, renderTransform: boxTransform } },
         { id: "quad", classId: "2DMaterialComponent", parentId: "box", properties: {} },
       ],
     });

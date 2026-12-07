@@ -1109,7 +1109,7 @@ describe("SceneLayer runtime compositor", () => {
             {
               id: "anchor",
               classId: "2DAnchorComponent",
-              properties: { anchor: "topLeft", offsetX: 1, offsetY: -0.5 },
+              properties: { anchor: "topLeft", offsetX: 100, offsetY: -50 },
             },
           ],
         }),
@@ -1205,7 +1205,7 @@ describe("SceneLayer runtime compositor", () => {
             {
               id: "anchor",
               classId: "2DAnchorComponent",
-              properties: { anchor: "bottomLeft", offsetX: 1, offsetY: 0.5 },
+              properties: { anchor: "bottomLeft", offsetX: 100, offsetY: 50 },
             },
           ],
         }),
@@ -1307,8 +1307,8 @@ describe("SceneLayer runtime compositor", () => {
     const a = visual("a", null, [10, 20, 0]);
     a.transform.rotation = eulerDegreesToQuaternion([0, 0, 90]);
     a.transform.scale = [2, 3, 1];
-    const actors = [anchor("nested", "upper", 80, 90), a, visual("b", "a", [2, 4, 0]), visual("c", "b", [1, 1, 0]),
-      anchor("upper", "a", 1, 2), anchor("lower", "b", 50, 60)];
+    const actors = [anchor("nested", "upper", 8000, 9000), a, visual("b", "a", [2, 4, 0]), visual("c", "b", [1, 1, 0]),
+      anchor("upper", "a", 100, 200), anchor("lower", "b", 5000, 6000)];
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, maxActors: 16, playScene: worldScene("A"),
       sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: reverse ? actors.reverse() : actors } },
@@ -1348,7 +1348,7 @@ describe("SceneLayer runtime compositor", () => {
       components: [
         // Text draws no slot rectangle: a reparented actor stays free and keeps its own position.
         { id: `${id}-text`, classId: "2DTextComponent", properties: {} },
-        { id: `${id}-anchor`, classId: "2DAnchorComponent", properties: { anchor: "center", offsetX: 10 * (index + 1) } },
+        { id: `${id}-anchor`, classId: "2DAnchorComponent", properties: { anchor: "center", offsetX: 1000 * (index + 1) } },
       ],
     }));
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"),
