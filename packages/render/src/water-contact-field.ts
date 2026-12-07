@@ -98,6 +98,8 @@ function frameBudget(scene: Scene): { frame: number; spent: number; ran: number 
 const REST_GRID = 17;
 /** Rest-height sample spacing (1 m). */
 const REST_SPACING = UNITS_PER_METRE;
+/** Cross-section endpoints pair when they round to the same tenth of a millimetre: keys per world unit. */
+const ENDPOINT_KEYS_PER_UNIT = 1e4 / UNITS_PER_METRE;
 
 /** Meshes that can meet the water: visible world geometry, not editor helpers, terrain or water. */
 export function isWaterContactMesh(mesh: AbstractMesh): boolean {
@@ -1010,7 +1012,7 @@ export class WaterContactField {
     piece.closed = piece.contours.map((segments) => {
       const open = new Set<string>();
       for (let i = 0; i < segments.length; i += 2) {
-        const key = Math.round(segments[i]! * 1e4) + "," + Math.round(segments[i + 1]! * 1e4);
+        const key = Math.round(segments[i]! * ENDPOINT_KEYS_PER_UNIT) + "," + Math.round(segments[i + 1]! * ENDPOINT_KEYS_PER_UNIT);
         if (open.has(key)) open.delete(key); else open.add(key);
       }
       return segments.length > 0 && open.size === 0;

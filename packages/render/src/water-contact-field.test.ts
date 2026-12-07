@@ -67,7 +67,7 @@ function contactAt(field: WaterContactField, x: number, z: number, height: numbe
 
 /** A 40 m flat surface; every argument in metres. */
 function flatSurface(scene: Scene, amplitude: number, surfaceY: (x: number, z: number) => number | null = () => 0, range = 2, x = 0, z = 0): WaterFieldSurface {
-  const mesh = MeshBuilder.CreateGround("water", { width: 40 * M * M, height: 40 * M * M }, scene);
+  const mesh = MeshBuilder.CreateGround("water", { width: 40 * M, height: 40 * M }, scene);
   mesh.position.set(x * M, 0, z * M); mesh.computeWorldMatrix(true);
   mesh.metadata = { hapticWater: true };
   const y = (wx: number, wz: number) => { const level = surfaceY(wx / M, wz / M); return level === null ? null : level * M; };
@@ -867,6 +867,28 @@ describe("Water contact field", () => {
     expect(Math.abs(contactAt(field, 5, -1, 0))).toBeLessThan(0.1);
     expect(Math.abs(contactAt(field, 3, -3, 0))).toBeLessThan(0.1);
     expect(contactAt(field, -4, 5, 0)).toBeGreaterThan(1.9);
+    field.dispose();
+  });
+
+  it("closes a cross-section whose seam vertices differ by less than a tenth of a millimetre", () => {
+    setup();
+    // A 2 m square column through the water, each side its own quad, as a ring's seam is: the last side's copy of the
+    // first corner sits 0.02 mm off the first side's.
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => [x! * M, z! * M]);
+    const positions: number[] = [], indices: number[] = [];
+    corners.forEach(([x0, z0], i) => {
+      const [x1, z1] = i === 3 ? [corners[0]![0]! + 0.002, corners[0]![1]!] : corners[i + 1]!;
+      const base = positions.length / 3;
+      positions.push(x0!, -M, z0!, x1!, -M, z1!, x1!, M, z1!, x0!, M, z0!);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    });
+    const column = new Mesh("column", scene), data = new VertexData();
+    data.positions = positions; data.indices = indices;
+    data.applyToMesh(column);
+    const field = new WaterContactField(scene, flatSurface(scene, 0.5));
+    field.update(0);
+    // Its inside reads as inside: a metre from the walls, negative.
+    expect(contactAt(field, 0, 0, 0)).toBeLessThan(-0.8);
     field.dispose();
   });
 
