@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { GraphNodeStateStore } from "./graph-node-state";
-import type { GraphPinDragSource, NavigateRequest, SerializedPin } from "./graph-types";
+import type { GraphPinDragSource, NavigateRequest } from "./graph-types";
 import type { PinTypeRef } from "./node-theme";
 import type { NestedMenuItem } from "@haptic/editor-kit";
 import type { PinDefaultEditorRenderer } from "./pin-default-editor-context";
@@ -54,8 +54,6 @@ export type GraphEditorContextValue = {
   describeNode?: (nodeType: string, data: Record<string, unknown>) => string | undefined;
   /** The host's icon left of a node's title in place of its kind icon (`GraphEditor.nodeIcon`). */
   nodeIcon?: (nodeType: string, data: Record<string, unknown>) => ReactNode | undefined;
-  /** What a pin does (its row in the node's page), shown as its name's tooltip; undefined shows none. */
-  describePinDocs?: (nodeType: string, data: Record<string, unknown>, pin: SerializedPin) => string | undefined;
   /**
    * Context menu of script-style nodes: Copy, Paste, Duplicate, Delete, Break
    * Links and Refresh Node plus the host's items. `resolve` is given the element the gesture

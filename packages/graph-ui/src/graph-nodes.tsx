@@ -13,7 +13,6 @@ import {
   useRef,
   useState,
   type MouseEvent,
-  type ReactElement,
   type ReactNode,
 } from "react";
 import { CircleAlertIcon, EyeIcon, OctagonPauseIcon } from "lucide-react";
@@ -54,6 +53,7 @@ import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
 import { pinDefaultPreview, readPinDefaultValue } from "./pin-default-preview";
 import { PinDefaultEditor } from "./pin-default-editor";
 import { NodeAddPinButton } from "./node-add-pin-button";
+import { GRAPH_HINT_DELAY_MS } from "./graph-pin-hint";
 
 export type CanvasNode = Node<Record<string, unknown>>;
 
@@ -423,15 +423,13 @@ const PinRow = memo(function PinRow({
               disabled={disabled || !onPinDefaultChange} onChange={(value) => onPinDefaultChange?.(nodeId, incoming.id, value)}
               renderer={renderPinDefaultEditor}
             /> : null}
-            <PinHint pin={incoming} data={data}>
-              <span
-                data-pin-label={incoming.name}
-                className="shrink-0 whitespace-nowrap text-base leading-snug text-foreground"
-              >
-                {incomingName}
-                {incoming.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{incoming.typeLabel}</span> : null}
-              </span>
-            </PinHint>
+            <span
+              data-pin-label={incoming.name}
+              className="shrink-0 whitespace-nowrap text-base leading-snug text-foreground"
+            >
+              {incomingName}
+              {incoming.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{incoming.typeLabel}</span> : null}
+            </span>
           </>
         ) : (
           <span className="size-[var(--graph-pin-hit,44px)] shrink-0" />
@@ -445,15 +443,13 @@ const PinRow = memo(function PinRow({
       >
         {outgoing ? (
           <>
-            <PinHint pin={outgoing} data={data}>
-              <span
-                data-pin-label={outgoing.name}
-                className="shrink-0 whitespace-nowrap text-right text-base leading-snug text-foreground"
-              >
-                {outgoingLabel}
-                {outgoing.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{outgoing.typeLabel}</span> : null}
-              </span>
-            </PinHint>
+            <span
+              data-pin-label={outgoing.name}
+              className="shrink-0 whitespace-nowrap text-right text-base leading-snug text-foreground"
+            >
+              {outgoingLabel}
+              {outgoing.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{outgoing.typeLabel}</span> : null}
+            </span>
             <PinHandle
               nodeId={nodeId}
               pin={outgoing}
@@ -640,19 +636,6 @@ function NodeStateTape({ state, className }: { state: NodeStateDisplay; classNam
 /** Pins drawn in the title bar rather than in a pin row. */
 function headerPinsOf(data: Record<string, unknown> | undefined): SerializedPin[] {
   return hasSerializedPins(data) ? data.__pins.filter((pin) => pin.placement === "header") : [];
-}
-
-/**
- * A canvas waits a second before a node or pin description, so passing over nodes or working on them does not
- * open one. The debugger's value tips (`GraphRunOverlay`) open at once.
- */
-const GRAPH_HINT_DELAY_MS = 1000;
-
-/** A pin name its node page describes explains it as a tooltip (`LabelHint`). */
-function PinHint({ pin, data, children }: { pin: SerializedPin; data: Record<string, unknown>; children: ReactElement }) {
-  const { describePinDocs } = useGraphEditorContext();
-  const hint = describePinDocs?.(String(data.__nodeType ?? ""), data, pin);
-  return hint ? <LabelHint hint={hint} delay={GRAPH_HINT_DELAY_MS}>{children}</LabelHint> : children;
 }
 
 export function BlueprintNodeShell({
@@ -902,6 +885,7 @@ const VariableGetNode = memo(function VariableGetNode({
           <>
             <span
               data-pin-label={outgoing.name}
+              data-pin-for={outgoing.id}
               className="shrink-0 px-3 whitespace-nowrap text-base leading-snug text-foreground"
             >
               {pinLabel(outgoing)}
