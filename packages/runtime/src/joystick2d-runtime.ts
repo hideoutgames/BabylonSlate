@@ -1,5 +1,6 @@
 import { parseJoystick2DProperties } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
+import { hasLayerVisibility, layerVisibilityDrawn } from "./scene-layer-visibility";
 import type { OwnerAdmission } from "./owner-admission";
 
 /** The read-only `Movement Vector 2D` variable of a 2D Joystick. */
@@ -22,7 +23,8 @@ function control(value: unknown, axis: "horizontalControl" | "verticalControl"):
 }
 
 function shown(object: Actor | ActorComponent): boolean {
-  return !object.destroyed && object.getVariable("visible") !== false;
+  // Its Visibility counts at once; what its holders' does reaches `visible` with its layout.
+  return !object.destroyed && object.getVariable("visible") !== false && (!hasLayerVisibility(object) || layerVisibilityDrawn(object));
 }
 
 /**

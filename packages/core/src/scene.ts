@@ -1,5 +1,6 @@
 import { normalizeOverlayLayoutBlocks, type OverlayLayoutContainer, type OverlayLayoutSize, type OverlayLayoutSlot } from "./overlay-slot";
 import { normalizeRenderTransform, type RenderTransform2D } from "./render-transform";
+import { storedOverlayVisibility, type OverlayVisibility } from "./overlay-visibility";
 import { normalizeCelShadingOverrides } from "./cel-shading";
 import { normalizeSerializedLandscapeProperties } from "./landscape";
 import { normalizeFoliageGroups, normalizeSerializedFoliageProperties, type FoliageGroup } from "./foliage";
@@ -121,6 +122,11 @@ export interface SerializedActor {
   layoutSize?: OverlayLayoutSize;
   /** Scene Layer Render Transform: what the actor and its descendants draw, never its layout or hit area; omitted at defaults. */
   renderTransform?: RenderTransform2D;
+  /**
+   * Scene Layer Visibility (`overlay-visibility.ts`): the only visibility a Scene Layer actor stores or reads; omitted
+   * at Visible. Its `visible` stays true (`normalizeSceneLayer`), which only 3D actors use.
+   */
+  visibility?: Exclude<OverlayVisibility, "visible">;
 }
 
 /**
@@ -534,6 +540,7 @@ function normalizeActor(value: unknown, index: number, takenIds: Set<string>): S
       ? { properties: structuredClone(source.properties as Record<string, unknown>) } : {}),
     folderId: asNullableString(source.folderId),
     ...layoutBlocks(source),
+    ...(storedOverlayVisibility(source.visibility) ? { visibility: storedOverlayVisibility(source.visibility) } : {}),
   };
 }
 

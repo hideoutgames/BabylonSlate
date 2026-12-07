@@ -5,6 +5,8 @@ import type {
   Transform,
 } from "@haptic/core";
 import {
+  overlayActorVisibility,
+  overlayVisibilityDrawn,
   identitySerializedTransform,
   isSceneLayerDeniedComponent,
 } from "@haptic/core";
@@ -93,7 +95,9 @@ export function createActorFromSerialized(
     variables: {
       ...variables,
       name: serialized.name,
-      visible: serialized.visible,
+      // A Scene Layer actor's Visibility is `visibility`; its `visible` is what draws, which its layout keeps.
+      visible: sceneLayerId ? overlayVisibilityDrawn(overlayActorVisibility(serialized)) : serialized.visible,
+      ...(sceneLayerId && serialized.visibility ? { visibility: serialized.visibility } : {}),
       locked: serialized.locked,
       parentId: serialized.parentId,
       // Scene Layer slot data, read by the layout like the parent link.

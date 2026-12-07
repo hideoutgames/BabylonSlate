@@ -16,7 +16,7 @@ describe("SceneLayer focus runtime integration", () => {
       ] }),
       createActor("middle", "Middle", { classId: "SceneLayerActor", components: [{ id: "middle-focus", classId: "2DButtonComponent", properties: {} }] }),
       createActor("hidden", "Hidden", { classId: "SceneLayerActor", components: [
-        { id: "hidden-visual", classId: "2DMaterialComponent", properties: { visible: false } },
+        { id: "hidden-visual", classId: "2DMaterialComponent", properties: { visibility: "collapsed" } },
         { id: "hidden-focus", classId: "2DButtonComponent", properties: {} },
       ] }),
       createActor("disabled-parent", "Disabled Parent", { classId: "SceneLayerActor", components: [{ id: "disabled-visual", classId: "2DMaterialComponent", properties: { enabled: false } }] }),

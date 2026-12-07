@@ -743,7 +743,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     setLayoutBlock: (target, block, fields) => setScriptLayoutBlock(target, layoutBlockName(block), fields ?? {}, (owner, name, value) => {
       if (owner instanceof ActorComponent) host.writeComponentVariable(owner, name, value);
       else owner.setVariable(name, value);
-    }),
+    }, services.getWorld?.()),
     getScalability: () => services.getScalability?.() ?? null,
     requestScalability: (request) => services.requestScalability?.(request) ?? {
       revision: 0, status: "unsupported", message: "Scalability requires an active Play or player session.",

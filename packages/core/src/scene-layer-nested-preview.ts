@@ -1,3 +1,4 @@
+import { storedOverlayVisibility } from "./overlay-visibility";
 import { isVirtualizedOverlayClass, overlayVirtualizedItemsRealize, parseOverlayContainerProperties, serializedVirtualizedItem } from "./overlay-containers";
 import { overlayActorLayoutProxy, overlayLayoutKey, resolveOverlayLayout, type OverlayLayoutOptions } from "./overlay-layout";
 import { isOverlaySlotParent, normalizeOverlayLayoutBlocks, overlayLayoutPixels, overlaySlotSchema, type OverlayLayoutSlot } from "./overlay-slot";
@@ -122,10 +123,13 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
     const renderTransform = normalizeRenderTransform(properties.renderTransform);
     const actor: SerializedActor = {
       id, name: typeof properties.name === "string" && properties.name ? properties.name : cls.name, classId, parentId,
-      transform: identitySerializedTransform(), visible: properties.visible !== false && properties.enabled !== false,
+      transform: identitySerializedTransform(), visible: true,
       locked: placement.locked, folderId: null, components: cls.components as SerializedComponent[], properties,
       ...normalizeOverlayLayoutBlocks(properties), ...(renderTransform ? { renderTransform } : {}),
     };
+    // Its Visibility, as Play's actor reads it from its variables (a disabled actor counts as Collapsed).
+    const visibility = storedOverlayVisibility(properties.enabled === false ? "collapsed" : properties.visibility);
+    if (visibility) actor.visibility = visibility;
     generated.push(actor);
     owners.set(id, placement.owner);
     placements.set(id, placement);

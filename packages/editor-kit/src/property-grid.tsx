@@ -457,6 +457,14 @@ function inlineUnit(row: PropertyRow): string | undefined {
   return numeric && isInlineNumberUnit(row.unit) ? row.unit : undefined;
 }
 
+/**
+ * The unit a row's label names after it (`Padding (px)`): a long one its field cannot show, and a four-sided (margin)
+ * row's, whose combined field has no room for it beside four values (its side fields still show it).
+ */
+function labelUnit(row: PropertyRow): string | undefined {
+  return row.unit && (!inlineUnit(row) || row.kind === "margin") ? row.unit : undefined;
+}
+
 function resetRow(row: PropertyRow): void {
   if (!hasDefault(row)) return;
   switch (row.kind) {
@@ -1313,14 +1321,14 @@ export function PropertyGrid({
                   : cn(
                       "w-auto min-w-0 truncate",
                       !onLinkedChange && "flex-1",
-                      row.unit && !inlineUnit(row) && "gap-1",
+                      labelUnit(row) && "gap-1",
                     )
               }
             >
               {name}
-              {row.unit && !inlineUnit(row) ? (
+              {labelUnit(row) ? (
                 <span className="font-normal text-muted-foreground">
-                  {` (${row.unit})`}
+                  {` (${labelUnit(row)})`}
                 </span>
               ) : null}
             </FieldLabel>
