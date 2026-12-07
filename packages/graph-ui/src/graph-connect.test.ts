@@ -1313,7 +1313,7 @@ describe("shouldOpenAddNodeOnConnectEnd", () => {
       shouldOpenAddNodeOnConnectEnd({
         hasTargetHandle: false,
         pointerOverNode: false,
-        pointer: { x: 79, y: 0 },
+        pointer: { x: 39, y: 0 },
         safePins: [source],
         zoom: 0.5,
       }),
@@ -1322,7 +1322,7 @@ describe("shouldOpenAddNodeOnConnectEnd", () => {
       shouldOpenAddNodeOnConnectEnd({
         hasTargetHandle: false,
         pointerOverNode: false,
-        pointer: { x: 80, y: 0 },
+        pointer: { x: 40, y: 0 },
         safePins: [source],
         zoom: 0.5,
       }),
@@ -1338,12 +1338,12 @@ describe("shouldOpenAddNodeOnConnectEnd", () => {
         safePins: [source],
         zoom,
       });
-    expect(at(39, 0.1)).toBe(false);
-    expect(at(40, 0.1)).toBe(true);
-    expect(at(159, 1)).toBe(false);
-    expect(at(160, 1)).toBe(true);
-    expect(at(239, 1.5)).toBe(false);
-    expect(at(240, 1.5)).toBe(true);
+    expect(at(19, 0.1)).toBe(false);
+    expect(at(20, 0.1)).toBe(true);
+    expect(at(79, 1)).toBe(false);
+    expect(at(80, 1)).toBe(true);
+    expect(at(119, 1.5)).toBe(false);
+    expect(at(120, 1.5)).toBe(true);
   });
 });
 
@@ -1623,15 +1623,15 @@ describe("connectEndAction", () => {
   it("opens Add Node on default far connect-end; near drags break wires", () => {
     expect(connectEndAction(far)).toBe("add-node");
     expect(connectEndAction(near)).toBe("break");
-    expect(connectEndAction({ ...far, pointer: { x: 60, y: 0 } })).toBe("break");
-    expect(connectEndAction({ ...far, pointer: { x: 100, y: 0 } })).toBe("add-node");
+    expect(connectEndAction({ ...far, pointer: { x: 30, y: 0 } })).toBe("break");
+    expect(connectEndAction({ ...far, pointer: { x: 50, y: 0 } })).toBe("add-node");
   });
 
   it("breaks wires farther out when zoomed in and nearer when zoomed out", () => {
-    expect(connectEndAction({ ...far, zoom: 1.5 })).toBe("break");
-    expect(connectEndAction({ ...far, pointer: { x: 250, y: 0 }, zoom: 1.5 })).toBe("add-node");
-    expect(connectEndAction({ ...far, pointer: { x: 39, y: 0 }, zoom: 0.1 })).toBe("break");
-    expect(connectEndAction({ ...far, pointer: { x: 41, y: 0 }, zoom: 0.1 })).toBe("add-node");
+    expect(connectEndAction({ ...far, pointer: { x: 100, y: 0 }, zoom: 1.5 })).toBe("break");
+    expect(connectEndAction({ ...far, pointer: { x: 130, y: 0 }, zoom: 1.5 })).toBe("add-node");
+    expect(connectEndAction({ ...far, pointer: { x: 19, y: 0 }, zoom: 0.1 })).toBe("break");
+    expect(connectEndAction({ ...far, pointer: { x: 21, y: 0 }, zoom: 0.1 })).toBe("add-node");
   });
 
   it("opens Add Node from a short drag in add-node mode and never breaks wires", () => {
