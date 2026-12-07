@@ -169,7 +169,7 @@ The **Slot** rows of the **Inspector** depend on the parent:
 | Row Span, Column Span | In a Grid Panel only: how many rows or columns the child covers. Default 1. |
 | Horizontal Alignment | **Left**, **Center**, **Right** or **Fill**: where the child sits across its cell. **Fill** makes it as wide as the cell less its Padding. |
 | Vertical Alignment | **Top**, **Center**, **Bottom** or **Fill**. |
-| Padding | Space kept around the child inside its cell, in pixels: Left, Top, Right, Bottom. Default 0. Type one value for all four sides, two for Left and Right then Top and Bottom, or four. The arrow beside the field shows a field per side. This is the slot's Padding, around the child; the parent's own **Padding** under **Layout** is the space it keeps between its edges and all its children. |
+| Padding | Space kept around the child inside its cell, in pixels: Left, Top, Right, Bottom. Default 0. Type one value for all four sides, two for Left and Right then Top and Bottom, or four. The arrow beside the field shows a field per side, each with its unit; the row's label names it, **Padding (px)**, so the four values keep the whole field. This is the slot's Padding, around the child; the parent's own **Padding** under **Layout** is the space it keeps between its edges and all its children. |
 
 | Parent | Cell | Default alignment |
 | --- | --- | --- |
