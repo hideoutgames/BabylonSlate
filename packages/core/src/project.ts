@@ -1,4 +1,5 @@
 import { normalizeAppIdentity, type AppIdentity } from "./app-identity";
+import { normalizeColorPalettes, type ColorPalette } from "./color-palettes";
 import { sceneLayerDesignResolution } from "./scene-layer-canvas";
 import { normalizeCollisionPresets, type CollisionPreset } from "./collision-presets";
 import { lookAtRotation } from "./euler";
@@ -282,6 +283,8 @@ export interface ProjectSettings {
    * platform secret store (engineplan §12).
    */
   sourceControl: SourceControlProjectSettings;
+  /** Project color palettes: the swatches color pickers offer and Palette Color values name. */
+  colorPalettes: ColorPalette[];
 }
 
 export interface SaveGameProjectSettings {
@@ -981,6 +984,7 @@ export function normalizeProjectSettings(
   const twoD = settings?.twoD;
   return {
     saveGame: normalizeSaveGameSettings(settings?.saveGame),
+    colorPalettes: normalizeColorPalettes(settings?.colorPalettes),
     tags: normalizeTagRegistry(settings?.tags),
     touchMinTargetPx: settings?.touchMinTargetPx ?? 44,
     playFrameCap: normalizePlayFrameCap(settings?.playFrameCap),
