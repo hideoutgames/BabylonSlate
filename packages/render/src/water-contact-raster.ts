@@ -54,11 +54,11 @@ export type ContactRasterGrid = {
   /** World X/Z of the allocation's cell (0, 0) corner. */
   rectMinX: number;
   rectMinZ: number;
-  /** Cell size, metres. */
+  /** Cell size, world units. */
   cell: number;
-  /** Contact range, metres. */
+  /** Contact range, world units. */
   range: number;
-  /** Wave envelope the layers span, metres either side of rest. */
+  /** Wave envelope the layers span, world units either side of rest. */
   amplitude: number;
   /** `contactSmoothRadius(range, cell)`. */
   smoothRadius: number;

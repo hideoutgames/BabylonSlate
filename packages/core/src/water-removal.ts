@@ -6,7 +6,7 @@ export type WaterRemovalShape = "box" | "sphere" | "cylinder" | "capsule";
 export const WATER_REMOVAL_SHAPES: readonly WaterRemovalShape[] = ["box", "sphere", "cylinder", "capsule"];
 
 /**
- * Removes water inside a primitive, in component-local metres. Sphere, cylinder and capsule
+ * Removes water inside a primitive, in component-local world units. Sphere, cylinder and capsule
  * use Width as their diameter; cylinder and capsule stand along local Y with total Height.
  */
 export interface WaterRemovalProperties {

@@ -1,4 +1,5 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraphObjectList";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -37,9 +38,10 @@ import type { WaterQualityDeviceClamp } from "./water-quality-device";
 import { sceneViewRenderSize } from "./scene-output-scale";
 
 /**
- * Linear view depth written for sky / far-plane pixels (the sentinel volumetric-shader also uses).
- * Real depths are clamped to it. RGBA16F stores it as its nearest half float, 64992; readers treat
- * a copy alpha at or above 0.9 × this value as sky (water-node-blocks.ts, water-shader-chunks.ts).
+ * Linear view depth, in metres, written for sky / far-plane pixels. The copy stores view depth in metres (world units
+ * divided by `UNITS_PER_METRE`), which half floats hold out to 65 km, and readers scale it back to world units. Real
+ * depths are clamped to it. RGBA16F stores it as its nearest half float, 64992; readers treat a copy alpha at or above
+ * 0.9 × this value as sky (water-node-blocks.ts, water-shader-chunks.ts).
  */
 export const WATER_SCENE_COPY_SKY_DEPTH = 65000;
 const WATER_SCENE_COPY_SHADER = "hapticWaterSceneCopy";
@@ -235,7 +237,7 @@ void main(void) {
   vec4 view = inverseProjection * vec4(vUV * 2.0 - 1.0, raw * depthRange.x + depthRange.y, 1.0);
   float w = abs(view.w) > 1e-8 ? view.w : 1e-8;
   // Positive distance along the view axis for either handedness.
-  float viewZ = clamp(abs(view.z / w), 0.0, ${WATER_SCENE_COPY_SKY_DEPTH}.0);
+  float viewZ = clamp(abs(view.z / w) / ${UNITS_PER_METRE}.0, 0.0, ${WATER_SCENE_COPY_SKY_DEPTH}.0);
   gl_FragColor = vec4(min(rgb, vec3(${WATER_SCENE_COPY_SKY_DEPTH}.0)), mix(viewZ, ${WATER_SCENE_COPY_SKY_DEPTH}.0, sky));
 }
 `;

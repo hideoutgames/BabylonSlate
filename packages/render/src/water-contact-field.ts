@@ -14,6 +14,7 @@ import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { viewOfBox, type BoxView } from "./active-view";
 import { geometryRevision, unwatchGeometry, watchGeometry } from "./geometry-revision";
 import { isEditorHelperMesh } from "./helper-mesh";
@@ -34,8 +35,9 @@ const LAYERS = WATER_CONTACT_LAYER_OFFSETS.length;
  */
 const MAX_CELLS = 1024;
 const MIN_CELLS = 64;
-const MIN_CELL = 0.06;
-const MAX_TARGET_CELL = 0.25;
+/** Smallest and largest target contact cell (6 and 25 cm). */
+const MIN_CELL = 0.06 * UNITS_PER_METRE;
+const MAX_TARGET_CELL = 0.25 * UNITS_PER_METRE;
 /** Scene scans for added, removed and re-enabled objects. */
 const SCAN_MS = 100;
 /** Moving objects rebuild their neighbourhood at most this often. */
@@ -62,11 +64,11 @@ const OVERDUE_MS = 250;
 /** A window no camera sees waits this long before it runs, and this long before it goes ahead of the seen windows. */
 const OFFSCREEN_MS = 400, OFFSCREEN_OVERDUE_MS = 1500;
 /**
- * A seen window waits before it runs by a delay that grows from nothing at `FAR_START` metres from the nearest camera to
+ * A seen window waits before it runs by a delay that grows from nothing at `FAR_START` (100 m) from the nearest camera to
  * `FAR_MAX_MS` at `FAR_END` (below `OVERDUE_MS`, so waiting never makes a window overdue before it may run): far foam is
  * a few pixels, and several moves of it become one rebuild.
  */
-const FAR_START = 100, FAR_END = 400, FAR_MAX_MS = 200;
+const FAR_START = 100 * UNITS_PER_METRE, FAR_END = 400 * UNITS_PER_METRE, FAR_MAX_MS = 200;
 /** The most cells per side one window built on the main thread covers: larger regions are cut into blocks of about this size. */
 const MAX_WINDOW = 64;
 /**
@@ -94,7 +96,8 @@ function frameBudget(scene: Scene): { frame: number; spent: number; ran: number 
 }
 /** Most rest-height samples per side over an object on a sloped body (rivers, tilted volumes), bilinearly interpolated. */
 const REST_GRID = 17;
-const REST_SPACING = 1;
+/** Rest-height sample spacing (1 m). */
+const REST_SPACING = UNITS_PER_METRE;
 
 /** Meshes that can meet the water: visible world geometry, not editor helpers, terrain or water. */
 export function isWaterContactMesh(mesh: AbstractMesh): boolean {
@@ -318,11 +321,11 @@ export type WaterContactFieldOptions = {
  */
 export class WaterContactField {
   texture: BaseTexture | null = null;
-  /** minX, minZ, 1 / sizeX, 1 / sizeZ in world metres. */
+  /** minX, minZ, 1 / sizeX, 1 / sizeZ in world units. */
   readonly bounds = [0, 0, 1, 1];
-  /** The wave envelope (metres either side of rest) the current layers were built for. */
+  /** The wave envelope (world units either side of rest) the current layers were built for. */
   amplitude = 0;
-  /** Distances are clamped to +/- this many metres. */
+  /** Distances are clamped to +/- this many world units. */
   range = 1;
   private data: Uint8Array | null = null;
   private width = 0;
@@ -681,7 +684,7 @@ export class WaterContactField {
    * bounds never trigger a rebuild.
    */
   private syncSurface(): number {
-    const amplitude = Math.max(0.01, this.surface.amplitude), range = this.surface.contactRange;
+    const amplitude = Math.max(0.01 * UNITS_PER_METRE, this.surface.amplitude), range = this.surface.contactRange;
     const cells = Math.max(MIN_CELLS, Math.min(MAX_CELLS, Math.round(this.surface.contactCells ?? MAX_CELLS) || MAX_CELLS));
     const state = this.surfaceState, m = this.surface.mesh.getWorldMatrix().m;
     let moved = false, changed = false;
@@ -1149,7 +1152,7 @@ export class WaterContactField {
   }
 
   /**
-   * How far (metres) a change of objects within a rectangle changes cells: their distances out to the contact range,
+   * How far (world units) a change of objects within a rectangle changes cells: their distances out to the contact range,
    * and the rounding filters' reach (twice the smoothing radius) beyond.
    */
   private reach(): number {

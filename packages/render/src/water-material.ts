@@ -1,6 +1,6 @@
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import type { WaterDefinition } from "@haptic/core";
+import { UNITS_PER_METRE, type WaterDefinition } from "@haptic/core";
 import type { WaterRemovalCandidate } from "./water-scene-state";
 import { WATER_REMOVAL_SLOTS } from "./water-shader-chunks";
 export {
@@ -61,8 +61,9 @@ export {
   meshVertexWaves,
 } from "./water-vertex-waves";
 
-/** Object contact distances are encoded up to three contact-foam widths (1-8 m). */
-export const contactRange = (water: WaterDefinition) => Math.max(1, Math.min(8, water.contactFoamWidth * 3));
+/** Object contact distances are encoded up to three contact-foam widths (1-8 m, in world units). */
+export const contactRange = (water: WaterDefinition) =>
+  Math.max(UNITS_PER_METRE, Math.min(8 * UNITS_PER_METRE, water.contactFoamWidth * 3));
 
 /** Each removal slot's (shape code, half extents) and inverse world matrix (`REMOVAL_HELPER`); the Water Cut block's too. */
 export const WATER_REMOVAL_SHAPE_UNIFORMS = Array.from({ length: WATER_REMOVAL_SLOTS }, (_, i) => `hapticWaterRemovalShape${i}`);

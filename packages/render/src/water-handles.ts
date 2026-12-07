@@ -3,7 +3,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { UtilityLayerRenderer } from "@babylonjs/core/Rendering/utilityLayerRenderer";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  normalizeWaterBody, waterRiverCentreline, WATER_RIVER_SUBDIVISIONS,
+  normalizeWaterBody, UNITS_PER_METRE, waterRiverCentreline, WATER_RIVER_SUBDIVISIONS,
   type WaterBodyProperties, type WaterKind,
 } from "@haptic/core";
 import { GIZMO_AXIS_COLORS } from "./gizmo-host";
@@ -24,8 +24,9 @@ export interface WaterHandle {
   index?: number;
 }
 
-const MIN_SIZE = 0.1;
-const MIN_DEPTH = 0.01;
+const MIN_SIZE = 0.1 * UNITS_PER_METRE;
+const MIN_DEPTH = 0.01 * UNITS_PER_METRE;
+const MAX_SIZE = 10000 * UNITS_PER_METRE;
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 
 function riverTangent(body: WaterBodyProperties, index: number): [number, number] {
@@ -68,11 +69,11 @@ export function waterHandles(body: WaterBodyProperties): WaterHandle[] {
 
 /** Property changes for dragging a handle to a component-local point. Sizes stay centred. */
 export function dragWaterHandle(body: WaterBodyProperties, handle: WaterHandle, local: Vec3): WaterShapeEdit {
-  if (handle.kind === "depth") return { depth: clamp(-local[1], MIN_DEPTH, 10000) };
+  if (handle.kind === "depth") return { depth: clamp(-local[1], MIN_DEPTH, MAX_SIZE) };
   if (handle.kind === "size") {
     return handle.id.startsWith("width")
-      ? { width: clamp(Math.abs(local[0]) * 2, MIN_SIZE, 10000) }
-      : { length: clamp(Math.abs(local[2]) * 2, MIN_SIZE, 10000) };
+      ? { width: clamp(Math.abs(local[0]) * 2, MIN_SIZE, MAX_SIZE) }
+      : { length: clamp(Math.abs(local[2]) * 2, MIN_SIZE, MAX_SIZE) };
   }
   const index = handle.index ?? 0;
   if (handle.kind === "point") {

@@ -2,7 +2,7 @@ import {
   createDefaultWaterDefinition, DEFAULT_WATER_BLEND_DISTANCE, emptyWaterSample, normalizeWaterBlendDistance, normalizeWaterBody,
   normalizeWaterBuoyancy, normalizeWaterDefinition, normalizeWaterRemoval, parseLandscapeProperties, quatRotateVector,
   sampleWaterBlend, sampleWaterSurface, WaterBlendIndex, waterBankFadeLength, waterBankGain, waterCutAt, waterKindForClass, waterSpectrum,
-  waterSpectrumDrift,
+  waterSpectrumDrift, UNITS_PER_METRE,
   waterSurfaceFrame,
   type LandscapeProperties, type Transform, type Vec3, type WaterBodyProperties, type WaterCutters,
   type WaterDefinition, type WaterSample, type WaterSurfaceFrame,
@@ -271,7 +271,7 @@ export class WaterWorld {
     this.worldOf = worldOf;
   }
 
-  /** Sets the Water Blend Distance (metres; 0 turns blending off). The next evaluation rediscovers neighbours. */
+  /** Sets the Water Blend Distance (world units; 0 turns blending off). The next evaluation rediscovers neighbours. */
   setBlendDistance(distance: number): void {
     const next = normalizeWaterBlendDistance(distance);
     if (next === this.blendDistance) return;
@@ -577,7 +577,7 @@ export class WaterWorld {
         change = Math.max(change, Math.abs(next - impulses[i]!));
         impulses[i] = next;
       }
-      if (change < mass * 1e-7) break;
+      if (change < mass * 1e-7 * UNITS_PER_METRE) break;
     }
     for (let i = 0; i < count; i++) backend.addImpulseAtPoint(bodyId, { x: 0, y: impulses[i]!, z: 0 }, supports[i]!.point);
   }

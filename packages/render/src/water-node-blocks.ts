@@ -21,7 +21,7 @@ import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
-import { createDefaultWaterDefinition, WATER_BLEND_COLOR_PARTNERS, type WaterDefinition } from "@haptic/core";
+import { createDefaultWaterDefinition, UNITS_PER_METRE, WATER_BLEND_COLOR_PARTNERS, type WaterDefinition } from "@haptic/core";
 import { sceneWaterQualityDeviceClamp } from "./render-settings";
 import type { WaterContactField } from "./water-contact-field";
 import { WATER_FIELD_SHORE_RANGE as SHORE, WATER_FIELD_TERRAIN_ALPHA, type WaterField } from "./water-field";
@@ -36,7 +36,7 @@ import { waterPlanarReflectionForCamera } from "./water-planar-reflection";
 import { waterRemovalShapeVector } from "./water-removal-mesh";
 import {
   PLANAR_REACH, REFRACTION_DEPTH_CAP, REFRACTION_FAR, REFRACTION_SHIFT as BUILT_IN_REFRACTION_SHIFT, REFRACTION_SHIFT_PX as BUILT_IN_REFRACTION_SHIFT_PX,
-  SSR_FRESNEL_FADE, WATER_DETAIL_DEFINE, WATER_DETAIL_LEVELS, WATER_EFFECTS_GEOMETRY_DEFINE, WATER_REFRACTION_SCALE,
+  SSR_FRESNEL_FADE, UPM, WATER_DETAIL_DEFINE, WATER_DETAIL_LEVELS, WATER_EFFECTS_GEOMETRY_DEFINE, WATER_REFRACTION_SCALE, fm,
 } from "./water-shader-defines";
 import { geometryOutputWrite } from "./geometry-surface-output-block";
 import { SCENE_FOG_COLOR_UNIFORM, bindSceneFog, bindSceneFogColor, emitSceneFogFactor } from "./scene-fog-block";
@@ -121,15 +121,17 @@ const HAZE_UNIFORM = "hapticWaterNodeHaze";
 /** (max LOD, RGBD, gamma space, level × scene environment intensity) and (1, ±1 y, ±1 z, LOD offset). */
 const ENV_UNIFORMS = ["hapticWaterNodeEnv", "hapticWaterNodeEnvFlip"] as const;
 const ENV_MATRIX = "hapticWaterNodeEnvMatrix";
-/** Longest reflected ray the march follows (world units), shortened to the view's far plane; as built-in water. */
-const MARCH_DISTANCE = 500;
-/** Refraction: screen offset per unit of view-space tilt, per metre of water behind the surface, as built-in water bends it. */
+/** Longest reflected ray the march follows (world units: 500 m), shortened to the view's far plane; as built-in water. */
+const MARCH_DISTANCE = 500 * UNITS_PER_METRE;
+/** Refraction: screen offset per unit of view-space tilt, per metre of water behind the surface (over its view depth in perspective), as built-in water bends it. */
 const REFRACTION_SHIFT = BUILT_IN_REFRACTION_SHIFT * WATER_REFRACTION_SCALE;
 const REFRACTION_SHIFT_PX = BUILT_IN_REFRACTION_SHIFT_PX.map((px) => px * WATER_REFRACTION_SCALE);
 /** Bound where the pass has no copy or the variant has no cube: Babylon's empty texture. */
 const EMPTY_TEXTURE = new ThinTexture(null);
 
 const f = (n: number) => n.toFixed(6);
+/** The scene copy's sky depth in world units, as `swSceneTexel` and `swSceneDepth` read it. */
+const COPY_SKY = WATER_SCENE_COPY_SKY_DEPTH * UNITS_PER_METRE;
 /** Binds GLSL-shaped node code: GLSL names the `U.` uniforms without a prefix. */
 function bind(code: string): string {
   return `${stripShaderComments(code.replace(/\bU\./g, ""))}\n`;
@@ -165,7 +167,7 @@ function emitSurfaceVaryings(state: NodeMaterialBuildState): void {
  */
 function surfaceLocals(position: string): string {
   return bind(`
-vec4 swnData = vec4(0.0, 10000.0, 1.0, 0.0);
+vec4 swnData = vec4(0.0, ${fm(10000)}, ${fm(1)}, 0.0);
 vec3 swnFlow = vec3(0.0);
 `) + `#ifdef ${WATER_SURFACE_DEFINE}\nswnData = vHapticWaterNodeData;\nswnFlow = vHapticWaterNodeFlow;\n#endif\n`
     + bind(`vec3 swnPos = ${position}.xyz + U.${ORIGIN_UNIFORM}.xyz;\n`);
@@ -194,7 +196,7 @@ vec4 swnFieldAt(vec2 xz) {
   float coarse = mix(U.hapticWaterFieldInfo.z, U.hapticWaterFieldInfo.w, tap.g);
   float fine = U.hapticWaterFieldInfo.y + tap.b * span;
   float top = U.hapticWaterFieldInfo.y + span;
-  float depth = mix(fine, coarse, smoothstep(top - 0.8, top - 0.2, fine));
+  float depth = mix(fine, coarse, smoothstep(top - ${fm(0.8)}, top - ${fm(0.2)}, fine));
   return vec4(on, depth, mix(${f(SHORE[0])}, ${f(SHORE[1])}, tap.r), tap.a * on);
 }
 float swnContactAt(vec2 xz, float height) {
@@ -203,7 +205,7 @@ float swnContactAt(vec2 xz, float height) {
   // Off the field (most of an open sea) the tap goes unused: skip it.
   vec4 tap = vec4(0.5);
   if (on > 0.0) { tap = swnContactTap(uv); }
-  float layer = (clamp(height / max(0.001, U.hapticWaterContactInfo.z), -1.0, 1.0) * 0.5 + 0.5) * 3.0;
+  float layer = (clamp(height / max(${fm(0.001)}, U.hapticWaterContactInfo.z), -1.0, 1.0) * 0.5 + 0.5) * 3.0;
   vec4 weights = max(vec4(0.0), vec4(1.0) - abs(vec4(0.0, 1.0, 2.0, 3.0) - vec4(layer)));
   return mix(1.0, dot(tap, weights) * 2.0 - 1.0, on) * U.hapticWaterContactInfo.y;
 }
@@ -228,16 +230,21 @@ function emitCopyHelpers(state: NodeMaterialBuildState): void {
   // Filtering blends the copy's depth (alpha) with its colour: a texel filtered far beyond its own depth took in open sky
   // beside it, whose colour water shows nothing of, so the texel's own colour stands there.
   const skyBlend = f(WATER_SCENE_COPY_SKY_DEPTH * 0.01);
+  // The copy stores depth in metres (`WATER_SCENE_COPY_SKY_DEPTH`); `swSceneTexel` reads it back in world units.
   const behind = [["x", 1, 0], ["y", -1, 0], ["z", 0, 1], ["w", 0, -1]].map(([c, x, y]) =>
     `  if (swZ.${c} >= swBest) { swBest = swZ.${c}; swB = vec3(${f(x as number)}, ${f(y as number)}, swZ.${c}); }`).join("\n");
   const code = `
-vec4 swSceneTexel(vec2 uv) {
+vec4 swSceneRaw(vec2 uv) {
   ivec2 swSize = textureSize(${s}, 0);
   return texelFetch(${s}, clamp(ivec2(uv * vec2(swSize)), ivec2(0), swSize - ivec2(1)), 0);
 }
+vec4 swSceneTexel(vec2 uv) {
+  vec4 swRaw = swSceneRaw(uv);
+  return vec4(swRaw.rgb, swRaw.a * ${UPM});
+}
 vec3 swSceneColor(vec2 uv) {
   vec4 swFiltered = textureLod(${s}, uv, 0.0);
-  vec4 swOwn = swSceneTexel(uv);
+  vec4 swOwn = swSceneRaw(uv);
   return swFiltered.a - swOwn.a > ${skyBlend} ? swOwn.rgb : swFiltered.rgb;
 }
 float swSceneDepth(vec2 uv) { return swSceneTexel(uv).a; }
@@ -300,7 +307,7 @@ function prepareSurfaceDefines(defines: NodeMaterialDefines, material: NodeMater
 
 function contactStrength(w: WaterDefinition): number {
   const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  return smooth(0, 0.1, w.foamAmount) * Math.max(w.foamAmount, 0.85) * smooth(0, 0.05, w.contactFoamWidth);
+  return smooth(0, 0.1, w.foamAmount) * Math.max(w.foamAmount, 0.85) * smooth(0, 0.05 * UNITS_PER_METRE, w.contactFoamWidth);
 }
 
 /** Origin, look and foam terms and the terrain and contact fields of `mesh` (neutral placeholders off a water mesh). */
@@ -310,7 +317,7 @@ function bindSurface(effect: Effect, scene: Scene, mesh: AbstractMesh | undefine
   effect.setFloat4(ORIGIN_UNIFORM, origin.x, origin.y, origin.z, 0);
   const ortho = scene.activeCamera?.mode === Camera.ORTHOGRAPHIC_CAMERA ? 1 : 0;
   effect.setFloat4(LOOK_UNIFORM, w?.refraction ?? 0, w?.roughness ?? 0.1, w?.reflectionStrength ?? 1, ortho);
-  effect.setFloat4(FOAM_UNIFORM, w?.foamWidth ?? 0, w?.contactFoamWidth ?? 0, w ? contactStrength(w) : 0, w?.depthColorDistance ?? 4);
+  effect.setFloat4(FOAM_UNIFORM, w?.foamWidth ?? 0, w?.contactFoamWidth ?? 0, w ? contactStrength(w) : 0, w?.depthColorDistance ?? 4 * UNITS_PER_METRE);
   const field = surface?.field?.texture ? surface.field : null;
   effect.setTexture(FIELD_SAMPLER, field?.texture ?? placeholderField(scene));
   if (field) {
@@ -491,10 +498,10 @@ ${edgeFoamHelpers("swn")}`), "");
 vec4 swnTerms = U.${FOAM_UNIFORM};
 vec2 swnFlowed = swnPos.xz - (swnFlow.xz + swnDrift) * swnTime;
 float swnFoot = length(fwidth(swnPos.xz));
-float swnShoreAmount = swnField.w * swnShoreFoamAmount(swnFlowed, swnTime, swnDepth, swnTerms.x * 0.35 + 0.08) * swnTerms.z;
+float swnShoreAmount = swnField.w * swnShoreFoamAmount(swnFlowed, swnTime, swnDepth, swnTerms.x * 0.35 + ${fm(0.08)}) * swnTerms.z;
 float swnContactAmount = 0.0;
 #if ${WATER_DETAIL_DEFINE} >= 1
-swnContactAmount = swnContactFoamAmount(swnFlowed, swnTime, abs(swnContactAt(swnPos.xz, swnHeight)), max(0.05, swnTerms.y)) * swnTerms.z;
+swnContactAmount = swnContactFoamAmount(swnFlowed, swnTime, abs(swnContactAt(swnPos.xz, swnHeight)), max(${fm(0.05)}, swnTerms.y)) * swnTerms.z;
 #endif
 `)
       + assign(this.foam, foam, `clamp(max(${crestValue}, swnEdgeFoamCover(swnFlowed, max(swnShoreAmount, swnContactAmount), ${turbulence}, swnFoot)), 0.0, 1.0)`)
@@ -507,8 +514,8 @@ swnContactAmount = swnContactFoamAmount(swnFlowed, swnTime, abs(swnContactAt(swn
 RegisterClass("BABYLON.WaterFoamBlock", WaterFoamBlock);
 
 /**
- * Water Depth Fade: metres of water below this pixel (Depth), a fade from 0 at the waterline toward 1 in deep water
- * over Distance metres (1 − e^(−Depth / Distance); Depth Color Distance where Distance is not connected), and the
+ * Water Depth Fade: world units of water below this pixel (Depth), a fade from 0 at the waterline toward 1 in deep water
+ * over Distance world units (1 − e^(−Depth / Distance); Depth Color Distance where Distance is not connected), and the
  * Transmittance built-in water sees through that depth: per channel, how much of what lies below reaches the eye
  * (`transmittanceSource`, with the asset's absorption, at the Water Waves block's normal; none where the copy holds
  * nothing behind the water). Where the pass has the view's scene copy, Depth is what the copy holds behind the surface
@@ -580,22 +587,22 @@ vec4 swnNear = swCopyNear(swnUv);
 // Scene Color, so the depth there is not the body's own estimate (an outline one copy texel wide).
 if (swnSceneZ < swnWaterZ) { swnSceneZ = swCopyBehind(swnUv, swnWaterZ, swnSceneZ).z; }
 float swnOrtho = U.${LOOK_UNIFORM}.w;
-float swnDrop = mix(abs(${eye}.y - ${position}.y) / max(swnWaterZ, 0.001), abs(${view}[1][2]), swnOrtho);
+float swnDrop = mix(abs(${eye}.y - ${position}.y) / max(swnWaterZ, ${fm(0.001)}), abs(${view}[1][2]), swnOrtho);
 float swnBehind = step(swnWaterZ, swnSceneZ);
 swnDepth = mix(swnDepth, min(swnDepth, max(swnSceneZ - swnWaterZ, 0.0) * swnDrop), swnBehind);
 // No geometry behind the water in the copy (its sky depth): open water lets nothing through, as built-in water. Nor
 // beside it, one copy texel in: a silhouette there against open sky (an underwater landscape's border) has its colour
 // blended with the background by the view's multisampled resolve, while its depth is one sample's, the surface's.
 float swnNearSky = max(max(swnNear.x, swnNear.y), max(swnNear.z, swnNear.w));
-swnOpenSky = step(${f(WATER_SCENE_COPY_SKY_DEPTH * 0.9)}, max(swnSceneZ, swnNearSky));
+swnOpenSky = step(${f(COPY_SKY * 0.9)}, max(swnSceneZ, swnNearSky));
 `)
       + "#endif\n"
       + (this.depth.hasEndpoints ? `${depth} = swnDepth;\n` : "")
       + (this.edgeFade.hasEndpoints ? `${edgeFade} = swEdgeFade * swOpenFade;\n` : "")
-      + (this.fade.hasEndpoints ? `${fade} = 1.0 - exp(-swnDepth / max(${distance}, 0.001));\n` : "")
+      + (this.fade.hasEndpoints ? `${fade} = 1.0 - exp(-swnDepth / max(${distance}, ${fm(0.001)}));\n` : "")
       + (this.transmittance.hasEndpoints ? bind(`
 vec3 swnTN = normalize(${this.value(this.waveNormal, "vec3(0.0, 1.0, 0.0)")});
-float swnTNdotV = clamp(dot(swnTN, normalize(${eye} - ${position}.xyz)), 0.0, 1.0);${transmittanceSource("swnDepth", "swnTNdotV", `max(${distance}, 0.001)`, `U.${ABSORB_UNIFORM}.rgb`, `U.${ABSORB_UNIFORM}.w`, "swnT")}
+float swnTNdotV = clamp(dot(swnTN, normalize(${eye} - ${position}.xyz)), 0.0, 1.0);${transmittanceSource("swnDepth", "swnTNdotV", `max(${distance}, ${fm(0.001)})`, `U.${ABSORB_UNIFORM}.rgb`, `U.${ABSORB_UNIFORM}.w`, "swnT")}
 ${transmittance} = swnT * (1.0 - swnOpenSky);
 `) : "")
       + "#endif\n}\n";
@@ -664,14 +671,14 @@ vec3 swnN = normalize(${normal});
 vec2 swnSlope = swnN.xz / max(swnN.y, 0.1);
 vec2 swnTilt = (${view} * vec4(swnSlope.x, 0.0, swnSlope.y, 0.0)).xy;
 float swnThick = min(max(swnZ0 - swnWaterZ, 0.0), ${f(REFRACTION_DEPTH_CAP)});
-vec2 swnShift = swnTilt * U.${SCREEN_UNIFORM}.zw * (${refraction} * ${f(REFRACTION_SHIFT)} * swnThick * mix(1.0 / max(swnWaterZ, 0.05), 1.0, U.${LOOK_UNIFORM}.w));
+vec2 swnShift = swnTilt * U.${SCREEN_UNIFORM}.zw * (${refraction} * ${f(REFRACTION_SHIFT)} * swnThick * mix(1.0 / max(swnWaterZ, ${fm(0.05)}), 1.0 / ${UPM}, U.${LOOK_UNIFORM}.w));
 swnShift = swnShift * min(1.0, mix(${f(REFRACTION_SHIFT_PX[0])}, ${f(REFRACTION_SHIFT_PX[1])}, smoothstep(${f(REFRACTION_FAR[0])}, ${f(REFRACTION_FAR[1])}, swnWaterZ)) * U.${SCREEN_UNIFORM}.x / max(length(swnShift), 0.000001));
 vec2 swnBent = swnUv + swnShift;
 float swnZ1 = swSceneDepth(swnBent);
 // Never what is in front of the water, nor open sky (the copy's sky depth: nothing behind the water) where something
 // lies behind the unbent point: Water Depth Fade lets light through by the unbent point's depth, so past a submerged
 // edge (an underwater landscape's) the bent lookup showed the empty background through it, dashes along the waves.
-float swnLeak = max(step(swnZ1, swnWaterZ), step(${f(WATER_SCENE_COPY_SKY_DEPTH * 0.9)}, swnZ1) * step(swnZ0, ${f(WATER_SCENE_COPY_SKY_DEPTH * 0.9)}));
+float swnLeak = max(step(swnZ1, swnWaterZ), step(${f(COPY_SKY * 0.9)}, swnZ1) * step(swnZ0, ${f(COPY_SKY * 0.9)}));
 swnBent = mix(swnBent, swnUv, swnLeak);
 float swnSceneZ = mix(swnZ1, swnZ0, swnLeak);
 ${silhouetteFallbackSource("swnBent", "swnUv", "swnSceneZ", "swnWaterZ")}
@@ -682,7 +689,7 @@ ${silhouetteFallbackSource("swnBent", "swnUv", "swnSceneZ", "swnWaterZ")}
         + `#ifdef FOG\n${bind(`float swnFogKeep = max(sceneFogKeep((${view} * vec4(${position}.xyz, 1.0)).xyz), 0.01);
 ${color} = (${color} - U.${SCENE_FOG_COLOR_UNIFORM}.rgb * (1.0 - swnFogKeep)) / swnFogKeep;
 `)}#endif\n` : "")
-      + (this.available.hasEndpoints ? `${available} = smoothstep(-0.03, 0.03 + swnWaterZ * 0.004, swnSceneZ - swnWaterZ);\n` : "")
+      + (this.available.hasEndpoints ? `${available} = smoothstep(${fm(-0.03)}, ${fm(0.03)} + swnWaterZ * 0.004, swnSceneZ - swnWaterZ);\n` : "")
       + "}\n#endif\n";
     return this;
   }
@@ -946,7 +953,7 @@ export class WaterColorsBlock extends WaterNodeBlock {
 }
 RegisterClass("BABYLON.WaterColorsBlock", WaterColorsBlock);
 
-/** A blending surface's ownership margin in metres (`hapticWaterBlend.z`), for the cut. */
+/** A blending surface's ownership margin in world units (`hapticWaterBlend.z`), for the cut. */
 const CUT_MARGIN_VARYING = "vHapticWaterNodeMargin";
 const cutRemovals = new WeakMap<AbstractMesh, { frame: number; render: number; selected: WaterRemovalCandidate[]; gaps: Float64Array }>();
 /** The removal volumes `mesh` cuts this render (`selectWaterRemovals`), chosen at its first draw of the render. */
@@ -1045,7 +1052,7 @@ export class WaterCutBlock extends WaterNodeBlock {
       // Each side keeps a pixel past the seam: the bodies' meshes interpolate the same world point a little apart.
       + `#ifdef ${WATER_BLEND_DEFINE}\n#ifdef ${WATER_OWNERSHIP_DEFINE}\n`
       + bind("float swnOwn = swOwnership(swnPos.xz);\nswnKeep = min(swnData.y, swnOwn + fwidth(swnOwn));\n") + "#else\n"
-      + `swnKeep = min(swnData.y, ${CUT_MARGIN_VARYING} + 0.015);\n#endif\n#endif\n`
+      + `swnKeep = min(swnData.y, ${CUT_MARGIN_VARYING} + ${fm(0.015)});\n#endif\n#endif\n`
       + bind(`vec4 swnField = swnFieldAt(swnPos.xz);\nfloat swnCut = ${cut};\n`)
       + `${removed} = swnCut < 0.0 || swnKeep < 0.0 || (swnField.w > ${f(WATER_FIELD_TERRAIN_ALPHA)} && swnField.y + swnHeight <= 0.0);\n}\n`
       + `#ifdef ${WATER_DEPTH_PRE_PASS_DEFINE}\nif (${removed}) { discard; }\nreturn;\n#endif\n#endif\n`;

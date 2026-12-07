@@ -4,7 +4,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
-import { landscapeWorldHeightAt, type LandscapeProperties, type Transform } from "@haptic/core";
+import { landscapeWorldHeightAt, UNITS_PER_METRE, type LandscapeProperties, type Transform } from "@haptic/core";
 import { distanceTransform } from "./distance-transform";
 import { landscapeMeshData, sceneLandscapeRoots } from "./landscape-mesh";
 
@@ -12,16 +12,19 @@ export { distanceTransform, type DistanceRegion } from "./distance-transform";
 
 /**
  * Encoded ranges of the RGBA8 field: R shore distance, G depth over terrain, B the same depth at fine precision
- * over the shallows (`fineDepthSpan` metres from `fineDepthMin`), A terrain known: 255 over real terrain, then a ramp
- * from `WATER_FIELD_EXTENDED_ALPHA` down to 0 over `WATER_FIELD_EDGE_RAMP` metres past an underwater landscape edge,
+ * over the shallows (`fineDepthSpan` world units from `fineDepthMin`), A terrain known: 255 over real terrain, then a ramp
+ * from `WATER_FIELD_EXTENDED_ALPHA` down to 0 over `WATER_FIELD_EDGE_RAMP` world units past an underwater landscape edge,
  * whose depth those cells carry. Objects live in the separate, height-aware `WaterContactField`.
  */
-export const WATER_FIELD_SHORE_RANGE: readonly [number, number] = [-8, 24];
-export const WATER_FIELD_DEPTH_RANGE: readonly [number, number] = [-8, 32];
-/** Smallest fine span: about 2 cm per step, so gentle shores shade and foam without depth terraces. */
-const WATER_FIELD_FINE_DEPTH_SPAN = 5;
+const M = UNITS_PER_METRE;
+/** Encoded shore distance and depth ranges, in world units (−8 to 24 m and −8 to 32 m). */
+export const WATER_FIELD_SHORE_RANGE: readonly [number, number] = [-8 * M, 24 * M];
+export const WATER_FIELD_DEPTH_RANGE: readonly [number, number] = [-8 * M, 32 * M];
+/** Smallest fine span (5 m): about 2 cm per step, so gentle shores shade and foam without depth terraces. */
+const WATER_FIELD_FINE_DEPTH_SPAN = 5 * M;
 const MAX_CELLS = 512;
-const MIN_CELL = 0.2;
+/** Smallest cell (20 cm). */
+const MIN_CELL = 0.2 * M;
 /** Cells at the field's border across which the shader hands it over to the open-water defaults (`swFieldEdge`). */
 const WATER_FIELD_EDGE_CELLS = 3;
 
@@ -63,9 +66,9 @@ export interface WaterFieldSurface {
   restY?: (x: number, z: number) => number;
   /** True for unbounded water, whose fields cover only the terrain and objects that reach it. */
   unbounded: boolean;
-  /** Metres either side of the rest height that waves reach. */
+  /** World units either side of the rest height that waves reach. */
   amplitude: number;
-  /** Object distances are stored up to this range, in metres. */
+  /** Object distances are stored up to this range, in world units. */
   contactRange: number;
   /** Most contact-texture cells per side (project Contact Resolution); beyond it cells grow. Defaults to 1024. */
   contactCells?: number;
@@ -86,7 +89,7 @@ type Rect = { minX: number; minZ: number; maxX: number; maxZ: number };
  */
 export class WaterField {
   texture: RawTexture | null = null;
-  /** minX, minZ, 1 / sizeX, 1 / sizeZ in world metres. */
+  /** minX, minZ, 1 / sizeX, 1 / sizeZ in world units. */
   readonly bounds = [0, 0, 1, 1];
   private data: Uint8Array | null = null;
   private width = 0;
@@ -121,7 +124,7 @@ export class WaterField {
    */
   get depthRange(): Readonly<Float64Array> {
     const out = this.depthRangeOut, amplitude = this.surface.amplitude;
-    out[0] = Math.min(WATER_FIELD_DEPTH_RANGE[0], -amplitude - 1); out[1] = Math.max(WATER_FIELD_DEPTH_RANGE[1], amplitude + 1);
+    out[0] = Math.min(WATER_FIELD_DEPTH_RANGE[0], -amplitude - M); out[1] = Math.max(WATER_FIELD_DEPTH_RANGE[1], amplitude + M);
     return out;
   }
 
@@ -136,15 +139,15 @@ export class WaterField {
 
   /** Floor of the fine depth channel: below the lowest trough, so clamped cells still read as dry land. */
   get fineDepthMin(): number {
-    return Math.min(-1, -this.surface.amplitude - 0.25);
+    return Math.min(-M, -this.surface.amplitude - 0.25 * M);
   }
 
   /**
-   * Metres the fine depth channel covers from `fineDepthMin`: every displaced waterline (rest depth -amplitude to
+   * World units the fine depth channel covers from `fineDepthMin`: every displaced waterline (rest depth -amplitude to
    * +amplitude) plus a few metres of shallows beyond the lowest trough, so tall waves still find their shore.
    */
   get fineDepthSpan(): number {
-    return Math.max(WATER_FIELD_FINE_DEPTH_SPAN, 2 * this.surface.amplitude + 4);
+    return Math.max(WATER_FIELD_FINE_DEPTH_SPAN, 2 * this.surface.amplitude + 4 * M);
   }
 
   /**
@@ -255,7 +258,7 @@ export class WaterField {
 
   private measure(landscapes: Array<{ root: Mesh; data: LandscapeProperties }>): Rect | null {
     // Unbounded water also covers the depth ramp past the terrain, so it reaches zero inside the field.
-    const margin = Math.max(this.surface.contactRange, this.surface.unbounded ? WATER_FIELD_EDGE_RAMP : 0) + 1;
+    const margin = Math.max(this.surface.contactRange, this.surface.unbounded ? WATER_FIELD_EDGE_RAMP : 0) + M;
     let rect: Rect | null = null;
     const add = (min: Vector3, max: Vector3) => {
       rect = rect
@@ -276,8 +279,8 @@ export class WaterField {
       // The shader hands the field over to the open-water defaults across its last three cells (`swFieldOn`): the body's
       // own edge must lie beyond them, or its rim (where a river meets the sea over a beach) loses its terrain depth and
       // draws as an opaque pale strip above the sand.
-      const extent = Math.max(box.maximumWorld.x - box.minimumWorld.x, box.maximumWorld.z - box.minimumWorld.z) + 2;
-      const pad = Math.max(1, (Math.max(MIN_CELL, extent / MAX_CELLS) * (WATER_FIELD_EDGE_CELLS + 1)));
+      const extent = Math.max(box.maximumWorld.x - box.minimumWorld.x, box.maximumWorld.z - box.minimumWorld.z) + 2 * M;
+      const pad = Math.max(M, (Math.max(MIN_CELL, extent / MAX_CELLS) * (WATER_FIELD_EDGE_CELLS + 1)));
       rect = { minX: box.minimumWorld.x - pad, minZ: box.minimumWorld.z - pad, maxX: box.maximumWorld.x + pad, maxZ: box.maximumWorld.z + pad };
     }
     const r = rect as Rect;
@@ -362,12 +365,12 @@ export class WaterField {
 }
 
 /**
- * Metres over which alpha falls to 0 beyond an underwater landscape edge. Cells there carry the edge's depth
+ * World units (16 m) over which alpha falls to 0 beyond an underwater landscape edge. Cells there carry the edge's depth
  * (`extendTerrainDepth`), so the shader's central differences find no false slope at the coverage edge (an unknown
  * cell's sentinel read as a cliff and drew a shore line along it), and the terrain depth hands over to the shelving
  * estimate gradually instead of in a visible step. Unbounded water's field extends this far past the terrain.
  */
-export const WATER_FIELD_EDGE_RAMP = 16;
+export const WATER_FIELD_EDGE_RAMP = 16 * M;
 /**
  * Milliseconds between refills while a field's inputs keep changing. Refilling a blending body's field runs the blend
  * kernel at every cell (a lake dragged beside Global Water cost about 30 ms a frame on the CPU); a moving body's
