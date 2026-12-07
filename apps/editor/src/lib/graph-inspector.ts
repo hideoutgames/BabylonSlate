@@ -1,5 +1,5 @@
 import {
-  ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer,
+  ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
 } from "@haptic/core";
 import { SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY, spawnActorPreloadsClass } from "@haptic/assets";
 import { dataGraphMetadata, dataGraphNodeTitle, isDataGraphNode, type DataGraphAssetEntry } from "./data-graph";
@@ -366,6 +366,16 @@ function pushPinDefaultRows(
           label: entry.name,
           value: normalizeTag(entry.value),
           defaultValue: 0,
+          onChange: (value) => onPatch({ [key]: value }),
+        });
+        break;
+      case "paletteColor":
+        rows.push({
+          kind: "palette-color",
+          id: entry.pinId,
+          label: entry.name,
+          value: normalizePaletteColorValue(entry.value),
+          defaultValue: { ...EMPTY_PALETTE_COLOR },
           onChange: (value) => onPatch({ [key]: value }),
         });
         break;

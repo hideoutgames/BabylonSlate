@@ -1,4 +1,4 @@
-import { colorToHex, type ColorValue } from "./color-field";
+import { colorToHex, type ColorValue } from "./color-hex";
 import type { Color4Value, PropertyRow, Vector3Value } from "./property-grid";
 import { clampMargin, formatMarginValue, type MarginValue } from "./margin-values";
 
@@ -163,6 +163,7 @@ export function pastedPropertyValue(row: PropertyRow, entry: PropertyClipboardEn
       return kind === "gradient" && Array.isArray(value) && withinCount(value.length, row.minStops, row.maxStops) ? value : undefined;
     case "tag":
     case "tag-container":
+    case "palette-color":
       return kind === row.kind ? value : undefined;
     case "info":
     case "custom":

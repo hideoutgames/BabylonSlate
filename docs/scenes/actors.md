@@ -69,6 +69,8 @@ The link button beside **Scale** keeps the actor's proportions: while it is on, 
 
 Alignment settings, such as a 2D element's **Horizontal Alignment** or a text's **Alignment**, are a row of icon buttons; hover or hold one to see its name, and use the arrow keys to move between them. A faint button is the value an unset alignment follows. Margins, padding and insets are one field with four values in the order Left, Top, Right, Bottom, such as `0.15, 0, 0, 0.13`. Type one value to set all four sides, two to set Left and Right and then Top and Bottom, or all four; any other entry is refused and the field keeps its value. The arrow beside the field opens a number field for each side.
 
+A color, such as a light's **Color**, is a swatch and a hex field. Choose the swatch to open the [color picker](../editor/color-palettes.md#pick-a-color), where you can also use and save the project's [palette colors](../editor/color-palettes.md#use-palette-colors).
+
 Use **Filter Properties** at the top to find a field by name. Right-click or hold a property for **Copy** and **Paste**, for example to give one actor another's **Position**; see [Editor tour](../start/editor-tour.md#scene-panels).
 
 ### Several actors

@@ -3,10 +3,12 @@ import {
   BOOL,
   BOXED_WILDCARD,
   FLOAT,
+  PALETTE_COLOR,
   QUAT,
   ROTATOR,
   arrayOf,
   assetRef,
+  isMemberTypeId,
   mapOf,
   objectRef,
   pinTypeForMember,
@@ -23,6 +25,14 @@ describe("pinTypeForMember picker gaps", () => {
     expect(pinTypeForMember("asset", "Audio")).toEqual(assetRef("Audio"));
     expect(pinTypeForMember("wildcard")).toEqual(BOXED_WILDCARD);
     expect(pinTypeForMember("quat")).toEqual(QUAT);
+  });
+
+  it("reads Palette Color as its own type in every container, not as the Float fallback", () => {
+    expect(isMemberTypeId("paletteColor")).toBe(true);
+    expect(pinTypeForMember("paletteColor")).toEqual(PALETTE_COLOR);
+    expect(pinTypeForVariable({ typeId: "paletteColor", container: "array" })).toEqual(arrayOf(PALETTE_COLOR));
+    expect(variableTypeFromPinType(pinTypeForVariable({ typeId: "paletteColor", container: "map", keyTypeId: "string" })))
+      .toEqual({ typeId: "paletteColor", container: "map", keyTypeId: "string" });
   });
 
 });

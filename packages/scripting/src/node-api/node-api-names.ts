@@ -20,6 +20,7 @@ export const NODE_API_NAMESPACES: Readonly<Record<string, string>> = {
   camera: "Camera",
   casting: "Casting",
   color: "Color",
+  colorPalettes: "ColorPalettes",
   component: "Component",
   curve: "Curve",
   data: "Data",

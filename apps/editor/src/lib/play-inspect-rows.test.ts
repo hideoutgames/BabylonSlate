@@ -23,6 +23,18 @@ describe("playInspectPropertyRows", () => {
     ]);
   });
 
+  it("shows declared Palette Colors, alone or in arrays, as read-only palette rows of their reference", () => {
+    const rows = playInspectPropertyRows([
+      { id: "tint", label: "Tint", type: "paletteColor", value: { paletteId: "brand", swatchId: "primary" } },
+      { id: "accents", label: "Accents", type: "array:paletteColor", value: [{ paletteId: "brand", swatchId: "accent" }, null] },
+    ]);
+    expect(rows).toMatchObject([
+      { id: "tint", kind: "palette-color", value: { paletteId: "brand", swatchId: "primary" }, disabled: true },
+      { id: "accents:0", kind: "palette-color", value: { paletteId: "brand", swatchId: "accent" }, disabled: true },
+      { id: "accents:1", kind: "palette-color", value: { paletteId: "", swatchId: "" }, disabled: true },
+    ]);
+  });
+
   it("labels empty collections", () => {
     const rows = playInspectPropertyRows([
       { id: "array", label: "Array", type: "array:tag", value: [] },

@@ -371,6 +371,18 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Make Color](make-color.md) | Builds a colour from red, green, blue and alpha values. |
 | [Multiply Color](multiply-color.md) | Multiplies two colours channel by channel. |
 
+## Color Palettes
+
+| Node | Description |
+| --- | --- |
+| [Equal Palette Color](equal-palette-color.md) | Returns true when two Palette Colors pick the same colour of the same palette. |
+| [Get Palette Color](get-palette-color.md) | Returns the colour a Palette Color picks from a project palette, and whether that colour still exists. |
+| [Get Palette Color By Name](get-palette-color-by-name.md) | Returns a project palette colour by its palette's name and its own name. |
+| [Get Palette Color Names](get-palette-color-names.md) | Returns the names of the colours in a project palette, in palette order. |
+| [Get Palette Names](get-palette-names.md) | Returns the names of the project's color palettes, in Project Settings order. |
+| [Make Palette Color](make-palette-color.md) | Returns the Palette Color that names a palette and one of its colours. |
+| [Not Equal Palette Color](not-equal-palette-color.md) | Returns true when two Palette Colors pick different colours. |
+
 ## String
 
 | Node | Description |

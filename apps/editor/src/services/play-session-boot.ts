@@ -212,6 +212,7 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     pixelsPerUnit: options.pixelsPerUnit,
     pixelMatchedCameras: options.pixelMatchedCameras,
     collisionPresets: options.collisionPresets,
+    colorPalettes: options.colorPalettes,
     texturePixelSizes: Object.fromEntries(options.texturePixelSizes ?? []),
     audioAssetGuids: options.audioAssetGuids ?? [...(options.audioLibrary?.audio.keys() ?? [])],
     materialParameterCatalog: buildMaterialParameterCatalogCached(options.materialDocuments ?? new Map(), options.materialFunctions),

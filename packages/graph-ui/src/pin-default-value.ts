@@ -1,4 +1,4 @@
-import { normalizeTag, normalizeTagContainer } from "@haptic/core";
+import { normalizePaletteColorValue, normalizeTag, normalizeTagContainer } from "@haptic/core";
 import {
   pinDefaultAsBoolean,
   pinDefaultAsNumber,
@@ -22,6 +22,7 @@ export function inlinePinDefaultStorageValue(pin: SerializedPin, nodeData: Recor
   );
   switch (type.kind) {
     case "tag": return normalizeTag(value);
+    case "paletteColor": return normalizePaletteColorValue(value);
     case "bool": return pinDefaultAsBoolean(value);
     case "int": {
       const integer = Math.trunc(bounded(pinDefaultAsNumber(value)));

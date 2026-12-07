@@ -14,6 +14,8 @@ export type PrimitivePinType =
   | { kind: "quat" }
   | { kind: "transform" }
   | { kind: "color" }
+  /** A live reference to a project palette swatch: `{ paletteId, swatchId }` at runtime. */
+  | { kind: "paletteColor" }
   | { kind: "resolvingWildcard"; group?: string }
   | { kind: "boxedWildcard" }
   /**
@@ -52,6 +54,8 @@ export const ROTATOR: PinType = { kind: "rotator" };
 export const QUAT: PinType = { kind: "quat" };
 export const TRANSFORM: PinType = { kind: "transform" };
 export const COLOR: PinType = { kind: "color" };
+/** A swatch of a Project Settings color palette, by id; it resolves to the swatch's current color. */
+export const PALETTE_COLOR: PinType = { kind: "paletteColor" };
 export const RESOLVING_WILDCARD: PinType = { kind: "resolvingWildcard" };
 export const BOXED_WILDCARD: PinType = { kind: "boxedWildcard" };
 export const POSE: PinType = { kind: "pose" };
@@ -223,6 +227,8 @@ export function defaultValueLiteral(type: PinType): string {
     case "vec4":
     case "color":
       return "{ x: 0, y: 0, z: 0, w: 0 }";
+    case "paletteColor":
+      return '{ paletteId: "", swatchId: "" }';
     case "rotator":
       return "{ pitch: 0, yaw: 0, roll: 0 }";
     case "quat":

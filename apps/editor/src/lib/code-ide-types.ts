@@ -109,6 +109,8 @@ const VALUE_SHAPES: readonly string[] = [
   "interface Rotator { pitch: number; yaw: number; roll: number }",
   "/** RGBA, 0 to 1. */",
   "interface Color { x: number; y: number; z: number; w: number }",
+  "/** A swatch of a Project Settings color palette, by id; Engine.ColorPalettes reads its color. */",
+  "interface PaletteColor { paletteId: string; swatchId: string }",
   "interface Transform { location: Vector3; rotation: Rotator; scale: Vector3 }",
 ];
 
@@ -122,7 +124,7 @@ function indent(lines: readonly string[]): string[] {
 /** Type names member annotations use that every IDE knows or this file declares. */
 const KNOWN_TYPE_NAMES = new Set([
   "number", "string", "boolean", "void", "unknown", "object", "any", "undefined", "null", "never",
-  "Vector", "Vector2", "Vector3", "Vector4", "Color", "Rotator", "Transform", "ScriptContext", "Promise", "Array",
+  "Vector", "Vector2", "Vector3", "Vector4", "Color", "PaletteColor", "Rotator", "Transform", "ScriptContext", "Promise", "Array",
 ]);
 
 /**

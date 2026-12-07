@@ -47,15 +47,15 @@ import { shouldApplyAssetDocumentChange } from "../lib/asset-document-change";
 
 /** Add Field and Type choices. TagContainer is a Structure field that holds `engine:TagContainer`. */
 const FIELD_PICKER_TYPES = [
-  "bool", "int", "float", "string", "tag", "tagContainer", "enum", "vec2", "vec3", "vec4", "rotator", "quat", "color", "transform",
-  "actor", "class", "asset", "struct",
+  "bool", "int", "float", "string", "tag", "tagContainer", "enum", "vec2", "vec3", "vec4", "rotator", "quat", "color", "paletteColor",
+  "transform", "actor", "class", "asset", "struct",
 ] as const;
 type FieldPickerType = (typeof FIELD_PICKER_TYPES)[number];
 /** Map key choices: values that identify an entry. Data Definitions may link others; Actor references never. */
 const MAP_KEY_PICKER_TYPES = ["int", "float", "string", "tag", "enum", "class", "asset"] as const;
 const FIELD_PICKER_LABELS: Record<FieldPickerType, string> = {
   bool: "Boolean", int: "Integer", float: "Float", string: "String", tag: "Tag", tagContainer: "TagContainer", enum: "Enum",
-  vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", rotator: "Rotator", quat: "Quaternion", color: "Color", transform: "Transform",
+  vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", rotator: "Rotator", quat: "Quaternion", color: "Color", paletteColor: "Palette Color", transform: "Transform",
   actor: "Actor Reference", class: "Class Reference", asset: "Asset Reference", struct: "Structure",
 };
 const FIELD_TYPES_BY_PICKER: Partial<Record<FieldPickerType, SaveGameFieldType>> = { vec2: "vector2", vec3: "vector3", vec4: "vector4", tagContainer: "struct" };

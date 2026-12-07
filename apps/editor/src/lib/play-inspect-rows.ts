@@ -1,4 +1,4 @@
-import { formatValue, normalizeTag, normalizeTagContainer, parseMapDefaultEntries } from "@haptic/core";
+import { formatValue, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, parseMapDefaultEntries } from "@haptic/core";
 import { normalizeRangeFieldValue } from "@haptic/editor-kit";
 import type {
   ColorValue,
@@ -135,6 +135,9 @@ function toRow(source: PlayInspectRowSource): PropertyRow {
         value: normalizeTag(source.value),
         onChange: noop,
       };
+    case "paletteColor":
+      // The swatch's name and color as the open project's palettes give them.
+      return { ...base, kind: "palette-color", value: normalizePaletteColorValue(source.value), onChange: noop };
     case "tag-container":
     case "struct:engine:TagContainer":
       return {

@@ -46,6 +46,7 @@ export function runtimeOptionsFromLoadControl(
   | "physicsWorld"
   | "gravity"
   | "collisionPresets"
+  | "colorPalettes"
   | "havokWasmUrl"
   | "playScene"
   | "playSceneGuid"
@@ -145,6 +146,7 @@ export function runtimeOptionsFromLoadControl(
     physicsWorld: msg.physicsWorld === "2d" ? "2d" : "3d",
     gravity: msg.gravity ?? [0, -9.81, 0],
     ...(msg.collisionPresets ? { collisionPresets: msg.collisionPresets } : {}),
+    ...(msg.colorPalettes ? { colorPalettes: msg.colorPalettes } : {}),
     havokWasmUrl: msg.havokWasmUrl,
     playScene: msg.scene,
     playSceneGuid: msg.sceneAssetGuid,

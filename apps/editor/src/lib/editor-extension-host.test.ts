@@ -250,6 +250,44 @@ describe("EditorExtensionHost", () => {
     expect(closed).toBe(true);
   });
 
+  it("asks for files with checked options, never waits for an open picker to dispose, and hands a stopped extension nothing", async () => {
+    const { host, services } = fixture();
+    const picker = deferred<{ name: string; bytes: Uint8Array }[]>();
+    const asked: unknown[] = [];
+    services.files = {
+      open: (options) => { asked.push(options); return picker.promise; },
+      save: async () => "saved",
+    };
+    await host.activate(entry("files", "files.js", `
+      export function activate(api) {
+        api.registerCommand({ id: "bad", title: "Bad", execute: () => api.files.open({ extensions: ["gpl"] }) });
+        api.registerCommand({ id: "open", title: "Open", execute: () => { globalThis.__picked = api.files.open({ extensions: [".GPL", ".ase"], multiple: true }); } });
+      }
+    `));
+    await expect(host.run("files", "bad")).rejects.toThrow('files.open extensions must be a list such as [".gpl", ".ase"].');
+    vi.stubGlobal("__picked", undefined);
+    await host.run("files", "open");
+    const picked = (globalThis as { __picked?: Promise<unknown> }).__picked;
+    await Promise.resolve();
+    expect(asked).toEqual([{ extensions: [".gpl", ".ase"], multiple: true }]);
+    // The person still has the picker open: disposal does not wait for them.
+    await host.dispose();
+    picker.resolve([{ name: "late.gpl", bytes: new Uint8Array() }]);
+    await expect(picked).rejects.toThrow(/no longer active/);
+  });
+
+  it("refuses files and palettes where the editor supplies none", async () => {
+    const { host } = fixture();
+    await host.activate(entry("bare", "bare.js", `
+      export function activate(api) {
+        api.registerCommand({ id: "open", title: "Open", execute: () => api.files.open() });
+        api.registerCommand({ id: "list", title: "List", execute: () => { api.palettes.list(); } });
+      }
+    `));
+    await expect(host.run("bare", "open")).rejects.toThrow("files is not available in this editor.");
+    await expect(host.run("bare", "list")).rejects.toThrow("palettes is not available in this editor.");
+  });
+
   it("cleans up late activation without restoring commands after host disposal", async () => {
     const { host } = fixture();
     const gate = deferred<void>();

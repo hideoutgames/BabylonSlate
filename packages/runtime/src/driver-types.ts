@@ -111,6 +111,8 @@ export interface RuntimeDriverOptions {
   gravity?: [number, number, number];
   /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`); omitted: every collider is Custom. */
   collisionPresets?: readonly import("@haptic/core").CollisionPreset[];
+  /** Project color palettes (`ProjectSettings.colorPalettes`), read only; omitted: every Palette Color is unresolved. */
+  colorPalettes?: readonly import("@haptic/core").ColorPalette[];
   /** Worker-resolvable URL for HavokPhysics.wasm (3d Play). */
   havokWasmUrl?: string;
   /** Skip wasm backends (tests / CI without wasm). */

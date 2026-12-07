@@ -40,6 +40,19 @@ void spawn; void at; void half; void unbind;
 `)).toEqual([]);
   });
 
+  it("type a Palette Color as its reference, which the Color Palettes functions read", () => {
+    expect(check(`
+const tint = Engine.ColorPalettes.makePaletteColor("Brand", "Primary");
+const ids: { paletteId: string; swatchId: string } = tint;
+const read = Engine.ColorPalettes.getPaletteColor(tint);
+const color: { x: number; y: number; z: number; w: number } = read.color;
+const valid: boolean = read.isValid;
+void ids; void color; void valid;
+`)).toEqual([]);
+    expect(check(`Engine.ColorPalettes.getPaletteColor({ x: 1, y: 0, z: 0, w: 1 });`))
+      .toEqual([expect.stringMatching(/'x' does not exist in type 'HapticPaletteColor'/)]);
+  });
+
   it("type the engine members a class has on this", () => {
     expect(check(`
 class Mover extends Actor {
