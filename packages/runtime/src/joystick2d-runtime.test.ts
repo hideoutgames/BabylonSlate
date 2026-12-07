@@ -72,14 +72,14 @@ describe("Movement Vector 2D", () => {
     const { runtime, push, vector, seen } = await joystickRuntime();
     try {
       // The renderer's value for a push up and to the right, past the Dead Zone: layer units are y-up.
-      const pushed = joystick2DValue(0.45, 0.6, parseJoystick2DProperties({}));
+      const pushed = joystick2DValue(45, 60, parseJoystick2DProperties({}));
       expect(pushed.y).toBeGreaterThan(0);
       push(pushed.x, pushed.y);
       expect(vector()).toEqual({ x: pushed.x, y: pushed.y });
       expect(runtime.getResolvedInput().axes2D.Move).toEqual({ x: pushed.x, y: pushed.y });
       expect(seen()).toEqual([pushed.x, pushed.y]);
       // Inside the Dead Zone the renderer sends zero.
-      const resting = joystick2DValue(0.05, 0, parseJoystick2DProperties({}));
+      const resting = joystick2DValue(5, 0, parseJoystick2DProperties({}));
       push(resting.x, resting.y);
       expect(vector()).toEqual({ x: 0, y: 0 });
       expect(seen()).toEqual([0, 0]);

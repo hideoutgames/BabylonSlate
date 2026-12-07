@@ -13,17 +13,17 @@ it("keeps an offscreen focus target reachable and reveals nested scroll viewport
     const component = world.createComponent({ guid: id, classId, parentId, variables: properties, transform });
     actor.attachComponent(component); return component;
   };
-  const outer = attach("outer", "2DScrollBoxComponent", null, { width: 4, height: 4 });
-  const inner = attach("inner", "2DScrollBoxComponent", "outer", { width: 4, height: 8 });
-  attach("list", "2DVerticalBoxComponent", "inner", { width: 4, heightMode: "content" });
-  // A Button is scale-sized: its scale XY is its 4 x 2 size in the list.
+  const outer = attach("outer", "2DScrollBoxComponent", null, { width: 400, height: 400 });
+  const inner = attach("inner", "2DScrollBoxComponent", "outer", { width: 400, height: 800 });
+  attach("list", "2DVerticalBoxComponent", "inner", { width: 400, heightMode: "content" });
+  // A Button is scale-sized: its scale XY sizes it 400 x 200 in the list.
   const buttons = Array.from({ length: 6 }, (_, index) => attach(`item-${index}`, "2DButtonComponent", "list", {}, { ...identityTransform(), scale: { x: 4, y: 2, z: 1 } }));
   world.spawnActorNow(actor);
   const layout = new SceneLayerLayout();
   layout.update(layer.guid, world.getActors());
   const target = buttons[5]!;
   const before = focusLayoutEntry(layout, world, actor, target)!;
-  expect(before.rect.y + before.rect.height / 2).toBeLessThan(-2);
+  expect(before.rect.y + before.rect.height / 2).toBeLessThan(-200);
   const scrollOrder: string[] = [];
   const navigation = new SceneLayerFocusNavigation(world, undefined, {
     canRun: () => true, event: () => {},
@@ -39,9 +39,9 @@ it("keeps an offscreen focus target reachable and reveals nested scroll viewport
   });
   expect(navigation.setFocus(target)).toBe(true);
   expect(scrollOrder).toEqual(["inner", "outer"]);
-  expect(inner.getVariable("scrollY")).toBe(4);
-  expect(outer.getVariable("scrollY")).toBe(4);
+  expect(inner.getVariable("scrollY")).toBe(400);
+  expect(outer.getVariable("scrollY")).toBe(400);
   const after = focusLayoutEntry(layout, world, actor, target)!;
-  expect(after.rect.y - after.rect.height / 2).toBeGreaterThanOrEqual(-2);
-  expect(after.rect.y + after.rect.height / 2).toBeLessThanOrEqual(2);
+  expect(after.rect.y - after.rect.height / 2).toBeGreaterThanOrEqual(-200);
+  expect(after.rect.y + after.rect.height / 2).toBeLessThanOrEqual(200);
 });

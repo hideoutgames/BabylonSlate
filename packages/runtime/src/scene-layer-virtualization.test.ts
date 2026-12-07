@@ -8,7 +8,7 @@ function fixture() {
   for (const id of ["Item", "OtherItem"]) registry.register({ id, parentClassId: "SceneLayerActor", kind: "actor", variables: [], implementedInterfaces: [] });
   const world = new World({ seed: 1, dt: 0.1, classRegistry: registry });
   const root = world.createActor({ guid: "root", classId: "SceneLayerActor", sceneLayerId: "layer" });
-  const list = world.createComponent({ guid: "list", classId: "2DVirtualizedListComponent", variables: { width: 4, height: 3, itemClassId: "Item", itemCount: 10_000, overscan: 1 } });
+  const list = world.createComponent({ guid: "list", classId: "2DVirtualizedListComponent", variables: { width: 400, height: 300, itemClassId: "Item", itemCount: 10_000, overscan: 1 } });
   root.attachComponent(list); world.spawnActorNow(root);
   const layout = new SceneLayerLayout(), virtualization = new SceneLayerVirtualization();
   const removed: Actor[] = [];
@@ -42,7 +42,7 @@ function listBeneathContainers(depth: number) {
     parentId = ancestor.guid;
   }
   const owner = world.createActor({ guid: "owner", classId: "SceneLayerActor", sceneLayerId: "layer", variables: parentId ? { parentId } : {} });
-  owner.attachComponent(world.createComponent({ guid: "list", classId: "2DVirtualizedListComponent", variables: { width: 4, height: 3, itemClassId: "Item", itemCount: 100, overscan: 0 } }));
+  owner.attachComponent(world.createComponent({ guid: "list", classId: "2DVirtualizedListComponent", variables: { width: 400, height: 300, itemClassId: "Item", itemCount: 100, overscan: 0 } }));
   world.spawnActorNow(owner);
   const layout = new SceneLayerLayout();
   layout.update("layer", world.getActors());
@@ -70,14 +70,14 @@ describe("virtualized SceneLayer actor ownership", () => {
     const kept = f.items().find(actor => actor.getVariable("itemIndex") === 2)!;
     const retired = f.items()[0]!, retiredComponent = retired.components[0]!;
     expect(f.update()).toBe(false);
-    f.list.setVariable("scrollY", 2);
+    f.list.setVariable("scrollY", 200);
     f.update();
     expect(f.items().map(actor => actor.getVariable("itemIndex"))).toEqual([1, 2, 3, 4, 5]);
     expect(f.items().find(actor => actor.getVariable("itemIndex") === 2)).toBe(kept);
     expect(retired.destroyed).toBe(true);
     expect(retiredComponent.destroyed).toBe(true);
-    expect(f.layout.entries("layer").get(kept.guid)?.rect.y).toBe(1);
-    f.list.setVariable("scrollY", 99999);
+    expect(f.layout.entries("layer").get(kept.guid)?.rect.y).toBe(100);
+    f.list.setVariable("scrollY", 9999900);
     f.update();
     expect(f.items().map(actor => actor.getVariable("itemIndex"))).toEqual([9996, 9997, 9998, 9999]);
     expect(f.items()).toHaveLength(4);

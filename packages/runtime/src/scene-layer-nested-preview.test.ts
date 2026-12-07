@@ -80,16 +80,16 @@ function expectSamePicture(played: ReadonlyMap<string, { x: number; y: number }>
 }
 
 const switcherFrame = (properties: Record<string, unknown> = {}): SerializedActor => createActor("menu", "Menu", {
-  classId: "Menu", transform: { position: [1, 2, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, properties,
-  layoutContainer: { sizeToContent: true, paddingLeft: 0.25, paddingTop: 0.25, paddingRight: 0.25, paddingBottom: 0.25 },
+  classId: "Menu", transform: { position: [100, 200, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, properties,
+  layoutContainer: { sizeToContent: true, paddingLeft: 25, paddingTop: 25, paddingRight: 25, paddingBottom: 25 },
   components: [{ id: "frame", classId: "2DPanelComponent", properties: {} }],
 });
 const cardA: FixtureClass = { classId: "CardA", parent: "SceneLayerActor", components: [
-  { id: "column", classId: "2DVerticalBoxComponent", properties: { widthMode: "content", heightMode: "content", gap: 0.1 } },
+  { id: "column", classId: "2DVerticalBoxComponent", properties: { widthMode: "content", heightMode: "content", gap: 10 } },
   material("title", [2, 0.5], "column"), material("body", [1, 0.75], "column"),
 ] };
 const cardB: FixtureClass = { classId: "CardB", parent: "SceneLayerActor", components: [
-  { id: "rows", classId: "2DVirtualizedListComponent", properties: { width: 3, height: 2, itemClassId: "Row", itemCount: 20, itemWidth: 3, itemHeight: 0.5, gap: 0.1, overscan: 0 } },
+  { id: "rows", classId: "2DVirtualizedListComponent", properties: { width: 300, height: 200, itemClassId: "Row", itemCount: 20, itemWidth: 300, itemHeight: 50, gap: 10, overscan: 0 } },
 ] };
 const row: FixtureClass = { classId: "Row", parent: "SceneLayerActorSwitcher", components: [material("background", [2.5, 0.4])],
   properties: { sceneLayerActors: ["Chip"], initialIndex: 0 } };
@@ -102,18 +102,18 @@ describe("Scene Layer nested content preview", () => {
     const { played, previewed } = await playAndPreview([switcherFrame()], [menu(["CardA", "CardB"]), cardA, cardB, row, chip]);
     expect([...previewed.keys()]).toContain("menu/CardA#e");
     expectSamePicture(played, previewed);
-    // The frame sizes to the entry (2 × 1.35 plus 0.25 padding on each side), as Play's does.
-    expect(previewed.get("menu")?.width).toBeCloseTo(2.5, 6);
-    expect(previewed.get("menu")?.height).toBeCloseTo(1.85, 6);
+    // The frame sizes to the entry (200 × 135 plus 25 padding on each side), as Play's does: scale 2.5 × 1.85 of its 100 px square.
+    expect(previewed.get("menu")?.width).toBeCloseTo(250, 6);
+    expect(previewed.get("menu")?.height).toBeCloseTo(185, 6);
     expect(played.get("menu")?.sx).toBeCloseTo(2.5, 6);
     expect(played.get("menu")?.sy).toBeCloseTo(1.85, 6);
   });
 
   it("previews the items a list shows, and a list in a Switcher entry whose items are Switchers, as Play realizes them", async () => {
-    const list = createActor("list", "List", { classId: "SceneLayerActor", transform: { position: [-3, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-      components: [{ id: "items", classId: "2DVirtualizedListComponent", properties: { width: 4, height: 2.6, itemClassId: "Row", itemCount: 30, itemWidth: 4, itemHeight: 0.6, gap: 0.2, overscan: 0 } }] });
+    const list = createActor("list", "List", { classId: "SceneLayerActor", transform: { position: [-300, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: [{ id: "items", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 260, itemClassId: "Row", itemCount: 30, itemWidth: 400, itemHeight: 60, gap: 20, overscan: 0 } }] });
     const { played, previewed } = await playAndPreview([switcherFrame({ initialIndex: 1 }), list], [menu(["CardA", "CardB"]), cardA, cardB, row, chip]);
-    // 2.6 / (0.6 + 0.2) shows 4 rows; the entry's 2 / (0.5 + 0.1) shows 4; each row shows its Chip.
+    // 260 / (60 + 20) shows 4 rows; the entry's 200 / (50 + 10) shows 4; each row shows its Chip.
     expect([...previewed.keys()].filter((key) => key.startsWith("list/Row#"))).toHaveLength(4 * 2);
     expect(previewed.has("menu/CardB#e/Row#3/Chip#e")).toBe(true);
     expectSamePicture(played, previewed);
@@ -121,12 +121,12 @@ describe("Scene Layer nested content preview", () => {
 
   it("realizes no list item inside a Class it already shows, and stops Switchers at Play's spawn depth", async () => {
     const loop: FixtureClass = { classId: "Loop", parent: "SceneLayerActor", components: [
-      { id: "again", classId: "2DVirtualizedListComponent", properties: { width: 1, height: 1, itemClassId: "Loop", itemCount: 3, overscan: 0 } },
+      { id: "again", classId: "2DVirtualizedListComponent", properties: { width: 100, height: 100, itemClassId: "Loop", itemCount: 3, overscan: 0 } },
       material("tile", [0.5, 0.5]),
     ] };
     const deep: FixtureClass = { classId: "Deep", parent: "SceneLayerActorSwitcher", components: [material("step", [0.1, 0.1])], properties: { sceneLayerActors: ["Deep"] } };
     const host = createActor("host", "Host", { classId: "SceneLayerActor",
-      components: [{ id: "list", classId: "2DVirtualizedListComponent", properties: { width: 1, height: 2, itemClassId: "Loop", itemCount: 5, overscan: 0 } }] });
+      components: [{ id: "list", classId: "2DVirtualizedListComponent", properties: { width: 100, height: 200, itemClassId: "Loop", itemCount: 5, overscan: 0 } }] });
     const tower = createActor("tower", "Tower", { classId: "Deep", components: [material("step", [0.1, 0.1])] });
     const { played, previewed } = await playAndPreview([host, tower], [loop, deep]);
     expect([...previewed.keys()].filter((key) => key.startsWith("host/"))).toEqual(["host/Loop#0", "host/Loop#1"]);
@@ -145,7 +145,7 @@ describe("Scene Layer nested content preview", () => {
   it("bounds a list of self-referencing Switchers by the preview's actor limit, in one layout pass", () => {
     // Each of the 50 rows is a Switcher whose entry is its own Class: Play nests 32 deep in each, 1,650 actors in all.
     const list = createActor("list", "List", { classId: "SceneLayerActor", components: [
-      { id: "items", classId: "2DVirtualizedListComponent", properties: { width: 4, height: 100, itemClassId: "Deep", itemCount: 500, itemHeight: 1, overscan: 0 } },
+      { id: "items", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 10000, itemClassId: "Deep", itemCount: 500, itemHeight: 100, overscan: 0 } },
     ] });
     const preview = expandSceneLayerNestedPreview([list], {
       classOf: (classId) => classId === "Deep" ? { components: [material("step", [0.5, 0.5])], properties: { sceneLayerActors: ["Deep"] }, switcher: true, name: "Deep" } : null,
@@ -161,8 +161,8 @@ describe("Scene Layer nested content preview", () => {
 
   it("previews only the visible items, without the overscan, up to the item limit", () => {
     const list = createActor("list", "List", { classId: "SceneLayerActor", components: [
-      { id: "items", classId: "2DVirtualizedListComponent", properties: { width: 4, height: 100, itemClassId: "Row", itemCount: 500, itemHeight: 1, overscan: 8 } },
-      { id: "few", classId: "2DVirtualizedListComponent", properties: { width: 4, height: 3, itemClassId: "Row", itemCount: 500, itemHeight: 1, overscan: 8, scrollY: 10 } },
+      { id: "items", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 10000, itemClassId: "Row", itemCount: 500, itemHeight: 100, overscan: 8 } },
+      { id: "few", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 300, itemClassId: "Row", itemCount: 500, itemHeight: 100, overscan: 8, scrollY: 1000 } },
     ] });
     const preview = expandSceneLayerNestedPreview([list], {
       classOf: (classId) => classId === "Row" ? { components: [material("background", [1, 1])], properties: {}, switcher: false, name: "Row" } : null,

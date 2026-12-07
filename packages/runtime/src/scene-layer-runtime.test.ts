@@ -71,13 +71,14 @@ function worldScene(
   };
 }
 
-function fallingChip(id: string, y = 0) {
+/** A falling box `half` units across each way (0.5 for world metres; layer worlds are in pixels). */
+function fallingChip(id: string, y = 0, half = 0.5) {
   return createActor(id, "Chip", {
     classId: "SceneLayerActor",
     transform: { position: [0, y, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [
       { id: "rb", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1, gravityScale: 1 } },
-      { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } },
+      { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: half, y: half, z: half } } } },
     ],
   });
 }
@@ -247,13 +248,13 @@ describe("Scene Layer physics worlds", () => {
 });
 
 /** A static wall: the same collider in whichever world its actor joins. */
-function wall(id: string, x: number, classId = "Actor") {
+function wall(id: string, x: number, classId = "Actor", half = 0.5) {
   return createActor(id, "Wall", {
     classId,
     transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [
       { id: "rb", classId: "RigidBodyComponent", properties: { motionType: "static", mass: 0, gravityScale: 0 } },
-      { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } },
+      { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: half, y: half, z: half } } } },
     ],
   });
 }
@@ -269,7 +270,7 @@ export function Probe(ctx) {
 }
 export function TurnLayerCamera(ctx) {
   const camera = ctx.getVariableFrom(ctx.self, "layerCamera");
-  ctx.setVariableOn(camera, "location", { x: 2, y: 0 });
+  ctx.setVariableOn(camera, "location", { x: 200, y: 0 });
   ctx.setVariableOn(camera, "rotation", 180);
   ctx.setVariableOn(camera, "zoom", 2);
 }`;
@@ -333,8 +334,8 @@ describe("Scene Layer physics queries", () => {
     );
     try {
       runtime.applySceneLayerResize(3200, 1800, 800, 600);
-      // The cursor over layer point (2, 0), where the main wall is.
-      runtime.pushInput([{ kind: "pointer", tick: 0, pointerId: 1, phase: "move", x: 450, y: 300, button: 0 }]);
+      // The cursor over layer point (2, 0), where the main wall is: 3200 layer units over 800 px, 4 a pixel.
+      runtime.pushInput([{ kind: "pointer", tick: 0, pointerId: 1, phase: "move", x: 400.5, y: 300, button: 0 }]);
       runtime.tick();
       expect(probe(runtime.getWorld().findActor(inLayer(instance, "probe")))).toMatchObject({
         trace: null, sweep: null, overlap: [], cursor: { hit: false, actor: null },
@@ -344,28 +345,28 @@ describe("Scene Layer physics queries", () => {
 
   it("projects a layer script's cursor through the layer camera onto its own world", async () => {
     const { runtime, instance, probe } = await queryRuntime(physicsLayer("Layer", [0, 0, 0], [
-      wall("target", 4, "SceneLayerActor"),
+      wall("target", 400, "SceneLayerActor", 50),
       createActor("probe", "Probe", { classId: "LayerProbe" }),
     ]));
     try {
       const world = runtime.getWorld();
       const layerProbe = world.findActor(inLayer(instance, "probe"));
       runtime.applySceneLayerResize(3200, 1800, 800, 600);
-      // A Fullscreen layer frames 3200 × 1800 design pixels, 32 × 18 units, stretched over 800 × 600 px: x 500 px is layer x 4.
+      // A Fullscreen layer frames 3200 × 1800 design pixels (layer units) stretched over 800 × 600 px: x 500 px is layer x 400.
       runtime.pushInput([{ kind: "pointer", tick: 0, pointerId: 1, phase: "move", x: 500, y: 300, button: 0 }]);
       runtime.tick();
       expect(probe(layerProbe).cursor).toMatchObject({
-        hit: true, actor: world.findActor(inLayer(instance, "target")), location: { x: 4, y: 0, z: 0 },
+        hit: true, actor: world.findActor(inLayer(instance, "target")), location: { x: 400, y: 0, z: 0 },
       });
       runtime.pushInput([{ kind: "pointer", tick: 0, pointerId: 1, phase: "move", x: 300, y: 300, button: 0 }]);
       runtime.tick();
       expect(probe(layerProbe).cursor).toMatchObject({ hit: false, actor: null });
-      // x 300 px is view x -4: zoom 2 halves it, the half turn mirrors it and the centre at x 2 lands it on the target.
+      // x 300 px is view x -400: zoom 2 halves it, the half turn mirrors it and the centre at x 200 lands it on the target.
       runtime.invokeScriptEvent(layerProbe!.classId, "TurnLayerCamera", layerProbe);
       expect(probe(layerProbe).cursor).toMatchObject({
         hit: true, actor: world.findActor(inLayer(instance, "target")),
       });
-      expect((probe(layerProbe).cursor as { location: { x: number } }).location.x).toBeCloseTo(4);
+      expect((probe(layerProbe).cursor as { location: { x: number } }).location.x).toBeCloseTo(400);
     } finally { runtime.stop(); }
   });
 
@@ -514,7 +515,7 @@ describe("SceneLayer runtime compositor", () => {
         createActor("badge", "Badge", {
           classId: "SceneLayerActor",
           transform: {
-            position: [-9.6, 5.4, 0],
+            position: [-960, 540, 0],
             rotation: [0, 0, 0, 1],
             scale: [1, 1, 1],
           },
@@ -544,19 +545,19 @@ describe("SceneLayer runtime compositor", () => {
       assetGuid: "hud",
       canvas: {
         design: { sizeMode: "fullscreen", rootAnchor: "center", scaling: "fitToScreen" },
-        rect: { width: 19.2, height: 10.8, center: [0, 0] },
+        rect: { width: 1920, height: 1080, center: [0, 0] },
       },
     });
     const badge = () => runtime.getWorld().findActor(inLayer(layer, "badge"));
-    expect(badge()?.transform.position.x).toBe(-9.6);
-    expect(badge()?.transform.position.y).toBe(5.4);
+    expect(badge()?.transform.position.x).toBe(-960);
+    expect(badge()?.transform.position.y).toBe(540);
     runtime.applySceneLayerResize(1920, 1080);
-    expect(badge()?.transform.position.x).toBeCloseTo(-9.6);
-    expect(badge()?.transform.position.y).toBeCloseTo(5.4);
-    // Ultra-wide: 2520 × 1080 design pixels are 25.2 × 10.8 units, so the top-left badge follows the screen edge unscaled.
+    expect(badge()?.transform.position.x).toBeCloseTo(-960);
+    expect(badge()?.transform.position.y).toBeCloseTo(540);
+    // Ultra-wide: 2520 × 1080 design pixels are 2520 × 1080 layer units, so the top-left badge follows the screen edge unscaled.
     runtime.applySceneLayerResize(2520, 1080);
-    expect(badge()?.transform.position.x).toBeCloseTo(-12.6);
-    expect(badge()?.transform.position.y).toBeCloseTo(5.4);
+    expect(badge()?.transform.position.x).toBeCloseTo(-1260);
+    expect(badge()?.transform.position.y).toBeCloseTo(540);
   });
 
   it.each([
@@ -1067,8 +1068,9 @@ describe("SceneLayer runtime compositor", () => {
   });
 
   it("keeps each layer's authored gravity when native layer worlds load", async () => {
-    const up = physicsLayer("Up", [0, 4, 0], [fallingChip("chip")]);
-    const down = physicsLayer("Down", [0, -9.81, 0], [fallingChip("chip")]);
+    // Native layer worlds simulate in pixels: 100-pixel chips under 400 and 981 pixels per second squared.
+    const up = physicsLayer("Up", [0, 400, 0], [fallingChip("chip", 0, 50)]);
+    const down = physicsLayer("Down", [0, -981, 0], [fallingChip("chip", 0, 50)]);
     const level = worldScene("A", [
       { assetGuid: "up", zOrder: 0, enabled: true },
       { assetGuid: "down", zOrder: 1, enabled: true },
@@ -1087,8 +1089,8 @@ describe("SceneLayer runtime compositor", () => {
       const [upLayer, downLayer] = world.getSceneLayers();
       expect(runtime.getSceneLayerPhysicsSync(upLayer!.guid)?.getBackend().constructor.name).toBe("Rapier2DPhysicsBackend");
       // Each native world keeps its own layer's gravity, not the first layer's.
-      expect(world.findActor(inLayer(upLayer, "chip"))?.transform.position.y).toBeGreaterThan(0.5);
-      expect(world.findActor(inLayer(downLayer, "chip"))?.transform.position.y).toBeLessThan(-0.5);
+      expect(world.findActor(inLayer(upLayer, "chip"))?.transform.position.y).toBeGreaterThan(50);
+      expect(world.findActor(inLayer(downLayer, "chip"))?.transform.position.y).toBeLessThan(-50);
     } finally {
       runtime.stop();
     }
