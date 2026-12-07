@@ -153,8 +153,8 @@ describe("app settings", () => {
     }
   });
 
-  it("loads a legacy Drop distance default and rejects invalid limits", () => {
-    expect(engineSettingsSchema.parse({}).viewportDropDistance).toBe(10_000);
+  it("defaults the Drop distance to 10 km and rejects invalid limits", () => {
+    expect(engineSettingsSchema.parse({}).viewportDropDistance).toBe(1_000_000);
     for (const viewportDropDistance of [0, -1, Infinity, NaN]) {
       expect(engineSettingsSchema.safeParse({ viewportDropDistance }).success).toBe(false);
     }

@@ -19,6 +19,7 @@ import {
   type SceneLayerSizeMode,
   type ProjectDocument,
   type SerializedScene,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import {
   assetRowIdentity,
@@ -198,7 +199,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
                   unit: "scene units",
                   value: scene.settings.fogEnd,
                   defaultValue: defaults.fogEnd,
-                  min: 0.01,
+                  min: 0.01 * UNITS_PER_METRE,
                   onChange: (fogEnd: number) =>
                     changeScene((current) => ({
                       ...current,
@@ -206,7 +207,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
                         ...current.settings,
                         ...normalizeSceneFogSettings({
                           ...current.settings,
-                          fogStart: Math.min(current.settings.fogStart, fogEnd - 0.01),
+                          fogStart: Math.min(current.settings.fogStart, fogEnd - 0.01 * UNITS_PER_METRE),
                           fogEnd,
                         }),
                       },

@@ -1508,11 +1508,11 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.getByTestId("property-scene-fog-density")).toHaveProperty("value", "0.000125");
     fireEvent.click(screen.getByRole("button", { name: "Reset Fog Density" }));
     applyChange();
-    expect(scene().settings).toMatchObject({ fogDensity: 0.01, fogMode: "exponentialSquared" });
+    expect(scene().settings).toMatchObject({ fogDensity: 0.0001, fogMode: "exponentialSquared" });
 
     fireEvent.click(screen.getByRole("button", { name: "Reset Fog Mode" }));
     applyChange();
-    expect(scene().settings).toMatchObject({ fogMode: "linear", fogDensity: 0.01 });
+    expect(scene().settings).toMatchObject({ fogMode: "linear", fogDensity: 0.0001 });
     expect(screen.getByTestId("property-scene-fog-start")).toHaveProperty("value", "25");
     expect(screen.getByTestId("property-scene-fog-end")).toHaveProperty("value", "350");
     fireEvent.click(screen.getByTestId("property-scene-fog"));
@@ -1520,7 +1520,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.queryByTestId("property-scene-fog-mode")).toBeNull();
     expect(scene().settings).toMatchObject({
       fogEnabled: false, fogMode: "linear", fogStart: 25, fogEnd: 350,
-      fogDensity: 0.01, fogColor: [0.2, 0.3, 0.4],
+      fogDensity: 0.0001, fogColor: [0.2, 0.3, 0.4],
     });
   });
 
@@ -1532,13 +1532,14 @@ describe("SceneDetailsPanel authoring", () => {
     });
     harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
     expect(scene().settings.fogStart).toBe(30);
-    expect(scene().settings.fogEnd).toBeCloseTo(30.01);
+    // A centimetre apart.
+    expect(scene().settings.fogEnd).toBeCloseTo(31);
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.change(screen.getByTestId("property-scene-fog-end"), {
       target: { value: "5" },
     });
     harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
-    expect(scene().settings.fogStart).toBeCloseTo(4.99);
+    expect(scene().settings.fogStart).toBeCloseTo(4);
     expect(scene().settings.fogEnd).toBe(5);
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.change(screen.getByTestId("property-scene-fog-end"), {
@@ -1546,7 +1547,7 @@ describe("SceneDetailsPanel authoring", () => {
     });
     fireEvent.blur(screen.getByTestId("property-scene-fog-end"));
     expect(harness.applySceneChange.mock.calls.at(-1)![1].settings).toMatchObject({
-      fogStart: 0, fogEnd: 0.01,
+      fogStart: 0, fogEnd: 1,
     });
   });
 

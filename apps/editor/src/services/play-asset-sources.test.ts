@@ -1036,7 +1036,7 @@ describe("Play source ownership", () => {
       compile: async () => ({ bundles: [], diagnostics: [] }),
     }, ["scene"], { consumer: "Scene", signal: new AbortController().signal });
     const mesh = prepared.content.complexMeshes.get("model");
-    expect(Array.from(mesh?.positions ?? []).map(Math.abs)).toEqual(new Array(24).fill(0.5));
+    expect(Array.from(mesh?.positions ?? []).map(Math.abs)).toEqual(new Array(24).fill(50));
     expect(mesh?.indices).toHaveLength(36);
     prepared.release();
     loading.dispose();

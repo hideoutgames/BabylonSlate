@@ -8,7 +8,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { AssetPicker, PanelFrame, PropertyGrid, assetRowIdentity, humanizePropertyLabel, prefersReducedMotion, useAssetCreate, useAssetOpen, type PropertyRow } from "@haptic/editor-kit";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import {
-  createDefaultWaterDefinition, normalizeWaterBody, normalizeWaterDefinition, type RenderSettings, type WaterDefinition,
+  createDefaultWaterDefinition, normalizeWaterBody, normalizeWaterDefinition, UNITS_PER_METRE, type RenderSettings, type WaterDefinition,
 } from "@haptic/core";
 import {
   attachMaterialPreviewGestures, builtInWaterMaterial,
@@ -40,47 +40,50 @@ import { useRenderSettings } from "../lib/device-render-settings";
 /** Open tabs whose unsaved content a Custom Material's library load reads. */
 const MATERIAL_CLOSURE_KINDS = ["material", "material-instance", "material-function"] as const;
 
+/** Lengths are world units (centimetres); their ranges are written in metres. */
+const M = UNITS_PER_METRE;
+
 type NumberKey = { [K in keyof WaterDefinition]: WaterDefinition[K] extends number ? K : never }[keyof WaterDefinition];
 type NumberControl = readonly [key: NumberKey, min: number, max: number];
 /** Numeric rows in Details order: look (then Object Reflections), waves, then surface detail. */
 const lookControls = [
   ["opacity", 0, 1], ["roughness", 0.02, 1], ["reflectionStrength", 0, 2], ["refraction", 0, 1], ["colorVariation", 0, 1],
-  ["depthColorDistance", 0.01, 1000],
+  ["depthColorDistance", 0.01 * M, 1000 * M],
 ] as const satisfies readonly NumberControl[];
 /** A wind sea and a swell: lengths and heights are independent, so a sea of any size takes any height. */
 const waveControls = [
-  ["waveHeight", 0, 20], ["waveLength", 0.1, 2000], ["waveDirection", -360, 360], ["waveSpread", 0, 1],
-  ["swellHeight", 0, 20], ["swellLength", 0.5, 2000], ["swellDirection", -360, 360],
+  ["waveHeight", 0, 20 * M], ["waveLength", 0.1 * M, 2000 * M], ["waveDirection", -360, 360], ["waveSpread", 0, 1],
+  ["swellHeight", 0, 20 * M], ["swellLength", 0.5 * M, 2000 * M], ["swellDirection", -360, 360],
   ["waveSpeed", 0, 20], ["steepness", 0, 1], ["peakSharpness", 1, 7], ["waveSeed", 0, 65535], ["detailWaves", 0, 1],
 ] as const satisfies readonly NumberControl[];
 const surfaceControls = [
-  ["foamAmount", 0, 1], ["foamWidth", 0, 20], ["crestFoam", 0, 1], ["surfaceFoam", 0, 1],
-  ["contactFoamWidth", 0, 8], ["subsurface", 0, 2], ["density", 1, 20000],
+  ["foamAmount", 0, 1], ["foamWidth", 0, 20 * M], ["crestFoam", 0, 1], ["surfaceFoam", 0, 1],
+  ["contactFoamWidth", 0, 8 * M], ["subsurface", 0, 2], ["density", 1, 20000],
 ] as const satisfies readonly NumberControl[];
 const descriptions: Partial<Record<NumberKey, string>> = {
   opacity: "Maximum opacity of deep water. Shallow water near banks stays clearer.",
   roughness: "How far the sun glint and sky reflection spread.",
   reflectionStrength: "Strength of the sky reflection.",
-  depthColorDistance: "Metres of water that absorb most light. Smaller values look deeper and darker sooner.",
+  depthColorDistance: "Depth of water, in centimetres, that absorbs most light. Smaller values look deeper and darker sooner.",
   refraction: "Render only: how strongly the water bends the view of objects below it. 0 never samples the scene; needs the Water Refraction quality setting. Visible in scene viewports and Play, not in this preview.",
   colorVariation: "Render only: slow tint variation across open water.",
-  waveHeight: "Wind sea: about how high crests stand above the mean, in metres. Independent of Wave Length. Affects physics.",
-  waveLength: "Wind sea: the most common distance between crests, in metres, from ripples on a puddle (under 1) to ocean waves (hundreds). Independent of Wave Height. Affects physics.",
+  waveHeight: "Wind sea: about how high crests stand above the mean, in centimetres. Independent of Wave Length. Affects physics.",
+  waveLength: "Wind sea: the most common distance between crests, in centimetres, from ripples on a puddle (under 100) to ocean waves (tens of thousands). Independent of Wave Height. Affects physics.",
   waveDirection: "Wind sea: the heading the waves travel, in degrees. Affects physics.",
   waveSpread: "How far wind-sea headings fan out from Wave Direction: 0 is long parallel crests, 1 is a confused sea. Affects physics.",
-  swellHeight: "A second, longer swell under the wind sea: its crest height in metres. 0 turns it off. Affects physics.",
-  swellLength: "The swell's distance between crests, in metres. Long values give long-spanning waves that roll in from afar. Affects physics.",
+  swellHeight: "A second, longer swell under the wind sea: its crest height in centimetres. 0 turns it off. Affects physics.",
+  swellLength: "The swell's distance between crests, in centimetres. Long values give long-spanning waves that roll in from afar. Affects physics.",
   swellDirection: "The heading the swell travels, in degrees. Affects physics.",
   waveSpeed: "Scales how fast the whole sea moves. 1 is natural speed for the wavelengths.",
   steepness: "How far water moves sideways under the crests: higher values give sharp, peaked waves that fold into whitecaps. 0 moves water only up and down. Affects physics.",
   peakSharpness: "How tightly the waves gather around their wavelengths. Higher values give a more regular sea. Affects physics.",
   waveSeed: "Picks another repeatable arrangement of the same sea. Affects physics.",
   detailWaves: "Strength of the short waves riding the big ones. 0 leaves only the long waves. Affects physics.",
-  foamWidth: "Metres of shoreline foam measured from the bank or terrain shoreline.",
+  foamWidth: "Centimetres of shoreline foam measured from the bank or terrain shoreline.",
   crestFoam: "How much of the sea whitecaps cover, on any sea: 0.2 is a fresh breeze, 1 a storm. Their foam trails each breaking crest for about a wave.",
   surfaceFoam: "Thin foam left lingering behind breaking crests.",
   subsurface: "Sunlight glowing through the crests of the waves.",
-  contactFoamWidth: "Metres of foam around objects and terrain that cross the surface.",
+  contactFoamWidth: "Centimetres of foam around objects and terrain that cross the surface.",
   density: "Kilograms per cubic metre. Fresh water is approximately 1000.",
 };
 

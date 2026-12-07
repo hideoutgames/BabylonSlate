@@ -7,12 +7,13 @@ import {
   normalizeProjectAppearance,
   normalizeScalabilitySettings,
   storedProjectAppearance,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 
 /** Each undo step retains a document snapshot; keep the history bounded. */
 export const MAX_UNDO_HISTORY_LENGTH = 1000;
-/** Placement trace reach for new actors; short, so far surfaces do not grab them. */
-const DEFAULT_EDITOR_PLACEMENT_DISTANCE = 25;
+/** Placement trace reach for new actors (25 m); short, so far surfaces do not grab them. */
+const DEFAULT_EDITOR_PLACEMENT_DISTANCE = 25 * UNITS_PER_METRE;
 
 const MEBIBYTE = 1024 * 1024;
 /** Per-document Undo memory limit, in bytes (Undo Memory Limit preference). */

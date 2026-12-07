@@ -10,7 +10,7 @@ describe("pixel-matched camera rows", () => {
     const basic2D = createEmptyProject("Basic", { kind: "2d" });
     expect(projectPixelMatchedLens(basic2D)).toBeNull();
     const pixelArt = { ...basic2D, settings: pixelArtProjectSettings({ ...basic2D.settings, render: { ...basic2D.settings.render, width: 640, height: 360 } }) };
-    expect(projectPixelMatchedLens(pixelArt)).toEqual({ design: { width: 640, height: 360 }, pixelsPerUnit: 100 });
+    expect(projectPixelMatchedLens(pixelArt)).toEqual({ design: { width: 640, height: 360 }, pixelsPerUnit: 1 });
   });
 
   it("says what the size resolves to, in whole design pixels per texel", () => {

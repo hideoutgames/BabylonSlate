@@ -306,10 +306,10 @@ describe("componentPropertyRows", () => {
     // The other actor's origin keeps the zero offset.
     expect(patchInspectorComponentProperty({ ...cable, properties: onComponent }, "targetComponentId", "")).toMatchObject({ targetActorId: "hook", targetComponentId: null, endPosition: [0, 0, 0] });
     // Self with a zero offset would be a zero-length cable: restore the default offset.
-    expect(patchInspectorComponentProperty({ ...cable, properties: onComponent }, "targetActorId", null)).toMatchObject({ targetActorId: null, targetComponentId: null, endPosition: [3, 0, 0] });
+    expect(patchInspectorComponentProperty({ ...cable, properties: onComponent }, "targetActorId", null)).toMatchObject({ targetActorId: null, targetComponentId: null, endPosition: [300, 0, 0] });
     const local = patchInspectorComponentProperty(cable, "targetComponentId", "grip");
     expect(local).toMatchObject({ targetComponentId: "grip", endPosition: [0, 0, 0] });
-    expect(patchInspectorComponentProperty({ ...cable, properties: local }, "targetComponentId", "")).toMatchObject({ targetComponentId: null, endPosition: [3, 0, 0] });
+    expect(patchInspectorComponentProperty({ ...cable, properties: local }, "targetComponentId", "")).toMatchObject({ targetComponentId: null, endPosition: [300, 0, 0] });
     // Authored offsets survive a return to Self.
     expect(patchInspectorComponentProperty({ ...cable, properties: { targetActorId: "hook", endPosition: [1, 2, 3] } }, "targetActorId", null)).toMatchObject({ endPosition: [1, 2, 3] });
   });
@@ -412,7 +412,7 @@ describe("componentPropertyRows", () => {
     const length = row("Arm Length");
     const debug = row("Draw Debug Lag");
     if (length.kind !== "number" || debug.kind !== "boolean") throw new Error("Missing Spring Arm controls");
-    expect(length).toMatchObject({ value: 4, min: 0 });
+    expect(length).toMatchObject({ value: 400, min: 0 });
     length.onChange(7.5);
     debug.onChange(true);
     expect(update.mock.calls).toEqual([["armLength", 7.5], ["drawDebugLag", true]]);

@@ -181,14 +181,15 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
     title: "Water",
     project: ({ render, setRender }) => (
       <Field className="settings-field">
-        <LabelHint hint="Metres within which water bodies merge into one surface, in rendering and water queries. 0 turns it off.">
+        <LabelHint hint="Distance within which water bodies merge into one surface, in rendering and water queries. 0 turns it off.">
           <FieldLabel htmlFor="setting-water-blend-distance">Water Blend Distance</FieldLabel>
         </LabelHint>
         <NumberField
           id="setting-water-blend-distance"
           min={0}
           max={MAX_WATER_BLEND_DISTANCE}
-          step={0.5}
+          step={50}
+          unit="cm"
           className="min-h-[var(--chrome-row,28px)]"
           value={normalizeWaterBlendDistance(render.water?.blendDistance)}
           onChange={(blendDistance) =>

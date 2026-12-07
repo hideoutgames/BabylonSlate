@@ -88,7 +88,7 @@ describe("WaterDetailsPanel", () => {
     history.stack.endGesture();
 
     const handle = screen.getByTestId("property-water-waveHeight-scrub");
-    // Many small moves from 0.35, short of the 0.4 detent, so each one changes the value.
+    // Many small moves from 35 cm, so each one changes the value.
     fireEvent.pointerDown(handle, { clientX: 0 });
     for (let x = 0.1; x <= 4; x += 0.1) fireEvent.pointerMove(handle, { clientX: x });
     fireEvent.pointerUp(handle, { clientX: 4 });
@@ -105,9 +105,10 @@ describe("WaterDetailsPanel", () => {
   it("edits the wind sea and swell lengths apart from their heights, over a puddle's ripples to an ocean's swell", () => {
     const history = renderWithHistory();
     for (const key of ["style", "waveModel", "choppiness", "rippleScale", "stylizedLook", "colorBands", "sparkles"]) expect(screen.queryByTestId(`property-water-${key}`), key).toBeNull();
-    fireEvent.change(screen.getByTestId("property-water-swellLength"), { target: { value: "1500" } });
-    fireEvent.change(screen.getByTestId("property-water-waveLength"), { target: { value: "0.3" } });
-    expect(history.read()).toMatchObject({ swellLength: 1500, waveLength: 0.3, waveHeight: createDefaultWaterDefinition().waveHeight });
+    fireEvent.change(screen.getByTestId("property-water-swellLength"), { target: { value: "150000" } });
+    fireEvent.change(screen.getByTestId("property-water-waveLength"), { target: { value: "30" } });
+    // 1.5 km of swell over 30 cm ripples.
+    expect(history.read()).toMatchObject({ swellLength: 150000, waveLength: 30, waveHeight: createDefaultWaterDefinition().waveHeight });
     fireEvent.click(screen.getByTestId("property-water-objectReflections"));
     expect(history.read().objectReflections).toBe(!createDefaultWaterDefinition().objectReflections);
   });

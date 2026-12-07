@@ -109,9 +109,9 @@ describe("Add Component catalog", () => {
       blackboardGuid: null,
     });
     expect(defaultPropertiesFor("NavAgentComponent")).toMatchObject({
-      radius: 0.5,
-      height: 2,
-      maxSpeed: 3.5,
+      radius: 50,
+      height: 200,
+      maxSpeed: 350,
     });
     expect(defaultPropertiesFor("NavMeshBlockerComponent")).toEqual({
       dynamic: false,
@@ -149,7 +149,7 @@ describe("Add Component catalog", () => {
       intensity: 1,
       color: [1, 1, 1],
       lightKind: "point",
-      range: 10,
+      range: 1000,
       outerAngle: 45,
       innerAngle: 30,
       enabled: true,
@@ -162,7 +162,7 @@ describe("Add Component catalog", () => {
       enabled: true,
     });
     expect(defaultPropertiesFor("SkyboxComponent")).toEqual({
-      size: 1000,
+      size: 100000,
       faces: {
         px: null,
         py: null,
@@ -174,12 +174,12 @@ describe("Add Component catalog", () => {
     });
     expect(defaultPropertiesFor("Text3DComponent")).toEqual({
       text: "Text",
-      size: 1,
+      size: 100,
       color: [1, 1, 1],
       fontAssetGuid: null,
       alignment: "left",
     });
-    expect(defaultPropertiesFor("LayerComponent")).toEqual({ space: "world", drawSize: [500, 500], pivot: [0.5, 0.5], pixelsPerUnit: 100 });
+    expect(defaultPropertiesFor("LayerComponent")).toEqual({ space: "world", drawSize: [500, 500], pivot: [0.5, 0.5], pixelsPerUnit: 1 });
     expect(defaultPropertiesFor("2DTextComponent")).toMatchObject({
       text: "Text",
       renderer: "bitmap",
@@ -199,20 +199,20 @@ describe("Add Component catalog", () => {
       fieldOfView: DEFAULT_CAMERA_FIELD_OF_VIEW,
       orthographicSize: DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
       projectionMode: "perspective",
-      nearClip: 0.1,
-      farClip: 1000,
+      nearClip: 10,
+      farClip: 100000,
       attemptPossessViewTarget: false,
     });
     expect(defaultPropertiesFor("CameraComponent", "2d", "2d")).toMatchObject({
       projectionMode: "orthographic",
-      nearClip: 0.1,
-      farClip: 1000,
+      nearClip: 10,
+      farClip: 100000,
     });
   });
 
   it("seeds a 3d box collider by default and a 2d box when the scene is 2d", () => {
     expect(defaultPropertiesFor("ColliderComponent", "3d")).toEqual({
-      shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } },
+      shape: { kind: "box", halfExtents: { x: 50, y: 50, z: 50 } },
       friction: 0.5,
       restitution: 0,
       isTrigger: false,
@@ -224,7 +224,7 @@ describe("Add Component catalog", () => {
     });
     expect(defaultPropertiesFor("ColliderComponent", "2d").shape).toEqual({
       kind: "box2d",
-      halfExtents: { x: 0.5, y: 0.5 },
+      halfExtents: { x: 50, y: 50 },
     });
   });
 
@@ -232,17 +232,17 @@ describe("Add Component catalog", () => {
     const box = { id: "m", classId: "MeshComponent", properties: { meshKind: "box", assetGuid: null } };
     expect(defaultPropertiesFor("ColliderComponent", "2d", "2d", [box]).shape).toEqual({
       kind: "box2d",
-      halfExtents: { x: 0.75, y: 0.75 },
+      halfExtents: { x: 75, y: 75 },
     });
     const stretched = { ...box, transform: { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [2, 1, 1] as [number, number, number] } };
     expect(defaultPropertiesFor("ColliderComponent", "3d", "3d", [stretched]).shape).toEqual({
       kind: "box",
-      halfExtents: { x: 1.5, y: 0.75, z: 0.75 },
+      halfExtents: { x: 150, y: 75, z: 75 },
     });
     const model = { ...box, properties: { meshKind: "box", assetGuid: "model-1" } };
     expect(defaultPropertiesFor("ColliderComponent", "3d", "3d", [model]).shape).toEqual({
       kind: "box",
-      halfExtents: { x: 0.5, y: 0.5, z: 0.5 },
+      halfExtents: { x: 50, y: 50, z: 50 },
     });
   });
 
