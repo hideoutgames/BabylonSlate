@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { OverlayLayoutOptions, ViewportMode } from "@haptic/core";
 import type {
+  EditorCameraController,
   EditorCameraSessionState,
   GizmoSpace,
   GizmoTool,
@@ -96,10 +97,11 @@ export interface SceneEditingContextValue {
   saveEditorCameraPose: (state: EditorCameraSessionState) => void;
   loadEditorCameraPose: () => EditorCameraSessionState | null;
   /**
-   * A mounted viewport's live camera, which Save All and closing the project
-   * remember in `layout.json`; returns its removal.
+   * A mounted viewport's live camera, which `layout.json` remembers on Save All,
+   * closing the project and the camera layout writer; its moves are reported
+   * to that writer. Returns its removal.
    */
-  registerLiveEditorCamera: (read: () => EditorCameraSessionState | null) => () => void;
+  registerLiveEditorCamera: (camera: EditorCameraController) => () => void;
   /**
    * The asset inputs (fonts, Texture pixel sizes, Pixels Per Unit) the viewport lays this Scene Layer or SceneLayerActor
    * Prefab out with (`editorOverlayLayoutOptions`), set once its fonts are registered; null until then. The Inspector
@@ -281,11 +283,16 @@ export function SceneEditingProvider({
     [documentActions, documentId, sessionState],
   );
 
-  const registerLiveEditorCamera = useCallback(
-    (read: () => EditorCameraSessionState | null) =>
-      documentId && documentActions ? documentActions.registerEditorCameraSource(documentId, read) : () => {},
-    [documentActions, documentId],
-  );
+  const registerLiveEditorCamera = useCallback((camera: EditorCameraController) => {
+    if (!documentId || !documentActions) return () => {};
+    const unregister = documentActions.registerEditorCameraSource(documentId, () => camera.exportSessionState());
+    // The view matrix changes only when the camera moves; the layout writer debounces these.
+    const moved = camera.camera.onViewMatrixChangedObservable.add(() => documentActions.noteEditorCameraMoved());
+    return () => {
+      unregister();
+      camera.camera.onViewMatrixChangedObservable.remove(moved);
+    };
+  }, [documentActions, documentId]);
 
   const value = useMemo<SceneEditingContextValue>(
     () => ({

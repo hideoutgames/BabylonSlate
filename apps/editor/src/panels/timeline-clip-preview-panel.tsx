@@ -158,7 +158,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
     engineRef.current = handle;
     setEngineEpoch((epoch) => epoch + 1);
     handle.editor?.camera.importSessionState(loadEditorCameraPose());
-    const unregisterLiveCamera = registerLiveEditorCamera(() => handle.editor?.camera.exportSessionState() ?? null);
+    const unregisterLiveCamera = handle.editor ? registerLiveEditorCamera(handle.editor.camera) : () => {};
     const unregisterScheduler = registerScheduler({
       setAlwaysRender: (value) => handle.scheduler.setAlwaysRender(value),
       setPaused: (value) => handle.setPaused(value),

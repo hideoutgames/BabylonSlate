@@ -1444,3 +1444,27 @@ describe("DocumentService revisions", () => {
     expect(classesAndTypes()).toBe(afterClassEdit);
   });
 });
+
+describe("DocumentService remembered editor cameras", () => {
+  const pose = { pose3d: { target: { x: 1, y: 2, z: 3 }, alpha: 0.4, beta: 1, radius: 20 }, pose2d: null };
+
+  it("reports a released camera and tracks whether layout.json holds the current poses, whatever their order", () => {
+    const service = new DocumentService();
+    const activity = vi.fn();
+    service.onEditorCameraActivity(activity);
+    expect(service.editorCamerasUnwritten()).toBe(false);
+
+    service.rememberEditorCamera("a", pose);
+    service.rememberEditorCamera("b", pose);
+    expect(activity.mock.calls).toEqual([["released"], ["released"]]);
+    expect(service.editorCamerasUnwritten()).toBe(true);
+    service.markEditorCamerasWritten(service.buildLayouts());
+    expect(service.editorCamerasUnwritten()).toBe(false);
+
+    // Rewriting the same pose moves it in write order but leaves nothing to write.
+    service.rememberEditorCamera("a", pose);
+    expect(service.editorCamerasUnwritten()).toBe(false);
+    service.rememberEditorCamera("a", { ...pose, pose3d: { ...pose.pose3d, radius: 30 } });
+    expect(service.editorCamerasUnwritten()).toBe(true);
+  });
+});

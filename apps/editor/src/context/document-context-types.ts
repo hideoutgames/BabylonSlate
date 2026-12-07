@@ -45,7 +45,7 @@ import type { CreateProjectOptions } from "../lib/create-project";
 import type { UnsavedAsset } from "../lib/dirty-document-prompts";
 import type { ListedProject, UpdateListedProjectOptions } from "../lib/listed-projects";
 import type { AssetThumbnailWriteIdentity } from "../lib/asset-thumbnail-revision";
-import type { DocumentAuthoringLock, DocumentService, DocumentIdentityListener, OpenDocument } from "../services/document-service";
+import type { DocumentAuthoringLock, DocumentService, DocumentIdentityListener, EditorCameraActivity, OpenDocument } from "../services/document-service";
 import type { DocumentTransitionGate } from "../services/document-transition-gate";
 import type { PlayScriptCompileOptions } from "../services/play-content-service";
 import type { BlobReclaimResult, PluginImportOptions, PluginImportResult, ProjectService } from "../services/project-service";
@@ -207,6 +207,15 @@ export interface DocumentContextValue {
   rememberEditorCamera: (documentId: string, pose: EditorCameraSessionState) => void;
   /** A mounted viewport's live camera, remembered whenever `layout.json` is written; returns its removal. */
   registerEditorCameraSource: (documentId: string, read: () => EditorCameraSessionState | null) => () => void;
+  /** A viewport's editor camera moved (its view matrix changed). */
+  noteEditorCameraMoved: () => void;
+  /** Camera moves and releases (`DocumentService.onEditorCameraActivity`), for `EditorCameraLayoutWriter`. */
+  subscribeEditorCameraActivity: (listener: (activity: EditorCameraActivity) => void) => () => void;
+  /**
+   * Writes `layout.json` if a remembered editor camera changed since its last write, queued behind any Save All;
+   * nothing when the project's writes are blocked. Never marks anything unsaved.
+   */
+  writeEditorCameras: () => Promise<void>;
   /**
    * A file of a project's editor state in app-private derived storage (outside the project folder,
    * never exported), or null when there is none.

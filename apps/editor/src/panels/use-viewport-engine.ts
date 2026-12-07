@@ -264,7 +264,7 @@ export function useViewportEngine({
           });
         }
         handle.editor?.camera.importSessionState(loadEditorCameraPose());
-        disposers.push(registerLiveEditorCamera(() => handle.editor?.camera.exportSessionState() ?? null));
+        if (handle.editor) disposers.push(registerLiveEditorCamera(handle.editor.camera));
         const navDebug = new NavMeshDebugOverlay(handle.scene);
         navDebugRef.current = navDebug;
         disposers.push(() => {

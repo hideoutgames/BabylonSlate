@@ -63,6 +63,56 @@ async function resetEditorCamera(page: Page) {
   await page.getByTestId("viewport-reset-editor-camera").click();
 }
 
+/** The radii of the 3D poses `layout.json` remembers, read from the project's OPFS folder. */
+async function storedRadii(page: Page): Promise<number[]> {
+  return page.evaluate(async () => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify("opfs:TestProject")));
+    const folder = `project-v2-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+    try {
+      const project = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+      const text = await (await (await project.getFileHandle("layout.json")).getFile()).text();
+      const cameras = (JSON.parse(text) as { editorCameras?: Record<string, { pose3d?: { radius: number } | null }> }).editorCameras;
+      return Object.values(cameras ?? {}).flatMap((pose) => pose.pose3d ? [pose.pose3d.radius] : []);
+    } catch {
+      return [];
+    }
+  });
+}
+
+test("a camera-only change is remembered without saving: after the camera rests, and when the page is hidden", async ({ page }) => {
+  await openMinimalTestProject(page);
+  await openMainScene(page);
+  await shownPose(page, "3d");
+
+  // Nothing but the camera changes, so Save All stays disabled; the camera is written a few seconds after it rests.
+  await moveEditorCamera(page);
+  const rested = (await shownPose(page, "3d")).pose3d!;
+  await expect(page.getByTestId("save-all-dirty")).toHaveCount(0);
+  await expect(page.getByTestId("save-all-project")).toBeDisabled();
+  await expect.poll(async () => (await storedRadii(page)).some((radius) => Math.abs(radius - rested.radius) < 1e-4),
+    { timeout: 15_000 }).toBe(true);
+  await reloadAndReopenMainScene(page);
+  const afterRest = (await shownPose(page, "3d")).pose3d!;
+  expectSameVec(afterRest.target, rested.target);
+  expectClose(afterRest.radius, rested.radius);
+  expectClose(afterRest.alpha, rested.alpha);
+
+  // Hiding the page writes at once, without waiting for the camera to rest.
+  await moveEditorCamera(page);
+  const hidden = (await shownPose(page, "3d")).pose3d!;
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(async () => (await storedRadii(page)).some((radius) => Math.abs(radius - hidden.radius) < 1e-4),
+    { timeout: 1_500 }).toBe(true);
+  await reloadAndReopenMainScene(page);
+  const afterHide = (await shownPose(page, "3d")).pose3d!;
+  expectSameVec(afterHide.target, hidden.target);
+  expectClose(afterHide.radius, hidden.radius);
+  await expect(page.getByTestId("save-all-dirty")).toHaveCount(0);
+});
+
 test("the editor camera is remembered per scene across Save All and a reload, and Reset Editor Camera returns it to the default", async ({ page }, testInfo) => {
   await openMinimalTestProject(page);
   await openMainScene(page);

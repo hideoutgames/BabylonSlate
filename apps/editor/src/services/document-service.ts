@@ -169,6 +169,13 @@ function sameSceneContent(left: unknown, right: unknown): boolean {
  */
 export type DirtyUpdate = "edit" | "compare";
 
+/** `moved`: a viewport's editor camera moved; `released`: a viewport let go of its camera (tab closed, remount). */
+export type EditorCameraActivity = "moved" | "released";
+
+function editorCameraSnapshot(layout: Record<string, unknown> | undefined): Map<string, string> {
+  return new Map(Object.entries(layout ?? {}).map(([guid, pose]) => [guid, JSON.stringify(pose)]));
+}
+
 export class DocumentService {
   private readonly savedScenes = new WeakMap<OpenDocument, SerializedScene>();
   private readonly assetScopes = new Map<string, AssetLoadScope>();
@@ -319,8 +326,37 @@ export class DocumentService {
     return this.editorCameras.get(guid);
   }
 
+  /** A viewport released its camera (tab closed, remount): remembered, and reported as `released` activity. */
   rememberEditorCamera(guid: string, pose: EditorCameraSessionState): void {
     this.editorCameras.set(guid, pose);
+    this.noteEditorCameraActivity("released");
+  }
+
+  /** Each remembered camera as `layout.json` last held it, by guid (JSON per pose, so order never matters). */
+  private editorCamerasWritten: ReadonlyMap<string, string> = new Map();
+  private readonly editorCameraActivityListeners = new Set<(activity: EditorCameraActivity) => void>();
+
+  /** Whether a remembered camera differs from what `layout.json` last held. */
+  editorCamerasUnwritten(): boolean {
+    const current = editorCameraSnapshot(this.editorCameras.toLayout());
+    if (current.size !== this.editorCamerasWritten.size) return true;
+    for (const [guid, pose] of current) if (this.editorCamerasWritten.get(guid) !== pose) return true;
+    return false;
+  }
+
+  /** `layouts` (from `buildLayouts`) is now in `layout.json`. */
+  markEditorCamerasWritten(layouts: ProjectLayouts): void {
+    this.editorCamerasWritten = editorCameraSnapshot(layouts.editorCameras);
+  }
+
+  /** Camera moves and releases, for the writer that keeps `layout.json`'s cameras current. */
+  onEditorCameraActivity(listener: (activity: EditorCameraActivity) => void): () => void {
+    this.editorCameraActivityListeners.add(listener);
+    return () => this.editorCameraActivityListeners.delete(listener);
+  }
+
+  noteEditorCameraActivity(activity: EditorCameraActivity): void {
+    for (const listener of this.editorCameraActivityListeners) listener(activity);
   }
 
   /** A mounted viewport's camera, read by `captureEditorCameras`; the returned call unregisters it. */
@@ -481,6 +517,7 @@ export class DocumentService {
       showPluginContent: layouts.showPluginContent === true,
     };
     this.editorCameras = new EditorCameraMemory(layouts.editorCameras);
+    this.editorCamerasWritten = editorCameraSnapshot(this.editorCameras.toLayout());
     // Every previous tab closed; each restored one advances its kind on open.
     this.advanceKinds(closedKinds);
 

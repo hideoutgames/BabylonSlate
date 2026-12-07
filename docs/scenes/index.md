@@ -20,7 +20,7 @@ A new Scene starts in 3D and empty, on a black background. The **Basic 3D** star
 - Press <kbd>F</kbd> to frame the selection, or double-tap an actor's icon or the blank space beside its name in the **Outliner**. Double-tapping the name, or **Rename** in the row's **⋯** menu, renames it.
 - **View > Reset Editor Camera** returns the view to where a new scene opens: in 3D, looking at the origin from the default angle and distance; in 2D, centred on 0, 0 at the default zoom. It has no key until you assign one in **Engine Settings > Keybinds**.
 
-The editor remembers where you left the view of each Scene, Scene Layer, Class, Prefab and Timeline Clip. **Save All** and closing the project store it with your editor layout, so the asset opens there again, also after you restart the editor; closing and reopening its tab keeps it too. Moving the view never changes the asset or marks it unsaved, is not an **Undo** step and never shows as a change in source control. Play, Preview Build and exported games always start from the scene's own cameras.
+The editor remembers where you left the view of each Scene, Scene Layer, Class, Prefab and Timeline Clip. It is stored with your editor layout a few seconds after the view stops moving, when you close the tab, when you switch away from the editor or close it, and on **Save All**, so the asset opens there again, also after a reload or a restart. You never need to save for it. Moving the view never changes the asset or marks it unsaved, is not an **Undo** step and never shows as a change in source control. Play, Preview Build and exported games always start from the scene's own cameras.
 
 See [Touch Gestures](../start/gestures.md) for the full list.
 

@@ -369,7 +369,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     });
     if (!frameBoundsRef.current) handle.editor?.grid.setCameraBounds(null);
     handle.editor?.camera.importSessionState(loadEditorCameraPose());
-    const unregisterLiveCamera = registerLiveEditorCamera(() => handle.editor?.camera.exportSessionState() ?? null);
+    const unregisterLiveCamera = handle.editor ? registerLiveEditorCamera(handle.editor.camera) : () => {};
     handle.editor?.setPreviewCanvas(previewCanvasRef.current);
     const unregisterScheduler = registerScheduler({
       setAlwaysRender: (v) => handle.scheduler.setAlwaysRender(v),
