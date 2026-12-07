@@ -1295,3 +1295,25 @@ export function materialTextureBindings(
     dispose() { for (const lease of leases.values()) lease.release(); leases.clear(); },
   };
 }
+
+/**
+ * A texture of `owner`'s that draws the Engine's `shared` texture: it holds a reference on the shared native texture,
+ * which its own disposal gives back, so a Scene or system that disposes its textures (as Babylon's do) never frees the
+ * Engine's copy. Sampling state (wrap, anisotropy) stays per view; the sampling mode is the shared texture's.
+ */
+export function sharedTextureView(shared: BaseTexture, owner: Scene | AbstractEngine, name: string): Texture {
+  const view = new Texture(null, owner, true, false, shared.getInternalTexture()?.samplingMode ?? Texture.NEAREST_SAMPLINGMODE);
+  const internal = shared.getInternalTexture();
+  if (internal) {
+    internal.incrementReferences();
+    view._texture = internal;
+  }
+  view.name = name;
+  view.wrapU = shared.wrapU;
+  view.wrapV = shared.wrapV;
+  view.hasAlpha = shared.hasAlpha;
+  view.gammaSpace = shared.gammaSpace;
+  view.anisotropicFilteringLevel = shared.anisotropicFilteringLevel;
+  return view;
+}
+

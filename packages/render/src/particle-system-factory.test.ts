@@ -126,6 +126,71 @@ describe("particle-system-factory", () => {
     system.dispose();
   });
 
+  it("releases every index buffer a GPU system created when it is disposed", () => {
+    const { scene, engine } = host();
+    vi.spyOn(engine, "getCaps").mockReturnValue({ ...engine.getCaps(), supportTransformFeedbacks: true });
+    const created: unknown[] = [];
+    const createIndexBuffer = engine.createIndexBuffer.bind(engine);
+    vi.spyOn(engine, "createIndexBuffer").mockImplementation((...args: Parameters<typeof engine.createIndexBuffer>) => {
+      const buffer = createIndexBuffer(...args);
+      created.push(buffer);
+      return buffer;
+    });
+    const released = new Set<unknown>();
+    const release = engine._releaseBuffer.bind(engine);
+    vi.spyOn(engine, "_releaseBuffer").mockImplementation((buffer) => { released.add(buffer); return release(buffer); });
+    const system = createBabylonParticleSystem("released", scene, 16, true);
+    expect(created.length).toBeGreaterThan(0);
+    system.dispose();
+    expect(created.filter((buffer) => !released.has(buffer))).toEqual([]);
+  });
+
+  it("draws nothing while paused after a reset released its buffers, until an ordinary frame lays them out again", () => {
+    const { scene, engine } = host();
+    vi.spyOn(engine, "getCaps").mockReturnValue({ ...engine.getCaps(), supportTransformFeedbacks: true });
+    const system = createBabylonParticleSystem("paused reset", scene, 64, true) as GPUParticleSystem;
+    system.emitter = Vector3.Zero();
+    system.start();
+    vi.spyOn(system, "isReady").mockReturnValue(true);
+    // NullEngine has no vertex arrays; WebGL binds a draw's vertex buffers by attribute name, the first "position", so
+    // binding none throws "Cannot read properties of undefined (reading 'position')".
+    const native = engine as unknown as Record<"recordVertexArrayObject" | "bindVertexArrayObject" | "releaseVertexArrayObject" | "bindArrayBuffer", () => unknown>;
+    native.recordVertexArrayObject = () => ({});
+    native.bindVertexArrayObject = () => {};
+    native.releaseVertexArrayObject = () => {};
+    native.bindArrayBuffer = () => {};
+    // The simulation pass (transform feedback) and the draw's uniforms are not what this covers; the draw binds the
+    // target buffer's vertex arrays through Babylon's WebGL2 platform, as `_render` does.
+    const gpu = GPUParticleSystem.prototype as unknown as { _update: () => void; _render: () => number };
+    vi.spyOn(gpu, "_update").mockImplementation(() => {});
+    vi.spyOn(gpu, "_render").mockImplementation(function (this: GPUParticleSystem) {
+      const own = this as unknown as { _platform: { bindDrawBuffers(index: number, effect: object, indexBuffer: null): void }; _targetIndex: number };
+      own._platform.bindDrawBuffers(own._targetIndex, {}, null);
+      return 1;
+    });
+    vi.spyOn(engine, "bindBuffers").mockImplementation((vertexBuffers) => {
+      if (!vertexBuffers) throw new TypeError("Cannot read properties of undefined (reading 'position')");
+    });
+    const frame = () => {
+      (scene as unknown as { _frameId: number })._frameId += 1;
+      scene.incrementRenderId();
+      return system.render();
+    };
+    frame();
+    // What Play's starting-state draw (`drawingUnstartedSystems`) and a live gradient edit do, then a paused frame: a
+    // compile hold, a paused Simulation, the editor world kept paused under Play.
+    system.reset();
+    system.paused = true;
+    expect(() => frame()).not.toThrow();
+    // Running again lays the buffers out anew and draws.
+    system.paused = false;
+    expect(() => frame()).not.toThrow();
+    const buffers = system as unknown as { _sourceBuffer: unknown; _targetBuffer: unknown };
+    expect(buffers._sourceBuffer).toBeTruthy();
+    expect(buffers._targetBuffer).toBeTruthy();
+    system.dispose();
+  });
+
   it("gives each system its own readiness texture and releases it with the system", () => {
     const { scene } = host();
     const baseline = scene.textures.length;

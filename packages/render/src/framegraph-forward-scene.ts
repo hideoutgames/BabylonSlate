@@ -1,5 +1,6 @@
 // Its FrameGraph work needs Babylon's engine extensions on any Engine, including one a caller made without createEngine.
 import "./babylon-registrations";
+import { ownSceneFrameGraph, releaseSceneFrameGraph } from "./scene-frame-graphs";
 import type { Material } from "@babylonjs/core/Materials/material";
 import { isEditorHelperMesh } from "./helper-mesh";
 import { rewriteRenderList } from "./observed-render-list";
@@ -1700,7 +1701,7 @@ export class ForwardSceneFrameGraph {
         this.graph = new FrameGraph(scene);
         this.preparedOutlineView = this.outlineView?.active ? this.outlineView : undefined;
         // Explicit owner: Scene.dispose must not race an asynchronous build.
-        scene.removeFrameGraph(this.graph);
+        ownSceneFrameGraph(scene, this.graph);
         this.outputColor = output.color;
         this.outputDepth = output.depth;
         const textures = this.graph.textureManager;
@@ -2551,6 +2552,7 @@ export class ForwardSceneFrameGraph {
       // and render pass ids); undisposed, each rebuild of a view with decals kept one for the session.
       decalSplit?.dispose(); decalTask?.dispose();
       graph?.dispose();
+      if (graph) releaseSceneFrameGraph(this.scene, graph);
       if (postProcessGraph) this.postProcessRetirement.add(postProcessGraph);
       if (effectsGraph) this.postProcessRetirement.add(effectsGraph);
       void postProcessGraph?.releaseAfterGraphDisposal().catch((error: unknown) => { this.cleanupFailure = error; });

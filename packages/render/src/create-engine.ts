@@ -173,6 +173,7 @@ import {
   type TextureSamplingOptions,
 } from "./resource-cache";
 import { largeWorldEngineOptions } from "./large-world";
+import { shareEnvironmentBrdf } from "./shared-environment-brdf";
 import { HardwareScalingController } from "./hardware-scaling";
 import { sceneViewRenderSize, setSceneOutputScale } from "./scene-output-scale";
 import {
@@ -544,6 +545,8 @@ function initializeEngine(
   // re-enable only those afterwards (a hidden tab's view stays disabled).
   const heldEngineViews = registeredView && options.playMode ? holdOtherEngineViews(engine, canvas) : [];
 
+  // Every Scene on the Engine (this one, its Scene Layers, previews) samples one environment BRDF table.
+  shareEnvironmentBrdf(engine);
   const scene = new Scene(engine, SCENE_LOOKUP_MAPS);
   // The editor world view, Play and the exported player draw previous Effects while a changed variant compiles;
   // Prefab Preview (with its studio lights) waits for the new one.
@@ -3005,7 +3008,9 @@ function initializeEngine(
         heldFrames.count(reason);
         if (!reportedFrameFailures.has(reason)) {
           reportedFrameFailures.add(reason);
-          console.error(`[render] A frame failed and was held; the view keeps its last image and retries.`, error);
+          // The stack in the message itself: a log reader that keeps only the text (a test harness, a session report)
+          // still learns where the frame failed.
+          console.error(`[render] A frame failed and was held; the view keeps its last image and retries. ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
         }
         scheduler.noteActivity();
         return;

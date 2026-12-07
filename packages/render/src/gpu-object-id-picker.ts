@@ -1,5 +1,6 @@
 // Its FrameGraph work needs Babylon's engine extensions on any Engine, including one a caller made without createEngine.
 import "./babylon-registrations";
+import { ownSceneFrameGraph, releaseSceneFrameGraph } from "./scene-frame-graphs";
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { Plane } from "@babylonjs/core/Maths/math.plane";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -193,7 +194,7 @@ class PickPass {
     this.scene = scene;
     try {
       const graph = (this.graph = new FrameGraph(scene));
-      scene.removeFrameGraph(graph);
+      ownSceneFrameGraph(scene, graph);
       const depth = graph.textureManager.createRenderTargetTexture("GPU Pick Depth", {
         size: PICK_TARGET_SIZE,
         sizeIsPercentage: false,
@@ -300,6 +301,7 @@ class PickPass {
     this.graph = this.clear = this.geometry = undefined;
     // FrameGraph.dispose resets its tasks without disposing them: the geometry
     // task owns the ObjectRenderer, whose render pass ids are released here.
+    if (graph) releaseSceneFrameGraph(this.scene, graph);
     for (const release of [() => geometry?.dispose(), () => clear?.dispose(), () => graph?.dispose()]) {
       try { release(); } catch { /* the remaining parts still have to be released */ }
     }
