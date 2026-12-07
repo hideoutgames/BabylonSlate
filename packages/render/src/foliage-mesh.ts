@@ -63,7 +63,8 @@ type FoliageDistanceState = {
 };
 
 const foliageDistancesByScene = new WeakMap<Scene, FoliageDistanceState>();
-const CAMERA_MOVE_THRESHOLD_SQ = 0.25; // 0.5 m
+/** The squared camera move (0.5 m) below which cells are not reconsidered. */
+const CAMERA_MOVE_THRESHOLD_SQ = (0.5 * UNITS_PER_METRE) ** 2;
 const LOD_HYSTERESIS = 0.05;
 
 function snapshotSubMeshes(mesh: Mesh): SubMeshSpec[] {
