@@ -517,7 +517,9 @@ export class WaterContactField {
       const { visible, distance } = viewOfBox(this.scene, r.minX + window.x0 * cell, low, r.minZ + window.z0 * cell, r.minX + window.x1 * cell, high, r.minZ + window.z1 * cell, boxView);
       const age = now - window.since;
       if (age < (visible ? FAR_MAX_MS * Math.min(1, Math.max(0, (distance - FAR_START) / (FAR_END - FAR_START))) : OFFSCREEN_MS)) continue;
-      const key = age >= (visible ? OVERDUE_MS : OFFSCREEN_OVERDUE_MS) ? -1e9 - age : (visible ? 0 : 1e6) + distance - age * 1e-3;
+      // Nearest first, a second of waiting counting as a metre; unseen windows after every seen one.
+      const key = age >= (visible ? OVERDUE_MS : OFFSCREEN_OVERDUE_MS) ? -1e12 - age
+        : (visible ? 0 : 1e6 * UNITS_PER_METRE) + distance - age * 1e-3 * UNITS_PER_METRE;
       if (key < pick.key) { pick.key = key; pick.index = i; }
     }
   }
