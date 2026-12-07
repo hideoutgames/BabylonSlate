@@ -1056,6 +1056,56 @@ describe("Unreal-style text, cells and Size To Content", () => {
     expect(rect(resolveOverlayLayout([panel, filled], measured), "label/text")).toEqual({ x: 0, y: 0, width: 0.4, height: 0.33 });
   });
 
+  it("gives an unwrapped text with Clip or Ellipsis its cell's box without wrapping its lines", () => {
+    for (const overflowPolicy of ["clip", "ellipsis"]) {
+      const result = resolveOverlayLayout([button("button", [0.6, 1]), caption("label", "button", "ab cd", { autoWrap: false, overflowPolicy })], measured);
+      // The 0.6 cell caps the 0.928 line: its box is the cell's width, its lines still one (they break nowhere).
+      expect(rect(result, "label/text")).toEqual({ x: 0, y: 0, width: 0.6, height: 0.33 });
+      expect(textOf(result, "label")).toMatchObject({ wrapWidth: 60, wrapHeight: 0, layoutLineWrap: 0 });
+    }
+    // Where its box is its lines, nothing records a line wrap.
+    const roomy = resolveOverlayLayout([button("button", [2, 1]), caption("label", "button", "ab cd", { autoWrap: false, overflowPolicy: "ellipsis" })], measured);
+    expect(textOf(roomy, "label")).not.toHaveProperty("layoutLineWrap");
+  });
+
+  it("gives a slotted text a box as short as its cell, and clips it there with Clip", () => {
+    // Two 0.33 lines in a 0.5 high cell.
+    const result = resolveOverlayLayout([button("button", [0.6, 0.5]), caption("label", "button", "ab cd", { overflowPolicy: "clip" })], measured);
+    expect(rect(result, "label/text")).toEqual({ x: 0, y: 0, width: 0.6, height: 0.5 });
+    expect(textOf(result, "label")).toMatchObject({ wrapWidth: 60, wrapHeight: 50 });
+    const clip = result.entries.get("label/text")!.clip!;
+    expect(rounded(clip)).toEqual({ x: 0, y: 0, width: 0.6, height: 0.5 });
+    // The text is its actor's only visual: the actor's own entry clips with it.
+    expect(rounded(result.entries.get("label")!.clip!)).toEqual({ x: 0, y: 0, width: 0.6, height: 0.5 });
+    // Overflow and Ellipsis add no clip.
+    for (const overflowPolicy of ["overflow", "ellipsis"]) {
+      const other = resolveOverlayLayout([button("button", [0.6, 0.5]), caption("label", "button", "ab cd", { overflowPolicy })], measured);
+      expect(other.entries.get("label/text")!.clip).toBeNull();
+    }
+  });
+
+  it("clips a free text with Clip to its wrap box, and leaves one without a wrap alone", () => {
+    const free = (extra: Record<string, unknown>) => resolveOverlayLayout([actor("free", [component("text", "2DTextComponent", label("ab cd", { overflowPolicy: "clip", ...extra }))])], measured);
+    expect(rounded(free({ wrapWidth: 40, wrapHeight: 33 }).entries.get("free/text")!.clip!)).toEqual({ x: 0, y: 0, width: 0.4, height: 0.33 });
+    expect(free({}).entries.get("free/text")!.clip).toBeNull();
+  });
+
+  it("raises what a slotted text asks for to its Min Desired Width, its lines aligned in that box; a free text ignores it", () => {
+    const box = actor("box", [component("overlay", "2DOverlayBoxComponent", { width: 1000, height: 1000 })]);
+    const result = resolveOverlayLayout([box, button("button", [3, 2], { parentId: "box" }), caption("label", "button", "ab", { minDesiredWidth: 150 })], measured);
+    expect(rect(result, "button/hit")).toMatchObject({ width: 1.5, height: 0.33 });
+    expect(rect(result, "label/text")).toMatchObject({ width: 1.5 });
+    expect(textOf(result, "label")).toMatchObject({ wrapWidth: 150 });
+    // Lines wider than it ask for their own width.
+    const wide = resolveOverlayLayout([box, button("button", [3, 2], { parentId: "box" }), caption("label", "button", "abcdefghij", { minDesiredWidth: 150 })], measured);
+    expect(rect(wide, "label/text")).toMatchObject({ width: 2 });
+    // Auto Wrap Text off: the box is the Min Desired Width, the lines still break nowhere.
+    const rigid = resolveOverlayLayout([box, button("button", [3, 2], { parentId: "box" }), caption("label", "button", "ab", { minDesiredWidth: 150, autoWrap: false })], measured);
+    expect(textOf(rigid, "label")).toMatchObject({ wrapWidth: 150, layoutLineWrap: 0 });
+    const free = resolveOverlayLayout([actor("free", [component("text", "2DTextComponent", label("ab", { minDesiredWidth: 150 }))])], { ...measured, includeUnmanagedBounds: true });
+    expect(rect(free, "free/text")).toMatchObject({ width: 0.4 });
+  });
+
   it("caps a slotted text's lines at its Wrap Width, and ignores its Wrap Height", () => {
     const capped = resolveOverlayLayout([button("button", [1, 1], { sized: true }), caption("label", "button", "ab cd", { wrapWidth: 60, wrapHeight: 300 })], measured);
     expect(rect(capped, "button/hit")).toEqual({ x: 0, y: 0, width: 0.6, height: 0.66 });

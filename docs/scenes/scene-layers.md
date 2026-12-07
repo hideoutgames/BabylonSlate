@@ -186,7 +186,8 @@ The **Slot** rows of the **Inspector** depend on the parent:
 | Virtualized List, Virtualized Grid | One item cell per generated item | Items are centred at their own size |
 
 - **Fill** sets the child's size, never stretches it: a 2D Text or 2D Rich Text gets that width (and its height follows the lines the new width makes), a form control or painter its Width or Height, a joystick the radius of the smaller side, and a panel, button, texture or material its size. A child smaller than its cell is resized the same way.
-- A 2D Text or 2D Rich Text with **Auto Wrap Text** off is never resized: it keeps the size of its lines, its alignment places it (Fill centres it), and it may run past its parent's edges; [Clipping](#clipping) decides whether that part shows.
+- A 2D Text or 2D Rich Text with **Auto Wrap Text** off is never resized: it keeps the size of its lines, its alignment places it (Fill centres it), and it may run past its parent's edges; [Clipping](#clipping) decides whether that part shows. With its **Overflow Policy** set to **Clip** or **Ellipsis**, it takes its cell's size like any other child, but its lines still do not wrap: what runs past that size is cut off or ends with "…" ([2D Text](../components/2d-text.md#overflow-policy)).
+- A text's **Min Desired Width** raises the width it asks for. Unlike **Min Width** in Size Limits, it never stops a cell or a Fill from giving the text less.
 - Along a Vertical, Horizontal or Scroll Box, an Auto child keeps the size it asks for even when the box is shorter: only its width (in a Vertical Box) or height (in a Horizontal Box) is limited to the box. Alignment along the stack only matters for a Fill child, whose cell can differ from the child.
 - **Size Limits** apply after the cell: a **Min Width** or **Min Height** larger than the cell keeps the child that large, past its parent's edges.
 - A content-sized box gives its Fill children the size they ask for; given more room, they share the extra.
@@ -225,6 +226,7 @@ A child can draw outside its parent: a title longer than its panel, or a child p
 - A render transform moves what draws, not the clip: a Clip element with a render transform still clips to its untransformed rectangle.
 - Panels, buttons, textures, materials, Post Processing Panels, form controls, and Vertical, Horizontal, Overlay, Size, Scale and Wrap Boxes, Uniform Grids, Grid Panels and Safe Areas have the row. A layout box shows it on its component card. A [2D Scroll Box](../components/2d-scroll-box.md), [2D Mask Panel](../components/2d-mask-panel.md), [2D Virtualized List](../components/2d-virtualized-list.md) or [2D Virtualized Grid](../components/2d-virtualized-grid.md) always clips and has no row; a container set to Inherit inside one of them, or inside an actor with a [2D Mask](../components/2d-mask.md), clips.
 - Scripts read it with [Get Layout Container](../scripting/class/get-layout-container.md) and change it with [Set Clipping](../scripting/class/set-clipping.md).
+- A 2D Text or 2D Rich Text clips its own letters with its **Overflow Policy** instead: **Clip** cuts them at the text's box, and **Ellipsis** ends a line that does not fit with "…" ([2D Text](../components/2d-text.md#overflow-policy)).
 
 ### Editing placed elements
 

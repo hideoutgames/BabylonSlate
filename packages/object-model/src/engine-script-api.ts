@@ -159,6 +159,8 @@ const TEXT2D_VARIABLES: readonly EngineScriptVariable[] = [
   { name: "Wrap Width", typeId: "float", propertyKey: "wrapWidth" },
   { name: "Wrap Height", typeId: "float", propertyKey: "wrapHeight" },
   { name: "Auto Wrap Text", typeId: "bool", propertyKey: "autoWrap" },
+  { name: "Overflow Policy", typeId: "string", propertyKey: "overflowPolicy" },
+  { name: "Min Desired Width", typeId: "float", propertyKey: "minDesiredWidth" },
 ];
 
 /** Runs on a Rich Text 2D Appear Mode for each letter whenever the reveal moves. */

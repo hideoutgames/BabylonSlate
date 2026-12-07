@@ -37,6 +37,7 @@ Inside a container, the settings that place the text, such as its alignment and 
 
 - A letter counts as soon as it starts appearing, so a letter that is still fading in already has its place. Spaces count only once a letter after them appears, so the visible words stay centred.
 - Left-aligned, top-aligned text with a Wrap Width and Wrap Height looks the same as without it.
+- With **Overflow Policy** Ellipsis, letters cut from the text are never revealed, and the "…" appears when the last letter kept before it starts ([Overflow Policy](2d-text.md#overflow-policy)).
 - The editor shows the whole text, and so does the text once it is fully revealed.
 - **Play Reverse** shrinks the text again as letters hide.
 - In a parent that places it, the text asks for the size of its revealed part, so a box or a Size To Content button around it grows as it types out; it is laid out again only when another letter starts. Clicks on the text still use the size of the whole text.

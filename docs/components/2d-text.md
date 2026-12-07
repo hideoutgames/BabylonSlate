@@ -28,8 +28,10 @@ Type the words in the **Text** field below the other settings. For more room, op
 | Alignment | Left (default), Center or Right, against the text box. |
 | Vertical Alignment | Top, Center (default) or Bottom, against the text box. |
 | Wrap Width | The widest a line runs before it wraps, in pixels. 0 breaks lines only at line breaks. Default 0, so a new text is the size of its letters. See [Wrapping](#wrapping). |
-| Wrap Height | Height of the text box in pixels when nothing places the text. Extra lines can overflow the top and bottom. 0 is as tall as the lines. Default 0. A text inside a parent is always as tall as its lines, unless a **Fill** alignment gives it its cell's height. |
-| Auto Wrap Text | Inside a parent, wraps the lines at the width the parent gives the text, so a narrower parent makes more lines and a taller text. Off, the text keeps the size of its lines and may run past its parent's edges. Only a text inside a parent uses it. Default on. |
+| Wrap Height | Height of the text box in pixels when nothing places the text. Extra lines overflow the top and bottom unless **Overflow Policy** says otherwise. 0 is as tall as the lines. Default 0. A text inside a parent is as tall as its lines, unless a **Fill** alignment gives it its cell's height or its cell is shorter. |
+| Auto Wrap Text | Inside a parent, wraps the lines at the width the parent gives the text, so a narrower parent makes more lines and a taller text. Off, the text keeps the size of its lines and may run past its parent's edges (with Overflow Policy **Overflow**). Only a text inside a parent uses it. Default on. |
+| Overflow Policy | What happens to letters that run past the text's box: **Overflow** (default) draws them anyway, **Clip** cuts them off at the box, and **Ellipsis** ends a line that does not fit with "…" and leaves out the rest. See [Overflow Policy](#overflow-policy). |
+| Min Desired Width | Inside a parent, the least width in pixels the text asks for, so a short label still takes that much room. A wider text asks for its own width. 0 for none (default). Unlike **Min Width** in Size Limits, it only raises what the text asks for: a smaller cell can still give it less. A text that nothing places ignores it. |
 | Bold, Italic, Underline | Letter styles. Default off. With MSDF, Bold and Italic are drawn from the atlas's one face (see [Renderer](#renderer)). |
 | Hit Test | Ignore (default) lets taps pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |
 
@@ -41,6 +43,16 @@ Lines wrap between words, as in Unreal's Text Block:
 - The spaces where a line wraps belong to neither line: they do not add to its width, and the next line does not start with them. Spaces around a line break you type stay as typed.
 - A word wider than the wrap width on its own breaks between letters.
 - A no-break space never wraps, so it keeps the words around it together.
+
+## Overflow Policy
+
+The text's box is the rectangle its parent gives it, or, for a text that nothing places, its **Wrap Width** by its **Wrap Height**. Without a Wrap Width or Wrap Height, that side of the box is the lines' own size, so nothing runs past it.
+
+- **Overflow** draws every letter, also past the box. A parent with [Clipping](../scenes/scene-layers.md#clipping) set to **Clip** still cuts them at its own edges.
+- **Clip** draws only inside the box.
+- **Ellipsis** shortens a line that is wider than the box: it keeps the letters that fit together with "…" and drops the rest, along with any spaces before the cut. An inline image that does not fit goes too. When the box is not tall enough for every line, the last line that fits ends with "…" and the lines after it are not drawn; the first line always stays. The "…" takes the style of the last letter kept, and in a reveal it appears with that letter.
+- With **Auto Wrap Text** off, a text inside a parent keeps its lines unwrapped. With Clip or Ellipsis it then takes its cell's width and height as its box, so a long label in a narrow button is cut off or ends with "…".
+- Clip and Ellipsis never change the size the text asks for: its parent lays it out as if every letter showed.
 
 ## Renderer
 
@@ -64,10 +76,11 @@ What differs, and why:
 - With Wrap Width 0 the text box is as wide as the longest line, and with Wrap Height 0 as tall as the lines; it is centred on the actor's position, and Alignment places shorter lines inside it. A text inside a parent is drawn exactly in the cell its slot gives it.
 - Size, Wrap Width and Wrap Height are in pixels. Haptic divides them by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100) to get layer units.
 - Dragging the handles of the box in the viewport changes Wrap Width and Wrap Height. It does not scale the letters.
-- Inside a parent that draws a rectangle, the text asks for the size of its lines: as wide as its longest line, no wider than its **Wrap Width** when that is set, and as tall as its lines. Its Wrap Height is not used there. With **Auto Wrap Text** on, a parent narrower than the lines makes them wrap inside it and the height follows, and a **Fill** alignment gives the text its cell's width or height; the letters keep their size ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)). With it off, the text keeps its own size whatever the parent, centred on a Fill alignment, and [Clipping](../scenes/scene-layers.md#clipping) decides whether what runs past the parent shows.
+- Inside a parent that draws a rectangle, the text asks for the size of its lines: as wide as its longest line, no wider than its **Wrap Width** when that is set, and as tall as its lines. Its Wrap Height is not used there. With **Auto Wrap Text** on, a parent narrower than the lines makes them wrap inside it and the height follows, and a **Fill** alignment gives the text its cell's width or height; the letters keep their size ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)). With it off, the text keeps its own size whatever the parent, centred on a Fill alignment, and [Clipping](../scenes/scene-layers.md#clipping) decides whether what runs past the parent shows, unless its **Overflow Policy** is Clip or Ellipsis ([Overflow Policy](#overflow-policy)).
 - A pixel font draws pixel perfect: no smoothing, letters on whole pixels, at whole multiples of its size. See [Pixel fonts](../assets/font.md#pixel-fonts).
 - Pointer events need a [2D Button](2d-button.md) on the same actor.
 - Change the text from a graph with **Set Text**. [Event On Text Changed](../scripting/class/event-on-text-changed.md) runs when it changes.
+- Scripts read and change every setting above through its variable of the same name, **Overflow Policy** as the text `overflow`, `clip` or `ellipsis`.
 - The component also has **Opacity** and **Tint** variables. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md), or use [Tween Text Color](../scripting/class/tween-text-color.md), [Tween Text Font Size](../scripting/class/tween-text-font-size.md), [Tween Text Outline](../scripting/class/tween-text-outline.md), [Tween Text Outline Color](../scripting/class/tween-text-outline-color.md) and [Tween Text Wrap Size](../scripting/class/tween-text-wrap-size.md).
 
 ## Related
