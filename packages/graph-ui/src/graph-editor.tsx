@@ -2152,8 +2152,8 @@ function GraphEditorCanvas({
         style: edgeStyleForPin(pin.type),
       });
       // The input shows the highlight a pin under the pointer shows: its row, else its handle.
-      const handle = wrapperRef.current?.querySelector(
-        `.react-flow__handle[data-nodeid="${CSS.escape(target.nodeId)}"][data-handleid="${CSS.escape(target.pinId)}"]`,
+      const handle = [...(wrapperRef.current?.querySelectorAll(".react-flow__handle") ?? [])].find(
+        (entry) => entry.getAttribute("data-nodeid") === target.nodeId && entry.getAttribute("data-handleid") === target.pinId,
       );
       const cell = handle?.closest("[data-pin-cell]") ?? handle ?? null;
       if (cell !== valueDropHighlightRef.current) {
