@@ -59,6 +59,7 @@ export const SETTINGS_PAGES: Readonly<Record<"project" | "engine", Readonly<Reco
     sourceControl: { path: "/projects/source-control" },
     export: { path: "/publishing/" },
     game: PROJECT_SETTINGS,
+    colorPalettes: { path: "/editor/color-palettes", fragment: "edit-palettes-in-project-settings" },
     saveGames: { path: "/scripting/save-games" },
     physics: { path: "/physics/" },
     focusNavigation: PROJECT_SETTINGS,
