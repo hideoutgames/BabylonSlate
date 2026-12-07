@@ -19,7 +19,7 @@ describe("Pixels Per Unit in the world and on a Scene Layer", () => {
   it("converts world Sprites and Tilemaps at their own or the project's Pixels Per Unit, and layer ones at one pixel per unit", () => {
     expect(spritePixelsPerUnit(16, { pixelsPerUnit: 32 })).toBe(16);
     expect(spritePixelsPerUnit(undefined, { pixelsPerUnit: 32 })).toBe(32);
-    expect(spritePixelsPerUnit(undefined, undefined)).toBe(100);
+    expect(spritePixelsPerUnit(undefined, undefined)).toBe(1);
     expect(spritePixelsPerUnit(16, { pixelsPerUnit: 32, layerSpace: true })).toBe(1);
     expect(spritePixelsPerUnit(undefined, { pixelsPerUnit: 32 }, true)).toBe(1);
   });

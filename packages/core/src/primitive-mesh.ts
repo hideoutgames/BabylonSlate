@@ -20,3 +20,6 @@ export const PRIMITIVE_MESH_DIMENSIONS = {
  * Shape are this big (1 m) until scaled.
  */
 export const VOLUME_UNIT_SIZE = UNITS_PER_METRE;
+
+/** A Blocking Volume's collision never thins below this half extent (5 cm) on any axis, however it is scaled. */
+export const MIN_BLOCKING_VOLUME_HALF_EXTENT = 0.05 * UNITS_PER_METRE;

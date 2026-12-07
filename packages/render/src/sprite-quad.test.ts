@@ -47,16 +47,17 @@ describe("sprite quad", () => {
       // Bottom-center: texture v grows downward, so the quad sits above the origin.
       pivot: { x: 0.5, y: 1 }, width: 100, height: 200,
     };
+    // The default Pixels Per Unit, 1: a texel is a unit.
     const quad = createSpriteQuad(scene, "feet", frame);
     quad.refreshBoundingInfo();
     const box = quad.getBoundingInfo().boundingBox;
-    expect([box.minimum.x, box.minimum.y, box.maximum.x, box.maximum.y]).toEqual([-0.5, 0, 0.5, 2]);
+    expect([box.minimum.x, box.minimum.y, box.maximum.x, box.maximum.y]).toEqual([-50, 0, 50, 200]);
     // A full-image collision box covers the quad exactly.
     const [outline] = collision2DLightOutlines(
       [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "light" }],
-      spriteCollision2DFrame({ pivot: frame.pivot, pixelWidth: 100, pixelHeight: 200, pixelsPerUnit: 100 }),
+      spriteCollision2DFrame({ pivot: frame.pivot, pixelWidth: 100, pixelHeight: 200, pixelsPerUnit: 1 }),
     );
     const xs = outline!.points.filter((_, index) => index % 2 === 0), ys = outline!.points.filter((_, index) => index % 2 === 1);
-    expect([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]).toEqual([-0.5, 0, 0.5, 2]);
+    expect([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]).toEqual([-50, 0, 50, 200]);
   });
 });

@@ -1,4 +1,4 @@
-import { UNITS_PER_METRE, VOLUME_UNIT_SIZE } from "@haptic/core";
+import { MIN_BLOCKING_VOLUME_HALF_EXTENT, VOLUME_UNIT_SIZE } from "@haptic/core";
 import {
   normalizeWaterBuoyancy,
   resolveCollisionFilter,
@@ -537,7 +537,6 @@ const LANDSCAPE_DESCRIPTOR_VARIABLES = [
 ] as const;
 
 const WORLD_UP: Vec3 = { x: 0, y: 1, z: 0 };
-const MIN_BLOCKING_VOLUME_HALF_EXTENT = 0.05 * UNITS_PER_METRE;
 const inverseScratch: PhysicsTransform["rotation"] = { x: 0, y: 0, z: 0, w: 1 };
 const upScratch: Vec3 = { x: 0, y: 0, z: 0 };
 
