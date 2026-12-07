@@ -4,7 +4,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import type { SpriteAnimationPayload, SpritePayload, TileUv } from "@haptic/assets";
 import { spriteAnimationFrameAt } from "@haptic/assets";
 import { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "./sprite-quad";
-import { applyAlbedoTexture, applySpriteVisibility, type MeshAssetContext } from "./mesh-assets";
+import { applyAlbedoTexture, applySpriteVisibility, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 import type { SnapshotSceneBinding } from "./snapshot-apply";
 import type { AnimBoneModifier, AnimLayerBlend, AnimLayerMaskRef } from "@haptic/core";
 import { applyPose, poseRigFor, type PoseAdditive, type PoseClip, type PoseLayering } from "./anim-pose";
@@ -114,6 +114,8 @@ interface SpriteAnimSlot {
   overlayMesh?: Mesh;
   ensureOverlayMesh?: () => Mesh;
   assets?: MeshAssetContext;
+  /** What the frames convert their pixels with (`spritePixelsPerUnit`); the Sprite's own when unset. */
+  pixelsPerUnit?: number;
   spriteAnimations?: ReadonlyMap<string, SpriteAnimationPayload>;
   applyTexture?: (mesh: Mesh, textureGuid: string | null | undefined) => void;
 }
@@ -131,7 +133,7 @@ function ensurePlaySpriteOverlayMesh(
       mesh.getScene(),
       `${mesh.name}-blend`,
       payload,
-      payload.pixelsPerUnit ?? binding.pixelsPerUnit,
+      spritePixelsPerUnit(payload.pixelsPerUnit, binding, binding.isOverlaySlot?.(slotId) === true),
     );
     overlay.parent = mesh;
     overlay.visibility = 0;
@@ -164,6 +166,7 @@ export function resolvePlaySpriteSlot(
     overlayMesh: binding.spriteOverlays?.get(slotId),
     ensureOverlayMesh: () => ensurePlaySpriteOverlayMesh(binding, slotId, mesh, payload),
     assets: binding,
+    pixelsPerUnit: spritePixelsPerUnit(payload.pixelsPerUnit, binding, binding.isOverlaySlot?.(slotId) === true),
   };
 }
 
@@ -383,7 +386,7 @@ function applySpriteLayer(
   if (!animation) return false;
   scratchSpriteFrameOptions.applyTexture = slot.applyTexture;
   scratchSpriteFrameOptions.assets = slot.assets;
-  scratchSpriteFrameOptions.pixelsPerUnit = slot.payload.pixelsPerUnit;
+  scratchSpriteFrameOptions.pixelsPerUnit = slot.pixelsPerUnit ?? slot.payload.pixelsPerUnit;
   scratchSpriteFrameOptions.flipX = layer.flipX;
   scratchSpriteFrameOptions.flipY = layer.flipY;
   scratchSpriteFrameOptions.layer = targetLayer;

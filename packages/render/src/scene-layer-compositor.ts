@@ -122,7 +122,7 @@ export interface SceneLayerCompositorOptions {
   /** The passes' Scene, as it is built: it follows the world's settings and keeps full quality, as layer Scenes do. */
   preparePostProcessScene?: (scene: Scene) => void;
   /**
-   * The output in design pixels over Pixels Per Unit, in layer units (`sceneLayerOutputDesignSize`): what Fullscreen
+   * The output in design pixels, which are layer units (`sceneLayerOutputDesignSize`): what Fullscreen
    * and True Pixel Size frame. Without it a layer frames its canvas widened to the output's aspect.
    */
   screen?: () => { width: number; height: number } | null;

@@ -35,7 +35,7 @@ Each Sprite and Tilemap has a **Shading Mode**:
 
 | Setting | Description |
 | --- | --- |
-| Pixels Per Unit | Texture pixels per world unit. Default 100, so a 100-pixel tile is one unit wide. Sizes tilemaps and 2D text; each Sprite has its own value. |
+| Pixels Per Unit | Texture pixels per world unit. Default 100, so a 100-pixel tile is one unit wide. Sizes tilemaps in scenes; each Sprite has its own value. Scene Layers are measured in pixels and ignore it. |
 | Pixel-Perfect Mode | Draws the 2D editor view at your screen's own pixels, with every texture pixel on whole screen pixels. Play and exported games snap the game camera to the pixel grid. |
 | Nearest Texture Filtering | Samples every Material texture with nearest-neighbour filtering, in 3D too. Only available while **Pixel-Perfect Mode** is on. |
 | Sorting Layers | Named draw layers, ordered back to front. Default **Background**, **Default**, **Foreground** and **UI**. |

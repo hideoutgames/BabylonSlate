@@ -16,7 +16,7 @@ import { foliagePreparation } from "./foliage-mesh";
 import { authoredMaterialInstancePreparation } from "./authored-material-instance";
 import { setUnlitMaterial, unlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { onScene2DLightingChanged, scene2DLighting } from "./lights-2d";
-import type { SurfaceShadingMode } from "@haptic/core";
+import { SCENE_LAYER_PIXELS_PER_UNIT, type SurfaceShadingMode } from "@haptic/core";
 
 /** Bytes and payloads the editor / Play mesh builders use for authored content. */
 export interface MeshAssetContext {
@@ -57,7 +57,13 @@ export interface MeshAssetContext {
   modelClipAnimationGuids?: ReadonlyMap<string, ReadonlyMap<string, string>>;
   /** Retargeted Animation loads keyed by the actor (target) Model guid. */
   retargetAnimationLoads?: ReadonlyMap<string, readonly RetargetAnimationLoad[]>;
+  /** The project's 2D Pixels Per Unit: world units per Sprite or Tilemap pixel. Scene Layer content ignores it (`layerSpace`). */
   pixelsPerUnit?: number;
+  /**
+   * The content is a Scene Layer's, whose units are design pixels (`SCENE_LAYER_PIXELS_PER_UNIT`): a Sprite or Tilemap
+   * draws one design pixel per texel, whatever its own or the project's Pixels Per Unit (`spritePixelsPerUnit`).
+   */
+  layerSpace?: boolean;
   sortingLayers?: readonly string[];
   /** Facetype JSON bytes keyed by Font asset guid (3D Text). */
   fontFacetypeBytes?: ReadonlyMap<string, Uint8Array>;
@@ -140,6 +146,20 @@ import { installAssetBytes, installTextureSource } from "@haptic/assets";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 
+/**
+ * The Pixels Per Unit a Sprite or Tilemap converts its pixels to units with: 1 in Scene Layer space (`layerSpace`,
+ * design pixels), else its own (`own`, a Sprite's) or the project's, 100 when neither is set.
+ */
+export function spritePixelsPerUnit(
+  own: number | undefined,
+  assets: Pick<MeshAssetContext, "pixelsPerUnit" | "layerSpace"> | undefined,
+  layerSpace = assets?.layerSpace === true,
+): number {
+  if (layerSpace) return SCENE_LAYER_PIXELS_PER_UNIT;
+  if (own !== undefined && own > 0) return own;
+  return assets?.pixelsPerUnit !== undefined && assets.pixelsPerUnit > 0 ? assets.pixelsPerUnit : 100;
+}
+
 /** A view's Model sources: its installed `modelSources`, else its `modelBytes` installed now (Blobs pass through). */
 export function installModelSources(
   assets: { modelBytes?: ReadonlyMap<string, Uint8Array | Blob>; modelSources?: ReadonlyMap<string, Blob> },
@@ -182,7 +202,7 @@ export function meshAssetFingerprintWithoutModels(
   const payloadFingerprint = (kind: PayloadKind, map: ReadonlyMap<string, unknown> | undefined) =>
     payloads ? payloads.fingerprint(kind, map, assets?.payloadRevisions) : payloadMapFingerprint(map);
   return [
-    `ppu:${assets?.pixelsPerUnit ?? ""}`,
+    `ppu:${assets?.pixelsPerUnit ?? ""}:${assets?.layerSpace === true ? "layer" : ""}`,
     `sprites:${sortedMapKeys(assets?.spritePayloads)}`,
     `spriteAnims:${sortedMapKeys(assets?.spriteAnimations)}`,
     `tilemaps:${payloadFingerprint("tilemaps", assets?.tilemaps)}`,
@@ -236,7 +256,7 @@ const installRevisions = new WeakMap<MeshAssetContext, { key: string; revision: 
  */
 export function meshAssetInstallRevision(assets: MeshAssetContext): number {
   const key = [
-    assets.pixelsPerUnit, assets.spritePayloads, assets.spriteAnimations, assets.tilemaps, assets.waters, assets.tilesets,
+    assets.pixelsPerUnit, assets.layerSpace, assets.spritePayloads, assets.spriteAnimations, assets.tilemaps, assets.waters, assets.tilesets,
     assets.payloadRevisions, assets.textureBytes, assets.texturePixelSizes, assets.fontFacetypeBytes, assets.fontMsdfJson,
     assets.fontMsdfPng, assets.fontDefaultGuid, assets.fontCssStack, assets.fontCssStackByGuid, assets.fontPixelSize, assets.fontPixelSizeByGuid, assets.areaEmissions, assets.modelSources ?? assets.modelBytes,
   ].map((value) => {

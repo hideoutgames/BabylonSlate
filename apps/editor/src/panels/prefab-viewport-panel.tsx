@@ -8,6 +8,7 @@ import {
   normalizeSceneLayerActorDesign,
   requestEditorDrop,
   sceneLayerActorFrameBounds,
+  SCENE_LAYER_EDITOR_GRID,
   sceneLayerDesignResolution,
   type SceneLayerActorDesign,
   type SerializedGraph,
@@ -101,6 +102,13 @@ const WORLD_KINDS = ["scene", "scene-layer"] as const;
 
 /** World Prefabs keep the fixed 16:9 game-camera guide. */
 const WORLD_PREFAB_FRAME: EditorCameraBounds2D = { width: 16, height: 9 };
+
+/** The grid's tiles: a SceneLayerActor's in design pixels (`SCENE_LAYER_EDITOR_GRID`), another Prefab's the Grid Size preference. */
+function prefabGridTiles(layer: boolean, gridSize: number): { tileSize: number; tileSubdivisions: number } {
+  return layer
+    ? { tileSize: SCENE_LAYER_EDITOR_GRID.tileSize, tileSubdivisions: SCENE_LAYER_EDITOR_GRID.tileSubdivisions }
+    : { tileSize: gridSize, tileSubdivisions: 4 };
+}
 
 
 export function PrefabViewportPanel(_props: IDockviewPanelProps) {
@@ -218,14 +226,13 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     if (classGraph) void applyGraphChange(documentId, { ...classGraph, overlayDesign: next });
   };
   const [contentBounds, setContentBounds] = useState<{ minX: number; minY: number; maxX: number; maxY: number } | null>(null);
-  const pixelsPerUnit = projectDocument?.settings.twoD.pixelsPerUnit ?? 100;
   const defaultFontGuid = projectDocument?.settings.fonts.defaultFontGuid ?? null;
   const resolution = sceneLayerDesignResolution(projectDocument?.settings.render);
   const frameBounds = useMemo(
     () => overlayDesign
-      ? sceneLayerActorFrameBounds(overlayDesign, { resolution: { width: resolution.width, height: resolution.height }, pixelsPerUnit }, contentBounds)
+      ? sceneLayerActorFrameBounds(overlayDesign, { resolution: { width: resolution.width, height: resolution.height } }, contentBounds)
       : WORLD_PREFAB_FRAME,
-    [contentBounds, overlayDesign, pixelsPerUnit, resolution.width, resolution.height],
+    [contentBounds, overlayDesign, resolution.width, resolution.height],
   );
   const frameBoundsRef = useRef(frameBounds);
   frameBoundsRef.current = frameBounds;
@@ -361,13 +368,19 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     engineRef.current = handle;
     setEngineEpoch((epoch) => epoch + 1);
     handle.editor?.setGridSettings({
-      tileSize: gridSize,
-      tileSubdivisions: 4,
+      ...prefabGridTiles(overlayPrefabRef.current, gridSize),
       cameraBounds2D: frameBoundsRef.current ?? WORLD_PREFAB_FRAME,
       showGrid: gridVisible,
     });
     if (!frameBoundsRef.current) handle.editor?.grid.setCameraBounds(null);
-    handle.editor?.camera.importSessionState(loadEditorCameraPose());
+    // A SceneLayerActor Prefab opened for the first time frames its frame: its units are design pixels.
+    const savedPose = loadEditorCameraPose();
+    const layerFrame = !savedPose && overlayPrefabRef.current && frameBoundsRef.current && "center" in frameBoundsRef.current
+      ? frameBoundsRef.current as { height: number; center: readonly [number, number] } : null;
+    handle.editor?.camera.importSessionState(savedPose ?? (layerFrame ? {
+      pose3d: null,
+      pose2d: { target: { x: layerFrame.center[0], y: layerFrame.center[1], z: 0 }, orthoHalfHeight: layerFrame.height * 0.55, pixelZoom: 1 },
+    } : null));
     handle.editor?.setPreviewCanvas(previewCanvasRef.current);
     const unregisterScheduler = registerScheduler({
       setAlwaysRender: (v) => handle.scheduler.setAlwaysRender(v),
@@ -556,6 +569,8 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
           modelBytes,
           modelPayloads,
           pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit,
+          // A SceneLayerActor's units are design pixels: its Sprites and Tilemaps draw one per texel.
+          layerSpace: overlayPrefabRef.current === true,
           sortingLayers: projectDocument?.settings.twoD.sortingLayers,
         };
         handle.setMeshAssets(assets);
@@ -673,8 +688,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       scale: snapScale,
     });
     engineRef.current?.editor?.setGridSettings({
-      tileSize: gridSize,
-      tileSubdivisions: 4,
+      ...prefabGridTiles(overlayPrefab, gridSize),
       cameraBounds2D: frameBounds ?? WORLD_PREFAB_FRAME,
       showGrid: gridVisible,
     });
@@ -682,6 +696,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     if (!frameBounds) engineRef.current?.editor?.grid.setCameraBounds(null);
   }, [
     frameBounds,
+    overlayPrefab,
     snapEnabled,
     gridSize,
     snapTranslate,

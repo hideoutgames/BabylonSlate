@@ -35,33 +35,39 @@ describe("Scene Layer canvas", () => {
     });
   });
 
-  it("sizes Fullscreen from the design resolution over Pixels Per Unit, Custom from its pixels, around the Root", () => {
-    const context = { resolution: { width: 1920, height: 1080 }, pixelsPerUnit: 100 };
-    expectRect(sceneLayerPlayCanvas(design(), context, null), { width: 19.2, height: 10.8, center: [0, 0] });
-    expectRect(sceneLayerPlayCanvas(design({ rootAnchor: "topLeft" }), context, null), { width: 19.2, height: 10.8, center: [9.6, -5.4] });
-    expectRect(sceneLayerPlayCanvas(design({ sizeMode: "custom", customSizePx: { width: 400, height: 300 }, rootAnchor: "bottomRight" }), context, null), { width: 4, height: 3, center: [-2, 1.5] });
+  it("sizes Fullscreen as the design resolution in pixels and Custom as its pixels, around the Root", () => {
+    const context = { resolution: { width: 1920, height: 1080 } };
+    expectRect(sceneLayerPlayCanvas(design(), context, null), { width: 1920, height: 1080, center: [0, 0] });
+    expectRect(sceneLayerPlayCanvas(design({ rootAnchor: "topLeft" }), context, null), { width: 1920, height: 1080, center: [960, -540] });
+    expectRect(sceneLayerPlayCanvas(design({ sizeMode: "custom", customSizePx: { width: 400, height: 300 }, rootAnchor: "bottomRight" }), context, null), { width: 400, height: 300, center: [-200, 150] });
+  });
+
+  it("makes a 320 x 180 project's Fullscreen canvas 320 x 180 layer units, so X 0 and X 1 are one pixel apart", () => {
+    const resolution = sceneLayerDesignResolution({ customResolution: true, width: 320, height: 180 });
+    expectRect(sceneLayerPlayCanvas(design(), { resolution }, null), { width: 320, height: 180, center: [0, 0] });
+    expectRect(sceneLayerPlayCanvas(design({ rootAnchor: "bottomLeft" }), { resolution }, null), { width: 320, height: 180, center: [160, 90] });
   });
 
   it("wraps Desired around its content, and stands in the Fullscreen canvas without any", () => {
-    const context = { resolution: { width: 1920, height: 1080 }, pixelsPerUnit: 100 };
-    expectRect(sceneLayerPlayCanvas(design({ sizeMode: "desired" }), context, { minX: 1, minY: -2, maxX: 5, maxY: 0 }), { width: 4, height: 2, center: [3, -1] });
-    expectRect(sceneLayerPlayCanvas(design({ sizeMode: "desired" }), context, null), { width: 19.2, height: 10.8, center: [0, 0] });
+    const context = { resolution: { width: 1920, height: 1080 } };
+    expectRect(sceneLayerPlayCanvas(design({ sizeMode: "desired" }), context, { minX: 100, minY: -200, maxX: 500, maxY: 0 }), { width: 400, height: 200, center: [300, -100] });
+    expectRect(sceneLayerPlayCanvas(design({ sizeMode: "desired" }), context, null), { width: 1920, height: 1080, center: [0, 0] });
   });
 
   it("draws a 12 px font 12 game pixels tall on a 640 x 360 pixel-art project", () => {
     const resolution = sceneLayerDesignResolution({ customResolution: true, width: 640, height: 360 });
-    const canvas = sceneLayerPlayCanvas(design(), { resolution, pixelsPerUnit: 100 }, null);
-    // Black Bars: the framebuffer is the design size.
+    const canvas = sceneLayerPlayCanvas(design(), { resolution }, null);
+    // Black Bars: the framebuffer is the design size, and the screen in layer units is that size.
     const locked = sceneLayerOutputDesignSize(resolution, { width: 640, height: 360 }, false);
-    const view = sceneLayerView(canvas, design(), { width: locked.width / 100, height: locked.height / 100 });
-    expectRect(view, { width: 6.4, height: 3.6, center: [0, 0] });
-    expect((0.12 * 360) / view.height).toBeCloseTo(12, 10);
+    const view = sceneLayerView(canvas, design(), locked);
+    expectRect(view, { width: 640, height: 360, center: [0, 0] });
+    expect((12 * 360) / view.height).toBeCloseTo(12, 10);
     // Pixelated without Black Bars extends a 1300 x 800 window's framebuffer to 650 x 400 design pixels.
     const extended = sceneLayerOutputDesignSize(resolution, { width: 650, height: 400 }, true);
     expect(extended).toEqual({ width: 650, height: 400 });
-    const extendedView = sceneLayerView(canvas, design(), { width: 6.5, height: 4 });
-    expect((0.12 * 400) / extendedView.height).toBeCloseTo(12, 10);
-    expect((0.12 * 650) / extendedView.width).toBeCloseTo(12, 10);
+    const extendedView = sceneLayerView(canvas, design(), extended);
+    expect((12 * 400) / extendedView.height).toBeCloseTo(12, 10);
+    expect((12 * 650) / extendedView.width).toBeCloseTo(12, 10);
   });
 
   it("counts design pixels, not device pixels, on a high-density window", () => {

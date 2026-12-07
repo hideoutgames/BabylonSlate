@@ -14,12 +14,12 @@ Select an actor in a Scene Layer, then choose **Add Component > Helpers > 2D Pai
 
 | Setting | Description |
 | --- | --- |
-| Width, Height | Size of the drawing area in layer units, centred on the component. Default 10. |
-| Pixels Per Unit | Raster quality. Default 100. The surface is limited to 4096 pixels per side and four million pixels in total. |
+| Width, Height | Size of the drawing area in layer units, centred on the component. Default 1000. |
+| Pixels Per Unit | Raster quality: canvas texels per layer unit (pixel). Default 1; raise it to paint sharper on a high-density screen. The surface is limited to 4096 pixels per side and four million pixels in total. |
 | Clear Each Frame | Clears the drawing before each frame. Turn it off to keep drawing until you call Clear. Default on. |
 | Fill, Stroke | Whether shapes are filled, outlined or both. Default on. |
 | Fill Color, Stroke Color | Colours with alpha. Default white. |
-| Stroke Width | Line width in layer units. Default 0.02. |
+| Stroke Width | Line width in layer units. Default 2. |
 | Line Cap | Butt, Round or Square. Default Butt. |
 | Line Join | Miter, Round or Bevel. Default Miter. |
 | Fill Rule | Nonzero or Even Odd. Decides which areas count as inside a path. Default Nonzero. |

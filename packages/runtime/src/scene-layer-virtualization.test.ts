@@ -20,10 +20,10 @@ function fixture() {
     return item;
   };
   const update = () => {
-    layout.update("layer", world.getActors(), 100);
+    layout.update("layer", world.getActors());
     const changed = virtualization.sync("layer", world.getActors(), layout.entries("layer"), spawn, actor => { removed.push(actor); world.destroyActorInstance(actor); });
     world.flushPending();
-    layout.update("layer", world.getActors(), 100);
+    layout.update("layer", world.getActors());
     return changed;
   };
   const items = () => world.getActors().filter(actor => actor !== root && !actor.destroyed);
@@ -45,7 +45,7 @@ function listBeneathContainers(depth: number) {
   owner.attachComponent(world.createComponent({ guid: "list", classId: "2DVirtualizedListComponent", variables: { width: 4, height: 3, itemClassId: "Item", itemCount: 100, overscan: 0 } }));
   world.spawnActorNow(owner);
   const layout = new SceneLayerLayout();
-  layout.update("layer", world.getActors(), 100);
+  layout.update("layer", world.getActors());
   const items: Actor[] = [];
   new SceneLayerVirtualization().sync("layer", world.getActors(), layout.entries("layer"), (parent, classId, defaults) => {
     const item = world.createActor({ classId, sceneLayerId: parent.sceneLayerId, variables: { ...defaults, parentId: parent.guid } });

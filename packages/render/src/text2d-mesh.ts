@@ -25,8 +25,6 @@ import {
   text2DEffectiveFontGuid,
   text2DGlyphMetrics,
   text2DPixelScaleOf,
-  text2DWrapPixels,
-  text2DWrapUnits,
   type Text2DMsdfAtlas,
 } from "@haptic/core";
 import { applyAlbedoTexture, type MeshAssetContext } from "./mesh-assets";
@@ -212,10 +210,12 @@ function inkedMetrics(base: GlyphMetricsProvider, ink: (ch: string, style: RichT
   };
 }
 
-/** Moves every quad so its edges fall on whole pixels; a line's quads share their offset, so spacing is kept. */
-function snapLayoutToPixels(layout: Text2DLayout, pixelsPerUnit: number): Text2DLayout {
-  const ppu = pixelsPerUnit > 0 ? pixelsPerUnit : 100;
-  const snap = (edge: number) => Math.round(edge * ppu) / ppu;
+/**
+ * Moves every quad so its edges fall on whole design pixels (layer units); a line's quads share their offset, so
+ * spacing is kept.
+ */
+function snapLayoutToPixels(layout: Text2DLayout): Text2DLayout {
+  const snap = (edge: number) => Math.round(edge);
   return {
     ...layout,
     items: layout.items.map((item) => ({
@@ -328,9 +328,9 @@ function hasBuiltInEffects(item: Text2DLayoutItem): boolean {
  * count: a line's revealed width ends at its last started visible one, and a line is present once one has started (the
  * block moves as that letter appears, never before it). The full layout aligns a line by all its advances, trailing
  * spaces included, so a line whose last visible letter has started takes its whole width: every offset is 0 by then,
- * and at full reveal. `pixelsPerUnit` rounds the offsets to whole pixels for a pixel font; 0 leaves them as they are.
+ * and at full reveal. `snapToPixels` rounds the offsets to whole design pixels for a pixel font.
  */
-function typedLines(layout: Text2DLayout, pixelsPerUnit: number) {
+function typedLines(layout: Text2DLayout, snapToPixels: boolean) {
   const unitLine = new Int32Array(layout.revealCount);
   const unitEnd = new Float64Array(layout.revealCount).fill(Number.NaN);
   /** The reveal index of each line's last visible letter or image; -1 when it has none. */
@@ -343,7 +343,7 @@ function typedLines(layout: Text2DLayout, pixelsPerUnit: number) {
     lastVisible[item.line] = Math.max(lastVisible[item.line]!, item.index);
   }
   const revealed = new Float64Array(layout.lines.length);
-  const snap = (value: number) => pixelsPerUnit > 0 ? Math.round(value * pixelsPerUnit) / pixelsPerUnit : value;
+  const snap = (value: number) => snapToPixels ? Math.round(value) : value;
   const typed = {
     /** By line. */
     shiftX: new Float64Array(layout.lines.length),
@@ -381,7 +381,6 @@ function attachEffects(
   bundle: VisualBundle,
   properties: Text2DProperties,
   layout: Text2DLayout,
-  pixelsPerUnit: number,
   pixel: boolean,
   isPaused?: () => boolean,
 ): void {
@@ -405,14 +404,14 @@ function attachEffects(
     tintG: 1,
     tintB: 1,
   }));
-  const typed = properties.appearSizeToRevealed && modes.length > 0 ? typedLines(layout, pixel ? pixelsPerUnit : 0) : null;
+  const typed = properties.appearSizeToRevealed && modes.length > 0 ? typedLines(layout, pixel) : null;
   const effectEntries = entries.filter((entry) => hasBuiltInEffects(entry.item));
   let poses: ArrayLike<number> = parseText2DLetterPoses(properties.letterPoses);
   const applyPose = (entry: (typeof entries)[number]) => {
     const { mesh, item, restRotation, restScale, sample, slideOffset } = entry;
     const pose = text2DLetterPoseAt(poses, item.index);
-    const x = item.x + entry.typedX + sample.x + pose.offsetX / pixelsPerUnit;
-    const y = item.y + entry.typedY + sample.y - slideOffset + pose.offsetY / pixelsPerUnit;
+    const x = item.x + entry.typedX + sample.x + pose.offsetX;
+    const y = item.y + entry.typedY + sample.y - slideOffset + pose.offsetY;
     const rotation = restRotation + sample.rotation + pose.rotation * Math.PI / 180;
     const scaleX = restScale.x * entry.revealScale * pose.scaleX;
     const scaleY = restScale.y * entry.revealScale * pose.scaleY;
@@ -440,7 +439,7 @@ function attachEffects(
       const reveal = text2DCharacterReveal(value, item.index, timeline, properties.appearTransition);
       entry.revealVisibility = fade ? Math.max(0, Math.min(1, reveal)) : reveal !== 0 ? 1 : 0;
       entry.revealScale = scale ? Math.max(0, reveal) : 1;
-      entry.slideOffset = slide ? (1 - reveal) * item.style.size / pixelsPerUnit : 0;
+      entry.slideOffset = slide ? (1 - reveal) * item.style.size : 0;
       if (typed) {
         entry.typedX = typed.shiftX[item.line] ?? 0;
         entry.typedY = typed.shiftY;
@@ -504,7 +503,6 @@ type Text2DSetup = {
   rich: boolean;
   fade: boolean;
   hitTest: SceneLayerHitTest;
-  ppu: number;
   fontGuid: string | null;
   /** The Font whose MSDF atlas it draws: its own, else the Default Font (`text2DEffectiveFontGuid`). */
   atlasGuid: string | null;
@@ -554,7 +552,6 @@ function draftText2D(
   const parsed = parseText2DProperties(properties, { rich });
   const fade = rich && parsed.appearModes.includes("fade");
   const hitTest = parseSceneLayerHitTest(parsed.hitTest, "ignore");
-  const ppu = assets?.pixelsPerUnit && assets.pixelsPerUnit > 0 ? assets.pixelsPerUnit : 100;
   const fontGuid = parsed.fontAssetGuid;
   // A text without a Font draws the Default Font: its stack (`resolveText2DFont`) and, as MSDF, its atlas.
   const atlasGuid = text2DEffectiveFontGuid(fontGuid, assets?.fontDefaultGuid);
@@ -589,17 +586,17 @@ function draftText2D(
     }
     const bounds = bitmapCells.get(key)?.inkBounds;
     if (!bounds) return undefined;
-    const unit = (pixelMeasured.has(key) ? text2DPixelScaleOf(style, pixelSize) : 1) / ppu;
+    const unit = pixelMeasured.has(key) ? text2DPixelScaleOf(style, pixelSize) : 1;
     return { top: bounds.top * unit, bottom: bounds.bottom * unit };
   };
   const atlas = renderer === "msdf" && json ? parsedText2DMsdfAtlas(json) : null;
-  const metrics = options.metrics ?? inkedMetrics(text2DGlyphMetrics({ stack: fontStack, pixelSize: pixel ? pixelSize : 0, msdf: atlas }, ppu, canvasText2DFontSource), measure);
-  const layoutOptions = { rich, pixelsPerUnit: ppu, metrics };
+  const metrics = options.metrics ?? inkedMetrics(text2DGlyphMetrics({ stack: fontStack, pixelSize: pixel ? pixelSize : 0, msdf: atlas }, canvasText2DFontSource), measure);
+  const layoutOptions = { rich, metrics };
   // A pixel font's base size is its Pixel Size times the text's whole-number Scale.
   const layoutProperties = pixel ? { ...parsed, size: pixelSize * parsed.pixelScale } : properties;
   const layOut = () => {
     const result = layoutText2DFromProperties(layoutProperties, layoutOptions).layout;
-    return pixel ? snapLayoutToPixels(result, ppu) : result;
+    return pixel ? snapLayoutToPixels(result) : result;
   };
   let layout = layOut();
   // A custom metrics provider may not have requested bitmap measurements.
@@ -617,7 +614,7 @@ function draftText2D(
   // refused, they refuse.
   const hasBitmapGlyphs = planBitmapGlyphAtlas([...measured.values()], limits) !== null;
   const setup: Text2DSetup = {
-    parsed, rich, fade, hitTest, ppu, fontGuid, atlasGuid, png, msdf: atlas, fontStack, pixel, pixelSize, renderer, glyphKey, layout,
+    parsed, rich, fade, hitTest, fontGuid, atlasGuid, png, msdf: atlas, fontStack, pixel, pixelSize, renderer, glyphKey, layout,
     bitmap: hasBitmapGlyphs,
   };
   const finish = (): Text2DPlan => {
@@ -641,10 +638,8 @@ function draftText2D(
       glyphs.set(key, atlas.acquire(cell));
       bitmapBytes += cell.width * cell.height * 8;
     }
-    const wrapW =
-      parsed.wrapWidth > 0 ? text2DWrapUnits(parsed.wrapWidth, ppu) : Math.max(layout.width, 0.01);
-    const wrapH =
-      parsed.wrapHeight > 0 ? text2DWrapUnits(parsed.wrapHeight, ppu) : Math.max(layout.height, 0.01);
+    const wrapW = parsed.wrapWidth > 0 ? parsed.wrapWidth : Math.max(layout.width, 0.01);
+    const wrapH = parsed.wrapHeight > 0 ? parsed.wrapHeight : Math.max(layout.height, 0.01);
     return { ...setup, layout, glyphs, bitmapBytes, release, wrapW, wrapH };
   };
   return { ...setup, finish };
@@ -652,15 +647,13 @@ function draftText2D(
 
 /** The metadata a text's root carries about its laid-out size and atlas. */
 function text2DSizeMetadata(plan: Text2DPlan) {
-  const { parsed, layout, ppu, wrapW, wrapH } = plan;
+  const { parsed, layout, wrapW, wrapH } = plan;
   return {
-    /** Laid-out width in pixels from the glyph cells actually drawn. */
-    text2dLayoutWidth: layout.width * ppu,
+    /** Laid-out width in pixels (layer units) from the glyph cells actually drawn. */
+    text2dLayoutWidth: layout.width,
     text2dBitmapBytes: plan.bitmapBytes,
-    text2dWrapWidth: parsed.wrapWidth > 0 ? parsed.wrapWidth : text2DWrapPixels(wrapW, ppu),
-    text2dWrapHeight: parsed.wrapHeight > 0 ? parsed.wrapHeight : text2DWrapPixels(wrapH, ppu),
-    /** The layer's Pixels Per Unit its wrap converts with (`text2DWrapUnits`). */
-    text2dPixelsPerUnit: ppu,
+    text2dWrapWidth: parsed.wrapWidth > 0 ? parsed.wrapWidth : wrapW,
+    text2dWrapHeight: parsed.wrapHeight > 0 ? parsed.wrapHeight : wrapH,
   };
 }
 
@@ -772,7 +765,7 @@ export function createText2DMesh(
   options: Text2DMeshOptions = {},
 ): Mesh {
   const plan = draftText2D(scene, properties, assets, options).finish();
-  const { parsed, rich, fade, hitTest, ppu, fontGuid, atlasGuid, png, fontStack, pixel, pixelSize, renderer, layout, wrapW, wrapH } = plan;
+  const { parsed, rich, fade, hitTest, fontGuid, atlasGuid, png, fontStack, pixel, pixelSize, renderer, layout, wrapW, wrapH } = plan;
   const bundle = new VisualBundle();
   // The text holds its atlas glyphs until it is redrawn or disposed.
   const held = { release: plan.release };
@@ -936,7 +929,6 @@ export function createText2DMesh(
         bundle,
         parsed,
         layout,
-        ppu,
         pixel,
         options.isPaused ?? (() => assets?.paused === true),
       );

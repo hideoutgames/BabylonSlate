@@ -47,10 +47,10 @@ export function normalizeSceneLayerActorDesign(value: unknown): SceneLayerActorD
 }
 
 /**
- * The SceneLayerActor Prefab's orange frame in layer units, by the same rule
- * as a Scene Layer's canvas (`sceneLayerCanvasRect`): Fullscreen is the design
- * resolution and Custom `customSizePx`, both over Pixels Per Unit and hanging
- * from the Prefab Root at `rootAnchor`; Desired is the content bounds wherever
+ * The SceneLayerActor Prefab's orange frame in layer units (design pixels), by
+ * the same rule as a Scene Layer's canvas (`sceneLayerCanvasRect`): Fullscreen
+ * is the design resolution and Custom `customSizePx`, both hanging from the
+ * Prefab Root at `rootAnchor`; Desired is the content bounds wherever
  * they are (null without content).
  */
 export function sceneLayerActorFrameBounds(
@@ -145,10 +145,24 @@ export function isSceneLayer3DActor(actor: {
   );
 }
 
+/**
+ * A layer's default gravity, in layer units (design pixels) per second squared: Earth's 9.81 m/s² at 100 pixels per
+ * metre. Layer physics simulates in layer units like everything else in the layer.
+ */
+export const SCENE_LAYER_DEFAULT_GRAVITY: readonly [number, number, number] = [0, -981, 0];
+
+/** The pixels per metre layer physics tunes its tolerances for (Rapier's length unit): 100, as its default gravity. */
+export const SCENE_LAYER_PHYSICS_LENGTH_UNIT = 100;
+
+/**
+ * The editor grid and snap of a Scene Layer document, in layer units (design pixels): 100-pixel tiles in 10-pixel
+ * subdivisions, and moves snapping to 10 pixels.
+ */
+export const SCENE_LAYER_EDITOR_GRID = { tileSize: 100, tileSubdivisions: 10, snapTranslate: 10 } as const;
+
 export function createDefaultSceneLayerSettings(): SceneLayerSettings {
-  const defaults = createDefaultSceneSettings("2d");
   return {
-    gravity: [...defaults.gravity] as [number, number, number],
+    gravity: [...SCENE_LAYER_DEFAULT_GRAVITY] as [number, number, number],
     canvas: createDefaultSceneLayerCanvasDesign(),
     cameraLocation: [0, 0],
     physicsEnabled: false,
@@ -177,12 +191,14 @@ function stripDeniedComponents(actor: SerializedActor): SerializedActor {
 
 export function normalizeSceneLayer(value: unknown): SerializedSceneLayer {
   const source = (value ?? {}) as Record<string, unknown>;
-  const scene = normalizeScene({
-    ...source,
-    viewportMode: "2d",
-  });
   const sourceSettings =
     (source.settings as Record<string, unknown> | undefined) ?? {};
+  const scene = normalizeScene({
+    ...source,
+    // A layer without its own gravity takes the layer default, in layer units.
+    settings: { ...sourceSettings, gravity: sourceSettings.gravity ?? [...SCENE_LAYER_DEFAULT_GRAVITY] },
+    viewportMode: "2d",
+  });
   return {
     name: typeof source.name === "string" ? source.name : scene.name,
     settings: {
@@ -426,6 +442,7 @@ export function sceneLayerToEditorScene(
     overlayEditor: true,
     settings: {
       ...settings,
+      grid: { ...settings.grid, ...SCENE_LAYER_EDITOR_GRID },
       environmentColor: [...SCENE_LAYER_PREVIEW_BACKGROUND],
       gravity: layer.settings.gravity,
       cameraLocation2D: [...layer.settings.cameraLocation],

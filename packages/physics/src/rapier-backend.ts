@@ -49,6 +49,8 @@ type RapierApi = {
   SolverFlags: { EMPTY: number; COMPUTE_IMPULSE: number };
   World: new (gravity: { x: number; y: number }) => {
     gravity: { x: number; y: number };
+    /** Units per metre the world's tolerances are tuned for. */
+    lengthUnit: number;
     timestep: number;
     step(eventQueue?: RapierEventQueue, hooks?: PhysicsHooks): void;
     propagateModifiedBodyPositionsToColliders(): void;
@@ -289,9 +291,11 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private disposed = false;
   private queriesDirty = false;
 
-  private constructor(RAPIER: RapierApi, gravity: Vec3) {
+  private constructor(RAPIER: RapierApi, gravity: Vec3, lengthUnit?: number) {
     this.RAPIER = RAPIER;
     this.world = new RAPIER.World({ x: gravity.x, y: gravity.y });
+    // Units per metre its tolerances are tuned for: a Scene Layer world simulates in design pixels.
+    if (lengthUnit !== undefined && lengthUnit > 0) this.world.lengthUnit = lengthUnit;
     this.eventQueue = new RAPIER.EventQueue(true);
     // Rapier interaction groups only contain 16 membership bits; authored
     // Haptic masks have 32. Hooks retain all bits for contacts and sensors.
@@ -317,10 +321,13 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     await initializedRapier();
   }
 
-  /** Initialize Rapier once; the factory then creates independent worlds synchronously. */
-  static async createFactory(): Promise<(gravity: Vec3) => Rapier2DPhysicsBackend> {
+  /**
+   * Initialize Rapier once; the factory then creates independent worlds synchronously. `lengthUnit` is the world's
+   * units per metre (Rapier's length unit, 1 by default), which scales its tolerances.
+   */
+  static async createFactory(): Promise<(gravity: Vec3, lengthUnit?: number) => Rapier2DPhysicsBackend> {
     const RAPIER = await initializedRapier();
-    return (gravity) => new Rapier2DPhysicsBackend(RAPIER, gravity);
+    return (gravity, lengthUnit) => new Rapier2DPhysicsBackend(RAPIER, gravity, lengthUnit);
   }
 
   dispose(): void {

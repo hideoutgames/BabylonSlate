@@ -1,6 +1,7 @@
 import type { CommandMessage } from "@haptic/bridge";
 import {
   findCollisionPreset,
+  SCENE_LAYER_PHYSICS_LENGTH_UNIT,
   normalizeWaterBlendDistance,
   normalizeWaterDefinition,
   type CollisionPreset,
@@ -104,7 +105,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   /** Physics-enabled layer instances in creation order (the step and dispatch order). */
   private readonly layerWorlds = new Map<string, LayerPhysicsWorld>();
   /** Native 2D worlds for layers, once `load` initialized Rapier. */
-  private nativeLayerBackend: ((gravity: Vec3) => PhysicsBackend) | null = null;
+  private nativeLayerBackend: ((gravity: Vec3, lengthUnit?: number) => PhysicsBackend) | null = null;
   /** Native engines `preload` started loading, by world kind. */
   private readonly enginePreloads = new Map<PhysicsWorldKind, Promise<void>>();
   /** Layer assets already warned for physics components without Enable Physics. */
@@ -337,7 +338,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       backend.dispose();
       throw sceneRealizationCancelled();
     }
-    let layerBackend: ((gravity: Vec3) => PhysicsBackend) | null = null;
+    let layerBackend: ((gravity: Vec3, lengthUnit?: number) => PhysicsBackend) | null = null;
     try {
       // Only physics-enabled layers need Rapier; other sessions never load it for layers.
       if (this.layerWorlds.size > 0 || this.host.hasPhysicsSceneLayers()) {
@@ -660,9 +661,12 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     for (const entry of this.layerWorlds.values()) if (entry.sync) yield entry.sync;
   }
 
-  /** One layer instance's 2D world: native once `load` initialized Rapier, else software. */
+  /**
+   * One layer instance's 2D world: native once `load` initialized Rapier, else software. It simulates in layer units
+   * (design pixels), with Rapier's tolerances tuned for `SCENE_LAYER_PHYSICS_LENGTH_UNIT` pixels per metre.
+   */
   private createLayerSync(layerGuid: string, gravity: Vec3Tuple): PhysicsWorldSync {
-    const backend = this.nativeLayerBackend?.(vec3(gravity)) ?? createSoftwarePhysicsBackend("2d", vec3(gravity));
+    const backend = this.nativeLayerBackend?.(vec3(gravity), SCENE_LAYER_PHYSICS_LENGTH_UNIT) ?? createSoftwarePhysicsBackend("2d", vec3(gravity));
     const sync = new PhysicsWorldSync(backend, {
       actorFilter: (actor) => actor.sceneLayerId === layerGuid && this.host.overlayActorReady(actor),
       eligibilityRevision: this.host.overlayEligibilityRevision,

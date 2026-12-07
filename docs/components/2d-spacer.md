@@ -14,7 +14,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Spac
 
 | Setting | Description |
 | --- | --- |
-| Width, Height | Size in layer units. Default 1. |
+| Width, Height | Size in layer units. Default 100. |
 
 ## Notes
 

@@ -124,7 +124,7 @@ describe("transform groups", () => {
     expect(groups.size).toMatchObject([{ kind: "text", label: "Size", value: "", readOnly: true, disabled: true, status: "Fill sets the width; Fill sets the height" }]);
     // An Auto slot is its own height along the column, whatever its alignment: Height edits its scale.
     const auto = { ...doc.get("d"), layoutSlot: {} };
-    const laidOut = overlayLaidOut(doc.ids.map(doc.get).map((actor) => actor.id === "d" ? auto : actor), { pixelsPerUnit: 100 });
+    const laidOut = overlayLaidOut(doc.ids.map(doc.get).map((actor) => actor.id === "d" ? auto : actor), {});
     const size = overlayTransformGroups(transform(auto), [auto], doc.lookup, laidOut, doc.update(["d"])).size[0]!;
     expect(size).toMatchObject({ kind: "vector3", value: [400, 100, 0], disabledAxes: [true, false, false], status: "Fill sets the width" });
     if (size.kind !== "vector3") throw new Error("expected a vector row");
@@ -139,7 +139,7 @@ describe("transform groups", () => {
     expect(overlayTransformGroups(transform(doc.get("free")), [doc.get("free")], doc.lookup).transform.map((entry) => entry.id))
       .toEqual(["actor-position", "actor-z-order", "actor-rotation", "actor-scale"]);
     const panel = { ...doc.get("panel"), transform: { ...identitySerializedTransform(), scale: [2, -0.5, 1] as [number, number, number] } };
-    const laidOut = overlayLaidOut([panel], { pixelsPerUnit: 100 });
+    const laidOut = overlayLaidOut([panel], {});
     expect(overlayTransformGroups(transform(panel), [panel], doc.lookup).transform.map((entry) => entry.id))
       .toEqual(["actor-position", "actor-z-order", "actor-rotation", "actor-size"]);
     expect(row(overlayTransformGroups(transform(panel), [panel], doc.lookup, laidOut).transform, "actor-size"))
@@ -198,9 +198,9 @@ describe("Container and Size Limits rows", () => {
     expect(doc.get("d")).not.toHaveProperty("layoutContainer");
     expect(clipping(["panel", "d"], (id) => id === "panel" ? "overflow" : "clip")).not.toHaveProperty("status");
     // The Inspector's resolved mode is the layout's: an Inherit panel inside a Clip one clips.
-    const laid = overlayLaidOut([surface("outer", null, { layoutContainer: { clipping: "clip" } }), surface("inner", "outer"), text("label", "inner")], { pixelsPerUnit: 100 });
+    const laid = overlayLaidOut([surface("outer", null, { layoutContainer: { clipping: "clip" } }), surface("inner", "outer"), text("label", "inner")], {});
     expect([laid.clipping("outer"), laid.clipping("inner")]).toEqual(["clip", "clip"]);
-    expect(overlayLaidOut([surface("outer", null), surface("inner", "outer")], { pixelsPerUnit: 100 }).clipping("inner")).toBe("overflow");
+    expect(overlayLaidOut([surface("outer", null), surface("inner", "outer")], {}).clipping("inner")).toBe("overflow");
   });
 
   it("edit size limits of slotted or content-sized elements as numbers, empty for none", () => {
@@ -270,7 +270,7 @@ describe("component rows", () => {
 
 describe("laid-out sizes", () => {
   // Hand-checked layouts: a 10 x 2 Horizontal Box holding an Auto panel 3 wide and Fill panels, and a free Size To Content panel.
-  const options = { pixelsPerUnit: 100 };
+  const options = {};
   const panel = (id: string, parentId: string | null, extra: Partial<SerializedActor> = {}, scale: [number, number, number] = [1, 1, 1]) =>
     ({ ...surface(id, parentId, extra), transform: { ...identitySerializedTransform(), scale } });
   function layout(children: SerializedActor[]) {

@@ -840,7 +840,7 @@ describe("SceneDetailsPanel authoring", () => {
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     // Before the viewport has registered its fonts there is no laid-out size to show.
     expect((screen.getByTestId("property-actor-size") as HTMLInputElement).value).toBe("");
-    harness.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    harness.overlayLayoutOptions = {};
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     const width = () => screen.getByTestId("property-actor-size-w") as HTMLInputElement;
     expect(width().value).toBe("700 px");
@@ -862,7 +862,7 @@ describe("SceneDetailsPanel authoring", () => {
     // A 1 x 1 unit panel drawn 2 x 1, and a 200 x 100 px texture drawn at a quarter size, at 50 Pixels Per Unit.
     scene().actors = [layerActor("card", "2DPanelComponent", [2, -1, 1]), layerActor("icon", "2DTextureComponent", [0.25, 0.25, 1], { textureGuid: "tex" })];
     harness.documentKind = "scene-layer";
-    harness.overlayLayoutOptions = { pixelsPerUnit: 50, textureSize: () => ({ width: 200, height: 100 }) };
+    harness.overlayLayoutOptions = { textureSize: () => ({ width: 200, height: 100 }) };
     harness.selectedActorIds = ["card"];
     const store = new MemoryAppSettingsStore();
     const panel = () => <AppSettingsProvider store={store}><SceneDetailsPanel {...({} as IDockviewPanelProps)} /></AppSettingsProvider>;
@@ -901,7 +901,7 @@ describe("SceneDetailsPanel authoring", () => {
       createActor("card", "Card", { classId: "SceneLayerActor", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
     ];
     harness.documentKind = "scene-layer";
-    harness.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    harness.overlayLayoutOptions = {};
     harness.selectedActorIds = ["cell"];
     const openPage = vi.fn();
     const panel = () => (
@@ -959,7 +959,7 @@ describe("SceneDetailsPanel authoring", () => {
         layoutContainer: { sizeToContent: true, paddingLeft: 1, paddingTop: 0.5 } },
     ];
     harness.documentKind = "scene-layer";
-    harness.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    harness.overlayLayoutOptions = {};
     harness.selectedActorIds = ["group"];
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(screen.getByTestId("property-actor-scale-x")).toBeTruthy();
@@ -980,7 +980,7 @@ describe("SceneDetailsPanel authoring", () => {
       transform: { ...identitySerializedTransform(), scale: [2, 2, 1] as [number, number, number] },
     }];
     harness.documentKind = "scene-layer";
-    harness.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    harness.overlayLayoutOptions = {};
     harness.selectedActorIds = ["label"];
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     // Its 80 x 20 px wrap box drawn at scale 2.
@@ -1004,7 +1004,7 @@ describe("SceneDetailsPanel authoring", () => {
     ];
     harness.documentKind = "scene-layer";
     // A 128 x 64 px Texture at the Sprite's 64 Pixels Per Unit is 2 x 1 units; without a Sprite, the 1 x 1 default quad.
-    harness.overlayLayoutOptions = { pixelsPerUnit: 100, spriteSize: (guid) => guid === "hero-sprite" ? { width: 2, height: 1 } : { width: 1, height: 1 } };
+    harness.overlayLayoutOptions = { spriteSize: (guid) => guid === "hero-sprite" ? { width: 2, height: 1 } : { width: 1, height: 1 } };
     harness.selectedActorIds = ["blank"];
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     const field = (axis: "w" | "h") => screen.getByTestId(`property-actor-size-${axis}`) as HTMLInputElement;

@@ -17,7 +17,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Setting | Description |
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the rows and columns to the children. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
-| Width, Height | Size of the grid in layer units. Shown when the mode is Fixed. Default 4. |
+| Width, Height | Size of the grid in layer units. Shown when the mode is Fixed. Default 400. |
 | Padding | Space between the grid edge and its cells, in layer units. |
 | Column Fill, Row Fill | One weight per column or row, in order. **0** sizes it to its content (Auto). A larger value shares the space the Auto columns or rows leave, by weight. Columns and rows not in the list are Auto. **Add Column** and **Add Row** add one at weight 1. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the grid are drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |

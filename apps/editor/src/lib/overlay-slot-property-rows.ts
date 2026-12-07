@@ -318,7 +318,7 @@ function actorSizeRow(actors: readonly SerializedActor[], laidOut: OverlayLaidOu
   if (items.some((item) => !item)) return pendingOverlaySizeRow("actor-size", sizeReason(status));
   if (!(status.width && status.height) && !items.every((item) => overlaySizeDrivable(item!))) return null;
   const index = new Map(actors.map((actor, position) => [actor.id, position]));
-  return overlaySizeRow("actor-size", items as OverlaySizeItem[], laidOut.pixelsPerUnit, {
+  return overlaySizeRow("actor-size", items as OverlaySizeItem[], {
     status, link,
     write: (edits) => update?.((actor) => withOverlaySizeEdit(actor, edits[index.get(actor.id) ?? -1])),
   });
@@ -439,7 +439,7 @@ export function slottedComponentTransformRows(rows: readonly PropertyRow[], comp
     const item = laidOut ? overlaySizeItem(laidOut, component.transform?.scale ?? [1, 1, 1], { actorId: component.id }, text) : undefined;
     if (!laidOut || !item) return pendingOverlaySizeRow(id, sizeReason(status));
     if (!(status.width && status.height) && !overlaySizeDrivable(item)) return null;
-    return overlaySizeRow(id, [item], laidOut.pixelsPerUnit, { status, link: scaleLinkOf(scale), write: ([edit]) => { if (edit) write?.(edit); } });
+    return overlaySizeRow(id, [item], { status, link: scaleLinkOf(scale), write: ([edit]) => { if (edit) write?.(edit); } });
   };
   if (!parent) {
     if (!overlayComponentSizeCandidate(component, options.layer)) return [...rows];
@@ -460,7 +460,7 @@ const resizedByProperties = (classId: string) => RESIZED_TEXT.has(classId) || is
 const RADIUS_STATUS = "Fill sets the radius";
 
 /** Which of a component's own axes layout sets, as the status a disabled row shows; with what it draws when known. */
-export type ComponentLayoutAxes = { width?: string; height?: string; size?: readonly [number, number]; pixelsPerUnit: number };
+export type ComponentLayoutAxes = { width?: string; height?: string; size?: readonly [number, number] };
 
 /**
  * The axes of a component that a slot sizes through its own properties (a 2D Text's Wrap Width and Wrap Height, a UI
@@ -486,13 +486,13 @@ export function componentLayoutAxes(actor: SerializedActor, component: Serialize
   }
   if (!fills || !fills.width && !fills.height) return null;
   const size = laidOut?.size(actor.id, component.id);
-  return { ...fillStatus(fills.width, fills.height, false), ...(size ? { size } : {}), pixelsPerUnit: laidOut?.pixelsPerUnit ?? 100 };
+  return { ...fillStatus(fills.width, fills.height, false), ...(size ? { size } : {}) };
 }
 
 /**
  * A component's own size rows with the axes layout sets (`componentLayoutAxes`) disabled, saying why and showing the
- * laid-out size: a 2D Text's Wrap Width and Wrap Height in pixels, a UI control's or Painter's Width and Height in layer
- * units, a Joystick's Background Radius (half its laid-out smaller side). Other rows pass through.
+ * laid-out size, in layer units (design pixels): a 2D Text's Wrap Width and Wrap Height, a UI control's or Painter's
+ * Width and Height, a Joystick's Background Radius (half its laid-out smaller side). Other rows pass through.
  */
 export function withComponentLayoutAxes(rows: readonly PropertyRow[], actorId: string, component: SerializedComponent, axes: ComponentLayoutAxes | null | undefined): PropertyRow[] {
   if (!axes) return [...rows];
@@ -503,12 +503,11 @@ export function withComponentLayoutAxes(rows: readonly PropertyRow[], actorId: s
   }
   const text = RESIZED_TEXT.has(component.classId);
   const keys: Record<"width" | "height", string> = text ? { width: "wrapWidth", height: "wrapHeight" } : { width: "width", height: "height" };
-  const scale = text ? axes.pixelsPerUnit : 1;
   return rows.map((row) => {
     for (const [axis, index] of [["width", 0], ["height", 1]] as const) {
       const reason = axes[axis];
       if (!reason || row.id !== `${actorId}-${component.id}-${keys[axis]}`) continue;
-      return laidOutAxisRow(row.id, row.label, reason, laidOutValue([axes.size], index, scale), text ? 0 : 2);
+      return laidOutAxisRow(row.id, row.label, reason, laidOutValue([axes.size], index), text ? 0 : 2);
     }
     return row;
   });

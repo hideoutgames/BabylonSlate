@@ -10,14 +10,14 @@ A box that keeps its content clear of device cut-outs and rounded corners, with 
 
 Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Safe Area**. You can also place a ready-made actor from **Place Actors > Layout > 2D Safe Area**.
 
-Make the HUD elements children of this actor. To cover the whole layer, set Width and Height to the size of its canvas in layer units: 19.2 × 10.8 for a Fullscreen canvas at 1920 × 1080 and 100 Pixels Per Unit ([Canvas size and scaling](../scenes/scene-layers.md#canvas-size-and-scaling)).
+Make the HUD elements children of this actor. To cover the whole layer, set Width and Height to the size of its canvas in layer units: 1920 × 1080 for a Fullscreen canvas at a 1920 × 1080 design resolution ([Canvas size and scaling](../scenes/scene-layers.md#canvas-size-and-scaling)).
 
 ## Settings
 
 | Setting | Description |
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the largest child. Default Fixed. To fill its parent, set **Fill** in its own Slot rows. |
-| Width, Height | Size of the box in layer units. Shown when the mode is Fixed. Default 4. |
+| Width, Height | Size of the box in layer units. Shown when the mode is Fixed. Default 400. |
 | Padding | Space between the box edge and its children, in layer units. |
 | Use Safe Area | Turns the device's safe area on or off for the whole box. Default on. |
 | Safe Left, Safe Right, Safe Top, Safe Bottom | Whether the device's safe area applies on each edge. Default on. |

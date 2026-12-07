@@ -15,12 +15,12 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns input on or off. Default on. |
-| Width, Height | Size of the control in layer units. Default 4 by 0.6. |
+| Width, Height | Size of the control in layer units. Default 400 by 60. |
 | Min, Max | The range. Default 0 to 100. If Min is above Max, the two swap. |
 | Step | Amount each plus or minus tap changes the value. Typed values snap to multiples of it from Min. 0 allows any typed value, and the buttons then change it by 1. Default 1. |
 | Value | The current value, kept inside the range. Default is Min. |
 | Read Only | The player can focus the control but not change the value. Default off. |
-| Font Size | Size of the text in layer units. Default 0.32. |
+| Font Size | Size of the text in layer units (pixels), as a 2D Text's Size. Default 32. |
 | Text Color | Colour of the text. Default white. |
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Colour and alpha multiplied into every part. Default white. |

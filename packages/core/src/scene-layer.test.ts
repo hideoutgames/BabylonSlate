@@ -21,14 +21,16 @@ import { createActor, createDefaultSceneSettings, normalizeScene } from "./scene
 import { createDefaultScene } from "./project";
 
 describe("SceneLayer schema", () => {
-  it("creates an empty unlit 2D overlay document with 2D gravity", () => {
+  it("creates an empty unlit 2D overlay document with 2D gravity in layer units (pixels per second squared)", () => {
     const layer = createDefaultSceneLayer();
     expect(layer.name).toBe("Untitled");
     expect(layer.actors).toEqual([]);
     expect(layer.folders).toEqual([]);
-    expect(layer.settings.gravity).toEqual(
-      createDefaultSceneSettings("2d").gravity,
-    );
+    // Earth's gravity at 100 pixels per metre; a world Scene keeps metres.
+    expect(layer.settings.gravity).toEqual([0, -981, 0]);
+    expect(createDefaultSceneSettings("2d").gravity).toEqual([0, -9.81, 0]);
+    expect(normalizeSceneLayer({}).settings.gravity).toEqual([0, -981, 0]);
+    expect(normalizeSceneLayer({ settings: { gravity: [0, -50, 0] } }).settings.gravity).toEqual([0, -50, 0]);
     expect(layer.settings.canvas).toEqual({
       sizeMode: "fullscreen", rootAnchor: "center", scaling: "fitToScreen", customSizePx: { width: 400, height: 300 },
     });
@@ -314,14 +316,14 @@ describe("Post Processing Panel properties", () => {
 });
 
 describe("SceneLayerActor Prefab frame", () => {
-  const context = { resolution: { width: 1920, height: 1080 }, pixelsPerUnit: 100 };
+  const context = { resolution: { width: 1920, height: 1080 } };
 
-  it("defaults to a Fullscreen frame of the design resolution centred on the Root", () => {
+  it("defaults to a Fullscreen frame of the design resolution, in pixels, centred on the Root", () => {
     const design = normalizeSceneLayerActorDesign(undefined);
     expect(design).toMatchObject({ sizeMode: "fullscreen", rootAnchor: "center" });
-    expect(sceneLayerActorFrameBounds(design, context, null)).toEqual({ width: 19.2, height: 10.8, center: [0, 0] });
-    expect(sceneLayerActorFrameBounds(design, { resolution: { width: 640, height: 360 }, pixelsPerUnit: 16 }, null))
-      .toEqual({ width: 40, height: 22.5, center: [0, 0] });
+    expect(sceneLayerActorFrameBounds(design, context, null)).toEqual({ width: 1920, height: 1080, center: [0, 0] });
+    expect(sceneLayerActorFrameBounds(design, { resolution: { width: 640, height: 360 } }, null))
+      .toEqual({ width: 640, height: 360, center: [0, 0] });
   });
 
   it("drops unknown modes, anchors and non-positive sizes", () => {
@@ -329,11 +331,11 @@ describe("SceneLayerActor Prefab frame", () => {
       .toEqual(normalizeSceneLayerActorDesign(undefined));
   });
 
-  it("converts a Custom pixel size to layer units around the chosen pivot", () => {
+  it("keeps a Custom pixel size as layer units around the chosen pivot", () => {
     const design = normalizeSceneLayerActorDesign({ sizeMode: "custom", customSizePx: { width: 400, height: 200 }, rootAnchor: "bottomLeft" });
-    expect(sceneLayerActorFrameBounds(design, context, null)).toEqual({ width: 4, height: 2, center: [2, 1] });
+    expect(sceneLayerActorFrameBounds(design, context, null)).toEqual({ width: 400, height: 200, center: [200, 100] });
     const centred = { ...design, rootAnchor: "center" as const };
-    expect(sceneLayerActorFrameBounds(centred, { ...context, pixelsPerUnit: 50 }, null)).toEqual({ width: 8, height: 4, center: [0, 0] });
+    expect(sceneLayerActorFrameBounds(centred, context, null)).toEqual({ width: 400, height: 200, center: [0, 0] });
   });
 
   it("wraps Desired around the content and has no frame without content", () => {

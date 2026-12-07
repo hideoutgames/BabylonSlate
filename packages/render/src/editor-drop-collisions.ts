@@ -26,7 +26,7 @@ import {
   type ColliderShape,
   type HeightFieldColliderShape,
 } from "@haptic/physics";
-import type { MeshAssetContext } from "./mesh-assets";
+import { spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 
 const EPS = 1e-8;
 const IDENTITY_LOCAL = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
@@ -161,7 +161,7 @@ export function collisionSurfaces(
             pivot: sprite.pivot,
             pixelWidth: sprite.width ?? DEFAULT_SPRITE_PIXEL_SIZE,
             pixelHeight: sprite.height ?? DEFAULT_SPRITE_PIXEL_SIZE,
-            pixelsPerUnit: sprite.pixelsPerUnit || assets?.pixelsPerUnit || 100,
+            pixelsPerUnit: spritePixelsPerUnit(sprite.pixelsPerUnit, assets),
           }))
         : [];
     /** A placed 2D shape on `world`: a circle's centre moves its pose. */
@@ -288,7 +288,7 @@ export function collisionSurfaces(
           typeof properties.assetGuid === "string" ? properties.assetGuid : "";
         const map = assets?.tilemaps?.get(guid);
         if (map && assets?.tilesets) {
-          const ppu = assets.pixelsPerUnit || 100;
+          const ppu = spritePixelsPerUnit(undefined, assets);
           for (const { geometry } of tilemapPhysicsShapes(
             map,
             assets.tilesets,

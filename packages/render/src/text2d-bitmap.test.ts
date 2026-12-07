@@ -190,14 +190,14 @@ describe("rasterizeBitmapGlyph", () => {
           size: 32,
           wrapWidth: 0,
           wrapHeight: 0,
-        }, { pixelsPerUnit: 100 }, { rich: true });
+        }, {}, { rich: true });
         // The two letters are one batch mesh; each image is its own plane.
         const images = mesh.getChildMeshes().filter((child) => child.metadata?.text2dSource === "image");
         const letters = text2DMeshLayout(mesh)!.items.filter((item) => item.kind === "glyph");
         expect(images).toHaveLength(2);
         // Ink center is 5 px from the top, so it sits 7 px above quad center.
-        expect(images[0]?.position.y).toBeCloseTo(0.07);
-        expect(images[1]?.position.y).toBeCloseTo(0.07);
+        expect(images[0]?.position.y).toBeCloseTo(7);
+        expect(images[1]?.position.y).toBeCloseTo(7);
         expect(letters).toHaveLength(2);
         expect(letters[0]!.y).toBeCloseTo(0);
         expect(letters[1]!.y).toBeCloseTo(0);

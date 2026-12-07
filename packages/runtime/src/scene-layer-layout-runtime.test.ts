@@ -380,7 +380,7 @@ describe("Scene Layer slots in Play", () => {
       session.runtime.tick();
       expect(session.published()).toBe(published + 1);
       layer.actors[1]!.components[0]!.properties.text = "Hi ☃";
-      const editor = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100, text: { fonts: text2DLayoutFontCatalog(hostFonts()), source: hostCanvas } }).entries;
+      const editor = resolveOverlayLayout(layer.actors, { text: { fonts: text2DLayoutFontCatalog(hostFonts()), source: hostCanvas } }).entries;
       expect(session.rect("label", "text")).toEqual(editor.get(overlayLayoutKey("label", "text"))!.rect);
       expect(session.rect("panel", "surface")).toEqual(editor.get(overlayLayoutKey("panel", "surface"))!.rect);
       expect(session.rect("label", "text").width).toBeGreaterThan(estimated);
@@ -404,7 +404,7 @@ describe("Scene Layer slots in Play", () => {
       expect(session.ready()).toBe(true);
       // The first layout after it is the host's measure, not an estimate.
       session.runtime.tick();
-      const editor = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100, text: { fonts: text2DLayoutFontCatalog(hostFonts()), source: hostCanvas } }).entries;
+      const editor = resolveOverlayLayout(layer.actors, { text: { fonts: text2DLayoutFontCatalog(hostFonts()), source: hostCanvas } }).entries;
       expect(session.rect("label", "text")).toEqual(editor.get(overlayLayoutKey("label", "text"))!.rect);
       expect(session.glyphRequests()).toHaveLength(0);
     } finally { session.runtime.stop(); }
@@ -444,7 +444,7 @@ describe("Scene Layer slots in Play", () => {
     const session = play(layer);
     try {
       // The editor lays the authored document out, with every reveal whole; the typing text is still revealing in Play.
-      const editor = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 }).entries;
+      const editor = resolveOverlayLayout(layer.actors).entries;
       for (const [actorId, componentId] of [["title", "text"], ["one", "surface"], ["two", "surface"], ["button", "surface"], ["label", "text"]] as const) {
         expect(session.rect(actorId, componentId)).toEqual(editor.get(overlayLayoutKey(actorId, componentId))!.rect);
       }
@@ -484,7 +484,7 @@ describe("Scene Layer slots in Play", () => {
       expect(layoutsWhileRevealing).toBeGreaterThan(3);
       expect(layoutsWhileRevealing).toBeLessThan(15);
       expect(widths.every((width, index) => index === 0 || width >= widths[index - 1]!)).toBe(true);
-      const whole = resolveOverlayLayout(flexLayer().actors, { pixelsPerUnit: 100 }).entries.get(overlayLayoutKey("typing", "surface"))!.rect.width;
+      const whole = resolveOverlayLayout(flexLayer().actors).entries.get(overlayLayoutKey("typing", "surface"))!.rect.width;
       expect(widths.at(-1)).toBeCloseTo(whole);
       expect(widths[0]).toBeLessThan(whole);
       // Steady once whole: nothing lays out again.

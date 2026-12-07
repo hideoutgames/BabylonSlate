@@ -36,8 +36,8 @@ export function parseOverlayContainerProperties(value: Record<string, unknown> =
   return {
     itemClassId: typeof value.itemClassId === "string" ? value.itemClassId : "",
     itemCount: Math.min(10_000_000, Math.floor(positive(value.itemCount, 0))),
-    itemWidth: Math.min(1_000_000, Math.max(0.001, positive(value.itemWidth, 1))),
-    itemHeight: Math.min(1_000_000, Math.max(0.001, positive(value.itemHeight, 1))),
+    itemWidth: Math.min(1_000_000, Math.max(0.001, positive(value.itemWidth, 100))),
+    itemHeight: Math.min(1_000_000, Math.max(0.001, positive(value.itemHeight, 100))),
     columns: Math.min(OVERLAY_VIRTUAL_ITEM_LIMIT, Math.floor(positive(value.columns, 0))), overscan: Math.min(64, Math.floor(positive(value.overscan, 1))),
     useSafeArea: value.useSafeArea !== false,
     safeLeft: value.safeLeft !== false, safeRight: value.safeRight !== false, safeTop: value.safeTop !== false, safeBottom: value.safeBottom !== false,

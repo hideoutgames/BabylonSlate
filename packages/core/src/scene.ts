@@ -673,20 +673,26 @@ export function sceneDefaultCameraActor(scene: Pick<SerializedScene, "actors" | 
  * centred on its Layer Camera Location, and none while it starts on a Default
  * Camera actor, because Play does not start on its Layer Camera. A Scene
  * Layer's is its canvas (`sceneLayerCanvasRect`: the project's design
- * resolution and Pixels Per Unit in `layer.context`, the drawn content's
+ * resolution in `layer.context`, in design pixels, the drawn content's
  * bounds for Desired, none without content) moved by its Camera Location.
  * With `pixelMatched` (Pixel-Perfect Mode with Nearest Texture Filtering) a world Scene's is the design area its
  * Layer Camera frames at the whole ratio its Width × Height picks (`pixelMatchedDesignFrame`).
  */
 export function sceneLayerCameraFrame(
   scene: Pick<SerializedScene, "actors" | "settings" | "overlayEditor">,
-  layer?: { context?: SceneLayerCanvasContext; contentBounds?: SceneLayerContentBounds | null; pixelMatched?: boolean },
+  layer?: {
+    context?: SceneLayerCanvasContext;
+    /** The project's Pixels Per Unit, which a world Scene's pixel-matched frame converts with. */
+    pixelsPerUnit?: number;
+    contentBounds?: SceneLayerContentBounds | null;
+    pixelMatched?: boolean;
+  },
 ): { width: number; height: number; center: [number, number] } | null {
   const [x, y] = scene.settings.cameraLocation2D;
   if (scene.overlayEditor) {
     const canvas = sceneLayerCanvasRect(
       normalizeSceneLayerCanvasDesign(scene.settings.layerCanvas),
-      layer?.context ?? { resolution: { ...SCENE_LAYER_FALLBACK_RESOLUTION }, pixelsPerUnit: 100 },
+      layer?.context ?? { resolution: { ...SCENE_LAYER_FALLBACK_RESOLUTION } },
       layer?.contentBounds ?? null,
     );
     return canvas ? { width: canvas.width, height: canvas.height, center: [canvas.center[0] + x, canvas.center[1] + y] } : null;
@@ -695,7 +701,7 @@ export function sceneLayerCameraFrame(
   if (layer?.pixelMatched && layer.context) {
     const design = layer.context.resolution;
     const fitted = sceneLayerFitToAspect(scene.settings.cameraBounds2D, design.width / Math.max(1, design.height));
-    const frame = pixelMatchedDesignFrame(fitted.height, { design, pixelsPerUnit: layer.context.pixelsPerUnit });
+    const frame = pixelMatchedDesignFrame(fitted.height, { design, pixelsPerUnit: layer.pixelsPerUnit ?? 100 });
     return { width: frame.width, height: frame.height, center: [x, y] };
   }
   return { ...scene.settings.cameraBounds2D, center: [x, y] };

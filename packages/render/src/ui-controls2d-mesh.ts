@@ -106,10 +106,10 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       let entry = labels.get(id);
       if (entry?.key !== key) {
         entry?.mesh.dispose();
-        const ppu = assets?.pixelsPerUnit ?? 100;
+        // Font Size, the control's size and a 2D Text's Size and Wrap are all layer units (design pixels).
         const next = createText2DMesh(scene, `${name}:${id}`, {
-          text, renderer: "bitmap", size: p.fontSize * ppu, color: Color3.FromHexString(p.textColor).asArray(),
-          alignment: "center", verticalAlignment: "center", wrapWidth: singleLine ? 0 : width * ppu, wrapHeight: height * ppu, hitTest: "ignore",
+          text, renderer: "bitmap", size: p.fontSize, color: Color3.FromHexString(p.textColor).asArray(),
+          alignment: "center", verticalAlignment: "center", wrapWidth: singleLine ? 0 : width, wrapHeight: height, hitTest: "ignore",
         }, assets);
         next.parent = mesh;
         for (const child of [next, ...next.getChildMeshes()]) {
@@ -205,8 +205,8 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           const start = point(startIndex) * textMesh.scaling.x + textMesh.position.x;
           const end = point(endIndex) * textMesh.scaling.x + textMesh.position.x;
           const height = Math.min(p.fontSize * 1.2, p.height * 0.85);
-          if (selectionStart === selectionEnd) place(caret, Math.max(0.012, p.fontSize * 0.045), height, start);
-          else place(selection, Math.max(0.001, end - start), height, (start + end) / 2);
+          if (selectionStart === selectionEnd) place(caret, Math.max(1.2, p.fontSize * 0.045), height, start);
+          else place(selection, Math.max(0.1, end - start), height, (start + end) / 2);
           caret.position.z = -0.06; selection.position.z = -0.025;
           caret.alphaIndex = 24; selection.alphaIndex = 19;
         }

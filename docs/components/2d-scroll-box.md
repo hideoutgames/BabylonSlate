@@ -17,7 +17,7 @@ Add the content as child actors or child components of the box. It stacks them a
 | Setting | Description |
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
-| Width, Height | Size of the window in layer units. Shown when the mode is Fixed. Default 4. |
+| Width, Height | Size of the window in layer units. Shown when the mode is Fixed. Default 400. |
 | Gap | Space between children along the Scroll Axis, in layer units. |
 | Padding | Space between the window edge and the content, in layer units. |
 | Scroll Axis | Vertical, Horizontal or Both. Default Vertical. |

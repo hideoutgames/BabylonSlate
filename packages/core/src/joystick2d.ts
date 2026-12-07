@@ -1,4 +1,4 @@
-/** Authored SceneLayer joystick dimensions are in layer units. */
+/** Authored SceneLayer joystick dimensions are in layer units (design pixels). */
 export interface Joystick2DProperties {
   enabled: boolean;
   radius: number;
@@ -13,13 +13,13 @@ export interface Joystick2DProperties {
 export function parseJoystick2DProperties(source: Partial<Joystick2DProperties> | Record<string, unknown> = {}): Joystick2DProperties {
   const positive = (value: unknown, fallback: number) =>
     typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
-  const radius = positive(source.radius, 1.5);
+  const radius = positive(source.radius, 150);
   const control = (value: unknown, fallback: string) => typeof value === "string" && value.trim() ? value.trim() : fallback;
   const material = (value: unknown) => typeof value === "string" && value ? value : null;
   return {
     enabled: source.enabled !== false,
     radius,
-    joystickRadius: Math.min(positive(source.joystickRadius, 0.6), radius * 0.95),
+    joystickRadius: Math.min(positive(source.joystickRadius, 60), radius * 0.95),
     deadZone: typeof source.deadZone === "number" && Number.isFinite(source.deadZone) ? Math.max(0, Math.min(0.99, source.deadZone)) : 0.1,
     horizontalControl: control(source.horizontalControl, "joystick-x"),
     verticalControl: control(source.verticalControl, "joystick-y"),

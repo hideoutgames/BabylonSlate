@@ -447,7 +447,7 @@ describe("FeatureTest starter", () => {
 
   it("lays out the Size Box, Scale Box, Wrap Box, Uniform Grid and Grid Panel showcase", async () => {
     const layer = (await sceneDocuments()).find((document): document is SerializedSceneLayer => !("viewportMode" in document) && document.name === "FT_HUD")!;
-    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const layout = resolveOverlayLayout(layer.actors, {});
     const rect = (actorId: string, componentId: string) => layout.entries.get(overlayLayoutKey(actorId, componentId))!.rect;
     // The Size Box caps its caption at its Max Desired Width, and the caption wraps inside it.
     expect(rect("ft-ui-size-box", "ft-ui-size-box-box").width).toBeCloseTo(1.8);
@@ -475,7 +475,7 @@ describe("FeatureTest starter", () => {
     const shown = { clipped: false, overflowing: false, inherited: false };
     for (const layer of layers) {
       const byId = new Map(layer.actors.map((actor) => [actor.id, actor]));
-      const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+      const layout = resolveOverlayLayout(layer.actors, {});
       for (const actor of layer.actors) {
         const parent = overlaySlotParent(actor, (id) => byId.get(id));
         const holder = parent ? layout.entries.get(parent.id) : undefined;

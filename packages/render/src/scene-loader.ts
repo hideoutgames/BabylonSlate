@@ -687,7 +687,7 @@ export function applySceneToBabylonScene(
   sceneData: SerializedScene,
   assets?: MeshAssetContext,
 ): void {
-  const layout = resolveOverlayLayout(sceneData.actors, { pixelsPerUnit: assets?.pixelsPerUnit, textureSize: guid => assets?.texturePixelSizes?.get(guid), text: overlayLayoutTextOf(assets) });
+  const layout = resolveOverlayLayout(sceneData.actors, { textureSize: guid => assets?.texturePixelSizes?.get(guid), text: overlayLayoutTextOf(assets) });
   sceneData = { ...sceneData, actors: layout.actors };
   clearSceneMeshes(scene);
 

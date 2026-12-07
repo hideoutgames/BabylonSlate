@@ -20,7 +20,7 @@ With nothing selected, the **Inspector** shows the layer's settings:
 | Name | The layer's display name. |
 | Enable Physics | Off by default. When on, each copy of the layer simulates its Rigid Bodies and Colliders in its own 2D world. |
 | Tick On Pause | Off by default. When on, every actor in the layer and its Scene Layer Script keep ticking while the game is paused by [Set Game Paused](../scripting/class/set-game-paused.md), whatever the actors' own **Tick On Pause**. Use it for pause menus. |
-| Gravity | Gravity for that 2D world. |
+| Gravity | Gravity for that 2D world, in layer units (pixels) per second squared. Default 0, -981, 0: Earth's gravity at 100 pixels per metre. |
 | Canvas Size | How big the design canvas is: **Fullscreen** (the default), **Desired** or **Custom**. See [Canvas size and scaling](#canvas-size-and-scaling). |
 | Custom Size | Shown for **Custom**: the canvas's width (**W**) and height (**H**) in pixels. Default 400 × 300. |
 | Root Pivot | The point of the canvas that sits on the layer's origin (0, 0), and the point of the screen it lines up with in the game. Pick it on the grid of nine points: the corners, the edge centres and the centre. Default **Center**. |
@@ -43,11 +43,13 @@ With nothing selected, the **Inspector** shows the layer's settings:
 
 Sprites, tilemaps, meshes, 3D text, sound, particles, Rigid Bodies, Colliders and Physics Constraints also work on a layer. Lights, cameras, skyboxes, water, fog volumes and Scene Streaming do not.
 
+Everything on a layer is measured in [layer units](#canvas-size-and-scaling), which are pixels: a sprite or tilemap draws one pixel per texel whatever its **Pixels Per Unit**, a 1-unit cube mesh is one pixel across (scale it up), and physics bodies, collider sizes, speeds and gravity are in pixels too. An actor's **Position** shows **px**, and the Scene Layer tab's grid has 100-pixel tiles in 10-pixel steps, with moves snapping to 10 pixels when snapping is on.
+
 2D components that take a Material (2D Material, 2D Panel, 2D Joystick and the form controls) draw only [User Interface Materials](../graphics/materials.md#user-interface-materials), and 2D Text and 2D Rich Text only Text Materials. A mesh on a layer keeps using a Surface Material. Layers have no lights, so a mesh shows its Material's colour without shading, lit Material or not, and a mesh with no Material shows the grey checker; it looks the same in the editor and while the game runs.
 
 Meshes and 3D text whose Material is **Opaque** or **Masked** hide each other by depth, as in the editor: the nearer one shows, whatever order they were placed in. With a **Translucent**, **Additive** or **Multiply** Material, or while an actor fades, they blend in their sorting order instead. 2D content draws in its [draw order](#draw-order).
 
-A 2D actor's **Inspector** shows **Size** instead of Scale: the width and height it is drawn at, in pixels at the layer's **Pixels Per Unit**, before rotation and including its parents' scale. Editing Size sets Scale, which scripts still read and change; its link keeps the proportions as Scale's does, and **Reset** returns to Scale 1. A mirrored actor shows its size without the sign and keeps its mirroring when you edit it. For a lone **2D Text**, Size is the text box, and editing it sets **Wrap Width** and **Wrap Height**, as the box in the viewport does. With several actors selected, each keeps its own proportions. A sprite's Size is its Texture's pixels over the Sprite's **Pixels Per Unit**, times its scale. An actor with no fixed size of its own keeps its Scale row: an empty actor, a group, or one with a tilemap (its size is the tiles you paint) or particles. In a Scene Layer Actor's **Prefab**, a 2D component's Transform shows Size the same way.
+A 2D actor's **Inspector** shows **Size** instead of Scale: the width and height it is drawn at, in pixels, before rotation and including its parents' scale. Editing Size sets Scale, which scripts still read and change; its link keeps the proportions as Scale's does, and **Reset** returns to Scale 1. A mirrored actor shows its size without the sign and keeps its mirroring when you edit it. For a lone **2D Text**, Size is the text box, and editing it sets **Wrap Width** and **Wrap Height**, as the box in the viewport does. With several actors selected, each keeps its own proportions. A sprite's Size is its Texture's pixels times its scale. An actor with no fixed size of its own keeps its Scale row: an empty actor, a group, or one with a tilemap (its size is the tiles you paint) or particles. In a Scene Layer Actor's **Prefab**, a 2D component's Transform shows Size the same way.
 
 ### Z-Order
 
@@ -233,11 +235,11 @@ The values apply in this order around the pivot: Scale, then Shear, then Rotatio
 
 ## Canvas size and scaling
 
-Layer units are pixels divided by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100), as for [2D Text](../components/2d-text.md) sizes. The canvas size sets how many of them the layer is designed for:
+Layer units are pixels of the project's design resolution: an actor at X 0 and one at X 1 are one pixel apart, and positions, sizes, margins, padding and offsets on a layer are all pixels, like [2D Text](../components/2d-text.md) sizes. **Pixels Per Unit** (**Project Settings > Game > 2D**) converts only a scene's world units and has no effect on layers. A 2D Panel, 2D Button, 2D Material or 2D Background Blur at scale 1 is 100 × 100 pixels. The canvas size sets how many pixels the layer is designed for:
 
 | Canvas Size | The canvas |
 | --- | --- |
-| Fullscreen | The project's design resolution: **Custom Resolution** (**Project Settings > Rendering**) when it is on, otherwise 1920 × 1080. At 100 Pixels Per Unit a 1920 × 1080 project's canvas is 19.2 × 10.8 layer units, and a 640 × 360 pixel-art project's is 6.4 × 3.6, so a 12 px font is 12 game pixels tall. |
+| Fullscreen | The project's design resolution: **Custom Resolution** (**Project Settings > Rendering**) when it is on, otherwise 1920 × 1080. A 1920 × 1080 project's canvas is 1920 × 1080 layer units, and a 320 × 180 pixel-art project's is 320 × 180, so a 12 px font is 12 game pixels tall. |
 | Desired | The bounds of everything the layer draws. The orange frame wraps the content, and the game measures it again whenever the content moves, changes size, appears or disappears. With nothing to draw, it is the Fullscreen canvas. |
 | Custom | **Custom Size** in pixels. |
 

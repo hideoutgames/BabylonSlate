@@ -11,8 +11,6 @@ import {
   text2dMsdfDescription,
   text2dMsdfStatus,
   text2DWrapForDrawnSize,
-  text2DWrapPixels,
-  text2DWrapUnits,
 } from "./text2d";
 import { overlayTextSize } from "./overlay-layout";
 
@@ -80,22 +78,18 @@ describe("2DTextComponent helpers", () => {
   });
 });
 
-describe("2D Text wrap conversion", () => {
-  it("is pixels over the layer's Pixels Per Unit, whatever it is", () => {
-    expect(text2DWrapUnits(200, 50)).toBe(4);
-    expect(text2DWrapPixels(4, 50)).toBe(200);
-    expect(text2DWrapUnits(200, 0)).toBe(2);
-    // A wrap of W pixels lays the text box out W design pixels wide at its scale 1, at 50 Pixels Per Unit too.
+describe("2D Text wrap", () => {
+  it("lays the text box out as wide as its wrap, in layer units (design pixels)", () => {
     const text = createText2DComponent("text");
-    const [width] = overlayTextSize({ ...text.properties, text: "Hi", wrapWidth: 200 }, "2DTextComponent", { pixelsPerUnit: 50 });
-    expect(text2DWrapPixels(width, 50)).toBe(200);
+    const [width, height] = overlayTextSize({ ...text.properties, text: "Hi", wrapWidth: 200, wrapHeight: 40 }, "2DTextComponent", {});
+    expect([width, height]).toEqual([200, 40]);
   });
 
   it("gives the wrap that draws a box at its scale, at least 1 pixel", () => {
-    // 6 units drawn at scale 2 is a 3 unit wrap: 150 px at 50 Pixels Per Unit; a mirrored scale the same.
-    expect(text2DWrapForDrawnSize(6, 2, 50)).toBe(150);
-    expect(text2DWrapForDrawnSize(6, -2, 50)).toBe(150);
-    expect(text2DWrapForDrawnSize(0, 2, 50)).toBe(1);
-    expect(text2DWrapForDrawnSize(6, 0, 50)).toBe(1);
+    // 300 pixels drawn at scale 2 is a 150 pixel wrap; a mirrored scale the same.
+    expect(text2DWrapForDrawnSize(300, 2)).toBe(150);
+    expect(text2DWrapForDrawnSize(300, -2)).toBe(150);
+    expect(text2DWrapForDrawnSize(0, 2)).toBe(1);
+    expect(text2DWrapForDrawnSize(300, 0)).toBe(1);
   });
 });

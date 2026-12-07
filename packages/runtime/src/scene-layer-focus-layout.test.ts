@@ -20,7 +20,7 @@ it("keeps an offscreen focus target reachable and reveals nested scroll viewport
   const buttons = Array.from({ length: 6 }, (_, index) => attach(`item-${index}`, "2DButtonComponent", "list", {}, { ...identityTransform(), scale: { x: 4, y: 2, z: 1 } }));
   world.spawnActorNow(actor);
   const layout = new SceneLayerLayout();
-  layout.update(layer.guid, world.getActors(), 100);
+  layout.update(layer.guid, world.getActors());
   const target = buttons[5]!;
   const before = focusLayoutEntry(layout, world, actor, target)!;
   expect(before.rect.y + before.rect.height / 2).toBeLessThan(-2);
@@ -34,7 +34,7 @@ it("keeps an offscreen focus target reachable and reveals nested scroll viewport
       const state = layout.entries(layerId).get(overlayLayoutKey(actorId, componentId))!.scroll!;
       scroll.setVariable("scrollX", Math.max(0, Math.min(state.maxX, state.x + x)));
       scroll.setVariable("scrollY", Math.max(0, Math.min(state.maxY, state.y + y)));
-      layout.update(layerId, world.getActors(), 100);
+      layout.update(layerId, world.getActors());
     }),
   });
   expect(navigation.setFocus(target)).toBe(true);

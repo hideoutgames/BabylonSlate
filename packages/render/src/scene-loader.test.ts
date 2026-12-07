@@ -942,10 +942,10 @@ describe("scene-loader", () => {
     expect(isUnlitMaterial(mesh!.material)).toBe(true);
     mesh!.refreshBoundingInfo(false, false);
     const extent = mesh!.getBoundingInfo().boundingBox.extendSize;
-    expect(extent.x * 2).toBeCloseTo(0.64);
-    expect(extent.y * 2).toBeCloseTo(0.32);
+    expect(extent.x * 2).toBeCloseTo(64);
+    expect(extent.y * 2).toBeCloseTo(32);
     expect(actorVisualFingerprint(actor, assets)).toContain("tex-64x32");
-    expect(actorVisualFingerprint(actor, assets)).toContain("0.64x0.32");
+    expect(actorVisualFingerprint(actor, assets)).toContain("64x32");
     const taller = {
       ...assets,
       textureBytes: new Map([["tex-64x32", pngIhdr(64, 64)]]),

@@ -17,7 +17,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { UtilityLayerRenderer } from "@babylonjs/core/Rendering/utilityLayerRenderer";
-import { text2DWrapForDrawnSize, text2DWrapPixels, text2DWrapUnits } from "@haptic/core";
+import { text2DWrapForDrawnSize } from "@haptic/core";
 import { SELECTION_COLOR } from "./selection-style";
 import type { RenderScheduler } from "./render-scheduler";
 import { overlayMinTargetWorldSize } from "./overlay-touch-target";
@@ -452,12 +452,10 @@ export function overlayTextWrapFromResize(
   nextScale: readonly [number, number, number],
   wrapWidthPx: number,
   wrapHeightPx: number,
-  pixelsPerUnit: number,
 ): { wrapWidth: number; wrapHeight: number } {
   const axis = (wrapPx: number, index: 0 | 1) => {
     if (startScale[index] === 0) return Math.max(1, wrapPx);
-    const drawn = text2DWrapUnits(wrapPx, pixelsPerUnit) * Math.abs(nextScale[index]);
-    return text2DWrapForDrawnSize(drawn, startScale[index], pixelsPerUnit);
+    return text2DWrapForDrawnSize(wrapPx * Math.abs(nextScale[index]), startScale[index]);
   };
   return { wrapWidth: axis(wrapWidthPx, 0), wrapHeight: axis(wrapHeightPx, 1) };
 }
@@ -466,7 +464,6 @@ type Text2DOverlayMeta = {
   text2d?: boolean;
   text2dWrapWidth?: number;
   text2dWrapHeight?: number;
-  text2dPixelsPerUnit?: number;
   text2dPendingWrap?: { wrapWidth: number; wrapHeight: number };
   text2dDragStartScale?: [number, number, number];
 };
@@ -500,17 +497,16 @@ export function writeOverlayBoxTransform(
   );
   const meta = (mesh.metadata ?? {}) as Text2DOverlayMeta;
   if (isText2DOverlayMesh(mesh) && start) {
-    // The layer's Pixels Per Unit the text was built with; its wrap plane is its wrap in layer units.
-    const ppu = meta.text2dPixelsPerUnit ?? 100;
+    // The text's wrap plane is its wrap in layer units (design pixels).
     const extent = mesh.getBoundingInfo().boundingBox.extendSize;
     const wrapWidthPx =
       typeof meta.text2dWrapWidth === "number" && meta.text2dWrapWidth > 0
         ? meta.text2dWrapWidth
-        : Math.max(1, text2DWrapPixels(extent.x * 2, ppu));
+        : Math.max(1, extent.x * 2);
     const wrapHeightPx =
       typeof meta.text2dWrapHeight === "number" && meta.text2dWrapHeight > 0
         ? meta.text2dWrapHeight
-        : Math.max(1, text2DWrapPixels(extent.y * 2, ppu));
+        : Math.max(1, extent.y * 2);
     mesh.metadata = {
       ...meta,
       text2dPendingWrap: overlayTextWrapFromResize(
@@ -518,7 +514,6 @@ export function writeOverlayBoxTransform(
         next.scale,
         wrapWidthPx,
         wrapHeightPx,
-        ppu,
       ),
       text2dDragStartScale: [...start.scale] as [number, number, number],
     };

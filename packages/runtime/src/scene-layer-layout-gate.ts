@@ -46,7 +46,6 @@ interface Recorded {
   properties: Array<Readonly<Record<string, unknown>> | undefined>;
   /** Per owner: position, rotation and scale as the layout left them. */
   poses: Float64Array;
-  pixelsPerUnit: number;
   safeArea: unknown[];
   /** Each textured component's guid and the size the layout measured for it. */
   textureGuids: string[];
@@ -72,12 +71,11 @@ interface Recorded {
 export class SceneLayerLayoutGate {
   private readonly layers = new Map<string, Recorded>();
 
-  unchanged(layerId: string, actors: readonly Actor[], owners: readonly Owner[] | undefined, pixelsPerUnit: number,
+  unchanged(layerId: string, actors: readonly Actor[], owners: readonly Owner[] | undefined,
     texturePixelSizes: TextureSizes, safeAreaInsets: Partial<OverlaySafeAreaInsets>, text?: SceneLayerTextInputs): boolean {
     const recorded = this.layers.get(layerId);
     if (!recorded || owners === undefined || recorded.owners !== owners || recorded.actors.length !== actors.length) return false;
     if (recorded.textRevision !== text?.revision) return false;
-    if (!same(recorded.pixelsPerUnit, pixelsPerUnit)) return false;
     const safe = recorded.safeArea;
     if (!same(safe[0], safeAreaInsets.left) || !same(safe[1], safeAreaInsets.right) || !same(safe[2], safeAreaInsets.top) || !same(safe[3], safeAreaInsets.bottom)) return false;
     for (let index = 0; index < recorded.textureGuids.length; index++) {
@@ -128,7 +126,7 @@ export class SceneLayerLayoutGate {
    * Remember what the layout just read; call once its poses are applied. `source` and `virtualItems` are the inputs
    * built from `actors`: one entry per owner actor, in `owners` order, with its live components.
    */
-  record(layerId: string, actors: readonly Actor[], owners: readonly Owner[], pixelsPerUnit: number,
+  record(layerId: string, actors: readonly Actor[], owners: readonly Owner[],
     texturePixelSizes: TextureSizes, safeAreaInsets: Partial<OverlaySafeAreaInsets>,
     source: readonly SerializedActor[], virtualItems: Readonly<Record<string, VirtualizedItem>>, text?: SceneLayerTextInputs): void {
     const previous = this.layers.get(layerId);
@@ -136,7 +134,7 @@ export class SceneLayerLayoutGate {
     const recorded: Recorded = previous ?? {
       actors: [], roles: [], actorRevisions: [], actorNames: [], actorParentIds: [], actorVisible: [], actorBlocks: [], actorItems: [],
       owners, revisions: [], transformRevisions: [], parentIds: [], properties: [], poses,
-      pixelsPerUnit, safeArea: [], textureGuids: [], textureWidths: [], textureHeights: [], textRevision: undefined,
+      safeArea: [], textureGuids: [], textureWidths: [], textureHeights: [], textRevision: undefined,
     };
     recorded.textRevision = text?.revision;
     recorded.actors.length = recorded.roles.length = recorded.actorRevisions.length = actors.length;
@@ -163,7 +161,6 @@ export class SceneLayerLayoutGate {
     }
     recorded.owners = owners;
     recorded.poses = poses;
-    recorded.pixelsPerUnit = pixelsPerUnit;
     recorded.safeArea.length = 0;
     recorded.safeArea.push(safeAreaInsets.left, safeAreaInsets.right, safeAreaInsets.top, safeAreaInsets.bottom);
     recorded.revisions.length = recorded.transformRevisions.length = recorded.parentIds.length = owners.length;

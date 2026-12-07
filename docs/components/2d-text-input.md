@@ -15,13 +15,13 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns input on or off. Default on. |
-| Width, Height | Size of the field in layer units. Default 4 by 0.6. |
+| Width, Height | Size of the field in layer units. Default 400 by 60. |
 | Text | The current text. Line breaks become spaces. |
 | Placeholder | Shown while Text is empty. |
 | Input Type | What the field accepts: **Text** (the default), **Number**, **Integer**, **Email**, **Password**, **URL** or **Phone**. See [Input types](#input-types). |
 | Max Length | Most characters allowed. 0 means no limit. Default 0. |
 | Read Only | The player can focus the field but not edit it. Default off. |
-| Font Size | Size of the text in layer units. Default 0.32. |
+| Font Size | Size of the text in layer units (pixels), as a 2D Text's Size. Default 32. |
 | Text Color | Colour of the text. Default white. |
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Colour and alpha multiplied into every part. Default white. |

@@ -149,23 +149,23 @@ export function sceneLayerDesignResolution(
   };
 }
 
-/** The canvas sizes in layer units: Fullscreen (the design resolution) and the Pixels Per Unit for Custom. */
+/**
+ * Scene Layer units are pixels of the design resolution: one layer unit is one design pixel, whatever the project's
+ * Pixels Per Unit, which converts only world (Scene) units. Every layer position, size and offset is in these units.
+ */
+export const SCENE_LAYER_PIXELS_PER_UNIT = 1;
+
+/** What a canvas is sized from: the design resolution for Fullscreen. */
 export interface SceneLayerCanvasContext {
   /** The design resolution in pixels (`sceneLayerDesignResolution`). */
   resolution: { width: number; height: number };
-  pixelsPerUnit: number;
 }
 
-function unitsPerPixel(context: SceneLayerCanvasContext): number {
-  return 1 / positive(context.pixelsPerUnit, 100);
-}
-
-/** The Fullscreen canvas in layer units: the design resolution over Pixels Per Unit. */
+/** The Fullscreen canvas in layer units: the design resolution. */
 export function sceneLayerFullscreenSize(context: SceneLayerCanvasContext): { width: number; height: number } {
-  const unit = unitsPerPixel(context);
   return {
-    width: positive(context.resolution.width, SCENE_LAYER_FALLBACK_RESOLUTION.width) * unit,
-    height: positive(context.resolution.height, SCENE_LAYER_FALLBACK_RESOLUTION.height) * unit,
+    width: positive(context.resolution.width, SCENE_LAYER_FALLBACK_RESOLUTION.width),
+    height: positive(context.resolution.height, SCENE_LAYER_FALLBACK_RESOLUTION.height),
   };
 }
 
@@ -201,9 +201,8 @@ export function sceneLayerCanvasRect(
       center: [(contentBounds.minX + contentBounds.maxX) / 2, (contentBounds.minY + contentBounds.maxY) / 2],
     };
   }
-  const unit = unitsPerPixel(context);
   const { width, height } = design.sizeMode === "custom"
-    ? { width: design.customSizePx.width * unit, height: design.customSizePx.height * unit }
+    ? { width: design.customSizePx.width, height: design.customSizePx.height }
     : sceneLayerFullscreenSize(context);
   return { width, height, center: sceneLayerAnchoredCenter(design.rootAnchor, width, height) };
 }
@@ -250,7 +249,7 @@ export function sceneLayerOutputDesignSize(
 
 /**
  * What a layer's camera frames at zoom 1 and its Camera Location (0, 0), in
- * layer units. `screen` is the output in design pixels over Pixels Per Unit.
+ * layer units (design pixels). `screen` is the output in design pixels.
  * Fullscreen, and every mode with True Pixel Size, frame the screen at one
  * design pixel per pixel; Custom and Desired with Fit To Screen frame their
  * canvas widened to the screen's aspect. The canvas's Root lines up with the

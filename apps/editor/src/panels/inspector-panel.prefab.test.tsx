@@ -301,7 +301,7 @@ describe("Inspector prefab component details", () => {
     sceneEditing.viewportMode = "2d";
     const view = renderInspector({ selectedComponentId: "prefab-fill" });
     expect((screen.getByTestId("property-prefab-fill-size") as HTMLInputElement).value).toBe("");
-    sceneEditing.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    sceneEditing.overlayLayoutOptions = {};
     view.unmount();
     renderInspector({ selectedComponentId: "prefab-fill" });
     const width = () => screen.getByTestId("property-prefab-fill-size-w") as HTMLInputElement;
@@ -317,7 +317,7 @@ describe("Inspector prefab component details", () => {
   it("shows a SceneLayerActor Class's Sprite its Size in pixels, and a world Actor's Sprite its Scale", () => {
     sceneEditing.viewportMode = "2d";
     // The Sprite's 128 x 64 px Texture at its 64 Pixels Per Unit: 2 x 1 units, drawn at its 1.5 x 1 scale.
-    sceneEditing.overlayLayoutOptions = { pixelsPerUnit: 100, spriteSize: (guid) => guid === "hero-sprite" ? { width: 2, height: 1 } : { width: 1, height: 1 } };
+    sceneEditing.overlayLayoutOptions = { spriteSize: (guid) => guid === "hero-sprite" ? { width: 2, height: 1 } : { width: 1, height: 1 } };
     classState.parentClass = "SceneLayerActor";
     const view = renderInspector({ selectedComponentId: "prefab-sprite" });
     const width = () => screen.getByTestId("property-prefab-sprite-size-w") as HTMLInputElement;

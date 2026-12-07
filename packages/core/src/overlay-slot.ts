@@ -201,7 +201,16 @@ export function clampOverlaySize(size: number, axis: 0 | 1, limits: OverlayLayou
   return value;
 }
 
-/** Components whose rectangle is the actor's unit square (a Texture's pixel size) times their scale: their Size is that scale. */
+/**
+ * The side, in layer units (design pixels), of the square a scale-sized visual draws at scale 1 (`OVERLAY_SCALE_SIZED_CLASS_IDS`):
+ * a 2D Panel, 2D Button, 2D Material, 2D Background Blur or Post Processing Panel at scale 1 is 100 × 100 pixels.
+ */
+export const OVERLAY_SURFACE_SIZE = 100;
+
+/**
+ * Components whose rectangle is the actor's `OVERLAY_SURFACE_SIZE` square (a Texture's pixel size) times their scale:
+ * their Size is that square times their scale.
+ */
 export const OVERLAY_SCALE_SIZED_CLASS_IDS = ["2DPanelComponent", "2DButtonComponent", "2DTextureComponent", "2DMaterialComponent", "2DPostProcessingPanelComponent",
   "2DBackgroundBlurComponent"] as const;
 /** Layout boxes whose resolved rectangle holds slotted children (Spacer, Mask and Anchor are not boxes). */

@@ -66,7 +66,7 @@ export async function preloadPhysicsEngine(
  * 2D worlds, for callers that create worlds after loading (one per Scene Layer).
  * Never falls back to software.
  */
-export async function loadRapier2DBackendFactory(): Promise<(gravity: Vec3) => PhysicsBackend> {
+export async function loadRapier2DBackendFactory(): Promise<(gravity: Vec3, lengthUnit?: number) => PhysicsBackend> {
   const { Rapier2DPhysicsBackend } = await import("./rapier-backend");
   const factory = await Rapier2DPhysicsBackend.createFactory();
   loadedBackendModules.rapier = true;

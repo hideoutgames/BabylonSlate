@@ -11,7 +11,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import {
   BACKGROUND_BLUR_CLASS_ID, isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, normalizeWaterBody, overlayPanelDest,
-  parseCableProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
+  OVERLAY_SURFACE_SIZE, parseCableProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
   parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
   type SerializedActor, type SerializedComponent,
 } from "@haptic/core";
@@ -39,7 +39,7 @@ import { createModelActorRoot } from "./glb-anim";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { createJoystick2DMesh } from "./joystick2d-mesh";
 import { createLandscapeMesh } from "./landscape-mesh";
-import { applyAlbedoTexture, applyTilemapAlbedoTextures, type MeshAssetContext } from "./mesh-assets";
+import { applyAlbedoTexture, applyTilemapAlbedoTextures, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 import { attachMeshCollisionDashes } from "./mesh-collision-dashes";
 import { createMirrorSurfaceMesh } from "./mirrors";
 import { createOverlayPanelMesh } from "./overlay-panel-mesh";
@@ -168,7 +168,7 @@ export function createSpriteComponentMesh(
   const spriteGuid = stringProp(component.properties.assetGuid);
   const payload = spriteGuid ? assets?.spritePayloads?.get(spriteGuid) : undefined;
   const mesh = payload
-    ? createSpriteQuad(scene, name, payload, payload.pixelsPerUnit ?? assets?.pixelsPerUnit)
+    ? createSpriteQuad(scene, name, payload, spritePixelsPerUnit(payload.pixelsPerUnit, assets))
     : createPrimitiveMesh(scene, name, "sprite");
   applyAlbedoTexture(mesh, scene, payload?.textureGuid, assets, { shadingMode: parseSurfaceShadingMode(component.properties.shadingMode) });
   applyAuthoredComponentSorting(mesh, component, assets?.sortingLayers);
@@ -185,7 +185,7 @@ export function createTilemapComponentMesh(
   const tilemap = mapGuid ? assets?.tilemaps?.get(mapGuid) : undefined;
   const tilesets = assets?.tilesets ?? new Map();
   if (tilemap && tilesets.size > 0) {
-    const size = worldTileSize(tilemap, assets?.pixelsPerUnit ?? 100);
+    const size = worldTileSize(tilemap, spritePixelsPerUnit(undefined, assets));
     const mesh = createTilemapMeshes(
       scene,
       name,
@@ -218,7 +218,7 @@ export function patchTilemapComponentMesh(
 ): boolean {
   const tilesets = assets.tilesets;
   if (!tilesets || tilesets.size === 0 || mesh.metadata?.tilemapAssetGuid !== stringProp(component.properties.assetGuid)) return false;
-  const size = worldTileSize(next, assets.pixelsPerUnit ?? 100);
+  const size = worldTileSize(next, spritePixelsPerUnit(undefined, assets));
   const made = patchTilemapMeshes(mesh.getScene(), mesh, previous, next, tilesets, size.width, size.height);
   if (!made) return false;
   if (made.length > 0) {
@@ -257,9 +257,9 @@ function createComponentMesh(
     return mesh;
   }
   if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) {
-    // The panel's rectangle: the actor's centred unit square, sized by its scale. It draws nothing in the editor; its
-    // Material runs only in Play.
-    const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
+    // The panel's rectangle: the actor's centred `OVERLAY_SURFACE_SIZE` square, sized by its scale. It draws nothing in
+    // the editor; its Material runs only in Play.
+    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     mesh.visibility = 0;
     return mesh;
   }
@@ -361,7 +361,7 @@ function createComponentMesh(
     );
   }
   if (component.classId === "2DMaterialComponent") {
-    const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
+    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     applyUserInterfaceFallback(mesh);
     // Without a User Interface Material it draws nothing.
     markEmptySurface(mesh);
@@ -390,11 +390,11 @@ function createComponentMesh(
     );
   }
   if (component.classId === BACKGROUND_BLUR_CLASS_ID) {
-    return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(component.properties, assets?.pixelsPerUnit));
+    return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(component.properties));
   }
   if (component.classId === "2DButtonComponent") {
     // Its surface is its hit area alone: it draws nothing.
-    const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
+    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     applyOverlayUnlitMaterial(mesh);
     markEmptySurface(mesh);
     return mesh;

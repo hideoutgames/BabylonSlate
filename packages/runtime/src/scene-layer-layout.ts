@@ -107,10 +107,10 @@ export class SceneLayerLayout {
     this.resized.clear();
     return actors;
   }
-  update(layerId: string, actors: readonly Actor[], pixelsPerUnit: number, texturePixelSizes: Readonly<Record<string, { width: number; height: number }>> = {}, safeAreaInsets: Partial<OverlaySafeAreaInsets> = {}, text?: SceneLayerLayoutText): OverlayLayoutResult | null {
+  update(layerId: string, actors: readonly Actor[], texturePixelSizes: Readonly<Record<string, { width: number; height: number }>> = {}, safeAreaInsets: Partial<OverlaySafeAreaInsets> = {}, text?: SceneLayerLayoutText): OverlayLayoutResult | null {
     const textInputs = text?.inputs;
     // Nothing the layout reads has changed since it last ran: skip building its inputs.
-    if (this.gate.unchanged(layerId, actors, this.owners.get(layerId), pixelsPerUnit, texturePixelSizes, safeAreaInsets, textInputs)) return null;
+    if (this.gate.unchanged(layerId, actors, this.owners.get(layerId), texturePixelSizes, safeAreaInsets, textInputs)) return null;
     const owners = actors.filter(actor => actor.sceneLayerId === layerId && !actor.destroyed).flatMap(actor => [actor, ...actor.components.filter(component => !component.destroyed)]);
     const source: SerializedActor[] = actors.filter(a => a.sceneLayerId === layerId && !a.destroyed).map(a => ({
       id: a.guid, classId: a.classId, name: actorLayoutName(a), parentId: actorLayoutParentId(a),
@@ -129,15 +129,15 @@ export class SceneLayerLayout {
       const size = texturePixelSizes[guid];
       return [[guid, size?.width, size?.height]];
     }));
-    const inputs = [source, pixelsPerUnit, sizes, { ...safeAreaInsets }, virtualItems, textInputs?.revision];
+    const inputs = [source, sizes, { ...safeAreaInsets }, virtualItems, textInputs?.revision];
     const previousInputs = this.inputs.get(layerId);
     const previousOwners = this.owners.get(layerId);
     if (previousInputs && previousOwners && samePlainData(previousInputs, inputs) && previousOwners.length === owners.length && owners.every((owner, index) => previousOwners[index] === owner)) {
       // Equal to what was laid out, so what was read now stands in for it.
-      this.gate.record(layerId, actors, previousOwners, pixelsPerUnit, texturePixelSizes, safeAreaInsets, this.recordable(source, previousOwners, textInputs), virtualItems, textInputs);
+      this.gate.record(layerId, actors, previousOwners, texturePixelSizes, safeAreaInsets, this.recordable(source, previousOwners, textInputs), virtualItems, textInputs);
       return null;
     }
-    const result = resolveOverlayLayout(source, { pixelsPerUnit, safeAreaInsets, virtualItems, textureSize: (guid) => texturePixelSizes[guid], text: text?.layout, includeUnmanagedBounds: true });
+    const result = resolveOverlayLayout(source, { safeAreaInsets, virtualItems, textureSize: (guid) => texturePixelSizes[guid], text: text?.layout, includeUnmanagedBounds: true });
     const byId = new Map(actors.map(a => [a.guid, a]));
     const apply = (target: Actor | ActorComponent, transform: SerializedTransform) => {
       target.transform = live(transform);
@@ -169,7 +169,7 @@ export class SceneLayerLayout {
     this.results.set(layerId, result);
     this.inputs.set(layerId, inputs);
     this.owners.set(layerId, owners);
-    this.gate.record(layerId, actors, owners, pixelsPerUnit, texturePixelSizes, safeAreaInsets, this.recordable(source, owners, textInputs), virtualItems, textInputs);
+    this.gate.record(layerId, actors, owners, texturePixelSizes, safeAreaInsets, this.recordable(source, owners, textInputs), virtualItems, textInputs);
     return result;
   }
   remove(layerId: string): void {

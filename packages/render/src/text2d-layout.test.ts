@@ -10,6 +10,10 @@ import {
   type Text2DLayoutItem,
 } from "./text2d-layout";
 
+/**
+ * Glyph metrics at a hundredth of their pixel size, as a layout in hundredths: every length the tests give (wraps
+ * included) and expect is in that scale, which a layout, being linear in its lengths, keeps.
+ */
 function provider(
   overrides: Partial<Record<string, Partial<GlyphMetrics>>> = {},
 ): GlyphMetricsProvider {
@@ -41,7 +45,7 @@ function glyphs(items: Text2DLayoutItem[]) {
 describe("the glyph block and the text's rectangle", () => {
   const base = {
     rich: false, size: 32, color: [1, 1, 1] as [number, number, number], bold: false, italic: false, underline: false,
-    outline: 0, outlineColor: [0, 0, 0] as [number, number, number], pixelsPerUnit: 100, metrics: provider(),
+    outline: 0, outlineColor: [0, 0, 0] as [number, number, number], metrics: provider(),
   };
   /** Each line's left and right glyph edges (every glyph is as wide as its advance here). */
   const lineEdges = (layout: ReturnType<typeof layoutText2D>) => layout.lines.map((_, line) => {
@@ -69,7 +73,7 @@ describe("the glyph block and the text's rectangle", () => {
   it("places a wrapped text exactly as before: in its wrap box by both alignments", () => {
     // Pinned values from before unwrapped blocks were centred: a 2 × 1.6 wrap box.
     const at = (alignment: "left" | "center" | "right", verticalAlignment: "top" | "center" | "bottom") =>
-      layoutText2D({ ...base, text: "Hi\nHello", alignment, verticalAlignment, wrapWidth: 200, wrapHeight: 160 });
+      layoutText2D({ ...base, text: "Hi\nHello", alignment, verticalAlignment, wrapWidth: 2, wrapHeight: 1.6 });
     expect(lineEdges(at("left", "top"))).toEqual([[-1, -0.68], [-1, -0.2]]);
     expect(lineEdges(at("center", "center"))).toEqual([[-0.16, 0.16], [-0.4, 0.4]]);
     expect(lineEdges(at("right", "bottom"))).toEqual([[0.68, 1], [0.2, 1]]);
@@ -92,7 +96,6 @@ describe("layoutText2D", () => {
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider(),
     });
     expect(glyphs(layout.items)).toHaveLength(2);
@@ -108,7 +111,7 @@ describe("layoutText2D", () => {
     const input = {
       text: "AB\nC[pause=0.5]DE", rich: true, size: 32, color: [1, 1, 1] as [number, number, number], wrapWidth: 0,
       bold: false, italic: false, underline: false, outline: 0, outlineColor: [0, 0, 0] as [number, number, number],
-      pixelsPerUnit: 100, metrics: provider(),
+      metrics: provider(),
     };
     const layout = layoutText2D({ ...input, alignment: "center" });
     expect(glyphs(layout.items).map((item) => [item.ch, item.line, Number(item.advanceEnd.toFixed(6))])).toEqual([
@@ -132,8 +135,8 @@ describe("layoutText2D", () => {
     expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "bottom" }), 1)).toBeCloseTo(-0.16);
     expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "top" }), 1)).toBeCloseTo(-0.16);
     // In a Wrap Height frame, a bottom block moves to the bottom and a top one stays.
-    expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "bottom", wrapHeight: 200 }), 1)).toBeCloseTo(-0.32);
-    expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "top", wrapHeight: 200 }), 1)).toBe(0);
+    expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "bottom", wrapHeight: 2 }), 1)).toBeCloseTo(-0.32);
+    expect(text2DRevealedBlockShift(layoutText2D({ ...input, alignment: "center", verticalAlignment: "top", wrapHeight: 2 }), 1)).toBe(0);
   });
 
   it("shifts each line for center and right alignment", () => {
@@ -149,7 +152,6 @@ describe("layoutText2D", () => {
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider(),
     });
     expect(center.items[0]?.x).toBeCloseTo(-0.08);
@@ -167,7 +169,6 @@ describe("layoutText2D", () => {
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider(),
     });
     // One line is the whole block: right-aligned it spans the same rectangle.
@@ -182,15 +183,14 @@ describe("layoutText2D", () => {
       size: 32,
       color: [1, 1, 1],
       alignment: "left",
-      wrapWidth: 200,
-      wrapHeight: 64,
+      wrapWidth: 2,
+      wrapHeight: 0.64,
       verticalAlignment: "center",
       bold: false,
       italic: false,
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider(),
     });
     expect(left.items[0]?.x).toBeCloseTo(-0.92);
@@ -202,15 +202,14 @@ describe("layoutText2D", () => {
       size: 32,
       color: [1, 1, 1],
       alignment: "right",
-      wrapWidth: 200,
-      wrapHeight: 64,
+      wrapWidth: 2,
+      wrapHeight: 0.64,
       verticalAlignment: "center",
       bold: false,
       italic: false,
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider(),
     });
     expect(right.items[0]?.x).toBeCloseTo(0.76);
@@ -224,15 +223,14 @@ describe("layoutText2D", () => {
       size: 32,
       color: [1, 1, 1],
       alignment: "center",
-      wrapWidth: 200,
-      wrapHeight: 64,
+      wrapWidth: 2,
+      wrapHeight: 0.64,
       verticalAlignment: "top",
       bold: false,
       italic: false,
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider(),
     });
     expect(top.items[0]?.y).toBeCloseTo(0.16);
@@ -243,15 +241,14 @@ describe("layoutText2D", () => {
       size: 32,
       color: [1, 1, 1],
       alignment: "center",
-      wrapWidth: 200,
-      wrapHeight: 64,
+      wrapWidth: 2,
+      wrapHeight: 0.64,
       verticalAlignment: "bottom",
       bold: false,
       italic: false,
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider(),
     });
     expect(bottom.items[0]?.y).toBeCloseTo(-0.16);
@@ -264,13 +261,12 @@ describe("layoutText2D", () => {
       size: 32,
       color: [1, 1, 1],
       alignment: "left",
-      wrapWidth: 32,
+      wrapWidth: 0.32,
       bold: false,
       italic: false,
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider(),
     });
     const rows = new Set(glyphs(wrapped.items).map((item) => item.y.toFixed(3)));
@@ -288,7 +284,6 @@ describe("layoutText2D", () => {
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider(),
     });
     expect(glyphs(broken.items)[0]?.ch).toBe("A");
@@ -300,15 +295,15 @@ describe("layoutText2D", () => {
     const tall = layoutText2DFromProperties(
       {
         text: "AAAA",
-        wrapWidth: 32,
-        wrapHeight: 8,
+        wrapWidth: 0.32,
+        wrapHeight: 0.08,
         size: 32,
       },
-      { rich: false, pixelsPerUnit: 100, metrics: provider() },
+      { rich: false, metrics: provider() },
     );
     const rows = new Set(glyphs(tall.layout.items).map((item) => item.y.toFixed(3)));
     expect(rows.size).toBe(2);
-    expect(tall.layout.height).toBeGreaterThan(8 / 100);
+    expect(tall.layout.height).toBeGreaterThan(0.08);
   });
 
   it("layouts rich-text images and keeps missing MSDF glyphs on the bitmap path", () => {
@@ -324,7 +319,6 @@ describe("layoutText2D", () => {
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider({
         A: { width: 0.16, height: 0.32, advance: 0.16, bearingY: -0.04, source: "msdf" },
         B: { width: 0.16, height: 0.32, advance: 0.16, bearingY: -0.04, source: "bitmap" },
@@ -339,10 +333,9 @@ describe("layoutText2D", () => {
 
   it.each(["", "\n"])("centers images on each line's visible text across breaks (%j)", (separator) => {
     const { layout } = layoutText2DFromProperties(
-      { text: `A [img=first size=14]${separator}B[img=second size=14]`, size: 32, wrapWidth: 48, wrapHeight: 0 },
+      { text: `A [img=first size=14]${separator}B[img=second size=14]`, size: 32, wrapWidth: 0.48, wrapHeight: 0 },
       {
         rich: true,
-        pixelsPerUnit: 100,
         metrics: provider({
           A: { height: 0.4, bearingY: 0.04, inkBounds: { top: 0.14, bottom: -0.02 } },
           B: { height: 0.2, bearingY: -0.05 },
@@ -360,7 +353,7 @@ describe("layoutText2D", () => {
   it("keeps different-sized images centered when a line contains only images and spaces", () => {
     const { layout } = layoutText2DFromProperties(
       { text: "[img=small size=14] [img=large size=48]", wrapWidth: 0, wrapHeight: 0 },
-      { rich: true, pixelsPerUnit: 100, metrics: provider() },
+      { rich: true, metrics: provider() },
     );
     const images = layout.items.filter((item) => item.kind === "image");
     expect(images.map((item) => item.y)).toEqual([0, 0]);
@@ -380,7 +373,6 @@ describe("layoutText2D", () => {
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider(),
     });
     const [a, b] = glyphs(layout.items);
@@ -393,7 +385,7 @@ describe("layoutText2D", () => {
   it("keeps reveal underline segments continuous across character spacing", () => {
     const { layout } = layoutText2DFromProperties(
       { text: "[u]ABC", appearModes: ["fade"], wrapWidth: 0, wrapHeight: 0 },
-      { rich: true, pixelsPerUnit: 100, metrics: provider({
+      { rich: true, metrics: provider({
         A: { width: 0.08, advance: 0.12 },
         B: { width: 0.08, advance: 0.12 },
         C: { width: 0.08, advance: 0.12 },
@@ -418,7 +410,6 @@ describe("layoutText2D", () => {
       underline: false,
       outline: 0,
       outlineColor: [0, 0, 0],
-      pixelsPerUnit: 100,
       metrics: provider({
         A: { width: 0.16, height: 0.32, advance: 0.16 },
         g: { width: 0.16, height: 0.2, advance: 0.16 },

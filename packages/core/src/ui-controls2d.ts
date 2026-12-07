@@ -133,8 +133,8 @@ export function parseUIControl2DProperties(classId: string, source: Partial<UICo
   return {
     ...parseOverlayVisualStyle(source), ...assets,
     enabled: source.enabled !== false,
-    width: positive(source.width, compact ? 0.6 : classId === "2DToggleComponent" ? 1.2 : 4),
-    height: positive(source.height, 0.6),
+    width: positive(source.width, compact ? 60 : classId === "2DToggleComponent" ? 120 : 400),
+    height: positive(source.height, 60),
     ...range,
     value: clampUIControl2DValue(finite(source.value, min), range),
     lowerValue: Math.min(lower, upper), upperValue: Math.max(lower, upper),
@@ -148,7 +148,7 @@ export function parseUIControl2DProperties(classId: string, source: Partial<UICo
     readOnly: source.readOnly === true,
     options,
     selectedIndex: Math.max(-1, Math.min(options.length - 1, Math.floor(finite(source.selectedIndex, options.length ? 0 : -1)))),
-    fontSize: positive(source.fontSize, 0.32),
+    fontSize: positive(source.fontSize, 32),
     textColor: typeof source.textColor === "string" && /^#[\da-f]{6}$/i.test(source.textColor) ? source.textColor : "#ffffff",
   };
 }

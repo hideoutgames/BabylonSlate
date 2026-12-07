@@ -158,9 +158,9 @@ export function layerComponentCanvasDesign(drawSize: readonly [number, number], 
   return { sizeMode: "custom", customSizePx: { width: drawSize[0], height: drawSize[1] }, rootAnchor, scaling: "truePixelSize" };
 }
 
-/** The hosted canvas in layer units (the project's 2D Pixels Per Unit). */
-export function layerComponentCanvasRect(design: SceneLayerCanvasDesign, layerPixelsPerUnit: number): SceneLayerRect {
-  return sceneLayerCanvasRect(design, { resolution: { width: 1, height: 1 }, pixelsPerUnit: layerPixelsPerUnit }, null)!;
+/** The hosted canvas in layer units: Draw Size, in design pixels. */
+export function layerComponentCanvasRect(design: SceneLayerCanvasDesign): SceneLayerRect {
+  return sceneLayerCanvasRect(design, { resolution: { width: 1, height: 1 } }, null)!;
 }
 
 /** A World component's quad in its own space: size in world units and the centre's offset from the component (Y up). */

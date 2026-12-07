@@ -482,12 +482,13 @@ export class PhysicsWorldSync {
   }
 
   setTileContent(options: TileContent): void {
-    this.colliders.tiles.setTileContent(options);
+    // A Scene Layer's world is in layer units (design pixels): its tiles and sprites collide at one unit per pixel.
+    this.colliders.tiles.setTileContent(typeof this.observedLayerId === "string" ? { ...options, layerSpace: true } : options);
     if (this.world) this.markActorsDirty(componentOwners(this.world, "TilemapComponent"));
   }
 
   setSpriteContent(options: SpriteContent): void {
-    this.colliders.tiles.setSpriteContent(options);
+    this.colliders.tiles.setSpriteContent(typeof this.observedLayerId === "string" ? { ...options, layerSpace: true } : options);
     if (this.world) this.markActorsDirty(componentOwners(this.world, "SpriteComponent"));
   }
 

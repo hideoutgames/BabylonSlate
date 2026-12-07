@@ -17,7 +17,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Setting | Description |
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the cells to the largest child. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
-| Width, Height | Size of the grid in layer units. Shown when the mode is Fixed. Default 4. |
+| Width, Height | Size of the grid in layer units. Shown when the mode is Fixed. Default 400. |
 | Padding | Space between the grid edge and its cells, in layer units. |
 | Min Desired Slot Width, Min Desired Slot Height | The smallest size a cell asks for, in layer units. Default 0. |
 | Slot Padding | Space kept inside every cell, in layer units: Left, Top, Right, Bottom. |

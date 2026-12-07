@@ -1513,11 +1513,8 @@ function initializeEngine(
   const sceneLayerCompositor = options.playMode
     ? new SceneLayerCompositor({
         engine,
-        screen: () => {
-          const output = sceneLayerOutput();
-          const ppu = binding.pixelsPerUnit && binding.pixelsPerUnit > 0 ? binding.pixelsPerUnit : 100;
-          return { width: output.width / ppu, height: output.height / ppu };
-        },
+        // Layer units are design pixels: the screen is the output in design pixels.
+        screen: sceneLayerOutput,
         onLayerView: (layerId, view) => options.onSceneLayerView?.(layerId, view),
         // Post Processing Panels draw the meshes of their content actors' slots.
         slotRoot: (slotId) => binding.meshes.get(slotId),
