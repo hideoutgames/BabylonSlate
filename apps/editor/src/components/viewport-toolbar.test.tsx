@@ -995,7 +995,8 @@ function landscapeScene(): SerializedScene {
 
 function BrushProbe() {
   const tools = useSceneTools();
-  return <output data-testid="brush-probe">{`${tools.landscapeTool} ${tools.landscapeBrush.radius} ${tools.foliageBrush.density} ${tools.landscapeSelection}`}</output>;
+  // Foliage density reads per square metre, as its row shows it (stored per square centimetre).
+  return <output data-testid="brush-probe">{`${tools.landscapeTool} ${tools.landscapeBrush.radius} ${Number((tools.foliageBrush.density * 10_000).toFixed(6))} ${tools.landscapeSelection}`}</output>;
 }
 
 function renderBrush(brush: ViewportBrush) {
@@ -1058,7 +1059,7 @@ describe("ViewportToolbar in brush modes", () => {
     fireEvent.click(target);
     fireEvent.click(screen.getByTestId("scene-brush-target-land/ls"));
     expect(harness.selectActor).toHaveBeenCalledWith("land");
-    expect(screen.getByTestId("brush-probe").textContent).toBe("navigate 4 0.25 land/ls");
+    expect(screen.getByTestId("brush-probe").textContent).toBe("navigate 400 0.25 land/ls");
     expect(screen.getByTestId("scene-brush-target").textContent).toBe("Terrain");
   });
 
@@ -1069,7 +1070,7 @@ describe("ViewportToolbar in brush modes", () => {
     const density = screen.getByTestId("scene-brush-density");
     fireEvent.change(density, { target: { value: "2" } });
     fireEvent.blur(density);
-    expect(screen.getByTestId("brush-probe").textContent).toBe("navigate 4 2 null");
+    expect(screen.getByTestId("brush-probe").textContent).toBe("navigate 400 2 null");
     fireEvent.click(screen.getByRole("button", { name: "More Brush Settings: Minimum Spacing, Maximum Slope, Align To Surface, Random Rotation" }));
     const popup = screen.getByTestId("scene-brush-settings-popup");
     for (const label of ["Minimum Spacing", "Maximum Slope", "Align To Surface", "Random Rotation"]) expect(within(popup).getByText(label)).toBeTruthy();
