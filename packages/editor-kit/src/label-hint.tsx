@@ -44,8 +44,8 @@ function textBounds(element: Element | null): DOMRect {
 }
 
 /**
- * A label that explains itself in a tooltip instead of visible text: a row label, a graph node
- * title or a pin name. Hover or keyboard focus shows it; on touch a tap toggles it (long-press
+ * A label that explains itself in a tooltip instead of visible text: a row label or a graph node
+ * title (graph pins use `GraphPinHint`). Hover or keyboard focus shows it; on touch a tap toggles it (long-press
  * stays the context menu) and does not focus or toggle the control. A dotted underline marks a
  * label that has one. The tooltip points at the label's text, never takes a press, and closes
  * when the pointer leaves the label.
