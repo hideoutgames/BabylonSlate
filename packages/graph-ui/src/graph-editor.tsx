@@ -113,6 +113,7 @@ import {
 import { GraphConnectionLine } from "./connection-line";
 import { PendingConnectionWire } from "./pending-connection-wire";
 import { GraphRunOverlay } from "./graph-run-overlay";
+import { GraphPinHint, type PinHintContent } from "./graph-pin-hint";
 import type { GraphRunTrace } from "./run-trace";
 import {
   collectDisplayConnectPins,
@@ -848,6 +849,21 @@ function estimatedOutPinCenterY(paletteNode: PaletteNode, outPinId: string): num
   return graphPinRowCenterY(row);
 }
 
+/**
+ * A pin's shown type in words: the header of its menu and the first line of its tooltip, read from the
+ * same nodes and display types (a resolved wildcard's) so the two never disagree.
+ */
+function pinTypeText(
+  nodes: CanvasNode[],
+  displayTypes: PinDisplayLookup,
+  nodeId: string,
+  pinId: string,
+  names: PinTypeNames | undefined,
+): string | undefined {
+  const pin = pinOnNode(nodes, nodeId, pinId);
+  return pin ? describePin(pin, displayTypes.get(pinTypeKey(nodeId, pinId)), names) : undefined;
+}
+
 function pinOnNode(
   nodes: CanvasNode[],
   nodeId: string,
@@ -1477,6 +1493,16 @@ function GraphEditorCanvas({
     pinDisplayTypesRef.current = pinDisplayTypes;
     pinDisplaySourceRef.current = { nodes, edges, types: pinDisplayTypes };
   });
+  // A pin's tooltip: its menu header's type text from the nodes and display types this render draws,
+  // then its documentation page's description, if any.
+  const describePinHint = useCallback((nodeId: string, pinId: string): PinHintContent | null => {
+    const type = pinTypeText(nodes, pinDisplayTypes, nodeId, pinId, pinTypeNames);
+    if (type === undefined) return null;
+    const pin = pinOnNode(nodes, nodeId, pinId);
+    const data = nodes.find((candidate) => candidate.id === nodeId)?.data as Record<string, unknown> | undefined;
+    const description = pin && data ? describePinDocs?.(String(data.__nodeType ?? ""), data, pin) : undefined;
+    return description ? { type, description } : { type };
+  }, [describePinDocs, nodes, pinDisplayTypes, pinTypeNames]);
 
   const errorDiagnostics = useMemo(
     () =>
@@ -3990,14 +4016,8 @@ function GraphEditorCanvas({
   // Links (when it has wires and the graph is editable), then the host's items. It leaves the selection alone.
   const resolvePinMenu = useCallback(
     (nodeId: string, pinId: string): NestedMenuItem[] => {
-      const pin = pinOnNode(graphStateRef.current.nodes, nodeId, pinId);
-      const header: NestedMenuItem[] = pin
-        ? [{
-          type: "label",
-          id: "pin-type",
-          label: describePin(pin, pinDisplayTypesRef.current.get(pinTypeKey(nodeId, pinId)), pinTypeNames),
-        }]
-        : [];
+      const type = pinTypeText(graphStateRef.current.nodes, pinDisplayTypesRef.current, nodeId, pinId, pinTypeNames);
+      const header: NestedMenuItem[] = type !== undefined ? [{ type: "label", id: "pin-type", label: type }] : [];
       const builtIn: NestedMenuItem[] = [];
       if (!readOnly && !hiddenToolbar.has("breakLinks") && pinLinkIds(nodeId, pinId).size > 0) {
         builtIn.push({
@@ -4679,7 +4699,6 @@ function GraphEditorCanvas({
       runTrace,
       breakpoints,
       describeNode,
-      describePinDocs,
       nodeIcon,
       onNodeRenameCommit,
       onNodeRenameCancel,
@@ -4720,7 +4739,6 @@ function GraphEditorCanvas({
       runTrace,
       breakpoints,
       describeNode,
-      describePinDocs,
       nodeIcon,
       onNodeRenameCommit,
       onNodeRenameCancel,
@@ -4937,6 +4955,7 @@ function GraphEditorCanvas({
         </ReactFlow>
         <GraphViewportControls onFitGraph={fitGraph} inactive={fullMenuOpen} />
         {runTrace ? <GraphRunOverlay root={wrapperRef} trace={runTrace} graph={runGraph} /> : null}
+        <GraphPinHint root={wrapperRef} describe={describePinHint} side={runTrace ? "bottom" : "top"} />
         {notice === null ? null : (
           // Clear of the zoom island in the bottom-left corner, and centred.
           <div className="pointer-events-none absolute inset-x-14 bottom-2.5 z-20 flex justify-center">
