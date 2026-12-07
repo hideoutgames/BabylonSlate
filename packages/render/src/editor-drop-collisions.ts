@@ -17,6 +17,7 @@ import {
   springArmChildOffset,
   type SerializedScene,
   type SerializedTransform,
+  DEFAULT_EDITOR_DROP_DISTANCE,
 } from "@haptic/core";
 import {
   colliderAffectsNavigation,
@@ -514,7 +515,7 @@ function shapeHit(
         }
         if (inside) return 0;
       }
-      const ray = new Ray(origin, direction, 10_000);
+      const ray = new Ray(origin, direction, DEFAULT_EDITOR_DROP_DISTANCE);
       let closest: number | null = null;
       for (let index = 0; index + 2 < shape.indices.length; index += 3) {
         const a = shape.vertices[shape.indices[index]!],
@@ -618,9 +619,9 @@ function heightFieldHit(
     return t >= -EPS ? Math.max(0, t) : null;
   }
 
-  // General case (tilted/rotated landscape): clip [0, 10_000] to X/Z footprint and traverse cells via 2D DDA.
+  // General case (tilted/rotated landscape): clip [0, DEFAULT_EDITOR_DROP_DISTANCE] to X/Z footprint and traverse cells via 2D DDA.
   let tMin = 0;
-  let tMax = 10_000;
+  let tMax = DEFAULT_EDITOR_DROP_DISTANCE;
   if (Math.abs(direction.x) < EPS) {
     if (origin.x < -hx || origin.x > hx) return null;
   } else {
@@ -667,7 +668,7 @@ function heightFieldHit(
       ? (-hz + iz * stepZ - origin.z) / direction.z
       : Infinity;
 
-  const ray = new Ray(origin, direction, 10_000);
+  const ray = new Ray(origin, direction, DEFAULT_EDITOR_DROP_DISTANCE);
   const v00 = new Vector3();
   const v10 = new Vector3();
   const v01 = new Vector3();

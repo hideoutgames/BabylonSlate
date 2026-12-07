@@ -1,6 +1,7 @@
+import { UNITS_PER_METRE } from "./world-units";
 import type { SerializedTransform } from "./scene";
 
-export const DEFAULT_EDITOR_DROP_DISTANCE = 10_000;
+export const DEFAULT_EDITOR_DROP_DISTANCE = 10_000 * UNITS_PER_METRE;
 
 export interface EditorActorTransform extends SerializedTransform {
   actorId: string;
