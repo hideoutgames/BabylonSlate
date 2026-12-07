@@ -165,3 +165,32 @@ describe("selection outlines in a Scene Layer", () => {
     expect(editor.selection.selected().length).toBeGreaterThan(0);
   });
 });
+
+describe("Show Outlines and guide frames", () => {
+  it("hides the 2D camera frame and Screen space Layer Component outlines, also those an apply rebuilds, and keeps the grid", () => {
+    const engine = adaptNullEngineFrameGraph(new NullEngine());
+    engines.push(engine);
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true, viewportMode: "2d" });
+    handles.push(handle);
+    const editor = handle.editor!;
+    const layer = (id: string) => createActor(id, id, { components: [{ id: "layer", classId: "LayerComponent", properties: { space: "screen", drawSize: [200, 100] }, parentId: null }] });
+    const scene = { ...createDefaultScene(), viewportMode: "2d" as const, actors: [layer("hud")] };
+    handle.loadScene(scene);
+    editor.setGridSettings({ tileSize: 1, tileSubdivisions: 1, cameraBounds2D: { width: 16, height: 9 }, showGrid: true });
+    const outlines = () => handle.scene.meshes.filter((mesh) => mesh.name.endsWith("|layerOutline"));
+    expect(outlines().length).toBeGreaterThan(0);
+    expect(outlines().every((mesh) => mesh.isVisible)).toBe(true);
+    expect(editor.grid.boundsMesh!.isVisible).toBe(true);
+    editor.setShowOutlines(false);
+    expect(editor.grid.boundsMesh!.isVisible).toBe(false);
+    expect(editor.grid.mesh.visibility).toBe(1);
+    expect(outlines().every((mesh) => !mesh.isVisible)).toBe(true);
+    // A newly built Layer Component stays hidden while Show Outlines is off.
+    handle.loadScene({ ...scene, actors: [layer("hud"), layer("second")] });
+    expect(outlines().length).toBeGreaterThan(1);
+    expect(outlines().every((mesh) => !mesh.isVisible)).toBe(true);
+    editor.setShowOutlines(true);
+    expect(editor.grid.boundsMesh!.isVisible).toBe(true);
+    expect(outlines().every((mesh) => mesh.isVisible)).toBe(true);
+  });
+});

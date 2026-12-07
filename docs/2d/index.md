@@ -15,7 +15,7 @@ See [Your First Project](../start/first-project.md) and [Scenes](../scenes/index
 - Drag to pan and pinch or scroll to zoom. Hold, then drag, to box-select.
 - The gizmo moves on X and Y, rotates around Z and scales X and Y.
 - The **Inspector** shows Position X and Y, **Z-Order**, Rotation Z and Scale X and Y.
-- The orange outline shows what the scene's Layer Camera frames when Play starts: **Layer Camera Width** × **Layer Camera Height** (default 16 × 9) centred on **Layer Camera Location**, in **Scene Settings**. It is hidden while the scene starts on a Default Camera actor.
+- The orange outline shows what the scene's Layer Camera frames when Play starts: **Layer Camera Width** × **Layer Camera Height** (default 16 × 9) centred on **Layer Camera Location**, in **Scene Settings**. It is hidden while the scene starts on a Default Camera actor, and while **Show Outlines** is off in the viewport's **View** menu.
 
 ## 2D lighting
 

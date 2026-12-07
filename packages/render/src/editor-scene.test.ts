@@ -2116,6 +2116,29 @@ describe("editor grid", () => {
     grid.dispose();
   });
 
+  it("hides only the 2D camera frame for Show Outlines, whatever Show Grid does", () => {
+    const { scene } = createHandle();
+    const grid = createEditorGrid(scene, { mode: "2d" });
+    grid.setCameraBounds({ width: 10, height: 6 });
+    grid.setFrameVisible(false);
+    // Not drawn at all, and the grid keeps showing.
+    expect(grid.boundsMesh?.isVisible).toBe(false);
+    expect(grid.mesh.visibility).toBe(1);
+    expect((grid.mesh.material as ShaderMaterial).serialize().floats.gridVisible).toBe(1);
+    // Show Grid and new bounds never bring it back.
+    grid.setVisible(false);
+    grid.setVisible(true);
+    grid.setCameraBounds({ width: 4, height: 3, center: [1, 2] });
+    expect(grid.boundsMesh?.isVisible).toBe(false);
+    grid.setFrameVisible(true);
+    expect(grid.boundsMesh?.isVisible).toBe(true);
+    expect(grid.boundsMesh?.scaling.x).toBe(4);
+    // With the grid hidden the frame still follows Show Outlines alone.
+    grid.setVisible(false);
+    expect(grid.boundsMesh?.isVisible).toBe(true);
+    grid.dispose();
+  });
+
   it("restores the grid after hide then apply then show", () => {
     const { scene } = createHandle();
     const grid = createEditorGrid(scene, { mode: "3d" });

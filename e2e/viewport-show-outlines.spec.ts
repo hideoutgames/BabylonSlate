@@ -65,11 +65,14 @@ async function probe(canvas: Locator) {
     const orange = empty(), ink = empty(), green = empty();
     const points: [number, number][] = [];
     const whites: [number, number][] = [];
+    let yellow = 0;
     for (let i = 0; i < pixels.length; i += 4) {
       const [r, g, b] = [pixels[i]!, pixels[i + 1]!, pixels[i + 2]!];
       const x = (i / 4) % copy.width, y = Math.floor(i / 4 / copy.width);
       if (r > 235 && g > 100 && g < 150 && b < 60) { grow(orange, x, y); points.push([x, y]); }
       else if (r > 225 && g > 225 && b > 225) whites.push([x, y]);
+      // The guide frames' yellow (Scene Layer canvas, Layer Camera).
+      else if (r > 200 && g > 150 && g < 205 && b < 110) yellow++;
       else if (r < 70 && g > 130 && g < 190 && b > 60 && b < 120) grow(green, x, y);
     }
     const within = ([x, y]: [number, number], margin: number) =>
@@ -77,7 +80,7 @@ async function probe(canvas: Locator) {
     // Text ink inside the outline only: other texts elsewhere in the view do not count.
     for (const point of whites) if (within(point, -1)) grow(ink, point[0], point[1]);
     const inside = points.filter((point) => within(point, 3)).length;
-    return { orange: points.length, orangeBox: orange, inside, inkBox: ink, greenBox: green };
+    return { orange: points.length, orangeBox: orange, inside, inkBox: ink, greenBox: green, yellow };
   });
 }
 
@@ -177,9 +180,23 @@ test("Show Outlines hides selection outlines in 3D, 2D and Scene Layers, and 2D 
   await setShowOutlines(page, scene, true);
   await expect.poll(async () => (await probe(canvas)).orange, { message: "Show Outlines on restores it" }).toBeGreaterThan(100);
 
-  // 2D scene: a sprite is outlined by its quad's rectangle, which hugs the sprite's pixels from outside.
+  // 2D scene: the Layer Camera frame follows Show Outlines.
   await scene.getByTestId("viewport-mode-2d").click();
   await scene.getByTestId("tree-row-actor:sprite").click();
+  const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+  await page.mouse.move(middle.x, middle.y);
+  for (let step = 0; step < 4; step++) await page.mouse.wheel(0, 400);
+  await expect.poll(async () => (await probe(canvas)).yellow, { message: "the Layer Camera frame draws" }).toBeGreaterThan(100);
+  await save("2d-layer-camera-frame-on", canvas);
+  await setShowOutlines(page, scene, false);
+  await expect.poll(async () => (await probe(canvas)).yellow, { message: "Show Outlines off hides the Layer Camera frame" }).toBe(0);
+  await save("2d-layer-camera-frame-off", canvas);
+  await setShowOutlines(page, scene, true);
+  await expect.poll(async () => (await probe(canvas)).yellow).toBeGreaterThan(100);
+  await scene.getByTestId("tree-row-actor:sprite").click();
+  for (let step = 0; step < 4; step++) await page.mouse.wheel(0, -400);
+
+  // 2D scene: a sprite is outlined by its quad's rectangle, which hugs the sprite's pixels from outside.
   await expect.poll(async () => (await probe(canvas)).orange).toBeGreaterThan(100);
   const sprite = await probe(canvas);
   expect(sprite.inside, "no orange inside the sprite's rectangle").toBe(0);
@@ -205,8 +222,10 @@ test("Show Outlines hides selection outlines in 3D, 2D and Scene Layers, and 2D 
   expect(slotted.orangeBox.top).toBeLessThanOrEqual(slotted.inkBox.top);
   expect(slotted.orangeBox.bottom).toBeGreaterThanOrEqual(slotted.inkBox.bottom);
   await save("layer-text-outline-on", layerCanvas);
+  expect(slotted.yellow, "the canvas frame draws").toBeGreaterThan(100);
   await setShowOutlines(page, layer, false);
   await expect.poll(async () => (await probe(layerCanvas)).orange, { message: "a slotted element shows nothing orange" }).toBe(0);
+  expect((await probe(layerCanvas)).yellow, "Show Outlines off hides the canvas frame").toBe(0);
   await save("layer-text-outline-off", layerCanvas);
   await expect(layer.getByTestId("tree-row-actor:slotted")).toHaveAttribute("aria-selected", "true");
 
@@ -217,6 +236,7 @@ test("Show Outlines hides selection outlines in 3D, 2D and Scene Layers, and 2D 
   await setShowOutlines(page, layer, true);
   await layer.getByTestId("tree-row-actor:slotted").click();
   await expect.poll(async () => (await probe(layerCanvas)).orange).toBeGreaterThan(100);
+  expect((await probe(layerCanvas)).yellow, "the canvas frame is back").toBeGreaterThan(100);
   await layer.getByTestId("tree-row-actor:label").click();
   await layer.getByTestId("viewport-view").click();
   await save("view-island-show-outlines", page.getByTestId("viewport-view-menu"));

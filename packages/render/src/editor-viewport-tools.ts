@@ -4,6 +4,7 @@ import { deformerBindings, sceneDefaultCameraActor } from "@haptic/core";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { SceneOutlineHost } from "./scene-outline-host";
 import { createSelectionBoundsOutlines, outlinesActorBounds } from "./selection-bounds-outline";
+import { isEditorGuideFrame } from "./helper-mesh";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Scene } from "@babylonjs/core/scene";
@@ -427,7 +428,19 @@ export function createEditorViewportTools({
   // An async visual (a texture, a model) replaces an actor's root mesh after the
   // scene applied: reattach so the gizmo moves and frames the live mesh, not the
   // disposed one. Mid-drag or on a selected point, the attachment stays.
+  /**
+   * Show Outlines also hides the yellow guide frames around 2D areas: the grid's camera frame (`setFrameVisible`) and
+   * Screen space Layer Component outlines, which a scene apply can rebuild, so they are swept after each one too.
+   */
+  let guideFramesHidden = false;
+  const syncGuideFrames = () => {
+    grid.setFrameVisible(showOutlines);
+    if (showOutlines && !guideFramesHidden) return;
+    for (const mesh of scene.meshes) if (isEditorGuideFrame(mesh)) mesh.isVisible = showOutlines;
+    guideFramesHidden = !showOutlines;
+  };
   const refreshSelectionGizmo = () => {
+    if (!showOutlines) syncGuideFrames();
     if (lastSelectedActorIds.length === 0) return;
     // Components added or removed change how an actor is outlined; a rebuilt visual changes what its bounds read.
     syncSelectionOutlines(false);
@@ -634,6 +647,7 @@ export function createEditorViewportTools({
       if (visible === showOutlines) return;
       showOutlines = visible;
       gizmos.setOverlayFrameVisible(visible);
+      syncGuideFrames();
       syncSelectionOutlines(true);
       scheduler.invalidate("selection");
     },
