@@ -937,7 +937,7 @@ describe("PhysicsWorldSync blocking volume", () => {
       guid: "wall",
       transform: {
         ...identityTransform(),
-        position: { x: 2, y: 0, z: 0 },
+        position: { x: 200, y: 0, z: 0 },
         scale: { x: 4, y: 2, z: 2 },
       },
     });
@@ -954,10 +954,11 @@ describe("PhysicsWorldSync blocking volume", () => {
     const sync = new PhysicsWorldSync(backend);
     sync.syncFromWorld(world);
 
-    expect(backend.sphereOverlap({ x: 2, y: 0, z: 0 }, 0.2).actorIds).toContain(
+    // A metre (100 units) across at scale 1: 400 units wide here.
+    expect(backend.sphereOverlap({ x: 200, y: 0, z: 0 }, 20).actorIds).toContain(
       "wall",
     );
-    expect(backend.sphereOverlap({ x: 5, y: 0, z: 0 }, 0.2).actorIds).toEqual([]);
+    expect(backend.sphereOverlap({ x: 500, y: 0, z: 0 }, 20).actorIds).toEqual([]);
     sync.dispose();
   });
 
@@ -1091,15 +1092,15 @@ describe("PhysicsWorldSync MeshComponent collision", () => {
     const sync = new PhysicsWorldSync(backend);
     sync.syncFromWorld(world);
     expect(
-      backend.sphereOverlap({ x: 0.7, y: 0, z: 0 }, 0.01).actorIds,
+      backend.sphereOverlap({ x: 70, y: 0, z: 0 }, 1).actorIds,
     ).toContain("crate");
     actor.transform.scale = { x: 0.1, y: 0.1, z: 0.1 };
     sync.syncFromWorld(world);
-    expect(backend.sphereOverlap({ x: 0.7, y: 0, z: 0 }, 0.01).actorIds).toEqual(
+    expect(backend.sphereOverlap({ x: 70, y: 0, z: 0 }, 1).actorIds).toEqual(
       [],
     );
     expect(
-      backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.01).actorIds,
+      backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 1).actorIds,
     ).toContain("crate");
     sync.dispose();
   });

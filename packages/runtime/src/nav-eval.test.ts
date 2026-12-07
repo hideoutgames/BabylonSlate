@@ -63,8 +63,8 @@ function corridorMesh(): { positions: number[]; indices: number[] } {
 }
 
 const recastFine = {
-  cellSize: 0.25,
-  cellHeight: 0.25,
+  cellSize: 0.25 * M,
+  cellHeight: 0.25 * M,
   maxEdgeLen: 2,
   maxSimplificationError: 0.3,
   minRegionArea: 2,
@@ -120,7 +120,7 @@ function physicalAgentScene(options: {
       }),
       createActor("agent", "Agent", {
         parentId: "parent",
-        transform: { position: [-6, options.y, -5], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        transform: { position: [-6 * M, options.y * M, -5 * M], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
         components: [
           { id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } },
           { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", gravityScale: options.gravityScale ?? 1 } },
@@ -160,9 +160,10 @@ function detours(
   axis: "y" | "z",
   reach: number,
 ): boolean {
+  // The path is in world units (centimetres); the arguments are in metres.
   const end = path.at(-1);
-  return !!end && Math.abs(end.x - goalX) < 0.05 && Math.abs(end[axis]) < 0.05 &&
-    path.some((point) => Math.abs(point[axis]) >= reach);
+  return !!end && Math.abs(end.x / M - goalX) < 0.05 && Math.abs(end[axis] / M) < 0.05 &&
+    path.some((point) => Math.abs(point[axis] / M) >= reach);
 }
 
 describe("runtime navmesh import and crowd", () => {
@@ -178,7 +179,7 @@ describe("runtime navmesh import and crowd", () => {
     scene.actors = [
       ...Array.from({ length: 256 }, (_, i) => createActor(`scenery-${i}`, `Scenery ${i}`)),
       ...Array.from({ length: 32 }, (_, i) => createActor(`agent-${i}`, `Agent ${i}`, {
-      transform: { position: [-4.5 + i % 10, 0, -4.5 + Math.floor(i / 10)], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      transform: { position: [(-4.5 + i % 10) * M, 0, (-4.5 + Math.floor(i / 10)) * M], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: [{ id: "nav", classId: "NavAgentComponent", properties: { radius: 0.2 * M, height: 2 * M, maxSpeed: 3.5 * M } }],
       })),
     ];
@@ -235,9 +236,9 @@ describe("runtime navmesh import and crowd", () => {
           anchors: [], entryPoints: [{ name: "onBtTick", event: "onBtTick", isAsync: false }],
           source: `export function onBtTick(ctx) {
             if (ctx.getBlackboard("spawned")) return;
-            const agent = ctx.spawnActor("SpawnedAgent", { position: { x: -4 * M, y: 0, z: -4 * M } });
+            const agent = ctx.spawnActor("SpawnedAgent", { position: { x: ${-4 * M}, y: 0, z: ${-4 * M} } });
             ctx.setBlackboard("spawned", agent);
-            ctx.moveTo(agent, { x: 4 * M, y: 0, z: 4 * M });
+            ctx.moveTo(agent, { x: ${4 * M}, y: 0, z: ${4 * M} });
           }`,
         },
       ]);
@@ -248,7 +249,7 @@ describe("runtime navmesh import and crowd", () => {
 
       const spawned = runtime.getWorld().getActors().find((actor) => actor.classId === "SpawnedAgent");
       expect(spawned).toBeDefined();
-      expect(spawned!.transform.position.x).toBeGreaterThan(-4);
+      expect(spawned!.transform.position.x / M).toBeGreaterThan(-4);
     } finally {
       runtime.stop();
     }
@@ -272,7 +273,7 @@ describe("runtime navmesh import and crowd", () => {
         for (let tick = 0; tick < 3; tick += 1) {
           runtime.tick();
           if (!midTick && tick === 0) runtime.executeConsoleCommand("slomo 2");
-          xs.push(world.findActor("agent")!.transform.position.x);
+          xs.push(world.findActor("agent")!.transform.position.x / M);
         }
         expect(runtime.executeConsoleCommand("slomo").output).toBe("slomo 2");
         return xs;
@@ -352,15 +353,15 @@ describe("runtime navmesh import and crowd", () => {
       runtime.tick();
       const actor = runtime.getWorld().findActor("agent")!;
       const body = runtime.getPhysicsSync()!.getBackend().getBodyTransform("body:agent")!;
-      expect(actor.transform.position.y).toBeGreaterThan(1.9);
-      expect(actor.transform.position.y).toBeLessThan(2);
+      expect(actor.transform.position.y / M).toBeGreaterThan(1.9);
+      expect(actor.transform.position.y / M).toBeLessThan(2);
       expect(body.position).toEqual({
-        x: actor.transform.position.x + 2,
+        x: actor.transform.position.x + 2 * M,
         y: actor.transform.position.y,
-        z: actor.transform.position.z + 1,
+        z: actor.transform.position.z + M,
       });
       for (let i = 0; i < 120; i += 1) runtime.tick();
-      expect(actor.transform.position.y).toBeCloseTo(0, 1);
+      expect(actor.transform.position.y / M).toBeCloseTo(0, 1);
     } finally {
       runtime.stop();
     }
@@ -376,7 +377,7 @@ describe("runtime navmesh import and crowd", () => {
       runtime.start();
       runtime.realizePlayWorld();
       for (let i = 0; i < 30; i += 1) runtime.tick();
-      expect(runtime.getWorld().findActor("agent")!.transform.position.y).toBe(2);
+      expect(runtime.getWorld().findActor("agent")!.transform.position.y).toBe(2 * M);
     } finally {
       runtime.stop();
     }
@@ -398,16 +399,16 @@ describe("runtime navmesh import and crowd", () => {
       followBehaviourTree(runtime, commands, "move-tree");
       for (let i = 0; i < 30; i += 1) runtime.tick();
       const actor = runtime.getWorld().findActor("agent")!;
-      expect(actor.transform.position.y).toBeLessThan(5.5);
-      expect(actor.transform.position.y).toBeGreaterThan(3);
+      expect(actor.transform.position.y / M).toBeLessThan(5.5);
+      expect(actor.transform.position.y / M).toBeGreaterThan(3);
       expect(commands.filter((command) => command.type === "btState").at(-1)).toMatchObject({ status: "running" });
       for (let i = 0; i < 330; i += 1) runtime.tick();
       const body = runtime.getPhysicsSync()!.getBackend().getBodyTransform("body:agent")!;
-      expect(Math.hypot(body.position.x - 4, body.position.z - 4)).toBeLessThan(1);
-      expect(body.position.y).toBeCloseTo(0, 1);
-      expect(body.position.x).toBeCloseTo(actor.transform.position.x + 2, 5);
-      expect(body.position.y).toBeCloseTo(actor.transform.position.y, 5);
-      expect(body.position.z).toBeCloseTo(actor.transform.position.z + 1, 5);
+      expect(Math.hypot(body.position.x / M - 4, body.position.z / M - 4)).toBeLessThan(1);
+      expect(body.position.y / M).toBeCloseTo(0, 1);
+      expect(body.position.x / M).toBeCloseTo((actor.transform.position.x + 2 * M) / M, 5);
+      expect(body.position.y / M).toBeCloseTo(actor.transform.position.y / M, 5);
+      expect(body.position.z / M).toBeCloseTo((actor.transform.position.z + M) / M, 5);
       expect(commands.filter((command) => command.type === "btState").at(-1)).toMatchObject({ status: "success" });
     } finally {
       runtime.stop();
@@ -426,15 +427,15 @@ describe("runtime navmesh import and crowd", () => {
       expect(runtime.setNavAgentTarget("agent", { x: 4 * M, y: 0, z: 4 * M })).toBe(true);
       for (let i = 0; i < 60; i += 1) runtime.tick();
       const actor = runtime.getWorld().findActor("agent")!;
-      expect(actor.transform.position.x).toBeGreaterThan(-5.5);
+      expect(actor.transform.position.x / M).toBeGreaterThan(-5.5);
       runtime.stopNavAgent("agent");
-      const stoppedX = actor.transform.position.x;
+      const stoppedX = actor.transform.position.x / M;
       runtime.getPhysicsSync()!.addImpulse("agent", { x: 0, y: 5 * M, z: 0 });
       for (let i = 0; i < 15; i += 1) runtime.tick();
-      expect(actor.transform.position.y).toBeGreaterThan(0.5);
-      expect(actor.transform.position.x).toBeCloseTo(stoppedX, 2);
+      expect(actor.transform.position.y / M).toBeGreaterThan(0.5);
+      expect(actor.transform.position.x / M).toBeCloseTo(stoppedX, 2);
       for (let i = 0; i < 90; i += 1) runtime.tick();
-      expect(actor.transform.position.y).toBeCloseTo(0, 1);
+      expect(actor.transform.position.y / M).toBeCloseTo(0, 1);
     } finally {
       runtime.stop();
     }
@@ -464,7 +465,7 @@ describe("runtime navmesh import and crowd", () => {
       slot.position.x !== 0 || slot.position.z !== 0
         ? slot
         : readActorSlot(buf, 1);
-    expect(agentSlot.position.x).toBeGreaterThan(-4);
+    expect(agentSlot.position.x / M).toBeGreaterThan(-4);
     runtime.stop();
   });
 
@@ -522,11 +523,11 @@ describe("runtime navmesh import and crowd", () => {
       runtime.realizePlayWorld();
       expect(runtime.setNavAgentTarget("agent", { x: 4 * M, y: 0, z: 4 * M })).toBe(true);
       for (let i = 0; i < 60; i += 1) runtime.tick();
-      const x = runtime.getWorld().findActor("agent")?.transform.position.x ?? -4;
+      const x = (runtime.getWorld().findActor("agent")?.transform.position.x ?? -4 * M) / M;
       runtime.stop();
       return x;
     };
-    expect(await walk(8)).toBeGreaterThan((await walk()) + 0.5);
+    expect(await walk(8 * M)).toBeGreaterThan((await walk()) + 0.5);
   });
 
   it("Call Move To on Begin Play registers the crowd agent and walks", async () => {
@@ -566,7 +567,7 @@ describe("runtime navmesh import and crowd", () => {
           "export function onBeginPlay(ctx) {",
           '  const c = ctx.getComponentById(ctx.self, "nav");',
           '  ctx.callComponentFunction(c, "moveTo", {',
-          "    destination: { x: 4 * M, y: 0, z: 4 * M },",
+          `    destination: { x: ${4 * M}, y: 0, z: ${4 * M} },`,
           "  });",
           "}",
         ].join("\n"),
@@ -581,7 +582,7 @@ describe("runtime navmesh import and crowd", () => {
     runtime.realizePlayWorld();
     for (let i = 0; i < 90; i += 1) runtime.tick();
     expect(
-      runtime.getWorld().findActor("agent")?.transform.position.x ?? -4,
+      (runtime.getWorld().findActor("agent")?.transform.position.x ?? -4 * M) / M,
     ).toBeGreaterThan(-3.5);
     runtime.stop();
   });
@@ -623,7 +624,7 @@ describe("runtime navmesh import and crowd", () => {
           "export function onBeginPlay(ctx) {",
           '  const c = ctx.getComponentById(ctx.self, "nav");',
           '  ctx.callComponentFunction(c, "moveTo", {',
-          "    destination: { x: 4 * M, y: 0, z: 4 * M },",
+          `    destination: { x: ${4 * M}, y: 0, z: ${4 * M} },`,
           "  });",
           "}",
           "export function onTick(ctx) {",
@@ -644,11 +645,11 @@ describe("runtime navmesh import and crowd", () => {
     runtime.realizePlayWorld();
     for (let i = 0; i < 12; i += 1) runtime.tick();
     const stoppedAt =
-      runtime.getWorld().findActor("agent")?.transform.position.x ?? -4;
+      (runtime.getWorld().findActor("agent")?.transform.position.x ?? -4 * M) / M;
     expect(stoppedAt).toBeGreaterThan(-4);
     for (let i = 0; i < 60; i += 1) runtime.tick();
     const later =
-      runtime.getWorld().findActor("agent")?.transform.position.x ?? -4;
+      (runtime.getWorld().findActor("agent")?.transform.position.x ?? -4 * M) / M;
     expect(later).toBeLessThan(stoppedAt + 0.35);
     runtime.stop();
   });
@@ -709,7 +710,7 @@ describe("runtime navmesh import and crowd", () => {
     const buf = new Float32Array(snapshotFloatCount(8));
     runtime.copySnapshot(buf);
     const slot = readActorSlot(buf, 0);
-    expect(slot.position.x).toBeGreaterThan(-3);
+    expect(slot.position.x / M).toBeGreaterThan(-3);
     runtime.stop();
   });
 
@@ -724,7 +725,7 @@ describe("runtime navmesh import and crowd", () => {
       assetGuid: "hero-script",
       classId: "Hero",
       parentClassId: "Actor",
-      source: "export function onTick(ctx) { ctx.moveTo(ctx.self, { x: 4 * M, y: 0, z: 4 * M }); }",
+      source: `export function onTick(ctx) { ctx.moveTo(ctx.self, { x: ${4 * M}, y: 0, z: ${4 * M} }); }`,
       anchors: [],
       entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
     };

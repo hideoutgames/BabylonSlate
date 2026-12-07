@@ -349,7 +349,7 @@ function classScene(
 function agentX(runtime: ReturnType<typeof createInProcessRuntime>): number {
   const buf = new Float32Array(snapshotFloatCount(8));
   runtime.copySnapshot(buf);
-  return readActorSlot(buf, 0).position.x;
+  return readActorSlot(buf, 0).position.x / M;
 }
 
 describe("P11 §18 acceptance", () => {
@@ -428,7 +428,7 @@ describe("P11 §18 acceptance", () => {
       { x: 4 * M, y: 0, z: 0 },
     );
     expect(open.length).toBeGreaterThan(1);
-    expect(Math.max(...open.map((point) => Math.abs(point.z)))).toBeLessThan(1);
+    expect(Math.max(...open.map((point) => Math.abs(point.z / M)))).toBeLessThan(1);
 
     for (let i = 0; i < 12; i += 1) runtime.tick();
     expect(commands.filter((command) => command.type === "btState").at(-1)).toMatchObject({
@@ -442,7 +442,7 @@ describe("P11 §18 acceptance", () => {
       { x: 4 * M, y: 0, z: 0 },
     );
     expect(closed.length).toBeGreaterThan(open.length);
-    expect(Math.max(...closed.map((point) => Math.abs(point.z)))).toBeGreaterThan(1.5);
+    expect(Math.max(...closed.map((point) => Math.abs(point.z / M)))).toBeGreaterThan(1.5);
 
     const samples: Array<{ x: number; z: number }> = [];
     for (let i = 0; i < 160; i += 1) {
@@ -450,7 +450,7 @@ describe("P11 §18 acceptance", () => {
       const buf = new Float32Array(snapshotFloatCount(8));
       runtime.copySnapshot(buf);
       const slot = readActorSlot(buf, 0);
-      samples.push({ x: slot.position.x, z: slot.position.z });
+      samples.push({ x: slot.position.x / M, z: slot.position.z / M });
     }
     expect(
       samples.some((point) => Math.abs(point.x) < 1 && Math.abs(point.z) < 1),

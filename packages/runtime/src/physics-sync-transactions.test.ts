@@ -117,7 +117,7 @@ describe("atomic runtime collider publication", () => {
     }));
     const install = (id: string, x: number) => sync.setModelContent({ models: {
       model: { materialSlots: [], skeletonGuid: null, importScale: 1, simpleColliders: [{
-        id, name: id, kind: "box", position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
+        id, name: id, kind: "box", position: [x * M, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
         halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M },
       }], autoLod: true },
     } });
@@ -166,7 +166,7 @@ describe("atomic runtime collider publication", () => {
       sync.teleportActor(actor, world);
       expect(backend.lineTrace({ x: 24 * M, y: 2 * M, z: 0 }, { x: 24 * M, y: -2 * M, z: 0 }).actorId).toBe(actor.guid);
       sync.step(1 / 60, world);
-      expect(actor.transform.position.x).toBeCloseTo(4.1);
+      expect(actor.transform.position.x / M).toBeCloseTo(4.1);
       sync.teleportActor(actor, world, { velocity: "reset" });
       const stoppedX = actor.transform.position.x;
       sync.step(1 / 60, world);
@@ -180,7 +180,7 @@ describe("atomic runtime collider publication", () => {
       sync.step(1 / 60, world);
       expect(target).toHaveBeenCalledTimes(1);
       expect(teleport).not.toHaveBeenCalled();
-      expect(actor.transform.position.x).toBeCloseTo(6);
+      expect(actor.transform.position.x / M).toBeCloseTo(6);
     } finally { sync.dispose(); }
   });
 
@@ -236,8 +236,8 @@ describe("atomic runtime collider publication", () => {
         actor.transform.position.x = 5 * M;
         sync.teleportActor(actor, world);
       });
-      expect(actor.transform.position.x).toBeCloseTo(5, 4);
-      expect(sync.getBackend().getBodyTransform(`body:${actor.guid}`)!.position.x).toBeCloseTo(5, 4);
+      expect(actor.transform.position.x / M).toBeCloseTo(5, 4);
+      expect(sync.getBackend().getBodyTransform(`body:${actor.guid}`)!.position.x / M).toBeCloseTo(5, 4);
     } finally { sync.dispose(); }
   });
 

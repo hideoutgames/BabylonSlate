@@ -50,7 +50,7 @@ function fixture() {
   });
   const sync = new PhysicsWorldSync(backend);
   const trace = (x: number) =>
-    backend.lineTrace({ x, y: 4, z: 0 }, { x, y: -4, z: 0 }).hit;
+    backend.lineTrace({ x, y: 400, z: 0 }, { x, y: -400, z: 0 }).hit;
   return { world, actor, collider, shape, backend, sync, trace };
 }
 
@@ -228,13 +228,14 @@ it("reuses unchanged installed collision content and resolves only its changed s
     sync.syncFromWorld(world);
     expect(resolve).not.toHaveBeenCalled();
     expect(scale).not.toHaveBeenCalled();
-    model.simpleColliders[0]!.position[0] = 5;
+    // The default box is a metre (100 units) across.
+    model.simpleColliders[0]!.position[0] = 500;
     sync.syncFromWorld(world);
-    expect(trace(5)).toBe(false);
+    expect(trace(500)).toBe(false);
     sync.setModelContent({ models: { model } });
     sync.syncFromWorld(world);
     expect(resolve).toHaveBeenCalledTimes(1);
-    expect(trace(5)).toBe(true);
+    expect(trace(500)).toBe(true);
     expect(trace(0)).toBe(false);
   } finally {
     sync.dispose();

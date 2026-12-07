@@ -151,8 +151,8 @@ describe("physics identities in previously duplicated scenes", () => {
     });
     const scene = legacyScene([rigid, collider]);
     scene.actors = scene.actors.slice(0, 4);
-    scene.actors[1]!.transform.position = [0.4, 0, 0];
-    scene.actors[3]!.transform.position = [4.4, 0, 0];
+    scene.actors[1]!.transform.position = [0.4 * M, 0, 0];
+    scene.actors[3]!.transform.position = [4.4 * M, 0, 0];
     const actors = sceneActors(world, scene);
     for (const actor of actors) world.spawnActorNow(actor);
     const backend = createSoftwarePhysicsBackend("3d", { x: 0, y: 0, z: 0 });

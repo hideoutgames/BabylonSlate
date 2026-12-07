@@ -333,7 +333,7 @@ describe("RuntimeCamera cursor projection through the Layer Camera", () => {
     f.world.createScene({ assetGuid: "scene", sceneName: "Main", cameraLocation: [10, 2] });
     // The cursor sits on the canvas's top-left corner: half the 16 × 9 view left of and above the camera at (10, 2).
     const result = f.camera.projectCursorToScene();
-    expect(f.traces).toEqual([{ start: { x: 2, y: 6.5, z: -500 }, end: { x: 2, y: 6.5, z: 500 } }]);
+    expect(f.traces).toEqual([{ start: { x: 2, y: 6.5, z: -50000 }, end: { x: 2, y: 6.5, z: 50000 } }]);
     expect(result.worldDirection).toEqual({ x: 0, y: 0, z: 1 });
   });
 

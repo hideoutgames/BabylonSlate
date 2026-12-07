@@ -1,4 +1,5 @@
 import { quatRotateVector } from "./euler";
+import { UNITS_PER_METRE } from "./world-units";
 import type { Quat, Vec3 } from "./math-rng";
 
 export type PlayCameraLens = {
@@ -69,11 +70,11 @@ export function cameraViewFromLens(
   aspect: number,
 ): CameraView {
   const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
-  const near = camera.lens.nearClip > 0 ? camera.lens.nearClip : 0.1;
-  const far = camera.lens.farClip > near ? camera.lens.farClip : near + 1000;
+  const near = camera.lens.nearClip > 0 ? camera.lens.nearClip : 0.1 * UNITS_PER_METRE;
+  const far = camera.lens.farClip > near ? camera.lens.farClip : near + 1000 * UNITS_PER_METRE;
   const pose = { position: camera.position, rotation: camera.rotation, near, far, offsetX: 0, offsetY: 0 };
   if (camera.lens.projectionMode === "orthographic") {
-    const halfHeight = camera.lens.orthographicSize > 0 ? camera.lens.orthographicSize : 5;
+    const halfHeight = camera.lens.orthographicSize > 0 ? camera.lens.orthographicSize : 5 * UNITS_PER_METRE;
     return { ...pose, projection: "orthographic", scaleX: 1 / (halfHeight * safeAspect), scaleY: 1 / halfHeight };
   }
   const fovY = (camera.lens.fieldOfView > 0 ? camera.lens.fieldOfView : 60) * (Math.PI / 180);
@@ -95,8 +96,8 @@ export function deprojectViewRay(
   const height = Math.max(1, canvas.height);
   const ndcX = (cursor.x / width) * 2 - 1;
   const ndcY = 1 - (cursor.y / height) * 2;
-  const near = Number.isFinite(view.near) && view.near > 0 ? view.near : 0.1;
-  const far = Number.isFinite(view.far) && view.far > near ? view.far : near + 1000;
+  const near = Number.isFinite(view.near) && view.near > 0 ? view.near : 0.1 * UNITS_PER_METRE;
+  const far = Number.isFinite(view.far) && view.far > near ? view.far : near + 1000 * UNITS_PER_METRE;
   // A view-space point under the cursor at depth 1 (perspective) or its offset on the view plane (orthographic).
   const localX = (ndcX - (Number.isFinite(view.offsetX) ? view.offsetX : 0)) / finiteNonZero(view.scaleX, 1);
   const localY = (ndcY - (Number.isFinite(view.offsetY) ? view.offsetY : 0)) / finiteNonZero(view.scaleY, 1);
