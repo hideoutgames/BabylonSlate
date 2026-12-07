@@ -49,6 +49,8 @@ const harness = vi.hoisted(() => ({
   setNavmeshVisible: vi.fn(),
   collisionsVisible: false,
   setCollisionsVisible: vi.fn(),
+  outlinesVisible: true,
+  setOutlinesVisible: vi.fn(),
   dragSelectActive: false,
   setDragSelectActive: vi.fn(),
   viewportMode: "3d" as "2d" | "3d",
@@ -106,6 +108,8 @@ vi.mock("../context/scene-editing-context", () => ({
     setNavmeshVisible: harness.setNavmeshVisible,
     collisionsVisible: harness.collisionsVisible,
     setCollisionsVisible: harness.setCollisionsVisible,
+    outlinesVisible: harness.outlinesVisible,
+    setOutlinesVisible: harness.setOutlinesVisible,
     dragSelectActive: harness.dragSelectActive,
     setDragSelectActive: harness.setDragSelectActive,
     viewportMode: harness.viewportMode,
@@ -145,6 +149,7 @@ beforeEach(() => {
   harness.gridVisible = true;
   harness.navmeshVisible = false;
   harness.collisionsVisible = false;
+  harness.outlinesVisible = true;
   harness.dragSelectActive = false;
   harness.viewportMode = "3d";
   harness.previewGameCamera = false;
@@ -162,6 +167,7 @@ beforeEach(() => {
   harness.setGridVisible.mockClear();
   harness.setNavmeshVisible.mockClear();
   harness.setCollisionsVisible.mockClear();
+  harness.setOutlinesVisible.mockClear();
   harness.setDragSelectActive.mockClear();
   harness.setViewportMode.mockClear();
   harness.setPreviewGameCamera.mockClear();
@@ -756,6 +762,21 @@ describe("ViewportToolbar", () => {
     fireEvent.click(screen.getByTestId("viewport-view"));
     fireEvent.click(screen.getByTestId("viewport-show-collisions-toggle"));
     expect(harness.setCollisionsVisible).toHaveBeenCalledWith(true);
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
+  it("shows Show Outlines on by default and toggles it by menu and Alt+O without writing the scene document", () => {
+    render(<KeybindProvider><TooltipProvider><ViewportToolbar /></TooltipProvider></KeybindProvider>);
+    fireEvent.click(screen.getByTestId("viewport-view"));
+    const toggle = screen.getByTestId("viewport-show-outlines-toggle");
+    expect(toggle.textContent).toContain("Show Outlines");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.getAttribute("aria-keyshortcuts")).toBe("Alt+O");
+    fireEvent.click(toggle);
+    expect(harness.setOutlinesVisible).toHaveBeenLastCalledWith(false);
+    fireEvent.keyDown(document.body, { key: "o", code: "KeyO", altKey: true });
+    expect(harness.setOutlinesVisible).toHaveBeenLastCalledWith(false);
+    expect(harness.setOutlinesVisible).toHaveBeenCalledTimes(2);
     expect(harness.applySceneChange).not.toHaveBeenCalled();
   });
 

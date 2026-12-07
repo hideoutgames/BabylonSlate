@@ -77,7 +77,9 @@ describe("2D transform box over slotted actors", () => {
     const { editor, part } = slotScene();
     editor.setSelectedActors(["slotted"]);
     expect(editor.gizmos.attachedMesh()).toBe(editor.sync.meshForActor("slotted"));
-    expect(part("frame").isEnabled()).toBe(true);
+    // The box draws nothing; the slotted 3D box shows its selection by its silhouette.
+    expect(part("frame").isEnabled()).toBe(false);
+    expect(editor.selection.selected().length).toBeGreaterThan(0);
     expect(["interior", "rotate", "handle-e", "handle-ne"].map((name) => part(name).isEnabled())).toEqual([false, false, false, false]);
     expect(editor.dropSelectedActors(["slotted", "free"], 100).map((entry) => entry.actorId)).toEqual(["free"]);
   });
@@ -103,5 +105,63 @@ describe("2D transform box over slotted actors", () => {
     expect([slottedMesh.position.x, slottedMesh.scaling.x]).toEqual(slottedStart);
     expect(committed).toHaveLength(1);
     expect(committed[0]!.find((entry) => entry.actorId === "slotted")).toMatchObject({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+  });
+});
+
+/** A 2D Panel in a 2D Overlay Box's slot, a free 2D Panel and a 3D box, in a Scene Layer viewport. */
+function outlineScene() {
+  const engine = adaptNullEngineFrameGraph(new NullEngine());
+  engines.push(engine);
+  const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
+    sharedEngine: engine, editor: true, viewportMode: "2d", overlayTransformBox: true,
+  });
+  handles.push(handle);
+  const editor = handle.editor!;
+  const at = (x: number, y: number) => ({ position: [x, y, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+  handle.loadScene({ ...createDefaultScene(), viewportMode: "2d", actors: [
+    createActor("holder", "Holder", { transform: at(-4, 0), components: [{ id: "box", classId: "2DOverlayBoxComponent", properties: {}, parentId: null }] }),
+    createActor("slotted", "Slotted", { parentId: "holder", transform: at(0, 0), components: [{ id: "p", classId: "2DPanelComponent", properties: {}, parentId: null }] }),
+    createActor("free", "Free", { transform: at(3, 0), components: [{ id: "p", classId: "2DPanelComponent", properties: {}, parentId: null }] }),
+    createActor("model", "Model", { transform: at(0, 4), components: [createMeshComponent("model-mesh", "box", "simple")] }),
+  ] });
+  const util = editor.gizmos.layer.utilityLayerScene;
+  const bounds = () => util.meshes.filter((mesh) => mesh.name.startsWith("selection-bounds-outline"));
+  return { editor, util, bounds };
+}
+
+describe("selection outlines in a Scene Layer", () => {
+  it("outlines 2D elements by one bounds rectangle each and 3D meshes by their silhouette", () => {
+    const { editor, util, bounds } = outlineScene();
+    editor.setSelectedActors(["slotted", "free", "model"]);
+    expect(bounds()).toHaveLength(2);
+    // The silhouette selection holds only the 3D box's meshes.
+    expect(editor.selection.selected().length).toBeGreaterThan(0);
+    expect(editor.selection.selected().every((mesh) => mesh.isDescendantOf(editor.sync.meshForActor("model")!) || mesh === editor.sync.meshForActor("model"))).toBe(true);
+    // A slotted selection's box draws no frame of its own: its bounds rectangle is its outline.
+    editor.setSelectedActors(["slotted"]);
+    expect(bounds()).toHaveLength(1);
+    expect(util.getMeshByName("overlay-box-frame")!.isEnabled()).toBe(false);
+    expect(editor.selection.selected()).toEqual([]);
+  });
+
+  it("Show Outlines off hides every selection outline and the box frame, and keeps the handles and selection", () => {
+    const { editor, util, bounds } = outlineScene();
+    editor.setSelectedActors(["free", "model"]);
+    const frame = util.getMeshByName("overlay-box-frame")!;
+    expect(frame.isEnabled()).toBe(true);
+    editor.setShowOutlines(false);
+    expect(bounds()).toEqual([]);
+    expect(editor.selection.selected()).toEqual([]);
+    expect(frame.isEnabled()).toBe(false);
+    expect(util.getMeshByName("overlay-box-handle-e")!.isEnabled()).toBe(true);
+    expect(editor.gizmos.attachedMesh()).toBe(editor.sync.meshForActor("free"));
+    // A new selection while off stays unoutlined.
+    editor.setSelectedActors(["free"]);
+    expect(bounds()).toEqual([]);
+    editor.setShowOutlines(true);
+    expect(bounds()).toHaveLength(1);
+    expect(frame.isEnabled()).toBe(true);
+    editor.setSelectedActors(["free", "model"]);
+    expect(editor.selection.selected().length).toBeGreaterThan(0);
   });
 });
