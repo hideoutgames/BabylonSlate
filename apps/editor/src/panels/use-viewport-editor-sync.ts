@@ -1,3 +1,4 @@
+import { resolvePixelsPerUnit } from "@haptic/core";
 import { useEffect, useState, type RefObject } from "react";
 import {
   isSceneLayerAnchorActor,
@@ -179,7 +180,7 @@ export function useViewportEditorSync({
   const cameraFrame = scene
     ? sceneLayerCameraFrame(scene, {
       context: { resolution: sceneLayerDesignResolution(projectDocument?.settings.render) },
-      pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit ?? 100,
+      pixelsPerUnit: resolvePixelsPerUnit(projectDocument?.settings.twoD.pixelsPerUnit),
       contentBounds: measureContent ? contentBounds : null,
       pixelMatched: projectDocument ? pixelMatchedCameras(projectDocument.settings.twoD) : false,
     })

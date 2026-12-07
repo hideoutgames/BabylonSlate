@@ -15,6 +15,13 @@ Simulation in the game worker: the `PhysicsBackend` port, Havok / Rapier / softw
 - Within-build determinism is required (same build, backend and inputs → same transforms). Havok vs Rapier file goldens are never required; a Rapier upgrade changes 2D results between builds. Work reductions must leave `stringifyWorldSnapshot(createWorldSnapshot(world))` unchanged for acyclic hierarchies.
 - Out of scope: configurable per-channel responses, a `CharacterControllerComponent`, flying/stair-climbing Movement, moving-platform carry, ragdoll get-up or animation blend.
 
+## Units
+
+- Worlds measure in world units: centimetres in 3D, pixels in 2D and Scene Layers ([engine plan](../engine-plan.md#units)). Default gravity is `DEFAULT_GRAVITY` (0, -981, 0); masses stay kilograms, so forces are kg·cm/s² and impulses kg·cm/s.
+- Rapier: every world sets `lengthUnit` to `UNITS_PER_METRE`, which scales Rapier's contact tolerances, prediction distance and sleep thresholds to centimetres. The character controller's `normalNudgeFactor` stays Rapier's absolute 1e-4: scaling it lifted a resting capsule off its floor; Rapier's zero-progress floor-contact frames occur at either scale.
+- Havok exposes no length scale or tolerances, only `HP_World_SetSpeedLimit`: `HAVOK_MAX_LINEAR_SPEED` is 200 m/s (its built-in 200 units/s would cap bodies at 2 m/s). Its internal collision tolerance and deactivation thresholds stay absolute, so at centimetre scale they are 100 times tighter in metres; `world-scale.test.ts` pins drop timing and resting on all backends.
+- Character controllers take 1 cm of skin and 10 cm of ground snap (`CHARACTER_SKIN`, `CHARACTER_GROUND_SNAP` in [`physics-sync.ts`](../../../packages/runtime/src/physics-sync.ts)) in every world, a Scene Layer's included; the software backend's tolerances are in centimetres.
+
 ## Ownership
 
 | Area | Source |

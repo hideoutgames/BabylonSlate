@@ -1,3 +1,4 @@
+import { resolvePixelsPerUnit } from "@haptic/core";
 import {
   DEFAULT_PLAY_FRAME_CAP,
   DEFAULT_RENDER_PROJECT_SETTINGS,
@@ -302,7 +303,7 @@ export async function exportProjectGameArtifact(
     maxPhysicsStepsPerFrame: exportDocument?.settings.physics.maxPhysicsStepsPerFrame,
     touchMinTargetPx:
       exportDocument?.settings.touchMinTargetPx ?? 44,
-    pixelsPerUnit: exportDocument?.settings.twoD.pixelsPerUnit ?? 100,
+    pixelsPerUnit: resolvePixelsPerUnit(exportDocument?.settings.twoD.pixelsPerUnit),
     sortingLayers: exportDocument?.settings.twoD.sortingLayers,
     pixelPerfect: exportDocument?.settings.twoD.pixelPerfect === true,
     nearestTextures: exportDocument ? nearestTextureFiltering(exportDocument.settings.twoD) : false,

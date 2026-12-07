@@ -196,7 +196,7 @@ export async function scaffoldFeatureTest(host: StarterScaffoldHost, document: P
         loadBytes: content.loadEngineContentBytes,
         loadOptional: content.loadOptionalEngineContent,
         generateNavMesh: generateFeatureTestNavMesh,
-        modelImportScale: 1,
+        modelImportScale: DEFAULT_MODEL_IMPORT_SCALE,
         // The Content Browser's converter, on this thread: the starter imports one small FBX.
         convertFbx: async (file) => (await import("@haptic/render/fbx-conversion")).convertFbxToGlb(file),
       },

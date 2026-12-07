@@ -1,3 +1,4 @@
+import { DEFAULT_GRAVITY } from "@haptic/core";
 import { useState, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
@@ -1022,7 +1023,7 @@ export function ParticleEmitterEditor({
                   label: "Acceleration",
                   unit: "m/s²",
                   value: forces.gravity.acceleration,
-                  defaultValue: [0, -9.81, 0],
+                  defaultValue: [...DEFAULT_GRAVITY],
                   onChange: (value) => edit("forces.gravity.acceleration", vec3(value)),
                 },
               ], "forces.gravity", ["gravity"])}

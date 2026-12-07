@@ -1,3 +1,4 @@
+import { resolvePixelsPerUnit } from "@haptic/core";
 import {
   collision2DGeometryOutline,
   tilemapPhysicsShapes,
@@ -40,7 +41,7 @@ export function navBakeTilemapChains(
   tilesets: ReadonlyMap<string, TilesetPayload>,
   pixelsPerUnit: number,
 ): XyChain[] {
-  const ppu = pixelsPerUnit > 0 ? pixelsPerUnit : 100;
+  const ppu = resolvePixelsPerUnit(pixelsPerUnit);
   const actors = new Map(scene.actors.map((actor) => [actor.id, actor]));
   const worlds = new Map<string, AffineTransform | null>();
   const actorWorld = (actor: SerializedActor): AffineTransform | null => {
