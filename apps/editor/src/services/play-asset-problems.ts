@@ -87,6 +87,71 @@ export function playRequiredAssetErrorOf(error: unknown): PlayRequiredAssetError
   return null;
 }
 
+/** A sentence ends with one period. */
+const sentence = (text: string) => /[.!?]$/.test(text) ? text : `${text}.`;
+
+/**
+ * Scripts of the assets a Play preparation needs do not compile. `diagnostics` are the compile errors, each at its
+ * own node, with its message naming its asset: `Class "Widget" does not compile. Function "Go" is not declared.`
+ * The message is the first, and how many more there are.
+ */
+export class PlayScriptCompileError extends Error {
+  override readonly name = "PlayScriptCompileError";
+  readonly diagnostics: readonly Diagnostic[];
+
+  constructor(registry: Pick<AssetRegistry, "getByGuid" | "getByPath">, errors: readonly Diagnostic[]) {
+    // A compile diagnostic names its asset by path (a graph document) or guid (a Code class).
+    const named = (ref: string) => {
+      const asset = registry.getByPath(ref) ?? registry.getByGuid(ref);
+      return asset && !asset.placeholder ? formatPlayAsset(describePlayAsset(registry, asset.header.guid)) : `Script "${ref}"`;
+    };
+    const diagnostics = errors.map((entry) => ({ ...entry, message: `${named(entry.assetGuid)} does not compile. ${sentence(entry.message)}` }));
+    const more = diagnostics.length - 1;
+    super(`${diagnostics[0]!.message}${more ? ` ${more} more compile error${more === 1 ? "" : "s"}.` : ""}`);
+    this.diagnostics = diagnostics;
+  }
+}
+
+/**
+ * A Play preparation that failed, for the consumer that asked. `assets` names the requested assets as the editor
+ * does (`Scene Layer "HUD"`), `reason` says what went wrong without the consumer, and `diagnostics` are where its
+ * cause lies in the project (compile errors, missing assets' references), for a runtime consumer to report there.
+ */
+export class PlayAssetPreparationError extends Error {
+  override readonly name = "PlayAssetPreparationError";
+  readonly assets: string;
+  readonly reason: string;
+  readonly diagnostics: readonly Diagnostic[];
+
+  constructor(message: string, init: { assets: string; reason: string; cause: unknown }) {
+    super(message, { cause: init.cause });
+    this.assets = init.assets;
+    this.reason = init.reason;
+    let diagnostics: readonly Diagnostic[] = [];
+    const seen = new Set<unknown>();
+    for (let cause = init.cause; cause instanceof Error && !seen.has(cause); cause = cause.cause) {
+      if (cause instanceof PlayScriptCompileError || cause instanceof PlayRequiredAssetError) { diagnostics = cause.diagnostics; break; }
+      seen.add(cause);
+    }
+    this.diagnostics = diagnostics;
+  }
+}
+
+/** The PlayAssetPreparationError an error is, or was caused by. */
+export function playAssetPreparationErrorOf(error: unknown): PlayAssetPreparationError | null {
+  const seen = new Set<unknown>();
+  for (let cause = error; cause instanceof Error && !seen.has(cause); cause = cause.cause) {
+    if (cause instanceof PlayAssetPreparationError) return cause;
+    seen.add(cause);
+  }
+  return null;
+}
+
+/** Requested assets for a message: `Scene Layer "HUD"`, `Class "Boss", Texture "Bricks"`. */
+export function describePlayAssetsForMessage(registry: Pick<AssetRegistry, "getByGuid">, guids: readonly string[]): string {
+  return guids.map((guid) => formatPlayAsset(describePlayAsset(registry, guid))).join(", ");
+}
+
 /** An asset type as the editor names it: `SceneLayer` is a Scene Layer, `Class` a Class. */
 export function assetTypeLabel(type: string): string {
   const kind = documentKindForAssetType(type);

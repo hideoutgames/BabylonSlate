@@ -29,7 +29,15 @@ import type { TrustGateFinding } from "./trust-gate";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import { playAnimClipCatalog } from "../lib/anim-clip-catalog";
 import type { OpenDocument } from "./document-service";
-import { PlayRequiredAssetError } from "./play-asset-problems";
+import { PlayAssetPreparationError, PlayRequiredAssetError, playRequiredAssetErrorOf } from "./play-asset-problems";
+
+/** The PlayRequiredAssetError a preparation failed with, as the preparation error's cause. */
+const requiredAssetFailure = (preparing: Promise<unknown>) => preparing.then(
+  () => { throw new Error("Expected the preparation to fail"); },
+  (error: unknown) => {
+    expect(error).toBeInstanceOf(PlayAssetPreparationError);
+    return playRequiredAssetErrorOf(error);
+  });
 
 // Counts the passes over Scene Layer documents; the real normalization still runs.
 vi.mock("@haptic/core", async (importOriginal) => {
@@ -76,7 +84,7 @@ describe("Play asset formats", () => {
     const { host, loading } = await formatFixture(versions);
     const preparing = acquirePlayAssetSources(host, ["scene"], options);
     await expect(preparing).rejects.toThrow(message);
-    await expect(preparing).rejects.toMatchObject({ code: "play.unsupported_asset_format", guid, referrers, cause: expect.any(AssetFormatVersionError) });
+    expect(await requiredAssetFailure(preparing)).toMatchObject({ code: "play.unsupported_asset_format", guid, referrers, cause: expect.any(AssetFormatVersionError) });
     expect(host.compile).not.toHaveBeenCalled();
     expect(loading.snapshot().entries).toEqual([]);
     loading.dispose();
@@ -389,7 +397,7 @@ describe("Play source ownership", () => {
   });
 
   describe("Play's startup sources", () => {
-    async function startupFixture(diagnostics: Array<{ path: string; message: string }> = []) {
+    async function startupFixture(diagnostics: Array<{ path: string; message: string; nodeId?: string }> = []) {
       const storage = new MemoryStorageAdapter();
       await storage.pickProjectFolder();
       await storage.mkdir("assets");
@@ -408,7 +416,7 @@ describe("Play source ownership", () => {
         bundles: ["script", "system"].filter((guid) => required.has(guid))
           .map((guid) => ({ assetGuid: guid, classId: guid, source: `${guid}();`, anchors: [], entryPoints: [] })),
         diagnostics: diagnostics.filter(({ path }) => required.has(path.slice("assets/".length, -".hasset".length)))
-          .map(({ path, message }) => ({ severity: "error" as const, code: "graph.invalid", message, assetGuid: path, graphId: path })),
+          .map(({ path, message, nodeId }) => ({ severity: "error" as const, code: "graph.invalid", message, assetGuid: path, graphId: path, ...(nodeId ? { nodeId } : {}) })),
       }));
       const host = { registry, project: createEmptyProject("Startup"), createScope: (owner: string) => loading.createScope(owner), compile };
       return { loading, host, compile, storage };
@@ -434,7 +442,7 @@ describe("Play source ownership", () => {
     it("fails the startup on a project system's compile error, and plays a Scene's with its diagnostics", async () => {
       const failing = await startupFixture([{ path: "assets/system.hasset", message: "System is broken" }]);
       await expect(acquirePlayStartupSources(failing.host, "scene", ["system"], options))
-        .rejects.toThrow("Asset preparation for Play Project Systems failed: System is broken");
+        .rejects.toThrow('Asset preparation for Play Project Systems failed: Class "system" does not compile. System is broken.');
       failing.loading.trim({ force: true });
       expect(failing.loading.snapshot().entries).toEqual([]);
       failing.loading.dispose();
@@ -445,6 +453,31 @@ describe("Play source ownership", () => {
       expect(scene.compile).toHaveBeenCalledOnce();
       prepared.release(); persistent?.release();
       scene.loading.dispose();
+    });
+
+    it("fails an on-demand acquisition whose closure does not compile with every error at its node, naming what was asked for", async () => {
+      const { host, loading } = await startupFixture([
+        { path: "assets/script.hasset", message: 'Function "Trigger Appear" is not declared', nodeId: "call-appear" },
+        { path: "assets/script.hasset", message: 'Variable "Speed" is not declared.', nodeId: "get-speed" },
+      ]);
+      const failure = await acquirePlayAssetSources(host, ["scene"], { consumer: "rt-1", signal: new AbortController().signal })
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(PlayAssetPreparationError);
+      const reason = 'Class "script" does not compile. Function "Trigger Appear" is not declared. 1 more compile error.';
+      expect(failure).toMatchObject({
+        message: `Asset preparation for rt-1 failed: ${reason}`,
+        assets: 'Scene "scene"',
+        reason,
+        diagnostics: [
+          { code: "graph.invalid", assetGuid: "assets/script.hasset", graphId: "assets/script.hasset", nodeId: "call-appear",
+            message: 'Class "script" does not compile. Function "Trigger Appear" is not declared.' },
+          { code: "graph.invalid", assetGuid: "assets/script.hasset", graphId: "assets/script.hasset", nodeId: "get-speed",
+            message: 'Class "script" does not compile. Variable "Speed" is not declared.' },
+        ],
+      });
+      loading.trim({ force: true });
+      expect(loading.snapshot().entries).toEqual([]);
+      loading.dispose();
     });
 
     it("compiles the session's set itself when a project system was saved after the Scene's set read it", async () => {
@@ -1384,9 +1417,8 @@ describe("Play missing required assets", () => {
   ])("fails Play preparation naming what uses a missing asset and where: $where", async ({ assets, referrers, location, message, diagnostic }) => {
     const { host, loading } = await missingAssetFixture(assets);
     const preparing = acquirePlayAssetSources(host, ["main"], options);
-    await expect(preparing).rejects.toBeInstanceOf(PlayRequiredAssetError);
     await expect(preparing).rejects.toThrow(message);
-    await expect(preparing).rejects.toMatchObject({
+    expect(await requiredAssetFailure(preparing)).toMatchObject({
       code: "play.missing_asset", guid: "MISSING_ID", referrers, location,
       problems: [{ code: "play.missing_asset", guid: "MISSING_ID", referrers, location,
         diagnostic: { severity: "error", code: "play.missing_asset", message, nodeId: undefined, ...diagnostic } }],
@@ -1402,7 +1434,7 @@ describe("Play missing required assets", () => {
     const preparing = acquirePlayAssetSources(host, ["MISSING_SCENE"], options);
     const message = "Project Settings > Startup Scene names an asset that does not exist: MISSING_SCENE.";
     await expect(preparing).rejects.toThrow(message);
-    await expect(preparing).rejects.toMatchObject({
+    expect(await requiredAssetFailure(preparing)).toMatchObject({
       code: "play.missing_asset", guid: "MISSING_SCENE", referrers: [], location: null,
       problems: [{ diagnostic: { severity: "error", code: "play.missing_asset", message, assetGuid: "", graphId: "Project Settings" } }],
     });
@@ -1425,9 +1457,9 @@ describe("Play missing required assets", () => {
       { ...MAIN, payload: { name: "Main", actors: [richText("sign", "Sign", "[img=FIRST]"), { id: "wall", name: "Wall", classId: "Actor",
         components: [{ id: "mesh", classId: "MeshComponent", properties: { materialGuid: "SECOND" } }] }] }, requires: ["FIRST", "SECOND"] },
     ]);
-    const failure = await acquirePlayAssetSources(host, ["main"], options).catch((error: unknown) => error);
+    const failure = await requiredAssetFailure(acquirePlayAssetSources(host, ["main"], options));
     expect(failure).toMatchObject({ code: "play.missing_asset", guid: "SECOND" });
-    expect((failure as { problems: Array<{ message: string }> }).problems.map((problem) => problem.message)).toEqual([
+    expect(failure!.problems.map((problem) => problem.message)).toEqual([
       "Mesh on \"Wall\" in Scene \"Main\" uses an asset that does not exist: SECOND (Material).",
       "2D Rich Text on \"Sign\" in Scene \"Main\" uses an asset that does not exist: FIRST (Text).",
     ]);
@@ -1445,7 +1477,7 @@ describe("Play missing required assets", () => {
     const at = new TextDecoder().decode(bytes).lastIndexOf("{\"name\":\"Broken\"");
     bytes.set(new TextEncoder().encode("#"), at);
     await storage.writeBinary("assets/Broken.hasset", bytes);
-    const failure = await acquirePlayAssetSources(host, ["main"], options).catch((error: unknown) => error);
+    const failure = await requiredAssetFailure(acquirePlayAssetSources(host, ["main"], options));
     expect(failure).toBeInstanceOf(PlayRequiredAssetError);
     expect(failure).toMatchObject({ code: "play.unreadable_asset", guid: "broken", referrers: [MAIN],
       location: { actorId: "wall", componentId: "mesh", property: "materialGuid" } });
@@ -1463,7 +1495,7 @@ describe("Play missing required assets", () => {
       content: { name: "HUD", actors: [richText("stored", "Stored", "Hello"), richText("edited", "Edited", "[img=MISSING_ID size=8]")] } };
     const preparing = acquirePlayAssetSources({ ...host, documentOverrides: playDocumentOverrides(registry, [open]) }, ["main"], options);
     await expect(preparing).rejects.toThrow("2D Rich Text on \"Edited\" in Scene Layer \"HUD\" uses an asset that does not exist: MISSING_ID (Text).");
-    await expect(preparing).rejects.toMatchObject({ location: { actorId: "edited", componentId: "rich", property: "text" } });
+    expect(await requiredAssetFailure(preparing)).toMatchObject({ location: { actorId: "edited", componentId: "rich", property: "text" } });
     loading.dispose();
   });
 });
