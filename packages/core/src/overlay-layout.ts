@@ -1,5 +1,5 @@
 import {
-  clampOverlaySize, isOverlayScaleSizedClass, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
+  clampOverlaySize, isOverlayScaleSizedClass, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
   overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer,
   normalizeOverlayLayoutSize, resolveOverlaySlot, type OverlayLayoutContainer, type OverlayLayoutInsets, type OverlayLayoutSize, type OverlaySlotSchema,
   type ResolvedOverlaySlot,
@@ -85,6 +85,11 @@ export type OverlayLayoutResult = {
   naturalSizes: Map<string, readonly [number, number]>;
   /** The absolute X and Y world scale each element's own scale multiplies: its spatial parent's; 1, 1 at the root and when slotted. */
   inheritedScales: Map<string, readonly [number, number]>;
+  /**
+   * The elements Size To Content sizes, by `overlayLayoutKey`: those that ask for it and hold content. An element that
+   * asks with nothing to hold keeps its own size and is not here. An actor and its root visual are one element, keyed by the actor.
+   */
+  contentSized: ReadonlySet<string>;
 };
 /** How texts measure their glyphs: the fonts' faces and the host's raw glyph measurements. Without a source, glyphs take the bundled face's cells, as a host without a 2D canvas draws them. */
 export type OverlayLayoutText = { fonts?: Text2DFontCatalog; source?: Text2DFontSource | null };
@@ -189,16 +194,34 @@ function cachedTextLayout(properties: Record<string, unknown>, rich: boolean, pp
   return layout;
 }
 
-/** A 2D Text or Rich Text component's size in layer units: its wrap box, or its measured lines; `width` is a width its slot gives it. */
-export function overlayTextSize(properties: Record<string, unknown>, classId: string, options: { pixelsPerUnit?: number; text?: OverlayLayoutText }, width?: number): Size {
+/** How far a text's unwrapped lines may run past its Wrap Width before the Wrap Width counts as breaking them. */
+const TEXT_CAP_TOLERANCE = 1e-6;
+/**
+ * The Wrap Width (pixels) a text laid out by its slot draws at its own desired size: its Wrap Width when that breaks
+ * its lines (the maximum line width), else 0 (its unwrapped lines).
+ */
+function slottedTextWrap(properties: Record<string, unknown>, classId: string, options: { pixelsPerUnit?: number; text?: OverlayLayoutText }): number {
   const ppu = positive(options.pixelsPerUnit, 100) || 100, rich = classId === "2DRichTextComponent";
   const parsed = parseText2DProperties(properties, { rich });
-  const wrap = width !== undefined ? text2DWrapPixels(width, ppu) : parsed.wrapWidth;
-  const layout = cachedTextLayout(properties, rich, ppu, options.text, width !== undefined ? wrap : undefined);
+  if (!(parsed.wrapWidth > 0)) return 0;
+  const open = cachedTextLayout(properties, rich, ppu, options.text, 0);
+  return open.width > text2DWrapUnits(parsed.wrapWidth, ppu) + TEXT_CAP_TOLERANCE ? parsed.wrapWidth : 0;
+}
+
+/**
+ * A 2D Text or Rich Text component's size in layer units; `width` is a width its slot gives it, at which its lines wrap.
+ * Free, it is its wrap box (Wrap Width and Wrap Height) or its measured lines. `slotted` (its slot lays it out): its
+ * lines' size, unwrapped unless its Wrap Width breaks them (then that width), and never its Wrap Height.
+ */
+export function overlayTextSize(properties: Record<string, unknown>, classId: string, options: { pixelsPerUnit?: number; text?: OverlayLayoutText }, width?: number, slotted = false): Size {
+  const ppu = positive(options.pixelsPerUnit, 100) || 100, rich = classId === "2DRichTextComponent";
+  const parsed = parseText2DProperties(properties, { rich });
+  const wrap = width !== undefined ? text2DWrapPixels(width, ppu) : slotted ? slottedTextWrap(properties, classId, options) : parsed.wrapWidth;
+  const layout = cachedTextLayout(properties, rich, ppu, options.text, width !== undefined || slotted ? wrap : undefined);
   const started = properties[OVERLAY_LAYOUT_REVEALED_KEY];
   // The runtime sets the key only while a Size To Revealed reveal plays (`Text2DAppearRuntime.revealedUnits`).
   const extent = rich && typeof started === "number" ? text2DRevealedExtent(layout, started) : layout;
-  return [wrap > 0 ? text2DWrapUnits(wrap, ppu) : extent.width, parsed.wrapHeight > 0 ? text2DWrapUnits(parsed.wrapHeight, ppu) : extent.height];
+  return [wrap > 0 ? text2DWrapUnits(wrap, ppu) : extent.width, !slotted && parsed.wrapHeight > 0 ? text2DWrapUnits(parsed.wrapHeight, ppu) : extent.height];
 }
 
 /**
@@ -244,7 +267,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
   }
   const hasLayout = slotted.size > 0 || containerLayout || source.some(a => a.components.some(c => isOverlayLayoutClass(c.classId)));
-  if (!hasLayout && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map() };
+  if (!hasLayout && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), contentSized: new Set() };
   const anchorActors = new Set(source.filter(isSceneLayerAnchorActor).map(actor => actor.id));
   const actors = source.map(a => ({ ...a, transform: anchorActors.has(a.id) ? identitySerializedTransform() : copyTransform(a.transform), components: a.components.map(c => ({ ...c, properties: { ...c.properties }, transform: c.transform ? copyTransform(c.transform) : identitySerializedTransform() })) }));
   const nodes = new Map<string, Node>(), actorNodes = new Map<string, Node>();
@@ -298,7 +321,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     node.parent?.children.push(node);
   }
   // Each slotted node's slot, from the schema of the node that arranges it.
-  const schemaOf = (parent: Node): OverlaySlotSchema => parent.component ? overlaySlotSchemaForComponent(parent.component) : overlaySlotSchema(parent.actor);
+  const schemaOf = (parent: Node): OverlaySlotSchema => parent.component ? overlaySlotSchemaForComponent(parent.component, parent.actor.components) : overlaySlotSchema(parent.actor);
   for (const node of nodes.values()) {
     if (!node.slotted || !node.parent) continue;
     node.slot = resolveOverlaySlot(node.component ? node.component.properties.layoutSlot : node.actor.layoutSlot, schemaOf(node.parent));
@@ -326,10 +349,51 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   /** An actor's own components that make its rectangle (an interaction-only button still has one to hold children). */
   const ownParts = (n: Node) => n.children.filter(c => c.component && !c.slotted && (participates(c) || visible(c) && isOverlaySlotParentClass(c.classId)));
   const scaleSizedActor = (n: Node) => !n.proxy && n.actor.components.some(c => isOverlayScaleSizedClass(c.classId));
-  /** Whether the node sizes itself to its slotted children. */
-  const stc = (n: Node) => n.container?.sizeToContent === true && (n.component ? isOverlayScaleSizedClass(n.classId) : overlayActorSizesToContent(n.actor));
+  /** Each actor's root visual (`overlayActorRootVisual`): the actor's rectangle and it are one element. */
+  const visuals = new Map<Node, Node>();
+  for (const node of actorNodes.values()) {
+    const visual = node.proxy ? undefined : overlayActorRootVisual(node.actor);
+    const visualNode = visual ? nodes.get(overlayLayoutKey(node.actor.id, visual.id)) : undefined;
+    if (visualNode) visuals.set(node, visualNode);
+  }
+  const isRootVisual = (n: Node) => !!n.component && !!n.parent && n.parent.classId === "actor" && visuals.get(n.parent) === n;
+  /** Whether a node asks to size itself to its content: a scale-sized visual's own, an actor's on it or on its root visual. */
+  const stcAsked = (n: Node) => n.component
+    ? !isRootVisual(n) && n.container?.sizeToContent === true && isOverlayScaleSizedClass(n.classId)
+    : visuals.has(n) && overlayActorSizesToContent(n.actor) && (n.container?.sizeToContent === true || visuals.get(n)!.container?.sizeToContent === true);
+  /** What holds an element's content: an actor's child actors and its root visual's child components, else a node's own children. */
+  const contentSources = (n: Node): Node[] => { const visual = visuals.get(n); return visual ? [n, visual] : [n]; };
+  const sizedByContent = new Map<Node, boolean>();
+  /** Whether the node sizes itself to its slotted children: it asks to and holds some (an empty one keeps its own size). */
+  const stc = (n: Node): boolean => {
+    let known = sizedByContent.get(n);
+    if (known === undefined) { known = stcAsked(n) && contentSources(n).some(source => items(source).length > 0); sizedByContent.set(n, known); }
+    return known;
+  };
   const isBox = (n: Node) => !!n.component && isOverlayLayoutClass(n.classId);
   const clamp = (n: Node, axis: 0 | 1, value: number) => clampOverlaySize(value, axis, n.limits);
+  /** A text its slot lays out: slotted itself, or a root part of a slotted actor with neither a root box nor a scale-sized visual. */
+  const layoutText = (n: Node) => TEXT_CLASSES.has(n.classId) && (n.slotted || !n.component?.parentId && !!n.parent && n.parent.classId === "actor" && n.parent.slotted && !scaleSizedActor(n.parent));
+  /**
+   * Whether layout never resizes the node: a text its slot lays out with Auto Wrap Text off, or an actor drawn only by
+   * such texts. It keeps its desired size in any cell and its alignment places it (Fill centres it).
+   */
+  const rigid = (n: Node): boolean => {
+    if (n.component) return layoutText(n) && n.component.properties.autoWrap === false;
+    if (n.proxy || scaleSizedActor(n) || stc(n)) return false;
+    const parts = ownParts(n).filter(participates);
+    return parts.length > 0 && parts.every(rigid) && !n.children.some(c => !c.component && !c.slotted && participates(c));
+  };
+  /**
+   * A slotted child's final size on `axis` in a cell `avail` across, its margins taken off (undefined where no cell is
+   * finite: measuring a content-sized parent): Fill takes the cell; any other alignment its desired size, but never more
+   * than the cell (Slate's AlignChild). Size Limits then apply, so a Min may still pass the cell. A rigid node keeps its desired size.
+   */
+  const fit = (child: Node, axis: 0 | 1, desired: number, avail: number | undefined, fill: boolean): number => {
+    if (avail === undefined || rigid(child)) return desired;
+    const cell = Math.max(0, avail);
+    return clamp(child, axis, fill ? cell : Math.min(desired, cell));
+  };
   const textureNative = (n: Node): Size => {
     const size = n.component ? options.textureSize?.(String(n.component.properties.textureGuid ?? "")) : undefined;
     return size ? [size.width / ppu, size.height / ppu] : [1, 1];
@@ -377,8 +441,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       for (const child of children) {
         const s = child.slot!, mh = s.marginLeft + s.marginRight, mv = s.marginTop + s.marginBottom;
         const natural = measure(child);
-        const w = s.horizontalAlignment === "fill" && inner[0] !== undefined ? clamp(child, 0, Math.max(0, inner[0] - mh)) : natural[0];
-        const h = s.verticalAlignment === "fill" && inner[1] !== undefined ? clamp(child, 1, Math.max(0, inner[1] - mv)) : measure(child, w)[1];
+        const w = fit(child, 0, natural[0], inner[0] !== undefined ? inner[0] - mh : undefined, fills(s, 0));
+        const h = fit(child, 1, measure(child, w)[1], inner[1] !== undefined ? inner[1] - mv : undefined, fills(s, 1));
         cw = Math.max(cw, w + mh); ch = Math.max(ch, h + mv);
         placements.push({ child, center: [0, 0], size: [w, h] });
       }
@@ -398,7 +462,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       const s = child.slot!, natural = measure(child);
       if (main === 1) {
         const avail = inner[0] !== undefined ? Math.max(0, inner[0] - margins(s, 0)) : undefined;
-        const w = crossFill(s) && avail !== undefined ? clamp(child, 0, crossScrolls ? Math.max(avail, natural[0]) : avail) : natural[0];
+        const w = crossScrolls ? crossFill(s) && avail !== undefined && !rigid(child) ? clamp(child, 0, Math.max(avail, natural[0])) : natural[0]
+          : fit(child, 0, natural[0], avail, crossFill(s));
         widths.push(w);
         mainSizes.push(measure(child, w)[1]);
       } else {
@@ -426,15 +491,16 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     let crossExtent = 0;
     const sizes: Size[] = children.map((child, index) => {
       const s = child.slot!, cellMain = cells[index]! - margins(s, main);
-      // Main-axis alignment only matters when the cell is larger than the child (a Fill cell).
-      const mainSize = mainFill(s) ? clamp(child, main, Math.max(0, cellMain)) : mainSizes[index]!;
+      // Main-axis alignment only matters when the cell differs from the child (a Size Fill cell): an Auto cell is the child's desired size.
+      const mainSize = fit(child, main, mainSizes[index]!, cellMain, mainFill(s));
       let w: number, h: number;
       if (main === 1) { w = widths[index]!; h = mainSize; }
       else {
         w = mainSize;
         const avail = inner[1] !== undefined ? Math.max(0, inner[1] - margins(s, 1)) : undefined;
         const natural = measure(child, w)[1];
-        h = crossFill(s) && avail !== undefined ? clamp(child, 1, crossScrolls ? Math.max(avail, natural) : avail) : natural;
+        h = crossScrolls ? crossFill(s) && avail !== undefined && !rigid(child) ? clamp(child, 1, Math.max(avail, natural)) : natural
+          : fit(child, 1, natural, avail, crossFill(s));
       }
       crossExtent = Math.max(crossExtent, (main === 1 ? w : h) + margins(s, cross));
       return [w, h];
@@ -469,8 +535,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       cw = Math.max(cw, natural[0] + mh); ch = Math.max(ch, natural[1] + mv);
       const area: Size = [inner[0] !== undefined ? Math.max(0, inner[0] - mh) : natural[0], inner[1] !== undefined ? Math.max(0, inner[1] - mv) : natural[1]];
       const scale = overlayScaleBoxFactor(stretch, area, natural);
-      const w = fills(s, 0) && scale[0] > 0 ? clamp(child, 0, area[0] / scale[0]) : natural[0];
-      const h = fills(s, 1) && scale[1] > 0 ? clamp(child, 1, area[1] / scale[1]) : measure(child, w)[1];
+      const w = fills(s, 0) && scale[0] > 0 && !rigid(child) ? clamp(child, 0, area[0] / scale[0]) : natural[0];
+      const h = fills(s, 1) && scale[1] > 0 && !rigid(child) ? clamp(child, 1, area[1] / scale[1]) : measure(child, w)[1];
       placements.push({ child, center: [0, 0], size: [w, h], scale });
     }
     const W = inner[0] ?? cw, H = inner[1] ?? ch;
@@ -506,14 +572,14 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       for (let index = from; index < to; index++) {
         const child = children[index]!, s = child.slot!;
         cells[index] = mains[index]! + (s.fillEmptySpace ? share : 0);
-        const along = s.fillEmptySpace && fills(s, main) ? clamp(child, main, Math.max(0, cells[index]! - margins(s, main))) : naturals[index]![main];
+        const along = s.fillEmptySpace ? fit(child, main, naturals[index]![main], cells[index]! - margins(s, main), fills(s, main)) : naturals[index]![main];
         const across = main === 0 ? measure(child, along)[1] : naturals[index]![0];
         sizes[index] = main === 0 ? [along, across] : [across, along];
         thickness = Math.max(thickness, across + margins(s, cross));
       }
       for (let index = from; index < to; index++) {
         const child = children[index]!, s = child.slot!;
-        if (fills(s, cross)) sizes[index]![cross] = clamp(child, cross, Math.max(0, thickness - margins(s, cross)));
+        sizes[index]![cross] = fit(child, cross, sizes[index]![cross], thickness - margins(s, cross), fills(s, cross));
       }
       thicknesses.push(thickness);
       mainExtent = Math.max(mainExtent, used + share * fillers);
@@ -549,13 +615,13 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       cw = Math.max(cw, measure(child)[0] + margins(s, 0) + padH);
     }
     const cellW = inner[0] !== undefined && columns > 0 ? inner[0] / columns : cw;
-    const widths = children.map((child) => fills(child.slot!, 0) ? clamp(child, 0, Math.max(0, cellW - margins(child.slot!, 0) - padH)) : measure(child)[0]);
+    const widths = children.map((child) => fit(child, 0, measure(child)[0], cellW - margins(child.slot!, 0) - padH, fills(child.slot!, 0)));
     children.forEach((child, index) => { ch = Math.max(ch, measure(child, widths[index])[1] + margins(child.slot!, 1) + padV); });
     const cellH = inner[1] !== undefined && rows > 0 ? inner[1] / rows : ch;
     const W = inner[0] ?? cw * columns, H = inner[1] ?? ch * rows;
     children.forEach((child, index) => {
       const s = child.slot!, w = widths[index]!;
-      const h = fills(s, 1) ? clamp(child, 1, Math.max(0, cellH - margins(s, 1) - padV)) : measure(child, w)[1];
+      const h = fit(child, 1, measure(child, w)[1], cellH - margins(s, 1) - padV, fills(s, 1));
       const center: [number, number] = [-W / 2 + (s.column + 0.5) * cellW + (grid.slotPaddingLeft - grid.slotPaddingRight) / 2,
         H / 2 - (s.row + 0.5) * cellH + (grid.slotPaddingBottom - grid.slotPaddingTop) / 2];
       placements.push({ child, center: align(s, center, [Math.max(0, cellW - padH), Math.max(0, cellH - padV)], [w, h]), size: [w, h] });
@@ -580,7 +646,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     const columnSizes = inner[0] === undefined ? contentColumns : overlayGridTracks(columns, grid.columnFill, columnItems, inner[0], n.props.widthMode === "content");
     const widths = children.map((child) => {
       const s = child.slot!;
-      return fills(s, 0) ? clamp(child, 0, Math.max(0, sum(columnSizes, s.column, s.columnSpan) - margins(s, 0))) : measure(child)[0];
+      return fit(child, 0, measure(child)[0], sum(columnSizes, s.column, s.columnSpan) - margins(s, 0), fills(s, 0));
     });
     const rowItems = children.map((child, index) => ({ start: child.slot!.row, span: child.slot!.rowSpan, size: measure(child, widths[index])[1] + margins(child.slot!, 1) }));
     const contentRows = overlayGridTracks(rows, grid.rowFill, rowItems);
@@ -589,7 +655,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     children.forEach((child, index) => {
       const s = child.slot!, w = widths[index]!;
       const cellW = sum(columnSizes, s.column, s.columnSpan), cellH = sum(rowSizes, s.row, s.rowSpan);
-      const h = fills(s, 1) ? clamp(child, 1, Math.max(0, cellH - margins(s, 1))) : measure(child, w)[1];
+      const h = fit(child, 1, measure(child, w)[1], cellH - margins(s, 1), fills(s, 1));
       const center: [number, number] = [-W / 2 + sum(columnSizes, 0, s.column) + cellW / 2, H / 2 - sum(rowSizes, 0, s.row) - cellH / 2];
       placements.push({ child, center: align(s, center, [cellW, cellH], [w, h]), size: [w, h] });
     });
@@ -607,7 +673,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   /** A node's desired size in layer units, as a slotted element: no scale of its own. With `width`, its height at that width (height-for-width). */
   function measure(n: Node, width?: number): Size {
     const own = natural.get(n) ?? (() => { const value = desired(n, undefined); natural.set(n, value); return value; })();
-    if (width === undefined || Math.abs(width - own[0]) <= SAME) return own;
+    if (width === undefined || rigid(n) || Math.abs(width - own[0]) <= SAME) return own;
     let byWidth = atWidth.get(n);
     if (!byWidth) { byWidth = new Map(); atWidth.set(n, byWidth); }
     const known = byWidth.get(width);
@@ -623,11 +689,21 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     const { content } = place(n, [inner, undefined]);
     return [content[0] + pad.left + pad.right, content[1] + pad.top + pad.bottom];
   }
+  /** What a Size To Content element's content asks for: the largest of its content sources that hold any (`contentSources`). */
+  function elementContent(n: Node, width: number | undefined): Size {
+    let w = 0, h = 0;
+    for (const source of contentSources(n)) {
+      if (items(source).length === 0) continue;
+      const size = contentSize(source, width);
+      w = Math.max(w, size[0]); h = Math.max(h, size[1]);
+    }
+    return [w, h];
+  }
   function desired(n: Node, width: number | undefined): Size {
     const result = ((): Size => {
       if (n.classId === "actor") {
         if (n.proxy) return measure(n.proxy, width);
-        if (stc(n)) return contentSize(n, width);
+        if (stc(n)) return elementContent(n, width);
         const parts = ownParts(n);
         if (scaleSizedActor(n)) {
           const nat = actorNative(n);
@@ -658,11 +734,11 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
         const content = contentSize(n, w);
         return [w ?? content[0], fixedH ? n.props.height : content[1]];
       }
-      if (TEXT_CLASSES.has(n.classId)) return overlayTextSize(p, n.classId, options, width);
+      if (TEXT_CLASSES.has(n.classId)) return overlayTextSize(p, n.classId, options, width, layoutText(n));
       if (isUIControl2DClass(n.classId)) { const control = parseUIControl2DProperties(n.classId, p); return [width ?? control.width, control.height]; }
       if (n.classId === "2DJoystickComponent") { const joystick = parseJoystick2DProperties(p); return [width ?? joystick.radius * 2, joystick.radius * 2]; }
       if (n.classId === "2DPainterComponent") { const painter = parsePainter2DProperties(p); return [width ?? painter.width, painter.height]; }
-      if (stc(n)) return contentSize(n, width);
+      if (stc(n)) return elementContent(n, width);
       const nat = isOverlayScaleSizedClass(n.classId) ? surfaceNative(n) : [1, 1];
       return [width ?? nat[0] * Math.abs(n.local.scale[0]), nat[1] * Math.abs(n.local.scale[1])];
     })();
@@ -683,9 +759,14 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   function resizeComponent(n: Node, size: Size): Size {
     const p = n.component!.properties, current = measure(n);
     if (TEXT_CLASSES.has(n.classId)) {
-      if (Math.abs(size[0] - current[0]) > SAME) p.wrapWidth = Math.max(0, size[0] * ppu);
-      const at = measure(n, size[0]);
-      if (Math.abs(size[1] - at[1]) > SAME) p.wrapHeight = Math.max(0, size[1] * ppu);
+      // A text its slot lays out draws its lines at the width it is given (unwrapped, or at its Wrap Width, at its own
+      // desired width), in a box as high as its lines unless a Fill gives it more: its authored Wrap Height is not read.
+      const parsed = parseText2DProperties(p, { rich: n.classId === "2DRichTextComponent" });
+      const wrap = Math.abs(size[0] - current[0]) > SAME ? Math.max(0, size[0] * ppu) : slottedTextWrap(p, n.classId, options);
+      const lines = measure(n, size[0])[1];
+      const height = Math.abs(size[1] - lines) > SAME ? Math.max(0, size[1] * ppu) : 0;
+      if (Math.abs(wrap - parsed.wrapWidth) > SAME) p.wrapWidth = wrap;
+      if (Math.abs(height - parsed.wrapHeight) > SAME) p.wrapHeight = height;
       return size;
     }
     if (n.classId === "2DJoystickComponent") {
@@ -753,8 +834,9 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
         for (const part of ownParts(n)) {
           if (!resizable(part) || !participates(part)) continue;
           const px = Math.abs(part.local.scale[0]) || 1, py = Math.abs(part.local.scale[1]) || 1, have = measure(part);
-          const want: Size = [Math.abs(size[0] - nat[0]) > SAME ? size[0] / px : have[0], Math.abs(size[1] - nat[1]) > SAME ? size[1] / py : have[1]];
-          if (Math.abs(want[0] - have[0]) > SAME || Math.abs(want[1] - have[1]) > SAME) {
+          const want: Size = rigid(part) ? have : [Math.abs(size[0] - nat[0]) > SAME ? size[0] / px : have[0], Math.abs(size[1] - nat[1]) > SAME ? size[1] / py : have[1]];
+          // A text is always laid out (`resizeComponent`): its slot decides its wrap, never its authored Wrap Height.
+          if (layoutText(part) || Math.abs(want[0] - have[0]) > SAME || Math.abs(want[1] - have[1]) > SAME) {
             const after = resizeComponent(part, want);
             natural.set(part, after); atWidth.delete(part);
           }
@@ -916,7 +998,9 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       if (entry) entry.clip = intersectOverlayRects(entry.clip, bounds);
     }
   }
+  const contentSized = new Set<string>();
   for (const node of nodes.values()) {
+    if (node.world && hasLayout && stc(node)) contentSized.add(node.key);
     if (!node.world || !node.managed) continue;
     const parentWorld = node.actualParent?.world ?? origin;
     if (node.managed === "scale") {
@@ -930,5 +1014,5 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     node.local.scale[0] = local.sx; node.local.scale[1] = local.sy;
     node.local.rotation = [0, 0, Math.sin(local.angle / 2), Math.cos(local.angle / 2)];
   }
-  return { actors: hasLayout ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales };
+  return { actors: hasLayout ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales, contentSized };
 }

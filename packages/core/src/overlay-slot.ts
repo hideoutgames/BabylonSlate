@@ -1,6 +1,6 @@
 import { UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d-classes";
 import {
-  OVERLAY_GRID_PANEL_CLASS_ID, OVERLAY_GRID_TRACK_LIMIT, OVERLAY_PANEL_BOX_CLASSES, OVERLAY_UNIFORM_GRID_CLASS_ID, OVERLAY_WRAP_BOX_CLASS_ID, overlayNextGridCell,
+  OVERLAY_GRID_PANEL_CLASS_ID, OVERLAY_GRID_TRACK_LIMIT, OVERLAY_PANEL_BOX_CLASSES, OVERLAY_SIZE_BOX_CLASS_ID, OVERLAY_UNIFORM_GRID_CLASS_ID, OVERLAY_WRAP_BOX_CLASS_ID, overlayNextGridCell,
   parseOverlayGridPanelProperties,
 } from "./overlay-panel-boxes";
 
@@ -216,7 +216,7 @@ const SURFACE_CLASSES: ReadonlySet<string> = new Set<string>([...UI_CONTROL_2D_C
   "2DPanelComponent", "2DBackgroundBlurComponent", "2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "SpriteComponent", "MeshComponent"]);
 
 type SlotActor = { id: string; parentId: string | null; components: readonly { classId: string; destroyed?: boolean; parentId?: string | null; properties?: Readonly<Record<string, unknown>> }[] };
-const live = (actor: SlotActor) => actor.components.filter((component) => !component.destroyed);
+const live = (actor: Pick<SlotActor, "components">) => actor.components.filter((component) => !component.destroyed);
 
 export const isOverlayScaleSizedClass = (classId: string): boolean => SCALE_SIZED_CLASSES.has(classId);
 export const isOverlaySlotBoxClass = (classId: string): boolean => SLOT_BOX_CLASSES.has(classId);
@@ -246,17 +246,17 @@ export function overlaySlotParentUsesPadding(actor: SlotActor): boolean {
 /** Whether an element of this class can size itself to its children (Size To Content): the scale-sized visuals. */
 export const overlayClassSizesToContent = isOverlayScaleSizedClass;
 
-/** Whether an actor can size itself to its children: it draws a scale-sized visual and is no layout box. */
-export function overlayActorSizesToContent(actor: SlotActor): boolean {
-  const components = live(actor);
-  return components.some((component) => SCALE_SIZED_CLASSES.has(component.classId)) && !components.some((component) => SLOT_BOX_CLASSES.has(component.classId));
+/** Whether an actor can size itself to its children: its root draws a scale-sized visual and is no layout box. */
+export function overlayActorSizesToContent(actor: Pick<SlotActor, "components">): boolean {
+  const roots = live(actor).filter((component) => !component.parentId);
+  return roots.some((component) => SCALE_SIZED_CLASSES.has(component.classId)) && !roots.some((component) => SLOT_BOX_CLASSES.has(component.classId));
 }
 
 /** How a slot parent arranges its children, and the defaults of the slots it gives them. */
 export type OverlaySlotSchema =
   /** Vertical Box, Horizontal Box, Scroll Box along its scroll axis: Size (Auto / Fill) and Fill Weight on `axis`, alignments and margins. */
   | { kind: "stack"; axis: "horizontal" | "vertical"; defaults: ResolvedOverlaySlot }
-  /** Overlay Box, Mask Panel, Safe Area, Size Box, Scale Box, scale-sized visuals, UI controls: one cell, the parent's rectangle less its padding. */
+  /** Overlay Box, Mask Panel, Safe Area, Size Box, Scale Box, scale-sized visuals, UI controls: one cell, the parent's rectangle less its padding; defaults by parent (`overlaySlotSchemaForComponent`). */
   | { kind: "cell"; defaults: ResolvedOverlaySlot }
   /** Wrap Box: lines along `axis` that wrap; Fill Empty Space, alignments (across the line) and margins. */
   | { kind: "wrap"; axis: "horizontal" | "vertical"; defaults: ResolvedOverlaySlot }
@@ -268,20 +268,34 @@ export type OverlaySlotSchema =
   | { kind: "generated"; defaults: ResolvedOverlaySlot };
 
 const SLOT_FIELD_DEFAULTS = { marginLeft: 0, marginTop: 0, marginRight: 0, marginBottom: 0, size: "auto", fillWeight: 1, fillEmptySpace: false, row: 0, column: 0, rowSpan: 1, columnSpan: 1 } as const;
-const STACK_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "fill", verticalAlignment: "fill", ...SLOT_FIELD_DEFAULTS });
-const CELL_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "center", verticalAlignment: "center", ...SLOT_FIELD_DEFAULTS });
+/** Fill on both axes: stacks, Wrap Box, Grid Panel, Size Box, Safe Area and panel-like visuals (Unreal's Border). */
+const FILL_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "fill", verticalAlignment: "fill", ...SLOT_FIELD_DEFAULTS });
+/** Centred: a 2D Button, UI controls, Scale Box, Mask Panel and virtualized items. */
+const CENTER_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "center", verticalAlignment: "center", ...SLOT_FIELD_DEFAULTS });
+/** Top-left: Overlay Box and Uniform Grid. */
+const LEFT_TOP_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "left", verticalAlignment: "top", ...SLOT_FIELD_DEFAULTS });
+/** Scale-sized visuals that frame what they hold, as Unreal's Border: their children fill them by default. */
+const PANEL_LIKE_CLASSES: ReadonlySet<string> = new Set(["2DPanelComponent", "2DTextureComponent", "2DMaterialComponent", "2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"]);
+const FILL_BOX_CLASSES: ReadonlySet<string> = new Set([OVERLAY_SIZE_BOX_CLASS_ID, "2DSafeAreaComponent"]);
+type SchemaComponent = { classId: string; destroyed?: boolean; properties?: Readonly<Record<string, unknown>> };
+const hasButton = (components: readonly SchemaComponent[]) => components.some((component) => !component.destroyed && component.classId === "2DButtonComponent");
 
-/** The schema a slot-parent component (`{ classId, properties }`) gives its slotted children. */
-export function overlaySlotSchemaForComponent(parent: { classId: string; properties?: Readonly<Record<string, unknown>> }): OverlaySlotSchema {
-  if (VIRTUALIZED_CLASSES.has(parent.classId)) return { kind: "generated", defaults: CELL_DEFAULTS };
-  if (parent.classId === "2DVerticalBoxComponent") return { kind: "stack", axis: "vertical", defaults: STACK_DEFAULTS };
-  if (parent.classId === "2DHorizontalBoxComponent") return { kind: "stack", axis: "horizontal", defaults: STACK_DEFAULTS };
-  if (parent.classId === "2DScrollBoxComponent") return { kind: "stack", axis: parent.properties?.scrollAxis === "horizontal" ? "horizontal" : "vertical", defaults: STACK_DEFAULTS };
-  // A Wrap Box's children fill their line's thickness by default, as Unreal's; grid cells centre theirs, as every cell here does.
-  if (parent.classId === OVERLAY_WRAP_BOX_CLASS_ID) return { kind: "wrap", axis: parent.properties?.orientation === "vertical" ? "vertical" : "horizontal", defaults: STACK_DEFAULTS };
-  if (parent.classId === OVERLAY_UNIFORM_GRID_CLASS_ID) return { kind: "uniformGrid", defaults: CELL_DEFAULTS };
-  if (parent.classId === OVERLAY_GRID_PANEL_CLASS_ID) return { kind: "grid", defaults: CELL_DEFAULTS };
-  return { kind: "cell", defaults: CELL_DEFAULTS };
+/**
+ * The schema a slot-parent component (`{ classId, properties }`) gives its slotted children. `siblings` are the
+ * components of its actor: a panel-like visual beside a 2D Button is a button, so its children are centred.
+ */
+export function overlaySlotSchemaForComponent(parent: SchemaComponent, siblings?: readonly SchemaComponent[]): OverlaySlotSchema {
+  if (VIRTUALIZED_CLASSES.has(parent.classId)) return { kind: "generated", defaults: CENTER_DEFAULTS };
+  if (parent.classId === "2DVerticalBoxComponent") return { kind: "stack", axis: "vertical", defaults: FILL_DEFAULTS };
+  if (parent.classId === "2DHorizontalBoxComponent") return { kind: "stack", axis: "horizontal", defaults: FILL_DEFAULTS };
+  if (parent.classId === "2DScrollBoxComponent") return { kind: "stack", axis: parent.properties?.scrollAxis === "horizontal" ? "horizontal" : "vertical", defaults: FILL_DEFAULTS };
+  if (parent.classId === OVERLAY_WRAP_BOX_CLASS_ID) return { kind: "wrap", axis: parent.properties?.orientation === "vertical" ? "vertical" : "horizontal", defaults: FILL_DEFAULTS };
+  if (parent.classId === OVERLAY_UNIFORM_GRID_CLASS_ID) return { kind: "uniformGrid", defaults: LEFT_TOP_DEFAULTS };
+  if (parent.classId === OVERLAY_GRID_PANEL_CLASS_ID) return { kind: "grid", defaults: FILL_DEFAULTS };
+  if (parent.classId === "2DOverlayBoxComponent") return { kind: "cell", defaults: LEFT_TOP_DEFAULTS };
+  if (FILL_BOX_CLASSES.has(parent.classId)) return { kind: "cell", defaults: FILL_DEFAULTS };
+  if (PANEL_LIKE_CLASSES.has(parent.classId) && !(siblings && hasButton(siblings))) return { kind: "cell", defaults: FILL_DEFAULTS };
+  return { kind: "cell", defaults: CENTER_DEFAULTS };
 }
 
 /** The box component that lends an actor its rectangle and arranges its child actors: its first root layout box. */
@@ -289,10 +303,34 @@ export function overlayActorRootBox<C extends { classId: string; destroyed?: boo
   return actor.components.find((component) => !component.destroyed && !component.parentId && SLOT_BOX_CLASSES.has(component.classId));
 }
 
-/** The schema a slot-parent actor gives its slotted child actors: its root box's, else one cell. */
+/**
+ * The schema a slot-parent actor gives its slotted child actors: its root box's; else one cell, centred for an actor
+ * with a 2D Button (a panel and a button make a button), filled for a panel-like visual, centred otherwise.
+ */
 export function overlaySlotSchema(parent: { components: readonly { classId: string; destroyed?: boolean; parentId?: string | null; properties?: Readonly<Record<string, unknown>> }[] }): OverlaySlotSchema {
   const box = overlayActorRootBox(parent);
-  return box ? overlaySlotSchemaForComponent(box) : { kind: "cell", defaults: CELL_DEFAULTS };
+  if (box) return overlaySlotSchemaForComponent(box);
+  if (hasButton(parent.components)) return { kind: "cell", defaults: CENTER_DEFAULTS };
+  const panel = parent.components.some((component) => !component.destroyed && PANEL_LIKE_CLASSES.has(component.classId));
+  return { kind: "cell", defaults: panel ? FILL_DEFAULTS : CENTER_DEFAULTS };
+}
+
+/**
+ * An actor's own visual when it is one scale-sized element (`overlayActorSizesToContent`): its first root scale-sized
+ * component that draws (a 2D Button beside one is interaction-only), else its root 2D Button. The actor's rectangle and
+ * this visual are one element: its Size To Content is either one's, and its content both their slotted children.
+ */
+export function overlayActorRootVisual<C extends { classId: string; destroyed?: boolean; parentId?: string | null }>(actor: { components: readonly C[] }): C | undefined {
+  if (!overlayActorSizesToContent(actor)) return undefined;
+  const roots = actor.components.filter((component) => !component.destroyed && !component.parentId && SCALE_SIZED_CLASSES.has(component.classId));
+  return roots.find((component) => component.classId !== "2DButtonComponent") ?? roots[0];
+}
+
+/** Whether an actor's element asks to size itself to its content: Size To Content on the actor or on its root visual. */
+export function overlayActorElementSizesToContent(actor: Pick<SlotActor, "components"> & { layoutContainer?: unknown }): boolean {
+  if (!overlayActorSizesToContent(actor)) return false;
+  if (normalizeOverlayLayoutContainer(actor.layoutContainer)?.sizeToContent === true) return true;
+  return normalizeOverlayLayoutContainer(overlayActorRootVisual(actor)?.properties?.layoutContainer)?.sizeToContent === true;
 }
 
 /**
@@ -380,8 +418,8 @@ export function resolvedOverlayActorSlot(actor: { layoutSlot?: unknown }, parent
 }
 
 /** A slotted component's slot as layout applies it, from its parent component's schema. */
-export function resolvedOverlayComponentSlot(component: { properties?: Readonly<Record<string, unknown>> }, parent: { classId: string; properties?: Readonly<Record<string, unknown>> }): ResolvedOverlaySlot {
-  return resolveOverlaySlot(component.properties?.layoutSlot, overlaySlotSchemaForComponent(parent));
+export function resolvedOverlayComponentSlot(component: { properties?: Readonly<Record<string, unknown>> }, parent: SchemaComponent, siblings?: readonly SchemaComponent[]): ResolvedOverlaySlot {
+  return resolveOverlaySlot(component.properties?.layoutSlot, overlaySlotSchemaForComponent(parent, siblings));
 }
 
 /** Whether a box lays its children out in grid cells by Row and Column (Uniform Grid, Grid Panel). */

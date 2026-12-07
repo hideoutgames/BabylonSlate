@@ -18,8 +18,6 @@ export { DEFAULT_RICH_TEXT_EXAMPLE };
 
 const DEFAULT_TEXT2D_TEXT = "Text";
 const DEFAULT_TEXT2D_SIZE = 32;
-export const DEFAULT_TEXT2D_WRAP_WIDTH = 200;
-export const DEFAULT_TEXT2D_WRAP_HEIGHT = 64;
 const DEFAULT_TEXT2D_COLOR: Rgb = [1, 1, 1];
 const DEFAULT_TEXT2D_OUTLINE_COLOR: Rgb = [0, 0, 0];
 
@@ -59,8 +57,12 @@ export type Text2DProperties = Text2DAppearProperties & {
   italic: boolean;
   underline: boolean;
   hitTest: SceneLayerHitTest;
+  /** The widest a line runs before it wraps, pixels; 0 for none (a text is as wide as its lines). */
   wrapWidth: number;
+  /** A free text's box height, pixels; 0 for its lines' height. A text its slot lays out ignores it. */
   wrapHeight: number;
+  /** Auto Wrap Text: a text its slot lays out wraps its lines at the width the slot gives it; off, layout never resizes it. */
+  autoWrap: boolean;
 };
 
 function parseRgb(value: unknown, fallback: Rgb): Rgb {
@@ -257,6 +259,7 @@ export function parseText2DProperties(
     hitTest: parseSceneLayerHitTest(source.hitTest, "ignore"),
     wrapWidth,
     wrapHeight,
+    autoWrap: source.autoWrap !== false,
   };
 }
 
@@ -280,8 +283,9 @@ function componentProperties(rich: boolean): Record<string, unknown> {
     italic: parsed.italic,
     underline: parsed.underline,
     hitTest: parsed.hitTest,
-    wrapWidth: DEFAULT_TEXT2D_WRAP_WIDTH,
-    wrapHeight: DEFAULT_TEXT2D_WRAP_HEIGHT,
+    wrapWidth: parsed.wrapWidth,
+    wrapHeight: parsed.wrapHeight,
+    autoWrap: parsed.autoWrap,
   };
 }
 
