@@ -6,7 +6,7 @@ import { LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
 export function painterPropertyRows(actorId: string, component: SerializedComponent, update: (property: string, value: unknown) => void): PropertyRow[] {
   const value = parsePainter2DProperties(component.properties), defaults = parsePainter2DProperties({});
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
-  const number = (key: "width" | "height" | "pixelsPerUnit" | "strokeWidth", label: string, min: number, description?: string): PropertyRow => ({
+  const number = (key: "width" | "height" | "pixelsPerUnit" | "strokeWidth", label: string, min: number, description?: string): Extract<PropertyRow, { kind: "number" }> => ({
     kind: "number", id: id(key), label, value: value[key], defaultValue: defaults[key], min, precision: 3, sensitivity: 0.01, description,
     onChange: (next) => update(key, Math.max(min, next)),
   });

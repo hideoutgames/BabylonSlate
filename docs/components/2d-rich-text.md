@@ -31,7 +31,7 @@ Rich Text has every setting of [2D Text](2d-text.md), plus the settings that rev
 
 The transition, timing and sound settings are greyed out when they do not apply, such as with Appear Modes Off. They keep their values.
 
-Inside a container, the settings that place the text, such as its alignment and margin in the container, come first on its card, in the **Layout** section ([Editing placed elements](../scenes/scene-layers.md#editing-placed-elements)).
+Inside a container, the settings that place the text, such as its alignment and Padding in the container, come first on its card, in the **Layout** section ([Editing placed elements](../scenes/scene-layers.md#editing-placed-elements)).
 
 ## Size To Revealed
 

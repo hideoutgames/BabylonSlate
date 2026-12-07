@@ -162,7 +162,7 @@ test("a layout box component's render transform turns and scales what it holds i
     createActor("card", "Card", { classId: "SceneLayerActor", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [12, 7, 1] }, components: [
       { id: "panel", classId: "2DPanelComponent", properties: { source: "material", materialGuid: panelGuid } },
       // In front of the panel, as its contents.
-      { id: "box", classId: "2DVerticalBoxComponent", parentId: "panel", transform: { position: [0, 0, -0.05], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, properties: { widthMode: "content", heightMode: "content", gap: 0.15,
+      { id: "box", classId: "2DVerticalBoxComponent", parentId: "panel", transform: { position: [0, 0, -0.05], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, properties: { widthMode: "content", heightMode: "content", gap: 15,
         renderTransform: renderTransformOf({ rotation: 20, scale: [1.3, 1.3] }) } },
       text("first", "Render Transform on a box"), text("second", "turns everything it holds"), text("third", "about the box's own centre"),
     ] }),
@@ -216,7 +216,7 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
       renderTransform: renderTransformOf({ rotation: 20, translation: [1, 0] }) },
     { ...createActor("badge", "Badge", { classId: "SceneLayerActor", parentId: "card", transform: at(0, 0, 1, 0.5),
       components: [{ id: "q", classId: "2DMaterialComponent", properties: { tint: [0.9, 0.2, 0.2, 1] } }] }),
-      layoutSlot: { horizontalAlignment: "right", verticalAlignment: "bottom", marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 } },
+      layoutSlot: { horizontalAlignment: "right", verticalAlignment: "bottom", paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } },
   ];
   files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud",
     version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));

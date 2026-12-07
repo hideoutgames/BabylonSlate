@@ -366,7 +366,7 @@ function parityFixture(): { actors: SerializedActor[]; probes: Probe[]; anchors:
     const [cx, cy] = cell(5);
     actors.push(createActor("box", "box", {
       classId: "SceneLayerActor", transform: transform(cx, cy, 0),
-      components: [{ id: "overlay", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed", width: 3, height: 3 }, transform: transform(0, 0) }],
+      components: [{ id: "overlay", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed", width: 300, height: 300 }, transform: transform(0, 0) }],
     }));
     actors.push(panelActor("slot-high", RED, 1.2, 2, 0, 0, { parentId: "box", layoutSlot: CENTERED }));
     actors.push(panelActor("slot-low", BLUE, 2, 1, 0, 0, { parentId: "box", layoutSlot: CENTERED }));

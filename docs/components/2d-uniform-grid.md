@@ -17,10 +17,10 @@ The box arranges its actor's child actors and any components attached beneath it
 | Setting | Description |
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the cells to the largest child. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
-| Width, Height | Size of the grid in layer units. Shown when the mode is Fixed. Default 4. |
-| Padding | Space between the grid edge and its cells, in layer units. |
-| Min Desired Slot Width, Min Desired Slot Height | The smallest size a cell asks for, in layer units. Default 0. |
-| Slot Padding | Space kept inside every cell, in layer units: Left, Top, Right, Bottom. |
+| Width, Height | Size of the grid in pixels. Shown when the mode is Fixed. Default 400. |
+| Padding | Space between the grid edge and its cells, in pixels. |
+| Min Desired Slot Width, Min Desired Slot Height | The smallest size a cell asks for, in pixels. Default 0. |
+| Slot Padding | Space kept inside every cell, in pixels: Left, Top, Right, Bottom. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the grid are drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
 | Opacity | Fades the grid and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
@@ -31,7 +31,7 @@ The box arranges its actor's child actors and any components attached beneath it
 - Every cell has the same size: the grid's space divided evenly, or, sized to its content, the largest child.
 - Children in the same cell overlap.
 - Dropping an actor on the grid in the **Outliner** puts it in the next free cell.
-- Each child sits at its cell's top-left by default; its Slot rows set its alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- Each child sits at its cell's top-left by default; its Slot rows set its alignment and Padding ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 
 ## Related
 

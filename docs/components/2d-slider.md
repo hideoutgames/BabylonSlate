@@ -15,7 +15,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns input on or off. Default on. |
-| Width, Height | Size of the control in layer units. Default 4 by 0.6. |
+| Width, Height | Size of the control in pixels. Default 400 by 60. |
 | Min, Max | The range. Default 0 to 1. If Min is above Max, the two swap. |
 | Step | Snaps the value to multiples of this amount from Min. 0 allows any value. Default 0.01. |
 | Value | The current value, kept inside the range. Default is Min. |

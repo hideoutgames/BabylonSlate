@@ -16,10 +16,10 @@ The box arranges its actor's child actors and any components attached beneath it
 
 | Setting | Description |
 | --- | --- |
-| Width Override, Height Override | The box's width or height in layer units, whatever its content asks for. Empty for none, the default. |
-| Min Desired Width, Min Desired Height | The smallest width or height the box asks for. Empty for none. |
-| Max Desired Width, Max Desired Height | The largest width or height the box asks for. Empty for none. |
-| Padding | Space between the box edge and its children, in layer units. |
+| Width Override, Height Override | The box's width or height in pixels, whatever its content asks for. Empty for none, the default. |
+| Min Desired Width, Min Desired Height | The smallest width or height the box asks for, in pixels. Empty for none. |
+| Max Desired Width, Max Desired Height | The largest width or height the box asks for, in pixels. Empty for none. |
+| Padding | Space between the box edge and its children, in pixels. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
 | Opacity | Fades the box and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
@@ -30,7 +30,7 @@ The box arranges its actor's child actors and any components attached beneath it
 - An override wins over Min and Max. Leave a field empty to turn it off.
 - The box has no Width or Height of its own. To make it fill its parent, set **Fill** in its own Slot rows; the overrides and limits only change the size it asks for.
 - Use Max Desired Width to make a caption wrap: a text with **Auto Wrap Text** on wraps at the box's width.
-- Each child fills the box by default; its Slot rows set its alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- Each child fills the box by default; its Slot rows set its alignment and Padding ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 
 ## Related
 

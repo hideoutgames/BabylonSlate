@@ -71,9 +71,9 @@ test("a new 2D Button holding a new 2D Text sizes to the text and its padding, a
   // A small canvas, so the viewport shows the elements large.
   layer.settings.canvas = { sizeMode: "custom", customSizePx: { width: 400, height: 225 }, rootAnchor: "center", scaling: "fitToScreen" };
   // Beside it, a button that draws: a 2D Panel with a Texture and a 2D Button on one actor, sized to its label (as a new
-  // panel and button are), with 0.1 units of Padding. A Place Actors 2D Button draws nothing of its own.
+  // panel and button are), with 10 px (0.1 units) of Padding. A Place Actors 2D Button draws nothing of its own.
   const text = createText2DComponent("framed-text");
-  const pad = { paddingLeft: 0.1, paddingTop: 0.1, paddingRight: 0.1, paddingBottom: 0.1 };
+  const pad = { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 };
   layer.actors = [
     { ...createActor("framed", "Framed Button", { classId: "SceneLayerActor", transform: { position: [0.1, -0.55, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: [
@@ -99,9 +99,9 @@ test("a new 2D Button holding a new 2D Text sizes to the text and its padding, a
   await waitForSceneViewportReady(page);
   const viewport = workspace.getByTestId("viewport-panel");
   const inspector = workspace.getByTestId("scene-details-panel");
-  /** The viewport, and the Inspector scrolled to `row`. */
-  const shots = async (name: string, row: Locator) => {
-    await row.evaluate((element) => element.scrollIntoView({ block: "start" }));
+  /** The viewport, and the Inspector scrolled to `row` (to its top, or its middle: the sticky filter covers the top). */
+  const shots = async (name: string, row: Locator, block: "start" | "center" = "start") => {
+    await row.evaluate((element, at) => element.scrollIntoView({ block: at }), block);
     await save(`${name}-viewport`, viewport);
     await save(`${name}-inspector`, inspector);
   };
@@ -109,13 +109,13 @@ test("a new 2D Button holding a new 2D Text sizes to the text and its padding, a
   // An Overlay Box, a 2D Button placed into it, and a 2D Text (a button is not a Place Actors container) dragged onto
   // the button in the Outliner, as the user built it.
   const box = await place(page, "2d-overlay-box", "2D Overlay Box");
-  // Inside the small canvas: 3.6 x 2 units.
-  for (const [key, value] of [["width", "3.6"], ["height", "2"]] as const) {
+  // Inside the small canvas: 360 x 200 px, 3.6 x 2 units.
+  for (const [key, value] of [["width", "360"], ["height", "200"]] as const) {
     const field = inspector.getByTestId(`property-${box.id}-${box.components[0]!.id}-${key}`);
     await field.fill(value);
     await field.press("Enter");
   }
-  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === box.id)?.components[0]?.properties.height).toBe(2);
+  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === box.id)?.components[0]?.properties.height).toBe(200);
   // The panel-backed button hugs its label and padding.
   const hugged = async () => {
     const [outer, inner] = [size(await bounds(page, "framed")), size(await bounds(page, "framed-label"))];
@@ -142,10 +142,10 @@ test("a new 2D Button holding a new 2D Text sizes to the text and its padding, a
   await textField.blur();
   await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === label.id)?.components[0]?.properties.text).toBe("Start");
 
-  // Give the button 0.1 units of Padding: it is the text's size plus that, the text at its centre.
+  // Give the button 10 px (0.1 units) of Padding: it is the text's size plus that, the text at its centre.
   await workspace.getByTestId(`tree-row-actor:${button.id}`).click();
   const padding = inspector.getByTestId("property-actor-padding");
-  await padding.fill("0.1");
+  await padding.fill("10");
   await padding.press("Enter");
   const fitted = async () => {
     const [outer, inner] = [await bounds(page, button.id), await bounds(page, label.id)];
@@ -210,4 +210,28 @@ test("a new 2D Button holding a new 2D Text sizes to the text and its padding, a
   await workspace.getByTestId(`tree-row-actor:${label.id}`).click();
   await expect(inspector.getByText("Lines set the height")).toBeVisible();
   await shots("4-text-rows", inspector.getByTestId(`property-row-${label.id}-${label.components[0]!.id}-wrapWidth`));
+
+  // Padding in pixels, at the project's 100 Pixels Per Unit. Sized to a short text again (well inside its cell), the
+  // button grows by twice its container Padding: 30 px a side is 0.6 units more than the text each way.
+  await typed("Start");
+  await workspace.getByTestId(`tree-row-actor:${button.id}`).click();
+  await inspector.getByTestId("property-actor-size-to-content").click();
+  await padding.fill("30");
+  await padding.press("Enter");
+  await expect(padding).toHaveValue("30, 30, 30, 30");
+  await expect.poll(fitted).toEqual([expect.closeTo(0.6, 3), expect.closeTo(0.6, 3), expect.any(Number)]);
+  // Its slot Padding in the Overlay Box (Left / Top): 20 px left and 10 px top move it 0.2 right and 0.1 down, its size kept.
+  const placed = (await bounds(page, button.id))!;
+  const slotPadding = inspector.getByTestId("property-actor-slot-padding");
+  await slotPadding.fill("20, 10, 0, 0");
+  await slotPadding.press("Enter");
+  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === button.id)?.layoutSlot)
+    .toEqual({ paddingLeft: 20, paddingTop: 10 });
+  await expect(slotPadding).toHaveValue("20, 10, 0, 0");
+  await expect.poll(async () => (await bounds(page, button.id))?.minX).toBeCloseTo(placed.minX + 0.2, 3);
+  const moved = (await bounds(page, button.id))!;
+  expect(moved.maxY).toBeCloseTo(placed.maxY - 0.1, 3);
+  expect(size(moved)).toEqual([expect.closeTo(size(placed)![0]!, 3), expect.closeTo(size(placed)![1]!, 3)]);
+  await shots("5-slot-padding", inspector.getByTestId("property-row-actor-slot-padding"), "center");
+  await shots("6-container-padding", inspector.getByTestId("property-row-actor-padding"), "center");
 });

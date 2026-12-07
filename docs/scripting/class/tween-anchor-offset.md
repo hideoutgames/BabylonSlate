@@ -26,6 +26,6 @@ Moves a 2D Anchor component's offset from A to B over Duration seconds.
 ## Notes
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
-- Offsets are in scene layer units.
+- Offsets are in pixels, the unit the 2D Anchor's Offset X and Offset Y use.
 - A new tween on the same property cancels the running one, which then never runs **Completed**.
 - Latent: the node finishes later without pausing the rest of the game.
