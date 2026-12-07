@@ -444,7 +444,7 @@ describe("GraphConnectionLineView while the wire moves", () => {
 });
 
 describe("GraphConnectionLine refused pin", () => {
-  function SetFlowRoot({ root }: { root: HTMLElement }) {
+  function SetFlowRoot({ root }: { root: HTMLDivElement }) {
     const store = useStoreApi();
     useLayoutEffect(() => {
       store.setState({ domNode: root });
