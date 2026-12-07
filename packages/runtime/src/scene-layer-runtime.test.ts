@@ -36,9 +36,9 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** A Custom canvas of `width` × `height` layer units at 100 Pixels Per Unit, Root Center, fitted to the screen. */
+/** A Custom canvas of `width` × `height` design pixels, Root Center, fitted to the screen. */
 function customCanvas(width: number, height: number): SceneLayerCanvasDesign {
-  return { sizeMode: "custom", customSizePx: { width: width * 100, height: height * 100 }, rootAnchor: "center", scaling: "fitToScreen" };
+  return { sizeMode: "custom", customSizePx: { width, height }, rootAnchor: "center", scaling: "fitToScreen" };
 }
 
 
@@ -567,7 +567,7 @@ describe("SceneLayer runtime compositor", () => {
     const hud: SerializedSceneLayer = {
       ...createDefaultSceneLayer(),
       name: "Panel",
-      settings: { ...createDefaultSceneLayer().settings, canvas: { ...customCanvas(4, 3), ...mode } },
+      settings: { ...createDefaultSceneLayer().settings, canvas: { ...customCanvas(400, 300), ...mode } },
       actors: [createActor("badge", "Badge", {
         classId: "SceneLayerActor",
         transform: { position: [-2, 1.5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
@@ -1000,7 +1000,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
         physicsEnabled: true,
       },
       actors: [
@@ -1102,7 +1102,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("badge", "Badge", {
@@ -1139,7 +1139,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("badge", "Badge", {
@@ -1182,7 +1182,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("banner", "Banner", {
@@ -1238,7 +1238,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("banner", "Banner", {
@@ -1580,7 +1580,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("solo", "Solo", {
@@ -1647,7 +1647,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("caption", "Caption", {
@@ -1704,7 +1704,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("banner", "Banner", {
@@ -1872,7 +1872,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("frame", "Frame", {

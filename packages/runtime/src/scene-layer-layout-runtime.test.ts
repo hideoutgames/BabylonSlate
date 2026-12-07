@@ -10,9 +10,9 @@ import { actorWorldTransform } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
 import type { SceneLayers } from "./scene-layers";
 
-/** A Custom canvas of `width` × `height` layer units at 100 Pixels Per Unit, Root Center, fitted to the screen. */
+/** A Custom canvas of `width` × `height` design pixels, Root Center, fitted to the screen. */
 function customCanvas(width: number, height: number): SceneLayerCanvasDesign {
-  return { sizeMode: "custom", customSizePx: { width: width * 100, height: height * 100 }, rootAnchor: "center", scaling: "fitToScreen" };
+  return { sizeMode: "custom", customSizePx: { width, height }, rootAnchor: "center", scaling: "fitToScreen" };
 }
 
 
@@ -251,7 +251,7 @@ describe("SceneLayer layout runtime", () => {
     };
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
-      playScene: createDefaultScene(), sceneLayerLibrary: { small: layer("small", 10), large: layer("large", 20) },
+      playScene: createDefaultScene(), sceneLayerLibrary: { small: layer("small", 1000), large: layer("large", 2000) },
       onCommand: (command) => commands.push(command) });
     try {
       runtime.realizePlayWorld(); runtime.createSceneLayer("small"); runtime.createSceneLayer("large");

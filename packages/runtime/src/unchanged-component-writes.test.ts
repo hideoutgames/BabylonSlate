@@ -15,7 +15,7 @@ import type { RuntimePropertyWrites } from "./runtime-property-writes";
 import type { SceneLayerOverlay } from "./scene-layer-overlay";
 import type { CompiledScript } from "./script-host";
 
-/** A Custom canvas of `width` × `height` layer units at 100 Pixels Per Unit, Root Center, fitted to the screen. */
+/** A Custom canvas of `width` × `height` design pixels, Root Center, fitted to the screen. */
 function customCanvas(width: number, height: number): SceneLayerCanvasDesign {
   return { sizeMode: "custom", customSizePx: { width, height }, rootAnchor: "center", scaling: "fitToScreen" };
 }

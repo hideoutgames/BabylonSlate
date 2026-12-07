@@ -15,9 +15,9 @@ import {
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
 
-/** A Custom canvas of `width` × `height` layer units at 100 Pixels Per Unit, Root Center, fitted to the screen. */
+/** A Custom canvas of `width` × `height` design pixels, Root Center, fitted to the screen. */
 function customCanvas(width: number, height: number): SceneLayerCanvasDesign {
-  return { sizeMode: "custom", customSizePx: { width: width * 100, height: height * 100 }, rootAnchor: "center", scaling: "fitToScreen" };
+  return { sizeMode: "custom", customSizePx: { width, height }, rootAnchor: "center", scaling: "fitToScreen" };
 }
 
 
@@ -647,7 +647,7 @@ describe("component script API", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("visual", "Visual", { classId: "SceneLayerActor", transform: {
