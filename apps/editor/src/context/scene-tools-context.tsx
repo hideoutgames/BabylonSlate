@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import type { LandscapeBrush } from "@haptic/core";
-import type { FoliageBrush } from "../lib/scene-brush-rows";
+import { UNITS_PER_METRE, type LandscapeBrush } from "@haptic/core";
+import { SQUARE_METRE, type FoliageBrush } from "../lib/scene-brush-rows";
 import { TimelinePlayhead } from "../lib/timeline-playhead";
 
 /**
@@ -19,10 +19,12 @@ const NO_UNKEYED: ReadonlyMap<string, unknown> = new Map();
 
 function useSceneToolsState() {
   const [landscapeTool, setLandscapeTool] = useState<LandscapeBrush["tool"] | "navigate">("navigate");
-  const [landscapeBrush, setLandscapeBrush] = useState<LandscapeBrush>({ tool: "raise", radius: 4, strength: 0.25, falloff: 0.5, height: 0, layer: 0 });
+  const [landscapeBrush, setLandscapeBrush] = useState<LandscapeBrush>({ tool: "raise", radius: 4 * UNITS_PER_METRE, strength: 0.25, falloff: 0.5, height: 0, layer: 0 });
   const [landscapeSelection, setLandscapeSelection] = useState<string | null>(null);
   const [foliageTool, setFoliageTool] = useState<"navigate" | "paint" | "erase">("navigate");
-  const [foliageBrush, setFoliageBrush] = useState<FoliageBrush>({ radius: 4, density: 0.25, spacing: 0.5, maxSlope: 60, alignToNormal: true, randomYaw: true });
+  const [foliageBrush, setFoliageBrush] = useState<FoliageBrush>({
+    radius: 4 * UNITS_PER_METRE, density: 0.25 / SQUARE_METRE, spacing: 0.5 * UNITS_PER_METRE, maxSlope: 60, alignToNormal: true, randomYaw: true,
+  });
   const [groupId, setGroupId] = useState<string | null>(null);
   // The clip the Timeline mode's Clips, Timeline and Inspector windows show.
   const [timelineClipId, setTimelineClipId] = useState<string | null>(null);
