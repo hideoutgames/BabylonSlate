@@ -63,7 +63,7 @@ import {
   createLayerHostTarget, cursorRayOf, generateLayerHostMips, LayerComponentQuad, layerHostScreenView, layerQuadHit, nodeWorldPose,
   releaseLayerHostTarget, type LayerHostTarget,
 } from "./layer-component-hosts";
-import { layerComponentRayHit } from "@haptic/core";
+import { layerComponentRayHit, SCENE_LAYER_PIXELS_PER_METRE } from "@haptic/core";
 import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraphObjectList";
 
 /**
@@ -533,12 +533,17 @@ export class SceneLayerCompositor {
     this.rebuildStack();
   }
 
-  /** Shake a layer's view (`setCameraShake`); picks keep the unshaken camera. */
+  /**
+   * Shake a layer's view (`setCameraShake`); picks keep the unshaken camera. A shake's location is metres, which a layer
+   * moves by `SCENE_LAYER_PIXELS_PER_METRE` design pixels each; its angles and FOV are unchanged.
+   */
   setShake(layerId: string, offset: CameraShakeViewOffset | null): void {
     const layer = this.byId.get(layerId);
     if (!layer || (!offset && !layer.shake)) return;
     layer.shake ??= new CameraShakeView(layer.scene, () => layer.camera);
-    layer.shake.set(offset);
+    layer.shake.set(offset && {
+      ...offset, x: offset.x * SCENE_LAYER_PIXELS_PER_METRE, y: offset.y * SCENE_LAYER_PIXELS_PER_METRE, z: offset.z * SCENE_LAYER_PIXELS_PER_METRE,
+    });
   }
 
   /** Reorder a layer (`sceneLayerZOrder`): the next draw, pick and pointer walk take the layers in their new order. */

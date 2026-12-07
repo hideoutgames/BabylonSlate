@@ -151,8 +151,11 @@ export function isSceneLayer3DActor(actor: {
  */
 export const SCENE_LAYER_DEFAULT_GRAVITY: readonly [number, number, number] = [0, -981, 0];
 
-/** The pixels per metre layer physics tunes its tolerances for (Rapier's length unit): 100, as its default gravity. */
-export const SCENE_LAYER_PHYSICS_LENGTH_UNIT = 100;
+/**
+ * How many layer units (design pixels) stand for one metre where a layer takes a physical distance: its default gravity,
+ * the tolerances layer physics tunes for (Rapier's length unit), and a Camera Shake's location amplitudes on a layer.
+ */
+export const SCENE_LAYER_PIXELS_PER_METRE = 100;
 
 /**
  * The editor grid and snap of a Scene Layer document, in layer units (design pixels): 100-pixel tiles in 10-pixel

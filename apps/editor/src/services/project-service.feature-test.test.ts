@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   documentKindForAssetType,
   ENGINE_COMPONENT_CLASS_IDS,
+  OVERLAY_SURFACE_SIZE,
   componentRenderTransformOf,
   isIdentityRenderTransform,
   isOverlaySlotBoxClass,
@@ -303,14 +304,14 @@ describe("FeatureTest starter", () => {
     for (const layer of documents) {
       const targeted = postProcessed.get(layerGuids.get(layer.name) ?? "");
       if ("viewportMode" in layer || targeted === undefined) continue;
-      // Root actors' rectangles (position and XY scale), depth and authored order: a larger z draws first, and at one
-      // z an earlier root actor does.
+      // Root actors' rectangles (position, and XY scale of the 100-pixel square), depth and authored order: a larger z
+      // draws first, and at one z an earlier root actor does.
       const visuals = layer.actors.filter((actor) => !actor.parentId).flatMap((actor, order) => actor.components
         .filter((component) => component.classId === "2DMaterialComponent" || component.classId === "2DTextComponent")
         .map((component) => ({
           domain: multiply.get(String(component.properties.materialGuid)) ?? null,
           x: actor.transform.position[0], y: actor.transform.position[1], z: actor.transform.position[2], order,
-          w: actor.transform.scale[0], h: actor.transform.scale[1],
+          w: actor.transform.scale[0] * OVERLAY_SURFACE_SIZE, h: actor.transform.scale[1] * OVERLAY_SURFACE_SIZE,
         })));
       for (const visual of visuals) {
         if (!visual.domain) continue;
@@ -450,20 +451,20 @@ describe("FeatureTest starter", () => {
     const layout = resolveOverlayLayout(layer.actors, {});
     const rect = (actorId: string, componentId: string) => layout.entries.get(overlayLayoutKey(actorId, componentId))!.rect;
     // The Size Box caps its caption at its Max Desired Width, and the caption wraps inside it.
-    expect(rect("ft-ui-size-box", "ft-ui-size-box-box").width).toBeCloseTo(1.8);
-    expect(rect("ft-ui-size-box", "ft-ui-size-box-text").height).toBeGreaterThan(0.2);
-    // The Scale Box fits its 1.6-unit texture into its 0.9-unit height.
-    expect(rect("ft-ui-scale-box", "ft-ui-scale-box-image").height).toBeCloseTo(0.9);
+    expect(rect("ft-ui-size-box", "ft-ui-size-box-box").width).toBeCloseTo(180);
+    expect(rect("ft-ui-size-box", "ft-ui-size-box-text").height).toBeGreaterThan(20);
+    // The Scale Box fits its texture at scale 1.6 into its 90-pixel height.
+    expect(rect("ft-ui-scale-box", "ft-ui-scale-box-image").height).toBeCloseTo(90);
     // The Wrap Box breaks its chips onto more than one line, and its last chip fills what its line leaves.
     const chips = [0, 1, 2, 3, 4, 5].map((index) => rect("ft-ui-wrap-box", `ft-ui-wrap-box-chip-${index}`));
     expect(new Set(chips.map((chip) => chip.y.toFixed(3))).size).toBeGreaterThan(1);
-    expect(chips[5]!.width).toBeGreaterThan(0.45);
+    expect(chips[5]!.width).toBeGreaterThan(45);
     // The Uniform Grid's cells are equal.
     const cells = [0, 1, 2, 3, 4, 5].map((index) => rect("ft-ui-uniform-grid", `ft-ui-uniform-grid-cell-${index}`));
     for (const cell of cells) expect([cell.width, cell.height]).toEqual([expect.closeTo(cells[0]!.width), expect.closeTo(cells[0]!.height)]);
     // The Grid Panel's header spans both columns; the Fill value column takes what the Auto label column leaves.
     const header = rect("ft-ui-grid-panel", "ft-ui-grid-panel-header-fill"), value = rect("ft-ui-grid-panel", "ft-ui-grid-panel-name-value");
-    expect(header.width).toBeCloseTo(2 - 0.08);
+    expect(header.width).toBeCloseTo(200 - 8);
     // Rects are centred: the value's right edge meets the header's.
     expect(value.x + value.width / 2).toBeCloseTo(header.x + header.width / 2);
     expect(value.width).toBeLessThan(header.width);

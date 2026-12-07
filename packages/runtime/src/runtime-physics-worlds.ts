@@ -1,7 +1,7 @@
 import type { CommandMessage } from "@haptic/bridge";
 import {
   findCollisionPreset,
-  SCENE_LAYER_PHYSICS_LENGTH_UNIT,
+  SCENE_LAYER_PIXELS_PER_METRE,
   normalizeWaterBlendDistance,
   normalizeWaterDefinition,
   type CollisionPreset,
@@ -663,10 +663,10 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
 
   /**
    * One layer instance's 2D world: native once `load` initialized Rapier, else software. It simulates in layer units
-   * (design pixels), with Rapier's tolerances tuned for `SCENE_LAYER_PHYSICS_LENGTH_UNIT` pixels per metre.
+   * (design pixels), with Rapier's tolerances tuned for `SCENE_LAYER_PIXELS_PER_METRE` pixels per metre.
    */
   private createLayerSync(layerGuid: string, gravity: Vec3Tuple): PhysicsWorldSync {
-    const backend = this.nativeLayerBackend?.(vec3(gravity), SCENE_LAYER_PHYSICS_LENGTH_UNIT) ?? createSoftwarePhysicsBackend("2d", vec3(gravity));
+    const backend = this.nativeLayerBackend?.(vec3(gravity), SCENE_LAYER_PIXELS_PER_METRE) ?? createSoftwarePhysicsBackend("2d", vec3(gravity));
     const sync = new PhysicsWorldSync(backend, {
       actorFilter: (actor) => actor.sceneLayerId === layerGuid && this.host.overlayActorReady(actor),
       eligibilityRevision: this.host.overlayEligibilityRevision,

@@ -45,7 +45,7 @@ export async function buildFeatureTestLayerComponents(ctx: FeatureTestContext): 
   layerPanelByContext.set(ctx, { panel: panel.guid, sign, signComponents: graph.components ?? [] });
 }
 
-/** A 360 × 160 pixel panel: a dark rounded backdrop and two lines of text, laid out around the canvas centre. */
+/** A 360 × 160 pixel panel: a dark rounded backdrop (a 350 × 150 px Material: scale 3.5 × 1.5) and two lines of text, laid out in pixels around the canvas centre. */
 function layerPanel(overlayMaterial: string, font: string): SerializedSceneLayer {
   const layer: SerializedSceneLayer = { ...createDefaultSceneLayer(), name: NAMES.panel };
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 360, height: 160 }, rootAnchor: "center" };
@@ -59,9 +59,9 @@ function layerPanel(overlayMaterial: string, font: string): SerializedSceneLayer
       components: [comp("ft-layer-panel-backdrop-material", "2DMaterialComponent", { materialGuid: overlayMaterial, tint: [0.1, 0.16, 0.3, 0.92] }, undefined, { physicsWorld: "2d" })],
     }),
     createActor("ft-layer-panel-title", "Title", { classId: "SceneLayerActor", transform: identitySerializedTransform(),
-      components: [text("ft-layer-panel-title-text", "Scene Layer Source", 24, 0.3)] }),
+      components: [text("ft-layer-panel-title-text", "Scene Layer Source", 24, 30)] }),
     createActor("ft-layer-panel-caption", "Caption", { classId: "SceneLayerActor", transform: identitySerializedTransform(),
-      components: [text("ft-layer-panel-caption-text", "Layer Component", 18, -0.3)] }),
+      components: [text("ft-layer-panel-caption-text", "Layer Component", 18, -30)] }),
   ];
   return layer;
 }
