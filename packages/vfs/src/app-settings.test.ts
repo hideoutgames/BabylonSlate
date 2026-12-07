@@ -270,8 +270,9 @@ describe("app settings", () => {
   });
 
   it("persists independent grid and movement snap values", () => {
-    const settings = engineSettingsSchema.parse({ viewportGridSize: 4 });
-    expect(settings.viewportSnapTranslate).toBe(1);
+    const settings = engineSettingsSchema.parse({ viewportGridSize: 400 });
+    // Unset, the move snap is a metre (100 units), like a Scene's.
+    expect(settings.viewportSnapTranslate).toBe(100);
     const reopened = engineSettingsSchema.parse(JSON.parse(JSON.stringify({
       ...settings, viewportGridSize: 8, viewportSnapTranslate: 0.5,
     })));

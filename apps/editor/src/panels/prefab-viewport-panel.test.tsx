@@ -322,8 +322,8 @@ describe("PrefabViewportPanel engine", () => {
     cleanup();
     receiveActiveAppSettingsUpdate({
       viewportDropDistance: 10_000,
-      viewportGridSize: 1,
-      viewportSnapTranslate: 1,
+      viewportGridSize: 100,
+      viewportSnapTranslate: 100,
       viewportSnapRotateDeg: 15,
       viewportSnapScale: 0.25,
       linkedScaleKeys: [],

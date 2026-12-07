@@ -7,6 +7,7 @@ import {
   normalizeProjectAppearance,
   normalizeScalabilitySettings,
   storedProjectAppearance,
+  DEFAULT_GRID_TILE_SIZE,
   UNITS_PER_METRE,
 } from "@haptic/core";
 
@@ -333,9 +334,9 @@ export const engineSettingsSchema = z.object({
   viewportGridSize: z.preprocess((value) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
     return Math.max(0.0001, value);
-  }, z.number().positive().default(1)),
+  }, z.number().positive().default(DEFAULT_GRID_TILE_SIZE)),
   viewportSnapRotateDeg: z.number().finite().positive().default(15),
-  viewportSnapTranslate: z.number().finite().positive().default(1),
+  viewportSnapTranslate: z.number().finite().positive().default(DEFAULT_GRID_TILE_SIZE),
   viewportSnapScale: z.number().finite().positive().default(0.25),
   /** Inspector Scale fields whose axes are linked, by owner key, newest last; the rest start unlinked. */
   linkedScaleKeys: z
