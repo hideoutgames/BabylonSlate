@@ -272,11 +272,11 @@ describe("SceneLayer layout rendering", () => {
     const sync = new EditorSceneSync(scene);
     cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
     const document = createDefaultScene("2d");
-    const box = { id: "column", classId: "2DVerticalBoxComponent", properties: { width: 4, height: 4 }, transform: identitySerializedTransform() };
-    box.transform.position = [1, -1, 0];
+    const box = { id: "column", classId: "2DVerticalBoxComponent", properties: { width: 400, height: 400 }, transform: identitySerializedTransform() };
+    box.transform.position = [100, -100, 0];
     box.transform.scale = [2, 1, 1];
     const parent = createActor("panel", "Panel", { components: [box] });
-    parent.transform.position = [5, 3, 0];
+    parent.transform.position = [500, 300, 0];
     parent.transform.scale = [2, 2, 1];
     parent.transform.rotation = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
     const anchor = createActor("anchor", "Anchor", { parentId: "panel", components: [{ id: "pin", classId: "2DAnchorComponent", properties: {} }] });
@@ -285,19 +285,19 @@ describe("SceneLayer layout rendering", () => {
     document.actors = [parent, anchor, nested, content];
     const authored = structuredClone(document.actors);
     const apply = () => mode === "full" ? applySceneToBabylonScene(scene, document) : sync.apply(document);
-    // The content is slotted in the turned, scaled column: it keeps its own 1 × 1 size at the column's top left.
+    // The content is slotted in the turned, scaled column: it keeps its own 100 × 100 size at the column's top left.
     const expectPosition = (expectedY: number) => {
       const mesh = scene.getMeshByName(editorMeshName("content"))!;
       expect(mesh.parent).toBe(scene.getMeshByName(editorMeshName("panel")));
       mesh.computeWorldMatrix(true);
       const position = mesh.getAbsolutePosition();
-      expect(position.x).toBeCloseTo(3.5);
+      expect(position.x).toBeCloseTo(350);
       expect(position.y).toBeCloseTo(expectedY);
       const rect = resolveOverlayLayout(document.actors).entries.get("content/visual")!.rect;
       expect(rect.x).toBeCloseTo(position.x);
       expect(rect.y).toBeCloseTo(position.y);
-      expect(rect.width).toBeCloseTo(1);
-      expect(rect.height).toBeCloseTo(1);
+      expect(rect.width).toBeCloseTo(100);
+      expect(rect.height).toBeCloseTo(100);
       const scale = new Vector3();
       mesh.getWorldMatrix().decompose(scale);
       expect(Math.abs(scale.x)).toBeCloseTo(1);
@@ -306,11 +306,11 @@ describe("SceneLayer layout rendering", () => {
       expect(scene.getMeshByName(editorMeshName("nested"))).toBeNull();
     };
     apply();
-    expectPosition(-2.5);
+    expectPosition(-250);
     expect(document.actors).toEqual(authored);
-    box.transform.position[0] = 2;
+    box.transform.position[0] = 200;
     apply();
-    expectPosition(-0.5);
+    expectPosition(-50);
     expect(content.parentId).toBe("nested");
     expect(content.transform.position).toEqual([0, 0, 0]);
   });
@@ -326,7 +326,7 @@ describe("slotted children in the editor viewport", () => {
     button.transform.scale = [6, 3, 1];
     const text = { id: "text", classId: "2DTextComponent", properties: { text: "Go", wrapWidth: 100, wrapHeight: 50 } };
     const label = createActor("label", "Label", { parentId: "button", components: [text],
-      layoutSlot: { horizontalAlignment: "left", marginLeft: 0.5, marginRight: 0, marginTop: 0, marginBottom: 0 } });
+      layoutSlot: { horizontalAlignment: "left", marginLeft: 50, marginRight: 0, marginTop: 0, marginBottom: 0 } });
     document.actors = [button, label];
     const apply = () => mode === "full" ? applySceneToBabylonScene(scene, document) : sync.apply(document);
     const world = () => {
@@ -339,13 +339,13 @@ describe("slotted children in the editor viewport", () => {
     apply();
     expect(world().scale.x).toBeCloseTo(1);
     expect(world().scale.y).toBeCloseTo(1);
-    expect(world().position.x).toBeCloseTo(-3 + 0.5 + 0.5);
+    expect(world().position.x).toBeCloseTo(-300 + 50 + 50);
     document.actors = [{ ...button, transform: { ...button.transform, scale: [10, 2, 1] } }, label];
     apply();
     expect(world().scale.x).toBeCloseTo(1);
     expect(world().scale.y).toBeCloseTo(1);
-    expect(world().position.x).toBeCloseTo(-5 + 0.5 + 0.5);
-    document.actors = [document.actors[0]!, { ...label, layoutSlot: { horizontalAlignment: "fill", marginLeft: 0.5, marginRight: 0.5, marginTop: 0, marginBottom: 0 } }];
+    expect(world().position.x).toBeCloseTo(-500 + 50 + 50);
+    document.actors = [document.actors[0]!, { ...label, layoutSlot: { horizontalAlignment: "fill", marginLeft: 50, marginRight: 50, marginTop: 0, marginBottom: 0 } }];
     apply();
     const glyphBox = scene.getMeshByName(editorMeshName("label"))!.metadata as { text2dWrapWidth?: number };
     expect(glyphBox.text2dWrapWidth).toBe(900);
@@ -361,7 +361,7 @@ describe("slotted components in the editor viewport", () => {
     cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
     const document = createDefaultScene("2d");
     const label = { id: "label", classId: "2DTextComponent", parentId: "hit", transform: identitySerializedTransform(),
-      properties: { text: "Go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", marginLeft: 0, marginRight: 0.5, marginTop: 0, marginBottom: 0 } } };
+      properties: { text: "Go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", marginLeft: 0, marginRight: 50, marginTop: 0, marginBottom: 0 } } };
     const button = createActor("button", "Button", { components: [{ id: "hit", classId: "2DPanelComponent", properties: {} }, label] });
     button.transform.scale = [6, 2, 1];
     document.actors = [button];
@@ -376,12 +376,12 @@ describe("slotted components in the editor viewport", () => {
     apply();
     expect(world().scale.x).toBeCloseTo(1);
     expect(world().scale.y).toBeCloseTo(1);
-    expect(world().position.x).toBeCloseTo(3 - 0.5 - 0.5);
+    expect(world().position.x).toBeCloseTo(300 - 50 - 50);
     document.actors = [{ ...button, transform: { ...button.transform, scale: [10, 3, 1] } }];
     apply();
     expect(world().scale.x).toBeCloseTo(1);
     expect(world().scale.y).toBeCloseTo(1);
-    expect(world().position.x).toBeCloseTo(5 - 0.5 - 0.5);
+    expect(world().position.x).toBeCloseTo(500 - 50 - 50);
   });
 });
 
@@ -500,7 +500,7 @@ describe("SceneLayer clip draw hooks", () => {
   });
 
   describe("Clipping containers", () => {
-    /** An editor viewport on the 16-unit view of `clippedPanel`: 8 px per unit, scissors bottom-left. */
+    /** An editor viewport on a 1600-unit (pixel) view, `clippedPanel`'s scaled to layer pixels: 0.08 px per unit, scissors bottom-left. */
     function editorViewport() {
       const { engine, scene } = createTestEngine();
       const sync = new EditorSceneSync(scene);
@@ -511,7 +511,7 @@ describe("SceneLayer clip draw hooks", () => {
       vi.spyOn(engine, "disableScissor").mockImplementation(() => {});
       const camera = new UniversalCamera("camera", new Vector3(0, 0, -10), scene);
       camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
-      camera.orthoLeft = -8; camera.orthoRight = 8; camera.orthoTop = 8; camera.orthoBottom = -8;
+      camera.orthoLeft = -800; camera.orthoRight = 800; camera.orthoTop = 800; camera.orthoBottom = -800;
       scene.activeCamera = camera;
       scene.updateTransformMatrix(true);
       /** The scissor of every mesh an actor draws (its own, its components' and their glyphs'), null for an unclipped draw. */
@@ -547,7 +547,7 @@ describe("SceneLayer clip draw hooks", () => {
       document.actors = [panel("panel", [4, 2], { layoutContainer: { clipping: "clip" } }), title("panel")];
       sync.apply(document);
       frame();
-      // The panel spans world -2..2 × -1..1: pixels 48..80 × 56..72. Its own quad stays unclipped.
+      // The panel (100 px square at scale 4 × 2) spans world -200..200 × -100..100: pixels 48..80 × 56..72. Its own quad stays unclipped.
       expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 56, 32, 16]))).toBe(true);
       const quad = scene.getMeshByName(editorComponentMeshName("panel", "quad")) as Mesh;
       expect(overlayDrawClip(quad) ?? null).toBeNull();
@@ -567,7 +567,7 @@ describe("SceneLayer clip draw hooks", () => {
       sync.apply(document);
       expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 60, 32, 8]))).toBe(true);
       // A render transform moves what the container draws, never the rectangle it clips to.
-      document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" }, renderTransform: { translation: [3, 1], rotation: 20, scale: [1, 1], shear: [0, 0], pivot: [0.5, 0.5] } }),
+      document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" }, renderTransform: { translation: [300, 100], rotation: 20, scale: [1, 1], shear: [0, 0], pivot: [0.5, 0.5] } }),
         panel("inner", [6, 1], { parentId: "outer" }), title("inner")];
       sync.apply(document);
       expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 60, 32, 8]))).toBe(true);
@@ -578,11 +578,11 @@ describe("SceneLayer clip draw hooks", () => {
       vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
       vi.spyOn(engine, "getRenderHeight").mockReturnValue(256);
       const compositor = new SceneLayerCompositor({ engine });
-      const layer = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(2, 2) });
+      const layer = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(200, 200) });
       const renderer = new OverlayLayoutRenderer(id => id === "hud" ? layer.scene : undefined);
       cleanup.push(() => { renderer.dispose(); compositor.dispose(); scene.dispose(); engine.dispose(); });
-      // A 2 × 0.5 button in a 1 × 1 panel: world x 0.8 is on the button, outside the panel.
-      const button = MeshBuilder.CreatePlane("actor-2", { width: 2, height: 0.5 }, layer.scene);
+      // A 200 × 50 button in a 100 × 100 panel: world x 80 is on the button, outside the panel.
+      const button = MeshBuilder.CreatePlane("actor-2", { width: 200, height: 50 }, layer.scene);
       button.metadata = { overlayActorGuid: "button", overlayHitTest: "block", overlayHasButton: true };
       button.computeWorldMatrix(true);
       const apply = (clipping?: "clip") => {

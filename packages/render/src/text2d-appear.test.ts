@@ -23,6 +23,11 @@ const metrics: GlyphMetricsProvider = {
   measureGlyph: (_ch, style) => ({ width: style.size / 200, height: style.size / 100, advance: style.size / 200, bearingX: 0, bearingY: 0, source: "bitmap" }),
   measureImage: (_guid, size) => ({ width: size / 100, height: size / 100 }),
 };
+/** The same glyphs measured in layer units, which are pixels, as a real text is: slides and letter poses are pixels too. */
+const pixelMetrics: GlyphMetricsProvider = {
+  measureGlyph: (_ch, style) => ({ width: style.size / 2, height: style.size, advance: style.size / 2, bearingX: 0, bearingY: 0, source: "bitmap" }),
+  measureImage: (_guid, size) => ({ width: size, height: size }),
+};
 
 it("reveals formatted glyphs, images and underlines together while preserving stacked effects", () => {
   const { scene } = host();
@@ -32,7 +37,7 @@ it("reveals formatted glyphs, images and underlines together while preserving st
     text: "[u][color=red][b][wave=2][rotate=45]A[img=photo]B[/rotate][/wave][/b][/color][/u]",
     size: 32, appearModes: ["fade", "scale", "slide"], appearTransition: "linear",
     appearInterval: 0.1, appearDuration: 0.2, appearStart: "hidden",
-  }, { resourceCache, textureBytes: installTextureBytes(new Map([["photo", new Uint8Array([1, 2, 3])]])) }, { rich: true, metrics });
+  }, { resourceCache, textureBytes: installTextureBytes(new Map([["photo", new Uint8Array([1, 2, 3])]])) }, { rich: true, metrics: pixelMetrics });
   const children = root.getChildMeshes();
   const [a, image, b] = children.slice(0, 3);
   const underlines = children.filter((child) => child.name.includes(":underline:"));
@@ -53,7 +58,8 @@ it("reveals formatted glyphs, images and underlines together while preserving st
   }
   expect(b!.visibility).toBe(0);
   expect(image!.scaling.x).toBeCloseTo(0.5);
-  expect(image!.position.y).toBeCloseTo(rest[1]!.y - 0.16);
+  // Slide: half of the 32 px image's height below rest.
+  expect(image!.position.y).toBeCloseTo(rest[1]!.y - 16);
   expect(image!.rotation.z).toBeCloseTo(rest[1]!.rotation);
   expect(image!.rotation.z).not.toBe(0);
   expect(underlines.map((line) => line.visibility)).toEqual([1, 0.5, 0]);
@@ -68,17 +74,17 @@ it("poses scripted letters on top of the reveal and returns them to rest when th
   const root = createText2DMesh(scene, "scripted", {
     text: "A[fx=Tilt]B[/fx]", size: 32, appearModes: ["fade", "class:Rise"], appearTransition: "linear",
     appearInterval: 0, appearDuration: 1, appearStart: "hidden",
-  }, undefined, { rich: true, metrics });
+  }, undefined, { rich: true, metrics: pixelMetrics });
   const [a, b] = root.getChildMeshes();
   updateText2DAppear(root, 0.5);
   const rest = (mesh: typeof a) => ({ x: mesh!.position.x, y: mesh!.position.y, scaleX: mesh!.scaling.x, scaleY: mesh!.scaling.y, rotation: mesh!.rotation.z });
   const restA = rest(a), restB = rest(b);
-  // B: 50 px right and 25 px down at 100 px per unit, twice as wide, half as tall, a quarter turn, half opacity.
+  // B: 50 px right and 25 px down (layer units are pixels), twice as wide, half as tall, a quarter turn, half opacity.
   updateText2DLetterPoses(root, [0, 0, 1, 1, 0, 1, 1, 1, 1, 50, -25, 2, 0.5, 90, 0.5, 1, 1, 1]);
   expect(rest(a)).toEqual(restA);
   expect(a!.visibility).toBeCloseTo(0.5);
-  expect(b!.position.x).toBeCloseTo(restB.x + 0.5);
-  expect(b!.position.y).toBeCloseTo(restB.y - 0.25);
+  expect(b!.position.x).toBeCloseTo(restB.x + 50);
+  expect(b!.position.y).toBeCloseTo(restB.y - 25);
   expect(b!.scaling.x).toBeCloseTo(restB.scaleX * 2);
   expect(b!.scaling.y).toBeCloseTo(restB.scaleY * 0.5);
   expect(b!.rotation.z).toBeCloseTo(restB.rotation + Math.PI / 2);
@@ -86,7 +92,7 @@ it("poses scripted letters on top of the reveal and returns them to rest when th
   // The reveal moves on under the same poses.
   updateText2DAppear(root, 1);
   expect(b!.visibility).toBeCloseTo(0.5);
-  expect(b!.position.x).toBeCloseTo(restB.x + 0.5);
+  expect(b!.position.x).toBeCloseTo(restB.x + 50);
   for (const cleared of [[1, 2, 3], []]) {
     updateText2DLetterPoses(root, [0, 0, 1, 1, 0, 1, 1, 1, 1, 50, -25, 2, 0.5, 90, 0.5, 1, 1, 1]);
     updateText2DLetterPoses(root, cleared);
