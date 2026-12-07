@@ -23,6 +23,7 @@ import { DocumentTitle } from "./document-title";
 
 const GALLERY_NESTED_ITEMS: NestedMenuItem[] = [
   { id: "rename", label: "Rename", shortcut: "F2", onSelect: () => {} },
+  { id: "implemented", label: "On Begin Overlap", muted: true, onSelect: () => {} },
   {
     id: "view",
     type: "radio-group",

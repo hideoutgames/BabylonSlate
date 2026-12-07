@@ -15,7 +15,7 @@ import {
 } from "@haptic/editor-kit";
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
-import { MoreHorizontalIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { MoreHorizontalIcon, PencilIcon, PlusIcon, Trash2Icon, ZapIcon } from "lucide-react";
 import { usePrefabEditing } from "../context/prefab-editing-context";
 import { useGraphEditing } from "../context/graph-editing-context";
 import { useSceneEditing } from "../context/scene-editing-context";
@@ -39,13 +39,20 @@ import {
   projectAddComponentItems,
   renamedComponentName,
 } from "./add-component-catalog";
-import { useRegistryState, useOpenDocument } from "../context/document-context";
+import { useDocumentActions, useRegistryState, useOpenDocument } from "../context/document-context";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import {
   classIdFromClassAsset,
   classParentLookup,
 } from "../lib/content-browser-helpers";
+import { useValidation } from "../context/validation-context";
+import { useClassGraphsWithEngineBases } from "../lib/use-class-graphs";
+import { logicGraphHostClass } from "../lib/embedded-script";
+import { classIdForGraphPath } from "../services/script-compiler";
+import { applyLogicGraphCommit, commitLogicGraph, serializedGraphFromDocument } from "../lib/logic-graph-document";
+import { collectOverridableEventRows, componentEventRows, implementComponentEvent, type OverridableEventRow } from "../lib/overridable-functions";
+import { EVENT_GRAPH_PANEL_ID } from "../shell/function-graph-panels";
 
 export function flattenPrefabComponents(
   components: readonly PrefabComponentView[],
@@ -158,8 +165,8 @@ function ComponentRowMenu({
  */
 const WORLD_KINDS = ["scene", "scene-layer"] as const;
 
-export function ActorPrefabPanel(_props: IDockviewPanelProps) {
-  void _props;
+export function ActorPrefabPanel(props: IDockviewPanelProps) {
+  const dockApi = props.containerApi as IDockviewPanelProps["containerApi"] | undefined;
   const {
     components,
     selectedId,
@@ -173,9 +180,12 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { documentId } = useDocumentWorkspace();
   const doc = useOpenDocument(documentId);
+  const documentActions = useDocumentActions();
+  const classGraphs = useClassGraphsWithEngineBases();
+  const { setFocusDiagnostic } = useValidation();
   // The open world Scene or Scene Layer sets the Add Component physics world.
   const worldDocuments = useOpenDocumentsOfKinds(WORLD_KINDS);
-  const { setSelectedMemberId, setSelectedNodeIds } = useGraphEditing();
+  const { setSelectedMemberId, setSelectedNodeIds, setActiveFunctionId } = useGraphEditing();
   const { frameActor } = useSceneEditing();
   const keybinds = useKeybindings();
   const touchSizing = usePhoneTouchSizing();
@@ -272,6 +282,49 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
     });
   };
 
+  /** The events the Class graph can implement for a component; a Prefab asset holds no logic, so it has none. */
+  const eventRowsFor = (componentId: string): OverridableEventRow[] => {
+    if (!doc || !ownClassId) return [];
+    const graph = serializedGraphFromDocument(doc.ref.kind, doc.content);
+    if (!graph) return [];
+    const indexed = listedAssets.find((asset) => asset.path === docPath);
+    const host = logicGraphHostClass(doc.ref.kind, docPath, indexed, classIdForGraphPath);
+    return componentEventRows(
+      collectOverridableEventRows({
+        graph,
+        classId: host.classId ?? ownClassId,
+        parentClass: host.parentClass,
+        parentOf: classParentLookup(listedAssets),
+        parentGraphs: classGraphs,
+        assetType: indexed?.header.type,
+      }),
+      componentId,
+    );
+  };
+  /** Implements the event when the graph has no node for it, then shows that node in the Event Graph. */
+  const openComponentEvent = (row: OverridableEventRow) => {
+    if (!doc) return;
+    const graph = serializedGraphFromDocument(doc.ref.kind, doc.content);
+    if (!graph) return;
+    const result = implementComponentEvent(graph, row);
+    if (result.graph !== graph) {
+      applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, result.graph));
+    }
+    if (!result.nodeId) return;
+    dockApi?.getPanel(EVENT_GRAPH_PANEL_ID)?.api.setActive();
+    setActiveFunctionId(null);
+    setSelectedMemberId(null);
+    setSelectedNodeIds([result.nodeId]);
+    setFocusDiagnostic({
+      severity: "info",
+      code: "my-blueprint",
+      message: row.name,
+      assetGuid: doc.ref.path,
+      graphId: documentId,
+      nodeId: result.nodeId,
+    });
+  };
+
   // Menus opened on a row act on the selection that opening made, so their
   // items call the latest handlers rather than those of the render that built them.
   const latest = useRef({ removeSelected, deleteSelected });
@@ -300,6 +353,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
       ];
     }
     const targets = selectedIds.includes(rowId) ? selectedIds : [rowId];
+    const events = eventRowsFor(rowId);
     return [
       {
         id: "add-child-component",
@@ -316,6 +370,26 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
         testId: "prefab-row-rename",
         onSelect: () => setRenamingId(rowId),
       },
+      // Only a component with events to implement lists them; an implemented one is greyed and opens its node.
+      ...(events.length > 0
+        ? [
+            {
+              type: "submenu" as const,
+              id: "component-events",
+              label: "Events",
+              icon: <ZapIcon />,
+              testId: "prefab-row-events",
+              contentTestId: "prefab-row-events-menu",
+              items: events.map((row): NestedMenuItem => ({
+                id: row.id,
+                label: row.name,
+                muted: row.overwritten,
+                testId: `prefab-row-event-${row.eventType}${row.eventType === "flow.event.custom" ? `-${row.name}` : ""}`,
+                onSelect: () => openComponentEvent(row),
+              })),
+            },
+          ]
+        : []),
       { type: "separator", id: "delete-separator" },
       {
         id: "delete-component",

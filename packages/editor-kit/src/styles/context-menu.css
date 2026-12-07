@@ -77,6 +77,11 @@
   color: var(--accent-foreground);
 }
 
+/* Already done (an implemented event): greyed, still chosen. */
+.context-menu-item[data-muted]:not(:hover, :focus-visible) {
+  color: var(--muted-foreground);
+}
+
 .context-menu-item[data-variant="destructive"] {
   color: var(--destructive);
 }
