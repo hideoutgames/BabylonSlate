@@ -151,7 +151,9 @@ test("A Post Processing Panel without a Material draws as a plain parent; with o
       components: frameClass === "main" ? placedInstanceRows([postProcessingPanel]) : [] }),
     createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "frame",
       transform: frameClass === "main" ? placed([0, 0], [4, 3]) : placed([0.4, 0], [0.5, 0.5]),
-      layoutSlot: { horizontalAlignment: "left", marginLeft: 5.2, marginRight: 0, marginTop: 0, marginBottom: 0 },
+      // Its Min Width keeps it past the panel's right edge (a placed child is otherwise at most its cell), and Center its own height.
+      layoutSlot: { horizontalAlignment: "left", verticalAlignment: "center", marginLeft: 5.2, marginRight: 0, marginTop: 0, marginBottom: 0 },
+      layoutSize: { minWidth: 4 },
       components: [quad("blue", BLUE_GUID, [1, 1])] }),
     createActor("side", "Side", { classId: "SceneLayerActor", transform: placed([4, 0], [1, 1]), components: [quad("green", GREEN_GUID, [4, 3])] }),
     // Editor Play loads the Materials a layer's components name, not one a script names first: a switched-off panel
