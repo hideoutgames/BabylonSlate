@@ -52,6 +52,7 @@ import {
   dropVariableBinding,
   droppedRowsNotice,
   resolveClassMemberDrop,
+  valueGetDropFor,
   addOwnedActorGetNode,
   sceneActorRows,
   SCENE_ACTORS_FOLDER_KEY,
@@ -61,6 +62,7 @@ import {
   type GraphDropPoint,
   type OwnedActorGetTarget,
   type SceneActorRow,
+  type ValueGetDrop,
   type VariableAccessKind,
 } from "../lib/class-members";
 import { ownedActorsOfScene } from "../lib/owned-actor-gets";
@@ -1352,6 +1354,18 @@ function ClassMembersView({
     enabled: () => Boolean(graph) && sessionState.hasCopiedClassMembers(),
   });
 
+  // The Get a drag of one value row would wire to an input, built once per drag and canvas.
+  const valueDropRef = useRef<{ key: string; canvas: GraphDropPoint | null; value: ValueGetDrop | null } | null>(null);
+  const valueDropOf = (id: string): ValueGetDrop | null => {
+    if (!graph) return null;
+    const ids = dragIdsOf(id);
+    const key = ids.join("\0");
+    const cached = valueDropRef.current;
+    if (cached?.key === key && cached.canvas === canvasDropApi) return cached.value;
+    const value = valueGetDropFor({ graph, memberIds: ids, members: dropRows, canvas: canvasDropApi ?? null, classId });
+    valueDropRef.current = { key, canvas: canvasDropApi ?? null, value };
+    return value;
+  };
   const dragIdsOf = (id: string) =>
     selectionIds.includes(id) ? inTreeOrder(selectionIds) : [id];
 
@@ -1415,21 +1429,32 @@ function ClassMembersView({
             }
             openMenuAt(x, y, entryMenuItems(id, targets, previous));
           }}
-          onExternalDrop={(id, clientX, clientY) => dropMembers(dragIdsOf(id), clientX, clientY)}
+          onExternalDrop={(id, clientX, clientY) => {
+            // Released on an input it snapped to: the Get, wired there, with no Get / Set choice.
+            const value = valueDropOf(id);
+            if (value && canvasDropApi?.valueDrag?.drop(clientX, clientY, value.node, value.pin.id)) return;
+            dropMembers(dragIdsOf(id), clientX, clientY);
+          }}
           onExternalDragMove={(id, clientX, clientY) => {
             const allowed = Boolean(canvasDropApi?.containsClientPoint(clientX, clientY));
             const count = dragIdsOf(id).filter((entry) => {
               const row = rowById.get(entry);
               return row && canDropClassMember(row);
             }).length;
+            const value = valueDropOf(id);
+            const snapped = Boolean(value && canvasDropApi?.valueDrag?.move(clientX, clientY, value.pin));
             setDropHint({
               clientX,
               clientY,
               allowed,
-              ...(allowed && count > 1 ? { label: `Add ${count} Nodes` } : {}),
+              ...(snapped && value ? { label: value.title } : allowed && count > 1 ? { label: `Add ${count} Nodes` } : {}),
             });
           }}
-          onExternalDragEnd={() => setDropHint(null)}
+          onExternalDragEnd={() => {
+            canvasDropApi?.valueDrag?.end();
+            valueDropRef.current = null;
+            setDropHint(null);
+          }}
           onActivate={(id) => {
             const member = rowById.get(id);
             if (!member) return;

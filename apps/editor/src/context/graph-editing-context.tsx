@@ -6,9 +6,18 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { SerializedGraph } from "@haptic/core";
 import type { GraphCanvasDropApi } from "@haptic/graph-ui";
 import { useOptionalPrefabEditing } from "./prefab-editing-context";
 import { sameIds } from "./document-subscriptions";
+
+/**
+ * The focused graph canvas, as drops from the Class panel reach it: hit-testing, placement and value-drag snapping,
+ * plus the canvas's own hydration of a node it would add (its pins and title, as the canvas shows them).
+ */
+export type EditorGraphCanvasApi = GraphCanvasDropApi & {
+  hydrateNode?(node: SerializedGraph["nodes"][number]): SerializedGraph["nodes"][number];
+};
 
 export interface GraphEditingContextValue {
   selectedNodeIds: string[];
@@ -23,8 +32,8 @@ export interface GraphEditingContextValue {
   setActiveFunctionId: (id: string | null) => void;
   /** Fall back to the Event Graph when this function's tab goes away. */
   releaseActiveFunctionId: (id: string) => void;
-  canvasDropApi: GraphCanvasDropApi | null;
-  setCanvasDropApi: (api: GraphCanvasDropApi | null) => void;
+  canvasDropApi: EditorGraphCanvasApi | null;
+  setCanvasDropApi: (api: EditorGraphCanvasApi | null) => void;
   /**
    * A custom event node whose header should open its inline rename (Rename Event in the
    * Inspector). The Event Graph takes it once the node is on its canvas and clears it.
@@ -76,7 +85,7 @@ export function GraphEditingProvider({
   const [activeFunctionId, setActiveFunctionIdState] = useState<string | null>(
     initialActiveFunctionId,
   );
-  const [canvasDropApi, setCanvasDropApi] = useState<GraphCanvasDropApi | null>(
+  const [canvasDropApi, setCanvasDropApi] = useState<EditorGraphCanvasApi | null>(
     null,
   );
   const [eventRenameRequest, setEventRenameRequest] = useState<string | null>(

@@ -466,9 +466,22 @@ export function GraphPanel(
   }, [activeDocumentId, containerApi, documentId, focusDiagnostic, functionId, panelApi]);
 
   const [canvasApi, setCanvasApi] = useState<GraphCanvasDropApi | null>(null);
+  // A node the Class panel would drop, hydrated as this canvas hydrates its own (its pins, title and Scene names).
+  const hydrateDropNode = useRef((node: SerializedGraph["nodes"][number]) => node);
+  hydrateDropNode.current = (node) =>
+    hydrateSerializedGraphForEditor(
+      refreshOwnedNodes({
+        nodes: [node],
+        edges: [],
+        members: graphContent?.members,
+        components: graphContent?.components,
+      }),
+      defaultNodeRegistry(),
+      hydrateOptions,
+    ).nodes[0] ?? node;
   useEffect(() => {
     if (!focused) return;
-    setCanvasDropApi(canvasApi);
+    setCanvasDropApi(canvasApi ? { ...canvasApi, hydrateNode: (node) => hydrateDropNode.current(node) } : null);
     return () => setCanvasDropApi(null);
   }, [canvasApi, focused, setCanvasDropApi]);
 
