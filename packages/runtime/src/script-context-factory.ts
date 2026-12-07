@@ -530,11 +530,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         markContainerShared(value);
         return value;
       };
-      const writeVariableOnFor = (callerSelf: EngineObject | null, object: EngineObject | null | undefined, name: string, value: unknown): void => {
+      const writeVariableOnFor = (callerSelf: EngineObject | null, object: EngineObject | null | undefined, name: string, written: unknown): void => {
         if (isReleasedObject(object)) {
           reportDestroyedTarget(services, host.classDisplayName, "set", name, object);
           return;
         }
+        // A graph colour is `{x, y, z, w}`; a native property stored as an array keeps that storage (2D Text Color).
+        const value = object ? tweenStorageValue(object, name, written) : written;
         // An asset its owner did not load: the component keeps its value until the asset loads (`ScriptAssetLoads`).
         if (object instanceof ActorComponent && host.assetLoads.deferComponentWrite(object, name, value, callerSelf,
           () => writeVariable(object, name, value))) return;
@@ -638,7 +640,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
               return value;
             },
             set: (value) => {
-              if (object instanceof EngineObject) writeVariableOnFor(callerSelf, object, name, tweenStorageValue(object, name, value));
+              if (object instanceof EngineObject) writeVariableOnFor(callerSelf, object, name, value);
               else object.setVariable(name, value);
             },
           };
