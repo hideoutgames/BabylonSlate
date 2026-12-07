@@ -317,6 +317,8 @@ export function identitySerializedTransform(): SerializedTransform {
   };
 }
 
+/** A Point or Spot light's default Range (10 m). */
+export const DEFAULT_LIGHT_RANGE = 10 * UNITS_PER_METRE;
 /** Exponential fog extinction per world unit (0.01 per metre). */
 export const DEFAULT_FOG_DENSITY = 0.01 / UNITS_PER_METRE;
 /** Linear fog's far distance (100 m). */

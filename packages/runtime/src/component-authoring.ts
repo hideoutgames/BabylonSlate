@@ -1,4 +1,4 @@
-import { DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP, DEFAULT_SKYBOX_SIZE, UNITS_PER_METRE } from "@haptic/core";
+import { DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP, DEFAULT_LIGHT_RANGE, DEFAULT_SKYBOX_SIZE } from "@haptic/core";
 import { OVERLAY_CONTAINER_CLASSES, parseOverlayContainerProperties, isUIControl2DClass, parseUIControl2DProperties } from "@haptic/core";
 import { normalizeWaterBody, normalizeWaterBuoyancy, normalizeWaterRemoval, waterKindForClass } from "@haptic/core";
 import { isOverlayLayoutClass, overlayPanelBoxAuthoringProperties, parseOverlayLayoutProperties } from "@haptic/core";
@@ -113,7 +113,7 @@ export function defaultComponentAuthoringProperties(
         intensity: 1,
         color: [1, 1, 1],
         lightKind: "point",
-        range: 10 * UNITS_PER_METRE,
+        range: DEFAULT_LIGHT_RANGE,
         outerAngle: 45,
         innerAngle: 30,
         enabled: true,

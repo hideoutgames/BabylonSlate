@@ -4,6 +4,7 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { spriteWorldSize, type SpritePayload, type TileUv } from "@haptic/assets";
+import { DEFAULT_PIXELS_PER_UNIT } from "@haptic/core";
 import { markOwnerNotifiedGeometry } from "./geometry-revision";
 
 const spriteQuads = new WeakSet<Mesh>();
@@ -48,7 +49,7 @@ export function createSpriteQuad(
   scene: Scene,
   name: string,
   sprite: Pick<SpritePayload, "pivot" | "width" | "height">,
-  pixelsPerUnit = 100,
+  pixelsPerUnit = DEFAULT_PIXELS_PER_UNIT,
 ): Mesh {
   const { width, height } = spriteWorldSize({ pixelsPerUnit, width: sprite.width, height: sprite.height });
   const mesh = MeshBuilder.CreatePlane(name, { width, height, updatable: true }, scene);

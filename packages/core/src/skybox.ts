@@ -1,5 +1,6 @@
 import {
   createActor,
+  DEFAULT_LIGHT_RANGE,
   identitySerializedTransform,
   type SerializedComponent,
 } from "./scene";
@@ -135,7 +136,7 @@ export function createDefaultSunActor(rotation: QuaternionTuple) {
           intensity: DEFAULT_SCENE_SUN_INTENSITY,
           color: DEFAULT_SCENE_SUN_COLOR,
           lightKind: "directional",
-          range: 10 * UNITS_PER_METRE,
+          range: DEFAULT_LIGHT_RANGE,
           outerAngle: 45,
           innerAngle: 30,
           enabled: true,

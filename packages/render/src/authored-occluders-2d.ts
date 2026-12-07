@@ -1,5 +1,5 @@
 import { collision2DLightOutlines, spriteCollision2DFrame, tilemapLightOutlines, tilemapTilesetGuids } from "@haptic/assets";
-import { collision2DBlocksLight, parseMovementProperties, type SerializedActor, type SerializedTransform } from "@haptic/core";
+import { collision2DBlocksLight, parseMovementProperties, resolvePixelsPerUnit, type SerializedActor, type SerializedTransform } from "@haptic/core";
 import { colliderShapeOutline2D, parseColliderProperties, parseRigidBodyProperties, transformOutlines2D, type Occluder2DShape } from "@haptic/physics";
 import type { MeshAssetContext } from "./mesh-assets";
 
@@ -48,7 +48,7 @@ export function authoredOccluders2D(
       pivot: spritePayload.pivot,
       pixelWidth: spritePayload.width ?? 100,
       pixelHeight: spritePayload.height ?? 100,
-      pixelsPerUnit: spritePayload.pixelsPerUnit > 0 ? spritePayload.pixelsPerUnit : assets?.pixelsPerUnit ?? 100,
+      pixelsPerUnit: resolvePixelsPerUnit(spritePayload.pixelsPerUnit > 0 ? spritePayload.pixelsPerUnit : assets?.pixelsPerUnit),
     });
     const shapes = spritePayload.collision.filter((shape) => shape.blocks === "light" || (spriteCollider && shape.blocks === "physicsAndLight"));
     outlines.push(...transformOutlines2D(collision2DLightOutlines(shapes, frame), local(sprite.transform)));
@@ -57,7 +57,7 @@ export function authoredOccluders2D(
   const tilemap = tilemapComponent ? assets?.tilemaps?.get(guid(tilemapComponent.properties.assetGuid)) : undefined;
   const tilesets = assets?.tilesets;
   if (tilemapComponent && tilemap && tilesets && tilemapTilesetGuids(tilemap).length > 0) {
-    const ppu = assets?.pixelsPerUnit && assets.pixelsPerUnit > 0 ? assets.pixelsPerUnit : 100;
+    const ppu = resolvePixelsPerUnit(assets?.pixelsPerUnit);
     const shapes = tilemapLightOutlines(tilemap, tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu);
     outlines.push(...transformOutlines2D(shapes, local(tilemapComponent.transform)));
   }

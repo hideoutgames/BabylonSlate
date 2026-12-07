@@ -16,7 +16,7 @@ import { foliagePreparation } from "./foliage-mesh";
 import { authoredMaterialInstancePreparation } from "./authored-material-instance";
 import { setUnlitMaterial, unlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { onScene2DLightingChanged, scene2DLighting } from "./lights-2d";
-import { SCENE_LAYER_PIXELS_PER_UNIT, type SurfaceShadingMode } from "@haptic/core";
+import { resolvePixelsPerUnit, SCENE_LAYER_PIXELS_PER_UNIT, type SurfaceShadingMode } from "@haptic/core";
 
 /** Bytes and payloads the editor / Play mesh builders use for authored content. */
 export interface MeshAssetContext {
@@ -148,7 +148,7 @@ import { assetByteFingerprint } from "./asset-byte-fingerprint";
 
 /**
  * The Pixels Per Unit a Sprite or Tilemap converts its pixels to units with: 1 in Scene Layer space (`layerSpace`,
- * design pixels), else its own (`own`, a Sprite's) or the project's, 100 when neither is set.
+ * design pixels), else its own (`own`, a Sprite's) or the project's, `DEFAULT_PIXELS_PER_UNIT` when neither is set.
  */
 export function spritePixelsPerUnit(
   own: number | undefined,
@@ -157,7 +157,7 @@ export function spritePixelsPerUnit(
 ): number {
   if (layerSpace) return SCENE_LAYER_PIXELS_PER_UNIT;
   if (own !== undefined && own > 0) return own;
-  return assets?.pixelsPerUnit !== undefined && assets.pixelsPerUnit > 0 ? assets.pixelsPerUnit : 100;
+  return resolvePixelsPerUnit(assets?.pixelsPerUnit);
 }
 
 /** A view's Model sources: its installed `modelSources`, else its `modelBytes` installed now (Blobs pass through). */
