@@ -1,4 +1,4 @@
-import { tagDisplayName, useTags } from "@haptic/editor-kit";
+import { PaletteColorLabel, tagDisplayName, useTags } from "@haptic/editor-kit";
 import { cn } from "@haptic/ui/lib/utils";
 import type { PinDefaultPreview } from "./pin-default-preview";
 
@@ -30,6 +30,11 @@ export function PinDefaultPreviewWidget({
     const text = preview.kind === "tag" ? tagDisplayName(entries, preview.value)
       : preview.value.Tags.map((tag) => tagDisplayName(entries, tag)).join(", ") || "No Tags";
     return <span data-pin-default={preview.kind} data-pin-default-field className={FIELD_CLASS} title={text}>{text}</span>;
+  }
+  if (preview.kind === "palette-color") {
+    return <span data-pin-default="palette-color" data-pin-default-field className={FIELD_CLASS}>
+      <PaletteColorLabel value={preview.value} className="h-full" />
+    </span>;
   }
   if (preview.kind === "bool") {
     return (

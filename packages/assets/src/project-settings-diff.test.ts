@@ -218,6 +218,34 @@ describe("diffProjectVersions", () => {
     ]);
   });
 
+  it("compares Color Palettes by id: added, removed and renamed palettes, per-color changes with chips, and order", () => {
+    const red = { id: "red", name: "Red", color: [1, 0, 0, 1] };
+    const blue = { id: "blue", name: "Blue", color: [0, 0, 1, 1] };
+    const result = diff(
+      manifest({ settings: { colorPalettes: [
+        { id: "warm", name: "Warm", swatches: [red, blue] },
+        { id: "old", name: "Old", swatches: [] },
+      ] } }),
+      manifest({ settings: { colorPalettes: [
+        { id: "warm", name: "Hot", swatches: [blue, { ...red, name: "Crimson", color: [0.8, 0, 0, 0.5] }] },
+        { id: "new", name: "New", swatches: [{ id: "g", name: "Green", color: [0, 1, 0, 1] }] },
+      ] } }),
+    );
+    expect(changes(result)).toEqual([
+      ["colorPalettes", "Hot · Name", "Warm", "Hot"],
+      ["colorPalettes", "Hot · Crimson · Name", "Red", "Crimson"],
+      ["colorPalettes", "Hot · Crimson", "#FF0000", "#CC000080"],
+      ["colorPalettes", "Hot · Color Order", "Red, Blue", "Blue, Crimson"],
+      ["colorPalettes", "New · Name", null, "New"],
+      ["colorPalettes", "New · Green · Name", null, "Green"],
+      ["colorPalettes", "New · Green", null, "#00FF00"],
+      ["colorPalettes", "Old · Name", "Old", null],
+    ]);
+    const group = groupsOf(result).find((entry) => entry.id === "colorPalettes")!;
+    expect(group.title).toBe("Color Palettes");
+    expect(group.rows.find((row) => row.label === "Hot · Crimson")).toMatchObject({ baseColor: "#FF0000", compareColor: "#CC0000" });
+  });
+
   it("shows plugin and extension enablement and extension settings by name, absent values at their defaults", () => {
     const result = diff(
       manifest({ settings: { pluginOverrides: { "plugin-gone-1234": { enabled: true } } } }),

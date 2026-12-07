@@ -184,6 +184,18 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`multiplyColor`](class/multiply-color.md)`(a: Color, b: Color)` | `Color` | Multiplies two colours channel by channel. |
 | [`nearlyEqualColor`](class/nearly-equal-color.md)`(a: Color, b: Color, tolerance?: Float)` | `Bool` | Returns true when two colours are equal within a small tolerance. |
 
+## ColorPalettes
+
+| Function | Returns | Description |
+| --- | --- | --- |
+| [`getPaletteColor`](class/get-palette-color.md)`(paletteColor?: PaletteColor)` | `{ color: Color, isValid: Bool }` | Returns the colour a Palette Color picks from a project palette, and whether that colour still exists. |
+| [`getPaletteColorByName`](class/get-palette-color-by-name.md)`(paletteName?: String, colorName?: String)` | `{ color: Color, isValid: Bool }` | Returns a project palette colour by its palette's name and its own name. |
+| [`makePaletteColor`](class/make-palette-color.md)`(paletteName?: String, colorName?: String)` | `PaletteColor` | Returns the Palette Color that names a palette and one of its colours. |
+| [`getPaletteColorNames`](class/get-palette-color-names.md)`(paletteName?: String)` | `String[]` | Returns the names of the colours in a project palette, in palette order. |
+| [`getPaletteNames`](class/get-palette-names.md)`()` | `String[]` | Returns the names of the project's color palettes, in Project Settings order. |
+| [`equalPaletteColor`](class/equal-palette-color.md)`(a?: PaletteColor, b?: PaletteColor)` | `Bool` | Returns true when two Palette Colors pick the same colour of the same palette. |
+| [`notEqualPaletteColor`](class/not-equal-palette-color.md)`(a?: PaletteColor, b?: PaletteColor)` | `Bool` | Returns true when two Palette Colors pick different colours. |
+
 ## Component
 
 | Function | Returns | Description |

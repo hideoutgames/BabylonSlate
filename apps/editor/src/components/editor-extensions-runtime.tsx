@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { ColorPalette } from "@haptic/core";
 import {
   useDocumentActions,
   useProjectState,
@@ -12,10 +13,29 @@ import { useProjectTrust } from "./use-project-trust";
  * Project Extensions run only once this computer trusts the project (Workspace Trust).
  */
 export function EditorExtensionsRuntime() {
-  const { getOpenDocuments } = useDocumentActions();
+  const { getOpenDocuments, getAuthoringLock, updateProjectSettings } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { extensionService, projectGuid } = useRegistryState();
   const { ready, trusted, persisted, setTrusted } = useProjectTrust();
+  const palettes = useRef<readonly ColorPalette[] | null>(null);
+  useLayoutEffect(() => {
+    palettes.current = projectDocument?.settings.colorPalettes ?? null;
+  }, [projectDocument]);
+  // `api.palettes` writes through the same Project Settings change as the settings pages, one change per add.
+  useEffect(() => {
+    if (!extensionService) return;
+    extensionService.setPaletteStore({
+      read: () => palettes.current,
+      write: (next) => {
+        const lock = getAuthoringLock();
+        if (lock.readOnly) throw new Error(lock.reason ?? "The project cannot change right now.");
+        // Adds made before React renders build on this one.
+        palettes.current = next;
+        updateProjectSettings({ colorPalettes: next });
+      },
+    });
+    return () => extensionService.setPaletteStore(null);
+  }, [extensionService, getAuthoringLock, updateProjectSettings]);
   const overrides = JSON.stringify(projectDocument?.settings.extensionOverrides ?? {});
   // Execute Script's gate reads trust from Engine Settings as they are when it checks.
   useEffect(() => {

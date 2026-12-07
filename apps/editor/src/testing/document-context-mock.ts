@@ -70,6 +70,7 @@ function inertExtensionService(): DocumentsValue["extensionService"] {
     getSnapshot: () => snapshot,
     setEngineStorage: noop,
     setAssetWriteGuard: noop,
+    setPaletteStore: noop,
     projectTrustKey: () => null,
     noteCreatedProject: noop,
     createdHere: () => false,

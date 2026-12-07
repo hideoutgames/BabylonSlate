@@ -28,6 +28,8 @@ export * from "./text2d-appear";
 export * from "./painter2d";
 export * from "./rich-text";
 export * from "./project";
+export * from "./color-palettes";
+export * from "./palette-color-values";
 export * from "./timeline-clips";
 export * from "./animation-tick-mode";
 export * from "./anim-bone-pose";

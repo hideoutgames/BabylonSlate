@@ -64,6 +64,7 @@ import { enumNodes } from "./enum";
 import { literalNodes } from "./literal";
 import { rotatorNodes } from "./rotator";
 import { colorNodes } from "./color";
+import { colorPaletteNodes } from "./color-palettes";
 import { quatNodes } from "./quat";
 import { tagNodes } from "./tags";
 import { dispatcherNodes } from "./dispatchers";
@@ -129,6 +130,7 @@ export * from "./enum";
 export * from "./literal";
 export * from "./rotator";
 export * from "./color";
+export * from "./color-palettes";
 export * from "./quat";
 export * from "./tags";
 export * from "./dispatchers";
@@ -204,6 +206,7 @@ export function allNodeDefinitions(): NodeDefinition[] {
     ...literalNodes,
     ...rotatorNodes,
     ...colorNodes,
+    ...colorPaletteNodes,
     ...quatNodes,
     ...tagNodes,
     ...curveRangeNodes,

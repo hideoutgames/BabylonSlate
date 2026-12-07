@@ -7,8 +7,9 @@ import {
 } from "@haptic/core";
 import type { ComponentType } from "react";
 import type { GlslToMaterialOptions, GlslToMaterialResult } from "@haptic/shader-graph";
-import { editorBuildPlatform } from "@haptic/vfs";
+import { editorBuildPlatform, type SaveFileResult } from "@haptic/vfs";
 import { linkExtensionModules } from "./extension-modules";
+import type { ExtensionPalettesApi } from "./extension-palettes-api";
 
 export interface EditorExtensionEntry {
   id: string;
@@ -60,7 +61,32 @@ export interface EditorExtensionServices {
   materials: {
     convertGlsl(source: string, options?: GlslToMaterialOptions): GlslToMaterialResult | Promise<GlslToMaterialResult>;
   };
+  /** Files the person picks or saves; absent where the editor shows no picker (headless tests). */
+  files?: ExtensionFileServices;
+  /** The open project's color palettes. */
+  palettes?: ExtensionPalettesApi;
   log?(extensionId: string, message: string): void;
+}
+
+/** A file the person picked: its name without folders, and every byte. */
+export interface ExtensionPickedFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
+export interface ExtensionOpenFilesOptions {
+  /** File name extensions the picker offers, such as `[".gpl", ".ase"]`; iPhone and iPad offer every file. */
+  extensions?: readonly string[];
+  /** Lets the person pick several files; one by default. */
+  multiple?: boolean;
+}
+
+/** Asks the person for files to read, and saves files where they choose, through the editor's own pickers. */
+export interface ExtensionFileServices {
+  /** Resolves to the picked files, or none when the person cancels. */
+  open(options?: ExtensionOpenFilesOptions): Promise<ExtensionPickedFile[]>;
+  /** Saves `data` as `name` the way this editor saves exports; text is written as UTF-8. */
+  save(name: string, data: string | Uint8Array, type?: string): Promise<SaveFileResult>;
 }
 
 /** Props of a property editor an extension registers for its `custom` fields and the list fields that name it. */
@@ -87,6 +113,8 @@ export interface EditorExtensionApi {
   assets: EditorExtensionServices["assets"];
   code: EditorExtensionServices["code"];
   materials: EditorExtensionServices["materials"];
+  files: ExtensionFileServices;
+  palettes: ExtensionPalettesApi;
   /** This extension's Project Settings values, with field defaults filled in. */
   settings: {
     get(): ExtensionFieldValues;
@@ -109,6 +137,21 @@ export interface EditorExtensionDiagnostic {
 }
 
 type Cleanup = () => void | Promise<void>;
+
+/** Checks `files.open` options from extension code; extensions become lower case. */
+function fileOpenOptions(options: unknown): ExtensionOpenFilesOptions {
+  if (options === undefined) return {};
+  if (typeof options !== "object" || options === null) throw new Error("files.open takes { extensions, multiple }.");
+  const { extensions, multiple } = options as Record<string, unknown>;
+  if (extensions !== undefined && (!Array.isArray(extensions)
+    || !extensions.every((value) => typeof value === "string" && /^\.[A-Za-z0-9]+$/.test(value)))) {
+    throw new Error("files.open extensions must be a list such as [\".gpl\", \".ase\"].");
+  }
+  return {
+    ...(extensions ? { extensions: (extensions as string[]).map((value) => value.toLowerCase()) } : {}),
+    multiple: multiple === true,
+  };
+}
 type RegisteredCommand = EditorExtensionCommandDescriptor & Pick<EditorExtensionCommand, "execute">;
 const EMPTY_VALUES: ExtensionFieldValues = Object.freeze({}) as ExtensionFieldValues;
 
@@ -365,6 +408,13 @@ export class EditorExtensionHost {
       void pending.then(() => state.operations.delete(pending), () => state.operations.delete(pending));
       return pending;
     };
+    // A picker or save dialog waits on the person, so disposal never waits for one; a stopped extension still gets nothing.
+    const interactive = async <T>(action: () => Promise<T>): Promise<T> => {
+      this.assertCurrent(state);
+      const result = await action();
+      this.assertCurrent(state);
+      return result;
+    };
     return {
       assets: {
         list: () => guarded(() => this.services.assets.list()),
@@ -378,6 +428,20 @@ export class EditorExtensionHost {
       },
       materials: {
         convertGlsl: (source, options) => guarded(() => this.services.materials.convertGlsl(source, options)),
+      },
+      files: {
+        open: (options) => interactive(async () => this.requireService("files").open(fileOpenOptions(options))),
+        save: (name, data, type) => interactive(async () => {
+          if (typeof name !== "string" || !name.trim()) throw new Error("files.save needs a file name.");
+          if (typeof data !== "string" && !(data instanceof Uint8Array)) throw new Error("files.save needs text or a Uint8Array.");
+          return this.requireService("files").save(name, data, typeof type === "string" ? type : undefined);
+        }),
+      },
+      palettes: {
+        list: () => { this.assertCurrent(state); return this.requireService("palettes").list(); },
+        add: (source) => { this.assertCurrent(state); return this.requireService("palettes").add(source); },
+        serialize: (source) => this.requireService("palettes").serialize(source),
+        parse: (text) => this.requireService("palettes").parse(text),
       },
       log: (message) => {
         this.assertCurrent(state);
@@ -423,6 +487,12 @@ export class EditorExtensionHost {
         registerNodeBody: (id, component) => this.registerUi(state, state.nodeBodies, "node body", "registerNodeBody", id, component),
       },
     };
+  }
+
+  private requireService<K extends "files" | "palettes">(name: K): NonNullable<EditorExtensionServices[K]> {
+    const service = this.services[name];
+    if (!service) throw new Error(`${name} is not available in this editor.`);
+    return service;
   }
 
   /** Adds a component to one of the extension's registries; the returned function removes exactly that registration. */

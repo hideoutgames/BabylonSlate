@@ -164,6 +164,7 @@ export function nodeApiTypeName(type: PinType): string {
     case "quat": return "Quaternion";
     case "transform": return "Transform";
     case "color": return "Color";
+    case "paletteColor": return "PaletteColor";
     case "objectRef": return type.classId.replace(/^engine:/, "") || "Object";
     case "classRef": return `Class<${type.classId.replace(/^engine:/, "") || "Object"}>`;
     case "assetRef": return `Asset<${type.assetType.replace(/^engine:/, "") || "Asset"}>`;

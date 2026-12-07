@@ -1,8 +1,9 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { createEmptyProject } from "@haptic/core";
+import { createEmptyProject, type ColorPalette } from "@haptic/core";
 import type { EngineSettings } from "@haptic/vfs";
 import { EditorExtensionsRuntime } from "./editor-extensions-runtime";
+import { createExtensionPalettesApi, type ExtensionPaletteStore } from "../lib/extension-palettes-api";
 
 const TRUST_KEY = JSON.stringify(["opfs:Extensions", "project-guid"]);
 
@@ -18,6 +19,10 @@ const harness = vi.hoisted(() => {
     createdHere: false,
     settingsUpdates: [] as string[][],
     trustSource: null as (() => boolean) | null,
+    paletteStore: null as ExtensionPaletteStore | null,
+    colorPalettes: [] as ColorPalette[],
+    projectSettingsWrites: [] as unknown[],
+    readOnly: null as string | null,
   };
   return {
     state,
@@ -34,8 +39,11 @@ const harness = vi.hoisted(() => {
       revokeTrust: () => {},
       clearRevocation: () => {},
       setTrustSource: (source: (() => boolean) | null) => { state.trustSource = source; },
+      setPaletteStore: (store: ExtensionPaletteStore | null) => { state.paletteStore = store; },
     },
     getOpenDocuments: () => state.open,
+    updateProjectSettings: (patch: unknown) => { state.projectSettingsWrites.push(patch); },
+    getAuthoringLock: () => ({ readOnly: state.readOnly !== null, reason: state.readOnly, revision: 0 }),
   };
 });
 
@@ -45,10 +53,15 @@ vi.mock("../context/document-context", async () =>
     projectGuid: "project-guid",
     projectDocument: (() => {
       const project = createEmptyProject("Extensions");
-      return { ...project, settings: { ...project.settings, extensionSettings: harness.state.extensionSettings } };
+      return {
+        ...project,
+        settings: { ...project.settings, extensionSettings: harness.state.extensionSettings, colorPalettes: harness.state.colorPalettes },
+      };
     })(),
     openDocuments: [],
     getOpenDocuments: harness.getOpenDocuments,
+    updateProjectSettings: harness.updateProjectSettings,
+    getAuthoringLock: harness.getAuthoringLock,
   })),
 );
 
@@ -85,6 +98,10 @@ afterEach(() => {
   harness.state.createdHere = false;
   harness.state.settingsUpdates = [];
   harness.state.trustSource = null;
+  harness.state.paletteStore = null;
+  harness.state.colorPalettes = [];
+  harness.state.projectSettingsWrites = [];
+  harness.state.readOnly = null;
 });
 
 it("gives Execute Script's gate the trust Engine Settings hold at the moment it asks", () => {
@@ -144,4 +161,29 @@ it("refuses an Extension write to a document opened after the runtime last rende
 
   expect(() => extensionWrite("assets/Hero.class.hasset")).toThrow(/editor tab/);
   expect(() => extensionWrite("assets/Other.material.hasset")).not.toThrow();
+});
+
+it("gives api.palettes the project's palettes and adds each one as a single Project Settings change", () => {
+  harness.state.colorPalettes = [{ id: "warm", name: "Warm", swatches: [{ id: "red", name: "Red", color: [1, 0, 0, 1] }] }];
+  const { unmount } = render(<EditorExtensionsRuntime />);
+  const palettes = createExtensionPalettesApi(() => harness.state.paletteStore);
+  expect(palettes.list()).toEqual([{ id: "warm", name: "Warm", swatches: [{ id: "red", name: "Red", color: [1, 0, 0, 1] }] }]);
+
+  const id = palettes.add({ name: "Warm", swatches: [{ name: "", color: [0, 0.5, 1, 1] }] });
+  // A second add before React renders builds on the first.
+  palettes.add({ name: "Cool", swatches: [] });
+
+  expect(harness.state.projectSettingsWrites).toHaveLength(2);
+  const [first, second] = harness.state.projectSettingsWrites as { colorPalettes: ColorPalette[] }[];
+  expect(first!.colorPalettes.map((palette) => palette.name)).toEqual(["Warm", "Warm 2"]);
+  expect(first!.colorPalettes[1]).toMatchObject({ id, swatches: [{ name: "Color", color: [0, 0.5, 1, 1] }] });
+  expect(second!.colorPalettes.map((palette) => palette.name)).toEqual(["Warm", "Warm 2", "Cool"]);
+  expect(palettes.list().map((palette) => palette.id)).toEqual(["warm", id, second!.colorPalettes[2]!.id]);
+
+  harness.state.readOnly = "Play is running.";
+  expect(() => palettes.add({ name: "Late", swatches: [] })).toThrow("Play is running.");
+  expect(harness.state.projectSettingsWrites).toHaveLength(2);
+  unmount();
+  expect(harness.state.paletteStore).toBeNull();
+  expect(() => palettes.list()).toThrow(/Open a project/);
 });

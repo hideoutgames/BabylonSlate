@@ -1,7 +1,8 @@
 /**
  * Script graph conversions: a wire from an Actor or component reference into a Vector3, Rotator, Transform or
- * String input inserts the getter that reads that value (`GraphEditor.pinConversion`). The inserted node is an
- * ordinary catalog node; the type system never converts implicitly.
+ * String input inserts the getter that reads that value, and a Palette Color into a Color input inserts Get Palette
+ * Color (`GraphEditor.pinConversion`). The inserted node is an ordinary catalog node; the type system never
+ * converts implicitly.
  */
 import { TRANSFORMLESS_COMPONENT_CLASS_IDS } from "@haptic/core";
 import { pinTypeDisplayName, type PaletteNode, type PinConversion, type SerializedPin } from "@haptic/graph-ui";
@@ -23,6 +24,9 @@ const COMPONENT_CONVERTERS: Record<ConvertedKind, Converter> = {
   transform: { nodeType: "transform.getComponentWorldTransform", inPinId: "target", outPinId: "out" },
   string: { nodeType: "object.getDisplayName", inPinId: "object", outPinId: "name" },
 };
+
+/** A Palette Color resolves to its swatch's color. */
+const PALETTE_COLOR_CONVERTER: Converter = { nodeType: "colorPalettes.getColor", inPinId: "value", outPinId: "color" };
 
 const TRANSFORMLESS_BASES = [...TRANSFORMLESS_COMPONENT_CLASS_IDS];
 
@@ -51,6 +55,11 @@ export function scriptPinConversion({
   const hasTransform = (classId: string) => !TRANSFORMLESS_BASES.some((base) => isA(classId, base));
   return (source, target) => {
     const targetKind = target.type.kind;
+    if (source.type.kind === "paletteColor" && targetKind === "color") {
+      const paletteNode = rowFor(PALETTE_COLOR_CONVERTER.nodeType);
+      if (!paletteNode) return null;
+      return { label: "Convert to Color", paletteNode, inPinId: PALETTE_COLOR_CONVERTER.inPinId, outPinId: PALETTE_COLOR_CONVERTER.outPinId };
+    }
     if (source.type.kind !== "objectRef" || !isConvertedKind(targetKind)) return null;
     const classId = typeof source.type.classId === "string" ? source.type.classId : "";
     if (!classId) return null;
