@@ -119,7 +119,8 @@ describe("overlay viewport picking", () => {
       layoutSlot: { horizontalAlignment: "center" as const, verticalAlignment: "center" as const } };
     show([box, empty]);
     const camera = scene.activeCamera!;
-    const pixel = Math.abs((camera.orthoTop ?? 0) - (camera.orthoBottom ?? 0)) / HEIGHT;
+    // One CSS pixel in tap steps (`tap` multiplies by `STEP`).
+    const pixel = Math.abs((camera.orthoTop ?? 0) - (camera.orthoBottom ?? 0)) / HEIGHT / STEP;
     // Laid out 0 × 0 at the box's centre: its target is 24 px across there, and the box answers outside it.
     expect(tap(0, 0, null)).toBe("empty");
     expect(tap(10 * pixel, -10 * pixel, null)).toBe("empty");
