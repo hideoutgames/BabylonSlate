@@ -1452,12 +1452,12 @@ describe("the lighting CI gate", () => {
     // Steps, pixel cap and world cap of the frame's last march.
     const march = () => uniforms.mock.calls.filter(([name]) => name === "ssMarch").at(-1)?.slice(1, 4);
     await world.frame();
-    expect(march()).toEqual([16, 64, 0.8]);
+    expect(march()).toEqual([16, 64, 80]);
     screenShadows("low");
     const frames: boolean[] = [];
     for (let index = 0; index < 3; index++) frames.push((await world.frame()).view?.rendered === true);
     expect({ march: march(), frames, builds: builds.mock.calls.length, tasks: world.handle.renderTaskNames() })
-      .toEqual({ march: [6, 30, 0.35], frames: [true, true, true], builds: 0, tasks });
+      .toEqual({ march: [6, 30, 35], frames: [true, true, true], builds: 0, tasks });
   });
 
   it.each(MODELS)("turning Screen-Space Shadows off links no lit program again, and its draws stop reading them: %s", async (model) => {
