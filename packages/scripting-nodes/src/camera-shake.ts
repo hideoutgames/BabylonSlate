@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import {
   pin,
   type GraphPin,
@@ -65,7 +66,7 @@ export const cameraShakeNodes: NodeDefinition[] = [
       shakePin(),
       pin("epicenter", "Epicenter", "in", VEC3),
       pin("innerRadius", "Inner Radius", "in", FLOAT, "data", true, 0),
-      pin("outerRadius", "Outer Radius", "in", FLOAT, "data", true, 10),
+      pin("outerRadius", "Outer Radius", "in", FLOAT, "data", true, 10 * UNITS_PER_METRE),
       pin("falloff", "Falloff", "in", FLOAT, "data", true, 1),
     ],
     (ctx) => `ctx.playWorldCameraShake(${ctx.input("shake")}, ${ctx.input("epicenter")}, ${ctx.input("innerRadius")}, ${ctx.input("outerRadius")}, ${ctx.input("falloff")})`),

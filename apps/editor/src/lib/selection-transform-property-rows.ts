@@ -6,7 +6,7 @@ import {
   type SerializedActor,
   zOrderFromDepth,
 } from "@haptic/core";
-import { type TransformRowsMode } from "./transform-property-rows";
+import { positionUnit, type TransformRowsMode } from "./transform-property-rows";
 import { scaleLinkKey, type LinkedScale } from "./linked-scale";
 
 /**
@@ -19,7 +19,7 @@ export function selectionTransformPropertyRows(
   mode: TransformRowsMode,
   updateSelected: (update: (actor: SerializedActor) => SerializedActor) => void,
   linkedScale?: LinkedScale,
-  /** Scene Layer content: Position is in design pixels (layer units) and shows a px unit. */
+  /** Scene Layer content: Position is in design pixels (layer units) and shows a px unit; 3D shows cm. */
   pixelUnits = false,
 ): PropertyRow[] {
   const primary = actors[0];
@@ -80,7 +80,7 @@ export function selectionTransformPropertyRows(
       label: { position: "Position", rotation: "Rotation", scale: "Scale" }[
         property
       ],
-      ...(property === "position" && pixelUnits ? { unit: "px" } : {}),
+      ...(property === "position" ? positionUnit(mode, pixelUnits) : {}),
       value,
       defaultValue: property === "scale" ? [1, 1, twoD ? 0 : 1] : [0, 0, 0],
       axes: axes.map((axis) => ["X", "Y", "Z"][axis]!),

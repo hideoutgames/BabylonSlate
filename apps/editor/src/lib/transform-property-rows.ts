@@ -16,6 +16,14 @@ import type { ScaleLink } from "./linked-scale";
  */
 export type TransformRowsMode = ViewportMode | "layer3d";
 
+/**
+ * Position's unit: design pixels in Scene Layer content, centimetres (world units) in 3D, none in 2D world content
+ * (its pixels follow the project's Pixels Per Unit).
+ */
+export function positionUnit(mode: TransformRowsMode, pixelUnits: boolean): { unit?: string } {
+  return pixelUnits ? { unit: "px" } : mode === "3d" ? { unit: "cm" } : {};
+}
+
 /** Position / rotation / scale rows; 2D splits Position Z out as Z-Order. */
 export function spatialTransformPropertyRows(
   idPrefix: string,
@@ -27,7 +35,7 @@ export function spatialTransformPropertyRows(
     defaults?: SerializedTransform;
     /** The owner's Scale link; without one Scale has no link toggle. */
     scaleLink?: ScaleLink;
-    /** Scene Layer content: Position is in design pixels (layer units) and shows a px unit. */
+    /** Scene Layer content: Position is in design pixels (layer units) and shows a px unit; 3D shows cm. */
     pixelUnits?: boolean;
   } = {},
 ): PropertyRow[] {
@@ -40,7 +48,7 @@ export function spatialTransformPropertyRows(
       kind: "vector3",
       id: `${idPrefix}-position`,
       label: "Position",
-      ...(options.pixelUnits ? { unit: "px" } : {}),
+      ...positionUnit(mode, options.pixelUnits === true),
       value: transform.position,
       defaultValue: [...reset.position] as [number, number, number],
       axes: planar ? ["X", "Y"] : ["X", "Y", "Z"],

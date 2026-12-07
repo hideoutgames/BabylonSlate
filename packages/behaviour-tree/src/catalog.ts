@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { builtinClassId } from "./builtins";
 import type { PinType } from "@haptic/scripting";
 import type { BtNodeKind } from "./types";
@@ -231,9 +232,9 @@ export function defaultPropertiesForClassId(classId: string): Record<string, unk
     case "bt.service.setBlackboard":
       return { key: "", value: true };
     case "bt.task.moveTo":
-      return { destination: { x: 0, y: 0, z: 0 }, acceptRadius: 0.5 };
+      return { destination: { x: 0, y: 0, z: 0 }, acceptRadius: 0.5 * UNITS_PER_METRE };
     case "bt.task.moveToBlackboardKey":
-      return { key: "", acceptRadius: 0.5 };
+      return { key: "", acceptRadius: 0.5 * UNITS_PER_METRE };
     case "bt.task.rotateToFace":
       return { target: { x: 0, y: 0, z: 1 } };
     case "bt.task.playAnimation":
