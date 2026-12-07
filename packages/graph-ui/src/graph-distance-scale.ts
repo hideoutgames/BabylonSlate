@@ -27,3 +27,28 @@ export function graphDistanceScale(zoom: number): number {
 export function graphConnectionRadius(zoom: number): number {
   return (GRAPH_CONNECTION_RADIUS_PX * graphDistanceScale(zoom)) / zoom;
 }
+
+/**
+ * Cancel zone (client px at the default zoom, scaled by `graphDistanceScale`): a pin-drag release closer than this to
+ * the source pin or a compatible pin breaks the dragged pin's wires instead of opening Add Node, and the live wire
+ * hides its Add Node hint.
+ */
+export const CONNECT_END_CANCEL_PX = 80;
+
+/**
+ * Snap radius (client px at the default zoom, scaled like the cancel zone): in `zone-add-node` mode a release this
+ * close to a compatible pin on another node connects, and a value dragged in from outside the canvas snaps to an input
+ * this close (`nearestValueDropTarget`). It stays wider than the cancel zone, so a release near a target pin connects
+ * rather than breaking wires.
+ */
+export const CONNECT_END_SNAP_PX = 96;
+
+/** The cancel zone's on-screen radius at `zoom`. */
+export function connectEndCancelPx(zoom: number): number {
+  return CONNECT_END_CANCEL_PX * graphDistanceScale(zoom);
+}
+
+/** The zone-add-node snap radius on screen at `zoom`. */
+export function connectEndSnapPx(zoom: number): number {
+  return CONNECT_END_SNAP_PX * graphDistanceScale(zoom);
+}
