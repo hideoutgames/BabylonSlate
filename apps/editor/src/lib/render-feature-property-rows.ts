@@ -12,6 +12,7 @@ import {
   type SkyboxFaceKey,
   UPDATE_RATE_LABELS,
   UPDATE_RATES,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import {
@@ -39,16 +40,19 @@ export function skyboxPropertyRows(
   context: ComponentPropertyContext,
 ): PropertyRow[] {
   return [
-    sliderRow(
-      actorId,
-      component.id,
-      "size",
-      "Size",
-      parseSkyboxSize(component.properties.size),
-      1,
-      10000,
-      update,
-    ),
+    {
+      ...sliderRow(
+        actorId,
+        component.id,
+        "size",
+        "Size",
+        parseSkyboxSize(component.properties.size),
+        UNITS_PER_METRE,
+        10_000 * UNITS_PER_METRE,
+        update,
+      ),
+      unit: "cm",
+    },
     ...SKYBOX_FACE_KEYS.map((key) =>
       assetRow(
         actorId,

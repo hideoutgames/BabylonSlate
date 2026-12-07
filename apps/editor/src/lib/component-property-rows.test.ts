@@ -1131,6 +1131,10 @@ describe("componentPropertyRows", () => {
     expect([unitOf(camera, "Near Clip"), unitOf(camera, "Far Clip")]).toEqual(["cm", "cm"]);
     const light = rowsFor({ id: "lamp", classId: "LightComponent", properties: { lightKind: "point" } }, { physicsWorld: "3d" }).rows;
     expect(unitOf(light, "Range")).toBe("cm");
+    // An unset Nav Agent reads the navigation defaults (50 cm, 3.5 m/s), not metre-sized fallbacks.
+    const agent = rowsFor({ id: "agent", classId: "NavAgentComponent", properties: {} }, { physicsWorld: "3d" }).rows;
+    expect(agent.find((row) => row.label === "Radius")).toMatchObject({ unit: "cm", value: 50 });
+    expect(agent.find((row) => row.label === "Max Speed")).toMatchObject({ unit: "cm/s", value: 350 });
   });
 
   it("flattens collider shape kind and numeric extents instead of object text", () => {
