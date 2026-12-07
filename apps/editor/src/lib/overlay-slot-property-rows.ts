@@ -315,8 +315,8 @@ export function laidOutValue(pairs: ReadonlyArray<readonly [number, number] | un
  * (`laid`, computed from the current document, as a number row like any other). Until the layout inputs are ready it is
  * an empty field rather than an estimate or the stored value, which is not what draws.
  */
-export const laidOutAxisRow = (id: string, label: string, reason: string, laid?: LaidOutValue, precision = 2): PropertyRow => laid
-  ? { kind: "number", id, label, value: laid.value, mixed: laid.mixed, precision, disabled: true, status: reason, onChange: () => {} }
+export const laidOutAxisRow = (id: string, label: string, reason: string, laid?: LaidOutValue, precision = 2, unit?: string): PropertyRow => laid
+  ? { kind: "number", id, label, value: laid.value, mixed: laid.mixed, precision, disabled: true, status: reason, ...(unit ? { unit } : {}), onChange: () => {} }
   : { kind: "text", id, label, value: "", readOnly: true, disabled: true, status: reason, onChange: () => {} };
 
 /** The Scale row's link state, which the Size row replacing it shares (one stored lock per element). */
@@ -562,7 +562,7 @@ export function withComponentLayoutAxes(rows: readonly PropertyRow[], actorId: s
     for (const [axis, index] of [["width", 0], ["height", 1]] as const) {
       const reason = axes[axis];
       if (!reason || row.id !== `${actorId}-${component.id}-${keys[axis]}`) continue;
-      return laidOutAxisRow(row.id, row.label, reason, laidOutValue([axes.size], index, scale), text ? 0 : 2);
+      return laidOutAxisRow(row.id, row.label, reason, laidOutValue([axes.size], index, scale), text ? 0 : 2, text ? "px" : undefined);
     }
     return row;
   });

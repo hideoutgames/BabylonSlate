@@ -30,9 +30,9 @@ describe("Scene Layer slot blocks through edits", () => {
     const moved = applyOutlinerDropMoves(scene, [{ kind: "actor", id: "button", parentId: "panel", folderId: null }]);
     const button = moved.actors.find((actor) => actor.id === "button")!;
     expect(blocks(button)).toEqual(blocks(scene.actors[2]!));
-    // A panel's one cell centres what it holds; Size only applies in a stack, so the stored Fill waits unused.
+    // A panel's one cell is filled by what it holds; Size only applies in a stack, so the stored Fill waits unused.
     const slot = resolveOverlaySlot(button.layoutSlot, overlaySlotSchema(moved.actors.find((actor) => actor.id === "panel")!));
-    expect(slot).toMatchObject({ horizontalAlignment: "center", verticalAlignment: "center", marginRight: 0.25, size: "auto" });
+    expect(slot).toMatchObject({ horizontalAlignment: "fill", verticalAlignment: "fill", marginRight: 0.25, size: "auto" });
     const back = resolveOverlaySlot(button.layoutSlot, overlaySlotSchema(scene.actors[0]!));
     expect(back).toMatchObject({ horizontalAlignment: "fill", verticalAlignment: "fill", marginRight: 0.25, size: "fill" });
   });
