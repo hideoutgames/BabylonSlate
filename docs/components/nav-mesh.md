@@ -22,8 +22,8 @@ The baked mesh is stored with the Scene. Bake again after you change level geome
 
 | Setting | Description |
 | --- | --- |
-| Cell Size | Grid cell width, in world units. Smaller is more precise and slower. Default 0.2. |
-| Cell Height | Grid cell height, in world units. Default 0.2. |
+| Cell Size | Grid cell width, in world units. Smaller is more precise and slower. Default 20. |
+| Cell Height | Grid cell height, in world units. Default 20. |
 | Walkable Slope Angle | Steepest walkable slope, 0 to 90 degrees. Default 60. |
 | Walkable Height | Least headroom, counted in cell heights. Default 2. |
 | Walkable Climb | Tallest step an agent can climb, counted in cell heights. Default 2. |
@@ -32,7 +32,7 @@ The baked mesh is stored with the Scene. Bake again after you change level geome
 | Support Dynamic Obstacles | Bakes a mesh that obstacles can cut at runtime. Always tiled. Default off. |
 | Auto Bake On Save | Bakes whenever the Scene is saved. Default off. |
 | Bake Bounds | Limits the bake to a box. Default off. |
-| Bake Bounds Min, Bake Bounds Max | Corners of that box. Defaults -50, -10, -50 and 50, 10, 50. |
+| Bake Bounds Min, Bake Bounds Max | Corners of that box, in world units. Defaults -5000, -1000, -5000 and 5000, 1000, 5000. |
 
 Advanced shape settings, which you can usually leave alone: **Max Edge Length** (12), **Max Simplification Error** (1.3), **Min Region Area** (8), **Merge Region Area** (20), **Max Verts Per Polygon** (6), **Detail Sample Distance** (6) and **Detail Sample Max Error** (1).
 

@@ -16,9 +16,9 @@ Select an actor, then choose **Add Component > Water > Water Buoyancy**.
 | --- | --- |
 | Enabled | Turns buoyancy on or off. Default on. |
 | Volume | Floating volume in cubic metres, scaled with the component. 0 sizes it automatically so the body floats about half submerged. In default water, 0.002 floats 1 kg halfway. Default 0. |
-| Width | Size of the floating box along local X. Default 1. |
-| Length | Size along local Z. Default 1. |
-| Height | Size along local Y. Default 1. |
+| Width | Size of the floating box along local X, in centimetres. Default 100. |
+| Length | Size along local Z. Default 100. |
+| Height | Size along local Y. Default 100. |
 | Drag | How strongly water slows linear motion, 0 to 50. Default 2.5. |
 | Angular Drag | How strongly water slows spinning, 0 to 50. Default 1. |
 | Offset | Moves the floating box from the component's origin. |

@@ -16,17 +16,17 @@ Select an actor, then choose **Add Component > Physics > Cable**. You can also p
 | --- | --- |
 | Enabled | Simulates and draws the cable. Default on. |
 | Material | The Material for the tube. |
-| Cable Length | Rest length in units. A length longer than the gap between the ends makes the cable sag. Default 4. |
+| Cable Length | Rest length in world units. A length longer than the gap between the ends makes the cable sag. Default 400. |
 | Segments | Simulation segments, 1 to 64. More segments cost more. Default 16. |
-| Cable Width | Tube diameter. Default 0.05. |
+| Cable Width | Tube diameter. Default 5. |
 | Sides | Sides around the tube, 3 to 12. Default 6. |
 | Tile Material | Texture repeats along the cable. Default 1. |
 | Attach Start | Pins the start to this component. Default on. |
 | Attach End | Pins the end to End Position. Default on. |
 | Target Actor | The actor the end attaches to. **Self** uses the cable's own frame. |
 | Target Component | A component on the target actor to attach to. |
-| End Position | Offset of the end in the target's space. Default 3, 0, 0. |
-| Gravity Scale, Cable Force | Gravity multiplier and an extra world-space push. Defaults 1 and 0, 0, 0. |
+| End Position | Offset of the end in the target's space. Default 300, 0, 0. |
+| Gravity Scale, Cable Force | Gravity multiplier and an extra world-space push, in units per second squared. Defaults 1 and 0, 0, 0. |
 | Damping | Velocity lost over time, 0 to 1. Default 0.03. |
 | Enable Stiffness | Resists bending. Costs more. Default off. |
 | Enable Collision | Collides with the scene in Play. Default off. |

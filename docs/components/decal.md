@@ -18,10 +18,10 @@ Select an actor, then choose **Add Component > Rendering > Decal**. You can also
 | Material | A Material or Material Instance of the **Decal** domain. Its graph decides the decal's look: colour, textures, opacity, normal, roughness, Shading Model (lit or unlit) and Blend Mode. Nothing draws without one. |
 | Tint | Colour multiplied with the Material's Base Color and Emissive, for this decal only. Default white. |
 | Opacity | Multiplies the Material's Opacity for this decal, 0 to 1. Default 1. |
-| Size | Full local projection box extents (X width, Y projection depth, Z height), in scene units. The decal projects along local **-Y**. Default 2, 1, 2. |
+| Size | Full local projection box extents (X width, Y projection depth, Z height), in centimetres. The decal projects along local **-Y**. Default 200, 100, 200. |
 | Fade Angle | Angle in degrees, 1 to 180, between a surface's normal and the decal's local **+Y** beyond which the decal smoothly fades out. Below 90 it keeps to surfaces facing the projector; above 90 it also reaches surfaces facing away from it, such as both sides of a thin wall; 180 never fades. Default 75. |
 | Sort Order | Higher values draw on top of lower-order overlapping decals. Default 0. |
-| Cull Distance | Distance from the camera beyond which the decal stops drawing, scaled by Geometry quality. 0 never culls by distance. Default 0. |
+| Cull Distance | Distance from the camera, in centimetres, beyond which the decal stops drawing, scaled by Geometry quality. 0 never culls by distance. Default 0. |
 
 ## Make a Decal Material
 

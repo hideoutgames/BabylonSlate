@@ -18,7 +18,7 @@ Select an actor, then choose **Add Component > Rendering > 2D Light**. You can a
 | Light Kind | **Point** or **Global**. Default **Point**. |
 | Color | The light's colour. Default white. |
 | Intensity | Brightness, 0 to 16. Default 1. |
-| Radius | How far a Point light reaches, in world units. Default 3. |
+| Radius | How far a Point light reaches, in world units (pixels at the default Pixels Per Unit). Default 300. |
 | Inner Radius | The distance a Point light stays at full brightness before it starts to fade. Default 0. |
 | Outer Angle | The cone's full angle in degrees. The cone points along the actor's up (+Y) direction; 360 lights every direction. Default 360. |
 | Inner Angle | The part of the cone at full brightness. The light fades between the inner and outer angle. Default 360. |

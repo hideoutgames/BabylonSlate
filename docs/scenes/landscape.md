@@ -10,7 +10,7 @@ To brush, drag with one finger, the mouse or a pen. A ring on the surface shows 
 
 ## Sculpt a landscape
 
-1. Switch to **Landscape**. In **Landscape Outliner**, tap **Create Landscape**. A flat landscape 64 × 64 units across, with 64 cells per side, appears at the origin. The camera stays where it is; choose **Frame** to bring the landscape into view.
+1. Switch to **Landscape**. In **Landscape Outliner**, tap **Create Landscape**. A flat landscape 64 × 64 m (6400 × 6400 units) across, with 64 cells per side, appears at the origin. The camera stays where it is; choose **Frame** to bring the landscape into view.
 2. Pick a tool in the viewport toolbar and drag over the terrain.
 
 | Tool | Effect |
@@ -26,11 +26,11 @@ To brush, drag with one finger, the mouse or a pen. A ring on the surface shows 
 
 | Setting | Description |
 | --- | --- |
-| Radius | Brush size in world units. Default 4. |
-| Strength | How much each dab changes the ground. Default 0.25. |
+| Radius | Brush size in centimetres. Default 400. |
+| Strength | How much each dab changes the ground, in metres for Raise and Lower. Default 0.25. |
 | Falloff | The share of the radius that fades out towards the edge. Default 0.5. |
 | Flatten Height, Paint Layer | Shown for the Flatten and Paint Layer tools. |
-| Size | Width and depth, 1 to 4,096 units. |
+| Size | Width and depth, in centimetres, 100 to 409,600 (1 m to 4,096 m). |
 | Cells | Cells per side, 4 to 256. Changing it resamples the existing shape. |
 | Landscape Collisions | Lets 3D physics and **Drop** use the sculpted surface. Off by default. |
 | Landscape Material | A Material or Material Instance with the **Landscape** domain. Without one, the landscape shows a checker pattern. |
