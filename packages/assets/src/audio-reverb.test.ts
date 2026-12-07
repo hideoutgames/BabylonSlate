@@ -198,11 +198,11 @@ describe("audio reverb bake", () => {
   });
 
   it("marks only the voxels a slanted wall touches, not its bounding box", () => {
-    // A 4-high wall along the diagonal x = z from (0, 0, 0) to (20, 0, 20).
+    // A 4 m high wall along the diagonal x = z from (0, 0, 0) to (20, 0, 20) m, in centimetres.
     const wall = {
       triangles: [
-        { ax: 0, ay: 0, az: 0, bx: 20, by: 0, bz: 20, cx: 20, cy: 4, cz: 20 },
-        { ax: 0, ay: 0, az: 0, bx: 20, by: 4, bz: 20, cx: 0, cy: 4, cz: 0 },
+        { ax: 0, ay: 0, az: 0, bx: 2000, by: 0, bz: 2000, cx: 2000, cy: 400, cz: 2000 },
+        { ax: 0, ay: 0, az: 0, bx: 2000, by: 400, bz: 2000, cx: 0, cy: 400, cz: 0 },
       ],
     };
     const field = decodeAudioReverbChunk(bakeAudioReverb(wall));
