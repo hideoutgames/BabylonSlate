@@ -241,6 +241,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     viewportShadingMode,
     setFrameActorHandler,
     collisionsVisible,
+    outlinesVisible,
     setOverlayLayoutOptions,
   } = useSceneEditing();
   const {
@@ -638,6 +639,10 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   useEffect(() => {
     engineRef.current?.editor?.setDrawMeshCollision(collisionsVisible);
   }, [collisionsVisible, engineEpoch]);
+
+  useEffect(() => {
+    engineRef.current?.editor?.setShowOutlines(outlinesVisible);
+  }, [outlinesVisible, engineEpoch]);
 
   useEffect(() => {
     engineRef.current?.editor?.camera.setPivotAroundCenter(pivotAroundCenter);

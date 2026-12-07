@@ -4,7 +4,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import { layerComponentQuad, parseLayerComponentProperties } from "@haptic/core";
-import { markEditorHelperMesh } from "./helper-mesh";
+import { markEditorGuideFrame, markEditorHelperMesh } from "./helper-mesh";
 import type { MeshAssetContext } from "./mesh-assets";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 
@@ -38,6 +38,7 @@ export function createEditorLayerComponentMesh(scene: Scene, name: string, prope
     outline.isPickable = false;
     outline.parent = root;
     markEditorHelperMesh(outline);
+    markEditorGuideFrame(outline);
   }
   return root;
 }

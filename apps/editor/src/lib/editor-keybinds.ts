@@ -64,6 +64,7 @@ const COMMAND_LIST = [
   { id: "viewport.toggleSnap", label: "Toggle Snap Grid", category: "Viewport", defaultChords: ["G"] },
   { id: "viewport.toggleGrid", label: "Toggle Grid", category: "Viewport", defaultChords: ["Shift+G"] },
   { id: "viewport.toggleCollisions", label: "Toggle Collisions", category: "Viewport", defaultChords: ["Alt+C"] },
+  { id: "viewport.toggleOutlines", label: "Toggle Outlines", category: "Viewport", defaultChords: ["Alt+O"] },
   { id: "viewport.toggleNavmesh", label: "Toggle Navmesh", category: "Viewport", defaultChords: ["Shift+N"] },
   { id: "viewport.toggleGameCamera", label: "Toggle Game Camera", category: "Viewport", defaultChords: ["Shift+C"] },
   { id: "viewport.toggleDragSelect", label: "Toggle Drag Select", category: "Viewport", defaultChords: ["B"] },

@@ -38,6 +38,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
       setViewportMode: vi.fn(),
       setViewportShadingMode: vi.fn(),
       setDrawMeshCollision: vi.fn(),
+      setShowOutlines: vi.fn(),
       setOcclusionCulling: vi.fn(),
       setPreviewGameCamera: vi.fn(),
       setGridSettings: vi.fn(),
@@ -221,6 +222,7 @@ vi.mock("../context/scene-editing-context", () => ({
     pivotAroundCenter: false,
     viewportShadingMode: "pbr",
     collisionsVisible: false,
+    outlinesVisible: true,
   }),
 }));
 
@@ -1094,6 +1096,7 @@ describe("ViewportPanel engine", () => {
     expect(createEngineMock.mock.results[0]?.value.editor.setDrawMeshCollision).toHaveBeenCalledWith(
       false,
     );
+    expect(createEngineMock.mock.results[0]?.value.editor.setShowOutlines).toHaveBeenCalledWith(true);
   });
 
   it("requests the overlay transform box for SceneLayer documents", async () => {

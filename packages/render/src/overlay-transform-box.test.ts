@@ -513,7 +513,7 @@ describe("createOverlayTransformBox", () => {
     layer.dispose();
   });
 
-  it("draws only the frame as an outline: nothing to pick, and no gesture starts, until it is attached to edit again", () => {
+  it("draws and takes nothing as an outline (its bounds outline shows it), until it is attached to edit again", () => {
     const { scene } = createHandle();
     const layer = new UtilityLayerRenderer(scene);
     const mesh = MeshBuilder.CreatePlane("actor", { size: 1 }, scene);
@@ -524,7 +524,7 @@ describe("createOverlayTransformBox", () => {
     const parts = ["interior", "rotate", "rotate-stem", ...["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((id) => `handle-${id}`)];
     // Babylon picks only enabled meshes, so the viewport's hit test misses the outline and its own tap, pan and marquee run.
     const enabled = () => parts.map((part) => util.getMeshByName(`overlay-box-${part}`)!.isEnabled());
-    expect(util.getMeshByName("overlay-box-frame")!.isEnabled()).toBe(true);
+    expect(util.getMeshByName("overlay-box-frame")!.isEnabled()).toBe(false);
     expect(enabled()).toEqual(parts.map(() => false));
     for (const part of ["interior", "rotate", "handle-ne"]) {
       const drag = dragOf(util.getMeshByName(`overlay-box-${part}`));
@@ -539,6 +539,33 @@ describe("createOverlayTransformBox", () => {
     expect(onDragEnd).not.toHaveBeenCalled();
     box.attachTo(mesh);
     expect(enabled()).toEqual(parts.map(() => true));
+    expect(util.getMeshByName("overlay-box-frame")!.isEnabled()).toBe(true);
+    box.dispose();
+    layer.dispose();
+  });
+
+  it("hides only its frame while Show Outlines is off: the handles still show and drag", () => {
+    const { scene } = createHandle();
+    const layer = new UtilityLayerRenderer(scene);
+    const mesh = MeshBuilder.CreatePlane("actor", { size: 1 }, scene);
+    const box = createOverlayTransformBox(layer, scene);
+    box.attachTo(mesh);
+    const util = layer.utilityLayerScene;
+    const frame = util.getMeshByName("overlay-box-frame")!;
+    box.setFrameVisible(false);
+    expect(frame.isEnabled()).toBe(false);
+    // A later attach keeps it hidden.
+    box.attachTo(mesh, [], "move");
+    box.attachTo(mesh);
+    expect(frame.isEnabled()).toBe(false);
+    expect(util.getMeshByName("overlay-box-handle-e")!.isEnabled()).toBe(true);
+    const drag = dragOf(util.getMeshByName("overlay-box-interior"));
+    drag.onDragStartObservable.notifyObservers(dragAt(0, 0));
+    drag.onDragObservable.notifyObservers(dragAt(2, 1));
+    drag.onDragEndObservable.notifyObservers(dragAt(2, 1));
+    expect([mesh.position.x, mesh.position.y]).toEqual([2, 1]);
+    box.setFrameVisible(true);
+    expect(frame.isEnabled()).toBe(true);
     box.dispose();
     layer.dispose();
   });

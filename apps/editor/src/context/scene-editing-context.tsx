@@ -66,6 +66,9 @@ export interface SceneEditingContextValue {
   /** Session-only MeshComponent collision dashes. Default off. */
   collisionsVisible: boolean;
   setCollisionsVisible: (visible: boolean) => void;
+  /** Session-only selection outlines (3D silhouettes and 2D bounds rectangles). Default on. */
+  outlinesVisible: boolean;
+  setOutlinesVisible: (visible: boolean) => void;
   /** One-shot Drag Select; unpresses after the next tap or marquee. */
   dragSelectActive: boolean;
   setDragSelectActive: (active: boolean) => void;
@@ -167,6 +170,7 @@ export function SceneEditingProvider({
     documentNavmeshVisible ?? false,
   );
   const [collisionsVisible, setCollisionsVisible] = useState(false);
+  const [outlinesVisible, setOutlinesVisible] = useState(true);
   const [dragSelectActive, setDragSelectActive] = useState(false);
   const [viewportMode, setViewportMode] = useState<ViewportMode>(
     resolveDocumentViewportMode(documentViewportMode ?? initialViewportMode),
@@ -285,6 +289,8 @@ export function SceneEditingProvider({
       setNavmeshVisible,
       collisionsVisible,
       setCollisionsVisible,
+      outlinesVisible,
+      setOutlinesVisible,
       dragSelectActive,
       setDragSelectActive,
       viewportMode,
@@ -314,6 +320,7 @@ export function SceneEditingProvider({
       loadEditorCameraPose,
       navmeshVisible,
       collisionsVisible,
+      outlinesVisible,
       saveEditorCameraPose,
       selectActor,
       selectedActorIds,

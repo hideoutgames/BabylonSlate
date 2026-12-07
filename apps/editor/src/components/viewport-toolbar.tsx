@@ -175,6 +175,8 @@ export function ViewportToolbar({
     setNavmeshVisible,
     collisionsVisible,
     setCollisionsVisible,
+    outlinesVisible,
+    setOutlinesVisible,
     dragSelectActive,
     setDragSelectActive,
     viewportMode,
@@ -299,6 +301,7 @@ export function ViewportToolbar({
   });
   useKeybindCommand("viewport.toggleGrid", () => toggleGrid(!gridVisible), viewportKeys);
   useKeybindCommand("viewport.toggleCollisions", () => setCollisionsVisible(!collisionsVisible), viewportKeys);
+  useKeybindCommand("viewport.toggleOutlines", () => setOutlinesVisible(!outlinesVisible), viewportKeys);
   useKeybindCommand("viewport.toggleNavmesh", () => toggleNavmesh(!navmeshVisible), viewportKeys);
   useKeybindCommand("viewport.toggleGameCamera", () => setPreviewGameCamera(!previewGameCamera), {
     ...viewportKeys, enabled: gameCamera,
@@ -382,6 +385,17 @@ export function ViewportToolbar({
       closeOnClick: false,
       testId: `${testIdPrefix}viewport-show-grid-toggle`,
       onCheckedChange: toggleGrid,
+    },
+    {
+      // Selection outlines only: gizmos, handles and guides stay.
+      type: "checkbox",
+      id: "show-outlines",
+      label: "Show Outlines",
+      shortcut: bindings.get("viewport.toggleOutlines")?.[0],
+      checked: outlinesVisible,
+      closeOnClick: false,
+      testId: `${testIdPrefix}viewport-show-outlines-toggle`,
+      onCheckedChange: setOutlinesVisible,
     },
     {
       type: "checkbox",
