@@ -89,10 +89,10 @@ const changedPixels = (page: Page, frame: string, reference: string, region: { w
     return { counted, changed };
   }, [frame, reference, region] as const);
 
-// Layer units: a Custom 32 × 18 canvas fitted to the screen, so x -16..16 spans the width of any screen at least
-// 16:9 wide. The panel covers x -8..0 and y -3..3 (width fractions 0.25..0.5). Its child, a blue quad, covers
-// x -2.8..1.2: inside the panel at INSIDE, past its right edge at PAST_EDGE, where the panel cuts it off. A green
-// quad beside it, under no panel, covers x 2..6 (SIDE). Everything right of RIGHT is outside the panel and its child.
+// Layer pixels: a Custom 3200 × 1800 canvas fitted to the screen, so x -1600..1600 spans the width of any screen at
+// least 16:9 wide. The panel covers x -800..0 and y -300..300 (width fractions 0.25..0.5). Its child, a blue quad,
+// covers x -280..120: inside the panel at INSIDE, past its right edge at PAST_EDGE, where the panel cuts it off. A
+// green quad beside it, under no panel, covers x 200..600 (SIDE). Everything right of RIGHT is outside the panel and its child.
 const INSIDE = 0.45, PAST_EDGE = 0.52, SIDE = 0.62, RIGHT = 0.545, MIDDLE = 0.5;
 
 test("A Post Processing Panel without a Material draws as a plain parent; with one it grades only its clipped rectangle, under the shared stack", async ({ page }, testInfo) => {
@@ -144,19 +144,19 @@ test("A Post Processing Panel without a Material draws as a plain parent; with o
   }, { parentClass: "SceneLayerActor", dependencies: [GAIN_GUID] }));
   /** The same actors in both layers; only the frame differs: a plain parent, or the panel Class. */
   const actors = (frameClass: string): SerializedActor[] => [
-    // Scale 8 × 6 is the panel's size. The icon is 4 × 3 with its centre 3.2 right of the frame's: under the empty
-    // frame it inherits half the frame's scale; under the panel, which places it as a slot, it has its own size and a
-    // Left margin of 5.2, so both layers draw it in the same place.
-    createActor("frame", "Frame", { classId: frameClass, transform: placed([-4, 0], [8, 6]),
+    // Scale 8 × 6 (800 × 600 px) is the panel's size. The icon is 400 × 300 px with its centre 320 px right of the
+    // frame's: under the empty frame it inherits half the frame's scale; under the panel, which places it as a slot, it
+    // has its own size and a Left margin of 520 px, so both layers draw it in the same place.
+    createActor("frame", "Frame", { classId: frameClass, transform: placed([-400, 0], [8, 6]),
       components: frameClass === "main" ? placedInstanceRows([postProcessingPanel]) : [] }),
     createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "frame",
-      transform: frameClass === "main" ? placed([0, 0], [4, 3]) : placed([0.4, 0], [0.5, 0.5]),
-      layoutSlot: { horizontalAlignment: "left", marginLeft: 5.2, marginRight: 0, marginTop: 0, marginBottom: 0 },
+      transform: frameClass === "main" ? placed([0, 0], [4, 3]) : placed([40, 0], [0.5, 0.5]),
+      layoutSlot: { horizontalAlignment: "left", marginLeft: 520, marginRight: 0, marginTop: 0, marginBottom: 0 },
       components: [quad("blue", BLUE_GUID, [1, 1])] }),
-    createActor("side", "Side", { classId: "SceneLayerActor", transform: placed([4, 0], [1, 1]), components: [quad("green", GREEN_GUID, [4, 3])] }),
+    createActor("side", "Side", { classId: "SceneLayerActor", transform: placed([400, 0], [1, 1]), components: [quad("green", GREEN_GUID, [4, 3])] }),
     // Editor Play loads the Materials a layer's components name, not one a script names first: a switched-off panel
     // with nothing under it names Gain in both layers, so the script's Material is loaded. It draws nothing.
-    createActor("spare", "Spare", { classId: "SceneLayerActor", transform: placed([12, 6], [1, 1]),
+    createActor("spare", "Spare", { classId: "SceneLayerActor", transform: placed([1200, 600], [1, 1]),
       components: [{ id: "spare-panel", classId: "2DPostProcessingPanelComponent", properties: { enabled: false, materialGuid: GAIN_GUID } }] }),
   ];
   const layer = async (guid: string, name: string, frameClass: string, dependencies: string[]) => {
@@ -303,7 +303,7 @@ test.describe("a Post Processing Panel under a Render Transform", () => {
     files.set("assets/Tint.material.hasset", await encodeAssetDocument({
       guid: TINT_GUID, type: "Material", name: "Tint", version: versions.currentVersion("Material"), payload: tint as unknown as Record<string, unknown>,
     }));
-    // An 8 × 6 panel at the centre of a 32 × 18 canvas, filled by a white child it places; one layer turns it 30°.
+    // An 800 × 600 px panel at the centre of a 3200 × 1800 px canvas, filled by a white child it places; one layer turns it 30°.
     const layer = async (guid: string, name: string, rotation: number) => {
       const document = createDefaultSceneLayer();
       document.settings.canvas = { ...document.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
@@ -339,20 +339,20 @@ test.describe("a Post Processing Panel under a Render Transform", () => {
     await openMainScene(page);
     await clickPlayAndWaitForOverlay(page);
     const canvas = page.getByTestId("play-canvas");
-    /** The mean RGB around a point in layer units (Fit To Screen: the 32 × 18 canvas widened to the frame's aspect). */
+    /** The mean RGB around a point in layer pixels (Fit To Screen: the 3200 × 1800 canvas widened to the frame's aspect). */
     const at = async (name: string, [x, y]: readonly [number, number]) => {
       const size = await page.evaluate((key) => {
         const image = (globalThis as unknown as FrameHost).__panelFrames[key]!;
         return { width: image.width, height: image.height };
       }, name);
       const aspect = size.width / size.height;
-      const spanX = aspect >= 32 / 18 ? 18 * aspect : 32, spanY = aspect >= 32 / 18 ? 18 : 32 / aspect;
+      const spanX = aspect >= 3200 / 1800 ? 1800 * aspect : 3200, spanY = aspect >= 3200 / 1800 ? 1800 : 3200 / aspect;
       return sample(page, name, 0.5 + x / spanX, 0.5 - y / spanY);
     };
     const tinted = (rgb: number[]) => rgb[0]! > 170 && rgb[1]! < 110 && rgb[2]! < 110;
     const world = (rgb: number[]) => rgb[0]! < 40 && rgb[1]! < 40;
     // Inside the turned panel only (near its top-right corner), inside the upright one only, and the centre.
-    const TURNED_ONLY = [1.78, 3.92] as const, UPRIGHT_ONLY = [3.7, 2.7] as const, CENTRE = [0, 0] as const;
+    const TURNED_ONLY = [178, 392] as const, UPRIGHT_ONLY = [370, 270] as const, CENTRE = [0, 0] as const;
     const shots = process.env.HAPTIC_E2E_SHOTS;
     const shot = (name: string) => shots ? `${shots}/${name}.png` : testInfo.outputPath(`${name}.png`);
 

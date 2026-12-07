@@ -1298,7 +1298,10 @@ export class SceneLayerCompositor {
       // Touch targets widen by the same screen fraction of the canvas as the HUD's do of the output.
       const minWorld = overlayMinTargetWorldSize(options?.minTargetPx ?? 0, options?.canvasCssHeight ?? 0,
         layer.viewBounds.height / layer.cameraState.zoom);
-      this.pickLayer(layer, new Ray(new Vector3(point.x, point.y, -10), Vector3.Forward(), 1000), point,
+      // Along +Z through the whole depth the layer's content spans (its depth fit's range, in layer pixels).
+      this.fitDepth(layer);
+      const { lo, hi } = layer.depth.range;
+      this.pickLayer(layer, new Ray(new Vector3(point.x, point.y, lo - 1), Vector3.Forward(), hi - lo + 2), point,
         target ? { x: world.u * target.width, y: world.v * target.height, height: target.height } : null, minWorld, pushHit);
     }
     return hits;

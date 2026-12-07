@@ -29,7 +29,7 @@ const panel = (id: string, tint: [number, number, number, number], scale: [numbe
 });
 /** A card: a title over a coloured body in a Vertical Box sized to them. */
 const card = (title: string, tint: [number, number, number, number], body: [number, number]): SerializedComponent[] => [
-  { id: "column", classId: "2DVerticalBoxComponent", parentId: null, properties: { widthMode: "content", heightMode: "content", gap: 0.2 }, transform: transform(0, 0) },
+  { id: "column", classId: "2DVerticalBoxComponent", parentId: null, properties: { widthMode: "content", heightMode: "content", gap: 20 }, transform: transform(0, 0) },
   text("title", title, 56, "column"),
   panel("body", tint, body, "column"),
 ];
@@ -69,12 +69,12 @@ async function project() {
   }));
   const layer = createDefaultSceneLayer();
   layer.actors = [
-    createActor("switcher", "Menu", { classId: "Menu", transform: transform(-4.5, 0), components: placedInstanceRows(menuComponents()),
-      layoutContainer: { sizeToContent: true, paddingLeft: 0.4, paddingTop: 0.4, paddingRight: 0.4, paddingBottom: 0.4 } }),
-    createActor("list", "Item List", { classId: "SceneLayerActor", transform: transform(4.5, 0), components: [
+    createActor("switcher", "Menu", { classId: "Menu", transform: transform(-450, 0), components: placedInstanceRows(menuComponents()),
+      layoutContainer: { sizeToContent: true, paddingLeft: 40, paddingTop: 40, paddingRight: 40, paddingBottom: 40 } }),
+    createActor("list", "Item List", { classId: "SceneLayerActor", transform: transform(450, 0), components: [
       panel("list-background", [0.1, 0.11, 0.14, 1], [5.6, 7]),
       { id: "items", classId: "2DVirtualizedListComponent", parentId: null, transform: transform(0, 0),
-        properties: { width: 5.6, height: 7, itemClassId: "Item", itemCount: 12, itemWidth: 5, itemHeight: 1, gap: 0.25, overscan: 0 } },
+        properties: { width: 560, height: 700, itemClassId: "Item", itemCount: 12, itemWidth: 500, itemHeight: 100, gap: 25, overscan: 0 } },
     ] }),
   ];
   files.set(LAYER_FILE, await encodeAssetDocument({
@@ -107,7 +107,7 @@ test("a Scene Layer draws its Switcher's entry and its list's items as Play star
   await waitForSceneViewportReady(page);
   const savedLayer = await layerBytes(page);
 
-  // Play starts on the first entry, Card A; the list shows the six items its 7 units hold at 1 + 0.25 each.
+  // Play starts on the first entry, Card A; the list shows the six items its 700 px hold at 100 + 25 px each.
   await expect.poll(() => entryOf(page), { timeout: 30_000 }).toEqual([["main", ["Card A"], true]]);
   await expect.poll(() => itemCount(page)).toBe(6);
   // The Outliner lists only the document's actors.

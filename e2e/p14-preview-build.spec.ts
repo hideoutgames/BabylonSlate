@@ -40,7 +40,7 @@ async function coldFontProject(fontBytes: Uint8Array) {
   ));
   const layerGuid = "00000000-0000-4000-8000-0000000000f2";
   const layer = createDefaultSceneLayer();
-  // A Custom 3200 x 1800 px canvas keeps the 32 x 18 layer units this test is laid out in.
+  // A Custom 3200 x 1800 px canvas: positions and sizes below are its pixels.
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   // One actor, so each Text mesh is named after its component.
   layer.actors = [createActor("cold-font-texts", "Cold Font Texts", {
@@ -52,7 +52,7 @@ async function coldFontProject(fontBytes: Uint8Array) {
           ...text.properties, text: (digits === "narrow" ? "1" : "0").repeat(COLD_GLYPHS), size: 48,
           fontAssetGuid: route === "explicit" ? COLD_FONT_GUID : null, wrapWidth: 0, wrapHeight: 0,
         };
-        text.transform = { ...identitySerializedTransform(), position: [column * 8 - 4, 3 - row * 6, 0] };
+        text.transform = { ...identitySerializedTransform(), position: [column * 800 - 400, 300 - row * 600, 0] };
         return text;
       })),
   })];

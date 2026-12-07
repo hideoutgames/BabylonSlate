@@ -37,7 +37,7 @@ for (const space of ["world", "screen"] as const) {
     }
     const layer = createDefaultSceneLayer();
     layer.actors = [createActor("checkbox", "Checkbox", { classId: "SceneLayerActor", components: [{
-      id: "checkbox-control", classId: "2DCheckboxComponent", properties: { width: 4, height: 4, checked: false,
+      id: "checkbox-control", classId: "2DCheckboxComponent", properties: { width: 400, height: 400, checked: false,
         backgroundMaterialGuid: redGuid, indicatorMaterialGuid: blueGuid },
     }] })];
     files.set("assets/Panel.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Panel",
@@ -48,7 +48,7 @@ for (const space of ["world", "screen"] as const) {
       ...actor, transform: { position: [0, 0, -5], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     }));
     scene.settings.environmentColor = [0, 0, 0];
-    // Draw Size 400 × 400 at the project's 100 Pixels Per Unit: the Checkbox fills the canvas.
+    // Draw Size 400 × 400 px: the 400 × 400 px Checkbox fills the canvas (its 100 Pixels Per Unit sizes the World panel).
     scene.actors.push(createActor("sign", "Sign", { components: [{
       id: "sign-layer", classId: "LayerComponent", properties: { layerAssetGuid: layerGuid, space, drawSize: [400, 400], pixelsPerUnit: 100 },
     }] }));

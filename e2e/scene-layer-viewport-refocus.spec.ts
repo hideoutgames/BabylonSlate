@@ -81,17 +81,17 @@ test("a Scene Layer tab keeps its framing when Play stops behind it, and a click
   const layer = createDefaultSceneLayer();
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   layer.actors = [
-    actor("panel", -6, 3, [{ id: "m", classId: "2DMaterialComponent", properties: { materialGuid: redGuid } }], [3, 3, 1]),
-    actor("text", 0, 3, [createText2DComponent("t")]),
+    actor("panel", -600, 300, [{ id: "m", classId: "2DMaterialComponent", properties: { materialGuid: redGuid } }], [3, 3, 1]),
+    actor("text", 0, 300, [createText2DComponent("t")]),
     // A UI control part, a 2D Panel and the 2D Material above draw a User Interface Material, which the selection
     // outline cannot follow: it outlines their rectangle instead of failing the frame.
-    actor("slider", 6, 3, [{ id: "s", classId: "2DSliderComponent", properties: { trackMaterialGuid: redGuid } }]),
-    actor("uipanel", -8, 0, [{ id: "p", classId: "2DPanelComponent", properties: { source: "material", materialGuid: redGuid } }], [2, 1, 1]),
-    actor("column", 0, 0, [{ id: "v", classId: "2DVerticalBoxComponent", properties: { width: 2, height: 2 } }]),
+    actor("slider", 600, 300, [{ id: "s", classId: "2DSliderComponent", properties: { trackMaterialGuid: redGuid } }]),
+    actor("uipanel", -800, 0, [{ id: "p", classId: "2DPanelComponent", properties: { source: "material", materialGuid: redGuid } }], [2, 1, 1]),
+    actor("column", 0, 0, [{ id: "v", classId: "2DVerticalBoxComponent", properties: { width: 200, height: 200 } }]),
     // Without Materials its background is faint (alpha 0.35) and its thumb unpickable: the GPU id pass sees nothing.
-    actor("stick", -4, -3, [{ id: "j", classId: "2DJoystickComponent", properties: { radius: 1.5 } }]),
-    actor("painter", 0, -3, [{ id: "p", classId: "2DPainterComponent", properties: { width: 3, height: 2 } }]),
-    actor("faded", 6, -3, [{ id: "m", classId: "2DMaterialComponent", properties: { materialGuid: redGuid, opacity: 0.2 } }], [2, 2, 1]),
+    actor("stick", -400, -300, [{ id: "j", classId: "2DJoystickComponent", properties: { radius: 150 } }]),
+    actor("painter", 0, -300, [{ id: "p", classId: "2DPainterComponent", properties: { width: 300, height: 200 } }]),
+    actor("faded", 600, -300, [{ id: "m", classId: "2DMaterialComponent", properties: { materialGuid: redGuid, opacity: 0.2 } }], [2, 2, 1]),
   ];
   files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud",
     version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }, { dependencies: [redGuid] }));

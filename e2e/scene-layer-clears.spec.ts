@@ -51,13 +51,13 @@ async function settled(page: Page, unlike?: string): Promise<string> {
   return current;
 }
 
-/** The RGB of the Play canvas at a point of its layer units (the 32 × 18 canvas, x right, y up, fitted to the screen). */
+/** The RGB of the Play canvas at a point of its layer pixels (the 3200 × 1800 canvas, x right, y up, fitted to the screen). */
 const colourAt = (page: Page, x: number, y: number) => page.getByTestId("play-canvas").evaluate((canvas: HTMLCanvasElement, [u, v]) => {
   const copy = document.createElement("canvas");
   copy.width = canvas.width; copy.height = canvas.height;
   const context = copy.getContext("2d", { willReadFrequently: true })!;
   context.drawImage(canvas, 0, 0);
-  const pixel = context.getImageData(Math.floor((u! + 16) / 32 * copy.width), Math.floor((9 - v!) / 18 * copy.height), 1, 1).data;
+  const pixel = context.getImageData(Math.floor((u! + 1600) / 3200 * copy.width), Math.floor((900 - v!) / 1800 * copy.height), 1, 1).data;
   return [pixel[0]!, pixel[1]!, pixel[2]!];
 }, [x, y] as const);
 const isColour = (rgb: number[], channel: 0 | 1 | 2) => rgb[channel]! > 200 && rgb.every((value, index) => index === channel || value < 60);
@@ -139,35 +139,36 @@ test("leaving out the Scene Layers' already-cleared depth-stencil clears changes
     createActor(id, id, { classId: "SceneLayerActor", transform: { position: [position[0], position[1], 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: [{ id: `${id}-quad`, classId: "2DTextureComponent", properties: { tint: tints[materialGuid] }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [scale[0], scale[1], 1] } }] });
   const box = (id: string, materialGuid: string, position: [number, number, number], rotation: [number, number, number],
-    scale: [number, number, number] = [2, 2, 2]): SerializedActor => {
+    scale: [number, number, number] = [200, 200, 200]): SerializedActor => {
     const mesh = createMeshComponent(`${id}-mesh`, "box");
     mesh.properties.materialGuid = materialGuid;
     return createActor(id, id, { classId: "SceneLayerActor", transform: { position, rotation: turn(...rotation), scale }, components: [mesh] });
   };
   const contents: Record<(typeof LAYERS)[number], SerializedActor[]> = {
-    PlainA: [quad("a1", BLUE_GUID, [-10, 4], [6, 4]), quad("a2", GREEN_GUID, [-6, 2], [4, 4])],
-    PlainB: [quad("b1", RED_GUID, [-8, 3], [5, 3]), quad("b2", BLUE_GUID, [-12, -2], [3, 6])],
-    PlainC: [quad("c1", GREEN_GUID, [-9, 1], [8, 2])],
-    // Turned boxes that cut into each other within the layer, and over the back layer's on screen.
-    BoxesFront: [box("f1", BLUE_GUID, [6, 2, 0], [30, 40, 10]), box("f2", GREEN_GUID, [7.5, 2.5, 0.5], [-20, 15, 35])],
+    PlainA: [quad("a1", BLUE_GUID, [-1000, 400], [6, 4]), quad("a2", GREEN_GUID, [-600, 200], [4, 4])],
+    PlainB: [quad("b1", RED_GUID, [-800, 300], [5, 3]), quad("b2", BLUE_GUID, [-1200, -200], [3, 6])],
+    PlainC: [quad("c1", GREEN_GUID, [-900, 100], [8, 2])],
+    // Turned 200 px boxes (a 3D mesh's unit is one layer pixel) that cut into each other within the layer, and over
+    // the back layer's on screen.
+    BoxesFront: [box("f1", BLUE_GUID, [600, 200, 0], [30, 40, 10]), box("f2", GREEN_GUID, [750, 250, 50], [-20, 15, 35])],
     // Behind the front layer's boxes in depth (the camera looks along +Z): only the layer's own depth clear shows them.
-    BoxesBack: [box("k1", RED_GUID, [6.5, 2, 4], [10, 60, 0]), box("k2", RED_GUID, [8, 1, 3], [45, 0, 20])],
-    // Two thin slabs 3 units across through one centre: one facing the camera, one turned 45° about Y, so it is nearer
+    BoxesBack: [box("k1", RED_GUID, [650, 200, 400], [10, 60, 0]), box("k2", RED_GUID, [800, 100, 300], [45, 0, 20])],
+    // Two thin slabs 200 px across through one centre: one facing the camera, one turned 45° about Y, so it is nearer
     // on one side of the centre and farther on the other. Only depth can show each slab where it is nearer: sorted by
     // distance alone (they share a centre), one slab would cover the other on both sides.
     Occlusion: [
-      box("facing", GREEN_GUID, [-2, 6, 1.5], [0, 0, 0], [2, 2, 0.1]),
-      box("turned", BLUE_GUID, [-2, 6, 1.5], [0, 45, 0], [2, 2, 0.1]),
+      box("facing", GREEN_GUID, [-200, 600, 150], [0, 0, 0], [200, 200, 10]),
+      box("turned", BLUE_GUID, [-200, 600, 150], [0, 45, 0], [200, 200, 10]),
     ],
     Paneled: [
-      createActor("frame", "Frame", { classId: "main", transform: { position: [0, -5, 0], rotation: [0, 0, 0, 1], scale: [8, 6, 1] }, components: placedInstanceRows([panel]) }),
-      // The panel places the icon as a slot: its own 4 × 3, 5.2 in from the frame's left edge (3.2 right of its centre).
+      createActor("frame", "Frame", { classId: "main", transform: { position: [0, -500, 0], rotation: [0, 0, 0, 1], scale: [8, 6, 1] }, components: placedInstanceRows([panel]) }),
+      // The panel places the icon as a slot: its own 400 × 300 px, 520 px in from the frame's left edge (320 px right of its centre).
       createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "frame", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 3, 1] },
-        layoutSlot: { horizontalAlignment: "left", marginLeft: 5.2, marginRight: 0, marginTop: 0, marginBottom: 0 },
+        layoutSlot: { horizontalAlignment: "left", marginLeft: 520, marginRight: 0, marginTop: 0, marginBottom: 0 },
         components: [{ id: "icon-quad", classId: "2DTextureComponent", properties: { tint: tints[BLUE_GUID] },
           transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }] }),
       // A switched-off panel naming Gain, so Play loads the Material the script gives the frame.
-      createActor("spare", "Spare", { classId: "SceneLayerActor", transform: { position: [12, 6, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      createActor("spare", "Spare", { classId: "SceneLayerActor", transform: { position: [1200, 600, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
         components: [{ id: "spare-panel", classId: "2DPostProcessingPanelComponent", properties: { enabled: false, materialGuid: GAIN_GUID } }] }),
     ],
   };
@@ -229,11 +230,11 @@ test("leaving out the Scene Layers' already-cleared depth-stencil clears changes
   expect(skippedWork!.backbuffer.depthClears).toBe(everyWork!.backbuffer.depthClears - skippedWork!.backbuffer.elided + 1);
   await canvas.screenshot({ path: testInfo.outputPath("scene-layer-clears-plain.png") });
   // The crossing slabs: the turned one shows on the side where it is nearer, the facing one on the other.
-  const sides = [await colourAt(page, -2.6, 6), await colourAt(page, -1.4, 6)];
+  const sides = [await colourAt(page, -260, 600), await colourAt(page, -140, 600)];
   const slab = (rgb: number[]) => isColour(rgb, 2) ? "turned" : isColour(rgb, 1) ? "facing" : `other ${rgb.join(",")}`;
   expect(sides.map(slab).sort(), "each slab where it is nearer").toEqual(["facing", "turned"]);
   // The back layer draws over the front one, its boxes behind them in depth: its own depth clear ran.
-  expect(isColour(await colourAt(page, 6.25, 2), 0), "back layer over the front layer").toBe(true);
+  expect(isColour(await colourAt(page, 625, 200), 0), "back layer over the front layer").toBe(true);
   // The front and occluding layers write depth, so the clears after them run: more than the world's merged clear.
   expect(skippedWork!.backbuffer.depthClears).toBeGreaterThanOrEqual(3);
   expect(skippedWork!.backbuffer.elided).toBeLessThan(everyWork!.backbuffer.depthClears);

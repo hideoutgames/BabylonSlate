@@ -83,14 +83,14 @@ test("a Scene Layer keeps its device-pixel size and sharpness at the Low and Hig
   // A panel whose left and right edges cross the middle row, on the left of the view.
   const components: SerializedComponent[] = [
     { id: "panel", classId: "2DMaterialComponent", properties: { materialGuid },
-      transform: { position: [-7, 0, 0], rotation: [0, 0, 0, 1], scale: [5.3, 6, 1] } },
+      transform: { position: [-700, 0, 0], rotation: [0, 0, 0, 1], scale: [5.3, 6, 1] } },
   ];
   files.set(MAIN_CLASS_FILE, await encodeAssetDocument({
     guid: classGuid, type: "Class", name: "Main", version: versions.currentVersion("Class"),
     payload: { members: [], components, nodes: [], edges: [] } as unknown as Record<string, unknown>,
   }, { parentClass: "SceneLayerActor", dependencies: [materialGuid] }));
   const layer = createDefaultSceneLayer();
-  // A Custom 3200 x 1800 px canvas keeps the 32 x 18 layer units this test is laid out in.
+  // A Custom 3200 x 1800 px canvas: positions and sizes below are its pixels.
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   layer.actors = [createActor("panel-hud", "Panel HUD", { classId: "main", components: placedInstanceRows(components) })];
   files.set("assets/PanelHud.scenelayer.hasset", await encodeAssetDocument({
