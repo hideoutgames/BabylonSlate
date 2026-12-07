@@ -13,7 +13,8 @@ describe("SceneLayer layout authoring", () => {
     if (mode?.kind === "enum") mode.onChange("content");
     expect(overlayLayoutPropertyRows("actor", box, update).some(r => r.id.endsWith("-width"))).toBe(false);
     const actor = createActor("actor", "Layout", { classId: "SceneLayerActor", components: [box, { id: "one", classId: "2DMaterialComponent", parentId: "box", properties: {} }, { id: "two", classId: "2DMaterialComponent", parentId: "box", properties: {} }] });
-    expect(resolveOverlayLayout([actor]).entries.get("actor/box")?.rect.width).toBe(2);
+    // Two 100 px surfaces side by side.
+    expect(resolveOverlayLayout([actor]).entries.get("actor/box")?.rect.width).toBe(200);
   });
 });
 

@@ -39,7 +39,7 @@ const menu = (id = "menu", extra: Partial<SerializedActor> = {}): SerializedActo
   classId: "Menu", layoutContainer: { sizeToContent: true }, components: [surface("frame", [1, 1])], ...extra,
 });
 const list = (itemClassId = "Row"): SerializedActor => createActor("list", "List", { classId: "SceneLayerActor", components: [
-  { id: "items", classId: "2DVirtualizedListComponent", properties: { width: 4, height: 1.5, itemClassId, itemCount: 9, itemHeight: 0.5, overscan: 2 } },
+  { id: "items", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 150, itemClassId, itemCount: 9, itemHeight: 50, overscan: 2 } },
 ] });
 
 describe("Scene Layer nested preview in the editor", () => {
@@ -59,11 +59,12 @@ describe("Scene Layer nested preview in the editor", () => {
     // Initial Index 1: the Row.
     expect(preview.generated.map((actor) => [actor.id, actor.classId, actor.parentId])).toEqual([["menu:preview:entry@1", "Row", "menu"]]);
     const laidOut = overlayLaidOut(preview.actors, {});
-    expect(laidOut.size("menu")).toEqual([4, 0.5]);
+    // The Row's 400 × 50 px background (scale 4 × 0.5 of the 100 px surface).
+    expect(laidOut.size("menu")).toEqual([400, 50]);
     // A Preview Entry choice draws Card instead, and the frame takes Card's size.
     const card = expandSceneLayerNestedPreview([menu()], { classOf: sceneLayerPreviewClasses(graphs, parentOf), previewEntry: (id) => id === "menu" ? 0 : undefined });
     expect(card.generated.map((actor) => actor.classId)).toEqual(["Card"]);
-    expect(overlayLaidOut(card.actors, {}).size("menu")).toEqual([2, 1]);
+    expect(overlayLaidOut(card.actors, {}).size("menu")).toEqual([200, 100]);
   });
 
   it("selects a nested element's authored owner and leaves preview content out of a marquee", () => {
@@ -142,7 +143,7 @@ describe("Scene Layer nested preview in the editor", () => {
     // The same frame again is the same scene object, so the viewport loads nothing again.
     expect(sceneWithNestedPreview(scene, expand).scene).toBe(first.scene);
     // A track scrolls the list by one row: the frame shows rows 1 to 3, two of them the same objects as before.
-    const scrolled = { actors: [{ ...scene.actors[0]!, components: scene.actors[0]!.components.map((component) => ({ ...component, properties: { ...component.properties, scrollY: 0.5 } })) }] };
+    const scrolled = { actors: [{ ...scene.actors[0]!, components: scene.actors[0]!.components.map((component) => ({ ...component, properties: { ...component.properties, scrollY: 50 } })) }] };
     const second = sceneWithNestedPreview(scrolled, expand);
     expect(items(second.preview)).toEqual([1, 2, 3]);
     expect(second.preview.generated[0]).toBe(first.preview.generated[1]);

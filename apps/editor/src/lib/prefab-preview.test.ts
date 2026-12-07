@@ -504,14 +504,14 @@ describe("prefabPreviewLoadKey", () => {
 
 describe("Prefab preview of slotted components", () => {
   it("draws a slotted text stand-in where a placed instance draws its text component, at its own size", () => {
-    const slot = { horizontalAlignment: "right", verticalAlignment: "top", marginRight: 0.25, marginTop: 0.1 };
+    const slot = { horizontalAlignment: "right", verticalAlignment: "top", marginRight: 25, marginTop: 10 };
     const components: SerializedComponent[] = [
       { id: "hit", classId: "2DPanelComponent", parentId: null, properties: {}, transform: identitySerializedTransform() },
       { id: "label", classId: "2DTextComponent", parentId: "hit", properties: { text: "Go", wrapWidth: 100, wrapHeight: 50, layoutSlot: slot }, transform: identitySerializedTransform() },
     ];
     const preview = previewSceneFor(components, "2d");
     expect(preview.actors.find((actor) => actor.id === "label")?.layoutSlot).toEqual(slot);
-    // The Prefab's panel is 4 × 2: its stand-in carries that scale, as the placed actor does.
+    // The Prefab's panel is 400 × 200 px (scale 4 × 2): its stand-in carries that scale, as the placed actor does.
     preview.actors = preview.actors.map((actor) => actor.id === "hit" ? { ...actor, transform: { ...actor.transform, scale: [4, 2, 1] } } : actor);
     const instance = createDefaultScene("2d");
     instance.actors = [{ ...createActor("button", "Button", { components }), transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } }];
@@ -526,8 +526,8 @@ describe("Prefab preview of slotted components", () => {
     };
     const standIn = world(preview, editorMeshName("label")), placed = world(instance, editorComponentMeshName("button", "label"));
     standIn.forEach((value, index) => expect(value).toBeCloseTo(placed[index]!));
-    // Right / Top in the 4 × 2 panel, at the text's own 1 × 0.5: scale 1 and the corner less the margins.
-    expect([standIn[0], standIn[5], standIn[12], standIn[13]].map((value) => Number(value!.toFixed(6)))).toEqual([1, 1, 1.25, 0.65]);
+    // Right / Top in the 400 × 200 px panel, at the text's own 100 × 50 px: scale 1 and the corner less the margins.
+    expect([standIn[0], standIn[5], standIn[12], standIn[13]].map((value) => Number(value!.toFixed(6)))).toEqual([1, 1, 125, 65]);
   });
 });
 

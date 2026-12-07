@@ -800,6 +800,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   }, [
     selectedComponentOwners,
     hasScene,
+    overlay,
     layoutActorsById,
     laidOut,
     sortingLayers,
