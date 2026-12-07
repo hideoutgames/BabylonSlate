@@ -44,7 +44,8 @@ import { cn } from "@haptic/ui/lib/utils";
 import { NumericDragField } from "./numeric-drag-field";
 import { isInlineNumberUnit } from "./number-units";
 import { humanizePropertyLabel } from "./humanize-property-label";
-import { ColorField, type ColorValue } from "./color-field";
+import { ColorField } from "./color-field";
+import type { ColorValue } from "./color-hex";
 import { FlagsField } from "./flags-field";
 import { CollisionResponsesField, type CollisionResponsesValue } from "./collision-responses-field";
 import { PickerIdentity } from "./picker-identity";
@@ -1100,6 +1101,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           disabled={row.disabled}
           onChange={([nextR, nextG, nextB]) => row.onChange([nextR, nextG, nextB, a])}
           onAlphaChange={(alpha) => row.onChange([r, g, b, alpha])}
+          onRgbaChange={row.onChange}
           data-testid={`property-${row.id}`}
         />
       );

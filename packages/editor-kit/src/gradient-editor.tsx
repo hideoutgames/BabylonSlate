@@ -264,6 +264,7 @@ export function GradientEditor({
             disabled={disabled}
             onChange={([r, g, b]) => setColor(selectedIndex, [r, g, b, selectedColor[3]])}
             onAlphaChange={(alpha) => setColor(selectedIndex, [selectedColor[0], selectedColor[1], selectedColor[2], alpha])}
+            onRgbaChange={(color) => setColor(selectedIndex, color)}
             data-testid={`${testId}-color`}
           />
         </>

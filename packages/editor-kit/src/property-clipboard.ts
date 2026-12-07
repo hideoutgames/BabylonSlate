@@ -1,4 +1,4 @@
-import { colorToHex, type ColorValue } from "./color-field";
+import { colorToHex, type ColorValue } from "./color-hex";
 import type { Color4Value, PropertyRow, Vector3Value } from "./property-grid";
 import { clampMargin, formatMarginValue, type MarginValue } from "./margin-values";
 

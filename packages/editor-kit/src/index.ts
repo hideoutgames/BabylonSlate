@@ -437,14 +437,11 @@ export {
   BindingCodePicker,
   type BindingCodePickerProps,
 } from "./binding-code-picker";
-export {
-  ColorField,
-  colorFromHex,
-  colorToHex,
-  type ColorFieldProps,
-  type ColorValue,
-} from "./color-field";
+export { ColorField, type ColorFieldProps } from "./color-field";
+export { colorFromHex, colorToHex, type ColorValue } from "./color-hex";
 export { ColorPicker, type ColorPickerProps } from "./color-picker";
+export { DEFAULT_PALETTE_NAME, DeletePaletteDialog } from "./color-picker-palette";
+export { swatchHex } from "./color-palette-swatch";
 export { ColorPaletteProvider, useColorPalettes, type ColorPaletteActions, type ColorPaletteContextValue } from "./color-palette-context";
 export { CollisionPresetsField, type CollisionPresetsFieldProps } from "./collision-presets-field";
 export { CollisionResponsesField, type CollisionResponsesFieldProps, type CollisionResponsesValue } from "./collision-responses-field";
