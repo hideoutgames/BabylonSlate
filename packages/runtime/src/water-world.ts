@@ -19,6 +19,7 @@ import { worldComponentIndex, type WorldComponentIndex } from "./world-component
 type WaterBody = { actorId: string; definition: WaterDefinition; body: WaterBodyProperties; transform: Transform; frame?: WaterSurfaceFrame };
 /** Seconds over which a support's peak submersion settles before it weights horizontal drag (several wave periods). */
 const WATER_DRAG_WETNESS_SECONDS = 8;
+const M = UNITS_PER_METRE;
 export type WaterWorldSample = WaterSample & { actorId: string | null; density: number; waterDepth: number };
 type Normalized<T> = { kind: string; values: unknown[]; value: T };
 
@@ -526,8 +527,8 @@ export class WaterWorld {
       const lift = sample.density * volume * Math.max(0, gravity) / 4;
       supports.push({ point, r, sample, drag, stiffness: lift / height,
         maximumLift: lift * Math.min(1, sample.waterDepth / height, (sample.waterDepth - sample.depth + height / 2) / height) * dt,
-        // Custom backends without inertia queries retain unit-inertia behavior.
-        response: response ?? { linear: { x: 0, y: 1 / mass, z: 0 }, angular: { x: -r.z / mass, y: 0, z: r.x / mass } },
+        // Custom backends without inertia queries retain unit-inertia behavior (the mass at a metre).
+        response: response ?? { linear: { x: 0, y: 1 / mass, z: 0 }, angular: { x: -r.z / (mass * M * M), y: 0, z: r.x / (mass * M * M) } },
       });
       const sideways = mass * Math.min(1, props.drag * dt) * wetness[index]! / 4;
       backend.addImpulseAtPoint(bodyId, {

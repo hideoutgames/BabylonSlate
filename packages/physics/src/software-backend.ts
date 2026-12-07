@@ -28,6 +28,9 @@ import type {
 import { DEFAULT_CHARACTER_GROUND_SNAP } from "./types";
 import { UNITS_PER_METRE } from "@haptic/core";
 
+/** The software backend's diagonal inertia: its mass at a metre (kg·cm²), so off-centre impulses turn bodies alike at any scale. */
+const unitInertia = (mass: number) => Math.max(mass, 1e-6) * UNITS_PER_METRE * UNITS_PER_METRE;
+
 type BodyState = {
   desc: RigidBodyDesc;
   transform: PhysicsTransform;
@@ -597,9 +600,10 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
     if (![impulse.x, impulse.y, impulse.z, point.x, point.y, point.z].every(Number.isFinite)) return;
     this.addImpulse(bodyId, impulse);
     if (body.desc.lockRotation) return;
-    // The software backend uses unit diagonal inertia; native backends use collider inertia.
+    // The software backend uses the diagonal inertia of its mass at a metre (`unitInertia`); native backends use
+    // collider inertia.
     const r = { x: point.x - body.transform.position.x, y: point.y - body.transform.position.y, z: point.z - body.transform.position.z };
-    const mass = Math.max(body.desc.mass, 1e-6);
+    const mass = unitInertia(body.desc.mass);
     if (this.kind === "3d") {
       body.angularVelocity.x += (r.y * impulse.z - r.z * impulse.y) / mass;
       body.angularVelocity.y += (r.z * impulse.x - r.x * impulse.z) / mass;
@@ -610,14 +614,14 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
   getBodyImpulseResponse(bodyId: string, impulse: Vec3, point: Vec3) {
     const body = this.bodies.get(bodyId);
     if (!body || body.desc.motionType !== "dynamic") return null;
-    const mass = Math.max(body.desc.mass, 1e-6);
+    const mass = Math.max(body.desc.mass, 1e-6), inertia = unitInertia(body.desc.mass);
     const r = { x: point.x - body.transform.position.x, y: point.y - body.transform.position.y, z: point.z - body.transform.position.z };
     return {
       linear: { x: impulse.x / mass, y: impulse.y / mass, z: this.kind === "3d" ? impulse.z / mass : 0 },
       angular: body.desc.lockRotation ? vec() : {
-        x: this.kind === "3d" ? (r.y * impulse.z - r.z * impulse.y) / mass : 0,
-        y: this.kind === "3d" ? (r.z * impulse.x - r.x * impulse.z) / mass : 0,
-        z: (r.x * impulse.y - r.y * impulse.x) / mass,
+        x: this.kind === "3d" ? (r.y * impulse.z - r.z * impulse.y) / inertia : 0,
+        y: this.kind === "3d" ? (r.z * impulse.x - r.x * impulse.z) / inertia : 0,
+        z: (r.x * impulse.y - r.y * impulse.x) / inertia,
       },
       centerOfMass: { ...body.transform.position },
     };

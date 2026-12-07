@@ -73,11 +73,11 @@ describe("component script API", () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
       waters: { water: { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0 } },
       playScene: sceneOf([createActor("lake", "Lake", { classId: "Hero", components: [
-        { id: "surface", classId, properties: { assetGuid: "water", width: 20 } },
+        { id: "surface", classId, properties: { assetGuid: "water", width: 2000 } },
       ] })]), onCommand: (command) => commands.push(command),
     });
     try {
-      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "surface"); ctx.setVariable("before", ctx.sampleWater({x:5,y:0,z:0}).found); ctx.setVariableOn(c, "width", 2); ctx.setVariable("after", ctx.sampleWater({x:5,y:0,z:0}).found); }',
+      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "surface"); ctx.setVariable("before", ctx.sampleWater({x:500,y:0,z:0}).found); ctx.setVariableOn(c, "width", 200); ctx.setVariable("after", ctx.sampleWater({x:500,y:0,z:0}).found); }',
         { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
       runtime.realizePlayWorld();
       const actor = runtime.getWorld().findActor("lake")!;
@@ -85,7 +85,7 @@ describe("component script API", () => {
       expect(actor.getVariable("before")).toBe(true);
       expect(actor.getVariable("after")).toBe(false);
       expect(commands.filter((command) => command.type === "assignMesh").at(-1)).toMatchObject({
-        parts: [{ componentId: "surface", meshKind: "water", water: { width: 2, assetGuid: "water" } }],
+        parts: [{ componentId: "surface", meshKind: "water", water: { width: 200, assetGuid: "water" } }],
       });
     } finally { runtime.stop(); }
   });
