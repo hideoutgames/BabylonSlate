@@ -1,5 +1,5 @@
 import { SAFE_ZIP_MTIME } from "./zip-time";
-import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, isBuildPlatform, type Result } from "@haptic/core";
+import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type Result } from "@haptic/core";
 import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
@@ -462,6 +462,7 @@ export async function exportGame(
     physicsWorld: options.physicsWorld ?? "3d",
     platform: options.platform,
     collisionPresets: normalizeCollisionPresets(options.collisionPresets),
+    colorPalettes: normalizeColorPalettes(options.colorPalettes),
     ...(options.extensionLibraries?.length ? { extensionLibraries: structuredClone([...options.extensionLibraries]) } : {}),
     assets: index,
     ...(options.bundleDebugger
@@ -581,6 +582,7 @@ export function parseGameManifest(source: string): GameManifest {
     nearestTextures: parsed.nearestTextures === true,
     sortingLayers: [...sortingLayers],
     collisionPresets,
+    colorPalettes: normalizeColorPalettes(parsed.colorPalettes),
     ...(bundleDebugger
       ? {
           infiniteLoopDetection: parsed.infiniteLoopDetection !== false,

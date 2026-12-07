@@ -171,6 +171,8 @@ export type CollectExportGameParams = {
   platform: import("@haptic/core").BuildPlatform;
   /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`). */
   collisionPresets?: readonly import("@haptic/core").CollisionPreset[];
+  /** Project color palettes (`ProjectSettings.colorPalettes`); all of them ship. */
+  colorPalettes?: readonly import("@haptic/core").ColorPalette[];
   infiniteLoopDetection?: boolean;
   loopCount?: number;
   focusNavigation?: import("@haptic/core").FocusNavigationSettings;
@@ -783,6 +785,7 @@ export async function collectAndExportGame(
     physicsWorld: params.physicsWorld,
     platform: params.platform,
     collisionPresets: params.collisionPresets,
+    colorPalettes: params.colorPalettes,
     infiniteLoopDetection: params.infiniteLoopDetection,
     loopCount: params.loopCount,
     inputAssets,

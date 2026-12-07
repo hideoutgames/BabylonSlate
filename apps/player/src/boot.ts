@@ -564,6 +564,7 @@ function initializePlayer(
     text2dLayoutFontsPending: true,
     gravity: scene.settings.gravity,
     collisionPresets: manifest.collisionPresets,
+    colorPalettes: manifest.colorPalettes ?? [],
     havokWasmUrl: playerHavokWasmUrl(),
     gameInstanceClass: manifest.gameInstanceClass,
     scenes,

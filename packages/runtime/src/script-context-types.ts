@@ -581,6 +581,16 @@ export interface ScriptContext {
   /** Quit Game: ends the session after the current step, as the `quit` console command does. */
   quitGame(): void;
   getPlatform(): DevicePlatform;
+  /** Get Palette Color: the swatch's color, opaque white when the value is unset or its swatch was deleted. */
+  paletteColor(value: unknown): ScriptColor;
+  /** Get Palette Color's Is Valid: whether the value names a swatch of the project's palettes. */
+  isPaletteColorValid(value: unknown): boolean;
+  /** Make Palette Color: a palette and one of its colors by name (without case); unset when not found. */
+  makePaletteColor(paletteName: unknown, colorName: unknown): { paletteId: string; swatchId: string };
+  /** Get Palette Color Names: the palette's color names in order; empty when there is no such palette. */
+  paletteColorNames(paletteName: unknown): string[];
+  /** Get Palette Names: the project's palette names in order. */
+  paletteNames(): string[];
   isTouchDevice(): boolean;
   isInEditor(): boolean;
   isDevelopmentBuild(): boolean;
@@ -957,7 +967,8 @@ export type HostContextKey =
   | "unloadSceneAsync" | "isSceneLoaded" | "getSceneLoadProgress" | "getSceneState" | "getProjectName"
   | "getProjectVersion" | "getBuildNumber" | "getDeltaSeconds" | "getFrameCount" | "getTimeNow" | "getDateNow" | "getTimeMs"
   | "getTimeDilation" | "setTimeDilation" | "getGameTimeSeconds" | "getRealTimeSeconds" | "getLocalTimeNow"
-  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "getPlatform" | "isTouchDevice" | "isInEditor" | "isDevelopmentBuild"
+  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "getPlatform" | "paletteColor" | "isPaletteColorValid"
+  | "makePaletteColor" | "paletteColorNames" | "paletteNames" | "isTouchDevice" | "isInEditor" | "isDevelopmentBuild"
   | "getViewportSize" | "getLocale" | "copyToClipboard" | "openUrl" | "newGuid" | "getSubsystem" | "getGameInstance" | "isA" | "getAnimGraphVariable"
   | "setAnimGraphVariable" | "getAnimGraphCurrentState" | "jumpAnimGraphState" | "getAnimGraphTickMode"
   | "playSlotAnimation" | "stopSlotAnimation" | "isSlotActive"

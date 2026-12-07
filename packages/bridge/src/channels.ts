@@ -302,6 +302,8 @@ export type ControlMessage =
       gravity?: [number, number, number];
       /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`). */
       collisionPresets?: import("@haptic/core").CollisionPreset[];
+      /** Project color palettes (`ProjectSettings.colorPalettes`): Palette Color values resolve against them. */
+      colorPalettes?: import("@haptic/core").ColorPalette[];
       /** Worker-resolvable URL for HavokPhysics.wasm (3d Play). */
       havokWasmUrl?: string;
       /** Session GameInstance class id from the scene/project picker. */
