@@ -63,3 +63,43 @@ describe.each(["havok", "rapier", "software"] as const)("%s world in centimetres
     } finally { backend.dispose(); }
   });
 });
+
+describe("havok stacking in centimetres", () => {
+  // Havok's collision tolerance and deactivation thresholds are absolute and cannot be set (no world scale in its C
+  // API), so at centimetre scale they are a hundred times tighter in metres: a settled stack must still rest without
+  // creeping or jittering.
+  it("settles a stack of three 1 m boxes and keeps it still", async () => {
+    const backend = await world("havok");
+    try {
+      dropBox(backend, 0);
+      for (const level of [1, 2]) {
+        backend.createBody({
+          id: `box-${level}`, actorId: `box-${level}`, motionType: "dynamic", mass: 10, linearDamping: 0, angularDamping: 0, gravityScale: 1,
+          transform: { position: { x: 0.05 * M * level, y: (0.5 + level) * M, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
+        });
+        backend.createCollider({
+          id: `box-${level}-shape`, bodyId: `box-${level}`, friction: 0.5, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff,
+          shape: { kind: "box", halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M } },
+        });
+      }
+      const ids = ["box", "box-1", "box-2"];
+      for (let step = 0; step < 180; step++) backend.step(STEP);
+      const settled = ids.map((id) => backend.getBodyTransform(id)!.position);
+      let drift = 0, speed = 0;
+      for (let step = 0; step < 300; step++) {
+        backend.step(STEP);
+        ids.forEach((id, i) => {
+          const p = backend.getBodyTransform(id)!.position, v = backend.getBodyVelocity(id)!.linear;
+          drift = Math.max(drift, Math.hypot(p.x - settled[i]!.x, p.y - settled[i]!.y, p.z - settled[i]!.z));
+          speed = Math.max(speed, Math.hypot(v.x, v.y, v.z));
+        });
+      }
+      // Each box rests a metre above the one below, within a centimetre.
+      ids.forEach((_, i) => expect(Math.abs(settled[i]!.y - (0.5 + i) * M)).toBeLessThan(0.01 * M));
+      // Over five more seconds nothing creeps more than a millimetre or moves faster than a millimetre per second.
+      expect(drift).toBeLessThan(0.001 * M);
+      expect(speed).toBeLessThan(0.001 * M);
+      console.info("havok centimetre stack", { drift, speed });
+    } finally { backend.dispose(); }
+  });
+});

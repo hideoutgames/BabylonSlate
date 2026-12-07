@@ -229,7 +229,6 @@ type RapierCharacterController = {
   setMaxSlopeClimbAngle(angle: number): void;
   setMinSlopeSlideAngle(angle: number): void;
   enableSnapToGround(distance: number): void;
-  setNormalNudgeFactor(value: number): void;
 };
 
 type BodyRecord = {
@@ -251,12 +250,6 @@ type CharacterRecord = {
   grounded: boolean;
 };
 
-/**
- * Rapier's character controller nudges a solve off each contact by this fraction of a world unit. Its default, 1e-4,
- * is tuned for metres; this keeps the same physical nudge in centimetres, without which a capsule sliding along the
- * floor sinks into it and sticks.
- */
-const CHARACTER_NORMAL_NUDGE = 1e-4 * UNITS_PER_METRE;
 
 function miss(): HitResult {
   return {
@@ -991,7 +984,6 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const angle = (desc.maxSlopeAngle ?? 50) * Math.PI / 180;
     controller.setMaxSlopeClimbAngle(angle);
     controller.setMinSlopeSlideAngle(angle);
-    controller.setNormalNudgeFactor(CHARACTER_NORMAL_NUDGE);
     const snap = desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
     if (snap > 0) controller.enableSnapToGround(snap);
     this.characters.set(desc.id, { desc: { ...desc }, controller, grounded: false });
