@@ -14,7 +14,10 @@ const PATH_COLOR = new Color3(0.2, 0.85, 1);
 const AGENT_COLOR = new Color3(0.4, 1, 0.45);
 type Point = { x: number; y: number; z: number };
 type Slot = { mesh: Mesh; key: string };
-/** Labels show speed rounded to this step, so crowd jitter and steady acceleration do not remesh every update. */
+/**
+ * Labels show speed in metres per second, rounded to this step (0.5 m/s), so crowd jitter and steady acceleration do
+ * not remesh every update.
+ */
 const LABEL_SPEED_STEP = 0.5 * UNITS_PER_METRE;
 
 function vector(point: Point): Vector3 {
@@ -106,7 +109,7 @@ export function createPlayNavigationOverlay(scene: Scene): {
       let label = slots.get(labelName);
       const measured = Math.hypot(agent.velocity.x, agent.velocity.y, agent.velocity.z);
       const speed = Math.round(measured / LABEL_SPEED_STEP) * LABEL_SPEED_STEP;
-      const text = `${agent.actorName.slice(0, 48)} (${agent.actorGuid.slice(0, 8)})\n${agent.state} - ${speed.toFixed(1)} u/s`;
+      const text = `${agent.actorName.slice(0, 48)} (${agent.actorGuid.slice(0, 8)})\n${agent.state} - ${(speed / UNITS_PER_METRE).toFixed(1)} m/s`;
       if (label && label.key !== text) {
         remove(labelName, label);
         label = undefined;
