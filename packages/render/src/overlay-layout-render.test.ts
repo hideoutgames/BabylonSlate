@@ -371,7 +371,7 @@ describe("components a slot resizes in the editor viewport", () => {
     document.actors = [panel, child("slider", "2DSliderComponent", { width: 10, height: 10 }), child("stick", "2DJoystickComponent", { radius: 10 })];
     applySceneToBabylonScene(scene, document, { pixelsPerUnit });
     const size = (id: string) => {
-      const mesh = scene.getMeshByName(editorMeshName(id))!;
+      const mesh = scene.getMeshByName(editorMeshName(id)) as Mesh;
       mesh.computeWorldMatrix(true);
       mesh.refreshBoundingInfo();
       const box = mesh.getBoundingInfo().boundingBox;
