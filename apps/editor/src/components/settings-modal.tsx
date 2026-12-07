@@ -70,6 +70,7 @@ import {
 import { ProjectPluginsSettings } from "./project-plugins-settings";
 import { ProjectExtensionsSettings } from "./project-extensions-settings";
 import { ProjectGameSettings } from "./project-game-settings";
+import { ProjectColorPaletteSettings } from "./project-color-palette-settings";
 import { ProjectAudioSettings } from "./project-audio-settings";
 import { ProjectRenderingSettings } from "./project-rendering-settings";
 import { ProjectExportSettings } from "./project-export-settings";
@@ -551,6 +552,10 @@ export function SettingsModal({
           setScenePickerOpen={setScenePickerOpen}
           setGameInstancePickerOpen={setGameInstancePickerOpen}
         />
+      ) : null}
+
+      {showProjectBody && projectDocument && activeCategoryId === "colorPalettes" ? (
+        <ProjectColorPaletteSettings projectDocument={projectDocument} updateProjectSettings={updateProjectSettings} />
       ) : null}
 
         {showProjectBody &&

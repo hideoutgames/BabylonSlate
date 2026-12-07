@@ -80,6 +80,7 @@ import { loadOptionalEngineContent } from "../lib/engine-content";
 import { FEATURE_TEST_OPTIONAL_SLOTS } from "../lib/feature-test/engine-content-files";
 import { FEATURE_TEST_CODE_CLASSES } from "../lib/feature-test/code";
 import { FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME, FEATURE_TEST_PHYSICS_RATE } from "../lib/feature-test/physics";
+import { FEATURE_TEST_COLOR_PALETTE } from "../lib/feature-test/settings";
 import { JournalBuffer } from "../lib/journal-buffer";
 import { modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
 import { DocumentEditingService } from "./document-editing-service";
@@ -755,6 +756,12 @@ describe("FeatureTest starter", () => {
     // Play follows the display; the Feature Test Check sets its own cap for measurements.
     expect(document.settings.playFrameCap).toBe(PLAY_FRAME_CAP_DISPLAY);
     expect(document.settings.garbageCollectionIntervalSeconds).toBe(0.5);
+  });
+
+  it("authors a color palette with stable ids for pickers and Palette Color values", () => {
+    expect(document.settings.colorPalettes).toEqual([FEATURE_TEST_COLOR_PALETTE]);
+    // Pickers show opaque and translucent swatches.
+    expect(FEATURE_TEST_COLOR_PALETTE.swatches.some((swatch) => swatch.color[3] < 1)).toBe(true);
   });
 
   it("authors the project-owned rendering choices, and overrides each from an ft_ command", async () => {

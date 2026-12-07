@@ -109,7 +109,7 @@ function guideSidebar(): SidebarItem[] {
         ),
       ],
     },
-    section("Editor", "editor", ["content-browser", "importing", "search", "undo-and-saving", "settings", "documentation"]),
+    section("Editor", "editor", ["content-browser", "importing", "search", "undo-and-saving", "settings", "color-palettes", "documentation"]),
     section("Projects", "projects", ["storage", "plugins", "extensions", "dialogue", "source-control"]),
     section("Scenes", "scenes", ["actors", "prefabs", "streaming", "scene-layers", "landscape", "timeline"]),
     section("Scripting", "scripting", [

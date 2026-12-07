@@ -78,7 +78,7 @@ test("Scene fog changes authored PBR surface pixels in the editor and Play", asy
   const materialPath = "assets/FogSurface.material.hasset";
   await openAssetFromBrowser(page, materialPath);
   await page.getByTestId("material-graph-editor").locator('.react-flow__node[data-id="baseColor"]').click();
-  await page.getByTestId("property-color").fill("#00ff00");
+  await page.getByTestId("property-color-hex").fill("#00ff00");
   await saveAllIfEnabled(page);
 
   const mesh = createMeshComponent("fog-sphere-mesh", "sphere");
@@ -175,7 +175,7 @@ test("Unlit preserves model color and skybox state in Scene, Prefab, and Model P
     .getByTestId("material-graph-editor")
     .locator('.react-flow__node[data-id="baseColor"]')
     .click();
-  await page.getByTestId("property-color").fill("#00ff00");
+  await page.getByTestId("property-color-hex").fill("#00ff00");
   await saveAllIfEnabled(page);
   const materialGuid = await guidForPath(page, materialPath);
   const modelPath = "assets/Mannequin/mannequin.hasset";

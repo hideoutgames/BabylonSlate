@@ -28,6 +28,8 @@ export interface ColorPaletteContextValue {
   setActivePaletteId(paletteId: string): void;
   /** Absent where palettes are read-only. */
   actions?: ColorPaletteActions;
+  /** Opens Project Settings on Color Palettes; absent where the editor cannot (a window on its own). */
+  openProjectSettings?: () => void;
 }
 
 const ColorPaletteContext = createContext<ColorPaletteContextValue | null>(null);

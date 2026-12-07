@@ -28,6 +28,7 @@ export const PROJECT_CATEGORIES: Array<CatalogCategory & { keywords: string }> =
     keywords:
       "startup scene game instance class 2d pixels per unit pixel perfect nearest texture filtering sorting layers",
   },
+  { id: "colorPalettes", label: "Color Palettes", keywords: "color colour palette palettes swatch swatches hex hpalette export load import picker" },
   { id: "saveGames", label: "Save Games", keywords: "save game data definition default slot profile wipe reset import export persistence" },
   {
     id: "physics",
@@ -73,7 +74,7 @@ export const PROJECT_MISCELLANEOUS_GROUP = "Miscellaneous";
 
 export const PROJECT_GROUPS: CatalogCategoryGroup[] = [
   { label: "Project", ids: ["general", "sourceControl", "export"] },
-  { label: "Gameplay", ids: ["game", "saveGames", "physics", "focusNavigation"] },
+  { label: "Gameplay", ids: ["game", "colorPalettes", "saveGames", "physics", "focusNavigation"] },
   { label: "Graphics & Audio", ids: ["rendering", "textures", "fonts", "audio"] },
   { label: PROJECT_MISCELLANEOUS_GROUP, ids: [] },
   { label: "Plugins & Extensions", ids: ["plugins", "extensions"] },
