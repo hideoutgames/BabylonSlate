@@ -1658,10 +1658,10 @@ describe("GraphEditor", () => {
   });
 
   it.each([
-    // The cancel zone is 80px at the default zoom, three times that at the ceiling and half at the floor.
-    { zoom: 0.5, drop: { x: 82, y: 22 }, breaks: true },
-    { zoom: 1.5, drop: { x: 222, y: 22 }, breaks: true },
-    { zoom: 0.1, drop: { x: 82, y: 22 }, breaks: false },
+    // The cancel zone is 40px at the default zoom, three times that at the ceiling and half at the floor.
+    { zoom: 0.5, drop: { x: 22, y: 55 }, breaks: true },
+    { zoom: 1.5, drop: { x: 22, y: 122 }, breaks: true },
+    { zoom: 0.1, drop: { x: 52, y: 22 }, breaks: false },
   ])("scales the release's cancel zone with zoom ($zoom)", ({ zoom, drop, breaks }) => {
     const restoreLayout = stubMeasuredGraphLayout();
     try {

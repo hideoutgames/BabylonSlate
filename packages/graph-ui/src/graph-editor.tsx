@@ -362,7 +362,7 @@ export interface GraphEditorProps {
   nodeDragHandle?: string;
   /**
    * Connect-end policy. Default opens Add Node on an empty-canvas drop at
-   * least 80px (`CONNECT_END_CANCEL_PX`) from the source pin and every
+   * least 40px (`CONNECT_END_CANCEL_PX`) from the source pin and every
    * compatible pin, and breaks the pin's wires on a release closer than that.
    * Behaviour trees use `add-node` so a short drag off a handle opens Add Node
    * and never breaks structural edges. Animation Graph State Machine uses

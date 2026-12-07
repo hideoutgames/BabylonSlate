@@ -178,26 +178,26 @@ describe("GraphConnectionLineView", () => {
   it("hides the hint near the source pin and shows it just outside the cancel zone", () => {
     mountHandles([{ nodeId: "source", pinId: "execOut", x: 0, y: 0 }]);
     const near = renderLine({
-      toX: 60,
-      pointer: { x: 60, y: 0 },
+      toX: 30,
+      pointer: { x: 30, y: 0 },
     });
     expect(near.queryByTestId("add-node-hint")).toBeNull();
     near.unmount();
 
     const { getByTestId } = renderLine({
-      toX: 90,
-      pointer: { x: 90, y: 0 },
+      toX: 45,
+      pointer: { x: 45, y: 0 },
     });
     expect(getByTestId("add-node-hint").textContent).toBe("Tap to Cancel");
   });
 
   it("scales the cancel zone with zoom, as the release does", () => {
     mountHandles([{ nodeId: "source", pinId: "execOut", x: 0, y: 0 }]);
-    const zoomedIn = renderLine({ zoom: 1.5 });
+    const zoomedIn = renderLine({ toX: 100, pointer: { x: 100, y: 0 }, zoom: 1.5 });
     expect(zoomedIn.queryByTestId("add-node-hint")).toBeNull();
     zoomedIn.unmount();
 
-    const zoomedOut = renderLine({ toX: 60, pointer: { x: 60, y: 0 }, zoom: 0.1 });
+    const zoomedOut = renderLine({ toX: 30, pointer: { x: 30, y: 0 }, zoom: 0.1 });
     expect(zoomedOut.getByTestId("add-node-hint").textContent).toBe("Tap to Cancel");
   });
 
