@@ -87,7 +87,7 @@ Select a placed Switcher, or open a Class whose parent is **Scene Layer Actor Sw
 | Initial Index | The entry shown when the game starts. 0, the default, is the first; −1 starts empty. |
 | Preview Entry | The entry the viewport shows. It only changes the editor view ([Nested Classes in the editor](#nested-classes-in-the-editor)). |
 | Actor 1 Class | One row per entry (**Actor 1 Class**, **Actor 2 Class** and so on): the Scene Layer Actor Class it shows. **Add Scene Layer Actor** adds an entry. |
-| Defaults | Per entry, the **Name** and **Visible** its actor starts with, and a starting value for each of its Class's variables. |
+| Defaults | Per entry, the **Name** and **Visibility** its actor starts with, and a starting value for each of its Class's variables. |
 
 ## Draw order
 

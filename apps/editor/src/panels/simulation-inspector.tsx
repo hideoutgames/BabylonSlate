@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { runtimeIdentityKey, type RuntimeInspectorValue, type RuntimeObjectIdentity, type RuntimePropertyDescriptor } from "@haptic/bridge";
+import { RUNTIME_VISIBILITY_TYPE_ID, runtimeIdentityKey, type RuntimeInspectorValue, type RuntimeObjectIdentity, type RuntimePropertyDescriptor } from "@haptic/bridge";
 import type { MaterialParameterValue, SerializedTransform, ViewportMode } from "@haptic/core";
 import { AssetPicker, DocumentationOwnerContext, EditorReadOnlyContext, PanelFrame, PropertyGrid, SearchInput, type AssetPickerEntry, type DocumentationOwner, type PropertyRow } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
@@ -20,6 +20,7 @@ import {
 } from "../lib/material-asset-filters";
 import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
+import { OVERLAY_VISIBILITY_OPTIONS } from "../lib/overlay-visibility-rows";
 
 const MATERIAL_ASSET_TYPES = ["Material", "MaterialInstance"];
 const TEXTURE_ASSET_TYPES = ["Texture"];
@@ -143,6 +144,9 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
     const color = value as Record<string, RuntimeInspectorValue>;
     row = { ...base, kind: "color4", value: [Number(color.x), Number(color.y), Number(color.z), Number(color.w ?? 1)],
       onChange: ([x, y, z, w]) => sendColor({ x, y, z, w }) };
+  } else if (descriptor.typeId === RUNTIME_VISIBILITY_TYPE_ID && typeof value === "string") {
+    // A Scene Layer element's Visibility, as its Inspector row offers it.
+    row = { ...base, kind: "enum", value, options: OVERLAY_VISIBILITY_OPTIONS, onChange: next => send(next) };
   } else if (typeof value === "number") {
     row = { ...base, kind: "number", value, onChange: next => send(wrap(next), false), onCommit: next => send(wrap(next), true) };
   } else if (typeof value === "boolean") {
