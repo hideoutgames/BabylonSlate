@@ -4,7 +4,7 @@ import {
   type ConnectionLineComponentProps,
   type Position,
 } from "@xyflow/react";
-import { useLayoutEffect, useMemo, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { Badge } from "@haptic/ui/components/badge";
 import {
   collectDisplayConnectPins,
@@ -178,6 +178,9 @@ export function GraphConnectionLineView({
         connectEndHintAction(pointer, fromNode.id, screenPinsForSafeRefs(root, safeRefs), connectEndMode, zoom) === "add-node");
   const badge = hintOffset(fromX, fromY, toX, toY);
   const shownRefusal = conversion ? null : refusal;
+  // A hidden refusal keeps its last reason, so the next pin refusing for the same reason changes no text.
+  const [refusalText, setRefusalText] = useState("");
+  if (shownRefusal && shownRefusal !== refusalText) setRefusalText(shownRefusal);
   const shownAddPin = showAddPin && !refusal;
   const shownAddNode = Boolean(showHint) && !conversion && !refusal && !showAddPin;
   const addNodeLabel = connectEndMode === "zone-add-node" ? "Release to Add Node" : "Tap to Cancel";
@@ -231,7 +234,7 @@ export function GraphConnectionLineView({
           data-testid={shownRefusal ? "connection-refusal" : undefined}
           className="pointer-events-none whitespace-nowrap bg-popover shadow-md"
         >
-          {shownRefusal ?? ""}
+          {shownRefusal ?? refusalText}
         </Badge>
       </foreignObject>
     </>

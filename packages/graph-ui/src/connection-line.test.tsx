@@ -428,14 +428,18 @@ describe("GraphConnectionLineView while the wire moves", () => {
     expect(queryByTestId("add-node-hint")).toBeNull();
     rerender(line({ toHandle: { id: "message" }, refusal: "Exec does not connect to String" }));
     expect(queryByTestId("connection-refusal")?.textContent).toBe("Exec does not connect to String");
+    // Only the refusal's first reason was written.
+    const first = observer.takeRecords();
+    expect(first.length).toBeGreaterThan(0);
+    expect(first.filter((change) => !refusal.contains(change.target))).toEqual([]);
     rerender(line({ toX: 250, pointer: { x: 250, y: 0 } }));
     expect(queryByTestId("add-node-hint")).toBe(hint);
     expect(queryByTestId("connection-refusal")).toBeNull();
-    const changes = observer.takeRecords();
+    rerender(line({ toHandle: { id: "message" }, refusal: "Exec does not connect to String" }));
+    expect(queryByTestId("connection-refusal")?.textContent).toBe("Exec does not connect to String");
+    rerender(line({ toX: 250, pointer: { x: 250, y: 0 } }));
+    expect(observer.takeRecords()).toEqual([]);
     observer.disconnect();
-    expect(changes.length).toBeGreaterThan(0);
-    // Only the refusal's own text came and went.
-    expect(changes.filter((change) => !refusal.contains(change.target))).toEqual([]);
   });
 });
 
