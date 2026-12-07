@@ -182,7 +182,7 @@ describe("Water Waves node", () => {
   it("binds each draw's own grid offset and the water clock when meshes share a frozen material", async () => {
     const scene = host();
     scene.setTransformMatrix(Matrix.Identity(), Matrix.Identity());
-    new FreeCamera("camera", new Vector3(40, 6, -25), scene);
+    new FreeCamera("camera", new Vector3(4000, 600, -2500), scene);
     updateSceneRenderingSettings(scene, { water: { blendDistance: 0 } });
     setSceneWaterTime(scene, 2);
     const result = compile(scene, wavesDocument());
@@ -190,7 +190,7 @@ describe("Water Waves node", () => {
     const global = (name: string) => createWaterMesh(scene, name, normalizeWaterBody({}, "global"), createDefaultWaterDefinition(), result.material);
     const a = global("a"), b = global("b");
     // One program draws both.
-    b.position.set(100, 0, -30); b.rotation.y = Math.PI / 2; b.scaling.set(2, 2, 2);
+    b.position.set(10_000, 0, -3000); b.rotation.y = Math.PI / 2; b.scaling.set(2, 2, 2);
     updateSceneWater(scene);
     const effect = await programFor(result.material, a);
     expect(await programFor(result.material, b)).toBe(effect);
@@ -199,10 +199,10 @@ describe("Water Waves node", () => {
     vi.spyOn(effect, "setFloat4").mockImplementation((name, x, y, z, w) => { bound.set(name, [x, y, z, w]); return effect; });
     const bind = (mesh: typeof a) => { result.material.bindForSubMesh(mesh.computeWorldMatrix(true), mesh, mesh.subMeshes[0]!); return [...bound.get("hapticWaterGridOffset")!]; };
     // The snapped centre is the camera within one cell; each volume's offset is the camera relative to it, in world space.
-    const cell = Math.min(3, Math.max(0.2, createDefaultWaterDefinition().waveLength / 20)) / RENDER_QUALITY_PROFILES.medium.water.meshDensity;
+    const cell = Math.min(300, Math.max(20, createDefaultWaterDefinition().waveLength / 20)) / RENDER_QUALITY_PROFILES.medium.water.meshDensity;
     const offsetA = bind(a), offsetB = bind(b);
-    for (const [i, expected] of [40, 0, -25].entries()) expect(Math.abs(offsetA[i]! - expected)).toBeLessThanOrEqual(cell);
-    for (const [i, expected] of [-60, 0, 5].entries()) expect(Math.abs(offsetB[i]! - expected)).toBeLessThanOrEqual(cell);
+    for (const [i, expected] of [4000, 0, -2500].entries()) expect(Math.abs(offsetA[i]! - expected)).toBeLessThanOrEqual(cell);
+    for (const [i, expected] of [-6000, 0, 500].entries()) expect(Math.abs(offsetB[i]! - expected)).toBeLessThanOrEqual(cell);
     const drift = waterFoamDrift(createDefaultWaterDefinition(), normalizeWaterBody({}, "global").waveScale, { x: 0, z: 0 });
     expect(bound.get("hapticWaterClock")).toEqual([2, drift.x, drift.z, 0]);
   });

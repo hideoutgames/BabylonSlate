@@ -33,6 +33,11 @@ const inMetres = (field: unknown): FieldView => {
 };
 const fieldOf = (mesh: Mesh) => inMetres(liveField(mesh));
 const metreRange = (range: readonly [number, number]): [number, number] => [range[0] / M, range[1] / M];
+/** The centre of the texel `texel` reads at world X (or Z), found as `texel` finds it, so a point on a cell edge agrees. */
+const cellCentreX = (field: FieldView, x: number) =>
+  field.bounds[0]! + (Math.floor((x - field.bounds[0]!) * field.bounds[2]! * field.width) + 0.5) / (field.bounds[2]! * field.width);
+const cellCentreZ = (field: FieldView, z: number) =>
+  field.bounds[1]! + (Math.floor((z - field.bounds[1]!) * field.bounds[3]! * field.height) + 0.5) / (field.bounds[3]! * field.height);
 /** Decoded texel at a world X/Z, in metres. */
 function texel(field: FieldView, x: number, z: number) {
   const u = Math.floor((x - field.bounds[0]!) * field.bounds[2]! * field.width), v = Math.floor((z - field.bounds[1]!) * field.bounds[3]! * field.height);
@@ -126,9 +131,8 @@ describe("Water field", () => {
       field.update();
       const view = inMetres(field);
       // Across the shallows, depth follows the slope to within a couple of centimetres at every cell...
-      const cell = 1 / (view.bounds[2]! * view.width);
       for (let x = -9; x < 6; x += 0.37) {
-        const centre = view.bounds[0]! + (Math.floor((x - view.bounds[0]!) / cell) + 0.5) * cell;
+        const centre = cellCentreX(view, x);
         expect(Math.abs(texel(view, x, 0).fineDepth + centre * 0.15)).toBeLessThan(0.02);
       }
       // ...while dry land still reads as dry below the lowest trough.
@@ -155,8 +159,7 @@ describe("Water field", () => {
       // ...and the stored fine depth (3 m of floor below the rest height) still follows it within a step or so.
       for (let x = -7; x <= 7; x += 0.9) for (let z = -5; z <= 5; z += 1.3) {
         if (Math.hypot(x, z) > 7.5) continue;
-        const cell = 1 / (view.bounds[2]! * view.width);
-        const cx = view.bounds[0]! + (Math.floor((x - view.bounds[0]!) / cell) + 0.5) * cell, cz = view.bounds[1]! + (Math.floor((z - view.bounds[1]!) / cell) + 0.5) * cell;
+        const cx = cellCentreX(view, x), cz = cellCentreZ(view, z);
         expect(Math.abs(texel(view, x, z).fineDepth - (level(cx, cz) + 3))).toBeLessThan(0.03);
       }
       // Beyond the water's edge nothing is known.
