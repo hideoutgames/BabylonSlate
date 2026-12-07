@@ -3542,8 +3542,9 @@ function GraphEditorCanvas({
   );
 
   // The Script graph formatter: lays out the chains of `selectedIds` (every chain when empty), moving the nodes,
-  // deleting the dead Reroutes it removed with their wires and adding the knots it asks for as one graph change (one
-  // undo step); the selection stays as it was, less the removed knots. A Format that changes nothing emits nothing.
+  // deleting the Reroutes it removed with their wires, restoring the direct wires those stood for and adding the
+  // knots it asks for as one graph change (one undo step); the selection stays as it was, less the removed knots. A
+  // Format that changes nothing emits nothing.
   const formatScriptGraph = useCallback((selectedIds: readonly string[]) => {
     const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
     if (currentNodes.length === 0) return;

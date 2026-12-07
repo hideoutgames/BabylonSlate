@@ -1985,7 +1985,7 @@ function formatNodes(
   if (nodes.length === 0) return { nodes, knots: [], removed: [], wires: [] };
   const { displayType, insertKnots = false, knotSize = REROUTE_KNOT_SIZE } = options;
   // A Reroute's any-kind pins take the kind their wires bound them to, so an exec knot sits on
-  // the exec row and a data knot is a pure node or a lane knot.
+  // the exec row and a data knot is a pure node or part of a knot tree.
   const resolved = displayType
     ? nodes.map((node) =>
         node.pins?.some((pin) => pin.anyKind)
