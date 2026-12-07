@@ -433,11 +433,11 @@ describe("FeatureTest starter", () => {
         if (actor.components.some((component) => component.properties.appearSizeToRevealed === true)) shown.revealed = true;
         const parent = overlaySlotParent(actor, (id) => byId.get(id));
         if (!parent) continue;
-        const { horizontalAlignment, verticalAlignment, marginRight, marginBottom, size, fillWeight } = resolvedOverlayActorSlot(actor, parent);
+        const { horizontalAlignment, verticalAlignment, paddingRight, paddingBottom, size, fillWeight } = resolvedOverlayActorSlot(actor, parent);
         const container = parent.layoutContainer;
         if (container && (container.paddingLeft || container.paddingTop) && !parent.components.some((component) => isOverlaySlotBoxClass(component.classId))) shown.padded = true;
         if (horizontalAlignment === "fill" || verticalAlignment === "fill") shown.fill = true;
-        if (horizontalAlignment === "right" && verticalAlignment === "bottom" && marginRight > 0 && marginBottom > 0) shown.aligned = true;
+        if (horizontalAlignment === "right" && verticalAlignment === "bottom" && paddingRight > 0 && paddingBottom > 0) shown.aligned = true;
         if (overlaySlotParent(parent, (id) => byId.get(id))) shown.nested = true;
         if (size === "fill" && fillWeight !== 1) shown.weighted = true;
         if (actor.layoutSize) shown.limited = true;
