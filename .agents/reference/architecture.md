@@ -102,6 +102,7 @@ TypeScript
 React and editor UI
 
 - Compose from `@haptic/ui` and `@haptic/editor-kit`; forms use `Field` + shadcn inputs; docked panels use `PanelFrame` / `ToolbarStrip`. No raw styled `<input>`, `<select>`, `<textarea>` or `<button>` in `apps/editor/src`.
+- Every color control is `ColorField` or `ColorPicker`, never a native `<input type="color">`; the open project's palettes reach every picker through `ColorPaletteProvider` ([color palettes](architecture/color-palettes.md)).
 - Semantic tokens only (no raw hex); edit tokens only in `packages/ui/src/styles/tokens.css` (imported by `globals.css`). Radius tokens only. `flex` + `gap-*`, not `space-y-*`.
 - `--chrome-row` 28px for chrome and rows; graph pin rows 44px. Keep compact desktop density.
 - Wrap copyable read-only text in `SelectableText`.
