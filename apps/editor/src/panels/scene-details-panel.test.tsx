@@ -1413,8 +1413,9 @@ describe("SceneDetailsPanel authoring", () => {
     expect(scene().settings.fogEnabled).toBe(true);
     expect(screen.getByTestId("property-scene-fog-mode").textContent).toContain("Linear");
     expect(screen.getByTestId("property-scene-fog-color")).toBeTruthy();
-    expect(screen.getByTestId("property-scene-fog-start")).toBeTruthy();
-    expect(screen.getByTestId("property-scene-fog-end")).toBeTruthy();
+    // Fog distances are world lengths: centimetres in a 3D scene.
+    expect((screen.getByTestId("property-scene-fog-start") as HTMLInputElement).value).toMatch(/ cm$/);
+    expect((screen.getByTestId("property-scene-fog-end") as HTMLInputElement).value).toMatch(/ cm$/);
     expect(screen.queryByTestId("property-scene-fog-density")).toBeNull();
   });
 
@@ -1519,8 +1520,8 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset Fog Mode" }));
     applyChange();
     expect(scene().settings).toMatchObject({ fogMode: "linear", fogDensity: 0.0001 });
-    expect(screen.getByTestId("property-scene-fog-start")).toHaveProperty("value", "25");
-    expect(screen.getByTestId("property-scene-fog-end")).toHaveProperty("value", "350");
+    expect(screen.getByTestId("property-scene-fog-start")).toHaveProperty("value", "25 cm");
+    expect(screen.getByTestId("property-scene-fog-end")).toHaveProperty("value", "350 cm");
     fireEvent.click(screen.getByTestId("property-scene-fog"));
     applyChange();
     expect(screen.queryByTestId("property-scene-fog-mode")).toBeNull();

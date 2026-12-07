@@ -335,6 +335,22 @@ describe("realizeParticleGraph", () => {
     expect(system.particles[0]!.size).toBeCloseTo(Math.SQRT1_2, 6);
   });
 
+  it("pulls particles toward the Attractor by Strength over metres squared plus one, in metres per second", () => {
+    // 10 m away along X: a Strength of 101 pulls at 101 / (10² + 1) = 1 m/s², 100 cm/s² in world units.
+    const doc = withSpine([node("pull", "force.attractor", { "default:position": [1000, 0, 0], "default:strength": [101] })]);
+    const { system } = built(realize(planOf(doc)).result);
+    system.start(0);
+    step(system, 5);
+    const particle = system.particles[0]!;
+    const before = particle.direction.clone();
+    step(system, 1);
+    const pulled = particle.direction.subtract(before);
+    // One frame of a second's pull, toward +X (within the few percent the particle's own travel changes the distance).
+    expect(pulled.x / (100 / 60)).toBeCloseTo(1, 1);
+    expect(Math.abs(pulled.y)).toBeLessThan(0.01);
+    expect(Math.abs(pulled.z)).toBeLessThan(0.01);
+  });
+
   it("pushes particles with the Noise node's pixels every frame, and not at all until it has them", () => {
     const doc = withSpine([node("noise", "update.noise", { "default:strength": [6, 6, 6] })]);
     let pixels: { width: number; height: number; data: Uint8Array } | null = null;

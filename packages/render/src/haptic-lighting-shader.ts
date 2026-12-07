@@ -381,7 +381,7 @@ float hapticScreenShadowLit(vec3 P, vec3 eye, vec2 slope) {
   ivec2 last = textureSize(hapticScreenShadowSampler, 0) - 1;
   ivec2 fragment = ivec2(gl_FragCoord.xy);
   ivec2 block = clamp(fragment / 2, ivec2(0), last);
-  float tolerance = 0.004 * distance + 0.01;
+  float tolerance = 0.004 * distance + ${(0.01 * UNITS_PER_METRE).toFixed(1)};
   vec4 own = texelFetch(hapticScreenShadowSampler, block, 0);
   float bits = mod(own.b, 16.0);
   int index = (fragment.x % 2) + 2 * (fragment.y % 2);

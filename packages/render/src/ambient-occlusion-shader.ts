@@ -1,4 +1,8 @@
 import type { Matrix } from "@babylonjs/core/Maths/math.vector";
+import { UNITS_PER_METRE } from "@haptic/core";
+
+/** The nearest depth (10 cm) the blur's depth-edge test scales by, so surfaces at the camera keep a finite tolerance. */
+const AO_BLUR_DEPTH_FLOOR = (0.1 * UNITS_PER_METRE).toFixed(1);
 
 /**
  * Analytical unproject/project coefficients for standard perspective and orthographic
@@ -213,7 +217,7 @@ ${texture("textureSampler")}${texture("depthSampler")}${field(v2, "aoBlurStep")}
     .join("\n");
   const body = `
 ${decl(f, "centerDepth", `abs(${sample("depthSampler", uv)}.r)`)}
-${decl(f, "invCenter", "50.0 / max(centerDepth, 0.1)")}
+${decl(f, "invCenter", `50.0 / max(centerDepth, ${AO_BLUR_DEPTH_FLOOR})`)}
 ${decl(f, "total", `${sample("textureSampler", uv)}.r`)}
 ${decl(f, "weights", "1.0")}
 ${taps}
@@ -246,7 +250,7 @@ ${texture("textureSampler")}${texture("depthSampler")}${field(v2, "aoBlurStep")}
     .join("\n");
   const body = `
 ${decl(f, "centerDepth", `abs(${sample("depthSampler", uv)}.r)`)}
-${decl(f, "invCenter", "50.0 / max(centerDepth, 0.1)")}
+${decl(f, "invCenter", `50.0 / max(centerDepth, ${AO_BLUR_DEPTH_FLOOR})`)}
 ${decl(f, "total", `${sample("textureSampler", uv)}.r`)}
 ${decl(f, "weights", "1.0")}
 ${taps}
