@@ -4,6 +4,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { CameraShakeView, type CameraShakeViewOffset } from "./camera-shake-view";
 import { installEngineDefaultMaterial } from "./default-material";
 import { installPreviewEnvironment } from "./preview-environment";
@@ -24,7 +25,7 @@ export interface CameraShakePreviewScene {
   whenReleased(): Promise<void>;
 }
 
-/** Pillars around the view at increasing distance, so near and far parts move apart as the camera shakes. */
+/** Pillars around the view at increasing distance, so near and far parts move apart as the camera shakes (metres). */
 const PILLARS: ReadonlyArray<readonly [x: number, z: number, height: number]> = [
   [-3, 2, 2.4], [3, 2, 2.4], [-3, 6, 3], [3, 6, 3], [-3, 10, 3.6], [3, 10, 3.6], [0, 14, 4.2],
 ];
@@ -45,26 +46,28 @@ export function createCameraShakePreviewScene(engine: AbstractEngine): CameraSha
   scene.autoClear = true;
   installEngineDefaultMaterial(scene);
 
-  const camera = new UniversalCamera("cameraShakePreviewCamera", new Vector3(0, 1.6, -4), scene);
+  // The set is built in metres and placed in world units, so a shake's offsets move the view as they do in a level.
+  const M = UNITS_PER_METRE;
+  const camera = new UniversalCamera("cameraShakePreviewCamera", new Vector3(0, 1.6 * M, -4 * M), scene);
   camera.inputs.clear();
-  camera.minZ = 0.05;
-  camera.maxZ = 100;
-  camera.setTarget(new Vector3(0, 1.2, 8));
+  camera.minZ = 0.05 * M;
+  camera.maxZ = 100 * M;
+  camera.setTarget(new Vector3(0, 1.2 * M, 8 * M));
 
   createPreviewLighting(scene);
   const renderer = new SceneRenderCoordinator(scene, { waterPlanarReflections: false });
   installPreviewEnvironment(scene);
 
-  const parts: Mesh[] = [MeshBuilder.CreateGround("cameraShakePreviewGround", { width: 14, height: 26 }, scene)];
-  parts[0]!.position.z = 7;
+  const parts: Mesh[] = [MeshBuilder.CreateGround("cameraShakePreviewGround", { width: 14 * M, height: 26 * M }, scene)];
+  parts[0]!.position.z = 7 * M;
   for (const [x, z, height] of PILLARS) {
-    const pillar = MeshBuilder.CreateBox("cameraShakePreviewPillar", { width: 0.5, depth: 0.5, height }, scene);
-    pillar.position.set(x, height / 2, z);
+    const pillar = MeshBuilder.CreateBox("cameraShakePreviewPillar", { width: 0.5 * M, depth: 0.5 * M, height: height * M }, scene);
+    pillar.position.set(x * M, height * M / 2, z * M);
     parts.push(pillar);
   }
   for (const [x, z, size] of CRATES) {
-    const crate = MeshBuilder.CreateBox("cameraShakePreviewCrate", { size }, scene);
-    crate.position.set(x, size / 2, z);
+    const crate = MeshBuilder.CreateBox("cameraShakePreviewCrate", { size: size * M }, scene);
+    crate.position.set(x * M, size * M / 2, z * M);
     crate.rotation.y = x * 0.4;
     parts.push(crate);
   }
