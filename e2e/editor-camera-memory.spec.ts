@@ -1,0 +1,118 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openMinimalTestProject } from "./minimal-project";
+import { openListedTestProject, openMainScene } from "./open-test-project";
+import { saveAllIfEnabled } from "./save-all";
+
+type Vec = { x: number; y: number; z: number };
+type CameraPose = {
+  mode: "2d" | "3d";
+  pose3d: { target: Vec; alpha: number; beta: number; radius: number } | null;
+  pose2d: { target: Vec; orthoHalfHeight: number; pixelZoom: number } | null;
+};
+
+async function editorCameraPose(page: Page): Promise<CameraPose | null> {
+  return page.evaluate(() =>
+    (globalThis as { __hapticViewportTest?: { editorCameraPose: () => CameraPose | null } })
+      .__hapticViewportTest?.editorCameraPose() ?? null);
+}
+
+async function shownPose(page: Page, mode: "2d" | "3d"): Promise<CameraPose> {
+  await expect.poll(async () => (await editorCameraPose(page))?.mode, { timeout: 30_000 }).toBe(mode);
+  return (await editorCameraPose(page))!;
+}
+
+function expectClose(actual: number, expected: number) {
+  expect(Math.abs(actual - expected)).toBeLessThan(1e-4);
+}
+
+function expectSameVec(actual: Vec, expected: Vec) {
+  expectClose(actual.x, expected.x);
+  expectClose(actual.y, expected.y);
+  expectClose(actual.z, expected.z);
+}
+
+/** Wheel and drag over the viewport's middle: zoom, then look (3D) or pan (2D). */
+async function moveEditorCamera(page: Page) {
+  const box = (await page.getByTestId("viewport-canvas").boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, -400);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 30, { steps: 6 });
+  await page.mouse.move(x + 120, y + 50, { steps: 6 });
+  await page.mouse.up();
+}
+
+/** A scene setting edit, so Save All has something to save and writes the layout with it. */
+async function toggleShowGrid(page: Page) {
+  await page.getByTestId("viewport-view").click();
+  await page.getByTestId("viewport-show-grid-toggle").click();
+  await page.keyboard.press("Escape");
+}
+
+async function reloadAndReopenMainScene(page: Page) {
+  await page.reload();
+  await expect(page.getByTestId("homepage")).toBeVisible({ timeout: 30_000 });
+  await openListedTestProject(page);
+  await openMainScene(page);
+}
+
+async function resetEditorCamera(page: Page) {
+  await page.getByTestId("viewport-view").click();
+  await page.getByTestId("viewport-reset-editor-camera").click();
+}
+
+test("the editor camera is remembered per scene across Save All and a reload, and Reset Editor Camera returns it to the default", async ({ page }, testInfo) => {
+  await openMinimalTestProject(page);
+  await openMainScene(page);
+
+  const opened = await shownPose(page, "3d");
+  await moveEditorCamera(page);
+  const moved = (await shownPose(page, "3d")).pose3d!;
+  expect(Math.abs(moved.radius - opened.pose3d!.radius)).toBeGreaterThan(0.5);
+  expect(Math.abs(moved.alpha - opened.pose3d!.alpha)).toBeGreaterThan(0.05);
+  // Moving the camera alone leaves nothing to save.
+  await expect(page.getByTestId("save-all-dirty")).toHaveCount(0);
+
+  await toggleShowGrid(page);
+  await saveAllIfEnabled(page);
+  await reloadAndReopenMainScene(page);
+
+  const restored = (await shownPose(page, "3d")).pose3d!;
+  expectSameVec(restored.target, moved.target);
+  expectClose(restored.alpha, moved.alpha);
+  expectClose(restored.beta, moved.beta);
+  expectClose(restored.radius, moved.radius);
+
+  await page.getByTestId("viewport-view").click();
+  await expect(page.getByTestId("viewport-reset-editor-camera")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("view-menu-reset-editor-camera.png"), animations: "disabled" });
+  await page.getByTestId("viewport-reset-editor-camera").click();
+  const reset = (await shownPose(page, "3d")).pose3d!;
+  expectSameVec(reset.target, { x: 0, y: 0, z: 0 });
+  expectClose(reset.alpha, -Math.PI / 2);
+  expectClose(reset.beta, Math.PI / 2.5);
+  expectClose(reset.radius, 12);
+  // View state only: no unsaved change and nothing to undo.
+  await expect(page.getByTestId("save-all-dirty")).toHaveCount(0);
+
+  // 2D: pan and zoom are remembered the same way, and reset returns to 0, 0 at the default zoom.
+  await page.getByTestId("viewport-mode-toggle").click();
+  await shownPose(page, "2d");
+  await moveEditorCamera(page);
+  const panned = (await shownPose(page, "2d")).pose2d!;
+  expect(Math.abs(panned.target.x) + Math.abs(panned.target.y)).toBeGreaterThan(0.1);
+  expect(panned.orthoHalfHeight).toBeLessThan(6);
+  await saveAllIfEnabled(page);
+  await reloadAndReopenMainScene(page);
+
+  const restored2d = (await shownPose(page, "2d")).pose2d!;
+  expectSameVec(restored2d.target, panned.target);
+  expectClose(restored2d.orthoHalfHeight, panned.orthoHalfHeight);
+  await resetEditorCamera(page);
+  const reset2d = (await shownPose(page, "2d")).pose2d!;
+  expectSameVec(reset2d.target, { x: 0, y: 0, z: 0 });
+  expectClose(reset2d.orthoHalfHeight, 6);
+  expectClose(reset2d.pixelZoom, 1);
+});
