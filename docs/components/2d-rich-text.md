@@ -14,7 +14,7 @@ Type the words and tags in the **Text** field below the other settings. For help
 
 ## Settings
 
-Rich Text has every setting of [2D Text](2d-text.md), plus the settings that reveal the text. The Font, Size, Color, Outline, Bold, Italic and Underline settings are the defaults that tags then override.
+Rich Text has every setting of [2D Text](2d-text.md), plus the settings that reveal the text. It wraps between words as 2D Text does ([Wrapping](2d-text.md#wrapping)); a tag that changes the style inside a word does not split it, and an inline image wraps as a word of its own. The Font, Size, Color, Outline, Bold, Italic and Underline settings are the defaults that tags then override.
 
 | Setting | Description |
 | --- | --- |
@@ -41,6 +41,7 @@ Inside a container, the settings that place the text, such as its alignment and 
 - **Play Reverse** shrinks the text again as letters hide.
 - In a parent that places it, the text asks for the size of its revealed part, so a box or a Size To Content button around it grows as it types out; it is laid out again only when another letter starts. Clicks on the text still use the size of the whole text.
 - A Size To Content button narrower than the whole text, such as one with a **Max Width**, wraps it with **Auto Wrap Text** on, and grows taller as the later lines appear.
+- The text wraps as the whole text wraps, so a word that is still appearing already sits on the line it ends on and never jumps to the next one.
 
 ## Appear sound
 

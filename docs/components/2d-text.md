@@ -27,11 +27,20 @@ Type the words in the **Text** field below the other settings. For more room, op
 | Outline Color | Colour of the outline. Default black. |
 | Alignment | Left (default), Center or Right, against the text box. |
 | Vertical Alignment | Top, Center (default) or Bottom, against the text box. |
-| Wrap Width | The widest a line runs before it wraps, in pixels. 0 breaks lines only at line breaks. Default 0, so a new text is the size of its letters. |
+| Wrap Width | The widest a line runs before it wraps, in pixels. 0 breaks lines only at line breaks. Default 0, so a new text is the size of its letters. See [Wrapping](#wrapping). |
 | Wrap Height | Height of the text box in pixels when nothing places the text. Extra lines can overflow the top and bottom. 0 is as tall as the lines. Default 0. A text inside a parent is always as tall as its lines, unless a **Fill** alignment gives it its cell's height. |
 | Auto Wrap Text | Inside a parent, wraps the lines at the width the parent gives the text, so a narrower parent makes more lines and a taller text. Off, the text keeps the size of its lines and may run past its parent's edges. Only a text inside a parent uses it. Default on. |
 | Bold, Italic, Underline | Letter styles. Default off. With MSDF, Bold and Italic are drawn from the atlas's one face (see [Renderer](#renderer)). |
 | Hit Test | Ignore (default) lets taps pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |
+
+## Wrapping
+
+Lines wrap between words, as in Unreal's Text Block:
+
+- A word that would run past the wrap width moves whole to the next line.
+- The spaces where a line wraps belong to neither line: they do not add to its width, and the next line does not start with them. Spaces around a line break you type stay as typed.
+- A word wider than the wrap width on its own breaks between letters.
+- A no-break space never wraps, so it keeps the words around it together.
 
 ## Renderer
 

@@ -267,6 +267,35 @@ function flushLine(
 /** How far past its wrap width a line may run before it breaks: a layout given a width equal to its own lines' (a Fill cell around natural text) never breaks over rounding. */
 const WRAP_TOLERANCE = 1e-6;
 
+/** Whitespace a line may wrap at (a no-break space, figure space or narrow no-break space never breaks). */
+const BREAK_SPACE = /^[ \t\u1680\u2000-\u2006\u2008-\u200a\u205f\u3000]$/;
+const isBreakSpace = (entry: Pending) => entry.kind === "glyph" && !!entry.ch && BREAK_SPACE.test(entry.ch);
+
+/**
+ * Where a line that `next` would run past its wrap width breaks, as Unreal's Text Block wraps: at its last break
+ * opportunity, a run of whitespace (consumed: it ends neither line) or either side of an inline image (its own unit).
+ * `end` is how much of `line` stays, `next` where the carried word starts; null when the line has no opportunity (one
+ * word wider than the wrap width), so it breaks before `next` glyph by glyph. Spans and style changes are no
+ * opportunity. The one wrap rule every host lays text out with (`layoutText2D`).
+ */
+function wrapBreak(line: readonly Pending[], next: Pending): { end: number; next: number } | null {
+  if (next.kind === "image") {
+    let end = line.length;
+    while (end > 0 && isBreakSpace(line[end - 1]!)) end--;
+    return end > 0 ? { end, next: line.length } : null;
+  }
+  for (let index = line.length - 1; index >= 0; index--) {
+    const entry = line[index]!;
+    if (entry.kind === "image") return { end: index + 1, next: index + 1 };
+    if (!isBreakSpace(entry)) continue;
+    let start = index;
+    while (start > 0 && isBreakSpace(line[start - 1]!)) start--;
+    if (start === 0) return null;
+    return { end: start, next: index + 1 };
+  }
+  return null;
+}
+
 /** Layout glyph/image quads in world units (pixels / pixelsPerUnit). */
 export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
   const ppu = input.pixelsPerUnit > 0 ? input.pixelsPerUnit : 100;
@@ -286,9 +315,34 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
     lineAdvance = 0;
   };
 
-  const pushPending = (entry: Pending) => {
+  /** Whitespace after a wrap break: consumed until the next word, so it starts no line. */
+  let skipSpaces = false;
+  const pushPending = (entry: Pending): void => {
+    if (skipSpaces) {
+      if (isBreakSpace(entry)) return;
+      skipSpaces = false;
+    }
     if (wrapWorld > 0 && lineAdvance > 0 && lineAdvance + entry.advance > wrapWorld + WRAP_TOLERANCE) {
-      breakLine();
+      if (isBreakSpace(entry)) {
+        // A space past the edge ends the line where its word ended, and is consumed with the spaces after it.
+        let end = line.length;
+        while (end > 0 && isBreakSpace(line[end - 1]!)) end--;
+        line = line.slice(0, end);
+        breakLine();
+        skipSpaces = true;
+        return;
+      }
+      const at = wrapBreak(line, entry);
+      if (!at) breakLine();
+      else {
+        const carried = line.slice(at.next);
+        line = line.slice(0, at.end);
+        breakLine();
+        // The carried word fit on the line it leaves, so it fits here; `entry` may still need its own break.
+        for (const item of carried) { line.push(item); lineAdvance += item.advance; }
+        pushPending(entry);
+        return;
+      }
     }
     line.push(entry);
     lineAdvance += entry.advance;
@@ -298,6 +352,7 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
   for (const span of formatted.units) {
     if (span.kind === "lineBreak") {
       breakLine();
+      skipSpaces = false;
       continue;
     }
     if (span.kind === "image") {
@@ -363,8 +418,9 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
 
 /**
  * How far line `line` moves sideways when it is laid out from its first `revealedWidth` of advance instead of its
- * whole width, as `layoutText2D` aligns lines; 0 at its whole width. Wrapping breaks before a glyph that would pass
- * the wrap width, so every prefix of the text breaks into the same lines and only their alignment moves. An unwrapped
+ * whole width, as `layoutText2D` aligns lines; 0 at its whole width. A reveal never lays a prefix out: it reads the
+ * whole text's layout, whose lines break between words (`wrapBreak`), so a word that is still typing out already sits
+ * on the line it ends on, and only the lines' alignment moves. An unwrapped
  * text aligns its lines in its revealed block (`revealedBlockWidth`, the widest revealed line: the width layout gives
  * it, `text2DRevealedExtent`), so the revealed glyphs fill the box layout sizes from them.
  */
