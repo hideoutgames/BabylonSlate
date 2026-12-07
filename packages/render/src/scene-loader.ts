@@ -473,10 +473,13 @@ export function applyActorTransform(mesh: Mesh, actor: SerializedActor): void {
     applyModelPlaceholderVisibility(mesh, actor);
     return;
   }
-  mesh.isVisible = actor.visible;
+  // A Scene Layer component its laid-out Visibility hides (`OverlayLayoutEntry.drawn`) carries `visible: false`.
+  const componentDrawn = (component: SerializedComponent) => component.properties.visible !== false;
+  mesh.isVisible = actor.visible && (origin || visualComponentsOf(actor).every(componentDrawn));
   mesh.isPickable = visualIsPickable(mesh, actor.locked);
   syncPooledLeafFlags(mesh);
   if (!origin) return;
+  const hiddenParts = new Set(actor.components.filter((component) => !componentDrawn(component)).map((component) => editorComponentMeshName(actor.id, component.id)));
   const environmentRoots = new Set(actor.components
     .filter((entry) => entry.classId === "LandscapeComponent" || entry.classId === "FoliageComponent")
     .map((entry) => editorComponentMeshName(actor.id, entry.id)));
@@ -496,7 +499,7 @@ export function applyActorTransform(mesh: Mesh, actor: SerializedActor): void {
       continue;
     }
     if (!isDirectComponentPart(child.name)) continue;
-    child.isVisible = actor.visible;
+    child.isVisible = actor.visible && !hiddenParts.has(child.name);
     child.isPickable = visualIsPickable(child, actor.locked);
     syncPooledLeafFlags(child);
   }

@@ -23,7 +23,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Common > 2D Mate
 
 - Scene Layers only.
 - With no Material, or one that is not a User Interface Material, the square draws nothing. It still takes taps by its **Hit Test** and you can select it in the viewport.
-- There is no size setting. The square is 100 pixels across until you resize it with the box around the actor in the viewport.
+- There is no size setting. The square is 100 pixels across until you resize it with the box around the actor in the viewport. Placed inside another element it keeps that size, and its **Size** row sets it; **Size To Content** stays an option that sizes it to its children instead.
 - The Material is drawn unlit, so lights have no effect on it.
 - The square is one element: [User Interface Input](../scripting/material/user-interface-input.md) gives its size in pixels on screen, and UV 0 to 1 across it.
 - **Opacity** and **Tint** are also variables for graphs. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).

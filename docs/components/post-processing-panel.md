@@ -22,7 +22,7 @@ Everything on the actor and under it in the Outliner is the panel's content: its
 
 ## How it draws
 
-- The panel is the actor's square, sized by the actor's scale as a [2D Panel](2d-panel.md) is. Resize it with the box around the actor in the viewport.
+- The panel is the actor's square, sized by the actor's scale as a [2D Panel](2d-panel.md) is. Resize it with the box around the actor in the viewport. Placed inside another element it has no size of its own, as a 2D Panel: it is its children plus its **Padding**, and **Size Limits**, a Fill alignment or a [2D Size Box](2d-size-box.md) give it a fixed size.
 - In the game, the content draws into an image the size of the panel's rectangle on screen, in screen pixels. The Material runs over that image, and the result takes the panel's place in the layer, in Z-Order with the layer's other elements. Read the content with [Scene Color](../scripting/material/scene-color.md); where nothing is drawn it is transparent.
 - Content outside the rectangle is cut off.
 - A panel inside another panel draws first. Its result is part of the outer panel's content.

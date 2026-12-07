@@ -113,6 +113,19 @@ describe("overlay viewport picking", () => {
     expect(tap(3.2, 0, null)).toBeNull();
   });
 
+  it("selects an empty placed panel, 0 × 0 in its slot, on a 24 px target centred where it sits", () => {
+    const box = layerActor("box", [0, 0, 0], [{ id: "overlay", classId: "2DOverlayBoxComponent", properties: { width: 400, height: 400 } }]);
+    const empty = { ...layerActor("empty", [0, 0, -1], [{ id: "quad", classId: "2DPanelComponent", properties: {} }]), parentId: "box",
+      layoutSlot: { horizontalAlignment: "center" as const, verticalAlignment: "center" as const } };
+    show([box, empty]);
+    const camera = scene.activeCamera!;
+    const pixel = Math.abs((camera.orthoTop ?? 0) - (camera.orthoBottom ?? 0)) / HEIGHT;
+    // Laid out 0 × 0 at the box's centre: its target is 24 px across there, and the box answers outside it.
+    expect(tap(0, 0, null)).toBe("empty");
+    expect(tap(10 * pixel, -10 * pixel, null)).toBe("empty");
+    expect(tap(14 * pixel, 0, null)).toBe("box");
+  });
+
   it("follows a rotated visual's rectangle, not its axis-aligned bounds", () => {
     show([layerActor("bar", [0, 0, 0], [panel()], { transform: { position: [0, 0, 0], rotation: rollZ(90), scale: [6, 0.5, 1] } })]);
     expect(tap(0, 2.8, null)).toBe("bar");
@@ -126,6 +139,19 @@ describe("overlay viewport picking", () => {
       layerActor("anchor", [0, 0, 0], [{ id: "a", classId: "2DAnchorComponent", properties: {} }]),
     ]);
     expect(tap(0, 0, null)).toBeNull();
+  });
+
+  it("draws and picks nothing Hidden or Collapsed, nor what it holds, and still selects a Not Hit-Testable element", () => {
+    const at0 = (id: string, extra: Partial<SerializedActor> = {}) => ({ ...layerActor(id, [0, 0, 0], [{ ...panel(), id: `${id}-m` }]), ...extra });
+    for (const visibility of ["hidden", "collapsed"] as const) {
+      show([at0("parent", { visibility }), at0("child", { parentId: "parent" })]);
+      expect(tap(0, 0, null)).toBeNull();
+      expect(sync.meshForActor("child")!.isVisible).toBe(false);
+    }
+    // Editor selection is not game input: a Not Hit-Testable element is still tapped and selected.
+    show([at0("ghost", { visibility: "hitTestInvisible" })]);
+    expect(tap(0, 0, null)).toBe("ghost");
+    expect(sync.meshForActor("ghost")!.isVisible).toBe(true);
   });
 
   it("marquee-selects an overlay layout plane only when invisible meshes count", () => {

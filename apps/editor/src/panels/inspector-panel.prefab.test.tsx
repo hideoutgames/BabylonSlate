@@ -305,13 +305,14 @@ describe("Inspector prefab component details", () => {
     view.unmount();
     renderInspector({ selectedComponentId: "prefab-fill" });
     const width = () => screen.getByTestId("property-prefab-fill-size-w") as HTMLInputElement;
-    // The 400 px wide frame (scale 4) less the 50 px Left slot Padding; Height stays the component's own, editable.
+    // The 400 px wide frame (scale 4) less the 50 px Left slot Padding. A placed panel has no Height of its own: its
+    // content (none) sets it, shown and not edited.
     expect(width().value).toBe("350 px");
     expect(width().disabled).toBe(true);
-    expect(screen.getByText("Fill sets the width")).toBeTruthy();
+    expect(screen.getByText("Fill sets the width; Content sets the size")).toBeTruthy();
     const height = screen.getByTestId("property-prefab-fill-size-h") as HTMLInputElement;
-    expect(height.disabled).toBe(false);
-    expect(height.value).toBe("100 px");
+    expect(height.disabled).toBe(true);
+    expect(height.value).toBe("0 px");
   });
 
   it("shows a SceneLayerActor Class's Sprite its Size in pixels, and a world Actor's Sprite its Scale", () => {
@@ -340,6 +341,8 @@ describe("Inspector prefab component details", () => {
     expect([...card.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual(["Transform", "Layout", "2D Panel", "Render Transform"]);
     const layout = screen.getByTestId("layout-grid-prefab-fill").textContent;
     for (const label of ["Horizontal Alignment", "Max Height", "Padding", "Clipping"]) expect(layout).toContain(label);
+    // A placed panel is always its content: no Size To Content row.
+    expect(layout).not.toContain("Size To Content");
     // Its slot Padding and its own container Padding, both in Layout.
     expect(screen.getByTestId("property-prefab-root-prefab-fill-slot-padding")).toBeTruthy();
     expect(screen.getByTestId("property-prefab-root-prefab-fill-padding")).toBeTruthy();

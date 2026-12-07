@@ -30,10 +30,12 @@ Below **Nine Slice Margin** the Inspector shows a preview of the source with the
 - The margins cut the source into nine parts. The corners keep their size when you resize the panel, the edges stretch along one direction, and the centre stretches both ways.
 - If the panel becomes smaller than its margins, the margins shrink to fit.
 - A Material spans the whole panel as one element, so [User Interface Input](../scripting/material/user-interface-input.md) gives the panel's own size in pixels. Use [Rounded Rectangle](../scripting/material/rounded-rectangle.md) for corners that keep their size.
-- Resize the panel with the box around the actor in the viewport. The panel is unlit.
+- Resize a free panel with the box around the actor in the viewport. The panel is unlit.
 - **Opacity** and **Tint** are also variables for graphs. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).
 - Add a [2D Button](2d-button.md) to the same actor to make the panel clickable.
-- Child actors fill the panel by default, less its Padding; their alignment and slot Padding place them, and none is ever larger than the panel unless its Size Limits ask. A new panel starts with **Size To Content** on in the **Layout** section of its card, so it takes the size of its children and Padding; until it holds something it keeps its own size. Turn it off to size the panel yourself ([Elements inside elements](../scenes/scene-layers.md#size-size-limits-and-size-to-content)).
+- Child actors fill the panel by default, less its Padding; their alignment and slot Padding place them, and none is ever larger than the panel unless its Size Limits ask.
+- A panel placed inside another element has no size of its own, as a Border in Unreal: it is its children plus its **Padding**, and an empty one is just its Padding (nothing at all without Padding). Its slot's Fill alignment, its cell and its **Size Limits** decide the rest, so give it a fixed size with **Min Width** and **Min Height** (and the Max limits), a [2D Size Box](2d-size-box.md) around it, or a Fill alignment ([Size, size limits and Size To Content](../scenes/scene-layers.md#size-size-limits-and-size-to-content)).
+- A free panel, at the top of the layer, keeps its own **Size**. A new one starts with **Size To Content** on in the **Layout** section of its card, so it takes the size of its children and Padding; until it holds something it keeps its own size. Turn it off to size it yourself.
 - Every 2D Panel slices its nine parts for the size it draws, also a second panel on the same actor.
 - **Clipping** in the **Layout** section of its card decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
 

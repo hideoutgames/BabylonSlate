@@ -7,6 +7,7 @@ import {
 } from "@haptic/core";
 import type { ControlMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent } from "@haptic/object-model";
+import { layerVisibilityDrawn } from "./scene-layer-visibility";
 import { actorParentGuid } from "./actor-world-transform";
 
 type ControlInput = Extract<ControlMessage, { type: "sceneLayerControl" }>;
@@ -39,12 +40,12 @@ export class UIControls2DRuntime {
     if (!this.alive(component) || component.classId === "2DProgressBarComponent") return false;
     const owner = component.owner!;
     const properties = this.read(component);
-    if (!properties.enabled || properties.readOnly || component.getVariable("visible") === false) return false;
+    if (!properties.enabled || properties.readOnly || component.getVariable("visible") === false || !layerVisibilityDrawn(component)) return false;
     const seenComponents = new Set<ActorComponent>([component]);
     let parentId = component.parentId;
     while (parentId) {
       const parent = owner.components.find((entry) => entry.guid === parentId || entry.sourceId === parentId);
-      if (!parent || seenComponents.has(parent) || parent.destroyed || parent.getVariable("enabled") === false || parent.getVariable("visible") === false) return false;
+      if (!parent || seenComponents.has(parent) || parent.destroyed || parent.getVariable("enabled") === false || parent.getVariable("visible") === false || !layerVisibilityDrawn(parent)) return false;
       seenComponents.add(parent);
       parentId = parent.parentId;
     }
@@ -52,7 +53,7 @@ export class UIControls2DRuntime {
     const seenActors = new Set<Actor>();
     let actor: Actor | undefined = owner;
     while (actor) {
-      if (seenActors.has(actor) || actor.destroyed || actor.getVariable("enabled") === false || actor.getVariable("visible") === false) return false;
+      if (seenActors.has(actor) || actor.destroyed || actor.getVariable("enabled") === false || actor.getVariable("visible") === false || !layerVisibilityDrawn(actor)) return false;
       seenActors.add(actor);
       const parent = actorParentGuid(actor);
       if (!parent) break;

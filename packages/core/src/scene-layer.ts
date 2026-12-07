@@ -199,7 +199,8 @@ export function normalizeSceneLayer(value: unknown): SerializedSceneLayer {
       physicsEnabled: sourceSettings.physicsEnabled === true,
       tickOnPause: sourceSettings.tickOnPause === true,
     },
-    actors: scene.actors.map(stripDeniedComponents),
+    // A Scene Layer actor's Visibility is its `visibility`: a stored `visible` is not read (`overlay-visibility.ts`).
+    actors: scene.actors.map((actor) => stripDeniedComponents(actor.visible ? actor : { ...actor, visible: true })),
     folders: scene.folders,
     ...(scene.script ? { script: scene.script } : {}),
     ...(scene.timelineClips ? { timelineClips: scene.timelineClips } : {}),

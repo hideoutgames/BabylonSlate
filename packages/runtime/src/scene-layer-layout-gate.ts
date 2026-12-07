@@ -1,6 +1,6 @@
-import type { OverlayLayoutBlocks, OverlaySafeAreaInsets, SerializedActor, Transform, VirtualizedItem } from "@haptic/core";
+import type { OverlayLayoutBlocks, OverlaySafeAreaInsets, OverlayVisibility, SerializedActor, Transform, VirtualizedItem } from "@haptic/core";
 import { ActorComponent, type Actor } from "@haptic/object-model";
-import { actorLayoutName, actorLayoutParentId, actorLayoutVisible, sameActorLayoutBlocks, sameActorVirtualItem, sameLayoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
+import { actorLayoutName, actorLayoutParentId, actorLayoutVisibility, sameActorLayoutBlocks, sameActorVirtualItem, sameLayoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
 
 type Owner = Actor | ActorComponent;
 type TextureSizes = Readonly<Record<string, { width: number; height: number }>>;
@@ -33,7 +33,7 @@ interface Recorded {
   /** Per listed actor of the layer: what the layout read from its variables (name, parent and visibility of an owner). */
   actorNames: string[];
   actorParentIds: Array<string | null>;
-  actorVisible: boolean[];
+  actorVisibility: OverlayVisibility[];
   /** Per listed actor of the layer: its layout blocks (slot, container, size limits) as the layout read them. */
   actorBlocks: Array<OverlayLayoutBlocks | undefined>;
   actorItems: Array<VirtualizedItem | undefined>;
@@ -94,7 +94,7 @@ export class SceneLayerLayoutGate {
         // Every listed actor of the layer feeds the virtual item map, not only the live ones.
         if (!sameActorVirtualItem(actor, recorded.actorItems[index])) return false;
         if (role === 2 && (actorLayoutName(actor) !== recorded.actorNames[index] || actorLayoutParentId(actor) !== recorded.actorParentIds[index] ||
-          actorLayoutVisible(actor) !== recorded.actorVisible[index] || !sameActorLayoutBlocks(actor, recorded.actorBlocks[index]))) return false;
+          actorLayoutVisibility(actor) !== recorded.actorVisibility[index] || !sameActorLayoutBlocks(actor, recorded.actorBlocks[index]))) return false;
         recorded.actorRevisions[index] = actor.variablesRevision;
       }
       if (role === 1) continue;
@@ -132,13 +132,13 @@ export class SceneLayerLayoutGate {
     const previous = this.layers.get(layerId);
     const poses = previous?.poses.length === owners.length * POSE_LENGTH ? previous.poses : new Float64Array(owners.length * POSE_LENGTH);
     const recorded: Recorded = previous ?? {
-      actors: [], roles: [], actorRevisions: [], actorNames: [], actorParentIds: [], actorVisible: [], actorBlocks: [], actorItems: [],
+      actors: [], roles: [], actorRevisions: [], actorNames: [], actorParentIds: [], actorVisibility: [], actorBlocks: [], actorItems: [],
       owners, revisions: [], transformRevisions: [], parentIds: [], properties: [], poses,
       safeArea: [], textureGuids: [], textureWidths: [], textureHeights: [], textRevision: undefined,
     };
     recorded.textRevision = text?.revision;
     recorded.actors.length = recorded.roles.length = recorded.actorRevisions.length = actors.length;
-    recorded.actorNames.length = recorded.actorParentIds.length = recorded.actorVisible.length = recorded.actorItems.length = actors.length;
+    recorded.actorNames.length = recorded.actorParentIds.length = recorded.actorVisibility.length = recorded.actorItems.length = actors.length;
     recorded.actorBlocks.length = actors.length;
     recorded.properties.length = owners.length;
     let entries = 0, slot = 0;
@@ -153,7 +153,7 @@ export class SceneLayerLayoutGate {
       const entry = source[entries++]!;
       recorded.actorNames[index] = entry.name;
       recorded.actorParentIds[index] = entry.parentId;
-      recorded.actorVisible[index] = entry.visible;
+      recorded.actorVisibility[index] = entry.visibility ?? "visible";
       recorded.actorBlocks[index] = { layoutSlot: entry.layoutSlot, layoutContainer: entry.layoutContainer, layoutSize: entry.layoutSize };
       // The actor's own owner slot holds no component variables.
       recorded.properties[slot++] = undefined;

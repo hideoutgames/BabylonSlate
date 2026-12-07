@@ -872,6 +872,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Remove Scene Layer](remove-scene-layer.md) | Removes a Scene Layer and all of its actors. |
 | [Set Actor Z-Order](set-actor-z-order.md) | Sets an actor's draw order in a 2D view: higher draws in front. |
 | [Set Clipping](set-clipping.md) | Sets whether a Scene Layer container draws its children outside its rectangle. |
+| [Get Element Visibility](get-element-visibility.md) | Returns the Visibility of a Scene Layer actor or 2D component. |
+| [Set Element Visibility](set-element-visibility.md) | Sets the Visibility of a Scene Layer actor or 2D component: whether it draws, keeps its place in the layout and takes input. |
 | [Set Container Padding](set-container-padding.md) | Sets the space a Scene Layer actor or 2D component keeps between its edges and its children. |
 | [Set Render Transform](set-render-transform.md) | Sets every value of the render transform of a Scene Layer actor or component. |
 | [Set Render Transform Pivot](set-render-transform-pivot.md) | Sets the render pivot of a Scene Layer actor or component, keeping its other render transform values. |

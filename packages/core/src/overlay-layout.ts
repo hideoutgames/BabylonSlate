@@ -1,10 +1,14 @@
 import {
-  clampOverlaySize, isOverlayScaleSizedClass, OVERLAY_SURFACE_SIZE, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
+  clampOverlaySize, isOverlayContentSizedClass, isOverlayScaleSizedClass, overlayActorContentSized, OVERLAY_SURFACE_SIZE, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
   overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer,
   normalizeOverlayLayoutSize, resolveOverlaySlot, type OverlayLayoutContainer, type OverlayLayoutInsets, type OverlayLayoutSize, type OverlaySlotSchema,
   type ResolvedOverlaySlot,
 } from "./overlay-slot";
 import { identitySerializedTransform, isSceneLayerAnchorActor, type SerializedActor, type SerializedComponent, type SerializedTransform } from "./scene";
+import {
+  isOverlayVisibilityComponentClass, overlayActorVisibility, overlayComponentVisibility, overlayVisibilityChildrenHitTestable, overlayVisibilityDrawn,
+  overlayVisibilityLaidOut, overlayVisibilitySelfHitTestable, type OverlayVisibility,
+} from "./overlay-visibility";
 import { parseJoystick2DProperties } from "./joystick2d";
 import { parsePainter2DProperties } from "./painter2d";
 import { parseText2DProperties } from "./text2d";
@@ -61,8 +65,18 @@ export function overlayPanelBoxAuthoringProperties(classId: string): Record<stri
 }
 export type OverlayLayoutEntry = {
   actorId: string; componentId?: string; rect: OverlayLayoutRect; clip: OverlayLayoutRect | null;
-  /** False when this element or an actor/component ancestor is hidden or disabled. */
+  /** False when this element or an actor/component ancestor is Hidden, Collapsed or disabled, or it is not realized. */
   interactive?: boolean;
+  /**
+   * False when this element or an actor/component ancestor is Hidden or Collapsed (its Visibility): it draws nothing.
+   * Absent when it draws. The laid-out actors carry it as `visible: false` (actor) and `properties.visible: false` (component).
+   */
+  drawn?: false;
+  /**
+   * False when this element takes no pointer input or focus: not interactive, Not Hit-Testable itself (either kind, or
+   * a component of an actor that is), or held by a Not Hit-Testable (Self And All Children) element. Absent when it does.
+   */
+  hitTestable?: false;
   /** Virtual items outside the viewport and overscan are neither drawn nor picked. */
   realized?: boolean;
   virtual?: VirtualizedOverlayWindow;
@@ -270,7 +284,11 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
   }
   const hasLayout = slotted.size > 0 || containerLayout || source.some(a => a.components.some(c => isOverlayLayoutClass(c.classId)));
-  if (!hasLayout && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), contentSized: new Set() };
+  // A Visibility other than Visible is laid out too, so what draws follows from it (`drawn`).
+  // A 2D component's stored `visible` is not read: a laid-out copy drops it.
+  const visibilityStates = source.some(a => overlayActorVisibility(a) !== "visible" || a.components.some(c => overlayComponentVisibility(c) !== "visible"
+    || isOverlayVisibilityComponentClass(c.classId) && c.properties.visible === false));
+  if (!hasLayout && !visibilityStates && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), contentSized: new Set() };
   const anchorActors = new Set(source.filter(isSceneLayerAnchorActor).map(actor => actor.id));
   const actors = source.map(a => ({ ...a, transform: anchorActors.has(a.id) ? identitySerializedTransform() : copyTransform(a.transform), components: a.components.map(c => ({ ...c, properties: { ...c.properties }, transform: c.transform ? copyTransform(c.transform) : identitySerializedTransform() })) }));
   const nodes = new Map<string, Node>(), actorNodes = new Map<string, Node>();
@@ -334,7 +352,10 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   );
   // Helper actors (only masks, anchors, focus targets or an interaction-only button) decorate their parent and occupy no slot.
   const helperOnly = (n: Node) => n.classId === "actor" && n.children.length > 0 && n.children.every(interactionOnly);
-  const visible = (n: Node) => n.actor.visible !== false && n.component?.properties.visible !== false && n.component?.properties.enabled !== false;
+  /** A node's own stored Visibility (`overlay-visibility.ts`). */
+  const stored = (n: Node): OverlayVisibility => n.component ? overlayComponentVisibility(n.component) : overlayActorVisibility(n.actor);
+  /** Whether a node takes a cell: all but Collapsed (a Hidden one keeps its cell and desired size) and a disabled component. */
+  const visible = (n: Node) => overlayVisibilityLaidOut(stored(n)) && n.component?.properties.enabled !== false;
   const participation = new Map<Node, boolean>();
   function participates(n: Node): boolean {
     const known = participation.get(n);
@@ -360,10 +381,16 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     if (visualNode) visuals.set(node, visualNode);
   }
   const isRootVisual = (n: Node) => !!n.component && !!n.parent && n.parent.classId === "actor" && visuals.get(n.parent) === n;
+  /**
+   * Whether a slotted node has no size of its own (Unreal's Border and Button): a content-sized visual
+   * (`isOverlayContentSizedClass`), or an actor whose root visual is one (`overlayActorContentSized`). Its desired size
+   * is its content plus its Padding (`hugged`); its scale and Size To Content are not read.
+   */
+  const hugs = (n: Node) => n.slotted && (n.component ? !isRootVisual(n) && isOverlayContentSizedClass(n.classId) : visuals.has(n) && overlayActorContentSized(n.actor));
   /** Whether a node asks to size itself to its content: a scale-sized visual's own, an actor's on it or on its root visual. */
-  const stcAsked = (n: Node) => n.component
+  const stcAsked = (n: Node) => !hugs(n) && (n.component
     ? !isRootVisual(n) && n.container?.sizeToContent === true && isOverlayScaleSizedClass(n.classId)
-    : visuals.has(n) && overlayActorSizesToContent(n.actor) && (n.container?.sizeToContent === true || visuals.get(n)!.container?.sizeToContent === true);
+    : visuals.has(n) && overlayActorSizesToContent(n.actor) && (n.container?.sizeToContent === true || visuals.get(n)!.container?.sizeToContent === true));
   /** What holds an element's content: an actor's child actors and its root visual's child components, else a node's own children. */
   const contentSources = (n: Node): Node[] => { const visual = visuals.get(n); return visual ? [n, visual] : [n]; };
   const sizedByContent = new Map<Node, boolean>();
@@ -706,8 +733,20 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
     return [w, h];
   }
+  /**
+   * A content-sized element's desired size (`hugs`): its content as Size To Content measures it (`elementContent`), or,
+   * holding nothing, its Padding alone (the larger of an actor's and its root visual's), so an empty one is 0 × 0.
+   */
+  function hugged(n: Node, width: number | undefined): Size {
+    const sources = contentSources(n);
+    if (sources.some(source => items(source).length > 0)) return elementContent(n, width);
+    let w = 0, h = 0;
+    for (const source of sources) { const pad = containerPadding(source); w = Math.max(w, pad.left + pad.right); h = Math.max(h, pad.top + pad.bottom); }
+    return [w, h];
+  }
   function desired(n: Node, width: number | undefined): Size {
     const result = ((): Size => {
+      if (hugs(n)) return hugged(n, width);
       if (n.classId === "actor") {
         if (n.proxy) return measure(n.proxy, width);
         if (stc(n)) return elementContent(n, width);
@@ -806,6 +845,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   const maskOwners = new Set<Node>();
   for (const [, owner] of masks) for (const node of nodes.values()) if (node.actor === owner.actor) maskOwners.add(node);
   const entries = new Map<string, OverlayLayoutEntry>();
+  /** Whether what each arranged node holds may take pointer input (`overlayVisibilityChildrenHitTestable` down its chain). */
+  const holdsHitTestable = new Map<Node, boolean>();
   const drawnSizes = new Map<string, readonly [number, number]>();
   const naturalSizes = new Map<string, readonly [number, number]>();
   const inheritedScales = new Map<string, readonly [number, number]>();
@@ -856,8 +897,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       }
     }
     n.managed = "all";
-    // Only a scale-sized visual's own scale sizes it in a slot (its stored scale is its size); it inherits none.
-    const scaleSized = n.component ? isOverlayScaleSizedClass(n.classId) : !n.proxy && scaleSizedActor(n);
+    // Only an image-like visual's own scale sizes it in a slot (its stored scale is its size); it inherits none.
+    const scaleSized = !hugs(n) && (n.component ? isOverlayScaleSizedClass(n.classId) : !n.proxy && scaleSizedActor(n));
     naturalSizes.set(n.key, scaleSized ? local : [0, 0]);
     inheritedScales.set(n.key, [1, 1]);
     arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: scale[0] * layoutScale[0], sy: scale[1] * layoutScale[1] }, local, clip, scrollAncestors, realized, mode, layoutScale);
@@ -873,8 +914,17 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     n.world = world;
     n.size = localSize;
     const rect = rectAt(world, localSize[0], localSize[1]);
+    const parentEntry = n.parent ? entries.get(n.parent.key) : undefined, state = stored(n);
+    // Hidden and Collapsed reach everything a node holds; Not Hit-Testable (Self And All Children) everything it holds
+    // too, Self Only its own visuals (an actor's: its components) alone. A disabled component still draws, but takes no input.
+    const drawn = overlayVisibilityDrawn(state) && parentEntry?.drawn !== false;
+    const interactive = realized && drawn && n.component?.properties.enabled !== false && parentEntry?.interactive !== false;
+    const parentHolds = !n.parent || holdsHitTestable.get(n.parent) !== false;
+    const ownerSelf = !n.component || stored(actorNodes.get(n.actor.id)!) !== "selfHitTestInvisible";
+    const hitTestable = interactive && parentHolds && overlayVisibilitySelfHitTestable(state) && ownerSelf;
+    holdsHitTestable.set(n, interactive && parentHolds && overlayVisibilityChildrenHitTestable(state));
     const entry: OverlayLayoutEntry = { actorId: n.actor.id, ...(n.component ? { componentId: n.component.id } : {}), rect, clip, scrollAncestors, realized,
-      interactive: realized && visible(n) && (!n.parent || entries.get(n.parent.key)?.interactive !== false) };
+      interactive, ...(drawn ? {} : { drawn: false as const }), ...(hitTestable ? {} : { hitTestable: false as const }) };
     entries.set(n.key, entry);
     const [lsx, lsy] = layoutScale;
     drawnSizes.set(n.key, [localSize[0] * Math.abs(world.sx) / lsx, localSize[1] * Math.abs(world.sy) / lsy]);
@@ -888,7 +938,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     let childClip = clip, ancestors = scrollAncestors, childMode = mode;
     // The node's rectangle in world units, its padded inner box (padding counts in layout units), and that box's centre.
     const absX = Math.abs(world.sx) || 1, absY = Math.abs(world.sy) || 1;
-    const W = localSize[0] * absX, H = localSize[1] * absY, pad = containerPadding(n);
+    // A zero scale (an empty content-sized element) is a zero box: its children get no room.
+    const W = localSize[0] * Math.abs(world.sx), H = localSize[1] * Math.abs(world.sy), pad = containerPadding(n);
     const innerW = Math.max(0, W - (pad.left + pad.right) * lsx), innerH = Math.max(0, H - (pad.top + pad.bottom) * lsy);
     const innerCenter: [number, number] = [(pad.left - pad.right) * lsx / 2, (pad.bottom - pad.top) * lsy / 2];
     const proxied = !!n.proxy;
@@ -1014,6 +1065,12 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   const contentSized = new Set<string>();
   for (const node of nodes.values()) {
     if (node.world && hasLayout && stc(node)) contentSized.add(node.key);
+    // What draws: a Hidden or Collapsed element and everything it holds do not. A stored `visible` of a 2D component is not read.
+    const drawn = entries.get(node.key)?.drawn !== false;
+    if (node.component) {
+      if (!drawn) node.component.properties.visible = false;
+      else if (isOverlayVisibilityComponentClass(node.classId)) delete node.component.properties.visible;
+    } else if (!drawn) node.actor.visible = false;
     if (!node.world || !node.managed) continue;
     const parentWorld = node.actualParent?.world ?? origin;
     if (node.managed === "scale") {
@@ -1027,5 +1084,5 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     node.local.scale[0] = local.sx; node.local.scale[1] = local.sy;
     node.local.rotation = [0, 0, Math.sin(local.angle / 2), Math.cos(local.angle / 2)];
   }
-  return { actors: hasLayout ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales, contentSized };
+  return { actors: hasLayout || visibilityStates ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales, contentSized };
 }

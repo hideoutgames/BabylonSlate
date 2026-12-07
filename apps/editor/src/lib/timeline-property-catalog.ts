@@ -1,5 +1,7 @@
 import {
   defaultTimelineValue,
+  overlayActorVisibility,
+  overlayVisibilityDrawn,
   parseOverlayVisualStyle,
   quaternionToEulerDegrees,
   supportsOverlayOpacity,
@@ -189,7 +191,8 @@ export function authoredTimelineValue(
       return timelineKeyValue("vec3", target.property === "scale" ? scale : position);
     }
     case "visible":
-      return actor.visible !== false;
+      // A Scene Layer actor's Visible track reads its Visibility: drawn or not.
+      return actor.visible !== false && overlayVisibilityDrawn(overlayActorVisibility(actor));
     case "variable": {
       const stored = actor.properties?.[target.property];
       if (stored !== undefined) return timelineKeyValue(valueType, stored);

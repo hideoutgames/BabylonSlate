@@ -23,6 +23,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Common > 2D Text
 
 - Scene Layers only.
 - There is no size setting. The image is as large as the Texture's pixels, one layer pixel per texel, multiplied by the actor's scale. Resize it with the box around the actor in the viewport. With no Texture it is a 100 × 100 pixel square.
+- Placed inside another element it keeps that size, as an Image in Unreal, and its **Size** row sets it; **Size To Content** stays an option that sizes it to its children instead. A [2D Panel](2d-panel.md) or [2D Button](2d-button.md) placed the same way has no size of its own.
 - Inside a box, such as a [2D Vertical Box](2d-vertical-box.md), the box places the image, and a **Fill** alignment in its Slot rows stretches it to its cell ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 - The image is unlit, so lights have no effect on it.
 - **Opacity** and **Tint** are also variables for graphs. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).

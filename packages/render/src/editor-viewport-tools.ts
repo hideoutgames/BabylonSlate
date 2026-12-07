@@ -677,7 +677,8 @@ export function createEditorViewportTools({
       let bounds: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
       for (const actorId of actorIds) {
         for (const mesh of editorSync.visualMeshesForActor(actorId)) {
-          if (!mesh.isEnabled() || mesh.getTotalVertices() === 0) continue;
+          // What is not drawn (a Hidden or Collapsed Scene Layer element) is not measured, as Play's content bounds.
+          if (!mesh.isEnabled() || !mesh.isVisible || mesh.getTotalVertices() === 0) continue;
           mesh.computeWorldMatrix(true);
           // Desired measures the laid-out content: render transforms move only what is drawn.
           const laidOut = renderLayoutWorldBounds(mesh);
