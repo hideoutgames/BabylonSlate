@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { PointerDragBehavior } from "@babylonjs/core/Behaviors/Meshes/pointerDragBehavior";
 import { createActor, createDefaultScene, createMeshComponent } from "@haptic/core";
@@ -163,6 +164,32 @@ describe("selection outlines in a Scene Layer", () => {
     expect(frame.isEnabled()).toBe(true);
     editor.setSelectedActors(["free", "model"]);
     expect(editor.selection.selected().length).toBeGreaterThan(0);
+  });
+});
+
+describe("an empty placed Panel's selection outline", () => {
+  it("is 24 CSS px on each side, centred on its 0 x 0 slot, and hidden by Show Outlines", () => {
+    const { editor, util, bounds } = outlineScene();
+    const handle = handles.at(-1) as ReturnType<typeof createEngine>;
+    // The slotted 2D Panel has no content and no padding: layout gives it 0 x 0.
+    editor.setSelectedActors(["slotted"]);
+    expect(bounds()).toHaveLength(1);
+    const positions = bounds()[0]!.getVerticesData(VertexBuffer.PositionKind)!;
+    const width = positions[3]! - positions[0]!, height = positions[7]! - positions[4]!;
+    const camera = handle.scene.activeCamera!;
+    const cssPerUnit = 256 / Math.abs(camera.orthoTop! - camera.orthoBottom!);
+    expect(width * cssPerUnit).toBeCloseTo(24, 3);
+    expect(height * cssPerUnit).toBeCloseTo(24, 3);
+    // Centred on the slot, which sits where the panel's laid-out root is.
+    const slot = editor.sync.meshForActor("slotted")!.getAbsolutePosition();
+    expect((positions[0]! + positions[3]!) / 2).toBeCloseTo(slot.x, 5);
+    expect((positions[1]! + positions[7]!) / 2).toBeCloseTo(slot.y, 5);
+    // Show Outlines off hides it like any outline; on draws it again. Picking does not read it (`overlay-pick.ts`).
+    editor.setShowOutlines(false);
+    expect(bounds()).toEqual([]);
+    expect(util.getMeshByName("overlay-box-frame")!.isEnabled()).toBe(false);
+    editor.setShowOutlines(true);
+    expect(bounds()).toHaveLength(1);
   });
 });
 

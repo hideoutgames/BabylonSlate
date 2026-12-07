@@ -570,6 +570,42 @@ describe("createOverlayTransformBox", () => {
     layer.dispose();
   });
 
+  it("frames a placed element smaller than 24 px, a 0 × 0 one included, with a 24 px outline centred on it", () => {
+    const { scene, engine } = createHandle();
+    const camera = new FreeCamera("cam", new Vector3(0, 0, -10), scene);
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoTop = 4.5;
+    camera.orthoBottom = -4.5;
+    scene.activeCamera = camera;
+    vi.spyOn(engine, "getRenderingCanvas").mockReturnValue({ clientHeight: 900 } as HTMLCanvasElement);
+    const layer = new UtilityLayerRenderer(scene);
+    const box = createOverlayTransformBox(layer, scene);
+    const frame = layer.utilityLayerScene.getMeshByName("overlay-box-frame")!;
+    const frameRect = () => {
+      frame.computeWorldMatrix(true);
+      frame.refreshBoundingInfo(false, false);
+      const { minimumWorld: min, maximumWorld: max } = frame.getBoundingInfo().boundingBox;
+      return [(min.x + max.x) / 2, (min.y + max.y) / 2, max.x - min.x, max.y - min.y].map((value) => Math.round(value * 1000) / 1000);
+    };
+    // 900 CSS px show 9 units: 24 px is 0.24 units.
+    const empty = MeshBuilder.CreatePlane("empty", { size: 1 }, scene);
+    empty.position.set(1, 2, 0);
+    empty.scaling.set(0, 0, 1);
+    box.attachTo(empty, [], "outline");
+    expect(frameRect()).toEqual([1, 2, 0.24, 0.24]);
+    // A zero-height line keeps its width.
+    empty.scaling.set(3, 0, 1);
+    box.attachTo(empty, [], "outline");
+    expect(frameRect()).toEqual([1, 2, 3, 0.24]);
+    // Free, the frame is the element's own rectangle.
+    const small = MeshBuilder.CreatePlane("small", { size: 1 }, scene);
+    small.scaling.set(0.1, 0.1, 1);
+    box.attachTo(small);
+    expect(frameRect()).toEqual([0, 0, 0.1, 0.1]);
+    box.dispose();
+    layer.dispose();
+  });
+
   it("moves, resizes and rotates a render-transformed actor, and one under a render-transformed parent, as without one", () => {
     const turned = renderTransformOf({ rotation: 30, translation: [2, 1], scale: [1.5, 0.8], shear: [10, 0] });
     /** Every gesture on a free actor and on a child of a turned, scaled parent; the poses they write. */

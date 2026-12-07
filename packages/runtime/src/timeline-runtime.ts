@@ -1,4 +1,6 @@
 import {
+  overlayVisibilityFromVisible,
+  storedOverlayVisibility,
   TIMELINE_CLIP_ASSET_CLIP_ID,
   advanceTimelinePlayback,
   evaluateTimelineTrack,
@@ -34,6 +36,7 @@ import { defaultValueForMember, jsIdent } from "@haptic/scripting";
 import { copyTransform } from "./actor-world-transform";
 import { unchangedComponentWrite } from "./runtime-property-writes";
 import { applyTweenTransform } from "./tween-transforms";
+import { hasLayerVisibility } from "./scene-layer-visibility";
 
 /** What Timeline playback needs from the running game. */
 export interface TimelineRuntimeHost {
@@ -477,7 +480,9 @@ export class TimelineRuntime {
       return false;
     }
     if (target.kind === "visible") {
-      this.store(object, "visible", value === true);
+      // On a Scene Layer actor a Visible track drives its Visibility: Visible or Collapsed.
+      if (hasLayerVisibility(object)) this.store(object, "visibility", storedOverlayVisibility(overlayVisibilityFromVisible(value === true)));
+      else this.store(object, "visible", value === true);
       return false;
     }
     if (target.kind === "variable") {
@@ -575,7 +580,7 @@ export class TimelineRuntime {
       }
       const component = target.kind === "component" ? this.trackComponent(owner, actorId, target.componentId) : owner;
       if (!component) continue;
-      const name = target.kind === "visible" ? "visible" : target.property;
+      const name = target.kind === "visible" ? hasLayerVisibility(component) ? "visibility" : "visible" : target.property;
       const saved = structuredClone(component.getVariable(name));
       restore.set(key, () => {
         if (component.destroyed) return;

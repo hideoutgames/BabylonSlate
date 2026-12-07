@@ -63,7 +63,7 @@ Deleting from the row menu with several actors selected offers **Delete This Obj
 
 ## Edit in the Inspector
 
-Selecting an actor shows its **Name**, **Position**, **Rotation** (in degrees), **Scale**, **Visible**, **Locked** and its [Tags](../scripting/tags.md#actor-tags), which start as its class's. In a 2D scene, Position and Scale show X and Y, Rotation shows Z, and **Z-Order** sets which actors draw in front: a higher Z-Order is nearer the camera.
+Selecting an actor shows its **Name**, **Position**, **Rotation** (in degrees), **Scale**, **Visible** (on a Scene Layer, **Visibility**: see [Visibility](scene-layers.md#visibility)), **Locked** and its [Tags](../scripting/tags.md#actor-tags), which start as its class's. In a 2D scene, Position and Scale show X and Y, Rotation shows Z, and **Z-Order** sets which actors draw in front: a higher Z-Order is nearer the camera.
 
 The link button beside **Scale** keeps the actor's proportions: while it is on, changing one axis scales the others by the same amount. If the axis you change is 0, the other axes take the same value. The **Scale** gizmo follows the link too: dragging its X, Y or Z handle scales the other axes by the same amount. In a [Scene Layer](scene-layers.md), the box around the actor keeps its proportions the same way. The link starts off. Each actor, component and collider remembers its own link on this device; it is not saved in the project.
 

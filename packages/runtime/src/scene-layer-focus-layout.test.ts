@@ -16,8 +16,8 @@ it("keeps an offscreen focus target reachable and reveals nested scroll viewport
   const outer = attach("outer", "2DScrollBoxComponent", null, { width: 400, height: 400 });
   const inner = attach("inner", "2DScrollBoxComponent", "outer", { width: 400, height: 800 });
   attach("list", "2DVerticalBoxComponent", "inner", { width: 400, heightMode: "content" });
-  // A Button is scale-sized: its scale XY is its 4 x 2 size in the list.
-  const buttons = Array.from({ length: 6 }, (_, index) => attach(`item-${index}`, "2DButtonComponent", "list", {}, { ...identityTransform(), scale: { x: 4, y: 2, z: 1 } }));
+  // A placed Button is its content: its Min Height makes each 2 high in the list, which fills its width.
+  const buttons = Array.from({ length: 6 }, (_, index) => attach(`item-${index}`, "2DButtonComponent", "list", { layoutSize: { minHeight: 200 } }));
   world.spawnActorNow(actor);
   const layout = new SceneLayerLayout();
   layout.update(layer.guid, world.getActors(), 100);

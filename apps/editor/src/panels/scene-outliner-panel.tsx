@@ -1,4 +1,4 @@
-import { isClassAssetType } from "@haptic/core";
+import { isClassAssetType, overlayActorVisibility, overlayVisibilityDrawn, withOverlayActorVisibility } from "@haptic/core";
 import { SimulationOutliner } from "./simulation-outliner";
 import { useSimulationInspectionStore } from "../context/simulation-inspection-context";
 import { usePlaySimulationDocumentId } from "../context/play-context";
@@ -591,11 +591,13 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       const current = currentScene.actors.find((actor) => actor.id === actorId);
       if (!current) return;
       const nextValue = !current[flag];
+      // A Scene Layer actor's eye switches its Visibility between Visible and Collapsed (Hidden shows as hidden too).
+      const layerVisibility = flag === "visible" && currentScene.overlayEditor;
+      const shown = !overlayVisibilityDrawn(overlayActorVisibility(current));
       mutate({
         ...currentScene,
-        actors: currentScene.actors.map((actor) =>
-          actor.id === actorId ? { ...actor, [flag]: nextValue } : actor,
-        ),
+        actors: currentScene.actors.map((actor) => actor.id !== actorId ? actor
+          : layerVisibility ? withOverlayActorVisibility(actor, shown ? "visible" : "collapsed") : { ...actor, [flag]: nextValue }),
       });
       if (flag === "locked") {
         setSelectedActorIds(

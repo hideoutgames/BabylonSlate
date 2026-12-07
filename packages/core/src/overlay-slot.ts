@@ -268,6 +268,26 @@ export function overlaySlotParentUsesPadding(actor: SlotActor): boolean {
 /** Whether an element of this class can size itself to its children (Size To Content): the scale-sized visuals. */
 export const overlayClassSizesToContent = isOverlayScaleSizedClass;
 
+/**
+ * Scale-sized visuals that have no size of their own in a slot, as Unreal's Border and Button: slotted, they are their
+ * content plus their Padding (Size Limits, a Fill or the cell decide the rest), whatever their scale or Size To Content.
+ * Free, they keep their own size. A 2D Texture and a 2D Material keep their own size in a slot too.
+ */
+export const OVERLAY_CONTENT_SIZED_CLASS_IDS = ["2DPanelComponent", "2DButtonComponent", "2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"] as const;
+const CONTENT_SIZED_CLASSES: ReadonlySet<string> = new Set<string>(OVERLAY_CONTENT_SIZED_CLASS_IDS);
+export const isOverlayContentSizedClass = (classId: string): boolean => CONTENT_SIZED_CLASSES.has(classId);
+
+/**
+ * Whether an actor's element is content-sized when slotted (`OVERLAY_CONTENT_SIZED_CLASS_IDS`): its root visual
+ * (`overlayActorRootVisual`) is a panel, button, Background Blur or Post Processing Panel. A root 2D Button beside a
+ * surface (a text, say) is interaction-only, so that actor keeps its own size; a root layout box makes it a box.
+ */
+export function overlayActorContentSized(actor: Pick<SlotActor, "components">): boolean {
+  const visual = overlayActorRootVisual(actor);
+  if (!visual || !CONTENT_SIZED_CLASSES.has(visual.classId)) return false;
+  return visual.classId !== "2DButtonComponent" || !live(actor).some((component) => SURFACE_CLASSES.has(component.classId));
+}
+
 /** Whether an actor can size itself to its children: its root draws a scale-sized visual and is no layout box. */
 export function overlayActorSizesToContent(actor: Pick<SlotActor, "components">): boolean {
   const roots = live(actor).filter((component) => !component.parentId);

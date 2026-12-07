@@ -95,6 +95,33 @@ describe("createSelectionBoundsOutlines", () => {
     return { scene, layer, lines, corners, frame };
   };
 
+  it("outlines a placed element at least the minimum, a 0 x 0 one included, centred, and follows a zoom change", () => {
+    const { scene, layer, lines, corners, frame } = setup();
+    let minimum = 0.24;
+    const outlines = createSelectionBoundsOutlines(layer, { minOutlineWorld: () => minimum });
+    const empty = MeshBuilder.CreatePlane("empty", { size: 1 }, scene);
+    empty.position.set(1, 2, 0);
+    // A zero-size laid-out frame: its matrix cannot be inverted, so the world rectangle is used.
+    empty.scaling.set(0, 0, 1);
+    const line = MeshBuilder.CreatePlane("line", { size: 1 }, scene);
+    line.scaling.set(3, 0, 1);
+    const free = MeshBuilder.CreatePlane("free", { size: 1 }, scene);
+    free.position.set(-5, 0, 0);
+    free.scaling.set(0.1, 0.1, 1);
+    outlines.set([{ origin: empty, visuals: [], minimum: true }, { origin: line, visuals: [], minimum: true }, { origin: free, visuals: [] }]);
+    expect(corners(lines()[0]!)).toEqual([[0.88, 1.88], [1.12, 1.88], [1.12, 2.12], [0.88, 2.12], [0.88, 1.88]]);
+    // A zero-height line keeps its width.
+    expect(corners(lines()[1]!)).toEqual([[-1.5, -0.12], [1.5, -0.12], [1.5, 0.12], [-1.5, 0.12], [-1.5, -0.12]]);
+    // Free elements have no minimum.
+    expect(corners(lines()[2]!)).toEqual([[-5.05, -0.05], [-4.95, -0.05], [-4.95, 0.05], [-5.05, 0.05], [-5.05, -0.05]]);
+    // Zoomed in twice as far, 24 px is half the world size.
+    minimum = 0.12;
+    frame();
+    expect(corners(lines()[0]!)).toEqual([[0.94, 1.94], [1.06, 1.94], [1.06, 2.06], [0.94, 2.06], [0.94, 1.94]]);
+    outlines.dispose();
+    layer.dispose();
+  });
+
   it("draws one selection-coloured rectangle per element, follows a move, and draws nothing for an empty selection", () => {
     const { scene, layer, lines, corners, frame } = setup();
     const outlines = createSelectionBoundsOutlines(layer);

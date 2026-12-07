@@ -32,7 +32,7 @@ import {
   ViewportShadingOverlay,
   type ViewportShadingMode,
 } from "./viewport-shading-mode";
-import { isText2DOverlayMesh } from "./overlay-transform-box";
+import { isText2DOverlayMesh, overlayMinOutlineWorldSize } from "./overlay-transform-box";
 import { OverlaySlotDrag, overlaySlotGestures } from "./overlay-slot-edit";
 import { createGizmoHost, type GizmoHost } from "./gizmo-host";
 import { createWaterHandles } from "./water-handles";
@@ -337,7 +337,10 @@ export function createEditorViewportTools({
   onRollback(() => gizmos.dispose());
   // Show Outlines: 3D actors keep their silhouette (the shared outline's selection group); 2D elements are outlined by
   // their bounds rectangle instead, on the gizmos' layer. Off draws neither, so no selection outline pass runs.
-  const boundsOutlines = createSelectionBoundsOutlines(gizmos.layer, scheduler);
+  const boundsOutlines = createSelectionBoundsOutlines(gizmos.layer, {
+    scheduler,
+    minOutlineWorld: () => overlayMinOutlineWorldSize(scene, pointerCanvas().height),
+  });
   onRollback(() => boundsOutlines.dispose());
   let showOutlines = true;
   let silhouetteActorIds: readonly string[] = [];
@@ -352,7 +355,8 @@ export function createEditorViewportTools({
     }
     boundsOutlines.set(ids.filter(outlinedByBounds).flatMap((id) => {
       const origin = editorSync.meshForActor(id);
-      return origin ? [{ origin, visuals: editorSync.visualMeshesForActor(id) }] : [];
+      // A placed Scene Layer element is outlined at least at the minimum it is tapped on.
+      return origin ? [{ origin, visuals: editorSync.visualMeshesForActor(id), minimum: slotted(id) }] : [];
     }));
   };
   const waterHandles = createWaterHandles(gizmos.layer, scene, {
@@ -722,7 +726,8 @@ export function createEditorViewportTools({
       let bounds: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
       for (const actorId of actorIds) {
         for (const mesh of editorSync.visualMeshesForActor(actorId)) {
-          if (!mesh.isEnabled() || mesh.getTotalVertices() === 0) continue;
+          // What is not drawn (a Hidden or Collapsed Scene Layer element) is not measured, as Play's content bounds.
+          if (!mesh.isEnabled() || !mesh.isVisible || mesh.getTotalVertices() === 0) continue;
           mesh.computeWorldMatrix(true);
           // Desired measures the laid-out content: render transforms move only what is drawn.
           const laidOut = renderLayoutWorldBounds(mesh);

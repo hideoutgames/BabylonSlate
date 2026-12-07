@@ -1,5 +1,6 @@
 import { evaluateCurve, type ColorValue, type CurveKey, type RotatorValue, type Vec2Value, type Vec3Value } from "./curves";
 import { eulerDegreesToQuaternion } from "./euler";
+import { overlayVisibilityFromVisible, withOverlayActorVisibility } from "./overlay-visibility";
 import type { SerializedActor, SerializedComponent, SerializedScene } from "./scene";
 import type { SerializedTimelineClip, TimelinePropertyTrack } from "./timeline-clips";
 
@@ -87,7 +88,7 @@ export function timelineStoredValue(track: TimelinePropertyTrack, value: unknown
   }
 }
 
-function applyTrack(actor: SerializedActor, track: TimelinePropertyTrack, value: unknown): SerializedActor {
+function applyTrack(actor: SerializedActor, track: TimelinePropertyTrack, value: unknown, overlay: boolean): SerializedActor {
   const { target } = track;
   if (target.kind === "transform") {
     const transform = { ...actor.transform };
@@ -98,7 +99,8 @@ function applyTrack(actor: SerializedActor, track: TimelinePropertyTrack, value:
     else return actor;
     return { ...actor, transform };
   }
-  if (target.kind === "visible") return { ...actor, visible: value === true };
+  // On a Scene Layer actor a Visible track drives its Visibility: Visible or Collapsed.
+  if (target.kind === "visible") return overlay ? withOverlayActorVisibility(actor, overlayVisibilityFromVisible(value === true)) : { ...actor, visible: value === true };
   if (target.kind === "variable") {
     const stored = timelineStoredValue(track, value, actor.properties?.[target.property], false);
     return { ...actor, properties: { ...actor.properties, [target.property]: stored } };
@@ -132,7 +134,7 @@ export function applyTimelineClipToScene(
     for (const track of object.tracks) {
       if (track.muted) continue;
       const value = overrides?.has(track.id) ? overrides.get(track.id) : evaluateTimelineTrack(track, time);
-      if (value !== undefined) next = applyTrack(next, track, value);
+      if (value !== undefined) next = applyTrack(next, track, value, scene.overlayEditor === true);
     }
     if (next !== actor) changed = true;
     return next;

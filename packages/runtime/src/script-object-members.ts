@@ -4,6 +4,9 @@ import {
   eulerToQuatScratch,
   normalizeQuatScratch,
   normalizeTagContainer,
+  normalizeOverlayVisibility,
+  OVERLAY_VISIBILITY_STATES,
+  overlayVisibilityFromVisible,
   rotatorToQuat,
   type TagContainer,
   type Transform,
@@ -18,9 +21,10 @@ import type { ScriptHostServices } from "./script-host-services";
 import { propertyTweenReference } from "./tween-targets";
 import { RENDER_TRANSFORM_CHANNEL_TYPES, scriptRenderTransform, writeRenderTransform } from "./render-transform-writes";
 import { componentWorldTransform } from "./tween-transforms";
+import { hasLayerVisibility, layerVisibilityDrawn, layerVisibilityOf, writeLayerVisibility } from "./scene-layer-visibility";
 
 type ObjectMemberKey =
-  | "setActorHidden" | "isActorHidden" | "setComponentVisible" | "isComponentVisible"
+  | "setActorHidden" | "isActorHidden" | "setComponentVisible" | "isComponentVisible" | "getElementVisibility" | "setElementVisibility"
   | "componentTransform" | "setComponentTransform" | "actorDistance"
   | "getRenderTransform" | "setRenderTransform" | "setRenderTransformValue"
   | "addActorLocalOffset" | "addActorLocalOffsetXYZ"
@@ -130,15 +134,22 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     services.teleportActor?.(target);
   };
   return {
+    // On a Scene Layer element the Boolean nodes read and write its Visibility: hidden is Collapsed, shown Visible.
     setActorHidden: (actor, hidden) => {
       const target = asActor(actor);
-      if (target && !target.destroyed) target.setVariable("visible", hidden !== true);
+      if (!target || target.destroyed) return;
+      if (hasLayerVisibility(target)) writeLayerVisibility(target, overlayVisibilityFromVisible(hidden !== true));
+      else target.setVariable("visible", hidden !== true);
     },
-    isActorHidden: (actor) => asActor(actor)?.getVariable("visible") === false,
+    isActorHidden: (actor) => {
+      const target = asActor(actor);
+      return !!target && (hasLayerVisibility(target) ? !layerVisibilityDrawn(target) : target.getVariable("visible") === false);
+    },
     setComponentVisible: (target, visible, propagate) => {
       const component = spatialComponent(target);
       if (!component) return;
       for (const entry of propagate === true ? withDescendants(component) : [component]) {
+        if (hasLayerVisibility(entry)) { writeLayerVisibility(entry, overlayVisibilityFromVisible(visible === true)); continue; }
         if ((entry.getVariable("visible") !== false) === (visible === true)) continue;
         entry.setVariable("visible", visible === true);
         services.refreshComponent?.(entry, "visible");
@@ -146,7 +157,17 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     },
     isComponentVisible: (target) => {
       const component = asActorComponent(target);
-      return Boolean(component) && component!.getVariable("visible") !== false;
+      if (!component) return false;
+      return hasLayerVisibility(component) ? layerVisibilityDrawn(component) : component.getVariable("visible") !== false;
+    },
+    getElementVisibility: (target) => {
+      const element = asActor(target) ?? asActorComponent(target);
+      return element && hasLayerVisibility(element) ? layerVisibilityOf(element) : "visible";
+    },
+    setElementVisibility: (target, value) => {
+      const element = asActor(target) ?? asActorComponent(target);
+      if (!element || element.destroyed || !hasLayerVisibility(element) || !(OVERLAY_VISIBILITY_STATES as readonly unknown[]).includes(value)) return;
+      writeLayerVisibility(element, normalizeOverlayVisibility(value));
     },
     componentTransform: (target, space) => {
       const component = spatialComponent(target);
