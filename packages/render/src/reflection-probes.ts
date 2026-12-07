@@ -1,4 +1,4 @@
-import { UNITS_PER_METRE } from "@haptic/core";
+import { DEFAULT_CAMERA_FAR_CLIP, UNITS_PER_METRE } from "@haptic/core";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
@@ -484,7 +484,7 @@ export class ReflectionProbes {
     const center = this.position.copyFrom(probe.min).addInPlace(probe.max).scaleInPlace(0.5);
     center.addToRef(faceTargets[face]!, this.lookAt);
     Matrix.LookAtLHToRef(center, this.lookAt, Vector3.Up(), this.viewMatrix);
-    const far = Math.max(this.scene.activeCamera?.maxZ ?? 1000, 1000);
+    const far = Math.max(this.scene.activeCamera?.maxZ ?? DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_FAR_CLIP);
     const engine = this.scene.getEngine();
     this.projection = Matrix.PerspectiveFovLH(Math.PI / 2, 1, engine.useReverseDepthBuffer ? far : NEAR,
       engine.useReverseDepthBuffer ? NEAR : far);
