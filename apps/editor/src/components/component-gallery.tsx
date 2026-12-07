@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { TagGallery } from "./tag-gallery";
+import { PaletteColorGallery } from "./palette-color-gallery";
 import { GalleryComposites } from "./component-gallery-composites";
 import {
   CatalogDialog,
@@ -573,6 +574,7 @@ export function ComponentGallery() {
           <GalleryChecklistDialog />
 
           <TagGallery />
+          <PaletteColorGallery />
 
           <GalleryResizable />
 
