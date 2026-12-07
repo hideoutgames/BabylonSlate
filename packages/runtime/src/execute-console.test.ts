@@ -158,11 +158,11 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     scene.settings.defaultCameraActorId = "fallback";
     scene.actors = [
       createActor("selected", "Selected", {
-        transform: { position: [20, 0, -10], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        transform: { position: [2000, 0, -1000], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
         components: [{ id: "selected-camera", classId: "CameraComponent", properties: {} }],
       }),
       createActor("fallback", "Fallback", {
-        transform: { position: [3, 0, -10], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        transform: { position: [300, 0, -1000], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
         components: [{ id: "fallback-camera", classId: "CameraComponent", properties: {} }],
       }),
     ];
@@ -183,7 +183,7 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
       expect(runtime.executeConsoleCommand("possess selected").success).toBe(true);
       runtime.tick();
       expect(commands.some((command) => command.type === "debugDraw" &&
-        command.kind === "line" && command.start !== undefined && command.start.x > 19)).toBe(true);
+        command.kind === "line" && command.start !== undefined && command.start.x > 1900)).toBe(true);
       runtime.pause();
       expect(runtime.executeConsoleCommand("destroyactor selected").success).toBe(true);
       const replacement = runtime.spawnScriptedActor({ classId: "Probe" })!;

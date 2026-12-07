@@ -137,7 +137,7 @@ function agentScene(
     actors: [
       createActor("guard", "Guard", {
         transform: {
-          position: viewportMode === "2d" ? [-4, -4, 0] : [-4, 0, -4],
+          position: viewportMode === "2d" ? [-4 * M, -4 * M, 0] : [-4 * M, 0, -4 * M],
           rotation: [0, 0, 0, 1],
           scale: [1, 1, 1],
         },
