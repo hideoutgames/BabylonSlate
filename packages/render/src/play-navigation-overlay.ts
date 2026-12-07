@@ -101,7 +101,7 @@ export function createPlayNavigationOverlay(scene: Scene): {
       syncLines(`${name}bounds`, rings, AGENT_COLOR, seen);
       slots.get(`${name}bounds`)!.mesh.position.copyFrom(position);
       if (world === "3d") slots.get(`${name}bounds`)!.mesh.position.y += agent.height / 2;
-      const velocityOrigin = position.add(world === "3d" ? new Vector3(0, 0.1, 0) : new Vector3(0, 0, -0.1));
+      const velocityOrigin = position.add(world === "3d" ? new Vector3(0, 0.1 * UNITS_PER_METRE, 0) : new Vector3(0, 0, -0.1 * UNITS_PER_METRE));
       syncLines(`${name}velocity`, [[velocityOrigin, velocityOrigin.add(vector(agent.velocity))]], AGENT_COLOR, seen);
 
       const labelName = `${name}label`;
@@ -116,7 +116,7 @@ export function createPlayNavigationOverlay(scene: Scene): {
       }
       if (!label) {
         const mesh = createText3DMesh(scene, labelName, {
-          text, size: 0.22, alignment: "center", color: [0.75, 1, 0.8],
+          text, size: 0.22 * UNITS_PER_METRE, alignment: "center", color: [0.75, 1, 0.8],
         });
         mesh.billboardMode = Mesh.BILLBOARDMODE_ALL;
         markPlayDebugOverlay(mesh);
@@ -125,7 +125,7 @@ export function createPlayNavigationOverlay(scene: Scene): {
         slots.set(labelName, label);
       }
       label.mesh.position.copyFrom(position);
-      label.mesh.position.y += (world === "3d" ? agent.height : agent.radius) + 0.3;
+      label.mesh.position.y += (world === "3d" ? agent.height : agent.radius) + 0.3 * UNITS_PER_METRE;
     }
     for (const [name, slot] of slots) {
       if (!seen.has(name)) remove(name, slot);

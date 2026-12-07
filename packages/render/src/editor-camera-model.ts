@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
@@ -31,7 +32,8 @@ export function createEditorCameraModel(scene: Scene, name: string): Mesh {
   let resources = resourcesByScene.get(scene);
   if (!resources) {
     const vertices = new VertexData();
-    vertices.positions = geometryData.positions.map((value) => value / 10000);
+    // Stored in tenths of a millimetre.
+    vertices.positions = geometryData.positions.map((value) => value / 10_000 * UNITS_PER_METRE);
     vertices.indices = geometryData.indices;
     vertices.colors = [];
     for (let i = 0; i < geometryData.colors.length; i += 3) {

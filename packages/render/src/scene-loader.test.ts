@@ -263,7 +263,7 @@ describe("scene-loader", () => {
     applySceneToBabylonScene(scene, sceneWithActors([createActor("a", "A"), createActor("b", "B")]));
     const a = scene.getMeshByName(editorMeshName("a")) as Mesh;
     const b = scene.getMeshByName(editorMeshName("b")) as Mesh;
-    const reference = MeshBuilder.CreateSphere("reference", { diameter: 0.75 }, scene);
+    const reference = MeshBuilder.CreateSphere("reference", { diameter: 75 }, scene);
     reference.setEnabled(false);
     const referenceVertices = reference.getTotalVertices();
     expect(a.geometry).not.toBeNull();

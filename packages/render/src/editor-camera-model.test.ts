@@ -123,7 +123,7 @@ describe("editor camera model", () => {
     const sync = new EditorSceneSync(scene);
     const primary = cameraActor("primary");
     const other = cameraActor("other");
-    other.transform.position = [0, 0, 4];
+    other.transform.position = [0, 0, 400];
     const data = { ...createDefaultScene(), actors: [primary, other] };
     data.settings.defaultCameraActorId = "primary";
     sync.apply(data);
@@ -134,7 +134,7 @@ describe("editor camera model", () => {
       return scene.getActiveMeshes().data.slice(0, scene.getActiveMeshes().length);
     };
     expect(active()).toContain(model);
-    const hit = scene.pickWithRay(new Ray(new Vector3(0, 0, 5), new Vector3(0, 0, -1)), (mesh) => mesh === model);
+    const hit = scene.pickWithRay(new Ray(new Vector3(0, 0, 500), new Vector3(0, 0, -1)), (mesh) => mesh === model);
     expect(hit?.hit).toBe(true);
     expect(sync.actorForMesh(hit!.pickedMesh!.name)).toBe("other");
     sync.setGameCameraPreview(true, editor.camera);

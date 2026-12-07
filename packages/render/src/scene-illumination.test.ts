@@ -711,7 +711,7 @@ describe("syncAuthoredIllumination", () => {
     shippedShadowEngine(scene);
     const cube = MeshBuilder.CreateBox("cube", { size: 1.5 }, scene);
     const ground = MeshBuilder.CreateGround("ground", { width: 10, height: 10 }, scene);
-    const origin = MeshBuilder.CreateSphere("editorActor:sun", { diameter: 0.75 }, scene);
+    const origin = MeshBuilder.CreateSphere("editorActor:sun", { diameter: 75 }, scene);
     origin.metadata = { editorActorOrigin: true, editorPickProxy: true };
     origin.receiveShadows = true;
     const billboard = MeshBuilder.CreatePlane(
