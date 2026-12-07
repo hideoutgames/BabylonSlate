@@ -29,8 +29,8 @@ The box arranges its actor's child actors and any components attached beneath it
 - Without an override, the box asks for its content's size plus Padding, held between its Min and Max. When Min is above Max, Min wins.
 - An override wins over Min and Max. Leave a field empty to turn it off.
 - The box has no Width or Height of its own. To make it fill its parent, set **Fill** in its own Slot rows; the overrides and limits only change the size it asks for.
-- Use Max Desired Width to make a caption wrap: give the text a **Fill** horizontal alignment and it wraps at the box's width.
-- Each child is centred by default; its Slot rows set its alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- Use Max Desired Width to make a caption wrap: a text with **Auto Wrap Text** on wraps at the box's width.
+- Each child fills the box by default; its Slot rows set its alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 
 ## Related
 

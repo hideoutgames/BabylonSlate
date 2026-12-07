@@ -31,7 +31,7 @@ The box arranges its actor's child actors and any components attached beneath it
 - With Width Mode Content, Fill columns take their content's size. The same goes for rows.
 - Children in the same cell overlap.
 - Dropping an actor on the grid in the **Outliner** puts it in the next free cell.
-- Each child is centred in its cell by default; its Slot rows set its alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- Each child fills its cell by default; its Slot rows set its alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 
 ## Related
 

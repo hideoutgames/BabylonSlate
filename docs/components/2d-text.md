@@ -27,8 +27,9 @@ Type the words in the **Text** field below the other settings. For more room, op
 | Outline Color | Colour of the outline. Default black. |
 | Alignment | Left (default), Center or Right, against the text box. |
 | Vertical Alignment | Top, Center (default) or Bottom, against the text box. |
-| Wrap Width | Width of the text box in pixels. Text wraps at this width. 0 breaks lines only at line breaks. Default 200. |
-| Wrap Height | Height of the text box in pixels. Extra lines can overflow the top and bottom. Default 64. |
+| Wrap Width | The widest a line runs before it wraps, in pixels. 0 breaks lines only at line breaks. Default 0, so a new text is the size of its letters. |
+| Wrap Height | Height of the text box in pixels when nothing places the text. Extra lines can overflow the top and bottom. 0 is as tall as the lines. Default 0. A text inside a parent is always as tall as its lines, unless a **Fill** alignment gives it its cell's height. |
+| Auto Wrap Text | Inside a parent, wraps the lines at the width the parent gives the text, so a narrower parent makes more lines and a taller text. Off, the text keeps the size of its lines and may run past its parent's edges. Only a text inside a parent uses it. Default on. |
 | Bold, Italic, Underline | Letter styles. Default off. With MSDF, Bold and Italic are drawn from the atlas's one face (see [Renderer](#renderer)). |
 | Hit Test | Ignore (default) lets taps pass through. Block takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. |
 
@@ -54,7 +55,7 @@ What differs, and why:
 - With Wrap Width 0 the text box is as wide as the longest line, and with Wrap Height 0 as tall as the lines; it is centred on the actor's position, and Alignment places shorter lines inside it. A text inside a parent is drawn exactly in the cell its slot gives it.
 - Size, Wrap Width and Wrap Height are in pixels. Haptic divides them by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100) to get layer units.
 - Dragging the handles of the box in the viewport changes Wrap Width and Wrap Height. It does not scale the letters.
-- Inside a parent that draws a rectangle, the text asks for the size of its letters (Wrap Width and Wrap Height set to 0), or of its text box. A **Fill** alignment sets the text box to its cell's width or height, the lines wrap to it and the height follows, and the letters keep their size ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- Inside a parent that draws a rectangle, the text asks for the size of its lines: as wide as its longest line, no wider than its **Wrap Width** when that is set, and as tall as its lines. Its Wrap Height is not used there. With **Auto Wrap Text** on, a parent narrower than the lines makes them wrap inside it and the height follows, and a **Fill** alignment gives the text its cell's width or height; the letters keep their size ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)). With it off, the text keeps its own size whatever the parent, centred on a Fill alignment, and [Clipping](../scenes/scene-layers.md#clipping) decides whether what runs past the parent shows.
 - A pixel font draws pixel perfect: no smoothing, letters on whole pixels, at whole multiples of its size. See [Pixel fonts](../assets/font.md#pixel-fonts).
 - Pointer events need a [2D Button](2d-button.md) on the same actor.
 - Change the text from a graph with **Set Text**. [Event On Text Changed](../scripting/class/event-on-text-changed.md) runs when it changes.

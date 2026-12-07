@@ -40,6 +40,7 @@ Inside a container, the settings that place the text, such as its alignment and 
 - The editor shows the whole text, and so does the text once it is fully revealed.
 - **Play Reverse** shrinks the text again as letters hide.
 - In a parent that places it, the text asks for the size of its revealed part, so a box or a Size To Content button around it grows as it types out; it is laid out again only when another letter starts. Clicks on the text still use the size of the whole text.
+- A Size To Content button narrower than the whole text, such as one with a **Max Width**, wraps it with **Auto Wrap Text** on, and grows taller as the later lines appear.
 
 ## Appear sound
 
