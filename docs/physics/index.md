@@ -9,7 +9,7 @@ Each scene simulates one physics world. Select nothing in the scene to show **Sc
 | Setting | Description |
 | --- | --- |
 | Physics World | **3D (Havok)** or **2D (Rapier)**. New scenes follow their 3D or 2D viewport. |
-| Gravity | World gravity in units per second squared. Default 0, -9.81, 0. |
+| Gravity | World gravity in units per second squared. Default 0, -981, 0 (9.81 m/s² down). |
 
 A 2D world simulates on the X/Y plane. Bodies in a Scene Layer never collide with bodies in the scene.
 

@@ -23,13 +23,13 @@ At least one of the two bodies must be dynamic, or nothing moves. Leave **Target
 | --- | --- |
 | Enabled | Creates the joint during Play. On by default. |
 | Collide Connected | Lets the two connected bodies collide. Off by default. |
-| Local Anchor | Connection point in this actor's local space, in scene units. |
+| Local Anchor | Connection point in this actor's local space, in world units. |
 | Target Local Anchor | Connection point in the target actor's local space. |
 | Local Frame Rotation, Target Frame Rotation | Fixed only. The locked relative orientation, in degrees. |
 | Local Hinge Axis, Target Hinge Axis | Hinge only. The rotation axis in each body's local space. |
 | Local Reference Axis, Target Reference Axis | Hinge only. The direction that counts as zero degrees. It must not be parallel to the hinge axis. |
 | Angle Limits | Hinge only. Restricts rotation to **Minimum Angle** and **Maximum Angle**, from -180 to 180 degrees (default -45 and 45). |
-| Distance | Distance only. The separation between the anchors, in scene units. Default 1. |
+| Distance | Distance only. The separation between the anchors, in world units. Default 100 (1 m). |
 
 Chain several actors with constraints to build bridges, pendulums or machines.
 
@@ -46,7 +46,7 @@ A Ragdoll turns a skinned Model's skeleton into connected physics bodies, starti
 | Enabled | Off | On captures the current pose and starts the ragdoll. Off returns control to animation. |
 | Bone Names | Empty | Empty simulates the whole skeleton. List connected bones, by exact name, to simulate only that part. |
 | Total Mass | 60 | Mass shared by the simulated bones, in kilograms. |
-| Bone Radius | 0.08 | Collision radius of each bone, in scene units. |
+| Bone Radius | 8 | Collision radius of each bone, in world units (centimetres). |
 | Angular Limit | 45 | Largest rotation from the captured pose, in degrees. |
 | Linear Damping, Angular Damping | 0.05, 0.3 | Slow the bones down over time. |
 | Friction, Restitution | 0.5, 0 | Surface response of the bones. |

@@ -24,7 +24,7 @@ Samples the rendered water surface at a world position, including wave motion.
 | Immersion Depth | Float | How far the position is below the surface. Negative when it is above the surface. |
 | Surface Normal | Vector3 | The direction the surface faces at the sample point. |
 | Water Velocity | Vector3 | The current plus wave motion. X and Z rock back and forth with the waves and average to zero at a fixed point. Y is how fast the surface height changes at this X/Z. |
-| Bank Distance | Float | How far the position is from the water's edge, in metres. |
+| Bank Distance | Float | How far the position is from the water's edge, in world units. |
 | Water Actor | Actor Reference |  |
 
 ## Notes

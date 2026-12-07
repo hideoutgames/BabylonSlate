@@ -51,9 +51,9 @@ Set a Material's **Domain** to **Landscape** to unlock [Landscape Coordinates](.
 
 | Setting | Description |
 | --- | --- |
-| Radius | Brush size. Default 4. |
-| Density | Instances per square unit. Default 0.25. |
-| Minimum Spacing | Closest distance between instances. Default 0.5. |
+| Radius | Brush size, in centimetres. Default 400. |
+| Density | Instances per square metre. Default 0.25. |
+| Minimum Spacing | Closest distance between instances, in centimetres. Default 50. |
 | Maximum Slope | Steepest surface, in degrees, that receives foliage. Default 60. |
 | Align To Surface | Tilts instances to match the ground. On by default. |
 | Random Rotation | Turns each instance randomly. On by default. |

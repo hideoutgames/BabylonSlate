@@ -13,8 +13,8 @@ Spawns particles at random points inside a box and launches them between two dir
 | Particle | Particle |  |  |
 | Direction 1 | Vector3 | (0, 1, 0) | One end of the range the launch direction is picked from. |
 | Direction 2 | Vector3 | (0, 1, 0) | The other end of that range. |
-| Box Min | Vector3 | (-0.5, -0.5, -0.5) | The corner of the box with the lowest X, Y and Z values. |
-| Box Max | Vector3 | (0.5, 0.5, 0.5) | The corner of the box with the highest X, Y and Z values. |
+| Box Min | Vector3 | (-50, -50, -50) | The corner of the box with the lowest X, Y and Z values. |
+| Box Max | Vector3 | (50, 50, 50) | The corner of the box with the highest X, Y and Z values. |
 
 ## Outputs
 

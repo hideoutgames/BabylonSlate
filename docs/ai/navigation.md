@@ -22,7 +22,7 @@ Blocking Volumes are physics only and do not affect the NavMesh.
 
 | Setting | Description |
 | --- | --- |
-| Cell Size, Cell Height | Detail of the mesh, in world units. Default 0.2. Smaller values follow geometry more closely but bake more slowly. |
+| Cell Size, Cell Height | Detail of the mesh, in world units. Default 20. Smaller values follow geometry more closely but bake more slowly. |
 | Walkable Slope Angle | Steepest walkable slope, in degrees. Default 60. |
 | Walkable Height, Walkable Climb, Walkable Radius | The clearance, step height and width of the agents the mesh is built for. |
 | Generate | **Solo** (default) or **Tiled**. |
@@ -35,7 +35,7 @@ See [NavMesh](../components/nav-mesh.md) for every setting.
 ## Move characters
 
 1. Select the character and choose **Add Component > AI > Nav Agent**.
-2. Set its **Radius** (default 0.5), **Height** (default 2), **Max Speed** (default 3.5) and **Max Acceleration** (default 8).
+2. Set its **Radius** (default 50), **Height** (default 200), **Max Speed** (default 350 units per second) and **Max Acceleration** (default 800).
 3. Move it from a graph with [Move To](../scripting/class/move-to.md), or from a Behaviour Tree with the [Move To](../scripting/behaviour-tree/move-to.md) or [Move To Blackboard Key](../scripting/behaviour-tree/move-to-blackboard-key.md) task.
 
 Agents steer around each other and face the direction they move. A scene holds up to 128 agents.

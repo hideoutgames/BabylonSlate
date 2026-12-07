@@ -11,7 +11,7 @@ Accelerates every particle by changing its direction each frame.
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
 | Particle | Particle |  |  |
-| Acceleration | Vector3 (m/s²) | (0, -9.81, 0) | Acceleration in metres per second squared. The default points straight down. |
+| Acceleration | Vector3 (cm/s²) | (0, -981, 0) | Acceleration in centimetres per second squared. The default, 9.81 m/s², points straight down. |
 
 ## Outputs
 

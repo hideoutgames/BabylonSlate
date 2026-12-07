@@ -4,7 +4,7 @@ node: input.objectPosition
 
 # Object Position
 
-Returns the position of the mesh's origin in world space, in metres.
+Returns the position of the mesh's origin in world space, in world units (centimetres).
 
 ## Outputs
 
