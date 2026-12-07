@@ -1,36 +1,6 @@
 import { Position, getBezierPath } from "@xyflow/react";
 import { useSyncExternalStore, type CSSProperties } from "react";
-
-/** The wire a value drag snapped to an input would make: from the pointer to the input, in flow coordinates. */
-export type ValueDropPreview = {
-  from: { x: number; y: number };
-  to: { x: number; y: number };
-  style: CSSProperties;
-};
-
-export type ValueDropPreviewStore = {
-  get(): ValueDropPreview | null;
-  set(next: ValueDropPreview | null): void;
-  subscribe(listener: () => void): () => void;
-};
-
-/** Pointer moves update the wire through this store, so they render only the wire, never the canvas. */
-export function createValueDropPreviewStore(): ValueDropPreviewStore {
-  let state: ValueDropPreview | null = null;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => state,
-    set(next) {
-      if (next === state) return;
-      state = next;
-      for (const listener of listeners) listener();
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-}
+import type { ValueDropPreviewStore } from "./graph-value-drop";
 
 /**
  * The snapped value drag's wire, drawn as a dragged wire is (`react-flow__connection-path`, the value type's

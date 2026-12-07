@@ -155,8 +155,13 @@ import { formatGraphNodes, formatPinOffsetKey } from "./graph-format";
 import { graphConnectionRadius, graphDistanceScale } from "./graph-distance-scale";
 import type { GraphFormatLayout } from "./format-layout";
 import { freeColumnPosition, freeNodePosition } from "./graph-placement";
-import { VALUE_DRAG_NODE_ID, nearestValueDropTarget, type GraphValueDropTarget } from "./graph-value-drop";
-import { ValueDropPreviewWire, createValueDropPreviewStore } from "./graph-value-drop-preview";
+import {
+  VALUE_DRAG_NODE_ID,
+  createValueDropPreviewStore,
+  nearestValueDropTarget,
+  type GraphValueDropTarget,
+} from "./graph-value-drop";
+import { ValueDropPreviewWire } from "./graph-value-drop-preview";
 import { placeConversion } from "./graph-conversion-placement";
 import { findProximityConnections, pinBox, pinBoxWithinReach, type PinBox, type ProximityPin } from "./graph-proximity";
 import { findWireInsertion, type InsertionWire, type WireInsertion } from "./graph-wire-insert";

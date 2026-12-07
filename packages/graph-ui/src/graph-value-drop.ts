@@ -5,6 +5,7 @@ import {
   type SafeConnectPinRef,
   type SnapConnectPin,
 } from "./graph-connect";
+import type { CSSProperties } from "react";
 import type { SerializedPin } from "./graph-types";
 
 /**
@@ -47,4 +48,35 @@ export function nearestValueDropTarget(options: {
   ).filter((ref) => ref.nodeId !== VALUE_DRAG_NODE_ID && options.accepts(ref));
   if (refs.length === 0) return null;
   return nearestSnapConnectPin(options.pointer, { nodeId: VALUE_DRAG_NODE_ID, pinId: source.id }, options.locate(refs), options.zoom) ?? null;
+}
+
+/** The wire a value drag snapped to an input would make: from the pointer to the input, in flow coordinates. */
+export type ValueDropPreview = {
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  style: CSSProperties;
+};
+
+export type ValueDropPreviewStore = {
+  get(): ValueDropPreview | null;
+  set(next: ValueDropPreview | null): void;
+  subscribe(listener: () => void): () => void;
+};
+
+/** Pointer moves update the wire through this store, so they render only the wire, never the canvas. */
+export function createValueDropPreviewStore(): ValueDropPreviewStore {
+  let state: ValueDropPreview | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => state,
+    set(next) {
+      if (next === state) return;
+      state = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
 }
