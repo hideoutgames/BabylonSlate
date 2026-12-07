@@ -37,9 +37,9 @@ import type { StructureAsset } from "@haptic/scripting";
 
 type AssetRef = { guid: string; name: string };
 
-/** A Sprite showing the whole Texture, with the default pivot and full collision box. */
-export function buildSpriteAssetResult(textureGuid: string, guid: string, name: string): ImportResult {
-  const result = documentAsset("Sprite", name, guid, { ...createDefaultSpritePayload(), textureGuid });
+/** A Sprite showing the whole Texture at the project's Pixels Per Unit, with the default pivot and full collision box. */
+export function buildSpriteAssetResult(textureGuid: string, guid: string, name: string, pixelsPerUnit?: number): ImportResult {
+  const result = documentAsset("Sprite", name, guid, { ...createDefaultSpritePayload(pixelsPerUnit), textureGuid });
   return { ...result, payload: { ...result.payload, [ATLAS_TEXTURES_META]: [textureGuid] }, dependencies: [textureGuid] };
 }
 

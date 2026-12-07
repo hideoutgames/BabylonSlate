@@ -260,6 +260,7 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
       openOrFocusDocument,
       classParentOf,
       getOpenDocuments,
+      pixelsPerUnit: projectDocument?.settings.twoD?.pixelsPerUnit,
     }),
     {
       id: "duplicate" as const,

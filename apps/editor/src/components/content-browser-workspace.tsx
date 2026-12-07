@@ -661,6 +661,7 @@ function ContentBrowserWorkspaceBody({
     dialogProps: newAssetDialogProps,
   } = useContentBrowserNewAssetFlow({
     sceneCameraFraming: projectDocument ? projectSceneCameraFraming(projectDocument.settings) : null,
+    pixelsPerUnit: projectDocument?.settings.twoD?.pixelsPerUnit,
     newAssetOpen,
     setNewAssetOpen,
     newAssetType,
