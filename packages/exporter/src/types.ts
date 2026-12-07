@@ -184,8 +184,8 @@ export type GameManifest = {
   platform: import("@haptic/core").BuildPlatform;
   /** Project Collision Presets. */
   collisionPresets: import("@haptic/core").CollisionPreset[];
-  /** Project color palettes, read only at runtime; the exporter always writes it (empty when there are none). */
-  colorPalettes?: import("@haptic/core").ColorPalette[];
+  /** Project color palettes, every one of them; read only at runtime. */
+  colorPalettes: import("@haptic/core").ColorPalette[];
   /** Linked game modules of enabled gameplay Extensions, dependencies first; absent when there are none. */
   extensionLibraries?: import("@haptic/core").ExtensionGameLibrary[];
   assets: GameAssetIndexEntry[];
