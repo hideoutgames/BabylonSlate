@@ -142,8 +142,11 @@ async function projectFiles(page: Page) {
     version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));
   const scene = createDefaultScene();
   scene.settings.grid.showGrid = false;
+  // A Layer Camera frame small enough to lie inside the 2D view; the grid stays hidden, which never hides the frame.
+  scene.settings.cameraBounds2D = { width: 9, height: 4 };
+  // Starting on the Layer Camera, so the 2D view draws its frame.
+  scene.settings.defaultCameraActorId = null;
   scene.actors = [
-    ...scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId),
     createActor("box", "Box", { transform: at(-2, 0), components: [createMeshComponent("mesh", "box")] }),
     createActor("sprite", "Sprite", { transform: at(2, 0, [2, 2, 1]), components: [{ id: "sprite", classId: "SpriteComponent", properties: { assetGuid: SPRITE_GUID } }] }),
   ];
@@ -183,9 +186,6 @@ test("Show Outlines hides selection outlines in 3D, 2D and Scene Layers, and 2D 
   // 2D scene: the Layer Camera frame follows Show Outlines.
   await scene.getByTestId("viewport-mode-2d").click();
   await scene.getByTestId("tree-row-actor:sprite").click();
-  const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
-  await page.mouse.move(middle.x, middle.y);
-  for (let step = 0; step < 4; step++) await page.mouse.wheel(0, 400);
   await expect.poll(async () => (await probe(canvas)).yellow, { message: "the Layer Camera frame draws" }).toBeGreaterThan(100);
   await save("2d-layer-camera-frame-on", canvas);
   await setShowOutlines(page, scene, false);
@@ -193,8 +193,6 @@ test("Show Outlines hides selection outlines in 3D, 2D and Scene Layers, and 2D 
   await save("2d-layer-camera-frame-off", canvas);
   await setShowOutlines(page, scene, true);
   await expect.poll(async () => (await probe(canvas)).yellow).toBeGreaterThan(100);
-  await scene.getByTestId("tree-row-actor:sprite").click();
-  for (let step = 0; step < 4; step++) await page.mouse.wheel(0, -400);
 
   // 2D scene: a sprite is outlined by its quad's rectangle, which hugs the sprite's pixels from outside.
   await expect.poll(async () => (await probe(canvas)).orange).toBeGreaterThan(100);
