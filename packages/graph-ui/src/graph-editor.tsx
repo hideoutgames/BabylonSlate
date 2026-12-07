@@ -3579,10 +3579,25 @@ function GraphEditorCanvas({
       formatted.nodes.map((node) => [node.id, node.position]),
     );
     const removed = new Set(formatted.removed);
-    let changed = removed.size > 0;
-    const liveEdges = removed.size > 0
-      ? currentEdges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target))
-      : currentEdges;
+    let changed = removed.size > 0 || formatted.wires.length > 0;
+    // The direct wires that replace the knots Format removed come back before new knots split them.
+    const restored = new Map(
+      formatted.wires.map((edge) => {
+        const wire: Edge = {
+          id: createEdgeId(edge.source, edge.sourceHandle ?? "", edge.target, edge.targetHandle ?? ""),
+          source: edge.source,
+          target: edge.target,
+          sourceHandle: edge.sourceHandle ?? null,
+          targetHandle: edge.targetHandle ?? null,
+          ...(defaultEdgeOptions.type ? { type: defaultEdgeOptions.type } : {}),
+        };
+        return [edge, wire] as const;
+      }),
+    );
+    const liveEdges = [
+      ...(removed.size > 0 ? currentEdges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)) : currentEdges),
+      ...restored.values(),
+    ];
     const nextNodes = currentNodes.filter((node) => !removed.has(node.id)).map((node) => {
       const position = positions.get(node.id);
       if (
@@ -3609,19 +3624,31 @@ function GraphEditorCanvas({
         edgeType: defaultEdgeOptions.type,
         taken: new Set(currentNodes.map((node) => node.id)),
       };
-      for (const { edge, positions } of formatted.knots) {
-        const wire = edge.id === undefined ? undefined : edgesById.get(edge.id);
+      // The knots each entry built, so a later entry's wire can leave one of them (a shared trunk).
+      const built: string[][] = [];
+      const outPin = paletteNode.pins?.find((pin) => pin.direction === "out")?.id;
+      for (const { edge, positions, from } of formatted.knots) {
+        const own: string[] = [];
+        built.push(own);
+        const wire = restored.get(edge) ?? (edge.id === undefined ? undefined : edgesById.get(edge.id));
         if (!wire || replaced.has(wire.id)) continue;
         // Chain the knots source to target: each splits the wire left from the knot before it.
         let rest: Edge = wire;
-        for (const position of positions) {
-          const built = rerouteKnotOnEdge(rest, position, false, setup);
-          if (!built) break;
+        const trunk = from ? built[from.knot]?.[from.index] : undefined;
+        if (from) {
+          if (!trunk || !outPin || !wire.targetHandle) continue;
+          rest = { ...wire, id: createEdgeId(trunk, outPin, wire.target, wire.targetHandle), source: trunk, sourceHandle: outPin };
           replaced.add(wire.id);
-          knots.push(built.knot);
-          setup.nodes = [...setup.nodes, built.knot];
-          wires.push(built.wires[0]);
-          rest = built.wires[1];
+        }
+        for (const position of positions) {
+          const next = rerouteKnotOnEdge(rest, position, false, setup);
+          if (!next) break;
+          replaced.add(wire.id);
+          own.push(next.knot.id);
+          knots.push(next.knot);
+          setup.nodes = [...setup.nodes, next.knot];
+          wires.push(next.wires[0]);
+          rest = next.wires[1];
         }
         if (rest !== wire) wires.push(rest);
       }

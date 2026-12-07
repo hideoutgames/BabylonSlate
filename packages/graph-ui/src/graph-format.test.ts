@@ -161,8 +161,6 @@ const HANG_Y = NODE_H + FORMAT_GAP_Y;
 
 // A one-column parameter block moves its consumer right by that column's width and gap.
 const BLOCK = NODE_W + FORMAT_GAP_X;
-// The lane after a node that branches to a lower row past parameter blocks: a knot and a gap.
-const KNOT_LANE = REROUTE_KNOT_SIZE.width + FORMAT_GAP_X;
 // A block's top below a consumer whose first data input is on the second pin row (after the
 // exec row): that row's estimated bottom (47 + 2 × 44) plus the 64 gap.
 const LANE = 199;
@@ -314,9 +312,9 @@ describe("formatGraphNodes", () => {
     const edges = [execEdge("a", "b"), dataEdge("get", "b")];
     const next = layout(nodes, edges, ["a"]);
     expect(pos(next, "a")).toEqual({ x: 10, y: 20 });
-    // The block's column is reserved between a and b, so its wires never run back under a.
-    expect(pos(next, "b")).toEqual({ x: 10 + EXEC_STEP + BLOCK, y: 20 });
-    expect(pos(next, "get")).toEqual({ x: 10 + EXEC_STEP, y: 20 + LANE });
+    // b keeps the plain exec gap after a; its input hangs under a, a gap before b.
+    expect(pos(next, "b")).toEqual({ x: 10 + EXEC_STEP, y: 20 });
+    expect(pos(next, "get")).toEqual({ x: 10, y: 20 + LANE });
     expectNoOverlaps(next);
   });
 
@@ -364,9 +362,10 @@ describe("formatGraphNodes", () => {
       dataEdge("nested", "get", "in"),
     ];
     const next = layout(nodes, edges, ["a"]);
-    expect(pos(next, "b")).toEqual({ x: 10 + EXEC_STEP + BLOCK * 2, y: 20 });
-    expect(pos(next, "get")).toEqual({ x: 10 + EXEC_STEP + BLOCK, y: 20 + LANE });
-    expect(pos(next, "nested")).toEqual({ x: 10 + EXEC_STEP, y: 20 + LANE });
+    expect(pos(next, "b")).toEqual({ x: 10 + EXEC_STEP, y: 20 });
+    expect(pos(next, "get")).toEqual({ x: 10, y: 20 + LANE });
+    // The chain of inputs runs on left on the same row, past the start of the exec row.
+    expect(pos(next, "nested")).toEqual({ x: 10 - BLOCK, y: 20 + LANE });
     expectNoOverlaps(next);
   });
 
@@ -387,8 +386,8 @@ describe("formatGraphNodes", () => {
     const next = layout(nodes, edges, ["a"]);
     expect(pos(next, "stolen")).toEqual({ x: 999, y: 888 });
     expect(pos(next, "prev")).toEqual({ x: 50, y: 50 });
-    expect(pos(next, "b")).toEqual({ x: 10 + EXEC_STEP + BLOCK, y: 20 });
-    expect(pos(next, "get")).toEqual({ x: 10 + EXEC_STEP, y: 20 + LANE });
+    expect(pos(next, "b")).toEqual({ x: 10 + EXEC_STEP, y: 20 });
+    expect(pos(next, "get")).toEqual({ x: 10, y: 20 + LANE });
   });
 
   it("stacks a consumer’s data inputs in pin order below the exec row", () => {
@@ -404,12 +403,9 @@ describe("formatGraphNodes", () => {
       dataEdge("getFirst", "b", "first"),
     ];
     const next = layout(nodes, edges, ["a"]);
-    expect(pos(next, "b")).toEqual({ x: 10 + EXEC_STEP + BLOCK, y: 20 });
-    expect(pos(next, "getFirst")).toEqual({ x: 10 + EXEC_STEP, y: 20 + LANE });
-    expect(pos(next, "getSecond")).toEqual({
-      x: 10 + EXEC_STEP,
-      y: 20 + LANE + HANG_Y,
-    });
+    expect(pos(next, "b")).toEqual({ x: 10 + EXEC_STEP, y: 20 });
+    expect(pos(next, "getFirst")).toEqual({ x: 10, y: 20 + LANE });
+    expect(pos(next, "getSecond")).toEqual({ x: 10, y: 20 + LANE + HANG_Y });
     expectNoOverlaps(next);
   });
 
@@ -427,9 +423,9 @@ describe("formatGraphNodes", () => {
       dataEdge("get", "c"),
     ];
     const next = layout(nodes, edges, ["a"]);
-    expect(pos(next, "b")).toEqual({ x: 10 + EXEC_STEP + BLOCK, y: 20 });
-    expect(pos(next, "c")).toEqual({ x: 10 + EXEC_STEP * 2 + BLOCK, y: 20 });
-    expect(pos(next, "get")).toEqual({ x: 10 + EXEC_STEP, y: 20 + LANE });
+    expect(pos(next, "b")).toEqual({ x: 10 + EXEC_STEP, y: 20 });
+    expect(pos(next, "c")).toEqual({ x: 10 + EXEC_STEP * 2, y: 20 });
+    expect(pos(next, "get")).toEqual({ x: 10, y: 20 + LANE });
     expectNoOverlaps(next);
   });
 
@@ -532,7 +528,7 @@ describe("formatGraphNodes", () => {
     expect(pos(next, "c")).toEqual({ x: 10 + EXEC_STEP * 2, y: 20 });
   });
 
-    it("keeps branch exec stacked and hangs data off the branch without overlapping", () => {
+    it("keeps branch exec stacked, False right under True, and hangs True's data under the branch", () => {
       const nodes = [
         node("branch", 0, 0, branchPins),
         node("yes", 20, 40, execWithValueIn),
@@ -545,11 +541,11 @@ describe("formatGraphNodes", () => {
         dataEdge("get", "yes"),
       ];
       const next = layout(nodes, edges, ["branch"]);
-      // True keeps the branch's row; a knot lane follows the branch because a child has a block.
-      expect(pos(next, "yes")).toEqual({ x: EXEC_STEP + KNOT_LANE + BLOCK, y: 0 });
-      expect(pos(next, "get")).toEqual({ x: EXEC_STEP + KNOT_LANE, y: LANE });
-      // False's row starts below the data hanging between the branch and True.
-      expect(pos(next, "no")).toEqual({ x: EXEC_STEP + KNOT_LANE, y: LANE + NODE_H + ROW_GAP });
+      // True keeps the branch's row, the plain exec gap after it; its input hangs under the branch.
+      expect(pos(next, "yes")).toEqual({ x: EXEC_STEP, y: 0 });
+      expect(pos(next, "get")).toEqual({ x: 0, y: LANE });
+      // False's row starts below what lies between the branch's right edge and its own.
+      expect(pos(next, "no")).toEqual({ x: EXEC_STEP, y: NODE_H + ROW_GAP });
       expectNoOverlaps(next);
     });
 
@@ -566,10 +562,10 @@ describe("formatGraphNodes", () => {
         dataEdge("get", "no"),
       ];
       const next = layout(nodes, edges, ["branch"]);
-      expect(pos(next, "yes")).toEqual({ x: EXEC_STEP + KNOT_LANE, y: 0 });
-      expect(pos(next, "no")).toEqual({ x: EXEC_STEP + KNOT_LANE, y: NODE_H + ROW_GAP });
-      // The block keeps left of the root's knot lane: its right edge a wire clearance before it.
-      expect(pos(next, "get")).toEqual({ x: NODE_W + FORMAT_GAP_X - 8 - NODE_W, y: NODE_H + ROW_GAP + LANE });
+      expect(pos(next, "yes")).toEqual({ x: EXEC_STEP, y: 0 });
+      expect(pos(next, "no")).toEqual({ x: EXEC_STEP, y: NODE_H + ROW_GAP });
+      // Under the branch, a gap before False, below False's first data lane.
+      expect(pos(next, "get")).toEqual({ x: 0, y: NODE_H + ROW_GAP + LANE });
       expectNoOverlaps(next);
     });
 
@@ -588,11 +584,11 @@ describe("formatGraphNodes", () => {
         dataEdge("getYes", "yes"),
       ];
       const next = layout(nodes, edges, ["branch"]);
-      expect(pos(next, "yes")).toEqual({ x: EXEC_STEP + KNOT_LANE + BLOCK, y: 0 });
-      expect(pos(next, "getYes")).toEqual({ x: EXEC_STEP + KNOT_LANE, y: LANE });
-      expect(pos(next, "no")).toEqual({ x: EXEC_STEP + KNOT_LANE, y: LANE + NODE_H + ROW_GAP });
-      // The block keeps left of the root's knot lane: its right edge a wire clearance before it.
-      expect(pos(next, "getNo")).toEqual({ x: NODE_W + FORMAT_GAP_X - 8 - NODE_W, y: LANE + NODE_H + ROW_GAP + LANE });
+      expect(pos(next, "yes")).toEqual({ x: EXEC_STEP, y: 0 });
+      expect(pos(next, "getYes")).toEqual({ x: 0, y: LANE });
+      // False's block hangs under the branch too, so False's row starts below True's block.
+      expect(pos(next, "no")).toEqual({ x: EXEC_STEP, y: LANE + NODE_H + ROW_GAP });
+      expect(pos(next, "getNo")).toEqual({ x: 0, y: LANE + NODE_H + ROW_GAP + LANE });
       expectNoOverlaps(next);
     });
 
@@ -613,7 +609,7 @@ describe("formatGraphNodes", () => {
         dataEdge("getYes", "yes"),
       ];
       const next = layout(nodes, edges, ["branch"]);
-      expect(pos(next, "yes")).toEqual({ x: EXEC_STEP + KNOT_LANE + BLOCK, y: 0 });
+      expect(pos(next, "yes")).toEqual({ x: EXEC_STEP, y: 0 });
       expect(pos(next, "no").y).toBe(pos(next, "getYes").y + NODE_H + ROW_GAP);
       expect(pos(next, "getSecond").y).toBe(pos(next, "getFirst").y + HANG_Y);
       expectNoOverlaps(next);
@@ -688,7 +684,7 @@ describe("formatGraphNodes", () => {
     expect(layout(next, [...edges].reverse(), ["root"])).toEqual(next);
   });
 
-  it("compacts a deep pure input tree into left-side rows and reserves space ahead of execution", () => {
+  it("lays a deep pure input tree out on one row left of its consumer, past the exec row's start", () => {
     const nodes = [
       node("start", 10, 20),
       node("consumer", 30, 40, execWithValueIn),
@@ -714,9 +710,9 @@ describe("formatGraphNodes", () => {
     const next = layout(nodes, edges, ["start"]);
     const parameters = next.filter((entry) => entry.id.startsWith("pure") || entry.id === "wide");
     expect(new Set(parameters.map((entry) => entry.position.y)).size).toBe(1);
-    expect(pos(next, "wide").x).toBeGreaterThanOrEqual(
-      pos(next, "start").x + NODE_W + FORMAT_GAP_X,
-    );
+    // The exec gap stays plain; the chain runs on left of the start node.
+    expect(pos(next, "consumer").x).toBe(pos(next, "start").x + EXEC_STEP);
+    expect(pos(next, "wide").x + 250).toBeLessThan(pos(next, "start").x);
     for (const edge of edges.slice(1)) {
       const source = next.find((entry) => entry.id === edge.source)!;
       expect(source.position.x + boxOf(source).width + FORMAT_GAP_X)
@@ -831,7 +827,7 @@ describe("formatGraphNodes", () => {
       dataEdge("shared", "d"),
     ];
     const next = layout(nodes, edges, ["c", "a"]);
-    expect(pos(next, "shared")).toEqual({ x: 10 + EXEC_STEP, y: 20 + LANE });
+    expect(pos(next, "shared")).toEqual({ x: 10, y: 20 + LANE });
     expect(pos(next, "c")).toEqual({ x: 10, y: 400 });
     expectNoOverlaps(next);
     expect(layout(next, edges, ["a", "c"])).toEqual(next);
@@ -903,16 +899,17 @@ const knotPins: SerializedPin[] = [
 describe("formatGraphNodes with Reroute knots", () => {
   const bound = (kind: string) => (nodeId: string) => (nodeId === "knot" ? { kind } : undefined);
 
-  it("lays out an exec knot's wire as if it were direct, keeping the knot level with its target", () => {
+  it("lays out an exec knot's wire as the direct wire, and removes the knot the clear wire no longer needs", () => {
     const nodes = [node("a", 10, 20), { id: "knot", position: { x: 40, y: 300 }, pins: knotPins, reroute: true }, node("b", 12, 90)];
     const edges = [
       { source: "a", sourceHandle: "execOut", target: "knot", targetHandle: "in" },
       { source: "knot", sourceHandle: "out", target: "b", targetHandle: "execIn" },
     ];
-    const next = layout(nodes, edges, ["a"], { displayType: bound("exec") });
-    expect(pos(next, "b")).toEqual({ x: 10 + EXEC_STEP, y: 20 });
-    // In the gap after a, centred on b's exec pin (estimated 47 + 22 below b's top).
-    expect(pos(next, "knot")).toEqual({ x: 10 + NODE_W, y: 20 + 69 - REROUTE_KNOT_SIZE.height / 2 });
+    const result = formatGraphNodes(nodes, edges, ["a"], { displayType: bound("exec"), insertKnots: true });
+    expect(pos(result.nodes, "b")).toEqual({ x: 10 + EXEC_STEP, y: 20 });
+    expect(result.removed).toEqual(["knot"]);
+    expect(result.wires).toEqual([{ source: "a", sourceHandle: "execOut", target: "b", targetHandle: "execIn" }]);
+    expect(result.knots).toEqual([]);
   });
 
   const knotNode = (id: string, x: number, y: number): FormatNode => ({
@@ -922,7 +919,7 @@ describe("formatGraphNodes with Reroute knots", () => {
     reroute: true,
   });
 
-  it("keeps a knot on a clear wire, level with the target pin, without changing the layout", () => {
+  it("removes a knot from a clear wire, gives the direct wire back, and lays out as without it", () => {
     const nodes = [
       node("a", 10, 20),
       node("b", 12, 90, execWithValueIn),
@@ -946,17 +943,15 @@ describe("formatGraphNodes with Reroute knots", () => {
     for (const id of ["a", "b", "get"]) {
       expect(pos(result.nodes, id)).toEqual(pos(direct, id));
     }
-    expect(pos(result.nodes, "b")).toEqual({ x: 10 + EXEC_STEP + BLOCK, y: 20 });
-    expect(pos(result.nodes, "get")).toEqual({ x: 10 + EXEC_STEP, y: 20 + LANE });
-    // In the gap after get, centred on b's Value pin (estimated at 47 + 44 + 22 below b's top).
-    expect(pos(result.nodes, "knot")).toEqual({
-      x: 10 + EXEC_STEP + NODE_W,
-      y: 20 + 113 - REROUTE_KNOT_SIZE.height / 2,
-    });
+    expect(pos(result.nodes, "b")).toEqual({ x: 10 + EXEC_STEP, y: 20 });
+    expect(pos(result.nodes, "get")).toEqual({ x: 10, y: 20 + LANE });
+    expect(result.removed).toEqual(["knot"]);
+    expect(result.nodes.map((entry) => entry.id)).not.toContain("knot");
+    expect(result.wires).toEqual([{ source: "get", sourceHandle: "value", target: "b", targetHandle: "value" }]);
     expect(result.knots).toEqual([]);
   });
 
-  it("reads a chain of knots as one wire, keeping and placing every knot", () => {
+  it("reads a chain of knots as one wire, and removes them all from a wire that runs clear", () => {
     const nodes = [
       node("a", 10, 20),
       node("b", 12, 90, execWithValueIn),
@@ -974,15 +969,11 @@ describe("formatGraphNodes with Reroute knots", () => {
     const direct = layout(nodes.filter((entry) => !entry.reroute), [execEdge("a", "b"), dataEdge("get", "b")], ["a"]);
     for (const id of ["a", "b", "get"]) expect(pos(result.nodes, id)).toEqual(pos(direct, id));
     expect(result.knots).toEqual([]);
-    const first = pos(result.nodes, "first");
-    const second = pos(result.nodes, "second");
-    expect(first).not.toEqual(second);
-    expect(boxesOverlap({ ...first, ...REROUTE_KNOT_SIZE }, { ...second, ...REROUTE_KNOT_SIZE })).toBe(false);
-    const again = formatGraphNodes(result.nodes, edges, ["a"], { displayType: bound("string"), insertKnots: true });
-    expect(again.nodes).toEqual(result.nodes);
+    expect([...result.removed].sort()).toEqual(["first", "second"]);
+    expect(result.wires).toEqual([{ source: "get", sourceHandle: "value", target: "b", targetHandle: "value" }]);
   });
 
-  it("lays out a knot that feeds several inputs like a pure node", () => {
+  it("reads a knot that feeds several inputs as its source's wires, and removes it where they run clear", () => {
     const nodes = [
       node("a", 10, 20),
       node("b", 12, 90, execWithValueIn),
@@ -1001,11 +992,15 @@ describe("formatGraphNodes with Reroute knots", () => {
       displayType: bound("string"),
       insertKnots: true,
     });
-    const knotStep = REROUTE_KNOT_SIZE.width + FORMAT_GAP_X;
-    expect(pos(result.nodes, "b")).toEqual({ x: 10 + EXEC_STEP + BLOCK + knotStep, y: 20 });
-    // Level with b.Value (47 + 44 + 22 below b's top): a knot's pins sit at half its height.
-    expect(pos(result.nodes, "knot")).toEqual({ x: 10 + EXEC_STEP + BLOCK, y: 20 + 113 - REROUTE_KNOT_SIZE.height / 2 });
-    expect(pos(result.nodes, "get")).toEqual({ x: 10 + EXEC_STEP, y: 20 + LANE });
+    // get is b's input (the earliest reader), under a; its wire to c runs clear under b.
+    expect(pos(result.nodes, "b")).toEqual({ x: 10 + EXEC_STEP, y: 20 });
+    expect(pos(result.nodes, "c")).toEqual({ x: 10 + EXEC_STEP * 2, y: 20 });
+    expect(pos(result.nodes, "get")).toEqual({ x: 10, y: 20 + LANE });
+    expect(result.removed).toEqual(["knot"]);
+    expect(result.wires).toEqual([
+      { source: "get", sourceHandle: "value", target: "b", targetHandle: "value" },
+      { source: "get", sourceHandle: "value", target: "c", targetHandle: "value" },
+    ]);
     expect(result.knots).toEqual([]);
   });
 
@@ -1025,18 +1020,18 @@ describe("formatGraphNodes with Reroute knots", () => {
       dataEdge("get", "c"),
     ];
     const result = formatGraphNodes(nodes, edges, ["a", "wall"], { insertKnots: true });
-    expect(pos(result.nodes, "get")).toEqual({ x: 10 + EXEC_STEP, y: 20 + LANE });
-    expect(pos(result.nodes, "c")).toEqual({ x: 10 + EXEC_STEP * 2 + BLOCK, y: 20 });
+    expect(pos(result.nodes, "get")).toEqual({ x: 10, y: 20 + LANE });
+    expect(pos(result.nodes, "c")).toEqual({ x: 10 + EXEC_STEP * 2, y: 20 });
     // Straight down, the block gap below the chain's lowest node (get).
     expect(pos(result.nodes, "wall")).toEqual({ x: 370, y: 20 + LANE + NODE_H + BLOCK_GAP });
     expect(result.knots).toEqual([]);
   });
 
   describe("a wire that passes close to a node", () => {
-    // a → b → o → c. get (in b's block) feeds b.Value and c.Value, which is 400 below c's top, so
-    // get's wire into c, leaving under b, drops from (330, 156) to (850, 420). o, a tall exec node
-    // level with b, hangs above that curve: with its bottom at 340 the curve passes about 20 units
-    // from its box, at 305 about 40.
+    // a → b → o → c. get (b's input, under a) feeds b.Value and c.Value, which is 400 below c's
+    // top, so get's wire into c drops from (110, 156) to (630, 420). o, a tall exec node level with
+    // b, hangs over that curve: with its bottom at 340 the curve passes about 17 units from its box;
+    // at 360 it would run into it.
     function crowdedGraph(obstacleBottom: number): { nodes: FormatNode[]; edges: FormatEdge[]; cWire: FormatEdge } {
       const cWire = { id: "get-c", ...dataEdge("get", "c") };
       const oPins = { [formatPinOffsetKey("in", "execIn")]: 69, [formatPinOffsetKey("out", "execOut")]: 69 };
@@ -1058,33 +1053,33 @@ describe("formatGraphNodes with Reroute knots", () => {
       return Math.min(...wireClearances(nodes, toC).filter((entry) => entry.node === "o").map((entry) => entry.distance));
     };
 
-    it("takes a knot around the node when it passes 20 units from it", () => {
-      const { nodes, edges, cWire } = crowdedGraph(340);
+    it("stays direct, however long, while it keeps clear of the node", () => {
+      const { nodes, edges } = crowdedGraph(340);
       const result = formatGraphNodes(nodes, edges, ["a"], { insertKnots: true });
-      expect(pos(result.nodes, "o")).toEqual({ x: 670, y: 20 });
-      expect(pos(result.nodes, "get")).toEqual({ x: 230, y: 136 });
-      expect(pos(result.nodes, "c")).toEqual({ x: 850, y: 20 });
-      expect(result.knots.map((knot) => [knot.edge, knot.positions.length])).toEqual([[cWire, 1]]);
-      const knotted = withKnots(result, edges);
-      expect(distanceToO(knotted.nodes, knotted.edges)).toBeGreaterThanOrEqual(32);
+      expect(pos(result.nodes, "o")).toEqual({ x: 450, y: 20 });
+      expect(pos(result.nodes, "get")).toEqual({ x: 10, y: 136 });
+      expect(pos(result.nodes, "c")).toEqual({ x: 630, y: 20 });
+      expect(result.knots).toEqual([]);
+      expect(distanceToO(result.nodes, edges)).toBeGreaterThan(8);
     });
 
-    it("stays direct when it passes 40 units from the node", () => {
-      const { nodes, edges } = crowdedGraph(305);
+    it("takes one knot, at its input's height beside its output, when it would run through the node", () => {
+      const { nodes, edges, cWire } = crowdedGraph(360);
       const result = formatGraphNodes(nodes, edges, ["a"], { insertKnots: true });
-      expect(pos(result.nodes, "get")).toEqual({ x: 230, y: 136 });
-      expect(result.knots).toEqual([]);
-      expect(distanceToO(result.nodes, edges)).toBeGreaterThanOrEqual(32);
+      // In the gap after get, level with c.Value (20 + 400), so the wire drops once and runs level.
+      expect(result.knots).toEqual([{ edge: cWire, positions: [{ x: 110 + FORMAT_GAP_X / 2 - REROUTE_KNOT_SIZE.width / 2, y: 420 - REROUTE_KNOT_SIZE.height / 2 }] }]);
+      const knotted = withKnots(result, edges);
+      expect(distanceToO(knotted.nodes, knotted.edges)).toBeGreaterThanOrEqual(8);
+      expectNoBackwardWires(knotted.nodes, knotted.edges);
     });
 
     it("changes nothing when formatted again with its knot in place", () => {
-      const { nodes, edges } = crowdedGraph(340);
+      const { nodes, edges } = crowdedGraph(360);
       const first = formatGraphNodes(nodes, edges, ["a"], { insertKnots: true });
       expect(first.knots).toHaveLength(1);
       const knotted = withKnots(first, edges);
       const second = formatGraphNodes(knotted.nodes, knotted.edges, ["a"], { insertKnots: true });
-      expect(second.knots).toEqual([]);
-      expect(second.nodes).toEqual(knotted.nodes);
+      expect(second).toEqual({ nodes: knotted.nodes, knots: [], removed: [], wires: [] });
     });
   });
 });
@@ -1098,13 +1093,13 @@ describe("formatGraphNodes and nodes it does not lay out", () => {
     const alone = formatGraphNodes(chain, edges, ["a"], { insertKnots: true });
     // Two unrelated nodes stacked on each other, one where get goes and one across get's wire to c
     // and on c's spot: neither moves, pushes a member down or bends a wire.
-    const unrelated = [node("under", 230, 219, dataOutPins), node("over", 240, 229, dataOutPins), node("across", 450, 0, [], { width: 300, height: 300 })];
+    const unrelated = [node("under", 10, 219, dataOutPins), node("over", 20, 229, dataOutPins), node("across", 230, 0, [], { width: 300, height: 300 })];
     const crowded = formatGraphNodes([...chain, ...unrelated], edges, ["a"], { insertKnots: true });
     expect(crowded.knots).toEqual([]);
     expect(alone.knots).toEqual([]);
     for (const id of ["a", "b", "c", "get"]) expect(pos(crowded.nodes, id)).toEqual(pos(alone.nodes, id));
-    expect(pos(crowded.nodes, "get")).toEqual({ x: 10 + EXEC_STEP, y: 20 + LANE });
-    expect(pos(crowded.nodes, "c")).toEqual({ x: 10 + EXEC_STEP * 2 + BLOCK, y: 20 });
+    expect(pos(crowded.nodes, "get")).toEqual({ x: 10, y: 20 + LANE });
+    expect(pos(crowded.nodes, "c")).toEqual({ x: 10 + EXEC_STEP * 2, y: 20 });
     for (const entry of unrelated) expect(pos(crowded.nodes, entry.id)).toEqual(entry.position);
   });
 });
@@ -1145,7 +1140,7 @@ describe("formatGraphNodes with several blocks", () => {
     for (const selected of [["first", "second"], []]) {
       const next = layout(nodes, edges, selected);
       expect(pos(next, "first")).toEqual({ x: 0, y: 0 });
-      expect(pos(next, "get")).toEqual({ x: EXEC_STEP, y: LANE });
+      expect(pos(next, "get")).toEqual({ x: 0, y: LANE });
       expect(pos(next, "second")).toEqual({ x: -300, y: LANE + NODE_H + BLOCK_GAP });
       expect(pos(next, "next")).toEqual({ x: -300 + EXEC_STEP, y: LANE + NODE_H + BLOCK_GAP });
       expectBlocksApart(next, [["first", "then", "get"], ["second", "next"]]);
@@ -1271,7 +1266,7 @@ describe("formatGraphNodes with several blocks", () => {
     expect(pos(result.nodes, "event2").y).toBeLessThan(pos(result.nodes, "lone").y);
     expect(pos(result.nodes, "source").y).toBeLessThan(pos(result.nodes, "pure").y);
     // A block that moved was laid out where it landed, so a second Format finds every block in place.
-    expect(formatGraphNodes(result.nodes, edges, [], { insertKnots: true })).toEqual({ nodes: result.nodes, knots: [], removed: [] });
+    expect(formatGraphNodes(result.nodes, edges, [], { insertKnots: true })).toEqual({ nodes: result.nodes, knots: [], removed: [], wires: [] });
   });
 });
 
@@ -1307,15 +1302,15 @@ describe("formatGraphNodes removing dead Reroutes", () => {
     expect(result.nodes).toEqual(plain);
   });
 
-  it("keeps a branching Reroute's live branch and removes only its dead one", () => {
+  it("removes a branching Reroute's dead branch, then the Reroute once its live wire runs clear without it", () => {
     const nodes = [...chain, node("get", 0, 0, dataOutPins), knot("fork"), knot("dead")];
     const edges = [...chainEdges, into("get", "fork", "value"), outOf("fork", "b"), into("fork", "dead")];
     const result = formatGraphNodes(nodes, edges, [], { insertKnots: true });
-    expect(result.removed).toEqual(["dead"]);
-    // fork is a lane knot on get's wire into b now: laid out as the direct wire, the knot level with b.Value.
+    // dead goes as dead; fork is then a knot on get's clear wire into b, which needs none.
+    expect(result.removed).toEqual(["dead", "fork"]);
+    expect(result.wires).toEqual([{ source: "get", sourceHandle: "value", target: "b", targetHandle: "value" }]);
     const direct = layout([...chain, node("get", 0, 0, dataOutPins)], [...chainEdges, dataEdge("get", "b")], []);
     for (const id of ["a", "b", "get"]) expect(pos(result.nodes, id)).toEqual(pos(direct, id));
-    expect(result.nodes.map((entry) => entry.id)).toContain("fork");
   });
 
   it("removes the dead Reroutes a selection formats or that hang off it through knots, and no others", () => {
@@ -1353,7 +1348,7 @@ describe("formatGraphNodes removing dead Reroutes", () => {
     expect(alone.nodes).toEqual(nodes.filter((entry) => entry.id !== "loose"));
   });
 
-  it("keeps live lane knots, data and exec, wherever they are", () => {
+  it("never leaves a live knot's wire broken: knots clear wires do not need go, their direct wires come back", () => {
     const nodes = [
       ...chain,
       node("c", 0, 0),
@@ -1366,8 +1361,12 @@ describe("formatGraphNodes removing dead Reroutes", () => {
     const displayType = (nodeId: string) => ({ kind: nodeId === "exec" ? "exec" : "string" });
     for (const selected of [[], ["a"]]) {
       const result = formatGraphNodes(nodes, edges, selected, { displayType, insertKnots: true });
-      expect(result.removed).toEqual([]);
-      expect(result.nodes.map((entry) => entry.id)).toEqual(nodes.map((entry) => entry.id));
+      expect([...result.removed].sort()).toEqual(["data1", "data2", "exec"]);
+      expect(result.wires).toHaveLength(2);
+      expect(result.wires).toEqual(expect.arrayContaining([
+        { source: "get", sourceHandle: "value", target: "b", targetHandle: "value" },
+        { source: "b", sourceHandle: "execOut", target: "c", targetHandle: "execIn" },
+      ]));
     }
   });
 });
@@ -1641,15 +1640,14 @@ describe("formatGraphNodes on a Particle graph", () => {
     expect(at(next, "initialColor", "out", "out")).toBe(at(next, "multiply", "in", "a"));
     expectNoBoxOverlaps(knotted.nodes);
     expectWiresClear(knotted.nodes, knotted.edges);
-    expectFinalKnotsLevel(result);
+    expectNoBackwardWires(knotted.nodes, knotted.edges);
   });
 
-  it("moves the existing knot with its wire and changes nothing when formatted again with knots", () => {
-    const knot = byIdOf(result.nodes, "sizeKnot");
-    expect(knot.position.y + REROUTE_KNOT_SIZE.height / 2).toBe(at(result.nodes, "create", "in", "size"));
+  it("removes the existing knot its clear wire no longer needs, and changes nothing when formatted again", () => {
+    expect(result.removed).toEqual(["sizeKnot"]);
+    expect(result.wires).toEqual([{ source: "sizeRandom", sourceHandle: "out", target: "create", targetHandle: "size" }]);
     const again = formatGraphNodes(knotted.nodes, knotted.edges, ["output"], { insertKnots: true });
-    expect(again.knots).toEqual([]);
-    expect(again.nodes).toEqual(knotted.nodes);
+    expect(again).toEqual({ nodes: knotted.nodes, knots: [], removed: [], wires: [] });
     expect(formatGraphNodes(nodes, edges, [], { insertKnots: true })).toEqual(result);
   });
 });
@@ -1827,20 +1825,14 @@ describe("formatGraphNodes on a Line Trace graph", () => {
     expectNoOverlaps(next);
   });
 
-  it("routes Start and Target around the block through one knot each, level with the pin it feeds", () => {
+  it("routes only Start and Target around the nodes in their way, left to right, with at most two knots each", () => {
     const result = formatGraphNodes(nodes, edges, ["event"], { insertKnots: true });
     expect(new Set(result.knots.map((knot) => knot.edge))).toEqual(new Set([startWire, targetWire]));
     const knotted = withKnots(result, edges);
     expectWiresClear(knotted.nodes, knotted.edges);
-    expectWiresLevelWithShortTransitions(knotted.nodes, knotted.edges);
-    // The last knot sits level with its target pin (one pin row under the exec wire) and the wire
-    // runs level from it into the pin.
-    for (const knot of result.knots) {
-      expect(knot.positions).toHaveLength(1);
-      const last = knot.positions[knot.positions.length - 1]!;
-      expect(last.y + REROUTE_KNOT_SIZE.height / 2).toBe(pinAt(result.nodes, knot.edge.target, "in", knot.edge.targetHandle!));
-    }
-    expect(wireCrossings(knotted.nodes, knotted.edges)).toBe(1);
+    expectNoBackwardWires(knotted.nodes, knotted.edges);
+    for (const knot of result.knots) expect(knot.positions.length).toBeLessThanOrEqual(2);
+    expect(wireCrossings(knotted.nodes, knotted.edges)).toBeLessThanOrEqual(1);
     const plain = formatGraphNodes(nodes, edges, ["event"], { insertKnots: false });
     expect(plain.knots).toEqual([]);
     expect(plain.nodes).toEqual(result.nodes);
@@ -1865,15 +1857,21 @@ describe("formatGraphNodes on a Line Trace graph", () => {
 // ---- Whole-graph checks, written independently of the layout code ----
 
 /** Every knot chain Format asked for, added as nodes with the wires that replace its wire. */
+/** Applies a Format result as the editor does: removed knots go with their wires, restored wires come back, new knots split their wires (a trunk entry leaves an earlier entry's knot). */
 function withKnots(result: FormatResult, edges: readonly FormatEdge[]): { nodes: FormatNode[]; edges: FormatEdge[] } {
+  const removed = new Set(result.removed);
   const nodes = [...result.nodes];
-  let wires = [...edges];
-  let count = 0;
+  let wires = [...edges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)), ...result.wires];
+  let count = nodes.filter((entry) => entry.id.startsWith("knot")).length;
+  const built: string[][] = [];
   for (const knot of result.knots) {
+    const own: string[] = [];
+    built.push(own);
     wires = wires.filter((edge) => edge !== knot.edge);
-    let from = { node: knot.edge.source, pin: knot.edge.sourceHandle };
+    let from = knot.from ? { node: built[knot.from.knot]![knot.from.index]!, pin: "out" } : { node: knot.edge.source, pin: knot.edge.sourceHandle };
     for (const position of knot.positions) {
       const id = `knot${count++}`;
+      own.push(id);
       nodes.push({ id, position, pins: knotPins, reroute: true });
       wires.push({ id: `${from.node}>${id}`, source: from.node, sourceHandle: from.pin, target: id, targetHandle: "in" });
       from = { node: id, pin: "out" };
@@ -1881,6 +1879,16 @@ function withKnots(result: FormatResult, edges: readonly FormatEdge[]): { nodes:
     wires.push({ id: `${from.node}>${knot.edge.target}`, source: from.node, sourceHandle: from.pin, target: knot.edge.target, targetHandle: knot.edge.targetHandle });
   }
   return { nodes, edges: wires };
+}
+
+/** Every wire, knot to knot included, leaves its source's right edge for an input to its right. */
+function expectNoBackwardWires(nodes: readonly FormatNode[], edges: readonly FormatEdge[]): void {
+  const byId = new Map(nodes.map((entry) => [entry.id, entry]));
+  const backward = edges.filter((edge) => {
+    const source = byId.get(edge.source)!;
+    return source.position.x + sizeOf(source).width >= byId.get(edge.target)!.position.x;
+  });
+  expect(backward.map((edge) => `${edge.source} → ${edge.target}`)).toEqual([]);
 }
 
 function sizeOf(entry: FormatNode): { width: number; height: number } {
@@ -1988,39 +1996,7 @@ function expectExecKnotsInLane(nodes: readonly FormatNode[], result: FormatResul
     expect(Number.isInteger(lane) && lane >= 0).toBe(true);
   }
 }
-
-/**
- * Wires are level runs joined by short transitions: a piece between knots, or between a node and a
- * knot, changes height over at most 480 across (240, plus two knot lanes beside a node with
- * several drops); a direct wire that changes height spans at most two columns (880) and, past the
- * next column (240), is no steeper than 45 degrees.
- */
-function expectWiresLevelWithShortTransitions(nodes: readonly FormatNode[], edges: readonly FormatEdge[]): void {
-  const knots = new Set(nodes.filter((entry) => entry.reroute).map((entry) => entry.id));
-  for (const { edge, from, to } of sampledWires(nodes, edges)) {
-    const dx = Math.abs(to.x - from.x);
-    const dy = Math.abs(to.y - from.y);
-    if (dy <= 8) continue;
-    const label = `${edge.source}.${edge.sourceHandle} → ${edge.target}.${edge.targetHandle}`;
-    if (knots.has(edge.source) || knots.has(edge.target)) {
-      expect(dx, label).toBeLessThanOrEqual(480);
-    } else {
-      expect(dx, label).toBeLessThanOrEqual(880);
-      if (dx > 240) expect(dy, label).toBeLessThanOrEqual(dx);
-    }
-  }
-}
-
 /** Every knot chain Format adds ends in a knot level with the pin it feeds, so the wire runs level into it. */
-function expectFinalKnotsLevel(result: FormatResult): void {
-  const byId = new Map(result.nodes.map((entry) => [entry.id, entry]));
-  for (const knot of result.knots) {
-    const last = knot.positions[knot.positions.length - 1]!;
-    const label = `${knot.edge.source}.${knot.edge.sourceHandle} → ${knot.edge.target}.${knot.edge.targetHandle}`;
-    expect(last.y + REROUTE_KNOT_SIZE.height / 2, label).toBe(handleY(byId.get(knot.edge.target)!, "in", knot.edge.targetHandle));
-  }
-}
-
 /** Points along a polyline at most 10 apart. */
 function densely(points: readonly { x: number; y: number }[]): { x: number; y: number }[] {
   const out: { x: number; y: number }[] = [];
@@ -2151,15 +2127,13 @@ describe("formatGraphNodes on a branching graph", () => {
     expectExecKnotsInLane(result.nodes, result);
   });
 
-  it("keeps wires apart, crossing only where the branch and Length's far wire must", () => {
-    expectWiresLevelWithShortTransitions(knotted.nodes, knotted.edges);
-    expectFinalKnotsLevel(result);
-    expect(closestParallelRuns(knotted.nodes, knotted.edges)).toBeGreaterThanOrEqual(40);
-    // False drops from Branch to its row below while Length's wire runs past Branch to To String:
-    // the two cannot both stay on their sides.
+  it("keeps wires apart and running left to right, crossing only where the branch's drop must", () => {
+    expectNoBackwardWires(knotted.nodes, knotted.edges);
+    expect(closestParallelRuns(knotted.nodes, knotted.edges)).toBeGreaterThanOrEqual(20);
+    // False drops from Branch to its row below past To String's wire into Print String.
     expect(wireCrossings(knotted.nodes, knotted.edges)).toBe(1);
-    // Get Actor Location's long wire to Add runs in a lane under Length and Greater Than.
-    expect(result.knots.find((knot) => knot.edge.target === "add")?.positions.length).toBeGreaterThan(0);
+    // Get Actor Location's long wire to Add drops beside it under Length, then runs level to Add.
+    expect(result.knots.find((knot) => knot.edge.target === "add")?.positions).toHaveLength(1);
   });
 
   it("keeps Length level with Greater Than and takes its far wire to To String through a knot", () => {
@@ -2168,17 +2142,23 @@ describe("formatGraphNodes on a branching graph", () => {
     expect(result.knots.some((knot) => knot.edge.source === "length" && knot.edge.target === "toString")).toBe(true);
   });
 
-  it("sits pure nodes level with the lower-row pins they feed", () => {
+  it("tucks each input a gap before its consumer, under the node before it, level with its pin where free", () => {
     const next = result.nodes;
-    expect(handleY(byIdOf(next, "rotation"), "out", "out")).toBe(handleY(byIdOf(next, "setRotation"), "in", "rotation"));
+    // Get Actor Rotation sits under Print String, a gap before Set Actor Rotation.
+    expect(pos(next, "rotation").x + 320 + FORMAT_GAP_X).toBe(pos(next, "setRotation").x);
+    const print = byIdOf(next, "print");
+    expect(pos(next, "rotation").y).toBe(print.position.y + print.height! + FORMAT_GAP_Y);
+    // Add has the free space under Branch, level with Set Actor Location's Location.
+    expect(pos(next, "add").x + 320 + FORMAT_GAP_X).toBe(pos(next, "setLocation").x);
     expect(handleY(byIdOf(next, "add"), "out", "out")).toBe(handleY(byIdOf(next, "setLocation"), "in", "location"));
   });
 
-  it("lets the False row's block use the space under Branch instead of widening the True row", () => {
+  it("keeps the exec gaps plain, every block spreading left under the nodes before its owner", () => {
     const next = result.nodes;
     const branch = byIdOf(next, "branch");
-    // Branch → Print String: a gap, a knot lane, and To String's column only.
-    expect(pos(next, "print").x).toBe(branch.position.x + 320 + FORMAT_GAP_X + KNOT_LANE + 320 + FORMAT_GAP_X);
+    expect(pos(next, "print").x).toBe(branch.position.x + 320 + FORMAT_GAP_X);
+    expect(pos(next, "setLocation").x).toBe(branch.position.x + 320 + FORMAT_GAP_X);
+    expect(pos(next, "setRotation").x).toBe(pos(next, "print").x + 320 + FORMAT_GAP_X);
     expect(pos(next, "add").x).toBeLessThan(pos(next, "print").x);
     expect(pos(next, "setLocation").y).toBeGreaterThan(pos(next, "print").y);
   });
@@ -2244,31 +2224,14 @@ describe("formatGraphNodes on a Sequence graph", () => {
     expectNoBoxOverlaps(knotted.nodes);
   });
 
-  it("drops Then 1 and Then 2 nested below the Then 0 block, the lowest nearest the Sequence", () => {
-    expectWiresLevelWithShortTransitions(knotted.nodes, knotted.edges);
-    expectFinalKnotsLevel(result);
-    expectExecKnotsInLane(result.nodes, result);
-    const blockBottom = Math.max(...["array", "int0", "int1", "int2", "length", "add", "toString"].map((id) => {
-      const entry = byIdOf(result.nodes, id);
-      return entry.position.y + entry.height!;
-    }));
-    expect(pos(result.nodes, "forEach").y).toBeGreaterThanOrEqual(blockBottom + FORMAT_GAP_Y);
+  it("drops Then 1 and Then 2 straight into their rows, each below the row above it", () => {
+    expectNoBackwardWires(knotted.nodes, knotted.edges);
+    // The drops run clear in the gap after the Sequence: no knots on exec wires.
+    expect(result.knots.filter((knot) => knot.edge.sourceHandle?.startsWith("then"))).toEqual([]);
+    const print = byIdOf(result.nodes, "print");
+    expect(pos(result.nodes, "forEach").y).toBe(print.position.y + print.height! + ROW_GAP);
     expect(pos(result.nodes, "setLocation").y).toBeGreaterThan(pos(result.nodes, "forEach").y);
-    // Then 2 (the lowest row) drops in the lane nearest the Sequence, Then 1 one spacing further
-    // out; each knot sits exactly level with its row's exec pin, as Set Location's block keeps left
-    // of the knot lane.
-    const drop = (handle: string) => result.knots.find((knot) => knot.edge.sourceHandle === handle)!;
-    expect(drop("then1").positions[0]!.x - drop("then2").positions[0]!.x).toBe(40);
-    for (const [handle, target] of [["then1", "forEach"], ["then2", "setLocation"]] as const) {
-      const knot = drop(handle).positions[0]!;
-      expect(knot.y + REROUTE_KNOT_SIZE.height / 2).toBe(handleY(byIdOf(result.nodes, target), "in", "execIn"));
-    }
-    const divide = byIdOf(result.nodes, "divide");
-    expect(divide.position.x + divide.width! + 8).toBeLessThanOrEqual(drop("then2").positions[0]!.x);
-    expect(closestParallelRuns(knotted.nodes, knotted.edges)).toBeGreaterThanOrEqual(40);
-    // Make Array (in the Then 0 block, above) feeds For Each's Array, below the level run into
-    // For Each's Exec: that wire has to cross the run. The drops never cross.
-    expect(wireCrossings(knotted.nodes, knotted.edges)).toBe(1);
+    expect(closestParallelRuns(knotted.nodes, knotted.edges)).toBeGreaterThanOrEqual(20);
   });
 
   it("keeps Make Array level with Get Array Length and fans the three Make Int around Item 1", () => {
@@ -2281,9 +2244,9 @@ describe("formatGraphNodes on a Sequence graph", () => {
     expect(at("int0", "out", "out")).toBeLessThan(at("array", "in", "item0"));
   });
 
-  it("brings the lower rows left of Then 0's block instead of past it", () => {
-    expect(pos(result.nodes, "forEach").x).toBeLessThan(pos(result.nodes, "print").x);
-    expect(pos(result.nodes, "setLocation").x).toBeLessThan(pos(result.nodes, "forEach").x);
+  it("starts every branch one plain gap after the Sequence, whatever Then 0's block holds", () => {
+    const sequence = byIdOf(result.nodes, "sequence");
+    for (const id of ["print", "forEach", "setLocation"]) expect(pos(result.nodes, id).x).toBe(sequence.position.x + sequence.width! + FORMAT_GAP_X);
     // For Each still sits right of the Make Array it reads.
     expect(pos(result.nodes, "forEach").x).toBeGreaterThanOrEqual(pos(result.nodes, "array").x + 320 + FORMAT_GAP_X);
   });
@@ -2344,11 +2307,7 @@ describe("formatGraphNodes on a loop with branches sharing inputs", () => {
   const result = formatGraphNodes(nodes, edges, ["event"], { insertKnots: true });
   const knotted = withKnots(result, edges);
 
-  it("routes Element over Index into A over B, so they never cross, clear of every node", () => {
-    const element = result.knots.find((knot) => knot.edge.sourceHandle === "element" && knot.edge.target === "add")!;
-    const index = result.knots.find((knot) => knot.edge.sourceHandle === "index" && knot.edge.target === "add")!;
-    // Their lanes follow their pins: Element's run above Index's.
-    expect(Math.max(...element.positions.map((at) => at.y))).toBeLessThan(Math.min(...index.positions.map((at) => at.y)));
+  it("routes Element and Index into A and B without crossing, clear of every node", () => {
     // Follow each wire from its For Each pin through its knots into Add.
     const chain = (handle: string) => {
       const wires: FormatEdge[] = [];
@@ -2362,11 +2321,9 @@ describe("formatGraphNodes on a loop with branches sharing inputs", () => {
     };
     expect(wireCrossings(knotted.nodes, [...chain("element"), ...chain("index")])).toBe(0);
     expectWiresClear(knotted.nodes, knotted.edges);
-    expectWiresLevelWithShortTransitions(knotted.nodes, knotted.edges);
-    expectFinalKnotsLevel(result);
+    expectNoBackwardWires(knotted.nodes, knotted.edges.filter((edge) => !(edge.source === "forEach" && edge.target === "forEach")));
     expectNoBoxOverlaps(knotted.nodes);
-    expectExecKnotsInLane(result.nodes, result);
-    expect(closestParallelRuns(knotted.nodes, knotted.edges)).toBeGreaterThanOrEqual(40);
+    expect(closestParallelRuns(knotted.nodes, knotted.edges)).toBeGreaterThanOrEqual(20);
     // For Each's three right-bound outputs still pass the branch rows' wires: a bound, which the
     // editor capture reports exactly.
     expect(wireCrossings(knotted.nodes, knotted.edges)).toBeLessThanOrEqual(6);
@@ -2376,6 +2333,180 @@ describe("formatGraphNodes on a loop with branches sharing inputs", () => {
     const again = formatGraphNodes(knotted.nodes, knotted.edges, ["event"], { insertKnots: true });
     expect(again.knots).toEqual([]);
     expect(again.nodes).toEqual(knotted.nodes);
+  });
+});
+
+// Value pills as the editor measures them: a variable getter or a conversion, 56 tall, its pins
+// at half height.
+function pill(id: string, x: number, y: number, input: boolean, width = 214): FormatNode {
+  const pins: SerializedPin[] = [{ id: "out", name: "out", kind: "data", direction: "out", type: { kind: "float" } }];
+  const pinOffsets: Record<string, number> = { [formatPinOffsetKey("out", "out")]: 28 };
+  if (input) {
+    pins.unshift({ id: "in", name: "in", kind: "data", direction: "in", type: { kind: "float" } });
+    pinOffsets[formatPinOffsetKey("in", "in")] = 28;
+  }
+  return { id, position: { x, y }, width, height: 56, pins, pinOffsets };
+}
+const execCard = (id: string, x: number, y: number, rows: Row[]) =>
+  editorCard(id, x, y, rows, { exec: ["execIn", "execOut", "true", "false", "reset"] });
+
+describe("formatGraphNodes on an Event Tick chain with values", () => {
+  // Event Tick → Branch → Do Once → Branch → Delay → Set Visibility → Call IsDone → Destroy Actor.
+  // 2D Rich Text → Appear Progress → Greater Or Equal.A → Branch.Condition; Delete On Finish →
+  // the second Branch's Condition; another 2D Rich Text → Set Visibility.Target. Scattered as a
+  // user leaves them.
+  const exec = ["tick", "branch1", "once", "branch2", "delay", "vis", "done", "destroy"];
+  const nodes: FormatNode[] = [
+    execCard("tick", 0, 0, [[null, "execOut"], [null, "delta"]]),
+    execCard("branch1", 1000, 0, [["execIn", "true"], ["condition", "false"]]),
+    execCard("once", 1300, 40, [["execIn", "execOut"], ["reset", null]]),
+    execCard("branch2", 1900, -30, [["execIn", "true"], ["condition", "false"]]),
+    execCard("delay", 2300, 0, [["execIn", "execOut"], ["duration", null]]),
+    execCard("vis", 2700, 10, [["execIn", "execOut"], ["target", null], ["visible", null], ["children", null]]),
+    execCard("done", 3100, 0, [["execIn", "execOut"], ["target", null]]),
+    execCard("destroy", 3500, 0, [["execIn", "execOut"], ["target", null]]),
+    pill("rich1", 300, 160, false),
+    pill("appear", 600, 160, true, 300),
+    editorCard("goe", 900, 160, [["a", "out"], ["b", null]]),
+    pill("deleteOnFinish", 1700, 160, false),
+    pill("rich2", 2600, 0, false),
+  ];
+  const edges: FormatEdge[] = [
+    ...exec.slice(1).map((id, index) => link(exec[index]!, exec[index]!.startsWith("branch") ? "true" : "execOut", id, "execIn")),
+    link("rich1", "out", "appear", "in"),
+    link("appear", "out", "goe", "a"),
+    link("goe", "out", "branch1", "condition"),
+    link("deleteOnFinish", "out", "branch2", "condition"),
+    link("rich2", "out", "vis", "target"),
+  ];
+  const result = formatGraphNodes(nodes, edges, [], { insertKnots: true });
+  const next = result.nodes;
+  const box = (id: string) => boxOf(byIdOf(next, id));
+
+  it("keeps every exec gap at the plain column gap, whatever values the nodes read", () => {
+    for (let index = 1; index < exec.length; index++) {
+      const before = box(exec[index - 1]!);
+      expect(box(exec[index]!).x - (before.x + before.width), exec[index]).toBe(FORMAT_GAP_X);
+      expect(box(exec[index]!).y).toBe(0);
+    }
+  });
+
+  it("tucks each value below the exec row, a gap before what it feeds, its chain running on left", () => {
+    for (const [source, target] of [["goe", "branch1"], ["appear", "goe"], ["rich1", "appear"], ["deleteOnFinish", "branch2"], ["rich2", "vis"]] as const) {
+      const value = box(source);
+      expect(value.x + value.width + FORMAT_GAP_X, source).toBe(box(target).x);
+    }
+    // Under the exec nodes before their consumers: Delete On Finish under Do Once, the second
+    // 2D Rich Text under Delay.
+    for (const [value, above] of [["deleteOnFinish", "once"], ["rich2", "delay"], ["goe", "tick"]] as const) {
+      expect(box(value).x + box(value).width).toBe(box(above).x + box(above).width);
+      expect(box(value).y, value).toBeGreaterThanOrEqual(box(above).y + box(above).height + FORMAT_GAP_Y);
+    }
+    // Every value sits below each exec node it shares columns with.
+    for (const id of ["rich1", "appear", "goe", "deleteOnFinish", "rich2"]) {
+      for (const node of exec.map(box)) {
+        if (box(id).x >= node.x + node.width || box(id).x + box(id).width <= node.x) continue;
+        expect(box(id).y, id).toBeGreaterThanOrEqual(node.y + node.height + FORMAT_GAP_Y);
+      }
+    }
+    // The three-deep chain runs on left past Event Tick.
+    expect(box("rich1").x).toBeLessThan(box("tick").x);
+    expect(box("rich1").y).toBe(box("goe").y + 69 - 28);
+    expectNoOverlaps(next);
+  });
+
+  it("runs every wire left to right and clear, with no knots, and a second Format changes nothing", () => {
+    expect(result.knots).toEqual([]);
+    expectNoBackwardWires(next, edges);
+    expectWiresClear(next, edges);
+    expect(formatGraphNodes(next, edges, [], { insertKnots: true })).toEqual({ nodes: next, knots: [], removed: [], wires: [] });
+  });
+});
+
+describe("formatGraphNodes on one value read by three calls", () => {
+  // Event Begin Play → Delay → Call Set Text → Set Visibility → Call Play. One 2D Rich Text feeds
+  // the Target of all three calls; My Text feeds Set Text's Text.
+  const nodes: FormatNode[] = [
+    execCard("begin", 0, 0, [[null, "execOut"]]),
+    execCard("delay", 300, 0, [["execIn", "execOut"], ["duration", null]]),
+    execCard("setText", 800, 0, [["execIn", "execOut"], ["target", null], ["text", null]]),
+    execCard("vis", 1100, 0, [["execIn", "execOut"], ["target", null], ["visible", null], ["children", null]]),
+    execCard("play", 1400, 0, [["execIn", "execOut"], ["target", null]]),
+    pill("rich", 1000, 300, false),
+    pill("myText", 620, 220, false),
+  ];
+  const edges: FormatEdge[] = [
+    link("begin", "execOut", "delay", "execIn"),
+    link("delay", "execOut", "setText", "execIn"),
+    link("setText", "execOut", "vis", "execIn"),
+    link("vis", "execOut", "play", "execIn"),
+    link("rich", "out", "setText", "target"),
+    link("rich", "out", "vis", "target"),
+    link("rich", "out", "play", "target"),
+    link("myText", "out", "setText", "text"),
+  ];
+  const result = formatGraphNodes(nodes, edges, ["begin"], { insertKnots: true });
+  const knotted = withKnots(result, edges);
+  const box = (id: string) => boxOf(byIdOf(result.nodes, id));
+
+  it("puts the value under Delay with Set Text's other input below it, each a gap before Set Text", () => {
+    for (const id of ["rich", "myText"]) expect(box(id).x + box(id).width + FORMAT_GAP_X).toBe(box("setText").x);
+    expect(box("rich").y).toBe(box("delay").y + box("delay").height + FORMAT_GAP_Y);
+    expect(box("myText").y).toBe(box("rich").y + box("rich").height + FORMAT_GAP_Y);
+  });
+
+  it("wires the near call directly and the far two through one trunk, one knot before each", () => {
+    expect(result.knots).toHaveLength(2);
+    const [first, second] = result.knots;
+    expect(first!.edge.target).toBe("vis");
+    expect(second!.edge.target).toBe("play");
+    // Play's wire leaves the knot before Set Visibility: one trunk, not two detours.
+    expect(second!.from).toEqual({ knot: 0, index: 0 });
+    for (const knot of result.knots) {
+      expect(knot.positions).toHaveLength(1);
+      const at = knot.positions[0]!;
+      // In the gap before its call, below the row, level with the other knot.
+      expect(at.x + REROUTE_KNOT_SIZE.width).toBeLessThan(box(knot.edge.target).x);
+      expect(at.y).toBe(first!.positions[0]!.y);
+    }
+    expect(knotted.edges.some((edge) => edge.source === "rich" && edge.target === "setText")).toBe(true);
+  });
+
+  it("runs every piece left to right, keeps knots out of nodes, and lays the same when formatted again", () => {
+    expectNoBackwardWires(knotted.nodes, knotted.edges);
+    expectWiresClear(knotted.nodes, knotted.edges);
+    expectNoBoxOverlaps(knotted.nodes);
+    const knots = knotted.nodes.filter((entry) => entry.reroute).map((entry) => ({ ...entry.position, ...REROUTE_KNOT_SIZE }));
+    for (const knot of knots) {
+      for (const entry of knotted.nodes.filter((other) => !other.reroute)) {
+        const around = { ...boxOf(entry), x: boxOf(entry).x - 8, y: boxOf(entry).y - 8, width: boxOf(entry).width + 16, height: boxOf(entry).height + 16 };
+        expect(boxesOverlap(knot, around), entry.id).toBe(false);
+      }
+    }
+    const again = formatGraphNodes(knotted.nodes, knotted.edges, ["begin"], { insertKnots: true });
+    expect(again).toEqual({ nodes: knotted.nodes, knots: [], removed: [], wires: [] });
+  });
+
+  it("removes knots a changed graph no longer needs instead of adding to them", () => {
+    // Play no longer reads the value: the trunk's shape changed, so its knots go, the wire to Set
+    // Visibility comes back direct or with new knots of its own, and nothing accumulates.
+    const fewer = knotted.edges.filter((edge) => !(edge.target === "play" && edge.targetHandle === "target"));
+    const changed = formatGraphNodes(knotted.nodes, fewer, ["begin"], { insertKnots: true });
+    const applied = withKnots(changed, fewer);
+    expect(applied.nodes.filter((entry) => entry.reroute).length).toBeLessThanOrEqual(1);
+    expect(formatGraphNodes(applied.nodes, applied.edges, ["begin"], { insertKnots: true }).knots).toEqual([]);
+  });
+});
+
+describe("formatGraphNodes with a call whose result a later node reads", () => {
+  it("keeps the call on the exec row and wires its result straight on", () => {
+    const nodes = [node("a", 0, 0), node("call", 500, 300, execWithResultOut), node("d", 900, 900, execWithValueIn)];
+    const edges = [execEdge("a", "call"), execEdge("call", "d"), dataEdge("call", "d", "value", "result")];
+    const result = formatGraphNodes(nodes, edges, ["a"], { insertKnots: true });
+    expect(pos(result.nodes, "call")).toEqual({ x: EXEC_STEP, y: 0 });
+    expect(pos(result.nodes, "d")).toEqual({ x: 2 * EXEC_STEP, y: 0 });
+    expect(result.knots).toEqual([]);
+    expectNoBackwardWires(result.nodes, edges);
   });
 });
 
@@ -2455,20 +2586,18 @@ describe("formatGraphNodes on an event bound through a delegate", () => {
     for (const id of ["begin", "bind"]) expect(pos(next, id)).toEqual(pos(nodes, id));
   });
 
-  it("reads a Reroute knot on the delegate wire as the direct wire and moves it onto the new route", () => {
+  it("reads a Reroute knot on the delegate wire as the direct wire, and removes it from that clear wire", () => {
     const knotted = [...nodes, { id: "knot", position: { x: 4000, y: 4000 }, pins: knotPins, reroute: true }];
     const wires = [
       ...edges.filter((edge) => edge.targetHandle !== "event"),
       link("onHit", "OutputDelegate", "knot", "in"),
       link("knot", "out", "bind", "event"),
     ];
-    const next = formatGraphNodes(knotted, wires, ["begin"], { insertKnots: true }).nodes;
+    const result = formatGraphNodes(knotted, wires, ["begin"], { insertKnots: true });
     const direct = layout(nodes, edges, ["begin"]);
-    for (const id of ["begin", "bind", "onHit", "print1", "print2"]) expect(pos(next, id)).toEqual(pos(direct, id));
-    // The knot leaves its far spot for the wire's new route, between On Hit and Bind.
-    const knot = pos(next, "knot");
-    expect(knot.x).toBeGreaterThanOrEqual(pos(next, "onHit").x + 328);
-    expect(knot.x + REROUTE_KNOT_SIZE.width).toBeLessThanOrEqual(pos(next, "bind").x);
+    for (const id of ["begin", "bind", "onHit", "print1", "print2"]) expect(pos(result.nodes, id)).toEqual(pos(direct, id));
+    expect(result.removed).toEqual(["knot"]);
+    expect(result.wires).toEqual([{ source: "onHit", sourceHandle: "OutputDelegate", target: "bind", targetHandle: "event" }]);
   });
 
   it("formats every bound event of a chain, each chain directly below what it binds, recursively", () => {
@@ -2574,13 +2703,13 @@ describe("formatGraphNodes on an event bound through a delegate", () => {
     const create = { ...card, pins: card.pins!.map((entry) => (entry.id === "event" ? { ...entry, type: { kind: "delegate", inputs: [] } } : entry)) };
     const graph = [beginPlay("begin", 0, 0), bindEvent("bind", 900, 700), create];
     const next = layout(graph, [link("begin", "execOut", "bind", "execIn"), link("create", "event", "bind", "event")], ["begin"]);
-    // Bind reserves its one-column block: Create Event sits in it, a column gap before Bind.
-    expect(pos(next, "bind").x).toBe(320 + FORMAT_GAP_X + 320 + FORMAT_GAP_X);
+    // Create Event is Bind's input: under Begin Play, a column gap before Bind.
+    expect(pos(next, "bind").x).toBe(320 + FORMAT_GAP_X);
     expect(pos(next, "create").x + 320 + FORMAT_GAP_X).toBe(pos(next, "bind").x);
   });
 
-  it("binds through a knot that feeds two binders, the event a column gap before the knot", () => {
-    // On Hit → knot → Bind A's Event and Bind B's Event: the knot is Bind A's parameter.
+  it("binds through a knot that feeds two binders, the event a column gap before the first binder", () => {
+    // On Hit → knot → Bind A's Event and Bind B's Event: read as On Hit's delegate wires into both.
     const graph: FormatNode[] = [
       beginPlay("begin", 0, 0),
       bindEvent("bindA", 700, 900),
@@ -2597,13 +2726,17 @@ describe("formatGraphNodes on an event bound through a delegate", () => {
       link("knot", "out", "bindB", "event"),
       link("onHit", "execOut", "hitPrint", "execIn"),
     ];
-    const next = layout(graph, wires, ["begin"]);
-    const knot = pos(next, "knot");
-    expect(knot.x).toBeLessThan(pos(next, "bindA").x);
-    expect(pos(next, "onHit").x + 328 + FORMAT_GAP_X).toBe(knot.x);
-    expect(pos(next, "onHit").y).toBeGreaterThan(knot.y);
+    const result = formatGraphNodes(graph, wires, ["begin"], { insertKnots: true });
+    const next = result.nodes;
+    expect(pos(next, "onHit").x + 328 + FORMAT_GAP_X).toBe(pos(next, "bindA").x);
+    expect(pos(next, "onHit").y).toBeGreaterThan(pos(next, "bindA").y);
     expect(pos(next, "hitPrint")).toEqual({ x: pos(next, "onHit").x + 328 + FORMAT_GAP_X, y: pos(next, "onHit").y + 6 });
-    expectNoBoxOverlaps(next);
+    const knotted = withKnots(result, wires);
+    expectNoBoxOverlaps(knotted.nodes);
+    expectWiresClear(knotted.nodes, knotted.edges);
+    expectNoBackwardWires(knotted.nodes, knotted.edges);
+    const again = formatGraphNodes(knotted.nodes, knotted.edges, ["begin"], { insertKnots: true });
+    expect(again).toEqual({ nodes: knotted.nodes, knots: [], removed: [], wires: [] });
   });
 
   it("puts the bound row below its binder's parameter block too", () => {
