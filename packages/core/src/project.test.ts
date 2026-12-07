@@ -53,7 +53,8 @@ describe("project schema", () => {
     expect(project.scenes).toContain(MAIN_SCENE_FILE);
     expect(project.graphs).toContain(MAIN_CLASS_FILE);
     expect(PROJECT_FILE).toBe("project.json");
-    expect(project.settings.twoD.pixelsPerUnit).toBe(100);
+    // One texel per world unit: 2D world content and Scene Layers share the pixel scale.
+    expect(project.settings.twoD.pixelsPerUnit).toBe(1);
     expect(project.settings.twoD.sortingLayers).toEqual([
       ...DEFAULT_SORTING_LAYERS,
     ]);
@@ -132,7 +133,7 @@ describe("project schema", () => {
       actor.components.some((component) => component.classId === "CameraComponent"),
     );
     expect(camera).toBeDefined();
-    expect(camera!.transform.position).toEqual([0, 0, -12]);
+    expect(camera!.transform.position).toEqual([0, 0, -1200]);
     expect(
       camera!.components[0]?.properties.attemptPossessViewTarget,
     ).toBe(true);
@@ -150,7 +151,7 @@ describe("project schema", () => {
       } as Partial<ProjectSettings["twoD"]> as ProjectSettings["twoD"],
     });
     expect(settings.touchMinTargetPx).toBe(48);
-    expect(settings.twoD.pixelsPerUnit).toBe(100);
+    expect(settings.twoD.pixelsPerUnit).toBe(1);
     expect(settings.twoD.pixelPerfect).toBe(true);
     expect(settings.twoD.nearestTextures).toBe(false);
     expect(settings.twoD.sortingLayers).toEqual(["Default", "UI"]);
@@ -173,13 +174,13 @@ describe("project schema", () => {
   it("frames a Pixel Art Optimized project's new scenes at one design pixel per texel, and no other project's", () => {
     const at = (width: number, height: number) =>
       projectSceneCameraFraming(createEmptyProject("Pixels", { kind: "2d", render: { width, height }, pixelArt: true }).settings);
-    expect(at(640, 360)).toEqual({ orthographicSize: 1.8, cameraBounds2D: { width: 6.4, height: 3.6 } });
-    expect(at(320, 180)).toEqual({ orthographicSize: 0.9, cameraBounds2D: { width: 3.2, height: 1.8 } });
+    expect(at(640, 360)).toEqual({ orthographicSize: 180, cameraBounds2D: { width: 640, height: 360 } });
+    expect(at(320, 180)).toEqual({ orthographicSize: 90, cameraBounds2D: { width: 320, height: 180 } });
     expect(projectSceneCameraFraming(createEmptyProject("Basic", { kind: "2d" }).settings)).toBeNull();
     expect(projectSceneCameraFraming(createEmptyProject("Plain").settings)).toBeNull();
     const scene = createDefaultScene("2d", at(640, 360));
-    expect(scene.settings.cameraBounds2D).toEqual({ width: 6.4, height: 3.6 });
-    expect(scene.actors[0]!.components[0]!.properties.orthographicSize).toBe(1.8);
+    expect(scene.settings.cameraBounds2D).toEqual({ width: 640, height: 360 });
+    expect(scene.actors[0]!.components[0]!.properties.orthographicSize).toBe(180);
     expect(createDefaultScene("2d").actors[0]!.components[0]!.properties.orthographicSize).toBe(DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE);
   });
 

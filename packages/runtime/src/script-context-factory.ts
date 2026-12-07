@@ -12,6 +12,7 @@ import {
   rotatorToQuat,
   SaveGameError,
   updateDeformerProperties,
+  UNITS_PER_METRE,
   zOrderFromDepth,
   type DynamicDecalSpawnRequest,
   type RenderTargetCaptureProperty,
@@ -1137,7 +1138,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
               services.drawDebug?.({
                 kind: "circle",
                 center: location,
-                radius: 0.08,
+                radius: 0.08 * UNITS_PER_METRE,
                 rotation: lookAtRotator({ x: 0, y: 0, z: 0 }, hit.normal),
                 color: { x: 1, y: 0, z: 0, w: 1 },
                 duration: 0,

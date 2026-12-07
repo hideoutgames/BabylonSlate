@@ -1,4 +1,4 @@
-import { packCollisionTriangleMesh, parseCollision2DBlocks, type Collision2DBlocks } from "@haptic/core";
+import { packCollisionTriangleMesh, parseCollision2DBlocks, UNITS_PER_METRE, type Collision2DBlocks } from "@haptic/core";
 import { validateColliderShape } from "./collider-validation";
 import { parseColliderAffectsNavigation, type ColliderAffectsNavigation } from "./navigation-colliders";
 import type { AuthoredColliderShape, ConstraintDesc, MotionType, Quat, Vec3 } from "./types";
@@ -151,12 +151,12 @@ function parseShape(value: unknown, worldKind: "3d" | "2d"): AuthoredColliderSha
       case "sprite":
         return { kind: "sprite" };
       case "circle":
-        return { kind: "circle", radius: shapeExtent(source.radius, 0.5) };
+        return { kind: "circle", radius: shapeExtent(source.radius, 0.5 * UNITS_PER_METRE) };
       case "capsule2d":
         return {
           kind: "capsule2d",
-          radius: shapeExtent(source.radius, 0.25),
-          halfHeight: shapeExtent(source.halfHeight, 0.5),
+          radius: shapeExtent(source.radius, 0.25 * UNITS_PER_METRE),
+          halfHeight: shapeExtent(source.halfHeight, 0.5 * UNITS_PER_METRE),
         };
       case "polygon":
         return {
@@ -178,11 +178,11 @@ function parseShape(value: unknown, worldKind: "3d" | "2d"): AuthoredColliderSha
           halfExtents: {
             x: shapeExtent(
               (source.halfExtents as { x?: number } | undefined)?.x,
-              0.5,
+              0.5 * UNITS_PER_METRE,
             ),
             y: shapeExtent(
               (source.halfExtents as { y?: number } | undefined)?.y,
-              0.5,
+              0.5 * UNITS_PER_METRE,
             ),
           },
         };
@@ -191,18 +191,18 @@ function parseShape(value: unknown, worldKind: "3d" | "2d"): AuthoredColliderSha
 
   switch (kind) {
     case "sphere":
-      return { kind: "sphere", radius: shapeExtent(source.radius, 0.5) };
+      return { kind: "sphere", radius: shapeExtent(source.radius, 0.5 * UNITS_PER_METRE) };
     case "capsule":
       return {
         kind: "capsule",
-        radius: shapeExtent(source.radius, 0.25),
-        halfHeight: shapeExtent(source.halfHeight, 0.5),
+        radius: shapeExtent(source.radius, 0.25 * UNITS_PER_METRE),
+        halfHeight: shapeExtent(source.halfHeight, 0.5 * UNITS_PER_METRE),
       };
     case "cylinder":
       return {
         kind: "cylinder",
-        radius: shapeExtent(source.radius, 0.5),
-        height: shapeExtent(source.height, 1),
+        radius: shapeExtent(source.radius, 0.5 * UNITS_PER_METRE),
+        height: shapeExtent(source.height, 1 * UNITS_PER_METRE),
       };
     case "convex":
       return { kind: "convex", points: parsePoints3(source.points) };
@@ -228,15 +228,15 @@ function parseShape(value: unknown, worldKind: "3d" | "2d"): AuthoredColliderSha
         halfExtents: {
           x: shapeExtent(
             (source.halfExtents as { x?: number } | undefined)?.x,
-            0.5,
+            0.5 * UNITS_PER_METRE,
           ),
           y: shapeExtent(
             (source.halfExtents as { y?: number } | undefined)?.y,
-            0.5,
+            0.5 * UNITS_PER_METRE,
           ),
           z: shapeExtent(
             (source.halfExtents as { z?: number } | undefined)?.z,
-            0.5,
+            0.5 * UNITS_PER_METRE,
           ),
         },
       };

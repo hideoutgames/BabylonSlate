@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_NAV_MESH_SETTINGS } from "./types";
+import { DEFAULT_NAV_MESH_SETTINGS, NAV_UNITS_PER_METRE as M } from "./types";
 import {
   defaultNavMeshBlockerComponentProperties,
   defaultNavMeshComponentProperties,
@@ -16,9 +16,11 @@ describe("nav mesh settings", () => {
       supportDynamicObstacles: false,
       autoBakeOnSave: false,
       bakeBoundsEnabled: false,
-      bakeBoundsMin: { x: -50, y: -10, z: -50 },
-      bakeBoundsMax: { x: 50, y: 10, z: 50 },
+      bakeBoundsMin: { x: -50 * M, y: -10 * M, z: -50 * M },
+      bakeBoundsMax: { x: 50 * M, y: 10 * M, z: 50 * M },
     });
+    // A 20 cm voxel grid; the walkable limits count voxels.
+    expect(DEFAULT_NAV_MESH_SETTINGS).toMatchObject({ cellSize: 20, cellHeight: 20 });
   });
 
   it("parses authored Recast numbers and host toggles", () => {
@@ -46,11 +48,12 @@ describe("nav mesh settings", () => {
   });
 
   it("parses crowd agent params", () => {
-    expect(parseNavAgentParams({ radius: 1, maxSpeed: 8 })).toEqual({
-      radius: 1,
-      height: 2,
-      maxSpeed: 8,
-      maxAcceleration: 8,
+    // A 2 m agent accelerating at 8 m/s², in centimetres.
+    expect(parseNavAgentParams({ radius: 100, maxSpeed: 800 })).toEqual({
+      radius: 100,
+      height: 200,
+      maxSpeed: 800,
+      maxAcceleration: 800,
     });
   });
 

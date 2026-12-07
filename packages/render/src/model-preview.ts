@@ -8,7 +8,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { loadModelContainer, modelMaterialIndexOf, parentContainerRoots } from "./model-container";
-import { normalizeModelImportScale, type ModelMaterialSlot } from "@haptic/assets";
+import { DEFAULT_MODEL_IMPORT_SCALE, normalizeModelImportScale, type ModelMaterialSlot } from "@haptic/assets";
 import {
   createMaterialPreviewScene,
   type MaterialPreviewScene,
@@ -88,7 +88,7 @@ function nodeExtent(root: TransformNode): { min: Vector3; max: Vector3 } {
 export async function loadModelPreviewSource(
   host: MaterialPreviewScene,
   bytes: Uint8Array,
-  importScale = 1,
+  importScale = DEFAULT_MODEL_IMPORT_SCALE,
 ): Promise<{ dispose: () => void; animationGroups: AnimationGroup[]; hasMesh: boolean } | null> {
   if (!isGltfModelBytes(bytes)) return null;
   const request = {};

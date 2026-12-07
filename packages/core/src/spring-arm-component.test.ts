@@ -28,12 +28,12 @@ describe("spring arm component", () => {
 
   it("keeps the Camera Probe off by default and bounds its settings", () => {
     expect(parseSpringArmProperties({})).toMatchObject({
-      cameraProbe: false, probeSize: 0.15, probeChannel: "Static", probeReturnSpeed: 10,
+      cameraProbe: false, probeSize: 15, probeChannel: "Static", probeReturnSpeed: 10,
     });
-    expect(parseSpringArmProperties({ cameraProbe: true, probeSize: 99, probeChannel: "Solid", probeReturnSpeed: -4 }))
-      .toMatchObject({ cameraProbe: true, probeSize: 5, probeChannel: "Solid", probeReturnSpeed: 0 });
+    expect(parseSpringArmProperties({ cameraProbe: true, probeSize: 9999, probeChannel: "Solid", probeReturnSpeed: -4 }))
+      .toMatchObject({ cameraProbe: true, probeSize: 500, probeChannel: "Solid", probeReturnSpeed: 0 });
     // Triggers is a trace channel, but the probe never hits triggers.
-    expect(parseSpringArmProperties({ probeChannel: "Triggers", probeSize: 0 })).toMatchObject({ probeChannel: "Static", probeSize: 0.01 });
+    expect(parseSpringArmProperties({ probeChannel: "Triggers", probeSize: 0 })).toMatchObject({ probeChannel: "Static", probeSize: 1 });
   });
 
   it("pulls the probed arm in at once and eases it back out", () => {

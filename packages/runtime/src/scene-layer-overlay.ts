@@ -15,6 +15,7 @@ import {
   sceneLayerPlayCanvas,
   sceneLayerRelativeAnchorWorldPosition,
   sceneLayerView,
+  resolvePixelsPerUnit,
   SCENE_LAYER_SPAWN_DEPTH_LIMIT,
   type FocusNavigationSettings,
   type PixelMatchedContext,
@@ -215,7 +216,7 @@ export class SceneLayerOverlay {
   pixelMatchContext(): PixelMatchedContext {
     const design = this.deps.designResolution;
     return { design: { ...design }, output: this.outputDesignSize ? { ...this.outputDesignSize } : { ...design },
-      pixelsPerUnit: this.host.pixelsPerUnit() > 0 ? this.host.pixelsPerUnit() : 100 };
+      pixelsPerUnit: resolvePixelsPerUnit(this.host.pixelsPerUnit()) };
   }
 
   /** The output in design pixels, which are layer units; null before the host reported a size. */

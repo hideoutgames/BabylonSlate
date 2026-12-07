@@ -125,6 +125,8 @@ export * from "./ragdoll";
 export * from "./collision-presets";
 export * from "./collision-2d-blocks";
 export * from "./value-units";
+export * from "./world-units";
+export * from "./primitive-mesh";
 export * from "./movement";
 export * from "./water";
 export * from "./water-spectrum";

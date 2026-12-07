@@ -12,7 +12,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import {
   BACKGROUND_BLUR_CLASS_ID, isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, normalizeWaterBody, overlayPanelDest,
   OVERLAY_SURFACE_SIZE, parseCableProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
-  parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
+  parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, PRIMITIVE_MESH_DIMENSIONS, UNITS_PER_METRE, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
   type SerializedActor, type SerializedComponent,
 } from "@haptic/core";
 import type { TilemapPayload } from "@haptic/assets";
@@ -81,16 +81,16 @@ export function createPrimitiveMesh(
 function buildPrimitiveMesh(scene: Scene, name: string, meshKind: string | null | undefined): Mesh {
   switch (meshKind) {
     case "sphere":
-      return MeshBuilder.CreateSphere(name, { diameter: 1.5 }, scene);
+      return MeshBuilder.CreateSphere(name, { diameter: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
     case "cylinder":
-      return MeshBuilder.CreateCylinder(name, { height: 1.5, diameter: 1 }, scene);
+      return MeshBuilder.CreateCylinder(name, { height: PRIMITIVE_MESH_DIMENSIONS.size, diameter: PRIMITIVE_MESH_DIMENSIONS.cylinderDiameter }, scene);
     case "plane":
     case "quad":
-      return MeshBuilder.CreatePlane(name, { size: 1.5 }, scene);
+      return MeshBuilder.CreatePlane(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
     case "ground":
-      return MeshBuilder.CreateGround(name, { width: 10, height: 10 }, scene);
+      return MeshBuilder.CreateGround(name, { width: PRIMITIVE_MESH_DIMENSIONS.groundSize, height: PRIMITIVE_MESH_DIMENSIONS.groundSize }, scene);
     case "box":
-      return MeshBuilder.CreateBox(name, { size: 1.5 }, scene);
+      return MeshBuilder.CreateBox(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
     case "sprite":
       return createSpriteQuad(scene, name, { pivot: { x: 0.5, y: 0.5 } });
     case "tilemap":
@@ -98,14 +98,15 @@ function buildPrimitiveMesh(scene: Scene, name: string, meshKind: string | null 
     case "pivot":
       return createPivotMarkerMesh(scene, name);
     default:
-      return MeshBuilder.CreateBox(name, { size: 1.5 }, scene);
+      return MeshBuilder.CreateBox(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
   }
 }
 
+const PIVOT_AXIS_LENGTH = 0.55 * UNITS_PER_METRE;
 const PIVOT_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling: true, fog: false, role: "helper" };
 
 function createPivotMarkerMesh(scene: Scene, name: string): Mesh {
-  const root = MeshBuilder.CreateSphere(name, { diameter: 0.14 }, scene);
+  const root = MeshBuilder.CreateSphere(name, { diameter: 0.14 * UNITS_PER_METRE }, scene);
   root.isPickable = true;
   // A pale marker, front faces only; editor helpers draw without fog.
   setUnlitMaterial(root, PIVOT_MATERIAL, {
@@ -116,9 +117,9 @@ function createPivotMarkerMesh(scene: Scene, name: string): Mesh {
     end: Vector3;
     color: Color3;
   }> = [
-    { suffix: "axis-x", end: new Vector3(0.55, 0, 0), color: GIZMO_AXIS_COLORS.x },
-    { suffix: "axis-y", end: new Vector3(0, 0.55, 0), color: GIZMO_AXIS_COLORS.y },
-    { suffix: "axis-z", end: new Vector3(0, 0, 0.55), color: GIZMO_AXIS_COLORS.z },
+    { suffix: "axis-x", end: new Vector3(PIVOT_AXIS_LENGTH, 0, 0), color: GIZMO_AXIS_COLORS.x },
+    { suffix: "axis-y", end: new Vector3(0, PIVOT_AXIS_LENGTH, 0), color: GIZMO_AXIS_COLORS.y },
+    { suffix: "axis-z", end: new Vector3(0, 0, PIVOT_AXIS_LENGTH), color: GIZMO_AXIS_COLORS.z },
   ];
   for (const axis of axes) {
     const line = MeshBuilder.CreateLines(

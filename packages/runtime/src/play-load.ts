@@ -1,5 +1,5 @@
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
-import { normalizeGameEnvironment, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, type SerializedScene, type SerializedSceneLayer } from "@haptic/core";
+import { defaultGravity, normalizeGameEnvironment, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, type SerializedScene, type SerializedSceneLayer } from "@haptic/core";
 import { isSceneAssetClassId, isSceneLayerAssetClassId } from "@haptic/object-model";
 import {
   createInProcessRuntime,
@@ -144,7 +144,7 @@ export function runtimeOptionsFromLoadControl(
     ...(msg.thirdPartyNoticesUrl ? { thirdPartyNoticesUrl: msg.thirdPartyNoticesUrl } : {}),
     ...(msg.inputAssets !== undefined ? { inputAssets: msg.inputAssets } : {}),
     physicsWorld: msg.physicsWorld === "2d" ? "2d" : "3d",
-    gravity: msg.gravity ?? [0, -9.81, 0],
+    gravity: msg.gravity ?? defaultGravity(),
     ...(msg.collisionPresets ? { collisionPresets: msg.collisionPresets } : {}),
     ...(msg.colorPalettes ? { colorPalettes: msg.colorPalettes } : {}),
     havokWasmUrl: msg.havokWasmUrl,

@@ -28,7 +28,7 @@ describe("parseLayerComponentProperties", () => {
     const parsed = parseLayerComponentProperties({ drawSize: [0, 300.4], pivot: { x: 0, y: 1 }, pixelsPerUnit: -2, space: "screen", backgroundColor: [2, 0.5, -1] });
     expect(parsed.drawSize).toEqual([500, 300]);
     expect(parsed.pivot).toEqual([0, 1]);
-    expect(parsed.pixelsPerUnit).toBe(100);
+    expect(parsed.pixelsPerUnit).toBe(1);
     expect(parsed.space).toBe("screen");
     expect(parsed.backgroundColor).toEqual([1, 0.5, 0, 1]);
     expect(parsed.receiveInput).toBe(true);

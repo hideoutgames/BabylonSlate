@@ -8,11 +8,12 @@ import {
 } from "./skybox";
 import { createDefaultScene } from "./project";
 import { quatRotateVector } from "./euler";
+import { UNITS_PER_METRE } from "./world-units";
 
 describe("SkyboxComponent helpers", () => {
-  it("falls back to size 1000 for missing or non-positive sizes", () => {
-    expect(parseSkyboxSize(undefined)).toBe(1000);
-    expect(parseSkyboxSize(-4)).toBe(1000);
+  it("falls back to 1 km for missing or non-positive sizes", () => {
+    expect(parseSkyboxSize(undefined)).toBe(1000 * UNITS_PER_METRE);
+    expect(parseSkyboxSize(-4)).toBe(1000 * UNITS_PER_METRE);
     expect(parseSkyboxSize(250)).toBe(250);
   });
 
@@ -67,7 +68,7 @@ describe("createDefaultScene skybox", () => {
     expect(skybox?.name).toBe("Skybox");
     expect(skybox?.locked).toBe(true);
     expect(skybox?.components[0]?.classId).toBe("SkyboxComponent");
-    expect(skybox?.components[0]?.properties.size).toBe(1000);
+    expect(skybox?.components[0]?.properties.size).toBe(1000 * UNITS_PER_METRE);
     expect(sun?.name).toBe("Directional Light");
     expect(sun?.locked).toBe(false);
     const light = sun?.components[0];

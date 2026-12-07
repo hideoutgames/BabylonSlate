@@ -3,6 +3,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
   convexHullMesh,
   extractGltfCollisionMesh,
+  normalizeModelImportScale,
   collision2DPhysicsGeometry,
   resolveMeshCollisions,
   spriteCollision2DFrame,
@@ -241,7 +242,7 @@ export function collisionSurfaces(
           complexMeshes.set(
             guid,
             bytes
-              ? extractGltfCollisionMesh(bytes, modelPayload?.importScale ?? 1)
+              ? extractGltfCollisionMesh(bytes, normalizeModelImportScale(modelPayload?.importScale))
               : null,
           );
         }

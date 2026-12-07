@@ -25,12 +25,13 @@ import type {
   Vec3,
   PhysicsContactEvent,
 } from "./types";
+import { DEFAULT_CHARACTER_GROUND_SNAP } from "./types";
 import { listDebugCollidersFromRecords } from "./debug-colliders";
 import { quatToPlanarAngle } from "./collider-bake";
 import { ownIgnoredActors, queryAdmitsEveryShape, queryAdmitsShape, queryIgnoresActor } from "./query-filter";
 import { copyColliderDesc, linearSweepPoses, normalizedPhysicsPose } from "./collider-validation";
 import { colliderPairResponse } from "./collision-response";
-import type { CollisionResponse } from "@haptic/core";
+import { UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
 import { copyConstraintDesc } from "./constraint-validation";
 
 type RapierEventQueue = {
@@ -49,7 +50,7 @@ type RapierApi = {
   SolverFlags: { EMPTY: number; COMPUTE_IMPULSE: number };
   World: new (gravity: { x: number; y: number }) => {
     gravity: { x: number; y: number };
-    /** Units per metre the world's tolerances are tuned for. */
+    /** World units per metre, which scales Rapier's length tolerances and sleep thresholds. */
     lengthUnit: number;
     timestep: number;
     step(eventQueue?: RapierEventQueue, hooks?: PhysicsHooks): void;
@@ -291,11 +292,11 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private disposed = false;
   private queriesDirty = false;
 
-  private constructor(RAPIER: RapierApi, gravity: Vec3, lengthUnit?: number) {
+  private constructor(RAPIER: RapierApi, gravity: Vec3) {
     this.RAPIER = RAPIER;
     this.world = new RAPIER.World({ x: gravity.x, y: gravity.y });
-    // Units per metre its tolerances are tuned for: a Scene Layer world simulates in design pixels.
-    if (lengthUnit !== undefined && lengthUnit > 0) this.world.lengthUnit = lengthUnit;
+    // Rapier's tolerances assume metres; every Haptic world measures in centimetres (a Scene Layer's in design pixels).
+    this.world.lengthUnit = UNITS_PER_METRE;
     this.eventQueue = new RAPIER.EventQueue(true);
     // Rapier interaction groups only contain 16 membership bits; authored
     // Haptic masks have 32. Hooks retain all bits for contacts and sensors.
@@ -321,13 +322,10 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     await initializedRapier();
   }
 
-  /**
-   * Initialize Rapier once; the factory then creates independent worlds synchronously. `lengthUnit` is the world's
-   * units per metre (Rapier's length unit, 1 by default), which scales its tolerances.
-   */
-  static async createFactory(): Promise<(gravity: Vec3, lengthUnit?: number) => Rapier2DPhysicsBackend> {
+  /** Initialize Rapier once; the factory then creates independent worlds synchronously. */
+  static async createFactory(): Promise<(gravity: Vec3) => Rapier2DPhysicsBackend> {
     const RAPIER = await initializedRapier();
-    return (gravity, lengthUnit) => new Rapier2DPhysicsBackend(RAPIER, gravity, lengthUnit);
+    return (gravity) => new Rapier2DPhysicsBackend(RAPIER, gravity);
   }
 
   dispose(): void {
@@ -983,8 +981,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const angle = (desc.maxSlopeAngle ?? 50) * Math.PI / 180;
     controller.setMaxSlopeClimbAngle(angle);
     controller.setMinSlopeSlideAngle(angle);
-    if ((desc.groundSnapDistance ?? 0.1) > 0)
-      controller.enableSnapToGround(desc.groundSnapDistance ?? 0.1);
+    const snap = desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
+    if (snap > 0) controller.enableSnapToGround(snap);
     this.characters.set(desc.id, { desc: { ...desc }, controller });
   }
 

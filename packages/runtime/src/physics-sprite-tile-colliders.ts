@@ -13,7 +13,7 @@ import {
   type TilemapPayload,
   type TilesetPayload,
 } from "@haptic/assets";
-import { collision2DBlocksLight, type CollisionFilter } from "@haptic/core";
+import { collision2DBlocksLight, DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit, type CollisionFilter } from "@haptic/core";
 import {
   bakeColliderLocal,
   colliderShapeOutline2D,
@@ -101,7 +101,7 @@ export class SpriteTileColliders {
     ActorComponent,
     { assetGuid: string | null; colliders: readonly ColliderDesc[] }
   >();
-  private pixelsPerUnit = 100;
+  private pixelsPerUnit = DEFAULT_PIXELS_PER_UNIT;
   /** A Scene Layer's world (`TileContent.layerSpace`): every pixel is one unit. */
   private layerSpace = false;
 
@@ -126,7 +126,7 @@ export class SpriteTileColliders {
   /** Units per tile or sprite pixel: 1 in a Scene Layer's world, else the Sprite's own or the installation's. */
   private unitPixels(own?: number): number {
     if (this.layerSpace) return 1;
-    return (own && own > 0 ? own : this.pixelsPerUnit) || 100;
+    return resolvePixelsPerUnit(own && own > 0 ? own : this.pixelsPerUnit);
   }
 
   setSpriteContent(options: SpriteContent): void {

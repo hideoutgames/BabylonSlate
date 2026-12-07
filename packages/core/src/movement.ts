@@ -21,29 +21,31 @@ export interface MovementProperties {
   jumpBufferTime: number;
 }
 
+import { UNITS_PER_METRE } from "./world-units";
+
 export const DEFAULT_MOVEMENT_PROPERTIES: Readonly<MovementProperties> = {
   enabled: true,
   inputSpace: "world",
   inputYaw: 0,
   inputScale: 1,
   deadZone: 0.1,
-  maxSpeed: 5,
-  acceleration: 30,
-  braking: 40,
+  maxSpeed: 5 * UNITS_PER_METRE,
+  acceleration: 30 * UNITS_PER_METRE,
+  braking: 40 * UNITS_PER_METRE,
   airControl: 0.35,
   gravityScale: 1,
-  jumpSpeed: 6,
-  maxFallSpeed: 40,
-  radius: 0.4,
-  height: 1.8,
+  jumpSpeed: 6 * UNITS_PER_METRE,
+  maxFallSpeed: 40 * UNITS_PER_METRE,
+  radius: 0.4 * UNITS_PER_METRE,
+  height: 1.8 * UNITS_PER_METRE,
   maxSlopeAngle: 50,
-  groundSnapDistance: 0.1,
+  groundSnapDistance: 0.1 * UNITS_PER_METRE,
   coyoteTime: 0.1,
   jumpBufferTime: 0.1,
 };
 
 /** Bound authored magnitudes before squared dimensions and velocity calculations. */
-const MAX_MOVEMENT_MAGNITUDE = 1_000_000;
+const MAX_MOVEMENT_MAGNITUDE = 1_000_000 * UNITS_PER_METRE;
 
 function finiteNumber(value: unknown, fallback: number, min = 0, max = MAX_MOVEMENT_MAGNITUDE): number {
   return typeof value === "number" && Number.isFinite(value)
@@ -55,7 +57,7 @@ function finiteNumber(value: unknown, fallback: number, min = 0, max = MAX_MOVEM
 export function parseMovementProperties(value?: unknown): MovementProperties {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const defaults = DEFAULT_MOVEMENT_PROPERTIES;
-  const radius = finiteNumber(source.radius, defaults.radius, 0.001, MAX_MOVEMENT_MAGNITUDE / 2);
+  const radius = finiteNumber(source.radius, defaults.radius, 0.001 * UNITS_PER_METRE, MAX_MOVEMENT_MAGNITUDE / 2);
   return {
     enabled: source.enabled !== false,
     inputSpace: typeof source.inputSpace === "string" && source.inputSpace.trim().toLowerCase() === "actor" ? "actor" : "world",

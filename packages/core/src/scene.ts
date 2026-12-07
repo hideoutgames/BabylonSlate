@@ -21,6 +21,7 @@ import {
 } from "./scene-layer-canvas";
 import { normalizeTimelineClips, type SerializedTimelineClip } from "./timeline-clips";
 import { pixelMatchedDesignFrame } from "./pixel-matched-camera";
+import { defaultGravity, resolvePixelsPerUnit, UNITS_PER_METRE } from "./world-units";
 
 
 /**
@@ -316,6 +317,15 @@ export function identitySerializedTransform(): SerializedTransform {
   };
 }
 
+/** Exponential fog extinction per world unit (0.01 per metre). */
+export const DEFAULT_FOG_DENSITY = 0.01 / UNITS_PER_METRE;
+/** Linear fog's far distance (100 m). */
+export const DEFAULT_FOG_END = 100 * UNITS_PER_METRE;
+/** The editor grid's tile and the default move snap (1 m, 100 px of 2D world content). */
+export const DEFAULT_GRID_TILE_SIZE = UNITS_PER_METRE;
+/** A Scene's default Layer Camera Width × Height, 16:9. */
+export const DEFAULT_CAMERA_BOUNDS_2D: Readonly<{ width: number; height: number }> = { width: 16 * UNITS_PER_METRE, height: 9 * UNITS_PER_METRE };
+
 export function createDefaultSceneSettings(
   viewportMode: ViewportMode = "3d",
 ): SceneSettings {
@@ -327,25 +337,25 @@ export function createDefaultSceneSettings(
     fogEnabled: false,
     fogMode: "linear",
     fogColor: [0.5, 0.5, 0.5],
-    fogDensity: 0.01,
+    fogDensity: DEFAULT_FOG_DENSITY,
     fogStart: 0,
-    fogEnd: 100,
+    fogEnd: DEFAULT_FOG_END,
     environmentSource: "none",
     environmentTextureGuid: null,
     environmentLighting: {},
     defaultCameraActorId: null,
-    gravity: [0, -9.81, 0],
+    gravity: defaultGravity(),
     physicsWorld: viewportMode === "2d" ? "2d" : "3d",
     grid: {
       snapEnabled: false,
-      snapTranslate: 1,
+      snapTranslate: DEFAULT_GRID_TILE_SIZE,
       snapRotateDeg: 15,
       snapScale: 0.25,
-      tileSize: 1,
+      tileSize: DEFAULT_GRID_TILE_SIZE,
       tileSubdivisions: 4,
       showGrid: true,
     },
-    cameraBounds2D: { width: 16, height: 9 },
+    cameraBounds2D: { ...DEFAULT_CAMERA_BOUNDS_2D },
     cameraLocation2D: [0, 0],
     showNavmesh: false,
     postProcessStack: [],
@@ -701,7 +711,7 @@ export function sceneLayerCameraFrame(
   if (layer?.pixelMatched && layer.context) {
     const design = layer.context.resolution;
     const fitted = sceneLayerFitToAspect(scene.settings.cameraBounds2D, design.width / Math.max(1, design.height));
-    const frame = pixelMatchedDesignFrame(fitted.height, { design, pixelsPerUnit: layer.pixelsPerUnit ?? 100 });
+    const frame = pixelMatchedDesignFrame(fitted.height, { design, pixelsPerUnit: resolvePixelsPerUnit(layer.pixelsPerUnit) });
     return { width: frame.width, height: frame.height, center: [x, y] };
   }
   return { ...scene.settings.cameraBounds2D, center: [x, y] };
@@ -724,7 +734,7 @@ export function normalizeSceneFogSettings(
   let fogEnd = finite(source.fogEnd, defaults.fogEnd);
   if (fogEnd <= fogStart) {
     // The relative increment stays representable for large authored distances.
-    fogEnd = fogStart + Math.max(0.01, Math.abs(fogStart) * Number.EPSILON);
+    fogEnd = fogStart + Math.max(0.01 * UNITS_PER_METRE, Math.abs(fogStart) * Number.EPSILON);
     if (!Number.isFinite(fogEnd)) {
       fogStart = defaults.fogStart;
       fogEnd = defaults.fogEnd;

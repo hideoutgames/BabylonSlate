@@ -29,8 +29,8 @@ describe("Water Blend Distance setting", () => {
     expect(normalizeWaterBlendDistance(undefined)).toBe(DEFAULT_WATER_BLEND_DISTANCE);
     expect(normalizeWaterBlendDistance(0)).toBe(0);
     expect(normalizeWaterBlendDistance(-3)).toBe(0);
-    expect(normalizeWaterBlendDistance(1e6)).toBe(64);
-    expect(normalizeRenderProjectSettings({}).water).toEqual({ blendDistance: 8 });
+    expect(normalizeWaterBlendDistance(1e6)).toBe(6400);
+    expect(normalizeRenderProjectSettings({}).water).toEqual({ blendDistance: 800 });
     expect(normalizeRenderProjectSettings({ water: { blendDistance: 2.5 } }).water).toEqual({ blendDistance: 2.5 });
   });
 });

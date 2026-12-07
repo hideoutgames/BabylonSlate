@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 import { evaluateCurve, type Curve } from "./curves";
 
 /** Camera Shake asset header type (`.shake.hasset`). */
@@ -73,7 +74,7 @@ export interface CameraShakeOffset {
 /** The longest time and the largest amplitudes, frequencies and blends a payload keeps. */
 const MAX_SECONDS = 3600;
 const MAX_FREQUENCY = 100;
-const MAX_LOCATION = 1000;
+const MAX_LOCATION = 1000 * UNITS_PER_METRE;
 const MAX_ROTATION = 180;
 const MAX_FOV = 90;
 
@@ -109,7 +110,7 @@ export function createDefaultCameraShakePayload(): CameraShakePayload {
     duration: 0.5,
     blendInTime: 0.05,
     blendOutTime: 0.2,
-    locationAmplitude: { x: 0.05, y: 0.05, z: 0 },
+    locationAmplitude: { x: 0.05 * UNITS_PER_METRE, y: 0.05 * UNITS_PER_METRE, z: 0 },
     locationFrequency: { x: 12, y: 12, z: 12 },
     rotationAmplitude: { pitch: 1, yaw: 1, roll: 1.5 },
     rotationFrequency: { pitch: 10, yaw: 10, roll: 8 },

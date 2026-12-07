@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 export interface CableProperties {
   enabled: boolean;
   materialGuid: string | null;
@@ -33,14 +34,14 @@ export interface CableProperties {
 export const DEFAULT_CABLE_PROPERTIES: Readonly<CableProperties> = {
   enabled: true,
   materialGuid: null,
-  cableLength: 4,
+  cableLength: 4 * UNITS_PER_METRE,
   numSegments: 16,
-  cableWidth: 0.05,
+  cableWidth: 0.05 * UNITS_PER_METRE,
   numSides: 6,
   tileMaterial: 1,
   attachStart: true,
   attachEnd: true,
-  endPosition: [3, 0, 0],
+  endPosition: [3 * UNITS_PER_METRE, 0, 0],
   targetActorId: null,
   targetComponentId: null,
   solverIterations: 6,
@@ -52,7 +53,7 @@ export const DEFAULT_CABLE_PROPERTIES: Readonly<CableProperties> = {
   maxSubsteps: 4,
   enableCollision: false,
   collisionFriction: 0.2,
-  sleepThreshold: 0.01,
+  sleepThreshold: 0.01 * UNITS_PER_METRE,
   sleepDelay: 0.5,
 };
 
@@ -92,6 +93,9 @@ function finiteNumber(value: unknown, fallback: number, min: number, max: number
     : fallback;
 }
 
+/** The largest authored coordinate or acceleration component (10,000 km or km/s²), within a useful float-buffer range. */
+const MAX_CABLE_VECTOR = 1e6 * UNITS_PER_METRE;
+
 function vector(value: unknown, fallback: readonly number[]): [number, number, number] {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const coordinates = value as Record<string, unknown>;
@@ -102,7 +106,7 @@ function vector(value: unknown, fallback: readonly number[]): [number, number, n
     return [fallback[0], fallback[1], fallback[2]];
   }
   // Keep authored coordinates/accelerations within a useful float-buffer range.
-  return value.map((coordinate: number) => Math.min(1e6, Math.max(-1e6, coordinate))) as [number, number, number];
+  return value.map((coordinate: number) => Math.min(MAX_CABLE_VECTOR, Math.max(-MAX_CABLE_VECTOR, coordinate))) as [number, number, number];
 }
 
 function reference(value: unknown): string | null {
@@ -116,9 +120,9 @@ export function parseCableProperties(value: unknown): CableProperties {
   return {
     enabled: source.enabled !== false,
     materialGuid: reference(source.materialGuid),
-    cableLength: finiteNumber(source.cableLength, defaults.cableLength, 0.01, 10000),
+    cableLength: finiteNumber(source.cableLength, defaults.cableLength, 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE),
     numSegments: Math.round(finiteNumber(source.numSegments, defaults.numSegments, 1, 64)),
-    cableWidth: finiteNumber(source.cableWidth, defaults.cableWidth, 0.001, 10),
+    cableWidth: finiteNumber(source.cableWidth, defaults.cableWidth, 0.001 * UNITS_PER_METRE, 10 * UNITS_PER_METRE),
     numSides: Math.round(finiteNumber(source.numSides, defaults.numSides, 3, 12)),
     tileMaterial: finiteNumber(source.tileMaterial, defaults.tileMaterial, 0.01, 1000),
     attachStart: source.attachStart !== false,
@@ -135,7 +139,7 @@ export function parseCableProperties(value: unknown): CableProperties {
     maxSubsteps: Math.round(finiteNumber(source.maxSubsteps, defaults.maxSubsteps, 1, 8)),
     enableCollision: source.enableCollision === true,
     collisionFriction: finiteNumber(source.collisionFriction, defaults.collisionFriction, 0, 1),
-    sleepThreshold: finiteNumber(source.sleepThreshold, defaults.sleepThreshold, 0, 1),
+    sleepThreshold: finiteNumber(source.sleepThreshold, defaults.sleepThreshold, 0, UNITS_PER_METRE),
     sleepDelay: finiteNumber(source.sleepDelay, defaults.sleepDelay, 0, 10),
   };
 }

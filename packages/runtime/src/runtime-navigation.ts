@@ -1,11 +1,13 @@
 import type { CommandMessage, DebugNavAgent } from "@haptic/bridge";
-import { eulerDegreesToQuaternion, type Quat, type Transform } from "@haptic/core";
+import { eulerDegreesToQuaternion, UNITS_PER_METRE, type Quat, type Transform } from "@haptic/core";
 import { writeObservedPose, writeObservedPosition, type Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { parseRigidBodyProperties, type PhysicsWorldKind } from "@haptic/physics";
 import type { BtResult } from "@haptic/behaviour-tree";
 import {
   createNavigationBackend,
   facingYawFromVelocity,
+  NAV_2D_WALL_HEIGHT,
+  NAV_BLOCKER_UNIT_SIZE,
   navigationLoaded,
   parseNavAgentParams,
   parseNavMeshBlockerProperties,
@@ -334,19 +336,19 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return this.host.worldKind() === "2d" ? recastToWorld(point) : point;
   }
 
-  /** Recast obstacle pose: 2D XY sits on a 2-unit-tall volume centered at Y=1. */
+  /** Recast obstacle pose: 2D XY sits on a `NAV_2D_WALL_HEIGHT`-tall volume standing on the walk plane. */
   private toNavObstaclePose(point: NavPoint): NavPoint {
     if (this.host.worldKind() !== "2d") return point;
     const recast = worldToRecast(point);
-    return { x: recast.x, y: 1, z: recast.z };
+    return { x: recast.x, y: NAV_2D_WALL_HEIGHT / 2, z: recast.z };
   }
 
-  /** Recast obstacle size: 2D (width, height) → Recast (X, up=2, Z). */
+  /** Recast obstacle size: 2D (width, height) → Recast (X, up = `NAV_2D_WALL_HEIGHT`, Z). */
   private toNavObstacleSize(size: NavPoint): NavPoint {
     if (this.host.worldKind() !== "2d") return size;
     return {
       x: Math.abs(size.x) || 1,
-      y: 2,
+      y: NAV_2D_WALL_HEIGHT,
       z: Math.abs(size.y) || 1,
     };
   }
@@ -590,9 +592,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
         kind,
         pose: this.toNavObstaclePose(transform.position),
         size: this.toNavObstacleSize({
-          x: Math.abs(transform.scale.x),
-          y: Math.abs(transform.scale.y),
-          z: Math.abs(transform.scale.z),
+          x: Math.abs(transform.scale.x) * NAV_BLOCKER_UNIT_SIZE,
+          y: Math.abs(transform.scale.y) * NAV_BLOCKER_UNIT_SIZE,
+          z: Math.abs(transform.scale.z) * NAV_BLOCKER_UNIT_SIZE,
         }),
         // Recast turns about +Y; a 2D turn about +Z maps onto it reversed.
         yaw: twoD ? -turn : turn,
@@ -830,7 +832,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       typeof node.properties?.acceptRadius === "number" &&
       Number.isFinite(node.properties.acceptRadius)
         ? Math.max(0, node.properties.acceptRadius)
-        : 0.75;
+        : DEFAULT_MOVE_TO_ACCEPT_RADIUS;
     if (world) {
       const navComponent = actor.components.find((component) =>
         component.classId === "NavAgentComponent" && !component.destroyed);
@@ -895,6 +897,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.host.emit({ type: "debugNavigation", agents, world: this.host.worldKind() });
   }
 }
+
+/** A behaviour tree Move To's acceptance radius when its node sets none (75 cm). */
+const DEFAULT_MOVE_TO_ACCEPT_RADIUS = 0.75 * UNITS_PER_METRE;
 
 const NO_TRANSFORMS: ReadonlyMap<string, Transform> = new Map();
 const NO_ACTORS: ReadonlyMap<string, Actor> = new Map();

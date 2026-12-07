@@ -25,6 +25,8 @@ import type {
   RigidBodyTuning,
   Vec3,
 } from "./types";
+import { DEFAULT_CHARACTER_GROUND_SNAP } from "./types";
+import { UNITS_PER_METRE } from "@haptic/core";
 
 type BodyState = {
   desc: RigidBodyDesc;
@@ -201,7 +203,7 @@ function aabbForShape(
 }
 
 /** Every 2D shape is the same thin slab around its body's Z, whatever its planar size. */
-const PLANAR_HALF_DEPTH = 0.01;
+const PLANAR_HALF_DEPTH = 0.01 * UNITS_PER_METRE;
 
 function planar(position: Vec3, box: { min: Vec3; max: Vec3 }): { min: Vec3; max: Vec3 } {
   return {
@@ -1075,7 +1077,7 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
       body.transform.position[axis] += delta;
     }
     const a = self && aabbForCollider(self.desc, body.transform);
-    const snap = character.desc.groundSnapDistance ?? 0.1;
+    const snap = character.desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
     let grounded = false;
     if (translation.y <= 0 && a) {
       let closest = Infinity;

@@ -3,9 +3,10 @@ import { generateNavMesh } from "./bake";
 import { initNavigation } from "./recast-backend";
 import { navMeshDebugPrimitives } from "./debug-primitives";
 import { trackRecastHandles } from "./recast-test-handles";
+import { NAV_UNITS_PER_METRE } from "./types";
 
 function groundPrism(): { positions: number[]; indices: number[] } {
-  const half = 10;
+  const half = 10 * NAV_UNITS_PER_METRE;
   return {
     positions: [
       -half, 0, -half,

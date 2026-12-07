@@ -21,14 +21,14 @@ import { createActor, createDefaultSceneSettings, normalizeScene } from "./scene
 import { createDefaultScene } from "./project";
 
 describe("SceneLayer schema", () => {
-  it("creates an empty unlit 2D overlay document with 2D gravity in layer units (pixels per second squared)", () => {
+  it("creates an empty unlit 2D overlay document with Earth's gravity in layer units (pixels per second squared)", () => {
     const layer = createDefaultSceneLayer();
     expect(layer.name).toBe("Untitled");
     expect(layer.actors).toEqual([]);
     expect(layer.folders).toEqual([]);
-    // Earth's gravity at 100 pixels per metre; a world Scene keeps metres.
+    // 9.81 m/s² at one unit per centimetre, which a layer draws as one design pixel; a world Scene shares it.
     expect(layer.settings.gravity).toEqual([0, -981, 0]);
-    expect(createDefaultSceneSettings("2d").gravity).toEqual([0, -9.81, 0]);
+    expect(createDefaultSceneSettings("2d").gravity).toEqual([0, -981, 0]);
     expect(normalizeSceneLayer({}).settings.gravity).toEqual([0, -981, 0]);
     expect(normalizeSceneLayer({ settings: { gravity: [0, -50, 0] } }).settings.gravity).toEqual([0, -50, 0]);
     expect(layer.settings.canvas).toEqual({

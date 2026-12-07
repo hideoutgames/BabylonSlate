@@ -8,6 +8,7 @@ import type {
   Quaternion as HavokQuat,
   Vector3 as HavokVec3,
 } from "@babylonjs/havok";
+import { UNITS_PER_METRE } from "@haptic/core";
 import type { PhysicsBackend, SphereSweepQuery } from "./backend";
 import type {
   BodyVelocity,
@@ -74,6 +75,12 @@ const MAX_STEP_SECONDS = 0.1;
 /** The ideal step time a new world starts with. */
 /** The fixed step a world starts with when its options name none (the 60 Hz default Physics Rate). */
 const DEFAULT_FIXED_STEP_SECONDS = 1 / 60;
+/**
+ * Havok's world speed limit, which it applies to every body. Its built-in 200 units/s linear limit assumes metres; in
+ * centimetres it would cap bodies at 2 m/s, so the world takes the same 200 m/s. The angular limit (rad/s) is unitless.
+ */
+export const HAVOK_MAX_LINEAR_SPEED = 200 * UNITS_PER_METRE;
+export const HAVOK_MAX_ANGULAR_SPEED = 100;
 
 function havokMotionType(havok: HavokPhysicsWithBindings, motion: MotionType): HavokMotionType {
   switch (motion) {
@@ -179,6 +186,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       const fixedStep = options.fixedStepSeconds !== undefined && options.fixedStepSeconds > 0
         ? Math.min(options.fixedStepSeconds, MAX_STEP_SECONDS) : DEFAULT_FIXED_STEP_SECONDS;
       checked(havok, havok.HP_World_SetIdealStepTime(worldId, fixedStep), "world ideal step time");
+      checked(havok, havok.HP_World_SetSpeedLimit(worldId, HAVOK_MAX_LINEAR_SPEED, HAVOK_MAX_ANGULAR_SPEED), "world speed limit");
       return new HavokPhysicsBackend(havok, worldId, fixedStep);
     } catch (error) {
       havok.HP_World_Release(worldId);

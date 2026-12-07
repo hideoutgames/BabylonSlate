@@ -10,7 +10,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { FOLIAGE_FLOATS_PER_INSTANCE, foliageBatchInfos, foliageInstancesFingerprint, parseFoliageProperties, type FoliageBatch, type FoliageBatchInfo, type SerializedActor, type SerializedScene } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
 import { acquireGlbContainer, prepareInstanceMaterials } from "./glb-anim";
-import { installAssetBytes } from "@haptic/assets";
+import { DEFAULT_MODEL_IMPORT_SCALE, installAssetBytes, normalizeModelImportScale } from "@haptic/assets";
 import { applyModelMaterialSlots } from "./model-preview";
 import { RENDERING_GROUP } from "./sorting";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
@@ -407,7 +407,7 @@ export function isFoliageDistanceOnlySceneEdit(previous: SerializedScene | null,
 export function foliageSourceFingerprint(properties: unknown, assets?: MeshAssetContext): string {
   return foliageSummary(properties).models.map((guid) => {
     const source = assets?.modelSources?.get(guid) ?? assets?.modelBytes?.get(guid);
-    return `${guid}:${source ? assetByteFingerprint(source) : "missing"}:${assets?.modelPayloads?.get(guid)?.importScale ?? 1}`;
+    return `${guid}:${source ? assetByteFingerprint(source) : "missing"}:${assets?.modelPayloads?.get(guid)?.importScale ?? DEFAULT_MODEL_IMPORT_SCALE}`;
   }).join("|");
 }
 
@@ -481,7 +481,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
       batchRoot.setEnabled(false);
       batchRoot.isPickable = false;
       batches.push({ root: batchRoot, batch });
-      const scale = assets?.modelPayloads?.get(batch.modelGuid)?.importScale ?? 1;
+      const scale = normalizeModelImportScale(assets?.modelPayloads?.get(batch.modelGuid)?.importScale);
       // Instance indices by 32 m spatial cell, read straight from the batch's floats.
       const transforms = batch.transforms;
       // Found by column and row, so an instance names nothing; a cell is named once, in the order cells first appear.

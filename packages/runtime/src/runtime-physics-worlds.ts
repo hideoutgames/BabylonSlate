@@ -1,7 +1,7 @@
 import type { CommandMessage } from "@haptic/bridge";
 import {
+  DEFAULT_PIXELS_PER_UNIT,
   findCollisionPreset,
-  SCENE_LAYER_PIXELS_PER_METRE,
   normalizeWaterBlendDistance,
   normalizeWaterDefinition,
   type CollisionPreset,
@@ -105,7 +105,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   /** Physics-enabled layer instances in creation order (the step and dispatch order). */
   private readonly layerWorlds = new Map<string, LayerPhysicsWorld>();
   /** Native 2D worlds for layers, once `load` initialized Rapier. */
-  private nativeLayerBackend: ((gravity: Vec3, lengthUnit?: number) => PhysicsBackend) | null = null;
+  private nativeLayerBackend: ((gravity: Vec3) => PhysicsBackend) | null = null;
   /** Native engines `preload` started loading, by world kind. */
   private readonly enginePreloads = new Map<PhysicsWorldKind, Promise<void>>();
   /** Layer assets already warned for physics components without Enable Physics. */
@@ -127,7 +127,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   private sprites = new Map<string, SpritePayload>();
   private spriteAnimations = new Map<string, SpriteAnimationPayload>();
   private models = new Map<string, ModelPayload>();
-  private _pixelsPerUnit = 100;
+  private _pixelsPerUnit = DEFAULT_PIXELS_PER_UNIT;
   private readonly collisionPresets: readonly Pick<CollisionPreset, "id" | "layer" | "mask" | "overlapMask">[] | undefined;
   private readonly interpolation: PhysicsPoseTracker | undefined;
   /** Installed union: on-demand answers overlaid by the latest `loadModels` meshes. */
@@ -338,7 +338,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       backend.dispose();
       throw sceneRealizationCancelled();
     }
-    let layerBackend: ((gravity: Vec3, lengthUnit?: number) => PhysicsBackend) | null = null;
+    let layerBackend: ((gravity: Vec3) => PhysicsBackend) | null = null;
     try {
       // Only physics-enabled layers need Rapier; other sessions never load it for layers.
       if (this.layerWorlds.size > 0 || this.host.hasPhysicsSceneLayers()) {
@@ -663,10 +663,10 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
 
   /**
    * One layer instance's 2D world: native once `load` initialized Rapier, else software. It simulates in layer units
-   * (design pixels), with Rapier's tolerances tuned for `SCENE_LAYER_PIXELS_PER_METRE` pixels per metre.
+   * (design pixels), which are world units.
    */
   private createLayerSync(layerGuid: string, gravity: Vec3Tuple): PhysicsWorldSync {
-    const backend = this.nativeLayerBackend?.(vec3(gravity), SCENE_LAYER_PIXELS_PER_METRE) ?? createSoftwarePhysicsBackend("2d", vec3(gravity));
+    const backend = this.nativeLayerBackend?.(vec3(gravity)) ?? createSoftwarePhysicsBackend("2d", vec3(gravity));
     const sync = new PhysicsWorldSync(backend, {
       actorFilter: (actor) => actor.sceneLayerId === layerGuid && this.host.overlayActorReady(actor),
       eligibilityRevision: this.host.overlayEligibilityRevision,

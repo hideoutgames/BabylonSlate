@@ -1,5 +1,6 @@
 import {
   DEFAULT_NAV_MESH_SETTINGS,
+  NAV_UNITS_PER_METRE,
   type NavAgentParams,
   type NavMeshSettings,
 } from "./types";
@@ -14,10 +15,10 @@ export type NavMeshActorSettings = NavMeshSettings & {
 };
 
 export const DEFAULT_NAV_AGENT_PARAMS: Required<NavAgentParams> = {
-  radius: 0.5,
-  height: 2,
-  maxSpeed: 3.5,
-  maxAcceleration: 8,
+  radius: 0.5 * NAV_UNITS_PER_METRE,
+  height: 2 * NAV_UNITS_PER_METRE,
+  maxSpeed: 3.5 * NAV_UNITS_PER_METRE,
+  maxAcceleration: 8 * NAV_UNITS_PER_METRE,
 };
 
 function asNumber(value: unknown, fallback: number): number {
@@ -55,8 +56,8 @@ export function defaultNavMeshComponentProperties(): NavMeshActorSettings {
     supportDynamicObstacles: false,
     autoBakeOnSave: false,
     bakeBoundsEnabled: false,
-    bakeBoundsMin: { x: -50, y: -10, z: -50 },
-    bakeBoundsMax: { x: 50, y: 10, z: 50 },
+    bakeBoundsMin: { x: -50 * NAV_UNITS_PER_METRE, y: -10 * NAV_UNITS_PER_METRE, z: -50 * NAV_UNITS_PER_METRE },
+    bakeBoundsMax: { x: 50 * NAV_UNITS_PER_METRE, y: 10 * NAV_UNITS_PER_METRE, z: 50 * NAV_UNITS_PER_METRE },
   };
 }
 

@@ -2,6 +2,7 @@ import type { CollisionTriangleMesh } from "@haptic/core";
 import { newAssetGuid } from "./guid";
 import { convexHull3d, type HullVec3 } from "./convex-hull";
 import { readGltfPositionBounds, readGltfTriangles, type GltfBounds, type GltfTriangles } from "./glb-geometry";
+import { normalizeModelImportScale } from "./model-payload";
 
 export type ModelSimpleColliderKind =
   | "box"
@@ -266,7 +267,7 @@ export function cookGeneratedCollisionFromGltf(
   bytes: Uint8Array,
   options?: { importScale?: number; id?: string; name?: string },
 ): ModelSimpleCollider {
-  const importScale = options?.importScale ?? 1;
+  const importScale = normalizeModelImportScale(options?.importScale);
   const { triangles, problem } = readGltfTriangles(bytes, importScale);
   return cookGeneratedCollisionFromTriangles(triangles, {
     id: options?.id,

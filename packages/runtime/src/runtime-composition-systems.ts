@@ -1,5 +1,5 @@
 import type { TilemapPayload, TilesetPayload } from "@haptic/assets";
-import { multiplyQuats, rotatorToQuat, ScalabilitySession, setCustomEasingCurves } from "@haptic/core";
+import { defaultGravity, multiplyQuats, rotatorToQuat, ScalabilitySession, setCustomEasingCurves } from "@haptic/core";
 import type { AnimRootMotionDelta } from "@haptic/anim-graph";
 import { Actor, World, writeObservedPose, writeObservedPosition, writeObservedRotation, type ClassRegistry, type EngineObject, type WorldInputProvider } from "@haptic/object-model";
 import { AnimGraphRuntime } from "./anim-graph-runtime";
@@ -294,7 +294,7 @@ export function createPhysics(
     },
   }, {
     kind: options.physicsWorld ?? options.playScene?.settings.physicsWorld ?? "3d",
-    gravity: options.gravity ?? [0, -9.81, 0],
+    gravity: options.gravity ?? defaultGravity(),
     havokWasmUrl: options.havokWasmUrl,
     fixedStepSeconds: rt.dt,
     preferSoftware: options.preferSoftwarePhysics ?? false,

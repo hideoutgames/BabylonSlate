@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fogVolumeBindings, parseFogVolumeProperties } from "./fog-volume";
 import { identitySerializedTransform, normalizeScene } from "./scene";
+import { UNITS_PER_METRE as M } from "./world-units";
 
 describe("fog volume authoring", () => {
   it("repairs invalid persisted values while retaining useful zero density and hard edges", () => {
@@ -9,10 +10,10 @@ describe("fog volume authoring", () => {
       properties: { shape: "unknown", size: [-1, 4, NaN], density: Infinity, edgeFalloff: 8 },
     }] }] });
     expect(scene.actors[0]?.components[0]?.properties).toEqual({
-      enabled: true, shape: "box", size: [10, 4, 10], density: 0.1, edgeFalloff: 1,
+      enabled: true, shape: "box", size: [10 * M, 4, 10 * M], density: 0.1 / M, edgeFalloff: 1,
     });
     expect(parseFogVolumeProperties({ enabled: false, shape: "sphere", density: 0, edgeFalloff: 0 })).toEqual({
-      enabled: false, shape: "sphere", size: [10, 10, 10], density: 0, edgeFalloff: 0,
+      enabled: false, shape: "sphere", size: [10 * M, 10 * M, 10 * M], density: 0, edgeFalloff: 0,
     });
     expect(parseFogVolumeProperties({ density: -3, edgeFalloff: -2 })).toMatchObject({ density: 0, edgeFalloff: 0 });
   });

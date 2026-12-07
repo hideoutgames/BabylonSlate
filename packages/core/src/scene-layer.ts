@@ -14,6 +14,7 @@ import {
 } from "./scene";
 import { SCENE_LAYER_DENIED_COMPONENT_CLASS_IDS } from "./engine-components";
 import { DEFAULT_LAYER_CAMERA_STATE, type LayerCameraState } from "./layer-camera";
+import { defaultGravity } from "./world-units";
 import {
   SCENE_LAYER_ANCHOR_ORIGIN,
   createDefaultSceneLayerCanvasDesign,
@@ -146,18 +147,6 @@ export function isSceneLayer3DActor(actor: {
 }
 
 /**
- * A layer's default gravity, in layer units (design pixels) per second squared: Earth's 9.81 m/s² at 100 pixels per
- * metre. Layer physics simulates in layer units like everything else in the layer.
- */
-export const SCENE_LAYER_DEFAULT_GRAVITY: readonly [number, number, number] = [0, -981, 0];
-
-/**
- * How many layer units (design pixels) stand for one metre where a layer takes a physical distance: its default gravity,
- * the tolerances layer physics tunes for (Rapier's length unit), and a Camera Shake's location amplitudes on a layer.
- */
-export const SCENE_LAYER_PIXELS_PER_METRE = 100;
-
-/**
  * The editor grid and snap of a Scene Layer document, in layer units (design pixels): 100-pixel tiles in 10-pixel
  * subdivisions, and moves snapping to 10 pixels.
  */
@@ -165,7 +154,7 @@ export const SCENE_LAYER_EDITOR_GRID = { tileSize: 100, tileSubdivisions: 10, sn
 
 export function createDefaultSceneLayerSettings(): SceneLayerSettings {
   return {
-    gravity: [...SCENE_LAYER_DEFAULT_GRAVITY] as [number, number, number],
+    gravity: defaultGravity(),
     canvas: createDefaultSceneLayerCanvasDesign(),
     cameraLocation: [0, 0],
     physicsEnabled: false,
@@ -198,8 +187,7 @@ export function normalizeSceneLayer(value: unknown): SerializedSceneLayer {
     (source.settings as Record<string, unknown> | undefined) ?? {};
   const scene = normalizeScene({
     ...source,
-    // A layer without its own gravity takes the layer default, in layer units.
-    settings: { ...sourceSettings, gravity: sourceSettings.gravity ?? [...SCENE_LAYER_DEFAULT_GRAVITY] },
+    settings: sourceSettings,
     viewportMode: "2d",
   });
   return {

@@ -18,7 +18,7 @@ describe("Text3DComponent helpers", () => {
     expect(parseText3DAlignment("right")).toBe("right");
     expect(parseText3DAlignment("nope")).toBe("left");
     expect(parseText3DText(undefined)).toBe("Text");
-    expect(parseText3DSize(-2)).toBe(1);
+    expect(parseText3DSize(-2)).toBe(100);
     expect(parseText3DColor(undefined)).toEqual([1, 1, 1]);
     expect(parseText3DFontAssetGuid("")).toBeNull();
   });

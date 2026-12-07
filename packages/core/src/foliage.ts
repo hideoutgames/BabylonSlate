@@ -1,8 +1,12 @@
 import type { SerializedActor, SerializedTransform } from "./scene";
+import { UNITS_PER_METRE } from "./world-units";
 
-export const DEFAULT_FOLIAGE_CULL_DISTANCE = 120;
-export const DEFAULT_FOLIAGE_FADE_RANGE = 15;
-export const DEFAULT_FOLIAGE_SHADOW_DISTANCE = 45;
+export const DEFAULT_FOLIAGE_CULL_DISTANCE = 120 * UNITS_PER_METRE;
+export const DEFAULT_FOLIAGE_FADE_RANGE = 15 * UNITS_PER_METRE;
+export const DEFAULT_FOLIAGE_SHADOW_DISTANCE = 45 * UNITS_PER_METRE;
+/** The farthest a Cull or Shadow Distance reaches (10 km) and the widest Fade Range (1 km). */
+export const MAX_FOLIAGE_DISTANCE = 10_000 * UNITS_PER_METRE;
+export const MAX_FOLIAGE_FADE_RANGE = 1_000 * UNITS_PER_METRE;
 
 export interface FoliageModel {
   modelGuid: string;
@@ -12,7 +16,7 @@ export interface FoliageModel {
   maxScale: number;
   /** Distance from camera at which spatial cells stop drawing (0 = unlimited). */
   cullDistance: number;
-  /** Width of the dithered fade-out band ending at cullDistance (meters). */
+  /** Width of the dithered fade-out band ending at cullDistance, in world units. */
   fadeRange: number;
   /** Distance at which spatial cells stop casting shadows (0 = inherit cullDistance). */
   shadowDistance: number;
@@ -109,9 +113,9 @@ export function normalizeFoliageGroups(value: unknown): FoliageGroup[] {
         weight: number(model.weight, 1, 0, 100),
         minScale,
         maxScale: number(model.maxScale, Math.max(1.2, minScale), minScale, 100),
-        cullDistance: number(model.cullDistance, DEFAULT_FOLIAGE_CULL_DISTANCE, 0, 10_000),
-        fadeRange: number(model.fadeRange, DEFAULT_FOLIAGE_FADE_RANGE, 0, 1_000),
-        shadowDistance: number(model.shadowDistance, DEFAULT_FOLIAGE_SHADOW_DISTANCE, 0, 10_000),
+        cullDistance: number(model.cullDistance, DEFAULT_FOLIAGE_CULL_DISTANCE, 0, MAX_FOLIAGE_DISTANCE),
+        fadeRange: number(model.fadeRange, DEFAULT_FOLIAGE_FADE_RANGE, 0, MAX_FOLIAGE_FADE_RANGE),
+        shadowDistance: number(model.shadowDistance, DEFAULT_FOLIAGE_SHADOW_DISTANCE, 0, MAX_FOLIAGE_DISTANCE),
       }];
     }) }];
   });
@@ -217,9 +221,9 @@ function batchInfo(value: unknown): FoliageBatchInfo | null {
   return {
     modelGuid,
     materialGuid: guid(batch.materialGuid),
-    cullDistance: number(batch.cullDistance, DEFAULT_FOLIAGE_CULL_DISTANCE, 0, 10_000),
-    fadeRange: number(batch.fadeRange, DEFAULT_FOLIAGE_FADE_RANGE, 0, 1_000),
-    shadowDistance: number(batch.shadowDistance, DEFAULT_FOLIAGE_SHADOW_DISTANCE, 0, 10_000),
+    cullDistance: number(batch.cullDistance, DEFAULT_FOLIAGE_CULL_DISTANCE, 0, MAX_FOLIAGE_DISTANCE),
+    fadeRange: number(batch.fadeRange, DEFAULT_FOLIAGE_FADE_RANGE, 0, MAX_FOLIAGE_FADE_RANGE),
+    shadowDistance: number(batch.shadowDistance, DEFAULT_FOLIAGE_SHADOW_DISTANCE, 0, MAX_FOLIAGE_DISTANCE),
   };
 }
 
@@ -418,9 +422,9 @@ export function packFoliageTransforms(transforms: readonly SerializedTransform[]
 export function appendFoliageInstance(properties: FoliageProperties, model: FoliageModel, transform: SerializedTransform): FoliageProperties {
   if (foliageInstanceCount(properties) >= MAX_FOLIAGE_INSTANCES) return properties;
   const existing = properties.batches.findIndex((batch) => batch.modelGuid === model.modelGuid && batch.materialGuid === model.materialGuid);
-  const cullDistance = number(model.cullDistance, DEFAULT_FOLIAGE_CULL_DISTANCE, 0, 10_000);
-  const fadeRange = number(model.fadeRange, DEFAULT_FOLIAGE_FADE_RANGE, 0, 1_000);
-  const shadowDistance = number(model.shadowDistance, DEFAULT_FOLIAGE_SHADOW_DISTANCE, 0, 10_000);
+  const cullDistance = number(model.cullDistance, DEFAULT_FOLIAGE_CULL_DISTANCE, 0, MAX_FOLIAGE_DISTANCE);
+  const fadeRange = number(model.fadeRange, DEFAULT_FOLIAGE_FADE_RANGE, 0, MAX_FOLIAGE_FADE_RANGE);
+  const shadowDistance = number(model.shadowDistance, DEFAULT_FOLIAGE_SHADOW_DISTANCE, 0, MAX_FOLIAGE_DISTANCE);
   const appended = (previous: Float32Array) => {
     const next = new Float32Array(previous.length + FOLIAGE_FLOATS_PER_INSTANCE);
     next.set(previous);

@@ -1,3 +1,5 @@
+import { resolvePixelsPerUnit } from "./world-units";
+
 /**
  * Pixel-matched orthographic game cameras (Pixel-Perfect Mode with Nearest Texture Filtering): the scale is fixed by
  * Pixels Per Unit, so one texture pixel covers a whole number of design pixels (or a design pixel shows a whole number
@@ -33,7 +35,7 @@ function positive(value: number, fallback: number): number {
  * nearest the design height in units over it. 1 shows one texel per design pixel; 2 zooms in; 1/2 zooms out.
  */
 export function pixelMatchedScale(requestedHeight: number, designHeightPx: number, pixelsPerUnit: number): number {
-  const designUnits = positive(designHeightPx, 1080) / positive(pixelsPerUnit, 100);
+  const designUnits = positive(designHeightPx, 1080) / resolvePixelsPerUnit(pixelsPerUnit);
   return wholePixelScale(designUnits / positive(requestedHeight, designUnits));
 }
 
@@ -45,7 +47,7 @@ export function pixelMatchedView(
   requestedHeight: number,
   context: PixelMatchedContext,
 ): { width: number; height: number; scale: number } {
-  const ppu = positive(context.pixelsPerUnit, 100);
+  const ppu = resolvePixelsPerUnit(context.pixelsPerUnit);
   const scale = pixelMatchedScale(requestedHeight, context.design.height, ppu);
   return {
     width: positive(context.output.width, context.design.width) / (ppu * scale),
