@@ -225,7 +225,7 @@ describe("runtimeOptionsFromLoadControl", () => {
       dt: 1 / 60,
       maxPhysicsStepsPerFrame: 4,
       physicsWorld: "3d",
-      gravity: [0, -9.81, 0],
+      gravity: [0, -981, 0],
       havokWasmUrl: undefined,
       playScene: undefined,
       playSceneGuid: "play-scene",

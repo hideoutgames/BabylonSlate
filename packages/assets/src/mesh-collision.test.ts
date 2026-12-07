@@ -23,26 +23,27 @@ describe("parseMeshCollisionMode", () => {
 
 describe("simpleCollidersForMeshKind", () => {
   it("matches createPrimitiveMesh sizes", () => {
+    // Centimetres: the 1.5 m box, sphere and plane, the 1 m wide cylinder and the 10 m ground.
     expect(simpleCollidersForMeshKind("box")[0]).toMatchObject({
       kind: "box",
-      halfExtents: { x: 0.75, y: 0.75, z: 0.75 },
+      halfExtents: { x: 75, y: 75, z: 75 },
     });
     expect(simpleCollidersForMeshKind("sphere")[0]).toMatchObject({
       kind: "sphere",
-      radius: 0.75,
+      radius: 75,
     });
     expect(simpleCollidersForMeshKind("cylinder")[0]).toMatchObject({
       kind: "cylinder",
-      radius: 0.5,
-      height: 1.5,
+      radius: 50,
+      height: 150,
     });
     expect(simpleCollidersForMeshKind("plane")[0]).toMatchObject({
       kind: "box",
-      halfExtents: { x: 0.75, y: 0.75, z: 0.01 },
+      halfExtents: { x: 75, y: 75, z: 1 },
     });
     expect(simpleCollidersForMeshKind("ground")[0]).toMatchObject({
       kind: "box",
-      halfExtents: { x: 5, y: 0.01, z: 5 },
+      halfExtents: { x: 500, y: 1, z: 500 },
     });
   });
 });
@@ -95,7 +96,7 @@ describe("resolveMeshCollisions", () => {
     expect(shapes).toHaveLength(1);
     expect(shapes[0]!.shape).toEqual({
       kind: "box",
-      halfExtents: { x: 0.75, y: 0.75, z: 0.75 },
+      halfExtents: { x: 75, y: 75, z: 75 },
     });
   });
 
@@ -351,11 +352,12 @@ it("omits degenerate pole triangles while preserving complex sphere bounds", () 
     const ab = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
     const ac = { x: c.x - a.x, y: c.y - a.y, z: c.z - a.z };
     const twiceArea = Math.hypot(ab.y * ac.z - ab.z * ac.y, ab.z * ac.x - ab.x * ac.z, ab.x * ac.y - ab.y * ac.x);
-    expect(twiceArea).toBeGreaterThan(1e-8);
+    expect(twiceArea).toBeGreaterThan(1e-4);
     area += twiceArea / 2;
   }
-  expect(area).toBeGreaterThan(6);
-  expect(area).toBeLessThan(4 * Math.PI * 0.75 ** 2);
-  expect(Math.max(...vertices.map(p => p.y))).toBeCloseTo(0.75);
-  expect(Math.min(...vertices.map(p => p.y))).toBeCloseTo(-0.75);
+  // The 1.5 m (150 cm) sphere: more than 6 m² of its 7.07 m².
+  expect(area).toBeGreaterThan(6e4);
+  expect(area).toBeLessThan(4 * Math.PI * 75 ** 2);
+  expect(Math.max(...vertices.map(p => p.y))).toBeCloseTo(75);
+  expect(Math.min(...vertices.map(p => p.y))).toBeCloseTo(-75);
 });

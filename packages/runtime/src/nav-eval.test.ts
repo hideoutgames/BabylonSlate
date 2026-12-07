@@ -20,8 +20,12 @@ import { generateNavMesh } from "@haptic/navigation/bake";
 import { followBehaviourTree } from "./behaviour-tree-test-fixtures";
 import { createInProcessRuntime } from "./driver";
 
+import { UNITS_PER_METRE as M_UNITS } from "@haptic/core";
+/** Worlds measure in centimetres; lengths below are written in metres and scaled. */
+const M = M_UNITS;
+
 function groundPrism(): { positions: number[]; indices: number[] } {
-  const half = 10;
+  const half = 10 * M;
   return {
     positions: [
       -half, 0, -half,
@@ -34,7 +38,7 @@ function groundPrism(): { positions: number[]; indices: number[] } {
 }
 
 function corridorMesh(): { positions: number[]; indices: number[] } {
-  const half = 12;
+  const half = 12 * M;
   return mergeNavBakeMeshes([
     {
       positions: [
@@ -47,13 +51,13 @@ function corridorMesh(): { positions: number[]; indices: number[] } {
     },
     solidBlockerMesh({
       kind: "box",
-      pose: { x: 0, y: 1, z: -6 },
-      size: { x: 2, y: 2, z: 8 },
+      pose: { x: 0, y: M, z: -6 * M },
+      size: { x: 2 * M, y: 2 * M, z: 8 * M },
     }),
     solidBlockerMesh({
       kind: "box",
-      pose: { x: 0, y: 1, z: 6 },
-      size: { x: 2, y: 2, z: 8 },
+      pose: { x: 0, y: M, z: 6 * M },
+      size: { x: 2 * M, y: 2 * M, z: 8 * M },
     }),
   ]);
 }
@@ -80,7 +84,7 @@ function patrolScene(): SerializedScene {
       }),
       createActor("agent", "Agent", {
         transform: {
-          position: [-4, 0, -4],
+          position: [-4 * M, 0, -4 * M],
           rotation: [0, 0, 0, 1],
           scale: [1, 1, 1],
         },
@@ -88,7 +92,7 @@ function patrolScene(): SerializedScene {
           {
             id: "nav",
             classId: "NavAgentComponent",
-            properties: { radius: 0.5, height: 2, maxSpeed: 3.5 },
+            properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M },
           },
         ],
       }),
@@ -108,23 +112,23 @@ function physicalAgentScene(options: {
     folders: [],
     actors: [
       createActor("floor", "Floor", {
-        transform: { position: [0, -0.5, 0], rotation: [0, 0, 0, 1], scale: [20, 1, 20] },
+        transform: { position: [0, -0.5 * M, 0], rotation: [0, 0, 0, 1], scale: [20, 1, 20] },
         components: [{ id: "floor-body", classId: "BlockingVolumeComponent", properties: {} }],
       }),
       createActor("parent", "Parent", {
-        transform: { position: [2, 0, 1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        transform: { position: [2 * M, 0, M], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       }),
       createActor("agent", "Agent", {
         parentId: "parent",
         transform: { position: [-6, options.y, -5], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
         components: [
-          { id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5, height: 2, maxSpeed: 3.5 } },
+          { id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } },
           { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", gravityScale: options.gravityScale ?? 1 } },
           {
             id: "collider",
             classId: "ColliderComponent",
-            properties: { shape: { kind: "sphere", radius: 0.5 }, friction: 0 },
-            transform: { position: [0, 0.5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+            properties: { shape: { kind: "sphere", radius: 0.5 * M }, friction: 0 },
+            transform: { position: [0, 0.5 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
           },
           ...(options.moveTo ? [{ id: "bt", classId: "BehaviourTreeComponent", properties: { treeGuid: "move-tree" } }] : []),
         ],
@@ -141,7 +145,7 @@ const physicalMoveTree = {
     id: "move", kind: "task" as const, classId: "BTTask_MoveTo",
     children: [], decorators: [], services: [],
     // References may point at a pivot above the walkable surface.
-    properties: { destination: { x: 4, y: 1.5, z: 4 }, acceptRadius: 0.75 },
+    properties: { destination: { x: 4 * M, y: 1.5 * M, z: 4 * M }, acceptRadius: 0.75 * M },
   }],
 };
 
@@ -175,7 +179,7 @@ describe("runtime navmesh import and crowd", () => {
       ...Array.from({ length: 256 }, (_, i) => createActor(`scenery-${i}`, `Scenery ${i}`)),
       ...Array.from({ length: 32 }, (_, i) => createActor(`agent-${i}`, `Agent ${i}`, {
       transform: { position: [-4.5 + i % 10, 0, -4.5 + Math.floor(i / 10)], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-      components: [{ id: "nav", classId: "NavAgentComponent", properties: { radius: 0.2, height: 2, maxSpeed: 3.5 } }],
+      components: [{ id: "nav", classId: "NavAgentComponent", properties: { radius: 0.2 * M, height: 2 * M, maxSpeed: 3.5 * M } }],
       })),
     ];
     const runtime = createInProcessRuntime({ seed: 1, maxActors: 512, playScene: scene });
@@ -185,7 +189,7 @@ describe("runtime navmesh import and crowd", () => {
       runtime.realizePlayWorld();
       const actors = runtime.getWorld().getActors();
       const moving = actors.find((actor) => actor.guid === "agent-31")!;
-      expect(runtime.setNavAgentTarget(moving.guid, { x: 7, y: 0, z: 7 })).toBe(true);
+      expect(runtime.setNavAgentTarget(moving.guid, { x: 7 * M, y: 0, z: 7 * M })).toBe(true);
       const startX = moving.transform.position.x;
       let guidReads = 0;
       for (const actor of actors) {
@@ -224,16 +228,16 @@ describe("runtime navmesh import and crowd", () => {
         {
           assetGuid: "spawned-agent", classId: "SpawnedAgent", parentClassId: "Actor",
           source: "", anchors: [], entryPoints: [],
-          components: [{ id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5, height: 2, maxSpeed: 3.5 } }],
+          components: [{ id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } }],
         },
         {
           assetGuid: "spawn-service", classId: "SpawnAgentService", parentClassId: "BTService",
           anchors: [], entryPoints: [{ name: "onBtTick", event: "onBtTick", isAsync: false }],
           source: `export function onBtTick(ctx) {
             if (ctx.getBlackboard("spawned")) return;
-            const agent = ctx.spawnActor("SpawnedAgent", { position: { x: -4, y: 0, z: -4 } });
+            const agent = ctx.spawnActor("SpawnedAgent", { position: { x: -4 * M, y: 0, z: -4 * M } });
             ctx.setBlackboard("spawned", agent);
-            ctx.moveTo(agent, { x: 4, y: 0, z: 4 });
+            ctx.moveTo(agent, { x: 4 * M, y: 0, z: 4 * M });
           }`,
         },
       ]);
@@ -263,7 +267,7 @@ describe("runtime navmesh import and crowd", () => {
         world.spawnActorNow(world.createActor({ guid: "slomo", classId: "Actor", hooks: { onTick: () => {
           if (!changed) changed = runtime.executeConsoleCommand("slomo 2").success;
         } } }));
-        expect(runtime.setNavAgentTarget("agent", { x: 4, y: 0, z: 4 })).toBe(true);
+        expect(runtime.setNavAgentTarget("agent", { x: 4 * M, y: 0, z: 4 * M })).toBe(true);
         const xs: number[] = [];
         for (let tick = 0; tick < 3; tick += 1) {
           runtime.tick();
@@ -290,14 +294,14 @@ describe("runtime navmesh import and crowd", () => {
     await runtime.loadNavMesh(bytes);
     runtime.start();
     runtime.realizePlayWorld();
-    runtime.setNavAgentTarget("agent", { x: 4, y: 0, z: 4 });
+    runtime.setNavAgentTarget("agent", { x: 4 * M, y: 0, z: 4 * M });
     runtime.tick();
     expect(commands.some((command) => command.type === "debugNavigation")).toBe(false);
     expect(runtime.executeConsoleCommand("showpathfinding on").success).toBe(true);
     const first = commands.find((command) => command.type === "debugNavigation");
     expect(first).toMatchObject({
       type: "debugNavigation", world: "3d",
-      agents: [{ actorGuid: "agent", actorName: "Agent", radius: 0.5, height: 2, state: "moving" }],
+      agents: [{ actorGuid: "agent", actorName: "Agent", radius: 0.5 * M, height: 2 * M, state: "moving" }],
     });
     expect(first?.type === "debugNavigation" && first.agents[0]?.path.length).toBeGreaterThan(0);
     runtime.executeConsoleCommand("shownavagent on");
@@ -323,8 +327,8 @@ describe("runtime navmesh import and crowd", () => {
     await runtime.loadNavMesh(bytes);
     runtime.start();
     runtime.realizePlayWorld();
-    expect(runtime.setNavAgentTarget("agent", { x: 4, y: 0, z: 4 })).toBe(true);
-    expect(runtime.findNavPath({ x: -4, y: 0, z: -4 }, { x: 4, y: 0, z: 4 }).length).toBeGreaterThan(1);
+    expect(runtime.setNavAgentTarget("agent", { x: 4 * M, y: 0, z: 4 * M })).toBe(true);
+    expect(runtime.findNavPath({ x: -4 * M, y: 0, z: -4 * M }, { x: 4 * M, y: 0, z: 4 * M }).length).toBeGreaterThan(1);
     runtime.executeConsoleCommand("showpathfinding on");
     runtime.executeConsoleCommand("behaviourtreedebug on");
     commands.length = 0;
@@ -333,7 +337,7 @@ describe("runtime navmesh import and crowd", () => {
       { type: "debugNavigation", agents: [], world: "3d" },
       { type: "behaviourTreeSnapshot", trees: [] },
     ]);
-    expect(runtime.findNavPath({ x: -4, y: 0, z: -4 }, { x: 4, y: 0, z: 4 })).toEqual([]);
+    expect(runtime.findNavPath({ x: -4 * M, y: 0, z: -4 * M }, { x: 4 * M, y: 0, z: 4 * M })).toEqual([]);
   });
 
   it("an idle NavAgent preserves dynamic gravity and the physics world pose", async () => {
@@ -419,13 +423,13 @@ describe("runtime navmesh import and crowd", () => {
       await runtime.loadNavMesh(bytes);
       runtime.start();
       runtime.realizePlayWorld();
-      expect(runtime.setNavAgentTarget("agent", { x: 4, y: 0, z: 4 })).toBe(true);
+      expect(runtime.setNavAgentTarget("agent", { x: 4 * M, y: 0, z: 4 * M })).toBe(true);
       for (let i = 0; i < 60; i += 1) runtime.tick();
       const actor = runtime.getWorld().findActor("agent")!;
       expect(actor.transform.position.x).toBeGreaterThan(-5.5);
       runtime.stopNavAgent("agent");
       const stoppedX = actor.transform.position.x;
-      runtime.getPhysicsSync()!.addImpulse("agent", { x: 0, y: 5, z: 0 });
+      runtime.getPhysicsSync()!.addImpulse("agent", { x: 0, y: 5 * M, z: 0 });
       for (let i = 0; i < 15; i += 1) runtime.tick();
       expect(actor.transform.position.y).toBeGreaterThan(0.5);
       expect(actor.transform.position.x).toBeCloseTo(stoppedX, 2);
@@ -441,7 +445,7 @@ describe("runtime navmesh import and crowd", () => {
     await initNavigation();
     const generated = createNavigationBackend();
     generated.importNavMesh(bytes);
-    expect(generated.findPath({ x: -4, y: 0, z: -4 }, { x: 4, y: 0, z: 4 }).length).toBeGreaterThan(1);
+    expect(generated.findPath({ x: -4 * M, y: 0, z: -4 * M }, { x: 4 * M, y: 0, z: 4 * M }).length).toBeGreaterThan(1);
 
     const runtime = createInProcessRuntime({
       seed: 1,
@@ -451,7 +455,7 @@ describe("runtime navmesh import and crowd", () => {
     await runtime.loadNavMesh(bytes);
     runtime.start();
     runtime.realizePlayWorld();
-    expect(runtime.setNavAgentTarget("agent", { x: 4, y: 0, z: 4 })).toBe(true);
+    expect(runtime.setNavAgentTarget("agent", { x: 4 * M, y: 0, z: 4 * M })).toBe(true);
     for (let i = 0; i < 90; i += 1) runtime.tick();
     const buf = new Float32Array(snapshotFloatCount(8));
     expect(runtime.copySnapshot(buf)).toBe(true);
@@ -478,7 +482,7 @@ describe("runtime navmesh import and crowd", () => {
             createActor("agent", "Agent", {
               classId: "Hero",
               transform: {
-                position: [-4, 0, -4],
+                position: [-4 * M, 0, -4 * M],
                 rotation: [0, 0, 0, 1],
                 scale: [1, 1, 1],
               },
@@ -486,7 +490,7 @@ describe("runtime navmesh import and crowd", () => {
                 {
                   id: "nav",
                   classId: "NavAgentComponent",
-                  properties: { radius: 0.5, height: 2, maxSpeed: 0.5 },
+                  properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 0.5 * M },
                 },
               ],
             }),
@@ -516,7 +520,7 @@ describe("runtime navmesh import and crowd", () => {
       await runtime.loadNavMesh(bytes);
       runtime.start();
       runtime.realizePlayWorld();
-      expect(runtime.setNavAgentTarget("agent", { x: 4, y: 0, z: 4 })).toBe(true);
+      expect(runtime.setNavAgentTarget("agent", { x: 4 * M, y: 0, z: 4 * M })).toBe(true);
       for (let i = 0; i < 60; i += 1) runtime.tick();
       const x = runtime.getWorld().findActor("agent")?.transform.position.x ?? -4;
       runtime.stop();
@@ -538,7 +542,7 @@ describe("runtime navmesh import and crowd", () => {
           createActor("agent", "Agent", {
             classId: "Hero",
             transform: {
-              position: [-4, 0, -4],
+              position: [-4 * M, 0, -4 * M],
               rotation: [0, 0, 0, 1],
               scale: [1, 1, 1],
             },
@@ -546,7 +550,7 @@ describe("runtime navmesh import and crowd", () => {
               {
                 id: "nav",
                 classId: "NavAgentComponent",
-                properties: { radius: 0.5, height: 2, maxSpeed: 3.5 },
+                properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M },
               },
             ],
           }),
@@ -562,7 +566,7 @@ describe("runtime navmesh import and crowd", () => {
           "export function onBeginPlay(ctx) {",
           '  const c = ctx.getComponentById(ctx.self, "nav");',
           '  ctx.callComponentFunction(c, "moveTo", {',
-          "    destination: { x: 4, y: 0, z: 4 },",
+          "    destination: { x: 4 * M, y: 0, z: 4 * M },",
           "  });",
           "}",
         ].join("\n"),
@@ -595,7 +599,7 @@ describe("runtime navmesh import and crowd", () => {
           createActor("agent", "Agent", {
             classId: "Hero",
             transform: {
-              position: [-4, 0, -4],
+              position: [-4 * M, 0, -4 * M],
               rotation: [0, 0, 0, 1],
               scale: [1, 1, 1],
             },
@@ -603,7 +607,7 @@ describe("runtime navmesh import and crowd", () => {
               {
                 id: "nav",
                 classId: "NavAgentComponent",
-                properties: { radius: 0.5, height: 2, maxSpeed: 3.5 },
+                properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M },
               },
             ],
           }),
@@ -619,7 +623,7 @@ describe("runtime navmesh import and crowd", () => {
           "export function onBeginPlay(ctx) {",
           '  const c = ctx.getComponentById(ctx.self, "nav");',
           '  ctx.callComponentFunction(c, "moveTo", {',
-          "    destination: { x: 4, y: 0, z: 4 },",
+          "    destination: { x: 4 * M, y: 0, z: 4 * M },",
           "  });",
           "}",
           "export function onTick(ctx) {",
@@ -662,7 +666,7 @@ describe("runtime navmesh import and crowd", () => {
           children: [],
           decorators: [],
           services: [],
-          properties: { destination: { x: 4, y: 0, z: 4 }, acceptRadius: 1.5 },
+          properties: { destination: { x: 4 * M, y: 0, z: 4 * M }, acceptRadius: 1.5 * M },
         },
       ],
     };
@@ -677,7 +681,7 @@ describe("runtime navmesh import and crowd", () => {
         actors: [
           createActor("guard", "Guard", {
             transform: {
-              position: [-4, 0, -4],
+              position: [-4 * M, 0, -4 * M],
               rotation: [0, 0, 0, 1],
               scale: [1, 1, 1],
             },
@@ -685,7 +689,7 @@ describe("runtime navmesh import and crowd", () => {
               {
                 id: "nav",
                 classId: "NavAgentComponent",
-                properties: { radius: 0.5, height: 2, maxSpeed: 3.5 },
+                properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M },
               },
               {
                 id: "bt",
@@ -713,14 +717,14 @@ describe("runtime navmesh import and crowd", () => {
     const hero = (id: string, withAgent: boolean) => createActor(id, id, {
       classId: "Hero",
       components: withAgent
-        ? [{ id: `${id}-nav`, classId: "NavAgentComponent", properties: { radius: 0.5, height: 2, maxSpeed: 3.5 } }]
+        ? [{ id: `${id}-nav`, classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } }]
         : [],
     });
     const moveEveryTick = {
       assetGuid: "hero-script",
       classId: "Hero",
       parentClassId: "Actor",
-      source: "export function onTick(ctx) { ctx.moveTo(ctx.self, { x: 4, y: 0, z: 4 }); }",
+      source: "export function onTick(ctx) { ctx.moveTo(ctx.self, { x: 4 * M, y: 0, z: 4 * M }); }",
       anchors: [],
       entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
     };
@@ -772,14 +776,14 @@ describe("runtime navmesh import and crowd", () => {
           name: "Patrol", rootId: "move", blackboardGuid: null,
           nodes: [{
             id: "move", kind: "task" as const, classId: "BTTask_MoveTo", children: [], decorators: [], services: [],
-            properties: { destination: { x: 4, y: 0, z: 4 }, acceptRadius: 1.5 },
+            properties: { destination: { x: 4 * M, y: 0, z: 4 * M }, acceptRadius: 1.5 * M },
           }],
         } },
         playScene: {
           name: "Nav", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [],
           actors: [createActor("guard", "Guard", {
             components: [
-              ...(withAgent ? [{ id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5, height: 2, maxSpeed: 3.5 } }] : []),
+              ...(withAgent ? [{ id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } }] : []),
               { id: "bt", classId: "BehaviourTreeComponent", properties: { treeGuid: "tree-1" } },
             ],
           })],
@@ -811,7 +815,7 @@ describe("runtime navmesh import and crowd", () => {
         actors: [
           createActor("agent", "Agent", {
             transform: {
-              position: [-4, 0, 0],
+              position: [-4 * M, 0, 0],
               rotation: [0, 0, 0, 1],
               scale: [1, 1, 1],
             },
@@ -819,13 +823,13 @@ describe("runtime navmesh import and crowd", () => {
               {
                 id: "nav",
                 classId: "NavAgentComponent",
-                properties: { radius: 0.5, height: 2, maxSpeed: 3.5 },
+                properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M },
               },
             ],
           }),
           createActor("door", "Door", {
             transform: {
-              position: [0, 1, 0],
+              position: [0, M, 0],
               rotation: [0, 0, 0, 1],
               scale: [2, 2, 8],
             },
@@ -847,7 +851,7 @@ describe("runtime navmesh import and crowd", () => {
     await runtime.loadNavMesh(tileBytes);
     runtime.start();
     runtime.realizePlayWorld();
-    const path = runtime.findNavPath({ x: -4, y: 0, z: 0 }, { x: 4, y: 0, z: 0 });
+    const path = runtime.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 });
     // Around the 8-long door's end, not through it.
     expect(detours(path, 4, "z", 3.8)).toBe(true);
     runtime.stop();
@@ -855,10 +859,10 @@ describe("runtime navmesh import and crowd", () => {
 
   it("registers 2D dynamic blockers onto a remapped tile-cache mesh", async () => {
     const floor = recastWalkableQuadFromXy({
-      minX: -10,
-      minY: -10,
-      maxX: 10,
-      maxY: 10,
+      minX: -10 * M,
+      minY: -10 * M,
+      maxX: 10 * M,
+      maxY: 10 * M,
     });
     const tileBytes = await generateNavMesh({
       ...floor,
@@ -875,7 +879,7 @@ describe("runtime navmesh import and crowd", () => {
         actors: [
           createActor("agent", "Agent", {
             transform: {
-              position: [-4, 0, 0],
+              position: [-4 * M, 0, 0],
               rotation: [0, 0, 0, 1],
               scale: [1, 1, 1],
             },
@@ -883,7 +887,7 @@ describe("runtime navmesh import and crowd", () => {
               {
                 id: "nav",
                 classId: "NavAgentComponent",
-                properties: { radius: 0.5, height: 2, maxSpeed: 3.5 },
+                properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M },
               },
             ],
           }),
@@ -911,7 +915,7 @@ describe("runtime navmesh import and crowd", () => {
     await runtime.loadNavMesh(tileBytes);
     runtime.start();
     runtime.realizePlayWorld();
-    const path = runtime.findNavPath({ x: -4, y: 0, z: 0 }, { x: 4, y: 0, z: 0 });
+    const path = runtime.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 });
     // Scene XY: around the 8-tall door's end, not through it.
     expect(detours(path, 4, "y", 3.8)).toBe(true);
     runtime.stop();
@@ -933,7 +937,7 @@ describe("runtime navmesh import and crowd", () => {
         actors: [
           createActor("mud", "Mud", {
             transform: {
-              position: [0, 1, 0],
+              position: [0, M, 0],
               rotation: [0, 0, 0, 1],
               scale: [4, 2, 3],
             },
@@ -956,7 +960,7 @@ describe("runtime navmesh import and crowd", () => {
     await runtime.loadNavMesh(bytes);
     runtime.start();
     runtime.realizePlayWorld();
-    const path = runtime.findNavPath({ x: -8, y: 0, z: 0 }, { x: 8, y: 0, z: 0 });
+    const path = runtime.findNavPath({ x: -8 * M, y: 0, z: 0 }, { x: 8 * M, y: 0, z: 0 });
     expect(detours(path, 8, "z", 6)).toBe(true);
     runtime.stop();
   });

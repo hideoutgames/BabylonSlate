@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { identityTransform } from "@haptic/core";
+import { identityTransform, UNITS_PER_METRE } from "@haptic/core";
+
+/** Worlds measure in centimetres; lengths below are written in metres and scaled. */
+const M = UNITS_PER_METRE;
 import { ClassRegistry, World } from "@haptic/object-model";
 import { createPhysicsBackend, createSoftwarePhysicsBackend } from "@haptic/physics";
 import type { CommandMessage } from "@haptic/bridge";
@@ -13,12 +16,12 @@ describe("script physics query channels", () => {
     const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const wall = world.createActor({ classId: "Actor", guid: "wall", transform: { ...identityTransform(), position: { x: 3, y: 0, z: 0 } } });
+      const wall = world.createActor({ classId: "Actor", guid: "wall", transform: { ...identityTransform(), position: { x: 3 * M, y: 0, z: 0 } } });
       wall.attachComponent(world.createComponent({ classId: "RigidBodyComponent", variables: { motionType: "dynamic", gravityScale: 0 } }));
-      wall.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: { shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } }));
+      wall.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: { shape: { kind: "box", halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M } } } }));
       world.spawnActorNow(wall);
       sync.syncFromWorld(world);
-      const from = { x: 0, y: 0, z: 0 }, to = { x: 10, y: 0, z: 0 };
+      const from = { x: 0, y: 0, z: 0 }, to = { x: 10 * M, y: 0, z: 0 };
       // Known channels filter, and say nothing.
       expect(sync.lineTrace(from, to, { channel: "Static" }).actorId).toBeNull();
       expect(sync.lineTrace(from, to, { channel: "Dynamic" }).actorId).toBe("wall");
@@ -28,8 +31,8 @@ describe("script physics query channels", () => {
       // Names from before the rename no longer filter: every query type sees the wall.
       expect(sync.lineTrace(from, to, { channel: "WorldStatic" }).actorId).toBe("wall");
       expect(sync.lineTrace(from, to, { channel: "WorldStatic" }).actorId).toBe("wall");
-      expect(sync.sphereOverlap({ x: 3, y: 0, z: 0 }, 1, { channel: "Pawn" }).actorIds).toEqual(["wall"]);
-      expect(sync.shapeSweep({ kind: "sphere", radius: 0.1 },
+      expect(sync.sphereOverlap({ x: 3 * M, y: 0, z: 0 }, M, { channel: "Pawn" }).actorIds).toEqual(["wall"]);
+      expect(sync.shapeSweep({ kind: "sphere", radius: 0.1 * M },
         { position: from, rotation: { x: 0, y: 0, z: 0, w: 1 } }, { position: to, rotation: { x: 0, y: 0, z: 0, w: 1 } },
         { channel: "Pawn" }).actorId).toBe("wall");
       expect(warn.mock.calls.map(([message]) => message)).toEqual([
@@ -51,12 +54,12 @@ describe("script physics query channels", () => {
     const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
     try {
       for (const [guid, x, y] of [["static", 2, 0], ["dynamic", 4, 0], ["character", 6, 0], ["trigger", 1, 0], ["trigger-far", 8, 0]] as const) {
-        const actor = world.createActor({ classId: "Actor", guid, transform: { ...identityTransform(), position: { x, y, z: 0 } } });
+        const actor = world.createActor({ classId: "Actor", guid, transform: { ...identityTransform(), position: { x: x * M, y: y * M, z: 0 } } });
         if (guid === "character") actor.attachComponent(world.createComponent({ classId: "MovementComponent" }));
         else {
           actor.attachComponent(world.createComponent({ classId: "RigidBodyComponent", variables: { motionType: guid === "dynamic" ? "dynamic" : "static", gravityScale: 0 } }));
           actor.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: { isTrigger: guid.startsWith("trigger"),
-            shape: dimension === "2d" ? { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } } : { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } }));
+            shape: dimension === "2d" ? { kind: "box2d", halfExtents: { x: 0.5 * M, y: 0.5 * M } } : { kind: "box", halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M } } } }));
         }
         world.spawnActorNow(actor);
       }
@@ -69,8 +72,8 @@ describe("script physics query channels", () => {
         sphereOverlap: (center, radius, channel) => sync.sphereOverlap(center, radius, { channel }),
         shapeSweep: (shape, start, end, options) => sync.shapeSweep(shape, start, end, options),
       }).createContext(null, 0, 0);
-      const start = identityTransform(), end = { ...identityTransform(), position: { x: 10, y: 0, z: 0 } };
-      const shape = dimension === "2d" ? { kind: "circle" as const, radius: 0.1 } : { kind: "sphere" as const, radius: 0.1 };
+      const start = identityTransform(), end = { ...identityTransform(), position: { x: 10 * M, y: 0, z: 0 } };
+      const shape = dimension === "2d" ? { kind: "circle" as const, radius: 0.1 * M } : { kind: "sphere" as const, radius: 0.1 * M };
       // Every backend's traces and sweeps hit the trigger in front unless the channel excludes it.
       for (const [channel, first, actors] of [
         ["All", "trigger", ["character", "dynamic", "static", "trigger", "trigger-far"]],
@@ -82,13 +85,13 @@ describe("script physics query channels", () => {
       ] as const) {
         expect(ctx.lineTrace(start.position, end.position, channel, { drawDebug: false }).actor?.guid).toBe(first);
         expect(ctx.shapeSweep(shape, start, end, channel).actor?.guid).toBe(first);
-        expect(ctx.sphereOverlap({ x: 4, y: 0, z: 0 }, 10, channel).actors.map((actor) => actor.guid).sort()).toEqual(actors);
+        expect(ctx.sphereOverlap({ x: 4 * M, y: 0, z: 0 }, 10 * M, channel).actors.map((actor) => actor.guid).sort()).toEqual(actors);
       }
       // Triggers passes the solids in front of a trigger, whichever shape is hit first, and leaves no shape masked.
       const triggersBehind = { channel: "Triggers", ignoreActorIds: ["trigger"] };
       expect(sync.lineTrace(start.position, end.position, triggersBehind).actorId).toBe("trigger-far");
       expect(sync.shapeSweep(shape, start, end, triggersBehind).actorId).toBe("trigger-far");
-      expect(sync.sphereOverlap({ x: 4, y: 0, z: 0 }, 10, triggersBehind).actorIds).toEqual(["trigger-far"]);
+      expect(sync.sphereOverlap({ x: 4 * M, y: 0, z: 0 }, 10 * M, triggersBehind).actorIds).toEqual(["trigger-far"]);
       expect(sync.lineTrace(start.position, end.position, { channel: "Triggers", ignoreActorIds: ["trigger", "trigger-far"] }).hit).toBe(false);
       expect(sync.lineTrace(start.position, end.position, { channel: "Solid" }).actorId).toBe("static");
       expect(sync.lineTrace(start.position, end.position).actorId).toBe("trigger");
@@ -103,9 +106,9 @@ describe("script physics query channels", () => {
     const ragdolls = new RagdollWorldSync({ world, physics: () => sync, slot: () => 1, eligible: (actor) => !actor.destroyed,
       deferNative: false, emit: (command) => commands.push(command), error: (error) => { throw error; } });
     try {
-      const box = { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } };
+      const box = { kind: "box", halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M } };
       for (const [guid, x] of [["ragdoll", 3], ["static", 6], ["character", 9]] as const) {
-        const actor = world.createActor({ classId: "Actor", guid, transform: { ...identityTransform(), position: { x, y: 0.5, z: 0 } } });
+        const actor = world.createActor({ classId: "Actor", guid, transform: { ...identityTransform(), position: { x: x * M, y: 0.5 * M, z: 0 } } });
         if (guid === "character") actor.attachComponent(world.createComponent({ classId: "MovementComponent" }));
         else {
           const motionType = guid === "static" ? "static" : "dynamic";
@@ -119,8 +122,8 @@ describe("script physics query channels", () => {
       ragdolls.sync();
       const request = commands.find((command) => command.type === "captureRagdollPose")!;
       ragdolls.accept({ type: "ragdollPoseCaptured", slotId: request.slotId, requestId: request.requestId, bones: [
-        { name: "hips", parentName: null, position: { x: 3, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
-        { name: "head", parentName: "hips", position: { x: 3, y: 1, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
+        { name: "hips", parentName: null, position: { x: 3 * M, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
+        { name: "head", parentName: "hips", position: { x: 3 * M, y: M, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
       ] });
       // The ordinary body is gone: the bones are the only thing left to answer for the ragdoll actor.
       expect(backend.getBodyTransform("body:ragdoll")).toBeNull();
@@ -133,9 +136,9 @@ describe("script physics query channels", () => {
         sphereOverlap: (center, radius, channel) => sync.sphereOverlap(center, radius, { channel }),
         shapeSweep: (shape, start, end, options) => sync.shapeSweep(shape, start, end, options),
       }).createContext(null, 0, 0);
-      const start = { ...identityTransform(), position: { x: 0, y: 0.5, z: 0 } };
-      const end = { ...identityTransform(), position: { x: 12, y: 0.5, z: 0 } };
-      const shape = { kind: "sphere" as const, radius: 0.02 };
+      const start = { ...identityTransform(), position: { x: 0, y: 0.5 * M, z: 0 } };
+      const end = { ...identityTransform(), position: { x: 12 * M, y: 0.5 * M, z: 0 } };
+      const shape = { kind: "sphere" as const, radius: 0.02 * M };
       for (const [channel, first, actors] of [
         ["All", "ragdoll", ["character", "ragdoll", "static"]],
         ["Static", "static", ["static"]],
@@ -144,7 +147,7 @@ describe("script physics query channels", () => {
       ] as const) {
         expect(ctx.lineTrace(start.position, end.position, channel, { drawDebug: false }).actor?.guid, `${channel} trace`).toBe(first);
         expect(ctx.shapeSweep(shape, start, end, channel).actor?.guid, `${channel} sweep`).toBe(first);
-        expect(ctx.sphereOverlap({ x: 4.5, y: 0.5, z: 0 }, 10, channel).actors.map((actor) => actor.guid).sort(), `${channel} overlap`).toEqual(actors);
+        expect(ctx.sphereOverlap({ x: 4.5 * M, y: 0.5 * M, z: 0 }, 10 * M, channel).actors.map((actor) => actor.guid).sort(), `${channel} overlap`).toEqual(actors);
       }
     } finally {
       ragdolls.dispose();
@@ -154,7 +157,7 @@ describe("script physics query channels", () => {
 });
 
 describe("channel ignore lists", () => {
-  const box = { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } as const;
+  const box = { kind: "box", halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M } } as const;
   type Part = [classId: string, variables: Record<string, unknown>];
   const rigid = (motionType: string): Part => ["RigidBodyComponent", { motionType, gravityScale: 0 }];
   const collider: Part = ["ColliderComponent", { shape: box }];
@@ -164,7 +167,7 @@ describe("channel ignore lists", () => {
     const sync = new PhysicsWorldSync(backend);
     const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
     const spawn = (guid: string, x: number, parts: Part[], parentId?: string) => {
-      const actor = world.createActor({ classId: "Actor", guid, transform: { ...identityTransform(), position: { x, y: 0, z: 0 } },
+      const actor = world.createActor({ classId: "Actor", guid, transform: { ...identityTransform(), position: { x: x * M, y: 0, z: 0 } },
         variables: parentId ? { parentId } : {} });
       for (const [classId, variables] of parts) actor.attachComponent(world.createComponent({ classId, variables }));
       world.spawnActorNow(actor);
@@ -172,7 +175,7 @@ describe("channel ignore lists", () => {
     };
     // Every actor is in range, so a query lists exactly the actors its channel lets through.
     const found = (channel: string, ignoreActorIds?: string[]) =>
-      [...sync.sphereOverlap({ x: 0, y: 0, z: 0 }, 100, { channel, ...(ignoreActorIds ? { ignoreActorIds } : {}) }).actorIds].sort();
+      [...sync.sphereOverlap({ x: 0, y: 0, z: 0 }, 100 * M, { channel, ...(ignoreActorIds ? { ignoreActorIds } : {}) }).actorIds].sort();
     return { backend, sync, world, spawn, found };
   }
 
@@ -269,7 +272,7 @@ describe("channel ignore lists", () => {
       // The ordinary body is replaced by a dynamic bone under the actor's id.
       sync.suppressActorBody(ragdoll, true);
       backend.createBody({ id: "bone", actorId: "ragdoll", motionType: "dynamic", mass: 1, linearDamping: 0, angularDamping: 0,
-        gravityScale: 0, transform: { position: { x: 3, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } } });
+        gravityScale: 0, transform: { position: { x: 3 * M, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } } });
       backend.createCollider({ id: "bone-box", bodyId: "bone", shape: box, friction: 0.5, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff });
       expect([found("Static"), found("Dynamic"), found("Character")]).toEqual([["rock"], ["ragdoll"], []]);
       // The bone is no longer special the moment the ragdoll stops, before any pass recreates the ordinary body.

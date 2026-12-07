@@ -55,7 +55,7 @@ describe("Movement input graphs", () => {
   it.each(["3d", "2d"] as const)("converts held input and clears it on release in %s, leaving unwired actors still", async (kind) => {
     const component = {
       id: "motor", classId: "MovementComponent",
-      properties: { gravityScale: 0, maxSpeed: 4, acceleration: 600, braking: 600, airControl: 1, deadZone: 0.2, inputScale: 0.5 },
+      properties: { gravityScale: 0, maxSpeed: 400, acceleration: 60000, braking: 60000, airControl: 1, deadZone: 0.2, inputScale: 0.5 },
     };
     const commands: string[] = [];
     const runtime = createInProcessRuntime({
@@ -70,7 +70,7 @@ describe("Movement input graphs", () => {
             { id: "visual", classId: "MeshComponent", properties: { meshKind: "box", collisionMode: "none" } },
           ] }),
           createActor("unwired", "Unwired", {
-            transform: { position: [10, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+            transform: { position: [1000, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
             components: [{ ...component, id: "unwired-motor" }],
           }),
         ],
@@ -87,10 +87,10 @@ describe("Movement input graphs", () => {
       commands.length = 0;
       runtime.pushInput([{ kind: "key", tick: 1, code: "KeyD", phase: "down" }]);
       for (let i = 0; i < 3; i++) runtime.tick();
-      // (0.6 - 0.2) / (1 - 0.2) * 0.5 * 4 = 1 world unit/s.
-      expect(hero.transform.position.x).toBeCloseTo(kind === "2d" ? 0.3 : 0);
-      expect(hero.transform.position.z).toBeCloseTo(kind === "3d" ? -0.3 : 0);
-      expect(unwired.transform.position).toEqual({ x: 10, y: 0, z: 0 });
+      // (0.6 - 0.2) / (1 - 0.2) * 0.5 * 4 m/s = 1 m/s, in centimetres.
+      expect(hero.transform.position.x).toBeCloseTo(kind === "2d" ? 30 : 0);
+      expect(hero.transform.position.z).toBeCloseTo(kind === "3d" ? -30 : 0);
+      expect(unwired.transform.position).toEqual({ x: 1000, y: 0, z: 0 });
       // Per-tick steering property writes must not reassign the actor's visual mesh.
       expect(commands).not.toContain("assignMesh");
       runtime.pushInput([{ kind: "key", tick: 4, code: "KeyD", phase: "up" }]);

@@ -172,7 +172,8 @@ it("replaces same-GUID actor and component incarnations and eligibility without 
       guid: actor.guid,
       transform: identityTransform(),
     });
-    successor.transform.position.x = 10;
+    // Ten metres away, well clear of the default 1 m box Collider.
+    successor.transform.position.x = 1000;
     successor.attachComponent(
       world.createComponent({
         classId: "RigidBodyComponent",
@@ -188,7 +189,7 @@ it("replaces same-GUID actor and component incarnations and eligibility without 
     world.spawnActorNow(successor);
     sync.syncFromWorld(world);
     expect(trace(0)).toBe(false);
-    expect(trace(10)).toBe(true);
+    expect(trace(1000)).toBe(true);
     expect(backend.listDebugColliders()).toHaveLength(1);
   } finally {
     sync.dispose();
@@ -454,7 +455,8 @@ it.each([
   "keeps collision aligned with the published visual transform under parent scale %j",
   (parentScale) => {
     const mesh = createMeshComponent("offset-box", "box", "simple");
-    mesh.transform!.position = [2, 0, 0];
+    // 2 m along the child's X, past the 1.5 m primitive box.
+    mesh.transform!.position = [200, 0, 0];
     let childSlot: number | undefined;
     const runtime = createInProcessRuntime({
       seed: 1,
@@ -512,19 +514,19 @@ it.each([
         // The render mesh receives this actor snapshot TRS and its authored local
         // offset. Query that visual center, rather than a physics-only transform.
         const center = physics.rotateQuatVec(slot.rotation, {
-          x: 2 * slot.scale.x,
+          x: 200 * slot.scale.x,
           y: 0,
           z: 0,
         });
         const y = slot.position.y + center.y;
         // As the editor composes it, the quarter-turned child's local X runs
         // along the parent's Y, so the parent's Y scale stretches the offset.
-        expect(y).toBeCloseTo(2 * parentScale.y);
+        expect(y).toBeCloseTo(200 * parentScale.y);
         expect(
-          backend.lineTrace({ x: -5, y, z: 0 }, { x: 5, y, z: 0 }).hit,
+          backend.lineTrace({ x: -500, y, z: 0 }, { x: 500, y, z: 0 }).hit,
         ).toBe(true);
         expect(
-          backend.lineTrace({ x: -5, y: -y, z: 0 }, { x: 5, y: -y, z: 0 }).hit,
+          backend.lineTrace({ x: -500, y: -y, z: 0 }, { x: 500, y: -y, z: 0 }).hit,
         ).toBe(false);
       }
     } finally {

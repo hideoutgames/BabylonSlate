@@ -196,7 +196,7 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
       // Losing the possessed actor returns the view to the Scene's Layer Camera, not to the Default Camera
       // it replaced, and never to the actor that now holds the old slot.
       expect(commands.some((command) => command.type === "debugDraw" &&
-        command.kind === "line" && command.start !== undefined && command.start.z === -500)).toBe(true);
+        command.kind === "line" && command.start !== undefined && command.start.z === -50000)).toBe(true);
     } finally {
       runtime.stop();
     }

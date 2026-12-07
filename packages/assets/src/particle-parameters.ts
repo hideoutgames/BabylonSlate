@@ -11,7 +11,7 @@ import {
   type ParticleGraphDocument,
   type ParticleNumericType,
 } from "@haptic/particle-graph";
-import type { ParticleParameterCatalogEntry } from "@haptic/core";
+import { DEFAULT_GRAVITY, type ParticleParameterCatalogEntry } from "@haptic/core";
 import type { BasicEmitterPlan } from "./particle-basic-emitter";
 import type { ParticleLibrary, ParticleLibraryEmitter } from "./particle-library";
 
@@ -25,7 +25,7 @@ export const PARTICLE_BASIC_BINDING_TARGETS = {
   "init.speedScale": { type: "float", label: "Speed Scale", defaultValue: [1] },
   "init.sizeScale": { type: "float", label: "Size Scale", defaultValue: [1] },
   "init.colorTint": { type: "color", label: "Color Tint", defaultValue: [1, 1, 1, 1] },
-  "forces.gravity": { type: "vec3", label: "Gravity", defaultValue: [0, -9.81, 0] },
+  "forces.gravity": { type: "vec3", label: "Gravity", defaultValue: [...DEFAULT_GRAVITY] },
 } as const satisfies Record<string, { type: ParticleParameterType; label: string; defaultValue: readonly number[] }>;
 
 export type ParticleBasicBindingTarget = keyof typeof PARTICLE_BASIC_BINDING_TARGETS;

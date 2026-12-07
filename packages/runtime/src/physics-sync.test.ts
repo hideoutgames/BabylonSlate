@@ -897,9 +897,9 @@ describe("PhysicsWorldSync 2D light casters", () => {
     const capsule = sync.bodyLightOutlines(world.findActor("mover")!);
     expect(capsule).toHaveLength(1);
     const ys = capsule[0]!.points.filter((_, index) => index % 2 === 1);
-    // The default capsule is 1.8 tall.
-    expect(Math.round((Math.max(...ys) - Math.min(...ys)) * 1000) / 1000).toBe(1.8);
-    expect(sync.bodyLightOutlines(world.findActor("wall")!)).toEqual([{ closed: true, points: [-2, -1, 2, -1, 2, 1, -2, 1] }]);
+    // The default capsule is 1.8 m (180 cm) tall; the volume is 1 m at scale 1, so 4 m × 2 m here.
+    expect(Math.round((Math.max(...ys) - Math.min(...ys)) * 1000) / 1000).toBe(180);
+    expect(sync.bodyLightOutlines(world.findActor("wall")!)).toEqual([{ closed: true, points: [-200, -100, 200, -100, 200, 100, -200, 100] }]);
     sync.setActorCollisionEnabled(world.findActor("wall")!, false);
     expect(sync.bodyLightOutlines(world.findActor("wall")!)).toEqual([]);
     sync.dispose();

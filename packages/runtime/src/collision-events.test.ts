@@ -3,6 +3,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import {
   createActor,
   createDefaultSceneSettings,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
 import {
@@ -99,6 +100,7 @@ function attachKinematicBox(
   actor: Actor,
   isTrigger = false,
   colliderGuid?: string,
+  half = 0.5,
 ) {
   const world = runtime.getWorld();
   actor.attachComponent(
@@ -117,7 +119,7 @@ function attachKinematicBox(
       sourceId: colliderGuid ?? "col",
       classId: "ColliderComponent",
       variables: {
-        shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } },
+        shape: { kind: "box", halfExtents: { x: half, y: half, z: half } },
         isTrigger,
       },
     }),
@@ -131,6 +133,8 @@ describe("runtime collision events", () => {
     { name: "compound body already intersecting", startX: 0, mesh: true, leadingCollider: false },
     { name: "trigger after a blocking collider", startX: -2, mesh: false, leadingCollider: true },
   ])("dispatches one Havok begin and end overlap for $name", async ({ startX, mesh, leadingCollider }) => {
+    // Centimetres, as the 1.5 m primitive box this scene carries is: lengths below are written in metres.
+    const M = UNITS_PER_METRE;
     const registry = createDefaultNodeRegistry();
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
@@ -152,11 +156,11 @@ describe("runtime collision events", () => {
           classId: "ColliderComponent",
           variables: { isTrigger: false },
         });
-        blocking.transform.position.y = 10;
+        blocking.transform.position.y = 10 * M;
         sensor.attachComponent(blocking);
       }
-      attachKinematicBox(runtime, sensor, true);
-      attachKinematicBox(runtime, moving);
+      attachKinematicBox(runtime, sensor, true, undefined, 0.5 * M);
+      attachKinematicBox(runtime, moving, false, undefined, 0.5 * M);
       if (mesh) {
         moving.attachComponent(runtime.getWorld().createComponent({
           classId: "MeshComponent",
@@ -167,16 +171,16 @@ describe("runtime collision events", () => {
         .setVariable("motionType", "static");
       moving.components.find((component) => component.classId === "RigidBodyComponent")!
         .setVariable("motionType", "dynamic");
-      moving.transform.position.x = startX;
+      moving.transform.position.x = startX * M;
       await runtime.loadPhysics();
-      runtime.getPhysicsSync()!.addImpulse(moving.guid, { x: 3, y: 0, z: 0 });
+      runtime.getPhysicsSync()!.addImpulse(moving.guid, { x: 3 * M, y: 0, z: 0 });
       runtime.start();
       for (let tick = 0; tick < 100; tick++) runtime.tick();
       expect(commands.filter((command) => command.type === "log" && command.category === "OverlapBegin"))
         .toHaveLength(2);
       expect(commands.filter((command) => command.type === "log" && command.category === "OverlapEnd"))
         .toHaveLength(2);
-      expect(moving.transform.position.x).toBeGreaterThan(2);
+      expect(moving.transform.position.x).toBeGreaterThan(2 * M);
     } finally {
       runtime.stop();
     }

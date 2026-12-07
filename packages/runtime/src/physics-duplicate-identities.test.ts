@@ -6,6 +6,7 @@ import {
   type SerializedActor,
   type SerializedComponent,
   type SerializedScene,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import {
   ClassRegistry,
@@ -17,6 +18,9 @@ import { HavokPhysicsBackend } from "@haptic/physics/havok-backend";
 import { PhysicsWorldSync } from "./physics-sync";
 
 /** Unspawned actors from the per-actor factory the runtime driver uses. */
+/** Worlds measure in centimetres; lengths below are written in metres and scaled. */
+const M = UNITS_PER_METRE;
+
 function sceneActors(world: World, scene: SerializedScene) {
   return scene.actors.flatMap((serialized) => createActorFromSerialized(world, serialized) ?? []);
 }
@@ -26,7 +30,7 @@ function legacyScene(components: SerializedComponent[]) {
   scene.actors = Array.from({ length: 8 }, (_, index) =>
     createActor(`sphere-${index}`, `Sphere ${index + 1}`, {
       transform: {
-        position: [index * 2, 0, 0],
+        position: [index * 2 * M, 0, 0],
         rotation: [0, 0, 0, 1],
         scale: [1, 1, 1],
       },
@@ -45,7 +49,7 @@ const rigid: SerializedComponent = {
 const collider: SerializedComponent = {
   id: "shared-collider",
   classId: "ColliderComponent",
-  properties: { shape: { kind: "sphere", radius: 0.5 } },
+  properties: { shape: { kind: "sphere", radius: 0.5 * M } },
 };
 
 describe("physics identities in previously duplicated scenes", () => {
@@ -106,7 +110,7 @@ describe("physics identities in previously duplicated scenes", () => {
       for (const actor of actors) world.spawnActorNow(actor);
       const backend = createSoftwarePhysicsBackend(kind, { x: 0, y: 0, z: 0 });
       const sync = new PhysicsWorldSync(backend);
-      const sprite = createDefaultSpritePayload();
+      const sprite = createDefaultSpritePayload(100);
       sprite.width = 100;
       sprite.height = 100;
       sprite.collision = [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }];
@@ -119,18 +123,18 @@ describe("physics identities in previously duplicated scenes", () => {
         sync.syncFromWorld(world);
         for (let index = 0; index < 8; index++) {
           expect(
-            backend.sphereOverlap({ x: index * 2, y: 0, z: 0 }, 0.1).actorIds,
+            backend.sphereOverlap({ x: index * 2 * M, y: 0, z: 0 }, 0.1 * M).actorIds,
           ).toEqual([`sphere-${index}`]);
       }
       world.destroyActor(actors[0]!.guid);
       world.flushPending();
       sync.syncFromWorld(world);
         expect(
-          backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.1).actorIds,
+          backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.1 * M).actorIds,
         ).toEqual([]);
         for (let index = 1; index < 8; index++) {
           expect(
-            backend.sphereOverlap({ x: index * 2, y: 0, z: 0 }, 0.1).actorIds,
+            backend.sphereOverlap({ x: index * 2 * M, y: 0, z: 0 }, 0.1 * M).actorIds,
           ).toEqual([`sphere-${index}`]);
         }
       } finally {
@@ -276,7 +280,7 @@ describe("physics identities in previously duplicated scenes", () => {
       ]);
       scene.actors = scene.actors.slice(0, 5);
       for (const [index, actor] of scene.actors.entries()) {
-        actor.transform.position = [(index - 2) * 2, 4, 0];
+        actor.transform.position = [(index - 2) * 2 * M, 4 * M, 0];
       }
       scene.actors.unshift(createActor("ground", "Ground", {
         components: [{
@@ -290,7 +294,7 @@ describe("physics identities in previously duplicated scenes", () => {
       for (const actor of actors) world.spawnActorNow(actor);
       const backend = await HavokPhysicsBackend.create({
         kind: "3d",
-        gravity: { x: 0, y: -9.81, z: 0 },
+        gravity: { x: 0, y: -9.81 * M, z: 0 },
       });
       const sync = new PhysicsWorldSync(backend);
       try {
@@ -304,8 +308,9 @@ describe("physics identities in previously duplicated scenes", () => {
         }
         expect(touched.size).toBe(5);
         for (const actor of actors.slice(1)) {
-          expect(actor.transform.position.y).toBeGreaterThan(0.7);
-          expect(actor.transform.position.y).toBeLessThan(0.85);
+          // The 1.5 m box rests on the ground with its centre 0.75 m up.
+          expect(actor.transform.position.y).toBeGreaterThan(0.7 * M);
+          expect(actor.transform.position.y).toBeLessThan(0.85 * M);
         }
       } finally {
         sync.dispose();

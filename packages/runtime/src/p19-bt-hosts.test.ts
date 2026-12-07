@@ -791,11 +791,12 @@ describe("P19 Rotate To Face crowd yaw", () => {
 
   it("keeps the faced yaw on a stationary crowd agent", async () => {
     const bytes = await generateNavMesh({
+      // A 20 m floor, in centimetres.
       positions: [
-        -10, 0, -10,
-        10, 0, -10,
-        10, 0, 10,
-        -10, 0, 10,
+        -1000, 0, -1000,
+        1000, 0, -1000,
+        1000, 0, 1000,
+        -1000, 0, 1000,
       ],
       indices: [0, 3, 2, 0, 2, 1],
     });
@@ -803,7 +804,7 @@ describe("P19 Rotate To Face crowd yaw", () => {
     scene.actors[0]!.components.push({
       id: "nav",
       classId: "NavAgentComponent",
-      properties: { radius: 0.5, height: 2, maxSpeed: 3.5 },
+      properties: { radius: 50, height: 200, maxSpeed: 350 },
     });
     const runtime = createInProcessRuntime({
       seed: 1,
@@ -811,7 +812,7 @@ describe("P19 Rotate To Face crowd yaw", () => {
       playScene: scene,
       behaviourTrees: {
         "tree-1": leafTree("face", "bt.task.rotateToFace", {
-          target: { x: 1, y: 0, z: 0 },
+          target: { x: 100, y: 0, z: 0 },
         }),
       },
     });
