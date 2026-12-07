@@ -1,9 +1,10 @@
 import {
-  isOverlayLayoutClass, normalizeOverlayLayoutContainer, overlayContainerClipping, OVERLAY_CLIPPING_MODES, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot,
+  isOverlayContentSizedClass, isOverlayLayoutClass, normalizeOverlayLayoutContainer, overlayActorContentSized, overlaySlotParent, overlaySlotParentComponent, overlayContainerClipping, OVERLAY_CLIPPING_MODES, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot,
   overlayActorRootVisual, overlaySlotSchema, overlaySlotSchemaForComponent, resolveOverlaySlot, OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
   OVERLAY_SLOT_VERTICAL_ALIGNMENTS, type OverlaySlotSchema,
 } from "@haptic/core";
 import { Actor, ActorComponent, type World } from "@haptic/object-model";
+import { actorLayoutParentId } from "./scene-layer-layout-inputs";
 
 /**
  * Scene Layer layout from scripts (the Get / Set Layout Slot, Container and Size Limits nodes), on a Scene Layer actor
@@ -46,6 +47,26 @@ const rootVisualOf = (target: Actor | ActorComponent): ActorComponent | undefine
   target instanceof Actor ? overlayActorRootVisual({ components: target.components.filter((component) => !component.destroyed) }) : undefined;
 const storedSizeToContent = (owner: Actor | ActorComponent | undefined) => normalizeOverlayLayoutContainer(owner?.getVariable("layoutContainer"))?.sizeToContent === true;
 
+/** A live actor as the slot rules read it. */
+const slotActor = (actor: Actor) => ({ id: actor.guid, parentId: actorLayoutParentId(actor),
+  components: actor.components.filter((component) => !component.destroyed).map((component) => ({ id: component.guid, classId: component.classId, parentId: component.parentId })) });
+/**
+ * Whether `target` is a placed content-sized element (`overlayActorContentSized`, `isOverlayContentSizedClass`): a
+ * slotted panel, button, Background Blur or Post Processing Panel, or the root visual of a slotted actor that is one.
+ * Its content always sizes it, so its Size To Content reads true and a write of it changes nothing.
+ */
+function slottedContentSized(world: World | undefined, target: Actor | ActorComponent): boolean {
+  if (target instanceof ActorComponent) {
+    if (!isOverlayContentSizedClass(target.classId) || !target.owner) return false;
+    const owner = slotActor(target.owner), byId = new Map(owner.components.map((component) => [component.id, component]));
+    if (overlaySlotParentComponent({ id: target.guid, classId: target.classId, parentId: target.parentId }, (id) => byId.get(id), owner.components)) return true;
+    return rootVisualOf(target.owner) === target && slottedContentSized(world, target.owner);
+  }
+  const actor = slotActor(target);
+  if (!overlayActorContentSized(actor)) return false;
+  return !!overlaySlotParent(actor, (id) => { const parent = world?.findActor(id); return parent ? slotActor(parent) : undefined; });
+}
+
 /** `target`'s layout block as scripts read it. */
 export function scriptLayoutBlock(world: World | undefined, target: unknown, block: LayoutBlockName): Record<string, unknown> {
   if (!(target instanceof Actor) && !(target instanceof ActorComponent)) return {};
@@ -64,7 +85,7 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
       const side = (key: string) => finite(target.getVariable(key)) ?? 0;
       return { padding: { x: side("paddingLeft"), y: side("paddingTop"), z: side("paddingRight"), w: side("paddingBottom") }, sizeToContent: false, clipping };
     }
-    const sizeToContent = container?.sizeToContent === true || storedSizeToContent(rootVisualOf(target));
+    const sizeToContent = container?.sizeToContent === true || storedSizeToContent(rootVisualOf(target)) || slottedContentSized(world, target);
     return { padding: { x: container?.paddingLeft ?? 0, y: container?.paddingTop ?? 0, z: container?.paddingRight ?? 0, w: container?.paddingBottom ?? 0 }, sizeToContent, clipping };
   }
   const limits = normalizeOverlayLayoutSize(target.getVariable("layoutSize"));
@@ -75,10 +96,11 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
 /**
  * Write `fields` of `target`'s layout block (lengths in pixels, as stored): for a slot `horizontalAlignment`, `verticalAlignment`, `padding`, `size`,
  * `fillWeight`, `fillEmptySpace`, `row`, `column`, `rowSpan`, `columnSpan`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
- * Invalid values leave their field as it was. `write` stores a variable.
+ * Invalid values leave their field as it was, and a placed content-sized element's Size To Content is not written
+ * (`slottedContentSized`). `write` stores a variable.
  */
 export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fields: Readonly<Record<string, unknown>>,
-  write: (owner: Actor | ActorComponent, name: string, value: unknown) => void): void {
+  write: (owner: Actor | ActorComponent, name: string, value: unknown) => void, world?: World): void {
   if (!(target instanceof Actor) && !(target instanceof ActorComponent) || target.destroyed) return;
   if (block === "slot") {
     const slot = plain(target.getVariable("layoutSlot"));
@@ -109,14 +131,16 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
       return;
     }
     if (padding) Object.assign(container, { paddingLeft: padding.x, paddingTop: padding.y, paddingRight: padding.z, paddingBottom: padding.w });
-    const visual = typeof fields.sizeToContent === "boolean" ? rootVisualOf(target) : undefined;
+    const sizeToContent = typeof fields.sizeToContent === "boolean" && !slottedContentSized(world, target) ? fields.sizeToContent : undefined;
+    if (sizeToContent === undefined && padding === undefined && clipping === undefined) return;
+    const visual = sizeToContent !== undefined ? rootVisualOf(target) : undefined;
     if (visual) {
       // One element: its Size To Content lives on its visual, so the actor's own block never disagrees with it.
       const own = plain(visual.getVariable("layoutContainer"));
-      own.sizeToContent = fields.sizeToContent;
+      own.sizeToContent = sizeToContent;
       write(visual, "layoutContainer", normalizeOverlayLayoutContainer(own));
       delete container.sizeToContent;
-    } else if (typeof fields.sizeToContent === "boolean") container.sizeToContent = fields.sizeToContent;
+    } else if (sizeToContent !== undefined) container.sizeToContent = sizeToContent;
     write(target, "layoutContainer", normalizeOverlayLayoutContainer(container));
     return;
   }

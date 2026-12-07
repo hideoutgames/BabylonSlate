@@ -85,6 +85,16 @@ describe("TimelineRuntime", () => {
     expect(clip.playback).toMatchObject({ time: 2, playing: false });
   });
 
+  it("drives a Scene Layer actor's Visibility from its Visible track: Visible or Collapsed, restored to Visible", () => {
+    const { runtime, owner, door, clip } = setup();
+    door.sceneLayerId = "layer";
+    runtime.play(clip);
+    runtime.advance(1, [owner], () => true);
+    expect(door.getVariable("visibility")).toBe("collapsed");
+    // Its `visible` is what its layout draws: the track never writes it.
+    expect(door.getVariable("visible")).toBe(true);
+  });
+
   it("refreshes a component only while its track changes the value, not while a key holds it", () => {
     const { runtime, owner, light, clip, refreshComponent } = setup({ length: 4, objects: [{ id: "o", actorId: "door", tracks: [
       { id: "int", target: { kind: "component", componentId: "light", property: "intensity" }, valueType: "float", keys: [key("i0", 0, 1), key("i1", 2, 3)] },

@@ -173,6 +173,7 @@ describe("sameOutlinerStructure", () => {
     ["a component property edit", edited({ components: hero.components.map((component) => ({ ...component, properties: { size: 2 } })) }), true],
     ["a rename", edited({ name: "Villain" }), false],
     ["a visibility change", edited({ visible: false }), false],
+    ["a Scene Layer Visibility change", edited({ visibility: "hidden" }), false],
     ["a lock change", edited({ locked: true }), false],
     ["a reparent", edited({ parentId: "other" }), false],
     ["a folder move", edited({ folderId: null }), false],

@@ -444,6 +444,20 @@ describe("SceneOutlinerPanel menus", () => {
     expect(frameActor).toHaveBeenCalledWith("actor-1");
   });
 
+  it("switches a Scene Layer actor's eye between Visible and Collapsed, and shows a Hidden one hidden", () => {
+    harness.scene = { ...createDefaultScene("2d"), overlayEditor: true };
+    harness.scene.actors = [createActor("card", "Card"), { ...createActor("ghost", "Ghost"), visibility: "hidden" }];
+    render(<SceneEditingProvider><SceneOutlinerPanel {...({} as IDockviewPanelProps)} /></SceneEditingProvider>);
+    expect(screen.getByTestId("outliner-visibility-card").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("outliner-visibility-ghost").getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByTestId("outliner-visibility-card"));
+    const written = applySceneChange.mock.calls.at(-1)![1].actors;
+    expect(written[0]).toMatchObject({ visible: true, visibility: "collapsed" });
+    // A Hidden one is shown again as Visible.
+    fireEvent.click(screen.getByTestId("outliner-visibility-ghost"));
+    expect(applySceneChange.mock.calls.at(-1)![1].actors[1]).not.toHaveProperty("visibility");
+  });
+
   it("renames an actor inline from its row menu and from the Rename shortcut, editing only its bare name", async () => {
     const scene = createDefaultScene();
     scene.actors = [createActor("wall", "Wall", { components: [createMeshComponent("wall-mesh", "box")] })];

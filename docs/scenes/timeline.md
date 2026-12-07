@@ -37,7 +37,7 @@ A clip animates actors through tracks. Each actor in the clip has a row in the *
 
 | Group | Properties |
 | --- | --- |
-| **Actor** | **Location**, **Rotation**, **Scale** and **Visible**. |
+| **Actor** | **Location**, **Rotation**, **Scale** and **Visible**. On a Scene Layer actor, **Visible** sets its [Visibility](scene-layers.md#visibility) to Visible or Collapsed. |
 | **Class Variables** | The actor's Class variables (inherited ones too) of a single Bool, Int, Float, String, Vector2, Vector3, Rotator, Color, Enum or Asset value. |
 | A component | The properties Play can change while the game runs: for example a Light's **Intensity** and **Color**, a Mesh's **Cast Shadows** and **Material**, an Audio component's **Volume**, and the opacity, tint, offset, size and text values of 2D components. |
 

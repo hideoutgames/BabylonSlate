@@ -75,8 +75,9 @@ test("a Scene Layer actor's Size shows its drawn pixels and sets its Scale, link
       components: [{ ...text, properties: { ...text.properties, text: "Score 120", size: 32 } }] }),
     { ...createActor("fit", "Fit", { classId: "SceneLayerActor", transform: at(-5, -3), components: [{ id: "frame", classId: "2DPanelComponent", properties: {} }] }),
       layoutContainer: { sizeToContent: true, paddingLeft: 25, paddingRight: 25, paddingTop: 25, paddingBottom: 25 } } satisfies SerializedActor,
+    // A 2D Material keeps its own 2 x 1 size in its slot (a placed panel would be its content).
     createActor("fit-child", "Fit Child", { classId: "SceneLayerActor", parentId: "fit", transform: at(0, 0, [2, 1, 1]),
-      components: [{ id: "inner", classId: "2DPanelComponent", properties: {} }] }),
+      components: [{ id: "inner", classId: "2DMaterialComponent", properties: {} }] }),
     createActor("model", "Model", { classId: "SceneLayerActor", transform: at(5, -3), components: [createMeshComponent("mesh", "box")] }),
     // The Sprite's 32 x 16 px Texture at its 16 Pixels Per Unit is 2 x 1 units: drawn 3 x 1 at this scale.
     createActor("flag", "Flag", { classId: "SceneLayerActor", transform: at(5, 3, [1.5, 1, 1]),

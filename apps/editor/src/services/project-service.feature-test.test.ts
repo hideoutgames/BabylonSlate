@@ -11,6 +11,7 @@ import {
   serializedOverlayOpacityActor,
   overlayContainerClipping,
   overlayLayoutKey,
+  overlayTextSize,
   resolveOverlayLayout,
   resolvedOverlayActorSlot,
   overlaySlotParent,
@@ -379,7 +380,27 @@ describe("FeatureTest starter", () => {
         (blur.properties.tint as number[] | undefined)?.slice(0, 3).some((channel) => channel !== 1) &&
         actors.some((child) => child.parentId === actor.id && child.components.some((component) => component.classId === "2DTextComponent"));
     });
-    expect(shown?.layoutContainer?.sizeToContent).toBe(true);
+    // Placed in the widget row, it is its label and Padding (8 px a side across): a placed blur has no size of its own.
+    const layer = layers.find((entry) => entry.actors.includes(shown!))!;
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const label = actors.find((child) => child.parentId === shown!.id)!;
+    const blur = shown!.components.find((component) => component.classId === "2DBackgroundBlurComponent")!;
+    const [width, height] = overlayTextSize(label.components[0]!.properties, label.components[0]!.classId, { pixelsPerUnit: 100 });
+    expect(layout.sizes.get(overlayLayoutKey(shown!.id, blur.id))).toEqual([expect.closeTo(width + 0.16), expect.closeTo(height + 0.12)]);
+  });
+
+  it("shows every Visibility in FT_HUD: a Hidden element keeps its place, a Collapsed one frees it, a Not Hit-Testable one draws", async () => {
+    const layer = (await sceneDocuments()).find((document): document is SerializedSceneLayer => !("viewportMode" in document) && document.name === "FT_HUD")!;
+    const byId = new Map(layer.actors.map((actor) => [actor.id, actor]));
+    const placed = (state: string) => layer.actors.filter((actor) => actor.visibility === state && overlaySlotParent(actor, (id) => byId.get(id)));
+    for (const state of ["hidden", "collapsed", "hitTestInvisible"]) expect(placed(state).length).toBeGreaterThan(0);
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const hidden = placed("hidden")[0]!, collapsed = placed("collapsed")[0]!, ghost = placed("hitTestInvisible")[0]!;
+    expect(layout.entries.get(hidden.id)).toMatchObject({ drawn: false, hitTestable: false });
+    expect(layout.sizes.get(hidden.id)![0]).toBeGreaterThan(0);
+    expect(layout.entries.get(collapsed.id)).toMatchObject({ drawn: false });
+    expect(layout.entries.get(ghost.id)).toMatchObject({ interactive: true, hitTestable: false });
+    expect(layout.entries.get(ghost.id)!.drawn).toBeUndefined();
   });
 
   it("draws a 2D Text in a built-in Font from read-only Engine Content, which the project holds no copy of", async () => {
