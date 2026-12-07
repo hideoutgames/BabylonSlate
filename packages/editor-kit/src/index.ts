@@ -445,6 +445,7 @@ export {
   type ColorValue,
 } from "./color-field";
 export { ColorPicker, type ColorPickerProps } from "./color-picker";
+export { ColorPaletteProvider, useColorPalettes, type ColorPaletteActions, type ColorPaletteContextValue } from "./color-palette-context";
 export { CollisionPresetsField, type CollisionPresetsFieldProps } from "./collision-presets-field";
 export { CollisionResponsesField, type CollisionResponsesFieldProps, type CollisionResponsesValue } from "./collision-responses-field";
 export {
