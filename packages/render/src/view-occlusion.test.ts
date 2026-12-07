@@ -167,7 +167,7 @@ describe("ViewOcclusion", () => {
     const buffer = sceneOcclusionBuffer(scene)!;
     expect({ width: buffer.width, height: buffer.height }).toEqual({ width: 256, height: 128 });
     // The wall's near side, 4.85 m away, fills the middle; a corner sees past it.
-    expect(buffer.depth[64 * 256 + 128]).toBeCloseTo(4.85, 3);
+    expect(buffer.depth[64 * 256 + 128]).toBeCloseTo(4.85 * M, 1);
     expect(buffer.depth[0]).toBe(Infinity);
     occlusionSetting(scene, false);
     expect(sceneOcclusionBuffer(scene)).toBeNull();
@@ -289,7 +289,7 @@ describe("ViewOcclusion", () => {
     expect(names(setup.filter())).not.toContain("hidden");
     // The wall's faces toward the camera lie 4.85 m away, its back 5.15 m.
     const buffer = (setup.occlusion as unknown as { buffer: { depthAt(x: number, y: number): number } }).buffer;
-    expect(buffer.depthAt(128, 64)).toBeCloseTo(4.85, 3);
+    expect(buffer.depthAt(128, 64)).toBeCloseTo(4.85 * M, 1);
   });
 
   it("follows a mesh's Occluder: Never hides nothing, Always occludes even when small on screen", () => {
@@ -312,23 +312,23 @@ describe("ViewOcclusion", () => {
     // A model: an actor root at 5 m with a mesh under it; its baked box spans the wall's extent.
     const root = new TransformNode("model-root", scene);
     root.position.set(0, 0, 5 * M);
-    const part = MeshBuilder.CreateBox("model-part", { width: 9, height: 6, depth: 0.3 }, scene);
+    const part = MeshBuilder.CreateBox("model-part", { width: 9 * M, height: 6 * M, depth: 0.3 * M }, scene);
     part.parent = root;
     part.renderingGroupId = RENDERING_GROUP.world;
-    registerModelOccluder(root, { min: [-4.4, -2.9, -0.1], max: [4.4, 2.9, 0.1], boundsMin: [-4.5, -3, -0.15], boundsMax: [4.5, 3, 0.15] });
+    registerModelOccluder(root, { min: [-4.4 * M, -2.9 * M, -0.1 * M], max: [4.4 * M, 2.9 * M, 0.1 * M], boundsMin: [-4.5 * M, -3 * M, -0.15 * M], boundsMax: [4.5 * M, 3 * M, 0.15 * M] });
     expect(names(filter([part, hidden, beside]))).toEqual(["model-part", "beside"]);
     // A viewer inside the model's bounds is never shown its box.
     camera.position.set(0, 0, 5 * M);
     expect(names(filter([part, hidden, beside]))).toContain("hidden");
     // A see-through part of the model (its glass) stops the box occluding.
     camera.position.set(0, 0, 0);
-    const glass = MeshBuilder.CreateBox("model-glass", { size: 1 }, scene);
+    const glass = MeshBuilder.CreateBox("model-glass", { size: M }, scene);
     glass.parent = root;
     glass.renderingGroupId = RENDERING_GROUP.world;
     const material = new StandardMaterial("glass", scene);
     material.alpha = 0.4;
     glass.material = material;
-    registerModelOccluder(root, { min: [-4.4, -2.9, -0.1], max: [4.4, 2.9, 0.1], boundsMin: [-4.5, -3, -0.15], boundsMax: [4.5, 3, 0.15] });
+    registerModelOccluder(root, { min: [-4.4 * M, -2.9 * M, -0.1 * M], max: [4.4 * M, 2.9 * M, 0.1 * M], boundsMin: [-4.5 * M, -3 * M, -0.15 * M], boundsMax: [4.5 * M, 3 * M, 0.15 * M] });
     expect(names(filter([part, glass, hidden, beside]))).toContain("hidden");
   });
 
