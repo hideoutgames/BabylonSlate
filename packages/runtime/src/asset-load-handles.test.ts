@@ -207,6 +207,48 @@ describe("script load handles in a running session", () => {
   });
 });
 
+describe("a load that fails in the project", () => {
+  const diagnostics = (commands: CommandMessage[]) => commands.flatMap(command => command.type === "diagnostic"
+    ? [{ code: command.code, message: command.message, assetGuid: command.assetGuid, graphId: command.graphId, nodeId: command.nodeId }] : []);
+  const WIDGET = { assetGuid: "assets/Widget.class.hasset", graphId: "graph:assets/Widget.class.hasset" };
+  const staleCall = { code: "member.missing_function", message: 'Class "Widget" does not compile. Function "Go" is not declared.', ...WIDGET, nodeId: "call-go" };
+  const staleVariable = { code: "member.missing_variable", message: 'Class "Widget" does not compile. Variable "Speed" is not declared.', ...WIDGET, nodeId: "get-speed" };
+
+  it("reports a Scene Layer that cannot be created at the node that does not compile, naming the layer, then each further error", async () => {
+    const { runtime, commands } = await start(`export async function begin(ctx) { await ctx.createSceneLayerAsync("hud-layer", 0); }`);
+    try {
+      await vi.waitFor(() => expect(requests(commands)).toHaveLength(1));
+      const [request] = requests(commands);
+      expect(request!.assetGuids).toEqual(["hud-layer"]);
+      runtime.notifyAssetPreloadResult({ preloadId: request!.preloadId, success: false, assetLabel: 'Scene Layer "HUD"',
+        error: 'Class "Widget" does not compile. Function "Go" is not declared. 1 more compile error.', sources: [staleCall, staleVariable] });
+      await vi.waitFor(() => expect(diagnostics(commands)).toHaveLength(2));
+      expect(diagnostics(commands)).toEqual([
+        { code: "runtime.uncaught", ...WIDGET, nodeId: "call-go",
+          message: 'Scene Layer "HUD" could not be created: Class "Widget" does not compile. Function "Go" is not declared. 1 more compile error.' },
+        staleVariable,
+      ]);
+    } finally { runtime.stop(); }
+  });
+
+  it("reports a Class that cannot be spawned at its cause, and as the runtime knows it when the host names nothing", async () => {
+    const { runtime, commands } = await start(`export async function begin(ctx) {
+      try { await ctx.spawnActorAsync("Boss"); } catch (error) { ctx.setVariable("first", error.message); }
+      await ctx.spawnActorAsync("Boss");
+    }`, { Boss: "boss-class" });
+    try {
+      const [first] = requests(commands);
+      runtime.notifyAssetPreloadResult({ preloadId: first!.preloadId, success: false, assetLabel: 'Class "Boss"', error: "Storage is offline" });
+      await vi.waitFor(() => expect(requests(commands)).toHaveLength(2));
+      expect(runtime.getWorld().findActor("actor")!.getVariable("first")).toBe('Class "Boss" could not be spawned: Storage is offline');
+      runtime.notifyAssetPreloadResult({ preloadId: requests(commands)[1]!.preloadId, success: false, error: staleCall.message, sources: [staleCall] });
+      await vi.waitFor(() => expect(diagnostics(commands)).toHaveLength(1));
+      expect(diagnostics(commands)).toEqual([{ code: "runtime.uncaught", ...WIDGET, nodeId: "call-go",
+        message: 'Class Boss could not be spawned: Class "Widget" does not compile. Function "Go" is not declared.' }]);
+    } finally { runtime.stop(); }
+  });
+});
+
 describe("script load handles without a host loader", () => {
   const services = (extra: Partial<ScriptHostServices> = {}): ScriptHostServices => ({
     log() {}, print() {}, destroyActor() {}, executeConsoleCommand: () => ({ success: true, output: "" }),

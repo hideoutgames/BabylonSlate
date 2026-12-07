@@ -213,7 +213,7 @@ export interface RuntimeDriverOptions {
 }
 
 export interface RuntimeDriver {
-  notifyAssetPreloadResult(result: { preloadId: string; success: boolean; error?: string; progress?: number }): void;
+  notifyAssetPreloadResult(result: import("@haptic/core").RuntimeAssetPreloadHostResult): void;
   setAssetLoadStates(states: readonly { guid: string; state: RuntimeAssetLoadState }[]): void;
   configureSaveGame(options: RuntimeSaveGameOptions): SaveGameService;
   getSaveGameService(): SaveGameService | undefined;

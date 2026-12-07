@@ -19,7 +19,7 @@ import {
   type UserCommandDef,
 } from "@haptic/debugger";
 import { Actor, type DebugInspectSnapshot, type World } from "@haptic/object-model";
-import type { RuntimeAssetPreloads } from "./asset-preloads";
+import { assetLoadError, type RuntimeAssetPreloads } from "./asset-preloads";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import type { BehaviourTreeRuntime } from "./behaviour-tree-runtime";
 import { formatDumpActors, formatInspectActor } from "./console-inspect";
@@ -125,7 +125,7 @@ export class RuntimeConsole {
     try {
       if (this.demandAssetCatalog) {
         const result = await this.host.assetPreloads().acquire([user.assetGuid], `Console Command ${name}`);
-        if (!result.success) return { success: false, output: `Command ${name} (${user.assetGuid}): ${result.errorMessage}` };
+        if (!result.success) return { success: false, output: `Command ${name}: ${assetLoadError(result, "loaded", `Class ${user.classId}`).message}` };
         preloadId = result.preloadId;
       }
       this.lifetime.signal.throwIfAborted();

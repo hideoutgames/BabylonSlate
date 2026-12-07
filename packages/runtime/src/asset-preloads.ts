@@ -2,20 +2,48 @@ import {
   ASSET_LOAD_PRIORITY_SCHEDULING,
   type AssetLoadHandleState,
   type AssetLoadPriorityName,
+  type RuntimeAssetLoadSource,
   type RuntimeAssetLoadState,
+  type RuntimeAssetPreloadHostResult,
   type RuntimeAssetPreloadOptions,
   type RuntimeAssetPreloadResult,
 } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 
 let nextSessionId = 0;
+type Failure = Pick<RuntimeAssetPreloadResult, "errorMessage" | "assetLabel" | "sources">;
+const NO_FAILURE: Failure = { errorMessage: "" };
+
+/**
+ * A consumer's load that failed. `sources` are where its cause lies in the project (a node of a script that does
+ * not compile, a reference to a missing asset): the session diagnostic reports the first there, not at the script
+ * that asked for the load, and each further one as its own row.
+ */
+export class RuntimeAssetLoadError extends Error {
+  override readonly name = "RuntimeAssetLoadError";
+  readonly sources: readonly RuntimeAssetLoadSource[];
+  constructor(message: string, sources: readonly RuntimeAssetLoadSource[] = []) {
+    super(message);
+    this.sources = sources;
+  }
+}
+
+/**
+ * `<assets> could not be <outcome>: <cause>`. The host names the assets (`Scene Layer "HUD"`); `fallback` names
+ * them where it does not, as the runtime knows them.
+ */
+export function assetLoadError(result: RuntimeAssetPreloadResult, outcome: string, fallback: string): RuntimeAssetLoadError {
+  return new RuntimeAssetLoadError(`${result.assetLabel ?? fallback} could not be ${outcome}: ${result.errorMessage}`, result.sources);
+}
+
 interface Preload {
   ownerId: string;
   assetGuids: readonly string[];
   /** Monotonic; 1 only once Loaded. */
   progress: number;
   state: Exclude<AssetLoadHandleState, "Released">;
-  errorMessage: string;
+  /** A failure: its cause, the requested assets as the host names them, and where the cause lies. */
+  failure: Failure;
   /** A script's load handle stays queryable after it fails until released; a consumer's load does not. */
   handle: boolean;
   /** The host holds sources for this request. */
@@ -54,7 +82,7 @@ export class RuntimeAssetPreloads {
     // Submit the entire set together: the host releases every new dependency if
     // any one fails. Splitting into per-GUID preloads would retain partial success.
     const operation = this.acquire(guids, ownerId).then(result => {
-      if (!result.success) throw new Error(`Asset ${guids.join(", ")}, requested by ${ownerId}: ${result.errorMessage}`);
+      if (!result.success) throw assetLoadError(result, "loaded", `Asset ${guids.join(", ")}`);
     }).catch(error => {
       if (ownerAssets.get(key) === operation) ownerAssets.delete(key);
       if (!ownerAssets.size && this.automatic.get(ownerId) === ownerAssets) this.automatic.delete(ownerId);
@@ -84,7 +112,7 @@ export class RuntimeAssetPreloads {
     if (this.stopped) return "";
     const [preloadId, entry] = this.create(assetGuids, ownerId, options, true);
     if (entry.assetGuids.length) this.send(preloadId, entry, options);
-    else this.settle(preloadId, entry, true, "");
+    else this.settle(preloadId, entry, true);
     return preloadId;
   }
 
@@ -92,7 +120,7 @@ export class RuntimeAssetPreloads {
   requestFailed(ownerId: string, errorMessage: string, options: RuntimeAssetPreloadOptions = {}): string {
     if (this.stopped) return "";
     const [preloadId, entry] = this.create([], ownerId, options, true);
-    this.settle(preloadId, entry, false, errorMessage);
+    this.settle(preloadId, entry, false, { errorMessage });
     return preloadId;
   }
 
@@ -104,7 +132,7 @@ export class RuntimeAssetPreloads {
         errorMessage: `Load handle ${preloadId ? `${preloadId} ` : ""}was released or does not exist` });
     }
     if (entry.state === "Loading") return new Promise(resolve => entry.waiters.add(resolve));
-    return Promise.resolve({ preloadId, success: entry.state === "Loaded", progress: entry.progress, errorMessage: entry.errorMessage });
+    return Promise.resolve({ preloadId, success: entry.state === "Loaded", progress: entry.progress, ...entry.failure });
   }
 
   handleState(preloadId: string): AssetLoadHandleState {
@@ -117,16 +145,20 @@ export class RuntimeAssetPreloads {
     return entry?.handle ? entry.progress : 0;
   }
 
-  receive(result: { preloadId: string; success: boolean; error?: string; progress?: number }): void {
+  receive(result: RuntimeAssetPreloadHostResult): void {
     const entry = this.preloads.get(result.preloadId);
     if (!entry || this.stopped || entry.state !== "Loading") return;
     if (result.success) {
       const progress = result.progress === undefined ? 1 : Math.max(0, Math.min(1, result.progress));
       if (Number.isFinite(progress)) entry.progress = Math.max(entry.progress, progress);
-      if (entry.progress >= 1) this.settle(result.preloadId, entry, true, "");
+      if (entry.progress >= 1) this.settle(result.preloadId, entry, true);
       return;
     }
-    this.settle(result.preloadId, entry, false, result.error ?? "");
+    this.settle(result.preloadId, entry, false, {
+      errorMessage: result.error ?? "",
+      ...(result.assetLabel ? { assetLabel: result.assetLabel } : {}),
+      ...(result.sources?.length ? { sources: result.sources } : {}),
+    });
     // The host drops a failed request's sources; a script's handle keeps its error.
     if (entry.handle) this.dropHost(result.preloadId, entry);
     else this.release(result.preloadId);
@@ -136,7 +168,7 @@ export class RuntimeAssetPreloads {
     const entry = this.preloads.get(preloadId);
     if (!entry) return;
     this.preloads.delete(preloadId);
-    if (entry.state === "Loading") this.settle(preloadId, entry, false, `Asset preload cancelled for ${entry.ownerId}`);
+    if (entry.state === "Loading") this.settle(preloadId, entry, false, { errorMessage: `Asset preload cancelled for ${entry.ownerId}` });
     this.dropHost(preloadId, entry);
   }
 
@@ -183,7 +215,7 @@ export class RuntimeAssetPreloads {
     const guids = [...new Set(assetGuids.filter(guid => typeof guid === "string" && guid.trim()).map(guid => guid.trim()))];
     const preloadId = `asset-preload:${this.sessionId}:${++this.nextId}`;
     const entry: Preload = { ownerId: options.sessionWide ? "session" : ownerId, assetGuids: guids, progress: 0, state: "Loading",
-      errorMessage: "", handle, hosted: false, waiters: new Set() };
+      failure: NO_FAILURE, handle, hosted: false, waiters: new Set() };
     this.preloads.set(preloadId, entry);
     return [preloadId, entry];
   }
@@ -196,16 +228,16 @@ export class RuntimeAssetPreloads {
         priority: ASSET_LOAD_PRIORITY_SCHEDULING[options.priority as AssetLoadPriorityName] ?? ASSET_LOAD_PRIORITY_SCHEDULING.Normal });
     } catch (error) {
       if (!entry.handle) this.preloads.delete(preloadId);
-      this.settle(preloadId, entry, false, String(error));
+      this.settle(preloadId, entry, false, { errorMessage: String(error) });
       try { this.dropHost(preloadId, entry); } catch { /* The failed transport cannot retain local ownership. */ }
     }
   }
 
-  private settle(preloadId: string, entry: Preload, success: boolean, errorMessage: string): void {
+  private settle(preloadId: string, entry: Preload, success: boolean, failure: Failure = NO_FAILURE): void {
     entry.state = success ? "Loaded" : "Failed";
-    entry.errorMessage = errorMessage;
+    entry.failure = failure;
     if (success) entry.progress = 1;
-    const result = { preloadId, success, progress: entry.progress, errorMessage };
+    const result: RuntimeAssetPreloadResult = { preloadId, success, progress: entry.progress, ...failure };
     const waiters = [...entry.waiters];
     entry.waiters.clear();
     for (const resolve of waiters) resolve(result);

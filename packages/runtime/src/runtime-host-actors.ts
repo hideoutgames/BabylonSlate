@@ -8,7 +8,7 @@ import {
   type World,
 } from "@haptic/object-model";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
-import type { RuntimeAssetPreloads } from "./asset-preloads";
+import { assetLoadError, type RuntimeAssetPreloads } from "./asset-preloads";
 import type { ScriptHost, ScriptHostServices, SpawnActorOptions } from "./script-host";
 import type { SimulationBlocks } from "./simulation-blocks";
 import type { TweenRuntime } from "./tween-runtime";
@@ -87,7 +87,7 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
         // Ends quietly, like any continuation, when the session stopped or the owner was destroyed meanwhile,
         // including by another continuation that resumed in the same flush.
         for (let pending = deps.continueSimulation(owner ?? null); pending; pending = deps.continueSimulation(owner ?? null)) await pending;
-        if (preload && !preload.success) throw new Error(`Cannot spawn ${id} requested by ${owner?.guid ?? "session"}: ${preload.errorMessage}`);
+        if (preload && !preload.success) throw assetLoadError(preload, "spawned", `Class ${id}`);
         return { actor: create(spawn), preloadId: preload?.preloadId ?? null };
       } catch (error) {
         release(preload?.preloadId ?? null);

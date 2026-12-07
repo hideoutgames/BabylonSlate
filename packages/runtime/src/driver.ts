@@ -7,7 +7,7 @@ import type { CameraShakeCatalogEntry, CurveAssetCatalogEntry, SaveGameService, 
 import type { SessionBoundaries, RuntimeSaveGameOptions } from "./session-boundaries";
 import { RuntimeMaterialParameters } from "./runtime-material-parameters";
 import { RuntimeAssetPreloads } from "./asset-preloads";
-import type { ParticlesFinishedReason, RuntimeAssetLoadState } from "@haptic/core";
+import type { ParticlesFinishedReason, RuntimeAssetLoadState, RuntimeAssetPreloadHostResult } from "@haptic/core";
 import type { SceneLayerOverlay } from "./scene-layer-overlay";
 import type { CableWorldSync } from "./cable-sync";
 import type { SpringArmProbeSync } from "./spring-arm-probe";
@@ -617,7 +617,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.scriptRuntime.bindGameInstance();
   }
 
-  notifyAssetPreloadResult(result: { preloadId: string; success: boolean; error?: string; progress?: number }): void {
+  notifyAssetPreloadResult(result: RuntimeAssetPreloadHostResult): void {
     this.assetPreloads.receive(result);
   }
 
