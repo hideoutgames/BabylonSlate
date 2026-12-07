@@ -35,9 +35,9 @@ it("shares model vertices while keeping stroke and cell instance buffers indepen
   const material = new StandardMaterial("leaves", scene);
   material.metadata = { boundsPadding: 2 };
   const assets = { modelSources: new Map([["tree", installAssetBytes(encodeTriangleGlb(), "model/gltf-binary")]]), resolveMaterial: () => material };
-  const data = { groupId: "forest", batches: [{ modelGuid: "tree", materialGuid: "leaf-material", transforms: packFoliageTransforms([identitySerializedTransform(), { ...identitySerializedTransform(), position: [4, 0, 0] }, { ...identitySerializedTransform(), position: [40, 0, 0] }]) }] };
+  const data = { groupId: "forest", batches: [{ modelGuid: "tree", materialGuid: "leaf-material", transforms: packFoliageTransforms([identitySerializedTransform(), { ...identitySerializedTransform(), position: [400, 0, 0] }, { ...identitySerializedTransform(), position: [4000, 0, 0] }]) }] };
   const a = createFoliageMesh(scene, "stroke-a", data, assets);
-  const b = createFoliageMesh(scene, "stroke-b", { batches: [{ modelGuid: "tree", transforms: packFoliageTransforms([{ ...identitySerializedTransform(), position: [12, 0, 0] }]) }] }, assets);
+  const b = createFoliageMesh(scene, "stroke-b", { batches: [{ modelGuid: "tree", transforms: packFoliageTransforms([{ ...identitySerializedTransform(), position: [1200, 0, 0] }]) }] }, assets);
   await Promise.all([foliagePreparation(a), foliagePreparation(b)]);
   const am = a.getChildMeshes().find((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances)!;
   const bm = b.getChildMeshes().find((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances)!;
@@ -45,15 +45,15 @@ it("shares model vertices while keeping stroke and cell instance buffers indepen
   expect(am.material).toBe(material);
   expect(am.getVertexBuffer(VertexBuffer.PositionKind)!.getWrapperBuffer()).toBe(bm.getVertexBuffer(VertexBuffer.PositionKind)!.getWrapperBuffer());
   expect(glbContainerLoadCount(scene)).toBe(1);
-  expect(am.thinInstanceGetWorldMatrices()[1]!.getTranslation().x).toBe(4);
+  expect(am.thinInstanceGetWorldMatrices()[1]!.getTranslation().x).toBe(400);
   // Read the attributes actually bound for drawing, not the separate CPU matrix cache.
-  expect(Array.from(am.getVertexBuffer("world3")!.getFloatData(am.thinInstanceCount)!)).toEqual([0, 0, 0, 1, 4, 0, 0, 1]);
-  expect(Array.from(bm.getVertexBuffer("world3")!.getFloatData(bm.thinInstanceCount)!)).toEqual([12, 0, 0, 1]);
+  expect(Array.from(am.getVertexBuffer("world3")!.getFloatData(am.thinInstanceCount)!)).toEqual([0, 0, 0, 1, 400, 0, 0, 1]);
+  expect(Array.from(bm.getVertexBuffer("world3")!.getFloatData(bm.thinInstanceCount)!)).toEqual([1200, 0, 0, 1]);
   const distantCell = a.getChildMeshes().find((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances && mesh !== am)!;
-  expect(Array.from(distantCell.getVertexBuffer("world3")!.getFloatData(distantCell.thinInstanceCount)!)).toEqual([40, 0, 0, 1]);
+  expect(Array.from(distantCell.getVertexBuffer("world3")!.getFloatData(distantCell.thinInstanceCount)!)).toEqual([4000, 0, 0, 1]);
   // A cell's bounds hold its instances where they stand, and the view's cull is told it can trust them: a view that
   // does not see a cell draws none of its instances.
-  for (const [cell, x] of [[am, [0, 4]], [distantCell, [40, 40]]] as const) {
+  for (const [cell, x] of [[am, [0, 400]], [distantCell, [4000, 4000]]] as const) {
     const box = cell.getBoundingInfo().boundingBox;
     expect(box.minimumWorld.x <= x[0] && box.maximumWorld.x >= x[1], `${box.minimumWorld.x}..${box.maximumWorld.x}`).toBe(true);
     expect(keepsDrawingOutsideView(cell)).toBe(false);
@@ -68,7 +68,7 @@ it("shares model vertices while keeping stroke and cell instance buffers indepen
   expect(bm.isDisposed()).toBe(false);
   expect(bm.getVertexBuffer("world3")!.getBuffer()).not.toBeNull();
   expect(bm.getVertexBuffer(VertexBuffer.PositionKind)!.getBuffer()).not.toBeNull();
-  expect(Array.from(bm.getVertexBuffer("world3")!.getFloatData(bm.thinInstanceCount)!)).toEqual([12, 0, 0, 1]);
+  expect(Array.from(bm.getVertexBuffer("world3")!.getFloatData(bm.thinInstanceCount)!)).toEqual([1200, 0, 0, 1]);
   expect(scene.materials).toContain(material);
 });
 
@@ -139,7 +139,7 @@ it("keeps an unchanged foliage visual across applies and rebuilds it when its pr
   sync.apply(foliage(properties));
   await sync.whenEditorModelsReady();
   expect(sync.meshForComponent("stroke", "foliage")).toBe(first);
-  sync.apply(foliage({ batches: [{ modelGuid: "tree", transforms: packFoliageTransforms([identitySerializedTransform(), { ...identitySerializedTransform(), position: [4, 0, 0] }]) }] }));
+  sync.apply(foliage({ batches: [{ modelGuid: "tree", transforms: packFoliageTransforms([identitySerializedTransform(), { ...identitySerializedTransform(), position: [400, 0, 0] }]) }] }));
   await sync.whenEditorModelsReady();
   const rebuilt = sync.meshForComponent("stroke", "foliage")!;
   expect(rebuilt).not.toBe(first);
@@ -147,7 +147,7 @@ it("keeps an unchanged foliage visual across applies and rebuilds it when its pr
 });
 
 /**
- * A meadow of three cells at x = 5, 50 and 100 drawing a Standard Material, at Low quality (distances scaled by 0.75:
+ * A meadow of three cells at x = 5, 50 and 100 m drawing a Standard Material, at Low quality (distances scaled by 0.75:
  * cull 60 m, fade from 45 m, shadows to 30 m), seen from `camera`. `fade` binds a cell's Material for one draw and returns
  * the fade range the draw uploads; `casts` asks a shadow caster list whether a map would draw the cell.
  */
@@ -161,21 +161,21 @@ async function meadow(editor: boolean) {
   const { engine, scene } = createTestEngine();
   disposers.push(() => { scene.dispose(); engine.dispose(); });
   if (editor) showEveryFoliageCell(scene);
-  const camera = new FreeCamera("cam", new Vector3(0, 2, 0), scene);
+  const camera = new FreeCamera("cam", new Vector3(0, 200, 0), scene);
   scene.activeCamera = camera;
   updateSceneRenderingSettings(scene, { quality: RENDER_QUALITY_PROFILES.low });
   const material = new StandardMaterial("grass", scene);
   const assets = { modelSources: new Map([["grass", installAssetBytes(encodeTriangleGlb(), "model/gltf-binary")]]), resolveMaterial: () => material };
   const root = createFoliageMesh(scene, "meadow", {
     batches: [{
-      modelGuid: "grass", materialGuid: "grass-material", cullDistance: 80, fadeRange: 20, shadowDistance: 40,
-      transforms: packFoliageTransforms([5, 50, 100].map((x) => ({ ...identitySerializedTransform(), position: [x, 0, 0] }))),
+      modelGuid: "grass", materialGuid: "grass-material", cullDistance: 8000, fadeRange: 2000, shadowDistance: 4000,
+      transforms: packFoliageTransforms([500, 5000, 10_000].map((x) => ({ ...identitySerializedTransform(), position: [x, 0, 0] }))),
     }],
   }, assets);
   await foliagePreparation(root);
   const cells = root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances);
   expect(cells).toHaveLength(3);
-  const at = (x: number) => cells.find((cell) => Math.abs(cell.getBoundingInfo().boundingSphere.centerWorld.x - x) < 5)!;
+  const at = (x: number) => cells.find((cell) => Math.abs(cell.getBoundingInfo().boundingSphere.centerWorld.x - x) < 500)!;
   const casters = new ShadowCasterList();
   for (const cell of cells) casters.add(cell);
   disposers.push(() => casters.dispose());
@@ -195,7 +195,7 @@ async function meadow(editor: boolean) {
     // A draw compiled without the fade binds no range (undefined).
     return ranges[0];
   };
-  return { scene, camera, root, near: at(5), mid: at(50), far: at(100), casts, fade };
+  return { scene, camera, root, near: at(500), mid: at(5000), far: at(10_000), casts, fade };
 }
 
 it("distance-culls, shadow-culls and fades Play's foliage cells from the frame's camera, scaled by quality, without readiness", async () => {
@@ -207,12 +207,12 @@ it("distance-culls, shadow-culls and fades Play's foliage cells from the frame's
   expect([near, mid, far].map((cell) => cell.isEnabled())).toEqual([true, true, false]);
   expect([near, mid, far].map(casts)).toEqual([true, false, false]);
   expect(fade(near)).toEqual([0, 0]);
-  expect(fade(mid)).toEqual([45, 60]);
+  expect(fade(mid)).toEqual([4500, 6000]);
   // Every cell that can fade draws the fade variant, in its band or not: the camera never changes a cell's program.
   expect([near, mid].map(fragmentDiscards)).toEqual([true, true]);
   // A hidden actor stays hidden whatever its distance: culling enables and disables, never changes visibility.
   near.isVisible = false;
-  camera.position.set(95, 2, 0);
+  camera.position.set(9500, 200, 0);
   scene.render();
   expect([near, mid, far].map((cell) => cell.isEnabled())).toEqual([false, true, true]);
   expect(near.isVisible).toBe(false);
@@ -227,8 +227,8 @@ it("applies new distances to Play's existing cells in the next frame", async () 
   scene.render();
   applyFoliageDistances(root, {
     batches: [{
-      modelGuid: "grass", materialGuid: "grass-material", cullDistance: 200, fadeRange: 0, shadowDistance: 100,
-      transforms: packFoliageTransforms([5, 50, 100].map((x) => ({ ...identitySerializedTransform(), position: [x, 0, 0] }))),
+      modelGuid: "grass", materialGuid: "grass-material", cullDistance: 20_000, fadeRange: 0, shadowDistance: 10_000,
+      transforms: packFoliageTransforms([500, 5000, 10_000].map((x) => ({ ...identitySerializedTransform(), position: [x, 0, 0] }))),
     }],
   });
   scene.render();
@@ -246,25 +246,25 @@ it("applies a Foliage distance edit to the editor's foliage in place, through un
   const sync = new EditorSceneSync(scene);
   disposers.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
   sync.setMeshAssets({ modelSources: new Map([["tree", installAssetBytes(encodeTriangleGlb(), "model/gltf-binary")]]) });
-  const transforms = [identitySerializedTransform(), { ...identitySerializedTransform(), position: [40, 0, 0] as [number, number, number] }];
-  const model = { modelGuid: "tree", materialGuid: null, weight: 1, minScale: 1, maxScale: 1, cullDistance: 120, fadeRange: 15, shadowDistance: 45 };
+  const transforms = [identitySerializedTransform(), { ...identitySerializedTransform(), position: [4000, 0, 0] as [number, number, number] }];
+  const model = { modelGuid: "tree", materialGuid: null, weight: 1, minScale: 1, maxScale: 1, cullDistance: 12_000, fadeRange: 1500, shadowDistance: 4500 };
   const document = (cullDistance: number, positions = transforms) => {
     const base = createDefaultScene();
     return {
       ...base,
       settings: { ...base.settings, foliageGroups: [{ id: "trees", name: "Trees", models: [{ ...model, cullDistance }] }] },
       actors: [createActor("stroke", "Stroke", { components: [{ id: "foliage", classId: "FoliageComponent", properties: {
-        groupId: "trees", batches: [{ modelGuid: "tree", materialGuid: null, cullDistance, fadeRange: 15, shadowDistance: 45, transforms: packFoliageTransforms(positions) }],
+        groupId: "trees", batches: [{ modelGuid: "tree", materialGuid: null, cullDistance, fadeRange: 1500, shadowDistance: 4500, transforms: packFoliageTransforms(positions) }],
       } }] })],
     };
   };
-  const original = document(120);
+  const original = document(12_000);
   sync.apply(original);
   await sync.whenEditorModelsReady();
   const root = sync.meshForComponent("stroke", "foliage")!;
   const cells = root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances);
   expect(cells).toHaveLength(2);
-  const edited = document(30);
+  const edited = document(3000);
   expect(isFoliageDistanceOnlySceneEdit(original, edited)).toBe(true);
   sync.apply(edited);
   await sync.whenEditorModelsReady();
@@ -276,7 +276,7 @@ it("applies a Foliage distance edit to the editor's foliage in place, through un
   await sync.whenEditorModelsReady();
   expect(sync.meshForComponent("stroke", "foliage")).toBe(root);
   // Moving an instance, or any other group setting, is not a distance edit.
-  const moved = document(120, [identitySerializedTransform(), { ...identitySerializedTransform(), position: [41, 0, 0] }]);
+  const moved = document(12_000, [identitySerializedTransform(), { ...identitySerializedTransform(), position: [4100, 0, 0] }]);
   expect(isFoliageDistanceOnlySceneEdit(original, moved)).toBe(false);
   const reweighted = { ...original, settings: { ...original.settings, foliageGroups: [{ id: "trees", name: "Trees", models: [{ ...model, weight: 2 }] }] } };
   expect(isFoliageDistanceOnlySceneEdit(original, reweighted)).toBe(false);
@@ -287,7 +287,7 @@ it("applies a Foliage distance edit to the editor's foliage in place, through un
 
 it("never culls or fades foliage cells in an editor view, however far its camera", async () => {
   const { scene, camera, near, mid, far, casts, fade } = await meadow(true);
-  camera.position.set(-500, 2, 0);
+  camera.position.set(-50_000, 200, 0);
   scene.render();
   for (const cell of [near, mid, far]) {
     expect(cell.isEnabled()).toBe(true);
@@ -305,7 +305,7 @@ it("swaps pre-built per-cell LOD geometries while sharing thin-instance matrix b
   const { attachFoliageLodSet, updateFoliageDistances } = await import("./foliage-mesh");
   const { engine, scene } = createTestEngine();
   disposers.push(() => { scene.dispose(); engine.dispose(); });
-  const camera = new FreeCamera("cam", new Vector3(0, 2, 0), scene);
+  const camera = new FreeCamera("cam", new Vector3(0, 200, 0), scene);
   camera.getViewMatrix();
   scene.activeCamera = camera;
   updateSceneRenderingSettings(scene, {
@@ -317,20 +317,20 @@ it("swaps pre-built per-cell LOD geometries while sharing thin-instance matrix b
     batches: [{
       modelGuid: "tree",
       materialGuid: null,
-      cullDistance: 100,
-      fadeRange: 10,
-      shadowDistance: 50,
+      cullDistance: 10_000,
+      fadeRange: 1000,
+      shadowDistance: 5000,
       transforms: packFoliageTransforms([
-        { ...identitySerializedTransform(), position: [5, 0, 0] },
-        { ...identitySerializedTransform(), position: [50, 0, 0] },
+        { ...identitySerializedTransform(), position: [500, 0, 0] },
+        { ...identitySerializedTransform(), position: [5000, 0, 0] },
       ]),
     }],
   }, assets);
   await foliagePreparation(root);
 
   const cells = root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances);
-  const near = cells.find((cell) => Math.abs(cell.getBoundingInfo().boundingSphere.centerWorld.x - 5) < 5)!;
-  const mid = cells.find((cell) => Math.abs(cell.getBoundingInfo().boundingSphere.centerWorld.x - 50) < 5)!;
+  const near = cells.find((cell) => Math.abs(cell.getBoundingInfo().boundingSphere.centerWorld.x - 500) < 500)!;
+  const mid = cells.find((cell) => Math.abs(cell.getBoundingInfo().boundingSphere.centerWorld.x - 5000) < 500)!;
   const midLod0Geometry = mid.geometry!;
   const midWorld3Wrapper = mid.getVertexBuffer("world3")!.getWrapperBuffer();
   const midPosWrapper = mid.getVertexBuffer(VertexBuffer.PositionKind)!.getWrapperBuffer();
@@ -372,7 +372,7 @@ it("draws every cell of a primitive and of each level of detail from one index b
   const { attachFoliageLodSet } = await import("./foliage-mesh");
   const { engine, scene } = createTestEngine();
   disposers.push(() => { scene.dispose(); engine.dispose(); });
-  const camera = new FreeCamera("cam", new Vector3(0, 2, 0), scene);
+  const camera = new FreeCamera("cam", new Vector3(0, 200, 0), scene);
   scene.activeCamera = camera;
   updateSceneRenderingSettings(scene, {
     quality: { ...RENDER_QUALITY_PROFILES.medium, geometry: { ...RENDER_QUALITY_PROFILES.medium.geometry, lodDistanceScale: 1, autoLod: true } },
@@ -382,15 +382,15 @@ it("draws every cell of a primitive and of each level of detail from one index b
   // Three 32 m cells; with a 200 m Cull Distance the two far ones (past 94.5 m) draw the level of detail.
   const grove = () => createFoliageMesh(scene, "grove", {
     batches: [{
-      modelGuid: "tree", materialGuid: null, cullDistance: 200, fadeRange: 0, shadowDistance: 200,
-      transforms: packFoliageTransforms([5, 100, 140].map((x) => ({ ...identitySerializedTransform(), position: [x, 0, 0] as [number, number, number] }))),
+      modelGuid: "tree", materialGuid: null, cullDistance: 20_000, fadeRange: 0, shadowDistance: 20_000,
+      transforms: packFoliageTransforms([500, 10_000, 14_000].map((x) => ({ ...identitySerializedTransform(), position: [x, 0, 0] as [number, number, number] }))),
     }],
   }, assets);
   const root = grove();
   await foliagePreparation(root);
   const cells = root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances);
-  const at = (x: number) => cells.find((cell) => Math.abs(cell.getBoundingInfo().boundingSphere.centerWorld.x - x) < 5)!;
-  const [near, far, farther] = [at(5), at(100), at(140)];
+  const at = (x: number) => cells.find((cell) => Math.abs(cell.getBoundingInfo().boundingSphere.centerWorld.x - x) < 500)!;
+  const [near, far, farther] = [at(500), at(10_000), at(14_000)];
   const full = near.geometry!.getIndexBuffer()!;
   expect([far, farther].map((cell) => cell.geometry!.getIndexBuffer())).toEqual([full, full]);
   expect(full.references).toBe(3);
