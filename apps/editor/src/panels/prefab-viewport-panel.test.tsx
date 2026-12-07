@@ -264,6 +264,7 @@ vi.mock("../context/scene-editing-context", () => ({
     gridVisible: true,
     saveEditorCameraPose: vi.fn(),
     loadEditorCameraPose: vi.fn(() => null),
+    registerLiveEditorCamera: vi.fn(() => () => {}),
     pivotAroundCenter: viewportState.pivotAroundCenter,
     viewportShadingMode: viewportState.shading,
     collisionsVisible: false,

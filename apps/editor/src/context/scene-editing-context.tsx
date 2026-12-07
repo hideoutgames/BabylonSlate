@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { OverlayLayoutOptions, ViewportMode } from "@haptic/core";
 import type {
+  EditorCameraController,
   EditorCameraSessionState,
   GizmoSpace,
   GizmoTool,
@@ -18,6 +19,7 @@ import type {
   ViewportShadingMode,
 } from "@haptic/render";
 import { useEditorSessionState } from "./editor-session-state-context";
+import { DocumentActionsContext } from "./document-context-hooks";
 
 export type ViewportDropApi = {
   containsClientPoint(clientX: number, clientY: number): boolean;
@@ -91,10 +93,18 @@ export interface SceneEditingContextValue {
   setViewportDropApi: (api: ViewportDropApi | null) => void;
   /**
    * Editor camera pose across viewport remounts (Focus, Windows, idle-unmount,
-   * closing and reopening the tab) for the rest of the project session.
+   * closing and reopening the tab) for the rest of the project session, and
+   * remembered for the document's asset in `layout.json` so it opens there
+   * again after the project is reopened.
    */
   saveEditorCameraPose: (state: EditorCameraSessionState) => void;
   loadEditorCameraPose: () => EditorCameraSessionState | null;
+  /**
+   * A mounted viewport's live camera, which `layout.json` remembers on Save All,
+   * closing the project and the camera layout writer; its moves are reported
+   * to that writer. Returns its removal.
+   */
+  registerLiveEditorCamera: (camera: EditorCameraController) => () => void;
   /**
    * The asset inputs (fonts, Texture pixel sizes, Pixels Per Unit) the viewport lays this Scene Layer or SceneLayerActor
    * Prefab out with (`editorOverlayLayoutOptions`), set once its fonts are registered; null until then. The Inspector
@@ -252,23 +262,41 @@ export function SceneEditingProvider({
     [],
   );
 
+  // Absent in isolated tests without a DocumentProvider: the pose then lives in this session only.
+  const documentActions = useContext(DocumentActionsContext);
   // A viewport saves on engine release, which can run after this workspace
   // was renamed; the session store forwards that write to the new id.
   const saveEditorCameraPose = useCallback(
     (state: EditorCameraSessionState) => {
-      if (documentId) sessionState.saveCameraPose(documentId, state);
-      else localCameraPoseRef.current = state;
+      if (!documentId) {
+        localCameraPoseRef.current = state;
+        return;
+      }
+      sessionState.saveCameraPose(documentId, state);
+      documentActions?.rememberEditorCamera(documentId, state);
     },
-    [documentId, sessionState],
+    [documentActions, documentId, sessionState],
   );
 
+  // This session's pose first (it is the newer one), else the one `layout.json` remembers for the asset.
   const loadEditorCameraPose = useCallback(
     () =>
       documentId
-        ? sessionState.loadCameraPose(documentId)
+        ? sessionState.loadCameraPose(documentId) ?? documentActions?.rememberedEditorCamera(documentId) ?? null
         : localCameraPoseRef.current,
-    [documentId, sessionState],
+    [documentActions, documentId, sessionState],
   );
+
+  const registerLiveEditorCamera = useCallback((camera: EditorCameraController) => {
+    if (!documentId || !documentActions) return () => {};
+    const unregister = documentActions.registerEditorCameraSource(documentId, () => camera.exportSessionState());
+    // The view matrix changes only when the camera moves; the layout writer debounces these.
+    const moved = camera.camera.onViewMatrixChangedObservable.add(() => documentActions.noteEditorCameraMoved());
+    return () => {
+      unregister();
+      camera.camera.onViewMatrixChangedObservable.remove(moved);
+    };
+  }, [documentActions, documentId]);
 
   const value = useMemo<SceneEditingContextValue>(
     () => ({
@@ -307,6 +335,7 @@ export function SceneEditingProvider({
       setViewportDropApi,
       saveEditorCameraPose,
       loadEditorCameraPose,
+      registerLiveEditorCamera,
       overlayLayoutOptions,
       setOverlayLayoutOptions,
     }),
@@ -318,6 +347,7 @@ export function SceneEditingProvider({
       gizmoTool,
       gridVisible,
       loadEditorCameraPose,
+      registerLiveEditorCamera,
       navmeshVisible,
       collisionsVisible,
       outlinesVisible,

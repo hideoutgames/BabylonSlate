@@ -70,6 +70,8 @@ const COMMAND_LIST = [
   { id: "viewport.toggleDragSelect", label: "Toggle Drag Select", category: "Viewport", defaultChords: ["B"] },
   { id: "viewport.toggleMode", label: "Switch 2D / 3D", category: "Viewport", defaultChords: ["Alt+V"] },
   { id: "viewport.drop", label: "Drop Selection", category: "Viewport", defaultChords: ["End"] },
+  // Unassigned: no free key has this meaning by convention (Home frames everything in other tools).
+  { id: "viewport.resetCamera", label: "Reset Editor Camera", category: "Viewport", defaultChords: [] },
   { id: "scene.modeDesign", label: "Design Mode", category: "Viewport", defaultChords: ["Shift+1"] },
   { id: "scene.modeLandscape", label: "Landscape Mode", category: "Viewport", defaultChords: ["Shift+2"] },
   { id: "scene.modeFoliage", label: "Foliage Mode", category: "Viewport", defaultChords: ["Shift+3"] },

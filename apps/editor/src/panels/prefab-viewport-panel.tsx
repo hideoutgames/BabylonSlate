@@ -237,6 +237,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     gridVisible,
     saveEditorCameraPose,
     loadEditorCameraPose,
+    registerLiveEditorCamera,
     pivotAroundCenter,
     viewportShadingMode,
     setFrameActorHandler,
@@ -369,6 +370,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     });
     if (!frameBoundsRef.current) handle.editor?.grid.setCameraBounds(null);
     handle.editor?.camera.importSessionState(loadEditorCameraPose());
+    const unregisterLiveCamera = handle.editor ? registerLiveEditorCamera(handle.editor.camera) : () => {};
     handle.editor?.setPreviewCanvas(previewCanvasRef.current);
     const unregisterScheduler = registerScheduler({
       setAlwaysRender: (v) => handle.scheduler.setAlwaysRender(v),
@@ -398,6 +400,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       resizeObserver.disconnect();
       detachRenderGate();
       unregisterScheduler();
+      unregisterLiveCamera();
       joystickLeaseRef.current?.();
       joystickLeaseRef.current = null;
       if (handle.editor) {
@@ -822,6 +825,8 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         showGizmoTools={!overlayPrefab}
         onDrop={dropSelection}
         dropDisabled={dropDisabled}
+        onResetCamera={() => engineRef.current?.editor?.camera.reset()}
+        resetCameraDisabled={playing || preparing}
         extra={overlayDesign ? (
           <SceneLayerActorFrameControls
             design={overlayDesign}

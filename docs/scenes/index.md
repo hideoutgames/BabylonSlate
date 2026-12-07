@@ -18,6 +18,9 @@ A new Scene starts in 3D and empty, on a black background. The **Basic 3D** star
 - The on-screen **Joystick** moves the editor camera too. It is one editor setting for every viewport: turn it on or off in **Viewport Settings** or in **Engine Settings > Viewport**. While **Disable Joystick In 2D Views** is on there (the default), it shows only in 3D.
 - To zoom without pinching, turn on **Viewport Zoom Buttons** in [Engine Settings > Accessibility](../editor/settings.md#accessibility): tap or hold **Zoom In** and **Zoom Out** in the viewport's bottom-right corner. They also appear in other viewports and in asset previews.
 - Press <kbd>F</kbd> to frame the selection, or double-tap an actor's icon or the blank space beside its name in the **Outliner**. Double-tapping the name, or **Rename** in the row's **⋯** menu, renames it.
+- **View > Reset Editor Camera** returns the view to where a new scene opens: in 3D, looking at the origin from the default angle and distance; in 2D, centred on 0, 0 at the default zoom. It has no key until you assign one in **Engine Settings > Keybinds**.
+
+The editor remembers where you left the view of each Scene, Scene Layer, Class, Prefab and Timeline Clip. It is stored with your editor layout a few seconds after the view stops moving, when you close the tab, when you switch away from the editor or close it, and on **Save All**, so the asset opens there again, also after a reload or a restart. You never need to save for it. Moving the view never changes the asset or marks it unsaved, is not an **Undo** step and never shows as a change in source control. Play, Preview Build and exported games always start from the scene's own cameras.
 
 See [Touch Gestures](../start/gestures.md) for the full list.
 
@@ -34,7 +37,7 @@ The toolbar is three groups that keep their place in every viewport: the tools d
 | **Drag Select** | The next drag draws a selection box (<kbd>B</kbd>). |
 | **Drop** | Drops the selected actors straight down onto the nearest collision surface (<kbd>End</kbd>). |
 | **2D** / **3D** | One switch: tap anywhere on it to flip the scene between 2D and 3D (<kbd>Alt</kbd>+<kbd>V</kbd>). The active side is highlighted. |
-| **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Outlines**, **Show Navmesh**, **Show Collisions** and **Show FPS**. |
+| **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Outlines**, **Show Navmesh**, **Show Collisions**, **Show FPS** and **Reset Editor Camera**. |
 | **Game Camera** | Looks through the scene's Default Camera (<kbd>Shift</kbd>+<kbd>C</kbd>); viewport navigation then moves that camera. A hold or right-click on it opens **Camera Speed** instead. Not shown for Scene Layers, whose camera only scripts move. |
 | **Viewport Settings** | **Joystick**, **Pivot Around Center**, and the **Grid Settings** and **Camera Speed** panels, which open beside the menu. |
 
