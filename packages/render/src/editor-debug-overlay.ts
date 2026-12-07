@@ -19,6 +19,7 @@ import {
   DEFAULT_CAMERA_FIELD_OF_VIEW,
   DEFAULT_CAMERA_FAR_CLIP,
   DEFAULT_CAMERA_NEAR_CLIP,
+  DEFAULT_LIGHT_RANGE,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
   normalizeRenderTargetCaptureProperties,
   normalizeRenderTargetPayload,
@@ -280,13 +281,14 @@ function spotLightPaths(range: number, outerAngleDegrees: number): Vector3[][] {
 /** A directional light's shaft and arrow head along local +Z. */
 function directionalLightPaths(): Vector3[][] {
   const forward = Vector3.Forward();
-  const tip = forward.scale(2);
+  const tip = forward.scale(2 * UNITS_PER_METRE);
   const right = Vector3.Cross(forward, Vector3.Up());
   if (right.lengthSquared() < 1e-6) right.copyFrom(Vector3.Right());
   right.normalize();
+  const barb = 0.25 * UNITS_PER_METRE, back = -0.4 * UNITS_PER_METRE;
   return [
     [Vector3.Zero(), tip],
-    [tip.add(right.scale(-0.25)).add(forward.scale(-0.4)), tip, tip.add(right.scale(0.25)).add(forward.scale(-0.4))],
+    [tip.add(right.scale(-barb)).add(forward.scale(back)), tip, tip.add(right.scale(barb)).add(forward.scale(back))],
   ];
 }
 
@@ -297,7 +299,7 @@ function directionalLightPaths(): Vector3[][] {
 function areaLightPaths(width: number, height: number): Vector3[][] {
   const w = width / 2, h = height / 2;
   const corners = [new Vector3(-w, -h, 0), new Vector3(w, -h, 0), new Vector3(w, h, 0), new Vector3(-w, h, 0)];
-  const distance = Math.min(2, Math.max(0.4, Math.min(width, height)));
+  const distance = Math.min(2 * UNITS_PER_METRE, Math.max(0.4 * UNITS_PER_METRE, Math.min(width, height)));
   const tip = new Vector3(0, 0, -distance);
   return [
     [...corners, corners[0]!],
@@ -906,7 +908,7 @@ export class EditorDebugOverlay {
       if (this.areaLightName === null) return;
     } else {
       const kind = String(component.properties.lightKind ?? "point");
-      const range = Math.max(0.1, asNumber(component.properties.range, 10));
+      const range = Math.max(0.1 * UNITS_PER_METRE, asNumber(component.properties.range, DEFAULT_LIGHT_RANGE));
       const lightKind: LightDebugKind = kind === "spot" || kind === "directional" ? kind : "point";
       // Match the authored light: parent-resolved actor pose × component transform.
       const composed = composeAuthoredComponentTransform(actor, component, actors);

@@ -508,14 +508,14 @@ describe("EditorDebugOverlay", () => {
   it("draws dashed influence rings for a selected point light and hides them on deselect", () => {
     const { scene } = createHandle();
     const overlay = new EditorDebugOverlay(scene);
-    const sceneData = sceneWith([lightActor("lamp", { lightKind: "point", range: 8, intensity: 1 })]);
+    const sceneData = sceneWith([lightActor("lamp", { lightKind: "point", range: 800, intensity: 1 })]);
     overlay.sync({ sceneData, selectedActorIds: ["lamp"] });
     const root = overlay.lightDebugMesh as TransformNode;
     expect(root.isEnabled()).toBe(true);
     expect(overlay.lightDebugKind).toBe("point");
     const rings = frustumWorldPoints(root);
-    expect(reach(rings)).toBeGreaterThan(8 * 0.99);
-    expect(reach(rings)).toBeLessThanOrEqual(8 + 1e-4);
+    expect(reach(rings)).toBeGreaterThan(800 * 0.99);
+    expect(reach(rings)).toBeLessThanOrEqual(800 + 1e-2);
     // The guide always lives in the scene, so no world consumer may treat it as content.
     const [guide] = root.getChildMeshes() as LinesMesh[];
     expect(guide!.isPickable).toBe(false);
@@ -542,11 +542,11 @@ describe("EditorDebugOverlay", () => {
     ]);
     const selections = [["lamp"], ["spot"], ["sun"], ["cam"], ["rt"], ["spot", "cam"], [], ["lamp"], []];
     for (const selectedActorIds of selections) {
-      overlay.sync({ sceneData: actors(8, 60), selectedActorIds });
+      overlay.sync({ sceneData: actors(800, 60), selectedActorIds });
       expect(membership(scene)).toEqual(baseline);
     }
     // Editing the selected actor reshapes its guide in place.
-    for (const [range, fieldOfView] of [[8, 60], [12, 60], [12, 90], [3, 30]] as const) {
+    for (const [range, fieldOfView] of [[800, 60], [1200, 60], [1200, 90], [300, 30]] as const) {
       overlay.sync({ sceneData: actors(range, fieldOfView), selectedActorIds: ["spot", "cam"] });
       expect(membership(scene)).toEqual(baseline);
     }
@@ -596,25 +596,25 @@ describe("EditorDebugOverlay", () => {
   it("reshapes the selected light's guide in place when its range or cone changes", () => {
     const { scene } = createHandle();
     const overlay = new EditorDebugOverlay(scene);
-    overlay.sync({ sceneData: sceneWith([lightActor("lamp", { lightKind: "point", range: 8 })]), selectedActorIds: ["lamp"] });
+    overlay.sync({ sceneData: sceneWith([lightActor("lamp", { lightKind: "point", range: 800 })]), selectedActorIds: ["lamp"] });
     const root = overlay.lightDebugMesh as TransformNode;
     const [lines] = root.getChildMeshes() as LinesMesh[];
     const before = membership(scene);
-    expect(reach(frustumWorldPoints(root))).toBeCloseTo(8, 0);
+    expect(reach(frustumWorldPoints(root))).toBeCloseTo(800, 0);
 
-    overlay.sync({ sceneData: sceneWith([lightActor("lamp", { lightKind: "point", range: 20 })]), selectedActorIds: ["lamp"] });
+    overlay.sync({ sceneData: sceneWith([lightActor("lamp", { lightKind: "point", range: 2000 })]), selectedActorIds: ["lamp"] });
     expect(overlay.lightDebugMesh).toBe(root);
     expect(root.getChildMeshes()[0]).toBe(lines);
-    expect(reach(frustumWorldPoints(root))).toBeCloseTo(20, 0);
+    expect(reach(frustumWorldPoints(root))).toBeCloseTo(2000, 0);
 
     // A wider cone at the same range widens the base ring around the aim axis (+Z).
-    const spot = (outerAngle: number) => sceneWith([lightActor("lamp", { lightKind: "spot", range: 10, outerAngle })]);
+    const spot = (outerAngle: number) => sceneWith([lightActor("lamp", { lightKind: "spot", range: 1000, outerAngle })]);
     overlay.sync({ sceneData: spot(30), selectedActorIds: ["lamp"] });
     const narrow = maxAbs(frustumWorldPoints(root), "x");
     overlay.sync({ sceneData: spot(90), selectedActorIds: ["lamp"] });
     const wide = maxAbs(frustumWorldPoints(root), "x");
-    expect(narrow).toBeCloseTo(Math.tan(Math.PI / 12) * 10, 3);
-    expect(wide).toBeCloseTo(10, 3);
+    expect(narrow).toBeCloseTo(Math.tan(Math.PI / 12) * 1000, 1);
+    expect(wide).toBeCloseTo(1000, 1);
     expect(overlay.lightDebugKind).toBe("spot");
     expect(membership(scene)).toEqual(before);
     overlay.dispose();
@@ -796,20 +796,20 @@ describe("EditorDebugOverlay", () => {
     const { scene } = createHandle();
     const overlay = new EditorDebugOverlay(scene);
     const sceneData = sceneWith([
-      lightActor("spot", { lightKind: "spot", range: 10, outerAngle: 45 }),
+      lightActor("spot", { lightKind: "spot", range: 1000, outerAngle: 45 }),
       lightActor("sun", { lightKind: "directional" }),
     ]);
     overlay.sync({ sceneData, selectedActorIds: ["spot"] });
     expect(overlay.lightDebugKind).toBe("spot");
     const cone = frustumWorldPoints(overlay.lightDebugMesh as TransformNode);
-    expect(cone.some((point) => Math.abs(point.z - 10) < 1e-4)).toBe(true);
+    expect(cone.some((point) => Math.abs(point.z - 1000) < 1e-2)).toBe(true);
 
     overlay.sync({ sceneData, selectedActorIds: ["sun"] });
     expect(overlay.lightDebugKind).toBe("directional");
-    // The arrow's shaft is 2 long down +Z, with no ring left from the cone.
+    // The arrow's shaft is 2 m long down +Z, with no ring left from the cone.
     const arrow = frustumWorldPoints(overlay.lightDebugMesh as TransformNode);
-    expect(maxAbs(arrow, "z")).toBeLessThanOrEqual(2 + 1e-4);
-    expect(maxAbs(arrow, "x")).toBeLessThanOrEqual(0.25 + 1e-4);
+    expect(maxAbs(arrow, "z")).toBeLessThanOrEqual(200 + 1e-2);
+    expect(maxAbs(arrow, "x")).toBeLessThanOrEqual(25 + 1e-2);
     overlay.dispose();
   });
 
@@ -818,28 +818,28 @@ describe("EditorDebugOverlay", () => {
     const overlay = new EditorDebugOverlay(scene);
     const sceneData = sceneWith([
       createActor("spot", "Spot", {
-        transform: { ...identitySerializedTransform(), position: [2, 0, 0] },
+        transform: { ...identitySerializedTransform(), position: [200, 0, 0] },
         components: [
           {
             id: "light",
             classId: "LightComponent",
             transform: {
               ...identitySerializedTransform(),
-              position: [1, 0, 0],
+              position: [100, 0, 0],
               rotation: eulerDegreesToQuaternion([0, 90, 0]),
             },
-            properties: { lightKind: "spot", range: 10, outerAngle: 45 },
+            properties: { lightKind: "spot", range: 1000, outerAngle: 45 },
           },
         ],
       }),
     ]);
     overlay.sync({ sceneData, selectedActorIds: ["spot"] });
     const points = frustumWorldPoints(overlay.lightDebugMesh as TransformNode);
-    // The cone opens from the apex at (3, 0, 0) toward +X, with its base ring 10 away.
-    expect(Math.min(...points.map((point) => point.x))).toBeCloseTo(3, 4);
-    expect(Math.max(...points.map((point) => point.x))).toBeCloseTo(13, 4);
-    for (const apex of points.filter((point) => point.x < 3 + 1e-4)) {
-      expect(apex.subtract(new Vector3(3, 0, 0)).length()).toBeCloseTo(0, 4);
+    // The cone opens from the apex at (3 m, 0, 0) toward +X, with its base ring 10 m away.
+    expect(Math.min(...points.map((point) => point.x))).toBeCloseTo(300, 2);
+    expect(Math.max(...points.map((point) => point.x))).toBeCloseTo(1300, 2);
+    for (const apex of points.filter((point) => point.x < 300 + 1e-2)) {
+      expect(apex.subtract(new Vector3(300, 0, 0)).length()).toBeCloseTo(0, 2);
     }
     overlay.dispose();
   });
@@ -851,25 +851,25 @@ describe("EditorDebugOverlay", () => {
       createActor("car", "Car", {
         transform: {
           ...identitySerializedTransform(),
-          position: [0, 0, 5],
+          position: [0, 0, 500],
           rotation: eulerDegreesToQuaternion([0, 90, 0]),
         },
       }),
       createActor("spot", "Spot", {
         parentId: "car",
-        transform: { ...identitySerializedTransform(), position: [0, 0, 2] },
+        transform: { ...identitySerializedTransform(), position: [0, 0, 200] },
         components: [
-          { id: "light", classId: "LightComponent", properties: { lightKind: "spot", range: 10, outerAngle: 45 } },
+          { id: "light", classId: "LightComponent", properties: { lightKind: "spot", range: 1000, outerAngle: 45 } },
         ],
       }),
     ]);
     overlay.sync({ sceneData, selectedActorIds: ["spot"] });
     const points = frustumWorldPoints(overlay.lightDebugMesh as TransformNode);
     // The car turns the child's local +Z offset and forward onto world +X.
-    expect(Math.min(...points.map((point) => point.x))).toBeCloseTo(2, 4);
-    expect(Math.max(...points.map((point) => point.x))).toBeCloseTo(12, 4);
-    for (const apex of points.filter((point) => point.x < 2 + 1e-4)) {
-      expect(apex.subtract(new Vector3(2, 0, 5)).length()).toBeCloseTo(0, 4);
+    expect(Math.min(...points.map((point) => point.x))).toBeCloseTo(200, 2);
+    expect(Math.max(...points.map((point) => point.x))).toBeCloseTo(1200, 2);
+    for (const apex of points.filter((point) => point.x < 200 + 1e-2)) {
+      expect(apex.subtract(new Vector3(200, 0, 500)).length()).toBeCloseTo(0, 2);
     }
     overlay.dispose();
   });
@@ -884,33 +884,33 @@ describe("EditorDebugOverlay", () => {
     const area = (width: number, height: number) => sceneWith([createActor("panel", "Panel", {
       components: [{ id: "light", classId: "AreaRectLightComponent", properties: { width, height } }],
     })]);
-    overlay.sync({ sceneData: area(4, 2), selectedActorIds: ["panel"] });
+    overlay.sync({ sceneData: area(400, 200), selectedActorIds: ["panel"] });
     const root = overlay.lightDebugMesh as TransformNode;
     expect(overlay.lightDebugKind).toBe("area");
     expect(root.isEnabled()).toBe(true);
     // The rectangle spans the light's width and height, and the guides point down local -Z.
-    expect(maxAbs(frustumWorldPoints(root), "x")).toBeCloseTo(2, 3);
-    expect(maxAbs(frustumWorldPoints(root), "y")).toBeCloseTo(1, 3);
+    expect(maxAbs(frustumWorldPoints(root), "x")).toBeCloseTo(200, 1);
+    expect(maxAbs(frustumWorldPoints(root), "y")).toBeCloseTo(100, 1);
 
     // A gizmo drag moves the parent before any document commit; the next frame follows it.
-    parent.position.set(5, 0, 0);
+    parent.position.set(500, 0, 0);
     parent.rotationQuaternion = Quaternion.FromEulerAngles(0, Math.PI / 2, 0);
     scene.onBeforeRenderObservable.notifyObservers(scene);
     const moved = frustumWorldPoints(root);
-    // The parent's quarter turn lays the 4-wide rectangle along Z and the emission side (-Z) along -X from x = 5.
-    expect(Math.min(...moved.map((point) => point.x))).toBeCloseTo(3, 3);
-    expect(Math.max(...moved.map((point) => point.x))).toBeCloseTo(5, 3);
-    expect(maxAbs(moved, "z")).toBeCloseTo(2, 3);
+    // The parent's quarter turn lays the 4 m rectangle along Z and the emission side (-Z) along -X from x = 5 m.
+    expect(Math.min(...moved.map((point) => point.x))).toBeCloseTo(300, 1);
+    expect(Math.max(...moved.map((point) => point.x))).toBeCloseTo(500, 1);
+    expect(maxAbs(moved, "z")).toBeCloseTo(200, 1);
 
-    overlay.sync({ sceneData: area(8, 6), selectedActorIds: ["panel"] });
-    expect(maxAbs(frustumWorldPoints(root), "z")).toBeCloseTo(4, 3);
+    overlay.sync({ sceneData: area(800, 600), selectedActorIds: ["panel"] });
+    expect(maxAbs(frustumWorldPoints(root), "z")).toBeCloseTo(400, 1);
 
     native.metadata = { areaLight: { error: "unsupported" } };
-    overlay.sync({ sceneData: area(8, 6), selectedActorIds: ["panel"] });
+    overlay.sync({ sceneData: area(800, 600), selectedActorIds: ["panel"] });
     expect(overlay.lightDebugMesh).toBeNull();
     expect(root.isEnabled()).toBe(false);
     native.metadata = null;
-    overlay.sync({ sceneData: area(8, 6), selectedActorIds: ["panel"] });
+    overlay.sync({ sceneData: area(800, 600), selectedActorIds: ["panel"] });
     expect(root.isEnabled()).toBe(true);
     // Rebuilding the native light hides the guide until a sync finds the new one.
     native.dispose();
