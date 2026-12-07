@@ -50,7 +50,7 @@ function slotScene() {
   handles.push(handle);
   const editor = handle.editor!;
   const holder = createActor("holder", "Holder", {
-    transform: { position: [-4, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    transform: { position: [-400, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [{ id: "box", classId: "2DOverlayBoxComponent", properties: {}, parentId: null }],
   });
   const slotted = createActor("slotted", "Slotted", {
@@ -59,14 +59,14 @@ function slotScene() {
     components: [createMeshComponent("slotted-mesh", "box", "simple")],
   });
   const free = createActor("free", "Free", {
-    transform: { position: [3, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    transform: { position: [300, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [createMeshComponent("free-mesh", "box", "simple")],
   });
   const floor = (id: string, x: number) => createActor(id, id, {
-    transform: { position: [x, -10, 0], rotation: [0, 0, 0, 1], scale: [4, 1, 4] },
+    transform: { position: [x, -1000, 0], rotation: [0, 0, 0, 1], scale: [4, 1, 4] },
     components: [createMeshComponent(`${id}-mesh`, "box", "simple")],
   });
-  handle.loadScene({ ...createDefaultScene(), viewportMode: "2d", actors: [holder, slotted, free, floor("floor-a", -4), floor("floor-b", 3)] });
+  handle.loadScene({ ...createDefaultScene(), viewportMode: "2d", actors: [holder, slotted, free, floor("floor-a", -400), floor("floor-b", 300)] });
   const util = editor.gizmos.layer.utilityLayerScene;
   const part = (name: string) => util.getMeshByName(`overlay-box-${name}`)!;
   return { editor, part, committed };
@@ -79,7 +79,7 @@ describe("2D transform box over slotted actors", () => {
     expect(editor.gizmos.attachedMesh()).toBe(editor.sync.meshForActor("slotted"));
     expect(part("frame").isEnabled()).toBe(true);
     expect(["interior", "rotate", "handle-e", "handle-ne"].map((name) => part(name).isEnabled())).toEqual([false, false, false, false]);
-    expect(editor.dropSelectedActors(["slotted", "free"], 100).map((entry) => entry.actorId)).toEqual(["free"]);
+    expect(editor.dropSelectedActors(["slotted", "free"], 10_000).map((entry) => entry.actorId)).toEqual(["free"]);
   });
 
   it("edits only the free actors of a mixed selection and commits the slotted one's authored transform", () => {
@@ -90,15 +90,15 @@ describe("2D transform box over slotted actors", () => {
     expect(part("handle-e").isEnabled()).toBe(true);
     const slottedMesh = editor.sync.meshForActor("slotted")!;
     const slottedStart = [slottedMesh.position.x, slottedMesh.scaling.x];
-    // The frame holds the free box alone: it is centred on x 3, not stretched over the slotted box at x -4.
+    // The frame holds the free box alone: it is centred on x 3 m, not stretched over the slotted box at x -4 m.
     const x = (name: string) => { part(name).computeWorldMatrix(true); return part(name).getAbsolutePosition().x; };
     const east = x("handle-e");
-    expect(east).toBeGreaterThan(3);
-    expect(x("handle-w")).toBeCloseTo(6 - east, 5);
+    expect(east).toBeGreaterThan(300);
+    expect(x("handle-w")).toBeCloseTo(600 - east, 5);
     const drag = part("handle-e").behaviors.find((entry) => entry.name === "PointerDrag") as PointerDragBehavior;
     drag.onDragStartObservable.notifyObservers(at(east));
-    drag.onDragObservable.notifyObservers(at(east + 2 * (east - 3)));
-    drag.onDragEndObservable.notifyObservers(at(east + 2 * (east - 3)));
+    drag.onDragObservable.notifyObservers(at(east + 2 * (east - 300)));
+    drag.onDragEndObservable.notifyObservers(at(east + 2 * (east - 300)));
     expect(free.scaling.x).toBeCloseTo(2, 5);
     expect([slottedMesh.position.x, slottedMesh.scaling.x]).toEqual(slottedStart);
     expect(committed).toHaveLength(1);
