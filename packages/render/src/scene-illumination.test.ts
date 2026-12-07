@@ -649,14 +649,15 @@ describe("syncAuthoredIllumination", () => {
       sceneWith([], {
         fogEnabled: true,
         fogDensity: Number.NaN,
-        fogStart: 50,
-        fogEnd: 20,
+        fogStart: 5000,
+        fogEnd: 2000,
       }),
       { stealActiveCamera: false },
     );
-    expect(scene.fogDensity).toBe(0.01);
-    expect(scene.fogStart).toBe(50);
-    expect(scene.fogEnd).toBe(50.01);
+    // The default density, 0.01 per metre, and an End 1 cm past Start.
+    expect(scene.fogDensity).toBe(0.0001);
+    expect(scene.fogStart).toBe(5000);
+    expect(scene.fogEnd).toBe(5001);
   });
 
   it("applies environmentColor as clearColor in a 2D scene too", () => {
@@ -797,7 +798,7 @@ describe("syncAuthoredIllumination", () => {
     expect(generator.usePercentageCloserFiltering).toBe(true);
     expect(generator.filteringQuality).toBe(ShadowGenerator.QUALITY_MEDIUM);
     expect(generator.bias).toBeCloseTo(0.0001);
-    expect(generator.normalBias).toBeCloseTo(0.005);
+    expect(generator.normalBias).toBeCloseTo(0.5);
     expect(generator.frustumEdgeFalloff).toBe(0);
     // The cascades fit the camera's frustum within the shadow distance, not the casters' depth range or a custom
     // projection (the single-map fallback's).

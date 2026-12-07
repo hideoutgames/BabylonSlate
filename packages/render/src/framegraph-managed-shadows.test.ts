@@ -317,7 +317,8 @@ it("binds current directional projection bias before the managed caster draw wit
   expect(first.bias).toBeLessThan(0.05);
   for (const [bias, normalBias] of uniforms) {
     expect(bias).toBeCloseTo(first.bias, 8);
-    expect(normalBias).toBe(0.005);
+    // The default 5 mm.
+    expect(normalBias).toBe(0.5);
   }
   const previousDraw = captureShadowDiagnostics(scene).lights[0].generator!.lastDrawBias;
   expect(previousDraw).toHaveLength(1);
@@ -365,10 +366,10 @@ it("insets smooth-normal casters by world texels while other casters keep the au
   render();
   const { worldTexelSize } = cascadeBias(generator as CascadedShadowGenerator, 0);
   // Three world texels exceed the authored normal bias, so the inset is the smooth caster's own.
-  expect(SMOOTH_CASTER_NORMAL_BIAS_TEXELS * worldTexelSize).toBeGreaterThan(0.005);
+  expect(SMOOTH_CASTER_NORMAL_BIAS_TEXELS * worldTexelSize).toBeGreaterThan(0.5);
   expect(controller.effectiveBias(light)[0].worldTexelSize).toBeCloseTo(worldTexelSize, 8);
   expect(drawn.get(terrain)).toBeCloseTo(SMOOTH_CASTER_NORMAL_BIAS_TEXELS * worldTexelSize, 8);
-  expect(drawn.get(mesh)).toBe(0.005);
+  expect(drawn.get(mesh)).toBe(0.5);
   graph.dispose();
 });
 
