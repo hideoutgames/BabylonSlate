@@ -10,7 +10,7 @@ import {
   type ProjectStorage,
   type SerializedScene,
 } from "@haptic/core";
-import type { AssetRegistry } from "@haptic/assets";
+import { DEFAULT_MODEL_IMPORT_SCALE, type AssetRegistry } from "@haptic/assets";
 import type { NavMeshGenerateInput } from "@haptic/navigation";
 import { createAppSettingsStore } from "@haptic/vfs";
 import { newAssetFileName } from "../lib/class-asset-lookup";

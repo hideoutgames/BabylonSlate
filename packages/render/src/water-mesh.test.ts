@@ -901,7 +901,7 @@ describe("Water rendering", () => {
       // Many bodies returning in one frame (a streamed-in section) rebuild a few at a time, the rest in later frames.
       noBlending(scene);
       const more = [0, 1, 2, 3].map((i) => createWaterMesh(scene, `pond ${i}`, normalizeWaterBody({ width: 4 * M, length: 4 * M }), undefined, builtInWaterMaterial(scene)));
-      more.forEach((mesh, i) => mesh.position.set((-12 + i * 6) * M, 0, (8)) * M);
+      more.forEach((mesh, i) => mesh.position.set((-12 + i * 6) * M, 0, 8 * M));
       const all = [lake, ...more], plugins = all.map(nodesOf);
       clock += 16; updateSceneWater(scene);
       for (const mesh of all) mesh.setEnabled(false);

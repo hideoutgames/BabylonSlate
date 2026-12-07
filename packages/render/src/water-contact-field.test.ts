@@ -68,7 +68,7 @@ function contactAt(field: WaterContactField, x: number, z: number, height: numbe
 /** A 40 m flat surface; every argument in metres. */
 function flatSurface(scene: Scene, amplitude: number, surfaceY: (x: number, z: number) => number | null = () => 0, range = 2, x = 0, z = 0): WaterFieldSurface {
   const mesh = MeshBuilder.CreateGround("water", { width: 40 * M * M, height: 40 * M * M }, scene);
-  mesh.position.set((x * M) * M, 0, (z * M) * M); mesh.computeWorldMatrix(true);
+  mesh.position.set(x * M, 0, z * M); mesh.computeWorldMatrix(true);
   mesh.metadata = { hapticWater: true };
   const y = (wx: number, wz: number) => { const level = surfaceY(wx / M, wz / M); return level === null ? null : level * M; };
   return { mesh, unbounded: false, amplitude: amplitude * M, contactRange: range * M, surfaceY: y };
@@ -293,7 +293,7 @@ describe("Water contact field", () => {
   describe("progressive rebuilds", () => {
     /** Posts spread along X (12 m apart) and across Z, on a surface whose envelope and range the test changes. */
     const posts = () => {
-      for (let i = 0; i < 6; i++) MeshBuilder.CreateBox(`post ${i}`, { width: 0.8 * M, height: 4 * M, depth: 0.8 * M }, scene).position.set((-30 + i * 12) * M, 0, ((i % 3) * M) * 2);
+      for (let i = 0; i < 6; i++) MeshBuilder.CreateBox(`post ${i}`, { width: 0.8 * M, height: 4 * M, depth: 0.8 * M }, scene).position.set((-30 + i * 12) * M, 0, (i % 3) * 2 * M);
       frame();
     };
     const same = (surface: WaterFieldSurface) => ({ ...surface, mesh: flatSurface(scene, surface.amplitude).mesh });
@@ -645,7 +645,7 @@ describe("Water contact field", () => {
         const mesh = i % 2
           ? MeshBuilder.CreateCylinder(`cone ${i}`, { height: 3 * M, diameterBottom: 2.4 * M, diameterTop: 0.2 * M, tessellation: 24 }, scene)
           : MeshBuilder.CreateBox(`slab ${i}`, { width: 1.4 * M, height: 0.5 * M, depth: 0.8 * M }, scene);
-        mesh.position.set((-9 + i * 2) * M, (i % 2 ? 0 : 0.1) * M, ((i % 3) * M) - 1);
+        mesh.position.set((-9 + i * 2) * M, (i % 2 ? 0 : 0.1) * M, ((i % 3) - 1) * M);
         mesh.rotation.z = i % 2 ? 0 : 0.35;
         return mesh;
       });
