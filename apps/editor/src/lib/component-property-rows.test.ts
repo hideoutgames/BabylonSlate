@@ -185,7 +185,8 @@ it.each(["WaterRiverComponent", "SplineComponent"])("edits %s through typed XYZ 
   point.onChange([4, 1, 9]);
   expect(update).toHaveBeenLastCalledWith("points", [[0, 3, 0], [4, 1, 9]]);
   count.onChange(3);
-  expect(update).toHaveBeenLastCalledWith("points", [[0, 3, 0], [4, 2, 8], [4, 2, 13]]);
+  // A new point continues 5 m (500 units) along Z from the last one.
+  expect(update).toHaveBeenLastCalledWith("points", [[0, 3, 0], [4, 2, 8], [4, 2, 508]]);
   curvature.onChange(0.25);
   expect(update).toHaveBeenLastCalledWith("curvature", 0.25);
   expect(properties.points).toEqual([[0, 3, 0], [4, 2, 8]]);
@@ -209,7 +210,7 @@ it("bounds path point counts and preserves existing points when truncating", () 
   const extended = update.mock.lastCall?.[1] as number[][];
   expect(extended).toHaveLength(128);
   expect(extended.slice(0, 3)).toEqual([[0, 0, 0], [1, 2, 3], [4, 5, 6]]);
-  expect(extended.at(-1)).toEqual([4, 5, 631]);
+  expect(extended.at(-1)).toEqual([4, 5, 6 + 125 * 500]);
   update.mockClear();
   count.onChange(Number.POSITIVE_INFINITY);
   expect(update).not.toHaveBeenCalled();
