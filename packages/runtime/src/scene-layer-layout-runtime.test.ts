@@ -430,7 +430,7 @@ describe("Scene Layer slots in Play", () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [createActor("owner", "owner", { classId: "SceneLayerActor", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] }, components: [
       { id: "back", classId: "2DPanelComponent", properties: {} },
-      { id: "inset", classId: "2DPanelComponent", parentId: "back", properties: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center", paddingLeft: 50, paddingRight: 50 } } },
+      { id: "inset", classId: "2DPanelComponent", parentId: "back", properties: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center", paddingLeft: 50, paddingRight: 50 }, layoutSize: { minHeight: 100 } } },
     ] })];
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
@@ -457,12 +457,12 @@ describe("Scene Layer slots in Play", () => {
     } finally { session.runtime.stop(); }
   });
 
-  it("lays a new button sized to a new text out in Play as the editor does, and reads and writes its Size To Content on its visual", () => {
+  it("lays a placed button out to its text in Play as the editor does, whatever its scale or Size To Content", () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [
       createActor("box", "box", { classId: "SceneLayerActor", components: [{ id: "overlay", classId: "2DOverlayBoxComponent", properties: { width: 1000, height: 1000 } }] }),
       createActor("button", "button", { classId: "SceneLayerActor", parentId: "box", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [3, 2, 1] },
-        components: [{ id: "hit", classId: "2DButtonComponent", properties: { layoutContainer: { sizeToContent: true } } }] }),
+        components: [{ id: "hit", classId: "2DButtonComponent", properties: {} }] }),
       createActor("label", "label", { classId: "SceneLayerActor", parentId: "button",
         components: [{ id: "text", classId: "2DTextComponent", properties: { text: "A longer label", size: 32, wrapWidth: 0, wrapHeight: 0, autoWrap: true } }] }),
     ];
@@ -472,12 +472,37 @@ describe("Scene Layer slots in Play", () => {
       for (const [actorId, componentId] of [["button", "hit"], ["label", "text"]] as const) {
         expect(session.rect(actorId, componentId)).toEqual(editor.get(overlayLayoutKey(actorId, componentId))!.rect);
       }
+      const hugged = session.rect("button", "hit");
+      expect(hugged.width).toBeCloseTo(session.rect("label", "text").width);
+      const button = session.world.findActor(`${session.liveLayer.guid}:button`)!;
+      const write = (owner: { setVariable(name: string, value: unknown): void }, name: string, value: unknown) => owner.setVariable(name, value);
+      // Placed, its content always sizes it: Size To Content reads true and a write of it changes nothing.
+      expect(scriptLayoutBlock(session.world, button, "container")).toMatchObject({ sizeToContent: true });
+      expect(scriptLayoutBlock(session.world, button.components[0]!, "container")).toMatchObject({ sizeToContent: true });
+      setScriptLayoutBlock(button, "container", { sizeToContent: false }, write, session.world);
+      session.runtime.tick();
+      expect(button.components[0]!.getVariable("layoutContainer")).toBeUndefined();
+      expect(button.getVariable("layoutContainer")).toBeUndefined();
+      expect(session.rect("button", "hit")).toEqual(hugged);
+    } finally { session.runtime.stop(); }
+  });
+
+  it("reads and writes a free button's Size To Content on its visual", () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [
+      createActor("button", "button", { classId: "SceneLayerActor", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [3, 2, 1] },
+        components: [{ id: "hit", classId: "2DButtonComponent", properties: { layoutContainer: { sizeToContent: true } } }] }),
+      createActor("label", "label", { classId: "SceneLayerActor", parentId: "button",
+        components: [{ id: "text", classId: "2DTextComponent", properties: { text: "A longer label", size: 32, wrapWidth: 0, wrapHeight: 0, autoWrap: true } }] }),
+    ];
+    const session = play(layer);
+    try {
       expect(session.rect("button", "hit").width).toBeCloseTo(session.rect("label", "text").width);
       const button = session.world.findActor(`${session.liveLayer.guid}:button`)!;
       const write = (owner: { setVariable(name: string, value: unknown): void }, name: string, value: unknown) => owner.setVariable(name, value);
       // The actor and its button are one element: its Size To Content is read from the button and written to it.
       expect(scriptLayoutBlock(session.world, button, "container")).toMatchObject({ sizeToContent: true });
-      setScriptLayoutBlock(button, "container", { sizeToContent: false }, write);
+      setScriptLayoutBlock(button, "container", { sizeToContent: false }, write, session.world);
       session.runtime.tick();
       expect(button.components[0]!.getVariable("layoutContainer")).toBeUndefined();
       expect(scriptLayoutBlock(session.world, button, "container")).toMatchObject({ sizeToContent: false });

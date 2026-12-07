@@ -947,23 +947,23 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
   add(layerActor("ft-ui-faded-icon", "Faded Icon", [
     ui("ft-ui-faded-icon-image", "2DTextureComponent", { textureGuid: refs.icons.navmesh, tint: [1, 0.7, 0.35, 1], opacity: 0.5 }, at(0, 0, 0, 0.6)),
   ], { parentId: row }));
-  // A 2D Panel with no Texture draws nothing: here it only sizes to and pads its label. Beside it a Texture Panel
-  // drawn with its own Tint and Opacity, which reach neither its label nor any other child.
+  // A 2D Panel with no Texture draws nothing: here it only sizes to and pads its label (a placed panel is its content
+  // and Padding). Beside it a Texture Panel drawn with its own Tint and Opacity, which reach neither its label nor any other child.
   const panelLabel = (id: string, name: string, value: string, parentId: string) => add(layerActor(id, name, [
     ui(`${id}-text`, "2DTextComponent", text(refs, value, 13.2, [0, 0])),
   ], { parentId }));
   add({ ...layerActor("ft-ui-empty-panel", "Empty Panel", [ui("ft-ui-empty-panel-panel", "2DPanelComponent", { source: "texture" })],
-    { parentId: row }), layoutContainer: { paddingLeft: 6, paddingTop: 6, paddingRight: 6, paddingBottom: 6, sizeToContent: true } });
+    { parentId: row }), layoutContainer: { paddingLeft: 6, paddingTop: 6, paddingRight: 6, paddingBottom: 6 } });
   panelLabel("ft-ui-empty-panel-label", "Empty Panel Label", "Empty Panel", "ft-ui-empty-panel");
   add({ ...layerActor("ft-ui-faded-panel", "Faded Panel", [ui("ft-ui-faded-panel-panel", "2DPanelComponent", {
     source: "texture", textureGuid: refs.panelTexture, ...margins(0.0625), tint: [0.55, 0.35, 0.9, 1], opacity: 0.6,
-  })], { parentId: row }), layoutContainer: { paddingLeft: 6, paddingTop: 6, paddingRight: 6, paddingBottom: 6, sizeToContent: true } });
+  })], { parentId: row }), layoutContainer: { paddingLeft: 6, paddingTop: 6, paddingRight: 6, paddingBottom: 6 } });
   panelLabel("ft-ui-faded-panel-label", "Faded Panel Label", "Faded Panel", "ft-ui-faded-panel");
   // A 2D Background Blur sized to its label: it blurs the world and everything drawn before it under its rounded
   // rectangle, tinted, and its label draws sharp over it.
   add({ ...layerActor("ft-ui-frosted-panel", "Frosted Panel", [ui("ft-ui-frosted-panel-blur", "2DBackgroundBlurComponent", {
     blurStrength: 12, cornerRadius: 0.08, tint: [0.8, 0.88, 1, 1], opacity: 0.9,
-  })], { parentId: row }), layoutContainer: { paddingLeft: 8, paddingTop: 6, paddingRight: 8, paddingBottom: 6, sizeToContent: true } });
+  })], { parentId: row }), layoutContainer: { paddingLeft: 8, paddingTop: 6, paddingRight: 8, paddingBottom: 6 } });
   panelLabel("ft-ui-frosted-panel-label", "Frosted Panel Label", "Frosted Panel", "ft-ui-frosted-panel");
   add(layerActor("ft-ui-widget-spacer", "Widget Spacer", [
     ui("ft-ui-widget-spacer-fill", "2DSpacerComponent", { width: 0, height: 0 }),
@@ -1096,7 +1096,7 @@ function addSlots(refs: LayerRefs, add: AddActor): void {
   const button = (id: string, name: string, label: Record<string, unknown>, layoutSlot: Record<string, unknown>, rich = false, layoutSize?: Record<string, number>) => {
     add({ ...layerActor(id, name, [ui(`${id}-panel`, "2DPanelComponent", {
       source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.25, 0.45, 0.8, 0.85],
-    })], { parentId: `${flex}-row` }), layoutSlot, layoutContainer: { ...padding4(4), sizeToContent: true }, ...(layoutSize ? { layoutSize } : {}) });
+    })], { parentId: `${flex}-row` }), layoutSlot, layoutContainer: padding4(4), ...(layoutSize ? { layoutSize } : {}) });
     add(layerActor(`${id}-label`, `${name} Label`, [
       ui(`${id}-label-text`, rich ? "2DRichTextComponent" : "2DTextComponent", text(refs, "", 13.2, [0, 0], label)),
     ], { parentId: id }));
@@ -1117,9 +1117,10 @@ function addSlots(refs: LayerRefs, add: AddActor): void {
   ], { parentId: "ft-ui-slots" }), layoutSlot: slot("fill", "center") });
   // Render Transform: the badge draws turned and slanted about its bottom-right corner, carrying its label, while its
   // slot, size and hit area stay put; the caption's text draws slightly larger by its own component transform.
+  // A placed panel has no size of its own: its Size Limits make it 90 × 30, larger than its label.
   add({ ...layerActor("ft-ui-slots-badge", "Slot Badge", [ui("ft-ui-slots-badge-panel", "2DPanelComponent", {
     source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.4, 0.3, 0.8, 0.8],
-  })], { parentId: "ft-ui-slots", scale: [0.9, 0.3] }), layoutSlot: slot("right", "bottom", 3),
+  })], { parentId: "ft-ui-slots" }), layoutSlot: slot("right", "bottom", 3), layoutSize: { minWidth: 90, minHeight: 30 },
     renderTransform: renderTransformOf({ rotation: 6, shear: [12, 0], pivot: [1, 1] }) });
   add(layerActor("ft-ui-slots-badge-label", "Badge Label", [
     ui("ft-ui-slots-badge-label-text", "2DTextComponent", text(refs, "Right", 13.2, [72, 18], { alignment: "center" })),
@@ -1145,9 +1146,11 @@ function addClipping(refs: LayerRefs, add: AddActor): void {
   title("ft-ui-clip-clip-title", "ft-ui-clip-clip", "Overflowing Title Text");
   add({ ...layerActor("ft-ui-clip-nested", "Clip Holder", [texturePanel("ft-ui-clip-nested-panel", refs.panelTexture)],
     { position: [4.8, -2.95], scale: [3.3, 0.6], folderId }), layoutContainer: { clipping: "clip" } });
-  add(layerActor("ft-ui-clip-nested-button", "Inherit Button", [ui("ft-ui-clip-nested-button-panel", "2DPanelComponent", {
+  // A placed panel is its content: Size Limits fix it at 140 × 36, narrower than its label, which it clips.
+  add({ ...layerActor("ft-ui-clip-nested-button", "Inherit Button", [ui("ft-ui-clip-nested-button-panel", "2DPanelComponent", {
     source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.25, 0.45, 0.8, 0.85],
-  })], { parentId: "ft-ui-clip-nested", scale: [1.4, 0.36], slot: { horizontalAlignment: "center", verticalAlignment: "center" } }));
+  })], { parentId: "ft-ui-clip-nested", slot: { horizontalAlignment: "center", verticalAlignment: "center" } }),
+    layoutSize: { minWidth: 140, maxWidth: 140, minHeight: 36, maxHeight: 36 } });
   title("ft-ui-clip-nested-label", "ft-ui-clip-nested-button", "Inherit clips to the button", 13.2);
 }
 

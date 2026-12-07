@@ -203,7 +203,7 @@ export function componentPropertySections(
 ): ComponentPropertySections {
   const siblings = context.actorComponents?.(actorId) ?? [component];
   const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
-  const container = componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component), context.elementSizeToContent?.(actorId, component));
+  const container = componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component), context.elementSizeToContent?.(actorId, component), family);
   const boxContainer = !overlaySlotParentClassUsesPadding(component.classId);
   return {
     layout: [

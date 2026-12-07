@@ -5,7 +5,8 @@ import { SceneLayerLayout } from "./scene-layer-layout";
 function row(world: World, layerId: string, id: string, authoredX: number) {
   const actor = world.createActor({ guid: id, classId: "SceneLayerActor", sceneLayerId: layerId });
   const box = world.createComponent({ guid: "box", classId: "2DHorizontalBoxComponent", variables: { width: 400, height: 200 } });
-  const child = world.createComponent({ guid: "child", classId: "2DButtonComponent", parentId: "box" });
+  // A placed button is its content: its Min Width gives this empty one a 100 px cell.
+  const child = world.createComponent({ guid: "child", classId: "2DButtonComponent", parentId: "box", variables: { layoutSize: { minWidth: 100 } } });
   child.transform.position.x = authoredX;
   actor.attachComponent(box); actor.attachComponent(child); world.spawnActorNow(actor);
   return { actor, box, child };

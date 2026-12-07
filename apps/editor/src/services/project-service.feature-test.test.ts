@@ -11,6 +11,7 @@ import {
   serializedOverlayOpacityActor,
   overlayContainerClipping,
   overlayLayoutKey,
+  overlayTextSize,
   resolveOverlayLayout,
   resolvedOverlayActorSlot,
   overlaySlotParent,
@@ -379,7 +380,13 @@ describe("FeatureTest starter", () => {
         (blur.properties.tint as number[] | undefined)?.slice(0, 3).some((channel) => channel !== 1) &&
         actors.some((child) => child.parentId === actor.id && child.components.some((component) => component.classId === "2DTextComponent"));
     });
-    expect(shown?.layoutContainer?.sizeToContent).toBe(true);
+    // Placed in the widget row, it is its label and Padding (8 px a side across): a placed blur has no size of its own.
+    const layer = layers.find((entry) => entry.actors.includes(shown!))!;
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const label = actors.find((child) => child.parentId === shown!.id)!;
+    const blur = shown!.components.find((component) => component.classId === "2DBackgroundBlurComponent")!;
+    const [width, height] = overlayTextSize(label.components[0]!.properties, label.components[0]!.classId, { pixelsPerUnit: 100 });
+    expect(layout.sizes.get(overlayLayoutKey(shown!.id, blur.id))).toEqual([expect.closeTo(width + 0.16), expect.closeTo(height + 0.12)]);
   });
 
   it("draws a 2D Text in a built-in Font from read-only Engine Content, which the project holds no copy of", async () => {

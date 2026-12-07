@@ -830,7 +830,8 @@ describe("SceneDetailsPanel authoring", () => {
     });
     const actors = (autoWidth: number) => [
       createActor("row", "Row", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DHorizontalBoxComponent", properties: { width: 1000, height: 200 } }] }),
-      panel("auto", autoWidth),
+      // A 2D Material keeps its own width in an Auto slot (a placed panel would be its content).
+      { ...panel("auto", autoWidth), components: [{ id: "panel", classId: "2DMaterialComponent", properties: {} }] },
       panel("fill", 9, { layoutSlot: { size: "fill" } }),
     ];
     scene().viewportMode = "2d";

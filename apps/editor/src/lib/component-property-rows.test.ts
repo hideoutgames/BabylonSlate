@@ -1943,12 +1943,15 @@ describe("componentPropertySections", () => {
     expect(rows.map((row) => row.label)).toEqual([...layout, ...own]);
   });
 
-  it("puts a slotted Panel's Container rows in Layout, after its slot rows and Size Limits", () => {
+  it("puts a slotted Panel's Container rows in Layout, after its slot rows and Size Limits, with no Size To Content", () => {
     const grid = component("grid", "2DGridPanelComponent");
     const panel = component("panel", "2DPanelComponent", "grid");
     const { layout, own } = sections(panel, [grid, panel]);
+    // A placed panel is always its content: it has no Size To Content row. A placed Texture keeps its own size and the row.
     expect(layout).toEqual(["Row", "Column", "Row Span", "Column Span", "Horizontal Alignment", "Vertical Alignment", "Padding",
-      "Min Width", "Max Width", "Min Height", "Max Height", "Padding", "Size To Content", "Clipping"]);
+      "Min Width", "Max Width", "Min Height", "Max Height", "Padding", "Clipping"]);
+    const texture = component("texture", "2DTextureComponent", "grid");
+    expect(sections(texture, [grid, texture]).layout).toContain("Size To Content");
     expect(own[0]).toBe("Source");
     expect(own).toContain("Nine Slice Margin");
     expect(own).not.toContain("Clipping");

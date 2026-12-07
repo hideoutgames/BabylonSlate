@@ -1,5 +1,5 @@
 import {
-  clampOverlaySize, isOverlayScaleSizedClass, overlayLayoutPixels, overlayLayoutSizeUnits, overlayLayoutUnits, overlaySlotUnits, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
+  clampOverlaySize, isOverlayContentSizedClass, isOverlayScaleSizedClass, overlayActorContentSized, overlayLayoutPixels, overlayLayoutSizeUnits, overlayLayoutUnits, overlaySlotUnits, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
   overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer,
   normalizeOverlayLayoutSize, resolveOverlaySlot, type OverlayLayoutContainer, type OverlayLayoutInsets, type OverlayLayoutSize, type OverlaySlotSchema,
   type ResolvedOverlaySlot,
@@ -371,10 +371,16 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     if (visualNode) visuals.set(node, visualNode);
   }
   const isRootVisual = (n: Node) => !!n.component && !!n.parent && n.parent.classId === "actor" && visuals.get(n.parent) === n;
+  /**
+   * Whether a slotted node has no size of its own (Unreal's Border and Button): a content-sized visual
+   * (`isOverlayContentSizedClass`), or an actor whose root visual is one (`overlayActorContentSized`). Its desired size
+   * is its content plus its Padding (`hugged`); its scale and Size To Content are not read.
+   */
+  const hugs = (n: Node) => n.slotted && (n.component ? !isRootVisual(n) && isOverlayContentSizedClass(n.classId) : visuals.has(n) && overlayActorContentSized(n.actor));
   /** Whether a node asks to size itself to its content: a scale-sized visual's own, an actor's on it or on its root visual. */
-  const stcAsked = (n: Node) => n.component
+  const stcAsked = (n: Node) => !hugs(n) && (n.component
     ? !isRootVisual(n) && n.container?.sizeToContent === true && isOverlayScaleSizedClass(n.classId)
-    : visuals.has(n) && overlayActorSizesToContent(n.actor) && (n.container?.sizeToContent === true || visuals.get(n)!.container?.sizeToContent === true);
+    : visuals.has(n) && overlayActorSizesToContent(n.actor) && (n.container?.sizeToContent === true || visuals.get(n)!.container?.sizeToContent === true));
   /** What holds an element's content: an actor's child actors and its root visual's child components, else a node's own children. */
   const contentSources = (n: Node): Node[] => { const visual = visuals.get(n); return visual ? [n, visual] : [n]; };
   const sizedByContent = new Map<Node, boolean>();
@@ -717,8 +723,20 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     }
     return [w, h];
   }
+  /**
+   * A content-sized element's desired size (`hugs`): its content as Size To Content measures it (`elementContent`), or,
+   * holding nothing, its Padding alone (the larger of an actor's and its root visual's), so an empty one is 0 × 0.
+   */
+  function hugged(n: Node, width: number | undefined): Size {
+    const sources = contentSources(n);
+    if (sources.some(source => items(source).length > 0)) return elementContent(n, width);
+    let w = 0, h = 0;
+    for (const source of sources) { const pad = containerPadding(source); w = Math.max(w, pad.left + pad.right); h = Math.max(h, pad.top + pad.bottom); }
+    return [w, h];
+  }
   function desired(n: Node, width: number | undefined): Size {
     const result = ((): Size => {
+      if (hugs(n)) return hugged(n, width);
       if (n.classId === "actor") {
         if (n.proxy) return measure(n.proxy, width);
         if (stc(n)) return elementContent(n, width);
@@ -865,8 +883,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       }
     }
     n.managed = "all";
-    // Only a scale-sized visual's own scale sizes it in a slot (its stored scale is its size); it inherits none.
-    const scaleSized = n.component ? isOverlayScaleSizedClass(n.classId) : !n.proxy && scaleSizedActor(n);
+    // Only an image-like visual's own scale sizes it in a slot (its stored scale is its size); it inherits none.
+    const scaleSized = !hugs(n) && (n.component ? isOverlayScaleSizedClass(n.classId) : !n.proxy && scaleSizedActor(n));
     naturalSizes.set(n.key, scaleSized ? local : [0, 0]);
     inheritedScales.set(n.key, [1, 1]);
     arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: scale[0] * layoutScale[0], sy: scale[1] * layoutScale[1] }, local, clip, scrollAncestors, realized, mode, layoutScale);
@@ -897,7 +915,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     let childClip = clip, ancestors = scrollAncestors, childMode = mode;
     // The node's rectangle in world units, its padded inner box (padding counts in layout units), and that box's centre.
     const absX = Math.abs(world.sx) || 1, absY = Math.abs(world.sy) || 1;
-    const W = localSize[0] * absX, H = localSize[1] * absY, pad = containerPadding(n);
+    // A zero scale (an empty content-sized element) is a zero box: its children get no room.
+    const W = localSize[0] * Math.abs(world.sx), H = localSize[1] * Math.abs(world.sy), pad = containerPadding(n);
     const innerW = Math.max(0, W - (pad.left + pad.right) * lsx), innerH = Math.max(0, H - (pad.top + pad.bottom) * lsy);
     const innerCenter: [number, number] = [(pad.left - pad.right) * lsx / 2, (pad.bottom - pad.top) * lsy / 2];
     const proxied = !!n.proxy;

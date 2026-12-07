@@ -64,7 +64,7 @@ async function place(page: Page, item: string, search: string): Promise<Serializ
   return (await layerActors(page)).find((actor) => !before.has(actor.id))!;
 }
 
-test("a new 2D Button holding a new 2D Text sizes to the text and its padding, and wraps the text inside a fixed size", async ({ page }) => {
+test("a placed 2D Button holding a new 2D Text sizes to the text and its padding, and wraps the text inside Size Limits", async ({ page }) => {
   test.setTimeout(180_000);
   const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
   const layer = createDefaultSceneLayer();
@@ -161,7 +161,9 @@ test("a new 2D Button holding a new 2D Text sizes to the text and its padding, a
   await page.mouse.move(canvas.x + canvas.width * (at.x + 0.5) / 2, canvas.y + canvas.height * (at.y + 0.5) / 2);
   for (let step = 0; step < 10; step++) await page.mouse.wheel(0, -120);
   await page.mouse.move(canvas.x + 4, canvas.y + canvas.height - 4);
-  await expect(inspector.getByText("Size To Content sets the size")).toBeVisible();
+  // A placed button has no size of its own, so no Size To Content row: its content sets its Size.
+  await expect(inspector.getByText("Content sets the size", { exact: true })).toBeVisible();
+  await expect(inspector.getByTestId("property-actor-size-to-content")).toHaveCount(0);
   await shots("1-sized-to-text", inspector.getByTestId("property-row-actor-slot-horizontalAlignment"));
 
   // Each half's one-line width, for the wrap below.
@@ -185,18 +187,21 @@ test("a new 2D Button holding a new 2D Text sizes to the text and its padding, a
   const whole = (await linesWidth(page, label.id))!;
   await shots("2-grows-with-text", inspector.getByTestId(`property-row-${label.id}-${label.components[0]!.id}-wrapWidth`));
 
-  // Size To Content off and a fixed width narrower than the label: the label wraps inside the button.
+  // Min Width and Max Width fix it narrower than the label: the label wraps inside the button.
   await workspace.getByTestId(`tree-row-actor:${button.id}`).click();
-  await inspector.getByTestId("property-actor-size-to-content").click();
-  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === button.id)?.components[0]?.properties.layoutContainer).toBeUndefined();
-  const width = inspector.getByTestId("property-actor-size-w");
-  await expect(width).toBeEnabled();
+  await expect(inspector.getByTestId("property-actor-size-w")).toBeDisabled();
   // Room for the wider half and a little: never for the whole line.
   const room = Math.max(...halves) + 4;
   expect(room).toBeLessThan(whole);
   const narrow = Math.ceil(room + 20);
-  await width.fill(String(narrow));
-  await width.press("Enter");
+  const limit = async (key: "minWidth" | "maxWidth", value: string) => {
+    const field = inspector.getByTestId(`property-actor-size-${key}`);
+    await field.fill(value);
+    await field.press("Enter");
+  };
+  await limit("minWidth", String(narrow));
+  await limit("maxWidth", String(narrow));
+  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === button.id)?.layoutSize).toEqual({ minWidth: narrow, maxWidth: narrow });
   await expect.poll(async () => size(await bounds(page, button.id))?.[0]).toBeCloseTo(narrow / 100, 3);
   await expect.poll(async () => size(await bounds(page, label.id))?.[1]).toBeGreaterThan(oneLine[1]! * 1.5);
   // It breaks between the words, "Start A" over "New Game": its widest line is the wider half, not the room it has.
@@ -215,7 +220,9 @@ test("a new 2D Button holding a new 2D Text sizes to the text and its padding, a
   // button grows by twice its container Padding: 30 px a side is 0.6 units more than the text each way.
   await typed("Start");
   await workspace.getByTestId(`tree-row-actor:${button.id}`).click();
-  await inspector.getByTestId("property-actor-size-to-content").click();
+  await limit("minWidth", "");
+  await limit("maxWidth", "");
+  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === button.id)?.layoutSize).toBeUndefined();
   await padding.fill("30");
   await padding.press("Enter");
   await expect(padding).toHaveValue("30, 30, 30, 30");
@@ -234,4 +241,58 @@ test("a new 2D Button holding a new 2D Text sizes to the text and its padding, a
   expect(size(moved)).toEqual([expect.closeTo(size(placed)![0]!, 3), expect.closeTo(size(placed)![1]!, 3)]);
   await shots("5-slot-padding", inspector.getByTestId("property-row-actor-slot-padding"), "center");
   await shots("6-container-padding", inspector.getByTestId("property-row-actor-padding"), "center");
+});
+
+test("a 2D Panel placed in an Overlay Box hugs its text with no Size To Content, and a Min Width gives it a fixed width", async ({ page }) => {
+  test.setTimeout(120_000);
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  const layer = createDefaultSceneLayer();
+  layer.settings.canvas = { sizeMode: "custom", customSizePx: { width: 400, height: 225 }, rootAnchor: "center", scaling: "fitToScreen" };
+  const text = createText2DComponent("caption-text");
+  layer.actors = [
+    createActor("box", "Box", { classId: "SceneLayerActor", components: [{ id: "overlay", classId: "2DOverlayBoxComponent", properties: { width: 360, height: 200 } }] }),
+    // Placed in the box, with a stored 3 x 2 scale and no Size To Content: neither is read.
+    { ...createActor("card", "Card", { classId: "SceneLayerActor", parentId: "box", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [3, 2, 1] },
+      components: [{ id: "card-panel", classId: "2DPanelComponent", properties: { source: "texture", textureGuid: TEXTURE_GUID } }] }),
+    layoutContainer: { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 } },
+    createActor("caption", "Caption", { classId: "SceneLayerActor", parentId: "card", components: [{ ...text, properties: { ...text.properties, text: "Hello" } }] }),
+  ];
+  const texture = { width: 8, height: 8, usage: "pixelArt", downsample: 1 };
+  files.set("assets/Fill.hasset", await encodeAssetDocument(
+    { guid: TEXTURE_GUID, type: "Texture", name: "Fill", version: versions.currentVersion("Texture"), payload: texture },
+    { headerPayload: texture, extraChunks: [{ id: "pixels", kind: "pixels", mime: "image/png", data: await solidPng(page) }] },
+  ));
+  files.set(LAYER, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000093", type: "SceneLayer", name: "Hud",
+    version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }, { dependencies: [TEXTURE_GUID] }));
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
+    version: versions.currentVersion("Scene"), payload: createDefaultScene() as unknown as Record<string, unknown> }));
+  await openMinimalTestProject(page, files);
+  await openAssetFromBrowser(page, LAYER);
+  const workspace = page.getByTestId("document-workspace-scene-layer");
+  await waitForSceneViewportReady(page);
+  const viewport = workspace.getByTestId("viewport-panel");
+  const inspector = workspace.getByTestId("scene-details-panel");
+
+  // It is its text plus 10 px (0.1 units) of Padding a side, at the box's top-left.
+  const hug = async () => {
+    const [outer, inner] = [size(await bounds(page, "card")), size(await bounds(page, "caption"))];
+    return outer && inner ? [outer[0]! - inner[0]!, outer[1]! - inner[1]!] : null;
+  };
+  await expect.poll(hug).toEqual([expect.closeTo(0.2, 3), expect.closeTo(0.2, 3)]);
+  await workspace.getByTestId("tree-row-actor:card").click();
+  await expect(inspector.getByText("Content sets the size", { exact: true })).toBeVisible();
+  await expect(inspector.getByTestId("property-actor-size-to-content")).toHaveCount(0);
+  await expect(inspector.getByTestId("property-actor-size-w")).toBeDisabled();
+  await save("p2-panel-hugs-viewport", viewport);
+  await save("p2-panel-hugs-inspector", inspector);
+
+  // A Min Width of 300 px makes it 3 units wide; its height stays its text's and Padding.
+  const minWidth = inspector.getByTestId("property-actor-size-minWidth");
+  await minWidth.fill("300");
+  await minWidth.press("Enter");
+  await expect.poll(async () => size(await bounds(page, "card"))?.[0]).toBeCloseTo(3, 3);
+  expect((await hug())![1]).toBeCloseTo(0.2, 3);
+  await expect.poll(() => inspector.getByTestId("property-actor-size-w").inputValue()).toBe("300 px");
+  await save("p2-panel-min-width-viewport", viewport);
+  await save("p2-panel-min-width-inspector", inspector);
 });
