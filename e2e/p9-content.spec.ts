@@ -220,7 +220,7 @@ test.describe("P9 content systems", () => {
       .getByTestId("material-graph-editor")
       .locator('.react-flow__node[data-id="baseColor"]')
       .click();
-    await page.getByTestId("property-color").fill("#ff0000");
+    await page.getByTestId("property-color-hex").fill("#ff0000");
     await saveAllIfEnabled(page);
     await openMainScene(page);
     await expect
