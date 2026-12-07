@@ -35,7 +35,7 @@ describe("Painter2D mesh", () => {
   it("resizes the plane and canvas texture when an update changes the painter size", () => {
     const handle = createTestEngine();
     handles.push(handle);
-    const mesh = createPainter2DMesh(handle.scene, "painter", { width: 2, height: 1, pixelsPerUnit: 100 });
+    const mesh = createPainter2DMesh(handle.scene, "painter", { width: 200, height: 100, pixelsPerUnit: 100 });
     const texture = unlitBinding(mesh).texture as DynamicTexture;
     const extent = () => {
       mesh.refreshBoundingInfo();
@@ -45,24 +45,40 @@ describe("Painter2D mesh", () => {
     expect(extent()).toEqual({ width: 2, height: 1 });
     expect(texture.getSize()).toMatchObject({ width: 200, height: 100 });
 
-    expect(updatePainter2DMesh(mesh, { width: 4, height: 1.5, pixelsPerUnit: 100 })).toBe(true);
+    expect(updatePainter2DMesh(mesh, { width: 400, height: 150, pixelsPerUnit: 100 })).toBe(true);
     expect(extent()).toEqual({ width: 4, height: 1.5 });
     expect(texture.getSize()).toMatchObject({ width: 400, height: 150 });
 
-    updatePainter2DMesh(mesh, { width: 4, height: 1.5, pixelsPerUnit: 50 });
+    updatePainter2DMesh(mesh, { width: 400, height: 150, pixelsPerUnit: 50 });
     expect(extent()).toEqual({ width: 4, height: 1.5 });
     expect(texture.getSize()).toMatchObject({ width: 200, height: 75 });
+  });
+
+  it("draws its stored pixel Width and Height in layer units at the layer's Pixels Per Unit, through an update", () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    // 200 × 100 px at 50 Pixels Per Unit is 4 × 2 layer units; the painter's own Pixels Per Unit (texels per layer unit) sizes its canvas.
+    const mesh = createPainter2DMesh(handle.scene, "painter", { width: 200, height: 100, pixelsPerUnit: 100 }, 50);
+    const extent = () => {
+      mesh.refreshBoundingInfo();
+      const box = mesh.getBoundingInfo().boundingBox;
+      return { width: box.extendSize.x * 2, height: box.extendSize.y * 2 };
+    };
+    expect(extent()).toEqual({ width: 4, height: 2 });
+    expect((unlitBinding(mesh).texture as DynamicTexture).getSize()).toMatchObject({ width: 400, height: 200 });
+    updatePainter2DMesh(mesh, { width: 100, height: 100, pixelsPerUnit: 100 });
+    expect(extent()).toEqual({ width: 2, height: 2 });
   });
 
   it("samples its canvas nearest under Nearest Texture Filtering, through a resize, and bilinear again once it is off", () => {
     const handle = createTestEngine();
     handles.push(handle);
-    const mesh = createPainter2DMesh(handle.scene, "painter", { width: 2, height: 1, pixelsPerUnit: 100 });
+    const mesh = createPainter2DMesh(handle.scene, "painter", { width: 200, height: 100, pixelsPerUnit: 100 });
     const texture = unlitBinding(mesh).texture as DynamicTexture;
     expect(texture.samplingMode).toBe(Texture.BILINEAR_SAMPLINGMODE);
     setNearestTextures(handle.engine, true);
     expect(texture.samplingMode).toBe(Texture.NEAREST_SAMPLINGMODE);
-    updatePainter2DMesh(mesh, { width: 4, height: 1, pixelsPerUnit: 100 });
+    updatePainter2DMesh(mesh, { width: 400, height: 100, pixelsPerUnit: 100 });
     expect(texture.getInternalTexture()?.samplingMode).toBe(Texture.NEAREST_SAMPLINGMODE);
     setNearestTextures(handle.engine, false);
     expect(texture.samplingMode).toBe(Texture.BILINEAR_SAMPLINGMODE);
@@ -73,7 +89,8 @@ describe("Painter2D mesh", () => {
     handles.push(handle);
     const { scene } = handle;
     const binding = createSnapshotSceneBinding();
-    const painter = (width: number, height: number) => parsePainter2DProperties({ width, height, pixelsPerUnit: 100 });
+    // Width and Height in layer units, stored as pixels at the default 100 Pixels Per Unit.
+    const painter = (width: number, height: number) => parsePainter2DProperties({ width: width * 100, height: height * 100, pixelsPerUnit: 100 });
     applyAssignMesh(scene, binding, {
       type: "assignMesh", slotId: 3, meshAssetGuid: null, meshKind: "2dpainter", actorGuid: "bar",
       parts: [{
@@ -104,7 +121,7 @@ describe("Painter2D mesh", () => {
     handles.push(handle);
     const circle = (radius: number) => ({ kind: "draw", fill: true, stroke: false,
       path: [{ kind: "ellipse", center: [0, 0], radius: [radius, radius], rotation: 0, start: 0, end: 6.28, anticlockwise: false }] });
-    const painter = (radius: number, size: Record<string, number> = {}) => ({ width: 2, height: 1, pixelsPerUnit: 100, commands: [circle(radius)], ...size });
+    const painter = (radius: number, size: Record<string, number> = {}) => ({ width: 200, height: 100, pixelsPerUnit: 100, commands: [circle(radius)], ...size });
     const replays = () => canvasCalls.filter((call) => call === "clearRect").length;
     const mesh = createPainter2DMesh(handle.scene, "painter", painter(0.5));
     const initial = replays();
@@ -115,11 +132,11 @@ describe("Painter2D mesh", () => {
     expect(replays()).toBe(initial);
     updatePainter2DMesh(mesh, painter(0.25));
     expect(replays()).toBe(initial + 1);
-    updatePainter2DMesh(mesh, painter(0.25, { width: 4 }));
+    updatePainter2DMesh(mesh, painter(0.25, { width: 400 }));
     expect(replays()).toBe(initial + 2);
-    updatePainter2DMesh(mesh, painter(0.25, { width: 4, pixelsPerUnit: 50 }));
+    updatePainter2DMesh(mesh, painter(0.25, { width: 400, pixelsPerUnit: 50 }));
     expect(replays()).toBe(initial + 3);
-    updatePainter2DMesh(mesh, painter(0.25, { width: 4, pixelsPerUnit: 50 }));
+    updatePainter2DMesh(mesh, painter(0.25, { width: 400, pixelsPerUnit: 50 }));
     expect(replays()).toBe(initial + 3);
   });
 
@@ -129,7 +146,7 @@ describe("Painter2D mesh", () => {
     const circle = (radius: number) => ({ kind: "draw", fill: true, stroke: false,
       path: [{ kind: "ellipse", center: [0, 0], radius: [radius, radius], rotation: 0, start: 0, end: 6.28, anticlockwise: false }] });
     const painter = (radius: number, revision?: number, size: Record<string, number> = {}) =>
-      ({ width: 2, height: 1, pixelsPerUnit: 100, commands: [circle(radius)], ...(revision === undefined ? {} : { revision }), ...size });
+      ({ width: 200, height: 100, pixelsPerUnit: 100, commands: [circle(radius)], ...(revision === undefined ? {} : { revision }), ...size });
     const replays = () => canvasCalls.filter((call) => call === "clearRect").length;
     const mesh = createPainter2DMesh(handle.scene, "painter", painter(0.5, 1));
     const initial = replays();

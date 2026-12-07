@@ -1,4 +1,7 @@
 import { UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d-classes";
+import { overlayLayoutUnits } from "./overlay-units";
+
+export { overlayLayoutPixels, overlayLayoutUnits } from "./overlay-units";
 import {
   OVERLAY_GRID_PANEL_CLASS_ID, OVERLAY_GRID_TRACK_LIMIT, OVERLAY_PANEL_BOX_CLASSES, OVERLAY_SIZE_BOX_CLASS_ID, OVERLAY_UNIFORM_GRID_CLASS_ID, OVERLAY_WRAP_BOX_CLASS_ID, overlayNextGridCell,
   parseOverlayGridPanelProperties,
@@ -8,8 +11,9 @@ import {
  * Scene Layer slots, in the manner of Unreal's panel slots: every element reports a desired size, and the element that
  * places it (its slot parent) arranges it into a cell from its slot data, whose fields depend on the parent's type
  * (`overlaySlotSchema`). A slotted element has no layout transform: its stored position, rotation and scale are not read
- * by layout, except that a scale-sized visual keeps its own Width and Height in its scale XY. Margins, padding, gaps and
- * size limits are layer units.
+ * by layout, except that a scale-sized visual keeps its own Width and Height in its scale XY. Slot and container
+ * padding, gaps, box sizes and size limits are stored in pixels; layout converts them to layer units once
+ * (`overlayLayoutUnits`, at the layer's Pixels Per Unit).
  */
 export const OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS = ["left", "center", "right", "fill"] as const;
 export const OVERLAY_SLOT_VERTICAL_ALIGNMENTS = ["top", "center", "bottom", "fill"] as const;
@@ -26,10 +30,11 @@ export type OverlaySlotSizeRule = (typeof OVERLAY_SLOT_SIZE_RULES)[number];
 export interface OverlayLayoutSlot {
   horizontalAlignment?: OverlaySlotHorizontalAlignment;
   verticalAlignment?: OverlaySlotVerticalAlignment;
-  marginLeft?: number;
-  marginTop?: number;
-  marginRight?: number;
-  marginBottom?: number;
+  /** The space kept around the element inside its cell, in pixels (Unreal's slot Padding). */
+  paddingLeft?: number;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
   /** Stack parents only. */
   size?: OverlaySlotSizeRule;
   /** Stack parents only: a Fill child's share of the space Auto children leave. */
@@ -48,10 +53,10 @@ export interface OverlayLayoutSlot {
 export interface ResolvedOverlaySlot {
   horizontalAlignment: OverlaySlotHorizontalAlignment;
   verticalAlignment: OverlaySlotVerticalAlignment;
-  marginLeft: number;
-  marginTop: number;
-  marginRight: number;
-  marginBottom: number;
+  paddingLeft: number;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
   size: OverlaySlotSizeRule;
   fillWeight: number;
   fillEmptySpace: boolean;
@@ -72,7 +77,7 @@ export type OverlayClipping = (typeof OVERLAY_CLIPPING_MODES)[number];
 export type OverlayEffectiveClipping = Exclude<OverlayClipping, "inherit">;
 
 /**
- * What a slot parent does for its children (`layoutContainer`): the inset of its rectangle, its Clipping (omitted at
+ * What a slot parent does for its children (`layoutContainer`): the inset of its rectangle (pixels), its Clipping (omitted at
  * Inherit) and, for a scale-sized visual, Size To Content (its size becomes its children's). Layout boxes keep their own
  * Padding properties instead, and store only Clipping here.
  */
@@ -85,7 +90,7 @@ export interface OverlayLayoutContainer {
   clipping?: OverlayEffectiveClipping;
 }
 
-/** Optional limits on an element's size (`layoutSize`), in layer units; a limit left out is none. Max wins over Fill, Min over Max. */
+/** Optional limits on an element's size (`layoutSize`), in pixels; a limit left out is none. Max wins over Fill, Min over Max. */
 export interface OverlayLayoutSize {
   minWidth?: number;
   maxWidth?: number;
@@ -95,8 +100,8 @@ export interface OverlayLayoutSize {
 
 export type OverlayLayoutInsets = { left: number; top: number; right: number; bottom: number };
 
-/** The four-number order margins and padding take everywhere they are one value (scripts, Margin fields): Left, Top, Right, Bottom. */
-export const OVERLAY_SLOT_MARGIN_KEYS = ["marginLeft", "marginTop", "marginRight", "marginBottom"] as const;
+/** The four-number order slot and container padding take everywhere they are one value (scripts, Padding fields): Left, Top, Right, Bottom. */
+export const OVERLAY_SLOT_PADDING_KEYS = ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"] as const;
 export const OVERLAY_CONTAINER_PADDING_KEYS = ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"] as const;
 export const OVERLAY_LAYOUT_SIZE_KEYS = ["minWidth", "maxWidth", "minHeight", "maxHeight"] as const;
 
@@ -110,7 +115,7 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
 /**
- * The slot data an element stores, or undefined when it stores none (the block is then omitted). Zero margins, Auto,
+ * The slot data an element stores, or undefined when it stores none (the block is then omitted). Zero padding, Auto,
  * weight 1, Fill Empty Space off, row and column 0 and spans of 1 are left out.
  */
 export function normalizeOverlayLayoutSlot(value: unknown): OverlayLayoutSlot | undefined {
@@ -121,9 +126,9 @@ export function normalizeOverlayLayoutSlot(value: unknown): OverlayLayoutSlot | 
   const verticalAlignment = member(OVERLAY_SLOT_VERTICAL_ALIGNMENTS, source.verticalAlignment);
   if (horizontalAlignment) slot.horizontalAlignment = horizontalAlignment;
   if (verticalAlignment) slot.verticalAlignment = verticalAlignment;
-  for (const key of OVERLAY_SLOT_MARGIN_KEYS) {
-    const margin = length(source[key]);
-    if (margin) slot[key] = margin;
+  for (const key of OVERLAY_SLOT_PADDING_KEYS) {
+    const padding = length(source[key]);
+    if (padding) slot[key] = padding;
   }
   if (source.size === "fill") slot.size = "fill";
   const weight = length(source.fillWeight);
@@ -186,9 +191,26 @@ export function normalizeOverlayLayoutBlocks(source: { layoutSlot?: unknown; lay
   return { ...(layoutSlot ? { layoutSlot } : {}), ...(layoutContainer ? { layoutContainer } : {}), ...(layoutSize ? { layoutSize } : {}) };
 }
 
-/** A container's padding as insets (0 where unset). */
-export function overlayContainerPadding(container: OverlayLayoutContainer | undefined): OverlayLayoutInsets {
-  return { left: container?.paddingLeft ?? 0, top: container?.paddingTop ?? 0, right: container?.paddingRight ?? 0, bottom: container?.paddingBottom ?? 0 };
+/** A container's padding as insets (0 where unset): stored pixels, or layer units given the layer's `pixelsPerUnit`. */
+export function overlayContainerPadding(container: OverlayLayoutContainer | undefined, pixelsPerUnit?: number): OverlayLayoutInsets {
+  const side = (value: number | undefined) => pixelsPerUnit === undefined ? value ?? 0 : overlayLayoutUnits(value ?? 0, pixelsPerUnit);
+  return { left: side(container?.paddingLeft), top: side(container?.paddingTop), right: side(container?.paddingRight), bottom: side(container?.paddingBottom) };
+}
+
+/** Size limits in layer units at the layer's Pixels Per Unit (they are stored in pixels). */
+export function overlayLayoutSizeUnits(limits: OverlayLayoutSize | undefined, pixelsPerUnit: number): OverlayLayoutSize | undefined {
+  if (!limits) return undefined;
+  const result: OverlayLayoutSize = {};
+  for (const key of OVERLAY_LAYOUT_SIZE_KEYS) if (limits[key] !== undefined) result[key] = overlayLayoutUnits(limits[key], pixelsPerUnit);
+  return result;
+}
+
+/** A resolved slot with its padding in layer units at the layer's Pixels Per Unit (it is stored in pixels). */
+export function overlaySlotUnits(slot: ResolvedOverlaySlot, pixelsPerUnit: number): ResolvedOverlaySlot {
+  return {
+    ...slot, paddingLeft: overlayLayoutUnits(slot.paddingLeft, pixelsPerUnit), paddingTop: overlayLayoutUnits(slot.paddingTop, pixelsPerUnit),
+    paddingRight: overlayLayoutUnits(slot.paddingRight, pixelsPerUnit), paddingBottom: overlayLayoutUnits(slot.paddingBottom, pixelsPerUnit),
+  };
 }
 
 /** Clamp a size to its limits: Max first, then Min, so Min wins a conflict. */
@@ -254,20 +276,20 @@ export function overlayActorSizesToContent(actor: Pick<SlotActor, "components">)
 
 /** How a slot parent arranges its children, and the defaults of the slots it gives them. */
 export type OverlaySlotSchema =
-  /** Vertical Box, Horizontal Box, Scroll Box along its scroll axis: Size (Auto / Fill) and Fill Weight on `axis`, alignments and margins. */
+  /** Vertical Box, Horizontal Box, Scroll Box along its scroll axis: Size (Auto / Fill) and Fill Weight on `axis`, alignments and padding. */
   | { kind: "stack"; axis: "horizontal" | "vertical"; defaults: ResolvedOverlaySlot }
   /** Overlay Box, Mask Panel, Safe Area, Size Box, Scale Box, scale-sized visuals, UI controls: one cell, the parent's rectangle less its padding; defaults by parent (`overlaySlotSchemaForComponent`). */
   | { kind: "cell"; defaults: ResolvedOverlaySlot }
-  /** Wrap Box: lines along `axis` that wrap; Fill Empty Space, alignments (across the line) and margins. */
+  /** Wrap Box: lines along `axis` that wrap; Fill Empty Space, alignments (across the line) and padding. */
   | { kind: "wrap"; axis: "horizontal" | "vertical"; defaults: ResolvedOverlaySlot }
-  /** Uniform Grid: equal cells by Row and Column; alignments and margins. */
+  /** Uniform Grid: equal cells by Row and Column; alignments and padding. */
   | { kind: "uniformGrid"; defaults: ResolvedOverlaySlot }
-  /** Grid Panel: cells by Row, Column, Row Span and Column Span over sized tracks; alignments and margins. */
+  /** Grid Panel: cells by Row, Column, Row Span and Column Span over sized tracks; alignments and padding. */
   | { kind: "grid"; defaults: ResolvedOverlaySlot }
   /** Virtualized List and Grid: their items are generated and placed in item cells, with no authored slot. */
   | { kind: "generated"; defaults: ResolvedOverlaySlot };
 
-const SLOT_FIELD_DEFAULTS = { marginLeft: 0, marginTop: 0, marginRight: 0, marginBottom: 0, size: "auto", fillWeight: 1, fillEmptySpace: false, row: 0, column: 0, rowSpan: 1, columnSpan: 1 } as const;
+const SLOT_FIELD_DEFAULTS = { paddingLeft: 0, paddingTop: 0, paddingRight: 0, paddingBottom: 0, size: "auto", fillWeight: 1, fillEmptySpace: false, row: 0, column: 0, rowSpan: 1, columnSpan: 1 } as const;
 /** Fill on both axes: stacks, Wrap Box, Grid Panel, Size Box, Safe Area and panel-like visuals (Unreal's Border). */
 const FILL_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "fill", verticalAlignment: "fill", ...SLOT_FIELD_DEFAULTS });
 /** Centred: a 2D Button, UI controls, Scale Box, Mask Panel and virtualized items. */
@@ -345,7 +367,7 @@ export function resolveOverlaySlot(stored: unknown, schema: OverlaySlotSchema): 
   return {
     horizontalAlignment: slot.horizontalAlignment ?? defaults.horizontalAlignment,
     verticalAlignment: slot.verticalAlignment ?? defaults.verticalAlignment,
-    marginLeft: slot.marginLeft ?? 0, marginTop: slot.marginTop ?? 0, marginRight: slot.marginRight ?? 0, marginBottom: slot.marginBottom ?? 0,
+    paddingLeft: slot.paddingLeft ?? 0, paddingTop: slot.paddingTop ?? 0, paddingRight: slot.paddingRight ?? 0, paddingBottom: slot.paddingBottom ?? 0,
     size: schema.kind === "stack" ? slot.size ?? defaults.size : "auto",
     fillWeight: schema.kind === "stack" ? slot.fillWeight ?? defaults.fillWeight : 1,
     fillEmptySpace: schema.kind === "wrap" && slot.fillEmptySpace === true,

@@ -74,7 +74,7 @@ test("a Scene Layer actor's Size shows its drawn pixels and sets its Scale, link
     createActor("label", "Label", { classId: "SceneLayerActor", transform: at(0, 3),
       components: [{ ...text, properties: { ...text.properties, text: "Score 120", size: 32 } }] }),
     { ...createActor("fit", "Fit", { classId: "SceneLayerActor", transform: at(-5, -3), components: [{ id: "frame", classId: "2DPanelComponent", properties: {} }] }),
-      layoutContainer: { sizeToContent: true, paddingLeft: 0.25, paddingRight: 0.25, paddingTop: 0.25, paddingBottom: 0.25 } } satisfies SerializedActor,
+      layoutContainer: { sizeToContent: true, paddingLeft: 25, paddingRight: 25, paddingTop: 25, paddingBottom: 25 } } satisfies SerializedActor,
     createActor("fit-child", "Fit Child", { classId: "SceneLayerActor", parentId: "fit", transform: at(0, 0, [2, 1, 1]),
       components: [{ id: "inner", classId: "2DPanelComponent", properties: {} }] }),
     createActor("model", "Model", { classId: "SceneLayerActor", transform: at(5, -3), components: [createMeshComponent("mesh", "box")] }),

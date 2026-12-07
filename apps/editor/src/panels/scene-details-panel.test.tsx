@@ -829,7 +829,7 @@ describe("SceneDetailsPanel authoring", () => {
       transform: { ...identitySerializedTransform(), scale: [scaleX, 1, 1] as [number, number, number] }, ...extra,
     });
     const actors = (autoWidth: number) => [
-      createActor("row", "Row", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DHorizontalBoxComponent", properties: { width: 10, height: 2 } }] }),
+      createActor("row", "Row", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DHorizontalBoxComponent", properties: { width: 1000, height: 200 } }] }),
       panel("auto", autoWidth),
       panel("fill", 9, { layoutSlot: { size: "fill" } }),
     ];
@@ -954,7 +954,7 @@ describe("SceneDetailsPanel authoring", () => {
   it("keeps Scale for an actor without measured 2D content and disables a free Size To Content actor's Size while it holds content", () => {
     scene().viewportMode = "2d";
     const fit = { ...createActor("fit", "Fit", { classId: "SceneLayerActor", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
-      layoutContainer: { sizeToContent: true, paddingLeft: 1, paddingTop: 0.5 } };
+      layoutContainer: { sizeToContent: true, paddingLeft: 100, paddingTop: 50 } };
     const inner = { ...createActor("inner", "Inner", { classId: "SceneLayerActor", parentId: "fit", components: [{ id: "quad", classId: "2DMaterialComponent", properties: {} }] }),
       transform: { ...identitySerializedTransform(), scale: [2, 1, 1] as [number, number, number] } };
     scene().actors = [createActor("group", "Group", { classId: "SceneLayerActor" }), fit, inner];
@@ -1950,9 +1950,9 @@ describe("SceneDetailsPanel authoring", () => {
     expect(order[order.indexOf("rich-text-appear-modes-text") + 1]).toMatch(/^property-hud-text-appearStart/);
     expect(follows(screen.getByTestId("property-hud-panel-nineSliceMargin"), screen.getByTestId("panel-nine-slice-preview"))).toBe(true);
     expect(follows(screen.getByTestId("panel-nine-slice-preview"), screen.getByTestId("property-hud-panel-tint"))).toBe(true);
-    // Filter Properties searches both sections: a slot's Margin and the Panel's Nine Slice Margin.
-    fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "Margin" } });
-    expect(screen.getByTestId("property-hud-panel-slot-margin")).toBeTruthy();
+    // Filter Properties searches both sections: "in" finds the slot's Padding in Layout and the Panel's Nine Slice Margin.
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "in" } });
+    expect(screen.getByTestId("property-hud-panel-slot-padding")).toBeTruthy();
     expect(screen.getByTestId("property-hud-panel-nineSliceMargin")).toBeTruthy();
     expect(screen.queryByTestId("property-hud-panel-source")).toBeNull();
   });

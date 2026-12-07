@@ -453,7 +453,7 @@ function isAtDefault(row: PropertyRow): boolean {
 
 /** A numeric row's short unit, which its fields show after the value instead of the label. */
 function inlineUnit(row: PropertyRow): string | undefined {
-  const numeric = row.kind === "number" || row.kind === "vector3" || row.kind === "slider";
+  const numeric = row.kind === "number" || row.kind === "vector3" || row.kind === "slider" || row.kind === "margin";
   return numeric && isInlineNumberUnit(row.unit) ? row.unit : undefined;
 }
 
@@ -916,6 +916,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           max={row.max}
           sensitivity={row.sensitivity}
           precision={row.precision}
+          unit={inlineUnit(row)}
           disabled={row.disabled}
           onChange={row.onChange}
           onCommit={row.onCommit}

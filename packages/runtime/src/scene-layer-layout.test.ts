@@ -4,7 +4,7 @@ import { SceneLayerLayout } from "./scene-layer-layout";
 
 function row(world: World, layerId: string, id: string, authoredX: number) {
   const actor = world.createActor({ guid: id, classId: "SceneLayerActor", sceneLayerId: layerId });
-  const box = world.createComponent({ guid: "box", classId: "2DHorizontalBoxComponent", variables: { width: 4, height: 2 } });
+  const box = world.createComponent({ guid: "box", classId: "2DHorizontalBoxComponent", variables: { width: 400, height: 200 } });
   const child = world.createComponent({ guid: "child", classId: "2DButtonComponent", parentId: "box" });
   child.transform.position.x = authoredX;
   actor.attachComponent(box); actor.attachComponent(child); world.spawnActorNow(actor);
@@ -73,7 +73,7 @@ describe("unchanged layer detection", () => {
     f.update();
     const reads = readsVariables(f.actor, f.box, f.child);
     expect(f.update()).toBeNull();
-    f.box.setVariable("width", 4);
+    f.box.setVariable("width", 400);
     f.actor.setVariable("visible", true);
     expect(f.update()).toBeNull();
     expect(reads.flatMap((read) => read.mock.calls)).toHaveLength(0);
@@ -81,7 +81,7 @@ describe("unchanged layer detection", () => {
 
   it("arranges again after a variable write, then settles", () => {
     const f = settled();
-    f.box.setVariable("width", 8);
+    f.box.setVariable("width", 800);
     expect(f.update()).not.toBeNull();
     expect(f.child.transform.position.x).toBe(-3.5);
     const reads = readsVariables(f.actor, f.box, f.child);
@@ -121,7 +121,7 @@ describe("unchanged layer detection", () => {
     f.box.setVariable("opacity", 0.5);
     expect(f.update()).toBeNull();
     f.box.setVariable("opacity", 0.25);
-    f.box.setVariable("width", 8);
+    f.box.setVariable("width", 800);
     expect(f.update()).not.toBeNull();
     expect(f.child.transform.position.x).toBe(-3.5);
     // A value the layout no longer reads as set counts as a change too.
@@ -187,7 +187,7 @@ describe("unchanged layer detection", () => {
     const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
     const layout = new SceneLayerLayout();
     const actor = world.createActor({ guid: "screen", classId: "SceneLayerActor", sceneLayerId: "layer" });
-    actor.attachComponent(world.createComponent({ guid: "safe", classId: "2DSafeAreaComponent", variables: { width: 10, height: 10 } }));
+    actor.attachComponent(world.createComponent({ guid: "safe", classId: "2DSafeAreaComponent", variables: { width: 1000, height: 1000 } }));
     actor.attachComponent(world.createComponent({ guid: "content", classId: "2DMaterialComponent", parentId: "safe", variables: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" } } }));
     world.spawnActorNow(actor);
     const update = (ppu: number, insets: { left?: number; top?: number }) => layout.update("layer", world.getActors(), ppu, {}, insets);

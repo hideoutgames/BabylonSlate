@@ -6,7 +6,7 @@ function layer(): SerializedActor[] {
   const button = createActor("button", "Button", { components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] });
   button.transform.scale = [4, 2, 1];
   const label = createActor("label", "Label", { parentId: "button", components: [{ id: "image", classId: "2DMaterialComponent", properties: {} }],
-    layoutSlot: { verticalAlignment: "fill", marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0 } });
+    layoutSlot: { verticalAlignment: "fill", paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } });
   label.transform.position = [3, 1, -2];
   label.transform.scale = [0.5, 0.5, 1];
   return [button, label, createActor("free", "Free")];

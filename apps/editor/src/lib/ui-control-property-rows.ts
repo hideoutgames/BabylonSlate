@@ -3,6 +3,7 @@ import { colorFromHex, colorToHex, humanizePropertyLabel, type PropertyRow } fro
 import type { ComponentPropertyContext } from "./component-property-rows";
 import { focusPropertyRows } from "./focus-property-rows";
 import { overlayVisualStylePropertyRows } from "./overlay-visual-style-property-rows";
+import { LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
 
 /** Shared, typed control authoring for placed actors and Class prefabs. */
 export function uiControlPropertyRows(actorId: string, component: SerializedComponent, update: (key: string, value: unknown) => void, context: ComponentPropertyContext, asset: (key: string, label: string, types: string[]) => PropertyRow): PropertyRow[] {
@@ -10,8 +11,10 @@ export function uiControlPropertyRows(actorId: string, component: SerializedComp
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
   const number = (key: keyof typeof p, min?: number, max?: number): PropertyRow => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value: Number(p[key]), min, max, onChange: value => update(key, value) });
   const bool = (key: keyof typeof p): PropertyRow => ({ kind: "boolean", id: id(key), label: humanizePropertyLabel(key), value: Boolean(p[key]), onChange: value => update(key, value) });
+  // Width, Height and Font Size are stored in pixels.
+  const pixels = (key: "width" | "height" | "fontSize"): PropertyRow => ({ ...number(key, 0.1), ...LAYOUT_PIXEL_ROW });
   const text = (key: keyof typeof p): PropertyRow => ({ kind: "text", id: id(key), label: humanizePropertyLabel(key), value: String(p[key]), onChange: value => update(key, value) });
-  const rows: PropertyRow[] = [bool("enabled"), number("width", 0.001), number("height", 0.001)];
+  const rows: PropertyRow[] = [bool("enabled"), pixels("width"), pixels("height")];
   const kind = component.classId;
   const range = kind === "2DRangeSliderComponent";
   const slider = kind === "2DSliderComponent" || range;
@@ -34,7 +37,7 @@ export function uiControlPropertyRows(actorId: string, component: SerializedComp
   if (numeric) rows.push(bool("readOnly"));
   if (kind === "2DDropdownComponent") rows.push(text("placeholder"), number("selectedIndex", -1, p.options.length - 1));
   if (kind === "2DTextInputComponent" || numeric || kind === "2DDropdownComponent") {
-    rows.push(number("fontSize", 0.01), { kind: "color", id: id("textColor"), label: "Text Color", value: colorFromHex(p.textColor), onChange: value => update("textColor", colorToHex(value)) });
+    rows.push(pixels("fontSize"), { kind: "color", id: id("textColor"), label: "Text Color", value: colorFromHex(p.textColor), onChange: value => update("textColor", colorToHex(value)) });
   }
   rows.push(...overlayVisualStylePropertyRows(actorId, component, update));
   const parts = ["background", ...(slider || progress || kind === "2DToggleComponent" ? ["track", "fill"] : []), ...(slider || kind === "2DToggleComponent" ? ["thumb"] : []), ...(["2DCheckboxComponent", "2DRadioButtonComponent", "2DDropdownComponent", "2DTextInputComponent", "2DNumericInputComponent"].includes(kind) ? ["indicator"] : [])];

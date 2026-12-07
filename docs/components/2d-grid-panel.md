@@ -17,8 +17,8 @@ The box arranges its actor's child actors and any components attached beneath it
 | Setting | Description |
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the rows and columns to the children. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
-| Width, Height | Size of the grid in layer units. Shown when the mode is Fixed. Default 4. |
-| Padding | Space between the grid edge and its cells, in layer units. |
+| Width, Height | Size of the grid in pixels. Shown when the mode is Fixed. Default 400. |
+| Padding | Space between the grid edge and its cells, in pixels. |
 | Column Fill, Row Fill | One weight per column or row, in order. **0** sizes it to its content (Auto). A larger value shares the space the Auto columns or rows leave, by weight. Columns and rows not in the list are Auto. **Add Column** and **Add Row** add one at weight 1. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the grid are drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
 | Opacity | Fades the grid and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
@@ -31,7 +31,7 @@ The box arranges its actor's child actors and any components attached beneath it
 - With Width Mode Content, Fill columns take their content's size. The same goes for rows.
 - Children in the same cell overlap.
 - Dropping an actor on the grid in the **Outliner** puts it in the next free cell.
-- Each child fills its cell by default; its Slot rows set its alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- Each child fills its cell by default; its Slot rows set its alignment and Padding ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 
 ## Related
 

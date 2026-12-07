@@ -99,21 +99,22 @@ export function buildSceneLayerHud(scene: Scene, options: SceneLayerHudOptions):
   texturePanel(-13.45, 2.55, 4.7, 5.4);
   label(actor(-13.45, 4.9), "Form Controls", 28, [410, 34], { bold: true, color: [1, 0.86, 0.42] });
   const controls: Array<[string, Record<string, unknown>]> = [
-    ["2DSliderComponent", { width: 4.1, max: 100, value: 40, thumbTextureGuid: "point_light" }],
-    ["2DRangeSliderComponent", { width: 4.1, max: 10, lowerValue: 2, upperValue: 7 }],
-    ["2DCheckboxComponent", { width: 0.5, checked: true }],
-    ["2DRadioButtonComponent", { width: 0.5, checked: true }],
-    ["2DRadioButtonComponent", { width: 0.5 }],
-    ["2DToggleComponent", { width: 1, checked: true }],
-    ["2DTextInputComponent", { width: 4.1, text: "FeatureTest" }],
-    ["2DNumericInputComponent", { width: 4.1, value: 42 }],
-    ["2DDropdownComponent", { width: 4.1, options: ["Low", "Medium", "High", "Epic"], selectedIndex: 2 }],
-    ["2DProgressBarComponent", { width: 4.1, height: 0.35, value: 0.65 }],
+    // Control sizes are pixels (100 per layer unit).
+    ["2DSliderComponent", { width: 410, max: 100, value: 40, thumbTextureGuid: "point_light" }],
+    ["2DRangeSliderComponent", { width: 410, max: 10, lowerValue: 2, upperValue: 7 }],
+    ["2DCheckboxComponent", { width: 50, checked: true }],
+    ["2DRadioButtonComponent", { width: 50, checked: true }],
+    ["2DRadioButtonComponent", { width: 50 }],
+    ["2DToggleComponent", { width: 100, checked: true }],
+    ["2DTextInputComponent", { width: 410, text: "FeatureTest" }],
+    ["2DNumericInputComponent", { width: 410, value: 42 }],
+    ["2DDropdownComponent", { width: 410, options: ["Low", "Medium", "High", "Epic"], selectedIndex: 2 }],
+    ["2DProgressBarComponent", { width: 410, height: 35, value: 0.65 }],
   ];
   controls.forEach(([classId, properties], index) => {
     const row = index >= 2 && index <= 5;
     const root = actor(row ? -15.25 + (index - 2) * 0.85 : -13.45, 4.24 - (row ? 2 : index < 2 ? index : index - 3) * 0.67);
-    part(root, createUIControl2DMesh(scene, `${root.name}|control`, { classId, properties: { height: 0.5, fontSize: 0.28, ...properties } }, assets));
+    part(root, createUIControl2DMesh(scene, `${root.name}|control`, { classId, properties: { height: 50, fontSize: 28, ...properties } }, assets));
   });
 
   // Containers over a texture panel: a scroll box of text rows, a virtualized list and grid, each clipped to its box.
@@ -182,7 +183,7 @@ export function buildSceneLayerHud(scene: Scene, options: SceneLayerHudOptions):
   if (options.textMaterial)
     label(actor(0, 5.9, -0.3), "Material Text 0123", 34, [700, 44], { materialGuid: TEXT_MATERIAL_GUID, alignment: "center", color: [1, 0.8, 0.3], outline: 1 });
 
-  part(actor(-14.2, -7.35), createJoystick2DMesh(scene, `actor-${next - 1}|stick`, { radius: 1, joystickRadius: 0.42 }));
+  part(actor(-14.2, -7.35), createJoystick2DMesh(scene, `actor-${next - 1}|stick`, { radius: 100, joystickRadius: 42 }));
 
   const layout = new OverlayLayoutRenderer(() => scene);
   layout.apply({

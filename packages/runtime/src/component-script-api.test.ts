@@ -660,7 +660,7 @@ describe("component script API", () => {
             {
               id: "anchor",
               classId: "2DAnchorComponent",
-              properties: { anchor: "topLeft", offsetX: 1, offsetY: -0.5 },
+              properties: { anchor: "topLeft", offsetX: 100, offsetY: -50 },
             },
           ],
         }),
@@ -677,7 +677,7 @@ describe("component script API", () => {
         [
           "export function onBeginPlay(ctx) {",
           '  const c = ctx.getComponentById(ctx.self, "anchor");',
-          '  ctx.setVariableOn(c, "offsetX", 3);',
+          '  ctx.setVariableOn(c, "offsetX", 300);',
           '  ctx.setActorLocation(ctx.self, { x: 20, y: 30, z: 40 });',
           '  ctx.addActorWorldOffset(ctx.self, { x: 1, y: 2, z: 3 });',
           '  ctx.setActorRotation(ctx.self, { pitch: 10, yaw: 20, roll: 30 });',

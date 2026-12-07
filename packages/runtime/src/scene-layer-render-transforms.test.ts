@@ -64,7 +64,7 @@ describe("Scene Layer render transforms", () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [
       createActor("list", "List", { classId: "SceneLayerActor", components: [{ id: "items", classId, properties: {
-        width: 4, height: 3, itemClassId: "Row", itemCount: 50, itemWidth: 1, itemHeight: 1, overscan: 0, renderTransform: transform,
+        width: 400, height: 300, itemClassId: "Row", itemCount: 50, itemWidth: 100, itemHeight: 100, overscan: 0, renderTransform: transform,
       } }] }),
     ];
     const commands: CommandMessage[] = [];
@@ -115,7 +115,7 @@ describe("Scene Layer render transforms", () => {
     layer.actors = [
       // A root Vertical Box 6 × 4 holding a quad component, and a child actor it places.
       createActor("list", "List", { classId: "SceneLayerActor", transform: { position: [2, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [
-        { id: "box", classId: "2DVerticalBoxComponent", properties: { width: 6, height: 4, renderTransform: boxTransform } },
+        { id: "box", classId: "2DVerticalBoxComponent", properties: { width: 600, height: 400, renderTransform: boxTransform } },
         { id: "quad", classId: "2DMaterialComponent", parentId: "box", properties: {} },
       ] }),
       createActor("row", "Row", { classId: "SceneLayerActor", parentId: "list", components: [{ id: "fill", classId: "2DMaterialComponent", properties: {} }] }),
@@ -150,7 +150,7 @@ describe("Scene Layer render transforms", () => {
       expect(lastFor("list")?.components).toEqual([{ componentId: "box", transform: renderTransformOf({ shear: [20, 0] }), size: [6, 4] }]);
 
       // A resized box sends its new rectangle.
-      box.setVariable("height", 5);
+      box.setVariable("height", 500);
       runtime.tick();
       expect(lastFor("row")?.boxes?.[0]?.size).toEqual([6, 5]);
       expect(lastFor("list")?.components?.[0]?.size).toEqual([6, 5]);

@@ -61,7 +61,7 @@ describe("overlay viewport picking", () => {
   };
 
   it("selects a 2D Joystick, whose faint fallback background writes no GPU id, anywhere in its rectangle", () => {
-    show([layerActor("stick", [-4, 0, 0], [{ id: "j", classId: "2DJoystickComponent", properties: { radius: 2 } }])]);
+    show([layerActor("stick", [-4, 0, 0], [{ id: "j", classId: "2DJoystickComponent", properties: { radius: 200 } }])]);
     expect(tap(-4, 0, null)).toBe("stick");
     expect(tap(-5.8, 1.8, null)).toBe("stick");
     expect(tap(-6.3, 0, null)).toBeNull();
@@ -140,7 +140,7 @@ describe("overlay viewport picking", () => {
     const clipped = (bar: Partial<SerializedActor> = {}) => [
       sized("backdrop", [3, 0, 1], [2, 2]),
       sized("panel", [0, 0, 0], [2, 2], { layoutContainer: { clipping: "clip" } }),
-      sized("bar", [0, 0, 0], [6, 0.5], { parentId: "panel", layoutSize: { minWidth: 6 }, ...bar }),
+      sized("bar", [0, 0, 0], [6, 0.5], { parentId: "panel", layoutSize: { minWidth: 600 }, ...bar }),
     ];
 
     it("falls through where a Clip container cuts its content off, and selects the visible part", () => {
@@ -164,7 +164,7 @@ describe("overlay viewport picking", () => {
       expect(tap(1.5, 0, null)).toBeNull();
       for (const classId of ["2DScrollBoxComponent", "2DMaskPanelComponent"]) {
         show([
-          layerActor("box", [0, 0, 0], [{ id: "b", classId, properties: { width: 2, height: 2 } }]),
+          layerActor("box", [0, 0, 0], [{ id: "b", classId, properties: { width: 200, height: 200 } }]),
           sized("bar", [0, 0, 0], [6, 0.5], { parentId: "box", layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } }),
         ]);
         // A Scroll Box stacks the bar at its top.

@@ -23,4 +23,4 @@ Returns the smallest and largest size a Scene Layer actor or 2D component may ta
 
 ## Notes
 
-- Limits are in layer units; a limit that is not set reads as -1. See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
+- Limits are in pixels; a limit that is not set reads as -1. See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).

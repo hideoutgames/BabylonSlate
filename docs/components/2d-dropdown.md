@@ -17,10 +17,10 @@ Under the settings, the **Options** list holds the choices. Type a name and tap 
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns input on or off. Default on. |
-| Width, Height | Size of the closed control, and of each row in the open list, in layer units. Default 4 by 0.6. |
+| Width, Height | Size of the closed control, and of each row in the open list, in pixels. Default 400 by 60. |
 | Placeholder | Shown while nothing is selected. |
 | Selected Index | The chosen option, counting from 0. -1 selects nothing and shows the Placeholder. Default -1. |
-| Font Size | Size of the text in layer units. Default 0.32. |
+| Font Size | Size of the text in pixels. Default 32. |
 | Text Color | Colour of the text. Default white. |
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Colour and alpha multiplied into every part. Default white. |

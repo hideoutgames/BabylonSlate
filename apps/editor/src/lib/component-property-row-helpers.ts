@@ -219,6 +219,12 @@ export function sliderRow(
  * One Margin row over four numeric properties, keyed Left, Top, Right, Bottom. An edit writes only the sides it
  * changed, in one update, so a prefab instance overrides just those sides.
  */
+/**
+ * What a Scene Layer layout length row (stored in pixels: padding, box sizes and gaps, control sizes) adds to a number
+ * or Padding row: the `px` unit and a drag of one pixel per pointer pixel.
+ */
+export const LAYOUT_PIXEL_ROW = { unit: "px", sensitivity: 1 } as const;
+
 export function marginRow(
   actorId: string,
   componentId: string,
@@ -227,7 +233,7 @@ export function marginRow(
   keys: readonly [left: string, top: string, right: string, bottom: string],
   value: MarginValue,
   update: ComponentPropertyUpdate,
-  limits: { min?: number; max?: number; defaultValue?: MarginValue } = {},
+  limits: { min?: number; max?: number; defaultValue?: MarginValue; unit?: string; sensitivity?: number; description?: string } = {},
 ): PropertyRow {
   return {
     kind: "margin",

@@ -23,7 +23,7 @@ test("Place Actors puts a 2D Text into the selected 2D Vertical Box and lists it
   layer.actors = [
     createActor("menu", "Menu", {
       classId: "SceneLayerActor",
-      components: [{ id: "menu-box", classId: "2DVerticalBoxComponent", parentId: null, properties: { width: 4, height: 6 } }],
+      components: [{ id: "menu-box", classId: "2DVerticalBoxComponent", parentId: null, properties: { width: 400, height: 600 } }],
     }),
   ];
   files.set(LAYER_FILE, await encodeAssetDocument({

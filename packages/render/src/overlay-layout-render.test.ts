@@ -133,7 +133,7 @@ describe("SceneLayer layout rendering", () => {
     const component = createMeshComponent("visual", "box");
     const content = createActor("content", "Content", { parentId: "panel", components: [component] });
     content.transform.position = [3, 4, 0];
-    document.actors = [createActor("panel", "Panel", { components: [{ id: "scroll", classId: "2DScrollBoxComponent", properties: { width: 4, height: 4 } }] }), content];
+    document.actors = [createActor("panel", "Panel", { components: [{ id: "scroll", classId: "2DScrollBoxComponent", properties: { width: 400, height: 400 } }] }), content];
     sync.apply(document);
     const previous = sync.meshForActor("content")!;
     const arranged = previous.position.asArray();
@@ -248,7 +248,7 @@ describe("SceneLayer layout rendering", () => {
     const sync = new EditorSceneSync(scene);
     cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
     const document = createDefaultScene("2d");
-    const box = { id: "scroll", classId: "2DScrollBoxComponent", properties: { width: 4, height: 4 }, transform: identitySerializedTransform() };
+    const box = { id: "scroll", classId: "2DScrollBoxComponent", properties: { width: 400, height: 400 }, transform: identitySerializedTransform() };
     const child = { id: "content", classId: "2DMaterialComponent", parentId: "scroll", properties: {}, transform: identitySerializedTransform() };
     document.actors = [createActor("panel", "Panel", { components: [box, child] })];
     const apply = () => mode === "full" ? applySceneToBabylonScene(scene, document) : sync.apply(document);
@@ -259,7 +259,7 @@ describe("SceneLayer layout rendering", () => {
     expect(pickBox.isPickable).toBe(true);
     expect(pickBox.getBoundingInfo().boundingBox.extendSize.x * 2).toBe(4);
     expect(overlayClipAllowsPoint(scene.getMeshByName(editorComponentMeshName("panel", "content"))!, 1.5, 0)).toBe(true);
-    box.properties.width = 2;
+    box.properties.width = 200;
     apply();
     const resized = scene.getMeshByName(editorComponentMeshName("panel", "scroll"))!;
     expect(resized.visibility).toBe(0);
@@ -272,7 +272,7 @@ describe("SceneLayer layout rendering", () => {
     const sync = new EditorSceneSync(scene);
     cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
     const document = createDefaultScene("2d");
-    const box = { id: "column", classId: "2DVerticalBoxComponent", properties: { width: 4, height: 4 }, transform: identitySerializedTransform() };
+    const box = { id: "column", classId: "2DVerticalBoxComponent", properties: { width: 400, height: 400 }, transform: identitySerializedTransform() };
     box.transform.position = [1, -1, 0];
     box.transform.scale = [2, 1, 1];
     const parent = createActor("panel", "Panel", { components: [box] });
@@ -327,7 +327,7 @@ describe("slotted children in the editor viewport", () => {
     // Lines wider than its 100 px Wrap Width: a 1 unit wide text.
     const text = { id: "text", classId: "2DTextComponent", properties: { text: "Go go go go go", wrapWidth: 100, wrapHeight: 50 } };
     const label = createActor("label", "Label", { parentId: "button", components: [text],
-      layoutSlot: { horizontalAlignment: "left", marginLeft: 0.5, marginRight: 0, marginTop: 0, marginBottom: 0 } });
+      layoutSlot: { horizontalAlignment: "left", paddingLeft: 50, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } });
     document.actors = [button, label];
     const apply = () => mode === "full" ? applySceneToBabylonScene(scene, document) : sync.apply(document);
     const world = () => {
@@ -346,12 +346,39 @@ describe("slotted children in the editor viewport", () => {
     expect(world().scale.x).toBeCloseTo(1);
     expect(world().scale.y).toBeCloseTo(1);
     expect(world().position.x).toBeCloseTo(-5 + 0.5 + 0.5);
-    document.actors = [document.actors[0]!, { ...label, layoutSlot: { horizontalAlignment: "fill", marginLeft: 0.5, marginRight: 0.5, marginTop: 0, marginBottom: 0 } }];
+    document.actors = [document.actors[0]!, { ...label, layoutSlot: { horizontalAlignment: "fill", paddingLeft: 50, paddingRight: 50, paddingTop: 0, paddingBottom: 0 } }];
     apply();
     const glyphBox = scene.getMeshByName(editorMeshName("label"))!.metadata as { text2dWrapWidth?: number };
     expect(glyphBox.text2dWrapWidth).toBe(900);
     expect(world().scale.x).toBeCloseTo(1);
     expect(text.properties.wrapWidth).toBe(100);
+  });
+});
+
+describe("components a slot resizes in the editor viewport", () => {
+  // Layout writes a Fill child's Width, Height or Radius back in pixels; the meshes draw them in layer units, so a 4 × 2
+  // panel's Fill children draw 4 × 2 (a Joystick 2 × 2, its smaller side) whatever the Pixels Per Unit. A Painter's
+  // mesh takes the same conversion (painter2d-mesh.test.ts), but needs a canvas this engine lacks.
+  it.each([100, 50])("draws a Fill slider and Joystick at their cell's size at Pixels Per Unit %i", (pixelsPerUnit) => {
+    const { engine, scene } = createTestEngine();
+    cleanup.push(() => { scene.dispose(); engine.dispose(); });
+    const document = createDefaultScene("2d");
+    const panel = createActor("panel", "Panel", { components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }] });
+    panel.transform.scale = [4, 2, 1];
+    const fill = { horizontalAlignment: "fill", verticalAlignment: "fill" } as const;
+    const child = (id: string, classId: string, properties: Record<string, unknown>) =>
+      createActor(id, id, { parentId: "panel", layoutSlot: fill, components: [{ id: "part", classId, properties }] });
+    document.actors = [panel, child("slider", "2DSliderComponent", { width: 10, height: 10 }), child("stick", "2DJoystickComponent", { radius: 10 })];
+    applySceneToBabylonScene(scene, document, { pixelsPerUnit });
+    const size = (id: string) => {
+      const mesh = scene.getMeshByName(editorMeshName(id)) as Mesh;
+      mesh.computeWorldMatrix(true);
+      mesh.refreshBoundingInfo();
+      const box = mesh.getBoundingInfo().boundingBox;
+      return [box.extendSizeWorld.x * 2, box.extendSizeWorld.y * 2].map((value) => Math.round(value * 1000) / 1000);
+    };
+    expect(size("slider")).toEqual([4, 2]);
+    expect(size("stick")).toEqual([2, 2]);
   });
 });
 
@@ -363,7 +390,7 @@ describe("slotted components in the editor viewport", () => {
     const document = createDefaultScene("2d");
     const label = { id: "label", classId: "2DTextComponent", parentId: "hit", transform: identitySerializedTransform(),
       // Lines wider than its 100 px Wrap Width: a 1 unit wide text.
-      properties: { text: "Go go go go go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", marginLeft: 0, marginRight: 0.5, marginTop: 0, marginBottom: 0 } } };
+      properties: { text: "Go go go go go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", paddingLeft: 0, paddingRight: 50, paddingTop: 0, paddingBottom: 0 } } };
     const button = createActor("button", "Button", { components: [{ id: "hit", classId: "2DPanelComponent", properties: {} }, label] });
     button.transform.scale = [6, 2, 1];
     document.actors = [button];
@@ -565,7 +592,7 @@ describe("SceneLayer clip draw hooks", () => {
       const { sync, drawn } = editorViewport();
       const document = createDefaultScene("2d");
       // The inner panel is wider than its parent (its Min Width passes the cell): its own clip (6 × 1) meets the parent's (4 × 2) in 4 × 1.
-      const wide = { parentId: "outer", layoutSlot: { horizontalAlignment: "center" as const, verticalAlignment: "center" as const }, layoutSize: { minWidth: 6 } };
+      const wide = { parentId: "outer", layoutSlot: { horizontalAlignment: "center" as const, verticalAlignment: "center" as const }, layoutSize: { minWidth: 600 } };
       document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" } }), panel("inner", [6, 1], wide), title("inner")];
       sync.apply(document);
       expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 60, 32, 8]))).toBe(true);

@@ -16,8 +16,8 @@ Put it on the actor whose visuals you want to clip. Or add it to an empty child 
 
 | Setting | Description |
 | --- | --- |
-| Width | Width of the visible rectangle, in layer units. Default 4. |
-| Height | Height of the visible rectangle, in layer units. Default 4. |
+| Width | Width of the visible rectangle, in pixels. Default 400. |
+| Height | Height of the visible rectangle, in pixels. Default 400. |
 
 ## Notes
 

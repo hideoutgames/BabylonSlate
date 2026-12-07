@@ -62,18 +62,18 @@ describe("syncActorComponentsFromPrefab", () => {
       properties: { text: "Go", ...(slot ? { layoutSlot: slot } : {}) } });
     const hit = (padding?: Record<string, unknown>) => ({ id: "hit", classId: "2DButtonComponent", parentId: null, transform: identitySerializedTransform(),
       properties: padding ? { layoutContainer: padding } : {} });
-    const right = { horizontalAlignment: "right", marginRight: 0.1 };
+    const right = { horizontalAlignment: "right", paddingRight: 10 };
     const before = { ...createDefaultScene(), actors: [createActor("button", "Button", { classId: "Hero", components: instantiatePrefabComponents([hit(), text()], "button") })] };
-    const updated = [hit({ paddingLeft: 0.2, sizeToContent: true }), text(right)];
+    const updated = [hit({ paddingLeft: 20, sizeToContent: true }), text(right)];
     const synced = syncSceneActorsFromPrefabs(before, { Hero: updated });
     const [button, label] = synced.actors[0]!.components;
-    expect(button!.properties.layoutContainer).toEqual({ paddingLeft: 0.2, sizeToContent: true });
+    expect(button!.properties.layoutContainer).toEqual({ paddingLeft: 20, sizeToContent: true });
     expect(label!.properties.layoutSlot).toEqual(right);
     const edited = structuredClone(synced);
     edited.actors[0]!.components[1]!.properties.layoutSlot = { verticalAlignment: "top" };
     const stamped = stampUserComponentOverrides(synced, edited, { Hero: updated });
     expect(stamped.actors[0]!.components[1]!.overrideKeys).toEqual(["layoutSlot"]);
-    const resynced = syncSceneActorsFromPrefabs(stamped, { Hero: [hit(), text({ ...right, marginRight: 0.5 })] });
+    const resynced = syncSceneActorsFromPrefabs(stamped, { Hero: [hit(), text({ ...right, paddingRight: 50 })] });
     expect(resynced.actors[0]!.components[1]!.properties.layoutSlot).toEqual(edited.actors[0]!.components[1]!.properties.layoutSlot);
     expect(resynced.actors[0]!.components[0]!.properties.layoutContainer).toBeUndefined();
   });

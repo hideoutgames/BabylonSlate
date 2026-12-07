@@ -38,15 +38,15 @@ for (const mode of ["Play"] as const) {
     layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
     layer.actors = [
       createActor("slider", "Slider", { classId: "SceneLayerActor", transform: { position: [0, 3, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{
-        id: "slider-control", classId: "2DSliderComponent", properties: { width: 8, height: 1, value: 0.5,
+        id: "slider-control", classId: "2DSliderComponent", properties: { width: 800, height: 100, value: 0.5,
           backgroundMaterialGuid: redGuid, trackMaterialGuid: redGuid, fillMaterialGuid: redGuid, thumbMaterialGuid: blueGuid },
       }] }),
       createActor("checkbox", "Checkbox", { classId: "SceneLayerActor", components: [{
-        id: "checkbox-control", classId: "2DCheckboxComponent", properties: { width: 1, height: 1, checked: false,
+        id: "checkbox-control", classId: "2DCheckboxComponent", properties: { width: 100, height: 100, checked: false,
           backgroundMaterialGuid: redGuid, indicatorMaterialGuid: blueGuid },
       }] }),
       createActor("text-input", "Text Input", { classId: "SceneLayerActor", transform: { position: [0, -3, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{
-        id: "text-control", classId: "2DTextInputComponent", properties: { width: 8, height: 1, text: "Initial", maxLength: 12 },
+        id: "text-control", classId: "2DTextInputComponent", properties: { width: 800, height: 100, text: "Initial", maxLength: 12 },
       }] }),
     ];
     files.set("assets/Controls.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Controls",

@@ -505,7 +505,7 @@ describe("prefabPreviewLoadKey", () => {
 
 describe("Prefab preview of slotted components", () => {
   it("draws a slotted text stand-in where a placed instance draws its text component, at its own size", () => {
-    const slot = { horizontalAlignment: "right", verticalAlignment: "top", marginRight: 0.25, marginTop: 0.1 };
+    const slot = { horizontalAlignment: "right", verticalAlignment: "top", paddingRight: 25, paddingTop: 10 };
     const components: SerializedComponent[] = [
       { id: "hit", classId: "2DPanelComponent", parentId: null, properties: {}, transform: identitySerializedTransform() },
       { id: "label", classId: "2DTextComponent", parentId: "hit", properties: { text: "Go go go go go", wrapWidth: 100, wrapHeight: 50, layoutSlot: slot }, transform: identitySerializedTransform() },
@@ -528,7 +528,7 @@ describe("Prefab preview of slotted components", () => {
     const standIn = world(preview, editorMeshName("label")), placed = world(instance, editorComponentMeshName("button", "label"));
     standIn.forEach((value, index) => expect(value).toBeCloseTo(placed[index]!));
     // Right / Top in the 4 × 2 panel, at the text's own size (its 1 unit Wrap Width, as high as its lines there):
-    // scale 1 and the corner less the margins.
+    // scale 1 and the corner less the slot padding.
     const height = overlayTextSize({ text: "Go go go go go" }, "2DTextComponent", { pixelsPerUnit: 100 }, 1, true)[1];
     expect([standIn[0], standIn[5], standIn[12], standIn[13]].map((value) => Number(value!.toFixed(6)))).toEqual([1, 1, 1.25, Number((1 - 0.1 - height / 2).toFixed(6))]);
   });

@@ -180,7 +180,7 @@ describe("unchanged component property writes", () => {
       actors: [
         createActor("visual", "Visual", { classId: "SceneLayerActor", transform: { position: [-7, 4, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }),
         createActor("badge", "Badge", { classId: "Hud", parentId: "visual", components: [
-          { id: "anchor", classId: "2DAnchorComponent", properties: { anchor: "topLeft", offsetX: 1, offsetY: -0.5 } },
+          { id: "anchor", classId: "2DAnchorComponent", properties: { anchor: "topLeft", offsetX: 100, offsetY: -50 } },
         ] }),
       ],
     };
@@ -195,10 +195,10 @@ describe("unchanged component property writes", () => {
 
   it("still takes the clamped scroll back on an equal Scroll Y write", async () => {
     const layer: SerializedSceneLayer = { ...createDefaultSceneLayer(), name: "HUD", actors: [createActor("menu", "Menu", { classId: "Hud", components: [
-      { id: "viewport", classId: "2DScrollBoxComponent", properties: { width: 4, height: 4, scrollY: 99 } },
-      { id: "column", classId: "2DVerticalBoxComponent", parentId: "viewport", properties: { width: 4, heightMode: "content", gap: 1 } },
-      { id: "a", classId: "2DPainterComponent", parentId: "column", properties: { width: 4, height: 3 } },
-      { id: "b", classId: "2DPainterComponent", parentId: "column", properties: { width: 4, height: 3 } },
+      { id: "viewport", classId: "2DScrollBoxComponent", properties: { width: 400, height: 400, scrollY: 99 } },
+      { id: "column", classId: "2DVerticalBoxComponent", parentId: "viewport", properties: { width: 400, heightMode: "content", gap: 100 } },
+      { id: "a", classId: "2DPainterComponent", parentId: "column", properties: { width: 400, height: 300 } },
+      { id: "b", classId: "2DPainterComponent", parentId: "column", properties: { width: 400, height: 300 } },
     ] })] };
     const { runtime, layer: live } = await start({ actors: [], layer, scripts: [tickScript("Hud", rewrite("viewport", ["scrollY"]))] });
     const menu = runtime.getWorld().findActor(`${live!.guid}:menu`)!;
