@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { SerializedGraph } from "@haptic/core";
 import { createMeshComponent } from "@haptic/core";
@@ -8,7 +8,7 @@ import docsIndex from "virtual:haptic-docs-index";
 import { documentationHost } from "../lib/documentation-index";
 import { InspectorPanel } from "./inspector-panel";
 import { GraphEditingProvider } from "../context/graph-editing-context";
-import { PrefabEditingProvider } from "../context/prefab-editing-context";
+import { PrefabEditingProvider, usePrefabEditing } from "../context/prefab-editing-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 
@@ -526,5 +526,64 @@ describe("Inspector prefab component details", () => {
     renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
     fireEvent.click(screen.getByTestId("property-generateOverlapEvents"));
     expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults?.generateOverlapEvents).toBe(false);
+  });
+});
+
+describe("Inspector scroll memory", () => {
+  /**
+   * jsdom has no layout: the Inspector's scroller gets a 200px viewport over 2000px of content, and `scrollTop`
+   * clamps to that range as a browser does.
+   */
+  function emulateScroller(): HTMLElement {
+    const scroller = screen.getByTestId("inspector-panel").lastElementChild as HTMLElement;
+    let top = 0;
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 200 });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => { top = Math.max(0, Math.min(value, 1800)); },
+    });
+    return scroller;
+  }
+  function userScroll(scroller: HTMLElement, top: number) {
+    fireEvent.wheel(scroller);
+    scroller.scrollTop = top;
+    fireEvent.scroll(scroller);
+  }
+
+  it("brings each component, and each multi-selection whatever its order, back to where it was scrolled", () => {
+    let select: (ids: string[]) => void = () => {};
+    function Selection() {
+      select = usePrefabEditing().setSelectedIds;
+      return null;
+    }
+    render(
+      <PrefabEditingProvider initialSelectedId="prefab-mesh">
+        <GraphEditingProvider initialSelectedMemberId={null}>
+          <Selection />
+          <InspectorPanel {...({} as IDockviewPanelProps)} />
+        </GraphEditingProvider>
+      </PrefabEditingProvider>,
+    );
+    const scroller = emulateScroller();
+    userScroll(scroller, 300);
+
+    act(() => select(["prefab-sphere"]));
+    expect(screen.getByTestId("inspector-prefab-component-header-prefab-sphere")).toBeTruthy();
+    expect(scroller.scrollTop).toBe(0);
+    userScroll(scroller, 150);
+
+    act(() => select(["prefab-mesh"]));
+    expect(scroller.scrollTop).toBe(300);
+    act(() => select(["prefab-sphere"]));
+    expect(scroller.scrollTop).toBe(150);
+
+    act(() => select(["prefab-mesh", "prefab-movement"]));
+    expect(scroller.scrollTop).toBe(0);
+    userScroll(scroller, 90);
+    act(() => select(["prefab-mesh"]));
+    act(() => select(["prefab-movement", "prefab-mesh"]));
+    expect(scroller.scrollTop).toBe(90);
   });
 });

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@haptic/ui/lib/utils";
+import { useScrollMemory, type ScrollMemoryBinding } from "./use-scroll-memory";
 
 export interface PanelFrameProps {
   title?: string;
@@ -7,6 +8,8 @@ export interface PanelFrameProps {
   children: ReactNode;
   className?: string;
   "data-testid"?: string;
+  /** Remembers the body's scroll offset per view key (`useScrollMemory`). */
+  scrollMemory?: ScrollMemoryBinding;
 }
 
 export function PanelFrame({
@@ -15,7 +18,9 @@ export function PanelFrame({
   children,
   className,
   "data-testid": testId,
+  scrollMemory,
 }: PanelFrameProps) {
+  const scrollRef = useScrollMemory(scrollMemory?.memory ?? null, scrollMemory?.key ?? null);
   const showHeader = Boolean(title || toolbar);
   return (
     <section
@@ -37,7 +42,7 @@ export function PanelFrame({
           ) : null}
         </header>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y">
         {children}
       </div>
     </section>
