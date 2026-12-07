@@ -523,7 +523,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     );
     world.spawnActorNow(actor);
 
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.pixelsPerUnit = 100;
     sprite.width = 100;
     sprite.height = 100;
@@ -594,7 +594,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     );
     world.spawnActorNow(actor);
 
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     const animation = createDefaultSpriteAnimationPayload();
     animation.frames[0]!.collision = [{ kind: "box", x: 0.5, y: 0, width: 0.5, height: 1, blocks: "physicsAndLight" }];
     animation.frames[0]!.width = 100;
@@ -655,7 +655,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     );
     world.spawnActorNow(actor);
 
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.pixelsPerUnit = 100;
     const animation = createDefaultSpriteAnimationPayload();
     animation.frames[0] = {
@@ -725,7 +725,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     );
     world.spawnActorNow(actor);
 
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.pixelsPerUnit = 100;
     sprite.width = 100;
     sprite.height = 100;
@@ -772,7 +772,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" } } }));
     actor.attachComponent(world.createComponent({ classId: "SpriteComponent", guid: "spr", assetGuid: "hero-sprite", variables: { assetGuid: "hero-sprite" } }));
     world.spawnActorNow(actor);
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.width = 100;
     sprite.height = 100;
     // Left and right quarters block physics; the middle half blocks light only. The image spans -0.5..0.5.
@@ -805,7 +805,7 @@ describe("PhysicsWorldSync 2D light casters", () => {
     actor.attachComponent(world.createComponent({ classId: "SpriteComponent", guid: "spr", assetGuid: "hero-sprite", variables: { assetGuid: "hero-sprite" } }));
     extra(world, actor);
     world.spawnActorNow(actor);
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.width = 200;
     sprite.height = 100;
     sprite.collision = spriteCollision;
@@ -849,7 +849,7 @@ describe("PhysicsWorldSync 2D light casters", () => {
     // Sprite Collision makes the Physics And Light half collide, so it also casts; no body is needed for light.
     actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" } } }));
     world.spawnActorNow(actor);
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.width = 200;
     sprite.height = 100;
     sprite.collision = [box("physicsAndLight", 0, 0.5), box("light", 0.5, 0.5)];
@@ -912,7 +912,7 @@ describe("PhysicsWorldSync 2D light casters", () => {
       { textureGuid: "a", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [box("light", 0, 0.5)], width: 200, height: 100 },
       { textureGuid: "b", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [], width: 200, height: 100 },
     ];
-    sync.setSpriteContent({ sprites: new Map([["hero-sprite", (() => { const s = createDefaultSpritePayload(); s.collision = []; return s; })()]]), spriteAnimations: new Map([["walk", animation]]), pixelsPerUnit: 100 });
+    sync.setSpriteContent({ sprites: new Map([["hero-sprite", (() => { const s = createDefaultSpritePayload(100); s.collision = []; return s; })()]]), spriteAnimations: new Map([["walk", animation]]), pixelsPerUnit: 100 });
     void world;
     sync.setActorSpriteClip(hero, { assetGuid: "walk", clipName: "", normalisedTime: 0.1 });
     const first = sync.spriteLightKey(hero);

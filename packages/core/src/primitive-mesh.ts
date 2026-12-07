@@ -14,3 +14,9 @@ export const PRIMITIVE_MESH_DIMENSIONS = {
   /** Half thickness of a flat primitive's collider (1 cm). */
   flatHalfThickness: 0.01 * UNITS_PER_METRE,
 } as const;
+
+/**
+ * A scale-sized volume's extent at scale 1 on each axis: a Blocking Volume, a Nav Mesh Blocker and a Timeline proxy
+ * Shape are this big (1 m) until scaled.
+ */
+export const VOLUME_UNIT_SIZE = UNITS_PER_METRE;
