@@ -2,6 +2,7 @@ import { UNITS_PER_METRE } from "@haptic/core";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
+  EDITOR_CAMERA_NEAR_CLIP,
   MAX_CAMERA_RADIUS,
   MIN_CAMERA_RADIUS,
 } from "./editor-camera";
@@ -32,7 +33,7 @@ export function actorFramingRadius(
 ): number {
   const { min, max } = visualHierarchyBoundingVectors(root);
   const diagonal = Vector3.Distance(min, max);
-  const minZ = options?.minZ ?? 1;
+  const minZ = options?.minZ ?? EDITOR_CAMERA_NEAR_CLIP;
   const defaultRadius = options?.defaultRadius ?? ACTOR_FRAMING_MIN_RADIUS;
   const desired = Math.max(
     defaultRadius,
