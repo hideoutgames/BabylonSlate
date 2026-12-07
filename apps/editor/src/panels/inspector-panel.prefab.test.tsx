@@ -78,7 +78,7 @@ vi.mock("../context/document-context", async () => {
           { id: "prefab-badge", classId: "2DMaterialComponent", properties: { materialGuid: null, hitTest: "ignore" } },
           // A 4 x 2 panel whose child panel fills its width.
           { id: "prefab-frame", classId: "2DPanelComponent", properties: {}, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } },
-          { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", marginLeft: 0.5 } } },
+          { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", marginLeft: 50 } } },
           { id: "prefab-sprite", classId: "SpriteComponent", properties: { assetGuid: "hero-sprite" }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1.5, 1, 1] } },
         ],
       },
@@ -305,7 +305,7 @@ describe("Inspector prefab component details", () => {
     view.unmount();
     renderInspector({ selectedComponentId: "prefab-fill" });
     const width = () => screen.getByTestId("property-prefab-fill-size-w") as HTMLInputElement;
-    // The 4 wide frame less the 0.5 Left margin, in pixels; Height stays the component's own, editable.
+    // The 400 px wide frame (scale 4) less the 50 px Left margin; Height stays the component's own, editable.
     expect(width().value).toBe("350 px");
     expect(width().disabled).toBe(true);
     expect(screen.getByText("Fill sets the width")).toBeTruthy();
@@ -316,8 +316,8 @@ describe("Inspector prefab component details", () => {
 
   it("shows a SceneLayerActor Class's Sprite its Size in pixels, and a world Actor's Sprite its Scale", () => {
     sceneEditing.viewportMode = "2d";
-    // The Sprite's 128 x 64 px Texture at its 64 Pixels Per Unit: 2 x 1 units, drawn at its 1.5 x 1 scale.
-    sceneEditing.overlayLayoutOptions = { spriteSize: (guid) => guid === "hero-sprite" ? { width: 2, height: 1 } : { width: 1, height: 1 } };
+    // The Sprite's 200 x 100 px frame, one layer unit (pixel) per texel whatever its Pixels Per Unit, drawn at its 1.5 x 1 scale.
+    sceneEditing.overlayLayoutOptions = { spriteSize: (guid) => guid === "hero-sprite" ? { width: 200, height: 100 } : { width: 100, height: 100 } };
     classState.parentClass = "SceneLayerActor";
     const view = renderInspector({ selectedComponentId: "prefab-sprite" });
     const width = () => screen.getByTestId("property-prefab-sprite-size-w") as HTMLInputElement;
