@@ -154,7 +154,9 @@ import {
 import { formatGraphNodes, formatPinOffsetKey } from "./graph-format";
 import { graphConnectionRadius, graphDistanceScale } from "./graph-distance-scale";
 import type { GraphFormatLayout } from "./format-layout";
-import { freeNodePosition } from "./graph-placement";
+import { freeColumnPosition, freeNodePosition } from "./graph-placement";
+import { VALUE_DRAG_NODE_ID, nearestValueDropTarget, type GraphValueDropTarget } from "./graph-value-drop";
+import { ValueDropPreviewWire, createValueDropPreviewStore } from "./graph-value-drop-preview";
 import { placeConversion } from "./graph-conversion-placement";
 import { findProximityConnections, pinBox, pinBoxWithinReach, type PinBox, type ProximityPin } from "./graph-proximity";
 import { findWireInsertion, type InsertionWire, type WireInsertion } from "./graph-wire-insert";
@@ -182,6 +184,13 @@ import {
   freeCanvasViewPosition,
   type GraphCanvasDropApi,
 } from "./graph-canvas-api";
+
+/** Set on the input a value dragged in from outside would be wired to; graph-editor.css draws the pin highlight. */
+const VALUE_DROP_TARGET_ATTRIBUTE = "data-pin-drop-target";
+/** Between a value drop's placed node's output and the input it feeds, in flow units. */
+const VALUE_DROP_GAP = 120;
+/** Frames a placed value drop waits for its node to be measured before it is committed where it is. */
+const VALUE_DROP_MEASURE_FRAMES = 6;
 import {
   READ_ONLY_GRAPH_COMMANDS,
   GraphKeybindsContext,
@@ -2016,13 +2025,13 @@ function GraphEditorCanvas({
     ],
   );
 
-  // Whether two pins connect with a plain wire. Node Connection Assistant uses only this: it never converts.
-  const isDirectConnection = useCallback(
-    (connection: Connection | Edge) => {
+  // Whether two pins of `nodes` connect with a plain wire: the canvas's nodes, or those plus a node a value drag would place.
+  const directConnectionAmong = useCallback(
+    (nodes: CanvasNode[], connection: Connection | Edge) => {
       const incoming = asConnection(connection);
       const next = orientThenNormalize(
         incoming,
-        graphStateRef.current.nodes,
+        nodes,
         normalizeConnection,
       );
       if (
@@ -2034,20 +2043,20 @@ function GraphEditorCanvas({
         return false;
       }
       const sourcePin = pinOnNode(
-        graphStateRef.current.nodes,
+        nodes,
         next.source,
         next.sourceHandle,
       );
       const targetPin = pinOnNode(
-        graphStateRef.current.nodes,
+        nodes,
         next.target,
         next.targetHandle,
       );
       if (!sourcePin || !targetPin) return true;
-      const sourceNode = graphStateRef.current.nodes.find(
+      const sourceNode = nodes.find(
         (node) => node.id === next.source,
       );
-      const targetNode = graphStateRef.current.nodes.find(
+      const targetNode = nodes.find(
         (node) => node.id === next.target,
       );
       if (
@@ -2076,6 +2085,181 @@ function GraphEditorCanvas({
     },
     [canConnect, normalizeConnection, pinCompatibility],
   );
+  // Whether two pins connect with a plain wire. Node Connection Assistant uses only this: it never converts.
+  const isDirectConnection = useCallback(
+    (connection: Connection | Edge) => directConnectionAmong(graphStateRef.current.nodes, connection),
+    [directConnectionAmong],
+  );
+
+  // A value dragged in from outside the canvas (a Class variable's Get): the input a release would wire it to, its
+  // preview wire and the highlighted input, then the placed node. The pins and the snap radius are a dragged wire's.
+  const valueDropPreview = useMemo(() => createValueDropPreviewStore(), []);
+  const valueDropHighlightRef = useRef<Element | null>(null);
+  const pendingValueDropRef = useRef<{
+    nodeId: string;
+    pinId: string;
+    to: { x: number; y: number };
+    frames: number;
+    handle: number;
+  } | null>(null);
+  const clearValueDropPreview = useCallback(() => {
+    valueDropPreview.set(null);
+    valueDropHighlightRef.current?.removeAttribute(VALUE_DROP_TARGET_ATTRIBUTE);
+    valueDropHighlightRef.current = null;
+  }, [valueDropPreview]);
+  const valueDropTargetAt = useCallback(
+    (clientX: number, clientY: number, pin: SerializedPin): GraphValueDropTarget | null => {
+      const root = wrapperRef.current;
+      if (!root || readOnly) return null;
+      const bounds = root.getBoundingClientRect();
+      if (clientX < bounds.left || clientX > bounds.right || clientY < bounds.top || clientY > bounds.bottom) return null;
+      const nodes = graphStateRef.current.nodes;
+      const withDragged: CanvasNode[] = [
+        ...nodes,
+        { id: VALUE_DRAG_NODE_ID, position: { x: 0, y: 0 }, data: { __pins: [pin] } },
+      ];
+      return nearestValueDropTarget({
+        pointer: { x: clientX, y: clientY },
+        zoom: storeApi.getState().transform[2],
+        source: pin,
+        nodes,
+        displayType: displayTypeLookup(pinDisplayTypesRef.current),
+        rule: pinCompatibility,
+        accepts: (target) =>
+          directConnectionAmong(withDragged, {
+            source: VALUE_DRAG_NODE_ID,
+            sourceHandle: pin.id,
+            target: target.nodeId,
+            targetHandle: target.pinId,
+          }),
+        locate: (refs) => screenPinsForSafeRefs(root, refs),
+        readOnly,
+      });
+    },
+    [directConnectionAmong, pinCompatibility, readOnly, storeApi],
+  );
+  const moveValueDrag = useCallback(
+    (clientX: number, clientY: number, pin: SerializedPin): GraphValueDropTarget | null => {
+      const target = valueDropTargetAt(clientX, clientY, pin);
+      const to = target ? pinFlowPoint(target.nodeId, target.pinId, "in") : null;
+      if (!target || !to) {
+        clearValueDropPreview();
+        return null;
+      }
+      valueDropPreview.set({
+        from: screenToFlowPosition({ x: clientX, y: clientY }),
+        to,
+        style: edgeStyleForPin(pin.type),
+      });
+      // The input shows the highlight a pin under the pointer shows: its row, else its handle.
+      const handle = wrapperRef.current?.querySelector(
+        `.react-flow__handle[data-nodeid="${CSS.escape(target.nodeId)}"][data-handleid="${CSS.escape(target.pinId)}"]`,
+      );
+      const cell = handle?.closest("[data-pin-cell]") ?? handle ?? null;
+      if (cell !== valueDropHighlightRef.current) {
+        valueDropHighlightRef.current?.removeAttribute(VALUE_DROP_TARGET_ATTRIBUTE);
+        cell?.setAttribute(VALUE_DROP_TARGET_ATTRIBUTE, "");
+        valueDropHighlightRef.current = cell;
+      }
+      return target;
+    },
+    [clearValueDropPreview, pinFlowPoint, screenToFlowPosition, valueDropPreview, valueDropTargetAt],
+  );
+  // The placed node is committed once it has been measured, its output then level with the input it feeds and a
+  // gap left of it, nudged up or down clear of other nodes: one graph change with its wire.
+  const settleValueDrop = useCallback(() => {
+    const pending = pendingValueDropRef.current;
+    if (!pending) return;
+    const internal = storeApi.getState().nodeLookup.get(pending.nodeId);
+    const measured = internal?.internals.handleBounds?.source?.some((handle) => handle.id === pending.pinId);
+    if (!measured && pending.frames < VALUE_DROP_MEASURE_FRAMES) {
+      pending.frames += 1;
+      pending.handle = requestAnimationFrame(settleValueDrop);
+      return;
+    }
+    pendingValueDropRef.current = null;
+    const { nodes: current, edges: currentEdges } = graphStateRef.current;
+    const placed = current.find((node) => node.id === pending.nodeId);
+    const out = placed ? pinFlowPoint(pending.nodeId, pending.pinId, "out") : null;
+    if (!placed || !out) return;
+    const position = freeColumnPosition(
+      {
+        x: placed.position.x + pending.to.x - VALUE_DROP_GAP - out.x,
+        y: placed.position.y + pending.to.y - out.y,
+      },
+      // Its own measured size: the canvas's copy of the node may not hold it yet.
+      internal?.measured?.width && internal.measured.height
+        ? { width: internal.measured.width, height: internal.measured.height }
+        : graphNodeSize(placed),
+      current.filter((node) => node.id !== pending.nodeId),
+    );
+    commitGraph(
+      current.map((node) => (node.id === pending.nodeId ? { ...node, position } : node)),
+      currentEdges,
+    );
+  }, [commitGraph, pinFlowPoint, storeApi]);
+  useEffect(() => () => {
+    const pending = pendingValueDropRef.current;
+    if (pending) cancelAnimationFrame(pending.handle);
+  }, []);
+  const dropValueNode = useCallback(
+    (clientX: number, clientY: number, dropped: GraphDocument["nodes"][number], pinId: string): boolean => {
+      clearValueDropPreview();
+      const pins = hasSerializedPins(dropped.data) ? dropped.data.__pins : [];
+      const pin = pins.find((entry) => entry.id === pinId && entry.direction === "out");
+      const target = pin ? valueDropTargetAt(clientX, clientY, pin) : null;
+      const to = target ? pinFlowPoint(target.nodeId, target.pinId, "in") : null;
+      if (!pin || !target || !to || pendingValueDropRef.current) return false;
+      const { nodes: current, edges: currentEdges } = graphStateRef.current;
+      const nodeId = uniqueNodeId(dropped.id, new Set(current.map((node) => node.id)));
+      const [canvasNode] = toCanvasNodes([{ ...dropped, id: nodeId }], knownTypes, nodeDragHandle);
+      if (!canvasNode) return false;
+      // Where it goes before it is measured: an unmeasured node's right edge and middle hold its output.
+      const size = estimateGraphNodeSize(pins, dropped.data);
+      const placed: CanvasNode = {
+        ...canvasNode,
+        position: { x: to.x - VALUE_DROP_GAP - size.width, y: to.y - size.height / 2 },
+        selected: true,
+      };
+      const nextNodes = [
+        ...current.map((node) => (node.selected ? { ...node, selected: false } : node)),
+        placed,
+      ];
+      const nextEdges = connectEdge(withoutEdgeSelection(currentEdges), nextNodes, {
+        id: createEdgeId(nodeId, pinId, target.nodeId, target.pinId),
+        source: nodeId,
+        sourceHandle: pinId,
+        target: target.nodeId,
+        targetHandle: target.pinId,
+        ...(defaultEdgeOptions.type ? { type: defaultEdgeOptions.type } : {}),
+      });
+      graphStateRef.current = { nodes: nextNodes, edges: nextEdges };
+      setNodes(nextNodes);
+      setEdges(nextEdges);
+      pendingValueDropRef.current = {
+        nodeId,
+        pinId,
+        to,
+        frames: 0,
+        handle: requestAnimationFrame(settleValueDrop),
+      };
+      return true;
+    },
+    [
+      clearValueDropPreview,
+      connectEdge,
+      defaultEdgeOptions.type,
+      knownTypes,
+      nodeDragHandle,
+      pinFlowPoint,
+      settleValueDrop,
+      valueDropTargetAt,
+    ],
+  );
+  const valueDragRef = useRef({ move: moveValueDrag, drop: dropValueNode, end: clearValueDropPreview });
+  useLayoutEffect(() => {
+    valueDragRef.current = { move: moveValueDrag, drop: dropValueNode, end: clearValueDropPreview };
+  });
 
   // A dragged or tapped connection: a plain wire, or one the host bridges with a converter node.
   const isValidConnection = useCallback(
@@ -4155,6 +4339,11 @@ function GraphEditorCanvas({
         wrapperRef.current,
         (point) => screenToFlowPositionRef.current(point),
         () => graphStateRef.current.nodes,
+        {
+          move: (clientX, clientY, pin) => valueDragRef.current.move(clientX, clientY, pin),
+          drop: (clientX, clientY, node, pinId) => valueDragRef.current.drop(clientX, clientY, node, pinId),
+          end: () => valueDragRef.current.end(),
+        },
       ),
     );
     return () => onCanvasApi(null);
@@ -4909,6 +5098,9 @@ function GraphEditorCanvas({
                 />
               ))}
             </svg>
+          </ViewportPortal>
+          <ViewportPortal>
+            <ValueDropPreviewWire store={valueDropPreview} connectionLineStyle={connectionLineStyle} />
           </ViewportPortal>
           {paletteOpen && pendingConnect?.pin && pendingConnect.nodeId ? (
             <PendingConnectionWire
