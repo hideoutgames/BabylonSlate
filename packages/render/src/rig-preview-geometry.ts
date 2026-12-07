@@ -1,4 +1,3 @@
-import { UNITS_PER_METRE } from "@haptic/core";
 /**
  * Geometry of the rig preview's bones, as the Skeleton, Animation and Animation Graph previews draw them, in the
  * manner of Blender's armatures: one octahedral bone per joint, widest near its head, running to the child that
@@ -22,9 +21,9 @@ const DIFFUSE = 0.62;
 /** Where along a bone its ring sits, and its half-width against its length. */
 const RING_AT = 0.15;
 const WIDTH_PER_LENGTH = 0.1;
-/** Bone half-width and joint radius limits against the rig's size (its bounds' diagonal). */
-const MIN_WIDTH = 0.0035 * UNITS_PER_METRE;
-const MAX_WIDTH = 0.03 * UNITS_PER_METRE;
+/** Bone half-width limits as fractions of the rig's size (its bounds' diagonal), so they hold at any scale. */
+const MIN_WIDTH = 0.0035;
+const MAX_WIDTH = 0.03;
 const JOINT_PER_WIDTH = 0.8;
 const LONE_JOINT = 0.008;
 
