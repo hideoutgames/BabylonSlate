@@ -516,6 +516,11 @@ export interface ProjectLayouts {
   panelPlacements?: Record<string, Record<string, PanelPlacement>>;
   /** Content Browser visibility filter for mounted plugin roots. Default off. */
   showPluginContent?: boolean;
+  /**
+   * Each viewport document's last editor camera pose, keyed by asset guid (the editor's `EditorCameraSessionState`,
+   * validated when read). Per-user view state like the rest of this file; never part of the asset.
+   */
+  editorCameras?: Record<string, unknown>;
 }
 
 export function createEmptyLayouts(): ProjectLayouts {

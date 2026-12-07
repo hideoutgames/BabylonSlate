@@ -257,6 +257,28 @@ describe("DocumentProvider actions and route", () => {
     expect(document.activeElement).toBe(editor);
   });
 
+  it("Save All remembers an open viewport's editor camera in layout.json, keeps the Scene clean and restores it on reopen", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.saveAll());
+    const guid = documents().assetRegistry!.getByPath(MAIN_SCENE_FILE)!.header.guid;
+    const pose = { pose3d: null, pose2d: { target: { x: 3, y: -2, z: 0 }, orthoHalfHeight: 2.5, pixelZoom: 1 } };
+    const unregister = actions.registerEditorCameraSource(MAIN_SCENE_ID, () => pose);
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    unregister();
+    expect(documents().dirtyDocuments).toEqual([]);
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    const layout = JSON.parse(await storage.readText("layout.json")) as { editorCameras?: Record<string, unknown> };
+    expect(layout.editorCameras).toEqual({ [guid]: pose });
+
+    // A forced close writes no layout, so what reopens is what Save All wrote.
+    const listed = documents().listedProjects.find((project) => project.label === "Stable")!;
+    await act(() => actions.forceCloseProject());
+    await act(() => actions.openListedProject(listed));
+    expect(seen.actions!.rememberedEditorCamera(MAIN_SCENE_ID)).toEqual(pose);
+  });
+
   it("clears a recovered journal that returns to saved content without another Save", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));

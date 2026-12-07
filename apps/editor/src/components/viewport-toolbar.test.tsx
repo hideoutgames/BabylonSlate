@@ -184,6 +184,8 @@ function renderToolbar(
     showGizmoTools?: boolean;
     onDrop?: () => void;
     dropDisabled?: boolean;
+    onResetCamera?: () => void;
+    resetCameraDisabled?: boolean;
   } = {},
 ) {
   return render(
@@ -768,6 +770,41 @@ describe("ViewportToolbar", () => {
     fireEvent.click(toggle);
     expect(harness.patchPrefs).toHaveBeenCalledWith({ viewportShowFps: true });
     expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
+  it("resets the editor camera from the View menu after the Show toggles, never writing the scene document", () => {
+    const reset = vi.fn();
+    renderToolbar({ onResetCamera: reset, resetCameraDisabled: false });
+    fireEvent.click(screen.getByTestId("viewport-view"));
+    const item = screen.getByTestId("viewport-reset-editor-camera");
+    const items = [...screen.getByTestId("viewport-view-menu").querySelectorAll('[role^="menuitem"]')];
+    expect(items.indexOf(item)).toBe(items.indexOf(screen.getByTestId("viewport-show-fps-toggle")) + 1);
+    fireEvent.click(item);
+    expect(reset).toHaveBeenCalledOnce();
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
+  it("disables Reset Editor Camera while the viewport has no camera, and leaves it out where the host offers none", async () => {
+    const reset = vi.fn();
+    const store = new MemoryAppSettingsStore();
+    await store.save({ ...defaultEngineSettings(), keybinds: { "viewport.resetCamera": ["Shift+H"] } });
+    const view = render(<AppSettingsProvider store={store}><KeybindProvider><TooltipProvider>
+      <ViewportToolbar onResetCamera={reset} resetCameraDisabled />
+    </TooltipProvider></KeybindProvider></AppSettingsProvider>);
+    fireEvent.click(screen.getByTestId("viewport-view"));
+    await waitFor(() => expect(screen.getByTestId("viewport-reset-editor-camera").getAttribute("aria-keyshortcuts")).toBe("Shift+H"));
+    expect(screen.getByTestId("viewport-reset-editor-camera").hasAttribute("data-disabled")).toBe(true);
+    fireEvent.keyDown(document.body, { key: "H", code: "KeyH", shiftKey: true });
+    expect(reset).not.toHaveBeenCalled();
+    view.rerender(<AppSettingsProvider store={store}><KeybindProvider><TooltipProvider>
+      <ViewportToolbar onResetCamera={reset} resetCameraDisabled={false} />
+    </TooltipProvider></KeybindProvider></AppSettingsProvider>);
+    fireEvent.keyDown(document.body, { key: "H", code: "KeyH", shiftKey: true });
+    expect(reset).toHaveBeenCalledOnce();
+    view.rerender(<AppSettingsProvider store={store}><KeybindProvider><TooltipProvider>
+      <ViewportToolbar />
+    </TooltipProvider></KeybindProvider></AppSettingsProvider>);
+    expect(screen.queryByTestId("viewport-reset-editor-camera")).toBeNull();
   });
 
   it("shows and writes the Joystick Engine Setting, never the scene document", () => {

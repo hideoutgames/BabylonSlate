@@ -273,6 +273,8 @@ export function useProjectSave({
         if (document.settings.compileOnSave) {
           setLastCompiledSignature(await playContent.compileOpenGraphs(document.settings.tags));
         }
+        // Each open viewport's editor camera is remembered with the layout, never in the asset.
+        documentService.captureEditorCameras((path) => projectService.guidForPath(path));
         const layouts = documentService.buildLayouts();
         progress.phase("project");
         await writer.saveProject(document, layouts);

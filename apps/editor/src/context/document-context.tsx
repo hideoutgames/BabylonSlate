@@ -36,6 +36,7 @@ import {
 } from "@haptic/vfs";
 import { automaticBlobSweepAllowed, scheduleAutomaticBlobSweep } from "../lib/automatic-blob-sweep";
 import type { ProjectStorage } from "@haptic/core";
+import type { EditorCameraSessionState } from "@haptic/render/editor-camera-state";
 import {
   DocumentService,
   documentKindsRevision,
@@ -495,6 +496,24 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
 
   const getOpenDocuments = useCallback(
     () => documentService.getOpenDocumentsOrdered(),
+    [documentService],
+  );
+
+  /** The asset guid of an open document, which remembered editor cameras are keyed by. */
+  const editorCameraGuid = useCallback((id: string) => {
+    const path = documentService.getDocument(id)?.ref.path;
+    return path ? projectService.guidForPath(path) : null;
+  }, [documentService, projectService]);
+  const rememberedEditorCamera = useCallback((id: string) => {
+    const guid = editorCameraGuid(id);
+    return guid ? documentService.rememberedEditorCamera(guid) : null;
+  }, [documentService, editorCameraGuid]);
+  const rememberEditorCamera = useCallback((id: string, pose: EditorCameraSessionState) => {
+    const guid = editorCameraGuid(id);
+    if (guid) documentService.rememberEditorCamera(guid, pose);
+  }, [documentService, editorCameraGuid]);
+  const registerEditorCameraSource = useCallback(
+    (id: string, read: () => EditorCameraSessionState | null) => documentService.registerEditorCameraSource(id, read),
     [documentService],
   );
 
@@ -958,6 +977,9 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       noteAssetsCreated,
       repathProjectFolder,
       subscribeDocumentIdentity,
+      rememberedEditorCamera,
+      rememberEditorCamera,
+      registerEditorCameraSource,
       collectPlayAreaEmissions,
       getOpenDocuments,
       applyGraphChange,
@@ -1026,6 +1048,9 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       noteAssetsCreated,
       repathProjectFolder,
       subscribeDocumentIdentity,
+      rememberedEditorCamera,
+      rememberEditorCamera,
+      registerEditorCameraSource,
       collectPlayAreaEmissions,
       getOpenDocuments,
       applyGraphChange,

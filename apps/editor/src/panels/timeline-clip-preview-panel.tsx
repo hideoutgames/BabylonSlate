@@ -62,7 +62,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
   const { scene, clip, tools } = useTimelineClip();
   const selectedProxies = useSelectedProxies(documentId);
   const {
-    viewportMode, gridVisible, saveEditorCameraPose, loadEditorCameraPose, viewportShadingMode, pivotAroundCenter,
+    viewportMode, gridVisible, saveEditorCameraPose, loadEditorCameraPose, registerLiveEditorCamera, viewportShadingMode, pivotAroundCenter,
     gizmoTool, gizmoSpace, snapEnabled, dragSelectActive, setDragSelectActive,
   } = useSceneEditing();
   const dragSelectActiveRef = useRef(dragSelectActive);
@@ -158,6 +158,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
     engineRef.current = handle;
     setEngineEpoch((epoch) => epoch + 1);
     handle.editor?.camera.importSessionState(loadEditorCameraPose());
+    const unregisterLiveCamera = registerLiveEditorCamera(() => handle.editor?.camera.exportSessionState() ?? null);
     const unregisterScheduler = registerScheduler({
       setAlwaysRender: (value) => handle.scheduler.setAlwaysRender(value),
       setPaused: (value) => handle.setPaused(value),
@@ -184,6 +185,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
       resizeObserver.disconnect();
       detachRenderGate();
       unregisterScheduler();
+      unregisterLiveCamera();
       joystickLeaseRef.current?.();
       joystickLeaseRef.current = null;
       if (handle.editor) saveEditorCameraPose(handle.editor.camera.exportSessionState());
@@ -367,6 +369,8 @@ function ClipPreview(_props: IDockviewPanelProps) {
         testIdPrefix="timeline-clip-"
         showViewportModeToggle={false}
         showGameCamera={false}
+        onResetCamera={() => engineRef.current?.editor?.camera.reset()}
+        resetCameraDisabled={playing || preparing}
         fps={<ViewportFpsCounter scheduler={() => engineRef.current?.scheduler} testId="timeline-clip-viewport-fps" />}
       />
       {marqueeRect ? <div
