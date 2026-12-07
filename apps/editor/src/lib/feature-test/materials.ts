@@ -1,4 +1,4 @@
-import type { MaterialParameterValue } from "@haptic/core";
+import { UNITS_PER_METRE, type MaterialParameterValue } from "@haptic/core";
 import {
   createDefaultMaterialDocument,
   createDefaultMaterialFunctionDocument,
@@ -20,6 +20,7 @@ import {
   type FeatureTestContext,
   type Vec3,
 } from "./context";
+import { m } from "./layout";
 
 /** Folder under `assets/FeatureTest/` for every Material, Material Function and Material Instance. */
 const FEATURE_TEST_MATERIALS_FOLDER = "Materials";
@@ -558,7 +559,7 @@ function glassMaterial(name: string): MaterialDocument {
   const doc = blankMaterial(name, "surface", {
     blendMode: "translucent",
     twoSided: true,
-    boundsPadding: 0.25,
+    boundsPadding: m(0.25),
     preview: { mesh: "sphere", customMeshGuid: null },
   });
   node(doc, "worldPosition", "input.worldPosition", 0, 0);
@@ -570,16 +571,19 @@ function glassMaterial(name: string): MaterialDocument {
   node(doc, "rim", "shading.fresnel", 0, 7, { "default:power": [3] });
   node(doc, "split", "vector.split", 1, 0);
   node(doc, "rate", "math.multiply", 1, 1, { "default:b": [2] });
+  // World X in metres, so the ripple keeps its 2π m wavelength.
+  node(doc, "metresX", "math.multiply", 1, 2, { "default:b": [1 / UNITS_PER_METRE] });
   const rimPin = splat(doc, "rimGain", "rim", "out", 1, 7, 3);
   node(doc, "phase", "math.add", 2, 0);
   node(doc, "wave", "math.sin", 3, 0);
-  node(doc, "amplitude", "math.multiply", 4, 0, { "default:b": [0.12] });
+  node(doc, "amplitude", "math.multiply", 4, 0, { "default:b": [m(0.12)] });
   node(doc, "offset", "vector.combine", 5, 0);
   node(doc, "rimTint", "math.multiply", 5, 6);
   node(doc, "output", "output.surface", 6, 3);
   wire(doc, "worldPosition", "position", "split", "value");
   wire(doc, "time", "time", "rate", "a");
-  wire(doc, "split", "x", "phase", "a");
+  wire(doc, "split", "x", "metresX", "a");
+  wire(doc, "metresX", "out", "phase", "a");
   wire(doc, "rate", "out", "phase", "b");
   wire(doc, "phase", "out", "wave", "value");
   wire(doc, "wave", "out", "amplitude", "a");
@@ -909,7 +913,7 @@ function landscapeMaterial(name: string): MaterialDocument {
   node(doc, "snow", "const.color", 0, 4, { value: [0.92, 0.94, 0.98] });
   node(doc, "slope", "landscape.slope", 0, 5);
   node(doc, "layers", "landscape.layers", 0, 6);
-  node(doc, "coords", "landscape.uv", 0, 7, { "default:scale": [0.15] });
+  node(doc, "coords", "landscape.uv", 0, 7, { "default:scale": [0.15 / UNITS_PER_METRE] });
   node(doc, "steep", "math.smoothstep", 1, 5, { "default:edgeA": [0.2], "default:edgeB": [0.5] });
   node(doc, "detail", "noise.perlin", 1, 7);
   node(doc, "slopeRock", "math.mix", 2, 0);

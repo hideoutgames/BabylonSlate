@@ -1,5 +1,5 @@
 import { createDefaultScene, lookAtRotation, type SerializedActor, type SerializedScene } from "@haptic/core";
-import { actor, meshComp, requireRef, SCENE_SAVE_ORDER, tf, type FeatureTestContext, type Vec3 } from "./context";
+import { actor, meshComp, requireRef, SCENE_SAVE_ORDER, tfm, type FeatureTestContext, type Vec3 } from "./context";
 
 /**
  * `FT_Occlusion`: the occlusion culling yardstick, a dense scene to measure it against, not an optimisation of other
@@ -17,13 +17,13 @@ const YARD_ROWS = 3, YARD_COLUMNS = 4;
 const OCCLUSION_ROOMS = 3;
 const STREET_CAMERA = { position: [0, 1.7, -6] as Vec3, target: [0, 1.5, 40] as Vec3 };
 const ROOMS_CAMERA = { position: [64, 1.6, 2] as Vec3, target: [64, 1.4, 20] as Vec3 };
-/** Box primitives are 1.5 m; scales are in that unit. */
+/** Box primitives are 1.5 m; scales are in that unit. Positions and sizes here are in metres. */
 const UNIT = 1.5;
 
 function block(id: string, name: string, centre: Vec3, size: Vec3, occluder?: "always" | "never"): SerializedActor {
   const mesh = meshComp(`${id}-mesh`, "box", { collision: "simple" });
   if (occluder) mesh.properties.occluder = occluder;
-  return actor(id, name, tf(centre, { scale: [size[0] / UNIT, size[1] / UNIT, size[2] / UNIT] }), [mesh]);
+  return actor(id, name, tfm(centre, { scale: [size[0] / UNIT, size[1] / UNIT, size[2] / UNIT] }), [mesh]);
 }
 
 export async function buildFeatureTestOcclusion(ctx: FeatureTestContext): Promise<void> {
@@ -32,7 +32,7 @@ export async function buildFeatureTestOcclusion(ctx: FeatureTestContext): Promis
   scene.name = OCCLUSION_SCENE;
   scene.actors = scene.actors.filter((entry) => entry.components.length > 0);
   const camera = scene.actors.find((entry) => entry.id === scene.settings.defaultCameraActorId);
-  if (camera) camera.transform = tf(STREET_CAMERA.position, { rotation: lookAtRotation(STREET_CAMERA.position, STREET_CAMERA.target) });
+  if (camera) camera.transform = tfm(STREET_CAMERA.position, { rotation: lookAtRotation(STREET_CAMERA.position, STREET_CAMERA.target) });
   const add = (entry: SerializedActor) => ctx.addActor(entry, { scene });
 
   // The street and the ground under the block.
@@ -51,7 +51,7 @@ export async function buildFeatureTestOcclusion(ctx: FeatureTestContext): Promis
           const id = `ft-occ-yard-${side.toLowerCase()}-${index + 1}-${row + 1}-${column + 1}`;
           const position: Vec3 = [yardX + (column - 1.5) * 2.2, 0.75, z - 4 + row * 4];
           const kind = (row + column) % 3 === 0 ? "cylinder" : "box";
-          add(actor(id, `Yard ${number} ${row + 1}-${column + 1}`, tf(position), [meshComp(`${id}-mesh`, kind)]));
+          add(actor(id, `Yard ${number} ${row + 1}-${column + 1}`, tfm(position), [meshComp(`${id}-mesh`, kind)]));
         }
       }
     }
@@ -59,7 +59,7 @@ export async function buildFeatureTestOcclusion(ctx: FeatureTestContext): Promis
   // Street lamps in view, drawn whatever occludes: thin posts the culling must keep.
   for (let index = 0; index < OCCLUSION_BLOCKS; index++) {
     const id = `ft-occ-lamp-${index + 1}`;
-    add(actor(id, `Lamp Post ${index + 1}`, tf([index % 2 ? 4.5 : -4.5, 2, 4 + index * 16], { scale: [0.15 / 1, 4 / UNIT, 0.15 / 1] }),
+    add(actor(id, `Lamp Post ${index + 1}`, tfm([index % 2 ? 4.5 : -4.5, 2, 4 + index * 16], { scale: [0.15 / 1, 4 / UNIT, 0.15 / 1] }),
       [meshComp(`${id}-mesh`, "cylinder")]));
   }
 
@@ -98,15 +98,15 @@ export async function buildFeatureTestOcclusion(ctx: FeatureTestContext): Promis
       const name = `${row + 1}-${column + 1}`;
       for (let crate = 0; crate < 4; crate++) {
         const id = `ft-occ-crate-${name}-${crate + 1}`;
-        add(actor(id, `Room Crate ${name} ${crate + 1}`, tf([centre[0] - 2.5 + (crate % 2) * 0.8, 0.375 + Math.floor(crate / 2) * 0.75, centre[2] + 2.5], {
+        add(actor(id, `Room Crate ${name} ${crate + 1}`, tfm([centre[0] - 2.5 + (crate % 2) * 0.8, 0.375 + Math.floor(crate / 2) * 0.75, centre[2] + 2.5], {
           scale: [0.5, 0.5, 0.5],
         }), [meshComp(`${id}-mesh`, "box")]));
       }
       const id = `ft-occ-present-${name}`;
-      add(actor(id, `Room Present ${name}`, tf([centre[0] + 1.5, 0, centre[2] - 1], { scale: [2, 2, 2] }), [meshComp(`${id}-mesh`, "box", { assetGuid: present })]));
+      add(actor(id, `Room Present ${name}`, tfm([centre[0] + 1.5, 0, centre[2] - 1], { scale: [2, 2, 2] }), [meshComp(`${id}-mesh`, "box", { assetGuid: present })]));
     }
   }
-  const rooms = actor("ft-occ-rooms-camera", "Rooms Camera", tf(ROOMS_CAMERA.position, { rotation: lookAtRotation(ROOMS_CAMERA.position, ROOMS_CAMERA.target) }), []);
+  const rooms = actor("ft-occ-rooms-camera", "Rooms Camera", tfm(ROOMS_CAMERA.position, { rotation: lookAtRotation(ROOMS_CAMERA.position, ROOMS_CAMERA.target) }), []);
   const cameraComponent = camera?.components.find((entry) => entry.classId === "CameraComponent");
   if (cameraComponent) rooms.components.push({ ...cameraComponent, id: "ft-occ-rooms-camera-lens", properties: { ...cameraComponent.properties } });
   add(rooms);

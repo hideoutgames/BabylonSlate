@@ -106,12 +106,13 @@ describe("applyKenneyMannequinEmptyScaffold", () => {
       (component) => component.classId === "ColliderComponent",
     );
     expect(actorBody?.properties.motionType).toBe("kinematic");
+    // The capsule grows with the Model's import scale (10 here), so it keeps fitting the imported mesh.
     expect(actorCollider?.properties.shape).toEqual(
-      expect.objectContaining({ kind: "capsule", radius: MANNEQUIN_CAPSULE_RADIUS, halfHeight: MANNEQUIN_CAPSULE_HALF_HEIGHT }),
+      expect.objectContaining({ kind: "capsule", radius: 5, halfHeight: 8.5 }),
     );
     const actorY = actorCollider?.transform?.position[1];
     // The capsule stands on the feet (origin) instead of floating or sinking.
-    expect(actorY).toBeCloseTo(MANNEQUIN_CAPSULE_RADIUS + MANNEQUIN_CAPSULE_HALF_HEIGHT, 6);
+    expect(actorY).toBeCloseTo(13.5, 6);
 
     const classCall = createAsset.mock.calls.find(([, path]) =>
       String(path).includes("Mannequin.class"),

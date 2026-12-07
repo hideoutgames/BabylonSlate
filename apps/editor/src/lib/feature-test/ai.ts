@@ -13,6 +13,7 @@ import {
   composeAffineTransform,
   identitySerializedTransform,
   multiplyAffineTransforms,
+  PRIMITIVE_MESH_DIMENSIONS,
   type AffineTransform,
   type SerializedActor,
   type SerializedComponent,
@@ -39,11 +40,12 @@ import {
   meshComp,
   requireRef,
   tf,
+  tfm,
   type FeatureTestContext,
   type Vec3,
 } from "./context";
 import { classGraph, fnGraph, fnMember, gChain, gExec, gNode, gWire } from "./graph";
-import { FEATURE_TEST_ZONES, zonePoint } from "./layout";
+import { FEATURE_TEST_ZONES, m, metrePoint, zonePoint } from "./layout";
 
 /**
  * AI area: Blackboards, Behaviour Trees using every built-in composite, task,
@@ -88,15 +90,15 @@ const GUARD_SPACING = 1.5;
 const GUARD_HOME_X = -8;
 /** Each guard patrols to the mirror of its home across the barrier. */
 const PATROL_LANE: Vec3 = [16, 0, 0];
-const ACCEPT_RADIUS = 0.75;
+const ACCEPT_RADIUS = m(0.75);
 const MOVE_TIME_LIMIT_MS = 20_000;
 /** East-side rally point every alerted guard runs to (zone-local). */
 const RALLY_POINT: Vec3 = [6, 0, 6];
-const RALLY_ACCEPT_RADIUS = 3;
+const RALLY_ACCEPT_RADIUS = m(3);
 const RALLY_TIME_LIMIT_MS = 15_000;
 const ALERT_COOLDOWN_MS = 12_000;
 const TRACK_INTERVAL_MS = 500;
-const GROUNDED_MIN_Y = -1;
+const GROUNDED_MIN_Y = m(-1);
 
 // Arena geometry (zone-local meters). Boxes are 1.5 m primitives scaled by the actor.
 const PRIMITIVE_BOX = 1.5;
@@ -108,10 +110,13 @@ const BAKE_INSET = 0.25;
 const BAKE_MAX_Y = 2.5;
 const BAKE_MIN_Y = -0.5;
 
-/** Recast values proven on this barrier layout (`packages/navigation/src/cost-volume.test.ts`). */
+/**
+ * Recast values proven on this barrier layout (`packages/navigation/src/cost-volume.test.ts`): Cell Size and Cell
+ * Height in world units, the rest in cells.
+ */
 const NAV_RECAST = {
-  cellSize: 0.25,
-  cellHeight: 0.25,
+  cellSize: m(0.25),
+  cellHeight: m(0.25),
   maxEdgeLen: 2,
   maxSimplificationError: 0.3,
   minRegionArea: 2,
@@ -214,7 +219,7 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
       actor(`${id}-caption`, `${text} Caption`, tf(position), [
         comp(`${id}-caption-text`, "Text3DComponent", {
           text,
-          size: 0.4,
+          size: m(0.4),
           color: [0.85, 0.93, 1],
           alignment: "center",
           fontAssetGuid: fonts.facetype || null,
@@ -248,7 +253,7 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
       meshComp("ft-ai-kinematic-crate-mesh", "box", { materialGuid: materials.surface ?? null }),
       comp("ft-ai-kinematic-crate-body", "RigidBodyComponent", { motionType: "kinematic" }),
       comp("ft-ai-kinematic-crate-collider", "ColliderComponent", {
-        shape: { kind: "box", halfExtents: { x: crateSize[0] / 2, y: crateSize[1] / 2, z: crateSize[2] / 2 } },
+        shape: { kind: "box", halfExtents: { x: m(crateSize[0] / 2), y: m(crateSize[1] / 2), z: m(crateSize[2] / 2) } },
         affectsNavigation: "always",
       }),
     ]),
@@ -272,13 +277,13 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
             materialGuid: (alerted ? materials.surfaceInstance : materials.surface) ?? null,
           }),
           // Primitives are centered; the crowd keeps the actor origin on the navmesh.
-          transform: tf([0, 0.75, 0], { scale: [0.9, 1, 0.9] }),
+          transform: tfm([0, 0.75, 0], { scale: [0.9, 1, 0.9] }),
         },
         {
           ...meshComp(`${id}-visor`, "box", { materialGuid: materials.emissive ?? null }),
-          transform: tf([0, 1.2, 0.4], { scale: [0.4, 0.12, 0.2] }),
+          transform: tfm([0, 1.2, 0.4], { scale: [0.4, 0.12, 0.2] }),
         },
-        comp(`${id}-agent`, "NavAgentComponent", { radius: 0.45, height: 1.6, maxSpeed: 3, maxAcceleration: 8 }),
+        comp(`${id}-agent`, "NavAgentComponent", { radius: m(0.45), height: m(1.6), maxSpeed: m(3), maxAcceleration: m(8) }),
         comp(`${id}-brain`, "BehaviourTreeComponent", {
           treeGuid: refs.patrolTree,
           // Always explicit: editor Play loads only component-referenced Blackboards.
@@ -626,7 +631,7 @@ async function saveBtClasses(ctx: FeatureTestContext): Promise<AiClassIds> {
         gNode("location", "transform.getLocation", 220, 220),
         // Add copies the live position so the key does not follow the actor.
         gNode("home", "math.add", 460, 160, { aType: "vec3", bType: "vec3", "default:b": zero }),
-        gNode("patrol", "math.add", 460, 320, { aType: "vec3", bType: "vec3", "default:b": navPoint(PATROL_LANE) }),
+        gNode("patrol", "math.add", 460, 320, { aType: "vec3", bType: "vec3", "default:b": navPoint(metrePoint(PATROL_LANE)) }),
         gNode("set-home", "bt.blackboard.set", 300, 0, { "default:key": KEY.homePoint }),
         gNode("set-patrol", "bt.blackboard.set", 580, 0, { "default:key": KEY.patrolPoint }),
         gNode("set-flag", "bt.blackboard.set", 860, 0, { "default:key": KEY.homeSet, "default:value": true }),
@@ -729,7 +734,7 @@ function navPoint(value: readonly [number, number, number]): { x: number; y: num
   return { x: value[0], y: value[1], z: value[2] };
 }
 
-/** Actor scale for a 1.5 m box primitive of the given size. */
+/** Actor scale for a 1.5 m box primitive of the given size in metres. */
 function boxScale(size: Vec3): Vec3 {
   return [size[0] / PRIMITIVE_BOX, size[1] / PRIMITIVE_BOX, size[2] / PRIMITIVE_BOX];
 }
@@ -743,10 +748,14 @@ const ORIGIN = { x: 0, y: 0, z: 0 };
  */
 function primitiveTriangles(meshKind: unknown): { positions: number[]; indices: number[] } | null {
   switch (meshKind) {
-    case "ground":
-      return { positions: [-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5], indices: [0, 3, 2, 0, 2, 1] };
-    case "cylinder":
-      return solidBlockerMesh({ kind: "cylinder", pose: ORIGIN, size: { x: 1, y: 1.5, z: 1 } });
+    case "ground": {
+      const half = PRIMITIVE_MESH_DIMENSIONS.groundSize / 2;
+      return { positions: [-half, 0, -half, half, 0, -half, half, 0, half, -half, 0, half], indices: [0, 3, 2, 0, 2, 1] };
+    }
+    case "cylinder": {
+      const { cylinderDiameter: diameter, size: height } = PRIMITIVE_MESH_DIMENSIONS;
+      return solidBlockerMesh({ kind: "cylinder", pose: ORIGIN, size: { x: diameter, y: height, z: diameter } });
+    }
     case "sphere":
     case "plane":
     case "quad":
@@ -756,7 +765,8 @@ function primitiveTriangles(meshKind: unknown): { positions: number[]; indices: 
       return null;
     default:
       // `createPrimitiveMesh` draws a 1.5 m box for "box" and unknown kinds.
-      return solidBlockerMesh({ kind: "box", pose: ORIGIN, size: { x: PRIMITIVE_BOX, y: PRIMITIVE_BOX, z: PRIMITIVE_BOX } });
+      const { size } = PRIMITIVE_MESH_DIMENSIONS;
+      return solidBlockerMesh({ kind: "box", pose: ORIGIN, size: { x: size, y: size, z: size } });
   }
 }
 

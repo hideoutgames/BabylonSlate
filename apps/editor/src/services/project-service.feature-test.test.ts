@@ -771,7 +771,7 @@ describe("FeatureTest starter", () => {
     expect(document.settings.render).toMatchObject({
       antiAliasing: { method: "msaa" },
       occlusionCulling: true,
-      shadows: { filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 },
+      shadows: { filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.5, fadeFraction: 0.1 },
     });
     const commands: Record<string, Record<string, unknown>> = {};
     for (const asset of reopened.registry!.list().filter((entry) => entry.header.type === "Class" && entry.header.parentClass === "DebugCommand")) {

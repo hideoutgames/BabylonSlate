@@ -10,6 +10,8 @@ import {
   createText3DComponent,
   eulerDegreesToQuaternion,
   identitySerializedTransform,
+  PRIMITIVE_MESH_DIMENSIONS,
+  UNITS_PER_METRE,
   type AssetDocumentKind,
   type ProjectSettings,
   type SerializedActor,
@@ -33,6 +35,7 @@ import { classIdForGraphPath } from "../../services/script-compiler";
 import type { FeatureTestHolidayModel, RobotFrame } from "./engine-content-files";
 import {
   FEATURE_TEST_ZONES,
+  metrePoint,
   zonePoint,
   type FeatureTestZoneId,
 } from "./layout";
@@ -274,9 +277,9 @@ export interface FeatureTestContext {
 export interface FeatureTestZoneHandle {
   readonly id: FeatureTestZoneId;
   readonly folderId: string;
-  /** World position from a zone-local offset. */
+  /** World position (world units) from a zone-local offset in metres. */
   at(x: number, y: number, z: number): Vec3;
-  /** Static floor slab covering the zone (top face at y = 0, simple collision). */
+  /** Static floor slab covering the zone (top face at y = 0, simple collision); `size` in metres. */
   floor(options?: { id?: string; materialGuid?: string | null; size?: readonly [number, number] }): SerializedActor;
 }
 
@@ -290,6 +293,14 @@ export function tf(
     rotation: options.rotation ?? (options.rotationDeg ? eulerDegreesToQuaternion(options.rotationDeg) : [0, 0, 0, 1]),
     scale: options.scale ?? [1, 1, 1],
   };
+}
+
+/** `tf` with the position given in metres (world units are centimetres). */
+export function tfm(
+  positionMetres: Vec3 = [0, 0, 0],
+  options: { rotationDeg?: Vec3; rotation?: [number, number, number, number]; scale?: Vec3 } = {},
+): SerializedTransform {
+  return tf(metrePoint(positionMetres), options);
 }
 
 /**
@@ -349,7 +360,8 @@ export function actor(
   return createActor(id, name, { ...overrides, transform, components });
 }
 
-const PRIMITIVE_BOX_SIZE = 1.5;
+/** The primitive Box edge in metres, to scale a box to a size given in metres. */
+const PRIMITIVE_BOX_SIZE = PRIMITIVE_MESH_DIMENSIONS.size / UNITS_PER_METRE;
 const FLOOR_THICKNESS = 0.3;
 
 function emptyAssets(): FeatureTestAssets {
@@ -471,7 +483,7 @@ export function createFeatureTestContext(options: {
     const label = createText3DComponent(`ft-${id}-label-text`);
     Object.assign(label.properties, {
       text: spec.title,
-      size: id === "hub" ? 1.6 : 1.1,
+      size: id === "hub" ? 160 : 110,
       color: [1, 0.86, 0.42],
       alignment: "center",
       fontAssetGuid: assets.fonts.facetype || null,

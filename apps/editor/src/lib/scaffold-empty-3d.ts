@@ -9,6 +9,7 @@ import {
   collectAssetDependencyMetadata,
   newAssetGuid,
   normalizeAnimationPayload,
+  normalizeModelImportScale,
   normalizeSkeletonPayload,
   type AssetRegistry,
   type ImportResult,
@@ -41,6 +42,7 @@ const MANNEQUIN_ROTATION: QuaternionTuple = [0, 1, 0, 0];
 /**
  * Kenney Mannequin is 2.7 units tall at Import Scale 1 (rest pose, origin at the feet), and its
  * torso and head are 0.8 wide. The capsule spans exactly its height: 2 * (radius + halfHeight).
+ * Both are at Import Scale 1; the scaffold multiplies them by the import's scale.
  */
 export const MANNEQUIN_CAPSULE_RADIUS = 0.5;
 export const MANNEQUIN_CAPSULE_HALF_HEIGHT = 0.85;
@@ -54,9 +56,9 @@ const PREFAB_ANIM_GRAPH_ID = `${PREFAB_ID_PREFIX}anim-graph`;
  * The capsule rows. Instance rows (`sourceIdPrefix` set) link to the Class
  * prefab rows, so opening the Scene finds them in sync and leaves it clean.
  */
-function mannequinPhysicsComponents(idPrefix: string, sourceIdPrefix?: string): SerializedComponent[] {
-  const radius = MANNEQUIN_CAPSULE_RADIUS;
-  const halfHeight = MANNEQUIN_CAPSULE_HALF_HEIGHT;
+function mannequinPhysicsComponents(idPrefix: string, importScale: number, sourceIdPrefix?: string): SerializedComponent[] {
+  const radius = MANNEQUIN_CAPSULE_RADIUS * importScale;
+  const halfHeight = MANNEQUIN_CAPSULE_HALF_HEIGHT * importScale;
   const source = (name: string) => sourceIdPrefix ? { sourceId: `${sourceIdPrefix}${name}` } : {};
   return [
     {
@@ -124,7 +126,7 @@ function idleAnimationFromImport(
 
 function replaceDefaultCubeActor(
   scene: SerializedScene,
-  options: { modelGuid: string; graphGuid: string },
+  options: { modelGuid: string; graphGuid: string; importScale: number },
 ): SerializedScene {
   return {
     ...scene,
@@ -156,7 +158,7 @@ function replaceDefaultCubeActor(
             transform: identitySerializedTransform(),
             sourceId: PREFAB_ANIM_GRAPH_ID,
           },
-          ...mannequinPhysicsComponents("component-", PREFAB_ID_PREFIX),
+          ...mannequinPhysicsComponents("component-", options.importScale, PREFAB_ID_PREFIX),
         ],
       };
     }),
@@ -174,6 +176,7 @@ export async function applyKenneyMannequinEmptyScaffold(options: {
   mannequinBytes: Uint8Array;
   modelImportScale?: number;
 }): Promise<SerializedScene> {
+  const importScale = normalizeModelImportScale(options.modelImportScale);
   const created = await options.registry.importFile(
     "project",
     MANNEQUIN_ASSET_FOLDER,
@@ -283,7 +286,7 @@ export async function applyKenneyMannequinEmptyScaffold(options: {
       parentId: null,
       transform: identitySerializedTransform(),
     },
-    ...mannequinPhysicsComponents(PREFAB_ID_PREFIX),
+    ...mannequinPhysicsComponents(PREFAB_ID_PREFIX, importScale),
   ];
   const classResult = withDocumentPayload(
     {
@@ -307,6 +310,7 @@ export async function applyKenneyMannequinEmptyScaffold(options: {
   return replaceDefaultCubeActor(options.scene, {
     modelGuid: model.header.guid,
     graphGuid,
+    importScale,
   });
 }
 
