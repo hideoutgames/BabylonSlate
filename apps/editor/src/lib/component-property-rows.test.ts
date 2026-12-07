@@ -1955,7 +1955,8 @@ describe("componentPropertySections", () => {
   });
 
   it("leaves a free element no Layout section but a slot parent's Container rows, and keeps a layout box's Clipping its own", () => {
-    expect(sections(component("panel", "2DPanelComponent"), []).layout).toEqual(["Padding", "Size To Content", "Clipping"]);
+    // A new 2D Panel sizes itself to its content, so it has Size Limits too.
+    expect(sections(component("panel", "2DPanelComponent"), []).layout).toEqual(["Min Width", "Max Width", "Min Height", "Max Height", "Padding", "Size To Content", "Clipping"]);
     expect(sections(component("label", "2DTextComponent"), []).layout).toEqual([]);
     // A 2D Background Blur is a slot parent like a Panel: its Container rows are Layout, its own rows lead with Blur Strength.
     const blur = sections(component("blur", "2DBackgroundBlurComponent"), []);

@@ -1,6 +1,6 @@
 import { isVirtualizedOverlayClass, overlayVirtualizedItemsRealize, parseOverlayContainerProperties, serializedVirtualizedItem } from "./overlay-containers";
 import { overlayActorLayoutProxy, overlayLayoutKey, resolveOverlayLayout, type OverlayLayoutOptions } from "./overlay-layout";
-import { isOverlaySlotParent, normalizeOverlayLayoutBlocks } from "./overlay-slot";
+import { isOverlaySlotParent, normalizeOverlayLayoutBlocks, overlaySlotSchema, type OverlayLayoutSlot } from "./overlay-slot";
 import { normalizeRenderTransform } from "./render-transform";
 import { identitySerializedTransform, type SerializedActor, type SerializedComponent } from "./scene";
 import { SCENE_LAYER_SPAWN_DEPTH_LIMIT, sceneLayerActorSwitcherEntryAt, sceneLayerActorSwitcherStartIndex } from "./scene-layer-actor-switcher";
@@ -147,6 +147,8 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
     });
     showEntry(shown.id, shown.classId, shown.properties, shown.id, placements.get(shown.id)!);
   };
+  /** The slot a frame's entry takes: the alignments the instance actor's own cell gives a child actor (`overlaySlotSchema`). */
+  const frameSlots = new Map<string, OverlayLayoutSlot>();
   /** Where a root's entry hangs: as a placed instance of the Class, whose one actor holds all its components, lays it out. */
   const rootEntryParent = (root: SceneLayerPreviewRoot, placement: Placement): string | null => {
     const proxy = overlayActorLayoutProxy(root.components);
@@ -161,6 +163,8 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
       transform: identitySerializedTransform(), visible: true, locked: placement.locked, folderId: null,
       components: [{ id: "frame", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed", width, height } }] };
     generated.push(frame);
+    const { horizontalAlignment, verticalAlignment } = overlaySlotSchema(instance).defaults;
+    frameSlots.set(frame.id, { horizontalAlignment, verticalAlignment });
     owners.set(frame.id, placement.owner);
     placements.set(frame.id, placement);
     byId.set(frame.id, frame);
@@ -170,7 +174,12 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
   for (const root of options.roots ?? []) {
     const placement = { owner: root.id, locked: root.locked === true, chain: 0, virtualDepth: 0, classes: new Set([...base, root.classId]) };
     if (!classOf(root.classId)?.switcher) continue;
-    showEntry(root.id, root.classId, root.properties, rootEntryParent(root, placement), placement);
+    const parentId = rootEntryParent(root, placement);
+    showEntry(root.id, root.classId, root.properties, parentId, placement);
+    // An Overlay Box frame places its child top-left by default: the entry takes the instance's cell defaults instead.
+    const slot = parentId ? frameSlots.get(parentId) : undefined;
+    const entry = slot ? generated.find((actor) => actor.parentId === parentId) : undefined;
+    if (entry && slot) entry.layoutSlot = slot;
   }
 
   // Lists realize what layout shows, so each pass lays the content out and realizes the lists it has not yet: those in

@@ -31,6 +31,8 @@ describe("2DTextComponent helpers", () => {
       materialUv: "text",
     });
     expect(parseText2DProperties({ materialGuid: " text-material ", materialUv: "glyph" })).toMatchObject({ materialGuid: "text-material", materialUv: "glyph" });
+    expect(parseText2DProperties({}).autoWrap).toBe(true);
+    expect(parseText2DProperties({ autoWrap: false }).autoWrap).toBe(false);
   });
 
   it("keeps a pixel font's Scale a whole number from 1 to 64", () => {

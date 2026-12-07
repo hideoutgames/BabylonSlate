@@ -26,7 +26,7 @@ The box arranges its actor's child actors and any components attached beneath it
 
 - Scene Layers only.
 - Use it for backgrounds with content on top, badges on corners, or any stack of elements that share one area.
-- Each child is centred by default; its Slot rows set its alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
+- Each child sits at the box's top-left by default; its Slot rows set its alignment and margins ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 - Boxes can be nested. Animate the size with [Tween Layout Size](../scripting/class/tween-layout-size.md) when the mode is Fixed.
 
 ## Related

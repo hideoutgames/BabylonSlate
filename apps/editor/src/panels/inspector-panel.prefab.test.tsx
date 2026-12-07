@@ -78,7 +78,7 @@ vi.mock("../context/document-context", async () => {
           { id: "prefab-badge", classId: "2DMaterialComponent", properties: { materialGuid: null, hitTest: "ignore" } },
           // A 4 x 2 panel whose child panel fills its width.
           { id: "prefab-frame", classId: "2DPanelComponent", properties: {}, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } },
-          { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", marginLeft: 0.5 } } },
+          { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center", marginLeft: 0.5 } } },
           { id: "prefab-sprite", classId: "SpriteComponent", properties: { assetGuid: "hero-sprite" }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1.5, 1, 1] } },
         ],
       },

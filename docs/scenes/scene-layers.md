@@ -136,7 +136,7 @@ An actor whose parent draws a rectangle is placed by that parent, as a widget is
 
 The same goes for components inside one actor, as in a Scene Layer Actor Class's **Prefab**: a component attached beneath a component of those kinds, such as a 2D Text beneath a 2D Panel, is placed by it however the actor is scaled. A component at the top of the actor is placed by the actor as before.
 
-Every element has a size it asks for: a text the size of its letters (or of its **Wrap Width** and **Wrap Height** when set), a form control or painter its **Width** and **Height**, a joystick twice its **Radius**, a panel, button, texture or material its own size, and a box what its children ask for. The parent then gives each child a cell, and the child's **Slot** settings place it there. A placed child has no position, rotation or scale of its own: it never stretches with its parent, so text keeps its letters' size, and it turns and fades with its parent. Use its [Render Transform](#render-transform) to move, turn or scale what it draws.
+Layout works as in Unreal's UMG. Every element has a size it asks for: a text the size of its letters (its lines no wider than its **Wrap Width** when that is set), a form control or painter its **Width** and **Height**, a joystick twice its **Radius**, a panel, button, texture or material its own size (or, with **Size To Content**, its children's), and a box what its children ask for. The parent then gives each child a cell, and the child's **Slot** settings place it there. A child never gets more than its cell: with **Left**, **Center** or **Right** (or **Top**, **Center** or **Bottom**) it keeps the size it asks for unless that is larger than its cell less its margins, and then it takes the cell's size. A text given less width than its lines wraps inside it, its height following. A placed child has no position, rotation or scale of its own: it never stretches with its parent, so text keeps its letters' size, and it turns and fades with its parent. Use its [Render Transform](#render-transform) to move, turn or scale what it draws.
 
 ### Slot
 
@@ -157,12 +157,20 @@ The **Slot** rows of the **Inspector** depend on the parent:
 | --- | --- | --- |
 | Vertical Box, Horizontal Box, Scroll Box | One per child along the stack, from the start | Fill, Fill, Size Auto |
 | Wrap Box | One per child along its line; lines wrap at the box's width (or height) | Fill, Fill |
-| Overlay Box, Size Box, Scale Box, Mask Panel, Safe Area, panels, buttons, textures, materials, form controls | The parent's rectangle less its padding | Center, Center |
-| Uniform Grid, Grid Panel | The cell at the child's Row and Column (and spans) | Center, Center |
+| Overlay Box | The box's rectangle less its padding | Left, Top |
+| 2D Panel, 2D Texture, 2D Material, 2D Background Blur, Post Processing Panel | The parent's rectangle less its padding | Fill, Fill |
+| 2D Button, or an actor with a 2D Button (beside a 2D Panel too) | The button's rectangle less its padding | Center, Center |
+| Form controls | The control's rectangle less its padding | Center, Center |
+| Size Box, Safe Area | The box's rectangle less its padding | Fill, Fill |
+| Scale Box, Mask Panel | The box's rectangle less its padding | Center, Center |
+| Grid Panel | The cell at the child's Row and Column (and spans) | Fill, Fill |
+| Uniform Grid | The cell at the child's Row and Column | Left, Top |
 | Virtualized List, Virtualized Grid | One item cell per generated item | Items are centred at their own size |
 
-- **Fill** sets the child's size, never stretches it: a 2D Text or 2D Rich Text gets that text box (and its height follows the lines the new width makes), a form control or painter its Width or Height, a joystick the radius of the smaller side, and a panel, texture or material its size.
-- Alignment along the stack only matters for a Fill child, whose cell can be larger than the child.
+- **Fill** sets the child's size, never stretches it: a 2D Text or 2D Rich Text gets that width (and its height follows the lines the new width makes), a form control or painter its Width or Height, a joystick the radius of the smaller side, and a panel, texture or material its size. A child smaller than its cell is resized the same way.
+- A 2D Text or 2D Rich Text with **Auto Wrap Text** off is never resized: it keeps the size of its lines, its alignment places it (Fill centres it), and it may run past its parent's edges; [Clipping](#clipping) decides whether that part shows.
+- Along a Vertical, Horizontal or Scroll Box, an Auto child keeps the size it asks for even when the box is shorter: only its width (in a Vertical Box) or height (in a Horizontal Box) is limited to the box. Alignment along the stack only matters for a Fill child, whose cell can differ from the child.
+- **Size Limits** apply after the cell: a **Min Width** or **Min Height** larger than the cell keeps the child that large, past its parent's edges.
 - A content-sized box gives its Fill children the size they ask for; given more room, they share the extra.
 - **Reset** on a Slot row goes back to the parent's default.
 - An actor dropped on a Uniform Grid or Grid Panel in the **Outliner** takes the next free cell.
@@ -171,9 +179,11 @@ The **Slot** rows of the **Inspector** depend on the parent:
 ### Size, size limits and Size To Content
 
 - A placed panel, button, texture or material shows its **Size** (width and height in pixels) in a **Size** group instead of Scale. Where a Fill alignment or Size To Content sets that size, that axis cannot be edited: it shows the size the layout gives the element and says what sets it. It follows every edit that changes the layout, such as a sibling growing. Several selected elements with different laid-out sizes show **Mixed Values**. If the layout sets that size for only some of them, the row still cannot be edited and says **Layout sets the width** (or height).
-- The same goes for an element's own size settings that a Fill slot sets: a 2D Text's **Wrap Width** and **Wrap Height** (in pixels) and a form control's or painter's **Width** and **Height**, and a joystick's **Background Radius**.
+- The same goes for an element's own size settings that a Fill slot sets: a 2D Text's **Wrap Width** and **Wrap Height** (in pixels) and a form control's or painter's **Width** and **Height**, and a joystick's **Background Radius**. A placed 2D Text is always as high as its lines (unless a Fill sets its height), so its **Wrap Height** row cannot be edited and shows that height; its **Wrap Width** stays the widest its lines may run.
 - **Size Limits** sets **Min Width**, **Max Width**, **Min Height** and **Max Height**, in layer units; leave one empty for no limit. They limit the size the element asks for and the size its parent gives it: Max wins over Fill, and Min wins over Max.
-- An element that places children shows its container rows under **Layout**. **Padding** is the space kept between its edges and its children, in layer units (layout boxes use their own Padding setting). A panel, button, texture, material or Post Processing Panel can turn on **Size To Content**: it takes the size of its children and Padding instead of its own Width and Height (its **Size** shows that size, cannot be edited and says what sets it, as on an axis a Fill slot sets), so a button grows and shrinks with its label, also when a script changes the text. A free one stays where its Position puts it, centred there, and has no resize handles in the viewport; a placed one asks its parent for that size. Off by default.
+- An element that places children shows its container rows under **Layout**. **Padding** is the space kept between its edges and its children, in layer units (layout boxes use their own Padding setting). A panel, button, texture, material or Post Processing Panel can turn on **Size To Content**: it takes the size of its children and Padding instead of its own Width and Height (its **Size** shows that size, cannot be edited and says what sets it, as on an axis a Fill slot sets), so a button grows and shrinks with its label, also when a script changes the text. A free one stays where its Position puts it, centred there, and has no resize handles in the viewport; a placed one asks its parent for that size, and a Fill slot or a smaller cell can still give it another.
+- A new 2D Button or 2D Panel, placed from **Place Actors** or added with **Add Component**, starts with Size To Content on. Until it holds something, it keeps its own size, with its resize handles and an editable **Size**.
+- An actor and the panel, button, texture or material at its top are one element: its Size To Content row under **Layout** and the one on that component's card are the same setting, and it sizes the element to its child actors and to the components attached beneath that component.
 - A [2D Rich Text](../components/2d-rich-text.md) with **Size To Revealed** asks for the size of its revealed part while it reveals, so a Size To Content button around it grows as the letters type out.
 
 ### Clipping

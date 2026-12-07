@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createActor, identitySerializedTransform, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import {
-  componentLayoutAxes, componentPaddingPropertyRows, componentSizeLimitPropertyRows, keepSlottedPosition, overlayContainerPropertyRows, overlaySizeLimitPropertyRows,
+  componentLayoutAxes, componentPaddingPropertyRows, componentSizeLimitPropertyRows, keepSlottedPosition, overlayContainerPropertyRows, overlayElementSizeToContent, overlaySizeLimitPropertyRows,
   overlaySlotPropertyRows, overlayTransformGroups, slottedComponentTransformRows,
 } from "./overlay-slot-property-rows";
 import { componentPropertyRows, type ComponentPropertyContext } from "./component-property-rows";
@@ -36,7 +36,7 @@ function document() {
 const row = (rows: readonly PropertyRow[], id: string) => rows.find((entry) => entry.id === id)!;
 
 describe("Slot rows", () => {
-  it("follow the parent's kind: a stack offers Size and Fill Weight and Fill defaults, one cell Center defaults", () => {
+  it("follow the parent's kind: a stack offers Size and Fill Weight and Fill defaults, one cell its parent's defaults", () => {
     const doc = document();
     const stacked = overlaySlotPropertyRows([doc.get("c")], doc.lookup, doc.update(["c"]));
     expect(stacked.map((entry) => entry.label)).toEqual(["Size", "Fill Weight", "Horizontal Alignment", "Vertical Alignment", "Margin"]);
@@ -45,7 +45,8 @@ describe("Slot rows", () => {
     expect(row(stacked, "actor-slot-fill-weight")).toMatchObject({ value: 1, disabled: true, status: "Used when Size is Fill" });
     const celled = overlaySlotPropertyRows([doc.get("a")], doc.lookup, doc.update(["a"]));
     expect(celled.map((entry) => entry.label)).toEqual(["Horizontal Alignment", "Vertical Alignment", "Margin"]);
-    expect(row(celled, "actor-slot-verticalAlignment")).toMatchObject({ value: "center", defaultValue: "center" });
+    // A 2D Panel's child fills it by default, as an Unreal Border's.
+    expect(row(celled, "actor-slot-verticalAlignment")).toMatchObject({ value: "fill", defaultValue: "fill" });
   });
 
   it("stores only the field a row writes, and Reset clears it back to the parent's default", () => {
@@ -67,7 +68,7 @@ describe("Slot rows", () => {
     const doc = document();
     const rows = overlaySlotPropertyRows([doc.get("a"), doc.get("b")], doc.lookup, doc.update(["a", "b"]));
     const horizontal = row(rows, "actor-slot-horizontalAlignment"), margin = row(rows, "actor-slot-margin");
-    expect(horizontal).toMatchObject({ value: "center", mixed: true });
+    expect(horizontal).toMatchObject({ value: "fill", mixed: true });
     // Left, Top, Right, Bottom.
     expect(margin).toMatchObject({ kind: "margin", mixed: true, mixedSides: [true, false, false, false], itemValues: [[0, 0, 0, 0], [0.25, 0, 0, 0]] });
     if (margin.kind !== "margin" || horizontal.kind !== "alignment") throw new Error("unexpected row kinds");
@@ -167,12 +168,33 @@ describe("Container and Size Limits rows", () => {
     if (padding.kind !== "margin" || sized.kind !== "boolean") throw new Error("unexpected row kinds");
     padding.onChange([0.5, 0.1, 0.2, 0.3]);
     sized.onChange(true);
-    expect(doc.get("panel").layoutContainer).toEqual({ paddingLeft: 0.5, paddingTop: 0.1, paddingRight: 0.2, paddingBottom: 0.3, sizeToContent: true });
+    // The actor and its panel are one element: Size To Content is stored on the panel, whose card shows it too.
+    expect(doc.get("panel").layoutContainer).toEqual({ paddingLeft: 0.5, paddingTop: 0.1, paddingRight: 0.2, paddingBottom: 0.3 });
+    expect(doc.get("panel").components[0]!.properties.layoutContainer).toEqual({ sizeToContent: true });
     padding.onChange([0, 0, 0, 0]);
     const off = row(overlayContainerPropertyRows([doc.get("panel")], doc.update(["panel"])), "actor-size-to-content");
     if (off.kind !== "boolean") throw new Error("expected a boolean row");
+    expect(off.value).toBe(true);
     off.onChange(false);
     expect(doc.get("panel")).not.toHaveProperty("layoutContainer");
+    expect(doc.get("panel").components[0]!.properties).not.toHaveProperty("layoutContainer");
+  });
+
+  it("show and write one Size To Content for an actor and its root visual, whichever block holds it", () => {
+    let actor = surface("panel", null, { layoutContainer: { sizeToContent: true } });
+    const update = (change: (entry: SerializedActor) => SerializedActor) => { actor = change(actor); };
+    // Stored on the actor (a script's write): both rows read it.
+    expect(row(overlayContainerPropertyRows([actor], update), "actor-size-to-content")).toMatchObject({ value: true });
+    const card = () => row(componentPropertyRows("panel", actor.components[0]!, () => {}, {
+      ...context, actorComponents: () => actor.components, elementSizeToContent: (_id, component) => overlayElementSizeToContent(actor, component, update),
+    }), "panel-panel-size-to-content");
+    expect(card()).toMatchObject({ value: true });
+    const toggle = card();
+    if (toggle.kind !== "boolean") throw new Error("expected a boolean row");
+    toggle.onChange(false);
+    expect(actor).not.toHaveProperty("layoutContainer");
+    expect(row(overlayContainerPropertyRows([actor], update), "actor-size-to-content")).toMatchObject({ value: false });
+    expect(card()).toMatchObject({ value: false });
   });
 
   it("edit a container's Clipping, omitted at Inherit, showing what Inherit resolves to and a mixed selection", () => {
@@ -228,7 +250,10 @@ describe("component rows", () => {
     expect(rows.slice(0, 3).map((entry) => entry.label)).toEqual(["Horizontal Alignment", "Vertical Alignment", "Margin"]);
     const [horizontal, , margin] = rows;
     if (horizontal?.kind !== "alignment" || margin?.kind !== "margin") throw new Error("expected alignment and margin rows");
-    expect(horizontal).toMatchObject({ value: "center", defaultValue: "center" });
+    expect(horizontal).toMatchObject({ value: "fill", defaultValue: "fill" });
+    // Beside a 2D Button the panel is a button: its children are centred.
+    const pressable: SerializedComponent = { id: "press", classId: "2DButtonComponent", properties: {} };
+    expect(componentPropertyRows("button", label, () => {}, { ...context, actorComponents: () => [hit, pressable, label] })[0]).toMatchObject({ value: "center", defaultValue: "center" });
     horizontal.onChange("right");
     margin.onChange([0.1, 0.2, 0.3, 0.4]);
     expect(writes).toEqual([
@@ -263,7 +288,7 @@ describe("component rows", () => {
     const transform = spatialTransformPropertyRows("inset", "2d", identitySerializedTransform(), () => {});
     const slotted = slottedComponentTransformRows(transform, inset, [hit, inset]);
     expect(slotted.map((entry) => entry.label)).toEqual(["Z-Order", "Size"]);
-    expect(slotted[1]).toMatchObject({ kind: "text", value: "", disabled: true, status: "Fill sets the height" });
+    expect(slotted[1]).toMatchObject({ kind: "text", value: "", disabled: true, status: "Fill sets the width; Fill sets the height" });
     expect(slottedComponentTransformRows(transform, label, [hit, label]).map((entry) => entry.id)).toEqual(["inset-z-order"]);
   });
 });
@@ -316,7 +341,8 @@ describe("laid-out sizes", () => {
   it("show a Size To Content element's laid-out size, slotted or free", () => {
     const content = (id: string, parentId: string | null) => panel(id, parentId, { layoutContainer: { sizeToContent: true, paddingLeft: 0.5, paddingRight: 0.5 } }, [8, 8, 1]);
     const doc = layout([content("slotted", "row"), panel("inner", "slotted", {}, [2, 1, 1]), content("free", null), panel("child", "free", {}, [1.5, 0.5, 1])]);
-    expect(size(doc, ["slotted"])).toMatchObject([{ kind: "vector3", value: [300, 200, 0], disabled: true, status: "Size To Content sets the size" }]);
+    // Size To Content sets its width; the row's Fill sets its height, whatever its content asks for.
+    expect(size(doc, ["slotted"])).toMatchObject([{ kind: "vector3", value: [300, 200, 0], disabled: true, status: "Size To Content sets the size; Fill sets the height" }]);
     const free = row(overlayTransformGroups(transform(doc.get("free")), [doc.get("free")], doc.lookup, doc.laidOut).transform, "actor-size");
     // Its children's 1.5 x 0.5 plus Padding; the stored 8, 8 is not what draws.
     expect(free).toMatchObject({ kind: "vector3", value: [250, 50, 0], disabled: true, status: "Size To Content sets the size" });
@@ -329,7 +355,7 @@ describe("laid-out sizes", () => {
 
   it("show a Fill text's Wrap Width in pixels and a slotted component's Size from its own layout", () => {
     const hit: SerializedComponent = { id: "hit", classId: "2DPanelComponent", properties: {}, transform: { ...identitySerializedTransform(), scale: [5, 1, 1] } };
-    const label: SerializedComponent = { id: "label", classId: "2DTextComponent", parentId: "hit", properties: { text: "Hi", layoutSlot: { horizontalAlignment: "fill" } } };
+    const label: SerializedComponent = { id: "label", classId: "2DTextComponent", parentId: "hit", properties: { text: "Hi", layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center" } } };
     const button = createActor("button", "Button", { classId: "SceneLayerActor", components: [hit, label] });
     const laidOut = overlayLaidOut([button], options);
     const rows = componentPropertyRows("button", label, () => {}, {
@@ -338,8 +364,18 @@ describe("laid-out sizes", () => {
     });
     // The 5 wide panel's cell is the text's width: 500 px at 100 Pixels Per Unit; its height stays its own.
     expect(row(rows, "button-label-wrapWidth")).toMatchObject({ kind: "number", value: 500, disabled: true, status: "Fill sets the width" });
-    expect(row(rows, "button-label-wrapHeight")).toMatchObject({ kind: "slider" });
-    const inset: SerializedComponent = { id: "inset", classId: "2DPanelComponent", parentId: "hit", properties: { layoutSlot: { verticalAlignment: "fill", marginTop: 0.25 } } };
+    // A slotted text is as high as its lines: its Wrap Height shows that, and is not read.
+    const lines = laidOut.size("button", "label")![1] * 100;
+    expect(row(rows, "button-label-wrapHeight")).toMatchObject({ kind: "number", value: lines, disabled: true, status: "Lines set the height" });
+    // With Auto Wrap Text off a Fill never resizes it: its Wrap Width stays its own maximum.
+    const rigid = { ...label, properties: { ...label.properties, autoWrap: false } };
+    const rigidButton = createActor("button", "Button", { classId: "SceneLayerActor", components: [hit, rigid] });
+    const rigidRows = componentPropertyRows("button", rigid, () => {}, {
+      ...context, actorComponents: () => [hit, rigid],
+      componentLayoutAxes: (_id, component) => componentLayoutAxes(rigidButton, component, () => undefined, overlayLaidOut([rigidButton], options)),
+    });
+    expect(row(rigidRows, "button-label-wrapWidth")).toMatchObject({ kind: "slider", value: 0 });
+    const inset: SerializedComponent = { id: "inset", classId: "2DPanelComponent", parentId: "hit", properties: { layoutSlot: { horizontalAlignment: "center", verticalAlignment: "fill", marginTop: 0.25 } } };
     const holder = createActor("holder", "Holder", { classId: "SceneLayerActor", components: [{ ...hit, transform: { ...identitySerializedTransform(), scale: [5, 2, 1] } }, inset] });
     // A SceneLayerActor Class's components lay out as its Prefab's stand-ins, by component id.
     const holderLaidOut = overlayLaidOut(previewSceneFor(holder.components).actors, options);

@@ -324,7 +324,8 @@ describe("slotted children in the editor viewport", () => {
     const document = createDefaultScene("2d");
     const button = createActor("button", "Button", { components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] });
     button.transform.scale = [6, 3, 1];
-    const text = { id: "text", classId: "2DTextComponent", properties: { text: "Go", wrapWidth: 100, wrapHeight: 50 } };
+    // Lines wider than its 100 px Wrap Width: a 1 unit wide text.
+    const text = { id: "text", classId: "2DTextComponent", properties: { text: "Go go go go go", wrapWidth: 100, wrapHeight: 50 } };
     const label = createActor("label", "Label", { parentId: "button", components: [text],
       layoutSlot: { horizontalAlignment: "left", marginLeft: 0.5, marginRight: 0, marginTop: 0, marginBottom: 0 } });
     document.actors = [button, label];
@@ -361,7 +362,8 @@ describe("slotted components in the editor viewport", () => {
     cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
     const document = createDefaultScene("2d");
     const label = { id: "label", classId: "2DTextComponent", parentId: "hit", transform: identitySerializedTransform(),
-      properties: { text: "Go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", marginLeft: 0, marginRight: 0.5, marginTop: 0, marginBottom: 0 } } };
+      // Lines wider than its 100 px Wrap Width: a 1 unit wide text.
+      properties: { text: "Go go go go go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", marginLeft: 0, marginRight: 0.5, marginTop: 0, marginBottom: 0 } } };
     const button = createActor("button", "Button", { components: [{ id: "hit", classId: "2DPanelComponent", properties: {} }, label] });
     button.transform.scale = [6, 2, 1];
     document.actors = [button];
@@ -562,13 +564,14 @@ describe("SceneLayer clip draw hooks", () => {
     it("intersects a nested Inherit container's clip with its Clip parent's, and keeps it off the render transform", () => {
       const { sync, drawn } = editorViewport();
       const document = createDefaultScene("2d");
-      // The inner panel is wider than its parent: its own clip (6 × 1) meets the parent's (4 × 2) in 4 × 1.
-      document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" } }), panel("inner", [6, 1], { parentId: "outer" }), title("inner")];
+      // The inner panel is wider than its parent (its Min Width passes the cell): its own clip (6 × 1) meets the parent's (4 × 2) in 4 × 1.
+      const wide = { parentId: "outer", layoutSlot: { horizontalAlignment: "center" as const, verticalAlignment: "center" as const }, layoutSize: { minWidth: 6 } };
+      document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" } }), panel("inner", [6, 1], wide), title("inner")];
       sync.apply(document);
       expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 60, 32, 8]))).toBe(true);
       // A render transform moves what the container draws, never the rectangle it clips to.
       document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" }, renderTransform: { translation: [3, 1], rotation: 20, scale: [1, 1], shear: [0, 0], pivot: [0.5, 0.5] } }),
-        panel("inner", [6, 1], { parentId: "outer" }), title("inner")];
+        panel("inner", [6, 1], wide), title("inner")];
       sync.apply(document);
       expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 60, 32, 8]))).toBe(true);
     });

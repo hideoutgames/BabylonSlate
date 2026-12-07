@@ -197,8 +197,8 @@ describe("unchanged component property writes", () => {
     const layer: SerializedSceneLayer = { ...createDefaultSceneLayer(), name: "HUD", actors: [createActor("menu", "Menu", { classId: "Hud", components: [
       { id: "viewport", classId: "2DScrollBoxComponent", properties: { width: 4, height: 4, scrollY: 99 } },
       { id: "column", classId: "2DVerticalBoxComponent", parentId: "viewport", properties: { width: 4, heightMode: "content", gap: 1 } },
-      { id: "a", classId: "2DTextComponent", parentId: "column", properties: { text: "One", wrapWidth: 200, wrapHeight: 300 } },
-      { id: "b", classId: "2DTextComponent", parentId: "column", properties: { text: "Two", wrapWidth: 200, wrapHeight: 300 } },
+      { id: "a", classId: "2DPainterComponent", parentId: "column", properties: { width: 4, height: 3 } },
+      { id: "b", classId: "2DPainterComponent", parentId: "column", properties: { width: 4, height: 3 } },
     ] })] };
     const { runtime, layer: live } = await start({ actors: [], layer, scripts: [tickScript("Hud", rewrite("viewport", ["scrollY"]))] });
     const menu = runtime.getWorld().findActor(`${live!.guid}:menu`)!;

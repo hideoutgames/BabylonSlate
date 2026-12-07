@@ -978,8 +978,10 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
       tint: [0.9, 0.5, 0.2, 0.9],
       layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" },
     }, at(0, 0), overlay),
-    ui("ft-ui-overlay-box-label", "2DTextComponent", text(refs, "Overlay Box", 14.4, [168, 18], { alignment: "center" }),
-      at(0, 0), overlay),
+    // An Overlay Box places its children top-left by default: the label is centred over the fill.
+    ui("ft-ui-overlay-box-label", "2DTextComponent", text(refs, "Overlay Box", 14.4, [168, 18], {
+      alignment: "center", layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" },
+    }), at(0, 0), overlay),
   ], { parentId: row }));
 
   // Oversized icons: the Mask Panel clips its nested content, the Mask clips its own actor.
@@ -989,12 +991,15 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
       width: 1.08,
       height: 0.48,
     }),
-    ui("ft-ui-mask-panel-image", "2DTextureComponent", { textureGuid: refs.icons.spot_light }, at(0, 0, 0, 1.8), maskPanel),
+    // Its Min size keeps it larger than the panel (a child is otherwise never larger than its cell), so the panel clips it.
+    ui("ft-ui-mask-panel-image", "2DTextureComponent", {
+      textureGuid: refs.icons.spot_light, layoutSize: { minWidth: 1.8, minHeight: 1.8 },
+    }, at(0, 0, 0, 1.8), maskPanel),
   ], { parentId: row }));
-  add(layerActor("ft-ui-mask", "Mask", [
+  add({ ...layerActor("ft-ui-mask", "Mask", [
     ui("ft-ui-mask-clip", "2DMaskComponent", { width: 0.48, height: 0.48 }),
     ui("ft-ui-mask-image", "2DTextureComponent", { textureGuid: refs.icons.particles }, at(0, 0, 0, 1.2)),
-  ], { parentId: row }));
+  ], { parentId: row }), layoutSize: { minWidth: 1.2, minHeight: 1.2 } });
   add(layerActor("ft-ui-focus-target", "Focus Target", [
     ui("ft-ui-focus-target-image", "2DTextureComponent", { textureGuid: refs.icons.audio }, at(0, 0, 0, 0.6)),
     ui("ft-ui-focus-target-focus", "2DFocusTargetComponent", {}),
@@ -1029,7 +1034,7 @@ function addClassRow(refs: LayerRefs, addActor: AddActor): void {
     ui("ft-ui-class-spacer-fill", "2DSpacerComponent", { width: 0, height: 0 }),
   ], { parentId: row, slot: { size: "fill" } }));
   add(layerActor("ft-ui-samples-label", "Class Samples Label", [
-    ui("ft-ui-samples-label-text", "2DTextComponent", text(refs, "Class Samples", 14.4, [138, 18], { color: [0.7, 0.9, 1] })),
+    ui("ft-ui-samples-label-text", "2DTextComponent", text(refs, "Class Samples", 14.4, [0, 0], { color: [0.7, 0.9, 1] })),
   ], { parentId: row }));
   add(classInstance(classes.listItem, "ft-ui-sample-list-item", "List Item Sample", {
     parentId: row,
@@ -1093,8 +1098,9 @@ function addSlots(refs: LayerRefs, add: AddActor): void {
       ui(`${id}-label-text`, rich ? "2DRichTextComponent" : "2DTextComponent", text(refs, "", 13.2, [0, 0], label)),
     ], { parentId: id }));
   };
-  button(`${flex}-one`, "Fill One", { text: "Fill 1" }, { size: "fill" });
-  button(`${flex}-two`, "Fill Two", { text: "Fill 2" }, { size: "fill", fillWeight: 2 });
+  // The Fill buttons' labels keep their one line (Auto Wrap Text off) where a button is narrower than its label.
+  button(`${flex}-one`, "Fill One", { text: "Fill 1", autoWrap: false }, { size: "fill" });
+  button(`${flex}-two`, "Fill Two", { text: "Fill 2", autoWrap: false }, { size: "fill", fillWeight: 2 });
   button(`${flex}-typing`, "Typing Button", {
     text: "Sized to its text", appearModes: ["fade"], appearStart: "play", appearInterval: 0.05, appearSizeToRevealed: true,
   }, {}, true, { maxWidth: 1.5 });
@@ -1124,8 +1130,9 @@ function addSlots(refs: LayerRefs, add: AddActor): void {
  */
 function addClipping(refs: LayerRefs, add: AddActor): void {
   const folderId = "ft-ui-folder-clipping";
+  // Auto Wrap Text off: the title keeps its one line, wider than its parent, rather than wrapping inside it.
   const title = (id: string, parentId: string, value: string, size = 16.8) => add(layerActor(id, `${parentId === "ft-ui-clip-nested-button" ? "Button" : "Panel"} Label`, [
-    ui(`${id}-text`, "2DTextComponent", text(refs, value, size, [0, 0], { bold: true, color: [1, 0.86, 0.42] })),
+    ui(`${id}-text`, "2DTextComponent", text(refs, value, size, [0, 0], { bold: true, color: [1, 0.86, 0.42], autoWrap: false })),
   ], { parentId }));
   add(layerActor("ft-ui-clip-overflow", "Allow Overflow Panel", [texturePanel("ft-ui-clip-overflow-panel", refs.panelTexture)],
     { position: [3.9, -2.1], scale: [1.5, 0.6], folderId }));
@@ -1137,7 +1144,7 @@ function addClipping(refs: LayerRefs, add: AddActor): void {
     { position: [4.8, -2.95], scale: [3.3, 0.6], folderId }), layoutContainer: { clipping: "clip" } });
   add(layerActor("ft-ui-clip-nested-button", "Inherit Button", [ui("ft-ui-clip-nested-button-panel", "2DPanelComponent", {
     source: "material", materialGuid: refs.overlayMaterial, ...margins(0.06), tint: [0.25, 0.45, 0.8, 0.85],
-  })], { parentId: "ft-ui-clip-nested", scale: [1.4, 0.36] }));
+  })], { parentId: "ft-ui-clip-nested", scale: [1.4, 0.36], slot: { horizontalAlignment: "center", verticalAlignment: "center" } }));
   title("ft-ui-clip-nested-label", "ft-ui-clip-nested-button", "Inherit clips to the button", 13.2);
 }
 
@@ -1230,7 +1237,7 @@ function addInheritedOpacity(refs: LayerRefs, add: AddActor): void {
   })], { parentId: fader, scale: [0.6, 0.6], slot: { horizontalAlignment: "right", verticalAlignment: "top", marginRight: 0.12, marginTop: 0.1 } }));
   add(layerActor(`${fader}-label`, "Faded Card Label", [
     ui(`${fader}-label-text`, "2DTextComponent", text(refs, "Opacity 0.5 fades all of this", 13.2, [0, 0], { bold: true, color: [1, 1, 1] })),
-  ], { parentId: fader, slot: { verticalAlignment: "bottom", marginBottom: 0.1 } }));
+  ], { parentId: fader, slot: { horizontalAlignment: "center", verticalAlignment: "bottom", marginBottom: 0.1 } }));
 }
 
 function padding4(value: number): Record<string, number> {
@@ -1751,7 +1758,8 @@ async function saveClickButton(ctx: FeatureTestContext, refs: ClassBase): Promis
       materialGuid: refs.overlayMaterial,
       tint: [0.25, 0.6, 1, 1],
     }, at(0, 0, 0, BUTTON.width, BUTTON.height)),
-    comp("prefab-button", "2DButtonComponent", { focusInitial: true }, undefined, { name: "Button" }),
+    // Its hit area is its background's rectangle, so the button lays out as one 1.56 × 0.42 element in its row.
+    comp("prefab-button", "2DButtonComponent", { focusInitial: true }, at(0, 0, 0, BUTTON.width, BUTTON.height), { name: "Button" }),
     ui("prefab-label", "2DTextComponent", text(refs, "Click Me", 15.6, [150, 19.2], { alignment: "center", bold: true }),
       at(0, 0)),
   ];

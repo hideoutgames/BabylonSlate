@@ -3,7 +3,7 @@ import type { ModelMaterialSlot } from "@haptic/assets";
 import { assetRowIdentity, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { MaterialDomain } from "@haptic/shader-graph";
 import { materialSlotRowState, type MaterialDomainLookup } from "./material-asset-filters";
-import type { ComponentLayoutAxes } from "./overlay-slot-property-rows";
+import type { ComponentLayoutAxes, ElementSizeToContent } from "./overlay-slot-property-rows";
 
 // Shared rows for the per-family Details builders (*-property-rows.ts) that
 // componentPropertyRows dispatches to by class id. Builders are function
@@ -62,6 +62,11 @@ export type ComponentPropertyContext = {
    * (`componentLayoutAxes`): those rows show the laid-out size, disabled. Omitted outside Scene Layer layout.
    */
   componentLayoutAxes?: (actorId: string, component: SerializedComponent) => ComponentLayoutAxes | null;
+  /**
+   * An actor's root visual's Size To Content as one element with the actor (`overlayElementSizeToContent`): its card row
+   * shows and writes what the actor's Layout row does. Omitted where the component has no actor (a Prefab's stand-ins).
+   */
+  elementSizeToContent?: (actorId: string, component: SerializedComponent) => ElementSizeToContent | undefined;
   /** What a slot-container component's Clipping resolves to in the layout, shown for Inherit. Omitted outside Scene Layer layout. */
   componentClipping?: (actorId: string, component: SerializedComponent) => import("@haptic/core").OverlayEffectiveClipping | undefined;
   actorVariableNames?: (actorId: string) => readonly string[];

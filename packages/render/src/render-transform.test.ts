@@ -167,6 +167,8 @@ describe("editor render transforms", () => {
     });
     const label = actor("label", {
       parentId: "button",
+      // Centred at its own size (a panel's child fills it by default).
+      layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" },
       transform: { position: [0, 0, 0], rotation: rollZ(0), scale: [0.5, 1, 1] },
       components: [{ id: "material", classId: "2DMaterialComponent", properties: { renderTransform: renderTransformOf({ scale: [2, 2] }) } }],
     });
@@ -251,7 +253,8 @@ describe("editor render transforms", () => {
         { id: "backdrop", classId: "2DMaterialComponent", properties: {} },
       ],
     });
-    const child = actor("child", { parentId: "panel", transform: { position: [0, 0, 0], rotation: rollZ(0), scale: [0.5, 0.5, 1] },
+    // Centred at its own size (a Post Processing Panel's child fills it by default).
+    const child = actor("child", { parentId: "panel", layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" }, transform: { position: [0, 0, 0], rotation: rollZ(0), scale: [0.5, 0.5, 1] },
       components: [{ id: "fill", classId: "2DMaterialComponent", properties: {} }] });
     const picture = (onComponent: boolean) => {
       sync.apply({ ...createDefaultScene("2d"), actors: [panelActor(onComponent), child] });
