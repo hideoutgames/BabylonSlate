@@ -78,7 +78,7 @@ vi.mock("../context/document-context", async () => {
           { id: "prefab-badge", classId: "2DMaterialComponent", properties: { materialGuid: null, hitTest: "ignore" } },
           // A 4 x 2 panel whose child panel fills its width.
           { id: "prefab-frame", classId: "2DPanelComponent", properties: {}, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } },
-          { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", marginLeft: 50 } } },
+          { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center", paddingLeft: 50 } } },
           { id: "prefab-sprite", classId: "SpriteComponent", properties: { assetGuid: "hero-sprite" }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1.5, 1, 1] } },
         ],
       },
@@ -305,7 +305,7 @@ describe("Inspector prefab component details", () => {
     view.unmount();
     renderInspector({ selectedComponentId: "prefab-fill" });
     const width = () => screen.getByTestId("property-prefab-fill-size-w") as HTMLInputElement;
-    // The 400 px wide frame (scale 4) less the 50 px Left margin; Height stays the component's own, editable.
+    // The 400 px wide frame (scale 4) less the 50 px Left slot Padding; Height stays the component's own, editable.
     expect(width().value).toBe("350 px");
     expect(width().disabled).toBe(true);
     expect(screen.getByText("Fill sets the width")).toBeTruthy();
@@ -339,7 +339,10 @@ describe("Inspector prefab component details", () => {
     const card = screen.getByTestId("inspector-prefab-component");
     expect([...card.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual(["Transform", "Layout", "2D Panel", "Render Transform"]);
     const layout = screen.getByTestId("layout-grid-prefab-fill").textContent;
-    for (const label of ["Horizontal Alignment", "Margin", "Max Height", "Padding", "Clipping"]) expect(layout).toContain(label);
+    for (const label of ["Horizontal Alignment", "Max Height", "Padding", "Clipping"]) expect(layout).toContain(label);
+    // Its slot Padding and its own container Padding, both in Layout.
+    expect(screen.getByTestId("property-prefab-root-prefab-fill-slot-padding")).toBeTruthy();
+    expect(screen.getByTestId("property-prefab-root-prefab-fill-padding")).toBeTruthy();
     expect(layout).not.toContain("Nine Slice Margin");
     // The nine-slice preview follows the Nine Slice Margin row, inside the own section.
     const preview = screen.getByTestId("panel-nine-slice-preview");

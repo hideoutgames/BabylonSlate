@@ -12,7 +12,7 @@ import type { Actor, ActorComponent } from "@haptic/object-model";
  */
 const LAYOUT_PROPERTY_KEYS = ["width", "height", "widthMode", "heightMode", "gap", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
   "scrollX", "scrollY", "scrollAxis", "visible", "enabled", "size", "pixelScale", "fontAssetGuid", "renderer", "bold", "italic", "outline", "text",
-  "wrapWidth", "wrapHeight", "radius", "textureGuid", "itemClassId", "itemCount", "itemWidth", "itemHeight", "columns", "overscan", "useSafeArea",
+  "wrapWidth", "wrapHeight", "autoWrap", "radius", "textureGuid", "itemClassId", "itemCount", "itemWidth", "itemHeight", "columns", "overscan", "useSafeArea",
   "safeLeft", "safeRight", "safeTop", "safeBottom", "insetLeft", "insetRight", "insetTop", "insetBottom", ...OVERLAY_PANEL_BOX_LAYOUT_KEYS] as const;
 
 /** A component value the layout reads; any other value counts as unset. */

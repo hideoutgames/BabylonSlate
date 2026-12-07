@@ -1,11 +1,15 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { DocumentationContext, type DocumentationHost, type DocumentationTarget } from "@haptic/editor-kit";
-import { GraphEditor } from "./graph-editor";
+import { GraphEditor, type GraphEditorProps } from "./graph-editor";
+import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
 import type { GraphDocument, SerializedPin } from "./graph-types";
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 // jsdom has no PointerEvent: without one a pointer event carries no modifier keys.
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
@@ -46,21 +50,52 @@ const docs: DocumentationHost = {
     graph === "script" && nodeId === "debug.log" && direction === "in" && label === "Message" ? "Text written to the Output Log." : undefined,
 };
 const openTip = () => document.querySelector('[data-slot="tooltip-content"][data-open]');
+const pinTips = () => [...document.querySelectorAll('[data-testid="graph-pin-hint"]')];
+
+/** The open pin tooltip's lines: its type, then its description when it has one. */
+function pinTipLines(): string[] | null {
+  const tips = pinTips();
+  expect(tips.length).toBeLessThanOrEqual(1);
+  return tips[0] ? [...tips[0].children].map((line) => line.textContent ?? "") : null;
+}
 
 function tap(element: Element) {
   fireEvent.pointerDown(element, { pointerType: "touch" });
   fireEvent.click(element);
 }
 
-describe("graph node and pin tooltips", () => {
-  it("explain a node and a pin with the descriptions of the node's documentation page", () => {
-    const { container } = render(
-      <DocumentationContext.Provider value={docs}>
-        <TooltipProvider>
-          <GraphEditor initialGraph={graph()} documentation={{ graph: "script" }} />
-        </TooltipProvider>
-      </DocumentationContext.Provider>,
-    );
+/** A mouse resting on `element` for the canvas's hint delay. */
+function hover(element: Element) {
+  fireEvent.pointerOver(element, { pointerType: "mouse" });
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
+}
+
+function handle(container: HTMLElement, nodeId: string, pinId: string): HTMLElement {
+  return container.querySelector(`.react-flow__handle[data-nodeid="${nodeId}"][data-handleid="${pinId}"]`)!;
+}
+
+function label(container: HTMLElement, nodeId: string, name: string): HTMLElement {
+  return container.querySelector(`[data-id="${nodeId}"] [data-pin-label="${name}"]`)!;
+}
+
+function renderGraph(props: Partial<GraphEditorProps> & { initialGraph: GraphDocument }, withDocs = true) {
+  const editor = (
+    <GraphInteractionSettingsContext.Provider
+      value={{ assistantEnabled: true, assistantDistance: 48, shakeEnabled: true, tapToConnectEnabled: true }}
+    >
+      <TooltipProvider>
+        <GraphEditor documentation={withDocs ? { graph: "script" } : undefined} {...props} />
+      </TooltipProvider>
+    </GraphInteractionSettingsContext.Provider>
+  );
+  return render(withDocs ? <DocumentationContext.Provider value={docs}>{editor}</DocumentationContext.Provider> : editor);
+}
+
+describe("graph node tooltips", () => {
+  it("explain a node with the summary of the node's documentation page", () => {
+    const { container } = renderGraph({ initialGraph: graph() });
     const title = container.querySelector('[data-id="log"] [data-node-title-hint]')!;
     expect(title.closest("[data-label-hint]")).toBeTruthy();
     // A node title carries no underline; its tooltip is expected.
@@ -72,23 +107,11 @@ describe("graph node and pin tooltips", () => {
 
     // A node without a description keeps a plain title.
     expect(container.querySelector('[data-id="other"] [data-node-title-hint]')).toBeNull();
-
-    const message = container.querySelector('[data-id="log"] [data-pin-label="Message"]')!;
-    expect(message.closest("[data-label-hint]")).toBeTruthy();
-    tap(message);
-    expect(openTip()?.textContent).toBe("Text written to the Output Log.");
-    expect(container.querySelector('[data-id="log"] [data-pin-label="Severity"]')!.closest("[data-label-hint]")).toBeNull();
   });
 
   it("opens a node's page on Alt+Click without selecting it, and leaves nodes without a page alone", () => {
     opened.length = 0;
-    const { container } = render(
-      <DocumentationContext.Provider value={docs}>
-        <TooltipProvider>
-          <GraphEditor initialGraph={graph()} documentation={{ graph: "script" }} />
-        </TooltipProvider>
-      </DocumentationContext.Provider>,
-    );
+    const { container } = renderGraph({ initialGraph: graph() });
     const log = container.querySelector('[data-id="log"]')!;
     fireEvent.pointerDown(log, { altKey: true, button: 0, pointerType: "mouse", clientX: 5, clientY: 5 });
     fireEvent.click(log, { altKey: true, button: 0, clientX: 5, clientY: 5 });
@@ -99,5 +122,117 @@ describe("graph node and pin tooltips", () => {
     fireEvent.pointerDown(other, { altKey: true, button: 0, pointerType: "mouse" });
     fireEvent.click(other, { altKey: true, button: 0 });
     expect(opened).toHaveLength(1);
+  });
+});
+
+describe("graph pin tooltips", () => {
+  it("name every pin's type above its documentation page's description, and nothing below it without one", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { container } = renderGraph({ initialGraph: graph() });
+
+    fireEvent.pointerOver(label(container, "log", "Message"), { pointerType: "mouse" });
+    act(() => {
+      vi.advanceTimersByTime(999);
+    });
+    // The canvas waits a second before a pin's tooltip.
+    expect(pinTipLines()).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(pinTipLines()).toEqual(["String", "Text written to the Output Log."]);
+
+    fireEvent.pointerOut(label(container, "log", "Message"), { pointerType: "mouse", relatedTarget: container });
+    expect(pinTipLines()).toBeNull();
+
+    hover(label(container, "log", "Severity"));
+    expect(pinTipLines()).toEqual(["String"]);
+  });
+
+  it("draws no underline under any pin name", () => {
+    const { container } = renderGraph({ initialGraph: graph() });
+    const labels = [...container.querySelectorAll("[data-pin-label]")];
+    expect(labels.length).toBeGreaterThan(0);
+    for (const pinLabel of labels) {
+      for (let element: Element | null = pinLabel; element && !element.classList.contains("react-flow__node"); element = element.parentElement) {
+        expect(element.className).not.toMatch(/underline|decoration-dotted/);
+      }
+    }
+  });
+
+  it("names a pin's type on a graph without documentation", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { container } = renderGraph({ initialGraph: graph() }, false);
+    hover(label(container, "log", "Message"));
+    expect(pinTipLines()).toEqual(["String"]);
+  });
+
+  it("opens one tooltip per pin from its glyph or its name, and on a pin with no name", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const unnamed: SerializedPin = { id: "execIn", name: "", kind: "exec", direction: "in", type: { kind: "exec" } };
+    const doc = graph();
+    doc.nodes[1]!.data.__pins = [unnamed];
+    const { container } = renderGraph({ initialGraph: doc });
+
+    // A label-less exec pin: its glyph is the trigger.
+    hover(handle(container, "other", "execIn"));
+    expect(pinTipLines()).toEqual(["Exec"]);
+    fireEvent.pointerOut(handle(container, "other", "execIn"), { pointerType: "mouse", relatedTarget: container });
+    expect(pinTipLines()).toBeNull();
+
+    // A named pin's glyph opens the same tooltip as its name, and moving between them keeps that one open.
+    hover(handle(container, "log", "message"));
+    expect(pinTipLines()).toEqual(["String", "Text written to the Output Log."]);
+    fireEvent.pointerOut(handle(container, "log", "message"), { pointerType: "mouse", relatedTarget: label(container, "log", "Message") });
+    fireEvent.pointerOver(label(container, "log", "Message"), { pointerType: "mouse" });
+    expect(pinTipLines()).toEqual(["String", "Text written to the Output Log."]);
+
+    // A press closes it, so a wire drag starts clear; a hover with a button held (a drag) opens none.
+    fireEvent.pointerDown(label(container, "log", "Message"), { pointerType: "mouse" });
+    expect(pinTipLines()).toBeNull();
+    fireEvent.pointerOver(handle(container, "log", "severity"), { pointerType: "mouse", buttons: 1 });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(pinTipLines()).toBeNull();
+  });
+
+  it("toggles on a touch tap on a pin's name, never on its glyph", () => {
+    const { container } = renderGraph({ initialGraph: graph() });
+    tap(label(container, "log", "Severity"));
+    expect(pinTipLines()).toEqual(["String"]);
+    tap(label(container, "log", "Severity"));
+    expect(pinTipLines()).toBeNull();
+    tap(handle(container, "log", "severity"));
+    expect(pinTipLines()).toBeNull();
+  });
+
+  it("names the type a wildcard pin shows, as its menu header does, before and after a wire resolves it", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const doc: GraphDocument = {
+      nodes: [
+        { id: "source", type: "debug.log", position: { x: 0, y: 0 }, data: { __pins: [{ id: "out", name: "out", kind: "data", direction: "out", type: { kind: "enumRef", guid: "guid-team" } }] } },
+        { id: "any", type: "util.any", position: { x: 300, y: 0 }, data: { __pins: [{ id: "value", name: "value", kind: "data", direction: "in", type: { kind: "resolvingWildcard" } }] } },
+      ],
+      edges: [],
+    };
+    const { container } = renderGraph({ initialGraph: doc, pinTypeNames: { "guid-team": "Team" } }, false);
+    const menuHeader = () => {
+      fireEvent.contextMenu(handle(container, "any", "value"));
+      const text = screen.getByTestId("context-menu-item-pin-type").textContent;
+      fireEvent.click(screen.getByTestId("context-menu-backdrop"));
+      return text;
+    };
+
+    expect(menuHeader()).toBe("Wildcard");
+    // The next press ends the menu's claim on its gesture, so the taps below connect.
+    fireEvent.pointerDown(container.querySelector(".react-flow__pane")!, { pointerType: "mouse" });
+    hover(label(container, "any", "value"));
+    expect(pinTipLines()).toEqual(["Wildcard"]);
+
+    // Tap-to-connect wires the enum into it while its tooltip stays open: the tooltip follows.
+    fireEvent.click(handle(container, "source", "out"));
+    fireEvent.click(handle(container, "any", "value"));
+    expect(pinTipLines()).toEqual(["Enum (Team)"]);
+    expect(menuHeader()).toBe("Enum (Team)");
   });
 });

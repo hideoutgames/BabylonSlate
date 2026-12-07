@@ -17,7 +17,7 @@ Add one radio button per choice and give them the same Group.
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns input on or off. Default on. |
-| Width, Height | Size of the button in layer units. Default 60 by 60. |
+| Width, Height | Size of the button in pixels. Default 60 by 60. |
 | Checked | Whether this button is the chosen one. Default off. |
 | Group | The name of the group. Buttons with the same Group form one set. Default empty. |
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |

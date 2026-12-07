@@ -1,0 +1,237 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createActor, createDefaultScene, createDefaultSceneLayer, createText2DComponent, MAIN_SCENE_FILE, type SerializedActor, type SerializedScene } from "../packages/core/src/index.ts";
+import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
+import { encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
+import { openMinimalTestProject } from "./minimal-project";
+import { openAssetFromBrowser, waitForSceneViewportReady } from "./open-test-project";
+import { SOFTWARE_GL_ARGS } from "./software-gl";
+
+if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
+  test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
+
+/** Optional folder for the proof screenshots, taken at twice the device pixel density. */
+const SHOTS = process.env.HAPTIC_E2E_SHOTS ?? "";
+if (SHOTS) test.use({ deviceScaleFactor: 2 });
+const save = async (name: string, locator: Locator) => {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  writeFileSync(`${SHOTS}/${name}.png`, await locator.screenshot());
+};
+
+const LAYER = "assets/Hud.scenelayer.hasset";
+type Host = { __hapticTest: { openDocumentContent(path: string): unknown } };
+type ViewportHost = { __hapticViewportTest: {
+  visualBounds2D(ids: readonly string[]): { minX: number; minY: number; maxX: number; maxY: number } | null;
+  text2DLayoutWidth(actorId: string): number | null;
+  actorCanvasFraction(actorId: string): { x: number; y: number } | null;
+} };
+type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
+const layerActors = (page: Page) => page.evaluate((path) =>
+  ((globalThis as unknown as Host).__hapticTest.openDocumentContent(path) as SerializedScene | null)?.actors ?? [], LAYER);
+/** What an actor draws, in layer units (pixels). */
+const bounds = (page: Page, id: string) => page.evaluate((actorId) =>
+  (globalThis as unknown as ViewportHost).__hapticViewportTest.visualBounds2D([actorId]), id);
+const size = (box: Bounds | null) => box ? [box.maxX - box.minX, box.maxY - box.minY] : null;
+/** A text actor's widest drawn line, pixels: what its line breaks made. */
+const linesWidth = (page: Page, id: string) => page.evaluate((actorId) =>
+  (globalThis as unknown as ViewportHost).__hapticViewportTest.text2DLayoutWidth(actorId), id);
+const TEXTURE_GUID = "00000000-0000-4000-8000-000000000092";
+
+/** A numeric solid-colour 8 x 8 PNG fixture (no pictorial or generated artwork) for the framed button's panel. */
+async function solidPng(page: Page): Promise<Uint8Array> {
+  const bytes = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 8;
+    canvas.height = 8;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "rgb(40, 110, 200)";
+    context.fillRect(0, 0, 8, 8);
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((value) => resolve(value!)));
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  });
+  return new Uint8Array(bytes);
+}
+
+/** Places `item` from Place Actors (into the selected container, if any) and returns the new actor. */
+async function place(page: Page, item: string, search: string): Promise<SerializedActor> {
+  const before = new Set((await layerActors(page)).map((actor) => actor.id));
+  await page.getByTestId("outliner-add-actor").click();
+  await page.getByTestId("place-actors-catalog-search").fill(search);
+  await page.getByTestId(`place-actors-item-${item}`).click();
+  await expect.poll(async () => (await layerActors(page)).filter((actor) => !before.has(actor.id)).length).toBe(1);
+  return (await layerActors(page)).find((actor) => !before.has(actor.id))!;
+}
+
+test("a new 2D Button holding a new 2D Text sizes to the text and its padding, and wraps the text inside a fixed size", async ({ page }) => {
+  test.setTimeout(180_000);
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  const layer = createDefaultSceneLayer();
+  // A small canvas, so the viewport shows the elements large.
+  layer.settings.canvas = { sizeMode: "custom", customSizePx: { width: 400, height: 225 }, rootAnchor: "center", scaling: "fitToScreen" };
+  // Beside it, a button that draws: a 2D Panel with a Texture and a 2D Button on one actor, sized to its label (as a new
+  // panel and button are), with 10 px of Padding. A Place Actors 2D Button draws nothing of its own.
+  const text = createText2DComponent("framed-text");
+  const pad = { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 };
+  layer.actors = [
+    { ...createActor("framed", "Framed Button", { classId: "SceneLayerActor", transform: { position: [10, -55, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: [
+        { id: "framed-panel", classId: "2DPanelComponent", properties: { source: "texture", textureGuid: TEXTURE_GUID, layoutContainer: { sizeToContent: true } } },
+        { id: "framed-hit", classId: "2DButtonComponent", properties: { layoutContainer: { sizeToContent: true } } },
+      ] }), layoutContainer: pad },
+    createActor("framed-label", "Framed Label", { classId: "SceneLayerActor", parentId: "framed",
+      components: [{ ...text, properties: { ...text.properties, text: "Start A New Game" } }] }),
+  ];
+  const texture = { width: 8, height: 8, usage: "pixelArt", downsample: 1 };
+  files.set("assets/Fill.hasset", await encodeAssetDocument(
+    { guid: TEXTURE_GUID, type: "Texture", name: "Fill", version: versions.currentVersion("Texture"), payload: texture },
+    { headerPayload: texture, extraChunks: [{ id: "pixels", kind: "pixels", mime: "image/png", data: await solidPng(page) }] },
+  ));
+  files.set(LAYER, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000091", type: "SceneLayer", name: "Hud",
+    version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }, { dependencies: [TEXTURE_GUID] }));
+  const scene = createDefaultScene();
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
+    version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }));
+  await openMinimalTestProject(page, files);
+  await openAssetFromBrowser(page, LAYER);
+  const workspace = page.getByTestId("document-workspace-scene-layer");
+  await waitForSceneViewportReady(page);
+  const viewport = workspace.getByTestId("viewport-panel");
+  const inspector = workspace.getByTestId("scene-details-panel");
+  /** The viewport, and the Inspector scrolled to `row` (to its top, or its middle: the sticky filter covers the top). */
+  const shots = async (name: string, row: Locator, block: "start" | "center" = "start") => {
+    await row.evaluate((element, at) => element.scrollIntoView({ block: at }), block);
+    await save(`${name}-viewport`, viewport);
+    await save(`${name}-inspector`, inspector);
+  };
+
+  // An Overlay Box, a 2D Button placed into it, and a 2D Text (a button is not a Place Actors container) dragged onto
+  // the button in the Outliner, as the user built it.
+  const box = await place(page, "2d-overlay-box", "2D Overlay Box");
+  // Inside the small canvas: 360 x 200 px.
+  for (const [key, value] of [["width", "360"], ["height", "200"]] as const) {
+    const field = inspector.getByTestId(`property-${box.id}-${box.components[0]!.id}-${key}`);
+    await field.fill(value);
+    await field.press("Enter");
+  }
+  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === box.id)?.components[0]?.properties.height).toBe(200);
+  // The panel-backed button hugs its label and padding.
+  const hugged = async () => {
+    const [outer, inner] = [size(await bounds(page, "framed")), size(await bounds(page, "framed-label"))];
+    return outer && inner ? [outer[0]! - inner[0]!, outer[1]! - inner[1]!] : null;
+  };
+  await expect.poll(hugged).toEqual([expect.closeTo(20, 3), expect.closeTo(20, 3)]);
+  const button = await place(page, "2d-button", "2D Button");
+  expect(button.parentId).toBe(box.id);
+  expect(button.components[0]!.properties.layoutContainer).toEqual({ sizeToContent: true });
+  const label = await place(page, "2d-text", "2D Text");
+  expect(label.parentId).toBeNull();
+  const from = (await workspace.getByTestId(`tree-row-actor:${label.id}`).boundingBox())!;
+  const onto = (await workspace.getByTestId(`tree-row-actor:${button.id}`).boundingBox())!;
+  await page.mouse.move(from.x + 24, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(onto.x + 40, onto.y + onto.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === label.id)?.parentId).toBe(button.id);
+
+  // Type a label.
+  await workspace.getByTestId(`tree-row-actor:${label.id}`).click();
+  const textField = page.getByTestId(`text2d-text-${label.components[0]!.id}-editor`);
+  await textField.fill("Start");
+  await textField.blur();
+  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === label.id)?.components[0]?.properties.text).toBe("Start");
+
+  // Give the button 10 px of Padding: it is the text's size plus that, the text at its centre.
+  await workspace.getByTestId(`tree-row-actor:${button.id}`).click();
+  const padding = inspector.getByTestId("property-actor-padding");
+  await padding.fill("10");
+  await padding.press("Enter");
+  const fitted = async () => {
+    const [outer, inner] = [await bounds(page, button.id), await bounds(page, label.id)];
+    const [w, h] = size(outer) ?? [0, 0], [tw, th] = size(inner) ?? [0, 0];
+    return [w - tw, h - th, tw];
+  };
+  await expect.poll(fitted).toEqual([expect.closeTo(20, 3), expect.closeTo(20, 3), expect.any(Number)]);
+  const short = (await fitted())[2]!;
+  expect(short).toBeGreaterThan(20);
+  // Zoom the view in about the buttons for the screenshots.
+  const canvas = (await workspace.getByTestId("viewport-canvas").boundingBox())!;
+  const at = (await page.evaluate((id) => (globalThis as unknown as ViewportHost).__hapticViewportTest.actorCanvasFraction(id), button.id))!;
+  await page.mouse.move(canvas.x + canvas.width * (at.x + 0.5) / 2, canvas.y + canvas.height * (at.y + 0.5) / 2);
+  for (let step = 0; step < 10; step++) await page.mouse.wheel(0, -120);
+  await page.mouse.move(canvas.x + 4, canvas.y + canvas.height - 4);
+  await expect(inspector.getByText("Size To Content sets the size")).toBeVisible();
+  await shots("1-sized-to-text", inspector.getByTestId("property-row-actor-slot-horizontalAlignment"));
+
+  // Each half's one-line width, for the wrap below.
+  const typed = async (value: string) => {
+    await textField.fill(value);
+    await textField.blur();
+    await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === label.id)?.components[0]?.properties.text).toBe(value);
+  };
+  await workspace.getByTestId(`tree-row-actor:${label.id}`).click();
+  const measure = async (value: string) => {
+    await typed(value);
+    await expect.poll(async () => (await fitted())[0]).toBeCloseTo(20, 3);
+    return (await linesWidth(page, label.id))!;
+  };
+  const halves = [await measure("Start A"), await measure("New Game")];
+  // A longer label grows the button with it.
+  await typed("Start A New Game");
+  await expect.poll(async () => (await fitted())[2]).toBeGreaterThan(short * 2);
+  await expect.poll(fitted).toEqual([expect.closeTo(20, 3), expect.closeTo(20, 3), expect.any(Number)]);
+  const oneLine = size(await bounds(page, label.id))!;
+  const whole = (await linesWidth(page, label.id))!;
+  await shots("2-grows-with-text", inspector.getByTestId(`property-row-${label.id}-${label.components[0]!.id}-wrapWidth`));
+
+  // Size To Content off and a fixed width narrower than the label: the label wraps inside the button.
+  await workspace.getByTestId(`tree-row-actor:${button.id}`).click();
+  await inspector.getByTestId("property-actor-size-to-content").click();
+  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === button.id)?.components[0]?.properties.layoutContainer).toBeUndefined();
+  const width = inspector.getByTestId("property-actor-size-w");
+  await expect(width).toBeEnabled();
+  // Room for the wider half and a little: never for the whole line.
+  const room = Math.max(...halves) + 4;
+  expect(room).toBeLessThan(whole);
+  const narrow = Math.ceil(room + 20);
+  await width.fill(String(narrow));
+  await width.press("Enter");
+  await expect.poll(async () => size(await bounds(page, button.id))?.[0]).toBeCloseTo(narrow, 3);
+  await expect.poll(async () => size(await bounds(page, label.id))?.[1]).toBeGreaterThan(oneLine[1]! * 1.5);
+  // It breaks between the words, "Start A" over "New Game": its widest line is the wider half, not the room it has.
+  expect(size(await bounds(page, label.id))![1]).toBeLessThan(oneLine[1]! * 2.5);
+  expect(await linesWidth(page, label.id)).toBeCloseTo(Math.max(...halves), 0);
+  const outer = (await bounds(page, button.id))!, inner = (await bounds(page, label.id))!;
+  // Inside the button less its padding.
+  expect(inner.minX).toBeGreaterThanOrEqual(outer.minX + 10 - 1e-3);
+  expect(inner.maxX).toBeLessThanOrEqual(outer.maxX - 10 + 1e-3);
+  await shots("3-fixed-size-wraps", inspector.getByTestId("property-row-actor-slot-horizontalAlignment"));
+  await workspace.getByTestId(`tree-row-actor:${label.id}`).click();
+  await expect(inspector.getByText("Lines set the height")).toBeVisible();
+  await shots("4-text-rows", inspector.getByTestId(`property-row-${label.id}-${label.components[0]!.id}-wrapWidth`));
+
+  // Padding in pixels. Sized to a short text again (well inside its cell), the button grows by twice its container
+  // Padding: 30 px a side is 60 px more than the text each way.
+  await typed("Start");
+  await workspace.getByTestId(`tree-row-actor:${button.id}`).click();
+  await inspector.getByTestId("property-actor-size-to-content").click();
+  await padding.fill("30");
+  await padding.press("Enter");
+  await expect(padding).toHaveValue("30, 30, 30, 30");
+  await expect.poll(fitted).toEqual([expect.closeTo(60, 3), expect.closeTo(60, 3), expect.any(Number)]);
+  // Its slot Padding in the Overlay Box (Left / Top): 20 px left and 10 px top move it 20 px right and 10 px down, its size kept.
+  const placed = (await bounds(page, button.id))!;
+  const slotPadding = inspector.getByTestId("property-actor-slot-padding");
+  await slotPadding.fill("20, 10, 0, 0");
+  await slotPadding.press("Enter");
+  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === button.id)?.layoutSlot)
+    .toEqual({ paddingLeft: 20, paddingTop: 10 });
+  await expect(slotPadding).toHaveValue("20, 10, 0, 0");
+  await expect.poll(async () => (await bounds(page, button.id))?.minX).toBeCloseTo(placed.minX + 20, 3);
+  const moved = (await bounds(page, button.id))!;
+  expect(moved.maxY).toBeCloseTo(placed.maxY - 10, 3);
+  expect(size(moved)).toEqual([expect.closeTo(size(placed)![0]!, 3), expect.closeTo(size(placed)![1]!, 3)]);
+  await shots("5-slot-padding", inspector.getByTestId("property-row-actor-slot-padding"), "center");
+  await shots("6-container-padding", inspector.getByTestId("property-row-actor-padding"), "center");
+});

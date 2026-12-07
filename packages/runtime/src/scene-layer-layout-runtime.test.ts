@@ -1,7 +1,7 @@
 import type { SceneLayerCanvasDesign } from "@haptic/core";
 import { describe, expect, it } from "vitest";
 import {
-  createActor, createDefaultScene, createDefaultSceneLayer, measureText2DFontMetricsTable, overlayLayoutKey, resolveOverlayLayout,
+  createActor, createDefaultScene, createDefaultSceneLayer, measureText2DFontMetricsTable, overlayLayoutKey, overlayTextSize, resolveOverlayLayout,
   text2DGlyphRequests, text2DLayoutFontCatalog, type SerializedActor, type Text2DFontSource, type Text2DLayoutFonts,
 } from "@haptic/core";
 import { scriptLayoutBlock, setScriptLayoutBlock } from "./scene-layer-layout-script";
@@ -137,13 +137,16 @@ describe("SceneLayer layout runtime", () => {
 
   it("places a slotted text by its slot without the parent's scale, again after a parent resize, a slot edit and a Fill", () => {
     const layer = createDefaultSceneLayer();
+    // Lines wider than its 100 px Wrap Width: the text asks for that width, and as high as its lines at it.
+    const words = "Go go go go go";
     layer.actors = [
       createActor("button", "Button", { classId: "SceneLayerActor", transform: { position: [100, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] },
         components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
       createActor("label", "Label", { classId: "SceneLayerActor", parentId: "button", transform: { position: [500, 500, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-        layoutSlot: { horizontalAlignment: "right", marginLeft: 0, marginRight: 50, marginTop: 0, marginBottom: 0 },
-        components: [{ id: "text", classId: "2DTextComponent", properties: { text: "Go", wrapWidth: 100, wrapHeight: 50 } }] }),
+        layoutSlot: { horizontalAlignment: "right", paddingLeft: 0, paddingRight: 50, paddingTop: 0, paddingBottom: 0 },
+        components: [{ id: "text", classId: "2DTextComponent", properties: { text: words, wrapWidth: 100, wrapHeight: 50 } }] }),
     ];
+    const lineHeight = overlayTextSize({ text: words }, "2DTextComponent", {}, 800, true)[1];
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
     try {
@@ -161,19 +164,20 @@ describe("SceneLayer layout runtime", () => {
       expect(pose().scale.x).toBeCloseTo(1);
       expect(pose().scale.y).toBeCloseTo(1);
       expect(pose().position.x).toBeCloseTo(100 + 400 - 50 - 50);
-      label.setVariable("layoutSlot", { verticalAlignment: "top", marginLeft: 0, marginRight: 0, marginTop: 25, marginBottom: 0 });
+      label.setVariable("layoutSlot", { verticalAlignment: "top", paddingLeft: 0, paddingRight: 0, paddingTop: 25, paddingBottom: 0 });
       runtime.tick();
+      // A panel's child fills its width by default: one line across the 800 px wide button, at its top.
       expect(pose().position.x).toBeCloseTo(100);
-      expect(pose().position.y).toBeCloseTo(200 - 25 - 25);
+      expect(pose().position.y).toBeCloseTo(200 - 25 - lineHeight / 2);
       const text = label.components[0]!;
       const assigned = () => commands.filter(command => command.type === "assignMesh" && command.actorGuid === label.guid).length;
       const before = assigned();
-      label.setVariable("layoutSlot", { horizontalAlignment: "fill", marginLeft: 100, marginRight: 100, marginTop: 0, marginBottom: 0 });
+      label.setVariable("layoutSlot", { horizontalAlignment: "fill", paddingLeft: 100, paddingRight: 100, paddingTop: 0, paddingBottom: 0 });
       runtime.tick();
       expect(text.getVariable("wrapWidth")).toBe(600);
       expect(pose().scale.x).toBeCloseTo(1);
       expect(assigned()).toBe(before + 1);
-      label.setVariable("layoutSlot", undefined);
+      label.setVariable("layoutSlot", { horizontalAlignment: "center", verticalAlignment: "center" });
       runtime.tick();
       expect(text.getVariable("wrapWidth")).toBe(100);
     } finally { runtime.stop(); }
@@ -185,8 +189,10 @@ describe("SceneLayer layout runtime", () => {
       components: [
         { id: "hit", classId: "2DButtonComponent", properties: {} },
         { id: "label", classId: "2DTextComponent", parentId: "hit", transform: { position: [300, 300, -0.1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-          properties: { text: "Go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "left", marginLeft: 25, marginRight: 0, marginTop: 0, marginBottom: 0 } } },
+          properties: { text: "Go go go go go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "left", paddingLeft: 25, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } } },
       ] })];
+    // Wider than its 100 px Wrap Width: 100 px wide, as high as its lines there.
+    const height = overlayTextSize({ text: "Go go go go go" }, "2DTextComponent", {}, 100, true)[1];
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
     try {
@@ -197,11 +203,11 @@ describe("SceneLayer layout runtime", () => {
       const label = button.components.find(component => component.guid === "label")!;
       const rect = () => commands.filter((command): command is Extract<CommandMessage, { type: "sceneLayerLayout" }> => command.type === "sceneLayerLayout")
         .flatMap(command => command.entries).filter(entry => entry.componentId === "label").at(-1)!.rect;
-      expect(rect()).toEqual({ x: -200 + 25 + 50, y: 0, width: 100, height: 50 });
+      expect(rect()).toEqual({ x: -200 + 25 + 50, y: 0, width: 100, height });
       expect(label.transform.scale).toMatchObject({ x: 0.25, y: 0.5 });
       button.transform.scale.x = 8;
       runtime.tick();
-      expect(rect()).toEqual({ x: -400 + 25 + 50, y: 0, width: 100, height: 50 });
+      expect(rect()).toEqual({ x: -400 + 25 + 50, y: 0, width: 100, height });
       expect(label.transform.scale.x).toBeCloseTo(0.125);
     } finally { runtime.stop(); }
   });
@@ -273,8 +279,8 @@ describe("SceneLayer layout runtime", () => {
     layer.actors = [createActor("menu", "Menu", { classId: "SceneLayerActor", components: [
       { id: "viewport", classId: "2DScrollBoxComponent", properties: { width: 400, height: 400 } },
       { id: "column", classId: "2DVerticalBoxComponent", parentId: "viewport", properties: { width: 400, heightMode: "content", gap: 100 } },
-      { id: "a", classId: "2DTextComponent", parentId: "column", properties: { text: "One", wrapWidth: 200, wrapHeight: 300 } },
-      { id: "b", classId: "2DTextComponent", parentId: "column", properties: { text: "Two", wrapWidth: 200, wrapHeight: 300 } },
+      { id: "a", classId: "2DPainterComponent", parentId: "column", properties: { width: 400, height: 300 } },
+      { id: "b", classId: "2DPainterComponent", parentId: "column", properties: { width: 400, height: 300 } },
     ] })];
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { menu: layer }, onCommand: command => commands.push(command) });
@@ -424,7 +430,7 @@ describe("Scene Layer slots in Play", () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [createActor("owner", "owner", { classId: "SceneLayerActor", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] }, components: [
       { id: "back", classId: "2DPanelComponent", properties: {} },
-      { id: "inset", classId: "2DPanelComponent", parentId: "back", properties: { layoutSlot: { horizontalAlignment: "fill", marginLeft: 50, marginRight: 50 } } },
+      { id: "inset", classId: "2DPanelComponent", parentId: "back", properties: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center", paddingLeft: 50, paddingRight: 50 } } },
     ] })];
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
@@ -448,6 +454,36 @@ describe("Scene Layer slots in Play", () => {
       for (const [actorId, componentId] of [["title", "text"], ["one", "surface"], ["two", "surface"], ["button", "surface"], ["label", "text"]] as const) {
         expect(session.rect(actorId, componentId)).toEqual(editor.get(overlayLayoutKey(actorId, componentId))!.rect);
       }
+    } finally { session.runtime.stop(); }
+  });
+
+  it("lays a new button sized to a new text out in Play as the editor does, and reads and writes its Size To Content on its visual", () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [
+      createActor("box", "box", { classId: "SceneLayerActor", components: [{ id: "overlay", classId: "2DOverlayBoxComponent", properties: { width: 1000, height: 1000 } }] }),
+      createActor("button", "button", { classId: "SceneLayerActor", parentId: "box", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [3, 2, 1] },
+        components: [{ id: "hit", classId: "2DButtonComponent", properties: { layoutContainer: { sizeToContent: true } } }] }),
+      createActor("label", "label", { classId: "SceneLayerActor", parentId: "button",
+        components: [{ id: "text", classId: "2DTextComponent", properties: { text: "A longer label", size: 32, wrapWidth: 0, wrapHeight: 0, autoWrap: true } }] }),
+    ];
+    const session = play(layer);
+    try {
+      const editor = resolveOverlayLayout(layer.actors).entries;
+      for (const [actorId, componentId] of [["button", "hit"], ["label", "text"]] as const) {
+        expect(session.rect(actorId, componentId)).toEqual(editor.get(overlayLayoutKey(actorId, componentId))!.rect);
+      }
+      expect(session.rect("button", "hit").width).toBeCloseTo(session.rect("label", "text").width);
+      const button = session.world.findActor(`${session.liveLayer.guid}:button`)!;
+      const write = (owner: { setVariable(name: string, value: unknown): void }, name: string, value: unknown) => owner.setVariable(name, value);
+      // The actor and its button are one element: its Size To Content is read from the button and written to it.
+      expect(scriptLayoutBlock(session.world, button, "container")).toMatchObject({ sizeToContent: true });
+      setScriptLayoutBlock(button, "container", { sizeToContent: false }, write);
+      session.runtime.tick();
+      expect(button.components[0]!.getVariable("layoutContainer")).toBeUndefined();
+      expect(scriptLayoutBlock(session.world, button, "container")).toMatchObject({ sizeToContent: false });
+      // Its own 300 × 200 px again, the text wrapping inside it.
+      expect(session.rect("button", "hit")).toMatchObject({ width: 300, height: 200 });
+      expect(session.rect("label", "text").width).toBeLessThanOrEqual(300);
     } finally { session.runtime.stop(); }
   });
 
@@ -493,7 +529,7 @@ describe("Scene Layer slots in Play", () => {
     } finally { session.runtime.stop(); }
   });
 
-  it("lays out again after a script writes a slot or a size limit, and not after an unrelated write", () => {
+  it("lays out again after a script writes a slot or a size limit in pixels, and not after an unrelated write", () => {
     const session = play(flexLayer());
     try {
       for (let tick = 0; tick < 60; tick++) session.runtime.tick();
@@ -509,6 +545,12 @@ describe("Scene Layer slots in Play", () => {
       expect(session.published()).toBe(before + 1);
       expect(session.rect("title", "text").width).toBeLessThan(width);
       expect(scriptLayoutBlock(session.world, title, "slot")).toMatchObject({ horizontalAlignment: "left", verticalAlignment: "fill", size: "auto" });
+      // Slot Padding is pixels: 30 px on the left moves it 30 px, and reads back as written.
+      const left = session.rect("title", "text").x;
+      setScriptLayoutBlock(title, "slot", { padding: { x: 30, y: 0, z: 0, w: 0 } }, write);
+      session.runtime.tick();
+      expect(session.rect("title", "text").x).toBeCloseTo(left + 30);
+      expect(scriptLayoutBlock(session.world, title, "slot")).toMatchObject({ padding: { x: 30, y: 0, z: 0, w: 0 } });
       setScriptLayoutBlock(button, "size", { maxWidth: 50 }, write);
       session.runtime.tick();
       expect(session.rect("button", "surface").width).toBe(50);
@@ -582,6 +624,8 @@ describe("Scene Layer slots in Play", () => {
   it("carries a Clip container's clip on its contents' layout entries, and lays out again when a script sets Clipping", () => {
     const layer = labelLayer("A label much wider than its panel");
     layer.actors[0] = { ...layer.actors[0]!, layoutContainer: undefined, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 0.5, 1] } };
+    // A text that does not wrap automatically keeps its size in the smaller panel.
+    layer.actors[1]!.components[0]!.properties.autoWrap = false;
     const session = play(layer);
     try {
       const panel = session.world.findActor(`${session.liveLayer.guid}:panel`)!;

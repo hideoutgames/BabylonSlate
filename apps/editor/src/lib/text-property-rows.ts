@@ -1,6 +1,4 @@
 import {
-  DEFAULT_TEXT2D_WRAP_HEIGHT,
-  DEFAULT_TEXT2D_WRAP_WIDTH,
   MAX_TEXT2D_PIXEL_SCALE,
   parseText2DProperties,
   parseText3DProperties,
@@ -278,9 +276,9 @@ export function text2DPropertyRows(
       min: 0,
       max: 1024,
       step: 1,
-      defaultValue: DEFAULT_TEXT2D_WRAP_WIDTH,
-      description:
-        "0 keeps newlines only until the 2D transform box is resized. Greater than 0 wraps at this width.",
+      unit: "px",
+      defaultValue: 0,
+      description: "The widest a line runs before it wraps; 0 for no limit.",
       onChange: (next) => update("wrapWidth", next),
     },
     {
@@ -291,10 +289,19 @@ export function text2DPropertyRows(
       min: 0,
       max: 1024,
       step: 1,
-      defaultValue: DEFAULT_TEXT2D_WRAP_HEIGHT,
-      description:
-        "Gizmo frame height in px. Extra lines may overflow top and bottom.",
+      unit: "px",
+      defaultValue: 0,
+      description: "The text box's height when nothing lays it out; 0 for its lines' height.",
       onChange: (next) => update("wrapHeight", next),
+    },
+    {
+      kind: "boolean",
+      id: rowId(actorId, component.id, "autoWrap"),
+      label: "Auto Wrap Text",
+      value: parsed.autoWrap,
+      defaultValue: true,
+      description: "Inside a parent, wraps the lines at the width the parent gives it; off, the text keeps its own size.",
+      onChange: (next) => update("autoWrap", next),
     },
     {
       kind: "boolean",
@@ -358,6 +365,7 @@ export function text2DPropertyRows(
         "verticalAlignment",
         "wrapWidth",
         "wrapHeight",
+        "autoWrap",
         "bold",
         "italic",
         "underline",

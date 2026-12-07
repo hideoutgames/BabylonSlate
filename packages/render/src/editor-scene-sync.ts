@@ -197,6 +197,8 @@ export class EditorSceneSync {
   private assetsNeedRebuild = false;
   private lastScene: SerializedScene | null = null;
   private lastSceneActors: { actors: SerializedActor[]; length: number; byId: Map<string, SerializedActor> } | null = null;
+  /** The elements Size To Content sized in the last applied layout (`OverlayLayoutResult.contentSized`). */
+  private lastContentSized: ReadonlySet<string> = new Set();
   private stealActiveCamera = false;
   private restoreCamera: Camera | null = null;
   private drawMeshCollision = false;
@@ -645,6 +647,7 @@ export class EditorSceneSync {
 
   private *applySteps(sceneData: SerializedScene, rebuild = false): Generator<number, void, unknown> {
     const layout = resolveOverlayLayout(sceneData.actors, this.overlayLayoutOptions());
+    this.lastContentSized = layout.contentSized;
     sceneData = { ...sceneData, actors: layout.actors };
     // One lazily built lookup answers the per-actor visual rules (streaming
     // labels, 2D buttons) instead of each actor scanning the Scene's actors.
@@ -1040,6 +1043,11 @@ export class EditorSceneSync {
   /** The options this sync lays a Scene Layer out with (`resolveOverlayLayout`). */
   overlayLayoutOptions(): OverlayLayoutOptions {
     return editorOverlayLayoutOptions(this.assets);
+  }
+
+  /** Whether Size To Content sized `actorId`'s element in the last applied layout: it asks to and holds content. */
+  overlayContentSized(actorId: string): boolean {
+    return this.lastContentSized.has(actorId);
   }
 
   meshForActor(actorId: string): Mesh | null {

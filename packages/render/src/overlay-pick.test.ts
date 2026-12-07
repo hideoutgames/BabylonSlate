@@ -141,11 +141,11 @@ describe("overlay viewport picking", () => {
     const sized = (id: string, position: [number, number, number], scale: [number, number], extra: Partial<SerializedActor> = {}): SerializedActor => ({
       ...layerActor(id, position, [panel()], { transform: { position, rotation: [0, 0, 0, 1], scale: [scale[0], scale[1], 1] } }), ...extra,
     });
-    /** A 2 × 2 Clip panel at the origin holding a 6 × 0.5 bar, with a backdrop behind its right side. */
+    /** A 2 × 2 Clip panel at the origin holding a bar kept 6 wide by its Min Width (a child is otherwise at most its cell), with a backdrop behind its right side. */
     const clipped = (bar: Partial<SerializedActor> = {}) => [
       sized("backdrop", [3, 0, 1], [2, 2]),
       sized("panel", [0, 0, 0], [2, 2], { layoutContainer: { clipping: "clip" } }),
-      sized("bar", [0, 0, 0], [6, 0.5], { parentId: "panel", ...bar }),
+      sized("bar", [0, 0, 0], [6, 0.5], { parentId: "panel", layoutSize: { minWidth: 600 }, ...bar }),
     ];
 
     it("falls through where a Clip container cuts its content off, and selects the visible part", () => {

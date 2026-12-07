@@ -9,7 +9,7 @@ it("realizes a joystick with its component transform, independent materials, and
   hud.actors = [createActor("controls", "Controls", { classId: "SceneLayerActor", components: [{
     id: "stick", classId: "2DJoystickComponent", parentId: null,
     transform: { position: [2, -3, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 1] },
-    properties: { backgroundMaterialGuid: "base", joystickMaterialGuid: "thumb", horizontalControl: "dpad-x", radius: 3 },
+    properties: { backgroundMaterialGuid: "base", joystickMaterialGuid: "thumb", horizontalControl: "dpad-x", radius: 300 },
   }] })];
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
@@ -20,7 +20,7 @@ it("realizes a joystick with its component transform, independent materials, and
     const assignment = commands.find(command => command.type === "assignMesh" && command.actorGuid === `${layer?.guid}:controls`);
     expect(assignment).toMatchObject({ type: "assignMesh", sceneLayerId: layer?.guid, hitTest: "block", parts: [{
       componentId: "stick", meshKind: "2djoystick", position: [2, -3, 0], scale: [2, 2, 1],
-      joystick: { backgroundMaterialGuid: "base", joystickMaterialGuid: "thumb", radius: 3, horizontalControl: "dpad-x", verticalControl: "joystick-y" },
+      joystick: { backgroundMaterialGuid: "base", joystickMaterialGuid: "thumb", radius: 300, horizontalControl: "dpad-x", verticalControl: "joystick-y" },
     }] });
   } finally { runtime.stop(); }
 });

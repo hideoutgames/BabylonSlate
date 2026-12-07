@@ -1,4 +1,4 @@
-/** Authored SceneLayer joystick dimensions are in layer units (design pixels). */
+/** Authored SceneLayer joystick dimensions (Radius, Joystick Radius) are in layer units (design pixels). */
 export interface Joystick2DProperties {
   enabled: boolean;
   radius: number;

@@ -15,7 +15,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns input on or off. Default on. |
-| Width, Height | Size of the box in layer units. Default 60 by 60. |
+| Width, Height | Size of the box in pixels. Default 60 by 60. |
 | Checked | Whether the box is checked. Default off. |
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Colour and alpha multiplied into every part. Default white. |

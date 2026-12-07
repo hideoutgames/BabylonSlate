@@ -15,8 +15,8 @@ describe("Size Box extents", () => {
   });
 
   it("stores only the sizes that are set; a negative one (a script's -1) is unset", () => {
-    expect(parseOverlaySizeBoxProperties({ widthOverride: 2, minDesiredHeight: 0, maxDesiredWidth: -1, heightOverride: "3" }))
-      .toEqual({ widthOverride: 2, minDesiredHeight: 0 });
+    expect(parseOverlaySizeBoxProperties({ widthOverride: 200, minDesiredHeight: 0, maxDesiredWidth: -100, heightOverride: "3" }))
+      .toEqual({ widthOverride: 200, minDesiredHeight: 0 });
   });
 });
 
@@ -67,7 +67,7 @@ describe("Wrap Box lines", () => {
 
   it("defaults to horizontal lines with no Line Gap and no Wrap Size", () => {
     expect(parseOverlayWrapBoxProperties({})).toEqual({ orientation: "horizontal", lineGap: 0 });
-    expect(parseOverlayWrapBoxProperties({ orientation: "vertical", lineGap: 0.2, wrapSize: 3 })).toEqual({ orientation: "vertical", lineGap: 0.2, wrapSize: 3 });
+    expect(parseOverlayWrapBoxProperties({ orientation: "vertical", lineGap: 20, wrapSize: 300 })).toEqual({ orientation: "vertical", lineGap: 20, wrapSize: 300 });
   });
 });
 
@@ -111,7 +111,7 @@ describe("next grid cell", () => {
 
   it("puts a child joining a grid in the next free cell, spans taken, and leaves other parents' slots alone", () => {
     const grid = { classId: "2DGridPanelComponent", properties: { columnFill: [0, 0] } };
-    expect(overlaySlotInNextGridCell({ marginLeft: 1, row: 5 }, grid, [{ columnSpan: 2 }])).toEqual({ marginLeft: 1, row: 1 });
+    expect(overlaySlotInNextGridCell({ paddingLeft: 100, row: 5 }, grid, [{ columnSpan: 2 }])).toEqual({ paddingLeft: 100, row: 1 });
     expect(overlaySlotInNextGridCell(undefined, { classId: "2DUniformGridComponent" }, [undefined, { column: 1 }])).toEqual({ row: 1 });
     expect(overlaySlotInNextGridCell({ row: 2 }, { classId: "2DVerticalBoxComponent" }, [])).toEqual({ row: 2 });
     expect(overlaySlotInNextGridCell(undefined, undefined, [])).toBeUndefined();

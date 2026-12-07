@@ -164,7 +164,7 @@ test("leaving out the Scene Layers' already-cleared depth-stencil clears changes
       createActor("frame", "Frame", { classId: "main", transform: { position: [0, -500, 0], rotation: [0, 0, 0, 1], scale: [8, 6, 1] }, components: placedInstanceRows([panel]) }),
       // The panel places the icon as a slot: its own 400 × 300 px, 520 px in from the frame's left edge (320 px right of its centre).
       createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "frame", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 3, 1] },
-        layoutSlot: { horizontalAlignment: "left", marginLeft: 520, marginRight: 0, marginTop: 0, marginBottom: 0 },
+        layoutSlot: { horizontalAlignment: "left", paddingLeft: 520, paddingRight: 0, paddingTop: 0, paddingBottom: 0 },
         components: [{ id: "icon-quad", classId: "2DTextureComponent", properties: { tint: tints[BLUE_GUID] },
           transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }] }),
       // A switched-off panel naming Gain, so Play loads the Material the script gives the frame.

@@ -185,10 +185,14 @@ describe("Add Component catalog", () => {
       renderer: "bitmap",
       hitTest: "ignore",
       size: 32,
-      wrapWidth: 200,
-      wrapHeight: 64,
+      wrapWidth: 0,
+      wrapHeight: 0,
+      autoWrap: true,
       verticalAlignment: "center",
     });
+    // A new 2D Button or 2D Panel sizes itself to what it holds; other 2D visuals keep their own size.
+    for (const classId of ["2DButtonComponent", "2DPanelComponent"]) expect(defaultPropertiesFor(classId).layoutContainer).toEqual({ sizeToContent: true });
+    for (const classId of ["2DTextureComponent", "2DMaterialComponent", "2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"]) expect(defaultPropertiesFor(classId).layoutContainer).toBeUndefined();
     expect(defaultPropertiesFor("2DRichTextComponent").text).toContain(
       "[color=green]",
     );

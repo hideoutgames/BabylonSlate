@@ -42,9 +42,10 @@ const panel = (id: string, color: Rgb, size: number, order = 0, x = 0, y = 0, al
 });
 /** An actor drawing one panel, at actor Z-Order `order`. */
 const panelActor = (id: string, color: Rgb, size: number, order: number, x: number, y: number,
-  extra: { parentId?: string; alpha?: number; button?: boolean } = {}) =>
+  extra: { parentId?: string; alpha?: number; button?: boolean; layoutSlot?: SerializedActor["layoutSlot"] } = {}) =>
   createActor(id, id, {
     classId: "SceneLayerActor", parentId: extra.parentId ?? null, transform: transform(x, y, order),
+    ...(extra.layoutSlot ? { layoutSlot: extra.layoutSlot } : {}),
     components: [panel(`${id}-panel`, color, size, 0, 0, 0, extra.alpha ?? 1),
       ...(extra.button ? [{ id: `${id}-button`, classId: "2DButtonComponent", properties: {} }] : [])],
   });
@@ -308,6 +309,8 @@ const CELLS: ReadonlyArray<[number, number]> = [[-7.2, 2.5], [-3.6, 2.5], [0, 2.
 /** `color` must be in front (null: Play only has to match the tab); `not` must not be (and the two may differ). */
 type Probe = { name: string; x: number; y: number; color: Rgb | null; not?: Rgb };
 
+const CENTERED = { horizontalAlignment: "center", verticalAlignment: "center" } as const;
+
 function parityFixture(): { actors: SerializedActor[]; probes: Probe[]; anchors: [{ id: string; x: number; y: number }, { id: string; x: number; y: number }] } {
   const actors: SerializedActor[] = [];
   const probes: Probe[] = [];
@@ -362,15 +365,16 @@ function parityFixture(): { actors: SerializedActor[]; probes: Probe[]; anchors:
     probe("instance over actor at 1", 4, -0.5, 0, ORANGE);
     probe("actor at 3 over instance", 4, 0.5, 0, GREEN);
   }
-  // 5: slotted children of an Overlay Box keep their Z-Order: the first child (2) over the second (1).
+  // 5: slotted children of an Overlay Box keep their Z-Order: the first child (2) over the second (1). Both are centred in it
+  // (an Overlay Box places its children Left and Top by default).
   {
     const [cx, cy] = cell(5);
     actors.push(createActor("box", "box", {
       classId: "SceneLayerActor", transform: transform(cx, cy, 0),
       components: [{ id: "overlay", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed", width: 3 * STEP, height: 3 * STEP }, transform: transform(0, 0) }],
     }));
-    actors.push(panelActor("slot-high", RED, 1.2, 2, 0, 0, { parentId: "box" }));
-    actors.push(panelActor("slot-low", BLUE, 2, 1, 0, 0, { parentId: "box" }));
+    actors.push(panelActor("slot-high", RED, 1.2, 2, 0, 0, { parentId: "box", layoutSlot: CENTERED }));
+    actors.push(panelActor("slot-low", BLUE, 2, 1, 0, 0, { parentId: "box", layoutSlot: CENTERED }));
     probe("slotted Z-Order 2 over 1", 5, 0, 0, RED);
     probe("slotted lower child around it", 5, 0.8, 0, BLUE);
   }

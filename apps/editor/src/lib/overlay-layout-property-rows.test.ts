@@ -32,8 +32,8 @@ it("authors virtual item classes and safe-area edges through typed rows", () => 
   expect(safe.properties.safeLeft).toBe(false);
 });
 
-it("sizes a box by its own Width and Height or its content, never Fill, and edits its padding and safe-area insets with one Margin row each", () => {
-  const box: SerializedComponent = { id: "box", classId: "2DVerticalBoxComponent", properties: { paddingLeft: 0.1 } };
+it("sizes a box by its own Width and Height or its content, never Fill, and edits its padding and safe-area insets with one four-sided row each, in pixels", () => {
+  const box: SerializedComponent = { id: "box", classId: "2DVerticalBoxComponent", properties: { paddingLeft: 10 } };
   const writes: Array<[string, unknown, Readonly<Record<string, unknown>> | undefined]> = [];
   const rows = overlayLayoutPropertyRows("actor", box, (key, value, alsoSet) => { writes.push([key, value, alsoSet]); });
   // Fill, Fill Weight and the children's alignment are each child's slot's, not the box's.
@@ -44,13 +44,16 @@ it("sizes a box by its own Width and Height or its content, never Fill, and edit
   const padding = rows.find(row => row.id === "actor-box-padding");
   expect(rows.filter(row => row.label.startsWith("Padding")).map(row => row.label)).toEqual(["Padding"]);
   if (padding?.kind !== "margin") throw new Error("Missing padding row");
-  expect(padding.value).toEqual([0.1, 0, 0, 0]);
+  expect(padding.value).toEqual([10, 0, 0, 0]);
+  // Box sizes, Gap and Padding are pixels; the box's defaults are 400 × 400.
+  for (const id of ["actor-box-width", "actor-box-height", "actor-box-gap", "actor-box-padding"]) expect(rows.find(row => row.id === id)).toMatchObject({ unit: "px" });
+  expect(rows.find(row => row.id === "actor-box-width")).toMatchObject({ value: 400 });
   // Only the sides that changed are written, in one update.
-  padding.onChange([0.1, 0.2, 0, 0.4]);
-  expect(writes).toEqual([["paddingTop", 0.2, { paddingBottom: 0.4 }]]);
+  padding.onChange([10, 20, 0, 40]);
+  expect(writes).toEqual([["paddingTop", 20, { paddingBottom: 40 }]]);
   const safe: SerializedComponent = { id: "safe", classId: "2DSafeAreaComponent", properties: defaultPropertiesFor("2DSafeAreaComponent") };
   const inset = overlayLayoutPropertyRows("actor", safe, () => {}).find(row => row.label === "Inset");
-  expect(inset).toMatchObject({ kind: "margin", id: "actor-safe-inset", min: 0 });
+  expect(inset).toMatchObject({ kind: "margin", id: "actor-safe-inset", min: 0, unit: "px" });
 });
 
 describe("panel box rows", () => {
@@ -69,16 +72,17 @@ describe("panel box rows", () => {
   });
 
   it("edits a Size Box's optional sizes as text that is empty when unset, storing a number or nothing", () => {
-    const { box, rows } = rowsOf("2DSizeBoxComponent", { maxDesiredWidth: 2 });
+    const { box, rows } = rowsOf("2DSizeBoxComponent", { maxDesiredWidth: 200 });
     const max = rows.find(row => row.id === "actor-box-maxDesiredWidth"), min = rows.find(row => row.id === "actor-box-minDesiredWidth");
     if (max?.kind !== "text" || min?.kind !== "text") throw new Error("Missing size rows");
-    expect([max.value, min.value]).toEqual(["2", ""]);
-    min.onChange(" 1.5 ");
+    expect([max.value, min.value]).toEqual(["200", ""]);
+    expect([max.unit, min.unit]).toEqual(["px", "px"]);
+    min.onChange(" 150 ");
     max.onChange("");
     min.onChange("-1");
-    expect(box.properties).toEqual({ minDesiredWidth: 1.5, maxDesiredWidth: undefined });
+    expect(box.properties).toEqual({ minDesiredWidth: 150, maxDesiredWidth: undefined });
     // The cleared size is unset, so layout reads the content alone.
-    expect(resolveOverlayLayout([createActor("actor", "Box", { classId: "SceneLayerActor", components: [box] })]).entries.get("actor/box")?.rect.width).toBe(1.5);
+    expect(resolveOverlayLayout([createActor("actor", "Box", { classId: "SceneLayerActor", components: [box] })]).entries.get("actor/box")?.rect.width).toBe(150);
   });
 
   it("offers every Stretch rule and uses User Specified Scale only with that rule", () => {

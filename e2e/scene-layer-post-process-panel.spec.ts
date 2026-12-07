@@ -151,7 +151,9 @@ test("A Post Processing Panel without a Material draws as a plain parent; with o
       components: frameClass === "main" ? placedInstanceRows([postProcessingPanel]) : [] }),
     createActor("icon", "Icon", { classId: "SceneLayerActor", parentId: "frame",
       transform: frameClass === "main" ? placed([0, 0], [4, 3]) : placed([40, 0], [0.5, 0.5]),
-      layoutSlot: { horizontalAlignment: "left", marginLeft: 520, marginRight: 0, marginTop: 0, marginBottom: 0 },
+      // Its Min Width keeps it past the panel's right edge (a placed child is otherwise at most its cell), and Center its own height.
+      layoutSlot: { horizontalAlignment: "left", verticalAlignment: "center", paddingLeft: 520, paddingRight: 0, paddingTop: 0, paddingBottom: 0 },
+      layoutSize: { minWidth: 400 },
       components: [quad("blue", BLUE_GUID, [1, 1])] }),
     createActor("side", "Side", { classId: "SceneLayerActor", transform: placed([400, 0], [1, 1]), components: [quad("green", GREEN_GUID, [4, 3])] }),
     // Editor Play loads the Materials a layer's components name, not one a script names first: a switched-off panel
@@ -312,7 +314,7 @@ test.describe("a Post Processing Panel under a Render Transform", () => {
           components: [{ id: "pp", classId: "2DPostProcessingPanelComponent", properties: { enabled: true, materialGuid: TINT_GUID } }] }),
         ...(rotation ? { renderTransform: renderTransformOf({ rotation }) } : {}) },
         createActor("fill", "Fill", { classId: "SceneLayerActor", parentId: "panel",
-          layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill", marginLeft: 0, marginTop: 0, marginRight: 0, marginBottom: 0 },
+          layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill", paddingLeft: 0, paddingTop: 0, paddingRight: 0, paddingBottom: 0 },
           components: [{ id: "white", classId: "2DMaterialComponent", properties: { materialGuid: WHITE_GUID } }] }),
       ];
       files.set(`assets/${name}.scenelayer.hasset`, await encodeAssetDocument({

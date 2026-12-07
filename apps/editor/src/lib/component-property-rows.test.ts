@@ -1484,8 +1484,8 @@ describe("applyPrefabPropertyDefaults", () => {
     expect(update).toHaveBeenLastCalledWith("marginTop", 0.2, undefined);
     const prefab = { id: "prefab-panel", classId: "2DPanelComponent", properties: { marginTop: 0.25 }, parentId: null };
     expect(applyPrefabPropertyDefaults(rows, prefab).find((row) => row.id === margin.id)).toMatchObject({ defaultValue: [0, 0.25, 0, 0] });
-    // A slotted panel's slot Margin is its layoutSlot property, never the nine-slice borders.
-    const slotted = { ...margin, id: "actor-1-panel-slot-margin" };
+    // A slotted panel's slot Padding is its layoutSlot property, never the nine-slice borders.
+    const slotted = { ...margin, id: "actor-1-panel-slot-padding" };
     expect(applyPrefabPropertyDefaults([slotted], prefab)[0]).toBe(slotted);
   });
 
@@ -1963,9 +1963,9 @@ describe("componentPropertySections", () => {
     const box = component("box", "2DVerticalBoxComponent");
     const text = component("text", "2DRichTextComponent", "box");
     const { layout, own, rows } = sections(text, [box, text]);
-    expect(layout).toEqual(["Size", "Fill Weight", "Horizontal Alignment", "Vertical Alignment", "Margin", "Min Width", "Max Width", "Min Height", "Max Height"]);
+    expect(layout).toEqual(["Size", "Fill Weight", "Horizontal Alignment", "Vertical Alignment", "Padding", "Min Width", "Max Width", "Min Height", "Max Height"]);
     expect(own).toEqual(expect.arrayContaining(["Wrap Width", "Wrap Height", "Appear Start", "Opacity"]));
-    expect(own).not.toEqual(expect.arrayContaining(["Margin"]));
+    expect(own).not.toEqual(expect.arrayContaining(["Padding"]));
     // The flat rows are the Layout section, then the own section.
     expect(rows.map((row) => row.label)).toEqual([...layout, ...own]);
   });
@@ -1974,7 +1974,7 @@ describe("componentPropertySections", () => {
     const grid = component("grid", "2DGridPanelComponent");
     const panel = component("panel", "2DPanelComponent", "grid");
     const { layout, own } = sections(panel, [grid, panel]);
-    expect(layout).toEqual(["Row", "Column", "Row Span", "Column Span", "Horizontal Alignment", "Vertical Alignment", "Margin",
+    expect(layout).toEqual(["Row", "Column", "Row Span", "Column Span", "Horizontal Alignment", "Vertical Alignment", "Padding",
       "Min Width", "Max Width", "Min Height", "Max Height", "Padding", "Size To Content", "Clipping"]);
     expect(own[0]).toBe("Source");
     expect(own).toContain("Nine Slice Margin");
@@ -1982,7 +1982,8 @@ describe("componentPropertySections", () => {
   });
 
   it("leaves a free element no Layout section but a slot parent's Container rows, and keeps a layout box's Clipping its own", () => {
-    expect(sections(component("panel", "2DPanelComponent"), []).layout).toEqual(["Padding", "Size To Content", "Clipping"]);
+    // A new 2D Panel sizes itself to its content, so it has Size Limits too.
+    expect(sections(component("panel", "2DPanelComponent"), []).layout).toEqual(["Min Width", "Max Width", "Min Height", "Max Height", "Padding", "Size To Content", "Clipping"]);
     expect(sections(component("label", "2DTextComponent"), []).layout).toEqual([]);
     // A 2D Background Blur is a slot parent like a Panel: its Container rows are Layout, its own rows lead with Blur Strength.
     const blur = sections(component("blur", "2DBackgroundBlurComponent"), []);

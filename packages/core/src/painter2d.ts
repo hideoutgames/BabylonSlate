@@ -99,7 +99,7 @@ function parsePainterCommands(value: unknown): PainterCommand[] {
 }
 export function parsePainter2DProperties(value: unknown): Painter2DProperties {
   const p = (value ?? {}) as Record<string, unknown>;
-  return { ...parsePainterStyle(p), width: Math.max(0.001, Math.min(1_000_000, finite(p.width, 1000))), height: Math.max(0.001, Math.min(1_000_000, finite(p.height, 1000))),
+  return { ...parsePainterStyle(p), width: Math.max(0.1, Math.min(100_000_000, finite(p.width, 1000))), height: Math.max(0.1, Math.min(100_000_000, finite(p.height, 1000))),
     pixelsPerUnit: Math.max(PAINTER_MIN_PIXELS_PER_UNIT, Math.min(PAINTER_MAX_PIXELS_PER_UNIT, finite(p.pixelsPerUnit, 1))), clearEachFrame: p.clearEachFrame !== false,
     fill: p.fill !== false, stroke: p.stroke !== false, fillRule: p.fillRule === "evenodd" ? "evenodd" : "nonzero",
     hitTest: parseSceneLayerHitTest(p.hitTest), commands: parsePainterCommands(p.commands) };

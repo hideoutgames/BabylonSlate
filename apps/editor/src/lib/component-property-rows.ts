@@ -203,7 +203,7 @@ export function componentPropertySections(
 ): ComponentPropertySections {
   const siblings = context.actorComponents?.(actorId) ?? [component];
   const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
-  const container = componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component));
+  const container = componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component), context.elementSizeToContent?.(actorId, component));
   const boxContainer = !overlaySlotParentClassUsesPadding(component.classId);
   return {
     layout: [
@@ -313,8 +313,8 @@ export function applyPrefabPropertyDefaults(
   if (prefab.classId === "SaveGameComponent") return rows;
   return rows.map((row) => {
     if (row.kind === "margin") {
-      // A Margin row edits four properties; slot margins and component padding live in one object property instead.
-      const suffix = row.id.endsWith("-slot-margin") ? null : row.id.slice(row.id.lastIndexOf("-") + 1);
+      // A four-sided row edits four properties; slot and container padding live in one object property instead.
+      const suffix = row.id.endsWith("-slot-padding") ? null : row.id.slice(row.id.lastIndexOf("-") + 1);
       const keys = suffix ? MARGIN_ROW_PROPERTY_KEYS[suffix] : undefined;
       if (!keys || !keys.some((key) => key in prefab.properties)) return row;
       const side = (key: string, index: number) => {

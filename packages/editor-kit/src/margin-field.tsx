@@ -4,6 +4,7 @@ import { Button } from "@haptic/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import { cn } from "@haptic/ui/lib/utils";
 import { NumericDragField } from "./numeric-drag-field";
+import { numberUnitSuffix, stripNumberUnit } from "./number-units";
 import { MIXED_VALUES_MARK } from "./numeric-expression";
 import { SelectAllInput } from "./select-all-input";
 import {
@@ -35,6 +36,8 @@ export interface MarginFieldProps {
   max?: number;
   sensitivity?: number;
   precision?: number;
+  /** A short unit (`px`) shown after the combined value and each side's value, and accepted when typed after them. */
+  unit?: string;
   disabled?: boolean;
   /** Every live change; the combined field sets all four sides on every item. */
   onChange: (value: MarginValue) => void;
@@ -68,6 +71,7 @@ export function MarginField({
   max,
   sensitivity,
   precision,
+  unit,
   disabled = false,
   onChange,
   onCommit,
@@ -84,12 +88,15 @@ export function MarginField({
   /** Enter and Escape already finished the edit, so the blur they cause does nothing more. */
   const finishedRef = useRef(false);
   const sidesId = useId();
+  const unitId = useId();
+  const suffix = unit ? numberUnitSuffix(unit) : "";
   const mixed = mixedSides?.some(Boolean) === true;
   const items = itemValues && itemValues.length > 1 && onItemValuesChange ? itemValues : undefined;
-  const invalid = draft !== null && parseMarginInput(draft) === null;
+  const parse = (text: string) => parseMarginInput(stripNumberUnit(text, unit));
+  const invalid = draft !== null && parse(draft) === null;
 
   const submit = (text: string): boolean => {
-    const parsed = parseMarginInput(text);
+    const parsed = parse(text);
     if (!parsed) return false;
     const same = (a: MarginValue, b: MarginValue) => a.every((side, index) => side === b[index]);
     if (items && parsed.includes(null)) {
@@ -147,6 +154,7 @@ export function MarginField({
         max={max}
         sensitivity={sensitivity}
         precision={precision}
+        unit={unit}
         disabled={disabled}
         onChange={(next) => {
           // Several items keep their own other sides; one item edits its value.
@@ -165,30 +173,39 @@ export function MarginField({
   return (
     <div className="flex min-w-0 flex-col gap-1" data-slot="margin-field" data-testid={testId ? `${testId}-field` : undefined}>
       <div className="flex min-w-0 items-center gap-1">
-        <SelectAllInput
-          id={id}
-          type="text"
-          inputMode="text"
-          autoComplete="off"
-          spellCheck={false}
-          className="h-[var(--chrome-row,28px)] min-h-[var(--chrome-row,28px)] min-w-0 flex-1 rounded-md px-1.5 py-0 text-xs tabular-nums md:text-xs"
-          aria-label={name}
-          aria-invalid={invalid || undefined}
-          disabled={disabled}
-          value={draft ?? formatMarginValue(value, precision, mixedSides)}
-          onChange={(event) => {
-            finishedRef.current = false;
-            setDraft(event.target.value);
-          }}
-          onKeyDown={onKeyDown}
-          onBlur={() => {
-            // Leaving commits a valid entry; a rejected one gives the field its value back.
-            if (!finishedRef.current && draft !== null) submit(draft);
-            finishedRef.current = false;
-            setDraft(null);
-          }}
-          data-testid={testId}
-        />
+        {/* The unit is a fixed suffix inside the field, so a long entry scrolls under it rather than hiding it. */}
+        <div className="relative flex min-w-0 flex-1">
+          <SelectAllInput
+            id={id}
+            type="text"
+            inputMode="text"
+            autoComplete="off"
+            spellCheck={false}
+            className={cn("h-[var(--chrome-row,28px)] min-h-[var(--chrome-row,28px)] min-w-0 flex-1 rounded-md px-1.5 py-0 text-xs tabular-nums md:text-xs", suffix && "pr-7")}
+            aria-label={name}
+            aria-invalid={invalid || undefined}
+            aria-describedby={suffix ? unitId : undefined}
+            disabled={disabled}
+            value={draft ?? formatMarginValue(value, precision, mixedSides)}
+            onChange={(event) => {
+              finishedRef.current = false;
+              setDraft(event.target.value);
+            }}
+            onKeyDown={onKeyDown}
+            onBlur={() => {
+              // Leaving commits a valid entry; a rejected one gives the field its value back.
+              if (!finishedRef.current && draft !== null) submit(draft);
+              finishedRef.current = false;
+              setDraft(null);
+            }}
+            data-testid={testId}
+          />
+          {suffix ? (
+            <span id={unitId} className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center text-xs text-muted-foreground" data-slot="margin-field-unit">
+              {suffix}
+            </span>
+          ) : null}
+        </div>
         <Tooltip>
           <TooltipTrigger
             render={

@@ -12,10 +12,10 @@ Sets the smallest and largest size a Scene Layer actor or 2D component may take.
 | --- | --- | --- |
 | In | Exec |  |
 | Target | Object Reference | A Scene Layer actor or a 2D component. Left unconnected the pin shows **Self** and uses the object running the graph. |
-| Min Width | Float | Layer units; a negative value clears the limit. |
-| Max Width | Float | Layer units; a negative value clears the limit. |
-| Min Height | Float | Layer units; a negative value clears the limit. |
-| Max Height | Float | Layer units; a negative value clears the limit. |
+| Min Width | Float | Pixels; a negative value clears the limit. |
+| Max Width | Float | Pixels; a negative value clears the limit. |
+| Min Height | Float | Pixels; a negative value clears the limit. |
+| Max Height | Float | Pixels; a negative value clears the limit. |
 
 ## Outputs
 

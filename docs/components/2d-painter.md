@@ -33,7 +33,7 @@ Draw from a graph with the component's functions. Each returns a Success pin tha
 - Paths: Begin Path, Move To, Line To, Quadratic Curve To, Bezier Curve To, Arc, Close Path, Fill Path, Stroke Path.
 - Masks and clearing: Push Mask, Pop Mask, Cut Out Path, Clear.
 
-Positions are in layer units with positive Y pointing up. The current Fill, Stroke, colour, width, cap and join settings are applied when a shape or path is drawn.
+Positions are in pixels with positive Y pointing up, centred on the drawing area: a 1000 × 1000 px area spans −500 to 500 on each axis. The current Fill, Stroke, colour, width, cap and join settings are applied when a shape or path is drawn.
 
 ## Notes
 

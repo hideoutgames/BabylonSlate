@@ -357,7 +357,7 @@ export function createEditorViewportTools({
   // tap outside the handles or a new selection returns it to the actor.
   /** A slotted Scene Layer actor: its slot places and sizes it, so the 2D box only outlines it. */
   const slotGestures = (id: string | null) => id && options.overlayTransformBox
-    ? overlaySlotGestures(editorSync.lastSceneActor(id), (actorId) => editorSync.lastSceneActor(actorId)) : "edit";
+    ? overlaySlotGestures(editorSync.lastSceneActor(id), (actorId) => editorSync.lastSceneActor(actorId), (actorId) => editorSync.overlayContentSized(actorId)) : "edit";
   const slotted = (id: string) => slotGestures(id) === "outline";
   // The 2D transform box frames every selected root it acts on, not just the
   // one it attaches to: the others follow its drags through the multi-select

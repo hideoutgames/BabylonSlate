@@ -112,7 +112,7 @@ describe("Scene Layer nested preview in the editor", () => {
       // Two root surfaces, apart and of different sizes: the instance's cell is its own rectangle (the larger of them, about its origin).
       "two root surfaces": [at({ ...surface("back", [3, 1]), classId: "2DPanelComponent" }, 1, 0), at(surface("badge", [1, 2]), -2, 0.5)],
       // A root layout box, moved and padded: the entry stacks in it.
-      "a root box": [at({ id: "column", classId: "2DVerticalBoxComponent", parentId: null, properties: { width: 5, height: 3, paddingTop: 0.5 } }, 2, 1),
+      "a root box": [at({ id: "column", classId: "2DVerticalBoxComponent", parentId: null, properties: { width: 500, height: 300, paddingTop: 50 } }, 2, 1),
         at(surface("under", [1, 1]), 0, -3)],
       "no surface": [],
     };

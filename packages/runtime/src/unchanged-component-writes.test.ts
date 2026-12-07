@@ -195,18 +195,18 @@ describe("unchanged component property writes", () => {
 
   it("still takes the clamped scroll back on an equal Scroll Y write", async () => {
     const layer: SerializedSceneLayer = { ...createDefaultSceneLayer(), name: "HUD", actors: [createActor("menu", "Menu", { classId: "Hud", components: [
-      { id: "viewport", classId: "2DScrollBoxComponent", properties: { width: 400, height: 400, scrollY: 999 } },
+      { id: "viewport", classId: "2DScrollBoxComponent", properties: { width: 400, height: 400, scrollY: 9900 } },
       { id: "column", classId: "2DVerticalBoxComponent", parentId: "viewport", properties: { width: 400, heightMode: "content", gap: 100 } },
-      { id: "a", classId: "2DTextComponent", parentId: "column", properties: { text: "One", wrapWidth: 200, wrapHeight: 300 } },
-      { id: "b", classId: "2DTextComponent", parentId: "column", properties: { text: "Two", wrapWidth: 200, wrapHeight: 300 } },
+      { id: "a", classId: "2DPainterComponent", parentId: "column", properties: { width: 400, height: 300 } },
+      { id: "b", classId: "2DPainterComponent", parentId: "column", properties: { width: 400, height: 300 } },
     ] })] };
     const { runtime, layer: live } = await start({ actors: [], layer, scripts: [tickScript("Hud", rewrite("viewport", ["scrollY"]))] });
     const menu = runtime.getWorld().findActor(`${live!.guid}:menu`)!;
     const viewport = menu.components.find((component) => component.guid === "viewport")!;
-    expect(viewport.getVariable("scrollY")).toBe(999);
+    expect(viewport.getVariable("scrollY")).toBe(9900);
     menu.setVariable("writes", true);
     runtime.tick();
-    // Two 300 px texts 100 px apart in a 400 px window: 300 px of scroll.
+    // Two 300 px Painters 100 px apart in a 400 px window: 300 px of scroll.
     expect(viewport.getVariable("scrollY")).toBe(300);
   });
 

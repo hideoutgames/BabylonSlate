@@ -1,12 +1,13 @@
 import { PAINTER_MIN_PIXELS_PER_UNIT, parsePainter2DProperties, SCENE_LAYER_HIT_TESTS, SCENE_LAYER_HIT_TEST_LABELS, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { overlayVisualStylePropertyRows } from "./overlay-visual-style-property-rows";
+import { LAYOUT_PIXEL_ROW } from "./component-property-row-helpers";
 
 export function painterPropertyRows(actorId: string, component: SerializedComponent, update: (property: string, value: unknown) => void): PropertyRow[] {
   const value = parsePainter2DProperties(component.properties), defaults = parsePainter2DProperties({});
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
   // Width, Height and Stroke Width are layer units (design pixels); Pixels Per Unit is canvas texels per design pixel.
-  const number = (key: "width" | "height" | "pixelsPerUnit" | "strokeWidth", label: string, min: number, description?: string): PropertyRow => ({
+  const number = (key: "width" | "height" | "pixelsPerUnit" | "strokeWidth", label: string, min: number, description?: string): Extract<PropertyRow, { kind: "number" }> => ({
     kind: "number", id: id(key), label, value: value[key], defaultValue: defaults[key], min, precision: 3, sensitivity: key === "pixelsPerUnit" ? 0.01 : 1, description,
     onChange: (next) => update(key, Math.max(min, next)),
   });
@@ -14,8 +15,8 @@ export function painterPropertyRows(actorId: string, component: SerializedCompon
     kind: "boolean", id: id(key), label, value: value[key], defaultValue: defaults[key], description, onChange: (next) => update(key, next),
   });
   return [
-    number("width", "Width", 0.001, "Drawing bounds, centered on this component."),
-    number("height", "Height", 0.001),
+    { ...number("width", "Width", 0.1, "The drawing area, centred on this component."), ...LAYOUT_PIXEL_ROW, precision: 2 },
+    { ...number("height", "Height", 0.1), ...LAYOUT_PIXEL_ROW, precision: 2 },
     number("pixelsPerUnit", "Pixels Per Unit", PAINTER_MIN_PIXELS_PER_UNIT, "Canvas texels per pixel. Resolution is bounded to 4096 pixels per side and four million pixels per painter."),
     boolean("clearEachFrame", "Clear Each Frame", "Clear drawing and mask/path state before each simulation Tick. Disable to retain drawing until Clear."),
     boolean("fill", "Fill"), boolean("stroke", "Stroke"),

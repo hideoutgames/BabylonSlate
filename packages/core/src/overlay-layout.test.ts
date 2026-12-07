@@ -3,6 +3,7 @@ import { createActor, identitySerializedTransform, type SerializedActor, type Se
 import { resolveOverlayLayout, overlayLayoutKey, OVERLAY_LAYOUT_REVEALED_KEY } from "./overlay-layout";
 import { normalizeOverlayLayoutSlot, overlaySlotSchema, overlaySlotSchemaForComponent, resolveOverlaySlot } from "./overlay-slot";
 import { layoutText2DComponent, type Text2DFontSource } from "./text2d-layout";
+import { createText2DComponent } from "./text2d";
 
 const component = (id: string, classId: string, properties: Record<string, unknown> = {}, parentId: string | null = null): SerializedComponent => ({ id, classId, properties, parentId, transform: identitySerializedTransform() });
 function actor(id: string, components: SerializedComponent[], parentId: string | null = null): SerializedActor {
@@ -131,13 +132,15 @@ describe("nested SceneLayer layout", () => {
     expect(result.entries.get("root/c")!.rect.x).toBe(75);
   });
 
-  it("uses authored texture pixels and text wrap sizes for desired dimensions", () => {
+  it("uses authored texture pixels, and a slotted text's lines rather than its Wrap Width and Wrap Height, for desired dimensions", () => {
     const root = actor("root", [component("row", "2DHorizontalBoxComponent", { widthMode: "content", heightMode: "content" }),
       component("texture", "2DTextureComponent", { textureGuid: "image" }, "row"),
-      component("text", "2DTextComponent", { wrapWidth: 200, wrapHeight: 50, layoutSlot: { verticalAlignment: "top" } }, "row")]);
-    const result = resolveOverlayLayout([root], { textureSize: () => ({ width: 300, height: 100 }) });
-    expect(result.entries.get("root/row")!.rect).toMatchObject({ width: 500, height: 100 });
-    expect(result.entries.get("root/text")!.rect).toEqual({ x: 150, y: 25, width: 200, height: 50 });
+      component("text", "2DTextComponent", label("ab", { wrapWidth: 200, wrapHeight: 50, layoutSlot: { verticalAlignment: "top" } }), "row")]);
+    const result = resolveOverlayLayout([root], { ...measured, textureSize: () => ({ width: 300, height: 100 }) });
+    expect(result.entries.get("root/row")!.rect).toMatchObject({ width: 340, height: 100 });
+    expect(rect(result, "root/text")).toEqual({ x: 150, y: 33.5, width: 40, height: 33 });
+    // Its slot lays it out: it draws its lines unwrapped in a box as high as they are.
+    expect(laid(result, "root").components.find(c => c.id === "text")!.properties).toMatchObject({ wrapWidth: 0, wrapHeight: 0 });
   });
 });
 
@@ -173,7 +176,7 @@ describe("desired sizes", () => {
   });
 
   it("reports a scale-sized visual's scale as its size, a Texture's pixels times it", () => {
-    const panel = actor("holder", [component("box", "2DOverlayBoxComponent", { widthMode: "content", heightMode: "content" }), component("panel", "2DPanelComponent", { layoutSlot: { horizontalAlignment: "left" } }, "box"), component("texture", "2DTextureComponent", { textureGuid: "t" }, "box")]);
+    const panel = actor("holder", [component("box", "2DOverlayBoxComponent", { widthMode: "content", heightMode: "content" }), component("panel", "2DPanelComponent", { layoutSlot: { horizontalAlignment: "left" } }, "box"), component("texture", "2DTextureComponent", { textureGuid: "t", layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } }, "box")]);
     panel.components[1]!.transform!.scale = [3, 2, 1];
     panel.components[2]!.transform!.scale = [0.5, 0.5, 1];
     const result = resolveOverlayLayout([panel], { textureSize: () => ({ width: 200, height: 100 }) });
@@ -182,25 +185,94 @@ describe("desired sizes", () => {
   });
 });
 
+describe("pixel layout values", () => {
+  it("stores slot Padding under the padding keys and ignores margin keys", () => {
+    expect(normalizeOverlayLayoutSlot({ paddingLeft: 12, paddingBottom: 4, marginTop: 8 })).toEqual({ paddingLeft: 12, paddingBottom: 4 });
+    expect(normalizeOverlayLayoutSlot({ marginLeft: 5, marginTop: 5, marginRight: 5, marginBottom: 5 })).toBeUndefined();
+    const panel = actor("panel", [component("surface", "2DPanelComponent")]);
+    panel.transform.scale = [4, 2, 1];
+    const child = { ...actor("child", [component("visual", "2DMaterialComponent")], "panel"), layoutSlot: { horizontalAlignment: "fill" as const, marginLeft: 100 } };
+    expect(rect(resolveOverlayLayout([panel, child]), "child/visual")).toEqual({ x: 0, y: 0, width: 400, height: 200 });
+  });
+
+  it("lays box sizes, box and slot Padding and Size Limits out in pixels", () => {
+    // A 400 × 200 px box with 40 px of Padding on the left; its Fill child keeps 20 px of slot Padding on its left and a
+    // Max Height of 60 px.
+    const source = [actor("root", [
+      component("box", "2DOverlayBoxComponent", { width: 400, height: 200, paddingLeft: 40 }),
+      component("child", "2DMaterialComponent", { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill", paddingLeft: 20 }, layoutSize: { maxHeight: 60 } }, "box"),
+    ])];
+    const result = resolveOverlayLayout(source);
+    expect(rect(result, "root/box")).toEqual({ x: 0, y: 0, width: 400, height: 200 });
+    expect(rect(result, "root/child")).toEqual({ x: 30, y: 0, width: 340, height: 60 });
+  });
+
+  it("insets a panel's children by its container Padding in pixels", () => {
+    // A panel's own size is its scale over a 100 px square; its container Padding of 50 px on top.
+    const panel = { ...actor("panel", [component("surface", "2DPanelComponent")]), layoutContainer: { paddingTop: 50 } };
+    panel.transform.scale = [4, 2, 1];
+    const child = actor("child", [component("visual", "2DMaterialComponent")], "panel");
+    expect(rect(resolveOverlayLayout([panel, child]), "child/visual")).toEqual({ x: 0, y: -25, width: 400, height: 150 });
+  });
+
+  it("measures controls, Painters, Joysticks and Spacers in pixels and writes their Fill sizes back in pixels", () => {
+    const free = resolveOverlayLayout([actor("free", [component("slider", "2DSliderComponent", { width: 200, height: 50 })])], { includeUnmanagedBounds: true });
+    expect(rect(free, "free/slider")).toMatchObject({ width: 200, height: 50 });
+    // A 400 × 200 px panel (its scale) gives each Fill child its whole rectangle.
+    const holder = (child: SerializedComponent) => {
+      const panel = actor("panel", [component("surface", "2DPanelComponent")]);
+      panel.transform.scale = [4, 2, 1];
+      return [panel, { ...actor("child", [child], "panel"), layoutSlot: { horizontalAlignment: "fill" as const, verticalAlignment: "fill" as const } }];
+    };
+    const written = (child: SerializedComponent) => laid(resolveOverlayLayout(holder(child)), "child").components[0]!.properties;
+    expect(written(component("c", "2DSliderComponent", { width: 10, height: 10 }))).toMatchObject({ width: 400, height: 200 });
+    expect(written(component("c", "2DPainterComponent", { width: 10, height: 10 }))).toMatchObject({ width: 400, height: 200 });
+    expect(written(component("c", "2DJoystickComponent", { radius: 10 })).radius).toBe(100);
+    const spacer = resolveOverlayLayout([actor("s", [component("gap", "2DSpacerComponent", { width: 50, height: 25 })])], { includeUnmanagedBounds: true });
+    expect(rect(spacer, "s/gap")).toMatchObject({ width: 50, height: 25 });
+  });
+});
+
 describe("slot schemas", () => {
-  it("gives stack children Fill on both axes and Auto size, and single-cell children Center", () => {
+  it("gives stack children Fill on both axes and Auto size, and single-cell children their parent's default, as Unreal's slots", () => {
     const stack = overlaySlotSchemaForComponent({ classId: "2DVerticalBoxComponent" });
-    expect(resolveOverlaySlot(undefined, stack)).toEqual({ horizontalAlignment: "fill", verticalAlignment: "fill", marginLeft: 0, marginTop: 0, marginRight: 0, marginBottom: 0, size: "auto", fillWeight: 1,
+    expect(resolveOverlaySlot(undefined, stack)).toEqual({ horizontalAlignment: "fill", verticalAlignment: "fill", paddingLeft: 0, paddingTop: 0, paddingRight: 0, paddingBottom: 0, size: "auto", fillWeight: 1,
       fillEmptySpace: false, row: 0, column: 0, rowSpan: 1, columnSpan: 1 });
     expect(stack).toMatchObject({ kind: "stack", axis: "vertical" });
-    expect(overlaySlotSchemaForComponent({ classId: "2DScrollBoxComponent", properties: { scrollAxis: "horizontal" } })).toMatchObject({ kind: "stack", axis: "horizontal" });
-    for (const classId of ["2DOverlayBoxComponent", "2DPanelComponent", "2DButtonComponent", "2DMaskPanelComponent", "2DSafeAreaComponent", "2DSliderComponent", "2DSizeBoxComponent", "2DScaleBoxComponent"]) {
+    expect(overlaySlotSchemaForComponent({ classId: "2DScrollBoxComponent", properties: { scrollAxis: "horizontal" } })).toMatchObject({ kind: "stack", axis: "horizontal", defaults: { horizontalAlignment: "fill", verticalAlignment: "fill" } });
+    const cells: Array<[string, string, string]> = [
+      ["2DOverlayBoxComponent", "left", "top"],
+      ["2DPanelComponent", "fill", "fill"], ["2DTextureComponent", "fill", "fill"], ["2DMaterialComponent", "fill", "fill"],
+      ["2DBackgroundBlurComponent", "fill", "fill"], ["2DPostProcessingPanelComponent", "fill", "fill"],
+      ["2DButtonComponent", "center", "center"], ["2DSliderComponent", "center", "center"],
+      ["2DSizeBoxComponent", "fill", "fill"], ["2DSafeAreaComponent", "fill", "fill"],
+      ["2DScaleBoxComponent", "center", "center"], ["2DMaskPanelComponent", "center", "center"],
+    ];
+    for (const [classId, horizontalAlignment, verticalAlignment] of cells) {
       const schema = overlaySlotSchemaForComponent({ classId });
       expect(schema.kind).toBe("cell");
-      expect(resolveOverlaySlot(undefined, schema)).toMatchObject({ horizontalAlignment: "center", verticalAlignment: "center" });
+      expect(resolveOverlaySlot(undefined, schema), classId).toMatchObject({ horizontalAlignment, verticalAlignment });
     }
+    // A panel beside a 2D Button is a button: its children are centred.
+    expect(overlaySlotSchemaForComponent({ classId: "2DPanelComponent" }, [{ classId: "2DPanelComponent" }, { classId: "2DButtonComponent" }]).defaults)
+      .toMatchObject({ horizontalAlignment: "center", verticalAlignment: "center" });
     expect(overlaySlotSchemaForComponent({ classId: "2DVirtualizedListComponent" }).kind).toBe("generated");
   });
 
+  it("gives an actor without a root box Center for a 2D Button (beside a panel too), Fill for a panel-like visual, else Center", () => {
+    const actorDefaults = (...classIds: string[]) => overlaySlotSchema({ components: classIds.map((classId) => ({ classId, parentId: null })) }).defaults;
+    expect(actorDefaults("2DButtonComponent")).toMatchObject({ horizontalAlignment: "center", verticalAlignment: "center" });
+    expect(actorDefaults("2DPanelComponent", "2DButtonComponent")).toMatchObject({ horizontalAlignment: "center", verticalAlignment: "center" });
+    expect(actorDefaults("2DPanelComponent")).toMatchObject({ horizontalAlignment: "fill", verticalAlignment: "fill" });
+    expect(actorDefaults("2DTextureComponent")).toMatchObject({ horizontalAlignment: "fill", verticalAlignment: "fill" });
+    expect(actorDefaults("2DSliderComponent")).toMatchObject({ horizontalAlignment: "center", verticalAlignment: "center" });
+    expect(actorDefaults("2DOverlayBoxComponent")).toMatchObject({ horizontalAlignment: "left", verticalAlignment: "top" });
+  });
+
   it("keeps stored fields over the parent's defaults and ignores Size and Fill Weight outside a stack", () => {
-    const stored = { horizontalAlignment: "left", size: "fill", fillWeight: 3, marginTop: 200 };
-    expect(resolveOverlaySlot(stored, overlaySlotSchemaForComponent({ classId: "2DHorizontalBoxComponent" }))).toMatchObject({ horizontalAlignment: "left", verticalAlignment: "fill", size: "fill", fillWeight: 3, marginTop: 200 });
-    expect(resolveOverlaySlot(stored, overlaySlotSchemaForComponent({ classId: "2DPanelComponent" }))).toMatchObject({ horizontalAlignment: "left", verticalAlignment: "center", size: "auto", fillWeight: 1, marginTop: 200 });
+    const stored = { horizontalAlignment: "left", size: "fill", fillWeight: 3, paddingTop: 200 };
+    expect(resolveOverlaySlot(stored, overlaySlotSchemaForComponent({ classId: "2DHorizontalBoxComponent" }))).toMatchObject({ horizontalAlignment: "left", verticalAlignment: "fill", size: "fill", fillWeight: 3, paddingTop: 200 });
+    expect(resolveOverlaySlot(stored, overlaySlotSchemaForComponent({ classId: "2DButtonComponent" }))).toMatchObject({ horizontalAlignment: "left", verticalAlignment: "center", size: "auto", fillWeight: 1, paddingTop: 200 });
     // An actor parent takes its root box's schema.
     expect(overlaySlotSchema({ components: [{ classId: "2DHorizontalBoxComponent", parentId: null }] }).kind).toBe("stack");
     expect(overlaySlotSchema({ components: [{ classId: "2DPanelComponent", parentId: null }] }).kind).toBe("cell");
@@ -208,15 +280,15 @@ describe("slot schemas", () => {
 });
 
 describe("panel box slot schemas", () => {
-  it("gives Wrap Box children Fill alignments along its orientation, and grid children Center", () => {
+  it("gives Wrap Box and Grid Panel children Fill alignments, and Uniform Grid children Left / Top", () => {
     const wrap = overlaySlotSchemaForComponent({ classId: "2DWrapBoxComponent" });
     expect(wrap).toMatchObject({ kind: "wrap", axis: "horizontal" });
     expect(overlaySlotSchemaForComponent({ classId: "2DWrapBoxComponent", properties: { orientation: "vertical" } })).toMatchObject({ kind: "wrap", axis: "vertical" });
     expect(resolveOverlaySlot(undefined, wrap)).toMatchObject({ horizontalAlignment: "fill", verticalAlignment: "fill", fillEmptySpace: false });
-    for (const [classId, kind] of [["2DUniformGridComponent", "uniformGrid"], ["2DGridPanelComponent", "grid"]] as const) {
+    for (const [classId, kind, horizontalAlignment, verticalAlignment] of [["2DUniformGridComponent", "uniformGrid", "left", "top"], ["2DGridPanelComponent", "grid", "fill", "fill"]] as const) {
       const schema = overlaySlotSchemaForComponent({ classId });
       expect(schema.kind).toBe(kind);
-      expect(resolveOverlaySlot(undefined, schema)).toMatchObject({ horizontalAlignment: "center", verticalAlignment: "center", row: 0, column: 0, rowSpan: 1, columnSpan: 1 });
+      expect(resolveOverlaySlot(undefined, schema)).toMatchObject({ horizontalAlignment, verticalAlignment, row: 0, column: 0, rowSpan: 1, columnSpan: 1 });
     }
   });
 
@@ -242,13 +314,13 @@ describe("stacks", () => {
     return entry;
   };
 
-  it("gives Auto children their desired size and shares the rest among Fill children by weight, after margins and gaps", () => {
+  it("gives Auto children their desired size and shares the rest among Fill children by weight, after slot padding and gaps", () => {
     const row = actor("r", [component("row", "2DHorizontalBoxComponent", { width: 1200, height: 200, gap: 100 }),
-      surface("auto", [2, 1], { marginLeft: 50, verticalAlignment: "center" }),
+      surface("auto", [2, 1], { paddingLeft: 50, verticalAlignment: "center" }),
       surface("one", [1, 1], { size: "fill" }),
-      surface("three", [1, 1], { size: "fill", fillWeight: 3, marginRight: 100 })]);
+      surface("three", [1, 1], { size: "fill", fillWeight: 3, paddingRight: 100 })]);
     const result = resolveOverlayLayout([row]);
-    // 12 - (2 + 0.5) - 1 (margin) - 2 (gaps) = 6.5 shared 1 : 3.
+    // 12 - (2 + 0.5) - 1 (padding) - 2 (gaps) = 6.5 shared 1 : 3.
     expect(rect(result, "r/auto")).toEqual({ x: -450, y: 0, width: 200, height: 100 });
     expect(rect(result, "r/one")).toEqual({ x: -168.75, y: 0, width: 162.5, height: 200 });
     expect(rect(result, "r/three")).toEqual({ x: 256.25, y: 0, width: 487.5, height: 200 });
@@ -335,48 +407,61 @@ describe("slotted children", () => {
     entry.transform.scale = [scale[0], scale[1], 1];
     return Object.assign(entry, extra);
   };
-  // A 100 × 50 px text box: 1 × 0.5 layer units at 100 Pixels Per Unit.
+  /** A 2D Button actor (no surface of its own beside it) at 1000, 0. */
+  const button = (id: string, scale: [number, number]) => {
+    const entry = actor(id, [component("hit", "2DButtonComponent")]);
+    entry.transform.position = [1000, 0, 0];
+    entry.transform.scale = [scale[0], scale[1], 1];
+    return entry;
+  };
+  // "abcde": a 100 × 33 px text (`measured`).
   const text = (id: string, parentId: string, extra: Partial<SerializedActor> = {}) => {
-    const entry = actor(id, [component("text", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50 })], parentId);
+    const entry = actor(id, [component("text", "2DTextComponent", label("abcde"))], parentId);
     entry.transform.position = [300, 300, -2];
     return Object.assign(entry, extra);
   };
 
-  it("centres a child by default, ignoring its authored position, and cancels the parent's scale", () => {
-    const source = [panel("button", [4, 2]), text("label", "button")];
+  it("centres a 2D Button's child by default, ignoring its authored position, and cancels the parent's scale", () => {
+    const source = [button("button", [4, 2]), text("label", "button")];
     const before = structuredClone(source);
-    const result = resolveOverlayLayout(source);
-    expect(result.entries.get("label/text")!.rect).toEqual({ x: 1000, y: 0, width: 100, height: 50 });
+    const result = resolveOverlayLayout(source, measured);
+    expect(rect(result, "label/text")).toEqual({ x: 1000, y: 0, width: 100, height: 33 });
     expect(laid(result, "label").transform).toMatchObject({ position: [0, 0, -2], scale: [0.25, 0.5, 1] });
     expect(source).toEqual(before);
   });
 
-  it.each([
-    ["left", "top", -150, 75],
-    ["center", "center", 0, 0],
-    ["right", "bottom", 150, -75],
-  ] as const)("aligns %s / %s inside the parent rectangle", (horizontalAlignment, verticalAlignment, x, y) => {
-    const result = resolveOverlayLayout([panel("button", [4, 2]), text("label", "button", { layoutSlot: { horizontalAlignment, verticalAlignment } })]);
-    expect(result.entries.get("label/text")!.rect).toEqual({ x: 1000 + x, y, width: 100, height: 50 });
+  it("fills a 2D Panel with its child by default", () => {
+    const result = resolveOverlayLayout([panel("frame", [4, 2]), text("label", "frame")], measured);
+    expect(rect(result, "label/text")).toEqual({ x: 1000, y: 0, width: 400, height: 200 });
+    expect(laid(result, "label").components[0]!.properties).toMatchObject({ wrapWidth: 400, wrapHeight: 200 });
   });
 
-  it("insets the alignment by the child's margins and the parent's padding, in layer units", () => {
+  it.each([
+    ["left", "top", -150, 83.5],
+    ["center", "center", 0, 0],
+    ["right", "bottom", 150, -83.5],
+  ] as const)("aligns %s / %s inside the parent rectangle", (horizontalAlignment, verticalAlignment, x, y) => {
+    const result = resolveOverlayLayout([panel("button", [4, 2]), text("label", "button", { layoutSlot: { horizontalAlignment, verticalAlignment } })], measured);
+    expect(rect(result, "label/text")).toEqual({ x: 1000 + x, y, width: 100, height: 33 });
+  });
+
+  it("insets the alignment by the child's slot padding and the parent's container padding, given in pixels", () => {
     const source = [panel("button", [4, 2], { layoutContainer: { paddingRight: 25, paddingTop: 10 } }),
-      text("label", "button", { layoutSlot: { horizontalAlignment: "right", verticalAlignment: "top", marginRight: 10, marginTop: 20 } })];
-    const box = resolveOverlayLayout(source).entries.get("label/text")!.rect;
+      text("label", "button", { layoutSlot: { horizontalAlignment: "right", verticalAlignment: "top", paddingRight: 10, paddingTop: 20 } })];
+    const box = resolveOverlayLayout(source, measured).entries.get("label/text")!.rect;
     expect(box.x).toBeCloseTo(1000 + 200 - 25 - 10 - 50);
-    expect(box.y).toBeCloseTo(100 - 10 - 20 - 25);
+    expect(box.y).toBeCloseTo(100 - 10 - 20 - 16.5);
   });
 
   it("keeps a child's own size whatever the parent's scale, follows the parent's rotation and never turns or shears", () => {
     const parent = panel("button", [8, 1]);
     parent.transform.rotation = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
-    const child = text("label", "button", { layoutSlot: { horizontalAlignment: "right" } });
+    const child = text("label", "button", { layoutSlot: { horizontalAlignment: "right", verticalAlignment: "center" } });
     // Its own rotation is a Render Transform's job, never layout's.
     child.transform.rotation = [0, 0, Math.sin(Math.PI / 12), Math.cos(Math.PI / 12)];
-    const result = resolveOverlayLayout([parent, child]);
+    const result = resolveOverlayLayout([parent, child], measured);
     // Turned a quarter: the parent's right edge is 4 units up, and the text box stands across it.
-    expect(rect(result, "label/text")).toEqual({ x: 1000, y: 350, width: 50, height: 100 });
+    expect(rect(result, "label/text")).toEqual({ x: 1000, y: 350, width: 33, height: 100 });
     // Babylon composes a child as its scale, then its parent's scale and rotation: with no local rotation the
     // non-uniform parent scale cannot shear it.
     expect(laid(result, "label").transform.rotation).toEqual([0, 0, 0, 1]);
@@ -384,10 +469,10 @@ describe("slotted children", () => {
   });
 
   it("fills by resizing: a text box's wrap, a control's width and height and a panel's scale", () => {
-    const fill = { horizontalAlignment: "fill" as const, verticalAlignment: "fill" as const, marginLeft: 50, marginRight: 50 };
+    const fill = { horizontalAlignment: "fill" as const, verticalAlignment: "fill" as const, paddingLeft: 50, paddingRight: 50 };
     const slider = actor("slider", [component("control", "2DSliderComponent", { width: 200, height: 50 })], "button");
-    const inner = panel("inner", [1, 1], { layoutSlot: { horizontalAlignment: "fill" } }, "button");
-    const result = resolveOverlayLayout([panel("button", [4, 2]), text("label", "button", { layoutSlot: fill }), { ...slider, layoutSlot: fill }, inner]);
+    const inner = panel("inner", [1, 1], { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center" } }, "button");
+    const result = resolveOverlayLayout([panel("button", [4, 2]), text("label", "button", { layoutSlot: fill }), { ...slider, layoutSlot: fill }, inner], measured);
     const label = laid(result, "label");
     expect(label.components[0]!.properties).toMatchObject({ wrapWidth: 300, wrapHeight: 200 });
     expect(label.transform.scale).toEqual([0.25, 0.5, 1]);
@@ -406,56 +491,59 @@ describe("slotted children", () => {
     expect(result.entries.get("stick/joystick")!.rect).toEqual({ x: 1000, y: 0, width: 200, height: 200 });
   });
 
-  it("lets a stack allocate each cell while slot alignment and margins place the child", () => {
+  it("lets a stack allocate each cell while slot alignment and padding place the child", () => {
     const source = [
       actor("column", [component("box", "2DVerticalBoxComponent", { width: 400, height: 400 })]),
       text("default", "column"),
-      text("left", "column", { layoutSlot: { horizontalAlignment: "left", marginLeft: 25, marginTop: 50 } }),
+      text("left", "column", { layoutSlot: { horizontalAlignment: "left", paddingLeft: 25, paddingTop: 50 } }),
       text("rest", "column", { layoutSlot: { size: "fill" } }),
     ];
-    const result = resolveOverlayLayout(source);
-    expect(result.entries.get("default/text")!.rect).toEqual({ x: 0, y: 175, width: 400, height: 50 });
+    const result = resolveOverlayLayout(source, measured);
+    expect(rect(result, "default/text")).toEqual({ x: 0, y: 183.5, width: 400, height: 33 });
     expect(laid(result, "default").components[0]!.properties.wrapWidth).toBe(400);
-    expect(result.entries.get("left/text")!.rect).toEqual({ x: -125, y: 75, width: 100, height: 50 });
-    expect(result.entries.get("rest/text")!.rect).toEqual({ x: 0, y: -75, width: 400, height: 250 });
+    // Below the first 33 px line and its own 50 px top padding: its line's top is 83 down from the stack's top (200).
+    expect(rect(result, "left/text")).toEqual({ x: -125, y: 100.5, width: 100, height: 33 });
+    // The rest: 400 less two 33 px lines and the 50 px padding.
+    expect(rect(result, "rest/text")).toEqual({ x: 0, y: -58, width: 400, height: 284 });
   });
 
   it("leaves the interaction-only button helper covering its parent and looks through anchor carriers", () => {
     const helper = actor("hit", [component("button", "2DButtonComponent")], "button");
     helper.transform.position = [20, 10, 0];
-    const source = [panel("button", [4, 2]), helper, actor("pin", [component("anchor", "2DAnchorComponent")], "button"), text("label", "pin")];
-    const result = resolveOverlayLayout(source);
+    const source = [panel("button", [4, 2]), helper, actor("pin", [component("anchor", "2DAnchorComponent")], "button"),
+      text("label", "pin", { layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } })];
+    const result = resolveOverlayLayout(source, measured);
     expect(laid(result, "hit").transform.position).toEqual([20, 10, 0]);
-    expect(result.entries.get("label/text")!.rect).toEqual({ x: 1000, y: 0, width: 100, height: 50 });
+    expect(rect(result, "label/text")).toEqual({ x: 1000, y: 0, width: 100, height: 33 });
   });
 
   it("slots a component under a slot-parent component of the same actor, keeping its own size in a scaled actor", () => {
-    const caption = component("label", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", verticalAlignment: "top", marginRight: 25 } }, "hit");
+    const caption = component("label", "2DTextComponent", label("abcde", { layoutSlot: { horizontalAlignment: "right", verticalAlignment: "top", paddingRight: 25 } }), "hit");
     caption.transform!.position = [300, 300, -0.1];
     const button = { ...actor("button", [component("hit", "2DButtonComponent", { layoutContainer: { paddingTop: 10 } }), caption]), transform: { position: [1000, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [4, 2, 1] as [number, number, number] } };
-    const result = resolveOverlayLayout([button]);
+    const result = resolveOverlayLayout([button], measured);
     const laidOut = laid(result, "button").components.find(c => c.id === "label")!.transform!;
-    expect(rect(result, "button/label")).toEqual({ x: 1125, y: 65, width: 100, height: 50 });
-    expect(laidOut.position.map(round)).toEqual([31.25, 32.5, -0.1]);
+    expect(rect(result, "button/label")).toEqual({ x: 1125, y: 73.5, width: 100, height: 33 });
+    expect(laidOut.position.map(round)).toEqual([31.25, 36.75, -0.1]);
     expect(laidOut.scale).toEqual([0.25, 0.5, 1]);
   });
 
   it("fills a slotted component by size and slots a box component's children like actors", () => {
     const panelActor = { ...actor("panel", [
       component("surface", "2DPanelComponent"),
-      component("caption", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "fill", marginLeft: 50, marginRight: 50 } }, "surface"),
-      component("column", "2DVerticalBoxComponent", { width: 200, height: 100, layoutSlot: { verticalAlignment: "bottom" } }, "surface"),
-      component("row", "2DTextComponent", { wrapWidth: 50, wrapHeight: 20 }, "column"),
+      component("caption", "2DTextComponent", label("abcde", { wrapWidth: 100, layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center", paddingLeft: 50, paddingRight: 50 } }), "surface"),
+      component("column", "2DVerticalBoxComponent", { width: 200, height: 100, layoutSlot: { horizontalAlignment: "center", verticalAlignment: "bottom" } }, "surface"),
+      component("row", "2DTextComponent", label("ab", { wrapWidth: 50, wrapHeight: 20 }), "column"),
     ]), transform: { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [4, 2, 1] as [number, number, number] } };
-    const result = resolveOverlayLayout([panelActor]);
+    const result = resolveOverlayLayout([panelActor], measured);
     expect(laid(result, "panel").components.find(c => c.id === "caption")!.properties.wrapWidth).toBe(300);
-    expect(result.entries.get("panel/caption")!.rect).toEqual({ x: 0, y: 0, width: 300, height: 50 });
+    expect(rect(result, "panel/caption")).toEqual({ x: 0, y: 0, width: 300, height: 33 });
     expect(result.entries.get("panel/column")!.rect).toEqual({ x: 0, y: -50, width: 200, height: 100 });
-    expect(rect(result, "panel/row")).toEqual({ x: 0, y: -10, width: 200, height: 20 });
+    expect(rect(result, "panel/row")).toEqual({ x: 0, y: -16.5, width: 200, height: 33 });
   });
 
   it("slices every panel component for the size it draws, a second one in the actor included", () => {
-    const owner = { ...actor("owner", [component("back", "2DPanelComponent"), component("inset", "2DPanelComponent", { layoutSlot: { horizontalAlignment: "fill", marginLeft: 50, marginRight: 50 } }, "back")]),
+    const owner = { ...actor("owner", [component("back", "2DPanelComponent"), component("inset", "2DPanelComponent", { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center", paddingLeft: 50, paddingRight: 50 } }, "back")]),
       transform: { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [4, 2, 1] as [number, number, number] } };
     const result = resolveOverlayLayout([owner]);
     const [back, inset] = laid(result, "owner").components;
@@ -464,7 +552,7 @@ describe("slotted children", () => {
   });
 
   it("places a Prefab preview's stand-ins as their components are placed in an instance", () => {
-    const slot = { horizontalAlignment: "left" as const, marginLeft: 20 };
+    const slot = { horizontalAlignment: "left" as const, paddingLeft: 20 };
     const instance = { ...actor("button", [component("hit", "2DPanelComponent"), component("label", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50, layoutSlot: slot }, "hit")]),
       transform: { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [4, 2, 1] as [number, number, number] } };
     const panelStandIn = createActor("hit", "hit", { classId: "2DPanelComponent", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] }, components: [component("hit", "2DPanelComponent")] });
@@ -477,15 +565,15 @@ describe("slotted children", () => {
     const corner = { horizontalAlignment: "right" as const, verticalAlignment: "top" as const };
     const scaled = { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [4, 2, 1] as [number, number, number] };
     const instance = { ...actor("button", [component("panel", "2DPanelComponent"), component("hit", "2DButtonComponent", {}, "panel"),
-      component("label", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50, layoutSlot: corner }, "hit")]), transform: scaled };
+      component("label", "2DTextComponent", label("abcde", { layoutSlot: corner }), "hit")]), transform: scaled };
     const standIns = [
       createActor("panel", "panel", { classId: "2DPanelComponent", transform: scaled, components: [component("panel", "2DPanelComponent")] }),
       createActor("hit", "hit", { classId: "2DButtonComponent", parentId: "panel", components: [component("hit", "2DButtonComponent")] }),
-      createActor("label", "label", { classId: "2DTextComponent", parentId: "hit", layoutSlot: corner, components: [component("label", "2DTextComponent", { wrapWidth: 100, wrapHeight: 50 })] }),
+      createActor("label", "label", { classId: "2DTextComponent", parentId: "hit", layoutSlot: corner, components: [component("label", "2DTextComponent", label("abcde"))] }),
     ];
-    const expected = { x: 150, y: 75, width: 100, height: 50 };
-    expect(resolveOverlayLayout([instance]).entries.get("button/label")!.rect).toEqual(expected);
-    expect(resolveOverlayLayout(standIns).entries.get("label/label")!.rect).toEqual(expected);
+    const expected = { x: 150, y: 83.5, width: 100, height: 33 };
+    expect(rect(resolveOverlayLayout([instance], measured), "button/label")).toEqual(expected);
+    expect(rect(resolveOverlayLayout(standIns, measured), "label/label")).toEqual(expected);
   });
 
   it("keeps the children of actors that draw no rectangle free", () => {
@@ -498,6 +586,7 @@ describe("slotted children", () => {
 });
 
 describe("Size To Content", () => {
+  /** A Size To Content panel padded by `padding` pixels all round. */
   const sizedPanel = (id: string, parentId: string | null, padding = 25) => {
     const entry = actor(id, [component("surface", "2DPanelComponent")], parentId);
     entry.layoutContainer = { sizeToContent: true, paddingLeft: padding, paddingTop: padding, paddingRight: padding, paddingBottom: padding };
@@ -556,7 +645,7 @@ describe("Size To Content", () => {
 });
 
 describe("Clipping", () => {
-  /** A 4 × 2 panel (at 10, 0 when free) holding what it is given. */
+  /** A 400 × 200 px panel (at 1000, 0 when free) holding what it is given, padded by `padding` pixels. */
   const panel = (id: string, clipping?: "overflow" | "clip", padding = 0, parentId: string | null = null) => {
     const result = actor(id, [component(`${id}-quad`, "2DPanelComponent")], parentId);
     result.transform.scale = [4, 2, 1];
@@ -582,7 +671,7 @@ describe("Clipping", () => {
   });
 
   it("clips what a Clip container holds to its full rectangle, whatever its padding, and never its own visual", () => {
-    for (const padding of [0, 0.5]) {
+    for (const padding of [0, 50]) {
       const result = resolveOverlayLayout([panel("panel", "clip", padding), text("label", "panel")], measured);
       expect(result.entries.get("panel")!.clipping).toBe("clip");
       expect(clipOf(result, "label")).toEqual({ x: 1000, y: 0, width: 400, height: 200 });
@@ -590,11 +679,11 @@ describe("Clipping", () => {
       expect(clipOf(result, "panel")).toBeNull();
       expect(clipOf(result, "panel/panel-quad")).toBeNull();
     }
-    // A child its margins push past the panel's edge still clips to the panel.
-    const shifted = text("label", "panel", "ab");
-    shifted.layoutSlot = { horizontalAlignment: "left", marginLeft: 390 };
+    // A child its slot padding pushes past the panel's edge (a text that does not wrap keeps its size) still clips to the panel.
+    const shifted = actor("label", [component("label-text", "2DTextComponent", label("ab", { autoWrap: false }))], "panel");
+    shifted.layoutSlot = { horizontalAlignment: "left", paddingLeft: 390 };
     const result = resolveOverlayLayout([panel("panel", "clip"), shifted], measured);
-    expect(rect(result, "label").x).toBeGreaterThan(12);
+    expect(rect(result, "label").x).toBeGreaterThan(1200);
     expect(clipOf(result, "label")).toEqual({ x: 1000, y: 0, width: 400, height: 200 });
   });
 
@@ -603,7 +692,7 @@ describe("Clipping", () => {
     outer.transform.scale = [6, 4, 1];
     const inner = (clipping?: "overflow" | "clip") => {
       const result = panel("inner", clipping, 0, "outer");
-      result.layoutSlot = { horizontalAlignment: "right" };
+      result.layoutSlot = { horizontalAlignment: "right", verticalAlignment: "center" };
       return result;
     };
     // Inherit under Clip: the inner panel clips to itself, inside the outer clip.
@@ -699,11 +788,11 @@ describe("panel boxes", () => {
       expect(rect(result, "s/c")).toEqual({ x: 25, y: 0, width: 250, height: 100 });
     });
 
-    it("takes its overrides whatever its content, which keeps its own size on a Center slot", () => {
-      const source = [actor("s", [component("box", "2DSizeBoxComponent", { widthOverride: 150, heightOverride: 75, minDesiredWidth: 900 }), visual("c", "box", [2, 2])])];
-      const result = resolveOverlayLayout(source);
-      expect(rect(result, "s/box")).toEqual({ x: 0, y: 0, width: 150, height: 75 });
-      expect(rect(result, "s/c")).toEqual({ x: 0, y: 0, width: 200, height: 200 });
+    it("takes its overrides whatever its content, which fills it by default and never passes it centred", () => {
+      const sized = (slot?: Record<string, unknown>) => resolveOverlayLayout([actor("s", [component("box", "2DSizeBoxComponent", { widthOverride: 150, heightOverride: 75, minDesiredWidth: 900 }), visual("c", "box", [2, 2], slot)])]);
+      expect(rect(sized(), "s/box")).toEqual({ x: 0, y: 0, width: 150, height: 75 });
+      expect(rect(sized(), "s/c")).toEqual({ x: 0, y: 0, width: 150, height: 75 });
+      expect(rect(sized({ horizontalAlignment: "center", verticalAlignment: "center" }), "s/c")).toEqual({ x: 0, y: 0, width: 150, height: 75 });
     });
 
     it("is stretched by a Fill slot in its parent, and its own Size Limits clamp after its overrides", () => {
@@ -828,16 +917,17 @@ describe("panel boxes", () => {
     it("sizes every cell to the largest child with its Slot Padding, at least the Min Desired Slot size", () => {
       const result = resolveOverlayLayout([actor("g", [component("box", "2DUniformGridComponent", { widthMode: "content", heightMode: "content", minDesiredSlotHeight: 100, ...padding }), ...children()])]);
       expect(rect(result, "g/box")).toEqual({ x: 0, y: 0, width: 440, height: 340 });
-      expect(rect(result, "g/a")).toEqual({ x: -110, y: 85, width: 100, height: 100 });
-      expect(rect(result, "g/b")).toEqual({ x: 110, y: 85, width: 200, height: 50 });
-      expect(rect(result, "g/c")).toEqual({ x: -110, y: -85, width: 50, height: 150 });
+      // Cells of 220 × 170 (200 × 150 inside Slot Padding); children sit at their cell's top-left by default.
+      expect(rect(result, "g/a")).toEqual({ x: -160, y: 110, width: 100, height: 100 });
+      expect(rect(result, "g/b")).toEqual({ x: 110, y: 135, width: 200, height: 50 });
+      expect(rect(result, "g/c")).toEqual({ x: -185, y: -85, width: 50, height: 150 });
     });
 
     it("divides a larger box evenly, fills a cell less its Slot Padding and overlaps children in one cell", () => {
       const result = resolveOverlayLayout([actor("g", [component("box", "2DUniformGridComponent", { width: 600, height: 400, ...padding }), ...children(),
         visual("d", "box", [1, 1], { ...fill, row: 1, column: 1 }), visual("e", "box", [0.5, 0.5])])]);
-      expect(rect(result, "g/a")).toEqual({ x: -150, y: 100, width: 100, height: 100 });
-      expect(rect(result, "g/e")).toEqual({ x: -150, y: 100, width: 50, height: 50 });
+      expect(rect(result, "g/a")).toEqual({ x: -240, y: 140, width: 100, height: 100 });
+      expect(rect(result, "g/e")).toEqual({ x: -265, y: 165, width: 50, height: 50 });
       expect(rect(result, "g/d")).toEqual({ x: 150, y: -100, width: 280, height: 180 });
     });
   });
@@ -854,8 +944,9 @@ describe("panel boxes", () => {
       // Columns 100 and 150 grow by 25 each to hold the 300 wide header.
       expect(rect(result, "g/box")).toEqual({ x: 0, y: 0, width: 300, height: 150 });
       expect(rect(result, "g/header")).toEqual({ x: 0, y: 50, width: 300, height: 50 });
-      expect(rect(result, "g/label")).toEqual({ x: -87.5, y: 0, width: 100, height: 50 });
-      expect(rect(result, "g/input")).toEqual({ x: 62.5, y: 0, width: 150, height: 50 });
+      // Children fill their cells by default.
+      expect(rect(result, "g/label")).toEqual({ x: -87.5, y: 0, width: 125, height: 50 });
+      expect(rect(result, "g/input")).toEqual({ x: 62.5, y: 0, width: 175, height: 50 });
     });
 
     it("gives Fill tracks what Auto tracks leave, by weight", () => {
@@ -863,7 +954,134 @@ describe("panel boxes", () => {
       // The header's 50 shortfall goes to the Auto column alone (150); the Fill column takes the other 450, the Fill row 200.
       expect(rect(result, "g/header")).toEqual({ x: 0, y: 125, width: 600, height: 50 });
       expect(rect(result, "g/input")).toEqual({ x: 75, y: 75, width: 450, height: 50 });
-      expect(rect(result, "g/input2")).toEqual({ x: 75, y: -50, width: 100, height: 50 });
+      expect(rect(result, "g/input2")).toEqual({ x: 75, y: -50, width: 450, height: 200 });
     });
+  });
+});
+
+describe("Unreal-style text, cells and Size To Content", () => {
+  /** A 2D Button actor of `scale` at the origin, padded by `padding` pixels; Size To Content on its button component (as a new one is placed) when `sized`. */
+  const button = (id: string, scale: [number, number], options: { sized?: boolean; padding?: number; parentId?: string | null } = {}) => {
+    const entry = actor(id, [component("hit", "2DButtonComponent", options.sized ? { layoutContainer: { sizeToContent: true } } : {})], options.parentId ?? null);
+    entry.transform.scale = [scale[0], scale[1], 1];
+    if (options.padding) entry.layoutContainer = { paddingLeft: options.padding, paddingTop: options.padding, paddingRight: options.padding, paddingBottom: options.padding };
+    return entry;
+  };
+  /** A 2D Text actor as a new one is placed: no Wrap Width or Wrap Height, Auto Wrap Text on. */
+  const caption = (id: string, parentId: string, text: string, extra: Record<string, unknown> = {}) =>
+    actor(id, [component("text", "2DTextComponent", { ...createText2DComponent("text").properties, size: 32, text, ...extra })], parentId);
+  const textOf = (result: ReturnType<typeof resolveOverlayLayout>, id: string) => laid(result, id).components[0]!.properties;
+
+  it("sizes a new button in an Overlay Box to a new text's letters and its padding, at the box's top-left", () => {
+    const box = actor("box", [component("overlay", "2DOverlayBoxComponent", { width: 1000, height: 1000 })]);
+    const result = resolveOverlayLayout([box, button("button", [3, 2], { sized: true, padding: 10, parentId: "box" }), caption("label", "button", "abcde")], measured);
+    // "abcde": 100 × 33 px, padded by 10 all round.
+    expect(rect(result, "button/hit")).toEqual({ x: -500 + 60, y: 500 - 26.5, width: 120, height: 53 });
+    expect(rect(result, "label/text")).toEqual({ x: -440, y: 473.5, width: 100, height: 33 });
+    expect(result.contentSized.has("button")).toBe(true);
+    // Its laid-out scale is its size: the stored 3 × 2 is not read.
+    expect(laid(result, "button").transform.scale.map(round)).toEqual([1.2, 0.53, 1]);
+    // A longer label grows it.
+    const longer = resolveOverlayLayout([box, button("button", [3, 2], { sized: true, padding: 10, parentId: "box" }), caption("label", "button", "abcdefgh")], measured);
+    expect(rect(longer, "button/hit").width).toBeCloseTo(180);
+  });
+
+  it("wraps a text with Auto Wrap Text inside a button narrower than its lines, its height following", () => {
+    const result = resolveOverlayLayout([button("button", [0.6, 1]), caption("label", "button", "ab cd")], measured);
+    // "ab cd" is 92.8 px wide: the 60 px cell breaks it before "c" into two 33 px lines, centred in the button.
+    expect(rect(result, "label/text")).toEqual({ x: 0, y: 0, width: 60, height: 66 });
+    expect(textOf(result, "label")).toMatchObject({ wrapWidth: 60, wrapHeight: 0 });
+  });
+
+  it("never resizes a text with Auto Wrap Text off: it keeps its lines, centred, and may overflow", () => {
+    const result = resolveOverlayLayout([button("button", [0.6, 1]), caption("label", "button", "ab cd", { autoWrap: false })], measured);
+    expect(rect(result, "label/text")).toEqual({ x: 0, y: 0, width: 92.8, height: 33 });
+    expect(textOf(result, "label")).toMatchObject({ wrapWidth: 0, wrapHeight: 0 });
+    // A Fill alignment centres it rather than resizing it.
+    const filled = actor("label", [component("text", "2DTextComponent", label("ab", { autoWrap: false }))], "panel");
+    filled.layoutSlot = { horizontalAlignment: "fill", verticalAlignment: "fill" };
+    const panel = actor("panel", [component("quad", "2DPanelComponent")]);
+    panel.transform.scale = [4, 2, 1];
+    expect(rect(resolveOverlayLayout([panel, filled], measured), "label/text")).toEqual({ x: 0, y: 0, width: 40, height: 33 });
+  });
+
+  it("caps a slotted text's lines at its Wrap Width, and ignores its Wrap Height", () => {
+    const capped = resolveOverlayLayout([button("button", [1, 1], { sized: true }), caption("label", "button", "ab cd", { wrapWidth: 60, wrapHeight: 300 })], measured);
+    expect(rect(capped, "button/hit")).toEqual({ x: 0, y: 0, width: 60, height: 66 });
+    expect(textOf(capped, "label")).toMatchObject({ wrapWidth: 60, wrapHeight: 0 });
+    // A Wrap Width its lines never reach changes nothing: the text is its lines' width.
+    const open = resolveOverlayLayout([button("button", [1, 1], { sized: true }), caption("label", "button", "ab cd", { wrapWidth: 200 })], measured);
+    expect(rect(open, "button/hit")).toEqual({ x: 0, y: 0, width: 92.8, height: 33 });
+    expect(textOf(open, "label")).toMatchObject({ wrapWidth: 0 });
+  });
+
+  it("keeps a free text's Wrap Width and Wrap Height", () => {
+    const result = resolveOverlayLayout([actor("free", [component("text", "2DTextComponent", label("ab", { wrapWidth: 200, wrapHeight: 64 }))])], { ...measured, includeUnmanagedBounds: true });
+    expect(rect(result, "free/text")).toEqual({ x: 0, y: 0, width: 200, height: 64 });
+  });
+
+  it("clamps a child larger than its cell to the cell, except where a Min Size Limit asks for more", () => {
+    const child = (limits?: Record<string, number>) => {
+      const entry = actor("child", [component("visual", "2DMaterialComponent")], "button");
+      entry.transform.scale = [3, 0.5, 1];
+      if (limits) entry.layoutSize = limits;
+      return entry;
+    };
+    expect(rect(resolveOverlayLayout([button("button", [2, 1]), child()]), "child/visual")).toEqual({ x: 0, y: 0, width: 200, height: 50 });
+    expect(rect(resolveOverlayLayout([button("button", [2, 1]), child({ minWidth: 250 })]), "child/visual")).toEqual({ x: 0, y: 0, width: 250, height: 50 });
+  });
+
+  it("clamps a stack child on its cross axis, never along the stack", () => {
+    const column = actor("column", [component("box", "2DVerticalBoxComponent", { width: 200, height: 100 }),
+      component("wide", "2DMaterialComponent", { layoutSlot: { horizontalAlignment: "center" } }, "box")]);
+    column.components[1]!.transform!.scale = [3, 3, 1];
+    const result = resolveOverlayLayout([column]);
+    // Width clamped to the column's 200; an Auto child keeps its 300 along the column.
+    expect(rect(result, "column/wide")).toEqual({ x: 0, y: -100, width: 200, height: 300 });
+  });
+
+  it("places an Overlay Box's child at its top-left, and centres a panel-and-button actor's child", () => {
+    const overlay = actor("box", [component("overlay", "2DOverlayBoxComponent", { width: 400, height: 400 }), component("dot", "2DMaterialComponent", {}, "overlay")]);
+    expect(rect(resolveOverlayLayout([overlay]), "box/dot")).toEqual({ x: -150, y: 150, width: 100, height: 100 });
+    const pressable = actor("pressable", [component("quad", "2DPanelComponent"), component("hit", "2DButtonComponent")]);
+    pressable.transform.scale = [4, 2, 1];
+    const dot = actor("dot", [component("visual", "2DMaterialComponent")], "pressable");
+    expect(rect(resolveOverlayLayout([pressable, dot]), "dot/visual")).toEqual({ x: 0, y: 0, width: 100, height: 100 });
+  });
+
+  it("keeps an empty Size To Content element at its own size", () => {
+    const empty = button("button", [3, 1], { sized: true, padding: 20 });
+    const hidden = caption("label", "button", "abc");
+    hidden.visible = false;
+    const result = resolveOverlayLayout([empty, hidden], { ...measured, includeUnmanagedBounds: true });
+    expect(rect(result, "button/hit")).toEqual({ x: 0, y: 0, width: 300, height: 100 });
+    expect(result.contentSized.has("button")).toBe(false);
+    expect(laid(result, "button").transform.scale).toEqual([3, 1, 1]);
+    expect(result.naturalSizes.get("button")).toEqual([100, 100]);
+  });
+
+  it("sizes an actor whose own Size To Content holds its visual's child components", () => {
+    const owner = actor("owner", [component("quad", "2DPanelComponent"), component("label", "2DTextComponent", label("abcde"), "quad")]);
+    owner.layoutContainer = { sizeToContent: true };
+    owner.components[0]!.properties.layoutContainer = { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 };
+    const result = resolveOverlayLayout([owner], measured);
+    expect(rect(result, "owner/quad")).toEqual({ x: 0, y: 0, width: 120, height: 53 });
+    expect(rect(result, "owner/label")).toEqual({ x: 0, y: 0, width: 100, height: 33 });
+    expect(result.contentSized.has("owner")).toBe(true);
+  });
+
+  it("sizes a root visual's own Size To Content to the actor's child actors", () => {
+    const owner = actor("owner", [component("quad", "2DPanelComponent", { layoutContainer: { sizeToContent: true } })]);
+    owner.transform.scale = [5, 5, 1];
+    const result = resolveOverlayLayout([owner, caption("label", "owner", "abcde")], measured);
+    expect(rect(result, "owner/quad")).toEqual({ x: 0, y: 0, width: 100, height: 33 });
+  });
+
+  it("lets a Fill slot stretch a Size To Content element past its content", () => {
+    const column = actor("column", [component("box", "2DVerticalBoxComponent", { width: 400, height: 400 })]);
+    const sized = button("button", [1, 1], { sized: true, parentId: "column" });
+    sized.layoutSlot = { horizontalAlignment: "fill" };
+    const result = resolveOverlayLayout([column, sized, caption("label", "button", "abcde")], measured);
+    expect(rect(result, "button/hit")).toEqual({ x: 0, y: 183.5, width: 400, height: 33 });
   });
 });

@@ -951,13 +951,13 @@ describe("SceneDetailsPanel authoring", () => {
     expect(openNameRow()).toBe("/scenes/scene-layers#layer-settings");
   });
 
-  it("keeps Scale for an actor without measured 2D content and disables a free Size To Content actor's Size", () => {
+  it("keeps Scale for an actor without measured 2D content and disables a free Size To Content actor's Size while it holds content", () => {
     scene().viewportMode = "2d";
-    scene().actors = [
-      createActor("group", "Group", { classId: "SceneLayerActor" }),
-      { ...createActor("fit", "Fit", { classId: "SceneLayerActor", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
-        layoutContainer: { sizeToContent: true, paddingLeft: 100, paddingTop: 50 } },
-    ];
+    const fit = { ...createActor("fit", "Fit", { classId: "SceneLayerActor", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
+      layoutContainer: { sizeToContent: true, paddingLeft: 100, paddingTop: 50 } };
+    const inner = { ...createActor("inner", "Inner", { classId: "SceneLayerActor", parentId: "fit", components: [{ id: "quad", classId: "2DMaterialComponent", properties: {} }] }),
+      transform: { ...identitySerializedTransform(), scale: [2, 1, 1] as [number, number, number] } };
+    scene().actors = [createActor("group", "Group", { classId: "SceneLayerActor" }), fit, inner];
     harness.documentKind = "scene-layer";
     harness.overlayLayoutOptions = {};
     harness.selectedActorIds = ["group"];
@@ -966,11 +966,17 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.queryByTestId("property-actor-size-w")).toBeNull();
     harness.selectedActorIds = ["fit"];
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-    // Its Padding with no children: 100 x 50 px, set by its content.
-    expect((screen.getByTestId("property-actor-size-w") as HTMLInputElement).value).toBe("100 px");
+    // Its 2 x 1 child and Padding: 300 x 150 px, set by its content.
+    expect((screen.getByTestId("property-actor-size-w") as HTMLInputElement).value).toBe("300 px");
     expect((screen.getByTestId("property-actor-size-h") as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText("Size To Content sets the size")).toBeTruthy();
     expect(screen.queryByTestId("property-actor-scale-x")).toBeNull();
+    // Holding nothing, it keeps its own size, which its Size row edits.
+    scene().actors = [scene().actors[0]!, fit];
+    view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    expect((screen.getByTestId("property-actor-size-w") as HTMLInputElement).value).toBe("100 px");
+    expect((screen.getByTestId("property-actor-size-h") as HTMLInputElement).disabled).toBe(false);
+    expect(screen.queryByText("Size To Content sets the size")).toBeNull();
   });
 
   it("sizes a lone 2D Text by its Wrap Width and Height, as the transform box does", () => {
@@ -1945,9 +1951,9 @@ describe("SceneDetailsPanel authoring", () => {
     expect(order[order.indexOf("rich-text-appear-modes-text") + 1]).toMatch(/^property-hud-text-appearStart/);
     expect(follows(screen.getByTestId("property-hud-panel-nineSliceMargin"), screen.getByTestId("panel-nine-slice-preview"))).toBe(true);
     expect(follows(screen.getByTestId("panel-nine-slice-preview"), screen.getByTestId("property-hud-panel-tint"))).toBe(true);
-    // Filter Properties searches both sections: a slot's Margin and the Panel's Nine Slice Margin.
-    fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "Margin" } });
-    expect(screen.getByTestId("property-hud-panel-slot-margin")).toBeTruthy();
+    // Filter Properties searches both sections: "in" finds the slot's Padding in Layout and the Panel's Nine Slice Margin.
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "in" } });
+    expect(screen.getByTestId("property-hud-panel-slot-padding")).toBeTruthy();
     expect(screen.getByTestId("property-hud-panel-nineSliceMargin")).toBeTruthy();
     expect(screen.queryByTestId("property-hud-panel-source")).toBeNull();
   });

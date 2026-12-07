@@ -324,9 +324,10 @@ describe("slotted children in the editor viewport", () => {
     const document = createDefaultScene("2d");
     const button = createActor("button", "Button", { components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] });
     button.transform.scale = [6, 3, 1];
-    const text = { id: "text", classId: "2DTextComponent", properties: { text: "Go", wrapWidth: 100, wrapHeight: 50 } };
+    // Lines wider than its 100 px Wrap Width: a 100 px wide text.
+    const text = { id: "text", classId: "2DTextComponent", properties: { text: "Go go go go go", wrapWidth: 100, wrapHeight: 50 } };
     const label = createActor("label", "Label", { parentId: "button", components: [text],
-      layoutSlot: { horizontalAlignment: "left", marginLeft: 50, marginRight: 0, marginTop: 0, marginBottom: 0 } });
+      layoutSlot: { horizontalAlignment: "left", paddingLeft: 50, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } });
     document.actors = [button, label];
     const apply = () => mode === "full" ? applySceneToBabylonScene(scene, document) : sync.apply(document);
     const world = () => {
@@ -345,12 +346,39 @@ describe("slotted children in the editor viewport", () => {
     expect(world().scale.x).toBeCloseTo(1);
     expect(world().scale.y).toBeCloseTo(1);
     expect(world().position.x).toBeCloseTo(-500 + 50 + 50);
-    document.actors = [document.actors[0]!, { ...label, layoutSlot: { horizontalAlignment: "fill", marginLeft: 50, marginRight: 50, marginTop: 0, marginBottom: 0 } }];
+    document.actors = [document.actors[0]!, { ...label, layoutSlot: { horizontalAlignment: "fill", paddingLeft: 50, paddingRight: 50, paddingTop: 0, paddingBottom: 0 } }];
     apply();
     const glyphBox = scene.getMeshByName(editorMeshName("label"))!.metadata as { text2dWrapWidth?: number };
     expect(glyphBox.text2dWrapWidth).toBe(900);
     expect(world().scale.x).toBeCloseTo(1);
     expect(text.properties.wrapWidth).toBe(100);
+  });
+});
+
+describe("components a slot resizes in the editor viewport", () => {
+  // Layout writes a Fill child's Width, Height or Radius back in pixels, which the meshes draw: a 400 × 200 px panel's
+  // Fill children draw 400 × 200 (a Joystick 200 × 200, its smaller side). A Painter's mesh draws its Width and Height
+  // the same way (painter2d-mesh.test.ts), but needs a canvas this engine lacks.
+  it("draws a Fill slider and Joystick at their cell's size", () => {
+    const { engine, scene } = createTestEngine();
+    cleanup.push(() => { scene.dispose(); engine.dispose(); });
+    const document = createDefaultScene("2d");
+    const panel = createActor("panel", "Panel", { components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }] });
+    panel.transform.scale = [4, 2, 1];
+    const fill = { horizontalAlignment: "fill", verticalAlignment: "fill" } as const;
+    const child = (id: string, classId: string, properties: Record<string, unknown>) =>
+      createActor(id, id, { parentId: "panel", layoutSlot: fill, components: [{ id: "part", classId, properties }] });
+    document.actors = [panel, child("slider", "2DSliderComponent", { width: 10, height: 10 }), child("stick", "2DJoystickComponent", { radius: 10 })];
+    applySceneToBabylonScene(scene, document);
+    const size = (id: string) => {
+      const mesh = scene.getMeshByName(editorMeshName(id)) as Mesh;
+      mesh.computeWorldMatrix(true);
+      mesh.refreshBoundingInfo();
+      const box = mesh.getBoundingInfo().boundingBox;
+      return [box.extendSizeWorld.x * 2, box.extendSizeWorld.y * 2].map((value) => Math.round(value * 1000) / 1000);
+    };
+    expect(size("slider")).toEqual([400, 200]);
+    expect(size("stick")).toEqual([200, 200]);
   });
 });
 
@@ -361,7 +389,8 @@ describe("slotted components in the editor viewport", () => {
     cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
     const document = createDefaultScene("2d");
     const label = { id: "label", classId: "2DTextComponent", parentId: "hit", transform: identitySerializedTransform(),
-      properties: { text: "Go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", marginLeft: 0, marginRight: 50, marginTop: 0, marginBottom: 0 } } };
+      // Lines wider than its 100 px Wrap Width: a 100 px wide text.
+      properties: { text: "Go go go go go", wrapWidth: 100, wrapHeight: 50, layoutSlot: { horizontalAlignment: "right", paddingLeft: 0, paddingRight: 50, paddingTop: 0, paddingBottom: 0 } } };
     const button = createActor("button", "Button", { components: [{ id: "hit", classId: "2DPanelComponent", properties: {} }, label] });
     button.transform.scale = [6, 2, 1];
     document.actors = [button];
@@ -562,13 +591,14 @@ describe("SceneLayer clip draw hooks", () => {
     it("intersects a nested Inherit container's clip with its Clip parent's, and keeps it off the render transform", () => {
       const { sync, drawn } = editorViewport();
       const document = createDefaultScene("2d");
-      // The inner panel is wider than its parent: its own clip (6 × 1) meets the parent's (4 × 2) in 4 × 1.
-      document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" } }), panel("inner", [6, 1], { parentId: "outer" }), title("inner")];
+      // The inner panel is wider than its parent (its Min Width passes the cell): its own clip (6 × 1) meets the parent's (4 × 2) in 4 × 1.
+      const wide = { parentId: "outer", layoutSlot: { horizontalAlignment: "center" as const, verticalAlignment: "center" as const }, layoutSize: { minWidth: 600 } };
+      document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" } }), panel("inner", [6, 1], wide), title("inner")];
       sync.apply(document);
       expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 60, 32, 8]))).toBe(true);
       // A render transform moves what the container draws, never the rectangle it clips to.
       document.actors = [panel("outer", [4, 2], { layoutContainer: { clipping: "clip" }, renderTransform: { translation: [300, 100], rotation: 20, scale: [1, 1], shear: [0, 0], pivot: [0.5, 0.5] } }),
-        panel("inner", [6, 1], { parentId: "outer" }), title("inner")];
+        panel("inner", [6, 1], wide), title("inner")];
       sync.apply(document);
       expect(drawn("title").every((scissor) => JSON.stringify(scissor) === JSON.stringify([48, 60, 32, 8]))).toBe(true);
     });

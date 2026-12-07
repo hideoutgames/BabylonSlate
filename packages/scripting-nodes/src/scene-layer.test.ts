@@ -74,7 +74,7 @@ describe("scene-layer nodes", () => {
   it("writes a grid cell and Fill Empty Space into the slot block, and reads them back from Get Layout Slot", async () => {
     const registry = createDefaultNodeRegistry();
     expect(registry.get("scene-layer.getLayoutSlot")!.pins({}).filter((entry) => entry.direction === "out").map((entry) => entry.name))
-      .toEqual(["Horizontal Alignment", "Vertical Alignment", "Margin", "Size", "Fill Weight", "Fill Empty Space", "Row", "Column", "Row Span", "Column Span"]);
+      .toEqual(["Horizontal Alignment", "Vertical Alignment", "Padding", "Size", "Fill Weight", "Fill Empty Space", "Row", "Column", "Row Span", "Column Span"]);
     const graph: LogicGraph = {
       id: "g",
       kind: "event",

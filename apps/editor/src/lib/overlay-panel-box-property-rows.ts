@@ -5,7 +5,8 @@ import {
   parseOverlayWrapBoxProperties, type SerializedComponent,
 } from "@haptic/core";
 import { humanizePropertyLabel, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
-import { marginRow, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import { LAYOUT_PIXEL_ROW, marginRow, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import { CONTAINER_PADDING_DESCRIPTION } from "./overlay-slot-property-rows";
 
 const PADDING_KEYS = ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"] as const;
 
@@ -21,13 +22,15 @@ export function overlayPanelBoxPropertyRows(actorId: string, component: Serializ
   const box = parseOverlayLayoutProperties(properties, classId);
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
   const number = (key: string, value: number, min = 0): Extract<PropertyRow, { kind: "number" }> => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value, min, onChange: (next) => update(key, next) });
+  // Sizes, gaps and paddings are stored in pixels.
+  const pixels = (key: string, value: number): PropertyRow => ({ ...number(key, value), ...LAYOUT_PIXEL_ROW });
   const select = (key: string, value: string, values: readonly string[]): PropertyRow => ({
     kind: "enum", id: id(key), label: humanizePropertyLabel(key), value, options: values.map((option) => ({ value: option, label: humanizePropertyLabel(option) })),
     onChange: (next) => update(key, next),
   });
   // An optional size: a number, or empty for none (stored as no value).
   const optional = (key: string, value: number | undefined): PropertyRow => ({
-    kind: "text", id: id(key), label: humanizePropertyLabel(key), value: value === undefined ? "" : String(value), defaultValue: "",
+    kind: "text", id: id(key), label: humanizePropertyLabel(key), value: value === undefined ? "" : String(value), defaultValue: "", unit: LAYOUT_PIXEL_ROW.unit,
     onChange: (next) => {
       const trimmed = next.trim();
       if (!trimmed) { update(key, undefined); return; }
@@ -35,20 +38,21 @@ export function overlayPanelBoxPropertyRows(actorId: string, component: Serializ
       if (Number.isFinite(parsed) && parsed >= 0) update(key, parsed);
     },
   });
-  const inset = (name: string, label: string, keys: readonly [string, string, string, string], values: MarginValue) => marginRow(actorId, component.id, name, label, keys, values, update, { min: 0 });
-  const padding = inset("padding", "Padding", PADDING_KEYS, [box.paddingLeft, box.paddingTop, box.paddingRight, box.paddingBottom]);
+  const inset = (name: string, label: string, keys: readonly [string, string, string, string], values: MarginValue, description?: string) =>
+    marginRow(actorId, component.id, name, label, keys, values, update, { min: 0, ...LAYOUT_PIXEL_ROW, ...(description ? { description } : {}) });
+  const padding = inset("padding", "Padding", PADDING_KEYS, [box.paddingLeft, box.paddingTop, box.paddingRight, box.paddingBottom], CONTAINER_PADDING_DESCRIPTION);
   if (classId === OVERLAY_SIZE_BOX_CLASS_ID) {
     const sizes = parseOverlaySizeBoxProperties(properties);
     return [...OVERLAY_SIZE_BOX_KEYS.map((key) => optional(key, sizes[key])), padding];
   }
   // A box's own size: its Width and Height, or its children's (Content). Fill is its slot's, like any element's.
   const rows: PropertyRow[] = [
-    select("widthMode", box.widthMode, ["fixed", "content"]), ...(box.widthMode === "fixed" ? [number("width", box.width)] : []),
-    select("heightMode", box.heightMode, ["fixed", "content"]), ...(box.heightMode === "fixed" ? [number("height", box.height)] : []),
+    select("widthMode", box.widthMode, ["fixed", "content"]), ...(box.widthMode === "fixed" ? [pixels("width", box.width)] : []),
+    select("heightMode", box.heightMode, ["fixed", "content"]), ...(box.heightMode === "fixed" ? [pixels("height", box.height)] : []),
   ];
   if (classId === OVERLAY_WRAP_BOX_CLASS_ID) {
     const wrap = parseOverlayWrapBoxProperties(properties);
-    rows.push(select("orientation", wrap.orientation, OVERLAY_WRAP_BOX_ORIENTATIONS), number("gap", box.gap), number("lineGap", wrap.lineGap), optional("wrapSize", wrap.wrapSize));
+    rows.push(select("orientation", wrap.orientation, OVERLAY_WRAP_BOX_ORIENTATIONS), pixels("gap", box.gap), pixels("lineGap", wrap.lineGap), optional("wrapSize", wrap.wrapSize));
   }
   rows.push(padding);
   if (classId === OVERLAY_SCALE_BOX_CLASS_ID) {
@@ -60,7 +64,7 @@ export function overlayPanelBoxPropertyRows(actorId: string, component: Serializ
   }
   if (classId === OVERLAY_UNIFORM_GRID_CLASS_ID) {
     const grid = parseOverlayUniformGridProperties(properties);
-    rows.push(number("minDesiredSlotWidth", grid.minDesiredSlotWidth), number("minDesiredSlotHeight", grid.minDesiredSlotHeight),
+    rows.push(pixels("minDesiredSlotWidth", grid.minDesiredSlotWidth), pixels("minDesiredSlotHeight", grid.minDesiredSlotHeight),
       inset("slotPadding", "Slot Padding", OVERLAY_UNIFORM_GRID_SLOT_PADDING_KEYS, OVERLAY_UNIFORM_GRID_SLOT_PADDING_KEYS.map((key) => grid[key]) as MarginValue));
   }
   return rows;

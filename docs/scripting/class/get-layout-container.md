@@ -22,6 +22,6 @@ Returns the padding a Scene Layer actor or 2D component keeps around its childre
 
 ## Notes
 
-- **Padding** is Left (x), Top (y), Right (z) and Bottom (w), in layer units. On a layout box it is the box's own Padding.
-- **Size To Content** applies to panels, buttons, textures, materials and Post Processing Panels. See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
+- **Padding** is Left (x), Top (y), Right (z) and Bottom (w), in pixels. On a layout box it is the box's own Padding.
+- **Size To Content** applies to panels, buttons, textures, materials and Post Processing Panels. On an actor whose top component is one of them, it reads the setting of that one element, stored on the actor or on the component. See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
 - **Clipping** is the stored setting: `inherit`, `overflow` (Allow Overflow) or `clip`. See [Clipping](../../scenes/scene-layers.md#clipping).
