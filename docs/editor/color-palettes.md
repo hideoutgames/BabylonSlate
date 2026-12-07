@@ -71,3 +71,11 @@ A `.hpalette` file is JSON text that lists the palette's name and its colors in 
 ```
 
 Colors are stored with 8 bits per channel. A loaded file may also use `#rgb` or `#rrggbb`, which is opaque.
+
+## Palette colors in scripts
+
+A **Palette Color** variable stores one color of a palette instead of a fixed color, so changing that color in **Project Settings** changes every variable that uses it. See [Palette colors](../scripting/pin-types.md#palette-colors).
+
+## Convert palettes from other tools
+
+Haptic reads and writes only `.hpalette` files. The bundled [Palette Converter](../projects/extensions.md#palette-converter) extension turns GIMP, Adobe, hex list and `.pal` palette files into palettes.
