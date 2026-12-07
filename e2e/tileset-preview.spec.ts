@@ -145,7 +145,7 @@ test("encoded Tilemap atlas renders its pixels in Scene Preview and Play", async
   scene.actors.push(
     createActor("ground", "Ground", {
       transform: {
-        position: [-2.56, -2.56, 0],
+        position: [-256, -256, 0],
         rotation: [0, 0, 0, 1],
         scale: [1, 1, 1],
       },

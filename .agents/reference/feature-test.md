@@ -223,8 +223,8 @@ Rules: compare runs on the same machine, browser project and build only; never a
 | --- | --- | --- |
 | `HAPTIC_PERF_SCENES` | `main,world` | Scenes with a built-in path: `main`, `world`, `lights`; others need `HAPTIC_FLY_PATH` |
 | `HAPTIC_PERF_QUALITY` | starter (High) | `low`, `medium`, `high` or `ultra`: the project's Overall Quality; High and Ultra allow the starter's scene-wide Volumetric Lighting |
-| `HAPTIC_FLY_SPEED` / `HAPTIC_FLY_PASSES` / `HAPTIC_FLY_WARMUP_MS` | 8 m/s / 2 / 5000 | Fly speed, flights of the path, static hold before the first |
-| `HAPTIC_FLY_PATH` | per scene | JSON array of `[x, y, z]` eye waypoints |
+| `HAPTIC_FLY_SPEED` / `HAPTIC_FLY_PASSES` / `HAPTIC_FLY_WARMUP_MS` | 800 (8 m/s) / 2 / 5000 | Fly speed in world units per second, flights of the path, static hold before the first |
+| `HAPTIC_FLY_PATH` | per scene | JSON array of `[x, y, z]` eye waypoints in world units |
 | `HAPTIC_FLY_PROFILE` | off | `1` records a CPU profile of the flights and ranks the hottest functions of the passes as a whole (frame `i` -1) and of each spike frame |
 | `HAPTIC_FLY_PROFILE_DIR` | none | Absolute directory that also receives each flight's raw `<scene>-<editor\|play>.cpuprofile` |
 | `HAPTIC_FLY_VERIFY_SCOPED` | off | `1`: Play flights follow each scoped readiness probe with a whole one that must agree (`graph.scopedMismatches`; `graph.scopedChecks` counts the scoped probes) |

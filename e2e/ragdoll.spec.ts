@@ -63,17 +63,17 @@ test("a UI-authored ragdoll articulates the real Mannequin in worker Play and st
   expect(actor.components.find(component => component.classId === "MeshComponent")?.properties.assetGuid).toBeTruthy();
   // Keep the starter's imported hierarchy and animation, but omit its movement script.
   actor.classId = "Actor";
-  actor.transform.position = [0, 4, 0];
+  actor.transform.position = [0, 400, 0];
   actor.transform.rotation = eulerDegreesToQuaternion([0, 0, 25]);
   const floor = createActor("ragdoll-floor", "Ragdoll Floor", {
     components: [createMeshComponent("ragdoll-floor-mesh", "box", "simple")],
   });
-  floor.transform.position = [0, -0.5, 0];
+  floor.transform.position = [0, -50, 0];
   floor.transform.scale = [20, 1, 20];
   scene.actors.push(floor);
   const camera = scene.actors.find(entry => entry.id === scene.settings.defaultCameraActorId)!;
-  camera.transform.position = [6, 5, 9];
-  camera.transform.rotation = lookAtRotation([6, 5, 9], [0, 2, 0]);
+  camera.transform.position = [600, 500, 900];
+  camera.transform.rotation = lookAtRotation([600, 500, 900], [0, 200, 0]);
   camera.components.find(component => component.classId === "CameraComponent")!.properties.fieldOfView = 50;
   // Ragdoll physics needs no image-based lighting; on software GL its shading competes with the editor for the CPU.
   scene.settings.environmentSource = "none";
@@ -105,10 +105,10 @@ test("a UI-authored ragdoll articulates the real Mannequin in worker Play and st
     if (Object.keys(current).length !== 6) return false;
     const baseline = articulation(before);
     const changed = articulation(current).some((value, index) => Math.abs(value - baseline[index]!) > 0.15);
-    return current.torso![13]! < before.torso![13]! - 2 && changed;
+    return current.torso![13]! < before.torso![13]! - 200 && changed;
   }, { timeout: 20_000 }).toBe(true);
   const after = await pose(page, true);
-  expect(after.torso![13]!).toBeGreaterThan(-1);
+  expect(after.torso![13]!).toBeGreaterThan(-100);
   // Tan pixels are the actual imported model, independent of inspector state.
   await expect.poll(() => page.getByTestId("play-canvas").evaluate((canvas: HTMLCanvasElement) => {
     const copy = document.createElement("canvas");

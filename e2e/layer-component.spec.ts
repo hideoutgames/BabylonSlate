@@ -45,12 +45,12 @@ for (const space of ["world", "screen"] as const) {
     const scene = createDefaultScene();
     const cameraId = scene.settings.defaultCameraActorId;
     scene.actors = scene.actors.filter((actor) => actor.id === cameraId).map((actor) => ({
-      ...actor, transform: { position: [0, 0, -5], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      ...actor, transform: { position: [0, 0, -500], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     }));
     scene.settings.environmentColor = [0, 0, 0];
-    // Draw Size 400 × 400 px: the 400 × 400 px Checkbox fills the canvas (its 100 Pixels Per Unit sizes the World panel).
+    // Draw Size 400 × 400 px: the 400 × 400 px Checkbox fills the canvas (at 1 Pixel Per Unit the World panel is 400 units, 4 m, across).
     scene.actors.push(createActor("sign", "Sign", { components: [{
-      id: "sign-layer", classId: "LayerComponent", properties: { layerAssetGuid: layerGuid, space, drawSize: [400, 400], pixelsPerUnit: 100 },
+      id: "sign-layer", classId: "LayerComponent", properties: { layerAssetGuid: layerGuid, space, drawSize: [400, 400], pixelsPerUnit: 1 },
     }] }));
     files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
       version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }));

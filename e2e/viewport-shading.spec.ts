@@ -90,7 +90,8 @@ test("Scene fog changes authored PBR surface pixels in the editor and Play", asy
   scene.settings.defaultCameraActorId = null;
   scene.settings.fogColor = [1, 0, 0];
   scene.settings.fogMode = "exponentialSquared";
-  scene.settings.fogDensity = 2;
+  // Per world unit: 2 per metre, so the sphere reads fully fogged.
+  scene.settings.fogDensity = 0.02;
   scene.actors = [
     createActor("fog-sphere", "Fog Sphere", {
       transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 4, 4] },

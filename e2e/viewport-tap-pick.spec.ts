@@ -22,7 +22,7 @@ function offCentreBoxes(): SerializedScene {
     });
   return {
     ...base,
-    actors: [...(sun ? [sun] : []), box("left-box", "Left Box", -3), box("right-box", "Right Box", 3)],
+    actors: [...(sun ? [sun] : []), box("left-box", "Left Box", -300), box("right-box", "Right Box", 300)],
   };
 }
 

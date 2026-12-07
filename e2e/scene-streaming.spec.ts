@@ -17,9 +17,9 @@ import { clickPlayAndWaitForOverlay, showOverlayButtons } from "./play";
 
 const MAIN_GUID = "00000000-0000-4000-8000-000000000001";
 const CHILD_GUID = "20000000-0000-4000-8000-000000000001";
-const PARENT_POSITION = [0, -2, 0];
-const LEFT_POSITIONS = [[-2.5, 0, 0], [-2.5, 2, 0]];
-const RIGHT_POSITIONS = [[5.5, 0, 0], [5.5, 2, 0]];
+const PARENT_POSITION = [0, -200, 0];
+const LEFT_POSITIONS = [[-250, 0, 0], [-250, 200, 0]];
+const RIGHT_POSITIONS = [[550, 0, 0], [550, 200, 0]];
 
 function commandGraph(commandName: string, actorClass: string, method: string): SerializedGraph {
   return {
@@ -71,12 +71,12 @@ async function streamingProject() {
   child.name = "Streamed Room";
   child.actors = [
     createActor("room", "Room", {
-      transform: { ...identitySerializedTransform(), position: [1, 0, 0] },
+      transform: { ...identitySerializedTransform(), position: [100, 0, 0] },
       components: [createMeshComponent("room-mesh", "box")],
     }),
     createActor("room-child", "Room Child", {
       parentId: "room",
-      transform: { ...identitySerializedTransform(), position: [0, 2, 0] },
+      transform: { ...identitySerializedTransform(), position: [0, 200, 0] },
       components: [createMeshComponent("room-child-mesh", "box")],
     }),
   ];
@@ -89,18 +89,18 @@ async function streamingProject() {
   scene.settings.environmentSource = "none";
   scene.settings.shadowOverrides = { enabled: false };
   scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
-  scene.actors[0]!.transform = { ...identitySerializedTransform(), position: [1.5, 1, -15] };
+  scene.actors[0]!.transform = { ...identitySerializedTransform(), position: [150, 100, -1500] };
   scene.actors.push(createActor("parent-box", "Parent Box", {
-    transform: { ...identitySerializedTransform(), position: [0, -2, 0] },
+    transform: { ...identitySerializedTransform(), position: [0, -200, 0] },
     components: [createMeshComponent("parent-mesh", "box")],
   }));
   scene.actors.push(createActor("fill", "Fill", {
     components: [{ id: "fill-light", classId: "HemisphericFillLightComponent", properties: { intensity: 1, color: [1, 1, 1], groundColor: [1, 1, 1] } }],
   }));
-  for (const [id, classId, x] of [["left", "LeftStreaming", -4], ["right", "RightStreaming", 4]] as const) {
+  for (const [id, classId, x] of [["left", "LeftStreaming", -400], ["right", "RightStreaming", 400]] as const) {
     const actor = createSceneStreamingActor(id, CHILD_GUID, child.name, { ...identitySerializedTransform(), position: [x, 0, 0] });
     actor.classId = classId;
-    actor.components[0]!.transform!.position = [0.5, 0, 0];
+    actor.components[0]!.transform!.position = [50, 0, 0];
     scene.actors.push(actor);
   }
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({

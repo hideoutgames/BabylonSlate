@@ -139,7 +139,7 @@ test("leaving out the Scene Layers' already-cleared depth-stencil clears changes
     createActor(id, id, { classId: "SceneLayerActor", transform: { position: [position[0], position[1], 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: [{ id: `${id}-quad`, classId: "2DTextureComponent", properties: { tint: tints[materialGuid] }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [scale[0], scale[1], 1] } }] });
   const box = (id: string, materialGuid: string, position: [number, number, number], rotation: [number, number, number],
-    scale: [number, number, number] = [200, 200, 200]): SerializedActor => {
+    scale: [number, number, number] = [2, 2, 2]): SerializedActor => {
     const mesh = createMeshComponent(`${id}-mesh`, "box");
     mesh.properties.materialGuid = materialGuid;
     return createActor(id, id, { classId: "SceneLayerActor", transform: { position, rotation: turn(...rotation), scale }, components: [mesh] });
@@ -148,17 +148,17 @@ test("leaving out the Scene Layers' already-cleared depth-stencil clears changes
     PlainA: [quad("a1", BLUE_GUID, [-1000, 400], [6, 4]), quad("a2", GREEN_GUID, [-600, 200], [4, 4])],
     PlainB: [quad("b1", RED_GUID, [-800, 300], [5, 3]), quad("b2", BLUE_GUID, [-1200, -200], [3, 6])],
     PlainC: [quad("c1", GREEN_GUID, [-900, 100], [8, 2])],
-    // Turned 200 px boxes (a 3D mesh's unit is one layer pixel) that cut into each other within the layer, and over
+    // Turned 300 px boxes (a 3D mesh's unit is one layer pixel: the 150-unit box primitive at scale 2) that cut into each other within the layer, and over
     // the back layer's on screen.
     BoxesFront: [box("f1", BLUE_GUID, [600, 200, 0], [30, 40, 10]), box("f2", GREEN_GUID, [750, 250, 50], [-20, 15, 35])],
     // Behind the front layer's boxes in depth (the camera looks along +Z): only the layer's own depth clear shows them.
     BoxesBack: [box("k1", RED_GUID, [650, 200, 400], [10, 60, 0]), box("k2", RED_GUID, [800, 100, 300], [45, 0, 20])],
-    // Two thin slabs 200 px across through one centre: one facing the camera, one turned 45° about Y, so it is nearer
+    // Two thin slabs 300 px across through one centre: one facing the camera, one turned 45° about Y, so it is nearer
     // on one side of the centre and farther on the other. Only depth can show each slab where it is nearer: sorted by
     // distance alone (they share a centre), one slab would cover the other on both sides.
     Occlusion: [
-      box("facing", GREEN_GUID, [-200, 600, 150], [0, 0, 0], [200, 200, 10]),
-      box("turned", BLUE_GUID, [-200, 600, 150], [0, 45, 0], [200, 200, 10]),
+      box("facing", GREEN_GUID, [-200, 600, 150], [0, 0, 0], [2, 2, 0.1]),
+      box("turned", BLUE_GUID, [-200, 600, 150], [0, 45, 0], [2, 2, 0.1]),
     ],
     Paneled: [
       createActor("frame", "Frame", { classId: "main", transform: { position: [0, -500, 0], rotation: [0, 0, 0, 1], scale: [8, 6, 1] }, components: placedInstanceRows([panel]) }),

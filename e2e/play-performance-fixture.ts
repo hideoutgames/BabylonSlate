@@ -26,10 +26,10 @@ export function playPerformanceRoom(): SerializedScene {
       transform: { ...identitySerializedTransform(), position, scale },
       components: [createMeshComponent(`${id}-mesh`, "box", "simple")],
     });
-  scene.actors.push(box("Floor", [0, -1.25, 0], [44, 0.5, 44]));
-  scene.actors.push(box("Back Wall", [0, 3, 22], [44, 8, 0.5]));
-  scene.actors.push(box("Left Wall", [-22, 3, 0], [0.5, 8, 44]));
-  scene.actors.push(box("Right Wall", [22, 3, 0], [0.5, 8, 44]));
+  scene.actors.push(box("Floor", [0, -125, 0], [44, 0.5, 44]));
+  scene.actors.push(box("Back Wall", [0, 300, 2200], [44, 8, 0.5]));
+  scene.actors.push(box("Left Wall", [-2200, 300, 0], [0.5, 8, 44]));
+  scene.actors.push(box("Right Wall", [2200, 300, 0], [0.5, 8, 44]));
   // 12 x 8 caster grid with deterministic height variation.
   for (let row = 0; row < 8; row += 1) {
     for (let column = 0; column < 12; column += 1) {
@@ -38,7 +38,7 @@ export function playPerformanceRoom(): SerializedScene {
       scene.actors.push(
         box(
           `Caster ${index}`,
-          [column * 3.2 - 17.6, height / 2 - 1, row * 3.2 - 11.2],
+          [column * 320 - 1760, (height / 2 - 1) * 100, row * 320 - 1120],
           [0.8, height, 0.8],
         ),
       );
@@ -50,7 +50,7 @@ export function playPerformanceRoom(): SerializedScene {
       createActor(`Sphere ${index}`, `Sphere ${index}`, {
         transform: {
           ...identitySerializedTransform(),
-          position: [(index % 4) * 4 - 6, 6 + (index % 3) * 2, Math.floor(index / 4) * 4 - 6],
+          position: [(index % 4) * 400 - 600, 600 + (index % 3) * 200, Math.floor(index / 4) * 400 - 600],
         },
         components: [
           createMeshComponent(`sphere-${index}-mesh`, "sphere", "simple"),
@@ -82,7 +82,7 @@ export function playPerformanceRoom(): SerializedScene {
             lightKind: kind,
             color: [1, 0.95, 0.85],
             intensity: 2,
-            range: 16,
+            range: 1600,
             innerAngle: 35,
             outerAngle: 70,
             enabled: true,
@@ -91,15 +91,15 @@ export function playPerformanceRoom(): SerializedScene {
         },
       ],
     });
-  scene.actors.push(light("Spot 0", "spot", [-8, 7, 0]), light("Spot 1", "spot", [8, 7, 0]));
+  scene.actors.push(light("Spot 0", "spot", [-800, 700, 0]), light("Spot 1", "spot", [800, 700, 0]));
   for (let index = 0; index < 6; index += 1)
-    scene.actors.push(light(`Point ${index}`, "point", [(index % 3) * 12 - 12, 4, Math.floor(index / 3) * 12 - 6]));
+    scene.actors.push(light(`Point ${index}`, "point", [(index % 3) * 1200 - 1200, 400, Math.floor(index / 3) * 1200 - 600]));
   const camera = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId);
   if (camera) {
     // Behind the room, pitched ~20 degrees down so walls, casters and spheres are all in frame.
     camera.transform = {
       ...identitySerializedTransform(),
-      position: [0, 9, -30],
+      position: [0, 900, -3000],
       rotation: [Math.sin(Math.PI / 18), 0, 0, Math.cos(Math.PI / 18)],
     };
   }

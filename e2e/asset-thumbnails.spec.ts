@@ -31,11 +31,11 @@ async function thumbnailProjectFiles() {
 
   const baseMesh = createMeshComponent("base-mesh", "box");
   baseMesh.properties.materialGuid = MATERIAL_GUID;
-  baseMesh.transform = { position: [-2, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+  baseMesh.transform = { position: [-200, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
   const childMesh = createMeshComponent("child-mesh", "box");
   childMesh.properties.materialGuid = MATERIAL_GUID;
   childMesh.parentId = baseMesh.id;
-  childMesh.transform = { position: [4, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+  childMesh.transform = { position: [400, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
   const version = createDefaultMigrationRegistry().currentVersion("Class");
   files.set("assets/ThumbnailBase.class.hasset", await encodeAssetDocument({
     guid: BASE_GUID, type: "Class", name: "ThumbnailBase", version,

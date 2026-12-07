@@ -450,7 +450,8 @@ test("editor-edit profiling route", async ({ page }, testInfo) => {
           for (const value of sceneValues) {
             await positionX.fill(value);
             await positionX.press("Tab");
-            await expect(positionX).toHaveValue(value);
+            // 3D Position fields show their centimetre unit when idle.
+            await expect(positionX).toHaveValue(`${value} cm`);
           }
         }),
       );

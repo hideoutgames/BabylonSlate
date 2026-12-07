@@ -13,8 +13,8 @@ import { openMainScene, openTestProject } from "./open-test-project";
 import { setPreviewScene } from "./preview-parity";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 
-const EYE: [number, number, number] = [0, 1.5, -2.5];
-const BALL: [number, number, number] = [0, 1.2, 1];
+const EYE: [number, number, number] = [0, 150, -250];
+const BALL: [number, number, number] = [0, 120, 100];
 
 /** Mean brightness of the canvas centre, where the ball sits. */
 function centreBrightness(canvas: Locator): Promise<number> {
@@ -50,19 +50,19 @@ function room(probe: boolean): SerializedScene {
   scene.actors = [
     camera,
     createActor("sky", "Skybox", { components: [createSkyboxComponent("sky-component")] }),
-    wall("floor", [0, -0.1, 0], [8, 0.2, 8]),
-    wall("ceiling", [0, 4.1, 0], [8, 0.2, 8]),
-    wall("north", [0, 2, 4.1], [8, 4.4, 0.2]),
-    wall("south", [0, 2, -4.1], [8, 4.4, 0.2]),
-    wall("east", [4.1, 2, 0], [0.2, 4.4, 8]),
-    wall("west", [-4.1, 2, 0], [0.2, 4.4, 8]),
+    wall("floor", [0, -10, 0], [8, 0.2, 8]),
+    wall("ceiling", [0, 410, 0], [8, 0.2, 8]),
+    wall("north", [0, 200, 410], [8, 4.4, 0.2]),
+    wall("south", [0, 200, -410], [8, 4.4, 0.2]),
+    wall("east", [410, 200, 0], [0.2, 4.4, 8]),
+    wall("west", [-410, 200, 0], [0.2, 4.4, 8]),
     createActor("ball", "Ball", {
       transform: { ...identitySerializedTransform(), position: BALL, scale: [1.2, 1.2, 1.2] },
       components: [createMeshComponent("ball-mesh", "sphere")],
     }),
     createActor("probe", "Reflection Probe", {
-      transform: { ...identitySerializedTransform(), position: [0, 2, 0] },
-      components: [{ id: "probe-box", classId: "ReflectionProbeComponent", properties: { ...parseReflectionProbeProperties({ size: [8, 4, 8], enabled: probe }) }, parentId: null }],
+      transform: { ...identitySerializedTransform(), position: [0, 200, 0] },
+      components: [{ id: "probe-box", classId: "ReflectionProbeComponent", properties: { ...parseReflectionProbeProperties({ size: [800, 400, 800], enabled: probe }) }, parentId: null }],
     }),
   ];
   return scene;

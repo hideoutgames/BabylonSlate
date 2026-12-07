@@ -71,7 +71,7 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
       // receives the magenta style.
       scene.actors.find((actor) => actor.id === "material-actor")!.components.push({ id: "authored-ink", classId: "OutlineComponent", properties: { enabled: true, color: [1, 0, 1], width: 4, throughMeshes: false } });
       if (guid === "second") {
-        scene.actors.find((actor) => actor.id === "far-actor")!.transform.position[2] = 3;
+        scene.actors.find((actor) => actor.id === "far-actor")!.transform.position[2] = 300;
         scene.settings.celShading = { shadowBands: 7 };
         scene.settings.environmentLighting = { intensity: 3 };
       }
@@ -104,7 +104,7 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
       await expect(root).toHaveAttribute("data-booted", "true", { timeout: 30_000 });
       await expect(root).toHaveAttribute("data-scene-loading", "false", { timeout: 30_000 });
       await expect.poll(async () => (await read(page)).rendering?.scalingLevel).toBeCloseTo(scale, 5);
-      await expect.poll(async () => (await read(page)).visuals.find((visual) => visual.position[0] === 4)?.position[2]).toBe(scene === "second" ? 3 : 0);
+      await expect.poll(async () => (await read(page)).visuals.find((visual) => visual.position[0] === 400)?.position[2]).toBe(scene === "second" ? 300 : 0);
       // Published on the first presented frame after the load, which on software GL waits for the GPU's first draw.
       await expect.poll(async () => (await read(page)).scalability?.effective?.render.quality?.resolution.scale, { timeout: 30_000 }).toBeCloseTo(1 / scale, 5);
       try {

@@ -68,14 +68,14 @@ export function mannequinShadowSamples(geometry: MannequinGeometry, state: Shado
       const q = cross(relative, e1), v = dot(direction, q) / determinant;
       if (v < 0 || u + v > 1) continue;
       const distance = dot(e2, q) / determinant;
-      if (distance > 1e-5 && distance < limit - 1e-5) return true;
+      if (distance > 1e-3 && distance < limit - 1e-3) return true;
     }
     return false;
   };
-  // Whether a point on a triangle's plane lies within it (to 1e-5), for either winding.
+  // Whether a point on a triangle's plane lies within it (to 1e-3 world units), for either winding.
   const within = (tri: typeof triangles[number], point: V) => {
     const sides = [[tri.a, tri.b], [tri.b, tri.c], [tri.c, tri.a]].map(([p, q]) => dot(cross(sub(q!, p!), sub(point, p!)), tri.normal) / Math.hypot(...sub(q!, p!)));
-    return sides.every(side => side >= -1e-5) || sides.every(side => side <= 1e-5);
+    return sides.every(side => side >= -1e-3) || sides.every(side => side <= 1e-3);
   };
   const sun = state.lights.find(light => light.type === "DirectionalLight")!;
   const toLight = unit(sun.worldDirection!.map(v => -v!));
@@ -120,7 +120,7 @@ export function mannequinShadowSamples(geometry: MannequinGeometry, state: Shado
       // plane beyond its edges, where the pixel shows something else. Keep centres
       // on the face: this part's coplanar triangles, so a shared diagonal stays.
       if (!triangles.some(other => other.name === tri.name && dot(other.normal, tri.normal) > 1 - 1e-5
-        && Math.abs(dot(tri.normal, sub(other.a, tri.a))) < 1e-5 && within(other, center))) continue;
+        && Math.abs(dot(tri.normal, sub(other.a, tri.a))) < 1e-3 && within(other, center))) continue;
       const toCamera = sub(camera, center);
       if (hit(center, unit(toCamera), Math.hypot(...toCamera))) continue;
       let blocked = 0;
@@ -210,7 +210,7 @@ export function mannequinShadowPixels(geometry: MannequinGeometry, state: Shadow
       const q = cross(relative, tri.e1), v = dot(direction, q) / determinant;
       if (v < 0 || u + v > 1) return;
       const hit = dot(tri.e2, q) / determinant;
-      if (hit > 1e-5 && hit < distance) { distance = hit; index = at; }
+      if (hit > 1e-3 && hit < distance) { distance = hit; index = at; }
     });
     return { distance, index };
   };

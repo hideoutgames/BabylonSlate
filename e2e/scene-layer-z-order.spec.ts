@@ -254,11 +254,11 @@ test("a 3D mesh on a layer looks the same in its tab and in Play, with no Materi
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1600, height: 900 });
   // Layers are unlit: a lit surface Material shows its Base Color, an unlit one its Color, and a mesh with no Material
-  // the engine default's grey checker, never black. A 3D mesh's unit is one layer pixel: scale 200 draws a 200 px box.
+  // the engine default's grey checker, never black. A 3D mesh's unit is one layer pixel: the 150-unit box primitive at scale 2 draws a 300 px box.
   const box = (id: string, x: number, materialGuid: string | null) => {
     const mesh = createMeshComponent(`${id}-mesh`, "box");
     mesh.properties.materialGuid = materialGuid;
-    return createActor(id, id, { classId: "SceneLayerActor", transform: transform(x, 0, 0, 2 * STEP, 2 * STEP), components: [{ ...mesh, transform: transform(0, 0) }] });
+    return createActor(id, id, { classId: "SceneLayerActor", transform: transform(x, 0, 0, 2, 2), components: [{ ...mesh, transform: transform(0, 0) }] });
   };
   const files = await project([box("no-material", -5, null), box("unlit", 0, UNLIT_GUID), box("lit", 5, LIT_GUID)]);
   for (const [guid, name, shading, color] of [[UNLIT_GUID, "Unlit", "unlit", [1, 0.5, 0]], [LIT_GUID, "Lit", "pbr", [0.2, 0.4, 1]]] as const) {
@@ -412,7 +412,7 @@ function parityFixture(): { actors: SerializedActor[]; probes: Probe[]; anchors:
   {
     actors.push(panelActor("panel-over-3d", BLUE, 1.6, 5, -7.2, 0));
     actors.push(createActor("box-3d", "box-3d", {
-      classId: "SceneLayerActor", transform: transform(-7.2, 0, 0, 0.6 * STEP, 0.6 * STEP),
+      classId: "SceneLayerActor", transform: transform(-7.2, 0, 0, 0.6, 0.6),
       components: [{ ...createMeshComponent("box-mesh", "box"), transform: transform(0, 0, 0, 1, 1) }],
     }));
     // Not blue: what the box itself shows differs (Play's layers have no lights).

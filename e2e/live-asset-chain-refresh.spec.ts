@@ -128,7 +128,7 @@ test("an unsaved Tileset edit reaches a Tilemap shown in an open Scene", async (
   } }, { dependencies: [TILESET] }));
   const scene = createDefaultScene("2d");
   scene.actors = [...scene.actors, createActor("level", "Level", { components: [{ id: "tilemap", classId: "TilemapComponent", properties: { assetGuid: TILEMAP },
-    transform: { position: [-2, -2, 0], rotation: [0, 0, 0, 1], scale: [10, 10, 1] } }] })];
+    transform: { position: [-200, -200, 0], rotation: [0, 0, 0, 1], scale: [10, 10, 1] } }] })];
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({
     guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main", version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown>,
   }, { dependencies: [TILEMAP] }));
