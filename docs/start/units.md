@@ -8,7 +8,7 @@ Every position, size, speed and distance in Haptic is measured in world units. O
 | 2D scenes | 1 pixel of a Sprite or Tilemap at the default **Pixels Per Unit** of 1 | A 32-pixel tile is 32 units wide. |
 | Scene Layers | 1 design pixel | A button at X 100 is 100 pixels from the layer's origin. |
 
-The **Inspector** shows **cm** after a 3D **Position** and **px** after a Scene Layer's.
+The **Inspector** shows **cm** after 3D lengths, such as a **Position**, a light's **Range** or a collider's **Radius**, and **cm/s** after 3D speeds. A Scene Layer's **Position** shows **px**; lengths in a 2D scene show no unit, because their pixels follow **Pixels Per Unit**.
 
 ## Physics and movement
 
