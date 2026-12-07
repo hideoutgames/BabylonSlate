@@ -11,8 +11,9 @@ import {
 } from "react";
 import { ClipboardPasteIcon, CopyIcon, Link2Icon, Link2OffIcon } from "lucide-react";
 import { useEditorReadOnly } from "./editor-read-only";
-import type { CustomEasingCurveRef, Tag, TagContainer } from "@haptic/core";
+import type { CustomEasingCurveRef, PaletteColorValue, Tag, TagContainer } from "@haptic/core";
 import { TagPicker } from "./tag-picker";
+import { PaletteColorField } from "./palette-color-field";
 import { Button } from "@haptic/ui/components/button";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { Toggle } from "@haptic/ui/components/toggle";
@@ -125,6 +126,13 @@ export type PropertyRow =
       value: TagContainer;
       defaultValue?: TagContainer;
       onChange: (value: TagContainer) => void;
+    })
+  | (PropertyRowBase & {
+      /** A swatch of a project color palette (`PaletteColorField`), by reference. */
+      kind: "palette-color";
+      value: PaletteColorValue;
+      defaultValue?: PaletteColorValue;
+      onChange: (value: PaletteColorValue) => void;
     })
   | (PropertyRowBase & {
       kind: "number";
@@ -465,6 +473,9 @@ function resetRow(row: PropertyRow): void {
     case "tag-container":
       row.onChange(row.defaultValue!);
       break;
+    case "palette-color":
+      row.onChange(row.defaultValue!);
+      break;
     case "boolean":
       row.onChange(row.defaultValue!);
       break;
@@ -764,6 +775,9 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
         disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
     case "tag-container":
       return <TagPicker mode="multiple" id={`property-${row.id}`} value={row.value} onChange={row.onChange}
+        disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
+    case "palette-color":
+      return <PaletteColorField id={`property-${row.id}`} value={row.value} onChange={row.onChange}
         disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
     case "number":
       return (

@@ -7,7 +7,7 @@ type PinTypeLike = { kind: string; [key: string]: unknown };
 
 /** Script pin type kinds `describePinType` words itself; any other kind belongs to a typed graph host. */
 const SCRIPT_PIN_KINDS: ReadonlySet<string> = new Set([
-  "exec", "bool", "int", "float", "string", "tag", "vec2", "vec3", "vec4", "rotator", "quat", "transform", "color",
+  "exec", "bool", "int", "float", "string", "tag", "vec2", "vec3", "vec4", "rotator", "quat", "transform", "color", "paletteColor",
   "objectRef", "classRef", "assetRef", "structRef", "enumRef", "array", "map", "delegate",
   "resolvingWildcard", "boxedWildcard", "wildcard",
 ]);

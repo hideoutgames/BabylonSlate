@@ -477,4 +477,8 @@ export {
 } from "./pin-shape-glyph";
 
 export { TagPicker, TagProvider, useTags, tagDisplayName, type TagApi, type TagPickerProps } from "./tag-picker";
+export {
+  MISSING_PALETTE_COLOR_LABEL, NO_PALETTES_LABEL, PaletteColorField, PaletteColorLabel, PaletteSwatchChip,
+  paletteColorForPalette, paletteColorSummary, paletteSwatchCss, type PaletteColorFieldProps, type PaletteColorSummary,
+} from "./palette-color-field";
 export * from "./library-icons";
