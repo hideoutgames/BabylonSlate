@@ -110,6 +110,7 @@ export async function runProjectScene(options: {
       timelineClipAssets: content.timelineClipAssets,
       assetCatalog: playAssetCatalog({ registry, settings: document.settings, sceneGuid }),
       collisionPresets: document.settings.physics.collisionPresets,
+      colorPalettes: document.settings.colorPalettes,
       // The project's physics timing and collection cadence, as Play sends them.
       physicsRate: document.settings.physics.physicsRate,
       maxPhysicsStepsPerFrame: document.settings.physics.maxPhysicsStepsPerFrame,

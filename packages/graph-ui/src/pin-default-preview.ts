@@ -1,4 +1,4 @@
-import { normalizeTag, normalizeTagContainer, type TagContainer } from "@haptic/core";
+import { normalizePaletteColorValue, normalizeTag, normalizeTagContainer, type PaletteColorValue, type TagContainer } from "@haptic/core";
 import {
   customEasingCurveEnumLabel,
   defaultJsValue,
@@ -20,6 +20,7 @@ export type PinTypeNames = Readonly<Record<string, string>>;
 export type PinDefaultPreview =
   | { kind: "tag"; value: number }
   | { kind: "tag-container"; value: TagContainer }
+  | { kind: "palette-color"; value: PaletteColorValue }
   | { kind: "bool"; checked: boolean }
   | { kind: "color"; rgb: string }
   | {
@@ -177,6 +178,9 @@ export function pinDefaultPreview(
   }
   if (pin.type.kind === "structRef" && pin.type.guid === "engine:TagContainer") {
     return { kind: "tag-container", value: normalizeTagContainer(readPinDefaultValue(pin, properties)) };
+  }
+  if (pin.type.kind === "paletteColor") {
+    return { kind: "palette-color", value: normalizePaletteColorValue(readPinDefaultValue(pin, properties)) };
   }
   if (pin.type.kind === "enumRef") {
     const value = pinDefaultAsString(readPinDefaultValue(pin, properties));

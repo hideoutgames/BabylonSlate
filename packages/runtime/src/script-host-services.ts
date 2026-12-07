@@ -1,4 +1,4 @@
-import type { CurveAssetCatalogEntry, GameEnvironment, GlobalParameterType } from "@haptic/core";
+import type { ColorPalette, CurveAssetCatalogEntry, GameEnvironment, GlobalParameterType } from "@haptic/core";
 import type {
   AssetLoadHandleState,
   InputTypeValue,
@@ -143,6 +143,8 @@ export interface ScriptHostServices {
   data?: RuntimeDataApi;
   /** Curve assets of the current sources, by guid; a missing entry means the asset is not loaded. */
   curves?: ReadonlyMap<string, CurveAssetCatalogEntry>;
+  /** The project's color palettes (Project Settings), read only: Palette Color values resolve against them. */
+  colorPalettes?: readonly ColorPalette[];
   /** Explicit editor-only capability; absent in every game runtime. */
   editorData?: EditorDataApi;
   /** Session seed shared with the world and trace metadata. */

@@ -667,12 +667,14 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...ownedClips.map((clip) => clip.classId),
       ...timelineScriptClassIds(timelineAssets),
     ]);
+    const colorPalettes = (sourceProject ?? options.projectDocument())?.settings.colorPalettes ?? [];
     const validationCatalogKey = fnv1a64(JSON.stringify({
       members: memberSymbols,
       knownClassIds: [...knownClassIds].sort(),
       inputAssets,
       globalEvents,
       dataAssets,
+      colorPalettes,
       enums: typeSchemas.enums,
       structs: typeSchemas.structs,
       dataDefinitions: typeSchemas.dataDefinitions,
@@ -708,6 +710,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         otherClassGraphs: classGraphs,
         subsystemClasses,
         transformScriptBody,
+        colorPalettes,
       });
       validationCache.set(doc.content, { key: cacheKey, diagnostics: computed });
       return [...computed];

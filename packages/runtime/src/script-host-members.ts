@@ -53,6 +53,9 @@ import {
   sampleEasingCurve,
   localTimeOfDay,
   newGuid,
+  findColorPaletteByName,
+  paletteColorByName,
+  paletteColorRgba,
   utcCalendarDate,
   utcTimeOfDay,
   type CurveAssetCatalogEntry,
@@ -620,6 +623,15 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     isGamePaused: () => services.isGamePaused?.() ?? false,
     quitGame: () => services.quitGame?.(),
     getPlatform: () => (services.environment ?? DEFAULT_GAME_ENVIRONMENT).platform,
+    paletteColor: (value) => {
+      const [x, y, z, w] = paletteColorRgba(services.colorPalettes ?? [], value).color;
+      return { x, y, z, w };
+    },
+    isPaletteColorValid: (value) => paletteColorRgba(services.colorPalettes ?? [], value).valid,
+    makePaletteColor: (paletteName, colorName) => paletteColorByName(services.colorPalettes ?? [], paletteName, colorName),
+    paletteColorNames: (paletteName) =>
+      findColorPaletteByName(services.colorPalettes ?? [], paletteName)?.swatches.map((swatch) => swatch.name) ?? [],
+    paletteNames: () => (services.colorPalettes ?? []).map((palette) => palette.name),
     isTouchDevice: () => (services.environment ?? DEFAULT_GAME_ENVIRONMENT).touchDevice,
     isInEditor: () => (services.environment ?? DEFAULT_GAME_ENVIRONMENT).inEditor,
     isDevelopmentBuild: () => (services.environment ?? DEFAULT_GAME_ENVIRONMENT).developmentBuild,

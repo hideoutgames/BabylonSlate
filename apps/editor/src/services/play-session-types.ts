@@ -325,6 +325,8 @@ export type PlaySessionOptions = {
   pixelsPerUnit?: number;
   /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`). */
   collisionPresets?: readonly import("@haptic/core").CollisionPreset[];
+  /** Project color palettes (`ProjectSettings.colorPalettes`), read only during Play. */
+  colorPalettes?: readonly import("@haptic/core").ColorPalette[];
   sortingLayers?: readonly string[];
   pixelPerfect?: boolean;
   /** Pixel-Perfect Mode with Nearest Texture Filtering (`pixelMatchedCameras`), for the runtime's camera rays. */

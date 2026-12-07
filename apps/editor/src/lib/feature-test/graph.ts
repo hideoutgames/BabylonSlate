@@ -113,6 +113,7 @@ export function getVar(id: string, member: GraphClassMember, x: number, y: numbe
     implicitSelf: true,
     typeId: member.typeId ?? "float",
     ...(member.typeClassId ? { typeClassId: member.typeClassId } : {}),
+    ...(member.container === "array" || member.container === "map" ? { container: member.container } : {}),
   });
 }
 

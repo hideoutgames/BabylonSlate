@@ -9,7 +9,16 @@
  * through `script-compiler.ts`, where such a read can meet an uninitialized
  * binding.
  */
-import type { ScriptBodyTransform, SerializedGraph } from "@haptic/core";
+import {
+  findColorPalette,
+  findPaletteSwatch,
+  isPaletteColorSet,
+  normalizePaletteColorValue,
+  parseMapDefaultEntries,
+  type ColorPalette,
+  type ScriptBodyTransform,
+  type SerializedGraph,
+} from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
 import {
   validateGraphs,
@@ -132,7 +141,68 @@ export type ValidateSerializedGraphOptions = {
   subsystemClasses?: readonly SubsystemClassEntry[];
   /** The project's Global Events; with it, a node naming one that does not exist is `globalEvent.missing_asset`. */
   globalEvents?: readonly GlobalEventCatalogEntry[];
+  /** The project's color palettes; with them, a Palette Color default naming a deleted swatch is `paletteColor.missing`. */
+  colorPalettes?: readonly ColorPalette[];
 };
+
+/** Why a stored Palette Color resolves to nothing, or null when it is unset or resolves. */
+function missingPaletteColorReason(palettes: readonly ColorPalette[], stored: unknown): string | null {
+  const value = normalizePaletteColorValue(stored);
+  if (!isPaletteColorSet(value)) return null;
+  if (!findColorPalette(palettes, value.paletteId)) return "names a palette that is no longer in Project Settings";
+  // A palette picked before its color is not yet a choice, so nothing is missing.
+  if (value.swatchId && !findPaletteSwatch(palettes, value)) return "names a color that is no longer in its palette";
+  return null;
+}
+
+/**
+ * Palette Color defaults that name a deleted palette or color: variable defaults (and their Array and Map values)
+ * and unwired pin literals. They still compile (they resolve to white), so each is a warning.
+ */
+function paletteColorDiagnostics(
+  content: SerializedGraph | null,
+  graphs: readonly LogicGraph[],
+  options: ValidateSerializedGraphOptions,
+): Diagnostic[] {
+  const palettes = options.colorPalettes;
+  if (!palettes) return [];
+  const out: Diagnostic[] = [];
+  for (const member of content?.members ?? []) {
+    if (member.kind !== "variable" || member.typeId !== "paletteColor") continue;
+    const values = member.container === "array" && Array.isArray(member.defaultValue) ? member.defaultValue
+      : member.container === "map" ? parseMapDefaultEntries(member.defaultValue).map((entry) => entry.value)
+        : [member.defaultValue];
+    const reason = values.map((value) => missingPaletteColorReason(palettes, value)).find((entry) => entry !== null);
+    if (!reason) continue;
+    out.push(diagnostic({
+      code: "paletteColor.missing",
+      message: `The default of '${member.name}' ${reason}. It resolves to white until you pick another color`,
+      severity: "warning",
+      assetGuid: options.assetGuid,
+      graphId: member.functionId ?? options.graphId,
+    }));
+  }
+  for (const graph of graphs) {
+    for (const node of graph.nodes) {
+      for (const pin of node.pins) {
+        if (pin.direction !== "in" || pin.kind !== "data" || pin.type.kind !== "paletteColor") continue;
+        if (graph.edges.some((edge) => edge.targetNodeId === node.id && edge.targetPinId === pin.id)) continue;
+        const reason = missingPaletteColorReason(palettes, readPinDefault(node.properties, pin.id));
+        if (!reason) continue;
+        out.push(diagnostic({
+          code: "paletteColor.missing",
+          message: `'${pin.name}' ${reason}. It resolves to white until you pick another color`,
+          severity: "warning",
+          assetGuid: options.assetGuid,
+          graphId: graph.id,
+          nodeId: node.id,
+          pinId: pin.id,
+        }));
+      }
+    }
+  }
+  return out;
+}
 
 /** A Global Event node whose asset is gone (deleted, or never picked): it would call or receive nothing. */
 function globalEventDiagnostics(
@@ -436,6 +506,7 @@ export function validateSerializedGraph(
       ...hostLineageDiagnostics(collapsed, options),
       ...dataGraphDiagnostics(collapsed, options),
       ...globalEventDiagnostics(collapsed, options),
+      ...paletteColorDiagnostics(null, collapsed, options),
       ...warnDebugTierConsoleCommands(collapsed, { assetGuid: options.assetGuid }),
       ...warnReservedConsoleCommandNames(collapsed, { assetGuid: options.assetGuid }),
     ];
@@ -481,6 +552,7 @@ export function validateSerializedGraph(
     ...hostLineageDiagnostics(collapsed, options),
     ...dataGraphDiagnostics(collapsed, options),
     ...globalEventDiagnostics(collapsed, options),
+    ...paletteColorDiagnostics(content, collapsed, options),
     ...warnDebugTierConsoleCommands(collapsed, { assetGuid: options.assetGuid }),
     ...warnReservedConsoleCommandNames(collapsed, { assetGuid: options.assetGuid }),
   ];

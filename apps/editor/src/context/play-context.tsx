@@ -1380,6 +1380,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
               projectDocument?.settings.twoD.pixelsPerUnit ?? 100
             }
             collisionPresets={projectDocument?.settings.physics.collisionPresets}
+            colorPalettes={projectDocument?.settings.colorPalettes}
             pixelPerfect={projectDocument?.settings.twoD.pixelPerfect === true}
             pixelMatchedCameras={projectDocument ? pixelMatchedCameras(projectDocument.settings.twoD) : false}
             touchMinTargetPx={

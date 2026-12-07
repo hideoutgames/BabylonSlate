@@ -405,6 +405,7 @@ const PIN_TYPE_LABEL: Record<string, string> = {
   rotator: "Rotator",
   quat: "Quaternion",
   color: "Color",
+  paletteColor: "Palette Color",
   transform: "Transform",
   objectRef: "Object",
   classRef: "Class",
@@ -864,6 +865,9 @@ function catalogPreferenceScore(
     kind === "color" &&
     (node.id === "struct.makeColor" || node.id === "struct.breakColor")
   ) {
+    return 2;
+  }
+  if (kind === "paletteColor" && (node.id === "colorPalettes.getColor" || node.id === "colorPalettes.make")) {
     return 2;
   }
   if (
