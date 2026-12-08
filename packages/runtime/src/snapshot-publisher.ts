@@ -15,7 +15,7 @@ import {
   type CommandMessage,
   type SharedSnapshotBuffers,
 } from "@haptic/bridge";
-import { isSceneLayerAnchorActor, type Transform } from "@haptic/core";
+import type { Transform } from "@haptic/core";
 import type { Actor, World, WorldChangeObserver } from "@haptic/object-model";
 import {
   actorLabel,
@@ -462,8 +462,6 @@ export class SnapshotPublisher {
       this.rowCandidates.clear();
       rows.length = 0;
       for (const actor of actors) {
-        // Layout-only anchors must not create fallback visuals from pose snapshots.
-        if (isSceneLayerAnchorActor(actor)) continue;
         const slotId = this.slots.recordedSlot(actor);
         if (slotId === undefined) continue;
         const pose = worldTransforms.get(actor.guid);
@@ -619,7 +617,7 @@ export class SnapshotPublisher {
 
   /** Whether a pass over the World writes a row for `actor`. */
   private hasRow(actor: Actor, poses: ActorTransformMap): boolean {
-    return actor.world === this.world && !actor.destroyed && !isSceneLayerAnchorActor(actor) &&
+    return actor.world === this.world && !actor.destroyed &&
       this.slots.recordedSlot(actor) !== undefined && poses.has(actor.guid);
   }
 
@@ -714,7 +712,6 @@ export class SnapshotPublisher {
     const rows = this.rowActors;
     let count = 0;
     for (const actor of actors) {
-      if (isSceneLayerAnchorActor(actor)) continue;
       const slotId = this.slots.recordedSlot(actor);
       const pose = poses.get(actor.guid);
       if (slotId === undefined || !pose) continue;

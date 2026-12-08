@@ -21,6 +21,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { GameFrameSource } from "@haptic/bridge";
 import type {
   AudioProjectSettings,
+  OverlayLayoutCanvas,
   PhysicsWorldKind,
   SerializedScene,
   ViewportMode,
@@ -678,6 +679,17 @@ export interface EditorTools {
     cameraBounds2D: EditorCameraBounds2D | null;
     showGrid?: boolean;
   }) => void;
+  /**
+   * A Scene Layer tab's Preview Size: the design canvas and the view its layer is laid out for (layer units), or null for
+   * the canvas itself. Top-level elements follow the view by their Canvas slots, and while the view differs from the
+   * canvas the 2D box only outlines them (the preview is view-only for their moves and resizes).
+   */
+  setOverlayCanvas: (canvas: OverlayLayoutCanvas | null) => void;
+  /**
+   * Non-interactive Canvas guides drawn over a Scene Layer (layer units): `frames` (a Preview Size's view frame) and
+   * `ticks`, the selected elements' anchor marks as line segments `[x1, y1, x2, y2]`, in the selection colour.
+   */
+  setCanvasGuides: (guides: { frames: readonly EditorCameraBounds2D[]; ticks: ReadonlyArray<readonly [number, number, number, number]> }) => void;
   /** Select actors by id; passing an empty list clears the selection. */
   setSelectedActors: (actorIds: string[]) => void;
   /**

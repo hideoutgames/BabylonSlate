@@ -641,62 +641,55 @@ describe("component script API", () => {
     runtime.stop();
   });
 
-  it("Set 2DAnchor offset moves its parent while actor pose setters leave the anchor inert", async () => {
+  it("writes a top-level layer actor's design pose and Canvas slot from scripts, and the layout follows the view", async () => {
+    const commands: CommandMessage[] = [];
     const hud: SerializedSceneLayer = {
       ...createDefaultSceneLayer(),
       name: "HUD",
-      settings: {
-        ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
-      },
+      settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(16, 9) },
       actors: [
-        createActor("visual", "Visual", { classId: "SceneLayerActor", transform: {
-          position: [-7, 4, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
-        } }),
         createActor("badge", "Badge", {
           classId: "Hero",
-          parentId: "visual",
-          components: [
-            {
-              id: "anchor",
-              classId: "2DAnchorComponent",
-              properties: { anchor: "topLeft", offsetX: 100, offsetY: -50 },
-            },
-          ],
+          transform: { position: [-7, 4, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          components: [{ id: "texture", classId: "2DTextureComponent", properties: {} }],
+          canvasSlot: { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 0, anchorMaxY: 0 },
         }),
+        createActor("pin", "Pin", { classId: "Hero", parentId: "badge" }),
       ],
     };
     const runtime = createInProcessRuntime({
       seed: 1,
       preferSoftwarePhysics: true,
-      playScene: sceneOf([createActor("hero", "Hero")]),
+      playScene: sceneOf([]),
       sceneLayerLibrary: { hud },
+      onCommand: (command) => commands.push(command),
     });
     await runtime.loadScripts([
       script(
         [
           "export function onBeginPlay(ctx) {",
-          '  const c = ctx.getComponentById(ctx.self, "anchor");',
-          '  ctx.setVariableOn(c, "offsetX", 300);',
-          '  ctx.setActorLocation(ctx.self, { x: 20, y: 30, z: 40 });',
-          '  ctx.addActorWorldOffset(ctx.self, { x: 1, y: 2, z: 3 });',
-          '  ctx.setActorRotation(ctx.self, { pitch: 10, yaw: 20, roll: 30 });',
-          '  ctx.setActorScale(ctx.self, { x: 2, y: 3, z: 4 });',
-          '  ctx.setActorTransform(ctx.self, { position: { x: 5, y: 6, z: 7 } });',
+          "  if (ctx.self.getVariable(\"parentId\")) {",
+          "    ctx.setLayoutBlock(ctx.self, \"canvas\", { alignment: { x: 0, y: 0 } });",
+          "    return;",
+          "  }",
+          "  ctx.setLayoutBlock(ctx.self, \"canvas\", { anchorMin: { x: 1, y: 0 }, anchorMax: { x: 1, y: 0 } });",
+          "  ctx.setActorLocation(ctx.self, { x: 6, y: 3.5, z: 0 });",
           "}",
         ].join("\n"),
       ),
     ]);
     runtime.realizePlayWorld();
     const layer = runtime.createSceneLayer("hud", 0)!;
-    // Scene Layer actor guids are scoped to their layer instance.
-    const actor = runtime.getWorld().findActor(`${layer.guid}:visual`);
-    // A store-only write would leave the parent's x at -6.
-    expect(actor?.transform.position.x).toBe(-4);
-    expect(actor?.transform.position.y).toBe(3.5);
-    expect(runtime.getWorld().findActor(`${layer.guid}:badge`)?.transform).toEqual({
-      position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 },
-    });
+    const badge = runtime.getWorld().findActor(`${layer.guid}:badge`)!;
+    expect(badge.getVariable("canvasSlot")).toEqual({ anchorMinX: 1, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 });
+    // A 3200 × 900 window shows the 16 × 9 canvas widened to 32 × 9: the top-right corner moves 8 units right, and the
+    // design position the script wrote moves with it.
+    runtime.applySceneLayerResize(3200, 900);
+    expect(badge.transform.position.x).toBeCloseTo(14);
+    expect(badge.transform.position.y).toBeCloseTo(3.5);
+    // A child has no Canvas slot: the write warns and stores nothing.
+    expect(runtime.getWorld().findActor(`${layer.guid}:pin`)?.getVariable("canvasSlot")).toBeUndefined();
+    expect(commands.some((command) => command.type === "log" && command.severity === "warning" && /no parent/.test(String(command.message)))).toBe(true);
     runtime.stop();
   });
 

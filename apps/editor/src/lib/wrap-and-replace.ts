@@ -14,7 +14,6 @@
 import {
   isOverlayGridClass,
   isOverlaySlotBoxClass,
-  isSceneLayerAnchorActor,
   normalizeOverlayLayoutContainer,
   normalizeOverlayLayoutSlot,
   overlayActorRootBox,
@@ -147,11 +146,10 @@ function keptSlots(stored: readonly unknown[], schema: ReturnType<typeof overlay
 
 // ---- Scene Layer actors (Outliner) ----
 
-/** Why the actors cannot be wrapped together, or null when they can: they share one parent and none is a 2D Anchor actor. */
+/** Why the actors cannot be wrapped together, or null when they can: they share one parent. */
 export function wrapActorsRefusal(scene: SerializedScene, actorIds: readonly string[]): Refusal | null {
   const actors = actorIds.map((id) => scene.actors.find((actor) => actor.id === id));
   if (actors.length === 0 || actors.some((actor) => !actor)) return { reason: "Select The Actors To Wrap" };
-  if (actors.some((actor) => isSceneLayerAnchorActor(actor!))) return { reason: "A 2D Anchor Actor Cannot Be Wrapped" };
   if (new Set(actors.map((actor) => actor!.parentId)).size > 1) return { reason: "Select Actors That Share One Parent" };
   return null;
 }
@@ -172,10 +170,12 @@ export function wrapSceneActors(scene: SerializedScene, actorIds: readonly strin
   const indices = scene.actors.flatMap((actor, index) => selected.has(actor.id) ? [index] : []);
   const first = scene.actors[indices[0]!]!;
   const spawned = spawnPlacedActor(scene, item, containerId, [...first.transform.position], { overlay: true });
+  // The container takes the first actor's place: its slot, and at the layer's root its Canvas slot (Unreal's wrap).
   const container = withSlot({
     ...spawned,
     parentId: first.parentId,
     folderId: first.folderId,
+    ...(first.canvasSlot ? { canvasSlot: structuredClone(first.canvasSlot) } : {}),
     components: spawned.components.map((component) => component.classId === classId ? { ...component, properties: wrapContainerProperties(classId) } : component),
   }, first.layoutSlot);
   const box = overlayActorRootBox(container);
@@ -185,8 +185,11 @@ export function wrapSceneActors(scene: SerializedScene, actorIds: readonly strin
   scene.actors.forEach((actor, index) => {
     if (index === indices[0]) actors.push(container);
     if (!selected.has(actor.id)) { actors.push(actor); return; }
+    // A child has no Canvas slot: its parent places it.
+    const wrapped = { ...actor };
+    delete wrapped.canvasSlot;
     actors.push(withSlot({
-      ...actor,
+      ...wrapped,
       parentId: containerId,
       folderId: container.folderId,
       transform: { ...actor.transform, position: [0, 0, actor.transform.position[2]] },
@@ -210,7 +213,7 @@ export function sceneReplaceTarget(scene: SerializedScene, actorId: string): { c
   const actor = scene.actors.find((entry) => entry.id === actorId);
   const component = actor ? actorContainerComponent(actor) : undefined;
   if (!actor || !component || !isWrapContainerClass(component.classId)) return undefined;
-  const holds = scene.actors.some((entry) => entry.parentId === actorId && !isSceneLayerAnchorActor(entry))
+  const holds = scene.actors.some((entry) => entry.parentId === actorId)
     || actor.components.some((entry) => entry.parentId === component.id);
   if (!holds) return undefined;
   return { component, refusal: component.sourceId ? { reason: "Its Container Comes From Its Class" } : null };
@@ -232,7 +235,7 @@ export function replaceSceneContainer(scene: SerializedScene, actorId: string, c
     components: components.map((component) => componentSlot.has(component.id) ? withPropertySlot(component, componentSlot.get(component.id)) : component),
   };
   // Children a Named Slot of this actor holds keep their slot: the container they sit in does not change.
-  const childActors = scene.actors.filter((entry) => entry.parentId === actorId && !isSceneLayerAnchorActor(entry)
+  const childActors = scene.actors.filter((entry) => entry.parentId === actorId
     && !overlayNamedSlotComponent(nextActor.components, normalizeOverlayLayoutSlot(entry.layoutSlot)?.slotName));
   const box = overlayActorRootBox(nextActor);
   const actorSlots = keptSlots(childActors.map((entry) => entry.layoutSlot), overlaySlotSchema(nextActor), box ?? replaced, fromGrid);

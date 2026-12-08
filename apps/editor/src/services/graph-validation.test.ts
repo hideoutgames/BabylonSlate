@@ -3227,14 +3227,14 @@ describe("Add Node from a dragged pin", () => {
     const casts = (pin: SerializedPin) =>
       filterPaletteForPin(nodes, pin, rule, undefined, related).filter((node) => node.nodeType === "casting.cast").map((node) => node.id);
     expect(nodes.map((node) => node.id)).toEqual(
-      expect.arrayContaining(["casting.cast:2DAnchorComponent", "casting.cast:2DJoystickComponent", "casting.cast:Door"]),
+      expect.arrayContaining(["casting.cast:2DMaskComponent", "casting.cast:2DJoystickComponent", "casting.cast:Door"]),
     );
     const fromJoystick = casts(output({ kind: "objectRef", classId: "2DJoystickComponent" }));
     expect(fromJoystick).toEqual(expect.arrayContaining([
       "casting.cast:2DJoystickComponent",
       "casting.cast:ActorComponent",
     ]));
-    expect(fromJoystick).not.toContain("casting.cast:2DAnchorComponent");
+    expect(fromJoystick).not.toContain("casting.cast:2DMaskComponent");
     expect(fromJoystick).not.toContain("casting.cast:Object");
     expect(fromJoystick).not.toContain("casting.cast:Door");
     // Down the hierarchy too: an Actor reaches Door and MyDoor, never a component.
@@ -3244,11 +3244,11 @@ describe("Add Node from a dragged pin", () => {
     expect(casts(output({ kind: "classRef", classId: "Door" }))).not.toContain("casting.cast:ActorComponent");
     // A plain Object reaches every class but Object itself.
     const fromObject = casts(output({ kind: "objectRef", classId: "Object" }));
-    expect(fromObject).toEqual(expect.arrayContaining(["casting.cast:2DAnchorComponent", "casting.cast:Door"]));
+    expect(fromObject).toEqual(expect.arrayContaining(["casting.cast:2DMaskComponent", "casting.cast:Door"]));
     expect(fromObject).not.toContain("casting.cast:Object");
     // Without the rule every Cast To row still connects to an object.
     expect(filterPaletteForPin(nodes, output({ kind: "objectRef", classId: "2DJoystickComponent" }), rule).map((node) => node.id))
-      .toContain("casting.cast:2DAnchorComponent");
+      .toContain("casting.cast:2DMaskComponent");
   });
 
   it("labels the dragged class's own and inherited members Class Variables and Class Functions", () => {

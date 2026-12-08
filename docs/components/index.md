@@ -85,7 +85,6 @@ These components work only in Scene Layers.
 
 | Component | Description |
 | --- | --- |
-| [2D Anchor](2d-anchor.md) | Anchors a layer actor to a point on the layer and offsets it. |
 | [2D Vertical Box](2d-vertical-box.md) | Stacks its children from top to bottom. |
 | [2D Horizontal Box](2d-horizontal-box.md) | Lines up its children from left to right. |
 | [2D Overlay Box](2d-overlay-box.md) | Layers its children in the same area. |

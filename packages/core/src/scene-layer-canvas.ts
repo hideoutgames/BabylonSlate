@@ -1,3 +1,5 @@
+import type { OverlayLayoutCanvas } from "./overlay-canvas-slot";
+
 /**
  * A Scene Layer's design canvas and how Play shows it, shared by Scene Layers
  * (their settings) and Scene Layer Actor Classes (their Prefab frame).
@@ -279,17 +281,16 @@ export function sceneLayerView(
 }
 
 /**
- * The view 2D Anchors carry content onto: the layer's view while the canvas
- * fills it (Fullscreen, or Custom with Fit To Screen), else the canvas itself,
- * so nothing moves: a Custom canvas at its pixel size shows only itself, and a
- * Desired canvas is measured from its content, which anchors would move.
+ * What a layer lays its top-level elements out for (`resolveOverlayLayout`'s `canvas`): its design canvas and the view
+ * Play shows at `screen` (`sceneLayerView`), whose difference the elements' Canvas slots follow. A Desired canvas is
+ * measured from its content, which anchors would move, so it lays out on itself (nothing moves); so does a layer
+ * without a screen (a Layer Component's hosted layer, the editor's Canvas preview).
  */
-export function sceneLayerAnchorView(
+export function sceneLayerLayoutCanvas(
   canvas: SceneLayerRect,
-  view: SceneLayerRect,
-  design: Pick<SceneLayerCanvasDesign, "sizeMode" | "scaling">,
-): SceneLayerRect {
-  if (design.sizeMode === "desired") return canvas;
-  if (design.sizeMode === "custom" && design.scaling === "truePixelSize") return canvas;
-  return view;
+  design: Pick<SceneLayerCanvasDesign, "sizeMode" | "rootAnchor" | "scaling">,
+  screen: { width: number; height: number } | null,
+): OverlayLayoutCanvas {
+  const view = design.sizeMode === "desired" ? canvas : sceneLayerView(canvas, design, screen);
+  return { design: canvas, view: { width: view.width, height: view.height, center: [view.center[0], view.center[1]] }, rootAnchor: design.rootAnchor };
 }

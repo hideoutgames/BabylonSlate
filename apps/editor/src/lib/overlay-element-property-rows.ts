@@ -8,8 +8,6 @@ import {
   parseJoystick2DProperties,
   parseOverlayPanelProperties,
   parsePostProcessingPanelProperties,
-  SCENE_LAYER_ANCHOR_LABELS,
-  SCENE_LAYER_ANCHORS,
   SCENE_LAYER_HIT_TEST_LABELS,
   SCENE_LAYER_HIT_TESTS,
   SCENE_LAYER_PANEL_SOURCE_LABELS,
@@ -29,34 +27,6 @@ import {
 } from "./component-property-row-helpers";
 import { focusPropertyRows } from "./focus-property-rows";
 import { OVERLAY_VISUAL_STYLE_KEYS, overlayVisualStylePropertyRows } from "./overlay-visual-style-property-rows";
-
-export function anchor2DPropertyRows(
-  actorId: string,
-  component: SerializedComponent,
-  update: ComponentPropertyUpdate,
-): PropertyRow[] {
-  const current = String(component.properties.anchor ?? "center");
-  return [
-    {
-      kind: "anchor-grid",
-      id: rowId(actorId, component.id, "anchor"),
-      label: "Anchor",
-      value: current,
-      options: SCENE_LAYER_ANCHORS.map((value) => ({
-        value,
-        label: SCENE_LAYER_ANCHOR_LABELS[value],
-      })),
-      onChange: (next) => update("anchor", next),
-    },
-    // Offsets are stored in pixels.
-    ...(["offsetX", "offsetY"] as const).map((key): PropertyRow => ({
-      kind: "number", id: rowId(actorId, component.id, key), label: key === "offsetX" ? "Offset X" : "Offset Y",
-      value: typeof component.properties[key] === "number" ? component.properties[key] : 0, defaultValue: 0, ...LAYOUT_PIXEL_ROW,
-      onChange: (next) => update(key, next),
-    })),
-    ...genericRows(actorId, component, update, new Set(["anchor", "offsetX", "offsetY"])),
-  ];
-}
 
 export function joystick2DPropertyRows(
   actorId: string,

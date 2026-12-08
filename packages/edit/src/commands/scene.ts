@@ -8,7 +8,6 @@ import type {
   ViewportMode,
 } from "@haptic/core";
 import type { EditCommand } from "../command";
-import { isSceneLayerAnchorActor } from "@haptic/core";
 import type { ReplaceSceneCommand } from "./replace-scene";
 import type { SetActorSuppressedComponentsCommand, SetComponentMaterialInstanceCommand } from "./scene-instance";
 import type {
@@ -134,7 +133,7 @@ export class SetActorTransformCommand implements EditCommand<SerializedScene> {
   }
 
   apply(doc: SerializedScene): SerializedScene {
-    return replaceActor(doc, this.actorId, (actor) => isSceneLayerAnchorActor(actor) ? actor : ({
+    return replaceActor(doc, this.actorId, (actor) => ({
       ...actor,
       transform: {
         position: [...this.to.position],
@@ -195,7 +194,7 @@ export class SetActorsTransformsCommand implements EditCommand<SerializedScene> 
     let changed = false;
     const actors = doc.actors.map((actor): SerializedActor => {
       const to = targets.get(actor.id);
-      if (!to || isSceneLayerAnchorActor(actor)) return actor;
+      if (!to) return actor;
       changed = true;
       return {
         ...actor,
@@ -717,7 +716,7 @@ export class SetComponentTransformCommand
 
   apply(doc: SerializedScene): SerializedScene {
     return replaceComponent(doc, this.actorId, this.componentId, (component) =>
-      component.classId === "2DAnchorComponent" ? component : withComponentLinkage({
+      withComponentLinkage({
         ...component,
         transform: {
           position: [...this.to.position],

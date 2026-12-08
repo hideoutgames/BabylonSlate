@@ -111,6 +111,7 @@ export const GUIDE_PAGES: Readonly<Record<DocumentationGuide, {
     rows: { tags: ACTOR_TAGS, size: LAYER_SIZE, "z-order": { path: "/scenes/scene-layers", fragment: "z-order" } },
   },
   sceneLayerSlot: { location: { path: "/scenes/scene-layers", fragment: "slot" } },
+  sceneLayerCanvas: { location: { path: "/scenes/scene-layers", fragment: "canvas-and-anchors" } },
   sceneLayerSize: { location: LAYER_SIZE },
   sceneLayerOrder: { location: { path: "/scenes/scene-layers", fragment: "z-order" } },
   sceneLayerContainer: { location: LAYER_SIZE, rows: { clipping: { path: "/scenes/scene-layers", fragment: "clipping" } } },

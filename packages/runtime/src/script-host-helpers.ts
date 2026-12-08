@@ -1,4 +1,4 @@
-import { isSceneLayerAnchorActor, SaveGameError, type SaveGameResult, type SaveGameService } from "@haptic/core";
+import { SaveGameError, type SaveGameResult, type SaveGameService } from "@haptic/core";
 import { Actor, ActorComponent, Scene, SceneLayer, type EngineObject, type World } from "@haptic/object-model";
 import type { Vec3 } from "@haptic/physics";
 import { actorLabel } from "./actor-world-transform";
@@ -47,10 +47,10 @@ export function asActor(target: unknown): Actor | null {
   return target instanceof Actor ? target : null;
 }
 
-/** A live actor whose transform a script may write; SceneLayer anchors stay fixed. */
+/** A live actor whose transform a script may write. */
 export function transformTarget(target: unknown): Actor | null {
   const actor = asActor(target);
-  return actor && !actor.destroyed && !isSceneLayerAnchorActor(actor) ? actor : null;
+  return actor && !actor.destroyed ? actor : null;
 }
 
 type ScriptNumbers<T extends string> = Partial<Record<T, unknown>> | null | undefined;

@@ -22,6 +22,16 @@ const MATERIAL_ASSET = assetRef("Material");
 const ELEMENT = objectRef("Object");
 /** The element a layout node reads or writes: a Scene Layer actor or a 2D component, Self when unwired. */
 const elementPin = () => selfPin("target", "Target", ELEMENT);
+/** A Canvas slot node's subject: a Scene Layer actor. */
+const CANVAS_CLASSES: readonly string[] = ["SceneLayerActor"];
+const canvasActorPin = () => selfPin("target", "Target", objectRef("Actor"));
+const canvasSetter = (id: string, title: string, inputs: Array<[string, string]>): NodeDefinition => ({
+  id: `scene-layer.${id}`, title, category: "scene-layer", targetClasses: CANVAS_CLASSES,
+  pins: () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC), canvasActorPin(), ...inputs.map(([pinId, name]) => pin(pinId, name, "in", VEC2))],
+  codegen: (ctx) => {
+    ctx.emit(`ctx.setLayoutBlock(${ctx.input("target")}, "canvas", { ${inputs.map(([pinId]) => `${pinId}: ${ctx.input(pinId)}`).join(", ")} });`);
+  },
+});
 const block = (ctx: { input(id: string): string }, name: string) => `ctx.getLayoutBlock(${ctx.input("target")}, "${name}")`;
 /** A Scene Layer actor or one of its components; unwired, the object running the graph. */
 const renderTarget = (): GraphPin => selfPin("target", "Target", objectRef("Object"));
@@ -284,6 +294,14 @@ function layoutNodes(): NodeDefinition[] {
     },
     setter("setSizeLimits", "Set Size Limits", "size", [["minWidth", "Min Width", FLOAT], ["maxWidth", "Max Width", FLOAT], ["minHeight", "Min Height", FLOAT], ["maxHeight", "Max Height", FLOAT]],
       ["minWidth", "maxWidth", "minHeight", "maxHeight"]),
+    // A top-level Scene Layer actor's Canvas slot: anchors and Alignment as 0–1 fractions, X from the left, Y from the top.
+    {
+      id: "scene-layer.getCanvasSlot", title: "Get Canvas Slot", category: "scene-layer", pure: true, targetClasses: CANVAS_CLASSES,
+      pins: () => [canvasActorPin(), pin("anchorMin", "Anchor Min", "out", VEC2), pin("anchorMax", "Anchor Max", "out", VEC2), pin("alignment", "Alignment", "out", VEC2)],
+      codegen: (ctx) => ({ anchorMin: `${block(ctx, "canvas")}.anchorMin`, anchorMax: `${block(ctx, "canvas")}.anchorMax`, alignment: `${block(ctx, "canvas")}.alignment` }),
+    },
+    canvasSetter("setCanvasAnchors", "Set Canvas Anchors", [["anchorMin", "Anchor Min"], ["anchorMax", "Anchor Max"]]),
+    canvasSetter("setCanvasAlignment", "Set Canvas Alignment", [["alignment", "Alignment"]]),
   ];
 }
 

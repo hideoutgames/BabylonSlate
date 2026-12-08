@@ -6,7 +6,6 @@
 import {
   actorCameraComponent,
   depthFromZOrder,
-  isSceneLayerAnchorActor,
   UI_CONTROL_2D_CLASS_IDS,
   type SerializedActor,
   type SerializedScene,
@@ -97,7 +96,7 @@ function localDepth(depth: number, parent: SerializedTransform): number {
  *   highest actor that draws (0 when none does), the next one above it;
  * - otherwise takes Z-Order 0 when placed, and keeps its own when copied.
  * Children of new parents keep their offsets; Cameras keep their Z, which in
- * 2D is their distance from the scene; Scene Layer anchors stay put. A 3D
+ * 2D is their distance from the scene. A 3D
  * Scene adds the actors as they are.
  */
 export function addNewSceneActors(
@@ -114,8 +113,7 @@ export function addNewSceneActors(
   const added = actors.map((actor): SerializedActor => {
     if (
       (actor.parentId && ids.has(actor.parentId)) ||
-      actorCameraComponent(actor) ||
-      isSceneLayerAnchorActor(actor)
+      actorCameraComponent(actor)
     ) {
       return actor;
     }

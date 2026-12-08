@@ -111,7 +111,7 @@ const FOLDER = FEATURE_TEST_SCENE_LAYERS_FOLDER;
  * 1920 × 1080 Custom Resolution at 100 Pixels Per Unit: 19.2 × 10.8 units
  * (x −9.6..9.6, y −5.4..5.4). Positions and scales are layer units; 2D Text
  * sizes and wraps and every layout value (box sizes, gaps, padding, size
- * limits, control, Joystick and Painter sizes, Anchor offsets) are pixels
+ * limits, control, Joystick and Painter sizes) are pixels
  * (`px`, 100 per layer unit).
  * Everything sits at Z-Order 0: a background draws beneath what comes after it
  * in the Outliner and beneath its own children and later components.
@@ -494,7 +494,10 @@ function layerGradeLayer(refs: LayerRefs): SerializedSceneLayer {
   return layer;
 }
 
-/** Title (Text Material + top-center Anchor), Rich Text, material 9-slice Panel and the Safe Area. */
+/**
+ * Title bar (stretched across the top of the layer), Title (Text Material, anchored top-center), Rich Text, material
+ * 9-slice Panel and the Safe Area.
+ */
 function addHeader(refs: LayerRefs, add: AddActor): void {
   const folderId = "ft-ui-folder-header";
   add(layerActor("ft-ui-title-bar", "Title Bar", [
@@ -504,7 +507,7 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
       ...margins(0.08),
       tint: [0.4, 0.3, 0.8, 0.55],
     }),
-  ], { position: [0, 4.77], scale: [9.6, 1.02], folderId }));
+  ], { position: [0, 4.77], scale: [9.6, 1.02], folderId, canvas: anchors([0, 0], [1, 0]) }));
   add(layerActor("ft-ui-title", "Title", [
     ui("ft-ui-title-text", "2DTextComponent", text(refs, "Haptic Feature Test", 26.4, [540, 36], {
       bold: true,
@@ -514,8 +517,7 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
       materialGuid: refs.textMaterial,
       materialUv: "text",
     })),
-    ui("ft-ui-title-anchor", "2DAnchorComponent", { anchor: "topCenter", offsetX: 0, offsetY: -6 }),
-  ], { position: [0, 5.01], folderId }));
+  ], { position: [0, 4.95], folderId, canvas: anchors([0.5, 0]) }));
   add(classInstance(refs.richText.label, "ft-ui-rich-text", "Rich Text", { position: [0, 4.53], folderId }));
   // Root Safe Area over the whole canvas: its label lands top-left inside the insets.
   add(layerActor("ft-ui-safe-area", "Safe Area", [
@@ -1345,8 +1347,7 @@ function addJoystickAndPainter(add: AddActor): void {
       horizontalControl: "joystick-x",
       verticalControl: "joystick-y",
     }),
-    ui("ft-ui-joystick-anchor", "2DAnchorComponent", { anchor: "bottomLeft", offsetX: 3, offsetY: 3 }),
-  ], { position: [-8.52, -4.41], folderId }));
+  ], { position: [-8.49, -4.38], folderId, canvas: anchors([0, 1]) }));
   add(layerActor("ft-ui-painter", "Painter", [
     ui("ft-ui-painter-canvas", "2DPainterComponent", {
       width: 192,
@@ -1356,10 +1357,7 @@ function addJoystickAndPainter(add: AddActor): void {
       clearEachFrame: false,
       commands: painterCommands(),
     }),
-  ], { position: [8.4, -4.41], folderId }));
-  add(layerActor("ft-ui-painter-anchor", "Painter Anchor", [
-    ui("ft-ui-painter-anchor-pin", "2DAnchorComponent", { anchor: "bottomRight", offsetX: -3, offsetY: 3 }),
-  ], { parentId: "ft-ui-painter" }));
+  ], { position: [8.37, -4.38], folderId, canvas: anchors([1, 1]) }));
 }
 
 /** Painter coordinates are centered layer units (x ±0.96, y ±0.6, +Y up). */
@@ -2084,6 +2082,13 @@ interface LayerActorOptions {
   properties?: Record<string, unknown>;
   /** Its slot in its parent (`layoutSlot`). */
   slot?: SerializedActor["layoutSlot"];
+  /** A top-level actor's Canvas slot: its anchors and Alignment on the layer. */
+  canvas?: SerializedActor["canvasSlot"];
+}
+
+/** Canvas anchors at one point of the layer (fractions, Y from the top), or stretched from `min` to `max`. */
+function anchors(min: readonly [number, number], max: readonly [number, number] = min): NonNullable<SerializedActor["canvasSlot"]> {
+  return { anchorMinX: min[0], anchorMinY: min[1], anchorMaxX: max[0], anchorMaxY: max[1] };
 }
 
 function layerActor(
@@ -2105,6 +2110,7 @@ function layerActor(
     components,
     ...(options.properties ? { properties: options.properties } : {}),
     ...(options.slot ? { layoutSlot: options.slot } : {}),
+    ...(options.canvas ? { canvasSlot: options.canvas } : {}),
   });
 }
 

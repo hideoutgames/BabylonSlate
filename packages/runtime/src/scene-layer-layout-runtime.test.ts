@@ -487,6 +487,29 @@ describe("Scene Layer slots in Play", () => {
     } finally { session.runtime.stop(); }
   });
 
+  it("reads a top-level actor's Canvas slot with the Root Anchor for unset anchors, and a child's as the centre", () => {
+    const layer = createDefaultSceneLayer();
+    layer.settings.canvas = { ...layer.settings.canvas, rootAnchor: "topLeft" };
+    layer.actors = [
+      createActor("bar", "bar", { classId: "SceneLayerActor", canvasSlot: { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0, alignmentY: 0 } }),
+      createActor("plain", "plain", { classId: "SceneLayerActor" }),
+      createActor("child", "child", { classId: "SceneLayerActor", parentId: "bar" }),
+    ];
+    const session = play(layer);
+    try {
+      const actor = (id: string) => session.world.findActor(`${session.liveLayer.guid}:${id}`)!;
+      expect(scriptLayoutBlock(session.world, actor("bar"), "canvas")).toEqual({ anchorMin: { x: 0, y: 0 }, anchorMax: { x: 1, y: 0 }, alignment: { x: 0.5, y: 0 } });
+      expect(scriptLayoutBlock(session.world, actor("plain"), "canvas")).toEqual({ anchorMin: { x: 0, y: 0 }, anchorMax: { x: 0, y: 0 }, alignment: { x: 0.5, y: 0.5 } });
+      expect(scriptLayoutBlock(session.world, actor("child"), "canvas")).toMatchObject({ alignment: { x: 0.5, y: 0.5 } });
+      // A write clamps to the canvas and keeps Max at least Min.
+      const warnings: string[] = [];
+      setScriptLayoutBlock(actor("plain"), "canvas", { anchorMin: { x: 0.8, y: -1 }, anchorMax: { x: 0.2, y: 2 } }, (owner, name, value) => owner.setVariable(name, value), session.world, (message) => warnings.push(message));
+      expect(actor("plain").getVariable("canvasSlot")).toEqual({ anchorMinX: 0.8, anchorMinY: 0, anchorMaxX: 0.8, anchorMaxY: 1 });
+      setScriptLayoutBlock(actor("child"), "canvas", { alignment: { x: 0, y: 0 } }, (owner, name, value) => owner.setVariable(name, value), session.world, (message) => warnings.push(message));
+      expect(warnings).toHaveLength(1);
+    } finally { session.runtime.stop(); }
+  });
+
   it("reads and writes a free button's Size To Content on its visual", () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [

@@ -23,6 +23,7 @@ import {
   type SerializedComponent,
   type SerializedGraph,
   type SerializedScene,
+  type SerializedActor,
   type SerializedSceneLayer,
   defaultScalabilitySettings,
 } from "@haptic/core";
@@ -512,6 +513,21 @@ describe("FeatureTest starter", () => {
     expect(value.x + value.width / 2).toBeCloseTo(header.x + header.width / 2);
     expect(value.width).toBeLessThan(header.width);
     expect(value.width).toBeGreaterThan(header.width / 2);
+  });
+
+  it("anchors FT_HUD's corner pieces and stretches its title bar across a wider screen", async () => {
+    const layer = (await sceneDocuments()).find((document): document is SerializedSceneLayer => !("viewportMode" in document) && document.name === "FT_HUD")!;
+    const anchored = layer.actors.filter((actor) => !actor.parentId && actor.canvasSlot);
+    const stretches = (actor: SerializedActor) => actor.canvasSlot!.anchorMaxX! > actor.canvasSlot!.anchorMinX!;
+    expect(anchored.some((actor) => !stretches(actor))).toBe(true);
+    const bar = anchored.find(stretches)!;
+    expect(bar).toBeDefined();
+    // At 21:9 the 19.2-unit canvas widens to 25.2: the bar grows by the 6 units and the joystick follows the left edge.
+    const design = { width: 19.2, height: 10.8, center: [0, 0] as const };
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100, canvas: { design, view: { width: 25.2, height: 10.8, center: [0, 0] } } });
+    const designed = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    expect(layout.entries.get(bar.id)!.rect.width).toBeCloseTo(designed.entries.get(bar.id)!.rect.width + 6);
+    expect(layout.entries.get("ft-ui-joystick")!.rect.x).toBeCloseTo(designed.entries.get("ft-ui-joystick")!.rect.x - 3);
   });
 
   it("routes each Named Slot card's own content into its 2D Named Slot, under the Class's header", async () => {

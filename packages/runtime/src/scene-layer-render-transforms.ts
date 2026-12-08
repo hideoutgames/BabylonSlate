@@ -1,5 +1,5 @@
 import type { CommandMessage } from "@haptic/bridge";
-import { isOverlaySlotBoxClass, isSceneLayerAnchorActor, POST_PROCESSING_PANEL_CLASS_ID, normalizeRenderTransform, overlayActorRootBox, type RenderTransform2D, type Transform } from "@haptic/core";
+import { isOverlaySlotBoxClass, POST_PROCESSING_PANEL_CLASS_ID, normalizeRenderTransform, overlayActorRootBox, type RenderTransform2D, type Transform } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
 import { actorVirtualItem } from "./scene-layer-layout-inputs";
@@ -31,25 +31,18 @@ const holdsRenderTransform =(actor: Actor): boolean =>
 const copyPose = (transform: Transform): Transform =>
   ({ position: { ...transform.position }, rotation: { ...transform.rotation }, scale: { ...transform.scale } });
 
-/** The actor's spatial parent as layout reads it: through 2D Anchor carriers. */
+/** The actor's spatial parent as layout reads it. */
 function spatialParent(world: World, actor: Actor): Actor | null {
-  const seen = new Set([actor]);
-  for (let guid = actorParentGuid(actor); guid;) {
-    const parent = world.findActor(guid);
-    if (!parent || parent.destroyed || seen.has(parent)) return null;
-    if (!isSceneLayerAnchorActor(parent)) return parent;
-    seen.add(parent);
-    guid = actorParentGuid(parent);
-  }
-  return null;
+  const guid = actorParentGuid(actor);
+  const parent = guid ? world.findActor(guid) : undefined;
+  return parent && !parent.destroyed && parent !== actor ? parent : null;
 }
 
 /**
  * The layout box of its parent actor that places `actor`, as layout places it: a virtualized item's container, else
- * the parent's root box. Null for an anchor carrier or an actor whose parent has no box.
+ * the parent's root box. Null for an actor whose parent has no box.
  */
 function placingBox(world: World, actor: Actor): { parent: Actor; box: ActorComponent } | null {
-  if (isSceneLayerAnchorActor(actor)) return null;
   const parent = spatialParent(world, actor);
   if (!parent) return null;
   const item = actorVirtualItem(actor);

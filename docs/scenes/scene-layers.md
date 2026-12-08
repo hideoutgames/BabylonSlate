@@ -39,7 +39,7 @@ With nothing selected, the **Inspector** shows the layer's settings:
 | Input | [2D Button](../components/2d-button.md), [2D Focus Target](../components/2d-focus-target.md), [2D Joystick](../components/2d-joystick.md) |
 | Form Controls | [2D Slider](../components/2d-slider.md), [2D Range Slider](../components/2d-range-slider.md), [2D Checkbox](../components/2d-checkbox.md), [2D Radio Button](../components/2d-radio-button.md), [2D Toggle](../components/2d-toggle.md), [2D Text Input](../components/2d-text-input.md), [2D Numeric Input](../components/2d-numeric-input.md), [2D Dropdown](../components/2d-dropdown.md), [2D Progress Bar](../components/2d-progress-bar.md) |
 | Clip And Repeat | [2D Mask Panel](../components/2d-mask-panel.md), [2D Mask](../components/2d-mask.md), [2D Virtualized List](../components/2d-virtualized-list.md), [2D Virtualized Grid](../components/2d-virtualized-grid.md) |
-| Helpers | [2D Anchor](../components/2d-anchor.md), [2D Painter](../components/2d-painter.md), [2D Background Blur](../components/2d-background-blur.md), [Post Processing Panel](../components/post-processing-panel.md), and, in **Place Actors** only, the **2D Scene Layer Actor Switcher** |
+| Helpers | [2D Painter](../components/2d-painter.md), [2D Background Blur](../components/2d-background-blur.md), [Post Processing Panel](../components/post-processing-panel.md), and, in **Place Actors** only, the **2D Scene Layer Actor Switcher** |
 
 Sprites, tilemaps, meshes, 3D text, sound, particles, Rigid Bodies, Colliders and Physics Constraints also work on a layer. Lights, cameras, skyboxes, water, fog volumes and Scene Streaming do not.
 
@@ -111,7 +111,7 @@ A [2D Background Blur](../components/2d-background-blur.md) follows the same ord
 
 A [2D Panel](../components/2d-panel.md) with no Texture or no User Interface Material, a [2D Material](../components/2d-material.md) with no User Interface Material and a [2D Button](../components/2d-button.md) draw nothing, so use them as invisible containers and tap areas; you can still select them in the viewport. A [2D Texture](../components/2d-texture.md) with no Texture draws a solid square in its **Tint**.
 
-**Tint** and **Opacity** in the **Inspector** colour and fade a 2D element. A 2D Texture, 2D Material, 2D Panel, 2D Background Blur and the form controls show both; 2D Text, 2D Rich Text, 2D Painter and 2D Joystick show **Opacity**. Every layout box, the 2D Button and the Post Processing Panel show **Opacity** too, since they hold other elements. The 2D Spacer, 2D Mask, 2D Focus Target and 2D Anchor have neither.
+**Tint** and **Opacity** in the **Inspector** colour and fade a 2D element. A 2D Texture, 2D Material, 2D Panel, 2D Background Blur and the form controls show both; 2D Text, 2D Rich Text, 2D Painter and 2D Joystick show **Opacity**. Every layout box, the 2D Button and the Post Processing Panel show **Opacity** too, since they hold other elements. The 2D Spacer, 2D Mask and 2D Focus Target have neither.
 
 ### Opacity
 
@@ -156,7 +156,7 @@ This content belongs to its Class. It is not listed in the **Outliner** and is n
 
 ## Elements inside elements
 
-An actor whose parent draws a rectangle is placed by that parent, as a widget is by its panel in other UI tools: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Named Slot**, **2D Size Box**, **2D Scale Box**, **2D Wrap Box**, **2D Uniform Grid**, **2D Grid Panel**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. A [2D Anchor](../components/2d-anchor.md) actor in between changes nothing: its children are placed by the parent above it.
+An actor whose parent draws a rectangle is placed by that parent, as a widget is by its panel in other UI tools: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Named Slot**, **2D Size Box**, **2D Scale Box**, **2D Wrap Box**, **2D Uniform Grid**, **2D Grid Panel**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. An actor that sits directly on the layer is placed by its [anchors](#canvas-and-anchors).
 
 The same goes for components inside one actor, as in a Scene Layer Actor Class's **Prefab**: a component attached beneath a component of those kinds, such as a 2D Text beneath a 2D Panel, is placed by it however the actor is scaled. A component at the top of the actor is placed by the actor as before.
 
@@ -256,7 +256,7 @@ A new box is sized by its content (**Width Mode** and **Height Mode** Content), 
 
 - Wrapping a placed Class instance in the **Outliner** works as for any actor. A container that comes from the actor's Class cannot be replaced there: change it in the Class.
 - In a Class, components inherited from a parent Class cannot be wrapped or replaced.
-- 2D Anchor actors cannot be wrapped.
+- Wrapping an actor that sits directly on the layer gives the container its anchors and **Alignment** ([Canvas and anchors](#canvas-and-anchors)); the wrapped actor no longer needs them.
 
 ## Render Transform
 
@@ -285,7 +285,7 @@ The values apply in this order around the pivot: Scale, then Shear, then Rotatio
 
 ## Canvas size and scaling
 
-Layer units are pixels divided by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100). Position, Rotation, Scale and a render transform's Translation are in layer units. Every layout setting is in pixels, as [2D Text](../components/2d-text.md) sizes are: slot and container Padding, box sizes and gaps, Size Limits, form control, painter and joystick sizes, and [2D Anchor](../components/2d-anchor.md) offsets. Haptic divides them by Pixels Per Unit when it lays the layer out, so they keep their pixel size whatever Pixels Per Unit is. The canvas size sets how many layer units the layer is designed for:
+Layer units are pixels divided by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100). Position, Rotation, Scale and a render transform's Translation are in layer units. Every layout setting is in pixels, as [2D Text](../components/2d-text.md) sizes are: slot and container Padding, box sizes and gaps, Size Limits, form control, painter and joystick sizes, and the **Canvas** offsets. Haptic divides them by Pixels Per Unit when it lays the layer out, so they keep their pixel size whatever Pixels Per Unit is. The canvas size sets how many layer units the layer is designed for:
 
 | Canvas Size | The canvas |
 | --- | --- |
@@ -303,6 +303,36 @@ In the game, **Canvas Scaling** decides how the canvas reaches the screen:
 | True Pixel Size | The canvas shows at its own size, one canvas pixel per pixel of the design resolution, with its **Root Pivot** at the same point of the screen: **Center** puts it in the middle of the screen, **Top Right** in the top right corner. A 400 × 300 Custom canvas covers 400 × 300 game pixels, whatever the screen size. |
 
 A Fullscreen canvas always fills the screen at one canvas pixel per design pixel, so both scalings show it the same way. On a high-density screen, or a window larger than the design resolution, a pixel means a pixel of the design resolution scaled to the window, not a device pixel. With Custom Resolution, **Pixelated** upscaling and no **Black Bars**, the extra rows and columns the view gains show more of the layer, at the same size.
+
+Whenever the screen shows more than the canvas, each element's [anchors](#canvas-and-anchors) decide whether it stays put or follows a screen edge.
+
+## Canvas and anchors
+
+You lay the layer out on its canvas; anchors decide what each element follows when the screen is a different shape. The layer itself is the canvas: every actor that sits directly on it (one with no parent) has a **Canvas** group in the **Inspector**'s **Layout** section. An actor inside another element follows its parent instead.
+
+An element's **Position** and size are where it sits on the canvas as you see it in the editor. Dragging, resizing, the **Inspector** and **Set Actor Location** all change that place on the canvas. When the game's screen is wider, taller or larger than the canvas (another aspect ratio, a **Fullscreen** canvas on a different window, a canvas at **True Pixel Size**), the anchors move or stretch the element from there:
+
+- **Anchors** picks one of sixteen presets: a point (a corner, an edge's middle or the centre), a stretch along the top, middle or bottom, or down the left, middle or right, or **Fill**. **Anchor Min** and **Anchor Max** show the same anchors as fractions of the canvas from its top-left corner, and you can type any values.
+- At a **point** anchor the element keeps its distance from that point of the screen, at its own size. An element anchored to the bottom-right corner stays the same distance from the screen's bottom-right corner.
+- On an axis where **Anchor Max** is larger than **Anchor Min**, the element **stretches**: both its edges keep their distance from their anchor lines, so it grows or shrinks with the screen. A top bar anchored left to right spans every screen width.
+- Only elements the layout can size stretch: panels, buttons, textures, materials, texts, boxes, form controls, painters and joysticks. A Sprite, Tilemap, Particle, mesh or an actor that only groups others follows the middle of its anchors as a point; the **Anchors** row says so.
+- Changing the anchors keeps the element where it is on the canvas.
+- An element without anchors follows the canvas's **Root Pivot** point, which keeps it where it was designed.
+- A group actor (one that draws nothing) with anchors carries everything inside it.
+
+The **Canvas** group also shows the numbers the anchors give, in pixels: at a point anchor **Offset X** and **Offset Y** (from the anchor point to the element's **Alignment** point, Y counted downward), on a stretched axis **Offset Left** and **Offset Right** (or **Offset Top** and **Offset Bottom**), the distances from the anchor lines in to the element's edges. Editing them moves or resizes the element on the canvas. **Size** in the same section is its size.
+
+**Alignment** is the point of an element its **Position** names, as fractions of its own rectangle from its top-left corner: 0.5, 0.5 (the default) is its centre. It is the point that stays put when the element's content resizes it, so a **Size To Content** panel with **Alignment** 0, 0 grows right and down. Changing **Alignment** in the **Inspector** keeps the element where it is.
+
+A **Desired** canvas is measured from its content, so its anchors move nothing. Neither does a layer shown by a [Layer Component](../components/layer-component.md), whose view is always its canvas.
+
+### Preview Size
+
+**Preview Size** in a Scene Layer's viewport toolbar shows the layer on another screen shape: **Canvas** (the design canvas, the default), **16:9**, **16:10**, **4:3**, **21:9**, **3:2**, **9:16** (each at the canvas's own size, widened or heightened to that shape) or **Custom** pixels. The viewport lays the layer out as the game would on that screen, frames the screen beside the orange canvas, and marks the selected element's anchors. While the preview is not **Canvas**, the viewport only outlines elements that sit directly on the layer: change them with **Preview Size** at **Canvas**, or in the **Inspector**. The choice belongs to the open tab and is never saved.
+
+### Anchors from scripts
+
+[Get Canvas Slot](../scripting/class/get-canvas-slot.md), [Set Canvas Anchors](../scripting/class/set-canvas-anchors.md) and [Set Canvas Alignment](../scripting/class/set-canvas-alignment.md) read and change an element's anchors and **Alignment**. [Set Actor Location](../scripting/class/set-actor-location.md) on such an element sets its place on the canvas; the anchors then move it for the screen, so [Get Actor Location](../scripting/class/get-actor-location.md) reads where it is on the screen's layout, which can differ.
 
 ## Show a layer in the game
 
@@ -328,7 +358,7 @@ Get it with **Get Layer Camera**: on the layer in its own script, on one of its 
 
 The members work as for the scene's own camera; see [Script the camera](../graphics/cameras.md#script-the-camera).
 
-- Everything on the layer moves with its camera, including actors with a [2D Anchor](../components/2d-anchor.md). Anchors place content around the design canvas whatever **Camera Location** is. To keep a HUD still over a moving layer, put the HUD on another layer with a higher **Z-Order**.
+- Everything on the layer moves with its camera, including anchored elements. Anchors place content around the design canvas whatever **Camera Location** is. To keep a HUD still over a moving layer, put the HUD on another layer with a higher **Z-Order**.
 - Taps, buttons, scroll boxes, form controls, joysticks and [Project Cursor To Scene](../scripting/class/project-cursor-to-scene.md) follow the moved, turned or zoomed view.
 - While the camera is turned, a [2D Scroll Box](../components/2d-scroll-box.md) or [2D Mask](../components/2d-mask.md) clips to the smallest upright rectangle on screen that contains it.
 - The moved camera is not saved. Every layer starts again at **Camera Location** each time it is shown, and a Scene Layer open in the editor always shows that starting view.
@@ -360,7 +390,7 @@ Scene Layers share one list of post-process passes, made from post-process Mater
 
 ## Things to know
 
-- In Play, the layer is never stretched. If the screen's shape differs from the canvas, such as on an ultra-wide monitor, the layer keeps its proportions and the extra space appears beside the canvas ([Canvas size and scaling](#canvas-size-and-scaling)). Add a [2D Anchor](../components/2d-anchor.md) to keep an element at a screen edge or corner of the default view.
+- In Play, the layer is never stretched. If the screen's shape differs from the canvas, such as on an ultra-wide monitor, the layer keeps its proportions and the extra space appears beside the canvas ([Canvas size and scaling](#canvas-size-and-scaling)). Anchor an element to keep it at a screen edge or corner, or to stretch it across ([Canvas and anchors](#canvas-and-anchors)).
 - Layers draw after the world and its post-processing, so world effects never touch them. A [Layer Component](../components/layer-component.md) in World space is the exception: its panel is part of the world. In the editor a layer has a neutral mid grey background and shows no Scene Layer post-processing; in the game it is transparent.
 - With [Scene Layer post-processing](#scene-layer-post-processing) on, layers blend their elements over what is beneath them just as without it: translucent edges, Additive glows and soft shadows look the same either way. A **Multiply** Material is the exception: then it only darkens, by the brightness of its colour ([Multiply on Scene Layers](../assets/material.md#multiply-on-scene-layers)).
 - Layers always draw at full quality: at the screen's full device resolution, with full texture detail, full model detail and full-resolution post-processing. [Scalability](../graphics/index.md#scalability) and the render scale change only the world behind them.

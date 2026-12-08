@@ -862,6 +862,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Clear Scene Layer](clear-scene-layer.md) | Removes every Scene Layer and all of their actors. |
 | [Create Scene Layer](create-scene-layer.md) | Creates a Scene Layer from an asset and waits until it is ready. |
 | [Get Actor Z-Order](get-actor-z-order.md) | Returns an actor's draw order in a 2D view: higher draws in front. |
+| [Get Canvas Slot](get-canvas-slot.md) | Returns the anchors and Alignment of a Scene Layer actor that sits directly on its layer. |
 | [Get Layout Container](get-layout-container.md) | Returns the padding a Scene Layer actor or 2D component keeps around its children, whether it sizes itself to them and how it clips them. |
 | [Get Layout Slot](get-layout-slot.md) | Returns the slot that places a Scene Layer actor or 2D component in its parent. |
 | [Get Owning Scene Layer](get-owning-scene-layer.md) | Returns the Scene Layer an actor belongs to. |
@@ -871,6 +872,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Register Scene Layer Post-Processing](register-scene-layer-post-processing.md) | Adds a post-process Material to the passes every Scene Layer shares and returns the new pass's Material Object. |
 | [Remove Scene Layer](remove-scene-layer.md) | Removes a Scene Layer and all of its actors. |
 | [Set Actor Z-Order](set-actor-z-order.md) | Sets an actor's draw order in a 2D view: higher draws in front. |
+| [Set Canvas Alignment](set-canvas-alignment.md) | Sets which point of a Scene Layer actor its Position names, the point that stays put when its content resizes it. |
+| [Set Canvas Anchors](set-canvas-anchors.md) | Sets which points of the layer a Scene Layer actor follows when the screen is a different shape from the canvas. |
 | [Set Clipping](set-clipping.md) | Sets whether a Scene Layer container draws its children outside its rectangle. |
 | [Get Element Visibility](get-element-visibility.md) | Returns the Visibility of a Scene Layer actor or 2D component. |
 | [Set Element Visibility](set-element-visibility.md) | Sets the Visibility of a Scene Layer actor or 2D component: whether it draws, keeps its place in the layout and takes input. |
@@ -1050,7 +1053,6 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Tween Actor Rotation](tween-actor-rotation.md) | Rotates an actor from rotation A to rotation B over Duration seconds. |
 | [Tween Actor Scale](tween-actor-scale.md) | Scales an actor from scale A to scale B over Duration seconds. |
 | [Tween Actor Transform](tween-actor-transform.md) | Moves, rotates and scales an actor from Transform A to Transform B together. |
-| [Tween Anchor Offset](tween-anchor-offset.md) | Moves a 2D Anchor component's offset from A to B over Duration seconds. |
 | [Tween Color](tween-color.md) | Animates a Color variable from A to B, blending every colour channel. |
 | [Tween Component Location](tween-component-location.md) | Moves a component from position A to position B over Duration seconds. |
 | [Tween Component Rotation](tween-component-rotation.md) | Rotates a component from rotation A to rotation B over Duration seconds. |

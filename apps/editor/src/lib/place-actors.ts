@@ -9,7 +9,6 @@ import {
   createText3DComponent,
   identitySerializedTransform,
   isFocusTargetClass,
-  isSceneLayerAnchorActor,
   isSceneLayerDeniedComponent,
   type SerializedActor,
   type SerializedComponent,
@@ -942,9 +941,7 @@ export function duplicateSceneActor(
   if (options && "parentId" in options) {
     copy.parentId = options.parentId ?? null;
   }
-  if (isSceneLayerAnchorActor(copy)) {
-    copy.transform = identitySerializedTransform();
-  } else if (options?.position) {
+  if (options?.position) {
     copy.transform = { ...copy.transform, position: options.position };
   }
   return copy;

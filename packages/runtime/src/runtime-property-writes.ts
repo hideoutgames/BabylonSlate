@@ -72,7 +72,6 @@ interface RuntimePropertyWritesHost {
  * - `layer`, `mask` and `overlapMask`, which make the collider's preset Custom;
  * - `materialGuid`, which assigns the material again;
  * - any Particle component property, whose `assignParticle` restarts the system;
- * - any 2D Anchor property, which re-anchors every anchored actor from its current pose;
  * - a scroll box's `scrollX` and `scrollY`, which take the clamped scroll back from layout.
  * Callers compare in the stored form, after the normalization they store.
  */
@@ -81,7 +80,7 @@ export function unchangedComponentWrite(component: ActorComponent, name: string,
   const kind = typeof next;
   if (kind !== "string" && kind !== "number" && kind !== "boolean") return false;
   if (name === "layer" || name === "mask" || name === "overlapMask" || name === "materialGuid") return false;
-  if (component.classId === "ParticleComponent" || component.classId === "2DAnchorComponent") return false;
+  if (component.classId === "ParticleComponent") return false;
   return !((name === "scrollX" || name === "scrollY") && isOverlayScrollClass(component.classId));
 }
 

@@ -10,8 +10,8 @@ import { pooledLeafOf, setDrawnMaterial } from "./pooled-visuals";
 import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
 import {
-  DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, isSceneLayerAnchorActor, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
-  overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, type OverlayLayoutOptions,
+  DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
+  overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, sameSceneLayerRect, type OverlayLayoutCanvas, type OverlayLayoutOptions,
   overlayButtonCurrentMaterial,
 } from "@haptic/core";
 import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
@@ -50,7 +50,6 @@ import {
   createActorMesh,
   EDITOR_ACTOR_MESH_PREFIX,
   editorComponentMeshName,
-  editorActorParentId,
   editorMeshName,
   editorModelLoadTarget,
   modelMeshComponentsOf,
@@ -196,6 +195,8 @@ export class EditorSceneSync {
   private lastModelSlotKey = "";
   private assetsNeedRebuild = false;
   private lastScene: SerializedScene | null = null;
+  /** The Scene Layer tab's Preview Size (`setOverlayCanvas`); null lays the layer out on its canvas. */
+  private overlayCanvas: OverlayLayoutCanvas | null = null;
   private lastSceneActors: { actors: SerializedActor[]; length: number; byId: Map<string, SerializedActor> } | null = null;
   /** The elements Size To Content sized in the last applied layout (`OverlayLayoutResult.contentSized`). */
   private lastContentSized: ReadonlySet<string> = new Set();
@@ -413,6 +414,21 @@ export class EditorSceneSync {
     }
   }
 
+  /**
+   * The design canvas and the view a Scene Layer tab previews its layer at (its Preview Size), or null for the canvas
+   * itself: top-level elements follow the view by their Canvas slots, as Play lays them out. Session state only.
+   */
+  setOverlayCanvas(canvas: OverlayLayoutCanvas | null): void {
+    if (JSON.stringify(canvas) === JSON.stringify(this.overlayCanvas)) return;
+    this.overlayCanvas = canvas;
+    if (this.lastScene) this.apply(this.lastScene);
+  }
+
+  /** Whether a Preview Size lays the layer out for a view other than its canvas (top-level elements may move). */
+  overlayCanvasPreviewing(): boolean {
+    return !!this.overlayCanvas && !sameSceneLayerRect(this.overlayCanvas.design, this.overlayCanvas.view);
+  }
+
   setGameCameraPreview(enabled: boolean, restoreCamera?: Camera | null): void {
     this.stealActiveCamera = enabled;
     if (restoreCamera !== undefined) this.restoreCamera = restoreCamera;
@@ -487,7 +503,7 @@ export class EditorSceneSync {
     for (let index = 0; index < sceneData.actors.length; index++) {
       const actor = sceneData.actors[index]!;
       const before = previous.actors[index]!;
-      if (actor === before || isSceneLayerAnchorActor(actor) || samePose(actor, before)) continue;
+      if (actor === before || samePose(actor, before)) continue;
       const mesh = this.meshes.get(actor.id);
       if (!mesh || mesh.isDisposed() || actorVisualFingerprint(actor, assets, actorIndex) !== this.meshKinds.get(actor.id)) return false;
       moved.push({ actor, mesh });
@@ -662,7 +678,6 @@ export class EditorSceneSync {
     let index = 0;
     const order: string[] = [];
     for (const actor of sceneData.actors) {
-      if (isSceneLayerAnchorActor(actor)) continue;
       liveIds.add(actor.id);
       order.push(actor.id);
       const kind = actorVisualFingerprint(actor, assets, actorIndex);
@@ -800,11 +815,10 @@ export class EditorSceneSync {
       yield 0.5 + 0.1 * ++index / Math.max(1, oldMeshes.length);
     }
     index = 0;
-    const actorsById = new Map(sceneData.actors.map((actor) => [actor.id, actor]));
     for (const actor of sceneData.actors) {
       const mesh = this.meshes.get(actor.id);
       if (mesh) {
-        const parentId = editorActorParentId(actor, actorsById);
+        const parentId = actor.parentId !== actor.id ? actor.parentId : null;
         const parent = parentId ? this.meshes.get(parentId) ?? null : null;
         if (mesh.parent !== parent) mesh.parent = parent;
       }
@@ -812,6 +826,7 @@ export class EditorSceneSync {
     }
     this.syncPaintOrder(sceneData);
     // Render transforms after parenting, so each pivot reads its laid-out world scale before the freeze below.
+    const actorsById = new Map(sceneData.actors.map((actor) => [actor.id, actor]));
     for (const actor of sceneData.actors) this.applyRenderTransforms(actor, actorsById);
     // Editor cables simulate per frame from the live actor roots (no collision).
     syncEditorCablePreviews(this.scene, sceneData.actors, {
@@ -1042,7 +1057,8 @@ export class EditorSceneSync {
 
   /** The options this sync lays a Scene Layer out with (`resolveOverlayLayout`). */
   overlayLayoutOptions(): OverlayLayoutOptions {
-    return editorOverlayLayoutOptions(this.assets);
+    const options = editorOverlayLayoutOptions(this.assets);
+    return this.overlayCanvas ? { ...options, canvas: this.overlayCanvas } : options;
   }
 
   /** Whether Size To Content sized `actorId`'s element in the last applied layout: it asks to and holds content. */
@@ -1232,18 +1248,9 @@ export class EditorSceneSync {
    * render transform, innermost first, read from the boxes' own (invisible) visuals.
    */
   private boxFollows(actor: SerializedActor, actorsById: ReadonlyMap<string, SerializedActor>): RenderTransformBoxFollow[] {
-    if (isSceneLayerAnchorActor(actor)) return [];
-    // Its spatial parent, through 2D Anchor carriers, as layout reads it.
-    let parent: SerializedActor | undefined;
-    const seen = new Set([actor.id]);
-    let id = actor.parentId;
-    while (id && !seen.has(id)) {
-      seen.add(id);
-      parent = actorsById.get(id);
-      if (!parent || !isSceneLayerAnchorActor(parent)) break;
-      id = parent.parentId;
-    }
-    if (!parent || isSceneLayerAnchorActor(parent)) return [];
+    // Its spatial parent, as layout reads it.
+    const parent = actor.parentId && actor.parentId !== actor.id ? actorsById.get(actor.parentId) : undefined;
+    if (!parent) return [];
     const owner = parent;
     const box = overlayActorRootBox(owner);
     const root = box ? this.meshes.get(owner.id) : undefined;
