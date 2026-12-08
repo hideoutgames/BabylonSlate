@@ -2,7 +2,7 @@ import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Scene } from "@babylonjs/core/scene";
-import { UNITS_PER_METRE, type ViewportMode } from "@haptic/core";
+import { DEFAULT_EDITOR_CAMERA_ORBIT, UNITS_PER_METRE, type ViewportMode } from "@haptic/core";
 import type { RenderScheduler } from "./render-scheduler";
 import {
   pixelPerfectOrthoBounds,
@@ -12,8 +12,20 @@ import {
 } from "./pixel-perfect";
 import { worldPositionFromCanvas } from "./editor-place";
 import { EDITOR_CAMERA_MODEL_LAYER } from "./editor-camera-model";
+import {
+  MAX_CAMERA_RADIUS,
+  MIN_CAMERA_RADIUS,
+  MIN_ORTHO_HALF_HEIGHT,
+  MIN_PIXEL_ZOOM,
+  type EditorCameraSessionState,
+} from "./editor-camera-state";
 
-export const DEFAULT_CAMERA_RADIUS = 12 * UNITS_PER_METRE;
+/** 3D orbit a new viewport opens with and Reset Editor Camera returns to (`DEFAULT_EDITOR_CAMERA_ORBIT`). */
+export const DEFAULT_CAMERA_RADIUS = DEFAULT_EDITOR_CAMERA_ORBIT.radius;
+export const DEFAULT_CAMERA_ALPHA = DEFAULT_EDITOR_CAMERA_ORBIT.alpha;
+export const DEFAULT_CAMERA_BETA = DEFAULT_EDITOR_CAMERA_ORBIT.beta;
+/** 2D orthographic half-height a new viewport opens with and Reset Editor Camera returns to. */
+export const DEFAULT_ORTHO_HALF_HEIGHT = DEFAULT_CAMERA_RADIUS / 2;
 export const MIN_CAMERA_RADIUS = 0.5 * UNITS_PER_METRE;
 export const MAX_CAMERA_RADIUS = 400 * UNITS_PER_METRE;
 /**
@@ -44,27 +56,6 @@ interface EditorCameraOptions {
   scheduler?: Pick<RenderScheduler, "invalidate">;
   /** Half-height of the orthographic frustum in world units. */
   orthoHalfHeight?: number;
-}
-
-/** In-session 3D editor camera pose; plain numbers so it can leave Babylon. */
-interface EditorCameraPose3d {
-  target: { x: number; y: number; z: number };
-  alpha: number;
-  beta: number;
-  radius: number;
-}
-
-/** In-session 2D editor camera pose; plain numbers so it can leave Babylon. */
-interface EditorCameraPose2d {
-  target: { x: number; y: number; z: number };
-  orthoHalfHeight: number;
-  pixelZoom: number;
-}
-
-/** Both mode slots, for restoring after a viewport remount. */
-export interface EditorCameraSessionState {
-  pose3d: EditorCameraPose3d | null;
-  pose2d: EditorCameraPose2d | null;
 }
 
 function plainVec(v: Vector3): { x: number; y: number; z: number } {
@@ -138,6 +129,11 @@ export interface EditorCameraController {
   captureFraming: () => EditorFramingSnapshot;
   restoreFraming: (snapshot: EditorFramingSnapshot) => void;
   frame: (target: Vector3, radius?: number) => void;
+  /**
+   * Back to the pose a new viewport opens with, in both mode slots: 3D orbits the origin at the default yaw, pitch
+   * and distance; 2D centres the origin at the default zoom (pixel-perfect 100%).
+   */
+  reset: () => void;
   dispose: () => void;
 }
 
@@ -151,8 +147,8 @@ export function createEditorCamera(
 ): EditorCameraController {
   const camera = new ArcRotateCamera(
     "editor-camera",
-    -Math.PI / 2,
-    Math.PI / 2.5,
+    DEFAULT_CAMERA_ALPHA,
+    DEFAULT_CAMERA_BETA,
     DEFAULT_CAMERA_RADIUS,
     Vector3.Zero(),
     scene,
@@ -172,7 +168,8 @@ export function createEditorCamera(
 
   let mode: ViewportMode = options.mode ?? "3d";
   let pivotAroundCenter = false;
-  let orthoHalfHeight = options.orthoHalfHeight ?? DEFAULT_CAMERA_RADIUS / 2;
+  const initialOrthoHalfHeight = options.orthoHalfHeight ?? DEFAULT_ORTHO_HALF_HEIGHT;
+  let orthoHalfHeight = initialOrthoHalfHeight;
   let aspect = 1;
   let pixelPerfect: PixelPerfectSettings | null = null;
   let canvasHeightPx = 0;
@@ -446,6 +443,14 @@ export function createEditorCamera(
           );
         }
       }
+      invalidate();
+    },
+    reset: () => {
+      pose3d = { target: Vector3.Zero(), alpha: DEFAULT_CAMERA_ALPHA, beta: DEFAULT_CAMERA_BETA, radius: DEFAULT_CAMERA_RADIUS };
+      pose2d = { target: Vector3.Zero(), orthoHalfHeight: initialOrthoHalfHeight, pixelZoom: 1 };
+      restorePose();
+      // 2D keeps the camera at the default distance in front of the plane, as a new viewport has it.
+      camera.radius = DEFAULT_CAMERA_RADIUS;
       invalidate();
     },
     exportSessionState: () => {

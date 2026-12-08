@@ -113,6 +113,7 @@ export function useViewportEngine({
     setDragSelectActive,
     saveEditorCameraPose,
     loadEditorCameraPose,
+    registerLiveEditorCamera,
   } = useSceneEditing();
   const {
     registerSharedEngine,
@@ -270,6 +271,7 @@ export function useViewportEngine({
           pose3d: null,
           pose2d: { target: { x: layerFrame.center[0], y: layerFrame.center[1], z: 0 }, orthoHalfHeight: layerFrame.height * 0.55, pixelZoom: 1 },
         } : null));
+        if (handle.editor) disposers.push(registerLiveEditorCamera(handle.editor.camera));
         const navDebug = new NavMeshDebugOverlay(handle.scene);
         navDebugRef.current = navDebug;
         disposers.push(() => {

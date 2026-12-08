@@ -77,9 +77,11 @@ export interface GizmoHost {
    * read when a drag starts.
    */
   setLinkedScale: (linked: boolean) => void;
+  /** Show Outlines: whether the 2D box draws its frame (default on); its handles stay. No effect on the 3D gizmos. */
+  setOverlayFrameVisible: (visible: boolean) => void;
   /**
    * `tool` overrides the active tool for this attachment (a spline point always translates); `overlayGestures`
-   * `"outline"` makes the 2D box only a selection frame (a slotted Scene Layer element).
+   * `"outline"` makes the 2D box draw and take nothing (a slotted Scene Layer element, which only its bounds outline shows).
    */
   attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[], attach?: { tool?: GizmoTool; overlayGestures?: OverlayBoxGestures }) => void;
   attachedMesh: () => AbstractMesh | null;
@@ -746,6 +748,9 @@ export function createGizmoHost(
     setLinkedScale: (linked: boolean) => {
       linkedScale = linked;
       overlayBox?.setLinkedScale(linked);
+    },
+    setOverlayFrameVisible: (visible: boolean) => {
+      overlayBox?.setFrameVisible(visible);
     },
     attachTo: (mesh, visuals, attach) => {
       attached = mesh;

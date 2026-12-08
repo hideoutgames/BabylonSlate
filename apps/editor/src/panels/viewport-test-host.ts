@@ -44,6 +44,8 @@ export type ViewportTestHost = {
     hardwareScalingLevel: () => number | null;
     /** The editor camera's zoom: 3D orbit radius and 2D orthographic half height (both shrink as it zooms in). */
     editorCameraZoom: () => { mode: "2d" | "3d"; radius: number; orthoHalfHeight: number } | null;
+    /** The editor camera's whole pose, both mode slots as a remount or `layout.json` keeps them, and the shown mode. */
+    editorCameraPose: () => ({ mode: "2d" | "3d" } & import("@haptic/render").EditorCameraSessionState) | null;
     /**
      * What the viewport shows against its box, read-only: the view canvas's CSS box, the Engine canvas's drawing buffer
      * (sized on `setSize`), the presented frame (the view canvas bitmap, sized only by a coherent frame) and the aspect
@@ -445,6 +447,10 @@ export function installViewportTestHost({
     editorCameraZoom: () => {
       const camera = engineRef.current?.editor?.camera;
       return camera ? { mode: camera.mode, radius: camera.camera.radius, orthoHalfHeight: camera.orthoHalfHeight() } : null;
+    },
+    editorCameraPose: () => {
+      const camera = engineRef.current?.editor?.camera;
+      return camera ? { mode: camera.mode, ...camera.exportSessionState() } : null;
     },
     postProcessPassCount: () =>
       engineRef.current?.postProcessPassCount() ?? null,

@@ -62,6 +62,7 @@ const {
       setViewportMode: vi.fn(),
       setViewportShadingMode: vi.fn(),
       setDrawMeshCollision: vi.fn(),
+      setShowOutlines: vi.fn(),
       setOcclusionCulling: vi.fn(),
       setSelectedActors: vi.fn(),
       syncSelectionDebug: vi.fn(),
@@ -263,9 +264,11 @@ vi.mock("../context/scene-editing-context", () => ({
     gridVisible: true,
     saveEditorCameraPose: vi.fn(),
     loadEditorCameraPose: vi.fn(() => null),
+    registerLiveEditorCamera: vi.fn(() => () => {}),
     pivotAroundCenter: viewportState.pivotAroundCenter,
     viewportShadingMode: viewportState.shading,
     collisionsVisible: false,
+    outlinesVisible: true,
     setOverlayLayoutOptions: pickSelection.setOverlayLayoutOptions,
     setFrameActorHandler: vi.fn(),
   }),
@@ -556,6 +559,7 @@ describe("PrefabViewportPanel engine", () => {
     expect(options.sharedEngine).toBe(engine);
     expect(options.present).toBe("rtt");
     expect(handle.editor.setDrawMeshCollision).toHaveBeenCalledWith(false);
+    expect(handle.editor.setShowOutlines).toHaveBeenCalledWith(true);
   });
 
   it("links the scale gizmo as the selected component's Inspector Scale", async () => {

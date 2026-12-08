@@ -35,7 +35,7 @@ import { createText2DMesh } from "./text2d-mesh";
 import { resolveSceneRenderingQuality } from "./render-settings";
 import { DriverCompileWatch } from "./driver-compile";
 import { createDepthTextureTarget } from "./depth-texture-target";
-import { MAX_CAMERA_RADIUS, MIN_CAMERA_RADIUS } from "./editor-camera";
+import { MAX_CAMERA_RADIUS, MIN_CAMERA_RADIUS } from "./editor-camera-state";
 import type { RenderScheduler } from "./render-scheduler";
 import { createViewportZoomDrive, type ViewportZoomDirection, type ViewportZoomDrive } from "./viewport-zoom-drive";
 import type { HeldThreadBudget } from "./stall-deadline";

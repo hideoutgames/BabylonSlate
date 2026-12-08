@@ -84,7 +84,7 @@ function Slider({
     >
       <SliderPrimitive.Control
         className={cn(
-          "relative flex w-full items-center select-none data-disabled:opacity-50 data-horizontal:min-h-[var(--touch-target,44px)] data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col",
+          "relative flex w-full items-center select-none data-disabled:opacity-[var(--label-disabled-control-opacity,50%)] data-horizontal:min-h-[var(--touch-target,44px)] data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col",
           trackJumpOnTouch
             ? "touch-none"
             : "data-horizontal:touch-pan-y data-vertical:touch-pan-x",
@@ -118,7 +118,7 @@ function Slider({
             key={index}
             index={index}
             aria-label={ariaLabel}
-            className="relative block size-4 shrink-0 touch-none rounded-full border border-ring bg-background ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-3.5 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-50"
+            className="relative block size-4 shrink-0 touch-none rounded-full border border-ring bg-background ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-3.5 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-[var(--label-disabled-control-opacity,50%)]"
           />
         ))}
       </SliderPrimitive.Control>

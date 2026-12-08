@@ -2,7 +2,7 @@ import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Scene } from "@babylonjs/core/scene";
 
-import { DEFAULT_CAMERA_RADIUS } from "./editor-camera";
+import { DEFAULT_CAMERA_ALPHA, DEFAULT_CAMERA_BETA, DEFAULT_CAMERA_RADIUS } from "./editor-camera";
 import { installEngineDefaultMaterial } from "./default-material";
 
 /**
@@ -13,8 +13,8 @@ export function setupDefaultViewport(scene: Scene): void {
   installEngineDefaultMaterial(scene);
   const camera = new ArcRotateCamera(
     "camera",
-    -Math.PI / 2,
-    Math.PI / 2.5,
+    DEFAULT_CAMERA_ALPHA,
+    DEFAULT_CAMERA_BETA,
     DEFAULT_CAMERA_RADIUS,
     Vector3.Zero(),
     scene,

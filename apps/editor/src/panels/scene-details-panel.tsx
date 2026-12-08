@@ -63,6 +63,7 @@ import {
   useDocumentSceneMode,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
+import { inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 import { useOptionalSceneTools } from "../context/scene-tools-context";
 import { TimelineInspector } from "./timeline-inspector";
 import {
@@ -151,12 +152,15 @@ export function SceneDetailsPanel(props: IDockviewPanelProps) {
   const doc = useOpenDocument(documentId);
   const sceneMode = useDocumentSceneMode(documentId);
   const sceneTools = useOptionalSceneTools();
-  if (store && simulationDocumentId === documentId) return <SimulationInspector store={store} panel={props} />;
+  const view = inspectorScrollMemory(documentId, "scene-details");
+  if (store && simulationDocumentId === documentId) return <SimulationInspector store={store} panel={props} scrollView={view} />;
   // Timeline mode edits the selected clip's keys, tracks and settings here.
   const timelineClip = sceneMode === "timeline" && sceneTools?.timelineClipId
     ? (doc?.content as SerializedScene | undefined)?.timelineClips?.some((clip) => clip.id === sceneTools.timelineClipId)
     : false;
-  return timelineClip ? <TimelineInspector /> : <AuthoringSceneDetailsPanel {...props} />;
+  return timelineClip && sceneTools
+    ? <TimelineInspector scrollMemory={view(`timeline:${sceneTools.timelineClipId}:${sceneTools.timelineRowId ?? ""}:${sortedIdsKey([...sceneTools.timelineKeySelection])}`)} />
+    : <AuthoringSceneDetailsPanel {...props} />;
 }
 
 function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
@@ -887,9 +891,11 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     );
   }
 
+  // The Scene's settings and each actor selection remember their own scroll offset in this document's Inspector.
+  const view = inspectorScrollMemory(documentId, "scene-details");
   if (!actor) {
     return (
-      <PanelFrame data-testid="scene-details-panel">
+      <PanelFrame data-testid="scene-details-panel" scrollMemory={view("scene")}>
         {propertySearch}
         <SceneDetailsSettings
           scene={scene}
@@ -1081,7 +1087,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     pickedComponents.every(({ component }) => component.classId === "MeshComponent" && Boolean(component.properties.assetGuid));
 
   return (
-    <PanelFrame data-testid="scene-details-panel">
+    <PanelFrame data-testid="scene-details-panel" scrollMemory={view(`actors:${sortedIdsKey(selectedActors.map((entry) => entry.id))}`)}>
       {propertySearch}
       <div className="flex flex-col gap-3 pb-4">
         {visibleTransformRows.length > 0 ? (

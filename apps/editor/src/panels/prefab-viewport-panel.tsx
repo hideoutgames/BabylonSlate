@@ -244,10 +244,12 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     gridVisible,
     saveEditorCameraPose,
     loadEditorCameraPose,
+    registerLiveEditorCamera,
     pivotAroundCenter,
     viewportShadingMode,
     setFrameActorHandler,
     collisionsVisible,
+    outlinesVisible,
     setOverlayLayoutOptions,
   } = useSceneEditing();
   const {
@@ -381,6 +383,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       pose3d: null,
       pose2d: { target: { x: layerFrame.center[0], y: layerFrame.center[1], z: 0 }, orthoHalfHeight: layerFrame.height * 0.55, pixelZoom: 1 },
     } : null));
+    const unregisterLiveCamera = handle.editor ? registerLiveEditorCamera(handle.editor.camera) : () => {};
     handle.editor?.setPreviewCanvas(previewCanvasRef.current);
     const unregisterScheduler = registerScheduler({
       setAlwaysRender: (v) => handle.scheduler.setAlwaysRender(v),
@@ -410,6 +413,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       resizeObserver.disconnect();
       detachRenderGate();
       unregisterScheduler();
+      unregisterLiveCamera();
       joystickLeaseRef.current?.();
       joystickLeaseRef.current = null;
       if (handle.editor) {
@@ -655,6 +659,10 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   }, [collisionsVisible, engineEpoch]);
 
   useEffect(() => {
+    engineRef.current?.editor?.setShowOutlines(outlinesVisible);
+  }, [outlinesVisible, engineEpoch]);
+
+  useEffect(() => {
     engineRef.current?.editor?.camera.setPivotAroundCenter(pivotAroundCenter);
   }, [pivotAroundCenter, engineEpoch]);
   useEffect(() => {
@@ -832,6 +840,8 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         showGizmoTools={!overlayPrefab}
         onDrop={dropSelection}
         dropDisabled={dropDisabled}
+        onResetCamera={() => engineRef.current?.editor?.camera.reset()}
+        resetCameraDisabled={playing || preparing}
         extra={overlayDesign ? (
           <SceneLayerActorFrameControls
             design={overlayDesign}

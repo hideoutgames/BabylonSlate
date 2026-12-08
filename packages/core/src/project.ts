@@ -1166,8 +1166,12 @@ export function createEmptyProject(
 
 const DEFAULT_SCENE_CAMERA_ACTOR_ID = "actor-camera";
 const DEFAULT_SCENE_CAMERA_COMPONENT_ID = "component-camera";
-/** Matches the editor ArcRotate radius in `@haptic/render` (no render import). */
-const DEFAULT_SCENE_CAMERA_RADIUS = 12 * UNITS_PER_METRE;
+/**
+ * The editor camera's default orbit about the origin (radians, world units): the pose a new viewport opens with and
+ * Reset Editor Camera returns to (`@haptic/render` `createEditorCamera`), and where a new Scene's Camera actor stands.
+ */
+export const DEFAULT_EDITOR_CAMERA_ORBIT = { alpha: -Math.PI / 2, beta: Math.PI / 2.5, radius: 12 * UNITS_PER_METRE } as const;
+const DEFAULT_SCENE_CAMERA_RADIUS = DEFAULT_EDITOR_CAMERA_ORBIT.radius;
 
 export const DEFAULT_CAMERA_FIELD_OF_VIEW = 60;
 export const DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE = 5 * UNITS_PER_METRE;
@@ -1176,9 +1180,7 @@ export const DEFAULT_CAMERA_NEAR_CLIP = 0.1 * UNITS_PER_METRE;
 export const DEFAULT_CAMERA_FAR_CLIP = 1000 * UNITS_PER_METRE;
 
 function defaultEditorOrbitPosition(): [number, number, number] {
-  const alpha = -Math.PI / 2;
-  const beta = Math.PI / 2.5;
-  const radius = DEFAULT_SCENE_CAMERA_RADIUS;
+  const { alpha, beta, radius } = DEFAULT_EDITOR_CAMERA_ORBIT;
   return [
     radius * Math.cos(alpha) * Math.sin(beta),
     radius * Math.cos(beta),

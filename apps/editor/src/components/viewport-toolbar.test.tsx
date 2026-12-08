@@ -49,6 +49,8 @@ const harness = vi.hoisted(() => ({
   setNavmeshVisible: vi.fn(),
   collisionsVisible: false,
   setCollisionsVisible: vi.fn(),
+  outlinesVisible: true,
+  setOutlinesVisible: vi.fn(),
   dragSelectActive: false,
   setDragSelectActive: vi.fn(),
   viewportMode: "3d" as "2d" | "3d",
@@ -106,6 +108,8 @@ vi.mock("../context/scene-editing-context", () => ({
     setNavmeshVisible: harness.setNavmeshVisible,
     collisionsVisible: harness.collisionsVisible,
     setCollisionsVisible: harness.setCollisionsVisible,
+    outlinesVisible: harness.outlinesVisible,
+    setOutlinesVisible: harness.setOutlinesVisible,
     dragSelectActive: harness.dragSelectActive,
     setDragSelectActive: harness.setDragSelectActive,
     viewportMode: harness.viewportMode,
@@ -145,6 +149,7 @@ beforeEach(() => {
   harness.gridVisible = true;
   harness.navmeshVisible = false;
   harness.collisionsVisible = false;
+  harness.outlinesVisible = true;
   harness.dragSelectActive = false;
   harness.viewportMode = "3d";
   harness.previewGameCamera = false;
@@ -162,6 +167,7 @@ beforeEach(() => {
   harness.setGridVisible.mockClear();
   harness.setNavmeshVisible.mockClear();
   harness.setCollisionsVisible.mockClear();
+  harness.setOutlinesVisible.mockClear();
   harness.setDragSelectActive.mockClear();
   harness.setViewportMode.mockClear();
   harness.setPreviewGameCamera.mockClear();
@@ -184,6 +190,8 @@ function renderToolbar(
     showGizmoTools?: boolean;
     onDrop?: () => void;
     dropDisabled?: boolean;
+    onResetCamera?: () => void;
+    resetCameraDisabled?: boolean;
   } = {},
 ) {
   return render(
@@ -759,6 +767,21 @@ describe("ViewportToolbar", () => {
     expect(harness.applySceneChange).not.toHaveBeenCalled();
   });
 
+  it("shows Show Outlines on by default and toggles it by menu and Alt+O without writing the scene document", () => {
+    render(<KeybindProvider><TooltipProvider><ViewportToolbar /></TooltipProvider></KeybindProvider>);
+    fireEvent.click(screen.getByTestId("viewport-view"));
+    const toggle = screen.getByTestId("viewport-show-outlines-toggle");
+    expect(toggle.textContent).toContain("Show Outlines");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.getAttribute("aria-keyshortcuts")).toBe("Alt+O");
+    fireEvent.click(toggle);
+    expect(harness.setOutlinesVisible).toHaveBeenLastCalledWith(false);
+    fireEvent.keyDown(document.body, { key: "o", code: "KeyO", altKey: true });
+    expect(harness.setOutlinesVisible).toHaveBeenLastCalledWith(false);
+    expect(harness.setOutlinesVisible).toHaveBeenCalledTimes(2);
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
   it("turns Show FPS on as an editor preference, off by default", () => {
     renderToolbar();
     fireEvent.click(screen.getByTestId("viewport-view"));
@@ -768,6 +791,41 @@ describe("ViewportToolbar", () => {
     fireEvent.click(toggle);
     expect(harness.patchPrefs).toHaveBeenCalledWith({ viewportShowFps: true });
     expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
+  it("resets the editor camera from the View menu after the Show toggles, never writing the scene document", () => {
+    const reset = vi.fn();
+    renderToolbar({ onResetCamera: reset, resetCameraDisabled: false });
+    fireEvent.click(screen.getByTestId("viewport-view"));
+    const item = screen.getByTestId("viewport-reset-editor-camera");
+    const items = [...screen.getByTestId("viewport-view-menu").querySelectorAll('[role^="menuitem"]')];
+    expect(items.indexOf(item)).toBe(items.indexOf(screen.getByTestId("viewport-show-fps-toggle")) + 1);
+    fireEvent.click(item);
+    expect(reset).toHaveBeenCalledOnce();
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+  });
+
+  it("disables Reset Editor Camera while the viewport has no camera, and leaves it out where the host offers none", async () => {
+    const reset = vi.fn();
+    const store = new MemoryAppSettingsStore();
+    await store.save({ ...defaultEngineSettings(), keybinds: { "viewport.resetCamera": ["Shift+H"] } });
+    const view = render(<AppSettingsProvider store={store}><KeybindProvider><TooltipProvider>
+      <ViewportToolbar onResetCamera={reset} resetCameraDisabled />
+    </TooltipProvider></KeybindProvider></AppSettingsProvider>);
+    fireEvent.click(screen.getByTestId("viewport-view"));
+    await waitFor(() => expect(screen.getByTestId("viewport-reset-editor-camera").getAttribute("aria-keyshortcuts")).toBe("Shift+H"));
+    expect(screen.getByTestId("viewport-reset-editor-camera").hasAttribute("data-disabled")).toBe(true);
+    fireEvent.keyDown(document.body, { key: "H", code: "KeyH", shiftKey: true });
+    expect(reset).not.toHaveBeenCalled();
+    view.rerender(<AppSettingsProvider store={store}><KeybindProvider><TooltipProvider>
+      <ViewportToolbar onResetCamera={reset} resetCameraDisabled={false} />
+    </TooltipProvider></KeybindProvider></AppSettingsProvider>);
+    fireEvent.keyDown(document.body, { key: "H", code: "KeyH", shiftKey: true });
+    expect(reset).toHaveBeenCalledOnce();
+    view.rerender(<AppSettingsProvider store={store}><KeybindProvider><TooltipProvider>
+      <ViewportToolbar />
+    </TooltipProvider></KeybindProvider></AppSettingsProvider>);
+    expect(screen.queryByTestId("viewport-reset-editor-camera")).toBeNull();
   });
 
   it("shows and writes the Joystick Engine Setting, never the scene document", () => {
