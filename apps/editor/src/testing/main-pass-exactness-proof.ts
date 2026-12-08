@@ -334,14 +334,14 @@ export async function runMainPassExactnessProof(options: {
       // The chain antialiases with FXAA, a post-process stage, instead of multisampling.
       ...(options.chain ? { antiAliasing: { method: "fxaa" as const } } : {}),
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
-      shadows: normalizeShadowSettings({ cascades: 2, mapSize: 512, distance: 30, screenShadows: "high" }),
+      shadows: normalizeShadowSettings({ cascades: 2, mapSize: 512, distance: 3000, screenShadows: "high" }),
     });
     // The world at half the backbuffer: the chain ends at the view's size and its output copy fills the backbuffer.
     if (options.chain) setSceneOutputScale(scene, 0.5);
-    const camera = new FreeCamera("Main Camera", new Vector3(0, 3.2, -7), scene);
-    camera.setTarget(new Vector3(0, 0.6, 1.5));
-    camera.minZ = 0.1;
-    camera.maxZ = 80;
+    const camera = new FreeCamera("Main Camera", new Vector3(0, 320, -700), scene);
+    camera.setTarget(new Vector3(0, 60, 150));
+    camera.minZ = 10;
+    camera.maxZ = 8000;
     scene.activeCamera = camera;
 
     const material = async (name: string, color: number[], metallic: number, roughness: number, opacity = 1): Promise<Material> => {
@@ -386,38 +386,38 @@ export async function runMainPassExactnessProof(options: {
     };
     const rough = await material("rough", [0.8, 0.78, 0.75], 0, 0.75);
     const glossy = await material("glossy", [0.9, 0.85, 0.7], 1, 0.25);
-    const floor = MeshBuilder.CreateGround("floor", { width: 16, height: 16 }, scene);
-    floor.position.z = 3;
+    const floor = MeshBuilder.CreateGround("floor", { width: 1600, height: 1600 }, scene);
+    floor.position.z = 300;
     floor.material = rough;
-    const wall = MeshBuilder.CreateBox("wall", { width: 10, height: 3, depth: 0.3 }, scene);
-    wall.position.set(0, 1.5, 6);
+    const wall = MeshBuilder.CreateBox("wall", { width: 1000, height: 300, depth: 30 }, scene);
+    wall.position.set(0, 150, 600);
     wall.material = rough;
-    const box = MeshBuilder.CreateBox("box", { size: 1 }, scene);
-    box.position.set(-1.6, 0.5, 1);
+    const box = MeshBuilder.CreateBox("box", { size: 100 }, scene);
+    box.position.set(-160, 50, 100);
     box.rotation.y = 0.5;
     box.material = glossy;
-    const ball = MeshBuilder.CreateSphere("ball", { diameter: 1.2, segments: 20 }, scene);
-    ball.position.set(1.5, 0.6, 2);
+    const ball = MeshBuilder.CreateSphere("ball", { diameter: 120, segments: 20 }, scene);
+    ball.position.set(150, 60, 200);
     ball.material = glossy;
     // A translucent caster: Babylon's shadow passes draw none of its parts, so no map redraws for it.
-    const glass = MeshBuilder.CreateSphere("glass", { diameter: 0.9, segments: 16 }, scene);
-    glass.position.set(0.3, 0.45, 0.4);
+    const glass = MeshBuilder.CreateSphere("glass", { diameter: 90, segments: 16 }, scene);
+    glass.position.set(30, 45, 40);
     glass.material = await material("glass", [0.35, 0.65, 0.95], 0, 0.1, 0.45);
     // A lattice-caged box under a component root: its shadow follows the cage, the root and the box, which the maps
     // track, so a sun cascade it does not reach keeps its tile when the cage changes.
     const cageRoot = new Mesh("cage root", scene);
-    cageRoot.position.set(2.8, 0, 3.6);
-    const caged = MeshBuilder.CreateBox("caged", { size: 0.9 }, scene);
+    cageRoot.position.set(280, 0, 360);
+    const caged = MeshBuilder.CreateBox("caged", { size: 90 }, scene);
     caged.parent = cageRoot;
-    caged.position.y = 0.45;
+    caged.position.y = 45;
     caged.material = await material("caged", [0.75, 0.6, 0.5], 0, 0.6);
     const cage = (twist: number) => ({
       enabled: true, resolution: [2, 2, 2] as [number, number, number], strength: 1, fitToMesh: true,
-      boundsMin: [-1, -1, -1] as [number, number, number], boundsMax: [1, 1, 1] as [number, number, number],
+      boundsMin: [-100, -100, -100] as [number, number, number], boundsMax: [100, 100, 100] as [number, number, number],
       // The top four controls slide along X by `twist`, the bottom four not: a shear.
       offsets: Array.from({ length: 24 }, (_, index) => index % 3 === 0 && Math.floor(index / 3) % 4 >= 2 ? twist : 0),
     });
-    setMeshLatticeDeformer(cageRoot, cage(0.35));
+    setMeshLatticeDeformer(cageRoot, cage(35));
     // Instances of one box, each with its own colour (a Per Instance parameter): every pass draws them as one batch,
     // from one buffer of world rows and one of colours.
     const tintDocument = createDefaultMaterialDocument("tinted");
@@ -430,56 +430,56 @@ export async function runMainPassExactnessProof(options: {
     const tintCompiled = compileMaterialPlan(tintPlan.plan, { scene, name: "tinted" });
     if (!tintCompiled.ok) throw new Error("tinted did not compile");
     await tintCompiled.ready;
-    const post = MeshBuilder.CreateBox("post", { width: 0.35, height: 1.4, depth: 0.35 }, scene);
+    const post = MeshBuilder.CreateBox("post", { width: 35, height: 140, depth: 35 }, scene);
     post.material = tintCompiled.material;
-    post.position.set(-3, 0.7, 2.5);
-    const posts = [post, ...[[-0.4, 3.5, [0.9, 0.2, 0.2]], [0.6, 3.8, [0.2, 0.8, 0.3]], [2.6, 0.5, [0.2, 0.4, 0.95]]].map(([x, z, color], index) => {
+    post.position.set(-300, 70, 250);
+    const posts = [post, ...[[-40, 350, [0.9, 0.2, 0.2]], [60, 380, [0.2, 0.8, 0.3]], [260, 50, [0.2, 0.4, 0.95]]].map(([x, z, color], index) => {
       const instance = post.createInstance(`post ${index}`);
-      instance.position.set(x as number, 0.7, z as number);
+      instance.position.set(x as number, 70, z as number);
       setMeshInstanceParameters(instance, tintCompiled.material, new Map([["Tint", { kind: "color" as const, value: [...(color as number[]), 1] as [number, number, number, number] }]]));
       return instance;
     })];
 
     const lights: Light[] = [];
     const authored = (light: Light, color: number[], intensity: number, castShadows: boolean, outerAngle = 70, innerAngle = 40) => {
-      applyAuthoredLightProperties(light, { color, intensity, castShadows, range: 12, outerAngle, innerAngle, groundColor: [0.2, 0.18, 0.15] });
+      applyAuthoredLightProperties(light, { color, intensity, castShadows, range: 1200, outerAngle, innerAngle, groundColor: [0.2, 0.18, 0.15] });
       lights.push(light);
     };
     authored(new HemisphericLight("fill", Vector3.Up(), scene), [0.5, 0.6, 0.8], 0.25, false);
     authored(new DirectionalLight("sun", new Vector3(0.4, -0.8, 0.5).normalize(), scene), [1, 0.95, 0.85], 2, true);
     // A narrow spot over the floor: most of its range lies outside its cone.
-    authored(new SpotLight("narrow spot", new Vector3(-2, 4, 0), new Vector3(0.2, -1, 0.3).normalize(), 1, 2, scene), [1, 0.4, 0.2], 30, true, 30, 20);
-    authored(new SpotLight("wide spot", new Vector3(2.5, 3.5, -1), new Vector3(-0.3, -1, 0.5).normalize(), 1, 2, scene), [0.3, 0.9, 0.4], 20, true, 90, 60);
-    authored(new PointLight("bulb", new Vector3(0.4, 1.8, 2.8), scene), [1, 0.85, 0.7], 12, true);
-    authored(new PointLight("lamp", new Vector3(-3, 1.2, 3.5), scene), [0.4, 0.5, 1], 8, false);
+    authored(new SpotLight("narrow spot", new Vector3(-200, 400, 0), new Vector3(0.2, -1, 0.3).normalize(), 1, 2, scene), [1, 0.4, 0.2], 30, true, 30, 20);
+    authored(new SpotLight("wide spot", new Vector3(250, 350, -100), new Vector3(-0.3, -1, 0.5).normalize(), 1, 2, scene), [0.3, 0.9, 0.4], 20, true, 90, 60);
+    authored(new PointLight("bulb", new Vector3(40, 180, 280), scene), [1, 0.85, 0.7], 12, true);
+    authored(new PointLight("lamp", new Vector3(-300, 120, 350), scene), [0.4, 0.5, 1], 8, false);
     // Two rect lights: one over the scene facing down, one on the wall facing it, away from the camera's side of the floor.
     retainAreaLightLookup(scene);
     const rect = (name: string, position: Vector3, rotationX: number, rotationY: number, color: number[]) => {
       const mount = new TransformNode(`${name} mount`, scene);
       mount.position.copyFrom(position);
       mount.rotation.set(rotationX, rotationY, 0);
-      const light = new OwnedRectAreaLight(name, Vector3.Zero(), 2, 1.2, scene);
+      const light = new OwnedRectAreaLight(name, Vector3.Zero(), 200, 120, scene);
       light.parent = mount;
       authored(light, color, 3, false);
     };
-    rect("ceiling panel", new Vector3(0.5, 3, 2), -Math.PI / 2, 0, [1, 1, 0.95]);
-    rect("wall panel", new Vector3(-2.5, 1.5, 5.8), 0, Math.PI, [0.6, 0.8, 1]);
+    rect("ceiling panel", new Vector3(50, 300, 200), -Math.PI / 2, 0, [1, 1, 0.95]);
+    rect("wall panel", new Vector3(-250, 150, 580), 0, Math.PI, [0.6, 0.8, 1]);
 
     // A sprite quad and an animated tilemap chunk, opaque, casting: their owners write their updatable buffers through
     // notified updates only, so their shadows are cached until such a write.
     const sprite = createSpriteQuad(scene, "sprite", { pivot: { x: 0.5, y: 0.5 }, width: 120, height: 120 });
-    sprite.position.set(-3.2, 1.2, 2.6);
+    sprite.position.set(-320, 120, 260);
     sprite.material = rough;
     const tileset = normalizeTilesetPayload({ atlasWidth: 32, atlasHeight: 16, tileWidth: 16, tileHeight: 16, tiles: [{ id: 2, animation: [2, 1] }] });
     let tilemap = { ...createDefaultTilemapPayload(), chunkSize: 2, tilesets: [{ guid: "atlas", firstGid: 1, tileCount: 2 }] };
     tilemap = setTile(setTile(tilemap, "layer-1", 0, 0, 2), "layer-1", 1, 0, 2);
-    const tiles = createTilemapMeshes(scene, "tilemap", tilemap, new Map([["atlas", tileset]]), 0.8, 0.8);
-    tiles.position.set(-0.6, 1.4, 4.2);
+    const tiles = createTilemapMeshes(scene, "tilemap", tilemap, new Map([["atlas", tileset]]), 80, 80);
+    tiles.position.set(-60, 140, 420);
     const chunk = tiles.getChildMeshes().find((mesh) => mesh.name.endsWith(":anim")) as Mesh;
     chunk.material = rough;
 
-    const mirror = createMirrorSurfaceMesh(scene, "mirror", parseMirrorProperties({ width: 3, height: 2 }));
-    mirror.position.set(3.2, 1.2, 4);
+    const mirror = createMirrorSurfaceMesh(scene, "mirror", parseMirrorProperties({ width: 300, height: 200 }));
+    mirror.position.set(320, 120, 400);
     mirror.rotation.y = Math.PI / 4;
 
     const view = new SceneRenderCoordinator(scene, { leanPreparation: !options.reference });
@@ -491,10 +491,10 @@ export async function runMainPassExactnessProof(options: {
       new Map(QUALITIES.map((quality) => [`${quality}Texture`, { renderTargetGuid: quality }])),
     );
     const lens = new Mesh("Lens", scene);
-    lens.position.set(-4, 2.5, -2);
+    lens.position.set(-400, 250, -200);
     lens.rotationQuaternion = Quaternion.FromEulerAngles(0.3, 0.6, 0);
     for (const quality of QUALITIES) captures.configure(quality, {
-      ...createDefaultRenderTargetCaptureProperties(), renderTargetGuid: quality, quality, enabled: true, fieldOfView: 60, nearClip: 0.1, farClip: 60,
+      ...createDefaultRenderTargetCaptureProperties(), renderTargetGuid: quality, quality, enabled: true, fieldOfView: 60, nearClip: 10, farClip: 6000,
     }, () => lens);
     const outputs = {} as Record<Shown, BaseTexture>;
     for (const quality of QUALITIES) outputs[quality] = captures.acquireTexture(`${quality}Texture`)!.resource;
@@ -560,15 +560,15 @@ export async function runMainPassExactnessProof(options: {
     // for and the rows a layer uploaded itself.
     const retainedBefore = findSceneShadowController(scene)?.retainedCasters() ?? null;
     const atlasBefore = { tiles: counts.tiles, passes: counts.passes };
-    box.position.x += 0.4;
+    box.position.x += 40;
     box.rotation.y += 0.3;
     // An instance moves too: its batch's rows change.
-    posts[2]!.position.z += 0.5;
+    posts[2]!.position.z += 50;
     // The cage bends further and its root turns: the caged box's shadow changes with neither its own matrix nor its
     // geometry changing. The glass moves, which redraws nothing.
-    setMeshLatticeDeformer(cageRoot, cage(-0.3));
+    setMeshLatticeDeformer(cageRoot, cage(-30));
     cageRoot.rotation.y += 0.4;
-    glass.position.x -= 0.3;
+    glass.position.x -= 30;
     for (let index = 0; index < 4; index++) await settledFrame();
     const retainedAfter = findSceneShadowController(scene)?.retainedCasters() ?? null;
     const movedCounters = {
@@ -579,7 +579,7 @@ export async function runMainPassExactnessProof(options: {
     const moved = await read();
     // The sprite quad resized and the tilemap chunk's vertices rewritten, each through a notified write, then a single
     // settled frame (drawn again only if it did not settle): every map they reach draws them again in it.
-    setSpriteQuadSize(sprite, 1.6, 0.7, { x: 0.3, y: 0.6 });
+    setSpriteQuadSize(sprite, 160, 70, { x: 0.3, y: 0.6 });
     const positions = Float32Array.from(chunk.getVerticesData(VertexBuffer.PositionKind)!);
     for (let at = 1; at < positions.length; at += 3) positions[at] = positions[at]! * 1.5;
     chunk.updateVerticesData(VertexBuffer.PositionKind, positions);

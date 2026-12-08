@@ -33,22 +33,22 @@ import { setSceneBindsPreviousEffects } from "@haptic/render/editor-proofs";
 const WIDTH = 240;
 const HEIGHT = 160;
 /** Where the scene stands: the floating origin's offset is in every matrix the bounds are placed by. */
-const PLACE = new Vector3(4_000, 0, -2_500);
+const PLACE = new Vector3(400_000, 0, -250_000);
 
 const FLOAT = 5126, UNSIGNED_BYTE = 5121, UNSIGNED_SHORT = 5123;
 
 /**
- * A skinned column three units tall, bound upright at the origin: a square tube of four rings, its lower half moved by
+ * A skinned column 3 m (300 units) tall, bound upright at the origin: a square tube of four rings, its lower half moved by
  * the root joint and its upper half by the arm joint (the ring between them by both). The joints' nodes pose it away:
- * the armature stands six units along x, turned and enlarged, the root joint is carried four units along z, and the
+ * the armature stands 6 m along x, turned and enlarged, the root joint is carried 4 m along z, and the
  * arm is bent at its joint.
  */
 function skinnedColumn(): Uint8Array {
   const positions: number[] = [], normals: number[] = [], joints: number[] = [], weights: number[] = [], indices: number[] = [];
-  const corners = [[-0.3, -0.3], [0.3, -0.3], [0.3, 0.3], [-0.3, 0.3]] as const;
+  const corners = [[-30, -30], [30, -30], [30, 30], [-30, 30]] as const;
   for (let ring = 0; ring < 4; ring += 1) {
     for (const [x, z] of corners) {
-      positions.push(x, ring, z);
+      positions.push(x, ring * 100, z);
       const length = Math.hypot(x, z);
       normals.push(x / length, 0, z / length);
       joints.push(0, 1, 0, 0);
@@ -61,8 +61,8 @@ function skinnedColumn(): Uint8Array {
       indices.push(a, c, b, b, c, d);
     }
   }
-  // The arm joint is bound a unit and a half up the column.
-  const inverseBinds = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1.5, 0, 1];
+  // The arm joint is bound 1.5 m up the column.
+  const inverseBinds = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -150, 0, 1];
   const arrays: Array<Float32Array | Uint8Array | Uint16Array> = [
     Float32Array.from(positions), Float32Array.from(normals), Uint8Array.from(joints), Float32Array.from(weights),
     Uint16Array.from(indices), Float32Array.from(inverseBinds),
@@ -83,14 +83,14 @@ function skinnedColumn(): Uint8Array {
       scenes: [{ nodes: [0, 1] }],
       nodes: [
         { name: "column", mesh: 0, skin: 0 },
-        { name: "armature", children: [2], translation: [6, 0, 0], rotation: turn.asArray(), scale: [1.5, 1.5, 1.5] },
-        { name: "root", children: [3], translation: [0, 0, 4] },
-        { name: "arm", translation: [0, 1.5, 0], rotation: bend.asArray() },
+        { name: "armature", children: [2], translation: [600, 0, 0], rotation: turn.asArray(), scale: [1.5, 1.5, 1.5] },
+        { name: "root", children: [3], translation: [0, 0, 400] },
+        { name: "arm", translation: [0, 150, 0], rotation: bend.asArray() },
       ],
       skins: [{ joints: [2, 3], inverseBindMatrices: 5, skeleton: 2 }],
       meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, JOINTS_0: 2, WEIGHTS_0: 3 }, indices: 4 }] }],
       accessors: [
-        { bufferView: 0, componentType: FLOAT, count: 16, type: "VEC3", min: [-0.3, 0, -0.3], max: [0.3, 3, 0.3] },
+        { bufferView: 0, componentType: FLOAT, count: 16, type: "VEC3", min: [-30, 0, -30], max: [30, 300, 30] },
         { bufferView: 1, componentType: FLOAT, count: 16, type: "VEC3" },
         { bufferView: 2, componentType: UNSIGNED_BYTE, count: 16, type: "VEC4" },
         { bufferView: 3, componentType: FLOAT, count: 16, type: "VEC4" },
@@ -130,21 +130,21 @@ async function drawRun(engine: AbstractEngine, follow: boolean): Promise<Run> {
     setScenePoseBounds(scene, follow);
     cullSceneByWhatShows(scene);
     const camera = new FreeCamera("camera", PLACE.clone(), scene);
-    camera.minZ = 0.1;
-    camera.maxZ = 200;
+    camera.minZ = 10;
+    camera.maxZ = 20_000;
     scene.activeCamera = camera;
     setSceneBindsPreviousEffects(scene);
     setSceneRenderSettings(scene, {
       quality: normalizeRenderingQuality({}),
-      shadows: normalizeShadowSettings({ screenShadows: "off", cascades: 3, distance: 60 }),
+      shadows: normalizeShadowSettings({ screenShadows: "off", cascades: 3, distance: 6000 }),
     });
     const grey = await matte(scene, "ground", [0.6, 0.6, 0.6]), red = await matte(scene, "actor", [0.9, 0.15, 0.1]);
     const ground: Mesh = createPrimitiveMesh(scene, "ground", "box");
     ground.material = grey;
-    ground.position.copyFrom(PLACE).addInPlaceFromFloats(0, -0.1, 0);
+    ground.position.copyFrom(PLACE).addInPlaceFromFloats(0, -10, 0);
     ground.scaling.set(80, 0.2, 80);
     const sun = new DirectionalLight("sun", new Vector3(0.4, -0.7, 0.58).normalize(), scene);
-    applyAuthoredLightProperties(sun, { color: [1, 1, 1], intensity: 2, castShadows: true, range: 40, outerAngle: 70, innerAngle: 40 });
+    applyAuthoredLightProperties(sun, { color: [1, 1, 1], intensity: 2, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
 
     // Two actors of the model, as Play instantiates one: clones that share the container's geometry, a skeleton each.
     const container = await loadModelContainer(scene, skinnedColumn(), "column");
@@ -152,19 +152,19 @@ async function drawRun(engine: AbstractEngine, follow: boolean): Promise<Run> {
       const entries = container.instantiateModelsToScene((name) => `${name}:${index}`, false, { doNotInstantiate: true });
       const root = new TransformNode(`actor:${index}`, scene);
       for (const node of entries.rootNodes) node.parent = root;
-      root.position.copyFrom(PLACE).addInPlaceFromFloats(0, 0, index * 14);
+      root.position.copyFrom(PLACE).addInPlaceFromFloats(0, 0, index * 1400);
       const mesh = root.getChildMeshes().find((child) => child.skeleton)! as Mesh;
       mesh.material = red;
       const joint = (name: string) => root.getChildTransformNodes().find((node) => node.name === `${name}:${index}`)!;
       return { root, mesh, armature: joint("armature"), arm: joint("arm") };
     });
     // The second actor is posed another way: its armature elsewhere, its arm bent back.
-    actors[1]!.armature.position.set(-7, 0, 1);
+    actors[1]!.armature.position.set(-700, 0, 100);
     actors[1]!.arm.rotationQuaternion = Quaternion.FromEulerAngles(0.7, 0, 0.6);
     // Where the poses put the columns' feet, from where each actor stands (the loader mirrors the file's x): the
-    // armature's place, and the root joint's four units, enlarged by half and turned half a radian, from it.
-    const reach = [6 * Math.sin(0.5), 6 * Math.cos(0.5)] as const;
-    const first = [-(6 + reach[0]), reach[1]] as const, second = [-(-7 + reach[0]), 14 + 1 + reach[1]] as const;
+    // armature's place, and the root joint's 4 m, enlarged by half and turned half a radian, from it.
+    const reach = [600 * Math.sin(0.5), 600 * Math.cos(0.5)] as const;
+    const first = [-(600 + reach[0]), reach[1]] as const, second = [-(-700 + reach[0]), 1400 + 100 + reach[1]] as const;
 
     const graph = new ForwardSceneFrameGraph(scene);
     const stage = async (from: [number, number, number], at: [number, number, number]) => {
@@ -190,20 +190,20 @@ async function drawRun(engine: AbstractEngine, follow: boolean): Promise<Run> {
     };
     const stages = [
       // The first actor, whole, in the middle of the view.
-      await stage([first[0], 3.5, first[1] - 11], [first[0], 2.3, first[1]]),
+      await stage([first[0], 350, first[1] - 1100], [first[0], 230, first[1]]),
       // The view turned until the actor crosses its edge.
-      await stage([first[0], 3.5, first[1] - 11], [first[0] + 7, 2.3, first[1]]),
+      await stage([first[0], 350, first[1] - 1100], [first[0] + 700, 230, first[1]]),
       // Where the actors stand, with their vertices as authored, seen from between the poses: neither is posed there.
-      await stage([0, 3, 7], [0, 1.5, 0]),
+      await stage([0, 300, 700], [0, 150, 0]),
     ];
-    // From that view, the first actor's armature carries its column to two units before where it stands.
-    actors[0]!.armature.position.set(-reach[0], 0, 2 - reach[1]);
-    stages.push(await stage([0, 3, 7], [0, 1.5, 0]));
+    // From that view, the first actor's armature carries its column to 2 m before where it stands.
+    actors[0]!.armature.position.set(-reach[0], 0, 200 - reach[1]);
+    stages.push(await stage([0, 300, 700], [0, 150, 0]));
     // And its arm swings over to the other side.
     actors[0]!.arm.rotationQuaternion = Quaternion.FromEulerAngles(0.4, 0, 1.2);
-    stages.push(await stage([0, 3, 7], [0, 1.5, 0]));
+    stages.push(await stage([0, 300, 700], [0, 150, 0]));
     // The second actor, of the same geometry under its own skeleton.
-    stages.push(await stage([second[0], 3.5, second[1] - 11], [second[0], 2.3, second[1]]));
+    stages.push(await stage([second[0], 350, second[1] - 1100], [second[0], 230, second[1]]));
     const followed = actors.map((actor) => followsPose(actor.mesh));
     graph.dispose();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));

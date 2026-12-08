@@ -33,6 +33,7 @@ import {
   normalizeShadowSettings,
   type CelShadingSettings,
   type RenderMode,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import {
   applyAuthoredLightProperties,
@@ -172,7 +173,8 @@ function directLight(P: Vector3, N: Vector3, eye: Vector3, baseColor: readonly n
       const NdotL = saturateEps(Vector3.Dot(N, L));
       const ratio = distanceSquared / (light.range * light.range);
       const window = Math.min(Math.max(1 - ratio * ratio, 0), 1);
-      let falloff = window * window / distanceSquared;
+      // Falloff measures distance in metres (world units are centimetres), as the block does.
+      let falloff = window * window / (distanceSquared / (UNITS_PER_METRE * UNITS_PER_METRE));
       if (light instanceof SpotLight) {
         const cosOuter = Math.cos(light.angle / 2);
         const scale = 1 / Math.max(0.001, Math.cos(light.innerAngle / 2) - cosOuter);
@@ -226,10 +228,10 @@ export async function runHapticLightProof() {
   const releases: (() => void)[] = [];
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
-    const camera = new FreeCamera("camera", new Vector3(0, 3.6, -7), scene);
-    camera.setTarget(new Vector3(0, 0.5, 0));
-    camera.minZ = 0.1;
-    camera.maxZ = 40;
+    const camera = new FreeCamera("camera", new Vector3(0, 360, -700), scene);
+    camera.setTarget(new Vector3(0, 50, 0));
+    camera.minZ = 10;
+    camera.maxZ = 4000;
     scene.activeCamera = camera;
     // As Play's world Scene.
     setSceneBindsPreviousEffects(scene);
@@ -282,28 +284,28 @@ export async function runHapticLightProof() {
     const black = await compile(BLACK);
     const mirror = await compile(MIRROR);
 
-    const floor = MeshBuilder.CreateGround("floor", { width: 9, height: 6 }, scene);
-    const box = MeshBuilder.CreateBox("box", { size: 1.2 }, scene);
-    box.position.set(-1.8, 0.6, 0.4);
+    const floor = MeshBuilder.CreateGround("floor", { width: 900, height: 600 }, scene);
+    const box = MeshBuilder.CreateBox("box", { size: 120 }, scene);
+    box.position.set(-180, 60, 40);
     box.rotation.y = 0.6;
-    const ball = MeshBuilder.CreateSphere("ball", { diameter: 1.4, segments: 24 }, scene);
-    ball.position.set(1.7, 0.7, 0.2);
+    const ball = MeshBuilder.CreateSphere("ball", { diameter: 140, segments: 24 }, scene);
+    ball.position.set(170, 70, 20);
     const meshes: AbstractMesh[] = [floor, box, ball];
     const assign = (materials: NodeMaterial | NodeMaterial[]) =>
       meshes.forEach((mesh, index) => { mesh.material = Array.isArray(materials) ? materials[index]! : materials; });
 
     const authored = (light: Light, color: number[], intensity: number) => applyAuthoredLightProperties(light, {
-      color, intensity, castShadows: false, range: 40, outerAngle: 70, innerAngle: 40, groundColor: [0.25, 0.2, 0.15] });
+      color, intensity, castShadows: false, range: 4000, outerAngle: 70, innerAngle: 40, groundColor: [0.25, 0.2, 0.15] });
     const sun = new DirectionalLight("sun", new Vector3(0.3, -1, 0.4), scene);
     authored(sun, [1, 0.95, 0.85], 0.7);
     const fill = new HemisphericLight("fill", Vector3.Up(), scene);
     authored(fill, [0.6, 0.7, 1], 0.2);
-    const spots = [[-2.6, 3, -0.5], [2.4, 3, 1.2]].map(([x, y, z], index) => {
+    const spots = [[-260, 300, -50], [240, 300, 120]].map(([x, y, z], index) => {
       const light = new SpotLight(`spot-${index}`, new Vector3(x, y, z), new Vector3(0.1, -1, 0.15), 1, 2, scene);
       authored(light, index ? [0.2, 0.9, 0.3] : [0.9, 0.3, 0.2], 1.4);
       return light;
     });
-    const points = [[-0.6, 1.6, -1.2], [1.4, 1.2, -1.5], [0, 1.8, 1.8]].map(([x, y, z], index) => {
+    const points = [[-60, 160, -120], [140, 120, -150], [0, 180, 180]].map(([x, y, z], index) => {
       const light = new PointLight(`point-${index}`, new Vector3(x, y, z), scene);
       authored(light, [[0.3, 0.4, 1], [1, 0.8, 0.2], [1, 0.3, 0.9]][index]!, 0.9);
       return light;
@@ -312,9 +314,9 @@ export async function runHapticLightProof() {
     // A rect light above the scene, facing down (Babylon's emits along -Z), off but in the rect light poses.
     retainAreaLightLookup(scene);
     const mount = new TransformNode("panel mount", scene);
-    mount.position.set(0.3, 2.4, 0.2);
+    mount.position.set(30, 240, 20);
     mount.rotation.x = -Math.PI / 2;
-    const panel = new OwnedRectAreaLight("panel", Vector3.Zero(), 4, 2.5, scene);
+    const panel = new OwnedRectAreaLight("panel", Vector3.Zero(), 400, 250, scene);
     panel.parent = mount;
     authored(panel, [1, 1, 1], 1);
     const gradient = emissionPixels("gradient", emissionTexel);
@@ -431,13 +433,13 @@ export async function runHapticLightProof() {
       { name: "faces", apply: () => undefined },
       { name: "rotated faces", apply: () => { faces.rotationY = 1.1; } },
       { name: "box-projected faces", apply: () => {
-        faces.boundingBoxPosition = new Vector3(0.5, 1.5, 0.5);
-        faces.boundingBoxSize = new Vector3(8, 4, 7);
+        faces.boundingBoxPosition = new Vector3(50, 150, 50);
+        faces.boundingBoxSize = new Vector3(800, 400, 700);
       } },
       { name: "rotated box-projected faces", apply: () => {
         faces.rotationY = -0.7;
-        faces.boundingBoxPosition = new Vector3(-0.4, 1, 0.8);
-        faces.boundingBoxSize = new Vector3(6, 3, 9);
+        faces.boundingBoxPosition = new Vector3(-40, 100, 80);
+        faces.boundingBoxSize = new Vector3(600, 300, 900);
       } },
     ];
     for (const pose of mirrorPoses) {
@@ -523,8 +525,8 @@ export async function runHapticLightProof() {
       { name: "rotated environment", apply: () => { for (const light of lights) setAuthoredLightEnabled(light, false); sky.rotationY = 1.1; } },
       { name: "box-projected environment", apply: () => {
         for (const light of lights) setAuthoredLightEnabled(light, false);
-        sky.boundingBoxPosition = new Vector3(0.5, 1.5, 0.5);
-        sky.boundingBoxSize = new Vector3(8, 4, 7);
+        sky.boundingBoxPosition = new Vector3(50, 150, 50);
+        sky.boundingBoxSize = new Vector3(800, 400, 700);
         scene.markAllMaterialsAsDirty(Constants.MATERIAL_TextureDirtyFlag);
       } },
       { name: "rect light", apply: () => panelOnly() },
@@ -551,7 +553,7 @@ export async function runHapticLightProof() {
       await step("a spot switched off", () => setAuthoredLightEnabled(spots[1]!, false));
       await step("the fill switched off", () => setAuthoredLightEnabled(fill, false));
       await step("all back on", () => restore());
-      await step("a new point", () => { added = new PointLight("added", new Vector3(0.6, 1.5, -0.4), scene); authored(added, [0.3, 1, 0.9], 0.9); });
+      await step("a new point", () => { added = new PointLight("added", new Vector3(60, 150, -40), scene); authored(added, [0.3, 1, 0.9], 0.9); });
       await step("a point removed", () => added!.dispose());
       return { steps, effects: before };
     };
@@ -606,10 +608,10 @@ export async function runHapticLightProof() {
     // A spot light behind the box aims through it, so the box's shadow falls toward the camera where it shines
     // brightest; the sun shines toward the camera too, and a bulb behind and between the box and the ball lights the
     // floor through several of its cube faces.
-    const lamp = new SpotLight("shadowed lamp", new Vector3(-1.8, 3.4, 1.8), new Vector3(0, -3.4, -2.1).normalize(), 1, 2, scene);
-    applyAuthoredLightProperties(lamp, { color: [1, 0.95, 0.9], intensity: 50, castShadows: false, range: 40, outerAngle: 90, innerAngle: 60 });
-    const bulb = new PointLight("shadowed bulb", new Vector3(0, 2.4, 1.6), scene);
-    applyAuthoredLightProperties(bulb, { color: [1, 0.9, 0.8], intensity: 30, castShadows: false, range: 40 });
+    const lamp = new SpotLight("shadowed lamp", new Vector3(-180, 340, 180), new Vector3(0, -3.4, -2.1).normalize(), 1, 2, scene);
+    applyAuthoredLightProperties(lamp, { color: [1, 0.95, 0.9], intensity: 50, castShadows: false, range: 4000, outerAngle: 90, innerAngle: 60 });
+    const bulb = new PointLight("shadowed bulb", new Vector3(0, 240, 160), scene);
+    applyAuthoredLightProperties(bulb, { color: [1, 0.9, 0.8], intensity: 30, castShadows: false, range: 4000 });
     /**
      * `light`'s shadow, drawn into the Scene's atlas through the shadow controller and the frame graph as Play draws
      * it, and read by programs that compile nothing for it. Per render mode: the light with its shadow, with its
@@ -644,33 +646,33 @@ export async function runHapticLightProof() {
     };
     const spotShadow = {
       modes: await shadowPoses(lamp, () => applyAuthoredLightProperties(lamp, {
-        color: [1, 0.95, 0.9], intensity: 50, castShadows: true, range: 40, outerAngle: 90, innerAngle: 60 })),
+        color: [1, 0.95, 0.9], intensity: 50, castShadows: true, range: 4000, outerAngle: 90, innerAngle: 60 })),
       blocked: floorShadowMask((point) => lamp.getAbsolutePosition().subtract(point)),
     };
     // The sun's cascades, its map's other cascades lit by the same sun.
     const sunShadow = {
       modes: await shadowPoses(sun, () => {
-        applyAuthoredLightProperties(lamp, { color: [1, 0.95, 0.9], intensity: 50, castShadows: false, range: 40, outerAngle: 90, innerAngle: 60 });
+        applyAuthoredLightProperties(lamp, { color: [1, 0.95, 0.9], intensity: 50, castShadows: false, range: 4000, outerAngle: 90, innerAngle: 60 });
         sun.direction = new Vector3(-0.25, -0.75, -0.9);
-        applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 40, outerAngle: 70, innerAngle: 40 });
+        applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
       }),
-      blocked: floorShadowMask(() => sun.direction.normalizeToNew().scaleInPlace(-100)),
+      blocked: floorShadowMask(() => sun.direction.normalizeToNew().scaleInPlace(-10_000)),
     };
     // The sun's last of three cascades, whose tile at High has half the map size's edge (`SHADOW_HALF_TILE_CASCADES`; its
     // first has twice, First Cascade Detail at twice the map size, `ShadowSettings.firstCascadeScale`):
-    // a 9.5-unit shadow distance (an even split, ending 3.4 units out) puts the blockers and their shadows in it, with no
+    // a 9.5 m shadow distance (an even split, ending 3.4 m out) puts the blockers and their shadows in it, with no
     // fade, and a low sun from the side casts them where the camera sees them.
     const twoCascades = shadows;
     shadows = normalizeShadowSettings({
-      profile: "high", cascades: 3, mapSize: 2048, firstCascadeScale: 2, distance: 9.5, fadeFraction: 0, maxLocalLights: 1, depthBias: 0.0008,
+      profile: "high", cascades: 3, mapSize: 2048, firstCascadeScale: 2, distance: 950, fadeFraction: 0, maxLocalLights: 1, depthBias: 0.0008,
     });
     const farDirection = new Vector3(-0.9, -0.5, 0.2);
     const sunFarTiles = {
       modes: await shadowPoses(sun, () => {
         sun.direction = farDirection.clone();
-        applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 40, outerAngle: 70, innerAngle: 40 });
+        applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
       }),
-      blocked: floorShadowMask(() => farDirection.normalizeToNew().scaleInPlace(-100)),
+      blocked: floorShadowMask(() => farDirection.normalizeToNew().scaleInPlace(-10_000)),
       tiles: [] as number[],
     };
     // Its map, as the next frame's sync builds it again.
@@ -680,8 +682,8 @@ export async function runHapticLightProof() {
     // The bulb's faces, the sun's map released.
     const pointShadow = {
       modes: await shadowPoses(bulb, () => {
-        applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: false, range: 40, outerAngle: 70, innerAngle: 40 });
-        applyAuthoredLightProperties(bulb, { color: [1, 0.9, 0.8], intensity: 30, castShadows: true, range: 40 });
+        applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: false, range: 4000, outerAngle: 70, innerAngle: 40 });
+        applyAuthoredLightProperties(bulb, { color: [1, 0.9, 0.8], intensity: 30, castShadows: true, range: 4000 });
       }),
       blocked: floorShadowMask((point) => bulb.getAbsolutePosition().subtract(point)),
     };

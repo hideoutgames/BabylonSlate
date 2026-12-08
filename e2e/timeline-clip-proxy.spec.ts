@@ -46,16 +46,16 @@ async function clipProjectFiles() {
     ...createDefaultTimelineClipAsset("story-guid"),
     length: 2,
     proxies: [
-      // Door rises 2 m over the clip, Relative to its preview placement at (3, 0, 0).
+      // Door rises 2 m over the clip, Relative to its preview placement at (300, 0, 0).
       { id: "door", name: "Door", represents: "actor", classId: "Actor", tracks: [
-        { id: "loc", target: { kind: "transform", property: "location" }, valueType: "vec3", keys: [key("a", 0, { x: 0, y: 0, z: 0 }), key("b", 2, { x: 0, y: 2, z: 0 })] },
+        { id: "loc", target: { kind: "transform", property: "location" }, valueType: "vec3", keys: [key("a", 0, { x: 0, y: 0, z: 0 }), key("b", 2, { x: 0, y: 200, z: 0 })] },
       ] },
       // Lamp has no tracks.
       { id: "lamp", name: "Lamp", represents: "actor", classId: "Actor", tracks: [] },
     ],
     editorPreview: { proxies: {
-      door: { color: "#f97316", representation: "shape", location: [3, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], previewAs: "relative" },
-      lamp: { color: "#22d3ee", representation: "shape", location: [-3, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], previewAs: "relative" },
+      door: { color: "#f97316", representation: "shape", location: [300, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], previewAs: "relative" },
+      lamp: { color: "#22d3ee", representation: "shape", location: [-300, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], previewAs: "relative" },
     } },
   };
   files.set("assets/Swing.timelineclip3d.hasset", await encodeAssetDocument(
@@ -68,7 +68,7 @@ async function clipProjectFiles() {
 async function clip2DProjectFiles() {
   const files = await minimalProjectFiles();
   files.set("assets/Story.timeline.hasset", await encodeAssetDocument({ guid: "story-guid", type: "Timeline", name: "Story", version: 1, payload: { description: "" } }));
-  // A 64 x 32 pixel Texture: 0.64 x 0.32 units.
+  // A 64 x 32 pixel Texture: 64 x 32 units.
   const texture = { width: 64, height: 32, usage: "color", colorSpace: "srgb" };
   const rgba = new Uint8Array(64 * 32 * 4);
   for (let index = 0; index < rgba.length; index += 4) rgba.set([220, 64, 90, 255], index);
@@ -84,7 +84,7 @@ async function clip2DProjectFiles() {
     ],
     editorPreview: { proxies: {
       badge: { color: "#f97316", representation: "shape", location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], previewAs: "relative" },
-      chip: { color: "#22d3ee", representation: "shape", location: [-2, -1, 0], rotation: [0, 0, 0], scale: [1, 1, 1], previewAs: "relative" },
+      chip: { color: "#22d3ee", representation: "shape", location: [-200, -100, 0], rotation: [0, 0, 0], scale: [1, 1, 1], previewAs: "relative" },
     } },
   };
   files.set("assets/Pulse.timelineclip2d.hasset", await encodeAssetDocument(
@@ -103,40 +103,40 @@ test.describe("Timeline Clip asset proxies", () => {
     await expect(page.getByTestId("timeline-clip-preview-canvas")).toBeVisible();
     // A 3D clip has Drag Select in the toolbar for marquee selection.
     await expect(page.getByTestId("timeline-clip-viewport-drag-select")).toBeVisible();
-    await expectAt(page, "door", [3, 0, 0]);
+    await expectAt(page, "door", [300, 0, 0]);
     await setPlayhead(page, 1);
-    await expectAt(page, "door", [3, 1, 0]);
+    await expectAt(page, "door", [300, 100, 0]);
 
     // Another representation draws the proxy where the clip puts it.
     await page.getByTestId("timeline-proxies-list").getByText("Door").click();
     for (const label of ["Class", "Model", "Shape"]) {
       await chooseRepresentation(page, label);
-      await expectAt(page, "door", [3, 1, 0]);
+      await expectAt(page, "door", [300, 100, 0]);
       await setPlayhead(page, 1.5);
-      await expectAt(page, "door", [3, 1.5, 0]);
+      await expectAt(page, "door", [300, 150, 0]);
       await setPlayhead(page, 1);
-      await expectAt(page, "door", [3, 1, 0]);
+      await expectAt(page, "door", [300, 100, 0]);
     }
 
     // A proxy without tracks: the drop moves its preview placement, kept across the playhead and a representation change.
-    expect(await nudge(page, "lamp", [0, 0, 2])).toBe(true);
-    await expectAt(page, "lamp", [-3, 0, 2]);
+    expect(await nudge(page, "lamp", [0, 0, 200])).toBe(true);
+    await expectAt(page, "lamp", [-300, 0, 200]);
     await setPlayhead(page, 0);
-    await expectAt(page, "lamp", [-3, 0, 2]);
+    await expectAt(page, "lamp", [-300, 0, 200]);
     await page.getByTestId("timeline-proxies-list").getByText("Lamp").click();
     await chooseRepresentation(page, "Class");
-    await expectAt(page, "lamp", [-3, 0, 2]);
+    await expectAt(page, "lamp", [-300, 0, 200]);
 
     // With Auto Key, a drop on the tracked Location keys it at the playhead; the rest of the clip is unchanged.
     await page.getByTestId("timeline-auto-key").click();
     await setPlayhead(page, 1);
-    await expectAt(page, "door", [3, 1, 0]);
-    expect(await nudge(page, "door", [1, 0, 0])).toBe(true);
-    await expectAt(page, "door", [4, 1, 0]);
+    await expectAt(page, "door", [300, 100, 0]);
+    expect(await nudge(page, "door", [100, 0, 0])).toBe(true);
+    await expectAt(page, "door", [400, 100, 0]);
     await setPlayhead(page, 0);
-    await expectAt(page, "door", [3, 0, 0]);
+    await expectAt(page, "door", [300, 0, 0]);
     await setPlayhead(page, 1);
-    await expectAt(page, "door", [4, 1, 0]);
+    await expectAt(page, "door", [400, 100, 0]);
 
   });
 
@@ -150,8 +150,8 @@ test.describe("Timeline Clip asset proxies", () => {
     await page.getByTestId("timeline-proxies-list").getByText("Badge").click();
 
     // Moved and doubled without tracks: the preview placement holds both.
-    expect(await nudge(page, "badge", [2, 1, 0], 2)).toBe(true);
-    const doubled = { box: { center: [2, 1], size: [2, 2] }, bounds: { center: [2, 1], size: [2, 2] } };
+    expect(await nudge(page, "badge", [200, 100, 0], 2)).toBe(true);
+    const doubled = { box: { center: [200, 100], size: [200, 200] }, bounds: { center: [200, 100], size: [200, 200] } };
     await expect.poll(() => framing(page, "badge"), { timeout: 10_000 }).toEqual(doubled);
     await expect(page.getByTestId("timeline-clip-inspector-preview").getByLabel("Scale X")).toHaveValue("2");
 
@@ -159,7 +159,7 @@ test.describe("Timeline Clip asset proxies", () => {
     await chooseRepresentation(page, "Texture");
     await page.getByTestId("timeline-clip-inspector-preview").getByTestId("property-timeline-proxy-asset").click();
     await page.getByTestId("asset-picker").getByTestId("search-item-sprite-tex").click();
-    const textured = { box: { center: [2, 1], size: [1.28, 0.64] }, bounds: { center: [2, 1], size: [1.28, 0.64] } };
+    const textured = { box: { center: [200, 100], size: [128, 64] }, bounds: { center: [200, 100], size: [128, 64] } };
     await expect.poll(() => framing(page, "badge"), { timeout: 20_000 }).toEqual(textured);
 
     await chooseRepresentation(page, "Shape");
@@ -178,7 +178,7 @@ test.describe("Timeline Clip asset proxies", () => {
     const canvas = page.getByTestId("timeline-clip-preview-canvas");
     await expect(canvas).toBeVisible();
     await expectAt(page, "badge", [0, 0, 0]);
-    await expectAt(page, "chip", [-2, -1, 0]);
+    await expectAt(page, "chip", [-200, -100, 0]);
     // A long name shortens; its delete button stays in the Proxies window.
     const panel = (await page.getByTestId("timeline-clip-proxies-panel").boundingBox())!;
     const remove = (await page.getByTestId("timeline-proxy-delete-chip").boundingBox())!;

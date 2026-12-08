@@ -39,7 +39,7 @@ async function captureFogVolumes(
   draw: () => Promise<number[]>,
 ) {
   const root = new TransformNode("Local Fog Actor", scene);
-  const properties = { enabled: true, shape: "box", size: [2, 2, 2], density: 0.8, edgeFalloff: 0 };
+  const properties = { enabled: true, shape: "box", size: [200, 200, 200], density: 0.008, edgeFalloff: 0 };
   let pane: Mesh | undefined;
   const update = () => upsertFogVolumes(scene, "fog-actor", root, fogVolumeBindings([{
     id: "fog-component",
@@ -49,7 +49,7 @@ async function captureFogVolumes(
   }]));
   try {
     const off = await draw();
-    root.position.x = -2;
+    root.position.x = -200;
     root.scaling.set(1.5, 0.75, 1);
     root.rotation.z = Math.PI / 4;
     update();
@@ -57,13 +57,13 @@ async function captureFogVolumes(
     upsertFogVolumes(scene, "fog-actor", root, fogVolumeBindings(["first", "second"].map((id) => ({
       id,
       classId: "FogVolumeComponent",
-      properties: { ...properties, density: 0.4 },
+      properties: { ...properties, density: 0.004 },
       transform: identitySerializedTransform(),
     }))));
     const overlap = await draw();
     update();
     // Root transform changes must reach the shader without replacing bindings.
-    root.position.x = 2;
+    root.position.x = 200;
     const moved = await draw();
     root.rotation.z = 0;
     root.scaling.set(2, 0.5, 1);
@@ -84,32 +84,32 @@ async function captureFogVolumes(
     const removed = await draw();
 
     camera.position.set(0, 0, 0);
-    camera.setTarget(new Vector3(0, 0, 8));
+    camera.setTarget(new Vector3(0, 0, 800));
     camera.mode = Camera.PERSPECTIVE_CAMERA;
     const insideOff = await draw();
     root.position.set(0, 0, 0);
     root.scaling.set(1, 1, 1);
     properties.shape = "box";
-    properties.size = [4, 4, 4];
+    properties.size = [400, 400, 400];
     update();
     const inside = await draw();
 
     // Scene-wide fog on (thin, uniform, extinction only: intensity 0). The Fog Volume ahead must take the same fog from
     // every camera position, and a Volumetric Distance short of it must not cut it. Eye-anchored steps put 7, 8, 8, 7
     // and 8 of the 32 steps inside the volume at these positions.
-    Object.assign(effects.volumetricLighting, { enabled: true, density: 0.005 });
-    properties.size = [2, 2, 2];
-    root.position.set(0, 0, 4);
+    Object.assign(effects.volumetricLighting, { enabled: true, density: 0.00005 });
+    properties.size = [200, 200, 200];
+    root.position.set(0, 0, 400);
     const walk: { clear: number[]; fogged: number[] }[] = [];
-    for (const z of [-0.7, -0.6, -0.4, -0.3, -0.2]) {
+    for (const z of [-70, -60, -40, -30, -20]) {
       camera.position.set(0, 0, z);
-      camera.setTarget(new Vector3(0, 0, 8));
+      camera.setTarget(new Vector3(0, 0, 800));
       removeFogVolumes(scene, "fog-actor");
       const clear = await draw();
       update();
       walk.push({ clear, fogged: await draw() });
     }
-    effects.volumetricLighting.maxDistance = 2;
+    effects.volumetricLighting.maxDistance = 200;
     removeFogVolumes(scene, "fog-actor");
     const beyondClear = await draw();
     update();
@@ -117,15 +117,15 @@ async function captureFogVolumes(
 
     // A short dense volume inside a long thin one keeps samples of its own as the camera walks: spread over the pair's
     // merged span, the dense one would take 3 or 4 of 16 steps depending on where the camera stands.
-    effects.volumetricLighting.maxDistance = 20;
+    effects.volumetricLighting.maxDistance = 2000;
     const nested = [
-      { id: "mist", properties: { ...properties, size: [2, 2, 24], density: 0.01 } },
+      { id: "mist", properties: { ...properties, size: [200, 200, 2400], density: 0.0001 } },
       { id: "smoke", properties: { ...properties } },
     ].map(({ id, properties }) => ({ id, classId: "FogVolumeComponent", properties, transform: identitySerializedTransform() }));
     const nestedWalk: { clear: number[]; fogged: number[] }[] = [];
-    for (const z of [-0.7, -0.6, -0.4, -0.3, -0.2]) {
+    for (const z of [-70, -60, -40, -30, -20]) {
       camera.position.set(0, 0, z);
-      camera.setTarget(new Vector3(0, 0, 8));
+      camera.setTarget(new Vector3(0, 0, 800));
       removeFogVolumes(scene, "fog-actor");
       const clear = await draw();
       upsertFogVolumes(scene, "fog-actor", root, fogVolumeBindings(nested));
@@ -133,12 +133,12 @@ async function captureFogVolumes(
     }
 
     // Scene-wide fog and a Fog Volume on one ray darken it together: neither medium loses its share of the steps.
-    camera.position.set(0, 0, -0.5);
-    camera.setTarget(new Vector3(0, 0, 8));
+    camera.position.set(0, 0, -50);
+    camera.setTarget(new Vector3(0, 0, 800));
     removeFogVolumes(scene, "fog-actor");
     effects.volumetricLighting.density = 0;
     const clear = await draw();
-    effects.volumetricLighting.density = 0.03;
+    effects.volumetricLighting.density = 0.0003;
     const sceneFog = await draw();
     update();
     const both = await draw();
@@ -148,8 +148,8 @@ async function captureFogVolumes(
     // A blended pane between the camera and the volume. The geometry pass writes the pane's own view depth (its output
     // is opaque whatever the surface's opacity), so the march ends at the pane, in front of the volume, and the view
     // behind it stays clear. The pane writes no scene depth, so a pass seeded from that depth still has to draw it.
-    pane = MeshBuilder.CreatePlane("Blended Pane", { size: 3 }, scene);
-    pane.position.set(0, 0, 1.5);
+    pane = MeshBuilder.CreatePlane("Blended Pane", { size: 300 }, scene);
+    pane.position.set(0, 0, 150);
     const glass = new PBRMaterial("Blended Pane", scene);
     glass.unlit = true;
     glass.albedoColor = new Color3(0.6, 0.6, 0.6);
@@ -186,10 +186,10 @@ async function captureAmbientOcclusion(
   const linear = await draw();
   effects.colorPipeline.mode = "displaySpace";
   camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
-  camera.orthoLeft = -4;
-  camera.orthoRight = 4;
-  camera.orthoTop = 3;
-  camera.orthoBottom = -3;
+  camera.orthoLeft = -400;
+  camera.orthoRight = 400;
+  camera.orthoTop = 300;
+  camera.orthoBottom = -300;
   const orthographic = await draw();
   effects.ambientOcclusion.enabled = false;
   const orthographicOff = await draw();
@@ -200,32 +200,32 @@ async function captureAmbientOcclusion(
   const crate = scene.getMeshByName("Occluding Crate")!;
   const floor = scene.getMeshByName("Floor")!;
   crate.setEnabled(false);
-  camera.position.set(0, 0.3, -6);
-  camera.setTarget(new Vector3(0, 0.15, 4));
+  camera.position.set(0, 30, -600);
+  camera.setTarget(new Vector3(0, 15, 400));
   const grazingOff = await draw();
   effects.ambientOcclusion.enabled = true;
   const grazing = await draw();
-  // A darker plate a little over twice the radius (0.6) in front of a wall: the wall around it stays unoccluded.
+  // A darker plate a little over twice the radius (60) in front of a wall: the wall around it stays unoccluded.
   floor.setEnabled(false);
-  const wall = MeshBuilder.CreatePlane("Halo Wall", { size: 12 }, scene);
-  wall.position.set(0, 1, 2);
+  const wall = MeshBuilder.CreatePlane("Halo Wall", { size: 1200 }, scene);
+  wall.position.set(0, 100, 200);
   wall.material = crate.material;
   const plateMaterial = new PBRMaterial("Halo Plate", scene);
   plateMaterial.unlit = true;
   plateMaterial.albedoColor = new Color3(0.2, 0.2, 0.2);
-  const plate = MeshBuilder.CreateBox("Halo Plate", { width: 1, height: 1, depth: 0.1 }, scene);
-  plate.position.set(0, 1, 0.65);
+  const plate = MeshBuilder.CreateBox("Halo Plate", { width: 100, height: 100, depth: 10 }, scene);
+  plate.position.set(0, 100, 65);
   plate.material = plateMaterial;
-  camera.position.set(0, 1, -6);
-  camera.setTarget(new Vector3(0, 1, 1));
+  camera.position.set(0, 100, -600);
+  camera.setTarget(new Vector3(0, 100, 100));
   const halo = await draw();
   effects.ambientOcclusion.enabled = false;
   const haloOff = await draw();
   // A coarse smooth-shaded ball alone: its shaded normals tilt across each face, yet nothing occludes it.
   wall.setEnabled(false);
   plate.setEnabled(false);
-  const ball = MeshBuilder.CreateSphere("Facet Ball", { segments: 2, diameter: 2.5 }, scene);
-  ball.position.set(0, 1, 0);
+  const ball = MeshBuilder.CreateSphere("Facet Ball", { segments: 2, diameter: 250 }, scene);
+  ball.position.set(0, 100, 0);
   ball.material = crate.material;
   const facetsOff = await draw();
   effects.ambientOcclusion.enabled = true;
@@ -274,10 +274,10 @@ async function captureReflections(
   };
 }
 
-/** The proof's fog spot light: at (0, 3, 0) aiming down, a 90-degree cone of range 12. */
-const FOG_LIGHT = { position: new Vector3(0, 3, 0), cosHalfAngle: Math.cos(Math.PI / 4), range: 12 };
-/** The beam occluder's box, 2 x 0.2 x 2 centred at (0, 1.5, 0). */
-const OCCLUDER = { min: new Vector3(-1, 1.4, -1), max: new Vector3(1, 1.6, 1) };
+/** The proof's fog spot light: at (0, 300, 0) aiming down, a 90-degree cone of range 1200. */
+const FOG_LIGHT = { position: new Vector3(0, 300, 0), cosHalfAngle: Math.cos(Math.PI / 4), range: 1200 };
+/** The beam occluder's box, 200 x 20 x 200 centred at (0, 150, 0). */
+const OCCLUDER = { min: new Vector3(-100, 140, -100), max: new Vector3(100, 160, 100) };
 
 /** Whether the segment from `from` to `to` passes through the occluder's box (the slab test). */
 function crossesOccluder(from: Vector3, to: Vector3): boolean {
@@ -301,7 +301,7 @@ function crossesOccluder(from: Vector3, to: Vector3): boolean {
 
 /**
  * Per pixel, in readPixels' rows (bottom-up): how far the camera's ray travels through the
- * fog light's cone where the occluder blocks the light (`shadowed`), in metres, up to the march's distance or the
+ * fog light's cone where the occluder blocks the light (`shadowed`), in world units, up to the march's distance or the
  * first surface, and through it in the march step past that surface
  * (`shadowedBeyond`: the march's samples lie a step apart, so its last one may lie up to a step beyond the surface).
  */
@@ -310,7 +310,7 @@ function beamLengths(scene: Scene, camera: FreeCamera, engine: AbstractEngine, m
   const height = engine.getRenderHeight();
   const shadowed: number[] = [];
   const shadowedBeyond: number[] = [];
-  const step = 0.01;
+  const step = 1;
   for (let row = 0; row < height; row++) {
     const y = height - row - 0.5;
     for (let column = 0; column < width; column++) {
@@ -329,8 +329,8 @@ function beamLengths(scene: Scene, camera: FreeCamera, engine: AbstractEngine, m
         if (distance < surface) inShadow += step;
         else beyond += step;
       }
-      shadowed.push(Math.round(inShadow * 100) / 100);
-      shadowedBeyond.push(Math.round(beyond * 100) / 100);
+      shadowed.push(Math.round(inShadow));
+      shadowedBeyond.push(Math.round(beyond));
     }
   }
   return { width, height, shadowed, shadowedBeyond };
@@ -368,20 +368,20 @@ export async function runSpatialEffectsProof(
       const library = new MaterialLibrary();
       const camera = new FreeCamera(
         "Spatial Camera",
-        new Vector3(0, 2.5, -6),
+        new Vector3(0, 250, -600),
         scene,
       );
-      camera.minZ = 0.1;
-      camera.maxZ = 30;
-      camera.setTarget(new Vector3(0, 0.6, 0));
+      camera.minZ = 10;
+      camera.maxZ = 3000;
+      camera.setTarget(new Vector3(0, 60, 0));
       if (kind === "fogVolumes") {
-        camera.position.set(0, 0, -8);
+        camera.position.set(0, 0, -800);
         camera.setTarget(Vector3.Zero());
         camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
-        camera.orthoLeft = -6;
-        camera.orthoRight = 6;
-        camera.orthoTop = 4.5;
-        camera.orthoBottom = -4.5;
+        camera.orthoLeft = -600;
+        camera.orthoRight = 600;
+        camera.orthoTop = 450;
+        camera.orthoBottom = -450;
       }
       scene.activeCamera = camera;
       const black = new PBRMaterial("Neutral Occluders", scene);
@@ -389,7 +389,7 @@ export async function runSpatialEffectsProof(
       black.albedoColor = new Color3(0.08, 0.08, 0.08);
       const floor = MeshBuilder.CreateGround(
         "Floor",
-        { width: 20, height: 20 },
+        { width: 2000, height: 2000 },
         scene,
       );
       floor.material = black;
@@ -397,13 +397,13 @@ export async function runSpatialEffectsProof(
         black.albedoColor.set(0.6, 0.6, 0.6);
         black.backFaceCulling = false;
         floor.rotation.x = -Math.PI / 2;
-        floor.position.z = 8;
+        floor.position.z = 800;
       }
       let light: SpotLight | undefined;
       if (kind === "ambientOcclusion") {
         black.albedoColor.set(0.7, 0.7, 0.7);
-        const crate = MeshBuilder.CreateBox("Occluding Crate", { size: 1.5 }, scene);
-        crate.position.y = 0.75;
+        const crate = MeshBuilder.CreateBox("Occluding Crate", { size: 150 }, scene);
+        crate.position.y = 75;
         crate.material = black;
       }
       let mirror: Material | undefined;
@@ -428,10 +428,10 @@ export async function runSpatialEffectsProof(
         red.albedoColor = new Color3(0.6, 0, 0);
         const box = MeshBuilder.CreateBox(
           "Reflection Subject",
-          { size: 1.5 },
+          { size: 150 },
           scene,
         );
-        box.position.y = 1.3;
+        box.position.y = 130;
         box.material = red;
       }
       if (kind === "combined" || kind === "volumetricShadows") {
@@ -445,36 +445,36 @@ export async function runSpatialEffectsProof(
         );
         applyAuthoredLightProperties(light, {
           intensity: 20,
-          range: 12,
+          range: 1200,
           outerAngle: 90,
           innerAngle: 60,
           castShadows: true,
         });
         const blocker = MeshBuilder.CreateBox(
           "Beam Occluder",
-          { width: 2, height: 0.2, depth: 2 },
+          { width: 200, height: 20, depth: 200 },
           scene,
         );
         blocker.position.copyFrom(OCCLUDER.min.add(OCCLUDER.max).scale(0.5));
         blocker.material = black;
       }
       const effects = normalizeRenderEffectsSettings({
-        ambientOcclusion: { enabled: false, resolutionScale: 1, radius: 0.6, strength: 2 },
-        reflections: { enabled: false, maxSteps: 96, thickness: 0.3 },
+        ambientOcclusion: { enabled: false, resolutionScale: 1, radius: 60, strength: 2 },
+        reflections: { enabled: false, maxSteps: 96, thickness: 30 },
         volumetricLighting: {
           enabled: false,
           steps: 32,
-          density: 0.12,
+          density: 0.0012,
           // The same density at every height: the beam's reference (`beamLengths`) is uniform fog.
           heightFalloff: 0,
-          maxDistance: 12,
+          maxDistance: 1200,
           intensity: 2,
           anisotropy: 0,
         },
       });
       if (kind === "fogVolumes") {
         Object.assign(effects.volumetricLighting, {
-          enabled: false, density: 0, intensity: 0, resolutionScale: 1, maxDistance: 20,
+          enabled: false, density: 0, intensity: 0, resolutionScale: 1, maxDistance: 2000,
         });
       }
       const render: ReflectionRender = { mode: "pbr" };
@@ -493,7 +493,7 @@ export async function runSpatialEffectsProof(
             localMapSize: 256,
             cascades: 2,
             maxLocalLights: 1,
-            distance: 20,
+            distance: 2000,
           }),
         });
       // Only a world view's Scene follows the tier's anti-aliasing (two samples at High).
@@ -553,12 +553,12 @@ export async function runSpatialEffectsProof(
           const off = await draw();
           effects.volumetricLighting.enabled = true;
           const shadowed = await draw();
-          applyAuthoredLightProperties(light, { intensity: 20, range: 12, outerAngle: 90, innerAngle: 60, castShadows: false });
+          applyAuthoredLightProperties(light, { intensity: 20, range: 1200, outerAngle: 90, innerAngle: 60, castShadows: false });
           const open = await draw();
           const { maxDistance, steps } = effects.volumetricLighting;
           const beam = beamLengths(scene, camera, engine, maxDistance, maxDistance / steps);
           // Fog Height far below the scene with a steep falloff: the scene-wide fog all but vanishes over it.
-          Object.assign(effects.volumetricLighting, { height: -5, heightFalloff: 2 });
+          Object.assign(effects.volumetricLighting, { height: -500, heightFalloff: 0.02 });
           const aboveFog = await draw();
           return { volumetricShadowCaptures: [{ off, shadowed, open, beam, aboveFog }] };
         }
@@ -578,7 +578,7 @@ export async function runSpatialEffectsProof(
         if (!light) throw new Error("The combined capture has no spot light");
         applyAuthoredLightProperties(light, {
           intensity: 20,
-          range: 12,
+          range: 1200,
           outerAngle: 90,
           innerAngle: 60,
           castShadows: false,
@@ -586,7 +586,7 @@ export async function runSpatialEffectsProof(
         const changed = await draw();
         applyAuthoredLightProperties(light, {
           intensity: 20,
-          range: 12,
+          range: 1200,
           outerAngle: 90,
           innerAngle: 60,
           castShadows: true,

@@ -120,10 +120,10 @@ async function projectFiles(page: Page) {
   const text = createText2DComponent("text");
   const layer = createDefaultSceneLayer();
   layer.actors = [
-    createActor("label", "Label", { classId: "SceneLayerActor", transform: at(0, 2),
+    createActor("label", "Label", { classId: "SceneLayerActor", transform: at(0, 200),
       components: [{ ...text, properties: { ...text.properties, text: "Score 120", size: 48 } }] }),
     // A 300 px wide column: the text inside it is laid out in a slot as wide as the column.
-    createActor("column", "Column", { classId: "SceneLayerActor", transform: at(-3, -1),
+    createActor("column", "Column", { classId: "SceneLayerActor", transform: at(-300, -100),
       components: [{ id: "v", classId: "2DVerticalBoxComponent", properties: { width: 300, height: 200 } }] }),
     createActor("slotted", "Slotted", { classId: "SceneLayerActor", parentId: "column", transform: at(0, 0),
       components: [{ ...text, id: "slot-text", properties: { ...text.properties, text: "Slot", size: 32 } }] }),
@@ -135,7 +135,7 @@ async function projectFiles(page: Page) {
   ));
   files.set("assets/Flag.sprite.hasset", await encodeAssetDocument(
     { guid: SPRITE_GUID, type: "Sprite", name: "Flag", version: versions.currentVersion("Sprite"),
-      payload: { ...createDefaultSpritePayload(), textureGuid: TEXTURE_GUID, pixelsPerUnit: 16 } as unknown as Record<string, unknown> },
+      payload: { ...createDefaultSpritePayload(), textureGuid: TEXTURE_GUID, pixelsPerUnit: 0.16 } as unknown as Record<string, unknown> },
     { dependencies: [TEXTURE_GUID] },
   ));
   files.set(LAYER, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000181", type: "SceneLayer", name: "Hud",
@@ -143,12 +143,12 @@ async function projectFiles(page: Page) {
   const scene = createDefaultScene();
   scene.settings.grid.showGrid = false;
   // A Layer Camera frame small enough to lie inside the 2D view; the grid stays hidden, which never hides the frame.
-  scene.settings.cameraBounds2D = { width: 9, height: 4 };
+  scene.settings.cameraBounds2D = { width: 900, height: 400 };
   // Starting on the Layer Camera, so the 2D view draws its frame.
   scene.settings.defaultCameraActorId = null;
   scene.actors = [
-    createActor("box", "Box", { transform: at(-2, 0), components: [createMeshComponent("mesh", "box")] }),
-    createActor("sprite", "Sprite", { transform: at(2, 0, [2, 2, 1]), components: [{ id: "sprite", classId: "SpriteComponent", properties: { assetGuid: SPRITE_GUID } }] }),
+    createActor("box", "Box", { transform: at(-200, 0), components: [createMeshComponent("mesh", "box")] }),
+    createActor("sprite", "Sprite", { transform: at(200, 0, [2, 2, 1]), components: [{ id: "sprite", classId: "SpriteComponent", properties: { assetGuid: SPRITE_GUID } }] }),
   ];
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
     version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }, { dependencies: [SPRITE_GUID] }));

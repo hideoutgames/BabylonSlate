@@ -136,9 +136,9 @@ test(`Basic 3D mannequin ${variant.mode} ${variant.profile} keeps shadows with c
   expect(contact.coverage, "total contact coverage").toBeGreaterThan(0.8);
   expect(Object.values(regions).reduce((sum, region) => sum + region.edges, 0)).toBeGreaterThan(20);
   // The sample classes above forgive a band of two shadow-map texels stretched by the sun's incidence,
-  // which on a grazed face spans most of a limb. This one holds the drawn edge to the ray-cast one in metres.
+  // which on a grazed face spans most of a limb. This one holds the drawn edge to the ray-cast one in world units.
   expect(edgeError.edge, "shadow edge pixels measured").toBeGreaterThan(100);
-  expect(edgeError.widthMetres, "mean width of the wrong band along the shadow edges").toBeLessThan(0.02);
+  expect(edgeError.widthUnits, "mean width of the wrong band along the shadow edges (2 cm)").toBeLessThan(2);
   await page.evaluate(() => window.__hapticViewportTest.mannequinShadowProbe(false));
   await page.evaluate(settings => window.__hapticViewportTest.setRenderSettings(settings), settings);
   await frames();

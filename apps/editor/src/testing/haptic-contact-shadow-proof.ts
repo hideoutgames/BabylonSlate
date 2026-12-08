@@ -50,10 +50,10 @@ export async function runHapticContactShadowProof() {
   const scene = new Scene(engine);
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
-    const camera = new FreeCamera("camera", new Vector3(0, 3.6, -7), scene);
-    camera.setTarget(new Vector3(0, 0.5, 0));
-    camera.minZ = 0.1;
-    camera.maxZ = 40;
+    const camera = new FreeCamera("camera", new Vector3(0, 360, -700), scene);
+    camera.setTarget(new Vector3(0, 50, 0));
+    camera.minZ = 10;
+    camera.maxZ = 4000;
     scene.activeCamera = camera;
     // As Play's world Scene.
     setSceneBindsPreviousEffects(scene);
@@ -81,26 +81,26 @@ export async function runHapticContactShadowProof() {
     if (!compiled.ok) throw new Error("The surface did not compile");
     await compiled.ready;
 
-    const floor = MeshBuilder.CreateGround("floor", { width: 9, height: 6 }, scene);
-    const box = MeshBuilder.CreateBox("box", { size: 1.2 }, scene);
-    box.position.set(-1.8, 0.6, 0.4);
+    const floor = MeshBuilder.CreateGround("floor", { width: 900, height: 600 }, scene);
+    const box = MeshBuilder.CreateBox("box", { size: 120 }, scene);
+    box.position.set(-180, 60, 40);
     box.rotation.y = 0.6;
-    const ball = MeshBuilder.CreateSphere("ball", { diameter: 1.4, segments: 24 }, scene);
-    ball.position.set(1.7, 0.7, 0.2);
+    const ball = MeshBuilder.CreateSphere("ball", { diameter: 140, segments: 24 }, scene);
+    ball.position.set(170, 70, 20);
     const meshes: AbstractMesh[] = [floor, box, ball];
     for (const mesh of meshes) mesh.material = compiled.material;
 
     // The light block's PCF oracle's lights: a spot behind the box aiming through it toward the camera, the sun shining
     // toward the camera, a bulb behind and between the box and the ball.
-    const lamp = new SpotLight("shadowed lamp", new Vector3(-1.8, 3.4, 1.8), new Vector3(0, -3.4, -2.1).normalize(), 1, 2, scene);
+    const lamp = new SpotLight("shadowed lamp", new Vector3(-180, 340, 180), new Vector3(0, -3.4, -2.1).normalize(), 1, 2, scene);
     const sun = new DirectionalLight("sun", new Vector3(-0.25, -0.75, -0.9), scene);
-    const bulb = new PointLight("shadowed bulb", new Vector3(0, 2.4, 1.6), scene);
+    const bulb = new PointLight("shadowed bulb", new Vector3(0, 240, 160), scene);
     const lights: Light[] = [lamp, sun, bulb];
     const authored = (light: Light, castShadows: boolean) => applyAuthoredLightProperties(light, light === lamp
-      ? { color: [1, 0.95, 0.9], intensity: 50, castShadows, range: 40, outerAngle: 90, innerAngle: 60 }
+      ? { color: [1, 0.95, 0.9], intensity: 50, castShadows, range: 4000, outerAngle: 90, innerAngle: 60 }
       : light === sun
-        ? { color: [1, 0.95, 0.85], intensity: 3, castShadows, range: 40, outerAngle: 70, innerAngle: 40 }
-        : { color: [1, 0.9, 0.8], intensity: 30, castShadows, range: 40 });
+        ? { color: [1, 0.95, 0.85], intensity: 3, castShadows, range: 4000, outerAngle: 70, innerAngle: 40 }
+        : { color: [1, 0.9, 0.8], intensity: 30, castShadows, range: 4000 });
 
     const graph = new ForwardSceneFrameGraph(scene);
     const draw = async () => {
@@ -137,7 +137,7 @@ export async function runHapticContactShadowProof() {
       const home = camera.position.clone();
       const origin = scene.floatingOriginOffset.clone();
       try {
-        camera.position.x += 0.35;
+        camera.position.x += 35;
         const kept = await draw();
         const keptPasses = passes;
         const originMoved = !scene.floatingOriginOffset.equals(origin);
@@ -173,7 +173,7 @@ export async function runHapticContactShadowProof() {
     const withinCone = (point: Vector3) =>
       Vector3.Dot(point.subtract(lamp.getAbsolutePosition()).normalize(), lamp.direction.normalizeToNew()) >= Math.cos(lamp.angle / 2);
     await poses(lamp, "spot", (point) => lamp.getAbsolutePosition().subtract(point), withinCone);
-    await poses(sun, "sun", () => sun.direction.normalizeToNew().scaleInPlace(-100));
+    await poses(sun, "sun", () => sun.direction.normalizeToNew().scaleInPlace(-10_000));
     await poses(bulb, "point", (point) => bulb.getAbsolutePosition().subtract(point));
     settings("cel", "pcss");
     captures.push(await shadowed(lamp, "cel spot"));
@@ -185,9 +185,9 @@ export async function runHapticContactShadowProof() {
     // Where the second cascade is fitted: the middle of its slice of the view (the first cascade's covers the floor),
     // above the floor there. It is placed before it first draws, as a new mesh casts once a view has drawn it.
     const middle = camera.position.add(camera.getDirection(Vector3.Forward()).scale((sunSplits[0]! + sunSplits[1]!) / 2));
-    const pebble = MeshBuilder.CreateBox("pebble", { size: 0.01 }, scene);
+    const pebble = MeshBuilder.CreateBox("pebble", { size: 1 }, scene);
     pebble.material = compiled.material;
-    pebble.position.set(middle.x, 1, middle.z);
+    pebble.position.set(middle.x, 100, middle.z);
     await shadowed(sun, "sun far casters");
     const cascades = sun.getShadowGenerator() as AtlasCascadedShadowGenerator;
     const map = cascades.getShadowMap()!;

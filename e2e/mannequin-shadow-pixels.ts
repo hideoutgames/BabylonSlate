@@ -248,17 +248,17 @@ export function mannequinShadowPixels(geometry: MannequinGeometry, state: Shadow
  */
 export function mannequinShadowEdgeError(oracle: ReturnType<typeof mannequinShadowPixels>, shadowed: number[], direct: number[], fieldOfView: number, viewHeight: number) {
   const { box, kind, distance } = oracle;
-  let error = 0, edge = 0, pixelMetres = 0;
+  let error = 0, edge = 0, pixelUnits = 0;
   for (let y = 0; y < box.height; y++) for (let x = 0; x < box.width; x++) {
     const at = y * box.width + x;
     if (!kind[at] || direct[at]! < 25) continue;
     if (kind[at] === 1 && [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].some(([nx, ny]) => nx! >= 0 && ny! >= 0 && nx! < box.width && ny! < box.height && kind[ny! * box.width + nx!] === 2)) {
       edge++;
-      pixelMetres += distance[at]! * 2 * Math.tan(fieldOfView / 2) / viewHeight;
+      pixelUnits += distance[at]! * 2 * Math.tan(fieldOfView / 2) / viewHeight;
     }
     const kept = Math.min(1, shadowed[at]! / direct[at]!);
     error += kind[at] === 1 ? 1 - kept : kept;
   }
   const width = error / edge;
-  return { edge, widthPixels: width, widthMetres: width * pixelMetres / edge };
+  return { edge, widthPixels: width, widthUnits: width * pixelUnits / edge };
 }

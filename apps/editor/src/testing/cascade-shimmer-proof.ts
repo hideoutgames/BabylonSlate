@@ -1,6 +1,7 @@
 /**
  * Test-build-only oracle for the sun's cascade split: a floor and boxes from 2 m to 30 m under the sun at Medium shadow
- * quality, with a 1000 m camera range so the split is the log split anchored at 4 m. The camera slides 1 cm a frame for
+ * quality, with a 1000 m camera range so the split is the log split anchored at 4 m (world units are centimetres). The
+ * camera slides 1 cm a frame for
  * 30 frames; each frame the drawn shadow is classified per floor pixel and compared with a ray-cast mask of what
  * blocks the floor's view of the sun.
  */
@@ -39,10 +40,10 @@ export async function runCascadeShimmerProof() {
   const scene = new Scene(engine);
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
-    const camera = new FreeCamera("camera", new Vector3(0, 2.2, -4), scene);
-    camera.setTarget(new Vector3(0, 0, 8));
-    camera.minZ = 0.1;
-    camera.maxZ = 1000;
+    const camera = new FreeCamera("camera", new Vector3(0, 220, -400), scene);
+    camera.setTarget(new Vector3(0, 0, 800));
+    camera.minZ = 10;
+    camera.maxZ = 100_000;
     scene.activeCamera = camera;
     setSceneBindsPreviousEffects(scene);
     setSceneRenderSettings(scene, {
@@ -65,11 +66,11 @@ export async function runCascadeShimmerProof() {
     if (!compiled.ok) throw new Error("The surface did not compile");
     await compiled.ready;
 
-    const floor = MeshBuilder.CreateGround("floor", { width: 40, height: 50 }, scene);
-    floor.position.z = 20;
+    const floor = MeshBuilder.CreateGround("floor", { width: 4000, height: 5000 }, scene);
+    floor.position.z = 2000;
     const meshes: AbstractMesh[] = [floor];
     // Boxes in the first cascade (to 15.9 m) and the second.
-    for (const [x, z, size] of [[-1.2, 2, 0.8], [1.5, 6, 1.2], [-2.5, 11, 1.6], [3, 20, 2.4], [-4, 30, 3]] as const) {
+    for (const [x, z, size] of [[-120, 200, 80], [150, 600, 120], [-250, 1100, 160], [300, 2000, 240], [-400, 3000, 300]] as const) {
       const box = MeshBuilder.CreateBox(`box ${z}`, { size }, scene);
       box.position.set(x, size / 2, z);
       box.rotation.y = 0.5;
@@ -77,7 +78,7 @@ export async function runCascadeShimmerProof() {
     }
     for (const mesh of meshes) mesh.material = compiled.material;
     const sun = new DirectionalLight("sun", new Vector3(-0.45, -0.8, 0.4), scene);
-    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 40, outerAngle: 70, innerAngle: 40 });
+    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
 
     const graph = new ForwardSceneFrameGraph(scene);
     const draw = async () => {
@@ -90,10 +91,10 @@ export async function runCascadeShimmerProof() {
     const generator = sun.getShadowGenerator() as CascadedShadowGenerator | null;
     for (let frame = 0; frame < 60 && generator?.getDarkness() !== 0; frame++) await draw();
 
-    const toSun = () => sun.direction.normalizeToNew().scaleInPlace(-100);
+    const toSun = () => sun.direction.normalizeToNew().scaleInPlace(-10_000);
     const frames: Frame[] = [];
     for (let frame = 0; frame < 30; frame++) {
-      camera.position.x += 0.01;
+      camera.position.x += 1;
       const drawn = await draw();
       sun.shadowEnabled = false;
       const open = await draw();
