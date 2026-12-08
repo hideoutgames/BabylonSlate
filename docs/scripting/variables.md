@@ -29,7 +29,8 @@ Changing the type or container resets the default.
 
 ## Get and set values
 
-- Drag a variable from the **Class** window onto the graph, then choose **Get** or **Set**. Single Object variables also offer **Validated Get**. To drop several at once, select them first: your choice applies to each one that can take it ([Select, copy and paste members](classes.md#select-copy-and-paste-members)).
+- Drag a variable from the **Class** window onto the graph, then choose **Get** or **Set**. Single Object variables also offer **Validated Get**.
+- Drag a variable close to an input it can connect to, and the input lights up, a wire runs to it from your finger or pointer, and the label reads **Get** and the variable's name, such as **Get Speed**. Let go there to add the Get node to the left of the input, already wired to it, with no Get or Set choice; an input that already has a wire gets the new one instead. Undo removes the node and its wire together. The distance is the one a dragged wire snaps over: 96 pixels at the default zoom, growing as you zoom in and shrinking as you zoom out. It works for one variable at a time, including inherited, local and component variables; read-only graphs, such as one shown during a Simulation, never snap. To drop several at once, select them first: your choice applies to each one that can take it ([Select, copy and paste members](classes.md#select-copy-and-paste-members)).
 - Or open the variable's context menu and choose **Get** or **Set**. The node appears in the middle of the graph view, in the nearest free spot, as **Add Node** places one.
 
 Deleting a variable removes its Get and Set nodes from this class. If any node uses it, here or in another asset, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).
