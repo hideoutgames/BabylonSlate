@@ -298,9 +298,15 @@ export function applyOutlinerDropMoves(
   );
   let actors = scene.actors.map((actor) => {
     const move = actorMove.get(actor.id);
-    return move
-      ? { ...actor, parentId: move.parentId, folderId: move.folderId }
-      : actor;
+    if (!move) return actor;
+    const moved = { ...actor, parentId: move.parentId, folderId: move.folderId };
+    // A Named Slot choice belongs to the old parent: a new parent places the actor where Default does.
+    if (move.parentId !== actor.parentId && actor.layoutSlot?.slotName !== undefined) {
+      const { slotName: _slotName, ...slot } = actor.layoutSlot;
+      void _slotName;
+      if (Object.keys(slot).length > 0) moved.layoutSlot = slot; else delete moved.layoutSlot;
+    }
+    return moved;
   });
   const folderAnchor = moves.find(
     (move): move is Extract<OutlinerDropMove, { kind: "folder" }> =>

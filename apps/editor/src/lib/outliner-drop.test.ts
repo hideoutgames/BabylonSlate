@@ -334,3 +334,21 @@ describe("outlinerTreeDropMoves", () => {
     ]);
   });
 });
+
+describe("Named Slot choices on a drop", () => {
+  it("drops a child's Slot Name when it moves to another parent, so it starts in Default there, and keeps it on a reorder", () => {
+    const world = scene({ actors: [
+      createActor("card", "Card"), createActor("other", "Other"),
+      { ...createActor("child", "Child", { parentId: "card" }), layoutSlot: { slotName: "Content", paddingLeft: 4 } },
+      { ...createActor("named", "Named", { parentId: "card" }), layoutSlot: { slotName: "Content" } },
+    ] });
+    const moved = applyOutlinerDropMoves(world, [
+      { kind: "actor", id: "child", parentId: "other", folderId: null },
+      { kind: "actor", id: "named", parentId: "other", folderId: null },
+    ]);
+    expect(moved.actors.find((actor) => actor.id === "child")?.layoutSlot).toEqual({ paddingLeft: 4 });
+    expect(moved.actors.find((actor) => actor.id === "named")).not.toHaveProperty("layoutSlot");
+    const reordered = applyOutlinerDropMoves(world, [{ kind: "actor", id: "named", parentId: "card", folderId: null, beforeId: "child" }]);
+    expect(reordered.actors.find((actor) => actor.id === "named")?.layoutSlot).toEqual({ slotName: "Content" });
+  });
+});
