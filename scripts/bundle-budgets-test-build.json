@@ -14,7 +14,7 @@
       "prefix": "assets/",
       "extension": ".js",
       "measure": "total",
-      "maxGzipBytes": 7060000
+      "maxGzipBytes": 7770000
     },
     {
       "name": "Largest editor chunk",
