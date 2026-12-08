@@ -41,6 +41,8 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
       setOcclusionCulling: vi.fn(),
       setPreviewGameCamera: vi.fn(),
       setGridSettings: vi.fn(),
+      setOverlayCanvas: vi.fn(),
+      setCanvasGuides: vi.fn(),
       setSortingLayers: vi.fn(),
       setPixelPerfect: vi.fn(),
       worldPositionAtViewCenter: vi.fn((): [number, number, number] => [0, 0, -4]),
