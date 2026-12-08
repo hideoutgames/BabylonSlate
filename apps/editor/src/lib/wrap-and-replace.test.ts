@@ -127,6 +127,16 @@ describe("replaceSceneContainer", () => {
     expect(byId(next, "menu").components[0]!.properties.layoutContainer).toEqual({ paddingLeft: 6, paddingTop: 6, paddingRight: 6, paddingBottom: 6, sizeToContent: true, clipping: "clip" });
   });
 
+  it("leaves the slot of a child a Named Slot of the actor holds", () => {
+    const withSlot = scene({ ...vertical });
+    const menu = byId(withSlot, "menu");
+    menu.components.push(component("named", "2DNamedSlotComponent", { parentId: "menu-c", properties: { slotName: "Content" } }));
+    withSlot.actors.push(layerActor("held", [component("held-c", "2DTextComponent")], { parentId: "menu", layoutSlot: { slotName: "Content", size: "fill" } }));
+    const next = replaceSceneContainer(withSlot, "menu", "2DUniformGridComponent")!;
+    expect(byId(next, "held").layoutSlot).toEqual({ slotName: "Content", size: "fill" });
+    expect(byId(next, "b").layoutSlot).toEqual({ column: 1 });
+  });
+
   it("is offered only on a container that holds children, and refused on a container that comes from the actor's Class", () => {
     expect(sceneReplaceTarget(layer([layerActor("empty", [component("e", "2DVerticalBoxComponent")])]), "empty")).toBeUndefined();
     expect(sceneReplaceTarget(scene(vertical), "a")).toBeUndefined();

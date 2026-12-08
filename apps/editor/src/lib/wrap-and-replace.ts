@@ -16,7 +16,9 @@ import {
   isOverlaySlotBoxClass,
   isSceneLayerAnchorActor,
   normalizeOverlayLayoutContainer,
+  normalizeOverlayLayoutSlot,
   overlayActorRootBox,
+  overlayNamedSlotComponent,
   overlayClassHasClipping,
   overlaySlotForSchema,
   overlaySlotInNextGridCell,
@@ -229,7 +231,9 @@ export function replaceSceneContainer(scene: SerializedScene, actorId: string, c
     ...actor,
     components: components.map((component) => componentSlot.has(component.id) ? withPropertySlot(component, componentSlot.get(component.id)) : component),
   };
-  const childActors = scene.actors.filter((entry) => entry.parentId === actorId && !isSceneLayerAnchorActor(entry));
+  // Children a Named Slot of this actor holds keep their slot: the container they sit in does not change.
+  const childActors = scene.actors.filter((entry) => entry.parentId === actorId && !isSceneLayerAnchorActor(entry)
+    && !overlayNamedSlotComponent(nextActor.components, normalizeOverlayLayoutSlot(entry.layoutSlot)?.slotName));
   const box = overlayActorRootBox(nextActor);
   const actorSlots = keptSlots(childActors.map((entry) => entry.layoutSlot), overlaySlotSchema(nextActor), box ?? replaced, fromGrid);
   const actorSlot = new Map(childActors.map((entry, index) => [entry.id, actorSlots[index]]));
