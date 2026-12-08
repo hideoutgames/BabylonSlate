@@ -12,6 +12,18 @@ export type GraphSessionViewport = { x: number; y: number; zoom: number };
 
 const NO_PREVIEW_ENTRIES: ReadonlyMap<string, number> = new Map();
 
+/**
+ * A Scene Layer tab's Preview Size: the screen its viewport lays the layer out for. `canvas` is the design canvas
+ * itself (nothing moves); the presets are aspect ratios at the canvas's size; `custom` is `custom` pixels.
+ */
+export type SceneLayerPreviewPreset = "canvas" | "16:9" | "16:10" | "4:3" | "21:9" | "3:2" | "9:16" | "custom";
+export interface SceneLayerPreviewSize {
+  preset: SceneLayerPreviewPreset;
+  /** The Custom size in pixels, kept while another preset is picked. */
+  custom: { width: number; height: number };
+}
+export const DEFAULT_SCENE_LAYER_PREVIEW_SIZE: SceneLayerPreviewSize = { preset: "canvas", custom: { width: 1280, height: 720 } };
+
 /** Assets panel view choices, shared by every Scene and Scene Layer tab of the session. */
 export type AssetsPanelPreferences = {
   view: "cards" | "list";
@@ -216,6 +228,30 @@ export class EditorSessionState {
     return () => this.previewEntryListeners.delete(listener);
   }
 
+  /**
+   * Each Scene Layer tab's Preview Size (`SceneLayerPreviewSize`), by document. Editor-only view state: never saved,
+   * never dirtying; reactive (`subscribeLayerPreviewSizes`), since the viewport draws it.
+   */
+  private readonly layerPreviewSizes = new Map<string, SceneLayerPreviewSize>();
+  private readonly layerPreviewSizeListeners = new Set<() => void>();
+
+  loadLayerPreviewSize(documentId: string): SceneLayerPreviewSize {
+    return this.layerPreviewSizes.get(documentId) ?? DEFAULT_SCENE_LAYER_PREVIEW_SIZE;
+  }
+
+  saveLayerPreviewSize(documentId: string, size: SceneLayerPreviewSize): void {
+    const id = this.writeId(documentId);
+    const current = this.layerPreviewSizes.get(id) ?? DEFAULT_SCENE_LAYER_PREVIEW_SIZE;
+    if (current.preset === size.preset && current.custom.width === size.custom.width && current.custom.height === size.custom.height) return;
+    this.layerPreviewSizes.set(id, { preset: size.preset, custom: { ...size.custom } });
+    for (const listener of this.layerPreviewSizeListeners) listener();
+  }
+
+  subscribeLayerPreviewSizes(listener: () => void): () => void {
+    this.layerPreviewSizeListeners.add(listener);
+    return () => this.layerPreviewSizeListeners.delete(listener);
+  }
+
   loadClosedModules(documentId: string): ReadonlySet<ParticleModuleId> | null {
     return this.closedModules.get(documentId) ?? null;
   }
@@ -238,6 +274,10 @@ export class EditorSessionState {
     moveKeyedEntry(this.cameraPoses, oldId, newId);
     moveKeyedEntry(this.graphViewports, oldId, newId);
     moveKeyedEntry(this.closedModules, oldId, newId);
+    if (this.layerPreviewSizes.has(oldId) || this.layerPreviewSizes.has(newId)) {
+      moveKeyedEntry(this.layerPreviewSizes, oldId, newId);
+      for (const listener of this.layerPreviewSizeListeners) listener();
+    }
     if (this.previewEntries.has(oldId) || this.previewEntries.has(newId)) {
       moveKeyedEntry(this.previewEntries, oldId, newId);
       for (const listener of this.previewEntryListeners) listener();

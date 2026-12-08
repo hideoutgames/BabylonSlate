@@ -42,6 +42,8 @@ import {
 } from "../context/scene-editing-context";
 import { usePlay } from "../context/play-context";
 import { ViewportToolbar } from "../components/viewport-toolbar";
+import { SceneLayerPreviewSizeControls } from "../components/scene-layer-preview-size-controls";
+import { useEditorSessionState, useLayerPreviewSize } from "../context/editor-session-state-context";
 import { ViewportFpsCounter } from "../components/viewport-fps-counter";
 import { useExtensionMenuItems } from "../components/use-extension-menu-items";
 import { ViewportJoystickOverlay } from "../components/viewport-joystick";
@@ -52,6 +54,7 @@ import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
 import { useEditorAudioDebug } from "../lib/use-editor-audio-debug";
 import {
   applyLiveGizmoToActor,
+  withCanvasAlignmentPositions,
   takeGizmoDragScene,
 } from "../lib/gizmo-drag-commit";
 import { sceneStreamingEditorScene } from "../lib/scene-streaming-editor-labels";
@@ -392,16 +395,18 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       return;
     }
     const byId = new Map(lives.map((live) => [live.actorId, live]));
+    const moved = current.actors.map((entry) => {
+      const live = byId.get(entry.id);
+      if (!live) return entry;
+      return applyLiveGizmoToActor(entry, live);
+    });
+    // A top-level Scene Layer element's Position is its Canvas Alignment point, not the centre the gizmo moved.
     const next: SerializedScene = {
       ...current,
-      actors: current.actors.map((entry) => {
-        const live = byId.get(entry.id);
-        if (!live) return entry;
-        return applyLiveGizmoToActor(entry, live);
-      }),
+      actors: current.overlayEditor && overlayLayoutOptions ? withCanvasAlignmentPositions(moved, new Set(byId.keys()), overlayLayoutOptions) : moved,
     };
     void applySceneChange(documentId, next);
-  }, [applySceneChange, documentId]);
+  }, [applySceneChange, documentId, overlayLayoutOptions]);
   /** A paused Game Camera pilot gesture becomes one undoable move of the camera actor. */
   const commitPilotedActor = useCallback((live: Parameters<typeof applyLiveGizmoToActor>[1]) => {
     const current = sceneRef.current;
@@ -592,7 +597,9 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     setSceneLoad,
   });
 
-  useViewportEditorSync({ engineRef, engineEpoch, scene, sceneMode, audioLibrary });
+  useViewportEditorSync({ engineRef, engineEpoch, scene, sceneMode, audioLibrary, documentId });
+  const sessionState = useEditorSessionState();
+  const layerPreviewSize = useLayerPreviewSize(doc?.ref.kind === "scene-layer" ? documentId : null);
   useEffect(() => {
     engineRef.current?.editor?.setLayerPreviews(layerPreviews?.entries ?? []);
   }, [engineEpoch, layerPreviews, sceneReady]);
@@ -696,6 +703,13 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
         showViewportModeToggle={doc?.ref.kind !== "scene-layer"}
         showGameCamera={doc?.ref.kind !== "scene-layer"}
         showGizmoTools={!overlayTransformBox}
+        extra={doc?.ref.kind === "scene-layer" ? (
+          <SceneLayerPreviewSizeControls
+            size={layerPreviewSize}
+            disabled={playing || preparing}
+            onChange={(next) => sessionState.saveLayerPreviewSize(documentId, next)}
+          />
+        ) : undefined}
         brush={sceneMode === "landscape" || sceneMode === "foliage" ? { mode: sceneMode, scene, disabled: !sceneReady || playing || preparing } : null}
         fps={<ViewportFpsCounter scheduler={() => engineRef.current?.scheduler} />}
       />

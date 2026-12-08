@@ -192,7 +192,6 @@ describe("ENGINE_PLACE_ACTORS", () => {
       ["2d-progress-bar", "2DProgressBarComponent"],
       ["2d-joystick", "2DJoystickComponent"],
       ["2d-painter", "2DPainterComponent"],
-      ["2d-anchor", "2DAnchorComponent"],
       ["2d-texture", "2DTextureComponent"],
       ["2d-material", "2DMaterialComponent"],
       ["2d-background-blur", "2DBackgroundBlurComponent"],
@@ -218,12 +217,7 @@ describe("ENGINE_PLACE_ACTORS", () => {
       expect(actor.components.map((component) => component.classId)).toEqual([
         classId,
       ]);
-      if (classId === "2DAnchorComponent") {
-        expect(actor.transform.position).toEqual([0, 0, 0]);
-        expect(duplicateSceneActor(createDefaultScene(), actor, { position: [4, 5, 6] }).transform.position).toEqual([0, 0, 0]);
-      } else {
-        expect(actor.transform.position).toEqual([7, 8, 9]);
-      }
+      expect(actor.transform.position).toEqual([7, 8, 9]);
       if (classId === "2DTextComponent" || classId === "2DRichTextComponent") {
         // A placed text is the size of its letters and wraps at the width its parent gives it.
         expect(actor.components[0]?.properties).toMatchObject({ wrapWidth: 0, wrapHeight: 0, autoWrap: true });

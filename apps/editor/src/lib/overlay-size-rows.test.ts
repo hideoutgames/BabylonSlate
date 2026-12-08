@@ -104,7 +104,7 @@ describe("Size candidates", () => {
     expect(overlaySizeCandidate(actor([{ id: "p", classId: "2DPanelComponent", properties: {} }]))).toBe(true);
     expect(overlaySizeCandidate(actor([{ id: "b", classId: "2DVerticalBoxComponent", properties: {} }]))).toBe(true);
     expect(overlaySizeCandidate(actor([]))).toBe(false);
-    expect(overlaySizeCandidate(actor([{ id: "a", classId: "2DAnchorComponent", properties: {} }]))).toBe(false);
+    expect(overlaySizeCandidate(actor([{ id: "f", classId: "2DFocusTargetComponent", properties: {} }]))).toBe(false);
     // A Sprite draws its asset's quad: bounded, alone or beside a panel.
     expect(overlaySizeCandidate(actor([{ id: "s", classId: "SpriteComponent", properties: {} }]))).toBe(true);
     expect(overlaySizeCandidate(actor([{ id: "p", classId: "2DPanelComponent", properties: {} }, { id: "s", classId: "SpriteComponent", properties: {} }]))).toBe(true);

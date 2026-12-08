@@ -1,5 +1,5 @@
 import {
-  cloneTweenValue, identityTransform, isSceneLayerAnchorActor, normalizeQuat, rotatorToQuat,
+  cloneTweenValue, identityTransform, normalizeQuat, rotatorToQuat,
   type Transform, type TweenTransformSpace,
 } from "@haptic/core";
 import { Actor, ActorComponent } from "@haptic/object-model";
@@ -17,8 +17,8 @@ type ActorLookup = (guid: string) => Actor | undefined;
 function liveSpatialOwner(target: TweenTransformTarget, findActor: ActorLookup): Actor | null {
   const owner = target instanceof Actor ? target : target.owner;
   if (!owner || owner.destroyed || target.destroyed || findActor(owner.guid) !== owner) return null;
-  if (target instanceof Actor) return isSceneLayerAnchorActor(target) ? null : target;
-  if (!owner.components.includes(target) || target.classId === "2DAnchorComponent" || target.classId === "MovementComponent") return null;
+  if (target instanceof Actor) return target;
+  if (!owner.components.includes(target) || target.classId === "MovementComponent") return null;
   return owner;
 }
 

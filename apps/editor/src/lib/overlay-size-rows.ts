@@ -156,7 +156,7 @@ export function pendingOverlaySizeRow(id: string, reason?: string): PropertyRow 
 const TEXT_CLASSES: ReadonlySet<string> = new Set(TEXT2D_COMPONENT_CLASS_IDS);
 /** Components layout measures what they draw from (their own size, or their pixels, times their scale). */
 const measured = (classId: string) => isOverlayScaleSizedClass(classId) || isUIControl2DClass(classId) || TEXT_CLASSES.has(classId)
-  || classId === "2DPainterComponent" || classId === "2DJoystickComponent" || isOverlayLayoutClass(classId) && classId !== "2DMaskComponent" && classId !== "2DAnchorComponent";
+  || classId === "2DPainterComponent" || classId === "2DJoystickComponent" || isOverlayLayoutClass(classId) && classId !== "2DMaskComponent";
 const identity = (component: SerializedComponent) => {
   const t = component.transform;
   return !t || t.position.every((value) => value === 0) && t.rotation[0] === 0 && t.rotation[1] === 0 && t.rotation[2] === 0
@@ -170,7 +170,7 @@ const UNBOUNDED_VISUALS: ReadonlySet<string> = new Set(["TilemapComponent", "Par
 /**
  * Whether a Scene Layer actor can show Size: it draws a bounded 2D visual at its root (a Sprite, which `spriteSize`
  * measures, or a 2D visual, control, text or box, which layout measures) and nothing unbounded (a Tilemap, a Particle)
- * or 3D. Others (an empty actor, an anchor carrier, a group) keep Scale.
+ * or 3D. Others (an empty actor, a group) keep Scale.
  */
 export function overlaySizeCandidate(actor: SerializedActor): boolean {
   const components = actor.components;

@@ -240,7 +240,7 @@ export const OVERLAY_SCALE_SIZED_CLASS_IDS = ["2DPanelComponent", "2DButtonCompo
  */
 export const OVERLAY_NAMED_SLOT_CLASS_ID = "2DNamedSlotComponent";
 export const OVERLAY_NAMED_SLOT_DEFAULT_NAME = "Content";
-/** Layout boxes whose resolved rectangle holds slotted children (Spacer, Mask and Anchor are not boxes). */
+/** Layout boxes whose resolved rectangle holds slotted children (Spacer and Mask are not boxes). */
 export const OVERLAY_SLOT_BOX_CLASS_IDS = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent",
   "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DMaskPanelComponent", "2DSafeAreaComponent", OVERLAY_NAMED_SLOT_CLASS_ID, ...OVERLAY_PANEL_BOX_CLASSES] as const;
 
@@ -448,14 +448,9 @@ export function overlaySlotForSchema(stored: unknown, schema: OverlaySlotSchema)
   return normalizeOverlayLayoutSlot(kept);
 }
 
-const isAnchorCarrier = (actor: SlotActor): boolean => {
-  const components = live(actor);
-  return components.length > 0 && components.every((component) => component.classId === "2DAnchorComponent");
-};
-
-const HELPER_CLASSES: ReadonlySet<string> = new Set(["2DButtonComponent", "2DFocusTargetComponent", "2DMaskComponent", "2DAnchorComponent"]);
+const HELPER_CLASSES: ReadonlySet<string> = new Set(["2DButtonComponent", "2DFocusTargetComponent", "2DMaskComponent"]);
 /**
- * A helper actor that decorates its parent and occupies no slot: only Masks, Anchors, Focus Targets, and a 2D Button
+ * A helper actor that decorates its parent and occupies no slot: only Masks, Focus Targets, and a 2D Button
  * that is interaction-only because its parent draws a surface.
  */
 function isHelper(actor: SlotActor, parent: SlotActor | undefined): boolean {
@@ -466,20 +461,14 @@ function isHelper(actor: SlotActor, parent: SlotActor | undefined): boolean {
 }
 
 /**
- * The slot parent that places `actor`, looking through 2D Anchor carriers as parenting does, or null when the actor is
- * free: its spatial parent draws no rectangle, or it is a helper (an anchor carrier, the interaction-only button).
+ * The slot parent that places `actor`, or null when the actor is free: it has no parent, its parent draws no
+ * rectangle, or it is a helper (the interaction-only button).
  */
 export function overlaySlotParent<A extends SlotActor>(actor: A, actorById: (id: string) => A | undefined): A | null {
-  if (isAnchorCarrier(actor) || !actor.parentId) return null;
-  const direct = actorById(actor.parentId);
-  if (isHelper(actor, direct)) return null;
-  const seen = new Set([actor.id]);
-  for (let parent = direct; parent && !seen.has(parent.id); parent = parent.parentId ? actorById(parent.parentId) : undefined) {
-    seen.add(parent.id);
-    if (isAnchorCarrier(parent)) continue;
-    return isOverlaySlotParent(parent) ? parent : null;
-  }
-  return null;
+  if (!actor.parentId || actor.parentId === actor.id) return null;
+  const parent = actorById(actor.parentId);
+  if (!parent || isHelper(actor, parent)) return null;
+  return isOverlaySlotParent(parent) ? parent : null;
 }
 
 type ComponentLike = { id: string; classId: string; parentId?: string | null; destroyed?: boolean; properties?: Readonly<Record<string, unknown>> };
@@ -492,7 +481,7 @@ export const overlaySlotParentClassUsesPadding = (classId: string): boolean => S
 
 /**
  * The parent component that places `component` inside one actor, as `overlaySlotParent` does for actors, or null:
- * a root component, a parent that draws no rectangle, or a helper (Focus Target, Mask, Anchor, and a 2D Button that
+ * a root component, a parent that draws no rectangle, or a helper (Focus Target, Mask, and a 2D Button that
  * is interaction-only because a sibling draws a surface; without `siblings`, every Button). Its layout blocks are the
  * component properties `layoutSlot`, `layoutContainer` and `layoutSize`.
  */

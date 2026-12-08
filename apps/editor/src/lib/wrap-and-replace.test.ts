@@ -77,13 +77,17 @@ describe("wrapSceneActors", () => {
     expect(byId(scroll, "actor-2").components[0]!.properties).toEqual(expect.objectContaining({ widthMode: "content", heightMode: "fixed" }));
   });
 
-  it.each([
-    ["actors under different parents", ["title", "other"], "Select Actors That Share One Parent"],
-    ["a 2D Anchor actor", ["anchor"], "A 2D Anchor Actor Cannot Be Wrapped"],
-  ])("refuses %s", (_label, ids, reason) => {
-    const refused = layer([...scene().actors, layerActor("anchor", [component("anchor-c", "2DAnchorComponent")])]);
-    expect(wrapActorsRefusal(refused, ids)).toEqual({ reason });
-    expect(wrapSceneActors(refused, ids, "2DVerticalBoxComponent", "actor-9")).toBeUndefined();
+  it("refuses actors under different parents", () => {
+    const refused = scene();
+    expect(wrapActorsRefusal(refused, ["title", "other"])).toEqual({ reason: "Select Actors That Share One Parent" });
+    expect(wrapSceneActors(refused, ["title", "other"], "2DVerticalBoxComponent", "actor-9")).toBeUndefined();
+  });
+
+  it("gives the container a top-level actor's Canvas slot, which the wrapped actor no longer needs", () => {
+    const anchored = layer([{ ...layerActor("badge", [component("badge-c", "2DPanelComponent")]), canvasSlot: { anchorMinX: 1, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 } }]);
+    const wrapped = wrapSceneActors(anchored, ["badge"], "2DOverlayBoxComponent", "actor-2")!;
+    expect(byId(wrapped, "actor-2").canvasSlot).toEqual({ anchorMinX: 1, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 });
+    expect(byId(wrapped, "badge")).not.toHaveProperty("canvasSlot");
   });
 });
 

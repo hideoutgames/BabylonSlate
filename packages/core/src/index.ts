@@ -145,6 +145,7 @@ export * from "./overlay-layout";
 export * from "./overlay-opacity";
 export * from "./overlay-paint-order";
 export * from "./overlay-slot";
+export * from "./overlay-canvas-slot";
 export * from "./overlay-visibility";
 export * from "./overlay-panel-boxes";
 export * from "./overlay-button";

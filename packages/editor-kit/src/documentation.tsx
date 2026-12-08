@@ -21,6 +21,7 @@ export type DocumentationGuide =
   | "actor"
   | "sceneLayerActor"
   | "sceneLayerSlot"
+  | "sceneLayerCanvas"
   | "sceneLayerSize"
   | "sceneLayerOrder"
   | "sceneLayerContainer"

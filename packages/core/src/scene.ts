@@ -1,4 +1,5 @@
 import { normalizeOverlayLayoutBlocks, type OverlayLayoutContainer, type OverlayLayoutSize, type OverlayLayoutSlot } from "./overlay-slot";
+import { normalizeOverlayCanvasSlot, type OverlayCanvasSlot } from "./overlay-canvas-slot";
 import { normalizeRenderTransform, type RenderTransform2D } from "./render-transform";
 import { storedOverlayVisibility, type OverlayVisibility } from "./overlay-visibility";
 import { normalizeCelShadingOverrides } from "./cel-shading";
@@ -120,6 +121,11 @@ export interface SerializedActor {
   layoutContainer?: OverlayLayoutContainer;
   /** Scene Layer Min and Max Width and Height; omitted without limits. */
   layoutSize?: OverlayLayoutSize;
+  /**
+   * Scene Layer Canvas slot (`overlay-canvas-slot.ts`): the anchors and Alignment of a top-level layer actor, read only
+   * while it has no spatial parent; omitted when it stores none.
+   */
+  canvasSlot?: OverlayCanvasSlot;
   /** Scene Layer Render Transform: what the actor and its descendants draw, never its layout or hit area; omitted at defaults. */
   renderTransform?: RenderTransform2D;
   /**
@@ -141,23 +147,6 @@ export function zOrderFromDepth(z: number): number {
 /** The local Z that stores `order` (`zOrderFromDepth`'s inverse). */
 export function depthFromZOrder(order: number): number {
   return order === 0 ? 0 : -order;
-}
-
-/**
- * An Outliner-only anchor carrier has no authored spatial pose: it has live
- * components and every one is a 2D Anchor. One pass that allocates nothing,
- * since the snapshot publish asks it for every actor.
- */
-export function isSceneLayerAnchorActor(actor: {
-  components: readonly { classId: string; destroyed?: boolean }[];
-}): boolean {
-  let anchor = false;
-  for (const component of actor.components) {
-    if (component.destroyed) continue;
-    if (component.classId !== "2DAnchorComponent") return false;
-    anchor = true;
-  }
-  return anchor;
 }
 
 /** Editor-only Outliner grouping. Never instantiated as a runtime actor. */
@@ -396,9 +385,7 @@ export function createActor(
     name,
     classId: overrides.classId ?? "Actor",
     parentId: overrides.parentId ?? null,
-    transform: isSceneLayerAnchorActor({ components: overrides.components ?? [] })
-      ? identitySerializedTransform()
-      : overrides.transform ?? identitySerializedTransform(),
+    transform: overrides.transform ?? identitySerializedTransform(),
     visible: overrides.visible ?? true,
     locked: overrides.locked ?? false,
     components: overrides.components ?? [],
@@ -490,7 +477,7 @@ function normalizeComponent(
         ? { ...(source.properties as Record<string, unknown>) }
         : {},
     parentId: typeof source.parentId === "string" ? source.parentId : null,
-    ...(source.classId === "2DAnchorComponent" ? {} : { transform: normalizeTransform(source.transform) }),
+    transform: normalizeTransform(source.transform),
     ...(sourceId ? { sourceId } : {}),
     ...(overrideKeys ? { overrideKeys } : {}),
     ...(materialInstance ? { materialInstance } : {}),
@@ -528,9 +515,7 @@ function normalizeActor(value: unknown, index: number, takenIds: Set<string>): S
     name: typeof source.name === "string" ? source.name : `Actor ${index + 1}`,
     classId: typeof source.classId === "string" ? source.classId : "Actor",
     parentId: typeof source.parentId === "string" ? source.parentId : null,
-    transform: isSceneLayerAnchorActor({ components })
-      ? identitySerializedTransform()
-      : normalizeTransform(source.transform),
+    transform: normalizeTransform(source.transform),
     visible: source.visible !== false,
     locked: source.locked === true,
     components,
@@ -544,9 +529,10 @@ function normalizeActor(value: unknown, index: number, takenIds: Set<string>): S
   };
 }
 
-function layoutBlocks(source: { layoutSlot?: unknown; layoutContainer?: unknown; layoutSize?: unknown; renderTransform?: unknown }): Pick<SerializedActor, "layoutSlot" | "layoutContainer" | "layoutSize" | "renderTransform"> {
+function layoutBlocks(source: { layoutSlot?: unknown; layoutContainer?: unknown; layoutSize?: unknown; canvasSlot?: unknown; renderTransform?: unknown }): Pick<SerializedActor, "layoutSlot" | "layoutContainer" | "layoutSize" | "canvasSlot" | "renderTransform"> {
   const renderTransform = normalizeRenderTransform(source.renderTransform);
-  return { ...normalizeOverlayLayoutBlocks(source), ...(renderTransform ? { renderTransform } : {}) };
+  const canvasSlot = normalizeOverlayCanvasSlot(source.canvasSlot);
+  return { ...normalizeOverlayLayoutBlocks(source), ...(canvasSlot ? { canvasSlot } : {}), ...(renderTransform ? { renderTransform } : {}) };
 }
 
 /**

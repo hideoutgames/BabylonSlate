@@ -173,8 +173,6 @@ export function defaultComponentAuthoringProperties(
         orderInLayer: 0,
         parameterOverrides: {},
       };
-    case "2DAnchorComponent":
-      return { anchor: "center", offsetX: 0, offsetY: 0 };
     case "2DJoystickComponent": return { ...parseJoystick2DProperties({}) };
     case "2DPainterComponent": return { ...parsePainter2DProperties({}) };
     case "2DButtonComponent":

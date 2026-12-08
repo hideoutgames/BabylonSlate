@@ -21,7 +21,7 @@ describe("Add Component catalog", () => {
     const ids = ADDABLE_COMPONENT_CLASSES.map((entry) => entry.id);
     expect(ids).toContain("SpriteComponent");
     expect(ids).toContain("TilemapComponent");
-    expect(ids).toContain("2DAnchorComponent");
+    expect(ids).not.toContain("2DAnchorComponent");
     expect(ids).toContain("2DButtonComponent");
     expect(ids).toContain("2DMaterialComponent");
     expect(ids).toContain("2DBackgroundBlurComponent");

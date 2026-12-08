@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   normalizeSceneLayerCanvasDesign,
-  sceneLayerAnchorView,
   sceneLayerDesignResolution,
   sceneLayerOutputDesignSize,
   sceneLayerPlayCanvas,
@@ -96,14 +95,5 @@ describe("Scene Layer canvas", () => {
     for (const scaling of ["fitToScreen", "truePixelSize"] as const) {
       expectRect(sceneLayerView(canvas, design({ scaling }), { width: 6.5, height: 4 }), { width: 6.5, height: 4, center: [0, 0] });
     }
-  });
-
-  it("anchors onto the view only while the canvas fills it", () => {
-    const canvas = { width: 4, height: 3, center: [0, 0] as const };
-    const view = { width: 19.2, height: 10.8, center: [0, 0] as const };
-    expect(sceneLayerAnchorView(canvas, view, design())).toBe(view);
-    expect(sceneLayerAnchorView(canvas, view, design({ sizeMode: "custom" }))).toBe(view);
-    expect(sceneLayerAnchorView(canvas, view, design({ sizeMode: "custom", scaling: "truePixelSize" }))).toBe(canvas);
-    expect(sceneLayerAnchorView(canvas, view, design({ sizeMode: "desired" }))).toBe(canvas);
   });
 });

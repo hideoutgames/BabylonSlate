@@ -3,7 +3,7 @@
  * origin root and which helper billboard an actor shows. `scene-loader.ts` re-exports the public names.
  */
 import {
-  componentRenderTransformOf, componentSurface, identitySerializedTransform, isIdentityRenderTransform, isOverlayLayoutClass, isSceneLayerAnchorActor, isUIControl2DClass,
+  componentRenderTransformOf, componentSurface, identitySerializedTransform, isIdentityRenderTransform, isOverlayLayoutClass, isUIControl2DClass,
   MIRROR_CLASS_ID, OVERLAY_LAYOUT_CLASSES, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, UI_CONTROL_2D_CLASS_IDS,
   waterKindForClass, type SerializedActor,
   type SerializedComponent, type SerializedTransform,
@@ -234,7 +234,6 @@ export function helperBillboardIconOf(
   actor: SerializedActor,
 ): EditorBillboardIcon | null {
   if (actor.components.some(c => isOverlayLayoutClass(c.classId) || c.classId === POST_PROCESSING_PANEL_CLASS_ID)) return null;
-  if (isSceneLayerAnchorActor(actor)) return null;
   if (actor.components.some((component) => component.classId === "SceneStreamingComponent")) return "default";
   if (hasSurfaceVisual(actor)) return null;
   const fill = actor.components.find(

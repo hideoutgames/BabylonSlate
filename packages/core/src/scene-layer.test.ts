@@ -11,7 +11,6 @@ import {
   postProcessingPanelActive,
   sceneLayerActorFrameBounds,
   sceneLayerCanvasToLayer,
-  sceneLayerRelativeAnchorWorldPosition,
   sceneLayerViewBounds,
   sceneLayerToEditorScene,
   walkOverlayPointerHits,
@@ -151,33 +150,6 @@ describe("SceneLayer schema", () => {
     expect(editorSceneToSceneLayer({ ...scene, settings: { ...scene.settings, layerTickOnPause: false } }).settings.tickOnPause).toBe(false);
   });
 
-  it("keeps an Outliner anchor pose-free without consuming its layout offsets on save", () => {
-    const layer = normalizeSceneLayer({
-      name: "HUD",
-      settings: { layerBounds: { width: 16, height: 9 } },
-      actors: [
-        {
-          ...createActor("badge", "Badge", {
-          classId: "SceneLayerActor",
-          components: [
-            {
-              id: "anchor",
-              classId: "2DAnchorComponent",
-              properties: { anchor: "topLeft", offsetX: 1, offsetY: -0.5 },
-            },
-          ],
-          }),
-          transform: { position: [3, 4, 5], rotation: [0, 0, 1, 0], scale: [2, 3, 4] },
-        },
-      ],
-    });
-    expect(layer.actors[0]?.transform).toEqual({
-      position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
-    });
-    expect(layer.actors[0]?.components[0]?.transform).toBeUndefined();
-    expect(layer.actors[0]?.components[0]?.properties).toEqual({ anchor: "topLeft", offsetX: 1, offsetY: -0.5 });
-    expect(editorSceneToSceneLayer(sceneLayerToEditorScene(layer))).toEqual(layer);
-  });
 
   it("round-trips an editor scene back to a SceneLayer payload", () => {
     const layer = normalizeSceneLayer({
@@ -211,19 +183,6 @@ describe("SceneLayer anchors and hit tests", () => {
     expect(parseSceneLayerAnchor("nope")).toBe("center");
   });
 
-  it("maps authored XY from the canvas's anchor point to the view's, keeping its distance", () => {
-    const canvas = { width: 16, height: 9, center: [0, 0] as const };
-    const anchored = (view: { width: number; height: number; center: readonly [number, number] }) =>
-      sceneLayerRelativeAnchorWorldPosition({ anchor: "bottomLeft", authoredX: -7, authoredY: -4, canvas, view });
-    expect(anchored(canvas)).toEqual({ x: -7, y: -4 });
-    expect(anchored({ width: 32, height: 18, center: [0, 0] })).toEqual({ x: -15, y: -8.5 });
-    // A canvas whose Root is its top left: the view's centre moved with it.
-    expect(sceneLayerRelativeAnchorWorldPosition({
-      anchor: "topRight", authoredX: 15, authoredY: -1,
-      canvas: { width: 16, height: 9, center: [8, -4.5] },
-      view: { width: 20, height: 9, center: [10, -4.5] },
-    })).toEqual({ x: 19, y: -1 });
-  });
 
   it("widens the layer bounds to the viewport aspect without stretching them", () => {
     expect(sceneLayerViewBounds({ width: 16, height: 9 }, 16 / 9)).toEqual({ width: 16, height: 9 });

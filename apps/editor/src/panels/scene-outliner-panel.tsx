@@ -30,7 +30,6 @@ import {
 } from "@haptic/editor-kit";
 import {
   actorSubtree,
-  isSceneLayerAnchorActor,
   folderSubtree,
   nextFolderId,
   type SerializedActor,
@@ -755,7 +754,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       }
       if (!viewportDropApi?.containsClientPoint(clientX, clientY)) return;
       const source = scene.actors.find((actor) => actor.id === target.id);
-      if (!source || isSceneLayerAnchorActor(source)) return;
+      if (!source) return;
       const placement = viewportDropApi.placementAtClient(clientX, clientY);
       if (!placement) return;
       const copy = duplicateSceneActor(scene, source, {
@@ -790,7 +789,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         clientX,
         clientY,
         allowed: Boolean(
-          actor && !isSceneLayerAnchorActor(actor) && viewportDropApi?.containsClientPoint(clientX, clientY),
+          actor && viewportDropApi?.containsClientPoint(clientX, clientY),
         ),
         label: name,
       });

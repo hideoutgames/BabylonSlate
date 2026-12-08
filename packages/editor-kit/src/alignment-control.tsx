@@ -153,11 +153,21 @@ export interface AnchorGridOption {
   value: string;
   /** Title Case name ("Top Left"): the cell's accessible name and tooltip. */
   label: string;
+  /**
+   * The anchor the cell draws, as fractions of its box (X from the left, Y from the top): a point where `min` equals
+   * `max`, else a line or the whole box between them. Without it the cell draws a plain point mark.
+   */
+  mark?: { min: readonly [number, number]; max: readonly [number, number] };
 }
 
 export interface AnchorGridControlProps {
-  /** Nine points, row by row from the top-left: Top Left, Top Center, Top Right, Center Left, … Bottom Right. */
+  /**
+   * The cells row by row from the top-left: nine points (Top Left, Top Center, … Bottom Right) in 3 columns, or Unreal's
+   * sixteen Canvas anchor presets in 4.
+   */
   options: readonly AnchorGridOption[];
+  /** 3 (default) or 4 cells per row. */
+  columns?: 3 | 4;
   /** The chosen point; `null` (or a value no cell has) presses none. */
   value: string | null;
   /** A multi-selection whose values differ: no cell is pressed. */
@@ -169,30 +179,50 @@ export interface AnchorGridControlProps {
   "data-testid"?: string;
 }
 
-const ANCHOR_GRID_COLUMNS = 3;
-
-/** The cell an arrow, Home or End key moves to from `index` in a 3 × 3 grid; the edges stop, as Unreal's grid does. */
-function anchorGridTarget(index: number, key: string): number | null {
-  const row = Math.floor(index / ANCHOR_GRID_COLUMNS), column = index % ANCHOR_GRID_COLUMNS;
-  const at = (r: number, c: number) => Math.min(2, Math.max(0, r)) * ANCHOR_GRID_COLUMNS + Math.min(2, Math.max(0, c));
+/** The cell an arrow, Home or End key moves to from `index` in a square grid of `columns`; the edges stop, as Unreal's grid does. */
+function anchorGridTarget(index: number, key: string, columns: number): number | null {
+  const row = Math.floor(index / columns), column = index % columns, last = columns - 1;
+  const at = (r: number, c: number) => Math.min(last, Math.max(0, r)) * columns + Math.min(last, Math.max(0, c));
   switch (key) {
     case "ArrowLeft": return at(row, column - 1);
     case "ArrowRight": return at(row, column + 1);
     case "ArrowUp": return at(row - 1, column);
     case "ArrowDown": return at(row + 1, column);
     case "Home": return at(row, 0);
-    case "End": return at(row, 2);
+    case "End": return at(row, last);
     default: return null;
   }
 }
 
+/** A cell's anchor mark: a point, or a bar or box over the span its anchors stretch across, inside a small frame. */
+function AnchorMark({ mark }: { mark: NonNullable<AnchorGridOption["mark"]> }) {
+  const [minX, minY] = mark.min, [maxX, maxY] = mark.max;
+  // A point is 4 px across; a stretched axis spans its anchors.
+  const point = 4;
+  const style = {
+    left: `calc(${minX * 100}% - ${maxX > minX ? 0 : point / 2}px)`,
+    top: `calc(${minY * 100}% - ${maxY > minY ? 0 : point / 2}px)`,
+    width: maxX > minX ? `${(maxX - minX) * 100}%` : `${point}px`,
+    height: maxY > minY ? `${(maxY - minY) * 100}%` : `${point}px`,
+  };
+  return (
+    <span aria-hidden="true" className="relative size-3 rounded-[1px] border border-muted-foreground/40">
+      <span
+        className="absolute rounded-[1px] bg-muted-foreground/70 group-aria-pressed/toggle:bg-primary"
+        style={style}
+      />
+    </span>
+  );
+}
+
 /**
- * Unreal-style nine-point anchor grid: a compact 3 × 3 of toggle cells, each a small mark (the chosen one filled), exactly
- * one pressed, named and tooltipped by its label. Arrow keys move focus in two dimensions (Home and End along the row);
- * Enter or Space picks. A mixed selection presses none.
+ * Unreal-style anchor grid: a compact 3 × 3 (nine points) or 4 × 4 (Canvas anchor presets) of toggle cells, each a
+ * small mark (the chosen one filled), at most one pressed, named and tooltipped by its label. Arrow keys move focus in
+ * two dimensions (Home and End along the row); Enter or Space picks. A mixed selection, or a value no cell has, presses none.
  */
 export function AnchorGridControl({
   options,
+  columns = 3,
   value,
   mixed = false,
   disabled = false,
@@ -214,10 +244,10 @@ export function AnchorGridControl({
       aria-disabled={disabled || undefined}
       data-mixed={mixed || undefined}
       data-testid={testId}
-      className="grid w-fit shrink-0 grid-cols-3 overflow-hidden rounded-[min(var(--radius-md),10px)] border border-input"
+      className={cn("grid w-fit shrink-0 overflow-hidden rounded-[min(var(--radius-md),10px)] border border-input", columns === 4 ? "grid-cols-4" : "grid-cols-3")}
       onKeyDown={(event) => {
         const from = cells.current.findIndex((cell) => cell === event.target);
-        const to = from < 0 ? null : anchorGridTarget(from, event.key);
+        const to = from < 0 ? null : anchorGridTarget(from, event.key, columns);
         if (to === null) return;
         event.preventDefault();
         cells.current[to]?.focus();
@@ -250,11 +280,13 @@ export function AnchorGridControl({
                 />
               }
             >
-              {/* A plain mark per point; the chosen one is larger and filled with the primary colour. */}
-              <span
-                aria-hidden="true"
-                className="size-1 rounded-[1px] bg-muted-foreground/50 group-aria-pressed/toggle:size-2 group-aria-pressed/toggle:bg-primary"
-              />
+              {option.mark ? <AnchorMark mark={option.mark} /> : (
+                // A plain mark per point; the chosen one is larger and filled with the primary colour.
+                <span
+                  aria-hidden="true"
+                  className="size-1 rounded-[1px] bg-muted-foreground/50 group-aria-pressed/toggle:size-2 group-aria-pressed/toggle:bg-primary"
+                />
+              )}
             </TooltipTrigger>
             <TooltipContent>{option.label}</TooltipContent>
           </Tooltip>

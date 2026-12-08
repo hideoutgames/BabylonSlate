@@ -70,7 +70,7 @@ import {
 import { Actor, ActorComponent, CurveObject, EngineObject, MaterialObject, PostProcessMaterialObject, Scene, SceneLayer, TimelineClipInstance, TimelineClipObject, TimelineObject } from "@haptic/object-model";
 import { scriptLayoutBlock, setScriptLayoutBlock, type LayoutBlockName } from "./scene-layer-layout-script";
 
-const layoutBlockName = (block: string): LayoutBlockName => block === "container" || block === "size" ? block : "slot";
+const layoutBlockName = (block: string): LayoutBlockName => block === "container" || block === "size" || block === "canvas" ? block : "slot";
 import { timelineClipState } from "./timeline-runtime";
 import { createObjectMembers } from "./script-object-members";
 import { createPhysicsMembers } from "./script-physics-members";
@@ -743,7 +743,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     setLayoutBlock: (target, block, fields) => setScriptLayoutBlock(target, layoutBlockName(block), fields ?? {}, (owner, name, value) => {
       if (owner instanceof ActorComponent) host.writeComponentVariable(owner, name, value);
       else owner.setVariable(name, value);
-    }, services.getWorld?.()),
+    }, services.getWorld?.(), (message) => services.log("warning", "Script", message)),
     getScalability: () => services.getScalability?.() ?? null,
     requestScalability: (request) => services.requestScalability?.(request) ?? {
       revision: 0, status: "unsupported", message: "Scalability requires an active Play or player session.",

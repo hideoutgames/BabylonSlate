@@ -21,7 +21,6 @@ import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { supportsOverlayVisualStyle } from "@haptic/core";
 import {
   identitySerializedTransform,
-  isSceneLayerAnchorActor,
   fogVolumeBindings,
   decalBindings,
   reflectionProbeBindings,
@@ -314,12 +313,6 @@ function createUnboundActorMesh(
   assets?: MeshAssetContext,
   allActors?: SceneActorSource,
 ): Mesh {
-  if (isSceneLayerAnchorActor(actor)) {
-    const root = new Mesh(editorMeshName(actor.id), scene);
-    root.metadata = { editorActorOrigin: true, editorUnpickable: true };
-    root.isPickable = false;
-    return root;
-  }
   if (needsOriginRoot(actor, allActors)) {
     return createActorOriginHierarchy(scene, actor, assets, allActors);
   }
@@ -457,7 +450,7 @@ export function applyActorTransform(mesh: Mesh, actor: SerializedActor): void {
     if (caster.classId === "MeshComponent") applyOccluderProperty(mesh, caster.properties.occluder);
   }
   if (mesh.isWorldMatrixFrozen) mesh.unfreezeWorldMatrix();
-  applySerializedTransform(mesh, isSceneLayerAnchorActor(actor) ? identitySerializedTransform() : actor.transform);
+  applySerializedTransform(mesh, actor.transform);
   const origin = isEditorActorOrigin(mesh);
   if (origin) {
     mesh.visibility = 0;
@@ -668,21 +661,6 @@ export function editorModelLoadTarget(
   return visualMeshesOfActorRoot(root).find((mesh) => mesh.name === name) ?? root;
 }
 
-/** Outliner-only anchors are transparent to the renderer's spatial hierarchy. */
-export function editorActorParentId(
-  actor: SerializedActor,
-  actorsById: ReadonlyMap<string, SerializedActor>,
-): string | null {
-  let parentId = actor.parentId;
-  const visited = new Set([actor.id]);
-  while (parentId && !visited.has(parentId)) {
-    const parent = actorsById.get(parentId);
-    if (!parent || !isSceneLayerAnchorActor(parent)) return parentId;
-    visited.add(parentId);
-    parentId = parent.parentId;
-  }
-  return null;
-}
 
 /** Full rebuild of the editor scene; `EditorSceneSync` does incremental work. */
 export function applySceneToBabylonScene(
@@ -715,7 +693,6 @@ export function applySceneToBabylonScene(
   let loadSlot = 0;
   const actorIndex = new SceneActorIndex(sceneData.actors);
   for (const actor of sceneData.actors) {
-    if (isSceneLayerAnchorActor(actor)) continue;
     const mesh = createActorMesh(scene, actor, meshAssets, actorIndex);
     applyActorTransform(mesh, actor);
     applyActorComponentSorting(mesh, actor, assets?.sortingLayers ?? ["Background", "Default", "Foreground", "UI"]);
@@ -738,9 +715,8 @@ export function applySceneToBabylonScene(
     }
   }
 
-  const actorsById = new Map(sceneData.actors.map((actor) => [actor.id, actor]));
   for (const actor of sceneData.actors) {
-    const parentId = editorActorParentId(actor, actorsById);
+    const parentId = actor.parentId !== actor.id ? actor.parentId : null;
     if (!parentId) continue;
     const mesh = meshes.get(actor.id);
     const parent = meshes.get(parentId);

@@ -15,13 +15,11 @@ import {
 import { SCENE_LAYER_DENIED_COMPONENT_CLASS_IDS } from "./engine-components";
 import { DEFAULT_LAYER_CAMERA_STATE, type LayerCameraState } from "./layer-camera";
 import {
-  SCENE_LAYER_ANCHOR_ORIGIN,
   createDefaultSceneLayerCanvasDesign,
   normalizeSceneLayerCanvasDesign,
   normalizeSceneLayerFrameDesign,
   sceneLayerCanvasRect,
   sceneLayerFitToAspect,
-  type SceneLayerAnchor,
   type SceneLayerCanvasContext,
   type SceneLayerCanvasDesign,
   type SceneLayerContentBounds,
@@ -36,7 +34,6 @@ export {
   SCENE_LAYER_ANCHORS,
   SCENE_LAYER_ANCHOR_LABELS,
   parseSceneLayerAnchor,
-  type SceneLayerAnchor,
 } from "./scene-layer-canvas";
 
 /** Editor-only SceneLayerActor Prefab frame, saved with the Class (`SerializedGraph.overlayDesign`). */
@@ -326,35 +323,6 @@ export function sceneLayerCanvasToLayer(
   const cos = Math.cos(radians);
   const sin = Math.sin(radians);
   return { x: x + viewX * cos - viewY * sin, y: y + viewX * sin + viewY * cos };
-}
-
-function sceneLayerAnchorPoint(anchor: SceneLayerAnchor, rect: SceneLayerRect): { x: number; y: number } {
-  const origin = SCENE_LAYER_ANCHOR_ORIGIN[anchor] ?? SCENE_LAYER_ANCHOR_ORIGIN.center;
-  return {
-    x: rect.center[0] + origin[0] * (rect.width / 2),
-    y: rect.center[1] + origin[1] * (rect.height / 2),
-  };
-}
-
-/**
- * Map a design-space XY from the layer's canvas onto the view 2D Anchors use
- * (`sceneLayerAnchorView`): the anchor point moves to the matching view point
- * and the actor keeps its authored distance from it, so nothing is scaled.
- */
-export function sceneLayerRelativeAnchorWorldPosition(options: {
-  anchor: SceneLayerAnchor;
-  authoredX: number;
-  authoredY: number;
-  offsetX?: number;
-  offsetY?: number;
-  canvas: SceneLayerRect;
-  view: SceneLayerRect;
-}): { x: number; y: number } {
-  const origin = sceneLayerAnchorPoint(options.anchor, options.canvas);
-  const screen = sceneLayerAnchorPoint(options.anchor, options.view);
-  const dx = options.authoredX + (options.offsetX ?? 0) - origin.x;
-  const dy = options.authoredY + (options.offsetY ?? 0) - origin.y;
-  return { x: screen.x + dx, y: screen.y + dy };
 }
 
 export type OverlayPointerHit = {

@@ -791,7 +791,7 @@ export interface ScriptContext {
   getSceneLayerZOrder(layer: unknown): number;
   /** Set Scene Layer Z-Order: the layer instance draws, takes pointer hits and owns focus in its new order. */
   setSceneLayerZOrder(layer: unknown, zOrder: number): void;
-  /** A Scene Layer actor's or 2D component's layout block (`slot`, `container`, `size`) as scripts read it (`scriptLayoutBlock`). */
+  /** A Scene Layer actor's or 2D component's layout block (`slot`, `container`, `size`, a top-level actor's `canvas`) as scripts read it (`scriptLayoutBlock`). */
   getLayoutBlock(target: unknown, block: string): Record<string, unknown>;
   /** Write fields of a Scene Layer actor's or 2D component's layout block; the layout runs again from it. */
   setLayoutBlock(target: unknown, block: string, fields: Record<string, unknown>): void;
