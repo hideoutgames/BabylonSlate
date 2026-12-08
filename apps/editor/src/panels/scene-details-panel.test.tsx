@@ -1531,8 +1531,8 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset Fog Mode" }));
     applyChange();
     expect(scene().settings).toMatchObject({ fogMode: "linear", fogDensity: 0.0001 });
-    expect(screen.getByTestId("property-scene-fog-start")).toHaveProperty("value", "25 cm");
-    expect(screen.getByTestId("property-scene-fog-end")).toHaveProperty("value", "350 cm");
+    expect(screen.getByTestId("property-scene-fog-start")).toHaveProperty("value", "25");
+    expect(screen.getByTestId("property-scene-fog-end")).toHaveProperty("value", "350");
     fireEvent.click(screen.getByTestId("property-scene-fog"));
     applyChange();
     expect(screen.queryByTestId("property-scene-fog-mode")).toBeNull();

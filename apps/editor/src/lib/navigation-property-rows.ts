@@ -1,13 +1,12 @@
 import type { SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { DEFAULT_NAV_AGENT_PARAMS, DEFAULT_NAV_MESH_SETTINGS, NAV_UNITS_PER_METRE, parseNavMeshActorSettings } from "@haptic/navigation";
-import { asNumber, rowId, type ComponentPropertyContext, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import { asNumber, rowId, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 
 export function navMeshPropertyRows(
   actorId: string,
   component: SerializedComponent,
   update: ComponentPropertyUpdate,
-  context?: ComponentPropertyContext,
 ): PropertyRow[] {
   const settings = parseNavMeshActorSettings(component.properties);
   return [
@@ -180,7 +179,6 @@ export function navAgentPropertyRows(
   actorId: string,
   component: SerializedComponent,
   update: ComponentPropertyUpdate,
-  context?: ComponentPropertyContext,
 ): PropertyRow[] {
   const defaults = DEFAULT_NAV_AGENT_PARAMS;
   return [

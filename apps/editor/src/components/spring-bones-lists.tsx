@@ -34,20 +34,20 @@ function colliderRows(index: number, collider: AnimSpringCollider, bones: readon
       onChange: (bone) => change({ ...collider, bone }),
     },
     {
-      kind: "vector3", id: `${id}-offset`, label: "Offset", unit: "cm", value: collider.offset as [number, number, number], defaultValue: [0, 0, 0],
+      kind: "vector3", id: `${id}-offset`, label: "Offset", value: collider.offset as [number, number, number], defaultValue: [0, 0, 0],
       description: "Where the collider sits from its bone, in the bone's own axes.",
       onChange: (value) => change({ ...collider, offset: [value[0], value[1], value[2]] }),
     },
   ];
   if (collider.kind !== "plane") {
     rows.push({
-      kind: "number", id: `${id}-radius`, label: "Radius", unit: "cm", min: 0, value: collider.radius, defaultValue: 0.1 * UNITS_PER_METRE,
+      kind: "number", id: `${id}-radius`, label: "Radius", min: 0, value: collider.radius, defaultValue: 0.1 * UNITS_PER_METRE,
       onChange: (radius) => change({ ...collider, radius: Math.max(0, radius) }),
     });
   }
   if (collider.kind === "capsule") {
     rows.push({
-      kind: "number", id: `${id}-length`, label: "Length", unit: "cm", min: 0, value: collider.length, defaultValue: 0.2 * UNITS_PER_METRE,
+      kind: "number", id: `${id}-length`, label: "Length", min: 0, value: collider.length, defaultValue: 0.2 * UNITS_PER_METRE,
       onChange: (length) => change({ ...collider, length: Math.max(0, length) }),
     });
   }

@@ -391,7 +391,7 @@ const EMITTER_NODES: ParticleNodeDefinition[] = [
     category: "Emitter",
     role: "create",
     inputs: [
-      { id: "emitPower", name: "Emit Power", type: FLOAT, defaultValue: [UNITS_PER_METRE], unit: "cm/s" },
+      { id: "emitPower", name: "Emit Power", type: FLOAT, defaultValue: [UNITS_PER_METRE] },
       { id: "lifetime", name: "Lifetime", type: FLOAT, defaultValue: [1], min: 0.01, clampWired: true, unit: "s" },
       {
         id: "color",
@@ -510,13 +510,13 @@ const UPDATE_NODES: ParticleNodeDefinition[] = [
     "force.gravity",
     "Gravity",
     "Forces",
-    [{ id: "acceleration", name: "Acceleration", type: VEC3, defaultValue: [...DEFAULT_GRAVITY], unit: "cm/s²" }],
+    [{ id: "acceleration", name: "Acceleration", type: VEC3, defaultValue: [...DEFAULT_GRAVITY] }],
   ),
   updateNode(
     "update.noise",
     "Noise",
     "Forces",
-    [{ id: "strength", name: "Strength", type: VEC3, defaultValue: [2 * UNITS_PER_METRE, 2 * UNITS_PER_METRE, 2 * UNITS_PER_METRE], unit: "cm/s²" }],
+    [{ id: "strength", name: "Strength", type: VEC3, defaultValue: [2 * UNITS_PER_METRE, 2 * UNITS_PER_METRE, 2 * UNITS_PER_METRE] }],
   ),
   {
     type: "sprite.setup",

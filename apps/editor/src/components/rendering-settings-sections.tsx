@@ -189,7 +189,6 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
           min={0}
           max={MAX_WATER_BLEND_DISTANCE}
           step={50}
-          unit="cm"
           className="min-h-[var(--chrome-row,28px)]"
           value={normalizeWaterBlendDistance(render.water?.blendDistance)}
           onChange={(blendDistance) =>

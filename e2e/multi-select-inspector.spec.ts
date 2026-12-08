@@ -63,9 +63,9 @@ test("several selected actors, Class nodes and Material nodes share their Inspec
   await x.pressSequentially("+4");
   await x.press("Enter");
   await rowA.click();
-  await expect(x).toHaveValue("5 cm");
+  await expect(x).toHaveValue("5");
   await rowB.click();
-  await expect(x).toHaveValue("7 cm");
+  await expect(x).toHaveValue("7");
 
   // Class graph: two Add nodes whose B differs.
   const graph = {

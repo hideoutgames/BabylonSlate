@@ -229,9 +229,9 @@ export function FoliageGroupsPanel(_props: IDockviewPanelProps) {
                 updateModel(index, min !== model.minScale ? { minScale, maxScale: Math.max(minScale, maxScale) } : { maxScale, minScale: Math.min(minScale, maxScale) });
               } },
               { id: "material", label: "Material Override", kind: "asset", value: model.materialGuid, displayLabel: assets.find((asset) => asset.guid === model.materialGuid)?.name, displayType: "Material", visual: { assetType: "Material" }, placeholder: "Model Materials", assetTypes: ["Material", "MaterialInstance"], ...materialSlotRowState("surface", model.materialGuid, domainOf), onPick: () => setPicker(index), onChange: (materialGuid) => updateModel(index, { materialGuid }) },
-              { id: "cullDistance", label: "Cull Distance", description: "0 never culls.", kind: "number", unit: "cm", value: model.cullDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (cullDistance) => updateModel(index, { cullDistance }) },
-              { id: "fadeRange", label: "Fade Range", kind: "number", unit: "cm", value: model.fadeRange, min: 0, max: MAX_FOLIAGE_FADE_RANGE, onChange: (fadeRange) => updateModel(index, { fadeRange }) },
-              { id: "shadowDistance", label: "Shadow Distance", description: "0 follows Cull Distance.", kind: "number", unit: "cm", value: model.shadowDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (shadowDistance) => updateModel(index, { shadowDistance }) },
+              { id: "cullDistance", label: "Cull Distance", description: "0 never culls.", kind: "number", value: model.cullDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (cullDistance) => updateModel(index, { cullDistance }) },
+              { id: "fadeRange", label: "Fade Range", kind: "number", value: model.fadeRange, min: 0, max: MAX_FOLIAGE_FADE_RANGE, onChange: (fadeRange) => updateModel(index, { fadeRange }) },
+              { id: "shadowDistance", label: "Shadow Distance", description: "0 follows Cull Distance.", kind: "number", value: model.shadowDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (shadowDistance) => updateModel(index, { shadowDistance }) },
             ]} />
           </li>;
         })}

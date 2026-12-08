@@ -22,21 +22,19 @@ const RAD_TO_DEG = 180 / Math.PI;
 /** Unit shown verbatim after the label, and the factor from stored to shown values. */
 export type ParticleValueDisplay = { unit?: string; scale: number };
 
-/** Angles are stored in radians and shown in degrees; lengths and speeds show world units (centimetres). */
+/** Angles are stored in radians and shown in degrees; lengths and speeds show no unit. */
 export function particleValueDisplay(unit: ParticleValueUnit): ParticleValueDisplay {
   switch (unit) {
     case "particlesPerSecond":
       return { unit: "/s", scale: 1 };
     case "seconds":
       return { unit: "s", scale: 1 };
-    case "unitsPerSecond":
-      return { unit: "cm/s", scale: 1 };
     case "radians":
       return { unit: "deg", scale: RAD_TO_DEG };
     case "radiansPerSecond":
       return { unit: "deg/s", scale: RAD_TO_DEG };
+    case "unitsPerSecond":
     case "units":
-      return { unit: "cm", scale: 1 };
     case "multiplier":
     case "fraction":
       return { scale: 1 };
@@ -163,7 +161,7 @@ export function particleModuleSummary(
       return muted(particleScalarSummary(overLife.drag.amount));
     case "gravity":
       return muted(
-        `${forces.gravity.acceleration.map(formatParticleNumber).join(", ")} cm/s²`,
+        `${forces.gravity.acceleration.map(formatParticleNumber).join(", ")}`,
       );
     case "render":
       return muted(

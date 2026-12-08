@@ -733,10 +733,10 @@ describe("SettingsModal project authoring", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
     const field = screen.getByLabelText("Water Blend Distance") as HTMLInputElement;
-    expect(field.value).toBe("800 cm");
+    expect(field.value).toBe("800");
     fireEvent.change(field, { target: { value: "50000" } });
     fireEvent.blur(field);
-    expect(field.value).toBe("6400 cm");
+    expect(field.value).toBe("6400");
     fireEvent.change(field, { target: { value: "0" } });
     fireEvent.blur(field);
     expect(lastProjectRender.current).toBeNull();

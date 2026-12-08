@@ -40,11 +40,11 @@ test("rectangular-light authoring, prepared Texture, history, duplication and re
   await catalog.click();
   const component = (await scene(page)).actors.find((actor) => actor.id === "actor-1")!.components.find((entry) => entry.classId === "AreaRectLightComponent")!;
   const width = page.getByTestId(`property-actor-1-${component.id}-width`);
-  // Width is a world length: 100 cm (1 m) by default, shown with its unit.
-  await expect(width).toHaveValue("100 cm");
+  // Width is a world length: 100 (1 m) by default.
+  await expect(width).toHaveValue("100");
   await width.fill("250"); await width.press("Enter");
-  await page.getByTestId("undo-document").click(); await expect(width).toHaveValue("100 cm");
-  await page.getByTestId("redo-document").click(); await expect(width).toHaveValue("250 cm");
+  await page.getByTestId("undo-document").click(); await expect(width).toHaveValue("100");
+  await page.getByTestId("redo-document").click(); await expect(width).toHaveValue("250");
   await expect.poll(() => areaBytes(page)).toBe(LOOKUP_BYTES);
 
   await openAssetFromBrowser(page, "assets/emission.hasset");
@@ -68,7 +68,7 @@ test("rectangular-light authoring, prepared Texture, history, duplication and re
   expect((await scene(page)).actors.find((actor) => actor.id === "actor-1")!.components.some((entry) => entry.classId === "AreaRectLightComponent")).toBe(false);
   await expect.poll(() => areaBytes(page)).toBe(LOOKUP_BYTES + 5_592_404);
   await page.getByTestId("undo-document").click();
-  await expect(width).toHaveValue("250 cm");
+  await expect(width).toHaveValue("250");
   await saveAllIfEnabled(page);
   await page.screenshot({ path: testInfo.outputPath("rectangular-light-inspector.png") });
 

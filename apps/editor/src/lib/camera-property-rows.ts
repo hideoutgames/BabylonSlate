@@ -39,7 +39,6 @@ export function cameraPropertyRows(
   const pixelMatched = context?.pixelMatchedCamera ?? null;
   const nearClip = asNumber(component.properties.nearClip, DEFAULT_CAMERA_NEAR_CLIP);
   const farClip = asNumber(component.properties.farClip, DEFAULT_CAMERA_FAR_CLIP);
-  // 3D lengths are centimetres; a 2D world's follow its Pixels Per Unit.
   const projectionMode =
     component.properties.projectionMode === "orthographic"
       ? "orthographic"
@@ -129,7 +128,6 @@ export function springArmPropertyRows(
   actorId: string,
   component: SerializedComponent,
   update: ComponentPropertyUpdate,
-  context?: ComponentPropertyContext,
 ): PropertyRow[] {
   const properties = parseSpringArmProperties(component.properties);
   const lagSpeedRow = (key: "locationLagSpeed" | "rotationLagSpeed", label: string, enabled: boolean): PropertyRow => ({

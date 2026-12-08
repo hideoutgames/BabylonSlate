@@ -41,7 +41,7 @@ describe("camera Details editing", () => {
     for (let step = 0; step < 9; step += 1) fireEvent.keyDown(slider, { key: "ArrowRight" });
     // The minimum is 10 cm; nine steps of 1 cm reach 19.
     expect(editor.current().orthographicSize).toBe(19);
-    expect((editor.getByTestId("property-actor-camera-orthographicSize") as HTMLInputElement).value).toBe("19 cm");
+    expect((editor.getByTestId("property-actor-camera-orthographicSize") as HTMLInputElement).value).toBe("19");
   });
 
   it.each(["perspective", "orthographic"])("shows controls used by %s projection without validation warnings", (projectionMode) => {

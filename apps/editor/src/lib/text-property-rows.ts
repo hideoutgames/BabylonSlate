@@ -63,7 +63,7 @@ export function text3DPropertyRows(
         1,
         UNITS_PER_METRE,
       ),
-      unit: "cm",
+      
     },
     {
       kind: "color",

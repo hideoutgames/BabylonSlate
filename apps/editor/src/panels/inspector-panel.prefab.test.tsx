@@ -492,7 +492,7 @@ describe("Inspector prefab component details", () => {
     expect(screen.queryByTestId("inspector-prefab-component")).toBeNull();
     expect(screen.getByTestId("property-prefab-root-prefab-mesh-meshKind").textContent).toContain("Mixed Values");
     expect((screen.getByTestId("property-prefab-mesh-position-x") as HTMLInputElement).value).toBe("Mixed Values");
-    expect((screen.getByTestId("property-prefab-mesh-position-y") as HTMLInputElement).value).toBe("0 cm");
+    expect((screen.getByTestId("property-prefab-mesh-position-y") as HTMLInputElement).value).toBe("0");
   });
 
   it("sets a value on every selected component in one change", () => {

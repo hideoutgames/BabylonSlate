@@ -19,7 +19,7 @@ export function selectionTransformPropertyRows(
   mode: TransformRowsMode,
   updateSelected: (update: (actor: SerializedActor) => SerializedActor) => void,
   linkedScale?: LinkedScale,
-  /** Scene Layer content: Position is in design pixels (layer units) and shows a px unit; 3D shows cm. */
+  /** Scene Layer content: Position is in design pixels (layer units) and shows a px unit; world positions show no unit. */
   pixelUnits = false,
 ): PropertyRow[] {
   const primary = actors[0];
@@ -80,7 +80,7 @@ export function selectionTransformPropertyRows(
       label: { position: "Position", rotation: "Rotation", scale: "Scale" }[
         property
       ],
-      ...(property === "position" ? positionUnit(mode, pixelUnits) : {}),
+      ...(property === "position" ? positionUnit(pixelUnits) : {}),
       value,
       defaultValue: property === "scale" ? [1, 1, twoD ? 0 : 1] : [0, 0, 0],
       axes: axes.map((axis) => ["X", "Y", "Z"][axis]!),

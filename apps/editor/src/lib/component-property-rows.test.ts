@@ -1120,23 +1120,24 @@ describe("componentPropertyRows", () => {
     expect(gravity).toMatchObject({ kind: "slider", value: 1, min: 0, max: 10 });
   });
 
-  it("shows world lengths and speeds in centimetres in 3D and leaves a 2D world's units unnamed", () => {
+  it("shows world lengths and speeds as bare numbers, with no unit, in 3D and 2D", () => {
     const unitOf = (rows: PropertyRow[], label: string) => rows.find((row) => row.label === label)?.unit;
     const collider = { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 50 } } };
-    expect(unitOf(rowsFor(collider, { physicsWorld: "3d" }).rows, "Radius")).toBe("cm");
+    expect(unitOf(rowsFor(collider, { physicsWorld: "3d" }).rows, "Radius")).toBeUndefined();
     expect(unitOf(rowsFor({ ...collider, properties: { shape: { kind: "circle", radius: 50 } } }, { physicsWorld: "2d" }).rows, "Radius")).toBeUndefined();
     const movement = { id: "move", classId: "MovementComponent", properties: {} };
-    expect(unitOf(rowsFor(movement, { physicsWorld: "3d" }).rows, "Max Speed")).toBe("cm/s");
-    expect(unitOf(rowsFor(movement, { physicsWorld: "3d" }).rows, "Height")).toBe("cm");
-    expect(unitOf(rowsFor(movement, { physicsWorld: "2d" }).rows, "Max Speed")).toBe("units/s");
+    expect(unitOf(rowsFor(movement, { physicsWorld: "3d" }).rows, "Max Speed")).toBeUndefined();
+    expect(unitOf(rowsFor(movement, { physicsWorld: "3d" }).rows, "Height")).toBeUndefined();
+    expect(unitOf(rowsFor(movement, { physicsWorld: "2d" }).rows, "Max Speed")).toBeUndefined();
     const camera = rowsFor({ id: "cam", classId: "CameraComponent", properties: {} }, { physicsWorld: "3d" }).rows;
-    expect([unitOf(camera, "Near Clip"), unitOf(camera, "Far Clip")]).toEqual(["cm", "cm"]);
+    expect([unitOf(camera, "Near Clip"), unitOf(camera, "Far Clip")]).toEqual([undefined, undefined]);
     const light = rowsFor({ id: "lamp", classId: "LightComponent", properties: { lightKind: "point" } }, { physicsWorld: "3d" }).rows;
-    expect(unitOf(light, "Range")).toBe("cm");
+    expect(unitOf(light, "Range")).toBeUndefined();
     // An unset Nav Agent reads the navigation defaults (50 cm, 3.5 m/s), not metre-sized fallbacks.
     const agent = rowsFor({ id: "agent", classId: "NavAgentComponent", properties: {} }, { physicsWorld: "3d" }).rows;
-    expect(agent.find((row) => row.label === "Radius")).toMatchObject({ unit: "cm", value: 50 });
-    expect(agent.find((row) => row.label === "Max Speed")).toMatchObject({ unit: "cm/s", value: 350 });
+    expect(agent.find((row) => row.label === "Radius")).toMatchObject({ value: 50 });
+    expect(agent.find((row) => row.label === "Radius")?.unit).toBeUndefined();
+    expect(agent.find((row) => row.label === "Max Speed")).toMatchObject({ value: 350 });
   });
 
   it("flattens collider shape kind and numeric extents instead of object text", () => {

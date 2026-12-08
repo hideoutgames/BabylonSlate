@@ -88,7 +88,7 @@ export function lightPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "range"),
       label: "Range",
-      unit: "cm",
+      
       value: asNumber(component.properties.range, DEFAULT_LIGHT_RANGE),
       min: 0,
       onChange: (next) => update("range", next),
@@ -286,7 +286,7 @@ export function areaRectLightPropertyRows(
   return [
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled", value: properties.enabled,
       description: "Unshadowed: this light can illuminate through walls. It emits along the component's forward direction (+Z).", onChange: (next) => update("enabled", next) },
-    ...(["width", "height"] as const).map((key): PropertyRow => ({ kind: "number", id: rowId(actorId, component.id, key), label: key === "width" ? "Width" : "Height", unit: "cm", value: properties[key], min: 0.0001, description: "Actor and parent scale apply once. Sheared transforms are unsupported.", onChange: (next) => update(key, next) })),
+    ...(["width", "height"] as const).map((key): PropertyRow => ({ kind: "number", id: rowId(actorId, component.id, key), label: key === "width" ? "Width" : "Height", value: properties[key], min: 0.0001, description: "Actor and parent scale apply once. Sheared transforms are unsupported.", onChange: (next) => update(key, next) })),
     { kind: "color", id: rowId(actorId, component.id, "color"), label: "Color", value: properties.color, onChange: (next) => update("color", next) },
     { kind: "number", id: rowId(actorId, component.id, "intensity"), label: "Intensity", value: properties.intensity, min: 0, onChange: (next) => update("intensity", next) },
     { ...assetRow(actorId, component, "textureGuid", "Emission Texture", ["Texture"], update, context, "Choose Emission Texture", "Uniform Emission"),

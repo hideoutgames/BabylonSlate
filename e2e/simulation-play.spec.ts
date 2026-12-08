@@ -101,8 +101,7 @@ async function editRuntimePosition(page: Page, axis: "X" | "Y" | "Z", value: num
   const field = inspector.getByRole("textbox", { name: `Position ${axis}`, exact: true });
   await field.fill(String(value));
   await field.press("Tab");
-  // Length fields show their unit.
-  await expect(field).toHaveValue(`${value} cm`);
+  await expect(field).toHaveValue(String(value));
   await expect(inspector.getByRole("status").filter({ hasText: /^Applied$/ }).first()).toBeVisible();
 }
 async function pauseSamples(page: Page, frames = 30) {
