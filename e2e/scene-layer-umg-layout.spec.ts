@@ -216,6 +216,29 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   await expect(inspector.getByText("Lines set the height")).toBeVisible();
   await shots("4-text-rows", inspector.getByTestId(`property-row-${label.id}-${label.components[0]!.id}-wrapWidth`));
 
+  // Ellipsis with Auto Wrap Text off: one line again, cut to the button's inner width and ended with "…", inside it.
+  const textRow = (key: string) => `${label.id}-${label.components[0]!.id}-${key}`;
+  const textProperty = async (key: string) => (await layerActors(page)).find((actor) => actor.id === label.id)?.components[0]?.properties[key];
+  await inspector.getByTestId(`property-${textRow("autoWrap")}`).click();
+  await expect.poll(() => textProperty("autoWrap")).toBe(false);
+  await inspector.getByTestId(`property-${textRow("overflowPolicy")}`).click();
+  await page.getByRole("option", { name: "Ellipsis", exact: true }).click();
+  await expect.poll(() => textProperty("overflowPolicy")).toBe("ellipsis");
+  // Its drawn line fits the 20 px less than the button's width it is given, well short of the whole label.
+  await expect.poll(async () => (await linesWidth(page, label.id))!).toBeLessThanOrEqual(narrow - 20 + 0.5);
+  expect((await linesWidth(page, label.id))!).toBeGreaterThan(Math.min(...halves) / 2);
+  await expect.poll(async () => size(await bounds(page, label.id))?.[1]).toBeCloseTo(oneLine[1]!, 2);
+  const cut = (await bounds(page, label.id))!, holder = (await bounds(page, button.id))!;
+  expect(cut.minX).toBeGreaterThanOrEqual(holder.minX + 0.1 - 1e-3);
+  expect(cut.maxX).toBeLessThanOrEqual(holder.maxX - 0.1 + 1e-3);
+  await shots("p3-ellipsis-label", inspector.getByTestId(`property-row-${textRow("overflowPolicy")}`), "center");
+  // Back to Overflow and Auto Wrap Text for the steps below.
+  await inspector.getByTestId(`property-${textRow("overflowPolicy")}`).click();
+  await page.getByRole("option", { name: "Overflow", exact: true }).click();
+  await inspector.getByTestId(`property-${textRow("autoWrap")}`).click();
+  await expect.poll(() => textProperty("autoWrap")).toBe(true);
+  await expect.poll(() => textProperty("overflowPolicy")).toBe("overflow");
+
   // Padding in pixels, at the project's 100 Pixels Per Unit. Sized to a short text again (well inside its cell), the
   // button grows by twice its container Padding: 30 px a side is 0.6 units more than the text each way.
   await typed("Start");

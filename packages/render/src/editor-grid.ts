@@ -313,7 +313,10 @@ export interface EditorGrid {
   setMode: (mode: ViewportMode) => void;
   setSpacing: (spacing: number) => void;
   setSubdivisions: (subdivisions: number) => void;
+  /** Show Grid: the grid plane and its axis lines. The camera frame does not follow it. */
   setVisible: (visible: boolean) => void;
+  /** Show Outlines: whether the camera frame (`setCameraBounds`) draws (default on). The grid does not follow it. */
+  setFrameVisible: (visible: boolean) => void;
   /**
    * Draw the rectangle the game camera will frame (2D only), centred on
    * `center` (XY, default the origin).
@@ -340,6 +343,8 @@ export function createEditorGrid(
 
   let requestedBounds: EditorCameraBounds2D | null = null;
   let visible = true;
+  /** Show Outlines: the frame draws only while it is on, whatever Show Grid says. */
+  let frameVisible = true;
 
   const mesh = MeshBuilder.CreatePlane(
     GRID_MESH_NAME,
@@ -464,7 +469,8 @@ export function createEditorGrid(
     boundsMaterial.setColor3("lineColor", sceneColor(CAMERA_BOUNDS_COLOR));
     boundsMaterial.setFloat("lineWidth", CAMERA_BOUNDS_LINE_WIDTH);
     boundsMaterial.setFloat("boundsVisible", boundsDrawn() ? 1 : 0);
-    boundsMesh.isVisible = true;
+    // Hidden by Show Outlines it is not drawn at all; otherwise it stays active so its program is ready.
+    boundsMesh.isVisible = frameVisible;
     boundsMesh.alwaysSelectAsActiveMesh = true;
     boundsMesh.visibility = 1;
     boundsMesh.refreshBoundingInfo(false, false);
@@ -594,6 +600,10 @@ export function createEditorGrid(
       mesh.alwaysSelectAsActiveMesh = true;
       mesh.visibility = next ? 1 : 0;
       material.setFloat("gridVisible", next ? 1 : 0);
+      applyBounds();
+    },
+    setFrameVisible: (next: boolean) => {
+      frameVisible = next;
       applyBounds();
     },
     setCameraBounds: (bounds) => {

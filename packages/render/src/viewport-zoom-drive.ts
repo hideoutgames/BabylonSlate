@@ -4,8 +4,8 @@ import {
   MIN_CAMERA_RADIUS,
   MIN_ORTHO_HALF_HEIGHT,
   MIN_PIXEL_ZOOM,
-  type EditorCameraController,
-} from "./editor-camera";
+} from "./editor-camera-state";
+import type { EditorCameraController } from "./editor-camera";
 import type { RenderScheduler } from "./render-scheduler";
 
 /** Zoom factor of one tap of a viewport zoom button. */

@@ -555,7 +555,9 @@ export function componentLayoutAxes(actor: SerializedActor, component: Serialize
   }
   if (!fills) return null;
   const text = RESIZED_TEXT.has(component.classId);
-  const wraps = !text || component.properties.autoWrap !== false;
+  // An unwrapped text keeps its own size, unless its Overflow Policy (Clip, Ellipsis) gives it its cell's box.
+  const policy = component.properties.overflowPolicy;
+  const wraps = !text || component.properties.autoWrap !== false || policy === "clip" || policy === "ellipsis";
   const status = fillStatus(fills.width && wraps, fills.height && wraps);
   if (text && !status.height) status.height = LINES_STATUS;
   if (!status.width && !status.height) return null;

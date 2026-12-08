@@ -24,6 +24,12 @@ export {
 export { CatalogResultRow, type CatalogResultRowProps } from "./catalog-result-row";
 export { SearchInput, type SearchInputProps } from "./search-input";
 export { PanelFrame } from "./panel-frame";
+export {
+  ScrollMemory,
+  sessionScrollMemory,
+  useScrollMemory,
+  type ScrollMemoryBinding,
+} from "./use-scroll-memory";
 export { EditorReadOnlyContext, useEditorReadOnly } from "./editor-read-only";
 export { DisclosureSection, type DisclosureSectionProps } from "./disclosure-section";
 export { ToolbarStrip } from "./toolbar-strip";

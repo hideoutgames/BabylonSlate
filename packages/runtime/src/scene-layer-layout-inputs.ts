@@ -1,6 +1,6 @@
 import {
   normalizeOverlayLayoutContainer, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot, OVERLAY_LAYOUT_REVEALED_KEY, OVERLAY_PANEL_BOX_LAYOUT_KEYS,
-  OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS, OVERLAY_GRID_TRACK_LIMIT, normalizeOverlayVisibility, parseOverlayGridFill, type OverlayLayoutBlocks, type OverlayVisibility,
+  OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS, OVERLAY_GRID_TRACK_LIMIT, TEXT2D_LINE_WRAP_KEY, normalizeOverlayVisibility, parseOverlayGridFill, type OverlayLayoutBlocks, type OverlayVisibility,
   type VirtualizedItem,
 } from "@haptic/core";
 import type { Actor, ActorComponent } from "@haptic/object-model";
@@ -13,7 +13,7 @@ import type { Actor, ActorComponent } from "@haptic/object-model";
  */
 const LAYOUT_PROPERTY_KEYS = ["width", "height", "widthMode", "heightMode", "gap", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
   "scrollX", "scrollY", "scrollAxis", "visibility", "enabled", "size", "pixelScale", "fontAssetGuid", "renderer", "bold", "italic", "outline", "text",
-  "wrapWidth", "wrapHeight", "autoWrap", "radius", "textureGuid", "itemClassId", "itemCount", "itemWidth", "itemHeight", "columns", "overscan", "useSafeArea",
+  "wrapWidth", "wrapHeight", "autoWrap", "overflowPolicy", "minDesiredWidth", TEXT2D_LINE_WRAP_KEY, "radius", "textureGuid", "itemClassId", "itemCount", "itemWidth", "itemHeight", "columns", "overscan", "useSafeArea",
   "safeLeft", "safeRight", "safeTop", "safeBottom", "insetLeft", "insetRight", "insetTop", "insetBottom", ...OVERLAY_PANEL_BOX_LAYOUT_KEYS] as const;
 
 /** A component value the layout reads; any other value counts as unset. */

@@ -257,6 +257,66 @@ describe("DocumentProvider actions and route", () => {
     expect(document.activeElement).toBe(editor);
   });
 
+  it("Save All remembers an open viewport's editor camera in layout.json, keeps the Scene clean and restores it on reopen", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.saveAll());
+    const guid = documents().assetRegistry!.getByPath(MAIN_SCENE_FILE)!.header.guid;
+    const pose = { pose3d: null, pose2d: { target: { x: 3, y: -2, z: 0 }, orthoHalfHeight: 2.5, pixelZoom: 1 } };
+    const unregister = actions.registerEditorCameraSource(MAIN_SCENE_ID, () => pose);
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    unregister();
+    expect(documents().dirtyDocuments).toEqual([]);
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    const layout = JSON.parse(await storage.readText("layout.json")) as { editorCameras?: Record<string, unknown> };
+    expect(layout.editorCameras).toEqual({ [guid]: pose });
+
+    // A forced close writes no layout, so what reopens is what Save All wrote.
+    const listed = documents().listedProjects.find((project) => project.label === "Stable")!;
+    await act(() => actions.forceCloseProject());
+    await act(() => actions.openListedProject(listed));
+    expect(seen.actions!.rememberedEditorCamera(MAIN_SCENE_ID)).toEqual(pose);
+  });
+
+  it("writes a camera-only change to layout.json without a Save All, only when it changed and only while writes are allowed", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.saveAll());
+    const guid = documents().assetRegistry!.getByPath(MAIN_SCENE_FILE)!.header.guid;
+    let pose = { pose3d: { target: { x: 1, y: 2, z: 3 }, alpha: 0.4, beta: 1, radius: 20 }, pose2d: null };
+    const unregister = actions.registerEditorCameraSource(MAIN_SCENE_ID, () => pose);
+    const writes = vi.spyOn(ProjectService.prototype, "saveLayouts");
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    const storedCameras = async () =>
+      (JSON.parse(await storage.readText("layout.json")) as { editorCameras?: Record<string, unknown> }).editorCameras;
+    try {
+      await act(() => actions.writeEditorCameras());
+      expect(await storedCameras()).toEqual({ [guid]: pose });
+      expect(documents().dirtyDocuments).toEqual([]);
+      expect(documents().projectDirty).toBe(false);
+      // Unchanged: nothing to write.
+      await act(() => actions.writeEditorCameras());
+      expect(writes).toHaveBeenCalledOnce();
+      // Requests made while one waits in the queue share it.
+      pose = { ...pose, pose3d: { ...pose.pose3d, radius: 30 } };
+      await act(() => Promise.all([actions.writeEditorCameras(), actions.writeEditorCameras()]));
+      expect(writes).toHaveBeenCalledTimes(2);
+      expect(await storedCameras()).toEqual({ [guid]: pose });
+      // Blocked project writes (as in a Simulation) write nothing.
+      const release = actions.lockAuthoring("Read-only for this test");
+      pose = { ...pose, pose3d: { ...pose.pose3d, radius: 40 } };
+      try {
+        await act(() => actions.writeEditorCameras());
+      } finally { release(); }
+      expect(writes).toHaveBeenCalledTimes(2);
+    } finally {
+      writes.mockRestore();
+      unregister();
+    }
+  });
+
   it("clears a recovered journal that returns to saved content without another Save", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));

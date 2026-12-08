@@ -12,6 +12,7 @@ import {
   parseSceneLayerHitTest,
   parseText2DLetterPoses,
   parseText2DProperties,
+  TEXT2D_LINE_WRAP_KEY,
   resolveText2DRenderer,
   text2DCharacterReveal,
   text2DCharacterStarted,
@@ -596,7 +597,7 @@ function draftText2D(
   const metrics = options.metrics ?? inkedMetrics(text2DGlyphMetrics({ stack: fontStack, pixelSize: pixel ? pixelSize : 0, msdf: atlas }, ppu, canvasText2DFontSource), measure);
   const layoutOptions = { rich, pixelsPerUnit: ppu, metrics };
   // A pixel font's base size is its Pixel Size times the text's whole-number Scale.
-  const layoutProperties = pixel ? { ...parsed, size: pixelSize * parsed.pixelScale } : properties;
+  const layoutProperties = pixel ? { ...parsed, [TEXT2D_LINE_WRAP_KEY]: parsed.lineWrap, size: pixelSize * parsed.pixelScale } : properties;
   const layOut = () => {
     const result = layoutText2DFromProperties(layoutProperties, layoutOptions).layout;
     return pixel ? snapLayoutToPixels(result, ppu) : result;

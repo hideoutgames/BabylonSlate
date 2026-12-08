@@ -5,9 +5,9 @@ A Scene Layer is a flat 2D overlay that draws on top of the world: a HUD, a paus
 ## Create and edit a layer
 
 1. In the **Content Browser**, choose **New Asset > World > Scene Layer**, then double-tap it.
-2. The viewport is always 2D and unlit. The orange frame is the layer's design canvas ([Canvas size and scaling](#canvas-size-and-scaling)).
+2. The viewport is always 2D and unlit. The orange frame is the layer's design canvas ([Canvas size and scaling](#canvas-size-and-scaling)); **Show Outlines** in the **View** menu hides it.
 3. Add actors with **+** in the **Outliner**. In a Scene Layer, **Place Actors** opens on **All UI**: the built-in 2D elements in the groups below, after the ones you picked last under **Recently Used**. Its sidebar also lists each group, then **Content** and **Other** for the non-UI actors that work on a layer. Search lists 2D elements first. With one box, grid or other container selected, a new element goes inside it, and **Place Actors** says so in its title (**Place In Menu**, say). You can also drag elements from the **Assets** window, which lists the built-in 2D elements first, under the same groups ([Place from the Assets window](actors.md#place-from-the-assets-window)).
-4. Select an actor and use the box around it: drag inside to move, drag a handle to resize, drag the knob above it to rotate. For **2D Text**, resizing changes the text box rather than the letters. A child placed by its parent shows only an outline when selected ([Elements inside elements](#elements-inside-elements)). While the actor's **Size** (or **Scale**) is linked in the **Inspector**, resizing keeps its proportions: an edge handle scales the other axis about the box's middle, and a corner keeps the aspect ratio.
+4. Select an actor and use the box around it: drag inside to move, drag a handle to resize, drag the knob above it to rotate. For **2D Text**, resizing changes the text box rather than the letters. A child placed by its parent shows only its outline when selected, the rectangle its parent gives it ([Elements inside elements](#elements-inside-elements)). Every selected element is outlined by its box, not by what it draws, so a 2D Text shows its text box ([Selection outlines](index.md#selection-outlines)); **Show Outlines** in the **View** menu hides the outlines, the line between the handles and the design canvas frame. While the actor's **Size** (or **Scale**) is linked in the **Inspector**, resizing keeps its proportions: an edge handle scales the other axis about the box's middle, and a corner keeps the aspect ratio.
 
 With several actors selected, the **Inspector** shows what they all have and edits them together, as in a scene ([Several actors](actors.md#several-actors)).
 
@@ -87,7 +87,7 @@ Select a placed Switcher, or open a Class whose parent is **Scene Layer Actor Sw
 | Initial Index | The entry shown when the game starts. 0, the default, is the first; −1 starts empty. |
 | Preview Entry | The entry the viewport shows. It only changes the editor view ([Nested Classes in the editor](#nested-classes-in-the-editor)). |
 | Actor 1 Class | One row per entry (**Actor 1 Class**, **Actor 2 Class** and so on): the Scene Layer Actor Class it shows. **Add Scene Layer Actor** adds an entry. |
-| Defaults | Per entry, the **Name** and **Visible** its actor starts with, and a starting value for each of its Class's variables. |
+| Defaults | Per entry, the **Name** and **Visibility** its actor starts with, and a starting value for each of its Class's variables. |
 
 ## Draw order
 
@@ -186,7 +186,8 @@ The **Slot** rows of the **Inspector** depend on the parent:
 | Virtualized List, Virtualized Grid | One item cell per generated item | Items are centred at their own size |
 
 - **Fill** sets the child's size, never stretches it: a 2D Text or 2D Rich Text gets that width (and its height follows the lines the new width makes), a form control or painter its Width or Height, a joystick the radius of the smaller side, and a panel, button, texture or material its size. A child smaller than its cell is resized the same way.
-- A 2D Text or 2D Rich Text with **Auto Wrap Text** off is never resized: it keeps the size of its lines, its alignment places it (Fill centres it), and it may run past its parent's edges; [Clipping](#clipping) decides whether that part shows.
+- A 2D Text or 2D Rich Text with **Auto Wrap Text** off is never resized: it keeps the size of its lines, its alignment places it (Fill centres it), and it may run past its parent's edges; [Clipping](#clipping) decides whether that part shows. With its **Overflow Policy** set to **Clip** or **Ellipsis**, it takes its cell's size like any other child, but its lines still do not wrap: what runs past that size is cut off or ends with "…" ([2D Text](../components/2d-text.md#overflow-policy)).
+- A text's **Min Desired Width** raises the width it asks for. Unlike **Min Width** in Size Limits, it never stops a cell or a Fill from giving the text less.
 - Along a Vertical, Horizontal or Scroll Box, an Auto child keeps the size it asks for even when the box is shorter: only its width (in a Vertical Box) or height (in a Horizontal Box) is limited to the box. Alignment along the stack only matters for a Fill child, whose cell can differ from the child.
 - **Size Limits** apply after the cell: a **Min Width** or **Min Height** larger than the cell keeps the child that large, past its parent's edges.
 - A content-sized box gives its Fill children the size they ask for; given more room, they share the extra.
@@ -225,6 +226,7 @@ A child can draw outside its parent: a title longer than its panel, or a child p
 - A render transform moves what draws, not the clip: a Clip element with a render transform still clips to its untransformed rectangle.
 - Panels, buttons, textures, materials, Post Processing Panels, form controls, and Vertical, Horizontal, Overlay, Size, Scale and Wrap Boxes, Uniform Grids, Grid Panels and Safe Areas have the row. A layout box shows it on its component card. A [2D Scroll Box](../components/2d-scroll-box.md), [2D Mask Panel](../components/2d-mask-panel.md), [2D Virtualized List](../components/2d-virtualized-list.md) or [2D Virtualized Grid](../components/2d-virtualized-grid.md) always clips and has no row; a container set to Inherit inside one of them, or inside an actor with a [2D Mask](../components/2d-mask.md), clips.
 - Scripts read it with [Get Layout Container](../scripting/class/get-layout-container.md) and change it with [Set Clipping](../scripting/class/set-clipping.md).
+- A 2D Text or 2D Rich Text clips its own letters with its **Overflow Policy** instead: **Clip** cuts them at the text's box, and **Ellipsis** ends a line that does not fit with "…" ([2D Text](../components/2d-text.md#overflow-policy)).
 
 ### Editing placed elements
 
@@ -314,7 +316,7 @@ The members work as for the scene's own camera; see [Script the camera](../graph
 
 ## Buttons and pointer events
 
-An actor receives pointer events only after you add a **2D Button** to it. It then gets [Event On Click](../scripting/class/event-on-click.md), [Event On Press Start](../scripting/class/event-on-press-start.md), [Event On Press End](../scripting/class/event-on-press-end.md), [Event On Mouse Enter](../scripting/class/event-on-mouse-enter.md) and [Event On Mouse Leave](../scripting/class/event-on-mouse-leave.md). These fire for touch as well as the mouse. The button uses the actor's visual (a 2D Texture, Panel or Text, for example) as its tap area.
+An actor receives pointer events only after you add a **2D Button** to it. It then gets [Event On Click](../scripting/class/event-on-click.md), [Event On Press Start](../scripting/class/event-on-press-start.md), [Event On Press End](../scripting/class/event-on-press-end.md), [Event On Mouse Enter](../scripting/class/event-on-mouse-enter.md) and [Event On Mouse Leave](../scripting/class/event-on-mouse-leave.md). These fire for touch as well as the mouse. The button uses the actor's visual (a 2D Texture, Panel or Text, for example) as its tap area. A button can also draw a User Interface Material of its own for each state (Normal, Hovered, Pressed, Disabled, Focused), and **Is Enabled** turns it off ([2D Button](../components/2d-button.md#states)).
 
 ## Keyboard and gamepad focus
 

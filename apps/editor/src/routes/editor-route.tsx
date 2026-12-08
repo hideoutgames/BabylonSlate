@@ -35,6 +35,7 @@ import { GraphPinDefaultsProvider } from "../context/graph-pin-defaults-provider
 import { BreakpointsProvider } from "../context/breakpoints-context";
 import { WatchesProvider } from "../context/watches-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
+import { useEditorCameraLayoutWrites } from "../lib/use-editor-camera-layout-writes";
 import { PlayProvider, usePlay } from "../context/play-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { DocumentationProvider } from "../context/documentation-provider";
@@ -528,6 +529,12 @@ function EditorLayout() {
   );
 }
 
+/** Keeps `layout.json`'s remembered editor cameras current between saves. */
+function EditorCameraLayoutWriter() {
+  useEditorCameraLayoutWrites();
+  return null;
+}
+
 function PlayAwareKeybinds({ children }: { children: ReactNode }) {
   const { playing } = usePlay();
   return <KeybindProvider suspended={playing}>{children}</KeybindProvider>;
@@ -570,6 +577,7 @@ export default function EditorRoute({
                       <PlayProvider>
                         <MaterialRenderControlProvider>
                           <EditorUtilityRuntime />
+                          <EditorCameraLayoutWriter />
                           <EditorExtensionsRuntime />
                           <TestAudioHostStats />
                           <TestParticleHostStats />

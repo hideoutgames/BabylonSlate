@@ -12,6 +12,8 @@ export type RuntimeObjectIdentity = {
 export const runtimeIdentityKey = (identity: RuntimeObjectIdentity): string => JSON.stringify([
   identity.sceneInstanceId, identity.actorGuid, identity.actorToken, identity.componentGuid ?? null, identity.componentToken ?? null,
 ]);
+/** The type id of a Scene Layer element's Visibility: one of the core `OVERLAY_VISIBILITY_STATES` strings. */
+export const RUNTIME_VISIBILITY_TYPE_ID = "overlayVisibility";
 export type RuntimeInspectorValue = null | boolean | number | string | RuntimeInspectorValue[] | { [key: string]: RuntimeInspectorValue };
 export type RuntimePropertyCapability = "live" | "rebuild" | "readOnly" | "restart";
 export type RuntimePropertyDescriptor = {

@@ -408,6 +408,16 @@ describe("laid-out sizes", () => {
       componentLayoutAxes: (_id, component) => componentLayoutAxes(rigidButton, component, () => undefined, overlayLaidOut([rigidButton], options)),
     });
     expect(row(rigidRows, "button-label-wrapWidth")).toMatchObject({ kind: "slider", value: 0 });
+    // With Ellipsis (or Clip) the Fill gives it its cell's box again, its lines still unwrapped.
+    const boxed = { ...rigid, properties: { ...rigid.properties, overflowPolicy: "ellipsis" } };
+    const boxedButton = createActor("button", "Button", { classId: "SceneLayerActor", components: [hit, boxed] });
+    const boxedRows = componentPropertyRows("button", boxed, () => {}, {
+      ...context, actorComponents: () => [hit, boxed],
+      componentLayoutAxes: (_id, component) => componentLayoutAxes(boxedButton, component, () => undefined, overlayLaidOut([boxedButton], options)),
+    });
+    expect(row(boxedRows, "button-label-wrapWidth")).toMatchObject({ kind: "number", value: 500, disabled: true, status: "Fill sets the width" });
+    expect(row(boxedRows, "button-label-overflowPolicy")).toMatchObject({ kind: "enum", value: "ellipsis", label: "Overflow Policy" });
+    expect(row(boxedRows, "button-label-minDesiredWidth")).toMatchObject({ kind: "number", value: 0, unit: "px" });
     const inset: SerializedComponent = { id: "inset", classId: "2DMaterialComponent", parentId: "hit", properties: { layoutSlot: { horizontalAlignment: "center", verticalAlignment: "fill", paddingTop: 25 } } };
     const holder = createActor("holder", "Holder", { classId: "SceneLayerActor", components: [{ ...hit, transform: { ...identitySerializedTransform(), scale: [5, 2, 1] } }, inset] });
     // A SceneLayerActor Class's components lay out as its Prefab's stand-ins, by component id.

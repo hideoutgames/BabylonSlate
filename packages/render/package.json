@@ -65,6 +65,7 @@
     "./material-node-blocks": "./src/test-support/material-node-blocks.ts",
     "./global-parameter-values": "./src/global-parameter-values.ts",
     "./render-scheduler": "./src/render-scheduler.ts",
+    "./editor-camera-state": "./src/editor-camera-state.ts",
     "./managed-render-resources": "./src/managed-render-resources.ts",
     "./scene-render-coordinator": "./src/scene-render-coordinator.ts",
     "./framegraph-forward-scene": "./src/framegraph-forward-scene.ts",

@@ -56,6 +56,7 @@ export * from "./picking";
 export * from "./gpu-object-id-picker";
 export * from "./pick-coords";
 export * from "./editor-camera";
+export * from "./editor-camera-state";
 export * from "./actor-framing";
 export * from "./editor-place";
 export * from "./editor-surface-placement";

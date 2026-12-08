@@ -1,4 +1,4 @@
-import { overlayLayoutKey, resolveOverlayLayout, storedOverlayVisibility, UI_CONTROL_2D_CLASS_IDS, type OverlayVisibility, type OverlayLayoutText, type OverlaySafeAreaInsets, type VirtualizedItem, type OverlayLayoutEntry, type OverlayLayoutResult, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
+import { overlayLayoutKey, resolveOverlayLayout, storedOverlayVisibility, TEXT2D_LINE_WRAP_KEY, UI_CONTROL_2D_CLASS_IDS, type OverlayVisibility, type OverlayLayoutText, type OverlaySafeAreaInsets, type VirtualizedItem, type OverlayLayoutEntry, type OverlayLayoutResult, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
 import { ActorComponent, type Actor } from "@haptic/object-model";
 import { samePlainData } from "./plain-data";
 import { hasLayerVisibility } from "./scene-layer-visibility";
@@ -8,8 +8,11 @@ import { actorLayoutBlocks, actorLayoutName, actorLayoutParentId, actorLayoutVis
 type CachedPose = { authored: SerializedTransform; applied: SerializedTransform };
 /** The sizes a slot wrote to a component's variables, and the values it replaced. */
 type CachedSize = { authored: Record<string, unknown>; applied: Record<string, unknown> };
-/** The variables a slot resizes: a text box's wrap, a UI control's or Painter's width and height, a Joystick's radius. */
-const FILL_KEYS = ["wrapWidth", "wrapHeight", "width", "height", "radius"] as const;
+/**
+ * The variables a slot resizes: a text box's wrap (and, for an unwrapped text its Overflow Policy boxes, where its lines
+ * break), a UI control's or Painter's width and height, a Joystick's radius.
+ */
+const FILL_KEYS = ["wrapWidth", "wrapHeight", TEXT2D_LINE_WRAP_KEY, "width", "height", "radius"] as const;
 const FILL_CLASSES: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "2DJoystickComponent", ...UI_CONTROL_2D_CLASS_IDS]);
 
 /** How a layer's text lays out: the layout fonts the session measured, and what texts draw beyond their variables. */

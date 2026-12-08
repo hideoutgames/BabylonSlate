@@ -13,6 +13,7 @@ import {
   parseText3DProperties,
   parseLayerComponentProperties, SKYBOX_FACE_KEYS, SPRING_ARM_COMPONENT_CLASS_ID, waterKindForClass, type SerializedActor,
   type SerializedComponent,
+  overlayButtonCurrentMaterial,
 } from "@haptic/core";
 import { meshCollisionFingerprint } from "@haptic/assets";
 import { editorBillboardKind, light2DBillboardIcon, lightBillboardIcon } from "./editor-billboard";
@@ -117,7 +118,7 @@ function componentVisualKind(
     const parsed = parseText2DProperties(component.properties, {
       rich: component.classId === "2DRichTextComponent",
     });
-    return `2dtext:${component.classId}:${parsed.text}:${parsed.size}:${parsed.pixelScale}:${parsed.renderer}:${parsed.fontAssetGuid ?? ""}:${parsed.color.join(",")}:${parsed.alignment}:${parsed.verticalAlignment}:${parsed.bold}:${parsed.italic}:${parsed.underline}:${parsed.outline}:${parsed.wrapWidth}:${parsed.wrapHeight}:${parsed.hitTest}:${parsed.materialGuid ?? ""}:${parsed.materialUv}`;
+    return `2dtext:${component.classId}:${parsed.text}:${parsed.size}:${parsed.pixelScale}:${parsed.renderer}:${parsed.fontAssetGuid ?? ""}:${parsed.color.join(",")}:${parsed.alignment}:${parsed.verticalAlignment}:${parsed.bold}:${parsed.italic}:${parsed.underline}:${parsed.outline}:${parsed.wrapWidth}:${parsed.wrapHeight}:${parsed.lineWrap ?? ""}:${parsed.overflowPolicy}:${parsed.hitTest}:${parsed.materialGuid ?? ""}:${parsed.materialUv}`;
   }
   if (component.classId === "2DTextureComponent") {
     return overlayTextureVisualKind(
@@ -157,7 +158,7 @@ function componentVisualKind(
     );
   }
   if (component.classId === "2DButtonComponent") {
-    return `2dbutton:${String(component.properties.hitTest ?? "block")}`;
+    return `2dbutton:${String(component.properties.hitTest ?? "block")}:${overlayButtonCurrentMaterial(component.properties) ?? ""}`;
   }
   if (component.classId === "ParticleComponent") {
     return editorBillboardKind("particle");
