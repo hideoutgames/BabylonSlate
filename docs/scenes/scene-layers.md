@@ -111,7 +111,7 @@ A [2D Background Blur](../components/2d-background-blur.md) follows the same ord
 
 A [2D Panel](../components/2d-panel.md) with no Texture or no User Interface Material, a [2D Material](../components/2d-material.md) with no User Interface Material and a [2D Button](../components/2d-button.md) draw nothing, so use them as invisible containers and tap areas; you can still select them in the viewport. A [2D Texture](../components/2d-texture.md) with no Texture draws a solid square in its **Tint**.
 
-**Tint** and **Opacity** in the **Inspector** colour and fade a 2D element. A 2D Texture, 2D Material, 2D Panel, 2D Background Blur and the form controls show both; 2D Text, 2D Rich Text, 2D Painter and 2D Joystick show **Opacity**. Every layout box, the 2D Button and the Post Processing Panel show **Opacity** too, since they hold other elements. The 2D Spacer, 2D Mask, 2D Focus Target and 2D Anchor have neither.
+**Tint** and **Opacity** in the **Inspector** colour and fade a 2D element. A 2D Texture, 2D Material, 2D Panel, 2D Background Blur and the form controls show both; 2D Text, 2D Rich Text, 2D Painter and 2D Joystick show **Opacity**. Every layout box, the 2D Button and the Post Processing Panel show **Opacity** too, since they hold other elements. The 2D Spacer, 2D Mask and 2D Focus Target have neither.
 
 ### Opacity
 
