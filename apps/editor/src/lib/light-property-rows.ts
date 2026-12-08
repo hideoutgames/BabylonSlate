@@ -88,7 +88,6 @@ export function lightPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "range"),
       label: "Range",
-      
       value: asNumber(component.properties.range, DEFAULT_LIGHT_RANGE),
       min: 0,
       onChange: (next) => update("range", next),

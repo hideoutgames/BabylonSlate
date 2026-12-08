@@ -146,7 +146,7 @@ export function physicsConstraintPropertyRows(
     );
   }
   if (parsed.kind === "distance" && !twoD) rows.push({
-    kind: "number", id: id("distance"), label: "Distance", 
+    kind: "number", id: id("distance"), label: "Distance",
     value: parsed.distance, min: 0,
     description: "Exact separation between the local anchors.",
     onChange: (value) => update("distance", Math.max(0, value)),

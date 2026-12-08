@@ -61,7 +61,6 @@ export function pathPropertyRows({
         kind: "vector3",
         id: `${idPrefix}-point-${index}`,
         label: `Path Point ${index + 1}`,
-        
         value: point,
         onChange: (value) => update(
           "points",

@@ -51,7 +51,6 @@ export function skyboxPropertyRows(
         10_000 * UNITS_PER_METRE,
         update,
       ),
-      
     },
     ...SKYBOX_FACE_KEYS.map((key) =>
       assetRow(
@@ -109,7 +108,7 @@ export function fogVolumePropertyRows(
       value: properties.shape, defaultValue: defaults.shape,
       options: [{ value: "box", label: "Box" }, { value: "sphere", label: "Sphere" }],
       onChange: (next) => update("shape", next === "sphere" ? "sphere" : "box") },
-    { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size", 
+    { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size",
       value: properties.size, defaultValue: defaults.size, sensitivity: 1,
       description: properties.shape === "sphere"
         ? "Full diameters along local X, Y and Z. Different values stretch the sphere. Actor and component scale also apply."
@@ -147,7 +146,7 @@ export function decalPropertyRows(
       value: properties.opacity, defaultValue: defaults.opacity, min: 0, max: 1, step: 0.01,
       description: "Multiplies the Material's Opacity for this decal.",
       onChange: (next) => update("opacity", Math.min(1, Math.max(0, next))) },
-    { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size", 
+    { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size",
       value: properties.size, defaultValue: defaults.size, sensitivity: 1,
       description: "Y is the projection depth: the decal projects along local -Y.",
       onChange: (next) => update("size", next.slice(0, 3).map((value) => Math.max(0.01, value))) },
@@ -159,7 +158,7 @@ export function decalPropertyRows(
       value: properties.sortOrder, defaultValue: defaults.sortOrder, sensitivity: 1, precision: 0,
       description: "Higher values draw on top of overlapping decals.",
       onChange: (next) => update("sortOrder", Math.round(next)) },
-    { kind: "number", id: rowId(actorId, component.id, "cullDistance"), label: "Cull Distance", 
+    { kind: "number", id: rowId(actorId, component.id, "cullDistance"), label: "Cull Distance",
       value: properties.cullDistance, defaultValue: defaults.cullDistance, min: 0, sensitivity: 1,
       description: "Scaled by Geometry quality. 0 never culls by distance.",
       onChange: (next) => update("cullDistance", Math.max(0, next)) },
@@ -185,7 +184,7 @@ export function mirrorPropertyRows(
       onChange: (next) => update("reflects", next) },
     ...(["width", "height"] as const).map((key): PropertyRow => ({
       kind: "number", id: rowId(actorId, component.id, key), label: key === "width" ? "Width" : "Height",
-       value: properties[key], defaultValue: defaults[key], min: 1, sensitivity: 5,
+      value: properties[key], defaultValue: defaults[key], min: 1, sensitivity: 5,
       description: "Actor and component scale also apply.",
       onChange: (next) => update(key, Math.max(1, next)),
     })),
@@ -217,7 +216,7 @@ export function reflectionProbePropertyRows(
       value: properties.enabled, defaultValue: defaults.enabled,
       description: "Captures static actors around its center. Moving actors are left out, and screen-space reflections still show them.",
       onChange: (next) => update("enabled", next) },
-    { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size", 
+    { kind: "vector3", id: rowId(actorId, component.id, "size"), label: "Size",
       value: properties.size, defaultValue: defaults.size, sensitivity: 1,
       description: "Fit it to the room. Surfaces whose center is inside reflect this probe, projected onto this box; the smallest probe wins where boxes overlap. Rotation is ignored.",
       onChange: (next) => update("size", next.slice(0, 3).map((value) => Math.max(0.01, value))) },
