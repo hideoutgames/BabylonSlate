@@ -793,6 +793,11 @@ export interface ScriptContext {
   setSceneLayerZOrder(layer: unknown, zOrder: number): void;
   /** A Scene Layer actor's or 2D component's layout block (`slot`, `container`, `size`, a top-level actor's `canvas`) as scripts read it (`scriptLayoutBlock`). */
   getLayoutBlock(target: unknown, block: string): Record<string, unknown>;
+  /**
+   * Get Canvas Position: where layout placed a Scene Layer actor for the current view, in layer units: the centre and size
+   * of its laid-out rectangle (zero before its first layout or for anything else).
+   */
+  getCanvasPosition(target: unknown): { position: { x: number; y: number }; size: { x: number; y: number } };
   /** Write fields of a Scene Layer actor's or 2D component's layout block; the layout runs again from it. */
   setLayoutBlock(target: unknown, block: string, fields: Record<string, unknown>): void;
   getScalability(): ScalabilitySnapshot | null;
@@ -980,7 +985,7 @@ export type HostContextKey =
   | "setGlobalVolume" | "changeScene" | "createSceneLayer" | "removeSceneLayer" | "clearSceneLayers"
   | "registerSceneLayerPostProcess" | "unregisterSceneLayerPostProcess"
   | "registerScenePostProcess" | "unregisterScenePostProcess"
-  | "getOwningSceneLayer" | "getSceneLayerZOrder" | "setSceneLayerZOrder" | "getLayoutBlock" | "setLayoutBlock"
+  | "getOwningSceneLayer" | "getSceneLayerZOrder" | "setSceneLayerZOrder" | "getLayoutBlock" | "setLayoutBlock" | "getCanvasPosition"
   | "getScalability" | "requestScalability" | "possessCamera" | "possessCameraWithBlend" | "getSceneCameraManager" | "getRenderTargetMode"
   | "getRenderTargetTextureTarget" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
   | "setRenderTargetCaptureProperty" | "getCameraFieldOfView" | "setCameraFieldOfView" | "getCameraOrthographicSize"

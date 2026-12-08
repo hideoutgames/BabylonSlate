@@ -14,6 +14,7 @@ import {
   SCENE_LAYER_SPAWN_DEPTH_LIMIT,
   type FocusNavigationSettings,
   type OverlayLayoutCanvas,
+  type OverlayLayoutRect,
   type PixelMatchedContext,
   type SceneLayerRect,
   type OverlaySafeAreaInsets,
@@ -526,6 +527,13 @@ export class SceneLayerOverlay {
     return isOverlayLayoutClass(component.classId);
   }
 
+  /** Where the last layout placed a live layer actor for the view (its entry's rectangle, layer units); null before it or for anything else. */
+  layoutRect(target: unknown): OverlayLayoutRect | null {
+    if (!(target instanceof Actor) || target.destroyed || !target.sceneLayerId) return null;
+    const rect = this.layout.entries(target.sceneLayerId).get(overlayLayoutKey(target.guid))?.rect;
+    return rect ? { ...rect } : null;
+  }
+
   /** Show a Scene Layer Actor Switcher's entry (script `Switch Scene Layer Actor`). */
   switchActor(target: unknown, index: unknown): Actor | null {
     return this.switchers.switchTo(target, index);
@@ -689,9 +697,10 @@ interface SceneLayerOverlayHostDeps {
 
 /** Script focus targets and Scene Layer Actor Switcher calls. */
 export function createSceneLayerOverlayHostBindings(deps: SceneLayerOverlayHostDeps): Pick<ScriptHostServices,
-  "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget"> {
+  "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget" | "sceneLayerLayoutRect"> {
   const { overlay } = deps;
   return {
+    sceneLayerLayoutRect: (target) => overlay.layoutRect(target),
     switchSceneLayerActor: (target, index) => overlay.switchActor(target, index),
     getCurrentSceneLayerActor: (target) => overlay.currentActor(target),
     setFocusTarget: (target) => overlay.setFocus(target),

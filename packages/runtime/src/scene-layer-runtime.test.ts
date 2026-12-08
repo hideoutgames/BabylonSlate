@@ -23,8 +23,10 @@ import {
   type SerializedSceneLayer,
 } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
 import { createPlayBootCoordinator } from "./play-boot";
+import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
 
 // Counts the passes over Scene Layer documents; the real normalization still runs.
 vi.mock("@haptic/core", async (importOriginal) => {
@@ -635,6 +637,163 @@ describe("SceneLayer runtime compositor", () => {
       expect(runtime.getWorld().findActor(inLayer(layer, "caption"))!.components[0]!.getVariable("wrapWidth")).toBe(400);
       expect(runtime.getWorld().findActor(inLayer(layer, "bar"))!.transform.scale.x).toBeCloseTo(7.6);
     } finally { runtime.stop(); }
+  });
+
+  describe("script reads of anchored top-level actors", () => {
+    const registry = createDefaultNodeRegistry();
+    const own = (name: string, typeId: string) => ({ variableName: name, typeId, implicitSelf: true });
+    /**
+     * Read stores Get Actor Location, Get Actor Scale, Get Canvas Position and its texture's Get Component World Location;
+     * Nudge sets Get Actor Location + (0.5, 0.25, 0); Turn sets a rotation; Slide tweens from Get Actor Location to 1 unit right.
+     */
+    const probe = compileClassScript({
+      registry, classId: "AnchorProbe", parentClassId: "SceneLayerActor",
+      variables: [
+        { name: "Location", type: "vec3", defaultValue: { x: 0, y: 0, z: 0 } }, { name: "Scale", type: "vec3", defaultValue: { x: 0, y: 0, z: 0 } },
+        { name: "CanvasPosition", type: "vec2", defaultValue: { x: 0, y: 0 } }, { name: "CanvasSize", type: "vec2", defaultValue: { x: 0, y: 0 } },
+        { name: "WorldLocation", type: "vec3", defaultValue: { x: 0, y: 0, z: 0 } },
+      ],
+      graph: {
+        id: "event-graph", kind: "event",
+        nodes: [
+          graphNode(registry, "read", "flow.event.custom", { name: "Read" }),
+          graphNode(registry, "location", "transform.getLocation"),
+          graphNode(registry, "scale", "transform.getScale"),
+          graphNode(registry, "canvas", "scene-layer.getCanvasPosition"),
+          graphNode(registry, "texture", "component.get", { "default:classId": "2DTextureComponent" }),
+          graphNode(registry, "world", "transform.getComponentWorldLocation"),
+          graphNode(registry, "setLocation", "variables.set", own("Location", "vec3")),
+          graphNode(registry, "setScale", "variables.set", own("Scale", "vec3")),
+          graphNode(registry, "setPosition", "variables.set", own("CanvasPosition", "vec2")),
+          graphNode(registry, "setSize", "variables.set", own("CanvasSize", "vec2")),
+          graphNode(registry, "setWorld", "variables.set", own("WorldLocation", "vec3")),
+          graphNode(registry, "nudge", "flow.event.custom", { name: "Nudge" }),
+          graphNode(registry, "nudgeFrom", "transform.getLocation"),
+          graphNode(registry, "plus", "math.add", { aType: "vec3", bType: "vec3", "default:b": { x: 0.5, y: 0.25, z: 0 } }),
+          graphNode(registry, "move", "transform.setLocation"),
+          graphNode(registry, "turn", "flow.event.custom", { name: "Turn" }),
+          graphNode(registry, "rotate", "transform.setRotation", { "default:rotation": { pitch: 0, yaw: 0, roll: 30 } }),
+          graphNode(registry, "slide", "flow.event.custom", { name: "Slide" }),
+          graphNode(registry, "slideFrom", "transform.getLocation"),
+          graphNode(registry, "slideTo", "math.add", { aType: "vec3", bType: "vec3", "default:b": { x: 1, y: 0, z: 0 } }),
+          graphNode(registry, "tween", "tween.actorPosition", { "default:duration": 0.1 }),
+        ],
+        edges: [
+          wire("read", "execOut", "setLocation", "execIn"), wire("setLocation", "execOut", "setScale", "execIn"),
+          wire("setScale", "execOut", "setPosition", "execIn"), wire("setPosition", "execOut", "setSize", "execIn"),
+          wire("setSize", "execOut", "setWorld", "execIn"),
+          wire("location", "out", "setLocation", "value"), wire("scale", "out", "setScale", "value"),
+          wire("canvas", "position", "setPosition", "value"), wire("canvas", "size", "setSize", "value"),
+          wire("texture", "out", "world", "target"), wire("world", "out", "setWorld", "value"),
+          wire("nudge", "execOut", "move", "execIn"), wire("nudgeFrom", "out", "plus", "a"), wire("plus", "out", "move", "location"),
+          wire("turn", "execOut", "rotate", "execIn"),
+          wire("slide", "execOut", "tween", "execIn"), wire("slideFrom", "out", "tween", "a"), wire("slideFrom", "out", "slideTo", "a"),
+          wire("slideTo", "out", "tween", "b"),
+        ],
+      },
+    });
+    const panel = (id: string, position: [number, number], scale: [number, number], canvasSlot: SerializedActor["canvasSlot"]) => createActor(id, id, {
+      classId: "AnchorProbe", transform: { position: [...position, 0], rotation: [0, 0, 0, 1], scale: [...scale, 1] },
+      components: [{ id: `${id}-panel`, classId: "2DPanelComponent", properties: {} }], canvasSlot,
+    });
+    const point = (x: number, y: number) => ({ anchorMinX: x, anchorMinY: y, anchorMaxX: x, anchorMaxY: y });
+
+    /** An 8 × 6 canvas shown on a 16:9 screen, 10.67 × 6 units: the right edge is 4/3 units further right. */
+    async function anchoredLayer() {
+      const hud: SerializedSceneLayer = {
+        ...createDefaultSceneLayer(),
+        name: "HUD",
+        settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(8, 6) },
+        actors: [
+          panel("badge", [3, -2.5], [1.6, 0.6], point(1, 1)),
+          panel("bar", [0, 2.6], [7.6, 0.4], { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 }),
+          createActor("group", "Group", { classId: "AnchorProbe", transform: { position: [2, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, canvasSlot: point(1, 0.5) }),
+          createActor("dot", "Dot", { classId: "AnchorProbe", parentId: "group", transform: { position: [0.5, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+            components: [{ id: "dot-texture", classId: "2DTextureComponent", properties: {} }] }),
+        ],
+      };
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud } });
+      await runtime.loadScripts([probe]);
+      runtime.realizePlayWorld();
+      const layer = runtime.createSceneLayer("hud", 0)!;
+      runtime.start();
+      runtime.applySceneLayerResize(1920, 1080);
+      runtime.tick();
+      const actor = (id: string) => runtime.getWorld().findActor(inLayer(layer, id))!;
+      const read = (id: string) => {
+        runtime.invokeScriptEvent("AnchorProbe", "Read", actor(id));
+        const vector = (name: string) => Object.values(actor(id).getVariable(name) as Record<string, number>);
+        return { location: vector("Location"), scale: vector("Scale"), canvasPosition: vector("CanvasPosition"), canvasSize: vector("CanvasSize"), world: vector("WorldLocation") };
+      };
+      const run = (id: string, event: string) => { runtime.invokeScriptEvent("AnchorProbe", event, actor(id)); runtime.tick(); };
+      return { runtime, actor, read, run };
+    }
+    const close = (actual: number[], expected: number[]) => expect(actual.map((value) => Math.round(value * 1e6) / 1e6)).toEqual(expected.map((value) => Math.round(value * 1e6) / 1e6));
+
+    it("reads the design position and size where anchors move or stretch the actor, and its laid-out rectangle from Get Canvas Position", async () => {
+      const { runtime, actor, read } = await anchoredLayer();
+      try {
+        // Drawn: the badge follows the right edge, the bar stretches across the view.
+        expect(actor("badge").transform.position.x).toBeCloseTo(3 + 4 / 3);
+        expect(actor("bar").transform.scale.x).toBeCloseTo(7.6 + 8 / 3);
+        const badge = read("badge");
+        close(badge.location, [3, -2.5, 0]);
+        close(badge.canvasPosition, [3 + 4 / 3, -2.5]);
+        close(badge.canvasSize, [1.6, 0.6]);
+        const bar = read("bar");
+        close(bar.scale, [7.6, 0.4, 1]);
+        close(bar.canvasSize, [7.6 + 8 / 3, 0.4]);
+      } finally { runtime.stop(); }
+    });
+
+    it("moves an anchored actor by exactly the delta a script adds to Get Actor Location, at any view shape", async () => {
+      const { runtime, actor, read, run } = await anchoredLayer();
+      try {
+        for (const [width, height] of [[1920, 1080], [1080, 1920], [800, 600]] as const) {
+          runtime.applySceneLayerResize(width, height);
+          runtime.tick();
+          const before = read("badge").location, drawn = actor("badge").transform.position;
+          const drawnBefore = [drawn.x, drawn.y];
+          run("badge", "Nudge");
+          close(read("badge").location, [before[0]! + 0.5, before[1]! + 0.25, 0]);
+          close([drawn.x, drawn.y], [drawnBefore[0]! + 0.5, drawnBefore[1]! + 0.25]);
+        }
+        close(read("badge").location, [4.5, -1.75, 0]);
+      } finally { runtime.stop(); }
+    });
+
+    it("keeps an anchored actor's design position when a script sets only its rotation", async () => {
+      const { runtime, actor, read, run } = await anchoredLayer();
+      try {
+        run("badge", "Turn");
+        run("badge", "Turn");
+        close(read("badge").location, [3, -2.5, 0]);
+        expect(actor("badge").transform.position.x).toBeCloseTo(3 + 4 / 3);
+      } finally { runtime.stop(); }
+    });
+
+    it("tweens an anchored actor from its design position", async () => {
+      const { runtime, actor, read, run } = await anchoredLayer();
+      try {
+        run("badge", "Slide");
+        // One 1/60 s step of the 0.1 s tween: a sixth of the way from the design position.
+        expect(read("badge").location[0]).toBeCloseTo(3 + 1 / 6);
+        for (let tick = 0; tick < 10; tick++) runtime.tick();
+        close(read("badge").location, [4, -2.5, 0]);
+        expect(actor("badge").transform.position.x).toBeCloseTo(4 + 4 / 3);
+      } finally { runtime.stop(); }
+    });
+
+    it("reads a child's own location unchanged and its world location where it is drawn, with its anchored parent's move", async () => {
+      const { runtime, read } = await anchoredLayer();
+      try {
+        close(read("group").location, [2, 1, 0]);
+        const dot = read("dot");
+        close(dot.location, [0.5, 0, 0]);
+        close(dot.world, [2 + 4 / 3 + 0.5, 1, 0]);
+        close(dot.canvasPosition, [2 + 4 / 3 + 0.5, 1]);
+      } finally { runtime.stop(); }
+    });
   });
 
   it("keeps graph-created overlays across scene travel until remove or clear", () => {

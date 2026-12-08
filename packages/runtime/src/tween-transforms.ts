@@ -111,6 +111,8 @@ export function applyTweenTransform(
   findActor: ActorLookup,
 ): boolean {
   if (!liveSpatialOwner(target, findActor)) return false;
+  // A top-level Scene Layer actor tweens in design space, as Set Actor Location writes it.
+  if (target instanceof Actor) target.restoreLayoutDesign();
   let sample: Partial<Transform>;
   if (channel === "transform") {
     const transform = cloneTweenValue("transform", value);

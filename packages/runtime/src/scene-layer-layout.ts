@@ -110,6 +110,29 @@ export class SceneLayerLayout {
       ? { ...actor, components: actor.components.map(c => { const live = filled.get(c.id); return live ? { ...c, properties: layoutProperties(live, text) } : c; }) }
       : actor);
   }
+  /** Write a layout's poses to its actors and components, from the design poses in `source` it was laid out from. */
+  private place(result: OverlayLayoutResult, source: readonly SerializedActor[], byId: ReadonlyMap<string, Actor>): void {
+    const apply = (target: Actor | ActorComponent, transform: SerializedTransform) => {
+      target.transform = live(transform);
+      const cache = this.poses.get(target);
+      if (cache) cache.applied = serialize(target.transform);
+    };
+    const designs = new Map(source.map(actor => [actor.id, actor.transform] as const));
+    // A top-level actor (no parent actor in the layer) is placed from its design pose by its Canvas slot.
+    const topLevel = (actor: SerializedActor) => !actor.parentId || !designs.has(actor.parentId);
+    for (const actor of result.actors) {
+      const target = byId.get(actor.id); if (!target) continue;
+      apply(target, actor.transform);
+      // Scripts read and write a top-level actor's design pose, wherever its anchors and Alignment placed it for the view.
+      const design = designs.get(actor.id);
+      target.setLayoutDesign(design && topLevel(actor) && !samePlainData(design, serialize(target.transform)) ? live(design) : null);
+      const components = new Map(target.components.map(c => [c.guid, c]));
+      for (const c of actor.components) {
+        const component = components.get(c.id);
+        if (component && c.transform) apply(component, c.transform);
+      }
+    }
+  }
   /** The actors whose drawn size the layouts since the last call changed. */
   takeResized(): Actor[] {
     const actors = [...this.resized];
@@ -146,17 +169,16 @@ export class SceneLayerLayout {
     const previousInputs = this.inputs.get(layerId);
     const previousOwners = this.owners.get(layerId);
     if (previousInputs && previousOwners && samePlainData(previousInputs, inputs) && previousOwners.length === owners.length && owners.every((owner, index) => previousOwners[index] === owner)) {
-      // Equal to what was laid out, so what was read now stands in for it.
+      // Equal to what was laid out, so what was read now stands in for it; a write that put back a pose layout read (a
+      // script's restores the design pose first) gets the laid-out one again.
+      const previous = this.results.get(layerId);
+      if (previous) this.place(previous, source, new Map(actors.map(a => [a.guid, a])));
       this.gate.record(layerId, actors, previousOwners, pixelsPerUnit, texturePixelSizes, safeAreaInsets, this.recordable(source, previousOwners, textInputs), virtualItems, textInputs, canvas);
       return null;
     }
     const result = resolveOverlayLayout(source, { pixelsPerUnit, safeAreaInsets, virtualItems, textureSize: (guid) => texturePixelSizes[guid], text: text?.layout, includeUnmanagedBounds: true, canvas });
     const byId = new Map(actors.map(a => [a.guid, a]));
-    const apply = (target: Actor | ActorComponent, transform: SerializedTransform) => {
-      target.transform = live(transform);
-      const cache = this.poses.get(target);
-      if (cache) cache.applied = serialize(target.transform);
-    };
+    this.place(result, source, byId);
     const authoredProperties = new Map(source.flatMap(actor => actor.components.map(c => [c.id, c.properties] as const)));
     /**
      * What draws follows from the laid-out Visibility (`OverlayLayoutEntry.drawn`): written to the element's `visible`,
@@ -174,13 +196,11 @@ export class SceneLayerLayout {
     };
     for (const actor of result.actors) {
       const target = byId.get(actor.id); if (!target) continue;
-      apply(target, actor.transform);
       if (settle(target, actor.id)) this.resized.add(target);
       const components = new Map(target.components.map(c => [c.guid, c]));
       let resized = false;
       for (const c of actor.components) {
         const component = components.get(c.id); if (!component) continue;
-        if (c.transform) apply(component, c.transform);
         if (settle(component, overlayLayoutKey(actor.id, c.id))) resized = true;
         if (FILL_CLASSES.has(c.classId) && this.applySize(component, authoredProperties.get(c.id) ?? {}, c.properties)) resized = true;
         const boxWidth = c.properties.layoutResolvedWidth, boxHeight = c.properties.layoutResolvedHeight;

@@ -730,8 +730,8 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           services.teleportActor?.(target);
         },
         getActorZOrder(actor) {
-          const target = transformTarget(actor);
-          return target ? zOrderFromDepth(target.transform.position.z) : 0;
+          const target = asActor(actor);
+          return target && !target.destroyed ? zOrderFromDepth(target.scriptTransform.position.z) : 0;
         },
         setActorZOrder(actor, zOrder) {
           const target = transformTarget(actor);

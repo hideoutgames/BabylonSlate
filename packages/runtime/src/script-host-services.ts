@@ -1,4 +1,4 @@
-import type { ColorPalette, CurveAssetCatalogEntry, GameEnvironment, GlobalParameterType } from "@haptic/core";
+import type { ColorPalette, CurveAssetCatalogEntry, GameEnvironment, GlobalParameterType, OverlayLayoutRect } from "@haptic/core";
 import type {
   AssetLoadHandleState,
   InputTypeValue,
@@ -424,6 +424,8 @@ export interface ScriptHostServices {
   /** Get Timeline Proxy: the objects bound to the proxy, in bind order. */
   timelineProxyGet?(instance: TimelineClipInstance, proxyId: string): EngineObject[];
   getCurrentSceneLayerActor?(target: unknown): Actor | null;
+  /** A live Scene Layer actor's laid-out rectangle for the current view (its layout entry's), in layer units; null for anything else or before its first layout. */
+  sceneLayerLayoutRect?(target: unknown): OverlayLayoutRect | null;
   /** A Layer Component's Scene Layer Actor (a Class source's root actor). */
   getLayerActor?(component: ActorComponent): Actor | null;
   /** A Layer Component's hosted Scene Layer, for either source. */
