@@ -247,7 +247,7 @@ function springBonesRows(data: Record<string, unknown>, onPatch: (patch: Record<
     fraction("damping", "Damping"),
     fraction("worldDampingLocation", "World Damping Location", "How much of the actor's movement the chain ignores; 0 lets it trail fully."),
     fraction("worldDampingRotation", "World Damping Rotation", "How much of the actor's turning the chain ignores; 0 lets it swing fully."),
-    vector("gravity", "Gravity", "A world-space acceleration in cm/s², such as 0, -981, 0."),
+    vector("gravity", "Gravity", "A world-space acceleration, such as 0, -981, 0."),
     vector("windDirection", "Wind Direction"),
     distance("windStrength", "Wind Strength"),
     { kind: "number", id: "windSeed", label: "Wind Seed", value: settings.windSeed, defaultValue: d.windSeed, precision: 0, sensitivity: 0.1,

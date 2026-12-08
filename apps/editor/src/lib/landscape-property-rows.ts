@@ -13,7 +13,7 @@ function formatUnits(value: number) {
 
 /** The Cells row's note, shared with the Landscape panel. */
 export function landscapeCellSizeDescription(data: LandscapeProperties): string {
-  return `${formatUnits(data.width / data.subdivisions)} × ${formatUnits(data.depth / data.subdivisions)} cm per cell`;
+  return `${formatUnits(data.width / data.subdivisions)} × ${formatUnits(data.depth / data.subdivisions)} per cell`;
 }
 
 /**
