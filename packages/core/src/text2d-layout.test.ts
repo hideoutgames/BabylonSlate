@@ -71,3 +71,77 @@ describe("word wrap", () => {
     expect(cdef.map((item) => Math.round(item.advanceEnd * 1000) / 1000)).toEqual([0.1, 0.2, 0.3, 0.4]);
   });
 });
+
+describe("Overflow Policy Ellipsis", () => {
+  /** A 10 px glyph layout with Ellipsis in a box `wrapWidth` × `wrapHeight` px, lines breaking at `lineWrap` (0 never). */
+  const cut = (text: string, box: { wrapWidth: number; wrapHeight?: number; lineWrap?: number }, extra: { rich?: boolean; alignment?: "left" | "center" | "right"; overflowPolicy?: "overflow" | "clip" | "ellipsis" } = {}): Text2DLayout => layoutText2D({
+    text, rich: extra.rich ?? false, size: 20, color: [1, 1, 1], alignment: extra.alignment ?? "left", wrapWidth: box.wrapWidth, wrapHeight: box.wrapHeight,
+    lineWrap: box.lineWrap, overflowPolicy: extra.overflowPolicy ?? "ellipsis", bold: false, italic: false, underline: false,
+    outline: 0, outlineColor: [0, 0, 0], pixelsPerUnit: 100, metrics,
+  });
+
+  it("cuts a line wider than its box at a glyph so the kept part and the ellipsis fit", () => {
+    const layout = cut("abcdefgh", { wrapWidth: 45, lineWrap: 0 });
+    expect(lines(layout)).toEqual(["abc…"]);
+    expect(widths(layout)).toEqual([0.4]);
+    // Breaking whitespace before the cut is dropped.
+    expect(lines(cut("ab cdef", { wrapWidth: 40, lineWrap: 0 }))).toEqual(["ab…"]);
+  });
+
+  it("leaves a line that fits alone, an exact fit included, and never cuts with Overflow or Clip", () => {
+    expect(lines(cut("abc", { wrapWidth: 50, lineWrap: 0 }))).toEqual(["abc"]);
+    expect(lines(cut("abcde", { wrapWidth: 50, lineWrap: 0 }))).toEqual(["abcde"]);
+    // Just short of the line's width, the line is cut, and "abcd…" fits exactly.
+    expect(lines(cut("abcdef", { wrapWidth: 50, lineWrap: 0 }))).toEqual(["abcd…"]);
+    for (const overflowPolicy of ["overflow", "clip"] as const) {
+      expect(lines(cut("abcdefgh", { wrapWidth: 45, lineWrap: 0 }, { overflowPolicy }))).toEqual(["abcdefgh"]);
+    }
+  });
+
+  it("keeps the lines a short box holds, ending the last with an ellipsis, and drops the rest", () => {
+    // Three 10 px lines in a 20 px box: "cd" plus the ellipsis would pass 20 px, so "c…".
+    const layout = cut("ab cd ef", { wrapWidth: 20, wrapHeight: 20 });
+    expect(lines(layout)).toEqual(["ab", "c…"]);
+    expect(layout.height).toBeCloseTo(0.2);
+    // A box shorter than one line keeps the first.
+    expect(lines(cut("ab cd ef", { wrapWidth: 40, wrapHeight: 5 }))).toEqual(["ab…"]);
+    // Every line fitting changes nothing.
+    expect(lines(cut("ab cd ef", { wrapWidth: 20, wrapHeight: 30 }))).toEqual(["ab", "cd", "ef"]);
+  });
+
+  it("gives the ellipsis the style of the last kept glyph, and drops an image that does not fit", () => {
+    const styled = cut("ab[color=#ff0000]cdef[/color]", { wrapWidth: 40, lineWrap: 0 }, { rich: true });
+    expect(lines(styled)).toEqual(["abc…"]);
+    const ellipsis = styled.items.find((item) => item.ch === "…")!;
+    expect(ellipsis.style.color).toEqual([1, 0, 0]);
+    expect(cut("[color=#ff0000]ab[/color]cdef", { wrapWidth: 30, lineWrap: 0 }, { rich: true }).items.find((item) => item.ch === "…")!.style.color).toEqual([1, 0, 0]);
+    // A 20 px image would leave no room for the ellipsis in 40 px: it goes with what follows it.
+    expect(lines(cut("ab[img=icon size=20]cd", { wrapWidth: 40, lineWrap: 0 }, { rich: true }))).toEqual(["ab…"]);
+    expect(lines(cut("a[img=icon size=20]cd", { wrapWidth: 40, lineWrap: 0 }, { rich: true }))).toEqual(["a#…"]);
+  });
+
+  it("aligns the cut line in the box", () => {
+    // "abc…" is 40 px in a 45 px box: right-aligned, the ellipsis ends at the box's right edge.
+    const right = cut("abcdefgh", { wrapWidth: 45, lineWrap: 0 }, { alignment: "right" });
+    const ellipsis = right.items.find((item) => item.ch === "…")!;
+    expect(ellipsis.x + ellipsis.width / 2).toBeCloseTo(0.225);
+    const centred = cut("abcdefgh", { wrapWidth: 45, lineWrap: 0 }, { alignment: "center" });
+    expect(centred.items[0]!.x - centred.items[0]!.width / 2).toBeCloseTo(-0.2);
+  });
+
+  it("never reveals a cut glyph: the ellipsis shares the reveal index of the last kept one", () => {
+    const layout = cut("abcdefgh", { wrapWidth: 45, lineWrap: 0 });
+    expect(layout.revealCount).toBe(8);
+    expect(layout.items.map((item) => item.index)).toEqual([0, 1, 2, 2]);
+    // Once "c" has started its line takes its whole width, the ellipsis included; before, the pen after "b".
+    expect(text2DRevealedExtent(layout, 3).width).toBeCloseTo(0.4);
+    expect(text2DRevealedExtent(layout, 2).width).toBeCloseTo(0.2);
+    // Started past the cut changes nothing more.
+    expect(text2DRevealedExtent(layout, 8).width).toBeCloseTo(0.4);
+  });
+
+  it("breaks lines at their line wrap, not their box, when the two differ", () => {
+    expect(lines(cut("abcdefgh", { wrapWidth: 45, lineWrap: 0 }, { overflowPolicy: "overflow" }))).toEqual(["abcdefgh"]);
+    expect(lines(cut("ab cd ef", { wrapWidth: 100, lineWrap: 30 }, { overflowPolicy: "overflow" }))).toEqual(["ab", "cd", "ef"]);
+  });
+});

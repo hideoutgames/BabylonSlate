@@ -52,6 +52,13 @@ describe("typed asset dependencies", () => {
     }
   });
 
+  it("requires every state Material a 2D Button names, set or not in its current state", () => {
+    const button = { classId: "2DButtonComponent", properties: { normalMaterialGuid: "normal", hoveredMaterialGuid: "hovered", pressedMaterialGuid: "pressed",
+      disabledMaterialGuid: "disabled", focusedMaterialGuid: "focused", enabled: true } };
+    const metadata = collectAssetDependencyMetadata("SceneLayer", { actors: [{ classId: "SceneLayerActor", components: [button] }] });
+    expect(metadata.requiredDependencies).toEqual(["disabled", "focused", "hovered", "normal", "pressed"]);
+  });
+
   it("requires an Animation Graph's Skeleton and the clips its state graphs play", () => {
     const player = (id: string, type: string, assetGuid: string) => ({ id, type, position: { x: 0, y: 0 }, data: { assetGuid } });
     const metadata = collectAssetDependencyMetadata("AnimationGraph3D", {

@@ -25,7 +25,9 @@ export type OverlayWrapBoxOrientation = (typeof OVERLAY_WRAP_BOX_ORIENTATIONS)[n
 
 /** A Size Box's optional sizes, by property key; a key left out (or negative, as scripts clear one) is unset. */
 export const OVERLAY_SIZE_BOX_KEYS = ["widthOverride", "heightOverride", "minDesiredWidth", "minDesiredHeight", "maxDesiredWidth", "maxDesiredHeight"] as const;
-export type OverlaySizeBoxProperties = Partial<Record<(typeof OVERLAY_SIZE_BOX_KEYS)[number], number>>;
+/** A Size Box's optional aspect ratio bounds (width ÷ height, UMG's SBox): a key left out, or not above 0, is unset. */
+export const OVERLAY_SIZE_BOX_RATIO_KEYS = ["minAspectRatio", "maxAspectRatio"] as const;
+export type OverlaySizeBoxProperties = Partial<Record<(typeof OVERLAY_SIZE_BOX_KEYS)[number] | (typeof OVERLAY_SIZE_BOX_RATIO_KEYS)[number], number>>;
 export type OverlayScaleBoxProperties = { stretch: OverlayScaleBoxStretch; stretchDirection: OverlayScaleBoxStretchDirection; userSpecifiedScale: number };
 export type OverlayWrapBoxProperties = { orientation: OverlayWrapBoxOrientation; lineGap: number; wrapSize?: number };
 /** Insets inside every Uniform Grid cell, Left, Top, Right, Bottom. */
@@ -54,6 +56,10 @@ export function parseOverlaySizeBoxProperties(value: Readonly<Record<string, unk
   for (const key of OVERLAY_SIZE_BOX_KEYS) {
     const size = optional(value[key]);
     if (size !== undefined) result[key] = lengthIn(size, pixelsPerUnit);
+  }
+  for (const key of OVERLAY_SIZE_BOX_RATIO_KEYS) {
+    const ratio = value[key];
+    if (finite(ratio) && ratio > 0) result[key] = ratio;
   }
   return result;
 }
@@ -105,10 +111,24 @@ export function overlayPanelBoxDefaults(classId: string): Record<string, unknown
 }
 
 /** The property keys of these boxes that layout reads beyond the common box keys (Width, Height, modes, Gap, Padding). */
-export const OVERLAY_PANEL_BOX_LAYOUT_KEYS = [...OVERLAY_SIZE_BOX_KEYS, "stretch", "stretchDirection", "userSpecifiedScale", "orientation", "lineGap", "wrapSize",
+export const OVERLAY_PANEL_BOX_LAYOUT_KEYS = [...OVERLAY_SIZE_BOX_KEYS, ...OVERLAY_SIZE_BOX_RATIO_KEYS, "stretch", "stretchDirection", "userSpecifiedScale", "orientation", "lineGap", "wrapSize",
   "minDesiredSlotWidth", "minDesiredSlotHeight", ...OVERLAY_UNIFORM_GRID_SLOT_PADDING_KEYS] as const;
 /** The list properties layout reads (Grid Panel Column Fill and Row Fill). */
 export const OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS = ["columnFill", "rowFill"] as const;
+
+/**
+ * The area a Size Box gives its content inside its inner rectangle `[width, height]`, by its aspect ratio bounds (UMG's
+ * SBox): wider than Max Aspect Ratio × height, it is narrowed to that; narrower than Min Aspect Ratio × height, it is
+ * shortened to width ÷ Min. Unset bounds, or an empty rectangle, leave it whole. The box's desired size never reads them.
+ */
+export function overlaySizeBoxAspectArea(inner: readonly [number, number], box: Pick<OverlaySizeBoxProperties, "minAspectRatio" | "maxAspectRatio">): [number, number] {
+  const [width, height] = inner;
+  if (!(width > 0) || !(height > 0)) return [width, height];
+  const ratio = width / height;
+  if (box.maxAspectRatio !== undefined && ratio > box.maxAspectRatio) return [box.maxAspectRatio * height, height];
+  if (box.minAspectRatio !== undefined && ratio < box.minAspectRatio) return [width, width / box.minAspectRatio];
+  return [width, height];
+}
 
 /**
  * A Size Box's size on one axis: its override when set, else what its content asks for clamped to its Min and Max

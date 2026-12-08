@@ -159,6 +159,8 @@ const TEXT2D_VARIABLES: readonly EngineScriptVariable[] = [
   { name: "Wrap Width", typeId: "float", propertyKey: "wrapWidth" },
   { name: "Wrap Height", typeId: "float", propertyKey: "wrapHeight" },
   { name: "Auto Wrap Text", typeId: "bool", propertyKey: "autoWrap" },
+  { name: "Overflow Policy", typeId: "string", propertyKey: "overflowPolicy" },
+  { name: "Min Desired Width", typeId: "float", propertyKey: "minDesiredWidth" },
 ];
 
 /** Runs on a Rich Text 2D Appear Mode for each letter whenever the reveal moves. */
@@ -1271,7 +1273,18 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   },
   {
     classId: "2DButtonComponent",
-    variables: [HIT_TEST, ...FOCUS_VARIABLES],
+    variables: [
+      HIT_TEST,
+      { name: "Is Enabled", typeId: "bool", propertyKey: "enabled" },
+      { name: "Hovered", typeId: "bool", propertyKey: "hovered", getOnly: true },
+      { name: "Pressed", typeId: "bool", propertyKey: "pressed", getOnly: true },
+      { name: "Normal Material", typeId: "asset", typeClassId: "Material", propertyKey: "normalMaterialGuid" },
+      { name: "Hovered Material", typeId: "asset", typeClassId: "Material", propertyKey: "hoveredMaterialGuid" },
+      { name: "Pressed Material", typeId: "asset", typeClassId: "Material", propertyKey: "pressedMaterialGuid" },
+      { name: "Disabled Material", typeId: "asset", typeClassId: "Material", propertyKey: "disabledMaterialGuid" },
+      { name: "Focused Material", typeId: "asset", typeClassId: "Material", propertyKey: "focusedMaterialGuid" },
+      ...FOCUS_VARIABLES,
+    ],
     events: [...BUTTON_MOUSE_EVENTS, ...FOCUS_EVENTS],
     functions: FOCUS_FUNCTIONS,
   },

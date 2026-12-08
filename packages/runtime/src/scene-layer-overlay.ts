@@ -39,6 +39,7 @@ import { overlayAnchorBindings } from "./overlay-anchor-layout";
 import type { OwnerAdmission } from "./owner-admission";
 import { liveOverlayButtons, overlayButtonChildren, type RenderCommandEmitter } from "./render-command-emitter";
 import { SceneLayerActorSwitchers } from "./scene-layer-actor-switcher";
+import { SceneLayerButtonStates } from "./scene-layer-button-states";
 import { SceneLayerFocusNavigation } from "./scene-layer-focus";
 import { focusLayoutEntry, revealFocusedElement } from "./scene-layer-focus-layout";
 import { SceneLayerLayout } from "./scene-layer-layout";
@@ -62,7 +63,7 @@ interface SceneLayerOverlayDeps {
   focusNavigation: Partial<FocusNavigationSettings> | undefined;
   admission: OwnerAdmission;
   uiControls: UIControls2DRuntime;
-  render: Pick<RenderCommandEmitter, "emitMeshAssignment">;
+  render: Pick<RenderCommandEmitter, "emitMeshAssignment" | "emitOverlayButtonMaterial">;
   audioParticles: Pick<AudioParticleEmitter, "emitAudio" | "emitParticles">;
   texturePixelSizes: Readonly<Record<string, { width: number; height: number }>>;
   /** The layout fonts the host measured at load; text measures from them. */
@@ -116,6 +117,8 @@ export class SceneLayerOverlay {
   private readonly opacity: SceneLayerOpacity;
   private actorGuids: ActorGuidIndex | null = null;
   private readonly focus: SceneLayerFocusNavigation;
+  /** The 2D Buttons' Hovered and Pressed, and the state Material they draw. */
+  private readonly buttons: SceneLayerButtonStates;
   private readonly joysticks: Joystick2DVectors;
   private readonly switchers: SceneLayerActorSwitchers;
   private readonly designPose = new Map<string, { x: number; y: number }>();
@@ -171,6 +174,15 @@ export class SceneLayerOverlay {
           admission.guard(() => host.scripts().invokeEvent(actor.classId, event, actor, args)));
       },
     });
+    this.buttons = new SceneLayerButtonStates({
+      canRun: (button) => !!button.owner && admission.canTickActor(button.owner),
+      findActor: (guid) => world.findActor(guid),
+      event: (button, event) => host.scripts().invokeEvent(button.owner!.classId, event, button.owner!, {}, button.guid),
+      material: (button) => {
+        const slotId = button.owner ? host.slot(button.owner) : undefined;
+        if (slotId !== undefined) deps.render.emitOverlayButtonMaterial(button, slotId);
+      },
+    });
     this.focus = new SceneLayerFocusNavigation(world, deps.focusNavigation, {
       canRun: (actor) => admission.canTickActor(actor),
       event: (actor, component, event) => {
@@ -180,6 +192,7 @@ export class SceneLayerOverlay {
             uiControl: { classId: component.classId, properties: uiControls.payload(component) }, focused: event === "onFocusEnter" });
         }
         if (event === "onFocusActivate") uiControls.activate(component);
+        if (event === "onFocusEnter" || event === "onFocusLeave") this.buttons.note(component);
         host.scripts().invokeEvent(actor.classId, event, actor, {}, component.guid);
       },
       bounds: (actor, component) => {
@@ -477,14 +490,17 @@ export class SceneLayerOverlay {
       typeof message.componentId === "string" ? message.componentId.trim() : "";
     const resolved = resolveOverlayPointerButton(this.deps.world, actor, requested);
     if (!resolved) return;
-    if (resolved.button?.getVariable("enabled") === false) return;
-    if (message.event === "onPressStart" && resolved.button) this.focus.setFocus(resolved.button);
+    if (resolved.button) {
+      // A button keeps its Hovered and Pressed from these events, and runs them only while it takes input.
+      if (message.event === "onPressStart" && this.buttons.takesInput(resolved.button)) this.focus.setFocus(resolved.button);
+      this.buttons.pointer(resolved.button, message.event);
+      return;
+    }
     this.host.scripts().invokeEvent(
       resolved.owner.classId,
       message.event,
       resolved.owner,
       {},
-      resolved.button?.guid,
     );
   }
 
@@ -496,6 +512,8 @@ export class SceneLayerOverlay {
   /** This tick's focus navigation input. */
   tickFocus(events: readonly RawInputEvent[], input: ResolvedInputTick, dt: number): void {
     this.focus.tick(events, input, dt);
+    // A button that stopped taking input (Is Enabled, Visibility) ends its press; changed states send their Material.
+    this.buttons.tick();
   }
 
   /**

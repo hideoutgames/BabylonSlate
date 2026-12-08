@@ -1,5 +1,6 @@
 import { runtimeEditWorldTransform } from "./runtime-transform-edit";
-import { MAX_ACTOR_TICK_INTERVAL_SECONDS, POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform } from "@haptic/core";
+import { MAX_ACTOR_TICK_INTERVAL_SECONDS, normalizeOverlayVisibility, OVERLAY_VISIBILITY_STATES, POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform } from "@haptic/core";
+import { RUNTIME_VISIBILITY_TYPE_ID as OVERLAY_VISIBILITY_TYPE_ID } from "@haptic/bridge";
 import type {
   RuntimeIdentityCursor, RuntimeIdentityRow, RuntimeInspectorAction, RuntimeInspectorPayload,
   RuntimeInspectorRequest, RuntimeInspectorResult, RuntimeInspectorValue, RuntimeObjectIdentity,
@@ -147,7 +148,9 @@ export class RuntimeInspector {
   private descriptors(target: Target): Descriptor[] {
     const values = new Map<string, Descriptor>();
     if (target instanceof Actor) {
-      for (const [key, name, typeId] of [["name", "Name", "string"], ["visible", "Visible", "bool"], ["generateHitEvents", "Generate Hit Events", "bool"], ["generateOverlapEvents", "Generate Overlap Events", "bool"], ["tickOnPause", "Tick On Pause", "bool"]])
+      // A Scene Layer actor shows its Visibility, the one visibility it stores, in place of Visible.
+      const shown = target.sceneLayerId ? ["visibility", "Visibility", OVERLAY_VISIBILITY_TYPE_ID] : ["visible", "Visible", "bool"];
+      for (const [key, name, typeId] of [["name", "Name", "string"], shown, ["generateHitEvents", "Generate Hit Events", "bool"], ["generateOverlapEvents", "Generate Overlap Events", "bool"], ["tickOnPause", "Tick On Pause", "bool"]])
         values.set(key!, { key: key!, name: name!, typeId: typeId!, capability: "live" });
       // Seconds the tick hook reads every frame, so a live edit applies from the next frame.
       values.set("tickInterval", { key: "tickInterval", name: "Tick Interval", typeId: "float", capability: "live" });
@@ -188,6 +191,7 @@ export class RuntimeInspector {
     if (target instanceof Actor && descriptor.key === "generateOverlapEvents") return target.generateOverlapEvents;
     if (target instanceof Actor && descriptor.key === "tickOnPause") return target.tickOnPause;
     if (target instanceof Actor && descriptor.key === "tickInterval") return target.tickInterval;
+    if (descriptor.typeId === OVERLAY_VISIBILITY_TYPE_ID) return normalizeOverlayVisibility(target.getVariable(descriptor.key));
     if (target instanceof ActorComponent && descriptor.key.startsWith("material:")) {
       const material = target.getVariable("materialObject");
       return material instanceof MaterialObject ? this.host.materials.describe(material)?.[descriptor.key.slice(9)] : undefined;
@@ -317,6 +321,10 @@ export class RuntimeInspector {
       return value;
     }
     if (type === "bool" || type === "boolean") { if (typeof value !== "boolean") throw new Error("A boolean is required."); return value; }
+    if (type === OVERLAY_VISIBILITY_TYPE_ID) {
+      if (!(OVERLAY_VISIBILITY_STATES as readonly unknown[]).includes(value)) throw new Error("A Visibility state is required.");
+      return value;
+    }
     if (["string", "class", "asset"].includes(type)) {
       if (type === "asset" && value === null) return null;
       if (typeof value !== "string" || value.length > 8192) throw new Error("A bounded string is required."); return value;

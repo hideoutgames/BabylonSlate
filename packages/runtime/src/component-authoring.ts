@@ -176,7 +176,10 @@ export function defaultComponentAuthoringProperties(
     case "2DJoystickComponent": return { ...parseJoystick2DProperties({}) };
     case "2DPainterComponent": return { ...parsePainter2DProperties({}) };
     case "2DButtonComponent":
-      return { hitTest: "block", focusEnabled: true, focusInitial: false, focusUp: null, focusDown: null, focusLeft: null, focusRight: null };
+      return {
+        hitTest: "block", enabled: true, normalMaterialGuid: null, hoveredMaterialGuid: null, pressedMaterialGuid: null, disabledMaterialGuid: null, focusedMaterialGuid: null,
+        focusEnabled: true, focusInitial: false, focusUp: null, focusDown: null, focusLeft: null, focusRight: null,
+      };
     case "2DFocusTargetComponent":
       return { focusEnabled: true, focusInitial: false, focusUp: null, focusDown: null, focusLeft: null, focusRight: null };
     case "2DMaterialComponent":

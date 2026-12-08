@@ -188,6 +188,8 @@ describe("Add Component catalog", () => {
       wrapWidth: 0,
       wrapHeight: 0,
       autoWrap: true,
+      overflowPolicy: "overflow",
+      minDesiredWidth: 0,
       verticalAlignment: "center",
     });
     // A new 2D Button or 2D Panel sizes itself to what it holds; other 2D visuals keep their own size.

@@ -8,6 +8,8 @@ import {
   normalizeOverlayLayoutContainer,
   overlayActorRootBox,
   overlayInheritedOpacity,
+  OVERLAY_BUTTON_MATERIAL_KEYS,
+  OVERLAY_BUTTON_STATES,
   serializedOverlayOpacityActor,
   overlayContainerClipping,
   overlayLayoutKey,
@@ -401,6 +403,26 @@ describe("FeatureTest starter", () => {
     expect(layout.entries.get(collapsed.id)).toMatchObject({ drawn: false });
     expect(layout.entries.get(ghost.id)).toMatchObject({ interactive: true, hitTestable: false });
     expect(layout.entries.get(ghost.id)!.drawn).toBeUndefined();
+  });
+
+  it("shows a 2D Button with a User Interface Material per state hugging its label, and a disabled twin", async () => {
+    const layer = (await sceneDocuments()).find((document): document is SerializedSceneLayer => !("viewportMode" in document) && document.name === "FT_HUD")!;
+    const buttons = layer.actors.flatMap((actor) => actor.components.filter((component) => component.classId === "2DButtonComponent").map((button) => ({ actor, button })));
+    const stated = buttons.filter(({ button }) => OVERLAY_BUTTON_STATES.every((state) => typeof button.properties[OVERLAY_BUTTON_MATERIAL_KEYS[state]] === "string"));
+    expect(stated.some(({ button }) => button.properties.enabled !== false)).toBe(true);
+    const disabled = stated.find(({ button }) => button.properties.enabled === false)!;
+    expect(disabled).toBeDefined();
+    // Every state's Material is a distinct User Interface Material Instance.
+    const live = stated.find(({ button }) => button.properties.enabled !== false)!;
+    const guids = OVERLAY_BUTTON_STATES.map((state) => live.button.properties[OVERLAY_BUTTON_MATERIAL_KEYS[state]] as string);
+    expect(new Set(guids).size).toBe(5);
+    for (const guid of guids) expect(reopened.registry!.list().find((asset) => asset.header.guid === guid)?.header.type).toBe("MaterialInstance");
+    // Placed in a content row, it is its label plus its Padding, and the disabled one keeps its place.
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const label = layer.actors.find((child) => child.parentId === live.actor.id)!;
+    const [width] = overlayTextSize(label.components[0]!.properties, label.components[0]!.classId, { pixelsPerUnit: 100 });
+    expect(layout.sizes.get(overlayLayoutKey(live.actor.id, live.button.id))![0]).toBeCloseTo(width + 0.16);
+    expect(layout.sizes.get(overlayLayoutKey(disabled.actor.id, disabled.button.id))![0]).toBeGreaterThan(0);
   });
 
   it("draws a 2D Text in a built-in Font from read-only Engine Content, which the project holds no copy of", async () => {

@@ -646,6 +646,33 @@ describe("Scene Layer slots in Play", () => {
     } finally { session.runtime.stop(); }
   });
 
+  it("gives an unwrapped Ellipsis text its cell's box in Play as the editor does, and sends its renderer the box and line wrap", () => {
+    const layer = labelLayer("A label much wider than its panel");
+    layer.actors[0] = { ...layer.actors[0]!, layoutContainer: undefined, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 0.5, 1] } };
+    Object.assign(layer.actors[1]!.components[0]!.properties, { autoWrap: false, overflowPolicy: "ellipsis" });
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
+    try {
+      runtime.realizePlayWorld();
+      const live = runtime.createSceneLayer("hud")!;
+      runtime.start(); runtime.tick();
+      const text2d = () => commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && command.text2d !== undefined).at(-1)!.text2d!;
+      const editor = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+      const laid = editor.actors.find(actor => actor.id === "label")!.components[0]!.properties;
+      // The panel's 1-unit cell is the text's box; its lines break nowhere.
+      expect(laid).toMatchObject({ wrapWidth: 100, layoutLineWrap: 0 });
+      expect(text2d()).toMatchObject({ wrapWidth: 100, layoutLineWrap: 0, overflowPolicy: "ellipsis" });
+      // Back to Overflow (a script write): the text keeps its lines' size again and the line wrap goes.
+      const label = runtime.getWorld().findActor(`${live.guid}:label`)!.components[0]!;
+      label.setVariable("overflowPolicy", "overflow");
+      runtime.tick();
+      expect(text2d()).not.toHaveProperty("layoutLineWrap");
+      expect(text2d()).not.toHaveProperty("overflowPolicy");
+      expect(text2d().wrapWidth).toBe(0);
+      expect(label.getVariable("layoutLineWrap")).toBeUndefined();
+    } finally { runtime.stop(); }
+  });
+
   it("carries a Clip container's clip on its contents' layout entries, and lays out again when a script sets Clipping", () => {
     const layer = labelLayer("A label much wider than its panel");
     layer.actors[0] = { ...layer.actors[0]!, layoutContainer: undefined, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 0.5, 1] } };

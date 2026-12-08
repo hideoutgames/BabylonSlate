@@ -30,6 +30,21 @@ export type Text2DAlignment = (typeof TEXT2D_ALIGNMENTS)[number];
 export const TEXT2D_VERTICAL_ALIGNMENTS = ["top", "center", "bottom"] as const;
 export type Text2DVerticalAlignment = (typeof TEXT2D_VERTICAL_ALIGNMENTS)[number];
 
+/** UMG's Text Block Overflow Policy: what a text does with lines its box cannot hold. */
+export const TEXT2D_OVERFLOW_POLICIES = ["overflow", "clip", "ellipsis"] as const;
+export type Text2DOverflowPolicy = (typeof TEXT2D_OVERFLOW_POLICIES)[number];
+export const TEXT2D_OVERFLOW_POLICY_LABELS: Record<Text2DOverflowPolicy, string> = {
+  overflow: "Overflow",
+  clip: "Clip",
+  ellipsis: "Ellipsis",
+};
+
+/**
+ * Internal layout property (pixels): where a text's lines break when that is not its box width (`wrapWidth`). Layout
+ * writes it on a slotted text with Auto Wrap Text off that its Overflow Policy gives its cell's box; 0 never breaks.
+ */
+export const TEXT2D_LINE_WRAP_KEY = "layoutLineWrap";
+
 export const TEXT2D_COMPONENT_CLASS_IDS = [
   "2DTextComponent",
   "2DRichTextComponent",
@@ -63,6 +78,12 @@ export type Text2DProperties = Text2DAppearProperties & {
   wrapHeight: number;
   /** Auto Wrap Text: a text its slot lays out wraps its lines at the width the slot gives it; off, layout never resizes it. */
   autoWrap: boolean;
+  /** What the text does with lines its box cannot hold: drawn past it (default), cut at it, or ended with "…". */
+  overflowPolicy: Text2DOverflowPolicy;
+  /** The least width, pixels, a text its slot lays out asks for; 0 for none. A free text ignores it. */
+  minDesiredWidth: number;
+  /** Where lines break when not at `wrapWidth` (pixels, 0 never; `TEXT2D_LINE_WRAP_KEY`), null to break at `wrapWidth`. Written by layout only. */
+  lineWrap: number | null;
 };
 
 function parseRgb(value: unknown, fallback: Rgb): Rgb {
@@ -260,7 +281,18 @@ export function parseText2DProperties(
     wrapWidth,
     wrapHeight,
     autoWrap: source.autoWrap !== false,
+    overflowPolicy: TEXT2D_OVERFLOW_POLICIES.includes(source.overflowPolicy as Text2DOverflowPolicy)
+      ? (source.overflowPolicy as Text2DOverflowPolicy)
+      : "overflow",
+    minDesiredWidth: nonNegative(source.minDesiredWidth),
+    lineWrap: typeof source[TEXT2D_LINE_WRAP_KEY] === "number" && Number.isFinite(source[TEXT2D_LINE_WRAP_KEY]) && (source[TEXT2D_LINE_WRAP_KEY] as number) >= 0
+      ? source[TEXT2D_LINE_WRAP_KEY] as number
+      : null,
   };
+}
+
+function nonNegative(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
 function componentProperties(rich: boolean): Record<string, unknown> {
@@ -286,6 +318,8 @@ function componentProperties(rich: boolean): Record<string, unknown> {
     wrapWidth: parsed.wrapWidth,
     wrapHeight: parsed.wrapHeight,
     autoWrap: parsed.autoWrap,
+    overflowPolicy: parsed.overflowPolicy,
+    minDesiredWidth: parsed.minDesiredWidth,
   };
 }
 

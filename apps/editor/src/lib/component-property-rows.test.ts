@@ -121,11 +121,28 @@ it("asks for User Interface Materials on 2D Material, Material Panel and control
   expect(picks("2DMaterialComponent")).toEqual([["materialGuid", "ui"]]);
   expect(picks("2DPanelComponent", { source: "material" })).toEqual([["materialGuid", "ui"]]);
   expect(picks("2DPanelComponent", { source: "texture" })).toEqual([["textureGuid", undefined]]);
+  expect(picks("2DButtonComponent")).toEqual([["normalMaterialGuid", "ui"], ["hoveredMaterialGuid", "ui"], ["pressedMaterialGuid", "ui"],
+    ["disabledMaterialGuid", "ui"], ["focusedMaterialGuid", "ui"]]);
   expect(picks("2DProgressBarComponent")).toEqual([
     ["backgroundMaterialGuid", "ui"], ["backgroundTextureGuid", undefined],
     ["trackMaterialGuid", "ui"], ["trackTextureGuid", undefined],
     ["fillMaterialGuid", "ui"], ["fillTextureGuid", undefined],
   ]);
+});
+
+it("gives a 2D Button a Material row per state, empty by default, and Is Enabled, on by default", () => {
+  const { rows, update } = rowsFor({ id: "hit", classId: "2DButtonComponent", properties: defaultPropertiesFor("2DButtonComponent") });
+  const labels = rows.map((row) => row.label);
+  const first = labels.indexOf("Normal Material");
+  expect(labels.slice(first, first + 6)).toEqual(["Normal Material", "Hovered Material", "Pressed Material", "Disabled Material", "Focused Material", "Is Enabled"]);
+  for (const row of rows.slice(first, first + 5)) expect(row).toMatchObject({ kind: "asset", value: null });
+  const enabled = rows.find((row) => row.label === "Is Enabled");
+  if (enabled?.kind !== "boolean") throw new Error("Missing Is Enabled");
+  expect(enabled.value).toBe(true);
+  enabled.onChange(false);
+  expect(update).toHaveBeenLastCalledWith("enabled", false);
+  // Its runtime state is no row.
+  expect(labels.some((label) => /^(Hovered|Pressed|Focused|Enabled)$/.test(label))).toBe(false);
 });
 
 it("edits capture settings through typed controls and keeps actor filtering opt-in", () => {
