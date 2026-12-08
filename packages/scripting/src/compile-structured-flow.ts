@@ -2,7 +2,6 @@ import type { GraphNode } from "./ir";
 import { findPin } from "./ir";
 import { flowSwitchCaseValueFromPinId } from "./flow-switch-pins";
 import {
-  isBreakableLoopKind,
   isFlowSwitchMeta,
   isLoopMeta,
   type StructuredFlowMeta,
@@ -31,11 +30,6 @@ import { mayBeCowContainer } from "./cow-helpers";
 import { declareDataOuts, emitOutputProbe } from "./compile-statements";
 
 /**
- * Opens a frame Break can leave when `kind` takes one. A plain For Loop or For
- * Each gets none, so a Break in its body leaves the With Break loop around it,
- * the loop the validator accepted the Break for.
- */
-/**
  * Reads an element, key or value out of the iterated container: shared when the pin can hold an
  * array or Map, which stays reachable from the container.
  */
@@ -43,10 +37,15 @@ function elementRead(s: CodegenState, node: GraphNode, pinId: string): (expressi
   return mayBeCowContainer(findPin(node, pinId)?.type) ? (expression) => cowShared(s, expression) : (expression) => expression;
 }
 
-function pushLoop(s: CodegenState, kind: StructuredFlowMeta["kind"], opening: BodyLine): boolean {
-  if (!isBreakableLoopKind(kind)) return false;
-  s.loopStack.push({ label: `__loop_${s.nextLabel++}`, opening });
-  return true;
+/**
+ * Emits a loop's body inside a frame a Break can leave. Every loop opens one; the
+ * frame takes a label only when a Break in the body uses it, so a loop without
+ * Break compiles to an unlabelled native loop.
+ */
+function loopBody(s: CodegenState, opening: BodyLine, emit: () => void): void {
+  s.loopStack.push({ opening });
+  emit();
+  s.loopStack.pop();
 }
 
 /**
@@ -147,17 +146,17 @@ export function emitStructuredFlow(
   };
 
   if (meta.kind === "break") {
-    // The nearest loop that takes a Break: a plain For Loop or For Each between
-    // the two is left along with it. Outside one the validator reports
-    // flow.break_outside_loop; a bare `break;` would stop the module from parsing.
+    // Leaves the nearest enclosing loop of any kind; its Completed runs next.
+    // Outside one the validator reports flow.break_outside_loop; a bare
+    // `break;` would stop the module from parsing.
     const loop = s.loopStack.at(-1);
     if (!loop) {
       emitComment(s, `flow.break ${node.id}: not inside a loop`, anchor);
       return true;
     }
-    if (!loop.labeled) {
+    if (loop.label === undefined) {
+      loop.label = `__loop_${s.nextLabel++}`;
       loop.opening.text = `  ${loop.label}: ${loop.opening.text.trimStart()}`;
-      loop.labeled = true;
     }
     emitBody(s, `  break ${loop.label};`, anchor);
     return true;
@@ -170,9 +169,7 @@ export function emitStructuredFlow(
     const opening = emitBody(s, `  while (${epochFragment(s, epochCondition, conditionExpr)}) {`, anchor);
     trackEpochFragment(s, opening, epochCondition, conditionExpr);
     if (s.instrumentLoops) emitBody(s, `    ${loopCheck(s, anchor.nodeId)}`, anchor);
-    s.loopStack.push({ label: `__loop_${s.nextLabel++}`, opening });
-    along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited);
-    s.loopStack.pop();
+    loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
     emitBody(s, `  }`, anchor);
     along(s, execSuccessorEdges(s.index, node.id, meta.completedPin), visited);
     return true;
@@ -181,7 +178,7 @@ export function emitStructuredFlow(
   if (isLoopMeta(meta)) {
     declareDataOuts(s, node, ctx);
     const indexSlot = ctx.output(meta.indexPin);
-    if (meta.kind === "forLoop" || meta.kind === "forLoopWithBreak") {
+    if (meta.kind === "forLoop") {
       const firstExpr = ctx.input(meta.firstIndexPin);
       const lastExpr = ctx.input(meta.lastIndexPin);
       const iter = `__i_${jsIdent(node.id)}`;
@@ -236,16 +233,10 @@ export function emitStructuredFlow(
       if (s.instrumentLoops) emitBody(s, `      ${loopCheck(s, anchor.nodeId)}`, anchor);
       emitBody(s, `      ${indexSlot} = ${iter};`, anchor);
       emitOutputProbe(s, node, ctx);
-      const breakable = pushLoop(s, meta.kind, opening);
-      along(
-        s,
-        execSuccessorEdges(s.index, node.id, meta.loopBodyPin),
-        visited,
-      );
-      if (breakable) s.loopStack.pop();
+      loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
       emitBody(s, `    }`, anchor);
       emitBody(s, `  }`, anchor);
-    } else if (meta.kind === "forEach" || meta.kind === "forEachWithBreak") {
+    } else if (meta.kind === "forEach") {
       const arrayExpr = ctx.input(meta.arrayPin);
       const elementSlot = ctx.output(meta.elementPin);
       const element = elementRead(s, node, meta.elementPin);
@@ -267,13 +258,7 @@ export function emitStructuredFlow(
         emitBody(s, `        ${indexSlot} = ${iter};`, anchor);
         emitBody(s, `        ${elementSlot} = ${element(`${source}[${iter}]`)};`, anchor);
         emitOutputProbe(s, node, ctx);
-        const breakable = pushLoop(s, meta.kind, opening);
-        along(
-          s,
-          execSuccessorEdges(s.index, node.id, meta.loopBodyPin),
-          visited,
-        );
-        if (breakable) s.loopStack.pop();
+        loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
         emitBody(s, `      }`, anchor);
         emitBody(s, `    }`, anchor);
       } else {
@@ -292,20 +277,11 @@ export function emitStructuredFlow(
         emitBody(s, `      ${indexSlot} = ${iter};`, anchor);
         emitBody(s, `      ${elementSlot} = ${element(`${snap}[${iter}]`)};`, anchor);
         emitOutputProbe(s, node, ctx);
-        const breakable = pushLoop(s, meta.kind, opening);
-        along(
-          s,
-          execSuccessorEdges(s.index, node.id, meta.loopBodyPin),
-          visited,
-        );
-        if (breakable) s.loopStack.pop();
+        loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
         emitBody(s, `    }`, anchor);
       }
       emitBody(s, `  }`, anchor);
-    } else if (
-      meta.kind === "forEachMap" ||
-      meta.kind === "forEachMapWithBreak"
-    ) {
+    } else if (meta.kind === "forEachMap") {
       const mapExpr = ctx.input(meta.mapPin);
       const keySlot = ctx.output(meta.keyPin);
       const valueSlot = ctx.output(meta.valuePin);
@@ -331,13 +307,7 @@ export function emitStructuredFlow(
         emitBody(s, `        ${keySlot} = ${key(keyVar)};`, anchor);
         emitBody(s, `        ${valueSlot} = ${value(valVar)};`, anchor);
         emitOutputProbe(s, node, ctx);
-        const breakable = pushLoop(s, meta.kind, opening);
-        along(
-          s,
-          execSuccessorEdges(s.index, node.id, meta.loopBodyPin),
-          visited,
-        );
-        if (breakable) s.loopStack.pop();
+        loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
         emitBody(s, `      }`, anchor);
         emitBody(s, `    }`, anchor);
       } else {
@@ -359,13 +329,7 @@ export function emitStructuredFlow(
         emitBody(s, `      ${keySlot} = ${key(`${snap}[${iter}][0]`)};`, anchor);
         emitBody(s, `      ${valueSlot} = ${value(`${snap}[${iter}][1]`)};`, anchor);
         emitOutputProbe(s, node, ctx);
-        const breakable = pushLoop(s, meta.kind, opening);
-        along(
-          s,
-          execSuccessorEdges(s.index, node.id, meta.loopBodyPin),
-          visited,
-        );
-        if (breakable) s.loopStack.pop();
+        loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
         emitBody(s, `    }`, anchor);
       }
       emitBody(s, `  }`, anchor);

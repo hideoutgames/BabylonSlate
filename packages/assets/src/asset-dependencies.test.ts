@@ -52,6 +52,13 @@ describe("typed asset dependencies", () => {
     }
   });
 
+  it("requires every state Material a 2D Button names, set or not in its current state", () => {
+    const button = { classId: "2DButtonComponent", properties: { normalMaterialGuid: "normal", hoveredMaterialGuid: "hovered", pressedMaterialGuid: "pressed",
+      disabledMaterialGuid: "disabled", focusedMaterialGuid: "focused", enabled: true } };
+    const metadata = collectAssetDependencyMetadata("SceneLayer", { actors: [{ classId: "SceneLayerActor", components: [button] }] });
+    expect(metadata.requiredDependencies).toEqual(["disabled", "focused", "hovered", "normal", "pressed"]);
+  });
+
   it("requires an Animation Graph's Skeleton and the clips its state graphs play", () => {
     const player = (id: string, type: string, assetGuid: string) => ({ id, type, position: { x: 0, y: 0 }, data: { assetGuid } });
     const metadata = collectAssetDependencyMetadata("AnimationGraph3D", {
@@ -358,6 +365,33 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredClassReferences).toEqual(["Counter"]);
   });
 
+  it("loads the Class picked on Spawn Actor with its owner while Preload Class is on, and leaves it soft otherwise", () => {
+    const classes = ["Guard", "Boss", "Drone", "Ghost"].map((classId) => ({ guid: `${classId.toLowerCase()}-class`, classId }));
+    const metadata = (assetType: string, payload: Record<string, unknown>) => collectAssetDependencyMetadata(assetType, payload, { classes });
+    const graph = {
+      nodes: [
+        // Preload Class stored nowhere is on.
+        { id: "guard", type: "actor.spawn", data: { "default:classId": "Guard" } },
+        { id: "boss", type: "actor.spawn", data: { "default:classId": "Boss", preloadClass: false } },
+        // A wired Class pin spawns what the wire gives; the stale pick stays a reference.
+        { id: "pick", type: "literal.makeClass", data: {} },
+        { id: "drone", type: "actor.spawn", data: { "default:classId": "Drone" } },
+        { id: "ghost", type: "actor.deferredSpawn", data: { "default:classId": "Ghost" } },
+      ],
+      edges: [{ source: "pick", sourceHandle: "out", target: "drone", targetHandle: "classId" }],
+    };
+    for (const [assetType, payload] of [
+      ["Class", graph],
+      ["Scene", { actors: [], settings: {}, script: graph }],
+      ["SceneLayer", { actors: [], settings: {}, script: graph }],
+    ] as const) {
+      const result = metadata(assetType, payload);
+      expect(result.dependencies).toEqual(["boss-class", "drone-class", "ghost-class", "guard-class"]);
+      expect(result.requiredDependencies).toEqual(["guard-class"]);
+      expect(result.requiredClassReferences).toEqual(["Guard"]);
+    }
+  });
+
   it("loads the Classes a Scene Layer Actor Switcher or a Virtualized List or Grid creates with their owner, wherever they are set", () => {
     const classes = ["Card", "Badge", "Row", "Tile", "Frame"].map((classId) => ({ guid: `${classId.toLowerCase()}-class`, classId }));
     const list = (itemClassId: string, classId = "2DVirtualizedListComponent") => ({ id: "list", classId, properties: { itemClassId, itemCount: 3 } });
@@ -375,6 +409,15 @@ describe("typed asset dependencies", () => {
     expect(switcher.requiredDependencies).toEqual(["card-class", "frame-class", "tile-class"]);
     // A list without an item Class lays out its children and needs no Class.
     expect(collectAssetDependencyMetadata("Prefab", { components: [list("")] }, { classes }).requiredDependencies).toEqual([]);
+  });
+
+  it("loads a Layer Component's Scene Layer Actor Class or Scene Layer asset with its owner", () => {
+    const classes = [{ guid: "badge-class", classId: "Badge" }];
+    const scene = collectAssetDependencyMetadata("Scene", { actors: [{ classId: "Actor", components: [
+      { id: "class", classId: "LayerComponent", properties: { layerActorClassId: "Badge" } },
+      { id: "asset", classId: "LayerComponent", properties: { layerAssetGuid: "hud-layer" } },
+    ] }] }, { classes });
+    expect(scene.requiredDependencies).toEqual(["badge-class", "hud-layer"]);
   });
 
   it("follows data inputs across several hops and edge spellings, in function graphs too, but not through exec wires", () => {
@@ -462,6 +505,15 @@ describe("typed asset dependencies", () => {
       // A function-local variable has no owner whose instance overrides could inherit the role.
       const local = { kind: "variable", name: "Weapon", typeId: "asset", loading: "hard", functionId: "fn" };
       expect(collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [local] }).requiredVariableNames).toEqual([]);
+    });
+
+    it("never requires a variable of an extension asset type, whose assets ship inside the extension's library", () => {
+      const metadata = collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [
+        { kind: "variable", name: "Dialogue", typeId: "asset", typeClassId: "extension.talk.dialogue.graph", loading: "hard" },
+        { kind: "variable", name: "Speakers", typeId: "asset", container: "map", keyTypeId: "asset", keyTypeClassId: "extension.talk.speaker", loading: "hard" },
+        { kind: "variable", name: "Voice", typeId: "asset", typeClassId: "Audio", loading: "hard" },
+      ] });
+      expect(metadata.requiredVariableNames).toEqual(["Voice"]);
     });
 
     it("requires the default Class of a Hard Class variable but never its base Class constraint", () => {

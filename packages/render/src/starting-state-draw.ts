@@ -1,6 +1,7 @@
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { Scene } from "@babylonjs/core/scene";
 import { DriverCompileWatch } from "./driver-compile";
+import { effectDrawnOn } from "./first-draw-stats";
 
 /**
  * The starting state's draw times out after this long without drawing everything, unless a shader finished meanwhile:
@@ -128,7 +129,9 @@ export function createStartingStateDraw(
   const drawUndrawn = (draw: () => boolean, force: boolean): "none" | "drew" | "waiting" => {
     const held = effects.hold();
     let undrawn = force;
-    for (const effect of held) if (!drawnEffects.has(effect)) undrawn = true;
+    // An Effect some draw on the Engine already used (the editor's world, a previous Play) had its first use there:
+    // drawing it again behind the loading screen pays nothing a gameplay frame would.
+    for (const effect of held) if (!drawnEffects.has(effect) && effectDrawnOn(engine, effect) !== true) undrawn = true;
     if (!undrawn) return "none";
     if (!draw()) return "waiting";
     // Only what the meshes held as it drew, and was ready to: Effects its post-draw probe requested, or still

@@ -203,12 +203,13 @@ const FOCUS_KEEP_SETTING_ROWS: Array<{
   { kind: "trace", keepKey: "trace", label: "Trace" },
   { kind: "texture", keepKey: "texture", label: "Texture" },
   { kind: "extension-asset", keepKey: "extension-asset", label: "Extension Asset" },
+  { kind: "extension-graph", keepKey: "extension-graph", label: "Extension Graph" },
 ];
 
 /** Engine Settings → Focus sub-categories, by the Focus rows they hold. */
 const FOCUS_KEEP_SECTIONS: Array<{ id: string; title: string; keys: FocusKeepSettingKey[] }> = [
   { id: "scenes", title: "Scenes", keys: ["scene", "sceneLandscape", "sceneFoliage", "sceneScript", "sceneTimeline", "scene-layer", "sceneLayerScript", "sceneLayerTimeline"] },
-  { id: "scriptingData", title: "Scripting And Data", keys: ["graph", "prefab", "enum", "structure", "data-definition", "data-tree", "script-interface", "global-event", "save-game", "input-action", "input-axis", "plugin-settings", "global-parameter-collection", "extension-asset"] },
+  { id: "scriptingData", title: "Scripting And Data", keys: ["graph", "prefab", "enum", "structure", "data-definition", "data-tree", "script-interface", "global-event", "save-game", "input-action", "input-axis", "plugin-settings", "global-parameter-collection", "extension-asset", "extension-graph"] },
   { id: "curvesTimelines", title: "Curves And Timelines", keys: ["float-curve", "vector-curve", "color-curve", "timeline", "timeline-clip-2d", "timeline-clip-3d"] },
   { id: "twoD", title: "2D", keys: ["sprite", "sprite-animation", "tileset", "tilemap"] },
   { id: "materialsRendering", title: "Materials And Rendering", keys: ["material", "material-function", "material-instance", "water", "render-target", "render-target-texture", "skybox-creator", "texture"] },
@@ -532,6 +533,23 @@ export function EngineSettingsForm({
               value={settings.cameraPreviewFrameRate}
               onChange={(cameraPreviewFrameRate) =>
                 void onChange({ cameraPreviewFrameRate: Math.round(cameraPreviewFrameRate) })
+              }
+            />
+          </Field>
+        </SettingsSection>
+        <SettingsSection id="editorWorld" title="Editor World">
+          <Field orientation="horizontal" className="settings-field">
+            <LabelHint hint="Frees the Scene viewports while Play or a Simulation runs, which uses less memory but rebuilds them when it stops.">
+              <FieldLabel htmlFor="setting-drop-editor-world">
+                Drop Editor World During Simulation And Play
+              </FieldLabel>
+            </LabelHint>
+            <Switch
+              id="setting-drop-editor-world"
+              data-testid="setting-drop-editor-world"
+              checked={settings.dropEditorWorldDuringPlay}
+              onCheckedChange={(checked) =>
+                void onChange({ dropEditorWorldDuringPlay: checked === true })
               }
             />
           </Field>

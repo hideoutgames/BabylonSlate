@@ -128,8 +128,6 @@ export const navigationNodes: NodeDefinition[] = [
     id: "navigation.addObstacle",
     title: "Add Obstacle",
     category: "navigation",
-    description:
-      "Carve an unwalkable box or cylinder. Pose is the volume center and Size its full extent (a cylinder uses its X/Z size as diameters and Y as height). The id is empty when nothing was carved.",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),

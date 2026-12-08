@@ -338,7 +338,7 @@ const PARITY: readonly ParityCase[] = [
   { id: "transform.getRotation", args: [SELF] },
   { id: "object.classIsChildOf", args: ["Actor", "Object"] },
   // A Class argument, a waiting node and a destroyed actor.
-  { id: "actor.spawnBlocking", args: ["Spawnable"] },
+  { id: "actor.spawn", args: ["Spawnable"] },
   { id: "actor.getAllOfClass", args: ["Spawnable"] },
   { id: "actor.destroy", args: [{ ref: 32 }] },
   { id: "actor.getAllOfClass", args: ["Spawnable"] },
@@ -460,7 +460,7 @@ describe("node functions and graph nodes", () => {
     expect(fromCode.slice(0, 9)).toEqual([2.5, 3, 0, expect.closeTo(0.5, 10), -2, { x: 5, y: 7, z: 9 }, { x: 2, y: 4, z: 6 }, 0, { x: -1, y: 2 }]);
     expect(fromCode[21]).toEqual({ out: 6, success: true });
     expect(fromCode[22]).toEqual({ out: null, success: false });
-    // Spawn Actor (Blocking) made one Actor, which Destroy Actor removed again.
+    // Spawn Actor made one Actor, which Destroy Actor removed again.
     expect(fromCode.slice(32, 36)).toEqual(["<Spawnable>", ["<Spawnable>"], undefined, ["<Spawnable>"]]);
     expect(fromCode.at(-1)).toBe(0);
   });

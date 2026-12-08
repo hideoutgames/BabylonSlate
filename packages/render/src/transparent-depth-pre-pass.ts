@@ -8,6 +8,7 @@ import type { SmartArray } from "@babylonjs/core/Misc/smartArray";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import { isPresortedPass, noteSortedPass, sceneDrawBatcher } from "./draw-batching";
+import { drawsInOverlayPaintOrder, overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { isMeshFrameReady } from "./scene-perf";
 import { waterDebugOff } from "./water-debug";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
@@ -168,12 +169,16 @@ export class TransparentDepthPrePass {
  * depth along the camera's forward axis so translating 2D/HUD elements in X/Y never disturbs draw order.
  */
 export function setTransparentBlendKeys(subMesh: SubMesh, camera: Camera | null | undefined, eye: Vector3): void {
-  subMesh._alphaIndex = subMesh.getMesh().alphaIndex;
+  const mesh = subMesh.getMesh();
+  // A Scene Layer's 2D group sorts by paint key past depth (`overlay-paint-order.ts`); every other mesh by `alphaIndex`.
+  const ordered = drawsInOverlayPaintOrder(mesh);
+  subMesh._alphaIndex = ordered ? overlaySortKey(mesh) : mesh.alphaIndex;
   const center = subMesh.getBoundingInfo().boundingSphere.centerWorld;
   if (camera && camera.mode === Camera.ORTHOGRAPHIC_CAMERA) {
     const view = camera.getViewMatrix().m;
     const sign = camera.getScene().useRightHandedSystem ? -1 : 1;
-    subMesh._distanceToCamera = sign * (view[2]! * center.x + view[6]! * center.y + view[10]! * center.z + view[14]!);
+    const depth = sign * (view[2]! * center.x + view[6]! * center.y + view[10]! * center.z + view[14]!);
+    subMesh._distanceToCamera = ordered ? quantizeOverlayDepth(depth) : depth;
     return;
   }
   subMesh._distanceToCamera = Vector3.Distance(center, eye);

@@ -5,14 +5,12 @@ import {
   CreditCardIcon,
   ExternalLinkIcon,
   LoaderCircleIcon,
-  LogInIcon,
-  LogOutIcon,
   MailIcon,
   RotateCcwIcon,
   UserPlusIcon,
   UserRoundCogIcon,
 } from "lucide-react";
-import { CatalogDialog } from "@haptic/editor-kit";
+import { CatalogDialog, TablerLogin2Icon, TablerLogoutIcon } from "@haptic/editor-kit";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
@@ -119,7 +117,7 @@ function AccountSection({
               </Button>
             )}
             <Button variant="outline" size="sm" disabled={busy} onClick={onSignOut}>
-              <LogOutIcon data-icon="inline-start" />
+              <TablerLogoutIcon data-icon="inline-start" />
               Sign Out
             </Button>
           </div>
@@ -147,7 +145,7 @@ function AccountSection({
           </p>
           <div className="homepage-account-center-actions">
             <Button size="sm" disabled={!onSignIn} onClick={onSignIn}>
-              <LogInIcon data-icon="inline-start" />
+              <TablerLogin2Icon data-icon="inline-start" />
               Sign In
             </Button>
             <Button variant="outline" size="sm" disabled={!onSignUp} onClick={onSignUp}>

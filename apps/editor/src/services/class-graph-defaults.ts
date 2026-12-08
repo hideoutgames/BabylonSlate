@@ -5,6 +5,7 @@
 import type { GraphClassMemberPin, SerializedGraph } from "@haptic/core";
 import { formatEventTitle } from "@haptic/editor-kit";
 import {
+  AUTO_DISABLED_PROPERTY,
   toSerializedGraph as logicToSerializedGraph,
   type LogicGraph,
   type NodeRegistry,
@@ -49,7 +50,10 @@ function pinTypeIdFromPinType(type: PinType | undefined): string {
   return kind || "float";
 }
 
-/** New graphs seed native (+ inherited custom) events wired to Call Parent. */
+/**
+ * New graphs seed native (+ inherited custom) events. A parent Class's events are wired to Call Parent; an event left
+ * with no wire (an engine parent's) is auto-disabled until it gets one, so a fresh Class runs nothing.
+ */
 export function createDefaultLogicGraphSerialized(
   nodeRegistry: NodeRegistry = defaultNodeRegistry(),
   options?: ClassEventOptions,
@@ -161,6 +165,16 @@ export function createDefaultLogicGraphSerialized(
       });
     }
   });
+
+  const wired = new Set(graph.edges.flatMap((edge) => [edge.source, edge.target]));
+  graph = {
+    ...graph,
+    nodes: graph.nodes.map((node) =>
+      // Only seeded events and their Parent calls are on the graph yet.
+      node.type !== "flow.event.callParent" && !wired.has(node.id)
+        ? { ...node, data: { ...node.data, [AUTO_DISABLED_PROPERTY]: true } }
+        : node),
+  };
 
   return hydrateSerializedGraphForEditor(graph, nodeRegistry, {
     parentOf: options?.parentOf,

@@ -29,7 +29,7 @@ test("a node title's tooltip never takes a press, so the node still drags by its
   const grab = await box(title);
   await page.mouse.move(grab.x + grab.width / 2, grab.y + grab.height / 2);
   await expect(tooltip).toHaveText(
-    "Returns the load progress from 0 to 1. It never decreases, and reaches 1 only when the Handle is Loaded.",
+    "Returns how much of a load has finished, from 0 to 1.",
   );
 
   // An opening tooltip slides over its label (on a zoomed-out canvas, over all of it), so a press
@@ -50,4 +50,51 @@ test("a node title's tooltip never takes a press, so the node still drags by its
   // Grid snapping may round the drop; a node that did not move stays at 0.
   expect(moved.x - start.x).toBeGreaterThan(90);
   expect(moved.y - start.y).toBeGreaterThan(30);
+});
+
+test("a pin's tooltip names its type above its description, opens from its glyph too, and never takes a press", async ({ page }) => {
+  await openTestProject(page);
+  const graph: SerializedGraph = {
+    nodes: [{ id: "force", type: "physics.addForce", position: { x: 80, y: 160 }, data: {} }],
+    edges: [],
+  };
+  const installed = await page.evaluate(async (next) => (
+    globalThis as unknown as { __hapticTest: { setMainGraphContent: (graph: SerializedGraph) => Promise<boolean> } }
+  ).__hapticTest.setMainGraphContent(next), graph);
+  expect(installed).toBe(true);
+  await openAssetFromBrowser(page, GRAPH_PATH);
+  const node = page.getByTestId("graph-editor").locator('.react-flow__node[data-id="force"]');
+  const tip = page.getByTestId("graph-pin-hint");
+  const forceLabel = node.locator('[data-pin-label="Force"]');
+  await expect(forceLabel).toBeVisible();
+  // No dotted underline marks a pin name.
+  expect(await forceLabel.evaluate((element) => getComputedStyle(element).textDecorationLine)).toBe("none");
+
+  const label = await box(forceLabel);
+  await page.mouse.move(label.x + label.width / 2, label.y + label.height / 2);
+  await expect(tip.locator("[data-pin-hint-type]")).toHaveText("Vector3");
+  await expect(tip.locator("[data-pin-hint-description]")).toHaveText("The push in world directions. Its length is the strength.");
+
+  // A press on the tooltip reaches the canvas under it.
+  const bounds = await box(tip);
+  const underTip = await page.evaluate(({ x, y }) => {
+    const hit = document.elementFromPoint(x, y);
+    return { onTooltip: Boolean(hit?.closest('[data-testid="graph-pin-hint"]')), onCanvas: Boolean(hit?.closest(".react-flow")) };
+  }, { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 });
+  expect(underTip).toEqual({ onTooltip: false, onCanvas: true });
+
+  // An exec pin, which its page does not describe, names only its type, from its glyph.
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+  const exec = await box(node.locator('.react-flow__handle[data-handleid="execOut"]'));
+  await page.mouse.move(exec.x + exec.width / 2, exec.y + exec.height / 2);
+  await expect(tip).toHaveText("Exec");
+  await expect(tip.locator("[data-pin-hint-description]")).toHaveCount(0);
+
+  // Pressing the pin closes the tooltip and still draws a wire from it.
+  await page.mouse.down();
+  await expect(tip).toHaveCount(0);
+  await page.mouse.move(exec.x + 160, exec.y + 40, { steps: 8 });
+  await expect(page.locator(".react-flow__connectionline")).toHaveCount(1);
+  await page.mouse.up();
 });

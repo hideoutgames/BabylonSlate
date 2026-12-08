@@ -72,9 +72,6 @@ describe("structured flow catalog", () => {
   it("tags loop and stateful nodes with structuredFlow metadata", () => {
     const registry = createDefaultNodeRegistry();
     expect(registry.get("flow.forLoop")?.structuredFlow?.kind).toBe("forLoop");
-    expect(registry.get("flow.forLoopWithBreak")?.structuredFlow?.kind).toBe(
-      "forLoopWithBreak",
-    );
     expect(registry.get("flow.forEach")?.structuredFlow?.kind).toBe("forEach");
     expect(registry.get("flow.forEachMap")?.structuredFlow?.kind).toBe(
       "forEachMap",
@@ -135,6 +132,8 @@ describe("structured flow compile + runtime", () => {
 
       const compiled = compileGraph(graph, { assetGuid: "a", registry });
       expect(compiled.source).toMatch(/for\s*\(/);
+      // Only a Break labels its loop.
+      expect(compiled.source).not.toContain("__loop_");
       const ids = compiledNodeIds(graph);
       expect(ids.has("loop")).toBe(true);
       expect(ids.has("log")).toBe(true);
@@ -178,7 +177,7 @@ describe("structured flow compile + runtime", () => {
       kind: "event",
       nodes: [
         node(registry, "entry", "flow.entry"),
-        node(registry, "loop", "flow.forEachWithBreak", {
+        node(registry, "loop", "flow.forEach", {
           "default:array": ["a", "b", "c"],
         }),
         node(registry, "gt", "math.greater", { "default:b": 0 }),
@@ -206,6 +205,42 @@ describe("structured flow compile + runtime", () => {
     const logs: string[] = [];
     (mod.run as (ctx: unknown) => void)(stubCtx({ logs }));
     expect(logs).toEqual(["a", "done"]);
+  });
+
+  it.each([
+    ["For Loop", "flow.forLoop", { "default:firstIndex": 0, "default:lastIndex": 5 }],
+    ["For Each Map", "flow.forEachMap", { "default:map": [["k0", 0], ["k1", 1], ["k2", 2]] }],
+  ])("Break leaves a %s and runs its Completed", (_title, typeId, properties) => {
+    const registry = createDefaultNodeRegistry();
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "entry", "flow.entry"),
+        node(registry, "loop", typeId, properties),
+        node(registry, "gt", "math.greater", { "default:b": 0 }),
+        node(registry, "branch", "flow.branch"),
+        node(registry, "brk", "flow.break"),
+        node(registry, "log", "debug.log"),
+        node(registry, "done", "debug.log", { "default:message": "done" }),
+      ],
+      edges: [
+        edge("e1", "entry", "execOut", "loop", "execIn"),
+        edge("e2", "loop", "loopBody", "branch", "execIn"),
+        edge("e3", "loop", "index", "gt", "a"),
+        edge("e4", "gt", "out", "branch", "condition"),
+        edge("e5", "branch", "true", "brk", "execIn"),
+        edge("e6", "branch", "false", "log", "execIn"),
+        edge("e7", "loop", "index", "log", "message"),
+        edge("e8", "loop", "completed", "done", "execIn"),
+      ],
+    };
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry }).filter((d) => d.code === "flow.break_outside_loop")).toEqual([]);
+    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    expect(compiled.source).toMatch(/__loop_\d+: for \(/);
+    const logs: string[] = [];
+    (loadModule(compiled.source).run as (ctx: unknown) => void)(stubCtx({ logs }));
+    expect(logs).toEqual(["0", "done"]);
   });
 
   it("iterates For Each Map from a snapshot of entries", () => {
@@ -340,18 +375,18 @@ describe("structured flow compile + runtime", () => {
     expect(compiled.anchors.some((a) => a.nodeId === "loop")).toBe(true);
   });
 
-  it("runs nested breakable loops with lexical Break targeting the inner loop", () => {
+  it("Break in a nested loop leaves only the inner loop", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",
       kind: "event",
       nodes: [
         node(registry, "entry", "flow.entry"),
-        node(registry, "outer", "flow.forLoopWithBreak", {
+        node(registry, "outer", "flow.forLoop", {
           "default:firstIndex": 0,
           "default:lastIndex": 1,
         }),
-        node(registry, "inner", "flow.forLoopWithBreak", {
+        node(registry, "inner", "flow.forLoop", {
           "default:firstIndex": 0,
           "default:lastIndex": 5,
         }),
@@ -378,41 +413,6 @@ describe("structured flow compile + runtime", () => {
     const mod = loadModule(compiled.source);
     (mod.run as (ctx: unknown) => void)(stubCtx({ logs }));
     expect(logs).toEqual(["0", "1", "0", "1", "outerDone"]);
-  });
-
-  it("Break inside a plain For Loop leaves the With Break loop around it", () => {
-    const registry = createDefaultNodeRegistry();
-    // The validator accepts this Break for `outer`; the plain inner loop takes none.
-    const graph: LogicGraph = {
-      id: "g",
-      kind: "event",
-      nodes: [
-        node(registry, "entry", "flow.entry"),
-        node(registry, "outer", "flow.forLoopWithBreak", { "default:firstIndex": 0, "default:lastIndex": 3 }),
-        node(registry, "inner", "flow.forLoop", { "default:firstIndex": 0, "default:lastIndex": 3 }),
-        node(registry, "gt", "math.greater", { "default:b": 0 }),
-        node(registry, "branch", "flow.branch"),
-        node(registry, "brk", "flow.break"),
-        node(registry, "log", "debug.log"),
-        node(registry, "outerDone", "debug.log", { "default:message": "outerDone" }),
-      ],
-      edges: [
-        edge("e1", "entry", "execOut", "outer", "execIn"),
-        edge("e2", "outer", "loopBody", "inner", "execIn"),
-        edge("e3", "inner", "loopBody", "branch", "execIn"),
-        edge("e4", "inner", "index", "gt", "a"),
-        edge("e5", "gt", "out", "branch", "condition"),
-        edge("e6", "branch", "true", "brk", "execIn"),
-        edge("e7", "branch", "false", "log", "execIn"),
-        edge("e8", "inner", "index", "log", "message"),
-        edge("e9", "outer", "completed", "outerDone", "execIn"),
-      ],
-    };
-    expect(validateGraphs([graph], { assetGuid: "a" }, { registry }).filter((d) => d.code === "flow.break_outside_loop")).toEqual([]);
-    const logs: string[] = [];
-    (loadModule(compileGraph(graph, { assetGuid: "a", registry }).source).run as (ctx: unknown) => void)(stubCtx({ logs }));
-    // Leaving only the inner loop would log "0" once per outer pass: four times.
-    expect(logs).toEqual(["0", "outerDone"]);
   });
 
   it("Do Once / Do N / Flip Flop / Gate use ctx.flowState rather than module globals", () => {
@@ -452,7 +452,7 @@ describe("structured flow compile + runtime", () => {
       nodes: [
         node(registry, "entry", "flow.entry"),
         node(registry, "get", "variables.get", listProp),
-        node(registry, "loop", "flow.forEachWithBreak"),
+        node(registry, "loop", "flow.forEach"),
         node(registry, "log", "debug.log"),
       ],
       edges: [
@@ -714,7 +714,7 @@ describe("structured flow compile + runtime", () => {
 });
 
 describe("structured flow validation", () => {
-  it("diagnoses Break outside a breakable loop", () => {
+  it("diagnoses Break outside a loop", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",

@@ -1,3 +1,7 @@
+---
+asset: GlobalEvent
+---
+
 # Global Event
 
 An event with typed fields that any graph can call. Every object listening for it in the running game receives it, with no target and no binding.

@@ -6,7 +6,7 @@ import {
   connectedEnumGuidFromSerialized,
   connectedInputPinIds,
   containerConstructorPropertyRows,
-  developmentOnlyPropertyRows,
+  nodeStatePropertyRows,
   enumNodePropertyRows,
   flowSwitchCaseListValues,
   inspectorLiteralPinDefaults,
@@ -899,49 +899,43 @@ describe("connectedEnumGuidFromSerialized", () => {
   });
 });
 
-describe("developmentOnlyPropertyRows", () => {
-  it("shows Development Only checked for Print by default", () => {
+describe("nodeStatePropertyRows", () => {
+  const OPTIONS = [
+    { value: "enabled", label: "Enabled" },
+    { value: "disabled", label: "Disabled" },
+    { value: "developmentOnly", label: "Development Only" },
+  ];
+
+  it("shows Print as Development Only by default and stores nothing when set back to it", () => {
     const onPatch = vi.fn();
-    const rows = developmentOnlyPropertyRows("debug.print", {}, onPatch);
-    expect(rows).toMatchObject([
-      {
-        kind: "boolean",
-        id: "developmentOnly",
-        label: "Development Only",
-        value: true,
-      },
+    const rows = nodeStatePropertyRows("debug.print", {}, onPatch);
+    expect(rows).toEqual([
+      expect.objectContaining({
+        kind: "enum", id: "nodeState", label: "Node State", value: "developmentOnly", defaultValue: "developmentOnly", options: OPTIONS,
+      }),
     ]);
-    const row = rows[0];
-    if (row?.kind === "boolean") row.onChange(false);
-    expect(onPatch).toHaveBeenCalledWith({ developmentOnly: false });
-    const printString = developmentOnlyPropertyRows(
-      "debug.printString",
-      {},
-      onPatch,
-    );
-    expect(printString[0]).toMatchObject({
-      kind: "boolean",
-      value: true,
-      defaultValue: true,
-    });
-    const drawLine = developmentOnlyPropertyRows("debug.drawLine", {}, onPatch);
-    expect(drawLine[0]).toMatchObject({
-      kind: "boolean",
-      value: true,
-      defaultValue: true,
-    });
+    const row = rows[0]!;
+    if (row.kind !== "enum") throw new Error("Node State is an enum row");
+    row.onChange("enabled");
+    expect(onPatch).toHaveBeenLastCalledWith({ enabledState: "enabled", autoDisabled: undefined });
+    row.onChange("developmentOnly");
+    expect(onPatch).toHaveBeenLastCalledWith({ enabledState: undefined, autoDisabled: undefined });
+    expect(nodeStatePropertyRows("debug.drawLine", {}, onPatch)[0]).toMatchObject({ value: "developmentOnly" });
   });
 
-  it("shows Development Only unchecked for Log unless flagged", () => {
+  it("shows a stored state over the type default, and a user choice clears the auto-disabled mark", () => {
     const onPatch = vi.fn();
-    const rows = developmentOnlyPropertyRows("debug.log", {}, onPatch);
-    expect(rows[0]).toMatchObject({ kind: "boolean", value: false });
-    const flagged = developmentOnlyPropertyRows(
-      "debug.log",
-      { developmentOnly: true },
-      onPatch,
-    );
-    expect(flagged[0]).toMatchObject({ kind: "boolean", value: true });
+    expect(nodeStatePropertyRows("debug.log", {}, onPatch)[0]).toMatchObject({ value: "enabled", defaultValue: "enabled" });
+    expect(nodeStatePropertyRows("debug.log", { enabledState: "disabled" }, onPatch)[0]).toMatchObject({ value: "disabled" });
+    const event = nodeStatePropertyRows("flow.event.tick", { autoDisabled: true }, onPatch)[0]!;
+    if (event.kind !== "enum") throw new Error("Node State is an enum row");
+    event.onChange("disabled");
+    expect(onPatch).toHaveBeenLastCalledWith({ enabledState: "disabled", autoDisabled: undefined });
+  });
+
+  it("has no row for a node without a state", () => {
+    expect(nodeStatePropertyRows("flow.function.input", {}, vi.fn())).toEqual([]);
+    expect(nodeStatePropertyRows("flow.reroute", {}, vi.fn())).toEqual([]);
   });
 });
 

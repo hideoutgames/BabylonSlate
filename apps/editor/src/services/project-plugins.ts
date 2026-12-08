@@ -13,7 +13,8 @@ import {
   installEnginePluginDefaults,
   mountEnabledPlugins,
   planPluginImport,
-  resolvePluginEnabled,
+  isBuiltInPlugin,
+  resolveDescriptorEnabled,
   resolvePluginGraph,
   shadowEnginePlugins,
   uniquePluginFolderName,
@@ -50,7 +51,13 @@ export interface ProjectPluginsHost {
   readonly blobs: BlobStore;
   registry(): AssetRegistry | null;
   emitRegistryChange(): void;
+  /** A line for the Output Log (session diagnostics). */
+  pushDiagnostic(line: string): void;
 }
+
+/** Shown once per editor session when a project opens without the bundled Engine Content. */
+export const ENGINE_CONTENT_UNAVAILABLE_MESSAGE =
+  "Engine Content could not be loaded, so the built-in Onest and Ark Pixel Fonts are unavailable. Text that uses them draws with the Global Fallback, and Play and export stop with an error until Haptic can read its files again. Reopen the project to try again.";
 
 /**
  * The open project's plugins: project and engine plugin folders, which of
@@ -64,6 +71,7 @@ export class ProjectPlugins {
   private pluginDescriptorsCurrent = false;
   private pluginDiagnostics: PluginDiagnostic[] = [];
   private pluginOverrides: Record<string, PluginEnableOverride> = {};
+  private engineContentWarned = false;
 
   private readonly host: ProjectPluginsHost;
 
@@ -149,12 +157,17 @@ export class ProjectPlugins {
         enginePlugins,
       );
       this.pluginDescriptorsCurrent = true;
+      // The bundled catalog failed to load (offline, or an incomplete deployment): its built-in Fonts are missing.
+      if (this.enginePluginStorage && !this.engineContentWarned && !enginePlugins.some(isBuiltInPlugin)) {
+        this.engineContentWarned = true;
+        this.host.pushDiagnostic(ENGINE_CONTENT_UNAVAILABLE_MESSAGE);
+      }
     }
     const enabledGuids = new Set(
       this.pluginDescriptors
         .filter((plugin) =>
-          resolvePluginEnabled(
-            plugin.settings.enabledByDefault,
+          resolveDescriptorEnabled(
+            plugin,
             this.pluginOverrides[plugin.pluginGuid]?.enabled,
           ),
         )
@@ -242,6 +255,9 @@ export class ProjectPlugins {
     );
     if (!plugin) {
       throw new Error(`Unknown plugin ${guid}`);
+    }
+    if (isBuiltInPlugin(plugin)) {
+      throw new Error(`${plugin.settings.displayName} is built into Haptic and cannot be exported.`);
     }
     const storage =
       plugin.source === "engine"

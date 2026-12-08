@@ -1,3 +1,7 @@
+---
+asset: InputAxis
+---
+
 # Input Axis
 
 A named analogue input, such as Move, Look or Throttle: a number from -1 to 1, or an X and Y pair.

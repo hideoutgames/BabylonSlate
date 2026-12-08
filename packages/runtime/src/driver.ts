@@ -1,3 +1,4 @@
+import type { LayerComponents } from "./layer-components";
 import type { SimulationSceneCaptureResult } from "./simulation-scene-capture";
 import type { SimulationSession } from "./simulation-session";
 import type { RuntimeInspectorService } from "./runtime-inspector-service";
@@ -6,7 +7,7 @@ import type { CameraShakeCatalogEntry, CurveAssetCatalogEntry, SaveGameService, 
 import type { SessionBoundaries, RuntimeSaveGameOptions } from "./session-boundaries";
 import { RuntimeMaterialParameters } from "./runtime-material-parameters";
 import { RuntimeAssetPreloads } from "./asset-preloads";
-import type { ParticlesFinishedReason, RuntimeAssetLoadState } from "@haptic/core";
+import type { ParticlesFinishedReason, RuntimeAssetLoadState, RuntimeAssetPreloadHostResult } from "@haptic/core";
 import type { SceneLayerOverlay } from "./scene-layer-overlay";
 import type { CableWorldSync } from "./cable-sync";
 import type { SpringArmProbeSync } from "./spring-arm-probe";
@@ -146,6 +147,7 @@ import {
   createActorRealization,
   createAdmission,
   createBoundaries,
+  createLayerComponents,
   createLayers,
   createOverlay,
   createSceneRealizer,
@@ -399,6 +401,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly uiControls: UIControls2DRuntime;
   readonly overlay: SceneLayerOverlay;
   readonly layers: SceneLayers;
+  readonly layerComponents: LayerComponents;
   readonly dataCatalog: RuntimeDataCatalog;
   /** Curve assets of the current sources, by guid; absent means not loaded. */
   readonly curveCatalog = new Map<string, CurveAssetCatalogEntry>();
@@ -570,6 +573,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.uiControls = createUIControls(this);
     this.overlay = createOverlay(this, options);
     this.layers = createLayers(this, options);
+    this.layerComponents = createLayerComponents(this);
 
     // 6. World input.
     this.worldInput = createRuntimeInput(this);
@@ -613,7 +617,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.scriptRuntime.bindGameInstance();
   }
 
-  notifyAssetPreloadResult(result: { preloadId: string; success: boolean; error?: string; progress?: number }): void {
+  notifyAssetPreloadResult(result: RuntimeAssetPreloadHostResult): void {
     this.assetPreloads.receive(result);
   }
 
@@ -697,7 +701,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   removeSceneLayer(layerGuid: string): void {
-    this.layers.remove(layerGuid);
+    this.layers.removeScripted(layerGuid);
   }
 
   clearSceneLayers(): void {
@@ -872,8 +876,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     return this.actors.prepareScripted(options);
   }
 
-  createScriptedObject(classId: string): EngineObject | null {
-    return this.scriptRuntime.createObject(classId, (object) => this.objectLifetime.collector.register(object));
+  createScriptedObject(classId: string, values?: Readonly<Record<string, unknown>>): EngineObject | null {
+    return this.scriptRuntime.createObject(classId, (object) => this.objectLifetime.collector.register(object), values);
   }
 
   finishScriptedActor(actor: Actor): Actor | null {
@@ -1282,6 +1286,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     // Dispose.
     this.admission.clear();
     this.layers.clear();
+    this.layerComponents.clear();
     this.boundaries.dispose();
     this.subsystems.dispose();
   }

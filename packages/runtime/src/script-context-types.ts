@@ -57,7 +57,7 @@ import type { CompiledModuleExports } from "./module-loader";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { ScriptDebugTrace } from "./script-debug";
 import type { EventDelegate } from "./script-dispatchers";
-import type { ScriptAssetLoadResult, ScriptColor, SpawnActorOptions } from "./script-host-services";
+import type { ScriptAssetLoadResult, ScriptColor } from "./script-host-services";
 
 /** A Vector2 and a Vector4 as graphs hold them; a Vector3 is physics' `Vec3`. */
 export type Vec2 = { x: number; y: number };
@@ -129,8 +129,9 @@ export interface ScriptContext {
   /**
    * Create Object: a new object of a plain Object class, after its On Init
    * ran; null for any other class. It lives while a reference reaches it.
+   * `values` (its Expose On Spawn inputs, by variable name) are set before On Init.
    */
-  createObject(classId: unknown): EngineObject | null;
+  createObject(classId: unknown, values?: Readonly<Record<string, unknown>>): EngineObject | null;
   /** Collect Garbage: a collection pass runs at the end of the current tick. */
   collectGarbage(): void;
   /**
@@ -179,6 +180,16 @@ export interface ScriptContext {
     y: number,
     z: number,
   ): void;
+  /**
+   * Get Actor Z-Order: the actor's draw order in a 2D view, its negated local Z (`zOrderFromDepth`), as the Z-Order
+   * row shows it. 0 for anything that is not a live actor with a pose.
+   */
+  getActorZOrder(actor: unknown): number;
+  /**
+   * Set Actor Z-Order: writes the local Z that stores an integer order (`depthFromZOrder`), in or outside a Scene Layer,
+   * slotted or not; the renderer and pointer picks follow on the next frame.
+   */
+  setActorZOrder(actor: unknown, zOrder: number): void;
   addActorWorldOffset(
     actor: EngineObject | null | undefined,
     offset: { x: number; y: number; z: number },
@@ -314,6 +325,10 @@ export interface ScriptContext {
   /** Set Visibility: the component's `visible` (and its attached components' with `propagate`), re-sent to the renderer. */
   setComponentVisible(component: unknown, visible: unknown, propagate: unknown): void;
   isComponentVisible(component: unknown): boolean;
+  /** Get Element Visibility: a Scene Layer actor's or 2D component's Visibility (`overlay-visibility.ts`), "visible" for anything else. */
+  getElementVisibility(target: unknown): string;
+  /** Set Element Visibility: one of the five Visibility states; anything else, or a target that is no Scene Layer element, changes nothing. */
+  setElementVisibility(target: unknown, value: unknown): void;
   /** A component's transform relative to its parent component (or actor), or in the world; null when not live. */
   componentTransform(component: unknown, space: "relative" | "world"): Transform | null;
   /** Set a component's location (vec3), rotation (rotator), scale (vec3) or whole transform, relative or in the world. */
@@ -501,8 +516,9 @@ export interface ScriptContext {
     transform?: unknown,
   ): unknown;
   spawnActor(classId: string, transform?: unknown): Actor | null;
-  spawnActorAsync(classId: string, transform?: unknown, options?: SpawnActorOptions): Promise<Actor | null>;
-  beginDeferredSpawnActorAsync(classId: string, transform?: unknown, options?: SpawnActorOptions): Promise<Actor | null>;
+  /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it; `values` are its Expose On Spawn values. */
+  spawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
+  beginDeferredSpawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
   finishDeferredSpawnActor(actor: unknown): Actor | null;
   isA(instance: unknown, classId: string): boolean;
   getSceneLoadingProgress(): number;
@@ -569,6 +585,16 @@ export interface ScriptContext {
   /** Quit Game: ends the session after the current step, as the `quit` console command does. */
   quitGame(): void;
   getPlatform(): DevicePlatform;
+  /** Get Palette Color: the swatch's color, opaque white when the value is unset or its swatch was deleted. */
+  paletteColor(value: unknown): ScriptColor;
+  /** Get Palette Color's Is Valid: whether the value names a swatch of the project's palettes. */
+  isPaletteColorValid(value: unknown): boolean;
+  /** Make Palette Color: a palette and one of its colors by name (without case); unset when not found. */
+  makePaletteColor(paletteName: unknown, colorName: unknown): { paletteId: string; swatchId: string };
+  /** Get Palette Color Names: the palette's color names in order; empty when there is no such palette. */
+  paletteColorNames(paletteName: unknown): string[];
+  /** Get Palette Names: the project's palette names in order. */
+  paletteNames(): string[];
   isTouchDevice(): boolean;
   isInEditor(): boolean;
   isDevelopmentBuild(): boolean;
@@ -761,6 +787,10 @@ export interface ScriptContext {
   registerScenePostProcess(materialGuid: string): PostProcessMaterialObject | null;
   unregisterScenePostProcess(materialGuid: string): void;
   getOwningSceneLayer(target: unknown): SceneLayer | null;
+  /** Get Scene Layer Z-Order: a live layer instance's order among the layers; 0 for anything else. */
+  getSceneLayerZOrder(layer: unknown): number;
+  /** Set Scene Layer Z-Order: the layer instance draws, takes pointer hits and owns focus in its new order. */
+  setSceneLayerZOrder(layer: unknown, zOrder: number): void;
   /** A Scene Layer actor's or 2D component's layout block (`slot`, `container`, `size`) as scripts read it (`scriptLayoutBlock`). */
   getLayoutBlock(target: unknown, block: string): Record<string, unknown>;
   /** Write fields of a Scene Layer actor's or 2D component's layout block; the layout runs again from it. */
@@ -922,7 +952,7 @@ export type HostContextKey =
   | "lookAtRotator" | "lookAtRotatorScalar" | "multiplyQuats" | "multiplyQuatsScalar" | "inverseQuat" | "inverseQuatScalar"
   | "slerpQuats" | "slerpQuatsScalar" | "quatRotateVector" | "quatRotateVecScalar" | "normalizeQuat" | "normalizeQuatScalar"
   | "randomInRange" | "randomDraw" | "seededRandomDraw" | "getGlobalRandomSeed" | "setGlobalRandomSeed"
-  | "randomSeedStep" | "setActorHidden" | "isActorHidden" | "setComponentVisible" | "isComponentVisible" | "componentTransform"
+  | "randomSeedStep" | "setActorHidden" | "isActorHidden" | "setComponentVisible" | "isComponentVisible" | "getElementVisibility" | "setElementVisibility" | "componentTransform"
   | "setComponentTransform" | "actorDistance" | "getRenderTransform" | "setRenderTransform" | "setRenderTransformValue"
   | "addActorLocalOffset" | "addActorLocalOffsetXYZ" | "addActorLocalRotation" | "addActorLocalRotationPYR"
   | "addActorWorldRotation" | "addActorWorldRotationPYR"
@@ -941,7 +971,8 @@ export type HostContextKey =
   | "unloadSceneAsync" | "isSceneLoaded" | "getSceneLoadProgress" | "getSceneState" | "getProjectName"
   | "getProjectVersion" | "getBuildNumber" | "getDeltaSeconds" | "getFrameCount" | "getTimeNow" | "getDateNow" | "getTimeMs"
   | "getTimeDilation" | "setTimeDilation" | "getGameTimeSeconds" | "getRealTimeSeconds" | "getLocalTimeNow"
-  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "getPlatform" | "isTouchDevice" | "isInEditor" | "isDevelopmentBuild"
+  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "getPlatform" | "paletteColor" | "isPaletteColorValid"
+  | "makePaletteColor" | "paletteColorNames" | "paletteNames" | "isTouchDevice" | "isInEditor" | "isDevelopmentBuild"
   | "getViewportSize" | "getLocale" | "copyToClipboard" | "openUrl" | "newGuid" | "getSubsystem" | "getGameInstance" | "isA" | "getAnimGraphVariable"
   | "setAnimGraphVariable" | "getAnimGraphCurrentState" | "jumpAnimGraphState" | "getAnimGraphTickMode"
   | "playSlotAnimation" | "stopSlotAnimation" | "isSlotActive"
@@ -949,7 +980,7 @@ export type HostContextKey =
   | "setGlobalVolume" | "changeScene" | "createSceneLayer" | "removeSceneLayer" | "clearSceneLayers"
   | "registerSceneLayerPostProcess" | "unregisterSceneLayerPostProcess"
   | "registerScenePostProcess" | "unregisterScenePostProcess"
-  | "getOwningSceneLayer" | "getLayoutBlock" | "setLayoutBlock"
+  | "getOwningSceneLayer" | "getSceneLayerZOrder" | "setSceneLayerZOrder" | "getLayoutBlock" | "setLayoutBlock"
   | "getScalability" | "requestScalability" | "possessCamera" | "possessCameraWithBlend" | "getSceneCameraManager" | "getRenderTargetMode"
   | "getRenderTargetTextureTarget" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
   | "setRenderTargetCaptureProperty" | "getCameraFieldOfView" | "setCameraFieldOfView" | "getCameraOrthographicSize"

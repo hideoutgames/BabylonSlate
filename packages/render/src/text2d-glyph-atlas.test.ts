@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestEngine } from "./test-support/test-engine";
 import type { BitmapGlyphCell } from "./text2d-bitmap";
-import { sceneGlyphAtlas, uploadSceneGlyphPages, type AtlasGlyph } from "./text2d-glyph-atlas";
+import { engineGlyphAtlasTextures, sceneGlyphAtlas, uploadSceneGlyphPages, type AtlasGlyph } from "./text2d-glyph-atlas";
+import { Scene } from "@babylonjs/core/scene";
 
 const handles: Array<ReturnType<typeof createTestEngine>> = [];
 afterEach(() => { for (const { scene, engine } of handles.splice(0)) { scene.dispose(); engine.dispose(); } });
@@ -11,7 +12,7 @@ function smallPages() {
   const handle = createTestEngine();
   handles.push(handle);
   handle.engine.getCaps().maxTextureSize = 16;
-  const pages = () => handle.scene.textures.filter((texture) => texture.name.startsWith("text2d-glyph-atlas:"));
+  const pages = () => engineGlyphAtlasTextures(handle.engine).filter((texture) => texture.name.startsWith("text2d-glyph-atlas:"));
   return { scene: handle.scene, atlas: sceneGlyphAtlas(handle.scene, false), pages };
 }
 
@@ -176,12 +177,21 @@ describe("a Scene's glyph atlas", () => {
     expect(sceneGlyphAtlas(scene, false)).toBe(atlas);
   });
 
-  it("disposes its pages with the Scene", () => {
-    const { scene, atlas } = smallPages();
-    const texture = atlas.acquire(cell(1)).page.texture;
+  it("is the Engine's: every Scene on it finds the same cells, and only the Engine's disposal frees its pages", () => {
+    const handle = createTestEngine();
+    const { scene, engine } = handle;
+    const other = new Scene(engine);
+    const atlas = sceneGlyphAtlas(scene, false);
+    expect(sceneGlyphAtlas(other, false)).toBe(atlas);
+    expect(sceneGlyphAtlas(other, true)).not.toBe(atlas);
+    const glyph = atlas.acquire(cell(1));
+    expect(sceneGlyphAtlas(other, false).acquire(cell(1)).page).toBe(glyph.page);
     const disposed: unknown[] = [];
-    texture.onDisposeObservable.add(() => disposed.push(texture));
+    glyph.page.texture.onDisposeObservable.add(() => disposed.push(glyph.page.texture));
     scene.dispose();
-    expect(disposed).toEqual([texture]);
+    other.dispose();
+    expect(disposed).toEqual([]);
+    engine.dispose();
+    expect(disposed).toEqual([glyph.page.texture]);
   });
 });

@@ -1,15 +1,16 @@
-import { isProjectOpenElsewhere, isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError } from "@haptic/core";
+import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError } from "@haptic/core";
 import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
-import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
+import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, MemoryStorageAdapter, PendingWriteStorage, pickImportFiles, saveFile, type PendingFlushResult } from "@haptic/vfs";
 import { staticAudioGeometryFingerprint } from "../lib/audio-reverb-bake";
 import { clearDownsampledTextureCache } from "../lib/texture-downsample-client";
 import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunctionDocument, validateMaterialParameterNames } from "@haptic/shader-graph";
 import { EditorExtensionService } from "./editor-extension-service";
 import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, withExclusiveWriter, withProjectWriter, type ProjectSceneWriter, type ProjectWriteLease, type ProjectWriteLockOptions } from "./project-write-admission";
 import { guardProjectAssetRegistry } from "./project-authoring-ports";
-import { CODE_REFERENCES_META, codeAssetReferences, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, resolveExtensionFieldValues, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
+import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionGeneratedRootId, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
+import { generateExtensionAssets } from "../lib/extension-generated-assets";
 import type {
   AssetDocumentKind,
   PluginEnableOverride,
@@ -24,6 +25,7 @@ import {
   normalizeInputAssetPayload,
   assetTypeForDocumentKind,
   createDefaultScene,
+  createEmptyScene,
   projectSceneCameraFraming,
   createEmptyLayouts,
   createEmptyProject,
@@ -121,6 +123,7 @@ import { runImportOffMainThread } from "@haptic/assets/import-worker-client";
 import { isTestModeEnabled, TEST_PROJECT_NAME } from "@haptic/vfs";
 import { NAVMESH_CHUNK_ID, navmeshChunk } from "@haptic/navigation/chunk";
 import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
+import { extensionAssetPayloadReferences, resolveExtensionAssetPayload } from "../lib/extension-asset-types";
 import {
   SEARCH_CATALOG_CLASS_IDS,
   searchNodeTitles,
@@ -155,7 +158,6 @@ import {
   openOwnedDocumentsProject,
   projectFolderIsEmpty,
   scaffoldFeatureTest,
-  scaffoldPixelArtFonts,
   scaffoldKenneyMannequinEmpty,
   scaffoldOwnedProject,
   type OwnedFolder,
@@ -291,25 +293,25 @@ export class ProjectService {
       }
     };
     const codePath = (path: string) => {
-      if (!isExtensionPackagePath(path) || !path.startsWith("code/") || !/\.(?:ts|js)$/.test(path)) {
-        throw new Error("Extension code APIs require a project code/*.ts or code/*.js path.");
+      if (!isExtensionPackagePath(path) || !path.startsWith("code/") || !/\.(?:tsx?|jsx?)$/.test(path)) {
+        throw new Error("Extension code APIs require a project code/ path ending in .ts, .tsx, .js or .jsx.");
       }
     };
     const writeAsset = async (path: string, document: Pick<AssetDocument, "type" | "name" | "payload">) => {
       assetPath(path);
       const kind = documentKindForAssetType(document.type);
       // An extension asset type is authorable while an enabled extension declares it; its payload is that type's values.
-      const extensionType = kind === "extension-asset"
+      const extensionType = isExtensionDocumentKind(kind)
         ? this.extensions.getSnapshot().assetTypes.find((entry) => entry.type === document.type)
         : undefined;
-      const authorable = kind === "extension-asset"
+      const authorable = isExtensionDocumentKind(kind)
         ? extensionType !== undefined
         : kind !== null && kind !== "trace" && assetTypeForDocumentKind(kind) === document.type;
       if (!kind || !authorable) {
         throw new Error(`Extension cannot author this asset type: ${document.type}`);
       }
       await this.saveDocument(kind, path,
-        extensionType ? resolveExtensionFieldValues(extensionType.fields, document.payload) : document.payload,
+        extensionType ? resolveExtensionAssetPayload(extensionType, document.payload) : document.payload,
         extensionType ? { type: document.type } : undefined);
       this.emitRegistryChange();
     };
@@ -350,6 +352,11 @@ export class ProjectService {
         },
       },
       materials: { convertGlsl: convertGlslToMaterial },
+      // The pickers every import and export uses, so each host (web, desktop, iPad) behaves as it does elsewhere.
+      files: {
+        open: (options = {}) => pickImportFiles({ multiple: options.multiple === true, accept: options.extensions?.join(",") || undefined }),
+        save: (name, data, type) => saveFile(name, new Blob([data as BlobPart], { type: type ?? "application/octet-stream" })),
+      },
       // Kept with the session's other diagnostics, under the same cap.
       log: (id, message) => this.pushDiagnostic(`[Extension ${id}] ${message}`),
     }, {
@@ -369,6 +376,7 @@ export class ProjectService {
       blobs: this.blobs,
       registry: () => this.assetRegistry,
       emitRegistryChange: () => this.emitRegistryChange(),
+      pushDiagnostic: (line) => this.pushDiagnostic(line),
     });
     this.textures = new ProjectTextureEncoding({
       writeAdmission: this.writeAdmission,
@@ -1255,7 +1263,27 @@ export class ProjectService {
   private mountExtensionContent(registry: AssetRegistry, extensions: readonly ExtensionDescriptor[]): Promise<void> {
     return mountExtensionContentRoots(registry, extensions, {
       storageFor: (extension) => extension.source === "engine" ? this.engineExtensionStorage ?? undefined : undefined,
+      generated: (extension) => this.generatedExtensionStorage(extension),
     });
+  }
+
+  /** An extension's generated Classes and Enums follow its manifest, so no write reaches them. */
+  private assertNotGeneratedAsset(path: string): void {
+    const rootId = this.assetRegistry?.getByPath(path)?.rootId;
+    if (rootId && isExtensionGeneratedRootId(rootId)) throw new Error("Extension classes and enums are read-only.");
+  }
+
+  /** In-memory storage holding the Class and Enum assets an extension's manifest declares; null when it declares none. */
+  private async generatedExtensionStorage(extension: ExtensionDescriptor): Promise<ProjectStorage | null> {
+    const files = await generateExtensionAssets(extension, (type) => this.migrations.currentVersion(type));
+    if (files.length === 0) return null;
+    const storage = new MemoryStorageAdapter("opfs");
+    await storage.openDocumentsProject(`extension-generated-${extension.extensionGuid}`);
+    for (const file of files) {
+      await storage.mkdir(parentDir(file.path), true);
+      await storage.writeBinary(file.path, file.bytes);
+    }
+    return storage;
   }
 
   async syncPlugins(options: { rediscover?: boolean } = {}): Promise<void> {
@@ -1420,6 +1448,8 @@ export class ProjectService {
       render,
       pixelArt: renderOptions?.pixelArt === true,
     });
+    // A built-in starter's Default Font is a built-in Font, which every project mounts and nothing copies.
+    document.settings.fonts = { ...document.settings.fonts, defaultFontGuid: newProjectDefaultFontGuid(renderOptions?.pixelArt === true) };
     const appearance = normalizeProjectAppearance(renderOptions?.appearance);
     if (appearance) {
       // The picture's bytes go to its cover file; the document keeps the picture in memory for the editor.
@@ -1434,12 +1464,10 @@ export class ProjectService {
     this.projectPlugins.setOverrides(document.settings.pluginOverrides ?? {});
     const graph = createDefaultLogicGraphSerialized();
     // A Pixel Art Optimized project's scene frames its design resolution at one design pixel per texel.
-    const scene = createDefaultScene(kind === "2d" ? "2d" : "3d", projectSceneCameraFraming(document.settings));
-    if (kind === "blank") {
-      scene.actors = [];
-      scene.settings.environmentSource = "none";
-      scene.settings.defaultCameraActorId = null;
-    }
+    const framing = projectSceneCameraFraming(document.settings);
+    const scene = kind === "blank"
+      ? createEmptyScene("3d", framing)
+      : createDefaultScene(kind === "2d" ? "2d" : "3d", framing);
     await this.storage.mkdir("assets/.blobs", true);
     await this.storage.mkdir("plugins", true);
     await this.saveDocument("scene", MAIN_SCENE_FILE, scene);
@@ -1472,10 +1500,6 @@ export class ProjectService {
     }
     if (kind === "feature-test") {
       await scaffoldFeatureTest(this.starterHost(), document);
-      progress?.advance();
-    }
-    if (renderOptions?.pixelArt) {
-      await scaffoldPixelArtFonts(this.starterHost(), document);
       progress?.advance();
     }
     // Starter assets are written without thumbnails; the editor generates them.
@@ -1937,12 +1961,13 @@ export class ProjectService {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
       throw new Error("Engine plugin assets are read-only");
     }
+    this.assertNotGeneratedAsset(path);
     const dir = parentDir(path);
     if (dir) {
       await storage.mkdir(dir, true);
     }
     const existing = await readExistingAssetMeta(this.files, path);
-    const type = kind === "extension-asset"
+    const type = isExtensionDocumentKind(kind)
       ? extensionAssetTypeForSave(existing?.type ?? options?.type)
       : isAssetDocumentKind(kind)
         ? assetTypeForDocumentKind(kind)
@@ -2013,6 +2038,21 @@ export class ProjectService {
       : null;
     // A Code class's parent is what its source's `extends` names, stamped on every save.
     if (codeSave) parentClass = codeSave.parentClass;
+    const dependencyMetadata = assetHeaderDependencyMetadata(
+      type,
+      code ? { ...codeAssetSettings(code) } : payloadToSave,
+      this.assetRegistry?.list(),
+      parentClass,
+    );
+    // An extension asset's references are its asset fields' guids and its graph's; the type declares where they are.
+    const extensionType = isExtensionDocumentKind(kind)
+      ? this.extensions.getSnapshot().assetTypes.find((entry) => entry.type === type)
+      : undefined;
+    if (extensionType) {
+      dependencyMetadata.dependencies = [...new Set([
+        ...dependencyMetadata.dependencies, ...extensionAssetPayloadReferences(extensionType, payloadToSave as Record<string, unknown>),
+      ])];
+    }
     const bytes = await encodeAssetDocument(
       {
         type,
@@ -2045,12 +2085,7 @@ export class ProjectService {
           // A Code asset's stored dependencies leave out its source's references: the registry indexes those from
           // its `.ts` (`codeHeaderWithSourceReferences`), so a reference dropped outside the editor never takes the
           // parent's dependency with it.
-          ...assetHeaderDependencyMetadata(
-            type,
-            code ? { ...codeAssetSettings(code) } : payloadToSave,
-            this.assetRegistry?.list(),
-            parentClass,
-          ),
+          ...dependencyMetadata,
           // A Code Debug Command registers its console command as a graph one does, from its header.
           ...(codeSave?.consoleCommand ? { consoleCommand: codeSave.consoleCommand } : {}),
         },
@@ -2186,6 +2221,7 @@ export class ProjectService {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
       throw new Error("Engine plugin assets are read-only");
     }
+    this.assertNotGeneratedAsset(path);
     const guid = await this.guidForAsset(path);
     const existing = await readExistingAssetMeta(this.files, path);
     const stored = existing?.catalog ?? null;
@@ -2230,6 +2266,7 @@ export class ProjectService {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
       throw new Error("Engine plugin assets are read-only");
     }
+    this.assertNotGeneratedAsset(path);
     const registry = this.assetRegistry;
     const asset = registry?.getByPath(path);
     const baked = { fingerprint: staticAudioGeometryFingerprint(payload), bytes: bytes.slice() };
@@ -2334,6 +2371,7 @@ export class ProjectService {
     if (isPluginDocumentReadOnly(this.projectPlugins.descriptors, path)) {
       throw new Error("Engine plugin assets are read-only");
     }
+    this.assertNotGeneratedAsset(path);
     const existing = await readExistingAssetMeta(this.files, path);
     const stored = existing?.catalog ?? null;
     const kept = await keptChunksFor(this.files, path, stored, new Set(omit));
@@ -2421,13 +2459,22 @@ export class ProjectService {
 
   /** Write only `layout.json` (tabs, dock layouts and panel placements), which holds no project content. */
   async saveLayouts(layouts: ProjectLayouts): Promise<void> {
+    // Remembered editor cameras of deleted assets are dropped, so the file stays bounded by the project.
+    const registry = this.assetRegistry;
+    const editorCameras = layouts.editorCameras && registry
+      ? Object.fromEntries(Object.entries(layouts.editorCameras).filter(([guid]) => registry.getByGuid(guid)))
+      : layouts.editorCameras;
     await this.storage.writeText(
       LAYOUT_FILE,
-      JSON.stringify({ ...layouts, assetGuids: Object.fromEntries(layouts.tabOrder.flatMap((id) => {
-        const ref = parseDocumentId(id);
-        const guid = ref ? this.guidForPath(ref.path) : null;
-        return guid ? [[id, guid]] : [];
-      })) }, null, 2),
+      JSON.stringify({
+        ...layouts,
+        assetGuids: Object.fromEntries(layouts.tabOrder.flatMap((id) => {
+          const ref = parseDocumentId(id);
+          const guid = ref ? this.guidForPath(ref.path) : null;
+          return guid ? [[id, guid]] : [];
+        })),
+        ...(editorCameras && Object.keys(editorCameras).length > 0 ? { editorCameras } : { editorCameras: undefined }),
+      }, null, 2),
     );
   }
 
@@ -2441,9 +2488,13 @@ export class ProjectService {
       return createEmptyLayouts();
     }
 
-    const parsed = JSON.parse(
-      await this.storage.readText(LAYOUT_FILE),
-    ) as Record<string, unknown>;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(await this.storage.readText(LAYOUT_FILE)) as Record<string, unknown>;
+    } catch {
+      // A write cut short (a crash, a closed tab) leaves text that is not JSON; the project still opens.
+      return createEmptyLayouts();
+    }
 
     if (
       typeof parsed === "object" &&

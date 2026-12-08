@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BridgeHostMessage, BridgeWorkerMessage, CommandMessage } from "@haptic/bridge";
 import { resetSessionTrail, sessionTrailEvents } from "@haptic/core";
-import { createGameWorkerHost, preloadPrewarmedGameWorkerPhysics, prewarmGameWorker } from "./game-worker-host";
+import { createGameWorkerHost, disposePrewarmedGameWorker, preloadPrewarmedGameWorkerPhysics, prewarmGameWorker } from "./game-worker-host";
 
 class FakeWorker {
   static instance: FakeWorker;
@@ -191,37 +191,48 @@ it("leaves a started worker's uncaught errors to its own runtime diagnostics", (
 describe("prewarmed session worker", () => {
   afterEach(() => {
     // Leave no prewarmed worker to the next test.
-    createGameWorkerHost();
+    disposePrewarmedGameWorker();
   });
 
   it("is the next session's worker, having loaded the Scene's physics engine before the session's boot content", () => {
-    const ticket = new AbortController();
-    prewarmGameWorker(ticket.signal);
+    prewarmGameWorker();
     const prewarmed = FakeWorker.instance;
     preloadPrewarmedGameWorkerPhysics("3d", "https://editor.test/havok/HavokPhysics.wasm");
     preloadPrewarmedGameWorkerPhysics("3d", "https://editor.test/havok/HavokPhysics.wasm");
+    // Play asks again at its start: the idle worker is kept, not replaced.
+    prewarmGameWorker();
+    expect(FakeWorker.instance).toBe(prewarmed);
     const host = createGameWorkerHost();
     host.postControl({ type: "load", sceneAssetGuid: "level" });
     expect(FakeWorker.instance).toBe(prewarmed);
     expect(prewarmed.posted.map(({ message }) => message.channel === "control" ? message.payload.type : message.channel))
       .toEqual(["preloadPhysics", "load"]);
-    // The session owns it now: its ticket ending later stops it through the session, not here.
-    ticket.abort();
+    // The session owns it now: disposing the prewarm later does not stop it.
+    disposePrewarmedGameWorker();
     expect(prewarmed.terminate).not.toHaveBeenCalled();
   });
 
-  it("is terminated when its session ends before claiming it", () => {
-    const ticket = new AbortController();
-    prewarmGameWorker(ticket.signal);
+  it("stays ready for a later session until it is disposed, which terminates it once", () => {
+    prewarmGameWorker();
     const prewarmed = FakeWorker.instance;
-    ticket.abort();
+    disposePrewarmedGameWorker();
+    disposePrewarmedGameWorker();
     expect(prewarmed.terminate).toHaveBeenCalledOnce();
     createGameWorkerHost();
     expect(FakeWorker.instance).not.toBe(prewarmed);
   });
 
+  it("is replaced, and terminated, when it failed to start before the next prewarm", () => {
+    prewarmGameWorker();
+    const failed = FakeWorker.instance;
+    failed.onerror?.({ message: "SyntaxError", preventDefault() {} } as unknown as ErrorEvent);
+    prewarmGameWorker();
+    expect(failed.terminate).toHaveBeenCalledOnce();
+    expect(FakeWorker.instance).not.toBe(failed);
+  });
+
   it("is replaced by a new worker when it failed to start", () => {
-    prewarmGameWorker(new AbortController().signal);
+    prewarmGameWorker();
     const failed = FakeWorker.instance;
     failed.onerror?.({ message: "SyntaxError", preventDefault() {} } as unknown as ErrorEvent);
     const host = createGameWorkerHost();

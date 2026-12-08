@@ -1,3 +1,7 @@
+---
+asset: Structure
+---
+
 # Structure
 
 A user-defined record of typed fields, such as a weapon's name, damage and range.

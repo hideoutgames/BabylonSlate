@@ -29,6 +29,7 @@ export {
 } from "./catalog";
 export {
   PARTICLE_GRAPH_LIMITS,
+  PARTICLE_ALIGN_ANGLE_DEFAULT_DEGREES,
   PARTICLE_SPRITE_SHEET_LIMITS,
   createDefaultParticleGraphDocument,
   createDefaultParticleGraphSettings,

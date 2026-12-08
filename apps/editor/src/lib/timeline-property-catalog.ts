@@ -1,8 +1,10 @@
 import {
   defaultTimelineValue,
+  overlayActorVisibility,
+  overlayVisibilityDrawn,
   parseOverlayVisualStyle,
   quaternionToEulerDegrees,
-  supportsOverlayVisualStyle,
+  supportsOverlayOpacity,
   timelineValueTypeFor,
   type SerializedActor,
   type SerializedComponent,
@@ -189,7 +191,8 @@ export function authoredTimelineValue(
       return timelineKeyValue("vec3", target.property === "scale" ? scale : position);
     }
     case "visible":
-      return actor.visible !== false;
+      // A Scene Layer actor's Visible track reads its Visibility: drawn or not.
+      return actor.visible !== false && overlayVisibilityDrawn(overlayActorVisibility(actor));
     case "variable": {
       const stored = actor.properties?.[target.property];
       if (stored !== undefined) return timelineKeyValue(valueType, stored);
@@ -200,7 +203,7 @@ export function authoredTimelineValue(
       const component = actor.components.find((entry) => entry.id === target.componentId);
       if (!component) return defaultTimelineValue(valueType);
       const defaults = {
-        ...(supportsOverlayVisualStyle(component.classId) ? parseOverlayVisualStyle({}) : {}),
+        ...(supportsOverlayOpacity(component.classId) ? parseOverlayVisualStyle({}) : {}),
         ...defaultComponentAuthoringProperties(component.classId),
       } as Record<string, unknown>;
       const stored = component.properties[target.property] ?? defaults[target.property];

@@ -17,7 +17,8 @@ export function usePopupOutsideDismiss(open: boolean, onClose: () => void): void
     if (!open) return;
     const dismissFromOutside = (event: PointerEvent) => {
       if (!(event.target instanceof Element)) return;
-      if (event.target.closest(`[${POPUP_PICKER_ATTRIBUTE}]`)) return;
+      // A context menu the picker opened over itself is part of it.
+      if (event.target.closest(`[${POPUP_PICKER_ATTRIBUTE}], [role="menu"], .context-menu-backdrop`)) return;
       closeRef.current();
     };
     document.addEventListener("pointerdown", dismissFromOutside, true);

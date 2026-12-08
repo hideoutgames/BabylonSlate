@@ -36,7 +36,7 @@ export function ExtensionCommandHost({ children }: { children: ReactNode }) {
           <AlertDialogTitle>{result?.failed ? `${result.title} Failed` : result?.title}</AlertDialogTitle>
           <AlertDialogDescription className="whitespace-pre-wrap">{result?.message}</AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter><AlertDialogAction>OK</AlertDialogAction></AlertDialogFooter>
+        <AlertDialogFooter><AlertDialogAction onClick={() => setResult(null)}>OK</AlertDialogAction></AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   </ExtensionCommandContext.Provider>;

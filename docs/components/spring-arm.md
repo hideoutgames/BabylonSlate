@@ -1,3 +1,7 @@
+---
+component: SpringArmComponent
+---
+
 # Spring Arm
 
 Holds its child components at the end of an arm, with optional lag, so a camera can follow an actor smoothly.

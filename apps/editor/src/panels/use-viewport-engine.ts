@@ -113,14 +113,26 @@ export function useViewportEngine({
     setDragSelectActive,
     saveEditorCameraPose,
     loadEditorCameraPose,
+    registerLiveEditorCamera,
   } = useSceneEditing();
   const {
     registerSharedEngine,
     registerScheduler,
     playing,
+    editorViewsPaused,
     ensureSharedEngine,
     sharedEngineGeneration,
   } = usePlay();
+  // A view paused under a game reloads after a context restore only once it may draw again: its load could not present
+  // meanwhile, and would fail over the game.
+  const editorViewsPausedRef = useRef(editorViewsPaused);
+  editorViewsPausedRef.current = editorViewsPaused;
+  const reloadWhenResumedRef = useRef(false);
+  useEffect(() => {
+    if (editorViewsPaused || !reloadWhenResumedRef.current) return;
+    reloadWhenResumedRef.current = false;
+    setReloadVersion((version) => version + 1);
+  }, [editorViewsPaused, setReloadVersion]);
   const flySpeedRef = useRef(flySpeed);
   flySpeedRef.current = flySpeed;
   const cameraPreviewFrameRateRef = useRef(cameraPreviewFrameRate);
@@ -252,6 +264,7 @@ export function useViewportEngine({
           });
         }
         handle.editor?.camera.importSessionState(loadEditorCameraPose());
+        if (handle.editor) disposers.push(registerLiveEditorCamera(handle.editor.camera));
         const navDebug = new NavMeshDebugOverlay(handle.scene);
         navDebugRef.current = navDebug;
         disposers.push(() => {
@@ -306,6 +319,10 @@ export function useViewportEngine({
 
         const restoreObserver = handle.engine.onContextRestoredObservable.add(() => {
           if (released || controller.signal.aborted) return;
+          if (editorViewsPausedRef.current) {
+            reloadWhenResumedRef.current = true;
+            return;
+          }
           // Restoration is another blocking transition, including on the same Engine.
           setReloadVersion((version) => version + 1);
         });

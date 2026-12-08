@@ -93,6 +93,16 @@ describe("app settings", () => {
     expect(engineSettingsSchema.parse({ linkedScaleKeys: [1, 2] }).linkedScaleKeys).toEqual([]);
   });
 
+  it.each(["sceneLayerRecentPlaceActors", "sceneLayerRecentComponents"] as const)(
+    "starts %s empty, keeps its six newest entries and drops an unreadable list",
+    (key) => {
+      expect(engineSettingsSchema.parse({})[key]).toEqual([]);
+      const ids = ["a", "b", "c", "d", "e", "f", "g"];
+      expect(engineSettingsSchema.parse({ [key]: ids })[key]).toEqual(ids.slice(0, 6));
+      expect(engineSettingsSchema.parse({ [key]: "a" })[key]).toEqual([]);
+    },
+  );
+
   it("starts every Settings sub-category open and drops unreadable collapsed lists", () => {
     expect(engineSettingsSchema.parse({}).collapsedSettingsSections).toEqual([]);
     expect(
@@ -444,8 +454,10 @@ describe("app settings", () => {
     const store = new WebAppSettingsStore();
     const settings = defaultEngineSettings();
     expect(settings.viewportIdleHalfRate).toBe(true);
+    expect(settings.dropEditorWorldDuringPlay).toBe(false);
     settings.viewportFrameCap = 30;
     settings.viewportIdleHalfRate = false;
+    settings.dropEditorWorldDuringPlay = true;
     settings.graphDefaultZoom = 0.8;
     settings.viewportDropDistance = 25_000.5;
     settings.traceByteBudget = 201_326_592;
@@ -453,6 +465,7 @@ describe("app settings", () => {
     const reloaded = new WebAppSettingsStore();
     expect((await reloaded.load()).viewportFrameCap).toBe(30);
     expect((await reloaded.load()).viewportIdleHalfRate).toBe(false);
+    expect((await reloaded.load()).dropEditorWorldDuringPlay).toBe(true);
     expect((await reloaded.load()).graphDefaultZoom).toBe(0.8);
     expect((await reloaded.load()).viewportDropDistance).toBe(25_000.5);
     expect((await reloaded.load()).traceByteBudget).toBe(201_326_592);

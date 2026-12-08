@@ -1,3 +1,7 @@
+---
+component: NavMeshBlockerComponent
+---
+
 # NavMesh Blocker
 
 A box or cylinder that blocks navigation or makes it more costly. It is not a physical collider.

@@ -714,7 +714,7 @@ describe("DocumentEditingService", () => {
       await derived.openDocumentsProject("derived-root");
       const harness = createEditing({ derivedStorage: async () => derived });
       // The registry's entry for Main's file: replaced when the file is written.
-      const entries = new Map<string, object>([[MAIN_SCENE_FILE, {}]]);
+      const entries = new Map<string, object>([[MAIN_SCENE_FILE, { rootId: "project" }]]);
       (harness.project as unknown as { registry: unknown }).registry = { getByPath: (path: string) => entries.get(path), getByGuid: () => undefined, list: () => [] };
       await harness.open(SCENE_REF, createDefaultScene("2d"));
       const saved = harness.documents.getDocument(SCENE_ID)!.content as SerializedScene;
@@ -734,7 +734,7 @@ describe("DocumentEditingService", () => {
       edited.actors[0]!.transform.position[0] += 5;
       expect(await editing.applySceneChange(SCENE_ID, edited)).toBe(true);
 
-      expect(await editing.replayRecoveryJournal()).toEqual({ outcome: "changed", documents: ["Main Scene"] });
+      expect(await editing.replayRecoveryJournal()).toEqual({ outcome: "changed", documents: ["main"] });
       // Nothing changed: the edit, its history and the sealed records stay.
       expect(documents.getDocument(SCENE_ID)!.content).toEqual(edited);
       expect(editSession.canUndo(SCENE_ID)).toBe(true);
@@ -755,8 +755,8 @@ describe("DocumentEditingService", () => {
     it("drops, only when told to, the sealed edits of a document whose file was saved since the project opened", async () => {
       const { documents, editing, derived, entries, saved, line } = await sealedRename();
       // Saved since opening: the registry indexes a new entry for the file.
-      entries.set(MAIN_SCENE_FILE, {});
-      expect(await editing.replayRecoveryJournal()).toEqual({ outcome: "changed", documents: ["Main Scene"] });
+      entries.set(MAIN_SCENE_FILE, { rootId: "project" });
+      expect(await editing.replayRecoveryJournal()).toEqual({ outcome: "changed", documents: ["main"] });
       expect(await readJournalLines(derived, "project-guid")).toEqual([line]);
 
       expect(await editing.replayRecoveryJournal({ replaceChanged: true })).toEqual({ outcome: "recovered" });

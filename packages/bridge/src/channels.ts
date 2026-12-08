@@ -302,6 +302,8 @@ export type ControlMessage =
       gravity?: [number, number, number];
       /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`). */
       collisionPresets?: import("@haptic/core").CollisionPreset[];
+      /** Project color palettes (`ProjectSettings.colorPalettes`): Palette Color values resolve against them. */
+      colorPalettes?: import("@haptic/core").ColorPalette[];
       /** Worker-resolvable URL for HavokPhysics.wasm (3d Play). */
       havokWasmUrl?: string;
       /** Session GameInstance class id from the scene/project picker. */
@@ -510,7 +512,8 @@ export type ControlMessage =
       generation: number;
       reason: import("@haptic/core").ParticlePlaybackEndReason;
     }
-  | { type: "assetPreloadResult"; preloadId: string; success: boolean; error?: string; progress?: number }
+  /** A load request's progress or result; a failure names the requested assets and where its cause lies. */
+  | ({ type: "assetPreloadResult" } & import("@haptic/core").RuntimeAssetPreloadHostResult)
   | { type: "assetLoadStates"; states: Array<{ guid: string; state: import("@haptic/core").RuntimeAssetLoadState }> }
   | { type: "sceneLoadingPainted"; sceneAssetGuid: string; sceneLoadId: number }
   | { type: "sceneLayerLoadingPainted"; layerId: string; layerLoadId: number }
@@ -842,6 +845,8 @@ export type CommandMessage =
         joystick?: import("@haptic/core").Joystick2DProperties;
         uiControl?: { classId: string; properties: import("@haptic/core").UIControl2DProperties };
         painter?: import("@haptic/core").Painter2DProperties;
+        /** A 2D Background Blur part's Blur Strength and Corner Radius. */
+        backgroundBlur?: import("@haptic/core").BackgroundBlurProperties;
         dynamicMesh?: { meshId: number; update: import("@haptic/core").DynamicMeshUpdate };
         /** Nonvisual ancestors between this component and its nearest visual parent, nearest first. */
         parentTransforms?: import("@haptic/core").Transform[];
@@ -914,6 +919,9 @@ export type CommandMessage =
           underline: boolean;
           wrapWidth: number;
           wrapHeight: number;
+          overflowPolicy?: import("@haptic/core").Text2DOverflowPolicy;
+          /** Where lines break when not at Wrap Width (`TEXT2D_LINE_WRAP_KEY`), pixels. */
+          layoutLineWrap?: number;
         };
         sortingLayer?: string;
         orderInLayer?: number;
@@ -965,6 +973,9 @@ export type CommandMessage =
         underline: boolean;
         wrapWidth: number;
         wrapHeight: number;
+        overflowPolicy?: import("@haptic/core").Text2DOverflowPolicy;
+        /** Where lines break when not at Wrap Width (`TEXT2D_LINE_WRAP_KEY`), pixels. */
+        layoutLineWrap?: number;
       };
       overlayPanel?: {
         source: "texture" | "material";
@@ -1196,6 +1207,13 @@ export type CommandMessage =
       style: import("@haptic/core").OverlayVisualStyle;
     }
   | {
+      /** A 2D Background Blur's Blur Strength or Corner Radius written in Play: its quad blurs with them, unrebuilt. */
+      type: "setBackgroundBlur";
+      slotId: number;
+      componentId: string;
+      properties: import("@haptic/core").BackgroundBlurProperties;
+    }
+  | {
       /**
        * A Scene Layer actor slot's whole render transform state, drawn only (never laid out or picked): its actor
        * transform, the slot whose actor-level transforms it follows (its nearest ancestor with an actor transform or
@@ -1222,6 +1240,25 @@ export type CommandMessage =
         /** The box's laid-out size in its local units. */
         size: [number, number];
       }>;
+    }
+  | {
+      /**
+       * A Scene Layer actor slot's place in its layer's 2D paint order (`overlayPaintOrder`), which breaks Z-Order ties:
+       * its actor's rank (parents before children, siblings in authored order) and its component ids in their order.
+       */
+      type: "setOverlayPaintOrder";
+      slotId: number;
+      rank: number;
+      components: string[];
+    }
+  | {
+      /**
+       * A Scene Layer actor slot's inherited Opacity (`overlayInheritedOpacity`): per visual component id, what its
+       * ancestors multiply its own Opacity by. Sent only when a value changed.
+       */
+      type: "setOverlayInheritedOpacity";
+      slotId: number;
+      components: Record<string, number>;
     }
   | {
       type: "tilemapAnimationTime";
@@ -1486,7 +1523,13 @@ export type CommandMessage =
       };
       /** The instance's Layer Camera pose at creation (the asset's Camera Location); absent is the default pose. */
       camera?: LayerCameraState;
+      /** A Layer Component's hosted layer: how and where the renderer shows it, instead of over the world as a HUD layer. */
+      host?: import("@haptic/core").LayerComponentHost;
     }
+  /** A hosted layer's Layer Component changed what or where it shows (a property, visibility or the owner's slot). */
+  | { type: "sceneLayerHost"; layerId: string; host: import("@haptic/core").LayerComponentHost }
+  /** Request Redraw: a World Layer Component's canvas draws again on the next frame, Manual Redraw or not. */
+  | { type: "layerComponentRedraw"; layerId: string }
   | { type: "sceneLayerRemove"; layerId: string }
   | { type: "sceneLayerClear" }
   | { type: "sceneLayerLayout"; layerId: string; entries: Array<import("@haptic/core").OverlayLayoutEntry & { slotId: number; transform?: import("@haptic/core").SerializedTransform }> }
@@ -1506,6 +1549,8 @@ export type CommandMessage =
   | { type: "scenePostProcess"; postProcessStack: ScenePostProcessEntry[] }
   /** A Scene Layer instance's camera moved, turned or zoomed (scripts only; `sceneLayerCreate` carries its start pose). */
   | { type: "sceneLayerCamera"; layerId: string; camera: LayerCameraState }
+  /** A Scene Layer instance's Z-Order changed (Set Scene Layer Z-Order; `sceneLayerCreate` carries its first one). */
+  | { type: "sceneLayerZOrder"; layerId: string; zOrder: number }
   /**
    * The main Scene's Layer Camera: its pose and its Layer Camera Width ×
    * Height. Sent when each main Scene starts (on its Layer Camera Location)

@@ -58,6 +58,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
   return new ScriptHost({
     data: rt.dataCatalog,
     curves: rt.curveCatalog,
+    colorPalettes: options.colorPalettes ?? [],
     getAssetCatalog: () => assetCatalog,
     seed: options.seed,
     canRunOwner: (owner) => rt.admission.canRun(owner),
@@ -79,7 +80,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       emit,
       stopped: () => rt.stopped,
     }),
-    createObject: (classId) => rt.createScriptedObject(classId),
+    createObject: (classId, values) => rt.createScriptedObject(classId, values),
     collectGarbage: () => rt.objectLifetime.request(),
     notePoseJump: (actor) => rt.snapshots.notePoseJump(actor),
     ...createActorHostBindings({
@@ -245,6 +246,11 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       rt.sceneRealizer.change(scene);
     },
     ...createSceneLayerHostBindings({ layers: rt.layers }),
+    getLayerActor: (component) => rt.layerComponents.layerActor(component),
+    getLayerComponentSceneLayer: (component) => rt.layerComponents.sceneLayer(component),
+    requestLayerRedraw: (component) => { rt.layerComponents.requestRedraw(component); },
+    projectCursorToLayerComponent: (component) => rt.camera.projectCursorToLayerComponent(component, rt.layerComponents.sceneLayer(component)),
+    projectTouchToLayerComponent: (component, finger) => rt.camera.projectTouchToLayerComponent(component, rt.layerComponents.sceneLayer(component), finger),
     ...createCameraHostBindings({
       world: () => rt.world,
       layers: rt.layers,

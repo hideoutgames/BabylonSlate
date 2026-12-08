@@ -165,6 +165,9 @@ const MEMBER_GROUPS: ReadonlyArray<readonly [GraphMemberGroupId, string]> = [
 ];
 
 const PIN_DEFAULT_PREFIX = "default:";
+const PIN_TYPE_PREFIX = "pinType:";
+const PIN_TYPE_NAMES: Readonly<Record<string, string>> = { float: "Float", vec2: "Vector2", vec3: "Vector3", vec4: "Vector4" };
+const pinTypeName = (value: unknown) => PIN_TYPE_NAMES[String(value)] ?? String(value);
 /** Stored node fields shown as such; other `__` fields are the catalog's metadata. */
 const SHOWN_META = new Map([["__disabled", "Disabled"]]);
 
@@ -206,6 +209,10 @@ function nodeDiff(base: ComparedNode | undefined, compare: ComparedNode | undefi
     if (key.startsWith(PIN_DEFAULT_PREFIX)) {
       const id = key.slice(PIN_DEFAULT_PREFIX.length);
       pins.push({ id, name: pinName(id, base, compare), base: before === undefined ? null : formatDiffValue(before, id), compare: after === undefined ? null : formatDiffValue(after, id) });
+    } else if (key.startsWith(PIN_TYPE_PREFIX)) {
+      // A Material math input's own type; unset is Float.
+      const id = key.slice(PIN_TYPE_PREFIX.length);
+      fields.push(valueRow(key, `${pinName(id, base, compare)} Type`, base ? before ?? "float" : undefined, compare ? after ?? "float" : undefined, pinTypeName));
     } else if (key === "__pins") {
       const ids = (node: ComparedNode | undefined) => pinsOf(node).map((pin) => String(pin.id));
       if (!sameValue(ids(base), ids(compare))) fields.push(valueRow("__pins", "Pins", base ? ids(base).length : undefined, compare ? ids(compare).length : undefined));

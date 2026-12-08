@@ -4,7 +4,8 @@ export type GraphPanDragHandle = {
   dispose: () => void;
 };
 
-const GRAPH_ELEMENT_SELECTOR = [
+/** Anything drawn on the graph: a press there is not on empty pane. */
+export const GRAPH_ELEMENT_SELECTOR = [
   ".react-flow__node",
   ".react-flow__edge",
   ".react-flow__handle",

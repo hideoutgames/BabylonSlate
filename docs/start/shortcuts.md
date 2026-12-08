@@ -66,11 +66,13 @@ While the game runs in the editor, these keys also work. They cannot be rebound:
 | Toggle Snap Grid | <kbd>G</kbd> |
 | Toggle Grid | <kbd>Shift</kbd>+<kbd>G</kbd> |
 | Toggle Collisions | <kbd>Alt</kbd>+<kbd>C</kbd> |
+| Toggle Outlines | <kbd>Alt</kbd>+<kbd>O</kbd> |
 | Toggle Navmesh | <kbd>Shift</kbd>+<kbd>N</kbd> |
 | Toggle Game Camera | <kbd>Shift</kbd>+<kbd>C</kbd> |
 | Toggle Drag Select | <kbd>B</kbd> |
 | Switch 2D / 3D | <kbd>Alt</kbd>+<kbd>V</kbd> |
 | Drop Selection | <kbd>End</kbd> |
+| Reset Editor Camera | None; assign one in **Keybinds** |
 | Design Mode | <kbd>Shift</kbd>+<kbd>1</kbd> |
 | Landscape Mode | <kbd>Shift</kbd>+<kbd>2</kbd> |
 | Foliage Mode | <kbd>Shift</kbd>+<kbd>3</kbd> |
@@ -95,13 +97,16 @@ The mode shortcuts switch the active Scene between its Design, Landscape, Foliag
 | Break Links | <kbd>Alt</kbd>+<kbd>L</kbd> |
 | Refresh Node | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> |
 | Cut Links | <kbd>Alt</kbd>+<kbd>X</kbd> |
+| Add Super Node | <kbd>Alt</kbd>+<kbd>S</kbd> |
+| Disable Or Enable Node | <kbd>Alt</kbd>+<kbd>D</kbd> |
+| Toggle Development Only | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> |
 | Format Graph | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> |
 | Reset Graph Zoom | <kbd>Shift</kbd>+<kbd>0</kbd> |
 | Search Panel | <kbd>Mod</kbd>+<kbd>F</kbd> |
 | New Folder | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> |
 | Place Actors | <kbd>Alt</kbd>+<kbd>A</kbd> |
 
-Duplicate, Rename, Delete, Search Panel and New Folder act on the panel that has keyboard focus, the **Outliner** or the **Content Browser**. Place Actors needs the Outliner to have focus. Copy and Paste copy actors when the Outliner has focus, and copy Class members when the **Class** window has focus ([Select, copy and paste members](../scripting/classes.md#select-copy-and-paste-members)). In a graph, Copy, Paste, Duplicate and Delete act on the selected nodes, and Format Graph lays out the whole graph whatever is selected ([Format](../scripting/index.md#format)). Reset Graph Zoom returns the graph to 100%, also in a read-only graph ([Graph toolbar](../scripting/index.md#graph-toolbar)); see [When shortcuts work](#when-shortcuts-work).
+Duplicate, Rename, Delete, Search Panel and New Folder act on the panel that has keyboard focus, the **Outliner** or the **Content Browser**. Place Actors needs the Outliner to have focus. Copy and Paste copy actors when the Outliner has focus, and copy Class members when the **Class** window has focus ([Select, copy and paste members](../scripting/classes.md#select-copy-and-paste-members)). In a graph, Copy, Paste, Duplicate and Delete act on the selected nodes, and Format Graph lays out the whole graph whatever is selected ([Format](../scripting/index.md#format)). Add Super Node adds the [Call Parent Event](../scripting/class/call-parent-event.md) node of the one selected event in a Class's Event Graph, when the event can have one and does not have it yet; otherwise the key does nothing. Disable Or Enable Node and Toggle Development Only change the state of every selected node in a Class graph, including function graphs and Scene scripts ([Node states](../scripting/index.md#node-states)). Reset Graph Zoom returns the graph to 100%, also in a read-only graph ([Graph toolbar](../scripting/index.md#graph-toolbar)); see [When shortcuts work](#when-shortcuts-work).
 
 When a Tilemap's **Paint** window has focus, Select All and Paste switch to its **Select** tool, and Cut, Copy and Delete act on the tiles it selected ([Select and move tiles](../assets/tilemap.md#select-and-move-tiles)). There, the arrow keys also move the selected tiles, holding one down included, and <kbd>Enter</kbd> and <kbd>Esc</kbd> place or cancel a paste; these keys cannot be rebound.
 
@@ -155,7 +160,16 @@ These pick a tool in a Tilemap's [Paint](../assets/tilemap.md#editor) window whi
 | Accept Completion | <kbd>Enter</kbd> |
 | Dismiss Completion | <kbd>Esc</kbd> |
 
-These act in a code editor, such as an [Execute Script](../scripting/typescript.md) body or a Custom GLSL function, while it has keyboard focus. <kbd>Ctrl</kbd> here is the Control key on every keyboard, Apple keyboards included. Accept Completion and Dismiss Completion act only while the list of suggestions is open; otherwise <kbd>Enter</kbd> starts a new line as usual. The arrow keys and <kbd>Page Up</kbd> / <kbd>Page Down</kbd> move through the list and cannot be rebound. A two-step shortcut does nothing in a code editor.
+These act in a code editor, such as an [Execute Script](../scripting/typescript.md) body, a Custom GLSL function or a [2D Rich Text](../components/2d-rich-text.md) text opened in its own tab, while it has keyboard focus. <kbd>Ctrl</kbd> here is the Control key on every keyboard, Apple keyboards included. Accept Completion and Dismiss Completion act only while the list of suggestions is open; otherwise <kbd>Enter</kbd> starts a new line as usual. The arrow keys and <kbd>Page Up</kbd> / <kbd>Page Down</kbd> move through the list and cannot be rebound. A two-step shortcut does nothing in a code editor.
+
+### Help
+
+| Command | Shortcut |
+| --- | --- |
+| Open Documentation | <kbd>Alt</kbd>+click |
+| Open Documentation For Selection | <kbd>F1</kbd> |
+
+Open Documentation is a click shortcut: hold the keys and click a node, component, asset, Inspector row, window tab or settings heading to open its page in a **Documentation** tab. Open Documentation For Selection opens the page of the first selected node in a graph, or of the row under the pointer or highlighted in **Add Node**. Adding <kbd>Shift</kbd> to either opens another tab. See [Documentation in the Editor](../editor/documentation.md).
 
 ## When shortcuts work
 
@@ -168,7 +182,7 @@ These act in a code editor, such as an [Execute Script](../scripting/typescript.
 ## Change a shortcut
 
 1. Open **Engine Settings > Keybinds**. Commands are grouped as in the tables above.
-2. Select the shortcut next to a command, then press the new keys. For a two-step shortcut, press the second keys straight after the first. <kbd>Esc</kbd> cancels, so it cannot be chosen as a new shortcut: use **Reset to Default** to give it back to Dismiss Completion.
+2. Select the shortcut next to a command, then press the new keys. For a two-step shortcut, press the second keys straight after the first. For a click shortcut such as Open Documentation, hold the keys and click anywhere. <kbd>Esc</kbd> cancels, so it cannot be chosen as a new shortcut: use **Reset to Default** to give it back to Dismiss Completion.
 3. Use **Unassign** to remove a shortcut or **Reset to Default** to restore one. **Reset All** restores every shortcut.
 
 If a shortcut is already in use where the command works, or is the first step of another command's two-step shortcut, the row warns "Also used by" and names the other command. Tilemap Paint commands share keys with Viewport, Timeline and Content Browser commands without a warning, since those never work in a Tilemap. Code Editor commands share keys without a warning with every command except the General and Editing ones, since only those can work while you type in a code editor. Viewport commands also warn when you choose W, A, S or D. Searching Engine Settings finds commands by name.

@@ -1,21 +1,62 @@
+---
+component: 2DButtonComponent
+---
+
 # 2D Button
 
 Makes an actor react to taps, clicks, hover and keyboard or gamepad focus.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Button**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Button**.
+Select an actor in a Scene Layer, then choose **Add Component > Input > 2D Button**. You can also place a ready-made actor from **Place Actors > Input > 2D Button**.
 
-A button draws nothing itself. It uses the actor's visual as its tap area: a [2D Texture](2d-texture.md), [2D Material](2d-material.md), [2D Panel](2d-panel.md), [2D Text](2d-text.md) or [2D Rich Text](2d-rich-text.md) on the same actor, or on the parent actor when the button sits on a child. With no visual, it covers a one-unit square.
+With no Materials, a button draws nothing itself and uses the actor's visual as its tap area: a [2D Texture](2d-texture.md), [2D Material](2d-material.md), [2D Panel](2d-panel.md), [2D Text](2d-text.md) or [2D Rich Text](2d-rich-text.md) on the same actor, or on the parent actor when the button sits on a child. With no visual, it covers a rectangle that draws nothing but can still be selected in the viewport: one unit square at the top of the layer, its content and Padding when placed inside another element. A placed one that holds nothing and has no Padding is 0 × 0; the viewport still shows its outline and lets you tap it as a small square where it sits. Give it a Material for its states (below) and it draws its own rectangle instead.
 
 ## Settings
 
 | Setting | Description |
 | --- | --- |
+| Normal Material | The User Interface [Material](../assets/material.md) the button draws while it is in no other state. Empty for none (the default). |
+| Hovered Material | Drawn while the pointer is over the button. Empty draws the Normal Material. |
+| Pressed Material | Drawn while the button is held down. Empty draws the Normal Material. |
+| Disabled Material | Drawn while **Is Enabled** is off. Empty draws the Normal Material. |
+| Focused Material | Drawn while the button has keyboard or gamepad focus. Empty draws the Normal Material. |
+| Is Enabled | Off, the button takes no clicks, hover or focus, and draws its Disabled Material. Default on. |
 | Focus Enabled | Lets keyboard and gamepad navigation reach this button. Default on. |
 | Initial Focus | Gives this button focus when the layer becomes active. Default off. |
 | Focus Up, Focus Down, Focus Left, Focus Right | Which element receives focus in that direction. Automatic picks the nearest one. Or pick another focus target in the layer. A chosen target that is hidden or disabled stops navigation. |
 | Hit Test | Block (default) takes the tap and stops it. Pass Through takes it and lets it continue to what is behind. Ignore lets it pass without counting. |
+| Opacity | Fades the button and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
+
+## States
+
+A button is always in one state, and draws that state's Material:
+
+1. **Disabled** while Is Enabled is off.
+2. **Pressed** while a mouse button or finger holds it down.
+3. **Hovered** while the pointer is over it. On a touch screen that is only while a finger presses it.
+4. **Focused** while it has keyboard or gamepad focus.
+5. **Normal** otherwise.
+
+The first that applies wins: a button that is hovered and focused draws its Hovered Material. A state with no Material draws the Normal Material, and with no Normal Material either the button draws nothing in that state.
+
+- The button draws its laid-out rectangle, the same one its taps use, behind the elements it holds. Beside another visual on the same actor (a 2D Panel, say), it draws in component order with it.
+- A button whose actor only makes its parent clickable never draws a Material.
+- A button placed inside another element is the size of its label plus its Padding, so a button with a Normal Material and a text child shows a coloured rectangle hugging the text.
+- The editor shows the Normal Material, or the Disabled Material while Is Enabled is off. The other states show only in Play.
+- A press ends when the pointer is released or cancelled, when the button is turned off or hidden, and when Play stops. A press ended by turning the button off or hiding it runs On Press End but no On Click.
+
+### Is Enabled
+
+With **Is Enabled** off, the button:
+
+- runs no On Mouse Enter, On Mouse Leave, On Press Start, On Press End or On Click;
+- cannot take focus: navigation skips it, and it loses focus if it had it;
+- reads false for **Hovered** and **Pressed**, and draws its Disabled Material (or the Normal Material);
+- still blocks taps from reaching what is behind it while its Hit Test is Block, as a disabled button does in Unreal. With Pass Through or Ignore, taps go on as usual;
+- keeps its place in the layout, and the elements it holds still draw.
+
+A script that turns it off while it is held ends the press without On Click.
 
 ## Notes
 
@@ -24,10 +65,14 @@ A button draws nothing itself. It uses the actor's visual as its tap area: a [2D
 - Releasing always runs On Press End. On Click runs only when the pointer is still over the button at release.
 - Pressing a button also gives it focus.
 - Focus adds [Event On Focus Enter](../scripting/class/event-on-focus-enter.md), [Event On Focus Leave](../scripting/class/event-on-focus-leave.md) and [Event On Focus Activate](../scripting/class/event-on-focus-activate.md), the read-only **Focused** variable, and the **Set Focus** and **Clear Focus** functions.
+- The read-only **Hovered** and **Pressed** variables say whether the pointer is over the button and whether it is held down. **Is Enabled** and each state's Material are variables too, so a graph can turn the button off or change how it looks.
 - The Hit Test value is also a variable, so a graph can change it. An actor with several buttons gets one set of events per button.
 - Navigation keys and inputs are set in **Project Settings > Focus Navigation**.
-- A label added as a child actor keeps its own size however the button is resized; its alignment and margins place it. With **Size To Content** on a button's panel, the button grows and shrinks with its label ([Elements inside elements](../scenes/scene-layers.md#size-size-limits-and-size-to-content)). An actor with only a button under a parent that draws something just makes that parent clickable and is not placed.
-- **Clipping** in its Container rows decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
+- A label added as a child actor is centred in the button by default, its alignment and slot Padding placing it, and keeps its letters' size however the button is resized.
+- A button placed inside another element (in a box, say) has no size of its own, as in Unreal: it is its label plus its **Padding**, so it grows and shrinks with the label, also when a script changes the text. Its slot's Fill alignment, its cell and its **Size Limits** can make it larger or smaller; for a fixed size set **Min Width** and **Max Width** (and the heights), or put it in a [2D Size Box](2d-size-box.md). A label wider than that size wraps inside it ([Size, size limits and Size To Content](../scenes/scene-layers.md#size-size-limits-and-size-to-content)).
+- A free button, at the top of the layer, keeps its own **Size**. A new one starts with **Size To Content** on, so it still grows and shrinks with its label and Padding; until it holds something it keeps its own size. Turn it off to give it a fixed **Size**.
+- An actor with a 2D Panel and a button is a button too: its children are centred, and placed it is its content as well. An actor with only a button under a parent that draws something just makes that parent clickable and is not placed.
+- **Clipping** in the **Layout** section of its card decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

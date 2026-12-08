@@ -39,17 +39,19 @@ Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors shar
 | Gesture | Result |
 | --- | --- |
 | One-finger drag on empty space or a wire | Pan. With **Drag Select**, a drag on empty space draws a selection box; with **Cut Links**, it cuts every wire, pin and Reroute knot it crosses. |
-| Two-finger drag | Pan, with any tool. |
-| Pinch, including over wires | Zoom between 10% and 150%. |
+| Two-finger drag | Pan, with any tool, wherever your fingers land: empty space, nodes, pins or wires. |
+| Pinch | Zoom between 10% and 150% around your fingers, wherever they land. Adding the second finger cancels what the first started: a node you were dragging goes back, and a wire you were drawing disappears. |
 | Double-tap empty space | Open **Add Node** at that spot. |
 | Double-tap a wire | Split it with a **Reroute** knot, in graphs that have them. |
 | Double-tap a node's title | Rename it in place, where the node can be renamed. |
 | Tap a wire, a pin or a Reroute knot with **Cut Links** | Remove the wire, every wire on the pin, or the knot and its wires. |
 | Hold empty space, then drag | Draw a selection box; with **Pan**, pan; with **Cut Links**, cut what the drag crosses. |
 | Tap a pin, then a pin on the other side | Connect them, when **Tap To Connect Pins** is on in **Engine Settings > Accessibility**. Either side can go first; tap the first pin again, or anything else, to cancel. Panning and zooming keep it. |
-| Drag from a pin | Draw a wire. Release over empty space to open Add Node and connect the new node. With **Pan**, pan instead; with **Cut Links**, nothing. |
+| Drag from a pin | Draw a wire. Release over empty space to open Add Node and connect the new node, or close to the pin you started from to remove its wires instead; how close grows as you zoom in. With **Pan**, pan instead; with **Cut Links**, nothing. |
+| Hold **Format** in the graph toolbar, or right-click it | Open **Format Whole Graph**, which lays out the whole graph whatever is selected. A tap on **Format** lays out the selection. |
 | Tap empty space | Clear the selection. |
 | Hold a pin or its name, or right-click it | Open the pin menu, with the pin highlighted. Every pin has one: its header names the pin's type, then **Break Links** removes the pin's wires, plus any actions the node offers for that pin. Moving your finger before the menu opens draws a wire instead. |
+| Hold a variable in the **Class** window, then drag it onto the graph | Release on empty space to choose **Get** or **Set**; release close to an input it connects to (the input lights up and a wire follows your finger) to add its Get wired to that input. |
 | Hold a node, or right-click it | Open the node menu. Nodes in Class, Material and Particle graphs list **Copy**, **Paste**, **Duplicate**, **Delete**, **Break Links** and **Refresh Node**, and every editable graph offers **Refresh Node**; holding an unselected node selects only that node. |
 
 Double-tapping does not zoom. Shaking a node back and forth in place while dragging breaks its links, and you can keep dragging it to connect it elsewhere; turn this off with **Shake Nodes To Disconnect** in **Engine Settings > Accessibility**. With the **Node Connection Assistant** on there, dragging a node near pins previews wires to them, even pins that already have wires, and dropping a node with execution pins on both sides onto an execution wire wires it in between. To make pins easier to hit, raise **Large Pins** there.
@@ -69,7 +71,9 @@ Double-tapping does not zoom. Shaking a node back and forth in place while dragg
 | Swipe a tree row sideways | Add it to the selection. |
 | Two-finger tap a tree row | Select the range up to that row. |
 
-The **Outliner** uses the same tree gestures. Drag an actor onto another actor to parent it, or onto a folder to move it there.
+The **Outliner** uses the same tree gestures. Drag an actor onto another actor to parent it, or onto a folder to move it there. Hold a row for its menu, which includes **Rename**.
+
+In the **Inspector**, hold a component card's header for **Copy**, **Paste** and **Rename**. Tapping the header still collapses the card.
 
 In the **Class** window, tap selects one entry and a two-finger tap selects the range up to an entry. Hold an entry for its menu: **Select** adds it to the previous selection, **Deselect** removes it, and **Copy**, **Paste** and **Delete** act on the whole selection. Hold an entry, then drag it onto the graph to drop every selected entry. See [Select, copy and paste members](../scripting/classes.md#select-copy-and-paste-members).
 

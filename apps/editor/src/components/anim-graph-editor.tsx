@@ -78,6 +78,7 @@ import { useGraphEditing } from "../context/graph-editing-context";
 import { useAnimStateMachineRunTrace } from "../context/graph-debug-context";
 import { useOptionalAnimGraphPreview } from "../context/anim-graph-preview-context";
 import { commitAnimGraphVariables } from "../lib/anim-graph-variables";
+import { inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 import { animGraphPlaysAsset, animSyncGroupRow } from "../lib/anim-pose-inspector";
 import { GraphPanel } from "../panels/graph-panel";
 import {
@@ -113,6 +114,7 @@ import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDeleteWithReferenceCheck } from "./use-delete-with-reference-check";
 import { applyDataGraphAssetPicks, collectDataGraphAssets } from "../lib/data-graph";
 import { documentBatch } from "../lib/document-batch";
+import { SCRIPT_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 
 const DATA_TREE_KINDS = ["data-tree"] as const;
 const NO_SUBSCRIBE = () => () => {};
@@ -840,6 +842,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
             key={openTransition.id}
             initialGraph={ruleGraph}
             commitPositionsOnDragEnd
+            documentation={SCRIPT_GRAPH_DOCUMENTATION}
             paletteNodes={rulePalette}
             classesRelated={classesRelated}
             reroute={scriptGraphReroute()}
@@ -1054,6 +1057,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
             key={stateId}
             initialGraph={poseGraph}
             commitPositionsOnDragEnd
+            documentation={SCRIPT_GRAPH_DOCUMENTATION}
             paletteNodes={posePalette}
             classesRelated={classesRelated}
             reroute={scriptGraphReroute()}
@@ -1207,7 +1211,7 @@ function transitionPropertyRows(
 }
 
 export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
-  const { doc, commit, assetRegistry, catalogByGuid, graphGuid, assetName, dimension, machine } = useAnimGraphDocument();
+  const { doc, commit, documentId, assetRegistry, catalogByGuid, graphGuid, assetName, dimension, machine } = useAnimGraphDocument();
   const { registryEpoch } = useRegistryState();
   const breakpointStore = useBreakpointStore();
   const {
@@ -1452,7 +1456,7 @@ export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
   );
 
   return (
-    <PanelFrame>
+    <PanelFrame scrollMemory={inspectorScrollMemory(documentId, "anim-graph-details")(`states:${sortedIdsKey(selectedIds)}:${selectedTransitionId ?? ""}`)}>
       {multi ? (
         <div data-testid="anim-graph-details">
           <PropertyGrid title={`${selectedStates.length} States`} rows={sharedRows} />

@@ -25,11 +25,11 @@ Reports an error for this node when two values differ, naming both values. Use i
 
 | Setting | Description |
 | --- | --- |
-| Development Only | On by default. Turn it off to keep the node in exported games. |
+| Node State | **Development Only** by default. Set it to **Enabled** to keep the node in exported games. |
 
 ## Notes
 
 - A failure reads `Assertion failed: Message (expected 2, got 3)` in the **Output Log** and the **Preview Session Report**, where selecting it opens the graph at this node.
 - Numbers, text, booleans, enums and tags must match exactly. Vectors, rotators, colors, transforms and structures compare field by field, Arrays item by item and Maps entry by entry. Objects such as actors and components are equal only to themselves.
 - The graph carries on after a failure: execution always continues from **Out**.
-- Skipped in exported games unless you turn off **Development Only** in the **Inspector**.
+- Skipped in exported games unless you set its **Node State** to **Enabled** in the **Inspector**.

@@ -31,6 +31,8 @@ import {
   createSceneStreamingReadiness,
   navDebugBlockersFromActors,
   postProcessDiagnosticMessage,
+  publishGameSceneLoading,
+  waitForGameLoadingPaint,
   type EngineHandle,
   type SceneLoadProgress,
 } from "@haptic/render";
@@ -49,10 +51,6 @@ import {
   applyPlayerActiveScene,
   applyPlayerEngineCommand,
 } from "./engine-commands";
-import {
-  publishPlayerSceneLoading,
-  waitForPlayerLoadingPaint,
-} from "./scene-loading-state";
 import { mountPlayerPrintOverlay } from "./print-overlay";
 import {
   applyPlayerFpsSample,
@@ -566,6 +564,7 @@ function initializePlayer(
     text2dLayoutFontsPending: true,
     gravity: scene.settings.gravity,
     collisionPresets: manifest.collisionPresets,
+    colorPalettes: manifest.colorPalettes,
     havokWasmUrl: playerHavokWasmUrl(),
     gameInstanceClass: manifest.gameInstanceClass,
     scenes,
@@ -734,7 +733,7 @@ function initializePlayer(
   // embedders; the world stays withheld by the load admission, not obstruction.
   const loadingRoot = document.getElementById("player-root") ?? document.body;
   const publishSceneLoading = (state: SceneLoadProgress | null) =>
-    publishPlayerSceneLoading(loadingRoot, state);
+    publishGameSceneLoading(loadingRoot, state);
   let hostSceneGuid: string | null = startup;
   let receivedActiveScene = false;
   const sceneReadiness = createSceneLoadReadiness({
@@ -742,7 +741,7 @@ function initializePlayer(
     loading: {
       acquire: () => () => {},
       progress: publishSceneLoading,
-      paint: (signal) => waitForPlayerLoadingPaint(handle.engine, signal),
+      paint: (signal) => waitForGameLoadingPaint(handle.engine, signal),
       layerPainted: ({ layerId, layerLoadId }) => {
         worker?.postControl({ type: "sceneLayerLoadingPainted", layerId, layerLoadId });
         runtime?.notifySceneLayerLoadingPainted(layerId, layerLoadId);

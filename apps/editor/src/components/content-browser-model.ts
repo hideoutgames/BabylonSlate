@@ -6,7 +6,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { resolvePluginEnabled, type ExtensionDescriptor, type IndexedAsset } from "@haptic/assets";
+import { resolveDescriptorEnabled, type ExtensionDescriptor, type IndexedAsset } from "@haptic/assets";
 import type { TypeVisual } from "@haptic/editor-kit";
 import type { useProjectState, useRegistryState } from "../context/document-context";
 import { useExtensionAssetTypes } from "./use-extension-asset-types";
@@ -81,8 +81,8 @@ export function useContentBrowserModel(deps: ContentBrowserModelDeps) {
           displayName: plugin.settings.displayName,
           contentPath: plugin.contentPath,
           source: plugin.source,
-          enabled: resolvePluginEnabled(
-            plugin.settings.enabledByDefault,
+          enabled: resolveDescriptorEnabled(
+            plugin,
             projectDocument?.settings.pluginOverrides[plugin.pluginGuid]
               ?.enabled,
           ),

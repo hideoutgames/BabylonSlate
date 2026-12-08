@@ -22,7 +22,7 @@ import {
   curveKindForAssetType,
   createDefaultRenderTargetTexturePayload,
   createDefaultSaveGameDefinition,
-  createDefaultScene,
+  createEmptyScene,
   createDefaultSceneLayer,
   createDefaultWaterDefinition,
   createInputAssetPayload,
@@ -138,7 +138,7 @@ export function buildNewAssetResult(options: {
   }
 
   if (type === "Scene") {
-    const payload = createDefaultScene("3d", options.sceneCameraFraming) as unknown as Record<string, unknown>;
+    const payload = createEmptyScene("3d", options.sceneCameraFraming) as unknown as Record<string, unknown>;
     payload.name = name;
     return {
       type: "Scene",

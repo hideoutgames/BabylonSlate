@@ -9,7 +9,7 @@ import {
   normalizeSceneLayerCanvasDesign,
   type SceneLayerCanvasDesign,
   layerCameraStartState,
-  supportsOverlayVisualStyle,
+  supportsOverlayOpacity, supportsOverlayVisualStyle,
   type LayerCameraState,
   type Guid,
   type InputKey,
@@ -596,8 +596,9 @@ export class ActorComponent extends EngineObject {
   private creationCalled = false;
   // `classId` never changes, so its class checks run once. Field initializers
   // run before the constructor body's first `getVariable`.
-  /** Overlay visuals read a default Opacity and Tint while they hold none. */
+  /** Overlay visuals read a default Opacity and Tint while they hold none; containers of visuals a default Opacity. */
   private readonly overlayStyleDefaults = supportsOverlayVisualStyle(this.classId);
+  private readonly overlayOpacityDefault = supportsOverlayOpacity(this.classId);
   /** Mesh classes answer `materialObject` with their material instance; a Post Processing Panel with its pass's. */
   private readonly materialObjectClass =
     this.classId === "MeshComponent" || this.classId === "DynamicRuntimeMeshComponent" || this.classId === POST_PROCESSING_PANEL_CLASS_ID;
@@ -692,9 +693,9 @@ export class ActorComponent extends EngineObject {
   }
 
   override getVariable(name: string): unknown {
-    if (this.overlayStyleDefaults && !this.variables.has(name)) {
+    if (this.overlayOpacityDefault && !this.variables.has(name)) {
       if (name === "opacity") return 1;
-      if (name === "tint") return [1, 1, 1, 1];
+      if (name === "tint" && this.overlayStyleDefaults) return [1, 1, 1, 1];
     }
     if (!this.materialObjectClass || name !== "materialObject") {
       return super.getVariable(name);
@@ -823,6 +824,11 @@ export class SceneLayer extends EngineObject {
   tickOnPause: boolean;
   /** Its Play camera: every instance starts on the asset's Camera Location and scripts move it. */
   readonly camera: LayerCamera;
+  /**
+   * The Layer Component that hosts this instance and shows it in the world or on screen; null for an ordinary layer.
+   * A hosted layer belongs to its component: Get, Remove and Clear Scene Layers and focus navigation leave it out.
+   */
+  readonly ownerComponent: ActorComponent | null;
 
   constructor(options: {
     classId?: string;
@@ -834,6 +840,7 @@ export class SceneLayer extends EngineObject {
     canvas?: SceneLayerCanvasDesign;
     cameraLocation?: readonly [number, number] | null;
     tickOnPause?: boolean;
+    ownerComponent?: ActorComponent | null;
     variables?: Record<string, unknown>;
     hooks?: LifecycleHooks;
   }) {
@@ -850,6 +857,7 @@ export class SceneLayer extends EngineObject {
     this.tickOnPause = options.tickOnPause === true;
     this.canvas = normalizeSceneLayerCanvasDesign(options.canvas);
     this.camera = new LayerCamera(this, options.cameraLocation);
+    this.ownerComponent = options.ownerComponent ?? null;
   }
 }
 

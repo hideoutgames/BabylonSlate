@@ -53,6 +53,9 @@ import {
   sampleEasingCurve,
   localTimeOfDay,
   newGuid,
+  findColorPaletteByName,
+  paletteColorByName,
+  paletteColorRgba,
   utcCalendarDate,
   utcTimeOfDay,
   type CurveAssetCatalogEntry,
@@ -330,7 +333,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     unbindDispatcher: (owner, name, delegate) => host.dispatchers.unbind(owner, name, delegate),
     unbindAllDispatcher: (owner, name) => host.dispatchers.unbindAll(owner, name),
     holdFrame: (values) => host.frames.hold(values),
-    createObject: (classId) => (typeof classId === "string" && classId ? services.createObject?.(classId) ?? null : null),
+    createObject: (classId, values) => (typeof classId === "string" && classId
+      ? services.createObject?.(classId, values && typeof values === "object" ? values : undefined) ?? null : null),
     collectGarbage: () => services.collectGarbage?.(),
     assertFailed: (message, detail) => reportAssertion(message, detail),
     assertEqual: (actual, expected, message) => {
@@ -619,6 +623,15 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     isGamePaused: () => services.isGamePaused?.() ?? false,
     quitGame: () => services.quitGame?.(),
     getPlatform: () => (services.environment ?? DEFAULT_GAME_ENVIRONMENT).platform,
+    paletteColor: (value) => {
+      const [x, y, z, w] = paletteColorRgba(services.colorPalettes ?? [], value).color;
+      return { x, y, z, w };
+    },
+    isPaletteColorValid: (value) => paletteColorRgba(services.colorPalettes ?? [], value).valid,
+    makePaletteColor: (paletteName, colorName) => paletteColorByName(services.colorPalettes ?? [], paletteName, colorName),
+    paletteColorNames: (paletteName) =>
+      findColorPaletteByName(services.colorPalettes ?? [], paletteName)?.swatches.map((swatch) => swatch.name) ?? [],
+    paletteNames: () => (services.colorPalettes ?? []).map((palette) => palette.name),
     isTouchDevice: () => (services.environment ?? DEFAULT_GAME_ENVIRONMENT).touchDevice,
     isInEditor: () => (services.environment ?? DEFAULT_GAME_ENVIRONMENT).inEditor,
     isDevelopmentBuild: () => (services.environment ?? DEFAULT_GAME_ENVIRONMENT).developmentBuild,
@@ -721,11 +734,16 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       host.materials.releaseRetiredPostProcessPreloads();
     },
     getOwningSceneLayer: (target) => services.getOwningSceneLayer?.(target instanceof EngineObject ? target : null) ?? null,
+    getSceneLayerZOrder: (layer) => layer instanceof SceneLayer && !layer.destroyed ? layer.zOrder : 0,
+    setSceneLayerZOrder: (layer, zOrder) => {
+      const guid = sceneLayerGuidOf(layer);
+      if (guid) services.setSceneLayerZOrder?.(guid, Number(zOrder));
+    },
     getLayoutBlock: (target, block) => scriptLayoutBlock(services.getWorld?.(), target, layoutBlockName(block)),
     setLayoutBlock: (target, block, fields) => setScriptLayoutBlock(target, layoutBlockName(block), fields ?? {}, (owner, name, value) => {
       if (owner instanceof ActorComponent) host.writeComponentVariable(owner, name, value);
       else owner.setVariable(name, value);
-    }),
+    }, services.getWorld?.()),
     getScalability: () => services.getScalability?.() ?? null,
     requestScalability: (request) => services.requestScalability?.(request) ?? {
       revision: 0, status: "unsupported", message: "Scalability requires an active Play or player session.",

@@ -12,6 +12,10 @@ import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem"
 import { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { Scene } from "@babylonjs/core/scene";
+import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
+import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
+import { engineSolidTexture, registerEngineSharedTextures } from "./engine-shared-textures";
+import { sharedTextureView } from "./resource-cache";
 // GPUParticleSystem looks its WebGL2 simulation up by class name.
 import "@babylonjs/core/Particles/webgl2ParticleSystem";
 import type {
@@ -48,12 +52,48 @@ export function particleSimBackend(engine: AbstractEngine, requested = true): Pa
  * The particle Material draws the look, so no shader samples it. Owned by the one system
  * it is assigned to and released by that system's default `dispose()`.
  */
-export function createParticleReadinessTexture(scene: Scene): RawTexture {
-  const texture = createParticleReadinessPlaceholder(scene, () => RawTexture.CreateRGBATexture(
-    new Uint8Array([255, 255, 255, 255]), 1, 1, scene, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE));
-  texture.name = "haptic:particleReadiness";
-  return texture;
+export function createParticleReadinessTexture(scene: Scene): BaseTexture {
+  // A view of the Engine's one white texel: its disposal gives back its reference, never the texel.
+  return createParticleReadinessPlaceholder(scene, () => sharedTextureView(
+    engineSolidTexture(scene.getEngine(), [255, 255, 255, 255], Constants.TEXTURE_NEAREST_SAMPLINGMODE, (engine) =>
+      RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, engine, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE)),
+    scene, "haptic:particleReadiness"));
 }
+
+/** GPU particle random data, per Engine: two `GPU_RANDOM_TEXELS` by 1 tables of four random floats a texel. */
+const randomTables = new WeakMap<AbstractEngine, { tables: [RawTexture, RawTexture]; size: number }>();
+/** Babylon 9.29 sizes each system's tables to the device's largest texture; one Engine-wide pair of this size serves all. */
+const GPU_RANDOM_TEXELS = 8192;
+
+function engineRandomTables(engine: AbstractEngine): { tables: [RawTexture, RawTexture]; size: number } {
+  const existing = randomTables.get(engine);
+  if (existing) return existing;
+  const size = Math.min(engine.getCaps().maxTextureSize, GPU_RANDOM_TEXELS);
+  const table = (name: string) => {
+    const data = new Float32Array(size * 4);
+    for (let index = 0; index < data.length; index++) data[index] = Math.random();
+    const texture = new RawTexture(data, size, 1, Constants.TEXTUREFORMAT_RGBA, engine, false, false,
+      Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT);
+    texture.name = name;
+    texture.wrapU = texture.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE;
+    return texture;
+  };
+  const created: { tables: [RawTexture, RawTexture]; size: number } = { tables: [table("haptic:gpuParticleRandom1"), table("haptic:gpuParticleRandom2")], size };
+  randomTables.set(engine, created);
+  registerEngineSharedTextures(engine, () => created.tables);
+  engine.onDisposeObservable.addOnce(() => {
+    for (const texture of created.tables) texture.dispose();
+    randomTables.delete(engine);
+  });
+  return created;
+}
+
+/** Babylon 9.29 GPU particle random tables (`gpuParticleSystem.pure.js` constructor, update uniform `randomTextureSize`). */
+type GpuRandomInternals = {
+  _randomTexture: BaseTexture | null;
+  _randomTexture2: BaseTexture | null;
+  _randomTextureSize: number;
+};
 
 /** Babylon 9.29 GPU internals behind the ring claim and in-place gradient edits. */
 type GpuInternals = {
@@ -68,6 +108,12 @@ const GPU_INTERNAL_TYPES: Readonly<Record<keyof GpuInternals, string>> = {
   _refreshColorGradient: "function",
   _refreshFactorGradient: "function",
 };
+
+/** Babylon 9.29's instanced wireframe index buffer, which its `dispose()` does not release. */
+type GpuLinesInternals = { _linesIndexBufferUseInstancing: DataBuffer | null };
+
+/** Babylon 9.29 ping-pong buffers the next draw reads; `_initialize` lays them out again when they are null. */
+type GpuBufferInternals = { _sourceBuffer: unknown; _targetBuffer: unknown };
 
 /** Throws on any other layout, so a Babylon upgrade fails the slot instead of recycling live particles. */
 function gpuInternals(system: GPUParticleSystem): GpuInternals {
@@ -113,9 +159,18 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
   private steppedFrame = -1;
 
   constructor(name: string, capacity: number, scene: Scene) {
-    super(name, { capacity, emitRateControl: true }, scene);
+    // One-texel tables of its own, replaced at once by views of the Engine's: the random data is read at per-frame
+    // random offsets (Babylon seeds each update with Math.random), so systems need not each upload 2 x 128 KiB of it.
+    super(name, { capacity, emitRateControl: true, randomTextureSize: 1 }, scene);
     try {
       gpuInternals(this)._currentActiveCount = capacity;
+      const random = engineRandomTables(scene.getEngine());
+      const own = this as unknown as GpuRandomInternals;
+      own._randomTexture?.dispose();
+      own._randomTexture2?.dispose();
+      own._randomTexture = sharedTextureView(random.tables[0], scene, "GPUParticleSystem_random1");
+      own._randomTexture2 = sharedTextureView(random.tables[1], scene, "GPUParticleSystem_random2");
+      own._randomTextureSize = random.size;
     } catch (error) {
       // The base constructor already joined the scene and allocated its textures.
       this.dispose();
@@ -152,10 +207,33 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
     return drawn;
   }
 
-  /** `reset()` zeroes the ring; claim it again. */
+  /**
+   * Babylon 9.29 creates the instanced wireframe index buffer with the system (and again on a context restore) and
+   * never releases it: without this every GPU system a Play built kept one index buffer for the Engine's life.
+   */
+  override dispose(disposeTexture = true): void {
+    const lines = this as unknown as GpuLinesInternals;
+    const buffer = lines._linesIndexBufferUseInstancing;
+    super.dispose(disposeTexture);
+    if (buffer && lines._linesIndexBufferUseInstancing === buffer) {
+      this.getScene()?.getEngine()._releaseBuffer(buffer);
+      lines._linesIndexBufferUseInstancing = null;
+    }
+  }
+
+  /**
+   * `reset()` zeroes the ring; claim it again. Babylon 9.29's reset also releases the particle buffers and the
+   * platform's vertex arrays but keeps its source and target buffers, which the patched paused-draw guard reads as
+   * laid out: a paused frame before the next running one (a compile hold, a paused Simulation, the editor world paused
+   * under Play) would bind the released target's missing vertex arrays and throw ("reading 'position'"). Clearing them
+   * makes that frame draw nothing until a running frame lays the buffers out again (`_initialize`).
+   */
   override reset(): void {
     super.reset();
     gpuInternals(this)._currentActiveCount = this.getCapacity();
+    const buffers = this as unknown as GpuBufferInternals;
+    buffers._sourceBuffer = null;
+    buffers._targetBuffer = null;
   }
 
   /**

@@ -62,18 +62,18 @@ describe("syncActorComponentsFromPrefab", () => {
       properties: { text: "Go", ...(slot ? { layoutSlot: slot } : {}) } });
     const hit = (padding?: Record<string, unknown>) => ({ id: "hit", classId: "2DButtonComponent", parentId: null, transform: identitySerializedTransform(),
       properties: padding ? { layoutContainer: padding } : {} });
-    const right = { horizontalAlignment: "right", marginRight: 0.1 };
+    const right = { horizontalAlignment: "right", paddingRight: 10 };
     const before = { ...createDefaultScene(), actors: [createActor("button", "Button", { classId: "Hero", components: instantiatePrefabComponents([hit(), text()], "button") })] };
-    const updated = [hit({ paddingLeft: 0.2, sizeToContent: true }), text(right)];
+    const updated = [hit({ paddingLeft: 20, sizeToContent: true }), text(right)];
     const synced = syncSceneActorsFromPrefabs(before, { Hero: updated });
     const [button, label] = synced.actors[0]!.components;
-    expect(button!.properties.layoutContainer).toEqual({ paddingLeft: 0.2, sizeToContent: true });
+    expect(button!.properties.layoutContainer).toEqual({ paddingLeft: 20, sizeToContent: true });
     expect(label!.properties.layoutSlot).toEqual(right);
     const edited = structuredClone(synced);
     edited.actors[0]!.components[1]!.properties.layoutSlot = { verticalAlignment: "top" };
     const stamped = stampUserComponentOverrides(synced, edited, { Hero: updated });
     expect(stamped.actors[0]!.components[1]!.overrideKeys).toEqual(["layoutSlot"]);
-    const resynced = syncSceneActorsFromPrefabs(stamped, { Hero: [hit(), text({ ...right, marginRight: 0.5 })] });
+    const resynced = syncSceneActorsFromPrefabs(stamped, { Hero: [hit(), text({ ...right, paddingRight: 50 })] });
     expect(resynced.actors[0]!.components[1]!.properties.layoutSlot).toEqual(edited.actors[0]!.components[1]!.properties.layoutSlot);
     expect(resynced.actors[0]!.components[0]!.properties.layoutContainer).toBeUndefined();
   });
@@ -543,6 +543,26 @@ describe("authoredPrefabComponentsFromViews", () => {
       .toEqual([["body", "sphere", 3], ["hat", "capsule", 1], ["own", "torus", 1]]);
     // A Prefab asset has no ancestors: every row is its own.
     expect(authoredPrefabComponentsFromViews(edited, [])).toHaveLength(3);
+  });
+
+  it("keeps a field or Material Instance an inherited row dropped dropped, and stores a row's own Material Instance", () => {
+    const tint = { materialGuid: "mat", parameters: { Tint: { kind: "color" as const, value: [1, 0, 0, 1] as [number, number, number, number] } } };
+    const body = { ...createMeshComponent("body", "box"), materialInstance: tint };
+    const ancestors = [{ classId: "Base", components: [{ ...body, properties: { ...body.properties, tag: "base" } }] }];
+    const edited = mergePrefabComponents(ancestors, []).map((view) => {
+      const { tag: _tag, ...properties } = view.properties;
+      void _tag;
+      const { materialInstance: _material, ...rest } = view;
+      void _material;
+      return { ...rest, properties };
+    });
+    const stored = authoredPrefabComponentsFromViews(edited, ancestors);
+    expect([...stored[0]!.overrideKeys!].sort()).toEqual(["materialInstance", "tag"]);
+    const merged = mergePrefabComponents(ancestors, stored)[0]!;
+    expect(merged.properties).not.toHaveProperty("tag");
+    expect(merged).not.toHaveProperty("materialInstance");
+    // A Prefab asset stores each row whole, Material Instance included.
+    expect(authoredPrefabComponentsFromViews([body], [])[0]!.materialInstance).toEqual(tint);
   });
 
   it("keeps a reparented subclass's overrides of rows the new parent lacks as its own rows; rows it only inherited leave with the old parent", () => {

@@ -19,7 +19,6 @@ const definitionPin = () => pin(DATA_DEFINITION_PIN_ID, "Data Definition", "in",
 export const dataNodes: NodeDefinition[] = [
   {
     id: "data.readEntryAsync", title: "Read Unknown Data Entry (Async)", category: "data", latent: true,
-    description: "Loads a Data Tree chosen while the game runs and the Data Definition picked on the node, then reads an independent entry copy. Ownership follows this runtime object.",
     searchAliases: ["data tree", "load data", "record", "configuration", "read data entry async"],
     pins: properties => [
       pin("execIn", "Exec", "in", EXEC), pin("completed", "Completed", "out", EXEC), pin("failed", "Failed", "out", EXEC),
@@ -39,7 +38,6 @@ export const dataNodes: NodeDefinition[] = [
     id: "data.readEntry",
     title: "Read Data Entry",
     category: "data",
-    description: "Read an already prepared entry copy by its exact path, such as Weapons/Swords/Iron Sword. Found requires valid values matching the selected Data Definition.",
     searchAliases: ["data tree", "record", "configuration"],
     pure: true,
     pins: (properties) => [
@@ -58,7 +56,6 @@ export const dataNodes: NodeDefinition[] = [
     id: "data.readUnknownEntry",
     title: "Read Unknown Data Entry",
     category: "data",
-    description: "Read an already prepared entry copy by its exact path, as the Data Definition picked on the node. Found requires valid values matching that Definition.",
     searchAliases: ["data tree", "record", "configuration", "dynamic"],
     pure: true,
     pins: (properties) => [
@@ -79,9 +76,6 @@ export const dataNodes: NodeDefinition[] = [
     id: `data.${operation}`,
     title: operation === "getChildren" ? "Get Data Children" : "Get Data Descendants",
     category: "data",
-    description: operation === "getChildren"
-      ? "Get immediate child entry paths in sibling order. An empty Entry Path selects the tree root. Found includes untyped grouping entries."
-      : "Get all descendant entry paths in preorder, excluding the selected entry. An empty Entry Path selects the tree root. Found includes untyped grouping entries.",
     searchAliases: ["data tree", "entries", "hierarchy"],
     pure: true,
     pins: () => [
@@ -103,7 +97,6 @@ export const dataNodes: NodeDefinition[] = [
     id: "data.getParent",
     title: "Get Data Parent",
     category: "data",
-    description: "Get an entry's parent path. Top-level entries return an empty path for the tree root. Found is false for the virtual root or a missing entry.",
     searchAliases: ["data tree", "entries", "hierarchy"],
     pure: true,
     pins: () => [

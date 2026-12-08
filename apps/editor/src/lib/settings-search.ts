@@ -78,6 +78,13 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
     ]],
     ["sortingLayers", "Sorting Layers", [["Sorting Layers"]]],
   ]),
+  ...category("colorPalettes", [
+    ["palettes", "Palettes", [["Palettes Add Palette Export Palette Load Palette", "settings-color-palettes"]]],
+    ["colors", "Colors", [
+      ["Palette Name", "settings-color-palette-name"],
+      ["Colors Add Color", "settings-color-palette-colors"],
+    ]],
+  ]),
   ...category("saveGames", [
     ["defaults", "Defaults", [
       ["Default Definition", "settings-save-definition"],
@@ -291,6 +298,9 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Viewport Frame Cap", "setting-frame-cap"],
       ["Half Rate When Idle", "setting-viewport-idle-half-rate"],
       ["Camera Preview Frame Rate", "setting-camera-preview-frame-rate"],
+    ]],
+    ["editorWorld", "Editor World", [
+      ["Drop Editor World During Simulation And Play", "setting-drop-editor-world"],
     ]],
     ["cameraPlacement", "Camera And Placement", [
       ["Camera Speed", "setting-fly-speed"],

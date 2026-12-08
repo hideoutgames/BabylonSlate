@@ -1,3 +1,7 @@
+---
+component: MirrorComponent
+---
+
 # Mirror
 
 A flat surface that shows the scene reflected from the current camera.

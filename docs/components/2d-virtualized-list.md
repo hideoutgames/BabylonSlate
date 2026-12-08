@@ -1,10 +1,14 @@
+---
+component: 2DVirtualizedListComponent
+---
+
 # 2D Virtualized List
 
 A scrolling list of identical items that creates only the items in view, so it stays fast with thousands of entries.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Virtualized List**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Virtualized List**.
+Select an actor in a Scene Layer, then choose **Add Component > Clip And Repeat > 2D Virtualized List**. You can also place a ready-made actor from **Place Actors > Clip And Repeat > 2D Virtualized List**.
 
 Make a Class whose parent is **SceneLayerActor** for one item, then pick it as the **Item Class**. Without an Item Class, the list lays out its own child actors on the same grid and draws only the ones in view.
 
@@ -13,15 +17,16 @@ Make a Class whose parent is **SceneLayerActor** for one item, then pick it as t
 | Setting | Description |
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in its own Slot rows. |
-| Width, Height | Size of the window in layer units. Shown when the mode is Fixed. Default 4. |
-| Gap | Space between items, in layer units. |
-| Padding | Space between the window edge and the items, in layer units. |
+| Width, Height | Size of the window in pixels. Shown when the mode is Fixed. Default 400. |
+| Gap | Space between items, in pixels. |
+| Padding | Space between the window edge and the items, in pixels. |
 | Scroll Axis | Vertical or Horizontal. Default Vertical. |
 | Scroll X, Scroll Y | Current scroll offset, in layer units. Limited to the scrollable range. |
 | Item Class | The **SceneLayerActor** Class to create for each item. None by default. |
 | Item Count | How many items the list holds. Default 0. |
-| Item Width, Item Height | Size of every item in layer units. Default 1. |
+| Item Width, Item Height | Size of every item in pixels. Default 100. |
 | Overscan | Extra rows (or columns, when horizontal) kept beyond each edge so items are ready before they scroll in. Default 1, up to 64. |
+| Opacity | Fades the list and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 

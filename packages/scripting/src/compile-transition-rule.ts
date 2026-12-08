@@ -1,11 +1,10 @@
 import { sourceUrlComment } from "@haptic/core";
 import { isPureNode } from "./node-registry";
 import type { LogicGraph, GraphNode, GraphPin } from "./ir";
-import { findPin } from "./ir";
 import { tagRuntimeSource } from "./tags";
 import type { CompileOptions, CompileResult } from "./compile-types";
 import { createCodegenState, emitBody, entryDeclarations, type CodegenState } from "./compile-codegen-state";
-import { ensurePure, inputExpression } from "./compile-expressions";
+import { ensurePure, inputExpression, wiredDataSource } from "./compile-expressions";
 import { disconnectedPinLiteral } from "./compile-pin-values";
 
 const ANIM_RULE_SINKS = [
@@ -22,14 +21,14 @@ const ANIM_RULE_SINKS = [
 ] as const;
 
 /**
- * What a rule sink reads. Unwired, or wired to a node that is missing, stripped or not pure, it
- * allows the transition unless a default is authored on the pin.
+ * What a rule sink reads: a pure source, or the literal a skipped node passes through. Unwired, or
+ * wired to a node that is missing or not pure, or to a skipped node with nothing to pass through,
+ * it allows the transition unless a default is authored on the pin.
  */
 function sinkExpression(s: CodegenState, node: GraphNode, pin: GraphPin): string {
-  const edge = s.index.incoming(node.id, pin.id);
-  const source = edge && s.index.node(edge.sourceNodeId);
-  const readable = source && findPin(source, edge.sourcePinId) && !s.shouldStrip(source) &&
-    isPureNode(s.options.registry.get(source.typeId), source);
+  const source = wiredDataSource(s, node, pin.id);
+  const readable = source?.kind === "literal" ||
+    (source?.kind === "live" && isPureNode(s.options.registry.get(source.node.typeId), source.node));
   return readable ? inputExpression(s, node, pin) : disconnectedPinLiteral(node, pin, s.options.registry, "true");
 }
 

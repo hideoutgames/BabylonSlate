@@ -26,6 +26,7 @@ import { isTestModeEnabled } from "@haptic/vfs";
 import { ViewportToolbar } from "../components/viewport-toolbar";
 import { ViewportFpsCounter } from "../components/viewport-fps-counter";
 import { ViewportJoystickOverlay } from "../components/viewport-joystick";
+import { useLayerComponentPreviews } from "../lib/use-layer-component-previews";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import { SceneLayerActorFrameControls } from "../components/scene-layer-actor-frame-controls";
 import { usePrefabEditing } from "../context/prefab-editing-context";
@@ -48,7 +49,6 @@ import {
   classParentLookup,
 } from "../lib/content-browser-helpers";
 import { useSceneEditing } from "../context/scene-editing-context";
-import { editorViewportPausedForSession } from "../lib/preview-build-handoff";
 import { attachViewportRenderGate } from "../lib/viewport-render-gate";
 import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
 import { useEditorAudioDebug } from "../lib/use-editor-audio-debug";
@@ -80,7 +80,7 @@ import {
   overlayTextureGuidsFromScene,
   skyboxFaceGuidsFromScene,
 } from "../lib/play-content";
-import { fontMsdfMapsFromPairs } from "../lib/play-fonts";
+import { fontGuidsForSceneRepresentation, fontMsdfMapsFromPairs } from "../lib/play-fonts";
 import { savedMaterialLibraryKey } from "../lib/material-asset-revision";
 import { sceneViewportRootGuids, VIEWPORT_WORKING_DOCUMENT_KINDS, viewportWorkingDocumentKey } from "../lib/scene-viewport-assets";
 import { savedAreaEmissionKey } from "../lib/collect-area-emissions";
@@ -200,6 +200,12 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     ? { ...previewBaseScene, actors: [...nestedPreview.actors] } : previewBaseScene, [nestedPreview, previewBaseScene]);
   const previewSceneRef = useRef(previewScene);
   previewSceneRef.current = previewScene;
+  // A Layer Component previews its source's content on its quad; its actors join the asset collection only.
+  const layerPreviews = useLayerComponentPreviews(overlayPrefab ? null : previewScene.actors);
+  const layerPreviewsRef = useRef(layerPreviews);
+  layerPreviewsRef.current = layerPreviews;
+  const layerPreviewLoadKey = useMemo(() => JSON.stringify((layerPreviews?.contentActors ?? []).map((actor) => [actor.id, actor.components])),
+    [layerPreviews]);
   // Changes only when generated actors do; their components' payload keys what their assets load.
   const nestedSceneKey = nestedPreviewKey(nestedPreview);
   const nestedLoadKey = useMemo(() => prefabPreviewLoadKey([...new Set(nestedPreview?.generated.map((actor) => actor.components) ?? [])].flat()),
@@ -213,6 +219,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   };
   const [contentBounds, setContentBounds] = useState<{ minX: number; minY: number; maxX: number; maxY: number } | null>(null);
   const pixelsPerUnit = projectDocument?.settings.twoD.pixelsPerUnit ?? 100;
+  const defaultFontGuid = projectDocument?.settings.fonts.defaultFontGuid ?? null;
   const resolution = sceneLayerDesignResolution(projectDocument?.settings.render);
   const frameBounds = useMemo(
     () => overlayDesign
@@ -230,10 +237,12 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     gridVisible,
     saveEditorCameraPose,
     loadEditorCameraPose,
+    registerLiveEditorCamera,
     pivotAroundCenter,
     viewportShadingMode,
     setFrameActorHandler,
     collisionsVisible,
+    outlinesVisible,
     setOverlayLayoutOptions,
   } = useSceneEditing();
   const {
@@ -255,6 +264,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     registerScheduler,
     playing,
     preparing,
+    editorViewsPaused,
     ensureSharedEngine,
     sharedEngineGeneration,
   } = usePlay();
@@ -360,6 +370,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     });
     if (!frameBoundsRef.current) handle.editor?.grid.setCameraBounds(null);
     handle.editor?.camera.importSessionState(loadEditorCameraPose());
+    const unregisterLiveCamera = handle.editor ? registerLiveEditorCamera(handle.editor.camera) : () => {};
     handle.editor?.setPreviewCanvas(previewCanvasRef.current);
     const unregisterScheduler = registerScheduler({
       setAlwaysRender: (v) => handle.scheduler.setAlwaysRender(v),
@@ -389,6 +400,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       resizeObserver.disconnect();
       detachRenderGate();
       unregisterScheduler();
+      unregisterLiveCamera();
       joystickLeaseRef.current?.();
       joystickLeaseRef.current = null;
       if (handle.editor) {
@@ -404,12 +416,9 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
 
   useEffect(() => {
     if (engineRef.current) {
-      syncEditorPlayState(
-        engineRef.current,
-        editorViewportPausedForSession({ playing, preparing }),
-      );
+      syncEditorPlayState(engineRef.current, editorViewsPaused);
     }
-  }, [playing, preparing]);
+  }, [editorViewsPaused]);
 
   const previewLoadKey = useMemo(() => prefabPreviewLoadKey(previewComponents), [previewComponents]);
   const previewTransformKey = useMemo(() => prefabPreviewTransformKey(previewComponents), [previewComponents]);
@@ -478,7 +487,9 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     const handle = engineRef.current;
     if (!handle) return;
     setDropReady(null);
-    const scene = previewSceneRef.current;
+    const shown = previewSceneRef.current;
+    const previewActors = layerPreviewsRef.current?.contentActors ?? [];
+    const scene = previewActors.length ? { ...shown, actors: [...shown.actors, ...previewActors] } : shown;
     let cancelled = false;
     void (async () => {
       try {
@@ -515,7 +526,14 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         const msdf = fontMsdfMapsFromPairs(
           await collectPlayFontMsdfPair(scene),
         );
-        const fontFaceEntries = await collectPlayFontFaceEntries();
+        // Only the faces this Prefab's texts draw with (their Fonts, fallbacks and the Default Font for an empty
+        // Font), so opening a Prefab never reads every Font's bytes, built-in ones included.
+        const fontSources = (assetRegistry?.list({ type: "Font" }) ?? []).map((asset) => ({
+          guid: asset.header.guid, path: asset.path, type: asset.header.type, payload: asset.header.payload,
+        }));
+        const fontFaceEntries = await collectPlayFontFaceEntries(
+          new Set(fontGuidsForSceneRepresentation([scene], fontSources, "source", defaultFontGuid)),
+        );
         const fontCss = collectPlayFontCssStacks();
         if (cancelled || engineRef.current !== handle) return;
         handle.setMaterialDocuments(materials.documents, materials.functions);
@@ -566,6 +584,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   }, [
     previewLoadKey,
     nestedLoadKey,
+    layerPreviewLoadKey,
     workingDocumentKey,
     materialLibraryKey,
     areaEmissionKey,
@@ -589,6 +608,8 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     collectPlayMaterialLibrary,
     projectDocument?.settings.twoD.pixelsPerUnit,
     projectDocument?.settings.twoD.sortingLayers,
+    assetRegistry,
+    defaultFontGuid,
     setOverlayLayoutOptions,
   ]);
 
@@ -623,8 +644,15 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   }, [collisionsVisible, engineEpoch]);
 
   useEffect(() => {
+    engineRef.current?.editor?.setShowOutlines(outlinesVisible);
+  }, [outlinesVisible, engineEpoch]);
+
+  useEffect(() => {
     engineRef.current?.editor?.camera.setPivotAroundCenter(pivotAroundCenter);
   }, [pivotAroundCenter, engineEpoch]);
+  useEffect(() => {
+    engineRef.current?.editor?.setLayerPreviews(layerPreviews?.entries ?? []);
+  }, [layerPreviews, engineEpoch]);
 
   useEffect(() => {
     setFrameActorHandler((actorId) => {
@@ -797,6 +825,8 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         showGizmoTools={!overlayPrefab}
         onDrop={dropSelection}
         dropDisabled={dropDisabled}
+        onResetCamera={() => engineRef.current?.editor?.camera.reset()}
+        resetCameraDisabled={playing || preparing}
         extra={overlayDesign ? (
           <SceneLayerActorFrameControls
             design={overlayDesign}

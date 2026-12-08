@@ -14,18 +14,19 @@ import {
   captureShadowDiagnostics, currentGlobalParameterCatalog, drawOcclusionOverlay, globalParameterDefaults, lightsDebugText, verifyRenderChangeJournal, verifyRetainedOverlayBatches,
   verifyCaptureActorLists, verifyLayerDrawLists, verifyMirrorContentPolls, verifyMirrorFootprintCrops, verifyScopedReadinessProbes, verifySharedOutlineCulls,
   verifyLeanPreparation, drawLayersFullPath, forceClusterRebuilds, verifyLightClusterSlots, verifyMirrorSharedCulls, walkMirrorCullsUnshared,
-  verifyKeptOcclusionBuffers, forceOcclusionEveryFrame, redrawMirrorReflections,
+  verifyKeptOcclusionBuffers, forceOcclusionEveryFrame, redrawMirrorReflections, publishGameSceneLoading,
 } from "@haptic/render";
-import { SceneLoadingDialog } from "./scene-loading-dialog";
+import { CopyDetailsButton } from "./scene-loading-dialog";
+import { useBlockingSceneLoad } from "../lib/blocking-scene-loads";
 import { PLAY_PROBE_KEY, playProbes } from "../services/runtime-probes";
-import { snapshotPlayBootTimings, type PlayBootTimings } from "../services/play-boot-timings";
+import { beginPlayStopTimings, markPlayBootPhase, snapshotPlayBootTimings, type PlayBootTimings } from "../services/play-boot-timings";
 import { clipText } from "../lib/diagnostic-info";
 import { formatRuntimeLogLine } from "../lib/output-log-line";
 import { formatSceneLoadReport, hostMemoryLine, textureMemoryLine, worldLoadLine } from "../lib/scene-load-report";
 import { nextStatGroups, type StatGroup } from "@haptic/debugger";
-import type { SceneLoadProgress, SpawnableLight } from "@haptic/render";
+import type { GameSceneLoadingState, SpawnableLight } from "@haptic/render";
 import type { RenderDiagnostics } from "@haptic/render";
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   clampRenderResolution,
   pixelatedExtend,
@@ -42,6 +43,7 @@ import {
   type SerializedSceneLayer,
   type CollisionTriangleMesh,
   type CollisionPreset,
+  type ColorPalette,
 } from "@haptic/core";
 import { cn } from "@haptic/ui/lib/utils";
 import { SelectableText } from "@haptic/editor-kit";
@@ -57,7 +59,7 @@ import {
   type PlayAssetSourceLoader,
 } from "../services/play-session";
 import type { GameSessionOwner, GameSessionTicket } from "../services/game-session-owner";
-import { finishPlaySessionWithTrace } from "../lib/play-trace-spill";
+import { finishPlaySession } from "../lib/play-trace-spill";
 import { recordErrorScreen } from "../lib/page-error-trail";
 import { attachLifecyclePause } from "@haptic/render/lifecycle-pause";
 import {
@@ -110,6 +112,7 @@ import {
   shouldShowPlayAudioUnlockHint,
   type FontAssetEntry,
 } from "@haptic/render";
+import { PLAY_BREAK_RESUME_FALLBACK_MS, PlayBreakResume } from "../lib/play-break-resume";
 import { useInspectWorldPoll } from "../lib/use-inspect-world-poll";
 import { useDebugConsoleLogs } from "../lib/use-debug-console-logs";
 import { usePlay } from "../context/play-context";
@@ -217,6 +220,8 @@ export interface PlayOverlayProps {
   pixelsPerUnit?: number;
   /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`). */
   collisionPresets?: readonly CollisionPreset[];
+  /** Project color palettes (`ProjectSettings.colorPalettes`), read only during Play. */
+  colorPalettes?: readonly ColorPalette[];
   sortingLayers?: readonly string[];
   pixelPerfect?: boolean;
   /** Pixel-Perfect Mode with Nearest Texture Filtering (`pixelMatchedCameras`): the runtime's rays follow it. */
@@ -393,8 +398,9 @@ function emptyPlayResult(): PlaySessionResult {
       textureLeak: false,
       quarantined: false,
     }),
+    viewReleased: Promise.resolve(true),
     runtimeMode: "in-process",
-    lastTrace: null,
+    lastTrace: Promise.resolve(null),
   };
 }
 
@@ -481,6 +487,7 @@ function PlayOverlayView({
   hardwareScalingLevel,
   pixelsPerUnit,
   collisionPresets,
+  colorPalettes,
   sortingLayers,
   pixelPerfect,
   pixelMatchedCameras,
@@ -550,6 +557,14 @@ function PlayOverlayView({
   const [stoppedAt, setStoppedAt] = useState<SessionPauseCause | null>(null);
   /** Editor Play stopped at a breakpoint or an error: its view hides until Resume. */
   const [playBreak, setPlayBreak] = useState<SessionPauseCause | null>(null);
+  const playBreakRef = useRef(playBreak);
+  playBreakRef.current = playBreak;
+  /**
+   * Resumed from a Play stop, the session runs one tick behind the editor before its view shows again
+   * (`PlayBreakResume`): a breakpoint that tick hits moves the stop with no frame of the game in between.
+   */
+  const [resumingFromBreak, setResumingFromBreak] = useState(false);
+  const [breakResume] = useState(() => new PlayBreakResume());
   /** The running session, for the graph debugger's requests. */
   const [graphDebugSession, setGraphDebugSession] = useState<PlaySession | null>(null);
   const [pausePending, setPausePending] = useState(false);
@@ -573,14 +588,27 @@ function PlayOverlayView({
   const userPausedRef = useRef(pauseOnPlay);
   const [postProcessPasses, setPostProcessPasses] = useState(0);
   const [assignedMaterials, setAssignedMaterials] = useState("");
+  // Play shows no loading popup: authored Scene Layers present loading through Game Instance events, as in Preview
+  // Build and exported players. The load is published as data on the overlay root for tests, probes and Copy Details.
   // The Worker can take time to initialize before its first scene token arrives.
-  const [sceneLoading, setSceneLoading] = useState<Pick<SceneLoadProgress, "phase" | "progress" | "count"> | null>({
+  const [sceneLoading, setSceneLoading] = useState<GameSceneLoadingState | null>({
     phase: "Preparing Scene",
     progress: 0,
   });
-  // A failed load stays pending until Play stops, which the failure starts: the
-  // dialog closes at once, so it stops pausing background captures.
+  // A failed load stays pending until Play stops, which the failure starts: it
+  // stops pausing background captures at once.
   const [sceneLoadFailed, setSceneLoadFailed] = useState(false);
+  // A load in progress holds background captures on the shared Engine, whose shader compiles would count as its own.
+  useBlockingSceneLoad(sceneLoading !== null && !sceneLoadFailed);
+  // Publishes the state as mounted; the session's updates are published as they arrive, as the player does, so a phase
+  // that a later one replaces in the same task is still seen by the root's observers.
+  useLayoutEffect(() => {
+    if (overlayRef.current) publishGameSceneLoading(overlayRef.current, sceneLoading);
+  }, [sceneLoading]);
+  const onSceneLoading = useCallback((state: GameSceneLoadingState | null) => {
+    if (overlayRef.current) publishGameSceneLoading(overlayRef.current, state);
+    setSceneLoading(state);
+  }, []);
   const printRef = useRef<PrintHudPrint | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -606,7 +634,7 @@ function PlayOverlayView({
     const session = sessionRef.current;
     sessionRef.current = null;
     void (async () => {
-      const result = session ? await finishPlaySessionWithTrace(session) : emptyPlayResult();
+      const result = session ? await finishPlaySession(session) : emptyPlayResult();
       diagnosticDetachRef.current?.();
       diagnosticDetachRef.current = null;
       onCloseRef.current(result);
@@ -644,22 +672,50 @@ function PlayOverlayView({
       if (sessionRef.current === session && inputSequenceRef.current === sequence) setInputPending(false);
     });
   };
+  /** Resumed Play shows its view once a tick ran without stopping again, or after the fallback. */
+  const showPlayAfterTick = (session: PlaySession, mark: number) => {
+    let settled = false;
+    const show = (ticked: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(fallback);
+      // Stopped during the wait (Stop, Escape, the session ended): the overlay closes as it is.
+      if (!ticked || sessionRef.current !== session || closedRef.current || !breakResume.settle(mark)) return;
+      setResumingFromBreak(false);
+      setStoppedAt(null);
+      // Play shows its view again; the canvas takes game input once it is laid out (see below).
+      setPlayBreak(null);
+    };
+    // Only for ticks that never come: the session reports each one it completes.
+    const fallback = window.setTimeout(() => show(true), PLAY_BREAK_RESUME_FALLBACK_MS);
+    void session.afterNextTick().then(show, () => show(true));
+  };
   const pauseRef = useRef<(reason: "user" | "lifecycle", next: boolean) => void>(() => {});
   pauseRef.current = (reason, next) => {
     const session = sessionRef.current;
     if (!session || closedRef.current) return;
     if (reason === "user") setPausePending(true);
     setControlError(null);
+    const resumeMark = breakResume.mark();
     void session.setPauseReason(reason, next).then((result) => {
       if (sessionRef.current !== session) return;
       if (!result.success) { setControlError(result.reason ?? "Pause could not reach a completed runtime boundary."); return; }
       userPausedRef.current = result.pauseReasons.includes("user");
       setPaused(result.paused);
-      if (!result.paused) {
+      if (result.paused) {
+        // Paused again while resuming from a stop: Play stays stopped where it was.
+        if (breakResume.cancel()) setResumingFromBreak(false);
+      } else if (simulating || !playBreakRef.current) {
         setStoppedAt(null);
-        // Play shows its view again; the canvas takes game input once it is laid out (see below).
         setPlayBreak(null);
+      } else if (breakResume.begin(resumeMark)) {
+        // Resumed from a Play stop: the stop stays presented while the game runs one tick behind the editor.
+        // Its graphs stay held, but a step review ends: the next stop shows the tick that made it.
+        graphDebug?.endReview();
+        setResumingFromBreak(true);
+        showPlayAfterTick(session, resumeMark);
       }
+      // Otherwise Play stopped again before this Resume completed: that stop stands.
       if (sessionOwner && sessionTicket) sessionOwner.acknowledgePaused(sessionTicket, result.paused);
       if (result.paused) session.requestPausedRedraw();
       // Pause keeps Simulation's input mode; resumed game input returns to the canvas.
@@ -693,9 +749,10 @@ function PlayOverlayView({
     () => simulating || playBreak
       ? {
           mode: simulating ? "simulate" as const : "play" as const,
-          paused,
-          pausePending,
-          stepPending,
+          // Resuming from a Play stop still presents the stop, its Resume and stepping pending, until the view shows.
+          paused: paused || resumingFromBreak,
+          pausePending: pausePending || resumingFromBreak,
+          stepPending: stepPending || resumingFromBreak,
           inputMode,
           inputPending,
           keepChanges: simulationKeepChanges,
@@ -705,10 +762,11 @@ function PlayOverlayView({
           setInputMode: (mode: "game" | "edit") => changeInputModeRef.current(mode),
         }
       : null,
-    [simulating, playBreak, paused, pausePending, stepPending, inputMode, inputPending, simulationKeepChanges, stoppedAt],
+    [simulating, playBreak, paused, pausePending, stepPending, resumingFromBreak, inputMode, inputPending, simulationKeepChanges, stoppedAt],
   );
-  // While a Simulation, or Play at a stop, is paused, its graphs keep what ran last lit.
-  const debuggingPaused = paused && (simulating || playBreak !== null);
+  // While a Simulation, or Play at a stop, is paused, its graphs keep what ran last lit. Resuming from a Play
+  // stop keeps them held until the view shows: a stop in that tick lights its own trace in place of the last.
+  const debuggingPaused = (paused || resumingFromBreak) && (simulating || playBreak !== null);
   useEffect(() => {
     graphDebug?.setHeld(debuggingPaused);
   }, [graphDebug, debuggingPaused]);
@@ -863,6 +921,8 @@ function PlayOverlayView({
   pixelsPerUnitRef.current = pixelsPerUnit;
   const collisionPresetsRef = useRef(collisionPresets);
   collisionPresetsRef.current = collisionPresets;
+  const colorPalettesRef = useRef(colorPalettes);
+  colorPalettesRef.current = colorPalettes;
   const touchMinTargetPxRef = useRef(touchMinTargetPx);
   touchMinTargetPxRef.current = touchMinTargetPx;
   const pixelPerfectRef = useRef(pixelPerfect);
@@ -927,6 +987,7 @@ function PlayOverlayView({
   const initialPlayPreviewRef = useRef(playPreview);
   const { settings: localEngineSettings } = useAppSettings();
   const initialTraceByteBudgetRef = useRef(localEngineSettings.traceByteBudget);
+  const initialDropEditorWorldRef = useRef(localEngineSettings.dropEditorWorldDuringPlay);
   const initialRenderRef = useRef(render);
   const runtimeRenderRef = useRef(render);
   const initialConsoleRenderRef = useRef({ ...render, quality: resolveRenderingQuality(render, {}, localRenderingQualityOverrides(localEngineSettings)) });
@@ -950,6 +1011,7 @@ function PlayOverlayView({
     const canvas = canvasRef.current;
     if (!overlay || !canvas) return;
     if (sessionOwner && sessionTicket && !sessionOwner.isCurrent(sessionTicket)) return;
+    markPlayBootPhase("overlayMountedMs");
     // StrictMode probes effects with setup/cleanup/setup. Defer acquisition so
     // the abandoned setup cannot allocate a second shared-Engine consumer.
     let cancelled = false;
@@ -997,13 +1059,14 @@ function PlayOverlayView({
       // eslint-disable-next-line prefer-const -- the Stop closure above may read it before startup assigns it.
       let diagnosticLease: ReturnType<DiagnosticResultsStore["bindSession"]> | undefined;
       if (sessionOwner && sessionTicket && !sessionOwner.attach(sessionTicket, async () => {
+        beginPlayStopTimings();
         closedRef.current = true;
         transformDetachRef.current?.();
         transformDetachRef.current = null;
         inspectionDetachRef.current?.();
         inspectionDetachRef.current = null;
         sessionRef.current = null;
-        const result = await finishPlaySessionWithTrace(session);
+        const result = await finishPlaySession(session);
         diagnosticLease?.release();
         diagnosticDetachRef.current = null;
         onCloseRef.current(result, sessionTicket);
@@ -1020,6 +1083,7 @@ function PlayOverlayView({
           onProfile: profile => diagnosticLease?.publishProfile(profile),
           onRetentionUnavailable: reason => simulationSession?.reportRetentionUnavailable(reason),
           injectFixtureThrow,
+          retainTexturesForNextPlay: !initialDropEditorWorldRef.current,
           scripts: scriptsRef.current,
           ...(extensionLibrariesRef.current?.length ? { extensionLibraries: extensionLibrariesRef.current } : {}),
           physics: physicsRef.current,
@@ -1095,6 +1159,7 @@ function PlayOverlayView({
           hardwareScalingLevel,
           pixelsPerUnit: pixelsPerUnitRef.current,
           collisionPresets: collisionPresetsRef.current,
+          colorPalettes: colorPalettesRef.current,
           sortingLayers: sortingLayersRef.current,
           touchMinTargetPx: touchMinTargetPxRef.current,
           pixelPerfect: pixelPerfectRef.current,
@@ -1108,16 +1173,21 @@ function PlayOverlayView({
           pauseOnPlay: initialPauseOnPlayRef.current,
           pauseOnErrors: initialPauseOnErrorsRef.current,
           breakpoints: breakpointStore?.enabledBreakpoints(),
-          onSceneLoading: setSceneLoading,
+          onSceneLoading,
           onSceneLoadFailed: () => setSceneLoadFailed(true),
           onSessionPaused: (next, cause) => {
             if (!simulating) userPausedRef.current = next;
             setPaused(next);
             if (!next) {
+              breakResume.cancel();
+              setResumingFromBreak(false);
               setStoppedAt(null);
               setPlayBreak(null);
             }
             if (!cause) return;
+            // A stop while resuming from the last one replaces it; the view never shows in between.
+            breakResume.stopped();
+            setResumingFromBreak(false);
             if (cause.code === BREAKPOINT_PAUSE_CODE) {
               setStoppedAt(cause);
               // The graph shows the object that stopped, from the frame it stopped in (the runtime sends that frame).
@@ -1201,6 +1271,8 @@ function PlayOverlayView({
       }
       sessionRef.current = session;
       setGraphDebugSession(session);
+      // Game input is owned by the focused canvas, which the session has made focusable.
+      canvas.focus({ preventScroll: true });
       // Breakpoints set, removed or switched off while the session runs apply from its next run of the node.
       const unsubscribeBreakpoints = breakpointStore?.subscribe(() => session.setBreakpoints(breakpointStore.enabledBreakpoints()));
       // Global Parameter Collection defaults edited while it runs reach the session's Class graphs.
@@ -1374,7 +1446,7 @@ function PlayOverlayView({
     });
     return () => { cancelled = true; disposePresentation?.(); };
   }, [sharedEngine, injectFixtureThrow, pushLog, appendLog, sessionOwner, sessionTicket, simulating, simulationSaveStorage, simulationAssetGuids, inspectionStore, graphDebug, breakpointStore, simulationSession, diagnosticStore, testMode,
-    hudReadout, renderingReadout, moveXReadout, actorGuidsReadout, actorYsReadout]);
+    hudReadout, renderingReadout, moveXReadout, actorGuidsReadout, actorYsReadout, onSceneLoading, breakResume]);
 
   useEffect(() => {
     if (!isTestModeEnabled()) return;
@@ -1605,9 +1677,6 @@ function PlayOverlayView({
       data-assigned-materials={testMode ? assignedMaterials : undefined}
     >
       {simulationSession ? <SimulationRetentionDialog session={simulationSession} onStop={() => finishSessionRef.current()} /> : null}
-      <SceneLoadingDialog open={sceneLoading !== null && !sceneLoadFailed} progress={sceneLoading?.progress ?? 0}
-        phase={sceneLoading?.phase ?? "Preparing Scene"} count={sceneLoading?.count} onStop={() => finishSessionRef.current()} finalFocus={canvasRef}
-        onCopyDetails={localEngineSettings.debugMode ? copyLoadDetails : undefined} />
       <PlayOverlayChrome
         paused={paused}
         statsOpen={statsOpen}
@@ -1635,6 +1704,10 @@ function PlayOverlayView({
         extras={
           <>
             <PrintHud printRef={printRef} />
+            {loadingWithDetails && !sceneLoadFailed ? (
+              <CopyDetailsButton label="Copy Load Details" build={copyLoadDetails} variant="ghost" size="xs"
+                className="pointer-events-auto self-start text-muted-foreground hover:text-foreground" />
+            ) : null}
             {simulationSession ? <SimulationRetentionHint session={simulationSession} /> : null}
             {controlError ? <p role="alert" className="pointer-events-auto text-xs text-destructive">{controlError}</p> : null}
             {simulating && inputMode === "edit" ? <>

@@ -24,7 +24,7 @@ const settingsStore = {
 
 afterEach(cleanup);
 
-async function mountSceneDock() {
+async function mountSceneDock(size: [number, number] = [1200, 800]) {
   const documentService = new DocumentService();
   const id = await documentService.openDocument(project, { kind: "scene", path: "assets/Main.scene.hasset", label: "Main" });
   const lifecycle: string[] = [];
@@ -45,7 +45,7 @@ async function mountSceneDock() {
         components={{ window: Window }}
         onReady={({ api }) => {
           dock = api;
-          api.layout(1200, 800);
+          api.layout(...size);
           api.addPanel({ id: "viewport", component: "window", title: "Viewport" });
           api.addPanel({ id: "scene-outliner", component: "window", title: "Outliner", position: { referencePanel: "viewport", direction: "left" } });
           api.addPanel({ id: "scene-details", component: "window", title: "Details", position: { referencePanel: "viewport", direction: "right" } });
@@ -55,7 +55,7 @@ async function mountSceneDock() {
     );
   }
   render(<Harness />);
-  return { lifecycle, toggleFocus: () => act(() => layouts.toggleLayoutFocus()), dock: () => dock };
+  return { lifecycle, toggleFocus: () => act(() => layouts.toggleLayoutFocus()), dock: () => dock, documentService, id, layouts: () => layouts };
 }
 
 describe("Focus layout", () => {
@@ -75,5 +75,23 @@ describe("Focus layout", () => {
     expect(lifecycle.sort()).toEqual(["mount scene-details", "mount scene-outliner"]);
     expect(dock().getPanel("viewport")).toBe(viewportPanel);
     expect(screen.getByTestId("window:viewport")).toBe(viewportElement);
+  });
+});
+
+describe("Saving a dock layout", () => {
+  const stored = { grid: { root: { type: "branch", data: [] }, width: 1200, height: 800, orientation: "HORIZONTAL" }, panels: {} };
+
+  it("saves a dock laid out at a real size", async () => {
+    const { documentService, id, layouts, dock } = await mountSceneDock();
+    documentService.setLayout(id, { sceneMode: "design", design: stored });
+    act(() => layouts().captureLayoutForId(id));
+    expect(documentService.getDocument(id)?.layout?.design).toEqual(dock().toJSON());
+  });
+
+  it("keeps the saved layout of a dock laid out at 0 × 0, whose windows sit at their minimum sizes", async () => {
+    const { documentService, id, layouts } = await mountSceneDock([0, 0]);
+    documentService.setLayout(id, { sceneMode: "design", design: stored });
+    act(() => layouts().captureLayoutForId(id));
+    expect(documentService.getDocument(id)?.layout?.design).toEqual(stored);
   });
 });

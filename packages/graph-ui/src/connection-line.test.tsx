@@ -1,6 +1,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Position, ReactFlowProvider, type ConnectionLineComponentProps } from "@xyflow/react";
+import { Position, ReactFlowProvider, useStoreApi, type ConnectionLineComponentProps } from "@xyflow/react";
+import { useLayoutEffect } from "react";
 import { GraphConnectionLine, GraphConnectionLineView } from "./connection-line";
 import { GraphEditorProvider, type GraphEditorContextValue } from "./graph-editor-context";
 import type { SerializedPin } from "./graph-types";
@@ -94,6 +95,7 @@ function renderLine(
         toHandle={null}
         pointer={{ x: 200, y: 0 }}
         nodes={nodes}
+        zoom={0.5}
         {...overrides}
       />
     </svg>,
@@ -184,10 +186,20 @@ describe("GraphConnectionLineView", () => {
     near.unmount();
 
     const { getByTestId } = renderLine({
-      toX: 60,
-      pointer: { x: 60, y: 0 },
+      toX: 45,
+      pointer: { x: 45, y: 0 },
     });
     expect(getByTestId("add-node-hint").textContent).toBe("Tap to Cancel");
+  });
+
+  it("scales the cancel zone with zoom, as the release does", () => {
+    mountHandles([{ nodeId: "source", pinId: "execOut", x: 0, y: 0 }]);
+    const zoomedIn = renderLine({ toX: 100, pointer: { x: 100, y: 0 }, zoom: 1.5 });
+    expect(zoomedIn.queryByTestId("add-node-hint")).toBeNull();
+    zoomedIn.unmount();
+
+    const zoomedOut = renderLine({ toX: 30, pointer: { x: 30, y: 0 }, zoom: 0.1 });
+    expect(zoomedOut.getByTestId("add-node-hint").textContent).toBe("Tap to Cancel");
   });
 
   it("hides Release to Add Node where a zone-add-node release would snap-connect", () => {
@@ -195,19 +207,19 @@ describe("GraphConnectionLineView", () => {
       { nodeId: "source", pinId: "execOut", x: 0, y: 0 },
       { nodeId: "log", pinId: "execIn", x: 200, y: 0 },
     ]);
-    // 60px from a compatible pin on another node: outside the cancel zone, inside the snap radius.
+    // 90px from a compatible pin on another node: outside the cancel zone, inside the snap radius.
     const snapping = renderLine({
       connectEndMode: "zone-add-node",
-      toX: 260,
-      pointer: { x: 260, y: 0 },
+      toX: 290,
+      pointer: { x: 290, y: 0 },
     });
     expect(snapping.queryByTestId("add-node-hint")).toBeNull();
     snapping.unmount();
 
     const { getByTestId } = renderLine({
       connectEndMode: "zone-add-node",
-      toX: 60,
-      pointer: { x: 60, y: 0 },
+      toX: 100,
+      pointer: { x: 100, y: 0 },
     });
     expect(getByTestId("add-node-hint").textContent).toBe("Release to Add Node");
   });
@@ -383,3 +395,111 @@ describe("GraphConnectionLineView conversion", () => {
     expect(queryByTestId("add-pin-hint")).toBeNull();
   });
 });
+describe("GraphConnectionLineView while the wire moves", () => {
+  it("shows, hides and changes its badges without adding or removing DOM nodes", () => {
+    mountHandles([{ nodeId: "source", pinId: "execOut", x: 0, y: 0 }]);
+    const line = (overrides: Partial<Parameters<typeof GraphConnectionLineView>[0]>) => (
+      <svg>
+        <GraphConnectionLineView
+          fromX={0}
+          fromY={0}
+          toX={200}
+          toY={0}
+          fromPosition={Position.Right}
+          toPosition={Position.Left}
+          fromNode={{ id: "source", data: { __pins: [execOut, stringOut] } }}
+          fromHandle={{ id: "execOut" }}
+          toHandle={null}
+          pointer={{ x: 200, y: 0 }}
+          nodes={nodes}
+          zoom={0.5}
+          {...overrides}
+        />
+      </svg>
+    );
+    const { container, queryByTestId, rerender } = render(line({}));
+    const hint = queryByTestId("add-node-hint");
+    const refusal = container.querySelector('[role="status"]')!;
+    expect(hint?.textContent).toBe("Tap to Cancel");
+    // With the app's non-subject `:has()` rules, each node or text added anywhere restyles the whole document.
+    const observer = new MutationObserver(() => {});
+    observer.observe(container, { childList: true, characterData: true, subtree: true });
+    rerender(line({ toX: 30, pointer: { x: 30, y: 0 } }));
+    expect(queryByTestId("add-node-hint")).toBeNull();
+    rerender(line({ toHandle: { id: "message" }, refusal: "Exec does not connect to String" }));
+    expect(queryByTestId("connection-refusal")?.textContent).toBe("Exec does not connect to String");
+    // Only the refusal's first reason was written.
+    const first = observer.takeRecords();
+    expect(first.length).toBeGreaterThan(0);
+    expect(first.filter((change) => !refusal.contains(change.target))).toEqual([]);
+    rerender(line({ toX: 250, pointer: { x: 250, y: 0 } }));
+    expect(queryByTestId("add-node-hint")).toBe(hint);
+    expect(queryByTestId("connection-refusal")).toBeNull();
+    rerender(line({ toHandle: { id: "message" }, refusal: "Exec does not connect to String" }));
+    expect(queryByTestId("connection-refusal")?.textContent).toBe("Exec does not connect to String");
+    rerender(line({ toX: 250, pointer: { x: 250, y: 0 } }));
+    expect(observer.takeRecords()).toEqual([]);
+    observer.disconnect();
+  });
+});
+
+describe("GraphConnectionLine refused pin", () => {
+  function SetFlowRoot({ root }: { root: HTMLDivElement }) {
+    const store = useStoreApi();
+    useLayoutEffect(() => {
+      store.setState({ domNode: root });
+    }, [root, store]);
+    return null;
+  }
+
+  it("marks the pin cell under the wire while that pin refuses it, and only then", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <div data-pin-cell="" data-testid="message-cell">
+        <div class="react-flow__handle" data-nodeid="log" data-handleid="message"></div>
+      </div>
+      <div class="react-flow__handle" data-nodeid="log" data-handleid="execIn" data-testid="exec-handle"></div>`;
+    document.body.append(root);
+    const cell = root.querySelector('[data-testid="message-cell"]')!;
+    const bare = root.querySelector('[data-testid="exec-handle"]')!;
+    const props = (status: "invalid" | "valid", handle: string) =>
+      ({
+        connectionLineStyle: {},
+        connectionLineType: "default",
+        fromNode: { id: "source", data: { __pins: [execOut, stringOut] } },
+        fromHandle: { id: "execOut" },
+        fromX: 0,
+        fromY: 0,
+        toX: 200,
+        toY: 0,
+        fromPosition: Position.Right,
+        toPosition: Position.Left,
+        connectionStatus: status,
+        toNode: { id: "log", data: { __pins: [execIn] } },
+        toHandle: { id: handle },
+        pointer: { x: 200, y: 0 },
+      }) as unknown as ConnectionLineComponentProps;
+    const tree = (next: ConnectionLineComponentProps) => (
+      <ReactFlowProvider>
+        <SetFlowRoot root={root} />
+        <GraphEditorProvider value={{ onPinTap: () => {}, pinDisplayType: () => undefined, connectEndMode: "default" }}>
+          <svg>
+            <GraphConnectionLine {...next} />
+          </svg>
+        </GraphEditorProvider>
+      </ReactFlowProvider>
+    );
+    const { rerender, unmount } = render(tree(props("invalid", "message")));
+    expect(cell.hasAttribute("data-wire-refused")).toBe(true);
+    // A pin outside a pin row is marked on its handle.
+    rerender(tree(props("invalid", "execIn")));
+    expect(cell.hasAttribute("data-wire-refused")).toBe(false);
+    expect(bare.hasAttribute("data-wire-refused")).toBe(true);
+    rerender(tree(props("valid", "execIn")));
+    expect(bare.hasAttribute("data-wire-refused")).toBe(false);
+    rerender(tree(props("invalid", "message")));
+    unmount();
+    expect(cell.hasAttribute("data-wire-refused")).toBe(false);
+  });
+});
+

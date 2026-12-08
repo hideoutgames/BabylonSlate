@@ -6,7 +6,7 @@ import {
 } from "../packages/core/src/index.ts";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot, waitForPlayLoaded } from "./play";
 import { setPreviewScene } from "./preview-parity";
 import {
   distribution,
@@ -234,7 +234,7 @@ test(`sustained route (${QUALITY}, ${MINUTES}min, play + preview build)`, async 
   // Host 1: overlay Play on the editor's shared Engine.
   const playStarted = Date.now();
   await clickPlayAndWaitForOverlay(page);
-  await expect(page.getByTestId("scene-loading-dialog")).toBeHidden({ timeout: 120_000 });
+  await waitForPlayLoaded(page, 120_000);
   await expect(page.getByTestId("play-canvas")).toBeVisible({ timeout: 60_000 });
   await expect
     .poll(

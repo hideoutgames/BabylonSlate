@@ -13,13 +13,10 @@ import {
   useRef,
   useState,
   type MouseEvent,
-  type ReactElement,
   type ReactNode,
 } from "react";
-import { UserFocusIcon } from "@phosphor-icons/react/dist/csr/UserFocus";
 import { CircleAlertIcon, EyeIcon, OctagonPauseIcon } from "lucide-react";
-import ImageGlyph from "react-bootstrap-icons/dist/icons/image";
-import ImageFillGlyph from "react-bootstrap-icons/dist/icons/image-fill";
+import { IconCookieMan, IconCookieManFilled, IconPhoto, IconPhotoFilled } from "@tabler/icons-react";
 import {
   humanizePropertyLabel,
   LabelHint,
@@ -28,7 +25,7 @@ import {
   useDoubleTap,
   useTags,
 } from "@haptic/editor-kit";
-import { isDevelopmentOnlyNode, MATH_EXPRESSION_NODE_ID, mathExpressionNodeState } from "@haptic/scripting";
+import { AUTO_DISABLED_PROPERTY, MATH_EXPRESSION_NODE_ID, mathExpressionNodeState, nodeEnabledState } from "@haptic/scripting";
 import { MathExpressionFormulaField } from "./math-expression-formula";
 import { Badge } from "@haptic/ui/components/badge";
 import { cn } from "@haptic/ui/lib/utils";
@@ -56,6 +53,7 @@ import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
 import { pinDefaultPreview, readPinDefaultValue } from "./pin-default-preview";
 import { PinDefaultEditor } from "./pin-default-editor";
 import { NodeAddPinButton } from "./node-add-pin-button";
+import { GRAPH_HINT_DELAY_MS } from "./graph-pin-hint";
 
 export type CanvasNode = Node<Record<string, unknown>>;
 
@@ -89,6 +87,7 @@ function visualFromData(
     latent: data.__latent === true,
     particleRole:
       typeof data.__particleRole === "string" ? data.__particleRole : undefined,
+    role: data.__role,
   };
   return {
     title,
@@ -241,7 +240,7 @@ const PinHandle = memo(function PinHandle({
       id={pin.id}
       type={isSource ? "source" : "target"}
       position={isSource ? Position.Right : Position.Left}
-      aria-label={label ?? humanizePropertyLabel(pin.name)}
+      aria-label={label ?? pinLabel(pin)}
       data-pin-type={pin.type.kind}
       data-graph-pin=""
       data-error={hasError ? "true" : undefined}
@@ -295,8 +294,9 @@ const WiredPinHandle = memo(function WiredPinHandle(props: Omit<Parameters<typeo
  * Pose pin's box is larger for the figure to read as large as the Frame pin's picture.
  */
 function AnimPinGlyph({ kind, color, connected }: { kind: "pose" | "frame"; color: string; connected: boolean }) {
-  const size = `calc(var(--graph-pin-glyph, var(--graph-pin-size, 22px)) * ${kind === "pose" ? 1.6 : 1.4})`;
-  const FrameGlyph = connected ? ImageFillGlyph : ImageGlyph;
+  // Tabler's glyphs leave about an eighth of the box free on each side, so they are drawn larger than the pin box.
+  const size = "calc(var(--graph-pin-glyph, var(--graph-pin-size, 22px)) * 1.6)";
+  const Glyph = kind === "pose" ? (connected ? IconCookieManFilled : IconCookieMan) : connected ? IconPhotoFilled : IconPhoto;
   return (
     <span
       className="graph-pin-visual relative block"
@@ -305,13 +305,14 @@ function AnimPinGlyph({ kind, color, connected }: { kind: "pose" | "frame"; colo
       style={{ width: size, height: size, color }}
       aria-hidden="true"
     >
-      {kind === "pose" ? (
-        <UserFocusIcon className="absolute inset-0 size-full" size="100%" weight={connected ? "fill" : "regular"} />
-      ) : (
-        <FrameGlyph className="absolute inset-0 size-full" size="100%" />
-      )}
+      <Glyph className="absolute inset-0 size-full" size="100%" />
     </span>
   );
+}
+
+/** A pin's name as its row shows it: Title Cased, unless it is the user's own text (`literalLabel`). */
+function pinLabel(pin: Pick<SerializedPin, "name" | "literalLabel">): string {
+  return pin.literalLabel === true ? pin.name : humanizePropertyLabel(pin.name);
 }
 
 /**
@@ -330,7 +331,7 @@ const HeaderPin = memo(function HeaderPin({
   const pendingPinId = usePendingPinId(nodeId);
   const pinHasError = usePinErrors(nodeId);
   const connected = usePinWired(nodeId, pin.direction, pin.id);
-  const label = humanizePropertyLabel(pin.name);
+  const label = pinLabel(pin);
   return (
     <span
       className="absolute right-0 top-1/2 flex -translate-y-1/2 items-center"
@@ -365,7 +366,7 @@ const PinRow = memo(function PinRow({
   /** Names shown exactly as authored (a formula's variables), not humanized. */
   literalLabels?: boolean;
 }) {
-  const label = (pin: SerializedPin) => literalLabels ? pin.name : humanizePropertyLabel(pin.name);
+  const label = (pin: SerializedPin) => literalLabels ? pin.name : pinLabel(pin);
   const { pinTypeNames, onPinDefaultChange, renderPinDefaultEditor } = useGraphEditorContext();
   const connectedInputIds = useConnectedInputs(nodeId);
   const incomingDisplayType = usePinDisplayType(nodeId, incoming?.id ?? "");
@@ -422,15 +423,13 @@ const PinRow = memo(function PinRow({
               disabled={disabled || !onPinDefaultChange} onChange={(value) => onPinDefaultChange?.(nodeId, incoming.id, value)}
               renderer={renderPinDefaultEditor}
             /> : null}
-            <PinHint pin={incoming}>
-              <span
-                data-pin-label={incoming.name}
-                className="shrink-0 whitespace-nowrap text-base leading-snug text-foreground"
-              >
-                {incomingName}
-                {incoming.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{incoming.typeLabel}</span> : null}
-              </span>
-            </PinHint>
+            <span
+              data-pin-label={incoming.name}
+              className="shrink-0 whitespace-nowrap text-base leading-snug text-foreground"
+            >
+              {incomingName}
+              {incoming.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{incoming.typeLabel}</span> : null}
+            </span>
           </>
         ) : (
           <span className="size-[var(--graph-pin-hit,44px)] shrink-0" />
@@ -444,15 +443,13 @@ const PinRow = memo(function PinRow({
       >
         {outgoing ? (
           <>
-            <PinHint pin={outgoing}>
-              <span
-                data-pin-label={outgoing.name}
-                className="shrink-0 whitespace-nowrap text-right text-base leading-snug text-foreground"
-              >
-                {outgoingLabel}
-                {outgoing.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{outgoing.typeLabel}</span> : null}
-              </span>
-            </PinHint>
+            <span
+              data-pin-label={outgoing.name}
+              className="shrink-0 whitespace-nowrap text-right text-base leading-snug text-foreground"
+            >
+              {outgoingLabel}
+              {outgoing.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{outgoing.typeLabel}</span> : null}
+            </span>
             <PinHandle
               nodeId={nodeId}
               pin={outgoing}
@@ -543,7 +540,7 @@ export type NodeBreakpointPlacement = "titleBar" | "cardTop" | "inset";
 const BREAKPOINT_TAB_PLACEMENT: Record<NodeBreakpointPlacement, string> = {
   // Outside the title bar's left end, as tall as the bar (42px below the shell's 1px border).
   titleBar:
-    "right-full top-px h-[2.625rem] w-9 rounded-l-md [&_svg]:size-[1.375rem] group-has-[[data-node-title]:hover]/node:opacity-40",
+    "right-full top-px h-[2.625rem] w-9 rounded-l-md [&_svg]:size-[1.375rem]",
   // On a card's top edge at its left: siblings sit only 24px apart, so a tab beside the card would overlap one.
   cardTop: "bottom-full left-3 h-7 w-9 rounded-t-md [&_svg]:size-[1.125rem] group-hover/title:opacity-40",
   // Inside a node's top-left corner, for nodes whose sides carry handles (states).
@@ -574,7 +571,10 @@ export function NodeBreakpointTab({ nodeId, data, placement }: {
       className={cn(
         "graph-breakpoint-tab nodrag absolute z-10 flex items-center justify-center pointer-coarse:pointer-events-none",
         BREAKPOINT_TAB_PLACEMENT[placement],
-        !state && "opacity-0 hover:opacity-40 pointer-coarse:hidden",
+        // Faint while the title bar is hovered: the node sets `--node-title-hover-tab-opacity` from its own
+        // `:has()`, since a `:has()` that styles a descendant restyles the whole document on every DOM change.
+        placement === "titleBar" && (state ? "opacity-[var(--node-title-hover-tab-opacity,1)]" : "opacity-[var(--node-title-hover-tab-opacity,0)]"),
+        !state && cn(placement !== "titleBar" && "opacity-0", "hover:opacity-40 pointer-coarse:hidden"),
       )}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
@@ -587,34 +587,58 @@ export function NodeBreakpointTab({ nodeId, data, placement }: {
   );
 }
 
-function shellIsDevelopmentOnly(
-  nodeId: string,
-  data: Record<string, unknown> | undefined,
-): boolean {
-  if (!data) return false;
-  return isDevelopmentOnlyNode({
-    id: nodeId,
+/**
+ * How a node's enabled state draws: `disabled` (the user disabled it: dimmed, with the grey Disabled band),
+ * `auto-disabled` (a default event nobody has wired yet: dimmed, no band; the editor removes the mark on its first
+ * wire), `development-only` (the Development Only band), or undefined for an enabled node. Unrelated to `__disabled`,
+ * which also locks the pins; a disabled node stays fully editable.
+ */
+type NodeStateDisplay = "disabled" | "auto-disabled" | "development-only" | undefined;
+
+function nodeStateDisplay(data: Record<string, unknown> | undefined): NodeStateDisplay {
+  if (!data) return undefined;
+  const state = nodeEnabledState({
     typeId: typeof data.__nodeType === "string" ? data.__nodeType : "",
-    position: { x: 0, y: 0 },
-    pins: [],
     properties: data,
   });
+  if (state === "disabled") return "disabled";
+  if (data[AUTO_DISABLED_PROPERTY] === true) return "auto-disabled";
+  return state === "developmentOnly" ? "development-only" : undefined;
+}
+
+/** Whether the node draws dimmed for its state. */
+function nodeStateDimmed(state: NodeStateDisplay): boolean {
+  return state === "disabled" || state === "auto-disabled";
+}
+
+/** The striped band under a Disabled or Development Only node. */
+function NodeStateTape({ state, className }: { state: NodeStateDisplay; className?: string }) {
+  if (state === "disabled") {
+    return (
+      <div
+        className={cn("graph-node-disabled-tape pointer-events-none h-5 select-none", className)}
+        data-testid="disabled-banner"
+        role="img"
+        aria-label="Disabled"
+      />
+    );
+  }
+  if (state === "development-only") {
+    return (
+      <div
+        className={cn("graph-node-dev-only-tape pointer-events-none h-5 select-none", className)}
+        data-testid="development-only-banner"
+        role="img"
+        aria-label="Development Only"
+      />
+    );
+  }
+  return null;
 }
 
 /** Pins drawn in the title bar rather than in a pin row. */
 function headerPinsOf(data: Record<string, unknown> | undefined): SerializedPin[] {
   return hasSerializedPins(data) ? data.__pins.filter((pin) => pin.placement === "header") : [];
-}
-
-/**
- * A canvas waits a second before a node or pin description, so passing over nodes or working on them does not
- * open one. The debugger's value tips (`GraphRunOverlay`) open at once.
- */
-const GRAPH_HINT_DELAY_MS = 1000;
-
-/** A pin name with a `description` explains it as a tooltip (`LabelHint`). */
-function PinHint({ pin, children }: { pin: SerializedPin; children: ReactElement }) {
-  return pin.description ? <LabelHint hint={pin.description} delay={GRAPH_HINT_DELAY_MS}>{children}</LabelHint> : children;
 }
 
 export function BlueprintNodeShell({
@@ -638,7 +662,7 @@ export function BlueprintNodeShell({
   /** Fixed-width flat card without the role title bar; children render their own header. */
   card?: boolean;
 }) {
-  const { describeNode, onNodeRenameCommit, onNodeRenameCancel } = useGraphEditorContext();
+  const { describeNode, nodeIcon, onNodeRenameCommit, onNodeRenameCancel } = useGraphEditorContext();
   const errorCount = useNodeErrorCount(nodeId);
   const previewed = usePreviewedNode(nodeId);
   const rename = useNodeRename(nodeId);
@@ -647,13 +671,17 @@ export function BlueprintNodeShell({
   const renameValue = rename.value ?? title;
   const headerColor = typeof data?.__headerColor === "string" && data.__headerColor ? data.__headerColor : undefined;
   const description = data ? describeNode?.(String(data.__nodeType ?? ""), data) : undefined;
-  const developmentOnly = shellIsDevelopmentOnly(nodeId, data);
+  const nodeState = nodeStateDisplay(data);
+  const hostIcon = data ? nodeIcon?.(String(data.__nodeType ?? ""), data) : undefined;
+  const icon = hostIcon != null
+    ? <span data-node-icon="" className="inline-flex size-5 shrink-0 items-center justify-center [&>svg]:size-full">{hostIcon}</span>
+    : kind ? <NodeKindIcon kind={kind} className="size-5" /> : null;
   const editorOnly = data?.__editorOnly === true;
   const disabled = data?.__disabled === true;
   const headerPins = card ? [] : headerPinsOf(data);
 
   return (
-    <div className={cn("group/node relative", card && "group/title")}>
+    <div className={cn("group/node relative has-[[data-node-title]:hover]:[--node-title-hover-tab-opacity:0.4]", card && "group/title")}>
       <NodeErrorBadge nodeId={nodeId} count={errorCount} leading={headerPins.length > 0} />
       {previewed ? <NodePreviewTag label={previewed.label} /> : null}
       {/* Outside the shell, which clips its body to the rounded corners. */}
@@ -661,6 +689,7 @@ export function BlueprintNodeShell({
       <div
         data-node-role={role}
         data-disabled={disabled ? "true" : undefined}
+        data-node-state={nodeState}
         data-selected={card ? (selected ? "true" : "false") : undefined}
         className={cn(
           "overflow-hidden border border-border bg-graph-node text-card-foreground shadow-sm",
@@ -671,7 +700,7 @@ export function BlueprintNodeShell({
               // A previewed node keeps its warning ring; selection then draws outside it.
               previewed ? cn("ring-2 ring-(--warning)", selected && "outline-2 outline-offset-2 outline-primary") : selected && "ring-2 ring-primary",
             ),
-          disabled && "opacity-50",
+          (disabled || nodeStateDimmed(nodeState)) && "opacity-50",
         )}
       >
         {card ? null : (
@@ -679,7 +708,7 @@ export function BlueprintNodeShell({
             data-node-title=""
             className={cn(
               "group/title relative flex items-center gap-2 rounded-t-lg py-2.5 text-base font-semibold leading-snug whitespace-nowrap text-node-title",
-              kind ? "pl-3 pr-4" : "px-4",
+              icon ? "pl-3 pr-4" : "px-4",
               headerPins.length > 0 && "pr-12",
               headerColor ? undefined : nodeRoleClass(role),
             )}
@@ -687,7 +716,7 @@ export function BlueprintNodeShell({
             data-header-color={headerColor ? "" : undefined}
             {...(renaming ? undefined : titleGestures)}
           >
-            {kind ? <NodeKindIcon kind={kind} className="size-5" /> : null}
+            {icon}
             {renaming ? (
               <NodeRenameField
                 title={renameValue}
@@ -707,14 +736,7 @@ export function BlueprintNodeShell({
           </div>
         )}
         {children}
-        {developmentOnly ? (
-          <div
-            className="graph-node-dev-only-tape pointer-events-none h-5 select-none"
-            data-testid="development-only-banner"
-            role="img"
-            aria-label="Development Only"
-          />
-        ) : null}
+        <NodeStateTape state={nodeState} />
         {editorOnly ? (
           <div
             className="graph-node-editor-only-tape pointer-events-none h-5 select-none"
@@ -775,8 +797,8 @@ const PinNode = memo(function PinNode({ id, data, type, selected }: NodeProps<Ca
               <PinHandle nodeId={id} pin={input} pending={false} hasError={false} connected />
             </div>
           ) : null}
+          {/* No kind icon: the input pin's Pose or Frame glyph already shows it. */}
           <div className="anim-state-node-title">
-            <NodeKindIcon kind={kind} className="size-4" />
             <span>{title}</span>
           </div>
         </div>
@@ -832,6 +854,7 @@ const VariableGetNode = memo(function VariableGetNode({
     ? (outgoingDisplayType ?? outgoing.type)
     : { kind: "wildcard" };
   const disabled = data.__disabled === true;
+  const nodeState = nodeStateDisplay(data);
   const nodeMenu = useNodeMenu(id);
 
   const isPending = (pin: SerializedPin) => pendingPinId === pin.id;
@@ -843,10 +866,11 @@ const VariableGetNode = memo(function VariableGetNode({
         data-node-role="variable"
         data-node-kind="variable-get"
         data-disabled={disabled ? "true" : undefined}
+        data-node-state={nodeState}
         className={cn(
           "flex min-h-14 w-max items-center gap-4 rounded-full border-2 bg-card px-4 text-card-foreground shadow-md",
           selected && "ring-2 ring-primary",
-          disabled && "opacity-50",
+          (disabled || nodeStateDimmed(nodeState)) && "opacity-50",
         )}
         style={{ borderColor: pinCssVar(valueType) }}
       >
@@ -864,9 +888,10 @@ const VariableGetNode = memo(function VariableGetNode({
           <>
             <span
               data-pin-label={outgoing.name}
+              data-pin-for={outgoing.id}
               className="shrink-0 px-3 whitespace-nowrap text-base leading-snug text-foreground"
             >
-              {humanizePropertyLabel(outgoing.name)}
+              {pinLabel(outgoing)}
             </span>
             <WiredPinHandle
               nodeId={id}
@@ -878,6 +903,8 @@ const VariableGetNode = memo(function VariableGetNode({
           </>
         ) : null}
       </div>
+      {/* Under the pill, which has no body to hold it. */}
+      <NodeStateTape state={nodeState} className="mx-6 mt-1 h-2 rounded-sm" />
       {nodeMenu.overlay}
     </div>
   );
@@ -949,6 +976,7 @@ const MathExpressionNode = memo(function MathExpressionNode({ id, data, selected
   const formula = typeof data.formula === "string" ? data.formula : "";
   const { error } = mathExpressionNodeState(data);
   const disabled = data.__disabled === true;
+  const nodeState = nodeStateDisplay(data);
   const editable = Boolean(onFormulaCommit) && !disabled;
   const [editing, setEditing] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -985,9 +1013,14 @@ const MathExpressionNode = memo(function MathExpressionNode({ id, data, selected
         <NodeBreakpointTab nodeId={id} data={data} placement="cardTop" />
         <div
           ref={cardRef}
-          className={cn("math-expression-node border border-border shadow-sm rounded-lg", selected && "ring-2 ring-primary", disabled && "opacity-50")}
+          className={cn(
+            "math-expression-node border border-border shadow-sm rounded-lg",
+            selected && "ring-2 ring-primary",
+            (disabled || nodeStateDimmed(nodeState)) && "opacity-50",
+          )}
           data-node-kind="math-expression"
           data-disabled={disabled ? "true" : undefined}
+          data-node-state={nodeState}
           data-testid={`math-expression-${id}`}
           onDoubleClick={(event) => {
             if (!editable || !onBody(event.target)) return;
@@ -1029,6 +1062,7 @@ const MathExpressionNode = memo(function MathExpressionNode({ id, data, selected
               ))}
             </div>
           ) : null}
+          <NodeStateTape state={nodeState} className="rounded-b-lg" />
         </div>
       </div>
       {nodeMenu.overlay}

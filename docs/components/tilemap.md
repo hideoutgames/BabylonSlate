@@ -1,3 +1,7 @@
+---
+component: TilemapComponent
+---
+
 # Tilemap
 
 Draws a Tilemap asset: a grid of tiles, with optional collision.

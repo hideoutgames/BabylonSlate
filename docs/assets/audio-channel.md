@@ -1,3 +1,7 @@
+---
+asset: AudioChannel
+---
+
 # Audio Channel
 
 A group that sounds play through, such as Music, Effects or Voice, with optional reverb and wall muffling.

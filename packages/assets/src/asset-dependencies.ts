@@ -21,6 +21,7 @@ import {
   CAMERA_SHAKE_ASSET_TYPE,
   cameraShakeCurveGuids,
   isAnimGraphAssetType,
+  isExtensionAssetType,
   normalizeCameraShakePayload,
   CODE_ASSET_TYPE,
 } from "@haptic/core";
@@ -44,6 +45,18 @@ import { parseSpriteAnimationPayload, spriteAnimationDependencyGuids } from "./s
 
 /** Header dependency metadata layout this engine writes and reads (`.hasset` headers, export catalogs). */
 export const ASSET_DEPENDENCY_METADATA_VERSION = 1;
+
+/**
+ * Spawn Actor's **Preload Class** node setting: on (any value but `false`, so a node that stores none preloads), the
+ * Class picked on its Class pin is a required dependency of the graph's owner, so it is prepared before the first
+ * spawn and the spawn takes the warm path. Off, or with the Class pin wired, the Class is a soft reference.
+ */
+export const SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY = "preloadClass";
+
+/** Whether a Spawn Actor node with these node properties preloads the Class picked on it. */
+export function spawnActorPreloadsClass(properties: Readonly<Record<string, unknown>>): boolean {
+  return properties[SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY] !== false;
+}
 
 export interface AssetDependencyMetadata {
   dependencyMetadataVersion: number;
@@ -155,8 +168,12 @@ const COMPONENT_ASSET_FIELDS: Readonly<Record<string, readonly string[]>> = {
   "2DMaterialComponent": ["materialGuid"],
   "2DTextureComponent": ["textureGuid", "assetGuid"],
   "2DPanelComponent": ["textureGuid", "materialGuid"],
+  // Every state's Material ships: a state can come at any time.
+  "2DButtonComponent": ["normalMaterialGuid", "hoveredMaterialGuid", "pressedMaterialGuid", "disabledMaterialGuid", "focusedMaterialGuid"],
   // Shipped whether the panel is enabled or not: a script can switch it on.
   "2DPostProcessingPanelComponent": ["materialGuid"],
+  // The Scene Layer asset it shows; its Class source is added below as a Class.
+  LayerComponent: ["layerAssetGuid"],
   "2DTextComponent": ["fontAssetGuid", "materialGuid"],
   "2DRichTextComponent": ["fontAssetGuid", "materialGuid", "appearSoundAssetGuid"],
   "2DJoystickComponent": ["backgroundMaterialGuid", "joystickMaterialGuid", "backgroundTextureGuid", "joystickTextureGuid"],
@@ -345,6 +362,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       }
       // A Virtualized List or Grid creates its item Class as it lays out, so it loads with its owner.
       if (lineage.has("2DVirtualizedListComponent") || lineage.has("2DVirtualizedGridComponent")) addClass(properties.itemClassId);
+      // A Layer Component spawns its Scene Layer Actor Class with its owner.
+      if (lineage.has("LayerComponent")) addClass(properties.layerActorClassId);
       materialParameters(properties.materialParameters);
       materialParameters(properties.parameterOverrides);
       // Scene-owned private values follow only the current assignment. Stale
@@ -375,6 +394,10 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       }
     }
   };
+  // Extension assets ship inside their library, never as files, so a Hard reference to one loads nothing.
+  const referencesExtensionAssets = (member: Row): boolean =>
+    (member.typeId === "asset" && isExtensionAssetType(String(member.typeClassId ?? "")))
+    || (member.container === "map" && member.keyTypeId === "asset" && isExtensionAssetType(String(member.keyTypeClassId ?? "")));
   const graph = (input: unknown): void => {
     const source = row(input);
     const serialized = source as unknown as SerializedGraph;
@@ -385,7 +408,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     for (const member of rows(source.members)) {
       memberValue(member, member.defaultValue);
       // Overrides of a Hard property on placed actors and prefab components stay required.
-      if (member.kind === "variable" && !member.functionId && isHardLoading(member) && carriesLoadingPolicy(member)) {
+      if (member.kind === "variable" && !member.functionId && isHardLoading(member) && carriesLoadingPolicy(member)
+        && !referencesExtensionAssets(member)) {
         requiredVariableNames.add(String(member.propertyKey ?? member.name));
       }
     }
@@ -477,6 +501,12 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         for (const key of ["classId", "classRef", "actorClass", "componentClass"]) addClass(properties[`default:${key}`] ?? properties[key], nodeType === "functions.call");
         // Create Object (`object.create`) runs at once, so the Class picked on it loads with the owner.
         if (nodeType === "object.create") addClass(properties["default:class"], true);
+        // Spawn Actor with Preload Class on loads the Class picked on it with the owner, so its first spawn holds
+        // nothing. A wired Class pin ignores the picked one, and Spawn Actor Deferred always leaves it soft.
+        if (nodeType === "actor.spawn" && spawnActorPreloadsClass(properties)
+          && !incomingEdges(String(node.id)).some(edge => String(edge.targetHandle ?? edge.targetPinId ?? "") === "classId")) {
+          addClass(properties["default:classId"], true);
+        }
         // Create <Name> Timeline Clip answers at once, so its clip asset loads with the owner.
         if (nodeType === "timeline.createClip") add(properties.timelineClipDocument, true);
         // A Global Event's nodes name it by guid; they compile to that guid, so it never loads with the owner.

@@ -6,15 +6,14 @@ import {
   type SerializedPin,
 } from "./graph-types";
 import type { PinTypeNames } from "./pin-default-preview";
+import { connectEndCancelPx, connectEndSnapPx } from "./graph-distance-scale";
 
-/**
- * Cancel zone (client px): a pin-drag release closer than this to the source pin or a compatible pin breaks the
- * dragged pin's wires instead of opening Add Node, and the live wire hides its Add Node hint.
- */
-export const CONNECT_END_CANCEL_PX = 40;
-
-/** Snap radius (client px): in `zone-add-node` mode a release this close to a compatible pin on another node connects. */
-export const CONNECT_END_SNAP_PX = 96;
+export {
+  CONNECT_END_CANCEL_PX,
+  CONNECT_END_SNAP_PX,
+  connectEndCancelPx,
+  connectEndSnapPx,
+} from "./graph-distance-scale";
 
 export type SafeConnectPinRef = {
   nodeId: string;
@@ -26,9 +25,10 @@ export type ConnectEndDecision = {
   pointerOverNode: boolean;
   pointer: { x: number; y: number };
   safePins: Array<{ x: number; y: number }>;
-  /** Compatible non-source pin centers; zone-add-node snap-connects within `CONNECT_END_SNAP_PX` of one. */
+  /** Compatible non-source pin centers; zone-add-node snap-connects within `connectEndSnapPx(zoom)` of one. */
   snapPins?: Array<{ x: number; y: number }>;
-  thresholdPx?: number;
+  /** The canvas zoom, which scales the cancel and snap distances. */
+  zoom: number;
 };
 
 export type ConnectEndBreakDecision = ConnectEndDecision & {
@@ -388,6 +388,7 @@ const PIN_TYPE_LABEL: Record<string, string> = {
   rotator: "Rotator",
   quat: "Quaternion",
   color: "Color",
+  paletteColor: "Palette Color",
   transform: "Transform",
   objectRef: "Object",
   classRef: "Class",
@@ -651,34 +652,48 @@ export function filterPaletteForPin(
   return nodes
     .map((node, index) => ({ node, index }))
     .filter(({ node }) => paletteRowAcceptsPin(node, dragged, rule, classesRelated))
-    .sort((left, right) => {
-      const score =
-        paletteRelevanceScore(right.node, dragged, rule, sourcePins) -
-        paletteRelevanceScore(left.node, dragged, rule, sourcePins);
-      return score !== 0 ? score : left.index - right.index;
-    })
+    .map((entry) => ({ ...entry, score: paletteRelevanceScore(entry.node, dragged, rule, sourcePins) }))
+    .sort((left, right) => compareRelevance(right.score, left.score) || left.index - right.index)
     .map(({ node }) => node);
 }
 
-const CATALOG_PREF_BAND = 1_000_000;
-const TARGET_BAND = 100_000;
-const TYPE_QUALITY_BAND = 10_000;
-const CLASS_AFFINITY_BAND = 1_000;
-const PIN_OVERLAP_BAND = 10;
-
+/**
+ * Pin-drag relevance as bands compared in order, so each band strictly
+ * dominates every band after it whatever their ranges: catalog preference
+ * (0–2), Target affinity (0–2), row weight (0–9), type match quality (0–4),
+ * class affinity (0–4), matching pin count. Weight sits above type quality so
+ * a Material's staples (generic math pins) lead rows that merely share the
+ * dragged pin's exact type; weightless rows (Script, Particle) keep the order
+ * the later bands give them.
+ */
 function paletteRelevanceScore(
   node: PaletteNode,
   dragged: SerializedPin,
   rule?: PinCompatibilityRule,
   sourcePins?: SerializedPin[],
-): number {
-  return (
-    catalogPreferenceScore(node, dragged) * CATALOG_PREF_BAND +
-    targetAffinity(node, dragged, rule) * TARGET_BAND +
-    primaryMatchQuality(node, dragged, rule) * TYPE_QUALITY_BAND +
-    objectClassAffinity(node, dragged, rule) * CLASS_AFFINITY_BAND +
-    matchingPinCount(node, dragged, sourcePins, rule) * PIN_OVERLAP_BAND
-  );
+): readonly number[] {
+  return [
+    catalogPreferenceScore(node, dragged),
+    targetAffinity(node, dragged, rule),
+    paletteWeight(node),
+    primaryMatchQuality(node, dragged, rule),
+    objectClassAffinity(node, dragged, rule),
+    matchingPinCount(node, dragged, sourcePins, rule),
+  ];
+}
+
+function compareRelevance(left: readonly number[], right: readonly number[]): number {
+  for (let band = 0; band < left.length; band++) {
+    const difference = left[band]! - right[band]!;
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+/** `PaletteNode.weight` as an integer 0–9; unset or invalid reads 0. */
+export function paletteWeight(node: PaletteNode): number {
+  const weight = node.weight;
+  return typeof weight === "number" && Number.isFinite(weight) ? Math.min(9, Math.max(0, Math.round(weight))) : 0;
 }
 
 function isWildcardType(type: { kind: string }): boolean {
@@ -835,6 +850,9 @@ function catalogPreferenceScore(
   ) {
     return 2;
   }
+  if (kind === "paletteColor" && (node.id === "colorPalettes.getColor" || node.id === "colorPalettes.make")) {
+    return 2;
+  }
   if (
     kind === "transform" &&
     (node.id === "struct.makeTransform" || node.id === "struct.breakTransform")
@@ -910,7 +928,7 @@ function isPreferredEnumNode(node: PaletteNode, guid: string): boolean {
 export function isNearSourcePin(
   from: { x: number; y: number },
   to: { x: number; y: number },
-  thresholdPx = CONNECT_END_CANCEL_PX,
+  thresholdPx: number,
 ): boolean {
   return Math.hypot(to.x - from.x, to.y - from.y) < thresholdPx;
 }
@@ -922,16 +940,19 @@ export type SnapConnectPin = {
   y: number;
 };
 
+/** The closest compatible pin on another node within the snap radius at `zoom`. */
 export function nearestSnapConnectPin(
   pointer: { x: number; y: number },
   source: { nodeId: string; pinId: string },
   pins: readonly SnapConnectPin[],
+  zoom: number,
 ): { nodeId: string; pinId: string } | undefined {
+  const radius = connectEndSnapPx(zoom);
   let best: { nodeId: string; pinId: string; dist: number } | undefined;
   for (const pin of pins) {
     if (pin.nodeId === source.nodeId) continue;
     const dist = Math.hypot(pin.x - pointer.x, pin.y - pointer.y);
-    if (dist >= CONNECT_END_SNAP_PX) continue;
+    if (dist >= radius) continue;
     if (!best || dist < best.dist) {
       best = { nodeId: pin.nodeId, pinId: pin.pinId, dist };
     }
@@ -1041,17 +1062,19 @@ export function shouldOpenAddNodeOnConnectEnd({
   pointerOverNode,
   pointer,
   safePins,
-  thresholdPx = CONNECT_END_CANCEL_PX,
+  zoom,
 }: ConnectEndDecision): boolean {
   if (hasTargetHandle || pointerOverNode) return false;
-  return !safePins.some((pin) => isNearSourcePin(pin, pointer, thresholdPx));
+  const threshold = connectEndCancelPx(zoom);
+  return !safePins.some((pin) => isNearSourcePin(pin, pointer, threshold));
 }
 
 export type ConnectEndAction = "add-node" | "break" | "none" | "connect";
 
 function isNearSnapPin(decision: ConnectEndDecision): boolean {
+  const threshold = connectEndSnapPx(decision.zoom);
   return (decision.snapPins ?? []).some((pin) =>
-    isNearSourcePin(pin, decision.pointer, CONNECT_END_SNAP_PX),
+    isNearSourcePin(pin, decision.pointer, threshold),
   );
 }
 
@@ -1073,8 +1096,8 @@ export function connectEndAction(
 
 /**
  * The decision a connect drag from `source` would take if released at `pointer` (client coordinates), from the
- * mounted canvas under `root`: `located` holds the screen centres of the pins the dragged pin may connect to.
- * The release and a second pointer during the drag both read it, so they agree on where Add Node opens.
+ * mounted canvas under `root` at `zoom`: `located` holds the screen centres of the pins the dragged pin may connect
+ * to. The release and a second pointer during the drag both read it, so they agree on where Add Node opens.
  */
 export function connectEndDecisionAt(
   root: ParentNode,
@@ -1082,8 +1105,10 @@ export function connectEndDecisionAt(
   source: { nodeId: string; pinId: string },
   hasTargetHandle: boolean,
   located: readonly SnapConnectPin[],
+  zoom: number,
 ): ConnectEndBreakDecision {
   return {
+    zoom,
     hasTargetHandle,
     pointerOverNode: isClientPointOverGraphNode(pointer, root),
     pointerOverSourceHandle: isClientPointOverHandle(pointer, source.nodeId, source.pinId, root),

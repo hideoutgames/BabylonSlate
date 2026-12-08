@@ -1,3 +1,7 @@
+---
+asset: SkyboxCreator
+---
+
 # Skybox Creator
 
 An editor tool that cuts one cross-layout image into six skybox face Textures.

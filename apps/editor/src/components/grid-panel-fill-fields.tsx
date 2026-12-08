@@ -1,0 +1,46 @@
+import { NamedListEditor, NumberField } from "@haptic/editor-kit";
+import { parseOverlayGridPanelProperties } from "@haptic/core";
+
+const ROW_CONTROL = "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--touch-target,44px)]";
+
+/**
+ * A 2D Grid Panel's Column Fill and Row Fill: one weight per column or row, in order (0 sizes the track to its content,
+ * more takes that share of the space Auto tracks leave). Each list adds a track at weight 1.
+ */
+export function GridPanelFillFields({ properties, onChange, "data-testid": testId = "grid-panel-fill" }: {
+  properties: Readonly<Record<string, unknown>>;
+  onChange: (key: "columnFill" | "rowFill", value: number[]) => void;
+  "data-testid"?: string;
+}) {
+  const fills = parseOverlayGridPanelProperties(properties);
+  const list = (key: "columnFill" | "rowFill", title: string, item: string) => {
+    const values = fills[key];
+    return (
+      <NamedListEditor
+        title={title}
+        itemLabel={item}
+        addLabel={`Add ${item}`}
+        values={values.map(String)}
+        onChange={(next) => onChange(key, next.map(Number))}
+        onAdd={() => onChange(key, [...values, 1])}
+        renderItem={({ value, index, onChange: change }) => (
+          <NumberField
+            aria-label={`${item} ${index + 1}`}
+            className={ROW_CONTROL}
+            value={Number(value)}
+            min={0}
+            onChange={(next) => change(String(next))}
+            data-testid={`${testId}-${key}-${index}`}
+          />
+        )}
+        data-testid={`${testId}-${key}`}
+      />
+    );
+  };
+  return (
+    <div className="flex flex-col gap-2 p-2" data-testid={testId}>
+      {list("columnFill", "Column Fill", "Column")}
+      {list("rowFill", "Row Fill", "Row")}
+    </div>
+  );
+}

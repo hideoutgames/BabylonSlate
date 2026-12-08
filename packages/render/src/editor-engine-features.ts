@@ -1,4 +1,7 @@
 import type { Scene } from "@babylonjs/core/scene";
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { EditorLayerPreviews, type EditorLayerPreviewMaterials } from "./editor-layer-previews";
+import type { MeshAssetContext } from "./mesh-assets";
 import { EditorSceneSync, type EditorSceneSyncOptions } from "./editor-scene-sync";
 import { createEditorViewportTools, type EditorViewportToolsContext } from "./editor-viewport-tools";
 import type { RenderScheduler } from "./render-scheduler";
@@ -15,6 +18,7 @@ export interface EditorEngineFeatures {
   createViewportShading(scene: Scene): ViewportShadingOverlay;
   createViewportTools(context: EditorViewportToolsContext): ReturnType<typeof createEditorViewportTools>;
   createRuntimeTransformTools: typeof createRuntimeTransformTools;
+  createLayerPreviews(engine: AbstractEngine, assets: () => MeshAssetContext | undefined, onDrawn: () => void, materials?: EditorLayerPreviewMaterials): EditorLayerPreviews;
 }
 
 export const editorEngineFeatures: EditorEngineFeatures = {
@@ -22,4 +26,5 @@ export const editorEngineFeatures: EditorEngineFeatures = {
   createViewportShading: (scene) => new ViewportShadingOverlay(scene),
   createViewportTools: createEditorViewportTools,
   createRuntimeTransformTools,
+  createLayerPreviews: (engine, assets, onDrawn, materials) => new EditorLayerPreviews(engine, assets, onDrawn, materials),
 };

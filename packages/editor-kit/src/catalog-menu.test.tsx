@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CatalogMenu, type CatalogMenuItem } from "./catalog-menu";
+import { setTouchUi } from "./touch-ui";
 
 afterEach(() => {
   cleanup();
@@ -123,6 +124,55 @@ describe("CatalogMenu leading categories", () => {
   });
 });
 
+describe("CatalogMenu collapsed categories and row details", () => {
+  const listed: CatalogMenuItem[] = [
+    { id: "text", title: "Text", category: "Common" },
+    { id: "audio", title: "Audio", category: "Other", detail: "Sound" },
+  ];
+  function renderCollapsed(open = true) {
+    return render(
+      <CatalogMenu
+        open={open}
+        onOpenChange={() => {}}
+        title="Pick"
+        items={listed}
+        onSelect={() => {}}
+        defaultCollapsedCategories={["Other"]}
+        searchLabel="Search"
+        searchPlaceholder="Search"
+        treeLabel="Entries"
+        data-testid="menu"
+      />,
+    );
+  }
+
+  it("starts the named categories collapsed and opens them while searching", () => {
+    const view = renderCollapsed();
+    expect(view.getByTestId("menu-category-Other").getAttribute("aria-expanded")).toBe("false");
+    expect(view.queryByTestId("menu-item-audio")).toBeNull();
+    const search = view.getByPlaceholderText("Search");
+    fireEvent.change(search, { target: { value: "sound" } });
+    expect(view.getByTestId("menu-item-audio").querySelector('[data-slot="catalog-menu-detail"]')?.textContent).toBe("Sound");
+    fireEvent.change(search, { target: { value: "" } });
+    expect(view.queryByTestId("menu-item-audio")).toBeNull();
+  });
+
+  it("collapses them again each time it opens", () => {
+    const view = renderCollapsed();
+    fireEvent.click(view.getByTestId("menu-category-Other"));
+    expect(view.getByTestId("menu-item-audio")).toBeTruthy();
+    view.rerender(
+      <CatalogMenu open={false} onOpenChange={() => {}} title="Pick" items={listed} onSelect={() => {}}
+        defaultCollapsedCategories={["Other"]} searchLabel="Search" searchPlaceholder="Search" treeLabel="Entries" data-testid="menu" />,
+    );
+    view.rerender(
+      <CatalogMenu open onOpenChange={() => {}} title="Pick" items={listed} onSelect={() => {}}
+        defaultCollapsedCategories={["Other"]} searchLabel="Search" searchPlaceholder="Search" treeLabel="Entries" data-testid="menu" />,
+    );
+    expect(view.queryByTestId("menu-item-audio")).toBeNull();
+  });
+});
+
 describe("CatalogMenu anchor alignment", () => {
   function renderAnchored(anchor: { x: number; y: number }, anchorAlign?: "start" | "end") {
     const view = render(
@@ -154,5 +204,67 @@ describe("CatalogMenu anchor alignment", () => {
 
   it("clamps an end-aligned popup at the left viewport edge", () => {
     expect(renderAnchored({ x: 120, y: 90 }, "end").left).toBe(8);
+  });
+});
+
+describe("CatalogMenu search focus", () => {
+  const originalMatchMedia = window.matchMedia;
+  function setPointer(coarse: boolean) {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: coarse && query === "(pointer: coarse)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  }
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    setTouchUi(false);
+  });
+
+  function openMenu(presentation: "popup" | "panel") {
+    const view = render(
+      <CatalogMenu
+        open
+        onOpenChange={() => {}}
+        title="Pick"
+        items={items}
+        onSelect={() => {}}
+        presentation={presentation}
+        searchLabel="Search"
+        searchPlaceholder="Search"
+        treeLabel="Entries"
+        data-testid="menu"
+      />,
+    );
+    return view.getByPlaceholderText("Search");
+  }
+
+  it.each([
+    ["a fine pointer", false, false],
+    ["a touch screen in Compact Mode", true, false],
+  ])("focuses the search on %s, in both presentations", async (_name, coarse, touchUi) => {
+    setPointer(coarse);
+    setTouchUi(touchUi);
+    for (const presentation of ["popup", "panel"] as const) {
+      const search = openMenu(presentation);
+      await waitFor(() => expect(document.activeElement).toBe(search));
+      cleanup();
+    }
+  });
+
+  it("leaves the search unfocused on a touch screen in the touch layout, so no keyboard covers the menu", async () => {
+    setPointer(true);
+    setTouchUi(true);
+    for (const presentation of ["popup", "panel"] as const) {
+      const search = openMenu(presentation);
+      await waitFor(() => expect(screen.getByTestId("menu").contains(document.activeElement)).toBe(true));
+      expect(document.activeElement).not.toBe(search);
+      cleanup();
+    }
   });
 });

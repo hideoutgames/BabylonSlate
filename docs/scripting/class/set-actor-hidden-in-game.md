@@ -26,4 +26,5 @@ Hides or shows the actor and all its components. Actors attached to it keep thei
 - Hiding an actor hides every component it draws. Actors attached to it keep their own visibility.
 - A hidden actor still collides, ticks and plays its sounds.
 - [Set Visibility](set-visibility.md) hides one component instead.
+- On a Scene Layer actor it sets its [Visibility](../../scenes/scene-layers.md#visibility): hidden is Collapsed, which also hides the actors it holds and gives up its place in the layout; shown is Visible. [Set Element Visibility](set-element-visibility.md) sets any of the five states.
 - If **Target** is empty when the node runs, nothing happens and an error is logged.

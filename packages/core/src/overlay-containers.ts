@@ -1,4 +1,9 @@
-/** Container dimensions use SceneLayer world units, including manual safe insets. */
+import { overlayLayoutUnits } from "./overlay-units";
+
+/**
+ * Container dimensions (virtualized item sizes, manual safe insets, the box Gap) are stored in pixels; parsed with the
+ * layer's Pixels Per Unit they come back in layer units. Scroll offsets are layer units.
+ */
 export const OVERLAY_CONTAINER_CLASSES = ["2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DMaskPanelComponent", "2DMaskComponent", "2DSafeAreaComponent"] as const;
 /** Resource ceiling per virtual container, including overscan. */
 const OVERLAY_VIRTUAL_ITEM_LIMIT = 2048;
@@ -32,16 +37,21 @@ export function isOverlayScrollClass(classId: string): boolean {
   return classId === "2DScrollBoxComponent" || isVirtualizedOverlayClass(classId);
 }
 const positive = (value: unknown, fallback: number) => typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : fallback;
-export function parseOverlayContainerProperties(value: Record<string, unknown> = {}) {
+/** A virtualized item's smallest Width or Height, pixels. */
+const MIN_ITEM_PIXELS = 0.1;
+/** Stored pixels as parsed: unchanged, or in layer units given the layer's Pixels Per Unit. */
+const lengthIn = (pixels: number, pixelsPerUnit: number | undefined) => pixelsPerUnit === undefined ? pixels : overlayLayoutUnits(pixels, pixelsPerUnit);
+export function parseOverlayContainerProperties(value: Record<string, unknown> = {}, pixelsPerUnit?: number) {
   return {
     itemClassId: typeof value.itemClassId === "string" ? value.itemClassId : "",
     itemCount: Math.min(10_000_000, Math.floor(positive(value.itemCount, 0))),
-    itemWidth: Math.min(1_000_000, Math.max(0.001, positive(value.itemWidth, 1))),
-    itemHeight: Math.min(1_000_000, Math.max(0.001, positive(value.itemHeight, 1))),
+    itemWidth: lengthIn(Math.min(100_000_000, Math.max(MIN_ITEM_PIXELS, positive(value.itemWidth, 100))), pixelsPerUnit),
+    itemHeight: lengthIn(Math.min(100_000_000, Math.max(MIN_ITEM_PIXELS, positive(value.itemHeight, 100))), pixelsPerUnit),
     columns: Math.min(OVERLAY_VIRTUAL_ITEM_LIMIT, Math.floor(positive(value.columns, 0))), overscan: Math.min(64, Math.floor(positive(value.overscan, 1))),
     useSafeArea: value.useSafeArea !== false,
     safeLeft: value.safeLeft !== false, safeRight: value.safeRight !== false, safeTop: value.safeTop !== false, safeBottom: value.safeBottom !== false,
-    insetLeft: positive(value.insetLeft, 0), insetRight: positive(value.insetRight, 0), insetTop: positive(value.insetTop, 0), insetBottom: positive(value.insetBottom, 0),
+    insetLeft: lengthIn(positive(value.insetLeft, 0), pixelsPerUnit), insetRight: lengthIn(positive(value.insetRight, 0), pixelsPerUnit),
+    insetTop: lengthIn(positive(value.insetTop, 0), pixelsPerUnit), insetBottom: lengthIn(positive(value.insetBottom, 0), pixelsPerUnit),
   };
 }
 export type VirtualizedOverlayWindow = {
@@ -52,9 +62,12 @@ export type VirtualizedOverlayWindow = {
   count: number; columns: number;
   contentWidth: number; contentHeight: number; scrollX: number; scrollY: number;
 };
-/** Half-open range; touching a viewport edge does not allocate another item. */
-export function virtualizedOverlayWindow(classId: string, properties: Record<string, unknown>, width: number, height: number, fallbackCount = 0): VirtualizedOverlayWindow {
-  const p = parseOverlayContainerProperties(properties), gap = Math.min(1_000_000, positive(properties.gap, 0));
+/**
+ * Half-open range; touching a viewport edge does not allocate another item. `width`, `height`, the content size and
+ * the scroll offsets are layer units; the stored item size and Gap (pixels) convert at `pixelsPerUnit`.
+ */
+export function virtualizedOverlayWindow(classId: string, properties: Record<string, unknown>, width: number, height: number, fallbackCount = 0, pixelsPerUnit = 100): VirtualizedOverlayWindow {
+  const p = parseOverlayContainerProperties(properties, pixelsPerUnit), gap = overlayLayoutUnits(Math.min(100_000_000, positive(properties.gap, 0)), pixelsPerUnit);
   const horizontal = classId !== "2DVirtualizedGridComponent" && properties.scrollAxis === "horizontal";
   const count = p.itemClassId ? p.itemCount : fallbackCount;
   const columns = classId === "2DVirtualizedGridComponent" ? Math.min(OVERLAY_VIRTUAL_ITEM_LIMIT, Math.max(1, p.columns || Math.floor((width + gap) / (p.itemWidth + gap)))) : horizontal ? Math.max(1, count) : 1;

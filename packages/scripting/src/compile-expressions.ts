@@ -1,11 +1,10 @@
 import { instrumentJsLoops } from "@haptic/debugger";
 import type { GraphNode, GraphPin } from "./ir";
-import { findPin } from "./ir";
 import { isPureNode, trustGateOf, type CodegenContext, type UnboxedVector } from "./node-registry";
 import { pinTypeEquals } from "./types";
 import { byReferenceArgument, isByReferenceFunctionInput, isWritableVariableOutput } from "./variable-references";
 import { jsIdent, localVariableIdent } from "./compile-events";
-import { pinForCodegen, wiredSourceType } from "./compile-graph-index";
+import { pinForCodegen, resolveDataSource, wiredSourceType, type ResolvedDataSource } from "./compile-graph-index";
 import {
   deadReference,
   disconnectedPinLiteral,
@@ -46,14 +45,20 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
   if (cached) return cached;
   const incoming = s.index.incoming(node.id, dataPin.id);
   if (incoming) {
-    const srcNode = s.index.node(incoming.sourceNodeId);
-    const srcPin = srcNode && findPin(srcNode, incoming.sourcePinId);
-    // A dangling wire (reported as ref.missing_*) reads like a stripped source.
-    if (!srcNode || !srcPin || s.shouldStrip(srcNode)) {
+    const source = resolveDataSource(s.index, incoming, s.shouldStrip);
+    // A skipped source passes its unwired input's literal through.
+    if (source.kind === "literal") {
+      const lit = pinLiteral(s, source.node, source.pin);
+      s.exprCache.set(key, lit);
+      return lit;
+    }
+    // Nothing passes through, or a dangling wire (reported as ref.missing_*): the type default.
+    if (source.kind === "default") {
       const lit = pooledDefault(s, dataPin.type);
       s.exprCache.set(key, lit);
       return lit;
     }
+    const { node: srcNode, pin: srcPin } = source;
     const srcDef = s.options.registry.get(srcNode.typeId);
     if (isPureNode(srcDef, srcNode)) {
       ensurePure(s, srcNode);
@@ -73,7 +78,14 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
       return varName;
     }
   }
-  const lit = disconnectedPinLiteral(
+  const lit = pinLiteral(s, node, dataPin);
+  s.exprCache.set(key, lit);
+  return lit;
+}
+
+/** What an unwired data input of `node` reads: its stored, catalog or type default. */
+function pinLiteral(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
+  return disconnectedPinLiteral(
     node,
     dataPin,
     s.options.registry,
@@ -82,8 +94,18 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
     () => emptyMapSentinel(s),
     !s.hasExecuteScript,
   );
-  s.exprCache.set(key, lit);
-  return lit;
+}
+
+/** Where a data input's value comes from, past skipped nodes (`resolveDataSource`); undefined when unwired. */
+export function wiredDataSource(s: CodegenState, node: GraphNode, pinId: string): ResolvedDataSource | undefined {
+  const edge = s.index.incoming(node.id, pinId);
+  return edge && resolveDataSource(s.index, edge, s.shouldStrip);
+}
+
+/** The live source of a wired data input, past skipped nodes; undefined when it reads a literal or default. */
+function liveSource(s: CodegenState, node: GraphNode, pinId: string): Extract<ResolvedDataSource, { kind: "live" }> | undefined {
+  const source = wiredDataSource(s, node, pinId);
+  return source?.kind === "live" ? source : undefined;
 }
 
 /** Combine two optional comma-expression setup fragments in order. */
@@ -113,11 +135,11 @@ function inputUnboxedExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): 
   if (!incoming) {
     return disconnectedVectorComponents(node, dataPin, s.options.registry);
   }
-  const srcNode = s.index.node(incoming.sourceNodeId);
-  const srcPin = srcNode && findPin(srcNode, incoming.sourcePinId);
-  if (!srcNode || !srcPin || s.shouldStrip(srcNode)) {
-    return disconnectedVectorComponents(node, dataPin, s.options.registry);
-  }
+  const source = resolveDataSource(s.index, incoming, s.shouldStrip);
+  if (source.kind === "literal") return disconnectedVectorComponents(source.node, source.pin, s.options.registry);
+  // The boxed read gives the type default.
+  if (source.kind === "default") return undefined;
+  const { node: srcNode, pin: srcPin } = source;
   const srcDef = s.options.registry.get(srcNode.typeId);
   if (!isPureNode(srcDef, srcNode) || !srcDef?.codegenUnboxed) return undefined;
 
@@ -212,12 +234,12 @@ function ensurePureUnboxed(s: CodegenState, node: GraphNode, pinId: string): Unb
 
 function referenceExpr(s: CodegenState, node: GraphNode, pinName: string): string {
   const targetPin = pinForCodegen(node, pinName, "in");
-  const edge = targetPin && s.index.incoming(node.id, targetPin.id);
-  const source = edge && s.index.node(edge.sourceNodeId);
-  const sourcePin = source && edge && findPin(source, edge.sourcePinId);
+  const live = targetPin && liveSource(s, node, targetPin.id);
+  const source = live?.node;
+  const sourcePin = live?.pin;
   // A wildcard reference input (Set By-Ref Var) takes its type from the variable wired to it.
   const typed = targetPin?.type.kind === "resolvingWildcard" || (sourcePin && targetPin && pinTypeEquals(sourcePin.type, targetPin.type));
-  if (!source || !sourcePin || !targetPin || s.shouldStrip(source) ||
+  if (!source || !sourcePin || !targetPin ||
       !typed || !isWritableVariableOutput(source, sourcePin)) return "null";
   // A Pass-By-Reference input forwards the reference its caller passed.
   if (isByReferenceFunctionInput(source, sourcePin)) return byReferenceArgument(sourcePin.id);
@@ -241,9 +263,8 @@ function referenceExpr(s: CodegenState, node: GraphNode, pinName: string): strin
 export function inputExpression(s: CodegenState, node: GraphNode, p: GraphPin): string {
   const expression = pinExpr(s, node, p);
   if (!s.sharedInputNodes.has(node.id)) return expression;
-  const edge = s.index.incoming(node.id, p.id);
-  const source = edge && s.index.node(edge.sourceNodeId);
-  if (!source || s.shouldStrip(source) || !isPureNode(s.options.registry.get(source.typeId), source)) {
+  const source = liveSource(s, node, p.id)?.node;
+  if (!source || !isPureNode(s.options.registry.get(source.typeId), source)) {
     return expression;
   }
   return memoExpression(s, `in:${node.id}:${p.id}`, expression);

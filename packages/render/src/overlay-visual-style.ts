@@ -3,6 +3,7 @@ import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { Node } from "@babylonjs/core/node";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { parseOverlayVisualStyle, type OverlayVisualStyle } from "@haptic/core";
@@ -10,7 +11,14 @@ import { noteRenderChange, RenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 
 type VisualStyleBinding = {
+  /** What it draws with: its component's own style, its opacity times `inherited`. */
   style: OverlayVisualStyle;
+  /** Its component's own Opacity and Tint (`applyOverlayVisualStyle`). */
+  own: OverlayVisualStyle;
+  /** Its ancestors' Opacity (`setOverlayInheritedOpacity`): 1 until its key is given one. */
+  inherited: number;
+  /** Its root's own and ancestors' names, nearest first, as they were when it was bound: where it looks up `inherited`. */
+  names: string[] | null;
   meshes: AbstractMesh[];
   /** Meshes of a component binding that also carry a letter tint; null on a letter tint's own binding. */
   tinted: LetterTint[] | null;
@@ -34,6 +42,101 @@ const letterTints = new WeakMap<AbstractMesh, LetterTint>();
 const materials = new WeakSet<StandardMaterial>();
 const white: OverlayVisualStyle = { opacity: 1, tint: [1, 1, 1, 1] };
 
+/**
+ * Inherited Opacity by mesh name, per Scene: the multiplier a 2D element's ancestors give it (`overlayInheritedOpacity`
+ * in core), keyed by its component visual's name (and, for an actor drawn by its root, the root's). A binding takes the
+ * value of its root's nearest named ancestor (or its own name) that has one, so a UI control's labels and menu rows
+ * follow their control, and a rebuilt visual finds its value by name. Bindings are indexed under every name of their
+ * ancestry, so a write reaches only the bindings beneath that name.
+ */
+type InheritedOpacityStore = { values: Map<string, number>; bindings: Map<string, Set<VisualStyleBinding>> };
+const inheritedStores = new WeakMap<Scene, InheritedOpacityStore>();
+
+function inheritedStore(scene: Scene): InheritedOpacityStore {
+  let store = inheritedStores.get(scene);
+  if (!store) inheritedStores.set(scene, store = { values: new Map(), bindings: new Map() });
+  return store;
+}
+
+function nearestInherited(store: InheritedOpacityStore, names: readonly string[]): number {
+  for (const name of names) {
+    const value = store.values.get(name);
+    if (value !== undefined) return value;
+  }
+  return 1;
+}
+
+function composeStyle(binding: VisualStyleBinding): void {
+  const own = binding.own;
+  binding.style = binding.inherited === 1 ? own : { opacity: own.opacity * binding.inherited, tint: own.tint };
+}
+
+/** Draws `binding` with its current own style and inherited multiplier, telling the journal and readiness of the change. */
+function restyle(binding: VisualStyleBinding, root: AbstractMesh, before: number): void {
+  composeStyle(binding);
+  if (binding.tinted) for (const tint of binding.tinted) composeLetterTint(tint);
+  // Each of its meshes draws the new style: the render change journal hears of each, as a style change.
+  for (const mesh of binding.meshes) noteRenderChange(mesh, RenderChange.Style);
+  // Only this component's own meshes blend differently now.
+  if ((before < 1) !== (binding.style.opacity * binding.style.tint[3] < 1)) markSceneReadinessDirty(root.getScene(), "layerStyle", binding.meshes);
+}
+
+/**
+ * Sets (or, with undefined, removes) the inherited Opacity of the visual named `name` in `scene`: every style binding
+ * at or beneath it whose nearest valued name it is draws with its own Opacity times `value` from now on.
+ */
+export function setOverlayInheritedOpacity(scene: Scene, name: string, value: number | undefined): void {
+  const store = inheritedStore(scene);
+  if (store.values.get(name) === value) return;
+  if (value === undefined) store.values.delete(name);
+  else store.values.set(name, value);
+  refreshInherited(store, name);
+}
+
+/** Replaces every inherited Opacity in `scene` with `values`; only bindings whose multiplier changes are touched. */
+export function replaceOverlayInheritedOpacity(scene: Scene, values: ReadonlyMap<string, number>): void {
+  const store = inheritedStore(scene);
+  const changed: string[] = [];
+  for (const name of store.values.keys()) if (!values.has(name)) changed.push(name);
+  for (const name of changed) store.values.delete(name);
+  for (const [name, value] of values) {
+    if (store.values.get(name) === value) continue;
+    store.values.set(name, value);
+    changed.push(name);
+  }
+  for (const name of changed) refreshInherited(store, name);
+}
+
+/** Removes every inherited Opacity in `scene` whose name starts with `prefix` (a despawned slot's). */
+export function deleteOverlayInheritedOpacityPrefix(scene: Scene, prefix: string): void {
+  const store = inheritedStores.get(scene);
+  if (!store) return;
+  const removed = [...store.values.keys()].filter((name) => name.startsWith(prefix));
+  for (const name of removed) store.values.delete(name);
+  for (const name of removed) refreshInherited(store, name);
+}
+
+/** The inherited Opacity `scene` holds for `name` (undefined when it holds none). */
+export function overlayInheritedOpacity(scene: Scene, name: string): number | undefined {
+  return inheritedStores.get(scene)?.values.get(name);
+}
+
+function refreshInherited(store: InheritedOpacityStore, name: string): void {
+  for (const binding of store.bindings.get(name) ?? []) {
+    const inherited = nearestInherited(store, binding.names!);
+    if (inherited === binding.inherited) continue;
+    const before = binding.style.opacity * binding.style.tint[3];
+    binding.inherited = inherited;
+    restyle(binding, binding.meshes[0]!, before);
+  }
+}
+
+function ancestryNames(root: AbstractMesh): string[] {
+  const names: string[] = [];
+  for (let node: Node | null = root; node; node = node.parent) if (node.name) names.push(node.name);
+  return names;
+}
+
 /** Constant-time binding lookup; glyph reveal remains a separate visibility multiplier. */
 export function overlayVisualStyle(mesh: AbstractMesh | undefined): OverlayVisualStyle {
   return mesh ? bindings.get(mesh)?.style ?? white : white;
@@ -52,8 +155,19 @@ export function shareOverlayVisualStyle(target: AbstractMesh, source: AbstractMe
 /** Bind only this component's native children, before other components are parented beneath it. */
 export function applyOverlayVisualStyle(root: AbstractMesh, value: unknown): void {
   let binding = roots.get(root);
+  let before = binding ? binding.style.opacity * binding.style.tint[3] : 1;
   if (!binding) {
-    binding = { style: white, meshes: [root, ...root.getChildMeshes()], tinted: null };
+    const scene = root.getScene();
+    const store = inheritedStore(scene);
+    const names = ancestryNames(root);
+    const own: VisualStyleBinding = { style: white, own: white, inherited: nearestInherited(store, names), names, meshes: [root, ...root.getChildMeshes()], tinted: null };
+    binding = own;
+    composeStyle(own);
+    for (const name of names) {
+      const set = store.bindings.get(name);
+      if (set) set.add(own);
+      else store.bindings.set(name, new Set([own]));
+    }
     roots.set(root, binding);
     for (const mesh of binding.meshes) {
       bindings.set(mesh, binding);
@@ -66,20 +180,24 @@ export function applyOverlayVisualStyle(root: AbstractMesh, value: unknown): voi
     root.onDisposeObservable.addOnce(() => {
       roots.delete(root);
       for (const mesh of binding!.meshes) bindings.delete(mesh);
+      const store = inheritedStores.get(scene);
+      for (const name of binding!.names ?? []) {
+        const set = store?.bindings.get(name);
+        set?.delete(binding!);
+        if (set?.size === 0) store!.bindings.delete(name);
+      }
     });
+    // A new binding drawn faded by its ancestors blends from the start.
+    if (own.inherited < 1) markSceneReadinessDirty(scene, "layerStyle", own.meshes);
+    before = own.style.opacity * own.style.tint[3];
   }
-  const before = binding.style.opacity * binding.style.tint[3];
   const style = parseOverlayVisualStyle(value);
-  const held = binding.style;
+  const held = binding.own;
   // Asked on every tick of a fade and every redraw of a control: the same values keep the style object they have.
   if (style.opacity === held.opacity && style.tint[0] === held.tint[0] && style.tint[1] === held.tint[1] && style.tint[2] === held.tint[2] &&
     style.tint[3] === held.tint[3]) return;
-  binding.style = style;
-  if (binding.tinted) for (const tint of binding.tinted) composeLetterTint(tint);
-  // Each of its meshes draws the new style: the render change journal hears of each, as a style change.
-  for (const mesh of binding.meshes) noteRenderChange(mesh, RenderChange.Style);
-  // Only this component's own meshes blend differently now.
-  if ((before < 1) !== (binding.style.opacity * binding.style.tint[3] < 1)) markSceneReadinessDirty(root.getScene(), "layerStyle", binding.meshes);
+  binding.own = style;
+  restyle(binding, root, before);
 }
 
 /**
@@ -90,7 +208,7 @@ export function setOverlayLetterTint(mesh: AbstractMesh, r: number, g: number, b
   let tint = letterTints.get(mesh);
   if (!tint) {
     if (r === 1 && g === 1 && b === 1) return;
-    const own: LetterTint = { mesh, r: 1, g: 1, b: 1, source: null, binding: { style: white, meshes: [mesh], tinted: null } };
+    const own: LetterTint = { mesh, r: 1, g: 1, b: 1, source: null, binding: { style: white, own: white, inherited: 1, names: null, meshes: [mesh], tinted: null } };
     tint = own;
     letterTints.set(mesh, own);
     const source = bindings.get(mesh);

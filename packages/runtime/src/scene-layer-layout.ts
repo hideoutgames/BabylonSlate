@@ -1,14 +1,18 @@
-import { resolveOverlayLayout, UI_CONTROL_2D_CLASS_IDS, type OverlayLayoutText, type OverlaySafeAreaInsets, type VirtualizedItem, type OverlayLayoutEntry, type OverlayLayoutResult, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
+import { overlayLayoutKey, resolveOverlayLayout, storedOverlayVisibility, TEXT2D_LINE_WRAP_KEY, UI_CONTROL_2D_CLASS_IDS, type OverlayVisibility, type OverlayLayoutText, type OverlaySafeAreaInsets, type VirtualizedItem, type OverlayLayoutEntry, type OverlayLayoutResult, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
 import { ActorComponent, type Actor } from "@haptic/object-model";
 import { samePlainData } from "./plain-data";
+import { hasLayerVisibility } from "./scene-layer-visibility";
 import { SceneLayerLayoutGate } from "./scene-layer-layout-gate";
-import { actorLayoutBlocks, actorLayoutName, actorLayoutParentId, actorLayoutVisible, actorVirtualItem, layoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
+import { actorLayoutBlocks, actorLayoutName, actorLayoutParentId, actorLayoutVisibility, actorVirtualItem, layoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
 
 type CachedPose = { authored: SerializedTransform; applied: SerializedTransform };
 /** The sizes a slot wrote to a component's variables, and the values it replaced. */
 type CachedSize = { authored: Record<string, unknown>; applied: Record<string, unknown> };
-/** The variables a slot resizes: a text box's wrap, a UI control's or Painter's width and height, a Joystick's radius. */
-const FILL_KEYS = ["wrapWidth", "wrapHeight", "width", "height", "radius"] as const;
+/**
+ * The variables a slot resizes: a text box's wrap (and, for an unwrapped text its Overflow Policy boxes, where its lines
+ * break), a UI control's or Painter's width and height, a Joystick's radius.
+ */
+const FILL_KEYS = ["wrapWidth", "wrapHeight", TEXT2D_LINE_WRAP_KEY, "width", "height", "radius"] as const;
 const FILL_CLASSES: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichTextComponent", "2DPainterComponent", "2DJoystickComponent", ...UI_CONTROL_2D_CLASS_IDS]);
 
 /** How a layer's text lays out: the layout fonts the session measured, and what texts draw beyond their variables. */
@@ -25,10 +29,15 @@ const serialize = (t: Transform): SerializedTransform => ({ position: [t.positio
 const live = (t: SerializedTransform): Transform => ({ position: { x: t.position[0], y: t.position[1], z: t.position[2] }, rotation: { x: t.rotation[0], y: t.rotation[1], z: t.rotation[2], w: t.rotation[3] }, scale: { x: t.scale[0], y: t.scale[1], z: t.scale[2] } });
 
 
+/** A serialized actor's `visibility` field, omitted at Visible. */
+const visibilityField = (state: OverlayVisibility) => { const stored = storedOverlayVisibility(state); return stored ? { visibility: stored } : {}; };
+
 /** Retains design poses while arranging; script transform edits replace the design pose. */
 export class SceneLayerLayout {
   private poses = new WeakMap<Actor | ActorComponent, CachedPose>();
   private sizes = new WeakMap<ActorComponent, CachedSize>();
+  /** Each element's last laid-out `drawn` and `hitTestable`: a change re-sends its actor's visuals (hidden parts, Hit Test). */
+  private inputStates = new WeakMap<Actor | ActorComponent, string>();
   /** Actors whose drawn size a layout changed since `takeResized`: their visuals need sending again. */
   private readonly resized = new Set<Actor>();
   /** Each layer's last laid-out inputs; layout reads but never mutates them. */
@@ -42,6 +51,16 @@ export class SceneLayerLayout {
   private authored(target: Actor | ActorComponent): SerializedTransform {
     const current = serialize(target.transform), cached = this.poses.get(target);
     if (cached && samePlainData(cached.applied, current)) return cached.authored;
+    if (cached && cached.applied.position[2] !== current.position[2]) {
+      // Layout never places Z (the Z-Order): a write of Z alone (Set Actor Z-Order) keeps the rest of the design pose.
+      const appliedZ = cached.applied.position[2];
+      cached.applied.position[2] = current.position[2];
+      if (samePlainData(cached.applied, current)) {
+        cached.authored = { ...cached.authored, position: [cached.authored.position[0], cached.authored.position[1], current.position[2]] };
+        return cached.authored;
+      }
+      cached.applied.position[2] = appliedZ;
+    }
     this.poses.set(target, { authored: current, applied: current });
     return current;
   }
@@ -104,8 +123,8 @@ export class SceneLayerLayout {
     const owners = actors.filter(actor => actor.sceneLayerId === layerId && !actor.destroyed).flatMap(actor => [actor, ...actor.components.filter(component => !component.destroyed)]);
     const source: SerializedActor[] = actors.filter(a => a.sceneLayerId === layerId && !a.destroyed).map(a => ({
       id: a.guid, classId: a.classId, name: actorLayoutName(a), parentId: actorLayoutParentId(a),
-      transform: this.authored(a), visible: actorLayoutVisible(a), locked: false, folderId: null,
-      ...actorLayoutBlocks(a),
+      transform: this.authored(a), visible: true, locked: false, folderId: null,
+      ...actorLayoutBlocks(a), ...visibilityField(actorLayoutVisibility(a)),
       components: a.components.filter(c => !c.destroyed).map(c => ({ id: c.guid, classId: c.classId, parentId: c.parentId, transform: this.authored(c), properties: this.sized(c, textInputs) })),
     }));
     const virtualItems: Record<string, VirtualizedItem> = {};
@@ -135,14 +154,30 @@ export class SceneLayerLayout {
       if (cache) cache.applied = serialize(target.transform);
     };
     const authoredProperties = new Map(source.flatMap(actor => actor.components.map(c => [c.id, c.properties] as const)));
+    /**
+     * What draws follows from the laid-out Visibility (`OverlayLayoutEntry.drawn`): written to the element's `visible`,
+     * which the renderer, input and focus read; a change of it or of `hitTestable` sends the actor's visuals again.
+     */
+    const settle = (target: Actor | ActorComponent, key: string): boolean => {
+      const entry = result.entries.get(key);
+      // Only Visibility decides the visuals' Hit Test (a disabled or unrealized element is not interactive either way).
+      const drawn = entry?.drawn !== false, state = `${drawn}|${entry?.hitTestable !== false || entry.interactive === false}`;
+      if (hasLayerVisibility(target) && target.getVariable("visible") !== drawn) target.setVariable("visible", drawn);
+      // Visuals are first sent drawn and hit-testable.
+      const before = this.inputStates.get(target) ?? "true|true";
+      this.inputStates.set(target, state);
+      return before !== state;
+    };
     for (const actor of result.actors) {
       const target = byId.get(actor.id); if (!target) continue;
       apply(target, actor.transform);
+      if (settle(target, actor.id)) this.resized.add(target);
       const components = new Map(target.components.map(c => [c.guid, c]));
       let resized = false;
       for (const c of actor.components) {
         const component = components.get(c.id); if (!component) continue;
         if (c.transform) apply(component, c.transform);
+        if (settle(component, overlayLayoutKey(actor.id, c.id))) resized = true;
         if (FILL_CLASSES.has(c.classId) && this.applySize(component, authoredProperties.get(c.id) ?? {}, c.properties)) resized = true;
         const boxWidth = c.properties.layoutResolvedWidth, boxHeight = c.properties.layoutResolvedHeight;
         if (typeof boxWidth === "number" && typeof boxHeight === "number") overlayBoxLayoutSize.set(component, [boxWidth, boxHeight]);
@@ -165,6 +200,9 @@ export class SceneLayerLayout {
   remove(layerId: string): void {
     this.results.delete(layerId); this.inputs.delete(layerId); this.owners.delete(layerId); this.gate.remove(layerId);
   }
-  clear(): void { this.results.clear(); this.inputs.clear(); this.owners.clear(); this.gate.clear(); this.poses = new WeakMap(); this.sizes = new WeakMap(); this.resized.clear(); }
+  clear(): void {
+    this.results.clear(); this.inputs.clear(); this.owners.clear(); this.gate.clear(); this.poses = new WeakMap(); this.sizes = new WeakMap(); this.inputStates = new WeakMap();
+    this.resized.clear();
+  }
 }
 

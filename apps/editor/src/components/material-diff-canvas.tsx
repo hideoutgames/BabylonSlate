@@ -4,6 +4,7 @@ import { materialDiffGraph } from "../lib/material-diff-graph";
 import { DiffGraphCanvas } from "../panels/diff-graph-canvas";
 import type { DiffCanvasFamily, DiffCanvasProps } from "../panels/diff-graph-canvas-model";
 import { renderMaterialNodeBody } from "./material-custom-glsl";
+import { MATERIAL_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 
 /**
  * The Diff window's canvas for a Material or Material Function graph, which
@@ -16,6 +17,7 @@ export function MaterialDiffCanvas(props: DiffCanvasProps) {
   const family = useMemo<DiffCanvasFamily>(() => ({
     toGraph: (stored) => materialDiffGraph(stored, assetType, globalParameters),
     renderNodeBody: renderMaterialNodeBody,
+    editorProps: { documentation: MATERIAL_GRAPH_DOCUMENTATION },
   }), [assetType, globalParameters]);
   return <DiffGraphCanvas {...props} family={family} />;
 }

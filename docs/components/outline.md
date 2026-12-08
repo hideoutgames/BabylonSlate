@@ -1,3 +1,7 @@
+---
+component: OutlineComponent
+---
+
 # Outline
 
 Draws a coloured silhouette around an actor, with its own colour, width and visibility.

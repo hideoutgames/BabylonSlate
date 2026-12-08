@@ -1,6 +1,7 @@
+import { TablerCodeIcon } from "@haptic/editor-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExecuteScriptAsset } from "@haptic/core";
-import { CodeIcon } from "lucide-react";
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -65,7 +66,7 @@ export function ExecuteScriptImportDialog({
       <AlertDialogContent variant="warning" className={cn("data-[size=default]:sm:max-w-md", className)} data-testid="execute-script-import-dialog">
         <AlertDialogHeader>
           <AlertDialogMedia>
-            <CodeIcon />
+            <TablerCodeIcon />
           </AlertDialogMedia>
           <AlertDialogTitle>{newProject ? "Include Scripts?" : "Import Scripts?"}</AlertDialogTitle>
           {newProject ? (

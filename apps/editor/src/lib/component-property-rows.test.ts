@@ -6,6 +6,7 @@ import { componentMaterialDomain } from "./material-asset-filters";
 import {
   applyPrefabPropertyDefaults,
   componentPropertyRows,
+  componentPropertySections,
   gameInstanceClassEntries,
   subclassClassEntries,
   type ComponentPropertyContext,
@@ -71,8 +72,10 @@ function rowsFor(
 it("authors a Post Processing Panel with Enabled and a post-process Material picker, and no raw rows", () => {
   const { rows, update, onPickAsset } = rowsFor({ id: "panel", classId: "2DPostProcessingPanelComponent",
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
-  // A Post Processing Panel draws a rectangle, so its children get its Container rows; it is scale-sized, so it may size to them.
-  expect(rows.map((row) => row.label)).toEqual(["Enabled", "Material", "Padding", "Size To Content", "Clipping"]);
+  // A Post Processing Panel draws a rectangle, so its children get its Container rows (its Layout section, first); it is
+  // scale-sized, so it may size to them.
+  // Like every 2D component it ends with its Visibility.
+  expect(rows.map((row) => row.label)).toEqual(["Padding", "Size To Content", "Clipping", "Enabled", "Material", "Opacity", "Visibility"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
   if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");
@@ -118,11 +121,28 @@ it("asks for User Interface Materials on 2D Material, Material Panel and control
   expect(picks("2DMaterialComponent")).toEqual([["materialGuid", "ui"]]);
   expect(picks("2DPanelComponent", { source: "material" })).toEqual([["materialGuid", "ui"]]);
   expect(picks("2DPanelComponent", { source: "texture" })).toEqual([["textureGuid", undefined]]);
+  expect(picks("2DButtonComponent")).toEqual([["normalMaterialGuid", "ui"], ["hoveredMaterialGuid", "ui"], ["pressedMaterialGuid", "ui"],
+    ["disabledMaterialGuid", "ui"], ["focusedMaterialGuid", "ui"]]);
   expect(picks("2DProgressBarComponent")).toEqual([
     ["backgroundMaterialGuid", "ui"], ["backgroundTextureGuid", undefined],
     ["trackMaterialGuid", "ui"], ["trackTextureGuid", undefined],
     ["fillMaterialGuid", "ui"], ["fillTextureGuid", undefined],
   ]);
+});
+
+it("gives a 2D Button a Material row per state, empty by default, and Is Enabled, on by default", () => {
+  const { rows, update } = rowsFor({ id: "hit", classId: "2DButtonComponent", properties: defaultPropertiesFor("2DButtonComponent") });
+  const labels = rows.map((row) => row.label);
+  const first = labels.indexOf("Normal Material");
+  expect(labels.slice(first, first + 6)).toEqual(["Normal Material", "Hovered Material", "Pressed Material", "Disabled Material", "Focused Material", "Is Enabled"]);
+  for (const row of rows.slice(first, first + 5)) expect(row).toMatchObject({ kind: "asset", value: null });
+  const enabled = rows.find((row) => row.label === "Is Enabled");
+  if (enabled?.kind !== "boolean") throw new Error("Missing Is Enabled");
+  expect(enabled.value).toBe(true);
+  enabled.onChange(false);
+  expect(update).toHaveBeenLastCalledWith("enabled", false);
+  // Its runtime state is no row.
+  expect(labels.some((label) => /^(Hovered|Pressed|Focused|Enabled)$/.test(label))).toBe(false);
 });
 
 it("edits capture settings through typed controls and keeps actor filtering opt-in", () => {
@@ -1450,18 +1470,18 @@ describe("applyPrefabPropertyDefaults", () => {
     });
   });
 
-  it("edits 2D Panel nine-slice borders as one clamped Margin row whose Reset targets the prefab's four sides", () => {
+  it("edits 2D Panel nine-slice borders as one clamped Nine Slice Margin row whose Reset targets the prefab's four sides", () => {
     const { rows, update } = rowsFor({ id: "panel", classId: "2DPanelComponent", properties: { marginLeft: 0.1, marginRight: 0.3 } });
-    const margin = rows.find((row) => row.id === "actor-1-panel-margin");
-    expect(rows.filter((row) => row.label.startsWith("Margin")).map((row) => row.label)).toEqual(["Margin"]);
+    const margin = rows.find((row) => row.id === "actor-1-panel-nineSliceMargin");
+    expect(rows.filter((row) => row.label.includes("Margin")).map((row) => row.label)).toEqual(["Nine Slice Margin"]);
     expect(margin).toMatchObject({ kind: "margin", value: [0.1, 0, 0.3, 0], min: 0, max: 1, defaultValue: [0, 0, 0, 0] });
     if (margin?.kind !== "margin") throw new Error("Missing Margin row");
     margin.onChange([0.1, 0.2, 0.3, 0]);
     expect(update).toHaveBeenLastCalledWith("marginTop", 0.2, undefined);
     const prefab = { id: "prefab-panel", classId: "2DPanelComponent", properties: { marginTop: 0.25 }, parentId: null };
     expect(applyPrefabPropertyDefaults(rows, prefab).find((row) => row.id === margin.id)).toMatchObject({ defaultValue: [0, 0.25, 0, 0] });
-    // A slotted panel's slot Margin is its layoutSlot property, never the nine-slice borders.
-    const slotted = { ...margin, id: "actor-1-panel-slot-margin" };
+    // A slotted panel's slot Padding is its layoutSlot property, never the nine-slice borders.
+    const slotted = { ...margin, id: "actor-1-panel-slot-padding" };
     expect(applyPrefabPropertyDefaults([slotted], prefab)[0]).toBe(slotted);
   });
 
@@ -1840,5 +1860,146 @@ describe("Material slots by domain", () => {
       .rows.find((entry) => entry.id === "actor-1-c-materialGuid");
     if (row?.kind !== "asset") throw new Error("Missing Material row");
     expect([MODEL_MATERIALS_PICKER_VALUE, "surface", "decal"].map((guid) => row.acceptsAsset?.(guid))).toEqual([true, true, false]);
+  });
+});
+
+describe("2D visual Tint and Opacity rows", () => {
+  const cases: Array<[string, Record<string, unknown>, string[], string]> = [
+    ["2DTextureComponent", {}, ["Tint", "Opacity"], "Texture"],
+    ["2DMaterialComponent", {}, ["Tint", "Opacity"], "Material"],
+    ["2DPanelComponent", {}, ["Tint", "Opacity"], "Nine Slice Margin"],
+    ["2DTextComponent", {}, ["Opacity"], "Underline"],
+    ["2DRichTextComponent", {}, ["Opacity"], "Underline"],
+    ["2DPainterComponent", {}, ["Opacity"], "Fill Rule"],
+    ["2DJoystickComponent", {}, ["Opacity"], "Joystick Radius"],
+    ["2DSliderComponent", {}, ["Tint", "Opacity"], "Text Color"],
+    ["2DBackgroundBlurComponent", {}, ["Tint", "Opacity"], "Blur Strength"],
+  ];
+
+  it.each(cases)("ends %s's appearance rows with its style rows, with Reset defaults and no raw rows", (classId, properties, labels, after) => {
+    const { rows, update } = rowsFor({ id: "c", classId, properties: { ...defaultPropertiesFor(classId), ...properties, tint: [1, 0.5, 0.25, 1], opacity: 0.4 } });
+    const style = rows.filter((row) => row.id === "actor-1-c-tint" || row.id === "actor-1-c-opacity");
+    expect(style.map((row) => row.label)).toEqual(labels);
+    // Right after the class's last appearance row, Tint before Opacity.
+    const at = rows.indexOf(style[0]!);
+    if (classId !== "2DSliderComponent") expect(rows[at - 1]?.label).toBe(after);
+    expect(rows.slice(at, at + style.length)).toEqual(style);
+    expect(rows.filter((row) => /^(Tint|Opacity)$/i.test(row.label))).toHaveLength(labels.length);
+    const opacity = style.find((row) => row.label === "Opacity");
+    expect(opacity).toMatchObject({ kind: "number", value: 0.4, defaultValue: 1, min: 0, max: 1 });
+    if (opacity?.kind !== "number") throw new Error("Missing Opacity row");
+    opacity.onChange(1);
+    expect(update).toHaveBeenLastCalledWith("opacity", 1);
+    const tint = style.find((row) => row.label === "Tint");
+    if (labels.includes("Tint")) {
+      expect(tint).toMatchObject({ kind: "color4", value: [1, 0.5, 0.25, 1], defaultValue: [1, 1, 1, 1] });
+      if (tint?.kind !== "color4") throw new Error("Missing Tint row");
+      tint.onChange([1, 1, 1, 1]);
+      expect(update).toHaveBeenLastCalledWith("tint", [1, 1, 1, 1]);
+    }
+    // Tooltips belong to other rows; these two need none.
+    for (const row of style) expect(row.description).toBeUndefined();
+  });
+
+  it("leads a 2D Background Blur with a Blur Strength slider, then its style, Corner Radius and Hit Test, ignoring by default", () => {
+    const { rows: all, update } = rowsFor({ id: "c", classId: "2DBackgroundBlurComponent", properties: defaultPropertiesFor("2DBackgroundBlurComponent") });
+    // After its Layout section: a blur holds children, so it has a slot parent's Container rows.
+    expect(all.slice(0, 3).map((row) => row.label)).toEqual(["Padding", "Size To Content", "Clipping"]);
+    const rows = all.slice(3);
+    expect(rows.slice(0, 5).map((row) => row.label)).toEqual(["Blur Strength", "Tint", "Opacity", "Corner Radius", "Hit Test"]);
+    expect(rows[0]).toMatchObject({ kind: "slider", value: 10, defaultValue: 10, min: 0, max: 100 });
+    expect(rows[4]).toMatchObject({ kind: "enum", value: "ignore" });
+    if (rows[0]?.kind !== "slider") throw new Error("Missing Blur Strength row");
+    rows[0].onChange(40);
+    expect(update).toHaveBeenLastCalledWith("blurStrength", 40);
+    // Nothing else of its own, and no explanation under any row.
+    expect(rows.filter((row) => /blur|corner/i.test(row.id))).toHaveLength(2);
+    for (const row of rows.slice(0, 5)) expect(row.description).toBeUndefined();
+  });
+
+  const containers = ["2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent", "2DScrollBoxComponent", "2DSizeBoxComponent",
+    "2DScaleBoxComponent", "2DWrapBoxComponent", "2DUniformGridComponent", "2DGridPanelComponent", "2DMaskPanelComponent", "2DSafeAreaComponent",
+    "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DButtonComponent", "2DPostProcessingPanelComponent"];
+
+  it.each(containers)("gives %s, a container of visuals, an Opacity row and no Tint", (classId) => {
+    const { rows, update } = rowsFor({ id: "c", classId, properties: { ...defaultPropertiesFor(classId), tint: [1, 0, 0, 1], opacity: 0.4 } });
+    expect(rows.filter((row) => /^(Tint|Opacity)$/i.test(row.label)).map((row) => row.label)).toEqual(["Opacity"]);
+    const opacity = rows.find((row) => row.id === "actor-1-c-opacity");
+    expect(opacity).toMatchObject({ kind: "number", value: 0.4, defaultValue: 1, min: 0, max: 1 });
+    if (opacity?.kind !== "number") throw new Error("Missing Opacity row");
+    opacity.onChange(0.5);
+    expect(update).toHaveBeenLastCalledWith("opacity", 0.5);
+    expect(opacity.description).toBeUndefined();
+  });
+
+  it.each(["2DSpacerComponent", "2DMaskComponent", "2DFocusTargetComponent", "2DAnchorComponent"])("gives %s, which holds no visuals, no Opacity", (classId) => {
+    const { rows } = rowsFor({ id: "c", classId, properties: defaultPropertiesFor(classId) });
+    expect(rows.filter((row) => /^(Tint|Opacity)$/i.test(row.label))).toEqual([]);
+  });
+});
+
+describe("componentPropertySections", () => {
+  const sections = (component: SerializedComponent, siblings: SerializedComponent[]) => {
+    const context: ComponentPropertyContext = {
+      sortingLayers: ["Default"], collisionLayers: ["Default"], physicsWorld: "2d", assetLabel: () => undefined,
+      onPickAsset: () => {}, actorComponents: () => siblings,
+    };
+    const result = componentPropertySections("a", component, vi.fn(), context);
+    return { layout: result.layout.map((row) => row.label), own: result.own.map((row) => row.label), rows: componentPropertyRows("a", component, vi.fn(), context) };
+  };
+  const component = (id: string, classId: string, parentId?: string): SerializedComponent =>
+    ({ id, classId, parentId: parentId ?? null, properties: defaultPropertiesFor(classId) });
+
+  it("puts a slotted Rich Text's slot rows and Size Limits in Layout, and keeps Wrap and its appear rows its own", () => {
+    const box = component("box", "2DVerticalBoxComponent");
+    const text = component("text", "2DRichTextComponent", "box");
+    const { layout, own, rows } = sections(text, [box, text]);
+    expect(layout).toEqual(["Size", "Fill Weight", "Horizontal Alignment", "Vertical Alignment", "Padding", "Min Width", "Max Width", "Min Height", "Max Height"]);
+    expect(own).toEqual(expect.arrayContaining(["Wrap Width", "Wrap Height", "Appear Start", "Opacity"]));
+    expect(own).not.toEqual(expect.arrayContaining(["Padding"]));
+    // The flat rows are the Layout section, then the own section.
+    expect(rows.map((row) => row.label)).toEqual([...layout, ...own]);
+  });
+
+  it("puts a slotted Panel's Container rows in Layout, after its slot rows and Size Limits, with no Size To Content", () => {
+    const grid = component("grid", "2DGridPanelComponent");
+    const panel = component("panel", "2DPanelComponent", "grid");
+    const { layout, own } = sections(panel, [grid, panel]);
+    // A placed panel is always its content: it has no Size To Content row. A placed Texture keeps its own size and the row.
+    expect(layout).toEqual(["Row", "Column", "Row Span", "Column Span", "Horizontal Alignment", "Vertical Alignment", "Padding",
+      "Min Width", "Max Width", "Min Height", "Max Height", "Padding", "Clipping"]);
+    const texture = component("texture", "2DTextureComponent", "grid");
+    expect(sections(texture, [grid, texture]).layout).toContain("Size To Content");
+    expect(own[0]).toBe("Source");
+    expect(own).toContain("Nine Slice Margin");
+    expect(own).not.toContain("Clipping");
+  });
+
+  it("leaves a free element no Layout section but a slot parent's Container rows, and keeps a layout box's Clipping its own", () => {
+    // A new 2D Panel sizes itself to its content, so it has Size Limits too.
+    expect(sections(component("panel", "2DPanelComponent"), []).layout).toEqual(["Min Width", "Max Width", "Min Height", "Max Height", "Padding", "Size To Content", "Clipping"]);
+    expect(sections(component("label", "2DTextComponent"), []).layout).toEqual([]);
+    // A 2D Background Blur is a slot parent like a Panel: its Container rows are Layout, its own rows lead with Blur Strength.
+    const blur = sections(component("blur", "2DBackgroundBlurComponent"), []);
+    expect(blur.layout).toEqual(["Padding", "Size To Content", "Clipping"]);
+    expect(blur.own[0]).toBe("Blur Strength");
+    const box = sections(component("box", "2DHorizontalBoxComponent"), []);
+    expect(box.layout).toEqual([]);
+    expect(box.own.slice(-3)).toEqual(["Opacity", "Clipping", "Visibility"]);
+  });
+
+  it("ends a 2D component's own rows with a Visibility dropdown that stores the state, omitted at Visible", () => {
+    const writes: Array<[string, unknown]> = [];
+    const rows = componentPropertyRows("actor", { id: "label", classId: "2DTextComponent", properties: { visibility: "hidden" } }, (key, value) => writes.push([key, value]), { sortingLayers: ["Default"], collisionLayers: ["Default"], assetLabel: () => undefined, physicsWorld: "2d", onPickAsset: () => {} });
+    const row = rows.at(-1)!;
+    expect(row).toMatchObject({ kind: "enum", id: "actor-label-visibility", label: "Visibility", value: "hidden", defaultValue: "visible" });
+    if (row.kind !== "enum") throw new Error("expected an enum row");
+    expect(row.options.map((option) => option.label)).toEqual(["Visible", "Collapsed", "Hidden", "Not Hit-Testable (Self And All Children)", "Not Hit-Testable (Self Only)"]);
+    row.onChange("selfHitTestInvisible");
+    row.onChange("visible");
+    expect(writes).toEqual([["visibility", "selfHitTestInvisible"], ["visibility", undefined]]);
+    // A 3D component keeps no Visibility row.
+    expect(componentPropertyRows("actor", { id: "mesh", classId: "MeshComponent", properties: {} }, () => {}, { sortingLayers: ["Default"], collisionLayers: ["Default"], assetLabel: () => undefined, physicsWorld: "3d", onPickAsset: () => {} })
+      .some((entry) => entry.label === "Visibility")).toBe(false);
   });
 });

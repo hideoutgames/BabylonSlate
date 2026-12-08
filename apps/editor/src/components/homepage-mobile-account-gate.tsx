@@ -6,7 +6,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { CloudOffIcon, KeyRoundIcon, RotateCwIcon } from "lucide-react";
+import { KeyRoundIcon, RotateCwIcon } from "lucide-react";
+import { TablerCloudOffIcon } from "@haptic/editor-kit";
 import { getHostPlatform, isTestModeEnabled } from "@haptic/vfs";
 import { Button } from "@haptic/ui/components/button";
 import { useLauncherTransition } from "./launcher-transition";
@@ -110,7 +111,7 @@ export function HomepageMobileAccountFailure({
   return (
     <HomepageMobileAccountFrame>
       <HomepageAccountNotice
-        icon={<CloudOffIcon aria-hidden="true" />}
+        icon={<TablerCloudOffIcon aria-hidden="true" />}
         tone="destructive"
         title="Let’s Get You Connected"
       >

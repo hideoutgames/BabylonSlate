@@ -1,3 +1,7 @@
+---
+component: PhysicsConstraintComponent
+---
+
 # Physics Constraint
 
 Connects this actor's body to another actor's body with a fixed, ball socket, hinge or distance joint.

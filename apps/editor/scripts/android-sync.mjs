@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { slimDocsSite } from "../../../scripts/docs-site-slim.mjs";
 
 const editorDir = fileURLToPath(new URL("..", import.meta.url));
 // `--demo` builds a development bundle that skips sign-in, for emulator testing.
@@ -16,6 +17,8 @@ function run(args, label) {
 }
 
 run(["build"], "pnpm build");
+// The app's Documentation tab loads only the documentation's home page and page chunks (scripts/docs-site-slim.mjs).
+await slimDocsSite(join(editorDir, "dist/docs"));
 run(["exec", "cap", "sync", "android"], "cap sync android");
 
 // cap sync logs a failed web copy and still exits 0, leaving the previous bundle.

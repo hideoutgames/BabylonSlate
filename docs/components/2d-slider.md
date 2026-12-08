@@ -1,22 +1,26 @@
+---
+component: 2DSliderComponent
+---
+
 # 2D Slider
 
 A draggable handle that picks a number between Min and Max.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Slider**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Slider**.
+Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 2D Slider**. You can also place a ready-made actor from **Place Actors > Form Controls > 2D Slider**.
 
 ## Settings
 
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns input on or off. Default on. |
-| Width, Height | Size of the control in layer units. Default 4 by 0.6. |
+| Width, Height | Size of the control in pixels. Default 400 by 60. |
 | Min, Max | The range. Default 0 to 1. If Min is above Max, the two swap. |
 | Step | Snaps the value to multiples of this amount from Min. 0 allows any value. Default 0.01. |
 | Value | The current value, kept inside the range. Default is Min. |
 | Orientation | Horizontal or Vertical. A vertical slider rises upward. Default Horizontal. |
-| Opacity | Fades the whole control, from 0 to 1. Default 1. |
+| Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Colour and alpha multiplied into every part. Default white. |
 | Background, Track, Fill and Thumb Material | Replace the default look of the body, the rail, the filled part and the handle. A [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. |
 | Background, Track, Fill and Thumb Texture | The same, using a Texture. A Material wins when both are set. |

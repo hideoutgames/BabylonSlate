@@ -199,6 +199,7 @@
     --pin-quat: oklch(0.62 0.16 310);
     --pin-transform: oklch(0.65 0.18 50);
     --pin-color: oklch(0.72 0.10 20);
+    --pin-palette-color: oklch(0.56 0.16 355);
     --pin-object: oklch(0.52 0.18 250);
     --pin-class: oklch(0.54 0.16 275);
     --pin-struct: oklch(0.54 0.16 275);
@@ -238,6 +239,8 @@
     --node-anim-control: oklch(0.55 0.15 62);
     --node-dev-only-tape: oklch(0.84 0.16 90);
     --node-dev-only-stripe: oklch(0.16 0 0);
+    --node-disabled-tape: oklch(0.78 0 0);
+    --node-disabled-stripe: oklch(0.16 0 0);
     --node-editor-only-tape: oklch(0.78 0.12 210);
     --node-editor-only-stripe: oklch(0.16 0 0);
     --node-title-foreground: oklch(0.98 0.01 250);
@@ -343,6 +346,7 @@
     --pin-quat: oklch(0.74 0.14 310);
     --pin-transform: oklch(0.75 0.16 50);
     --pin-color: oklch(0.80 0.10 20);
+    --pin-palette-color: oklch(0.70 0.15 355);
     --pin-object: oklch(0.68 0.16 250);
     --pin-class: oklch(0.68 0.16 275);
     --pin-struct: oklch(0.68 0.16 275);
@@ -381,6 +385,8 @@
     --node-latent: oklch(0.55 0.14 80);
     --node-dev-only-tape: oklch(0.84 0.16 90);
     --node-dev-only-stripe: oklch(0.16 0 0);
+    --node-disabled-tape: oklch(0.78 0 0);
+    --node-disabled-stripe: oklch(0.16 0 0);
     --node-editor-only-tape: oklch(0.78 0.12 210);
     --node-editor-only-stripe: oklch(0.16 0 0);
     --node-title-foreground: oklch(0.98 0.01 250);

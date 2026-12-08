@@ -67,6 +67,15 @@ While the Simulation is paused, a separate group of debugging controls sits to t
 
 The editor camera you move in **Edit** does not change the game camera. Authored documents stay read-only until you stop.
 
+### Simulation Inspector
+
+While a Simulation runs, the simulated scene's **Inspector** shows the runtime object you select in the **Outliner** or, in **Edit**, in the viewport: its **Local Transform**, then its properties and variables, and for a component the parameters of its Material or particle system. **Search Runtime Properties** filters them; a long list shows one page at a time.
+
+- An edit changes the running game at once. The line under the field reads **Pending…**, then **Applied**, or says why it failed.
+- A property marked **Restart Required** only takes a new value in a new session, and a **Read-only** one cannot be changed.
+- Pause before placing a moving actor, so gameplay does not overwrite its pose.
+- **Inspect Value** shows the items of an array or map as they were when you chose it.
+
 ### Pause on errors
 
 When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
@@ -110,7 +119,7 @@ When Play reaches a breakpoint or an error, the game pauses (its time, physics a
 
 | Control | What it does |
 | --- | --- |
-| **Resume** | Returns to the game and carries on. |
+| **Resume** | Returns to the game and carries on. The game runs one tick before it shows again, so if that tick stops at another breakpoint or error, the editor simply moves to the new stop without the game appearing in between. |
 | **Stop** | Ends Play. |
 
 To their left sits the same group of debugging controls as in a paused Simulation: the name of the asset a breakpoint stopped in, **Step Back**, **Step Forward** and **Next Frame** ([Simulate controls](#simulate-controls)). The frame Play stopped in lights up on the graph, even though nothing was watched while the game ran.
@@ -217,13 +226,15 @@ For a selected actor you can also:
 | [Assert](../scripting/class/assert.md), [Assert Equal](../scripting/class/assert-equal.md), [Assert Is Valid](../scripting/class/assert-is-valid.md) | Report an error for the node when a check fails, so a broken assumption shows up in the **Output Log** and the **Preview Session Report**. |
 | [Draw Debug Line](../scripting/class/draw-debug-line.md), [Draw Debug Box](../scripting/class/draw-debug-box.md), [Draw Debug Sphere](../scripting/class/draw-debug-sphere.md) and other Draw Debug nodes | Draw shapes in the world for a set **Duration**. |
 
-Print, Assert and Draw Debug nodes are **Development Only** by default: release exports leave them out. Turn off **Development Only** in the node's **Inspector** to keep one in the exported game.
+Print, Assert and Draw Debug nodes are **Development Only** by default: release exports leave them out. Set a node's **Node State** to **Enabled** in the **Inspector** to keep it in the exported game, or **Disabled** to stop it running anywhere ([Node states](../scripting/index.md#node-states)).
 
 ## After Play
 
 Errors and warnings from the session appear in the **Output Log** window. When Play, Simulate or Preview Build stops after errors or warnings, the **Preview Session Report** opens at the top right of the editor (centered on a phone). It lists the entries under the asset that reported each one; the groups start collapsed.
 
 - Select an entry to open the asset that caused it. A Class opens at the node, including a node inside a function, and a behaviour tree opens at the node.
+- When something a script loads while the game runs cannot be prepared, such as a Scene Layer it creates or a Class it spawns, the entry names what was loaded and why, for example `Scene Layer "HUD" could not be created: Class "Widget" does not compile. Function "Appear" is not declared.` It sits under the asset that does not compile and opens at the node with the error. Each further compile error in that load gets its own entry at its own node.
+- A long message wraps onto up to three lines, so its cause stays visible. Right-click or long-press an entry for **Copy Error** (the message) and **Copy Details** (the message, its location and the error stack).
 - The report stays open while you work through the entries, and the editor behind it stays usable.
 - An entry that names no asset, or one the project no longer has, shows **No Source**. Selecting it says why nothing opens. If an asset cannot be opened, for example while a Simulation is still stopping, the report says why; select the entry again.
 - **Copy Report** copies every entry as text, with the error stack indented under each entry that has one. The button briefly reads **Copied**, or **Copy Failed** when the clipboard refuses the copy.

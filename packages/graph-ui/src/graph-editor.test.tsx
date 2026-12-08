@@ -2,7 +2,7 @@ import { act, fireEvent, render, cleanup, screen, waitFor } from "@testing-libra
 import { useReactFlow, useStore } from "@xyflow/react";
 import { StrictMode, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DRAG_ARM_MS, EditorReadOnlyContext, TagProvider, setGestureTiming } from "@haptic/editor-kit";
+import { ColorPaletteProvider, DRAG_ARM_MS, EditorReadOnlyContext, TagProvider, setGestureTiming } from "@haptic/editor-kit";
 import {
   GRAPH_DEFAULT_ZOOM,
   GRAPH_MIN_ZOOM,
@@ -965,6 +965,157 @@ describe("GraphEditor", () => {
     }
   });
 
+  describe("a wire dragged to the canvas edge", () => {
+    // A 500 x 400 canvas at the window origin: the 40px edge band starts at x 460.
+    const graph = (): GraphDocument => ({
+      nodes: [
+        { id: "n0", type: "debug.log", position: { x: 0, y: 0 }, data: { message: "a", __pins: debugLogPins } },
+        { id: "n1", type: "debug.log", position: { x: 4000, y: 0 }, data: { message: "b", __pins: debugLogPins } },
+      ],
+      edges: [],
+    });
+
+    function setup(props: Partial<Parameters<typeof GraphEditor>[0]> = {}) {
+      // Every element measures (so pins have handle bounds and a wire can start), and the graph host is 500 x 400.
+      const restoreLayout = stubMeasuredGraphLayout();
+      const hostSize = (size: number) => ({
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.getAttribute("data-testid") === "graph-editor" ? size : 0;
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", hostSize(500));
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", hostSize(400));
+      const restoreSize = () => {
+        delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+        delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+        restoreLayout();
+      };
+      const frames = new Map<number, FrameRequestCallback>();
+      let nextFrame = 0;
+      const request = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+        nextFrame += 1;
+        frames.set(nextFrame, callback);
+        return nextFrame;
+      });
+      const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+        frames.delete(id);
+      });
+      const original = HTMLElement.prototype.getBoundingClientRect;
+      const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("react-flow")
+          ? ({ x: 0, y: 0, left: 0, top: 0, right: 500, bottom: 400, width: 500, height: 400, toJSON: () => ({}) } as DOMRect)
+          : original.call(this);
+      });
+      const view = render(<GraphEditor initialGraph={graph()} {...props} />);
+      const transform = () =>
+        view.container.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform;
+      const runFrames = (count: number) => {
+        for (let index = 0; index < count; index += 1) {
+          const pending = [...frames.values()];
+          frames.clear();
+          act(() => {
+            for (const callback of pending) callback(performance.now());
+          });
+        }
+      };
+      const move = (x: number, y: number) => {
+        // A held primary button, as a browser reports during a drag.
+        fireEvent.mouseMove(document, { clientX: x, clientY: y, buttons: 1 });
+      };
+      const startWire = () => {
+        const handle = view.container.querySelector('[data-id="n0"] [data-handleid="execOut"]')!;
+        fireEvent.mouseDown(handle, { clientX: 60, clientY: 20, button: 0, buttons: 1 });
+        move(200, 200);
+        move(495, 200);
+      };
+      return {
+        view,
+        transform,
+        runFrames,
+        move,
+        startWire,
+        restore: () => {
+          view.unmount();
+          rect.mockRestore();
+          request.mockRestore();
+          cancel.mockRestore();
+          restoreSize();
+        },
+      };
+    }
+
+    it("pans while the pointer is in the edge band, keeps the wire's node mounted, and stops when the pointer comes back", { timeout: 15_000 }, () => {
+      const { view, transform, runFrames, move, startWire, restore } = setup();
+      try {
+        expect(view.getByTestId("graph-editor").getAttribute("data-virtualize")).toBe("true");
+        expect(view.container.querySelector('[data-id="n1"]')).toBeNull();
+        const before = transform();
+        startWire();
+        // 100 frames at 15px each carry n0 far past the culling margin.
+        runFrames(100);
+        const panned = transform();
+        expect(panned).not.toBe(before);
+        // The wire still starts on n0, so its node and pin stay mounted for the drag's moves and release.
+        expect(view.container.querySelector('[data-id="n0"] [data-handleid="execOut"]')).not.toBeNull();
+        move(250, 200);
+        runFrames(1);
+        const settled = transform();
+        runFrames(10);
+        expect(transform()).toBe(settled);
+        fireEvent.mouseUp(document, { clientX: 250, clientY: 200 });
+        // Once the wire ends, n0 is culled like any node out of view.
+        expect(view.container.querySelector('[data-id="n0"]')).toBeNull();
+      } finally {
+        restore();
+      }
+    });
+
+    it("stops panning when a second pointer cancels the wire while the first rests at the edge", { timeout: 15_000 }, () => {
+      // In Add Node mode a second pointer always cancels the wire.
+      const { view, transform, runFrames, startWire, restore } = setup({ connectEndMode: "add-node" });
+      try {
+        const still = transform();
+        startWire();
+        runFrames(3);
+        expect(transform()).not.toBe(still);
+        const wireStart = view.container.querySelector('[data-id="n0"] [data-handleid="execOut"]')!;
+        expect(wireStart.classList.contains("connectingfrom")).toBe(true);
+        act(() => {
+          dispatchPointerEvent(view.container.querySelector(".react-flow__pane")!, "pointerdown", {
+            clientX: 250,
+            clientY: 200,
+            pointerId: 2,
+          });
+        });
+        expect(wireStart.classList.contains("connectingfrom")).toBe(false);
+        const cancelled = transform();
+        runFrames(10);
+        expect(transform()).toBe(cancelled);
+      } finally {
+        restore();
+      }
+    });
+
+    it("stops panning when the window loses focus mid-drag", { timeout: 15_000 }, () => {
+      const { transform, runFrames, startWire, restore } = setup();
+      try {
+        const still = transform();
+        startWire();
+        runFrames(3);
+        expect(transform()).not.toBe(still);
+        act(() => {
+          window.dispatchEvent(new FocusEvent("blur"));
+        });
+        const blurred = transform();
+        runFrames(10);
+        expect(transform()).toBe(blurred);
+      } finally {
+        restore();
+      }
+    });
+  });
+
   it("keeps virtualizing after a later 0×0 host size (hidden tab)", { timeout: 15_000 }, () => {
     const previous = globalThis.ResizeObserver;
     const observers: Array<{
@@ -1081,6 +1232,43 @@ describe("GraphEditor", () => {
     } finally {
       globalThis.ResizeObserver = previous;
     }
+  });
+
+  it("draws the host's node icon in place of the kind icon on the canvas and in Add Node, and keeps the kind icon where it gives none", () => {
+    const nodeIcon = (nodeType: string, data: Record<string, unknown>) =>
+      nodeType === "custom.say" ? <svg data-testid={`host-icon-${String(data.title)}`} /> : undefined;
+    const graph: GraphDocument = {
+      nodes: [
+        { id: "say", type: "custom.say", position: { x: 0, y: 0 }, data: { __nodeType: "custom.say", title: "Say", __pins: debugLogPins } },
+        ...singleLogGraph().nodes,
+      ],
+      edges: [],
+    };
+    const { container, getByRole, getByTestId } = render(
+      <GraphEditor
+        initialGraph={graph}
+        nodeIcon={nodeIcon}
+        describeNode={(nodeType) => (nodeType === "custom.say" ? "Shows a line." : undefined)}
+        paletteNodes={[
+          { id: "custom.say", title: "Say", category: "Dialogue", defaultData: { title: "Row" } },
+          { id: "debug.log", title: "Log", category: "Debug" },
+        ]}
+      />,
+    );
+    const say = container.querySelector('.react-flow__node[data-id="say"] [data-node-title]')!;
+    expect(say.querySelector('[data-testid="host-icon-Say"]')).not.toBeNull();
+    expect(say.querySelector("[data-node-kind]")).toBeNull();
+    // The host's description titles the node when no documentation page does.
+    expect(say.querySelector("[data-node-title-hint]")?.textContent).toBe("Say");
+    const log = container.querySelector('.react-flow__node[data-id="log-1"] [data-node-title]')!;
+    expect(log.querySelector("[data-node-icon]")).toBeNull();
+    expect(log.querySelector("[data-node-kind]")).not.toBeNull();
+    expect(log.querySelector("[data-node-title-hint]")).toBeNull();
+
+    fireEvent.click(getByRole("button", { name: "Add Node" }));
+    const palette = getByTestId("node-palette");
+    expect(palette.querySelector('[data-testid="host-icon-Row"]')).not.toBeNull();
+    expect(palette.querySelectorAll("[data-node-kind]").length).toBeGreaterThan(0);
   });
 
   it("renders an empty canvas without nodes", () => {
@@ -1618,6 +1806,66 @@ describe("GraphEditor", () => {
     } finally {
       restoreLayout();
     }
+  });
+
+  it.each([
+    // The cancel zone is 40px at the default zoom, three times that at the ceiling and half at the floor.
+    { zoom: 0.5, drop: { x: 22, y: 55 }, breaks: true },
+    { zoom: 1.5, drop: { x: 22, y: 122 }, breaks: true },
+    { zoom: 0.1, drop: { x: 52, y: 22 }, breaks: false },
+  ])("scales the release's cancel zone with zoom ($zoom)", ({ zoom, drop, breaks }) => {
+    const restoreLayout = stubMeasuredGraphLayout();
+    try {
+      const onChange = vi.fn();
+      const { container, queryByTestId } = render(
+        <GraphEditor
+          initialGraph={graphWithWiredPins()}
+          paletteNodes={pinDragPalette}
+          sessionViewport={{ x: 0, y: 0, zoom }}
+          onChange={onChange}
+        />,
+      );
+      const source = container.querySelector(
+        '[data-id="log-a"] [data-handleid="execOut"][data-handlepos="right"]',
+      );
+      expect(source).not.toBeNull();
+      mockHandleRect(source!, { left: 0, top: 0, width: 44, height: 44 });
+      onChange.mockClear();
+
+      act(() => {
+        dragHandle(source!, { x: 22, y: 22 }, drop);
+      });
+
+      if (breaks) {
+        expect(onChange.mock.calls.at(-1)?.[0].edges).toEqual([]);
+        expect(queryByTestId("node-palette-body")).toBeNull();
+      } else {
+        expect(onChange).not.toHaveBeenCalled();
+        expect(queryByTestId("node-palette-body")).not.toBeNull();
+      }
+    } finally {
+      restoreLayout();
+    }
+  });
+
+  it.each([
+    // 24px on screen at the default zoom, scaled like the other distances: 48 graph units from 25% up, wider below.
+    { zoom: 0.5, radius: "48" },
+    { zoom: 1.5, radius: "48" },
+    { zoom: 0.1, radius: "120" },
+  ])("sets the wire's pin snap radius for zoom $zoom", ({ zoom, radius }) => {
+    function RadiusProbe() {
+      const value = useStore((state) => state.connectionRadius);
+      return <span data-testid="connection-radius">{String(Math.round(value))}</span>;
+    }
+    render(
+      <GraphEditor
+        initialGraph={singleLogGraph()}
+        sessionViewport={{ x: 0, y: 0, zoom }}
+        toolbarExtra={<RadiusProbe />}
+      />,
+    );
+    expect(screen.getByTestId("connection-radius").textContent).toBe(radius);
   });
 
   it("breaks links in the active graph safe zone when another graph reuses its node ids", () => {
@@ -2670,6 +2918,8 @@ describe("GraphEditor", () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(() => true),
     }));
+    // Search focus is skipped only on a touch screen in the touch layout (Compact Mode off).
+    document.documentElement.classList.toggle("touch-ui", coarse);
     try {
       const { getByPlaceholderText, getByTestId, container } = render(
         <GraphEditor
@@ -2683,6 +2933,7 @@ describe("GraphEditor", () => {
       const body = getByTestId("node-palette-body");
       await waitFor(() => expect(document.activeElement).toBe(coarse ? body : search));
     } finally {
+      document.documentElement.classList.remove("touch-ui");
       window.matchMedia = previousMatchMedia;
     }
   });
@@ -3235,6 +3486,29 @@ describe("GraphEditor", () => {
     });
   });
 
+  it("shows a literalLabel pin's name as written, and Title Cases the others", () => {
+    const exec = { kind: "exec" } as const;
+    const choice = {
+      id: "choice",
+      type: "extension.choice",
+      position: { x: 0, y: 0 },
+      data: {
+        title: "Choice",
+        __nodeType: "extension.choice",
+        __pins: [
+          { id: "execIn", name: "exec", kind: "exec", direction: "in", type: exec },
+          { id: "timeout", name: "timed out", kind: "exec", direction: "out", type: exec },
+          { id: "choices.a", name: "Of course, show me where it is", kind: "exec", direction: "out", type: exec, literalLabel: true },
+        ],
+      },
+    };
+    const { container } = render(<GraphEditor initialGraph={{ nodes: [choice], edges: [] }} />);
+    const label = (name: string) => container.querySelector(`[data-id="choice"] [data-pin-label="${name}"]`)?.textContent;
+    expect(label("Of course, show me where it is")).toBe("Of course, show me where it is");
+    expect(container.querySelector('[data-id="choice"] [data-handleid="choices.a"]')?.getAttribute("aria-label")).toBe("Of course, show me where it is");
+    expect(label("timed out")).toBe("Timed Out");
+  });
+
   it("renders Get Variable as a type-colored pill without a title bar", () => {
     const graph: GraphDocument = {
       nodes: [
@@ -3407,7 +3681,7 @@ describe("GraphEditor", () => {
           position: { x: 0, y: 0 },
           data: {
             title: "Print",
-            developmentOnly: false,
+            enabledState: "enabled",
             __category: "debug",
             __pins: [],
           },
@@ -3450,7 +3724,7 @@ describe("GraphEditor", () => {
           position: { x: 0, y: 0 },
           data: {
             title: "Branch",
-            developmentOnly: true,
+            enabledState: "developmentOnly",
             __category: "flow",
             __pins: [],
           },
@@ -3461,6 +3735,61 @@ describe("GraphEditor", () => {
 
     const { getByTestId } = render(<GraphEditor initialGraph={graph} />);
     expect(getByTestId("development-only-banner")).toBeTruthy();
+  });
+
+  it("dims a disabled node under a grey Disabled band, in place of its Development Only band, and keeps its pins connectable", () => {
+    const pins = debugLogPins.slice(0, 2);
+    const graph: GraphDocument = {
+      nodes: [
+        { id: "print", type: "debug.print", position: { x: 0, y: 0 }, data: { title: "Print", enabledState: "disabled", __category: "debug", __pins: pins } },
+        { id: "locked", type: "flow.sequence", position: { x: 0, y: 200 }, data: { title: "Rule", __disabled: true, __category: "flow", __pins: pins } },
+      ],
+      edges: [],
+    };
+
+    const { getByTestId, queryByTestId, container } = render(<GraphEditor initialGraph={graph} />);
+    const banner = getByTestId("disabled-banner");
+    expect(banner.getAttribute("aria-label")).toBe("Disabled");
+    expect(banner.className).toMatch(/graph-node-disabled-tape/);
+    expect(queryByTestId("development-only-banner")).toBeNull();
+    const shell = (id: string) => container.querySelector(`.react-flow__node[data-id="${id}"] [data-node-role]`)!;
+    expect(shell("print").getAttribute("data-node-state")).toBe("disabled");
+    expect(shell("print").className).toMatch(/\bopacity-50\b/);
+    // Only the canvas lock (`__disabled`) takes the pins away; a disabled node stays editable.
+    expect(shell("print").hasAttribute("data-disabled")).toBe(false);
+    const handles = (id: string) => [...container.querySelectorAll(`.react-flow__node[data-id="${id}"] .react-flow__handle`)];
+    expect(handles("print").length).toBe(2);
+    for (const handle of handles("print")) expect(handle.classList.contains("connectable")).toBe(true);
+    for (const handle of handles("locked")) expect(handle.classList.contains("connectable")).toBe(false);
+  });
+
+  it("dims an auto-disabled default event without a band", () => {
+    const graph: GraphDocument = {
+      nodes: [
+        {
+          id: "tick",
+          type: "flow.event.tick",
+          position: { x: 0, y: 0 },
+          data: { title: "Event Tick", autoDisabled: true, __category: "events", __pins: [] },
+        },
+        {
+          id: "begin",
+          type: "flow.event.beginPlay",
+          position: { x: 0, y: 200 },
+          data: { title: "Event Begin Play", __category: "events", __pins: [] },
+        },
+      ],
+      edges: [],
+    };
+
+    const { queryByTestId, container } = render(<GraphEditor initialGraph={graph} />);
+    const shell = (id: string) => container.querySelector(`.react-flow__node[data-id="${id}"] [data-node-role]`)!;
+    expect(shell("tick").getAttribute("data-node-state")).toBe("auto-disabled");
+    expect(shell("tick").className).toMatch(/\bopacity-50\b/);
+    expect(shell("begin").hasAttribute("data-node-state")).toBe(false);
+    expect(shell("begin").className).not.toMatch(/\bopacity-50\b/);
+    expect(queryByTestId("disabled-banner")).toBeNull();
+    expect(queryByTestId("development-only-banner")).toBeNull();
   });
 
   it("clips the Development Only tape to the shell without clipping the error badge", () => {
@@ -4648,7 +4977,7 @@ describe("GraphEditor", () => {
     });
   });
 
-  it("formats data inputs to the left of subsequent then-chain nodes", () => {
+  it("formats data inputs under the node before their consumer, keeping the exec gap plain", () => {
     const onChange = vi.fn();
     const getterPins = [
       {
@@ -4705,15 +5034,16 @@ describe("GraphEditor", () => {
 
     expect(onChange).toHaveBeenCalled();
     const lastGraph = onChange.mock.calls.at(-1)?.[0] as GraphDocument;
-    // Both cards are estimated at the same width; the getter's column sits between Log A and Log B.
-    const step = estimateGraphNodeSize(debugLogPins).width + FORMAT_GAP_X;
+    // Both cards are estimated at the same size. Log B follows Log A one plain gap on; the getter
+    // hangs under Log A, a gap before Log B.
+    const size = estimateGraphNodeSize(debugLogPins);
+    const step = size.width + FORMAT_GAP_X;
     expect(lastGraph.nodes.find((node) => node.id === "get")?.position).toEqual({
-      x: step,
-      // Under Message, Log B's second pin row: its bottom at 47 + 2 × 44, then the gap.
-      y: 40 + 135 + FORMAT_GAP_Y,
+      x: 0,
+      y: 40 + size.height + FORMAT_GAP_Y,
     });
     expect(lastGraph.nodes.find((node) => node.id === "log-b")?.position).toEqual({
-      x: step * 2,
+      x: step,
       y: 40,
     });
   });
@@ -6490,6 +6820,32 @@ it("edits a Tag pin through its hierarchy and serializes the numeric default", (
   expect(screen.getByTestId("pin-tag-tag-node-value").hasAttribute("disabled")).toBe(true);
 });
 
+it("edits a Palette Color pin with its palette's swatches and stores the reference, read only while the graph is", () => {
+  const onChange = vi.fn();
+  const palettes = [{ id: "brand", name: "Brand", swatches: [
+    { id: "primary", name: "Primary", color: [1, 0, 0, 1] as [number, number, number, number] },
+    { id: "accent", name: "Accent", color: [0, 1, 0, 1] as [number, number, number, number] },
+  ] }];
+  const graph: GraphDocument = { nodes: [{ id: "get", type: "colorPalettes.getColor", position: { x: 0, y: 0 }, data: {
+    __nodeType: "colorPalettes.getColor", title: "Get Palette Color", "default:value": { paletteId: "brand", swatchId: "primary" },
+    __pins: [{ id: "value", name: "Palette Color", kind: "data", direction: "in", type: { kind: "paletteColor" } }],
+  } }], edges: [] };
+  const editor = (readOnly: boolean) => <EditorReadOnlyContext.Provider value={readOnly}>
+    <ColorPaletteProvider value={{ palettes, activePaletteId: "brand", setActivePaletteId: () => {} }}>
+      <GraphEditor initialGraph={graph} onChange={onChange} />
+    </ColorPaletteProvider>
+  </EditorReadOnlyContext.Provider>;
+  const { rerender } = render(editor(false));
+  const swatch = screen.getByTestId("pin-default-get-value-color");
+  expect(swatch.textContent).toContain("Primary");
+  fireEvent.click(swatch);
+  screen.getByTestId("search-item-accent").click();
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ nodes: [expect.objectContaining({
+    data: expect.objectContaining({ "default:value": { paletteId: "brand", swatchId: "accent" } }),
+  })] }), expect.anything());
+  rerender(editor(true));
+  expect(screen.getByTestId("pin-default-get-value-color").hasAttribute("disabled")).toBe(true);
+});
 
 it.each([
   [{ kind: "tag" }, "pin-tag-select-option:8", 8],
@@ -6803,6 +7159,42 @@ describe("Add Node history", () => {
     } finally {
       restoreLayout();
     }
+  });
+
+  it("suggests a node picked twice without a pin, never a per-document row, and learns nothing while off", () => {
+    const palette: PaletteNode[] = [
+      { id: "debug.log", title: "Log", category: "debug", pins: debugLogPins },
+      { id: "reroute.usage:decl", title: "Mask", category: "reroute", noHistory: true },
+    ];
+    const view = (addNodeHistoryEnabled: boolean) => (
+      <GraphInteractionSettingsContext.Provider
+        value={{ assistantEnabled: false, assistantDistance: 48, shakeEnabled: false, addNodeHistoryEnabled }}
+      >
+        <GraphEditor initialGraph={{ nodes: [], edges: [] }} paletteNodes={palette} addNodeHistoryScope="script" />
+      </GraphInteractionSettingsContext.Provider>
+    );
+    const { getByTestId, queryByTestId, rerender } = render(view(false));
+    const pick = (id: string, times: number) => {
+      for (let index = 0; index < times; index++) {
+        fireEvent.click(getByTestId("graph-add-node"));
+        fireEvent.click(getByTestId(`node-palette-item-${id}`));
+      }
+    };
+    pick("debug.log", 4);
+    expect(getAddNodeHistory().isEmpty()).toBe(true);
+
+    rerender(view(true));
+    pick("reroute.usage:decl", 4);
+    expect(getAddNodeHistory().isEmpty()).toBe(true);
+    // A no-pin pick counts a quarter in the scope: two reach the Suggested threshold of 0.5.
+    pick("debug.log", 1);
+    fireEvent.click(getByTestId("graph-add-node"));
+    expect(queryByTestId("node-palette-item-suggested:debug.log")).toBeNull();
+    fireEvent.click(getByTestId("node-palette-item-debug.log"));
+    fireEvent.click(getByTestId("graph-add-node"));
+    expect(getByTestId("node-palette-category-Suggested")).toBeTruthy();
+    expect(queryByTestId("node-palette-item-suggested:debug.log")).not.toBeNull();
+    expect(getAddNodeHistory().scores({ scope: "script" })).toEqual(new Map([["debug.log", 0.5]]));
   });
 });
 

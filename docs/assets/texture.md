@@ -1,3 +1,7 @@
+---
+asset: Texture
+---
+
 # Texture
 
 An image used by Materials, Sprites, Tilesets, Skyboxes and particles, with a usage that decides how Haptic stores it.

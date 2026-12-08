@@ -1,4 +1,5 @@
 import { normalizeAppIdentity, type AppIdentity } from "./app-identity";
+import { normalizeColorPalettes, type ColorPalette } from "./color-palettes";
 import { sceneLayerDesignResolution } from "./scene-layer-canvas";
 import { normalizeCollisionPresets, type CollisionPreset } from "./collision-presets";
 import { lookAtRotation } from "./euler";
@@ -8,6 +9,7 @@ import { DEFAULT_RENDER_EFFECTS, normalizeRenderEffectsSettings, type RenderEffe
 import { normalizeWaterProjectSettings, type WaterProjectSettings } from "./water-settings";
 import { DEFAULT_ANTI_ALIASING_METHOD, isAntiAliasingMethod, type AntiAliasingMethod } from "./render-quality";
 import { normalizeShadowProjectSettings, type ShadowProjectSettings } from "./shadows";
+import type { ExtensionJsonValue } from "./extension-library";
 import type { ProjectAppearance } from "./project-appearance";
 import { normalizeTagContainer, type TagContainer } from "./tags";
 import { normalizeTagRegistry, type TagRegistry } from "./tags";
@@ -265,7 +267,7 @@ export interface ProjectSettings {
    * Values of extensions' Project Settings fields, keyed by extension guid then
    * field id. Reading resolves them against each field's type and default.
    */
-  extensionSettings: Record<string, Record<string, string | number | boolean>>;
+  extensionSettings: Record<string, Record<string, ExtensionJsonValue>>;
   /** Named export presets; each may override plugin enablement (layer 3). */
   exportPresets: ExportPreset[];
   /**
@@ -281,6 +283,8 @@ export interface ProjectSettings {
    * platform secret store (engineplan §12).
    */
   sourceControl: SourceControlProjectSettings;
+  /** Project color palettes: the swatches color pickers offer and Palette Color values name. */
+  colorPalettes: ColorPalette[];
 }
 
 export interface SaveGameProjectSettings {
@@ -454,8 +458,9 @@ export interface GraphClassMember {
   /** Function that overrides a parent-class function. */
   overrides?: GraphClassMemberOverrides;
   /**
-   * A Code class's `async` method: its Calls wait for it, as for a function with a latent node, and its Return Value
-   * is the settled value. Only Code headers set it; a graph function's waiting comes from its own nodes.
+   * A function its Calls wait for, as for a function with a latent node, whose Return Value is the settled value: a
+   * Code class's `async` method, or an extension class's latent function. A graph function's waiting otherwise comes
+   * from its own nodes.
    */
   async?: true;
   /** Prefab component id when this is a virtual object-ref for that component. */
@@ -473,6 +478,23 @@ export interface GraphClassMember {
   loading?: "hard";
   /** Number and vector variables: display unit (`VALUE_UNITS`). Missing is none. */
   unit?: string;
+  /**
+   * Class variables only: Spawn Actor and Spawn Actor Deferred with this Class
+   * picked show an input for the variable, set on the new actor before its
+   * Begin Play. Missing is off; never stored as false.
+   */
+  exposeOnSpawn?: true;
+  /**
+   * Expose On Spawn variables only: the node that creates the object must set
+   * the input, so an empty, unwired one is an error. Missing is off; never
+   * stored as false.
+   */
+  required?: true;
+  /**
+   * Event Dispatchers only: game code fires it (an extension class's event),
+   * so graphs Bind to it but never Call it. Missing is off; never stored as false.
+   */
+  external?: true;
 }
 
 export interface SerializedGraph {
@@ -860,15 +882,34 @@ function normalizePluginOverrides(value: unknown): Record<string, PluginEnableOv
   return out;
 }
 
-function normalizeExtensionSettingValues(value: unknown): Record<string, Record<string, string | number | boolean>> {
+/**
+ * Whether `value` is plain JSON: strings, finite numbers, booleans, null, and
+ * arrays and plain objects of them (no cycles, `undefined`, functions or class instances).
+ */
+export function isExtensionJsonValue(value: unknown): value is ExtensionJsonValue {
+  const visiting = new Set<object>();
+  const check = (entry: unknown): boolean => {
+    if (entry === null || typeof entry === "string" || typeof entry === "boolean") return true;
+    if (typeof entry === "number") return Number.isFinite(entry);
+    if (typeof entry !== "object" || visiting.has(entry)) return false;
+    if (!Array.isArray(entry) && Object.getPrototypeOf(entry) !== Object.prototype && Object.getPrototypeOf(entry) !== null) return false;
+    visiting.add(entry);
+    const valid = Array.isArray(entry) ? entry.every(check) : Object.values(entry).every(check);
+    visiting.delete(entry);
+    return valid;
+  };
+  return check(value);
+}
+
+function normalizeExtensionSettingValues(value: unknown): Record<string, Record<string, ExtensionJsonValue>> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const out: Record<string, Record<string, string | number | boolean>> = {};
+  const out: Record<string, Record<string, ExtensionJsonValue>> = {};
   for (const [rawGuid, raw] of Object.entries(value as Record<string, unknown>)) {
     const guid = rawGuid.trim();
     if (!guid || !raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const values: Record<string, string | number | boolean> = {};
+    const values: Record<string, ExtensionJsonValue> = {};
     for (const [key, entry] of Object.entries(raw as Record<string, unknown>)) {
-      if (typeof entry === "string" || typeof entry === "boolean" || (typeof entry === "number" && Number.isFinite(entry))) values[key] = entry;
+      if (isExtensionJsonValue(entry)) values[key] = structuredClone(entry);
     }
     if (Object.keys(values).length) out[guid] = values;
   }
@@ -943,6 +984,7 @@ export function normalizeProjectSettings(
   const twoD = settings?.twoD;
   return {
     saveGame: normalizeSaveGameSettings(settings?.saveGame),
+    colorPalettes: normalizeColorPalettes(settings?.colorPalettes),
     tags: normalizeTagRegistry(settings?.tags),
     touchMinTargetPx: settings?.touchMinTargetPx ?? 44,
     playFrameCap: normalizePlayFrameCap(settings?.playFrameCap),
@@ -1126,16 +1168,18 @@ export function createEmptyProject(
 
 const DEFAULT_SCENE_CAMERA_ACTOR_ID = "actor-camera";
 const DEFAULT_SCENE_CAMERA_COMPONENT_ID = "component-camera";
-/** Matches the editor ArcRotate radius in `@haptic/render` (no render import). */
-const DEFAULT_SCENE_CAMERA_RADIUS = 12;
+/**
+ * The editor camera's default orbit about the origin (radians, world units): the pose a new viewport opens with and
+ * Reset Editor Camera returns to (`@haptic/render` `createEditorCamera`), and where a new Scene's Camera actor stands.
+ */
+export const DEFAULT_EDITOR_CAMERA_ORBIT = { alpha: -Math.PI / 2, beta: Math.PI / 2.5, radius: 12 } as const;
+const DEFAULT_SCENE_CAMERA_RADIUS = DEFAULT_EDITOR_CAMERA_ORBIT.radius;
 
 export const DEFAULT_CAMERA_FIELD_OF_VIEW = 60;
 export const DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE = 5;
 
 function defaultEditorOrbitPosition(): [number, number, number] {
-  const alpha = -Math.PI / 2;
-  const beta = Math.PI / 2.5;
-  const radius = DEFAULT_SCENE_CAMERA_RADIUS;
+  const { alpha, beta, radius } = DEFAULT_EDITOR_CAMERA_ORBIT;
   return [
     radius * Math.cos(alpha) * Math.sin(beta),
     radius * Math.cos(beta),
@@ -1171,6 +1215,29 @@ function createDefaultCameraActor(viewportMode: ViewportMode, orthographicSize =
       },
     ],
   });
+}
+
+/**
+ * A scene with no actors, folders, sky or Default Camera, on a black background: a new Scene asset and the Blank
+ * template. `framing` (`projectSceneCameraFraming`) replaces the Layer Camera bounds, as in `createDefaultScene`.
+ */
+export function createEmptyScene(
+  viewportMode: ViewportMode = "3d",
+  framing?: SceneCameraFraming | null,
+): SerializedScene {
+  return {
+    name: "Main",
+    viewportMode,
+    settings: {
+      ...createDefaultSceneSettings(viewportMode),
+      ...(framing ? { cameraBounds2D: { ...framing.cameraBounds2D } } : {}),
+      environmentColor: [0, 0, 0],
+      environmentSource: "none",
+      defaultCameraActorId: null,
+    },
+    folders: [],
+    actors: [],
+  };
 }
 
 /** Horizon blue so a deleted skybox does not flash near-black in 3D. */

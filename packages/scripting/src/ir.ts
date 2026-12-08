@@ -24,6 +24,11 @@ export type GraphPin = {
    * and the graph shows a read-only Self field on the pin. A wired reference is used as is.
    */
   selfWhenUnwired?: boolean;
+  /**
+   * An empty, unwired input is an error rather than a warning (`pin.missing_input`): a required
+   * variable the node sets on the object it creates.
+   */
+  mustBeSet?: boolean;
   /** Display unit of a number or vector literal (`VALUE_UNITS`); values are never converted. */
   unit?: string;
   /**

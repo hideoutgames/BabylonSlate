@@ -1,4 +1,4 @@
-import { collisionTriangleMeshBytes, normalizeScene, normalizeSceneLayer, parseText2DProperties, type CollisionTriangleMesh, type SerializedScene, type SerializedSceneLayer, type StorageReadMetrics } from "@haptic/core";
+import { collisionTriangleMeshBytes, normalizeScene, normalizeSceneLayer, documentTextFonts, type CollisionTriangleMesh, type SerializedScene, type SerializedSceneLayer, type StorageReadMetrics } from "@haptic/core";
 import {
   parseGameManifest,
   GAME_MANIFEST_FILE,
@@ -113,38 +113,6 @@ function textFromFiles(files: Map<string, Uint8Array>, name: string): string {
 
 function parseJsonAsset(bytes: Uint8Array): unknown {
   return JSON.parse(decoder.decode(bytes));
-}
-
-type FontMode = "facetype" | "msdf" | "bitmap";
-/** A text component's Font (none: the project default Font) and the representation it draws with, in document order. */
-type DocumentFont = readonly [guid: string | null | undefined, mode: FontMode];
-
-/** Per loaded document, which is never changed in place, so a document loaded again is not walked again. */
-const documentFontsCache = new WeakMap<object, readonly DocumentFont[]>();
-
-/** The Fonts a document's text components draw with, from a walk of the whole document. */
-function documentFonts(document: unknown): readonly DocumentFont[] {
-  if (!document || typeof document !== "object") return [];
-  const cached = documentFontsCache.get(document);
-  if (cached) return cached;
-  const fonts: DocumentFont[] = [];
-  const inspect = (value: unknown): void => {
-    if (!value || typeof value !== "object") return;
-    if (Array.isArray(value)) { for (const child of value) inspect(child); return; }
-    const row = value as Record<string, unknown>;
-    const properties = row.properties as Record<string, unknown> | undefined;
-    if (row.classId === "Text3DComponent") {
-      // 3D Text without a Font draws the bundled face, never the project default Font.
-      if (typeof properties?.fontAssetGuid === "string" && properties.fontAssetGuid) fonts.push([properties.fontAssetGuid, "facetype"]);
-    } else if (row.classId === "2DTextComponent" || row.classId === "2DRichTextComponent") {
-      const text = parseText2DProperties(properties);
-      fonts.push([text.fontAssetGuid, text.renderer === "msdf" ? "msdf" : "bitmap"]);
-    }
-    for (const child of Object.values(row)) if (child && typeof child === "object") inspect(child);
-  };
-  inspect(document);
-  documentFontsCache.set(document, fonts);
-  return fonts;
 }
 
 export async function loadGameFromFiles(
@@ -485,7 +453,7 @@ export async function loadGameFromFiles(
     } : undefined, { signal, priority, dependencies: "none" });
     const documentIds = [...closure];
     const prepared = await Promise.all(documentIds.map(id => acquire(id, entries.get(id)?.type === "Font")));
-    for (const asset of prepared) for (const [guid, mode] of documentFonts(asset.document)) requireFont(guid, mode);
+    for (const asset of prepared) for (const [guid, mode] of documentTextFonts(asset.document)) requireFont(guid, mode);
     const inheritModes = (guid: string, selected: ReadonlySet<"facetype" | "msdf" | "bitmap">, seen = new Set<string>()) => {
       if (seen.has(guid)) return;
       seen.add(guid);

@@ -16,7 +16,6 @@ import {
   Grid2x2Icon,
   Grid3x3Icon,
   LayoutTemplateIcon,
-  ListIcon,
   LoaderCircleIcon,
   PlusIcon,
   Trash2Icon,
@@ -29,7 +28,7 @@ import {
   type ProjectAppearance,
   type ProjectFolderHandle,
 } from "@haptic/core";
-import { SearchInput } from "@haptic/editor-kit";
+import { SearchInput, PhosphorListDashesIcon } from "@haptic/editor-kit";
 import {
   getHostPlatform,
   isTestModeEnabled,
@@ -123,7 +122,7 @@ const CloneProjectDialog = lazy(() => import("./clone-project-dialog"));
 const PROJECT_LAYOUT_OPTIONS = [
   { value: "large", label: "Large Cards", icon: Grid2x2Icon },
   { value: "small", label: "Small Cards", icon: Grid3x3Icon },
-  { value: "list", label: "List", icon: ListIcon },
+  { value: "list", label: "List", icon: PhosphorListDashesIcon },
 ] as const;
 
 function storageLocationLabel(hostPlatform: string) {

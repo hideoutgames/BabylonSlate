@@ -19,6 +19,7 @@ import {
   type SerializedGraph,
   createDefaultCameraShakePayload,
   type CameraShakePayload,
+  type ColorPalette,
 } from "@haptic/core";
 import { CUSTOM_EASING_CURVE_CLASS_ID, CUSTOM_EASING_CURVE_EVALUATE_FUNCTION } from "@haptic/object-model";
 import { newAssetFileName } from "../content-browser-helpers";
@@ -94,6 +95,7 @@ const CLASS = {
   dataObject: "FT_ScriptDataObject",
   ticker: "FT_ScriptTicker",
   objectProbe: "FT_ScriptObjectProbe",
+  paletteProbe: "FT_ScriptPaletteProbe",
   cameraShakeProbe: "FT_ScriptCameraShakeProbe",
   pulseComponent: "FT_ScriptPulseComponent",
   spawned: "FT_ScriptSpawned",
@@ -232,6 +234,7 @@ interface ScriptingRefs {
   spinner: PlacedClass;
   interfaceProbe: PlacedClass;
   objectProbe: PlacedClass;
+  paletteProbe: PlacedClass;
   cameraShakeProbe: PlacedClass;
   touchProbe: PlacedClass;
   dataProbe: PlacedClass;
@@ -423,6 +426,7 @@ export async function buildFeatureTestScripting(ctx: FeatureTestContext): Promis
   await saveGameInstance(ctx, types);
   const interfaceProbe = await saveInterfaceProbe(ctx, types, font, materials.surfaceInstance ?? null);
   const objectProbe = await saveObjectProbe(ctx, font, materials.surfaceInstance ?? null);
+  const paletteProbe = await savePaletteProbe(ctx, font, materials.surfaceInstance ?? null);
   const cameraShakeProbe = await saveCameraShakeProbe(ctx, await saveCameraShakes(ctx), font, materials.surfaceInstance ?? null);
   const touchProbe = await saveTouchProbe(ctx, types, font, materials.surfaceInstance ?? null);
   const dataProbe = await saveDataProbe(ctx, types, font, materials.surfaceInstance ?? null);
@@ -443,7 +447,7 @@ export async function buildFeatureTestScripting(ctx: FeatureTestContext): Promis
     garbageCollectionIntervalSeconds: 0.5,
     editorUtilityObjects: [...new Set([...settings.editorUtilityObjects, CLASS.editorProbe])],
   }));
-  refsByContext.set(ctx, { spinner, interfaceProbe, objectProbe, cameraShakeProbe, touchProbe, dataProbe, saveProbe, streamLoader, marker, roomGuid: room });
+  refsByContext.set(ctx, { spinner, interfaceProbe, objectProbe, paletteProbe, cameraShakeProbe, touchProbe, dataProbe, saveProbe, streamLoader, marker, roomGuid: room });
 }
 
 /** Scripting zone (Spinner grid, Fast Spinner, probes, Prefab instances) and the Stream Loader. */
@@ -673,14 +677,19 @@ const LIB_WAVE: GraphClassMember = {
 const SCORE = varMember("ft-game-var-score", "Score", "int", 0, { category: "Score" });
 const ADD_SCORE = fnMember("ft-game-fn-add-score", "AddScore", [{ name: "Amount", typeId: "int", direction: "in" }]);
 const GI_BOOTED = varMember("ft-game-var-booted", "Booted", "bool", false);
-/** Set by the Game Instance's Spawn Actor Deferred (Async) before Begin Play; `ft_spawn` keeps the default. */
+/** Set by the Game Instance on its Spawn Actor Deferred result before Begin Play; `ft_spawn` keeps the default. */
 const SPAWNED_BY = varMember("ft-script-var-spawned-by", "SpawnedBy", "string", "ft_spawn");
+/** Expose On Spawn: the Game Instance's Spawn Actor Deferred sets it through its own input; `ft_spawn` keeps the default. */
+const SPAWN_ZONE = varMember("ft-script-var-spawn-zone", "SpawnZone", "string", "none", { exposeOnSpawn: true });
 const GI_OBJECT_CLASS = varMember("ft-game-var-object-class", "ObjectClass", "class", CLASS.dataObject, {
   typeClassId: CLASS.dataObject,
 });
 /** Counted by `FT_ScriptTicker`'s Tick, so the Object Probe can see a collected object stop ticking. */
 const GI_OBJECT_TICKS = varMember("ft-game-var-object-ticks", "ObjectTicks", "float", 0);
-const DATA_OBJECT_NOTE = varMember("ft-script-var-note", "Note", "string", "FeatureTest Object");
+/** Exposed on spawn: the Object Probe's Create Object sets it, and its On Init would already see that value. */
+const DATA_OBJECT_NOTE = varMember("ft-script-var-note", "Note", "string", "FeatureTest Object", { exposeOnSpawn: true });
+/** What the Object Probe's Create Object passes for Note. */
+const KEPT_OBJECT_NOTE = "Made By Create Object";
 /** Pure with exec pins: its graph runs from Input to Output, and its Calls have no exec pins. */
 const DATA_OBJECT_DESCRIBE = fnMember("ft-script-fn-describe-object", "DescribeObject", [
   { name: "Text", typeId: "string", direction: "out" },
@@ -884,20 +893,22 @@ async function savePulseComponent(ctx: FeatureTestContext): Promise<void> {
   await saveClass(ctx, CLASS.pulseComponent, "ActorComponent", graph);
 }
 
-/** Spawn target (the Game Instance's Spawn Actor Deferred (Async) and `ft_spawn`); Begin Play prints who set it up. */
+/** Spawn target (the Game Instance's Spawn Actor Deferred and `ft_spawn`); Begin Play prints who set it up, and where. */
 async function saveSpawned(ctx: FeatureTestContext, materialGuid: string | null): Promise<void> {
   const graph = classGraph({
-    members: [SPAWNED_BY],
+    members: [SPAWNED_BY, SPAWN_ZONE],
     components: [scaledMesh("prefab-mesh", "sphere", 0.5, materialGuid)],
     nodes: [
       gNode("begin", "flow.event.beginPlay", 0, 0),
       getVar("get-spawned-by", SPAWNED_BY, 0, 160),
-      format("ready-text", 240, 160, "FT_ScriptSpawned entered play (spawned by {by})"),
+      getVar("get-spawn-zone", SPAWN_ZONE, 0, 260),
+      format("ready-text", 240, 160, "FT_ScriptSpawned entered play (spawned by {by} in {zone})"),
       printText("ready", 480, 0, "ft-script-spawned", undefined, 3),
     ],
     edges: [
       gExec("begin", "ready"),
       gWire("get-spawned-by", "value", "ready-text", fmtArg("by")),
+      gWire("get-spawn-zone", "value", "ready-text", fmtArg("zone")),
       gWire("ready-text", "out", "ready", "inString"),
     ],
   });
@@ -1209,8 +1220,10 @@ async function saveSceneWatcher(ctx: FeatureTestContext): Promise<void> {
 /**
  * Game Instance (Project Settings): On Init flags Booted; On First Scene
  * Loaded prints the scene, spawns `FT_ScriptSpawned` with Spawn Actor
- * Deferred (Async) (setting its SpawnedBy before Begin Play) when the Scripting zone
- * exists and runs the `ft_stats` console command. On Game Loaded prints once
+ * Deferred when the Scripting zone exists (its SpawnZone through the node's
+ * Expose On Spawn input, its SpawnedBy with a Set on the typed result before
+ * Begin Play; Finish Deferred Spawn Actor's typed Out reads SpawnZone back
+ * without a Cast) and runs the `ft_stats` console command. On Game Loaded prints once
  * a Load Game, such as the Save Probe's, has restored the saved state.
  */
 async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes): Promise<void> {
@@ -1233,11 +1246,18 @@ async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes):
         "default:location": vec(zonePoint("scripting", [0, 4, 5])),
         "default:rotation": ZERO_ROTATOR,
       }),
-      gNode("spawn", "actor.deferredSpawn", 1180, 240, { "default:classId": CLASS.spawned }),
-      cast("as-spawned", 1420, 240, CLASS.spawned),
+      gNode("spawn", "actor.deferredSpawn", 1180, 240, {
+        "default:classId": CLASS.spawned,
+        // The Expose On Spawn input of SpawnZone, by its member id.
+        [`default:${SPAWN_ZONE.id}`]: "Scripting",
+      }),
       setVarOn("set-spawned-by", SPAWNED_BY, CLASS.spawned, 1660, 240, "FT_GameInstance"),
       gNode("finish-spawn", "actor.finishDeferredSpawn", 1900, 240),
       gNode("assert-spawned", "debug.assertIsValid", 2140, 240, { "default:message": "Game Instance could not spawn FT_ScriptSpawned" }),
+      getVarOn("spawned-zone", SPAWN_ZONE, CLASS.spawned, 2140, 420),
+      gNode("assert-zone", "debug.assertEqual", 2260, 240, {
+        "default:expected": "Scripting", "default:message": "Expose On Spawn did not set SpawnZone",
+      }),
       delay("stats-delay", 2380, 240, 1),
       gNode("stats", "debug.executeConsoleCommand", 2620, 240, { "default:command": "ft_stats" }),
       gNode("assert-stats", "debug.assert", 2860, 400, { "default:condition": false, "default:message": "The ft_stats console command failed" }),
@@ -1257,14 +1277,16 @@ async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes):
       gWire("has-scripting-zone", "out", "zone-branch", "condition"),
       gWire("zone-branch", "true", "spawn", "execIn"),
       gWire("spawn-pose", "out", "spawn", "transform"),
-      ...gChain("spawn", "as-spawned", "set-spawned-by", "finish-spawn", "assert-spawned", "stats-delay", "stats"),
+      ...gChain("spawn", "set-spawned-by", "finish-spawn", "assert-spawned", "assert-zone", "stats-delay", "stats"),
       // The command prints its numbers from Completed; Failed trips the assert.
       gExec("stats", "stats-print", "completed"),
       gExec("stats", "assert-stats", "failed"),
-      gWire("spawn", "out", "as-spawned", "object"),
-      gWire("as-spawned", "result", "set-spawned-by", "target"),
+      // Spawn Actor Deferred's Out is typed as FT_ScriptSpawned, and Finish Deferred Spawn Actor's as what it is given.
+      gWire("spawn", "out", "set-spawned-by", "target"),
       gWire("spawn", "out", "finish-spawn", "actor"),
       gWire("finish-spawn", "out", "assert-spawned", "object"),
+      gWire("finish-spawn", "out", "spawned-zone", "target"),
+      gWire("spawned-zone", "value", "assert-zone", "actual"),
       gWire("stats", "output", "stats-print", "inString"),
     ],
     // Its Object Ticks counter keeps counting while `ft_system pause` pauses the game.
@@ -1446,7 +1468,11 @@ async function saveObjectProbe(ctx: FeatureTestContext, font: string, materialGu
     nodes: [
       gNode("begin", "flow.event.beginPlay", 0, 0),
       delay("settle", 220, 0, 1),
-      gNode("make-kept", "object.create", 440, 0, { "default:class": CLASS.dataObject }),
+      gNode("make-kept", "object.create", 440, 0, {
+        "default:class": CLASS.dataObject,
+        // The Expose On Spawn input of Note, by its member id.
+        [`default:${DATA_OBJECT_NOTE.id}`]: KEPT_OBJECT_NOTE,
+      }),
       setVar("set-kept", kept, 680, 0),
       callEvent("call-make-ticker", 920, 0, makeTicker, {}),
       delay("ticking", 1160, 0, 0.5),
@@ -1465,8 +1491,8 @@ async function saveObjectProbe(ctx: FeatureTestContext, font: string, materialGu
       gNode("assert-kept", "debug.assertIsValid", 3080, 0, { "default:message": "A referenced object was collected" }),
       callOn("describe-kept", 3080, 240, CLASS.dataObject, DATA_OBJECT_DESCRIBE, { pure: true }),
       gNode("assert-described", "debug.assertEqual", 3320, 0, {
-        "default:expected": DATA_OBJECT_NOTE.defaultValue,
-        "default:message": "A Pure Call of DescribeObject did not return the kept object's Note",
+        "default:expected": KEPT_OBJECT_NOTE,
+        "default:message": "Create Object did not set the kept object's Note, or a Pure Call of DescribeObject did not return it",
       }),
       format("report-text", 3320, 240, "Objects: kept {note}, {ticks} ticks before Collect Garbage"),
       printText("report", 3560, 0, "ft-script-objects", undefined, 8),
@@ -1503,6 +1529,87 @@ async function saveObjectProbe(ctx: FeatureTestContext, font: string, materialGu
     ],
   });
   const ref = await saveClass(ctx, CLASS.objectProbe, "Actor", graph);
+  return { ref, components };
+}
+
+/**
+ * `FT_ScriptPalette`, the project color palette the Palette Probe reads. Its ids are fixed so graph literals can
+ * name them; it is added beside any palettes the project already has. A different palette with its name fails the
+ * build, since the probe also finds it by name.
+ */
+const FT_PALETTE: ColorPalette = {
+  id: "ft-script-palette",
+  name: "FT_ScriptPalette",
+  swatches: [
+    { id: "ft-script-palette-signal", name: "Signal", color: [0.95, 0.4, 0.1, 1] },
+    { id: "ft-script-palette-calm", name: "Calm", color: [0.15, 0.55, 0.9, 1] },
+  ],
+};
+
+function addFeatureTestPalette(ctx: FeatureTestContext): void {
+  ctx.patchSettings((settings) => {
+    const palettes = settings.colorPalettes;
+    if (palettes.some((palette) => palette.id === FT_PALETTE.id)) return settings;
+    const sameName = palettes.find((palette) => palette.name.trim().toLowerCase() === FT_PALETTE.name.toLowerCase());
+    if (sameName) throw new Error(`FeatureTest palette "${FT_PALETTE.name}" is taken by palette ${sameName.id}.`);
+    return { ...settings, colorPalettes: [...palettes, structuredClone(FT_PALETTE)] };
+  });
+}
+
+/**
+ * Palette Color: a Tint variable and an Accents array reference `FT_ScriptPalette` swatches; Begin Play resolves
+ * Tint (Get Palette Color), finds colors and palettes by name, compares references and prints the Tint color.
+ */
+async function savePaletteProbe(ctx: FeatureTestContext, font: string, materialGuid: string | null): Promise<PlacedClass> {
+  addFeatureTestPalette(ctx);
+  const [signal, calm] = FT_PALETTE.swatches.map((swatch) => ({ paletteId: FT_PALETTE.id, swatchId: swatch.id }));
+  const tint = varMember("ft-script-var-tint", "Tint", "paletteColor", signal, { category: "Palette" });
+  const accents = varMember("ft-script-var-accents", "Accents", "paletteColor", [signal, calm], { container: "array", category: "Palette" });
+  const names = { "default:paletteName": FT_PALETTE.name.toLowerCase(), "default:colorName": "SIGNAL" };
+  const components = [
+    scaledMesh("prefab-mesh", "box", 0.6, materialGuid),
+    textLabel("prefab-label", "Palette Probe", font, [0, 1, 0]),
+  ];
+  const graph = classGraph({
+    members: [tint, accents],
+    components,
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      getVar("get-tint", tint, 0, 200),
+      gNode("tint-color", "colorPalettes.getColor", 240, 200),
+      gNode("assert-valid", "debug.assert", 480, 0, { "default:message": "The Tint Palette Color did not resolve to FT_ScriptPalette's Signal" }),
+      gNode("by-name", "colorPalettes.make", 480, 200, names),
+      gNode("same", "colorPalettes.equals", 720, 200),
+      gNode("assert-same", "debug.assert", 720, 0, { "default:message": "Make Palette Color by name did not give the Tint reference" }),
+      gNode("calm-by-name", "colorPalettes.getColorByName", 960, 200, { "default:paletteName": FT_PALETTE.name, "default:colorName": "Calm" }),
+      gNode("assert-calm", "debug.assert", 960, 0, { "default:message": "Get Palette Color By Name did not find FT_ScriptPalette's Calm" }),
+      getVar("get-accents", accents, 960, 400),
+      gNode("accent-count", "array.length", 1200, 400),
+      gNode("color-names", "colorPalettes.getColorNames", 1200, 560, { "default:paletteName": FT_PALETTE.name }),
+      gNode("name-count", "array.length", 1440, 560),
+      gNode("assert-names", "debug.assertEqual", 1200, 0, { "default:message": "The Accents array and FT_ScriptPalette's color names differ in length" }),
+      gNode("palette-names", "colorPalettes.getPaletteNames", 1440, 720),
+      format("report-text", 1440, 200, "Palette: Tint {tint}, palettes {palettes}"),
+      printText("report", 1680, 0, "ft-script-palette", undefined, 8),
+    ],
+    edges: [
+      ...gChain("begin", "assert-valid", "assert-same", "assert-calm", "assert-names", "report"),
+      gWire("get-tint", "value", "tint-color", "value"),
+      gWire("tint-color", "isValid", "assert-valid", "condition"),
+      gWire("by-name", "out", "same", "a"),
+      gWire("get-tint", "value", "same", "b"),
+      gWire("same", "out", "assert-same", "condition"),
+      gWire("calm-by-name", "isValid", "assert-calm", "condition"),
+      gWire("get-accents", "value", "accent-count", "array"),
+      gWire("color-names", "names", "name-count", "array"),
+      gWire("accent-count", "out", "assert-names", "actual"),
+      gWire("name-count", "out", "assert-names", "expected"),
+      gWire("tint-color", "color", "report-text", fmtArg("tint")),
+      gWire("palette-names", "names", "report-text", fmtArg("palettes")),
+      gWire("report-text", "out", "report", "inString"),
+    ],
+  });
+  const ref = await saveClass(ctx, CLASS.paletteProbe, "Actor", graph);
   return { ref, components };
 }
 
@@ -1782,6 +1889,12 @@ async function saveDataProbe(
         "default:in_B": 4,
       }),
       gNode("assert-math-expression", "debug.assertEqual", 13420, -200, { "default:expected": 5, "default:message": "Math Expression computed the wrong Length" }),
+      // A disabled node never runs: this failing Assert is skipped and the chain goes on to the report.
+      gNode("assert-disabled-skipped", "debug.assert", 13660, -200, {
+        enabledState: "disabled",
+        "default:condition": false,
+        "default:message": "A disabled node ran",
+      }),
       gNode("assert-found", "debug.assert", 700, 0, { "default:message": "Data Probe could not read Weapons/Sword" }),
       gNode("assert-weapons", "debug.assertEqual", 700, 400, { "default:expected": 2, "default:message": "Data Probe expected two Weapons" }),
       printText("print", 2380, 0, "ft-data-probe", undefined, 8),
@@ -1796,7 +1909,7 @@ async function saveDataProbe(
       gWire("assert-loot-step", "execOut", "call-rewind-loot", "exec"),
       gWire("call-rewind-loot", "then", "assert-loot-rewound", "execIn"),
       ...gChain("assert-loot-rewound", "set-global-seed", "assert-global-roll", "assert-global-step", "assert-weighted", "assert-shuffled",
-        "assert-own-tag", "assert-class-tag", "assert-tagged-found", "assert-not-hidden", "assert-mesh-visible", "assert-is-actor", "assert-mesh-at-origin", "assert-math-expression", "print"),
+        "assert-own-tag", "assert-class-tag", "assert-tagged-found", "assert-not-hidden", "assert-mesh-visible", "assert-is-actor", "assert-mesh-at-origin", "assert-math-expression", "assert-disabled-skipped", "print"),
       gWire("own-tag", "out", "assert-own-tag", "condition"),
       gWire("class-tag", "out", "assert-class-tag", "condition"),
       gWire("tagged", "actors", "tagged-count", "array"),
@@ -2111,7 +2224,10 @@ async function saveSystemCommand(ctx: FeatureTestContext): Promise<void> {
   await saveClass(ctx, CLASS.systemCommand, "DebugCommand", graph);
 }
 
-/** `ft_spawn [count]`: For Loop of Spawn Actor in a 10 × 10 grid, stacked in layers. */
+/**
+ * `ft_spawn [count]`: For Loop of Spawn Actor in a 10 × 10 grid, stacked in layers. Its Preload Class is off, so
+ * `FT_ScriptSpawned` stays a Load On Demand reference of the command's Class (`ft_code` keeps the default, on).
+ */
 async function saveSpawnCommand(ctx: FeatureTestContext): Promise<void> {
   const origin = zonePoint("scripting", [-10, 3, 1]);
   const spacing = 1;
@@ -2134,7 +2250,7 @@ async function saveSpawnCommand(ctx: FeatureTestContext): Promise<void> {
       gNode("z", "math.add", 1280, 320, { "default:b": origin[2] }),
       gNode("location", "vector.make3", 1480, 320),
       gNode("pose", "struct.makeTransform", 1680, 320, { "default:rotation": ZERO_ROTATOR }),
-      gNode("spawn", "actor.spawn", 1900, 0, { "default:classId": CLASS.spawned }),
+      gNode("spawn", "actor.spawn", 1900, 0, { "default:classId": CLASS.spawned, preloadClass: false }),
       format("done-text", 680, 600, "Spawned {count} FT_ScriptSpawned"),
       report("report", 900, 560, true),
     ],
@@ -2383,6 +2499,7 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
 
   placeClass("ft-scripting-interface-probe", "Interface Probe", refs.interfaceProbe, zone.at(4.5, 0.6, -9), probesFolder);
   placeClass("ft-scripting-object-probe", "Object Probe", refs.objectProbe, zone.at(7, 0.6, -6), probesFolder);
+  placeClass("ft-scripting-palette-probe", "Palette Probe", refs.paletteProbe, zone.at(0, 0.6, -3), probesFolder);
   placeClass("ft-scripting-camera-shake-probe", "Camera Shake Probe", refs.cameraShakeProbe, zone.at(9.5, 0.6, -6), probesFolder);
   placeClass("ft-scripting-touch-probe", "Touch Probe", refs.touchProbe, zone.at(4.5, 0.6, -6), probesFolder);
   // The placed probe overrides its Class's Tags, adding Perf.Heavy.

@@ -1,3 +1,7 @@
+---
+component: MeshComponent
+---
+
 # Mesh
 
 Draws a built-in shape or a Model, with a Material, shadows and optional collision.

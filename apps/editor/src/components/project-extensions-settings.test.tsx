@@ -210,8 +210,8 @@ describe("ProjectExtensionsSettings", () => {
       { name: "notes.md", bytes: new TextEncoder().encode("# Notes") },
     ]);
     fireEvent.click(dialog.getByRole("button", { name: "Add Code File" }));
-    expect(await dialog.findByText("notes.md is not a .ts or .js file.")).toBeTruthy();
-    expect(harness.pick).toHaveBeenCalledWith(expect.objectContaining({ accept: ".ts,.js" }));
+    expect(await dialog.findByText("notes.md is not a .ts, .tsx, .js or .jsx file.")).toBeTruthy();
+    expect(harness.pick).toHaveBeenCalledWith(expect.objectContaining({ accept: ".ts,.tsx,.js,.jsx" }));
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Extension" })).toBeNull());
 

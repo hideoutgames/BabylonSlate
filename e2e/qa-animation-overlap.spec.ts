@@ -223,7 +223,7 @@ test("H16: Space jumps the wired Mannequin graph to a visible Walk pose and retu
     node("print", "debug.print", {
       "default:key": "anim-state",
       "default:duration": 30,
-      developmentOnly: false,
+      enabledState: "enabled",
     }),
   ];
   graph.edges = [
@@ -365,7 +365,7 @@ test("D800: the authored trigger receives Begin Overlap when it is the second co
       "default:value": "OVERLAP",
       "default:key": "overlap",
       "default:duration": 30,
-      developmentOnly: false,
+      enabledState: "enabled",
     }),
   ];
   graph.edges = [edge("overlap", "execOut", "print", "execIn")];

@@ -856,30 +856,6 @@ export const flowNodes: NodeDefinition[] = [
     },
   },
   {
-    id: "flow.forLoopWithBreak",
-    title: "For Loop With Break",
-    category: "flow",
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("firstIndex", "firstIndex", "in", INT),
-      pin("lastIndex", "lastIndex", "in", INT),
-      pin("loopBody", "loopBody", "out", EXEC),
-      pin("index", "index", "out", INT),
-      pin("completed", "completed", "out", EXEC),
-    ],
-    codegen: () => {
-      /* structuredFlow: handled by compiler */
-    },
-    structuredFlow: {
-      kind: "forLoopWithBreak",
-      firstIndexPin: "firstIndex",
-      lastIndexPin: "lastIndex",
-      loopBodyPin: "loopBody",
-      completedPin: "completed",
-      indexPin: "index",
-    },
-  },
-  {
     id: "flow.forEach",
     title: "For Each",
     category: "flow",
@@ -896,30 +872,6 @@ export const flowNodes: NodeDefinition[] = [
     },
     structuredFlow: {
       kind: "forEach",
-      arrayPin: "array",
-      loopBodyPin: "loopBody",
-      completedPin: "completed",
-      elementPin: "element",
-      indexPin: "index",
-    },
-  },
-  {
-    id: "flow.forEachWithBreak",
-    title: "For Each With Break",
-    category: "flow",
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("array", "array", "in", arrayOf(RESOLVING_WILDCARD)),
-      pin("loopBody", "loopBody", "out", EXEC),
-      pin("element", "element", "out", RESOLVING_WILDCARD),
-      pin("index", "index", "out", INT),
-      pin("completed", "completed", "out", EXEC),
-    ],
-    codegen: () => {
-      /* structuredFlow: handled by compiler */
-    },
-    structuredFlow: {
-      kind: "forEachWithBreak",
       arrayPin: "array",
       loopBodyPin: "loopBody",
       completedPin: "completed",
@@ -945,32 +897,6 @@ export const flowNodes: NodeDefinition[] = [
     },
     structuredFlow: {
       kind: "forEachMap",
-      mapPin: "map",
-      loopBodyPin: "loopBody",
-      completedPin: "completed",
-      keyPin: "key",
-      valuePin: "value",
-      indexPin: "index",
-    },
-  },
-  {
-    id: "flow.forEachMapWithBreak",
-    title: "For Each Map With Break",
-    category: "flow",
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("map", "map", "in", mapOf(MAP_K, MAP_V)),
-      pin("loopBody", "loopBody", "out", EXEC),
-      pin("key", "key", "out", MAP_K),
-      pin("value", "value", "out", MAP_V),
-      pin("index", "index", "out", INT),
-      pin("completed", "completed", "out", EXEC),
-    ],
-    codegen: () => {
-      /* structuredFlow: handled by compiler */
-    },
-    structuredFlow: {
-      kind: "forEachMapWithBreak",
       mapPin: "map",
       loopBodyPin: "loopBody",
       completedPin: "completed",

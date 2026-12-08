@@ -67,13 +67,18 @@ export {
 } from "./serialize-material";
 export {
   asNumberArray,
+  isMaterialGenericInput,
   listUnconnectedMaterialPinDefaults,
   materialPinDefaultPropertyKey,
+  materialPinTypePropertyKey,
+  readMaterialPinType,
+  setMaterialPinType,
   type MaterialPinDefault,
   type MaterialPinDefaultContext,
 } from "./pin-defaults";
 export {
   componentCount,
+  materialTypeLabel,
   type MaterialConversion,
   type MaterialNumericType,
   type MaterialValueType,

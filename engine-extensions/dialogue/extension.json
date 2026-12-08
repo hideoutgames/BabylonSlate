@@ -1,0 +1,262 @@
+{
+  "kind": "extension",
+  "formatVersion": 1,
+  "extensionGuid": "a1e00000-0000-4000-8000-000000000003",
+  "displayName": "Dialogue",
+  "version": "0.1.0",
+  "description": "Experimental branching conversations: Speaker and Dialogue assets, a Dialogue graph compiled to script, and a Dialogue Player class that runs them.",
+  "author": "Haptic",
+  "category": "Gameplay",
+  "iconKey": "MessagesSquare",
+  "experimental": true,
+  "beta": false,
+  "enabledByDefault": false,
+  "engineVersion": "0.0.1",
+  "extensionDependencies": [],
+  "entryPoint": "index.ts",
+  "editorOnly": false,
+  "gameEntryPoint": "game.ts",
+  "libraryName": "dialogue",
+  "appearInContentBrowser": false,
+  "contributes": {
+    "assetTypes": [
+      {
+        "id": "speaker",
+        "title": "Speaker",
+        "category": "Dialogue",
+        "description": "A character who says lines in Dialogues: the name and colour the game shows.",
+        "iconKey": "PersonStanding",
+        "editorOnly": false,
+        "sections": [
+          {
+            "id": "speaker",
+            "title": "Speaker",
+            "fields": [
+              { "id": "name", "label": "Name", "type": "text", "default": "Speaker", "hint": "The name the game shows with this speaker's lines." },
+              { "id": "color", "label": "Color", "type": "color", "default": [1, 1, 1, 1] }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "dialogue",
+        "title": "Dialogue",
+        "category": "Dialogue",
+        "description": "A conversation: lines, choices and flags, wired from Start to End.",
+        "iconKey": "MessagesSquare",
+        "graph": "dialogue"
+      }
+    ],
+    "graphTypes": [
+      {
+        "id": "dialogue",
+        "displayName": "Dialogue",
+        "pinTypes": [],
+        "nodes": [
+          {
+            "id": "start",
+            "displayName": "Start",
+            "category": "Flow",
+            "description": "Where the conversation begins when the game starts this Dialogue.",
+            "keywords": ["begin", "entry"],
+            "color": "event",
+            "iconKey": "Zap",
+            "weight": 9,
+            "entry": true
+          },
+          {
+            "id": "say",
+            "displayName": "Say",
+            "category": "Lines",
+            "description": "Shows a line from a speaker and waits until the player moves on.",
+            "keywords": ["line", "talk", "speak", "text"],
+            "iconKey": "MessageSquare",
+            "weight": 9,
+            "latent": true,
+            "call": "say",
+            "fields": [
+              { "id": "speaker", "label": "Speaker", "type": "asset", "assetTypes": ["extension.a1e00000-0000-4000-8000-000000000003.speaker"] },
+              { "id": "text", "label": "Text", "type": "multiline", "required": true }
+            ],
+            "body": "say"
+          },
+          {
+            "id": "choice",
+            "displayName": "Choice",
+            "category": "Lines",
+            "description": "Offers the player choices and continues from the one they pick.",
+            "keywords": ["answer", "option", "menu", "reply"],
+            "color": "flow",
+            "iconKey": "Split",
+            "weight": 8,
+            "latent": true,
+            "call": "choice",
+            "execOutputs": [],
+            "dynamicExecOutputs": { "field": "choices" },
+            "fields": [
+              { "id": "prompt", "label": "Prompt", "type": "text", "hint": "Shown with the choices." },
+              {
+                "id": "choices",
+                "label": "Choices",
+                "type": "list",
+                "editor": "choices",
+                "fields": [{ "id": "text", "label": "Text", "type": "text", "default": "Choice" }],
+                "labelField": "text",
+                "minItems": 1,
+                "maxItems": 8,
+                "default": [{ "text": "Yes" }, { "text": "No" }]
+              }
+            ],
+            "body": "choice"
+          },
+          {
+            "id": "setFlag",
+            "displayName": "Set Flag",
+            "category": "Flags",
+            "description": "Remembers a yes or no answer for later Branch On Flag nodes and game code.",
+            "keywords": ["remember", "variable", "state"],
+            "color": "variable",
+            "iconKey": "Flag",
+            "weight": 6,
+            "call": "setFlag",
+            "fields": [
+              { "id": "flag", "label": "Flag", "type": "text", "required": true },
+              { "id": "value", "label": "Value", "type": "toggle", "default": true }
+            ],
+            "body": "flag"
+          },
+          {
+            "id": "branchOnFlag",
+            "displayName": "Branch On Flag",
+            "category": "Flags",
+            "description": "Continues from True when the flag is set, else from False.",
+            "keywords": ["if", "condition", "check"],
+            "color": "flow",
+            "iconKey": "GitBranch",
+            "weight": 6,
+            "call": "branchOnFlag",
+            "execOutputs": [{ "id": "true", "name": "True" }, { "id": "false", "name": "False" }],
+            "fields": [{ "id": "flag", "label": "Flag", "type": "text", "required": true }],
+            "body": "flag"
+          },
+          {
+            "id": "triggerEvent",
+            "displayName": "Trigger Event",
+            "category": "Events",
+            "description": "Fires the Dialogue Player's On Event with a name and payload.",
+            "keywords": ["signal", "notify", "callback", "custom"],
+            "color": "function",
+            "iconKey": "Radio",
+            "weight": 7,
+            "call": "triggerEvent",
+            "fields": [
+              { "id": "eventName", "label": "Event Name", "type": "text", "required": true },
+              { "id": "payload", "label": "Payload", "type": "text" },
+              { "id": "wait", "label": "Wait", "type": "toggle", "default": false, "hint": "Waits for Advance before continuing." }
+            ],
+            "body": "event"
+          },
+          {
+            "id": "end",
+            "displayName": "End",
+            "category": "Flow",
+            "description": "Ends the conversation.",
+            "keywords": ["finish", "stop", "exit"],
+            "color": "event",
+            "iconKey": "CircleStop",
+            "weight": 7,
+            "call": "end",
+            "execOutputs": []
+          }
+        ]
+      }
+    ],
+    "enums": [
+      {
+        "id": "dialogueState",
+        "displayName": "Dialogue State",
+        "members": [{ "name": "Idle" }, { "name": "Line" }, { "name": "Choice" }, { "name": "Event" }, { "name": "Finished" }]
+      }
+    ],
+    "classes": [
+      {
+        "id": "DialoguePlayer",
+        "displayName": "Dialogue Player",
+        "properties": [
+          { "id": "dialogue", "displayName": "Dialogue", "type": "asset", "assetType": "dialogue", "required": true }
+        ],
+        "events": [
+          { "id": "onDialogueStarted", "displayName": "On Dialogue Started", "pins": [] },
+          {
+            "id": "onLine",
+            "displayName": "On Line",
+            "pins": [{ "id": "speaker", "name": "Speaker", "type": "string" }, { "id": "text", "name": "Text", "type": "string" }]
+          },
+          {
+            "id": "onChoice",
+            "displayName": "On Choice",
+            "pins": [{ "id": "prompt", "name": "Prompt", "type": "string" }, { "id": "options", "name": "Options", "type": "array", "of": "string" }]
+          },
+          {
+            "id": "onEvent",
+            "displayName": "On Event",
+            "pins": [{ "id": "eventName", "name": "Event Name", "type": "string" }, { "id": "payload", "name": "Payload", "type": "string" }]
+          },
+          { "id": "onDialogueFinished", "displayName": "On Dialogue Finished", "pins": [{ "id": "completed", "name": "Completed", "type": "bool" }] },
+          { "id": "onStateChanged", "displayName": "On State Changed", "pins": [{ "id": "state", "name": "State", "type": "enum", "enum": "dialogueState" }] }
+        ],
+        "functions": [
+          { "id": "startDialogue", "displayName": "Start Dialogue", "call": "startDialogue", "outputs": [{ "id": "started", "name": "Started", "type": "bool" }] },
+          { "id": "stopDialogue", "displayName": "Stop Dialogue", "call": "stopDialogue" },
+          { "id": "advance", "displayName": "Advance", "call": "advance", "outputs": [{ "id": "advanced", "name": "Advanced", "type": "bool" }] },
+          {
+            "id": "chooseOption",
+            "displayName": "Choose Option",
+            "call": "chooseOption",
+            "inputs": [{ "id": "index", "name": "Index", "type": "int", "default": 0 }],
+            "outputs": [{ "id": "chosen", "name": "Chosen", "type": "bool" }]
+          },
+          {
+            "id": "setFlag",
+            "displayName": "Set Flag",
+            "category": "Flags",
+            "call": "setFlagOn",
+            "inputs": [{ "id": "flag", "name": "Flag", "type": "string", "default": "" }, { "id": "value", "name": "Value", "type": "bool", "default": true }]
+          },
+          {
+            "id": "getFlag",
+            "displayName": "Get Flag",
+            "category": "Flags",
+            "call": "getFlag",
+            "pure": true,
+            "inputs": [{ "id": "flag", "name": "Flag", "type": "string", "default": "" }],
+            "outputs": [{ "id": "value", "name": "Value", "type": "bool" }]
+          },
+          { "id": "getCurrentText", "displayName": "Get Current Text", "call": "getCurrentText", "pure": true, "outputs": [{ "id": "text", "name": "Text", "type": "string" }] },
+          {
+            "id": "getCurrentSpeaker",
+            "displayName": "Get Current Speaker",
+            "call": "getCurrentSpeaker",
+            "pure": true,
+            "outputs": [{ "id": "name", "name": "Name", "type": "string" }, { "id": "color", "name": "Color", "type": "color" }]
+          },
+          {
+            "id": "getCurrentOptions",
+            "displayName": "Get Current Options",
+            "call": "getCurrentOptions",
+            "pure": true,
+            "outputs": [{ "id": "options", "name": "Options", "type": "array", "of": "string" }]
+          },
+          {
+            "id": "getDialogueState",
+            "displayName": "Get Dialogue State",
+            "call": "getDialogueState",
+            "pure": true,
+            "outputs": [{ "id": "state", "name": "State", "type": "enum", "enum": "dialogueState" }]
+          },
+          { "id": "isRunning", "displayName": "Is Running", "call": "isRunning", "pure": true, "outputs": [{ "id": "running", "name": "Running", "type": "bool" }] }
+        ]
+      }
+    ]
+  }
+}

@@ -1243,6 +1243,7 @@ describe("shouldOpenAddNodeOnConnectEnd", () => {
         pointerOverNode: false,
         pointer: { x: 20, y: 0 },
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(false);
   });
@@ -1254,6 +1255,7 @@ describe("shouldOpenAddNodeOnConnectEnd", () => {
         pointerOverNode: false,
         pointer: { x: 200, y: 0 },
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(true);
   });
@@ -1265,6 +1267,7 @@ describe("shouldOpenAddNodeOnConnectEnd", () => {
         pointerOverNode: false,
         pointer: { x: 225, y: 0 },
         safePins: [source, { x: 200, y: 0 }],
+        zoom: 0.5,
       }),
     ).toBe(false);
   });
@@ -1276,6 +1279,7 @@ describe("shouldOpenAddNodeOnConnectEnd", () => {
         pointerOverNode: false,
         pointer: { x: 200, y: 0 },
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(true);
   });
@@ -1287,6 +1291,7 @@ describe("shouldOpenAddNodeOnConnectEnd", () => {
         pointerOverNode: false,
         pointer: { x: 200, y: 0 },
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(false);
   });
@@ -1298,6 +1303,7 @@ describe("shouldOpenAddNodeOnConnectEnd", () => {
         pointerOverNode: true,
         pointer: { x: 200, y: 0 },
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(false);
   });
@@ -1309,6 +1315,7 @@ describe("shouldOpenAddNodeOnConnectEnd", () => {
         pointerOverNode: false,
         pointer: { x: 39, y: 0 },
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(false);
     expect(
@@ -1317,8 +1324,26 @@ describe("shouldOpenAddNodeOnConnectEnd", () => {
         pointerOverNode: false,
         pointer: { x: 40, y: 0 },
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(true);
+  });
+
+  it("scales the threshold with zoom, from half at the zoom floor to three times at the ceiling", () => {
+    const at = (x: number, zoom: number) =>
+      shouldOpenAddNodeOnConnectEnd({
+        hasTargetHandle: false,
+        pointerOverNode: false,
+        pointer: { x, y: 0 },
+        safePins: [source],
+        zoom,
+      });
+    expect(at(19, 0.1)).toBe(false);
+    expect(at(20, 0.1)).toBe(true);
+    expect(at(79, 1)).toBe(false);
+    expect(at(80, 1)).toBe(true);
+    expect(at(119, 1.5)).toBe(false);
+    expect(at(120, 1.5)).toBe(true);
   });
 });
 
@@ -1408,6 +1433,7 @@ describe("shouldBreakPinConnectionsOnConnectEnd", () => {
         pointerOverSourceHandle: false,
         pointer: far,
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(false);
   });
@@ -1420,6 +1446,7 @@ describe("shouldBreakPinConnectionsOnConnectEnd", () => {
         pointerOverSourceHandle: true,
         pointer: { x: 0, y: 0 },
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(false);
   });
@@ -1432,6 +1459,7 @@ describe("shouldBreakPinConnectionsOnConnectEnd", () => {
         pointerOverSourceHandle: false,
         pointer: far,
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(false);
   });
@@ -1444,6 +1472,7 @@ describe("shouldBreakPinConnectionsOnConnectEnd", () => {
         pointerOverSourceHandle: false,
         pointer: near,
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(true);
   });
@@ -1456,6 +1485,7 @@ describe("shouldBreakPinConnectionsOnConnectEnd", () => {
         pointerOverSourceHandle: false,
         pointer: far,
         safePins: [source],
+        zoom: 0.5,
       }),
     ).toBe(true);
   });
@@ -1468,6 +1498,7 @@ describe("shouldBreakPinConnectionsOnConnectEnd", () => {
         pointerOverSourceHandle: false,
         pointer: { x: 225, y: 0 },
         safePins: [source, { x: 200, y: 0 }],
+        zoom: 0.5,
       }),
     ).toBe(true);
   });
@@ -1582,6 +1613,7 @@ describe("connectEndAction", () => {
     pointerOverSourceHandle: false,
     pointer: { x: 200, y: 0 },
     safePins: [{ x: 0, y: 0 }],
+    zoom: 0.5,
   };
   const near = {
     ...far,
@@ -1591,7 +1623,15 @@ describe("connectEndAction", () => {
   it("opens Add Node on default far connect-end; near drags break wires", () => {
     expect(connectEndAction(far)).toBe("add-node");
     expect(connectEndAction(near)).toBe("break");
-    expect(connectEndAction({ ...far, pointer: { x: 60, y: 0 } })).toBe("add-node");
+    expect(connectEndAction({ ...far, pointer: { x: 30, y: 0 } })).toBe("break");
+    expect(connectEndAction({ ...far, pointer: { x: 50, y: 0 } })).toBe("add-node");
+  });
+
+  it("breaks wires farther out when zoomed in and nearer when zoomed out", () => {
+    expect(connectEndAction({ ...far, pointer: { x: 100, y: 0 }, zoom: 1.5 })).toBe("break");
+    expect(connectEndAction({ ...far, pointer: { x: 130, y: 0 }, zoom: 1.5 })).toBe("add-node");
+    expect(connectEndAction({ ...far, pointer: { x: 19, y: 0 }, zoom: 0.1 })).toBe("break");
+    expect(connectEndAction({ ...far, pointer: { x: 21, y: 0 }, zoom: 0.1 })).toBe("add-node");
   });
 
   it("opens Add Node from a short drag in add-node mode and never breaks wires", () => {
@@ -1641,18 +1681,25 @@ describe("connectEndAction", () => {
   });
 
   it("snap-connects in zone-add-node mode beyond the cancel zone, and opens Add Node away from other pins", () => {
-    // 60px from a compatible pin on another node: outside the cancel zone, inside the snap radius.
+    // 90px from a compatible pin on another node: outside the cancel zone, inside the snap radius.
     expect(
-      connectEndAction({ ...far, safePins: [{ x: 0, y: 0 }, { x: 260, y: 0 }], snapPins: [{ x: 260, y: 0 }] }, "zone-add-node"),
+      connectEndAction({ ...far, safePins: [{ x: 0, y: 0 }, { x: 290, y: 0 }], snapPins: [{ x: 290, y: 0 }] }, "zone-add-node"),
     ).toBe("connect");
-    // 60px from the source pin with no other pin near: Add Node.
+    // 90px from the source pin with no other pin near: Add Node.
     expect(
-      connectEndAction({ ...far, pointer: { x: 60, y: 0 }, snapPins: [{ x: 400, y: 0 }] }, "zone-add-node"),
+      connectEndAction({ ...far, pointer: { x: 90, y: 0 }, snapPins: [{ x: 400, y: 0 }] }, "zone-add-node"),
     ).toBe("add-node");
     // Just beyond the snap radius of the other pin: Add Node.
     expect(
       connectEndAction({ ...far, snapPins: [{ x: 297, y: 0 }] }, "zone-add-node"),
     ).toBe("add-node");
+  });
+
+  it("scales the snap radius with zoom", () => {
+    // 200px from the other pin: beyond the radius at the default zoom, inside it (288px) at the ceiling.
+    const decision = { ...far, safePins: [{ x: 0, y: 0 }, { x: 400, y: 0 }], snapPins: [{ x: 400, y: 0 }] };
+    expect(connectEndAction(decision, "zone-add-node")).toBe("add-node");
+    expect(connectEndAction({ ...decision, zoom: 1.5 }, "zone-add-node")).toBe("connect");
   });
 });
 
@@ -1666,26 +1713,32 @@ describe("nearestSnapConnectPin", () => {
 
   it("returns the closest compatible pin within the snap radius", () => {
     expect(
-      nearestSnapConnectPin({ x: 210, y: 8 }, source, pins),
+      nearestSnapConnectPin({ x: 210, y: 8 }, source, pins, 0.5),
     ).toEqual({ nodeId: "idle", pinId: "left-in" });
     expect(
-      nearestSnapConnectPin({ x: 200, y: 60 }, source, pins),
+      nearestSnapConnectPin({ x: 200, y: 60 }, source, pins, 0.5),
     ).toEqual({ nodeId: "idle", pinId: "left-in" });
   });
 
   it("ignores every pin on the dragged node, including the source", () => {
-    expect(nearestSnapConnectPin({ x: 0, y: 0 }, source, pins)).toBeUndefined();
+    expect(nearestSnapConnectPin({ x: 0, y: 0 }, source, pins, 0.5)).toBeUndefined();
     expect(
       nearestSnapConnectPin({ x: 0, y: 0 }, source, [
         ...pins,
         { nodeId: "walk", pinId: "left-in", x: 0, y: 0 },
-      ]),
+      ], 0.5),
     ).toBeUndefined();
   });
 
   it("returns undefined when every compatible pin is outside the radius", () => {
     expect(
-      nearestSnapConnectPin({ x: 200, y: 96 }, source, pins),
+      nearestSnapConnectPin({ x: 200, y: 96 }, source, pins, 0.5),
+    ).toBeUndefined();
+    expect(
+      nearestSnapConnectPin({ x: 200, y: 96 }, source, pins, 1.5),
+    ).toEqual({ nodeId: "idle", pinId: "left-in" });
+    expect(
+      nearestSnapConnectPin({ x: 200, y: 48 }, source, pins, 0.1),
     ).toBeUndefined();
   });
 });
@@ -2563,5 +2616,39 @@ describe("any-kind Reroute chains held to one kind", () => {
     const edges = [wire("a", "execOut", "k1", "in"), wire("k1", "out", "k2", "in")];
     expect(connects(edges, ["k2", "out"], ["x", "fIn"])).toBe(false);
     expect(connects(edges, ["k2", "out"], ["x", "execIn"])).toBe(true);
+  });
+});
+
+describe("filterPaletteForPin row weights", () => {
+  // A Material-like rule: every numeric pin, generic or sized, connects to every other.
+  const numericKinds = ["float", "vec2", "generic"];
+  const numeric: PinCompatibilityRule = (outgoing, incoming) =>
+    numericKinds.includes(outgoing.type.kind) && numericKinds.includes(incoming.type.kind);
+  const pin = (id: string, direction: "in" | "out", kind: string): SerializedPin =>
+    ({ id, name: id, kind: "data", direction, type: { kind } });
+  const row = (id: string, kind: string, weight?: number): PaletteNode => ({
+    id,
+    title: id,
+    category: "Math",
+    pins: [pin("a", "in", kind), pin("out", "out", kind)],
+    ...(weight === undefined ? {} : { weight }),
+  });
+  const floatOut = pin("value", "out", "float");
+  const ranked = (rows: PaletteNode[]) => filterPaletteForPin(rows, floatOut, numeric).map((node) => node.id);
+
+  it("ranks heavier rows above exact-type rows, and the exact type first among equal weights", () => {
+    const rows = [
+      row("rounded", "float", 0),
+      row("perlin", "float", 6),
+      row("multiply", "generic", 9),
+      row("clamp", "generic", 7),
+      row("combine", "float", 7),
+    ];
+    expect(ranked(rows)).toEqual(["multiply", "combine", "clamp", "perlin", "rounded"]);
+  });
+
+  it("keeps type match quality, then catalog order, for rows without a weight", () => {
+    const rows = [row("rounded", "float"), row("perlin", "float"), row("multiply", "generic"), row("clamp", "generic"), row("combine", "float")];
+    expect(ranked(rows)).toEqual(["rounded", "perlin", "combine", "multiply", "clamp"]);
   });
 });

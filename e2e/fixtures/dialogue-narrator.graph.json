@@ -1,0 +1,339 @@
+{
+  "nodes": [
+    {
+      "id": "begin",
+      "type": "flow.event.beginPlay",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "title": "Event Begin Play",
+        "__nodeType": "flow.event.beginPlay"
+      }
+    },
+    {
+      "id": "create",
+      "type": "object.create",
+      "position": {
+        "x": 260,
+        "y": 0
+      },
+      "data": {
+        "title": "Create Object",
+        "__nodeType": "object.create",
+        "default:class": "DialoguePlayer",
+        "spawnVariables": [
+          {
+            "id": "ext-DialoguePlayer-property-dialogue",
+            "name": "Dialogue",
+            "typeId": "asset",
+            "typeClassId": "extension.a1e00000-0000-4000-8000-000000000003.dialogue.graph",
+            "required": true
+          }
+        ],
+        "default:ext-DialoguePlayer-property-dialogue": "DIALOGUE_GUID"
+      }
+    },
+    {
+      "id": "keep",
+      "type": "variables.set",
+      "position": {
+        "x": 640,
+        "y": 0
+      },
+      "data": {
+        "variableName": "Player",
+        "variableId": "player",
+        "typeId": "object",
+        "classId": "Narrator",
+        "implicitSelf": true,
+        "scope": "member",
+        "title": "Set Player",
+        "typeClassId": "DialoguePlayer",
+        "__nodeType": "variables.set"
+      }
+    },
+    {
+      "id": "bind",
+      "type": "flow.dispatcher.bind",
+      "position": {
+        "x": 940,
+        "y": 0
+      },
+      "data": {
+        "title": "Bind Event To On Line",
+        "name": "On Line",
+        "implicitSelf": false,
+        "pins": [
+          {
+            "name": "Speaker",
+            "typeId": "string",
+            "direction": "in"
+          },
+          {
+            "name": "Text",
+            "typeId": "string",
+            "direction": "in"
+          }
+        ],
+        "__nodeType": "flow.dispatcher.bind",
+        "classId": "DialoguePlayer"
+      }
+    },
+    {
+      "id": "p1",
+      "type": "variables.get",
+      "position": {
+        "x": 700,
+        "y": 220
+      },
+      "data": {
+        "variableName": "Player",
+        "variableId": "player",
+        "typeId": "object",
+        "classId": "Narrator",
+        "implicitSelf": true,
+        "scope": "member",
+        "title": "Get Player",
+        "typeClassId": "DialoguePlayer",
+        "__nodeType": "variables.get"
+      }
+    },
+    {
+      "id": "heard",
+      "type": "flow.event.custom",
+      "position": {
+        "x": 700,
+        "y": 360
+      },
+      "data": {
+        "title": "Event Heard Line",
+        "name": "Heard Line",
+        "pins": [
+          {
+            "name": "Speaker",
+            "typeId": "string",
+            "direction": "out"
+          },
+          {
+            "name": "Text",
+            "typeId": "string",
+            "direction": "out"
+          }
+        ],
+        "__nodeType": "flow.event.custom"
+      }
+    },
+    {
+      "id": "start",
+      "type": "functions.call",
+      "position": {
+        "x": 1300,
+        "y": 0
+      },
+      "data": {
+        "functionName": "Start Dialogue",
+        "classId": "DialoguePlayer",
+        "implicitSelf": false,
+        "pins": [
+          {
+            "name": "exec",
+            "typeId": "exec",
+            "direction": "in"
+          },
+          {
+            "name": "then",
+            "typeId": "exec",
+            "direction": "out"
+          },
+          {
+            "name": "Started",
+            "typeId": "bool",
+            "direction": "out"
+          }
+        ],
+        "title": "Call Start Dialogue",
+        "__nodeType": "functions.call"
+      }
+    },
+    {
+      "id": "p2",
+      "type": "variables.get",
+      "position": {
+        "x": 1040,
+        "y": 220
+      },
+      "data": {
+        "variableName": "Player",
+        "variableId": "player",
+        "typeId": "object",
+        "classId": "Narrator",
+        "implicitSelf": true,
+        "scope": "member",
+        "title": "Get Player",
+        "typeClassId": "DialoguePlayer",
+        "__nodeType": "variables.get"
+      }
+    },
+    {
+      "id": "log",
+      "type": "debug.log",
+      "position": {
+        "x": 1040,
+        "y": 360
+      },
+      "data": {
+        "title": "Log",
+        "__nodeType": "debug.log",
+        "category": "Dialogue"
+      }
+    },
+    {
+      "id": "advance",
+      "type": "functions.call",
+      "position": {
+        "x": 1400,
+        "y": 360
+      },
+      "data": {
+        "functionName": "Advance",
+        "classId": "DialoguePlayer",
+        "implicitSelf": false,
+        "pins": [
+          {
+            "name": "exec",
+            "typeId": "exec",
+            "direction": "in"
+          },
+          {
+            "name": "then",
+            "typeId": "exec",
+            "direction": "out"
+          },
+          {
+            "name": "Advanced",
+            "typeId": "bool",
+            "direction": "out"
+          }
+        ],
+        "title": "Call Advance",
+        "__nodeType": "functions.call"
+      }
+    },
+    {
+      "id": "p3",
+      "type": "variables.get",
+      "position": {
+        "x": 1100,
+        "y": 560
+      },
+      "data": {
+        "variableName": "Player",
+        "variableId": "player",
+        "typeId": "object",
+        "classId": "Narrator",
+        "implicitSelf": true,
+        "scope": "member",
+        "title": "Get Player",
+        "typeClassId": "DialoguePlayer",
+        "__nodeType": "variables.get"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "begin.execOut->create.execIn",
+      "source": "begin",
+      "sourceHandle": "execOut",
+      "target": "create",
+      "targetHandle": "execIn"
+    },
+    {
+      "id": "create.execOut->keep.execIn",
+      "source": "create",
+      "sourceHandle": "execOut",
+      "target": "keep",
+      "targetHandle": "execIn"
+    },
+    {
+      "id": "create.object->keep.value",
+      "source": "create",
+      "sourceHandle": "object",
+      "target": "keep",
+      "targetHandle": "value"
+    },
+    {
+      "id": "keep.execOut->bind.execIn",
+      "source": "keep",
+      "sourceHandle": "execOut",
+      "target": "bind",
+      "targetHandle": "execIn"
+    },
+    {
+      "id": "p1.value->bind.target",
+      "source": "p1",
+      "sourceHandle": "value",
+      "target": "bind",
+      "targetHandle": "target"
+    },
+    {
+      "id": "heard.OutputDelegate->bind.event",
+      "source": "heard",
+      "sourceHandle": "OutputDelegate",
+      "target": "bind",
+      "targetHandle": "event"
+    },
+    {
+      "id": "bind.execOut->start.exec",
+      "source": "bind",
+      "sourceHandle": "execOut",
+      "target": "start",
+      "targetHandle": "exec"
+    },
+    {
+      "id": "p2.value->start.target",
+      "source": "p2",
+      "sourceHandle": "value",
+      "target": "start",
+      "targetHandle": "target"
+    },
+    {
+      "id": "heard.execOut->log.execIn",
+      "source": "heard",
+      "sourceHandle": "execOut",
+      "target": "log",
+      "targetHandle": "execIn"
+    },
+    {
+      "id": "heard.Text->log.message",
+      "source": "heard",
+      "sourceHandle": "Text",
+      "target": "log",
+      "targetHandle": "message"
+    },
+    {
+      "id": "log.execOut->advance.exec",
+      "source": "log",
+      "sourceHandle": "execOut",
+      "target": "advance",
+      "targetHandle": "exec"
+    },
+    {
+      "id": "p3.value->advance.target",
+      "source": "p3",
+      "sourceHandle": "value",
+      "target": "advance",
+      "targetHandle": "target"
+    }
+  ],
+  "members": [
+    {
+      "id": "player",
+      "kind": "variable",
+      "name": "Player",
+      "typeId": "object",
+      "typeClassId": "DialoguePlayer"
+    }
+  ]
+}

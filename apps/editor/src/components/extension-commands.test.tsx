@@ -89,11 +89,13 @@ describe("Extension menu entries", () => {
     expect(JSON.parse(await storage.readText("code/tag.json"))).toEqual({ values: { tag: "hero" }, context: { assets: [] } });
   });
 
-  it("report a failing command by name", async () => {
+  it("report a failing command by name until OK dismisses it", async () => {
     render(<ExtensionCommandHost><Menu menu="contentBrowser.asset" context={{}} /></ExtensionCommandHost>);
     fireEvent.click(screen.getByRole("button", { name: "Broken" }));
     const result = within(await screen.findByRole("alertdialog", { name: "Broken Failed" }));
     expect(result.getByText("Nothing selected")).toBeTruthy();
+    fireEvent.click(result.getByRole("button", { name: "OK" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
   it("disappear when the extension is disabled", async () => {

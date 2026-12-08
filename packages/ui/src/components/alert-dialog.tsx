@@ -6,7 +6,7 @@ import { cn } from "#lib/utils"
 import { Button } from "#components/button"
 
 const alertDialogContentVariants = cva(
-  "editor-dialog group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid w-full grid-cols-[minmax(0,1fr)] wrap-break-word -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-xl bg-popover p-4 shadow-xl text-popover-foreground ring-1 duration-100 outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none",
+  "editor-dialog group/alert-dialog-content [--alert-dialog-title-column:auto] has-data-[slot=alert-dialog-media]:[--alert-dialog-title-column:2] fixed top-1/2 left-1/2 z-50 grid w-full grid-cols-[minmax(0,1fr)] wrap-break-word -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-xl bg-popover p-4 shadow-xl text-popover-foreground ring-1 duration-100 outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none",
   {
     variants: {
       variant: {
@@ -132,7 +132,7 @@ function AlertDialogTitle({
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"
       className={cn(
-        "font-heading text-base font-medium sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2 group-data-[variant=destructive]/alert-dialog-content:text-destructive group-data-[variant=warning]/alert-dialog-content:text-(--warning)",
+        "font-heading text-base font-medium sm:group-data-[size=default]/alert-dialog-content:col-start-(--alert-dialog-title-column) group-data-[variant=destructive]/alert-dialog-content:text-destructive group-data-[variant=warning]/alert-dialog-content:text-(--warning)",
         className
       )}
       {...props}
@@ -156,10 +156,17 @@ function AlertDialogDescription({
   )
 }
 
+/**
+ * The dialog's action button. Unlike `AlertDialogCancel` it does not close the dialog: the caller's `onClick` does the
+ * action and closes the controlled dialog itself (or keeps it open while the action runs), so `onClick` is required.
+ * An action without it does nothing when pressed, and a pointer user cannot dismiss the dialog any other way.
+ */
 function AlertDialogAction({
   className,
   ...props
-}: React.ComponentProps<typeof Button>) {
+}: React.ComponentProps<typeof Button> & {
+  onClick: NonNullable<React.ComponentProps<typeof Button>["onClick"]>
+}) {
   return (
     <Button
       data-slot="alert-dialog-action"

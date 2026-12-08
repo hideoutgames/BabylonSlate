@@ -17,7 +17,7 @@ import {
   type FunctionComponent,
 } from "react";
 import { cn } from "@haptic/ui/lib/utils";
-import { createDefaultLayoutForKind } from "./default-layout";
+import { createDefaultLayoutForKind, rebuildDefaultLayout } from "./default-layout";
 import { panelComponents } from "./panel-registry";
 import { usePlatformLayoutOptions } from "./use-platform-layout";
 import type { SceneMode } from "./scene-document-layout";
@@ -36,7 +36,13 @@ import {
 } from "./function-graph-panels";
 import { profileComponents } from "../lib/render-profile";
 import { HapticDockTab } from "./dock-tab";
+import { DockAssetTypeContext, dockAssetType, dockDocumentationOwner } from "./dock-documentation";
+import { DocumentationOwnerContext } from "@haptic/editor-kit";
 import { withoutUnknownPanels } from "./restored-dock-layout";
+import {
+  dockLayoutFitsGrid,
+  useDockHostLaidOut,
+} from "./dock-host-size";
 
 type DockviewLayout = ReturnType<DockviewApi["toJSON"]>;
 
@@ -104,9 +110,14 @@ function sameWindows(
 
 export interface DockviewShellProps {
   documentKind: DockviewDocumentKind;
+  /** The dock's API, once laid out and again after each Scene mode change. */
   onReady?: (api: DockviewApi) => void;
+  /** Before a Scene mode change relays the dock: the API leaves the old mode. */
+  onRelease?: (api: DockviewApi) => void;
+  /** Read when the dock is laid out: on mount and on each Scene mode change. */
   initialLayout?: Record<string, unknown> | null;
   actorPrefab?: boolean;
+  /** A change relays the mounted dock with that mode's layout and windows. */
   sceneMode?: SceneMode;
   /** The pinned Source Control document in Integrated mode (Changes and Locks). */
   sourceControlIntegrated?: boolean;
@@ -115,6 +126,7 @@ export interface DockviewShellProps {
 export function DockviewShell({
   documentKind,
   onReady,
+  onRelease,
   initialLayout,
   actorPrefab = true,
   sceneMode,
@@ -135,16 +147,26 @@ export function DockviewShell({
   >(undefined);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+  const onReleaseRef = useRef(onRelease);
+  onReleaseRef.current = onRelease;
+  // The Scene mode the dock's windows are laid out for.
+  const appliedSceneModeRef = useRef(sceneMode);
   const initialLayoutRef = useRef(initialLayout);
   initialLayoutRef.current = initialLayout;
   const hiddenWindowsRef = useRef({ actorPrefab });
   hiddenWindowsRef.current = { actorPrefab };
   const platformOptions = usePlatformLayoutOptions();
+  // Dockview mounts, builds and reports its API only once the host has a real
+  // size, never behind another tab (`dock-host-size.ts`).
+  const hostLaidOut = useDockHostLaidOut(hostRef);
 
-  const handleReady = useCallback(
-    (event: DockviewReadyEvent) => {
-      apiRef.current = event.api;
-
+  /**
+   * Lays out `api` from `initialLayout`, else the default for the kind and
+   * Scene mode. A Scene mode change (`swap`) relays the live dock, keeping
+   * every window both layouts hold mounted, the Viewport among them.
+   */
+  const restoreLayout = useCallback(
+    (api: DockviewApi, swap: boolean) => {
       // Retitled before the phone keeps it as the layout to return to. A
       // window the catalog no longer lists (with its emptied group) is dropped.
       const windows = listDockWindows(documentKind, { actorPrefab, sceneMode, sourceControlIntegrated });
@@ -152,9 +174,13 @@ export function DockviewShell({
         ...windows,
         ...listDockWindows(documentKind, { sceneMode, sourceControlIntegrated }),
       ].map((window) => window.id));
-      const savedLayout = initialLayoutRef.current
+      // A layout whose windows overflow its grid holds only their minimum
+      // sizes: a dock laid out at a real size builds the default instead.
+      const initial = initialLayoutRef.current;
+      const sized = (hostRef.current?.clientWidth ?? 0) > 0;
+      const savedLayout = initial && (dockLayoutFitsGrid(initial) || !sized)
         ? withoutUnknownPanels(
-            initialLayoutRef.current as unknown as DockviewLayout,
+            initial as unknown as DockviewLayout,
             (id) => catalogIds.has(id) || isGraphContentPanelId(id),
           )
         : null;
@@ -165,25 +191,21 @@ export function DockviewShell({
         originalLayout && platformOptions.disableFloatingGroups
           ? inlineDetachedDockviewLayout(originalLayout)
           : originalLayout;
+      const options = { actorPrefab, sceneMode, sourceControlIntegrated };
       if (hostLayout) {
-        event.api.fromJSON(hostLayout);
+        api.fromJSON(hostLayout, swap ? { reuseExistingPanels: true } : undefined);
+      } else if (swap) {
+        rebuildDefaultLayout(api, documentKind, options);
       } else {
-        createDefaultLayoutForKind(
-          event.api,
-          documentKind,
-          { actorPrefab, sceneMode, sourceControlIntegrated },
-          hostRef.current?.clientWidth ?? 0,
-        );
+        createDefaultLayoutForKind(api, documentKind, options);
       }
-      closeHiddenWindows(event.api, { actorPrefab });
+      closeHiddenWindows(api, { actorPrefab });
       // A phone returns to the saved floating and popout groups, not the
       // inlined grid; hidden windows close again after that restore.
       if (platformOptions.singleWindow && hostLayout !== originalLayout) {
         initialDesktopLayoutRef.current = originalLayout;
       }
-
-      setApi(event.api);
-      onReadyRef.current?.(event.api);
+      appliedSceneModeRef.current = sceneMode;
     },
     [
       documentKind,
@@ -194,6 +216,35 @@ export function DockviewShell({
       platformOptions.singleWindow,
     ],
   );
+
+  const handleReady = useCallback(
+    (event: DockviewReadyEvent) => {
+      apiRef.current = event.api;
+      restoreLayout(event.api, false);
+      setApi(event.api);
+      onReadyRef.current?.(event.api);
+    },
+    [restoreLayout],
+  );
+
+  // A Scene mode change relays this dock in place rather than mounting
+  // another: the owner releases the API under the old mode and registers it
+  // under the new one, so it never records one mode's windows as the other's.
+  useLayoutEffect(() => {
+    if (!api || appliedSceneModeRef.current === sceneMode) return;
+    onReleaseRef.current?.(api);
+    const phone = phoneLayoutRef.current;
+    if (phone) {
+      phone.restore({ allowDetached: !platformOptions.disableFloatingGroups });
+      phoneLayoutRef.current = null;
+    }
+    restoreLayout(api, true);
+    if (phone) {
+      phoneLayoutRef.current = enterPhoneDockLayout(api, initialDesktopLayoutRef.current);
+      initialDesktopLayoutRef.current = undefined;
+    }
+    onReadyRef.current?.(api);
+  }, [api, sceneMode, restoreLayout, platformOptions.disableFloatingGroups]);
 
   useLayoutEffect(() => {
     if (!api) return;
@@ -294,19 +345,23 @@ export function DockviewShell({
           !platformOptions.singleWindow && "dockview-frame",
         )}
       >
-        <DockviewReact
-          className={cn(
-            "dockview-theme-haptic h-full w-full",
-            platformOptions.singleWindow && "phone-dockview",
-          )}
-          theme={platformOptions.singleWindow ? themeAbyss : SPACED_THEME}
-          dndStrategy={platformOptions.dndStrategy}
-          disableDnd={platformOptions.singleWindow}
-          disableFloatingGroups={platformOptions.disableFloatingGroups}
-          onReady={handleReady}
-          components={profiledDockPanelComponents()}
-          defaultTabComponent={HapticDockTab}
-        />
+        <DockAssetTypeContext.Provider value={dockAssetType(documentKind)}>
+          <DocumentationOwnerContext.Provider value={dockDocumentationOwner(documentKind)}>
+            {hostLaidOut && <DockviewReact
+              className={cn(
+                "dockview-theme-haptic h-full w-full",
+                platformOptions.singleWindow && "phone-dockview",
+              )}
+              theme={platformOptions.singleWindow ? themeAbyss : SPACED_THEME}
+              dndStrategy={platformOptions.dndStrategy}
+              disableDnd={platformOptions.singleWindow}
+              disableFloatingGroups={platformOptions.disableFloatingGroups}
+              onReady={handleReady}
+              components={profiledDockPanelComponents()}
+              defaultTabComponent={HapticDockTab}
+            />}
+          </DocumentationOwnerContext.Provider>
+        </DockAssetTypeContext.Provider>
       </div>
       {platformOptions.singleWindow && (
         <PhoneWindowSwitcher

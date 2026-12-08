@@ -4,7 +4,9 @@ node: debug.assert
 
 # Assert
 
-Reports an error for this node when a condition is false. Use it to state what must be true at a point in a graph, so a broken assumption shows up where it happens.
+Reports an error for this node when a condition is false.
+
+Use it to state what must be true at a point in a graph, so a broken assumption shows up where it happens.
 
 ## Inputs
 
@@ -24,10 +26,10 @@ Reports an error for this node when a condition is false. Use it to state what m
 
 | Setting | Description |
 | --- | --- |
-| Development Only | On by default. Turn it off to keep the node in exported games. |
+| Node State | **Development Only** by default. Set it to **Enabled** to keep the node in exported games. |
 
 ## Notes
 
 - A failed Assert writes `Assertion failed: Message` to the **Output Log** as an error and adds it to the **Preview Session Report**, where selecting it opens the graph at this node. Each failure is reported, and the report counts repeats.
 - The graph carries on after a failure: execution always continues from **Out**.
-- Skipped in exported games unless you turn off **Development Only** in the **Inspector**.
+- Skipped in exported games unless you set its **Node State** to **Enabled** in the **Inspector**.

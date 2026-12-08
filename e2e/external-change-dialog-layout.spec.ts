@@ -44,6 +44,11 @@ async function box(locator: Locator) {
 /** Both buttons and the file name lie fully inside the popup, and the popup inside the viewport. */
 async function expectContained(page: Page, dialog: Locator) {
   const viewport = page.viewportSize()!;
+  // A resize lays the popup out again over a few frames; measure once it is back inside the viewport.
+  await expect.poll(async () => {
+    const rect = await box(dialog);
+    return rect.x >= 0 && rect.x + rect.width <= viewport.width;
+  }).toBe(true);
   const popup = await box(dialog);
   expect(popup.x).toBeGreaterThanOrEqual(0);
   expect(popup.x + popup.width).toBeLessThanOrEqual(viewport.width);

@@ -1,3 +1,7 @@
+---
+asset: Skeleton
+---
+
 # Skeleton
 
 The bones of a rig: their names, how they nest and their rest pose. Every Model and Animation with that rig shares one Skeleton, so any [Animation](animation.md) on it plays on any of its Models.

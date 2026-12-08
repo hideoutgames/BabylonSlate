@@ -1,5 +1,6 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { SerializedGraph } from "@haptic/core";
 import {
   ContextMenuOverlay,
   NestedMenu,
@@ -15,7 +16,7 @@ import {
 } from "@haptic/editor-kit";
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
-import { MoreHorizontalIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { MoreHorizontalIcon, PencilIcon, PlusIcon, Trash2Icon, ZapIcon } from "lucide-react";
 import { usePrefabEditing } from "../context/prefab-editing-context";
 import { useGraphEditing } from "../context/graph-editing-context";
 import { useSceneEditing } from "../context/scene-editing-context";
@@ -39,13 +40,25 @@ import {
   projectAddComponentItems,
   renamedComponentName,
 } from "./add-component-catalog";
-import { useRegistryState, useOpenDocument } from "../context/document-context";
+import { useDocumentActions, useRegistryState, useOpenDocument } from "../context/document-context";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import {
   classIdFromClassAsset,
   classParentLookup,
 } from "../lib/content-browser-helpers";
+import { useValidation } from "../context/validation-context";
+import { useClassGraphsWithEngineBases } from "../lib/use-class-graphs";
+import { logicGraphHostClass } from "../lib/embedded-script";
+import { classIdForGraphPath } from "../services/script-compiler";
+import { applyLogicGraphCommit, commitLogicGraph, serializedGraphFromDocument } from "../lib/logic-graph-document";
+import { collectOverridableEventRows, componentEventRows, implementComponentEvent, type OverridableEventRow } from "../lib/overridable-functions";
+import { EVENT_GRAPH_PANEL_ID } from "../shell/function-graph-panels";
+import { GraphDropHint, type GraphDropHintState } from "@haptic/graph-ui";
+import { componentGraphMembersForClass } from "../lib/component-graph-members";
+import { completeClassMemberDrop, resolveClassMemberDrop, type ClassMemberDropRow } from "../lib/class-member-drop";
+import type { VariableAccessKind } from "../lib/class-members";
+import { MemberAccessChooser } from "../components/member-access-chooser";
 
 export function flattenPrefabComponents(
   components: readonly PrefabComponentView[],
@@ -158,8 +171,8 @@ function ComponentRowMenu({
  */
 const WORLD_KINDS = ["scene", "scene-layer"] as const;
 
-export function ActorPrefabPanel(_props: IDockviewPanelProps) {
-  void _props;
+export function ActorPrefabPanel(props: IDockviewPanelProps) {
+  const dockApi = props.containerApi as IDockviewPanelProps["containerApi"] | undefined;
   const {
     components,
     selectedId,
@@ -173,9 +186,15 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { documentId } = useDocumentWorkspace();
   const doc = useOpenDocument(documentId);
+  const documentActions = useDocumentActions();
+  const classGraphs = useClassGraphsWithEngineBases();
+  const { setFocusDiagnostic } = useValidation();
   // The open world Scene or Scene Layer sets the Add Component physics world.
   const worldDocuments = useOpenDocumentsOfKinds(WORLD_KINDS);
-  const { setSelectedMemberId, setSelectedNodeIds } = useGraphEditing();
+  const { setSelectedMemberId, setSelectedNodeIds, setActiveFunctionId, canvasDropApi, activeFunctionId } = useGraphEditing();
+  const [dropHint, setDropHint] = useState<GraphDropHintState | null>(null);
+  // A drop on the graph asks Get / Validated Get first, as a component variable dragged from the Class panel does.
+  const [accessDrop, setAccessDrop] = useState<{ memberIds: string[]; names: string[]; position: { x: number; y: number } } | null>(null);
   const { frameActor } = useSceneEditing();
   const keybinds = useKeybindings();
   const touchSizing = usePhoneTouchSizing();
@@ -272,6 +291,107 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
     });
   };
 
+  /** The open Class graph and what resolves its members; null for a Prefab asset, which holds no logic. */
+  const classGraphOptions = () => {
+    if (!doc || !ownClassId) return null;
+    const graph = serializedGraphFromDocument(doc.ref.kind, doc.content);
+    if (!graph) return null;
+    const indexed = listedAssets.find((asset) => asset.path === docPath);
+    const host = logicGraphHostClass(doc.ref.kind, docPath, indexed, classIdForGraphPath);
+    return {
+      graph,
+      classId: host.classId ?? ownClassId,
+      parentClass: host.parentClass,
+      parentOf: classParentLookup(listedAssets),
+      parentGraphs: classGraphs,
+      assetType: indexed?.header.type,
+    };
+  };
+  /** The events the Class graph can implement for a component. */
+  const eventRowsFor = (componentId: string): OverridableEventRow[] => {
+    const options = classGraphOptions();
+    return options ? componentEventRows(collectOverridableEventRows(options), componentId) : [];
+  };
+  /** The component variables of the Class, as the Class panel's Components rows drop them. */
+  const componentDropRows = (options: NonNullable<ReturnType<typeof classGraphOptions>>): ClassMemberDropRow[] =>
+    componentGraphMembersForClass({
+      ...options,
+      assetLabel: (guid) => listedAssets.find((asset) => asset.header.guid === guid)?.header.name,
+    }).map((member) => ({
+      id: member.id,
+      kind: "variable",
+      name: member.name,
+      typeId: member.typeId,
+      typeClassId: member.typeClassId,
+      componentId: member.componentId,
+      ...(member.inheritedFrom ? { inherited: true, inheritedFrom: member.inheritedFrom } : {}),
+    }));
+  /** A dragged row takes the selection it is part of with it; Prefab Root is no component. */
+  const dragIdsOf = (id: string) =>
+    (selectedIds.includes(id) ? nodes.map((node) => node.id).filter((entry) => selectedIds.includes(entry)) : [id])
+      .filter((entry) => entry !== PREFAB_ROOT_ID);
+  const persistGraph = (next: SerializedGraph) => {
+    if (doc) applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, next));
+  };
+  /** Dropping components on the graph leaves the hierarchy alone and adds their Get nodes at the drop point. */
+  const dropOnGraph = (ids: readonly string[], clientX: number, clientY: number) => {
+    const options = classGraphOptions();
+    if (!options) return;
+    const members = componentDropRows(options);
+    const result = resolveClassMemberDrop({
+      graph: options.graph,
+      memberIds: members.filter((member) => ids.includes(member.componentId ?? "")).map((member) => member.id),
+      members,
+      clientX,
+      clientY,
+      canvas: canvasDropApi ?? null,
+      functionId: activeFunctionId,
+      classId: options.classId,
+    });
+    if (result.kind === "spawn") persistGraph(result.graph);
+    else if (result.kind === "choose-access") setAccessDrop({
+      memberIds: result.memberIds,
+      names: members.filter((member) => result.memberIds.includes(member.id)).map((member) => member.name),
+      position: result.position,
+    });
+  };
+  const chooseAccess = (access: VariableAccessKind) => {
+    const options = classGraphOptions();
+    if (!options || !accessDrop) return;
+    persistGraph(completeClassMemberDrop({
+      graph: options.graph,
+      memberIds: accessDrop.memberIds,
+      members: componentDropRows(options),
+      position: accessDrop.position,
+      access,
+      functionId: activeFunctionId,
+      classId: options.classId,
+    }).graph);
+    setAccessDrop(null);
+  };
+  const accessNames = accessDrop?.names ?? [];
+  /** Implements the event when the graph has no node for it, then shows that node in the Event Graph. */
+  const openComponentEvent = (row: OverridableEventRow) => {
+    if (!doc) return;
+    const graph = serializedGraphFromDocument(doc.ref.kind, doc.content);
+    if (!graph) return;
+    const result = implementComponentEvent(graph, row);
+    if (result.graph !== graph) persistGraph(result.graph);
+    if (!result.nodeId) return;
+    dockApi?.getPanel(EVENT_GRAPH_PANEL_ID)?.api.setActive();
+    setActiveFunctionId(null);
+    setSelectedMemberId(null);
+    setSelectedNodeIds([result.nodeId]);
+    setFocusDiagnostic({
+      severity: "info",
+      code: "my-blueprint",
+      message: row.name,
+      assetGuid: doc.ref.path,
+      graphId: documentId,
+      nodeId: result.nodeId,
+    });
+  };
+
   // Menus opened on a row act on the selection that opening made, so their
   // items call the latest handlers rather than those of the render that built them.
   const latest = useRef({ removeSelected, deleteSelected });
@@ -300,6 +420,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
       ];
     }
     const targets = selectedIds.includes(rowId) ? selectedIds : [rowId];
+    const events = eventRowsFor(rowId);
     return [
       {
         id: "add-child-component",
@@ -316,6 +437,26 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
         testId: "prefab-row-rename",
         onSelect: () => setRenamingId(rowId),
       },
+      // Only a component with events to implement lists them; an implemented one is greyed and opens its node.
+      ...(events.length > 0
+        ? [
+            {
+              type: "submenu" as const,
+              id: "component-events",
+              label: "Events",
+              icon: <ZapIcon />,
+              testId: "prefab-row-events",
+              contentTestId: "prefab-row-events-menu",
+              items: events.map((row): NestedMenuItem => ({
+                id: row.id,
+                label: row.name,
+                muted: row.overwritten,
+                testId: `prefab-row-event-${row.eventType}${row.eventType === "flow.event.custom" ? `-${row.name}` : ""}`,
+                onSelect: () => openComponentEvent(row),
+              })),
+            },
+          ]
+        : []),
       { type: "separator", id: "delete-separator" },
       {
         id: "delete-component",
@@ -405,6 +546,18 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
             }
             // Search flattens the hierarchy, so a drop there would not mean what it shows.
             onReparent={search.trim() ? undefined : reparentComponent}
+            // Inside the tree a drag reorders; released over the graph it adds the component's Get node instead.
+            {...(ownClassId
+              ? {
+                  onExternalDrop: (id: string, clientX: number, clientY: number) => dropOnGraph(dragIdsOf(id), clientX, clientY),
+                  onExternalDragMove: (id: string, clientX: number, clientY: number) => {
+                    const count = dragIdsOf(id).length;
+                    const allowed = count > 0 && Boolean(canvasDropApi?.containsClientPoint(clientX, clientY));
+                    setDropHint({ clientX, clientY, allowed, ...(allowed && count > 1 ? { label: `Add ${count} Nodes` } : {}) });
+                  },
+                  onExternalDragEnd: () => setDropHint(null),
+                }
+              : {})}
             onActivate={(id) => frameActor(id)}
             onContextMenu={(id, x, y) => {
               selectRowForMenu(id);
@@ -425,6 +578,18 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
         </div>
       </div>
       <ContextMenuOverlay menu={menu} onClose={closeMenu} />
+      <GraphDropHint hint={dropHint} />
+      <MemberAccessChooser
+        open={accessDrop !== null}
+        memberName={accessNames.length > 1 ? `${accessNames.length} Members` : (accessNames[0] ?? "Component")}
+        variableCount={accessNames.length}
+        showValidatedGet
+        showSet={false}
+        onOpenChange={(open) => {
+          if (!open) setAccessDrop(null);
+        }}
+        onChoose={chooseAccess}
+      />
       {deleteCheck.dialog}
       <AddComponentMenu
         open={addAnchor !== null}

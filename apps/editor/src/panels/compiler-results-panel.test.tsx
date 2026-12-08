@@ -276,7 +276,7 @@ describe("CompilerResultsPanel", () => {
     const panel = within(screen.getByTestId("compiler-results"));
     expect(panel.getByText("Arena Class")).toBeTruthy();
     expect(panel.getByText("Hero › Jump")).toBeTruthy();
-    expect(panel.getByText("Hero")).toBeTruthy();
+    expect(panel.getByText("Hero Class")).toBeTruthy();
     // An asset the project no longer has keeps its id.
     expect(panel.getByText("graph:assets/Gone.class.hasset")).toBeTruthy();
   });

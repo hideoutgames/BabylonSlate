@@ -4,6 +4,7 @@ import type { GraphPasteElements, GraphPasteResult } from "@haptic/graph-ui";
 import { isEventEntryNodeType, singletonEventKey } from "@haptic/scripting";
 import { canRenameCustomEvent } from "./class-members";
 import { eventNameKeys, freeCustomEventName } from "./custom-event-names";
+import { withoutAutoDisabled } from "./graph-node-states";
 
 type PasteNode = GraphPasteElements["nodes"][number];
 type PasteEdge = GraphPasteElements["edges"][number];
@@ -50,6 +51,9 @@ function pastedTitle(node: PasteNode, typeId: string): string {
  *
  * `classGraph` is the stored Class, so custom event names are unique across its
  * event graph and function graphs; `current` stands in for the open one.
+ *
+ * A copy of a default event that was still auto-disabled is an event the user
+ * added: it loses the mark and runs. A user-set node state is copied as it is.
  */
 export function prepareClassGraphPaste(
   pasted: GraphPasteElements,
@@ -128,5 +132,9 @@ export function prepareClassGraphPaste(
     ...(eventsLeftOut.length > 0 ? [eventsLeftOutNotice(eventsLeftOut)] : []),
     ...(leftOut.length > 0 ? [leftOutNotice(leftOut)] : []),
   ];
-  return { nodes, ...(notices.length > 0 ? { notice: notices.join(" ") } : {}) };
+  const kept = nodes.map((node) => {
+    const data = withoutAutoDisabled(node.data);
+    return data === node.data ? node : { ...node, data };
+  });
+  return { nodes: kept, ...(notices.length > 0 ? { notice: notices.join(" ") } : {}) };
 }

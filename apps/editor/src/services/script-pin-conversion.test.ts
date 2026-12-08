@@ -46,6 +46,16 @@ describe("scriptPinConversion", () => {
     expect(pins.find((pin) => pin.id === outPinId)).toMatchObject({ direction: "out", type: { kind } });
   });
 
+  it("converts a Palette Color into a Color input with Get Palette Color, and never a Color into a Palette Color", () => {
+    const paletteColor: SerializedPin = { ...reference("Actor"), type: { kind: "paletteColor" } };
+    const conversion = convert()(paletteColor, input({ kind: "color" }));
+    expect(conversion).toMatchObject({ label: "Convert to Color", inPinId: "value", outPinId: "color", paletteNode: { id: "colorPalettes.getColor" } });
+    const pins = conversion!.paletteNode.pins ?? [];
+    expect(pins.find((pin) => pin.id === "value")).toMatchObject({ direction: "in", type: { kind: "paletteColor" } });
+    expect(pins.find((pin) => pin.id === "color")).toMatchObject({ direction: "out", type: { kind: "color" } });
+    expect(convert()({ ...paletteColor, type: { kind: "color" } }, input({ kind: "paletteColor" }))).toBeNull();
+  });
+
   it.each([
     ["MovementComponent", "vec3"],
     ["SaveGameComponent", "rotator"],

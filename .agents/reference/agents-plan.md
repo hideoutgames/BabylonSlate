@@ -177,7 +177,7 @@ Mockups of every surface, with the variations compared, are kept outside the rep
 - **Model picker:** a new session picks agent then model from a nested menu that says where each agent runs and how it is paid; inside a session the picker lists only that agent's models.
 - **Effort:** a ToggleGroup row inside the model menu, shown only when the agent reports an effort option, using the agent's own value names.
 - **Status bar:** the count of running agents; nothing polls.
-- Built from the catalog: `DropdownMenu`, `NestedMenu`, `SearchDialog`, `Dialog`, `ToggleGroup`, the resizable panels, `TreeView` rows, `WindowedList`, `SelectableText`, `Empty`, `MessageDetails`, and an autocomplete textarea generalized from `MarkupAutocompleteTextarea` for `@` mentions. New kit pieces (conversation list, tool call row, permission request, composer) join [components.md](components.md) and the Component Gallery.
+- Built from the catalog: `DropdownMenu`, `NestedMenu`, `SearchDialog`, `Dialog`, `ToggleGroup`, the resizable panels, `TreeView` rows, `WindowedList`, `SelectableText`, `Empty`, `MessageDetails`, and `@` mentions offered the way Rich Text tags are: a pure suggestion function feeding a completion list. New kit pieces (conversation list, tool call row, permission request, composer) join [components.md](components.md) and the Component Gallery.
 
 ## Protocols
 
@@ -197,7 +197,7 @@ What exists today and what each part must change. Check these against the code b
 - **Secrets:** `SecretStore` (`packages/vfs/src/secret-store.ts`) as Source Control's `CredentialStore` uses it; the serialized update of app settings (`packages/vfs/src/app-settings.ts`); `apps/desktop/src/desktop-secret-store.ts` for the session-only case; the link warning (`components/use-host-link.tsx`).
 - **Streaming HTTP and sockets:** `NativeHttp` carries whole bodies only (`packages/vfs/src/native-http-port.ts`). A streaming channel and a WebSocket with certificate pinning are new on each host: Electron IPC, an iOS plugin, an Android plugin.
 - **Local processes:** the desktop main process starts nothing today (`apps/desktop/src/main.ts`, `preload.ts`). Report and sign-in pages join the allowlist of `externalOpenUrl` (`apps/desktop/src/packaged-security.ts`).
-- **Autocomplete:** `packages/editor-kit/src/markup-autocomplete.tsx` is specific to markup tags.
+- **Mentions:** Rich Text tag completion is a pure function (`packages/editor-kit/src/markup-autocomplete.ts`) behind the Text Editor's completion source (`apps/editor/src/components/markup-completion.ts`); `@` asset mentions follow the same split.
 - **Docs:** `docs/editor/agents.md` and `docs/editor/settings.md` change with each step; `architecture/agents.md` holds the built design.
 
 ## Order

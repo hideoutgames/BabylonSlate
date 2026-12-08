@@ -9,7 +9,7 @@ Lights, environment lighting and the light budget decide how lit surfaces look i
 
 You can also select an actor and use **Add Component > Rendering** to add **Light**, **Rectangular Area Light** or **Hemispheric Fill Light**. For 2D games, **Place Actors > Lights** also has **2D Point Light** and **2D Global Light** ([2D Light](../components/light-2d.md)).
 
-New 3D scenes already contain a warm **Directional Light** with **Cast Shadows** on, a Skybox that also provides [environment lighting](#environment-lighting), and a Camera. The light starts about 45° above the horizon and to the left of the camera, so surfaces facing the camera are well lit and their shadows stay crisp. A PBR scene with no lights and no environment lighting renders dark, including meshes with no Material, which draw a [grey checker](models.md#materials) only while a light reaches them. A **Blank** project's first scene is empty, so add a light before you place meshes.
+A **Basic 3D** project's scene already contains a warm **Directional Light** with **Cast Shadows** on, a Skybox that also provides [environment lighting](#environment-lighting), and a Camera. The light starts about 45° above the horizon and to the left of the camera, so surfaces facing the camera are well lit and their shadows stay crisp. A PBR scene with no lights and no environment lighting renders dark, including meshes with no Material, which draw a [grey checker](models.md#materials) only while a light reaches them. A new Scene and a **Blank** project's first scene are empty, so add a light before you place meshes.
 
 ## Light types
 
@@ -67,7 +67,7 @@ Image-based lighting lights and reflects surfaces with the colours around them. 
 | Environment Source | Lights the scene from |
 | --- | --- |
 | **None** | Nothing. Only lights reach surfaces. |
-| **Skybox** | The scene's Skybox. New 3D scenes start here. |
+| **Skybox** | The scene's Skybox. A **Basic 3D** project's scene starts here. |
 | **Texture** | A prefiltered environment cube you pick in **Environment Texture**. |
 
 With **Skybox**, lighting follows the sky as you change its faces or rotate its actor, and nothing needs importing. Keep one visible Skybox per scene: when several are visible, only one of them lights it, and a scene with no visible Skybox has no image-based lighting. Sky images have a limited brightness range, so the sun in them lights surfaces only softly; keep a **Directional Light** for sunlight and shadows.

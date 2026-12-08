@@ -57,8 +57,9 @@ export type CompileOptions = {
   tagRegistry?: TagRegistry;
   exportName?: string;
   /**
-   * Export compiles omit Development Only nodes (Print defaults on) and
-   * continue exec at `then` / Sequence `then_*`. Editor Play leaves this unset.
+   * Release export compiles skip Development Only nodes (Print defaults to it) exactly as every
+   * compile skips a disabled node (`isSkippedNode`): exec continues at `then` / Sequence `then_*`,
+   * and data outputs pass an input through (`skippedNodePassthroughPin`). Editor Play leaves this unset.
    */
   stripDevelopmentOnly?: boolean;
   /**

@@ -7,8 +7,13 @@ import {
   isOverlaySlotBoxClass,
   normalizeOverlayLayoutContainer,
   overlayActorRootBox,
+  overlayInheritedOpacity,
+  OVERLAY_BUTTON_MATERIAL_KEYS,
+  OVERLAY_BUTTON_STATES,
+  serializedOverlayOpacityActor,
   overlayContainerClipping,
   overlayLayoutKey,
+  overlayTextSize,
   resolveOverlayLayout,
   resolvedOverlayActorSlot,
   overlaySlotParent,
@@ -65,6 +70,8 @@ import {
   type MaterialFunctionDocument,
 } from "@haptic/shader-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
+import { ENGINE_BUILT_IN_ASSET_GUIDS } from "@haptic/assets";
+import { engineContentStorage } from "@haptic/assets/test-support/engine-content-node";
 import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
 import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
 import { classIdFromClassAsset } from "../lib/class-asset-lookup";
@@ -76,6 +83,7 @@ import { loadOptionalEngineContent } from "../lib/engine-content";
 import { FEATURE_TEST_OPTIONAL_SLOTS } from "../lib/feature-test/engine-content-files";
 import { FEATURE_TEST_CODE_CLASSES } from "../lib/feature-test/code";
 import { FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME, FEATURE_TEST_PHYSICS_RATE } from "../lib/feature-test/physics";
+import { FEATURE_TEST_COLOR_PALETTE } from "../lib/feature-test/settings";
 import { JournalBuffer } from "../lib/journal-buffer";
 import { modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
 import { DocumentEditingService } from "./document-editing-service";
@@ -102,9 +110,13 @@ describe("FeatureTest starter", () => {
   let document: ProjectDocument;
 
   beforeAll(async () => {
+    // Engine Content, as the editor's bundled catalog serves it: FT_HUD draws one text in a built-in Font.
+    const engine = await engineContentStorage();
     created = new ProjectService(storage, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
+    created.setEnginePluginStorage(engine);
     await created.createEmptyProject("FeatureTest", { kind: "feature-test" });
     reopened = new ProjectService(storage, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
+    reopened.setEnginePluginStorage(engine);
     const loaded = await reopened.loadCurrentProject();
     document = loaded.document;
   }, 300_000);
@@ -295,24 +307,135 @@ describe("FeatureTest starter", () => {
     for (const layer of documents) {
       const targeted = postProcessed.get(layerGuids.get(layer.name) ?? "");
       if ("viewportMode" in layer || targeted === undefined) continue;
-      // Root actors' rectangles (position and XY scale) and depth: a larger z draws first.
-      const visuals = layer.actors.filter((actor) => !actor.parentId).flatMap((actor) => actor.components
+      // Root actors' rectangles (position and XY scale), depth and authored order: a larger z draws first, and at one
+      // z an earlier root actor does.
+      const visuals = layer.actors.filter((actor) => !actor.parentId).flatMap((actor, order) => actor.components
         .filter((component) => component.classId === "2DMaterialComponent" || component.classId === "2DTextComponent")
         .map((component) => ({
           domain: multiply.get(String(component.properties.materialGuid)) ?? null,
-          x: actor.transform.position[0], y: actor.transform.position[1], z: actor.transform.position[2],
+          x: actor.transform.position[0], y: actor.transform.position[1], z: actor.transform.position[2], order,
           w: actor.transform.scale[0], h: actor.transform.scale[1],
         })));
       for (const visual of visuals) {
         if (!visual.domain) continue;
         (targeted ? shown.targeted : shown.direct).add(visual.domain);
-        const overlaps = visuals.some((other) => !other.domain && other.z > visual.z &&
+        const earlier = (other: typeof visual) => other.z > visual.z || (other.z === visual.z && other.order < visual.order);
+        const overlaps = visuals.some((other) => !other.domain && earlier(other) &&
           Math.abs(other.x - visual.x) * 2 < other.w + visual.w && Math.abs(other.y - visual.y) * 2 < other.h + visual.h);
         if (!targeted && visual.domain === "ui" && overlaps) shown.overEarlier = true;
       }
     }
     expect({ direct: [...shown.direct].sort(), targeted: [...shown.targeted].sort(), overEarlier: shown.overEarlier })
       .toEqual({ direct: ["text", "ui"], targeted: ["text", "ui"], overEarlier: true });
+  });
+
+  it("shows an empty 2D Panel holding content, an untextured tinted 2D Texture, and Tint and Opacity on a Panel and a Texture", async () => {
+    const layers = (await sceneDocuments()).filter((scene) => !("viewportMode" in scene));
+    const actors = layers.flatMap((layer) => layer.actors);
+    const visuals = actors.flatMap((actor) => actor.components.map((component) => ({ actor, component })));
+    const of = (classId: string) => visuals.filter(({ component }) => component.classId === classId);
+    const tinted = (component: SerializedComponent) => Array.isArray(component.properties.tint) &&
+      (component.properties.tint as number[]).slice(0, 3).some((channel) => channel !== 1);
+    const faded = (component: SerializedComponent) => typeof component.properties.opacity === "number" && component.properties.opacity < 1;
+    // An empty panel draws nothing, so one that matters is a container: some actor sits under it.
+    const emptyPanels = of("2DPanelComponent").filter(({ component }) => component.properties.source === "material"
+      ? !component.properties.materialGuid : !component.properties.textureGuid);
+    expect(emptyPanels.some(({ actor }) => actors.some((other) => other.parentId === actor.id))).toBe(true);
+    expect(of("2DTextureComponent").some(({ component }) => !component.properties.textureGuid && tinted(component))).toBe(true);
+    for (const classId of ["2DPanelComponent", "2DTextureComponent"]) {
+      expect(of(classId).some(({ component }) => component.properties.textureGuid && tinted(component) && faded(component)), classId).toBe(true);
+    }
+  });
+
+  it("fades a layout box's opaque, cut-out and translucent content with its inherited Opacity, and tweens a container's Opacity from a Class", async () => {
+    const layers = (await sceneDocuments()).filter((document): document is SerializedSceneLayer => !("viewportMode" in document));
+    const shown = { faded: false, tweened: false };
+    for (const layer of layers) {
+      const inherited = overlayInheritedOpacity(layer.actors.map(serializedOverlayOpacityActor));
+      for (const actor of layer.actors) {
+        const box = overlayActorRootBox(actor);
+        if (!box || !(Number(box.properties.opacity) < 1)) continue;
+        // Its children draw at their own Opacity times the box's: an opaque one, a translucent one and a textured one.
+        const children = layer.actors.filter((child) => child.parentId === actor.id);
+        const drawn = children.flatMap((child) => child.components.map((component) => ({ component, inherited: inherited.get(child.id)?.get(component.id) ?? 1 })));
+        const faded = drawn.filter((entry) => entry.inherited < 1);
+        if (faded.some((entry) => !(Number(entry.component.properties.opacity ?? 1) < 1)) && faded.some((entry) => Number(entry.component.properties.opacity) < 1) &&
+          faded.some((entry) => entry.component.classId === "2DTextureComponent" && entry.component.properties.textureGuid)) shown.faded = true;
+      }
+    }
+    for (const asset of reopened.registry!.list().filter((entry) => entry.header.type === "Class")) {
+      const graph = (await reopened.loadDocument("graph", asset.path)) as SerializedGraph;
+      const boxes = graph.nodes.filter((node) => node.type === "component.getNamed" && isOverlaySlotBoxClass(String(node.data?.componentClassId)));
+      if (graph.nodes.some((node) => node.type === "tween.opacity") && boxes.length > 0) shown.tweened = true;
+    }
+    expect(shown).toEqual({ faded: true, tweened: true });
+  });
+
+  it("shows a tinted, rounded 2D Background Blur in FT_HUD holding a label that draws sharp over it", async () => {
+    const layers = (await sceneDocuments()).filter((scene) => !("viewportMode" in scene));
+    const actors = layers.flatMap((layer) => layer.actors);
+    const blurs = actors.filter((actor) => actor.components.some((component) => component.classId === "2DBackgroundBlurComponent"));
+    expect(blurs.length).toBeGreaterThan(0);
+    const shown = blurs.find((actor) => {
+      const blur = actor.components.find((component) => component.classId === "2DBackgroundBlurComponent")!;
+      return Number(blur.properties.blurStrength) > 0 && Number(blur.properties.cornerRadius) > 0 &&
+        (blur.properties.tint as number[] | undefined)?.slice(0, 3).some((channel) => channel !== 1) &&
+        actors.some((child) => child.parentId === actor.id && child.components.some((component) => component.classId === "2DTextComponent"));
+    });
+    // Placed in the widget row, it is its label and Padding (8 px a side across): a placed blur has no size of its own.
+    const layer = layers.find((entry) => entry.actors.includes(shown!))!;
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const label = actors.find((child) => child.parentId === shown!.id)!;
+    const blur = shown!.components.find((component) => component.classId === "2DBackgroundBlurComponent")!;
+    const [width, height] = overlayTextSize(label.components[0]!.properties, label.components[0]!.classId, { pixelsPerUnit: 100 });
+    expect(layout.sizes.get(overlayLayoutKey(shown!.id, blur.id))).toEqual([expect.closeTo(width + 0.16), expect.closeTo(height + 0.12)]);
+  });
+
+  it("shows every Visibility in FT_HUD: a Hidden element keeps its place, a Collapsed one frees it, a Not Hit-Testable one draws", async () => {
+    const layer = (await sceneDocuments()).find((document): document is SerializedSceneLayer => !("viewportMode" in document) && document.name === "FT_HUD")!;
+    const byId = new Map(layer.actors.map((actor) => [actor.id, actor]));
+    const placed = (state: string) => layer.actors.filter((actor) => actor.visibility === state && overlaySlotParent(actor, (id) => byId.get(id)));
+    for (const state of ["hidden", "collapsed", "hitTestInvisible"]) expect(placed(state).length).toBeGreaterThan(0);
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const hidden = placed("hidden")[0]!, collapsed = placed("collapsed")[0]!, ghost = placed("hitTestInvisible")[0]!;
+    expect(layout.entries.get(hidden.id)).toMatchObject({ drawn: false, hitTestable: false });
+    expect(layout.sizes.get(hidden.id)![0]).toBeGreaterThan(0);
+    expect(layout.entries.get(collapsed.id)).toMatchObject({ drawn: false });
+    expect(layout.entries.get(ghost.id)).toMatchObject({ interactive: true, hitTestable: false });
+    expect(layout.entries.get(ghost.id)!.drawn).toBeUndefined();
+  });
+
+  it("shows a 2D Button with a User Interface Material per state hugging its label, and a disabled twin", async () => {
+    const layer = (await sceneDocuments()).find((document): document is SerializedSceneLayer => !("viewportMode" in document) && document.name === "FT_HUD")!;
+    const buttons = layer.actors.flatMap((actor) => actor.components.filter((component) => component.classId === "2DButtonComponent").map((button) => ({ actor, button })));
+    const stated = buttons.filter(({ button }) => OVERLAY_BUTTON_STATES.every((state) => typeof button.properties[OVERLAY_BUTTON_MATERIAL_KEYS[state]] === "string"));
+    expect(stated.some(({ button }) => button.properties.enabled !== false)).toBe(true);
+    const disabled = stated.find(({ button }) => button.properties.enabled === false)!;
+    expect(disabled).toBeDefined();
+    // Every state's Material is a distinct User Interface Material Instance.
+    const live = stated.find(({ button }) => button.properties.enabled !== false)!;
+    const guids = OVERLAY_BUTTON_STATES.map((state) => live.button.properties[OVERLAY_BUTTON_MATERIAL_KEYS[state]] as string);
+    expect(new Set(guids).size).toBe(5);
+    for (const guid of guids) expect(reopened.registry!.list().find((asset) => asset.header.guid === guid)?.header.type).toBe("MaterialInstance");
+    // Placed in a content row, it is its label plus its Padding, and the disabled one keeps its place.
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const label = layer.actors.find((child) => child.parentId === live.actor.id)!;
+    const [width] = overlayTextSize(label.components[0]!.properties, label.components[0]!.classId, { pixelsPerUnit: 100 });
+    expect(layout.sizes.get(overlayLayoutKey(live.actor.id, live.button.id))![0]).toBeCloseTo(width + 0.16);
+    expect(layout.sizes.get(overlayLayoutKey(disabled.actor.id, disabled.button.id))![0]).toBeGreaterThan(0);
+  });
+
+  it("draws a 2D Text in a built-in Font from read-only Engine Content, which the project holds no copy of", async () => {
+    const texts = (await sceneDocuments()).flatMap((scene) => scene.actors.flatMap((actor) => actor.components))
+      .filter((component) => component.classId === "2DTextComponent" || component.classId === "2DRichTextComponent");
+    const builtIn = texts.filter((component) => ENGINE_BUILT_IN_ASSET_GUIDS.has(String(component.properties.fontAssetGuid ?? "")));
+    expect(builtIn.length).toBeGreaterThan(0);
+    for (const component of builtIn) {
+      const font = reopened.registry!.getByGuid(String(component.properties.fontAssetGuid))!;
+      expect(font.header.type).toBe("Font");
+      expect(reopened.registry!.getRoot(font.rootId)?.readOnly).toBe(true);
+    }
+    expect(await storage.exists("plugins/engine-content")).toBe(false);
   });
 
   it("draws 2D Text as MSDF from its Font's attached atlas beside Bitmap twins in every style, and from the Default Font's", async () => {
@@ -353,17 +476,42 @@ describe("FeatureTest starter", () => {
         if (actor.components.some((component) => component.properties.appearSizeToRevealed === true)) shown.revealed = true;
         const parent = overlaySlotParent(actor, (id) => byId.get(id));
         if (!parent) continue;
-        const { horizontalAlignment, verticalAlignment, marginRight, marginBottom, size, fillWeight } = resolvedOverlayActorSlot(actor, parent);
+        const { horizontalAlignment, verticalAlignment, paddingRight, paddingBottom, size, fillWeight } = resolvedOverlayActorSlot(actor, parent);
         const container = parent.layoutContainer;
         if (container && (container.paddingLeft || container.paddingTop) && !parent.components.some((component) => isOverlaySlotBoxClass(component.classId))) shown.padded = true;
         if (horizontalAlignment === "fill" || verticalAlignment === "fill") shown.fill = true;
-        if (horizontalAlignment === "right" && verticalAlignment === "bottom" && marginRight > 0 && marginBottom > 0) shown.aligned = true;
+        if (horizontalAlignment === "right" && verticalAlignment === "bottom" && paddingRight > 0 && paddingBottom > 0) shown.aligned = true;
         if (overlaySlotParent(parent, (id) => byId.get(id))) shown.nested = true;
         if (size === "fill" && fillWeight !== 1) shown.weighted = true;
         if (actor.layoutSize) shown.limited = true;
       }
     }
     expect(shown).toEqual({ padded: true, fill: true, aligned: true, nested: true, weighted: true, sizedToContent: true, revealed: true, limited: true });
+  });
+
+  it("lays out the Size Box, Scale Box, Wrap Box, Uniform Grid and Grid Panel showcase", async () => {
+    const layer = (await sceneDocuments()).find((document): document is SerializedSceneLayer => !("viewportMode" in document) && document.name === "FT_HUD")!;
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const rect = (actorId: string, componentId: string) => layout.entries.get(overlayLayoutKey(actorId, componentId))!.rect;
+    // The Size Box caps its caption at its Max Desired Width, and the caption wraps inside it.
+    expect(rect("ft-ui-size-box", "ft-ui-size-box-box").width).toBeCloseTo(1.8);
+    expect(rect("ft-ui-size-box", "ft-ui-size-box-text").height).toBeGreaterThan(0.2);
+    // The Scale Box fits its 1.6-unit texture into its 0.9-unit height.
+    expect(rect("ft-ui-scale-box", "ft-ui-scale-box-image").height).toBeCloseTo(0.9);
+    // The Wrap Box breaks its chips onto more than one line, and its last chip fills what its line leaves.
+    const chips = [0, 1, 2, 3, 4, 5].map((index) => rect("ft-ui-wrap-box", `ft-ui-wrap-box-chip-${index}`));
+    expect(new Set(chips.map((chip) => chip.y.toFixed(3))).size).toBeGreaterThan(1);
+    expect(chips[5]!.width).toBeGreaterThan(0.45);
+    // The Uniform Grid's cells are equal.
+    const cells = [0, 1, 2, 3, 4, 5].map((index) => rect("ft-ui-uniform-grid", `ft-ui-uniform-grid-cell-${index}`));
+    for (const cell of cells) expect([cell.width, cell.height]).toEqual([expect.closeTo(cells[0]!.width), expect.closeTo(cells[0]!.height)]);
+    // The Grid Panel's header spans both columns; the Fill value column takes what the Auto label column leaves.
+    const header = rect("ft-ui-grid-panel", "ft-ui-grid-panel-header-fill"), value = rect("ft-ui-grid-panel", "ft-ui-grid-panel-name-value");
+    expect(header.width).toBeCloseTo(2 - 0.08);
+    // Rects are centred: the value's right edge meets the header's.
+    expect(value.x + value.width / 2).toBeCloseTo(header.x + header.width / 2);
+    expect(value.width).toBeLessThan(header.width);
+    expect(value.width).toBeGreaterThan(header.width / 2);
   });
 
   it("clips a Clip panel's overflowing title beside an Allow Overflow twin, and an Inherit container inside a Clip one", async () => {
@@ -651,6 +799,14 @@ describe("FeatureTest starter", () => {
     // Play follows the display; the Feature Test Check sets its own cap for measurements.
     expect(document.settings.playFrameCap).toBe(PLAY_FRAME_CAP_DISPLAY);
     expect(document.settings.garbageCollectionIntervalSeconds).toBe(0.5);
+  });
+
+  it("authors a color palette with stable ids for pickers and Palette Color values", () => {
+    // The Scripting module appends its own palette for the Palette Color probe.
+    expect(document.settings.colorPalettes[0]).toEqual(FEATURE_TEST_COLOR_PALETTE);
+    expect(document.settings.colorPalettes.map((palette) => palette.name)).toEqual(["FT_Palette", "FT_ScriptPalette"]);
+    // Pickers show opaque and translucent swatches.
+    expect(FEATURE_TEST_COLOR_PALETTE.swatches.some((swatch) => swatch.color[3] < 1)).toBe(true);
   });
 
   it("authors the project-owned rendering choices, and overrides each from an ft_ command", async () => {

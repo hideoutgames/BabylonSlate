@@ -11,7 +11,9 @@ Docs are part of done; never defer them.
 
 - **User-visible change** (feature, setting, UI name, menu path, default, limit): update the affected `docs/` pages.
 - **Node added, removed, renamed or changed**: update its page under `docs/scripting/<graph>/` and the graph's `index.md` ([node reference pages](docs-site.md#node-reference-pages)).
-- **Engine component or asset type added or removed**: add or remove its page under `docs/components/` or `docs/assets/` and its row in that folder's `index.md`.
+- **Engine component or asset type added or removed**: add or remove its page under `docs/components/` or `docs/assets/`, with its `component:` or `asset:` frontmatter ([editor links](docs-site.md#editor-links)), and its row in that folder's `index.md`.
+- **Node description or pin description**: write it on the node's page, never in engine code; the editor reads it from there ([docs-site.md](docs-site.md#node-reference-pages)).
+- **Editor window or settings page added, renamed or removed**: update its row in `PANEL_PAGES` or `SETTINGS_PAGES` ([editor links](docs-site.md#editor-links)).
 - **Architecture, data format, invariant or integration change**: update the matching file in `.agents/reference/`.
 - **Reusable Editor UI change**: update [components.md](../reference/components.md#rules).
 - **Removed feature**: delete its pages and every link to them.

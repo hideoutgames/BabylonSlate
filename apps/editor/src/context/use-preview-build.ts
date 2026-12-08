@@ -373,7 +373,7 @@ export function usePreviewBuild({
         return {
           diagnostics: [], droppedDiagnostics: 0, textureCountBefore: 0,
           released,
-          runtimeMode: "in-process", lastTrace: null,
+          runtimeMode: "in-process", viewReleased: Promise.resolve(true), lastTrace: Promise.resolve(null),
         };
       });
       setPreviewOpen(true);

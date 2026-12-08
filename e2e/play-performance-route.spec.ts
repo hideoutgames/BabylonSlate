@@ -6,7 +6,7 @@ import {
 } from "../packages/core/src/index.ts";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { setPreviewScene } from "./preview-parity";
 import {
   distribution,
@@ -130,7 +130,7 @@ test(`Play performance route (${QUALITY})`, async ({ page }, testInfo) => {
 
   const playStarted = Date.now();
   await clickPlayAndWaitForOverlay(page);
-  await expect(page.getByTestId("scene-loading-dialog")).toBeHidden({ timeout: 120_000 });
+  await waitForPlayLoaded(page, 120_000);
   await expect(page.getByTestId("play-canvas")).toBeVisible({ timeout: 60_000 });
   // The runtime must be ticking before warm-up starts; models/shaders settle during warm-up.
   await expect

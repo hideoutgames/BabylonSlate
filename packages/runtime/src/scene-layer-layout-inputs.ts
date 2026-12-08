@@ -1,6 +1,7 @@
 import {
-  normalizeOverlayLayoutContainer, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot, OVERLAY_LAYOUT_REVEALED_KEY,
-  type OverlayLayoutBlocks, type VirtualizedItem,
+  normalizeOverlayLayoutContainer, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot, OVERLAY_LAYOUT_REVEALED_KEY, OVERLAY_PANEL_BOX_LAYOUT_KEYS,
+  OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS, OVERLAY_GRID_TRACK_LIMIT, TEXT2D_LINE_WRAP_KEY, normalizeOverlayVisibility, parseOverlayGridFill, type OverlayLayoutBlocks, type OverlayVisibility,
+  type VirtualizedItem,
 } from "@haptic/core";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 
@@ -11,9 +12,9 @@ import type { Actor, ActorComponent } from "@haptic/object-model";
  * lays the layer out again and any other does not.
  */
 const LAYOUT_PROPERTY_KEYS = ["width", "height", "widthMode", "heightMode", "gap", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
-  "scrollX", "scrollY", "scrollAxis", "visible", "enabled", "size", "pixelScale", "fontAssetGuid", "renderer", "bold", "italic", "outline", "text",
-  "wrapWidth", "wrapHeight", "radius", "textureGuid", "itemClassId", "itemCount", "itemWidth", "itemHeight", "columns", "overscan", "useSafeArea",
-  "safeLeft", "safeRight", "safeTop", "safeBottom", "insetLeft", "insetRight", "insetTop", "insetBottom"] as const;
+  "scrollX", "scrollY", "scrollAxis", "visibility", "enabled", "size", "pixelScale", "fontAssetGuid", "renderer", "bold", "italic", "outline", "text",
+  "wrapWidth", "wrapHeight", "autoWrap", "overflowPolicy", "minDesiredWidth", TEXT2D_LINE_WRAP_KEY, "radius", "textureGuid", "itemClassId", "itemCount", "itemWidth", "itemHeight", "columns", "overscan", "useSafeArea",
+  "safeLeft", "safeRight", "safeTop", "safeBottom", "insetLeft", "insetRight", "insetTop", "insetBottom", ...OVERLAY_PANEL_BOX_LAYOUT_KEYS] as const;
 
 /** A component value the layout reads; any other value counts as unset. */
 const isLayoutValue = (value: unknown): boolean =>
@@ -44,6 +45,11 @@ export function layoutProperties(component: ActorComponent, text?: SceneLayerTex
     const value = component.getVariable(key);
     if (isLayoutValue(value)) properties[key] = value;
   }
+  // A Grid Panel's Column Fill and Row Fill, as the layout reads them (`parseOverlayGridFill`).
+  for (const key of OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS) {
+    const value = component.getVariable(key);
+    if (Array.isArray(value)) properties[key] = parseOverlayGridFill(value);
+  }
   const blocks = componentLayoutBlocks(component);
   if (blocks.layoutSlot) properties.layoutSlot = blocks.layoutSlot;
   if (blocks.layoutContainer) properties.layoutContainer = blocks.layoutContainer;
@@ -71,10 +77,25 @@ export function sameLayoutProperties(component: ActorComponent, recorded: Readon
     if ((typeof drawn === "string" ? drawn : isLayoutValue(component.getVariable("text")) ? component.getVariable("text") : undefined) !== recorded.text) return false;
     if (text!.revealedUnits(component) !== recorded[OVERLAY_LAYOUT_REVEALED_KEY]) return false;
   }
+  for (const key of OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS) {
+    const value = component.getVariable(key), read = recorded[key];
+    if (!Array.isArray(value)) { if (read !== undefined) return false; continue; }
+    if (!Array.isArray(read) || !sameGridFill(value, read)) return false;
+  }
   const blocks = componentLayoutBlocks(component);
   return sameLayoutBlock(blocks.layoutSlot, recorded.layoutSlot as object | undefined) &&
     sameLayoutBlock(blocks.layoutContainer, recorded.layoutContainer as object | undefined) &&
     sameLayoutBlock(blocks.layoutSize, recorded.layoutSize as object | undefined);
+}
+
+/** Whether a live list reads as the recorded Column Fill or Row Fill (`parseOverlayGridFill`), without building it. */
+function sameGridFill(value: readonly unknown[], read: readonly unknown[]): boolean {
+  if (Math.min(value.length, OVERLAY_GRID_TRACK_LIMIT) !== read.length) return false;
+  for (let index = 0; index < read.length; index++) {
+    const entry = value[index];
+    if ((typeof entry === "number" && Number.isFinite(entry) ? Math.max(0, entry) : 0) !== read[index]) return false;
+  }
+  return true;
 }
 
 export const actorLayoutName = (actor: Actor): string => String(actor.getVariable("name") ?? "");
@@ -107,8 +128,12 @@ export function sameLayoutBlock(a: object | undefined, b: object | undefined): b
   return keys.length === Object.keys(right).length && keys.every((key) => left[key] === right[key]);
 }
 
-export const actorLayoutVisible = (actor: Actor): boolean =>
-  actor.getVariable("visible") !== false && actor.getVariable("enabled") !== false;
+/**
+ * An actor's Visibility as the layout reads it (`overlay-visibility.ts`; a disabled actor counts as Collapsed). Its
+ * `visible` variable is not read: the layout writes it (what draws).
+ */
+export const actorLayoutVisibility = (actor: Actor): OverlayVisibility =>
+  actor.getVariable("enabled") === false ? "collapsed" : normalizeOverlayVisibility(actor.getVariable("visibility"));
 
 /** The virtualized container and item index an actor stands for, when it is a container's item. */
 export function actorVirtualItem(actor: Actor): VirtualizedItem | undefined {

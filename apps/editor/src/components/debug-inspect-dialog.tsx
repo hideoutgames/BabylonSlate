@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { DebugInspectNode, DebugInspectSnapshot } from "@haptic/object-model";
 import {
+  DocumentationOwnerContext,
   PropertyGrid,
   SearchInput,
   SelectableText,
@@ -31,6 +32,7 @@ import {
 } from "../lib/play-inspect-tree";
 import type { InspectWorldStore } from "../lib/inspect-world-store";
 import { useRetainedValue } from "../lib/use-retained-value";
+import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import {
   playInspectIdentityRows,
   playInspectTransformRows,
@@ -257,6 +259,7 @@ export function DebugInspectDialog({
                     </Button>
                   </div>
                 ) : null}
+                <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.playInspector}>
                 <PropertyGrid
                   title="Identity"
                   readOnly
@@ -271,6 +274,8 @@ export function DebugInspectDialog({
                     rows={playInspectTransformRows(selected.transform)}
                   />
                 ) : null}
+                {/* A component's variables are its settings, documented as in the Inspector; others are the Play Inspector's. */}
+                <DocumentationOwnerContext.Provider value={selected.kind === "component" ? { kind: "component", classId: selected.classId } : GUIDE_OWNERS.playInspector}>
                 <PropertyGrid
                   title="Variables"
                   readOnly
@@ -280,6 +285,8 @@ export function DebugInspectDialog({
                     selected.variableTypes,
                   )}
                 />
+                </DocumentationOwnerContext.Provider>
+                </DocumentationOwnerContext.Provider>
               </div>
             ) : (
               <Empty data-testid="debug-inspect-empty">

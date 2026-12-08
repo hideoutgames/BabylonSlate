@@ -1,3 +1,5 @@
+import { SceneLayerOpacity } from "./scene-layer-opacity";
+import { SceneLayerPaintOrder } from "./scene-layer-paint-order";
 import { SceneLayerRenderTransforms } from "./scene-layer-render-transforms";
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import {
@@ -12,6 +14,7 @@ import {
   sceneLayerAnchorView,
   sceneLayerPlayCanvas,
   sceneLayerRelativeAnchorWorldPosition,
+  overlayLayoutUnits,
   sceneLayerView,
   SCENE_LAYER_SPAWN_DEPTH_LIMIT,
   type FocusNavigationSettings,
@@ -36,6 +39,7 @@ import { overlayAnchorBindings } from "./overlay-anchor-layout";
 import type { OwnerAdmission } from "./owner-admission";
 import { liveOverlayButtons, overlayButtonChildren, type RenderCommandEmitter } from "./render-command-emitter";
 import { SceneLayerActorSwitchers } from "./scene-layer-actor-switcher";
+import { SceneLayerButtonStates } from "./scene-layer-button-states";
 import { SceneLayerFocusNavigation } from "./scene-layer-focus";
 import { focusLayoutEntry, revealFocusedElement } from "./scene-layer-focus-layout";
 import { SceneLayerLayout } from "./scene-layer-layout";
@@ -59,7 +63,7 @@ interface SceneLayerOverlayDeps {
   focusNavigation: Partial<FocusNavigationSettings> | undefined;
   admission: OwnerAdmission;
   uiControls: UIControls2DRuntime;
-  render: Pick<RenderCommandEmitter, "emitMeshAssignment">;
+  render: Pick<RenderCommandEmitter, "emitMeshAssignment" | "emitOverlayButtonMaterial">;
   audioParticles: Pick<AudioParticleEmitter, "emitAudio" | "emitParticles">;
   texturePixelSizes: Readonly<Record<string, { width: number; height: number }>>;
   /** The layout fonts the host measured at load; text measures from them. */
@@ -109,8 +113,12 @@ export class SceneLayerOverlay {
   private readonly virtualization = new SceneLayerVirtualization();
   private readonly postProcessPanels: SceneLayerPostProcessPanels;
   private readonly renderTransforms: SceneLayerRenderTransforms;
+  private readonly paintOrder: SceneLayerPaintOrder;
+  private readonly opacity: SceneLayerOpacity;
   private actorGuids: ActorGuidIndex | null = null;
   private readonly focus: SceneLayerFocusNavigation;
+  /** The 2D Buttons' Hovered and Pressed, and the state Material they draw. */
+  private readonly buttons: SceneLayerButtonStates;
   private readonly joysticks: Joystick2DVectors;
   private readonly switchers: SceneLayerActorSwitchers;
   private readonly designPose = new Map<string, { x: number; y: number }>();
@@ -149,6 +157,8 @@ export class SceneLayerOverlay {
       emit: (command) => host.emit(command),
     });
     this.renderTransforms = new SceneLayerRenderTransforms({ world, slot: (actor) => host.slot(actor), emit: (command) => host.emit(command) });
+    this.paintOrder = new SceneLayerPaintOrder({ world, slot: (actor) => host.slot(actor), emit: (command) => host.emit(command) });
+    this.opacity = new SceneLayerOpacity({ world, slot: (actor) => host.slot(actor), emit: (command) => host.emit(command) });
     this.switchers = new SceneLayerActorSwitchers({
       classes: world.classRegistry,
       alive: (actor) => !host.stopped() && !actor.destroyed && !host.removing(actor) &&
@@ -164,6 +174,15 @@ export class SceneLayerOverlay {
           admission.guard(() => host.scripts().invokeEvent(actor.classId, event, actor, args)));
       },
     });
+    this.buttons = new SceneLayerButtonStates({
+      canRun: (button) => !!button.owner && admission.canTickActor(button.owner),
+      findActor: (guid) => world.findActor(guid),
+      event: (button, event) => host.scripts().invokeEvent(button.owner!.classId, event, button.owner!, {}, button.guid),
+      material: (button) => {
+        const slotId = button.owner ? host.slot(button.owner) : undefined;
+        if (slotId !== undefined) deps.render.emitOverlayButtonMaterial(button, slotId);
+      },
+    });
     this.focus = new SceneLayerFocusNavigation(world, deps.focusNavigation, {
       canRun: (actor) => admission.canTickActor(actor),
       event: (actor, component, event) => {
@@ -173,6 +192,7 @@ export class SceneLayerOverlay {
             uiControl: { classId: component.classId, properties: uiControls.payload(component) }, focused: event === "onFocusEnter" });
         }
         if (event === "onFocusActivate") uiControls.activate(component);
+        if (event === "onFocusEnter" || event === "onFocusLeave") this.buttons.note(component);
         host.scripts().invokeEvent(actor.classId, event, actor, {}, component.guid);
       },
       bounds: (actor, component) => {
@@ -228,6 +248,9 @@ export class SceneLayerOverlay {
         { resolution: this.deps.designResolution, pixelsPerUnit: this.host.pixelsPerUnit() }, null);
       return sceneLayerView(canvas, { sizeMode: "fullscreen", rootAnchor: "center", scaling: "fitToScreen" }, this.screen());
     }
+    // A Layer Component's hosted layer frames its canvas: its target is the canvas (World), or the canvas moves to
+    // where the component shows on screen (Screen), which only the renderer knows.
+    if (layer.ownerComponent) return sceneLayerView(this.canvasRect(layer), layer.canvas, null);
     const measured = layer.canvas.sizeMode === "desired" ? this.measuredViews.get(layer.guid) : undefined;
     return measured ?? sceneLayerView(this.canvasRect(layer), layer.canvas, this.screen());
   }
@@ -300,6 +323,11 @@ export class SceneLayerOverlay {
     if (actor) this.renderTransforms.note(actor);
   }
 
+  /** A write changed the Opacity of a layer actor's component: the next publish sends what its subtree inherits. */
+  noteOpacity(actor: Actor): void {
+    this.opacity.noteOpacity(actor);
+  }
+
   /** Lay out every Scene Layer, creating or retiring virtualized actors, and emit each layer's layout. */
   applyLayouts(): void {
     // Virtual layout creates and retires ordinary UI actors. Their lifecycle
@@ -330,6 +358,9 @@ export class SceneLayerOverlay {
         if (!result || layer.destroyed) continue;
         // Box sizes and poses are what box render transforms turn about.
         this.renderTransforms.noteLayout();
+        // A re-parent is a layout input, and it moves the actor in its layer's paint order.
+        this.paintOrder.noteLayout();
+        this.opacity.noteLayout();
         const transforms = new Map(result.actors.flatMap(actor => actor.components.map(component => [overlayLayoutKey(actor.id, component.id), component.transform] as const)));
         this.host.emit({ type: "sceneLayerLayout", layerId: layer.guid, entries: [...result.entries].flatMap(([key, entry]) => {
           const slotId = this.host.guidSlot(entry.actorId);
@@ -349,6 +380,8 @@ export class SceneLayerOverlay {
       this.postProcessPanels.sync();
       // Drawn only: never an input of the layout above.
       this.renderTransforms.sync();
+      this.paintOrder.sync();
+      this.opacity.sync();
     } finally { this.applyingLayouts = false; }
   }
 
@@ -457,14 +490,17 @@ export class SceneLayerOverlay {
       typeof message.componentId === "string" ? message.componentId.trim() : "";
     const resolved = resolveOverlayPointerButton(this.deps.world, actor, requested);
     if (!resolved) return;
-    if (resolved.button?.getVariable("enabled") === false) return;
-    if (message.event === "onPressStart" && resolved.button) this.focus.setFocus(resolved.button);
+    if (resolved.button) {
+      // A button keeps its Hovered and Pressed from these events, and runs them only while it takes input.
+      if (message.event === "onPressStart" && this.buttons.takesInput(resolved.button)) this.focus.setFocus(resolved.button);
+      this.buttons.pointer(resolved.button, message.event);
+      return;
+    }
     this.host.scripts().invokeEvent(
       resolved.owner.classId,
       message.event,
       resolved.owner,
       {},
-      resolved.button?.guid,
     );
   }
 
@@ -476,6 +512,8 @@ export class SceneLayerOverlay {
   /** This tick's focus navigation input. */
   tickFocus(events: readonly RawInputEvent[], input: ResolvedInputTick, dt: number): void {
     this.focus.tick(events, input, dt);
+    // A button that stopped taking input (Is Enabled, Visibility) ends its press; changed states send their Material.
+    this.buttons.tick();
   }
 
   /**
@@ -543,6 +581,22 @@ export class SceneLayerOverlay {
     this.actorGuids = null;
   }
 
+  /**
+   * A Layer Component's root actor: an instance of `classId` (a Scene Layer Actor Class) with its Class's components,
+   * in the hosted layer `layerGuid`, not yet realized; the layer's creation realizes it with its other actors.
+   */
+  createRootActor(layerGuid: string, classId: string): Actor | null {
+    const world = this.deps.world;
+    if (this.host.stopped() || !world.findSceneLayer(layerGuid) || !world.classRegistry.isA(classId, "SceneLayerActor")) return null;
+    const actor = world.createActor({ classId, sceneLayerId: layerGuid, hooks: this.host.actorHooks(classId) });
+    const scripts = this.host.scripts();
+    const components = world.classRegistry.ancestry(classId)
+      .flatMap((ancestor) => scripts.scriptsFor(ancestor))
+      .find((script) => script.components !== undefined)?.components;
+    if (components) attachSerializedComponents(world, actor, components, { freshIds: true });
+    return actor;
+  }
+
   /** Spawn a prefab in its owner's overlay; transforms stay local to the parent. */
   private spawnActor(parent: Actor, classId: string, defaults: Record<string, unknown> = {}): Actor | null {
     const world = this.deps.world;
@@ -567,10 +621,9 @@ export class SceneLayerOverlay {
         .find((script) => script.components !== undefined)?.components;
       if (components) attachSerializedComponents(world, actor, components, { freshIds: true });
       scripts.bindInterfaceHandlers(actor);
-      this.ensureDesignPose(actor);
-      for (const _ of this.applyAnchors([actor])) { void _; }
+      this.placeSpawned(actor);
       this.host.realizeActor(actor);
-      this.switchers.initialize(actor);
+      this.initializeSpawned(actor);
       return actor.destroyed ? null : actor;
     } catch (error) {
       if (actor) this.host.removeActor(actor);
@@ -578,6 +631,17 @@ export class SceneLayerOverlay {
     } finally {
       this.spawnDepth--;
     }
+  }
+
+  /** An actor spawned into its layer after the layer loaded: its design pose is where it spawned, anchored before it realizes. */
+  placeSpawned(actor: Actor): void {
+    this.ensureDesignPose(actor);
+    for (const _ of this.applyAnchors([actor])) { void _; }
+  }
+
+  /** A spawned layer actor that has realized: a Scene Layer Actor Switcher on it spawns its selected actor. */
+  initializeSpawned(actor: Actor): void {
+    this.switchers.initialize(actor);
   }
 
   /** Selection-owned descendants must never outlive their removed screen. */
@@ -637,8 +701,9 @@ export class SceneLayerOverlay {
       anchor: parseSceneLayerAnchor(anchorComp.getVariable("anchor")),
       authoredX: authored.x,
       authoredY: authored.y,
-      offsetX: Number(anchorComp.getVariable("offsetX")) || 0,
-      offsetY: Number(anchorComp.getVariable("offsetY")) || 0,
+      // Offsets are stored in pixels: layer units at the layer's Pixels Per Unit.
+      offsetX: overlayLayoutUnits(Number(anchorComp.getVariable("offsetX")) || 0, this.host.pixelsPerUnit()),
+      offsetY: overlayLayoutUnits(Number(anchorComp.getVariable("offsetY")) || 0, this.host.pixelsPerUnit()),
       canvas,
       view,
     });

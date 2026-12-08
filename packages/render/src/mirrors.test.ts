@@ -388,7 +388,7 @@ function rippleMaterialDocument(offsetScale = 0.012) {
     { id: "rippleY", type: "math.multiply", position: { x: 0, y: 0 }, properties: { "default:b": [offsetScale] } },
     { id: "offset", type: "vector.combine", position: { x: 0, y: 0 }, properties: {} },
     { id: "reflection", type: "input.mirrorReflection", position: { x: 0, y: 0 }, properties: {} },
-    { id: "tint", type: "math.multiply", position: { x: 0, y: 0 }, properties: { "default:b": [0.75, 0.9, 1] } },
+    { id: "tint", type: "math.multiply", position: { x: 0, y: 0 }, properties: { "default:b": [0.75, 0.9, 1], "pinType:b": "vec3" } },
   );
   const wires: [string, string, string, string][] = [
     ["uv", "uv", "split", "value"], ["split", "x", "u", "a"], ["split", "y", "v", "a"], ["time", "time", "drift", "a"],

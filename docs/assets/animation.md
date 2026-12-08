@@ -1,3 +1,7 @@
+---
+asset: Animation
+---
+
 # Animation
 
 One animation clip from an imported model, previewed on that model.

@@ -29,10 +29,10 @@ import {
 } from "./mesh-assets";
 import {
   createOverlayTextureQuad,
-  applyOverlayUnlitMaterial,
   applyUserInterfaceFallback,
 } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
+import { markEmptySurface } from "./overlay-empty-surface";
 import { createOverlayPanelMesh } from "./overlay-panel-mesh";
 import {
   beginSlotModelAnimLoad,
@@ -63,6 +63,7 @@ import { createJoystick2DMesh } from "./joystick2d-mesh";
 import { createUIControl2DMesh } from "./ui-controls2d-mesh";
 import { createPainter2DMesh } from "./painter2d-mesh";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
+import { backgroundBlurSettingsOf, createBackgroundBlurMesh } from "./overlay-background-blur";
 import { SPRING_ARM_MESH_KIND } from "./spring-arm";
 import { createLandscapeMesh } from "./landscape-mesh";
 import { createFoliageMesh } from "./foliage-mesh";
@@ -318,17 +319,23 @@ export function createPlayMesh(
   // A part carries its own Shading Mode; the slot's single visual, the command's.
   const shadingMode = (meshName === undefined ? binding?.meshSorting.get(slotId)?.shadingMode : illuminationPart?.shadingMode) ?? "2d";
   if (meshKind === "dynamicRuntimeMesh") return finishPlayWorldMesh(createDynamicRuntimeMesh(scene, name, dynamicMesh));
-  // A layout container and a Post Processing Panel draw nothing themselves: an empty node carries the actor's pose.
-  if (meshKind === "2dlayout" || meshKind === "2dpostprocesspanel") {
+  // A layout container, a Post Processing Panel and a Layer Component draw nothing themselves: an empty node carries
+  // the pose (a Layer Component's quad, which the compositor owns, hangs from it).
+  if (meshKind === "2dlayout" || meshKind === "2dpostprocesspanel" || meshKind === "layercomponent") {
     const mesh = new Mesh(name, scene);
     mesh.isPickable = false;
     return mesh;
+  }
+  if (meshKind === "2dbackgroundblur") {
+    // A slot whose only visual is the blur draws it without an origin, and so without its part.
+    const part = illuminationPart ?? binding?.meshParts.get(slotId)?.find((candidate) => candidate.meshKind === "2dbackgroundblur");
+    return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(part?.backgroundBlur, binding?.pixelsPerUnit));
   }
   if (meshKind === "2dcontrol" && illuminationPart?.uiControl) return createUIControl2DMesh(scene, name, illuminationPart.uiControl, binding, illuminationPart.componentId);
   if (meshKind === "2djoystick") return createJoystick2DMesh(scene, name, illuminationPart?.joystick, binding);
   if (meshKind === "2dpainter") {
     const properties = painter ?? binding?.meshParts.get(slotId)?.find((part) => part.meshKind === "2dpainter" && (!meshName || playComponentMeshName(slotId, part.componentId) === meshName))?.painter;
-    return createPainter2DMesh(scene, name, properties);
+    return createPainter2DMesh(scene, name, properties, binding?.pixelsPerUnit);
   }
   if (meshKind === "cable" && cable) {
     const mesh = createCableMesh(scene, name, cable, cable.simulationId, (id) => binding?.meshes.get(id));
@@ -432,10 +439,11 @@ export function createPlayMesh(
       return mesh;
     }
     const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
-    if (meshKind === "2dmaterial") applyUserInterfaceFallback(mesh);
-    else applyOverlayUnlitMaterial(mesh);
+    // A 2D Material, and a 2D Button (its current state's Material), draw only a User Interface Material; with none they draw nothing.
+    applyUserInterfaceFallback(mesh);
+    markEmptySurface(mesh);
     mesh.isPickable = meshKind === "2dbutton";
-    if (meshKind === "2dmaterial" && assetGuid && binding?.resolveMaterial) {
+    if (assetGuid && binding?.resolveMaterial) {
       const compiled = binding.resolveMaterial(assetGuid, {
         scene,
         unlit: true,

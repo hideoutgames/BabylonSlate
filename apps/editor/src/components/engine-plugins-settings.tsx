@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { ExecuteScriptAsset } from "@haptic/core";
-import { resolvePluginEnabled } from "@haptic/assets";
+import { resolveDescriptorEnabled } from "@haptic/assets";
 import {
   useDocumentActions,
   useProjectState,
@@ -33,7 +33,7 @@ function usePluginProject(
       name,
       isEnabled: (guid) => {
         const plugin = find(guid);
-        return Boolean(plugin && resolvePluginEnabled(plugin.settings.enabledByDefault, overrides[guid]?.enabled));
+        return Boolean(plugin && resolveDescriptorEnabled(plugin, overrides[guid]?.enabled));
       },
       notes: (entry, enabled) => {
         if (enabled) return find(entry.pluginGuid) ? [] : [`It is not in ${name} yet, so a project choice copies it in.`];

@@ -41,9 +41,9 @@ export const STALE_CALLER: SerializedGraph = {
 export const STALE_RECEIVER: SerializedGraph = {
   nodes: [
     { id: "ping", type: "globalEvent.event", position: at(0), data: saved },
-    { id: "log-a", type: "debug.print", position: at(200), data: { "default:key": "Fan", developmentOnly: false } },
-    { id: "log-b", type: "debug.print", position: at(400), data: { "default:key": "Fan", developmentOnly: false } },
-    { id: "log-c", type: "debug.print", position: at(600), data: { "default:key": "Fan", developmentOnly: false } },
+    { id: "log-a", type: "debug.print", position: at(200), data: { "default:key": "Fan", enabledState: "enabled" } },
+    { id: "log-b", type: "debug.print", position: at(400), data: { "default:key": "Fan", enabledState: "enabled" } },
+    { id: "log-c", type: "debug.print", position: at(600), data: { "default:key": "Fan", enabledState: "enabled" } },
   ],
   edges: [
     exec("e1", "ping", "log-a"), exec("e2", "log-a", "log-b"), exec("e3", "log-b", "log-c"),
@@ -55,7 +55,7 @@ export const STALE_RECEIVER: SerializedGraph = {
 export const CURRENT_RECEIVER: SerializedGraph = {
   nodes: [
     { id: "ping", type: "globalEvent.event", position: at(0), data: { ...saved, pins: CURRENT_PAYLOAD.fields.map((field) => ({ ...field, direction: "in" })) } },
-    { id: "log", type: "debug.print", position: at(200), data: { "default:key": "Bonus", developmentOnly: false } },
+    { id: "log", type: "debug.print", position: at(200), data: { "default:key": "Bonus", enabledState: "enabled" } },
   ],
   edges: [exec("e1", "ping", "log"), value("w", "ping", "d", "log")],
 };

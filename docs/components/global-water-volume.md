@@ -1,3 +1,7 @@
+---
+component: GlobalWaterVolumeComponent
+---
+
 # Global Water Volume
 
 Water that reaches the horizon, with detail that follows the camera.

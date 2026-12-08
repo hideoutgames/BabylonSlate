@@ -33,7 +33,9 @@ import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/docum
 import { WatchStoreContext } from "../context/watch-store-context";
 import { WatchStore } from "../services/watch-store";
 import { EditorReadOnlyContext } from "@haptic/editor-kit";
+import { KeybindProvider } from "../context/keybind-context";
 import { GraphPanel } from "./graph-panel";
+import { applyLogicGraphCommit, commitLogicGraph } from "../lib/logic-graph-document";
 
 // jsdom has no PointerEvent; the palette's Base UI checkbox dispatches one on click.
 if (typeof window.PointerEvent === "undefined") {
@@ -109,6 +111,7 @@ function MainClassGraph() {
     return null;
   }
   return (
+    <KeybindProvider>
     <ValidationProvider>
       <GraphEditingProvider>
         <GraphSelectionProbe />
@@ -118,6 +121,7 @@ function MainClassGraph() {
         </DocumentWorkspaceProvider>
       </GraphEditingProvider>
     </ValidationProvider>
+    </KeybindProvider>
   );
 }
 
@@ -170,6 +174,141 @@ describe("Graph panel", () => {
     await waitFor(() => expect(typeOf()).toBe("variables.getValidated"));
     await convert("Convert to Get");
     await waitFor(() => expect(typeOf()).toBe("variables.get"));
+  });
+
+  it("adds an event's Call Parent from Add Super Node as one graph change, selects it, then shows the item disabled", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Super", { kind: "2d" }));
+    const create = (name: string, parentClass: string) =>
+      createProjectAsset({
+        registry: seen.documents!.assetRegistry!,
+        rootId: "project",
+        folderRelative: "",
+        type: "Class",
+        name,
+        parentClass,
+      });
+    await act(() => create("Base", "Actor"));
+    const child = await act(() => create("Child", "Base"));
+    act(() => actions.noteAssetsCreated());
+    const childId = documentId({ kind: "graph", path: child.path });
+    seen.graphId = childId;
+    await act(() => actions.openDocument({ kind: "graph", path: child.path, label: "Child" }));
+    const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 80, y: 80 }, data: { title: "Event Begin Play" } };
+    const own = { id: "ping", type: "flow.event.custom", position: { x: 80, y: 400 }, data: { title: "Event Ping", name: "Ping" } };
+    await act(() =>
+      actions.applyGraphChange(childId, { ...openContent<SerializedGraph>(childId), nodes: [begin, own], edges: [] }),
+    );
+    const openMenu = async (id: string) => {
+      await waitFor(() => expect(document.querySelector(`.react-flow__node[data-id="${id}"]`)).toBeTruthy());
+      fireEvent.contextMenu(document.querySelector(`.react-flow__node[data-id="${id}"]`)!.firstElementChild!);
+      return screen.findByRole("menu");
+    };
+
+    // The Class's own custom event has no parent version to call.
+    const ownMenu = await openMenu("ping");
+    expect(within(ownMenu).queryByRole("menuitem", { name: "Add Super Node" })).toBeNull();
+    fireEvent.keyDown(ownMenu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    const change = vi.spyOn(actions, "applyGraphChange");
+    const offered = within(await openMenu("begin")).getByRole("menuitem", { name: "Add Super Node" });
+    // The item shows its keybind.
+    expect(offered.getAttribute("aria-keyshortcuts")).toBe("Alt+S");
+    fireEvent.click(offered);
+    await waitFor(() =>
+      expect(openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")?.data)
+        .toMatchObject({ eventType: "flow.event.beginPlay", parentClassId: "Base" }),
+    );
+    expect(change).toHaveBeenCalledTimes(1);
+    const callId = openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")!.id;
+    expect(openContent<SerializedGraph>(childId).edges).toContainEqual(
+      expect.objectContaining({ source: "begin", sourceHandle: "execOut", target: callId, targetHandle: "execIn" }),
+    );
+    await waitFor(() => expect(seen.selection?.nodeIds).toEqual([callId]));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    const item = within(await openMenu("begin")).getByRole<HTMLButtonElement>("menuitem", { name: "Add Super Node" });
+    expect(item.disabled).toBe(true);
+  });
+
+  it("adds the one selected event's Call Parent from Alt+S, and lets the key pass when it cannot", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Super Key", { kind: "2d" }));
+    const create = (name: string, parentClass: string) =>
+      createProjectAsset({
+        registry: seen.documents!.assetRegistry!,
+        rootId: "project",
+        folderRelative: "",
+        type: "Class",
+        name,
+        parentClass,
+      });
+    await act(() => create("Base", "Actor"));
+    const child = await act(() => create("Child", "Base"));
+    act(() => actions.noteAssetsCreated());
+    const childId = documentId({ kind: "graph", path: child.path });
+    seen.graphId = childId;
+    await act(() => actions.openDocument({ kind: "graph", path: child.path, label: "Child" }));
+    const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 80, y: 80 }, data: { title: "Event Begin Play" } };
+    const tick = { id: "tick", type: "flow.event.tick", position: { x: 80, y: 400 }, data: { title: "Event Tick" } };
+    const own = { id: "ping", type: "flow.event.custom", position: { x: 80, y: 700 }, data: { title: "Event Ping", name: "Ping" } };
+    await act(() =>
+      actions.applyGraphChange(childId, { ...openContent<SerializedGraph>(childId), nodes: [begin, tick, own], edges: [] }),
+    );
+    const nodeEl = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+    await waitFor(() => expect(nodeEl("ping")).toBeTruthy());
+    const select = async (...ids: string[]) => {
+      fireEvent.pointerDown(screen.getByTestId("graph-editor"));
+      if (ids.length > 1) fireEvent.keyDown(document.body, { key: "Control", code: "ControlLeft" });
+      for (const id of ids) fireEvent.click(nodeEl(id));
+      if (ids.length > 1) fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" });
+      await waitFor(() => expect(seen.selection?.nodeIds).toEqual(ids));
+      nodeEl(ids[0]!).focus();
+    };
+    /** Alt+S on the canvas, pressed and released (React Flow tracks held keys); true when nothing took the key. */
+    const press = () => {
+      const init = { key: "s", code: "KeyS", altKey: true };
+      const passed = fireEvent.keyDown(document.activeElement!, init);
+      fireEvent.keyUp(document.activeElement!, init);
+      return passed;
+    };
+    const change = vi.spyOn(actions, "applyGraphChange");
+
+    // Two selected events are not one; the Class's own custom event has no parent version. (A plain click on a node
+    // outside the group replaces the selection.)
+    await select("begin", "tick");
+    expect(press()).toBe(true);
+    await select("ping");
+    expect(press()).toBe(true);
+    expect(change).not.toHaveBeenCalled();
+
+    await select("begin");
+    expect(press()).toBe(false);
+    await waitFor(() =>
+      expect(openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")?.data)
+        .toMatchObject({ eventType: "flow.event.beginPlay", parentClassId: "Base" }),
+    );
+    expect(change).toHaveBeenCalledTimes(1);
+    const callId = openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")!.id;
+    await waitFor(() => expect(seen.selection?.nodeIds).toEqual([callId]));
+
+    // Once the event has its Call Parent, the key passes again.
+    await select("begin");
+    expect(press()).toBe(true);
+    expect(change).toHaveBeenCalledTimes(1);
   });
 
   it("offers a function added in another open Class tab before it is saved", async () => {
@@ -675,6 +814,229 @@ describe("Graph panel", () => {
 
     fireEvent.click(document.querySelector(".react-flow__pane")!);
     await waitFor(() => expect(seen.selection).toEqual({ nodeIds: [], memberId: "fn-jump" }));
+  });
+});
+
+describe("Graph panel node states", () => {
+  const nodeEl = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+  /** Clears the selection, then clicks the nodes (Control-clicks for a group). */
+  const select = async (...ids: string[]) => {
+    fireEvent.pointerDown(screen.getByTestId("graph-editor"));
+    if (seen.selection?.nodeIds.length) {
+      fireEvent.click(document.querySelector(".react-flow__pane")!);
+      await waitFor(() => expect(seen.selection?.nodeIds).toEqual([]));
+    }
+    if (ids.length > 1) fireEvent.keyDown(document.body, { key: "Control", code: "ControlLeft" });
+    for (const id of ids) fireEvent.click(nodeEl(id));
+    if (ids.length > 1) fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" });
+    await waitFor(() => expect(seen.selection?.nodeIds).toEqual(ids));
+    nodeEl(ids[0]!).focus();
+  };
+  /** A chord on the canvas, pressed and released; true when nothing took the key. */
+  const press = (shift = false) => {
+    const init = { key: shift ? "D" : "d", code: "KeyD", altKey: true, shiftKey: shift };
+    const passed = fireEvent.keyDown(document.activeElement!, init);
+    fireEvent.keyUp(document.activeElement!, init);
+    return passed;
+  };
+  const stored = (id: string, functionId?: string) => {
+    const graph = openContent<SerializedGraph>(MAIN_CLASS_ID);
+    const nodes = functionId ? graph.functionGraphs![functionId]!.nodes : graph.nodes;
+    return nodes.find((node) => node.id === id)!.data;
+  };
+  const nodes: SerializedGraph["nodes"] = [
+    { id: "print", type: "debug.printString", position: { x: 0, y: 0 }, data: {} },
+    { id: "log", type: "debug.log", position: { x: 0, y: 300 }, data: {} },
+    { id: "knot", type: "flow.reroute", position: { x: 500, y: 0 }, data: {} },
+  ];
+  const mount = async (name: string, readOnly = false) => {
+    render(
+      <DocumentProvider>
+        <EditorReadOnlyContext.Provider value={readOnly}>
+          <MainClassGraph />
+        </EditorReadOnlyContext.Provider>
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject(name, { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    return actions;
+  };
+
+  it("toggles Disable Node and Development Only on the selection from Alt+D and Alt+Shift+D, one undo step each", async () => {
+    const actions = await mount("States");
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, { ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes, edges: [] }));
+    await waitFor(() => expect(nodeEl("knot")).toBeTruthy());
+    const change = vi.spyOn(actions, "applyGraphChange");
+
+    // A knot has no state: the key passes.
+    await select("knot");
+    expect(press()).toBe(true);
+    expect(press(true)).toBe(true);
+    expect(change).not.toHaveBeenCalled();
+
+    // Print (Development Only by default) and Log, with the knot ignored.
+    await select("print", "log", "knot");
+    expect(press()).toBe(false);
+    await waitFor(() => expect(stored("log").enabledState).toBe("disabled"));
+    expect(stored("print").enabledState).toBe("disabled");
+    expect(stored("knot")).not.toHaveProperty("enabledState");
+    expect(change).toHaveBeenCalledTimes(1);
+
+    // Pressed again, each returns to its type's default, which stores nothing.
+    expect(press()).toBe(false);
+    await waitFor(() => expect(stored("log")).not.toHaveProperty("enabledState"));
+    expect(stored("print")).not.toHaveProperty("enabledState");
+
+    // Mixed states all become Development Only: Print by its default, Log stored.
+    expect(press(true)).toBe(false);
+    await waitFor(() => expect(stored("log").enabledState).toBe("developmentOnly"));
+    expect(stored("print")).not.toHaveProperty("enabledState");
+    expect(change).toHaveBeenCalledTimes(3);
+
+    act(() => actions.undoActiveDocument());
+    await waitFor(() => expect(stored("log")).not.toHaveProperty("enabledState"));
+    expect(stored("print")).not.toHaveProperty("enabledState");
+    act(() => actions.undoActiveDocument());
+    await waitFor(() => expect(stored("log").enabledState).toBe("disabled"));
+    expect(stored("print").enabledState).toBe("disabled");
+  });
+
+  it("offers Disable Node and Development Only with their keys for the right-clicked node's selection", async () => {
+    const actions = await mount("State Menu");
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, { ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes, edges: [] }));
+    await waitFor(() => expect(nodeEl("knot")).toBeTruthy());
+    const openMenu = async (id: string) => {
+      fireEvent.contextMenu(nodeEl(id).firstElementChild!);
+      return screen.findByRole("menu");
+    };
+    const close = async () => {
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    };
+
+    const knotMenu = await openMenu("knot");
+    expect(within(knotMenu).queryByTestId("graph-toggle-node-disabled")).toBeNull();
+    expect(within(knotMenu).queryByTestId("graph-toggle-development-only")).toBeNull();
+    await close();
+
+    await select("print", "log");
+    const menu = await openMenu("log");
+    const disable = within(menu).getByRole("menuitem", { name: "Disable Node" });
+    expect(disable.getAttribute("aria-keyshortcuts")).toBe("Alt+D");
+    const developmentOnly = within(menu).getByRole("menuitemcheckbox", { name: "Development Only" });
+    expect(developmentOnly.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+D");
+    // Log is not Development Only, so the group is not.
+    expect(developmentOnly.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(disable);
+    await waitFor(() => expect(stored("print").enabledState).toBe("disabled"));
+    expect(stored("log").enabledState).toBe("disabled");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    const again = await openMenu("print");
+    fireEvent.click(within(again).getByRole("menuitem", { name: "Enable Node" }));
+    await waitFor(() => expect(stored("print")).not.toHaveProperty("enabledState"));
+    expect(stored("log")).not.toHaveProperty("enabledState");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    // A menu on a node outside the selection acts on that node alone.
+    await select("log");
+    fireEvent.click(within(await openMenu("print")).getByRole("menuitemcheckbox", { name: "Development Only" }));
+    await waitFor(() => expect(stored("print").enabledState).toBe("enabled"));
+    expect(stored("log")).not.toHaveProperty("enabledState");
+  });
+
+  it("offers no state items and lets the keys pass on a read-only graph", async () => {
+    const actions = await mount("Locked States", true);
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, { ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes, edges: [] }));
+    await waitFor(() => expect(nodeEl("log")).toBeTruthy());
+    const change = vi.spyOn(actions, "applyGraphChange");
+    fireEvent.contextMenu(nodeEl("log").firstElementChild!);
+    await waitFor(() => expect(screen.queryByTestId("graph-toggle-development-only")).toBeNull());
+    expect(screen.queryByTestId("graph-toggle-node-disabled")).toBeNull();
+    if (screen.queryByRole("menu")) fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await select("log");
+    expect(press()).toBe(true);
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("disables a node of a function tab from Alt+D", async () => {
+    const actions = await mount("Function States");
+    seen.panelProps = {
+      params: { functionId: "fn-jump" },
+      api: {
+        isActive: true,
+        isVisible: true,
+        title: "Jump",
+        onDidActiveChange: () => ({ dispose: () => {} }),
+        onDidVisibilityChange: () => ({ dispose: () => {} }),
+        setTitle: () => {},
+        close: () => {},
+      },
+    } as unknown as IDockviewPanelProps;
+    const withFunction = addClassMember(openContent<SerializedGraph>(MAIN_CLASS_ID), "function", "Jump", () => "fn-jump");
+    const slice = withFunction.functionGraphs!["fn-jump"]!;
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...withFunction,
+      functionGraphs: { "fn-jump": { ...slice, nodes: [...slice.nodes, { id: "jump-log", type: "debug.log", position: { x: 300, y: 300 }, data: {} }] } },
+    }));
+    await waitFor(() => expect(nodeEl("jump-log")).toBeTruthy());
+    // The function's Input node has no state.
+    await select("fn-jump-input");
+    expect(press()).toBe(true);
+    await select("jump-log");
+    expect(press()).toBe(false);
+    await waitFor(() => expect(stored("jump-log", "fn-jump").enabledState).toBe("disabled"));
+  });
+
+  it("enables a fresh Actor Class's default event on its first wire, keeps it enabled without one, and Undo greys it again", async () => {
+    const actions = await mount("Fresh");
+    const created = await act(() =>
+      createProjectAsset({
+        registry: seen.documents!.assetRegistry!,
+        rootId: "project",
+        folderRelative: "",
+        type: "Class",
+        name: "Walker",
+        parentClass: "Actor",
+      }),
+    );
+    act(() => actions.noteAssetsCreated());
+    const walkerId = documentId({ kind: "graph", path: created.path });
+    seen.graphId = walkerId;
+    await act(() => actions.openDocument({ kind: "graph", path: created.path, label: "Walker" }));
+    const walker = () => openContent<SerializedGraph>(walkerId);
+    const event = (id: string) => walker().nodes.find((node) => node.id === id)!;
+    expect(walker().nodes.map((node) => [node.type, node.data.autoDisabled])).toEqual([
+      ["flow.event.beginPlay", true],
+      ["flow.event.tick", true],
+    ]);
+    await waitFor(() => expect(nodeEl("event-tick")?.querySelector("[data-node-state]")?.getAttribute("data-node-state")).toBe("auto-disabled"));
+    // The edit every canvas, menu and Inspector change makes: through commitLogicGraph.
+    const commit = (next: SerializedGraph) => {
+      const doc = seen.documents!.openDocuments.find((entry) => entry.id === walkerId)!;
+      applyLogicGraphCommit(actions, walkerId, commitLogicGraph(doc.ref.kind, doc.content, next));
+    };
+    const log = { id: "log", type: "debug.log", position: { x: 500, y: 80 }, data: {} };
+    const wire = { id: "w", source: "event-begin-play", sourceHandle: "execOut", target: "log", targetHandle: "execIn" };
+    const change = vi.spyOn(actions, "applyGraphChange");
+    await act(async () => commit({ ...walker(), nodes: [...walker().nodes, log], edges: [wire] }));
+    await waitFor(() => expect(event("event-begin-play").data).not.toHaveProperty("autoDisabled"));
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(event("event-tick").data.autoDisabled).toBe(true);
+    await waitFor(() => expect(nodeEl("event-begin-play")?.querySelector("[data-node-state]")).toBeNull());
+
+    await act(async () => commit({ ...walker(), edges: [] }));
+    await waitFor(() => expect(walker().edges).toEqual([]));
+    expect(event("event-begin-play").data).not.toHaveProperty("autoDisabled");
+
+    act(() => actions.undoActiveDocument());
+    await waitFor(() => expect(walker().edges).toHaveLength(1));
+    expect(event("event-begin-play").data).not.toHaveProperty("autoDisabled");
+    act(() => actions.undoActiveDocument());
+    await waitFor(() => expect(walker().edges).toEqual([]));
+    expect(event("event-begin-play").data.autoDisabled).toBe(true);
   });
 });
 

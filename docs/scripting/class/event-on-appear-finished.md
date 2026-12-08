@@ -14,7 +14,7 @@ Runs when a 2D Rich Text finishes revealing forwards.
 
 ## Notes
 
-- Runs once each time **Play On Start**, **Trigger Appear** or **Play** brings the text to fully revealed, including a reveal that finishes at once because **Appear Modes** is Off.
+- Runs once each time **Play On Start**, **Play** or **Play From Start** brings the text to fully revealed, including a reveal that finishes at once because **Appear Modes** is Off.
 - Does not run when the text was already fully revealed, so **Play** on a revealed text does nothing, and does not run for a text that starts **Fully Revealed** or for **Set Appear Revealed**.
 - A `[pause]` at the end of the text delays it by the pause.
 - Runs in the tick the reveal finishes, after that tick's [Event On Letter Shown](event-on-letter-shown.md) runs. When **Play** finishes the reveal at once, it runs at the start of the next tick.

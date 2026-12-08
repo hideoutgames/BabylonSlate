@@ -1259,15 +1259,25 @@ describe("ensureEventNodeOnGraph Call Parent", () => {
     );
   });
 
+  it.each(["Actor", "Object", "BTTask", "GameSubsystem", "Scene", "SceneLayer"])(
+    "adds no Call Parent for the engine parent %s, which has no script to call",
+    (parentClassId) => {
+      const graph = ensureEventNodeOnGraph(emptyGraph(), "flow.event.beginPlay", { parentClassId, idFactory: () => "evt-1" });
+      expect(graph.nodes.map((node) => node.type)).toEqual(["flow.event.beginPlay"]);
+      expect(graph.edges).toEqual([]);
+      expect(ensureCallParentForEvent(graph, { eventNodeId: "evt-1", eventType: "flow.event.beginPlay", parentClassId })).toBe(graph);
+    },
+  );
+
   it("does not duplicate Call Parent on a second ensure", () => {
     let graph = ensureEventNodeOnGraph(emptyGraph(), "flow.event.tick", {
-      parentClassId: "Actor",
+      parentClassId: "HeroBase",
     });
     const once = graph.nodes.filter(
       (node) => node.type === "flow.event.callParent",
     ).length;
     graph = ensureEventNodeOnGraph(graph, "flow.event.tick", {
-      parentClassId: "Actor",
+      parentClassId: "HeroBase",
     });
     expect(
       graph.nodes.filter((node) => node.type === "flow.event.callParent"),
@@ -1276,7 +1286,7 @@ describe("ensureEventNodeOnGraph Call Parent", () => {
 
   it("wires a catalog event's arguments to Call Parent by pin id", () => {
     const graph = ensureEventNodeOnGraph(emptyGraph(), "flow.event.hit", {
-      parentClassId: "Actor",
+      parentClassId: "HeroBase",
       idFactory: () => "evt-hit",
       pins: [{ name: "Hit Result", typeId: "struct", direction: "out" }],
     });
@@ -1291,7 +1301,7 @@ describe("ensureEventNodeOnGraph Call Parent", () => {
 
   it("does not rewire when the user already moved Call Parent later", () => {
     let graph = ensureEventNodeOnGraph(emptyGraph(), "flow.event.beginPlay", {
-      parentClassId: "Actor",
+      parentClassId: "HeroBase",
       idFactory: () => "evt-1",
     });
     const callId = "call-parent-flow-event-beginPlay";
@@ -1326,7 +1336,7 @@ describe("ensureEventNodeOnGraph Call Parent", () => {
     graph = ensureCallParentForEvent(graph, {
       eventNodeId: "evt-1",
       eventType: "flow.event.beginPlay",
-      parentClassId: "Actor",
+      parentClassId: "HeroBase",
     });
     expect(
       graph.edges.some(
@@ -1357,6 +1367,18 @@ describe("droppedRowsNotice", () => {
     expect(droppedRowsNotice(["Damageable"], ["Health"], "validatedGet")).toBe(
       "Damageable can't be added to a graph. Health can't be added as Validated Get.",
     );
+  });
+});
+
+describe("patchClassMember Expose On Spawn", () => {
+  it("stores Expose On Spawn only while it is on", () => {
+    const graph = addClassMember(emptyGraph(), "variable", "Label", () => "var-label");
+    const on = patchClassMember(graph, "var-label", { exposeOnSpawn: true, required: true });
+    expect(on.members?.[0]).toMatchObject({ exposeOnSpawn: true, required: true });
+    // Required belongs to Expose On Spawn, so turning it off drops both.
+    const off = patchClassMember(on, "var-label", { exposeOnSpawn: undefined });
+    expect(off.members?.[0]).not.toHaveProperty("exposeOnSpawn");
+    expect(off.members?.[0]).not.toHaveProperty("required");
   });
 });
 

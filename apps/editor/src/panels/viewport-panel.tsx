@@ -1,4 +1,4 @@
-import { documentSceneMode, parseSceneDocumentLayout } from "../shell/scene-document-layout";
+import type { SceneMode } from "../shell/scene-document-layout";
 import type { TimelinePlayhead } from "../lib/timeline-playhead";
 import { timelineTransformEdit } from "../lib/timeline-transform-edit";
 import { useSceneTools } from "../context/scene-tools-context";
@@ -31,6 +31,7 @@ import {
   useProjectState,
   useRegistryState,
   useOpenDocument,
+  useDocumentSceneMode,
 } from "../context/document-context";
 import { useKeybindChord, useKeybindCommand } from "../context/keybind-context";
 import { getAppSettingsSnapshot, useDebugMode } from "../context/app-settings-context";
@@ -47,7 +48,6 @@ import { ViewportJoystickOverlay } from "../components/viewport-joystick";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
 import { SceneLoadingDialog } from "../components/scene-loading-dialog";
 import { isTestModeEnabled } from "@haptic/vfs";
-import { editorViewportPausedForSession } from "../lib/preview-build-handoff";
 import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
 import { useEditorAudioDebug } from "../lib/use-editor-audio-debug";
 import {
@@ -74,6 +74,7 @@ import {
 import { useViewportEditorSync } from "./use-viewport-editor-sync";
 import { useNestedPreviewExpander } from "../lib/use-scene-layer-nested-preview";
 import { sceneWithNestedPreview } from "../lib/scene-layer-nested-preview";
+import { useLayerComponentPreviews } from "../lib/use-layer-component-previews";
 import { useOpenClassAsset } from "../lib/use-open-class-asset";
 import {
   installViewportTestHost,
@@ -82,6 +83,11 @@ import {
 
 /** Twice the Hold Time: viewport touch gestures such as the 2D hold-then-drag marquee begin with a stationary hold. */
 const VIEWPORT_MENU_HOLD_SCALE = 2;
+
+/** What the viewport does differently per Scene mode: brushes, the Timeline preview, else Design (Script too). */
+function viewportSceneMode(mode: SceneMode | undefined): "design" | "landscape" | "foliage" | "timeline" {
+  return mode === "landscape" || mode === "foliage" || mode === "timeline" ? mode : "design";
+}
 
 export function ViewportPanel(_props: IDockviewPanelProps) {
   void _props;
@@ -128,6 +134,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     registerSimulationViewport,
     playing,
     preparing,
+    editorViewsPaused,
     ensureSharedEngine,
     reportSceneViewportLoading,
   } = usePlay();
@@ -223,9 +230,10 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   });
 
   const doc = useOpenDocument(documentId);
-  // The viewport is a Design, Landscape, Foliage or Timeline window (Timeline edits as Design); Script mode has none.
-  const layoutMode = doc?.ref.kind === "scene" ? parseSceneDocumentLayout(doc.layout).sceneMode : "design";
-  const sceneMode = layoutMode === "landscape" || layoutMode === "foliage" ? layoutMode : "design";
+  // The viewport is a Design, Landscape, Foliage or Timeline window (Timeline edits as Design); Script mode hides it
+  // and the viewport stays as Design left it. Only a change of this mode re-renders it: the layout is not content.
+  const documentMode = useDocumentSceneMode(documentId, viewportSceneMode);
+  const sceneMode = documentMode === "timeline" || doc?.ref.kind !== "scene" ? "design" : documentMode;
   const sceneTools = useSceneTools();
   const overlayTransformBox = doc?.ref.kind === "scene-layer";
   const scene = isSceneWorkspaceKind(doc?.ref.kind)
@@ -233,7 +241,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     : null;
   extensionContextRef.current = { path: doc?.ref.path ?? null, scene, selected: selectedActorIds };
   // Timeline mode: the selected clip, which the viewport shows at the playhead.
-  const timelineClip = documentSceneMode(doc?.ref.kind, doc?.layout) === "timeline"
+  const timelineClip = documentMode === "timeline"
     ? scene?.timelineClips?.find((clip) => clip.id === sceneTools.timelineClipId) ?? null
     : null;
   const { timelinePlayhead, timelineUnkeyed, timelineAutoKey, setTimelineUnkeyed } = sceneTools;
@@ -287,8 +295,12 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const openNestedClass = useOpenClassAsset();
   const openNestedClassRef = useRef(openNestedClass);
   openNestedClassRef.current = openNestedClass;
-  const contentScene = useMemo(() => scene && nestedPreview && nestedPreview.generated.length > 0
-    ? { ...scene, actors: [...scene.actors, ...nestedPreview.generated] } : scene, [scene, nestedPreview]);
+  // Layer Components preview their sources' content on their quads; its actors join the asset collection only.
+  const layerPreviews = useLayerComponentPreviews(overlayTransformBox ? null : scene?.actors);
+  const contentScene = useMemo(() => {
+    const extra = [...(nestedPreview?.generated ?? []), ...(layerPreviews?.contentActors ?? [])];
+    return scene && extra.length > 0 ? { ...scene, actors: [...scene.actors, ...extra] } : scene;
+  }, [scene, nestedPreview, layerPreviews]);
   const brushStateRef = useRef<SceneBrushState | null>(null);
   const group = scene?.settings.foliageGroups?.find((entry) => entry.id === sceneTools.groupId);
   brushStateRef.current = {
@@ -547,14 +559,12 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
 
   useEffect(() => {
     if (engineRef.current) {
-      syncEditorPlayState(
-        engineRef.current,
-        editorViewportPausedForSession({ playing, preparing }),
-      );
+      // Paused, not released, while Play keeps it (`keepEditorViewsForPlay`): Stop shows it again at once.
+      syncEditorPlayState(engineRef.current, editorViewsPaused);
       // Keep the view registered so its loading permit can present one frame.
       if (!sceneReady) engineRef.current.setPaused(true);
     }
-  }, [playing, preparing, sceneReady, engineEpoch]);
+  }, [editorViewsPaused, sceneReady, engineEpoch]);
 
   useViewportSceneLoad({
     scene,
@@ -583,6 +593,9 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   });
 
   useViewportEditorSync({ engineRef, engineEpoch, scene, sceneMode, audioLibrary });
+  useEffect(() => {
+    engineRef.current?.editor?.setLayerPreviews(layerPreviews?.entries ?? []);
+  }, [engineEpoch, layerPreviews, sceneReady]);
 
   // Scrubbing and playback re-apply the preview without React state, so the pose path keeps up.
   const previewRef = useRef({ editorScene, timelineClip, timelineUnkeyed, sceneReady });
@@ -680,6 +693,8 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       <ViewportToolbar
         onDrop={dropSelection}
         dropDisabled={dropDisabled}
+        onResetCamera={() => engineRef.current?.editor?.camera.reset()}
+        resetCameraDisabled={!sceneReady || playing || preparing}
         showViewportModeToggle={doc?.ref.kind !== "scene-layer"}
         showGameCamera={doc?.ref.kind !== "scene-layer"}
         showGizmoTools={!overlayTransformBox}
@@ -688,7 +703,10 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       />
       <canvas
         ref={canvasRef}
+        // A view paused for a session (kept under Play, shown again when Play stops at a breakpoint) takes no pointer
+        // input: a pick or gizmo drag would change what it shows while it draws nothing and the documents are locked.
         className="h-full min-h-0 min-w-0 w-full flex-1 touch-none"
+        style={editorViewsPaused ? { pointerEvents: "none" } : undefined}
         data-testid="viewport-canvas"
       />
       {sceneLoad.failed && !sceneLoad.open ? (

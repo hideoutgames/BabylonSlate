@@ -111,6 +111,8 @@ export interface RuntimeDriverOptions {
   gravity?: [number, number, number];
   /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`); omitted: every collider is Custom. */
   collisionPresets?: readonly import("@haptic/core").CollisionPreset[];
+  /** Project color palettes (`ProjectSettings.colorPalettes`), read only; omitted: every Palette Color is unresolved. */
+  colorPalettes?: readonly import("@haptic/core").ColorPalette[];
   /** Worker-resolvable URL for HavokPhysics.wasm (3d Play). */
   havokWasmUrl?: string;
   /** Skip wasm backends (tests / CI without wasm). */
@@ -213,7 +215,7 @@ export interface RuntimeDriverOptions {
 }
 
 export interface RuntimeDriver {
-  notifyAssetPreloadResult(result: { preloadId: string; success: boolean; error?: string; progress?: number }): void;
+  notifyAssetPreloadResult(result: import("@haptic/core").RuntimeAssetPreloadHostResult): void;
   setAssetLoadStates(states: readonly { guid: string; state: RuntimeAssetLoadState }[]): void;
   configureSaveGame(options: RuntimeSaveGameOptions): SaveGameService;
   getSaveGameService(): SaveGameService | undefined;

@@ -232,6 +232,17 @@ describe("plugin enablement UI", () => {
         .toEqual([]);
     });
 
+    it("never counts built-in Engine Content as outside content", () => {
+      const builtIn = "c0ffee00-0002-4000-8000-000000000001";
+      const font = { rootId: `plugin:${builtIn}`, header: { guid: "onest", name: "Onest" } };
+      const label = { rootId: "project", header: { guid: "label", name: "Label" } };
+      expect(contentRootMoveWarnings({
+        movedGuids: ["label"], targetRootId: "plugin:tools", assets: [...assets, font, label],
+        showReferences: (guid) => ({ outbound: guid === "label" ? ["onest"] : [], inbound: guid === "onest" ? ["label"] : [] }),
+        plugins: [plugin("tools", "Tool Pack"), plugin(builtIn, "Engine Content")],
+      })).toEqual([]);
+    });
+
     it("warns when a plugin keeps using content moved out of it, but not when project content does", () => {
       expect(warn(["lamp"], "project")).toEqual([
         "Tool Pack will use Lamp from outside the plugin. A copy of the plugin exported or installed in another project will be missing it.",

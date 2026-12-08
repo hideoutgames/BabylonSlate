@@ -1,3 +1,7 @@
+---
+asset: SoundAttenuation
+---
+
 # Sound Attenuation
 
 How a sound fades with distance from the listener. Giving an Audio asset a Sound Attenuation makes it 3D.

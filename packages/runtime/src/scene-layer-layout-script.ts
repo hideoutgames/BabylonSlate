@@ -1,9 +1,10 @@
 import {
-  isOverlayLayoutClass, normalizeOverlayLayoutContainer, overlayContainerClipping, OVERLAY_CLIPPING_MODES, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot,
-  overlaySlotSchema, overlaySlotSchemaForComponent, resolveOverlaySlot, OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
+  isOverlayContentSizedClass, isOverlayLayoutClass, normalizeOverlayLayoutContainer, overlayActorContentSized, overlaySlotParent, overlaySlotParentComponent, overlayContainerClipping, OVERLAY_CLIPPING_MODES, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot,
+  overlayActorRootVisual, overlaySlotSchema, overlaySlotSchemaForComponent, resolveOverlaySlot, OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
   OVERLAY_SLOT_VERTICAL_ALIGNMENTS, type OverlaySlotSchema,
 } from "@haptic/core";
 import { Actor, ActorComponent, type World } from "@haptic/object-model";
+import { actorLayoutParentId } from "./scene-layer-layout-inputs";
 
 /**
  * Scene Layer layout from scripts (the Get / Set Layout Slot, Container and Size Limits nodes), on a Scene Layer actor
@@ -27,16 +28,44 @@ const plain = (value: unknown): Record<string, unknown> => value && typeof value
 function schemaOf(world: World | undefined, target: Actor | ActorComponent): OverlaySlotSchema {
   if (target instanceof ActorComponent) {
     const parent = target.parentId ? target.owner?.components.find((component) => component.guid === target.parentId && !component.destroyed) : undefined;
-    return overlaySlotSchemaForComponent(parent ? { classId: parent.classId, properties: { scrollAxis: parent.getVariable("scrollAxis") } } : { classId: "" });
+    const siblings = target.owner?.components.filter((component) => !component.destroyed).map((component) => ({ classId: component.classId })) ?? [];
+    return overlaySlotSchemaForComponent(parent ? { classId: parent.classId, properties: { scrollAxis: parent.getVariable("scrollAxis"), orientation: parent.getVariable("orientation") } } : { classId: "" }, siblings);
   }
   const parentId = target.getVariable("parentId");
   const parent = typeof parentId === "string" ? world?.findActor(parentId) : undefined;
   return overlaySlotSchema({ components: parent ? parent.components.filter((component) => !component.destroyed).map((component) => ({
-    classId: component.classId, parentId: component.parentId, properties: { scrollAxis: component.getVariable("scrollAxis") },
+    classId: component.classId, parentId: component.parentId, properties: { scrollAxis: component.getVariable("scrollAxis"), orientation: component.getVariable("orientation") },
   })) : [] });
 }
 
 const isBox = (target: Actor | ActorComponent): target is ActorComponent => target instanceof ActorComponent && isOverlayLayoutClass(target.classId);
+/**
+ * An actor's root visual (`overlayActorRootVisual`): the actor and it are one element, whose Size To Content is either
+ * one's, so scripts read it from both and write it to the visual.
+ */
+const rootVisualOf = (target: Actor | ActorComponent): ActorComponent | undefined =>
+  target instanceof Actor ? overlayActorRootVisual({ components: target.components.filter((component) => !component.destroyed) }) : undefined;
+const storedSizeToContent = (owner: Actor | ActorComponent | undefined) => normalizeOverlayLayoutContainer(owner?.getVariable("layoutContainer"))?.sizeToContent === true;
+
+/** A live actor as the slot rules read it. */
+const slotActor = (actor: Actor) => ({ id: actor.guid, parentId: actorLayoutParentId(actor),
+  components: actor.components.filter((component) => !component.destroyed).map((component) => ({ id: component.guid, classId: component.classId, parentId: component.parentId })) });
+/**
+ * Whether `target` is a placed content-sized element (`overlayActorContentSized`, `isOverlayContentSizedClass`): a
+ * slotted panel, button, Background Blur or Post Processing Panel, or the root visual of a slotted actor that is one.
+ * Its content always sizes it, so its Size To Content reads true and a write of it changes nothing.
+ */
+function slottedContentSized(world: World | undefined, target: Actor | ActorComponent): boolean {
+  if (target instanceof ActorComponent) {
+    if (!isOverlayContentSizedClass(target.classId) || !target.owner) return false;
+    const owner = slotActor(target.owner), byId = new Map(owner.components.map((component) => [component.id, component]));
+    if (overlaySlotParentComponent({ id: target.guid, classId: target.classId, parentId: target.parentId }, (id) => byId.get(id), owner.components)) return true;
+    return rootVisualOf(target.owner) === target && slottedContentSized(world, target.owner);
+  }
+  const actor = slotActor(target);
+  if (!overlayActorContentSized(actor)) return false;
+  return !!overlaySlotParent(actor, (id) => { const parent = world?.findActor(id); return parent ? slotActor(parent) : undefined; });
+}
 
 /** `target`'s layout block as scripts read it. */
 export function scriptLayoutBlock(world: World | undefined, target: unknown, block: LayoutBlockName): Record<string, unknown> {
@@ -45,7 +74,8 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
     const slot = resolveOverlaySlot(target.getVariable("layoutSlot"), schemaOf(world, target));
     return {
       horizontalAlignment: slot.horizontalAlignment, verticalAlignment: slot.verticalAlignment,
-      margin: { x: slot.marginLeft, y: slot.marginTop, z: slot.marginRight, w: slot.marginBottom }, size: slot.size, fillWeight: slot.fillWeight,
+      padding: { x: slot.paddingLeft, y: slot.paddingTop, z: slot.paddingRight, w: slot.paddingBottom }, size: slot.size, fillWeight: slot.fillWeight,
+      fillEmptySpace: slot.fillEmptySpace, row: slot.row, column: slot.column, rowSpan: slot.rowSpan, columnSpan: slot.columnSpan,
     };
   }
   if (block === "container") {
@@ -55,7 +85,8 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
       const side = (key: string) => finite(target.getVariable(key)) ?? 0;
       return { padding: { x: side("paddingLeft"), y: side("paddingTop"), z: side("paddingRight"), w: side("paddingBottom") }, sizeToContent: false, clipping };
     }
-    return { padding: { x: container?.paddingLeft ?? 0, y: container?.paddingTop ?? 0, z: container?.paddingRight ?? 0, w: container?.paddingBottom ?? 0 }, sizeToContent: container?.sizeToContent === true, clipping };
+    const sizeToContent = container?.sizeToContent === true || storedSizeToContent(rootVisualOf(target)) || slottedContentSized(world, target);
+    return { padding: { x: container?.paddingLeft ?? 0, y: container?.paddingTop ?? 0, z: container?.paddingRight ?? 0, w: container?.paddingBottom ?? 0 }, sizeToContent, clipping };
   }
   const limits = normalizeOverlayLayoutSize(target.getVariable("layoutSize"));
   // A limit that is not set reads as -1.
@@ -63,21 +94,28 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
 }
 
 /**
- * Write `fields` of `target`'s layout block: for a slot `horizontalAlignment`, `verticalAlignment`, `margin`, `size`,
- * `fillWeight`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
- * Invalid values leave their field as it was. `write` stores a variable.
+ * Write `fields` of `target`'s layout block (lengths in pixels, as stored): for a slot `horizontalAlignment`, `verticalAlignment`, `padding`, `size`,
+ * `fillWeight`, `fillEmptySpace`, `row`, `column`, `rowSpan`, `columnSpan`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
+ * Invalid values leave their field as it was, and a placed content-sized element's Size To Content is not written
+ * (`slottedContentSized`). `write` stores a variable.
  */
 export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fields: Readonly<Record<string, unknown>>,
-  write: (owner: Actor | ActorComponent, name: string, value: unknown) => void): void {
+  write: (owner: Actor | ActorComponent, name: string, value: unknown) => void, world?: World): void {
   if (!(target instanceof Actor) && !(target instanceof ActorComponent) || target.destroyed) return;
   if (block === "slot") {
     const slot = plain(target.getVariable("layoutSlot"));
     if ((OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS as readonly unknown[]).includes(fields.horizontalAlignment)) slot.horizontalAlignment = fields.horizontalAlignment;
     if ((OVERLAY_SLOT_VERTICAL_ALIGNMENTS as readonly unknown[]).includes(fields.verticalAlignment)) slot.verticalAlignment = fields.verticalAlignment;
-    const margin = vec4Of(fields.margin);
-    if (margin) Object.assign(slot, { marginLeft: margin.x, marginTop: margin.y, marginRight: margin.z, marginBottom: margin.w });
+    const padding = vec4Of(fields.padding);
+    if (padding) Object.assign(slot, { paddingLeft: padding.x, paddingTop: padding.y, paddingRight: padding.z, paddingBottom: padding.w });
     if (fields.size === "auto" || fields.size === "fill") slot.size = fields.size;
     if (finite(fields.fillWeight) !== undefined) slot.fillWeight = fields.fillWeight;
+    if (typeof fields.fillEmptySpace === "boolean") slot.fillEmptySpace = fields.fillEmptySpace;
+    // Row and Column from 0, spans from 1; anything else leaves the field as it was.
+    for (const [key, min] of [["row", 0], ["column", 0], ["rowSpan", 1], ["columnSpan", 1]] as const) {
+      const value = finite(fields[key]);
+      if (value !== undefined && value >= min) slot[key] = Math.floor(value);
+    }
     write(target, "layoutSlot", normalizeOverlayLayoutSlot(slot));
     return;
   }
@@ -93,7 +131,16 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
       return;
     }
     if (padding) Object.assign(container, { paddingLeft: padding.x, paddingTop: padding.y, paddingRight: padding.z, paddingBottom: padding.w });
-    if (typeof fields.sizeToContent === "boolean") container.sizeToContent = fields.sizeToContent;
+    const sizeToContent = typeof fields.sizeToContent === "boolean" && !slottedContentSized(world, target) ? fields.sizeToContent : undefined;
+    if (sizeToContent === undefined && padding === undefined && clipping === undefined) return;
+    const visual = sizeToContent !== undefined ? rootVisualOf(target) : undefined;
+    if (visual) {
+      // One element: its Size To Content lives on its visual, so the actor's own block never disagrees with it.
+      const own = plain(visual.getVariable("layoutContainer"));
+      own.sizeToContent = sizeToContent;
+      write(visual, "layoutContainer", normalizeOverlayLayoutContainer(own));
+      delete container.sizeToContent;
+    } else if (sizeToContent !== undefined) container.sizeToContent = sizeToContent;
     write(target, "layoutContainer", normalizeOverlayLayoutContainer(container));
     return;
   }

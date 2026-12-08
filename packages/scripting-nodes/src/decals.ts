@@ -15,7 +15,6 @@ export const decalNodes: NodeDefinition[] = [
     id: "decals.spawn",
     title: "Spawn Decal",
     category: "render",
-    description: "Projects a pooled runtime decal of a Decal Material onto world surfaces at a location and orientation. Tint and Opacity multiply the Material's own. Set Lifetime above 0 to expire and optionally fade out automatically.",
     searchAliases: ["spawn decal", "project decal", "bullet hole", "footprint", "scorch"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

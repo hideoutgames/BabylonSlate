@@ -227,7 +227,7 @@ describe("EngineSettingsForm Add Node History", () => {
 
   it("turns history off without forgetting it, and forgets it only after Clear is confirmed", async () => {
     const history = getAddNodeHistory();
-    history.record("pin", "debug.print");
+    history.record({ scope: "script" }, "debug.print");
     const onChange = vi.fn();
     const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={onChange} categoryId="graph" />);
     fireEvent.click(view.getByRole("switch", { name: "Add Node History" }));
@@ -398,6 +398,22 @@ describe("EngineSettingsForm assets", () => {
     expect(getByTestId("settings-section-frameRate").contains(toggle)).toBe(true);
     fireEvent.click(toggle);
     expect(onChange).toHaveBeenCalledWith({ viewportIdleHalfRate: false });
+  });
+
+  it("shows Drop Editor World During Simulation And Play off by default and reports turning it on", () => {
+    const onChange = vi.fn();
+    const { getByTestId } = render(
+      <EngineSettingsForm
+        settings={defaultEngineSettings()}
+        onChange={onChange}
+        categoryId="viewport"
+      />,
+    );
+    const toggle = getByTestId("setting-drop-editor-world");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(getByTestId("settings-section-editorWorld").contains(toggle)).toBe(true);
+    fireEvent.click(toggle);
+    expect(onChange).toHaveBeenCalledWith({ dropEditorWorldDuringPlay: true });
   });
 });
 

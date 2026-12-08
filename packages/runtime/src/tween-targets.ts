@@ -1,5 +1,5 @@
 import {
-  isOverlayLayoutClass, parseOverlayLayoutProperties, supportsOverlayVisualStyle,
+  isOverlayLayoutClass, parseOverlayLayoutProperties, supportsOverlayOpacity, supportsOverlayVisualStyle,
   type TweenValueType,
 } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, LayerCamera, engineScriptApiFor } from "@haptic/object-model";
@@ -23,7 +23,7 @@ const layerCameraTypes: Record<string, TweenValueType> = {
 
 /** Preserve native array storage while user variables retain their authored value shape. */
 export function tweenStorageValue(target: EngineObject, key: string, value: unknown): unknown {
-  if (key === "opacity" && supportsOverlayVisualStyle(target.classId) && typeof value === "number") {
+  if (key === "opacity" && supportsOverlayOpacity(target.classId) && typeof value === "number") {
     return Math.min(1, Math.max(0, value));
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
@@ -92,9 +92,13 @@ export function propertyTweenReference(
   if (!(target instanceof ActorComponent) || propertyTypes[property] !== type) return null;
   let keys: string[];
   switch (property) {
-    case "overlay.opacity": case "overlay.tint":
+    case "overlay.opacity":
+      if (!supportsOverlayOpacity(target.classId)) return null;
+      keys = ["opacity"];
+      break;
+    case "overlay.tint":
       if (!supportsOverlayVisualStyle(target.classId)) return null;
-      keys = [property === "overlay.opacity" ? "opacity" : "tint"];
+      keys = ["tint"];
       break;
     case "anchor.offset":
       if (target.classId !== "2DAnchorComponent") return null;

@@ -4,7 +4,7 @@ import {
   type ConnectionLineComponentProps,
   type Position,
 } from "@xyflow/react";
-import { useMemo, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { Badge } from "@haptic/ui/components/badge";
 import {
   collectDisplayConnectPins,
@@ -37,6 +37,8 @@ export type GraphConnectionLineViewProps = {
   /** Resolved wildcard types, so the hint matches what a release connects. */
   pinDisplayType?: (nodeId: string, pinId: string) => PinTypeRef | undefined;
   root?: ParentNode;
+  /** The canvas zoom; the hint's distances scale with it as the release's do. */
+  zoom: number;
   connectEndMode?: ConnectEndMode;
   pinCompatibility?: PinCompatibilityRule;
   connectionLineKind?: "default" | "animTransition";
@@ -78,6 +80,7 @@ function connectEndHintAction(
   fromNodeId: string,
   pins: ReturnType<typeof screenPinsForSafeRefs>,
   mode: ConnectEndMode,
+  zoom: number,
 ) {
   const safePins: Array<{ x: number; y: number }> = [];
   const snapPins: Array<{ x: number; y: number }> = [];
@@ -92,6 +95,7 @@ function connectEndHintAction(
     pointer,
     safePins,
     snapPins,
+    zoom,
   }, mode);
 }
 
@@ -110,6 +114,7 @@ export function GraphConnectionLineView({
   nodes,
   pinDisplayType = declaredType,
   root = document,
+  zoom,
   connectEndMode = "default",
   pinCompatibility,
   connectionLineKind = "default",
@@ -170,11 +175,29 @@ export function GraphConnectionLineView({
     ? false
     : connectEndMode === "add-node" ||
       (!isClientPointOverGraphNode(pointer, root) &&
-        connectEndHintAction(pointer, fromNode.id, screenPinsForSafeRefs(root, safeRefs), connectEndMode) === "add-node");
+        connectEndHintAction(pointer, fromNode.id, screenPinsForSafeRefs(root, safeRefs), connectEndMode, zoom) === "add-node");
   const badge = hintOffset(fromX, fromY, toX, toY);
-  const hintLabel =
-    connectEndMode === "zone-add-node" ? "Release to Add Node" : "Tap to Cancel";
+  const shownRefusal = conversion ? null : refusal;
+  // A hidden refusal keeps its last reason, so the next pin refusing for the same reason changes no text.
+  const [refusalText, setRefusalText] = useState("");
+  if (shownRefusal && shownRefusal !== refusalText) setRefusalText(shownRefusal);
+  const shownAddPin = showAddPin && !refusal;
+  const shownAddNode = Boolean(showHint) && !conversion && !refusal && !showAddPin;
+  const addNodeLabel = connectEndMode === "zone-add-node" ? "Release to Add Node" : "Tap to Cancel";
 
+  // The badges stay mounted for the whole drag and are shown and hidden in place, keeping their text: with the
+  // app's non-subject `:has()` rules (`.x:has(...) > *`), any element or text node added or removed anywhere makes
+  // the browser restyle the whole document, so a badge mounted or relabelled on every pin or node the wire
+  // crossed cost a full restyle each time.
+  const badgeBox = (shown: boolean) => ({
+    x: badge.x,
+    y: badge.y - 10,
+    width: 260,
+    height: 24,
+    overflow: "visible",
+    className: "pointer-events-none",
+    display: shown ? undefined : "none",
+  });
   return (
     <>
       <path
@@ -183,90 +206,55 @@ export function GraphConnectionLineView({
         className="react-flow__connection-path"
         style={{ ...connectionLineStyle, ...pinStyle }}
       />
-      {conversion ? (
-        <foreignObject
-          x={badge.x}
-          y={badge.y - 10}
-          width={180}
-          height={24}
-          overflow="visible"
-          className="pointer-events-none"
+      <foreignObject {...badgeBox(Boolean(conversion) || shownAddNode)}>
+        <Badge
+          variant="default"
+          data-testid={conversion ? "convert-hint" : shownAddNode ? "add-node-hint" : undefined}
+          aria-hidden="true"
+          className="pointer-events-none whitespace-nowrap shadow-md"
         >
-          <Badge
-            variant="default"
-            data-testid="convert-hint"
-            aria-hidden="true"
-            className="pointer-events-none whitespace-nowrap shadow-md"
-          >
-            {conversion}
-          </Badge>
-        </foreignObject>
-      ) : null}
-      {refusal && !conversion ? (
-        <foreignObject
-          x={badge.x}
-          y={badge.y - 10}
-          width={260}
-          height={24}
-          overflow="visible"
-          className="pointer-events-none"
+          {conversion ?? addNodeLabel}
+        </Badge>
+      </foreignObject>
+      <foreignObject {...badgeBox(shownAddPin)}>
+        <Badge
+          variant="default"
+          data-testid={shownAddPin ? "add-pin-hint" : undefined}
+          aria-hidden="true"
+          className="pointer-events-none flex items-center gap-1 whitespace-nowrap shadow-md"
         >
-          <Badge
-            variant="destructive"
-            role="status"
-            data-testid="connection-refusal"
-            className="pointer-events-none whitespace-nowrap bg-popover shadow-md"
-          >
-            {refusal}
-          </Badge>
-        </foreignObject>
-      ) : null}
-      {showAddPin ? (
-        <foreignObject
-          x={badge.x}
-          y={badge.y - 10}
-          width={180}
-          height={24}
-          overflow="visible"
-          className="pointer-events-none"
+          <span aria-hidden="true" className="text-sm font-semibold leading-none">+</span>
+          Add Pin
+        </Badge>
+      </foreignObject>
+      <foreignObject {...badgeBox(Boolean(shownRefusal))}>
+        <Badge
+          variant="destructive"
+          role="status"
+          data-testid={shownRefusal ? "connection-refusal" : undefined}
+          className="pointer-events-none whitespace-nowrap bg-popover shadow-md"
         >
-          <Badge
-            variant="default"
-            data-testid="add-pin-hint"
-            aria-hidden="true"
-            className="pointer-events-none flex items-center gap-1 whitespace-nowrap shadow-md"
-          >
-            <span aria-hidden="true" className="text-sm font-semibold leading-none">+</span>
-            Add Pin
-          </Badge>
-        </foreignObject>
-      ) : null}
-      {showHint ? (
-        <foreignObject
-          x={badge.x}
-          y={badge.y - 10}
-          width={180}
-          height={24}
-          overflow="visible"
-          className="pointer-events-none"
-        >
-          <Badge
-            variant="default"
-            data-testid="add-node-hint"
-            aria-hidden="true"
-            className="pointer-events-none whitespace-nowrap shadow-md"
-          >
-            {hintLabel}
-          </Badge>
-        </foreignObject>
-      ) : null}
+          {shownRefusal ?? refusalText}
+        </Badge>
+      </foreignObject>
     </>
   );
+}
+
+/** The pin cell (else the handle) of a node's pin, under the canvas root. */
+function refusedPinElement(root: ParentNode, nodeId: string, pinId: string): Element | null {
+  for (const handle of root.querySelectorAll(".react-flow__handle")) {
+    if (handle.getAttribute("data-nodeid") === nodeId && handle.getAttribute("data-handleid") === pinId) {
+      return handle.closest("[data-pin-cell]") ?? handle;
+    }
+  }
+  return null;
 }
 
 export function GraphConnectionLine(props: ConnectionLineComponentProps) {
   const nodes = useStore((state) => state.nodes);
   const flow = useStore((state) => state.domNode);
+  const zoom = useStore((state) => state.transform[2]);
   const { acceptsPinDrop, connectEndMode, connectionLineKind, connectionRefusal, pinCompatibility, pinConversionLabel, pinDisplayType } = useGraphEditorContext();
   const fromNodeId = props.fromNode.id;
   const fromPinId = props.fromHandle.id;
@@ -295,6 +283,14 @@ export function GraphConnectionLine(props: ConnectionLineComponentProps) {
         : null,
     [fromNodeId, fromPinId, pinConversionLabel, props.connectionStatus, toNodeId, toPinId],
   );
+  // The pin under the wire that refuses it loses its hover highlight (graph-editor.css), marked once per pin.
+  const refusedNodeId = props.connectionStatus === "invalid" ? toNodeId : undefined;
+  useLayoutEffect(() => {
+    if (!flow || !refusedNodeId || !toPinId) return;
+    const marked = refusedPinElement(flow, refusedNodeId, toPinId);
+    marked?.setAttribute("data-wire-refused", "");
+    return () => marked?.removeAttribute("data-wire-refused");
+  }, [flow, refusedNodeId, toPinId]);
   const pointer = flow
     ? containerPointerToClient(props.pointer, flow)
     : props.pointer;
@@ -314,6 +310,7 @@ export function GraphConnectionLine(props: ConnectionLineComponentProps) {
       nodes={nodes}
       pinDisplayType={pinDisplayType}
       root={flow ?? document}
+      zoom={zoom}
       connectEndMode={connectEndMode}
       pinCompatibility={pinCompatibility}
       connectionLineKind={connectionLineKind}

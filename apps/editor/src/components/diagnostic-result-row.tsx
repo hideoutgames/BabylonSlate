@@ -48,10 +48,11 @@ function SeverityIcon({
 /**
  * One 44px diagnostic row (Compiler Results, Preview Session Report, Data Tree
  * validation): a ghost button with a severity icon, the truncated message, and
- * an optional mono code / location line. A click or tap chooses it; a
- * double-click or double-tap opens its location. Right-click or a long-press
- * opens its menu: **Open**, **Copy Error** / **Copy Warning** (the message) and
- * **Copy Details**.
+ * an optional mono code / location line. With `wrapMessage` the message wraps
+ * to three lines and the row grows to fit it instead of hiding its end. A
+ * click or tap chooses it; a double-click or double-tap opens its location.
+ * Right-click or a long-press opens its menu: **Open**, **Copy Error** /
+ * **Copy Warning** (the message) and **Copy Details**.
  */
 export function DiagnosticResultRow({
   severity,
@@ -64,6 +65,7 @@ export function DiagnosticResultRow({
   details,
   testId,
   nodeId,
+  wrapMessage = false,
 }: {
   severity: "error" | "warning" | "info";
   message: string;
@@ -83,6 +85,8 @@ export function DiagnosticResultRow({
   testId: string;
   /** Node the row navigates to, exposed as `data-node-id`. */
   nodeId?: string;
+  /** Wrap a long message to three lines (the host lets the row grow) rather than truncate it to one. */
+  wrapMessage?: boolean;
 }) {
   const { label, copyLabel, tone } = SEVERITY[severity];
   const lastClickAt = useRef(0);
@@ -136,6 +140,7 @@ export function DiagnosticResultRow({
         size="touch"
         className={cn(
           "h-full min-h-0 w-full min-w-0 justify-start gap-2 overflow-hidden rounded-none px-2 text-left font-normal",
+          wrapMessage && "h-auto min-h-11 py-1.5",
           selected && "bg-accent text-accent-foreground hover:bg-accent",
         )}
         onClick={onClick}
@@ -148,7 +153,12 @@ export function DiagnosticResultRow({
         <SeverityIcon severity={severity} className={cn("size-3.5 shrink-0", tone)} />
         <span className="sr-only">{label}</span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <SelectableText className="truncate text-xs leading-4 text-foreground">
+          <SelectableText
+            className={cn(
+              "text-xs leading-4 text-foreground",
+              wrapMessage ? "line-clamp-3 whitespace-normal break-words" : "truncate",
+            )}
+          >
             {message}
           </SelectableText>
           {copyNotice ? (

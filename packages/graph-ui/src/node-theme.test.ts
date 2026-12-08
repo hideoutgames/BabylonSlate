@@ -22,6 +22,12 @@ describe("pinCssVar", () => {
       }),
     ).toBe("var(--pin-bool)");
   });
+
+  it("draws an extension pin type in its declared colour, and falls back to the kind's colour without one", () => {
+    expect(pinCssVar({ kind: "extension", id: "line", color: "#d97706" })).toBe("#d97706");
+    expect(pinCssVar({ kind: "array", element: { kind: "extension", id: "line", color: "#0ea5e9" } })).toBe("#0ea5e9");
+    expect(pinCssVar({ kind: "extension", id: "line" })).toBe("var(--pin-wildcard)");
+  });
 });
 
 describe("nodeVisualRole", () => {
@@ -147,6 +153,17 @@ describe("nodeVisualRole", () => {
     expect(nodeVisualRole({ category: "math", pure: true, particleRole: "toString" })).toBe("pure");
     expect(nodeVisualRole({ category: "physics", particleRole: "constructor" })).toBe("function");
   });
+
+  it("takes a role the host chose over the derived one, and ignores a value that names no role", () => {
+    // Derived, these would be latent, event and function.
+    expect(nodeVisualRole({ category: "Lines", latent: true, role: "flow" })).toBe("flow");
+    expect(nodeVisualRole({ title: "Event Start", role: "variable" })).toBe("variable");
+    expect(nodeVisualRole({ category: "Flow", role: "event" })).toBe("event");
+    expect(nodeVisualRole({ category: "physics", role: "toString" })).toBe("function");
+    expect(nodeVisualRole({ category: "physics", role: 3 })).toBe("function");
+    // The kind icon follows the chosen role too.
+    expect(nodeKind({ category: "Lines", latent: true, role: "event" })).toBe("event");
+  });
 });
 
 describe("nodeKind", () => {
@@ -176,7 +193,7 @@ describe("nodeKind", () => {
     ["call custom event", { nodeType: "flow.event.call", title: "Call Jump", category: "flow" }, "call-event"],
     ["call parent", { nodeType: "flow.event.callParent", title: "Call Begin Play Parent", category: "flow" }, "call-parent"],
     ["branch", { nodeType: "flow.branch", category: "flow" }, "flow"],
-    ["for each loop", { nodeType: "flow.forEachWithBreak", category: "flow" }, "loop"],
+    ["for each loop", { nodeType: "flow.forEach", category: "flow" }, "loop"],
     ["for loop", { nodeType: "flow.forLoop", category: "flow" }, "loop"],
     ["while loop", { nodeType: "flow.whileLoop", category: "flow" }, "loop"],
     ["variable get", { nodeType: "variables.get", category: "variables" }, "variable"],
@@ -205,9 +222,6 @@ describe("nodeKind", () => {
     ["rest pose", { nodeType: "anim.pose.restPose" }, "rest-pose"],
     ["flip", { nodeType: "anim.frame.flip" }, "flip"],
     ["skeletal control", { nodeType: "anim.control.lookAt" }, "skeletal-control"],
-    ["output pose", { nodeType: "anim.pose.output" }, "output-pose"],
-    ["output frame", { nodeType: "anim.frame.output" }, "output-frame"],
-    ["state", { nodeType: "anim.state" }, "state"],
     ["state alias", { nodeType: "anim.alias" }, "state-alias"],
     ["behaviour tree sequence", { nodeType: "bt.node", btKind: "sequence" }, "bt-sequence"],
     ["behaviour tree parallel", { nodeType: "bt.node", btKind: "parallel" }, "bt-parallel"],

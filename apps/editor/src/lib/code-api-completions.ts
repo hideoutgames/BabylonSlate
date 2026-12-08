@@ -1,7 +1,9 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import type { EditorView } from "@codemirror/view";
 import type { NodeApiFunction } from "@haptic/scripting";
+import { docsNodeKey } from "@haptic/build-config/docs-index-format";
 import { codeApiMembersOf } from "./code-api-members";
+import { loadDocumentationIndex } from "./documentation-index";
 import { codeNodeApi, codeNodeApiMath, codeNodeApiReady, codeNodeApiSignature, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
 
 const MEMBER = /^[\w$]*$/;
@@ -18,12 +20,30 @@ export function applyCall(fn: { name: string; params: readonly unknown[] }) {
   };
 }
 
+/**
+ * A function's description: its node's summary on the node's documentation page, else what a hand-written function
+ * says, else its title. The documentation index loads the first time a completion shows its description.
+ */
+export async function codeFunctionDescription(fn: Pick<NodeApiFunction, "id" | "description" | "title">): Promise<string> {
+  const index = await loadDocumentationIndex().catch(() => null);
+  return index?.nodes[docsNodeKey("script", fn.id)]?.summary || fn.description || fn.title;
+}
+
+/** `codeFunctionDescription` as a completion's lazy info. */
+export function codeFunctionInfo(fn: Pick<NodeApiFunction, "id" | "description" | "title">): () => Promise<Node> {
+  return async () => {
+    const info = document.createElement("div");
+    info.textContent = await codeFunctionDescription(fn);
+    return info;
+  };
+}
+
 function functionCompletion(fn: NodeApiFunction): Completion {
   return {
     label: fn.name,
     type: "function",
     detail: codeNodeApiSignature(fn),
-    info: fn.description || fn.title,
+    info: codeFunctionInfo(fn),
     apply: applyCall(fn),
   };
 }
@@ -103,7 +123,7 @@ function engineMemberCompletions(base: string): Completion[] {
       label: member.name,
       type: member.kind === "method" ? "method" : "property",
       detail: member.kind === "method" && member.async ? member.detail.replace(/=> (.*)$/, "=> Promise<$1>") : member.detail,
-      info: member.description,
+      info: member.fn ? codeFunctionInfo(member.fn) : member.description,
       boost: -1,
       // The caret goes inside the parentheses when the member takes arguments: the function's, less the object it binds.
       ...(member.kind === "method" && member.fn ? { apply: applyCall({ name: member.name, params: member.fn.params.filter((_, index) => index !== member.fn!.selfParam?.index) }) } : {}),

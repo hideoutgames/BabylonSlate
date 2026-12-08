@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
-import type { IndexedAsset } from "@haptic/assets";
+import { createExtensionSettings, normalizeExtensionContributions, type IndexedAsset } from "@haptic/assets";
+import { extensionAssetTypes } from "../lib/extension-asset-types";
 import type { OpenDocument } from "../services/document-service";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { DataDefinitionEditingProvider } from "../context/data-definition-editing-context";
@@ -12,7 +13,17 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   openDocuments: state.documents, getOpenDocuments: () => state.documents,
   applyAssetDocumentChange: state.apply,
   assetRegistry: { list: () => state.assets, getRoot: () => ({ readOnly: state.readOnly }) },
+  extensionService: { subscribe: () => () => {}, getSnapshot: () => EXTENSIONS },
 })));
+/** An enabled extension's gameplay asset type, and an Editor Only one no field may name. */
+const EXTENSIONS = { assetTypes: extensionAssetTypes([{
+  extensionGuid: "talk", folderName: "talk", folderPath: "extensions/talk", settingsPath: "extensions/talk/extension.json",
+  contentPath: "extensions/talk/assets", source: "project", readOnly: false,
+  settings: { ...createExtensionSettings("Talk", "talk"), editorOnly: false, contributes: normalizeExtensionContributions({ assetTypes: [
+    { id: "line", title: "Line", editorOnly: false, sections: [{ id: "main", title: "Main", fields: [{ id: "text", label: "Text", type: "text" }] }] },
+    { id: "note", title: "Note", sections: [{ id: "main", title: "Main", fields: [{ id: "text", label: "Text", type: "text" }] }] },
+  ] }) },
+}]) };
 const path = "assets/Weapon.datadefinition.hasset";
 const id = `data-definition:${path}`;
 const props = {} as IDockviewPanelProps;
@@ -195,6 +206,24 @@ it("sets a reference field's Loading in Details and forgets it when the field st
   await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{ id: "icon", typeId: "float" }] }));
   expect(savedField()).not.toHaveProperty("loading");
   view.rerender(<View />);
+  expect(details.queryByTestId("data-definition-field-loading")).toBeNull();
+});
+
+it("offers the enabled extensions' gameplay asset types by title, never loaded Hard", async () => {
+  const payload = { kind: "dataDefinition", fields: [{ id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "hard", defaultValue: "" }] };
+  state.documents[0]!.content = payload;
+  state.assets[0]!.header.payload = payload;
+  const view = render(<View />);
+  const details = within(screen.getByTestId("data-definition-details-panel"));
+  fireEvent.click(details.getByRole("combobox", { name: "Asset Type" }));
+  expect(screen.queryByRole("option", { name: "Note" })).toBeNull();
+  const line = screen.getByRole("option", { name: "Line" });
+  fireEvent.pointerDown(line);
+  fireEvent.click(line);
+  await waitFor(() => expect(savedField()).toMatchObject({ typeId: "asset", typeClassId: "extension.talk.line" }));
+  expect(savedField()).not.toHaveProperty("loading");
+  view.rerender(<View />);
+  expect(details.getByRole("combobox", { name: "Asset Type" }).textContent).toContain("Line");
   expect(details.queryByTestId("data-definition-field-loading")).toBeNull();
 });
 

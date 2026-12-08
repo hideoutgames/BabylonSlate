@@ -1,3 +1,7 @@
+---
+asset: DataTree
+---
+
 # Data Tree
 
 A hierarchy of named, typed entries. Branches can use different Data Definitions, and scripts read entries by path.

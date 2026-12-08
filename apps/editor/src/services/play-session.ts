@@ -36,7 +36,7 @@ import { SimulationCaptureClient } from "./simulation-capture-client";
 import { getBuildIdentity } from "../lib/build-identity";
 import { observedMoveXFromEvents } from "../lib/play-input-observe";
 import { createGameWorkerHost, type GameWorkerHost } from "./game-worker-host";
-import { markPlayBootPhase } from "./play-boot-timings";
+import { markPlayBootPhase, markPlayStopPhase } from "./play-boot-timings";
 import { EDITOR_BUILD_REPLACED_CODE, editorBuildReplaced } from "../lib/build-staleness";
 import {
   editorDracoPublicBase,
@@ -59,6 +59,7 @@ import {
   applyPlaySessionPausedCommand,
   applyPlaySessionStep,
   applyWorkerPlayStats,
+  createPlayTickWaiters,
   deliverInspectSnapshot,
   describeRetainedTextures,
   diagnosticFromCommand,
@@ -489,6 +490,9 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   /** The runtime's count of published frames that differed from a whole-World pass; null while verification is off. */
   let snapshotMismatches: number | null = null;
   let lastWorkerTickIndex = 0;
+  /** The worker runtime's frame id (one per tick) as of the last frame it answered. */
+  let answeredWorkerFrameId = 0;
+  const tickWaiters = createPlayTickWaiters(() => runtime ? runtime.frameId : answeredWorkerFrameId);
   let input: InputCaptureHandle | null = null;
   /** The session's game frames, driven by the Play view's game-frame cadence once input capture exists. */
   let frames: HostFrameDriver | null = null;
@@ -622,6 +626,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     // The worker's stop phase may still write saves, then reports it is done.
     if (stopped) {
       if (command.type === "saveStorageRequest") saveServer.receive(command.request);
+      // The stop phase finalizes a recording still running, before it reports stopped.
+      else if (command.type === "trace") recordedTrace = withFrameInterval(command.payload as unknown as TracePayload);
       else if (command.type === "runtimeStopped") finishWorkerStop?.();
       else if (command.type === "log") reportRuntimeLog(command);
       else if (command.type === "diagnostic") reportDiagnosticLog(command);
@@ -774,6 +780,9 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       if (stopped) return;
       handle.releaseSnapshotFrame(frameId);
       frames?.frameDone(serial);
+      // After the frame's commands and pose: a pause the tick raised has already been delivered.
+      answeredWorkerFrameId = frameId;
+      tickWaiters.completed(frameId);
     });
   } else {
     const err = workerUnavailable;
@@ -863,6 +872,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
         handle.pushSnapshot(snapBuf);
         deliverRealized();
       }
+      if (!stopped) tickWaiters.completed(rt.frameId);
       sampleFrameStats();
     },
   };
@@ -1009,6 +1019,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     stepPaused: () => captureRequested
       ? Promise.reject(new Error("The Simulation is stopping."))
       : synchronizePauseBoundary({ kind: "step" }),
+    afterNextTick: () => tickWaiters.wait(),
     lastTrace: () => recordedTrace ?? withFrameInterval(runtime?.stopTrace() ?? null),
     accountedBytes: () => handle.resourceCache.accountedBytes(),
     liveObjectCounts: () => handle.liveObjectCounts(),
@@ -1036,6 +1047,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
         resolve({ success: false, output: "Play session stopped" });
       for (const resolve of inspectWaiters.splice(0))
         resolve({ tickIndex: 0, nodes: [] });
+      tickWaiters.dispose();
       handle.attachGameFrames(null);
       frames?.attach(null);
       canvas.removeEventListener("pointerdown", unlock);
@@ -1065,6 +1077,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
             clearTimeout(timeout);
             saveServer.dispose();
             stopping.terminate();
+            markPlayStopPhase("workerStoppedMs");
             markSessionTrail(`${options.mode ?? "play"}: game worker stopped`);
             resolve();
           };
@@ -1076,8 +1089,10 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       const liveAfter = handle.liveObjectCounts();
       // The leak check runs once release confirms, when these Scenes are disposed. One that is not still owns what it holds.
       const playScenes = new Set(handle.ownedScenes());
-      // Stopping Play reloads the editor views it released, which take over the textures they share with it.
+      // The Engine's next world view (an editor view Play released, rebuilding, or the next Play) takes over the
+      // textures it shares with this one; what no view claims is flushed after the claim window.
       if (options.mode !== "simulate") handle.handOverTextures();
+      if (options.mode !== "simulate" && options.retainTexturesForNextPlay) handle.retainTexturesForNextPlay?.();
       handle.dispose();
       sourceTracker.releaseSessionSources();
       sourceTracker.releaseInitialSources();
@@ -1086,13 +1101,11 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       // rejected release quarantines the owners — retained textures are not a
       // leak, and the render layer already warns. The next session also waits
       // for the stopped worker, so its End Play saves cannot land in it.
-      const released = Promise.all([
-        handle.whenReleased().then(
-          () => false,
-          () => true,
-        ),
-        workerStopped,
-      ])
+      const viewReleased = handle.whenReleased().then(
+        () => { markPlayStopPhase("viewReleasedMs"); return true; },
+        () => false,
+      );
+      const released = Promise.all([viewReleased.then((confirmed) => !confirmed), workerStopped])
         .then(([quarantined]) => {
           markSessionTrail(`${options.mode ?? "play"}: view ${quarantined ? "did not confirm release" : "released"}`);
           const textureCountAfter =
@@ -1112,9 +1125,11 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
         droppedDiagnostics,
         textureCountBefore,
         released,
+        viewReleased,
         runtimeMode,
         liveObjectCounts: liveAfter,
-        lastTrace: recordedTrace ?? withFrameInterval(runtime?.stopTrace() ?? null),
+        // In process, `runtime.stop()` above finalized a running recording already; a worker sends it before it stops.
+        lastTrace: workerStopped.then(() => recordedTrace ?? withFrameInterval(runtime?.stopTrace() ?? null)),
       };
       return stopResult;
     },

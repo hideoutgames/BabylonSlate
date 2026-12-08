@@ -20,7 +20,7 @@ let uploaded = false;
 let privateDir;
 const infoPath = join(editor, "ios/App/App/Info.plist");
 try {
-  if (process.platform !== "darwin" || process.env.DEVELOPER_DIR !== "/Applications/Xcode_26.6.app/Contents/Developer") throw new Error("Pinned macOS toolchain required");
+  if (process.platform !== "darwin" || process.env.DEVELOPER_DIR !== "/Applications/Xcode_27.2.app/Contents/Developer") throw new Error("Pinned macOS toolchain required");
   const identityText = await readFile(join(repo, "release/generated/ipados-manifest.json"), "utf8");
   const identity = JSON.parse(identityText);
   validateAppleConfiguration(process.env, identity);

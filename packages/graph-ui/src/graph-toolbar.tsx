@@ -1,5 +1,6 @@
-import { Fragment, type ReactNode, type Ref } from "react";
-import { EllipsisIcon, HandIcon, MousePointer2Icon, PlusIcon, SquareDashedMousePointerIcon, XIcon } from "lucide-react";
+import { Fragment, useState, type ReactNode, type Ref } from "react";
+import { EllipsisIcon, PlusIcon, SquareDashedMousePointerIcon, XIcon } from "lucide-react";
+import { TablerHandStopIcon, TablerPointer2Icon } from "@haptic/editor-kit";
 import { IconBlade, IconBladeFilled } from "@tabler/icons-react";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -11,6 +12,12 @@ import {
 import { Separator } from "@haptic/ui/components/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import { cn } from "@haptic/ui/lib/utils";
+import {
+  ContextMenuOverlay,
+  useContextMenuGesture,
+  type ContextMenuState,
+  type KeyChord,
+} from "@haptic/editor-kit";
 import { IslandIconButton } from "./island-icon-button";
 import type { GraphToolMode } from "./graph-tool-mode";
 import type { GraphToolbarAction } from "./graph-toolbar-layout";
@@ -30,9 +37,9 @@ const TOOL_MODES: readonly {
   activeIcon?: ReactNode;
   testId: string;
 }[] = [
-  { mode: "pointer", label: "Pointer", icon: <MousePointer2Icon />, testId: "graph-tool-pointer" },
+  { mode: "pointer", label: "Pointer", icon: <TablerPointer2Icon />, testId: "graph-tool-pointer" },
   { mode: "dragSelect", label: "Drag Select", icon: <SquareDashedMousePointerIcon />, testId: "graph-tool-drag-select" },
-  { mode: "pan", label: "Pan", icon: <HandIcon />, testId: "graph-tool-pan" },
+  { mode: "pan", label: "Pan", icon: <TablerHandStopIcon />, testId: "graph-tool-pan" },
   // The active icon is filled; the canvas cursor copies it (`graph-editor.tsx`).
   { mode: "cutLinks", label: "Cut Links", icon: <IconBlade />, activeIcon: <IconBladeFilled />, testId: "graph-cut-links" },
 ];
@@ -102,6 +109,17 @@ export function GraphToolColumn({
   );
 }
 
+/** An entry of a toolbar action's hold menu, run on its own. */
+export interface GraphToolbarMenuItem {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  /** The chord of the graph command the entry runs, shown beside it. */
+  shortcut?: KeyChord;
+  onSelect: () => void;
+  testId: string;
+}
+
 export interface GraphToolbarActionButton {
   id: GraphToolbarAction;
   label: string;
@@ -110,13 +128,59 @@ export interface GraphToolbarActionButton {
   disabled: boolean;
   onClick: () => void;
   testId: string;
+  /**
+   * More of the action: a long-press (touch, pen) or right-click on its button opens these, and the release after
+   * a hold does not also click it. In the More menu they follow the action. Disabled with it.
+   */
+  menu?: readonly GraphToolbarMenuItem[];
+}
+
+function GraphToolbarActionIconButton({ action }: { action: GraphToolbarActionButton }) {
+  const items = action.menu ?? [];
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const gesture = useContextMenuGesture({
+    enabled: items.length > 0 && !action.disabled,
+    exclusive: true,
+    suppressClickAfterHold: true,
+    onMenu: (x, y) =>
+      setMenu({
+        open: true,
+        x,
+        y,
+        items: items.map((item) => ({
+          id: item.id,
+          label: item.label,
+          icon: item.icon,
+          shortcut: item.shortcut,
+          onSelect: item.onSelect,
+          testId: item.testId,
+        })),
+      }),
+  });
+  return (
+    <>
+      <IslandIconButton
+        label={action.label}
+        hint={action.hint}
+        side="bottom"
+        disabled={action.disabled}
+        onClick={action.onClick}
+        data-testid={action.testId}
+        {...(items.length > 0 ? gesture : {})}
+      >
+        {action.icon}
+      </IslandIconButton>
+      {items.length > 0 ? <ContextMenuOverlay menu={menu} onClose={() => setMenu(null)} /> : null}
+    </>
+  );
 }
 
 const ACTION_GROUPS: readonly (readonly GraphToolbarAction[])[] = [["copy", "paste"], ["delete", "breakLinks"], ["format"]];
 
 /**
  * The top-right island: Copy, Paste | Delete, Break Links | Format | the host's extras.
- * `overflow` actions sit in its More menu (narrow graphs, `graphToolbarOverflow`).
+ * `overflow` actions sit in its More menu (narrow graphs, `graphToolbarOverflow`), each followed by its hold menu's
+ * entries (Format Whole Graph after Format).
  */
 export function GraphActionsIsland({
   actions,
@@ -141,19 +205,7 @@ export function GraphActionsIsland({
     if (shown.length === 0) return [];
     return [{
       key: group.join("-"),
-      node: shown.map((action) => (
-        <IslandIconButton
-          key={action.id}
-          label={action.label}
-          hint={action.hint}
-          side="bottom"
-          disabled={action.disabled}
-          onClick={action.onClick}
-          data-testid={action.testId}
-        >
-          {action.icon}
-        </IslandIconButton>
-      )),
+      node: shown.map((action) => <GraphToolbarActionIconButton key={action.id} action={action} />),
     }];
   });
   const moreActions = ACTION_GROUPS.flat().flatMap((id) => {
@@ -176,7 +228,7 @@ export function GraphActionsIsland({
           <TooltipContent side="bottom">More</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end">
-          {moreActions.map((action) => (
+          {moreActions.flatMap((action) => [
             <DropdownMenuItem
               key={action.id}
               disabled={action.disabled}
@@ -185,8 +237,20 @@ export function GraphActionsIsland({
             >
               {action.icon}
               {action.label}
-            </DropdownMenuItem>
-          ))}
+            </DropdownMenuItem>,
+            // A dropdown has no hold, so the action's hold menu follows it here.
+            ...(action.menu ?? []).map((item) => (
+              <DropdownMenuItem
+                key={`${action.id}:${item.id}`}
+                disabled={action.disabled}
+                onClick={item.onSelect}
+                data-testid={`graph-toolbar-more-${item.id}`}
+              >
+                {item.icon}
+                {item.label}
+              </DropdownMenuItem>
+            )),
+          ])}
         </DropdownMenuContent>
       </DropdownMenu>
     ) });

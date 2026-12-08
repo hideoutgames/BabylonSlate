@@ -22,15 +22,18 @@ import { useGraphEditorContext } from "./graph-editor-context";
 import { NodeRenameField, useNodeTitleGestures, useRenameValue } from "./node-title";
 import { useNodeRename } from "./graph-node-state";
 
-/** A state or alias card's kind icon and title, or its inline rename field while the host renames it. */
-function AnimCardTitle({ nodeId, kind, title }: { nodeId: string; kind: "state" | "state-alias"; title: string }) {
+/**
+ * A state or alias card's title, or its inline rename field while the host renames it. Only a State Alias leads with
+ * its kind icon, which tells it from a state; a state shows its name alone.
+ */
+function AnimCardTitle({ nodeId, alias = false, title }: { nodeId: string; alias?: boolean; title: string }) {
   const { onNodeRenameCommit, onNodeRenameCancel } = useGraphEditorContext();
   const gestures = useNodeTitleGestures(nodeId);
   const value = useRenameValue(nodeId, title);
   const renaming = useNodeRename(nodeId).renaming;
   return (
     <div className="anim-state-node-title" data-node-title="" {...(renaming ? undefined : gestures)}>
-      <NodeKindIcon kind={kind} className="size-4" />
+      {alias ? <NodeKindIcon kind="state-alias" className="size-4" /> : null}
       {renaming ? (
         <NodeRenameField
           title={value}
@@ -140,7 +143,7 @@ function AnimAliasNode({ id, data, selected }: NodeProps<Node<AnimStateData>>) {
       {...nodeMenu.bind}
     >
       <AnimStateHandles id={id} />
-      <AnimCardTitle nodeId={id} kind="state-alias" title={typeof data.title === "string" ? data.title : "State Alias"} />
+      <AnimCardTitle nodeId={id} alias title={typeof data.title === "string" ? data.title : "State Alias"} />
       <div className="anim-state-node-clip" data-testid={`anim-alias-node-covers-${id}`}>
         <span className="truncate">{covers}</span>
       </div>
@@ -171,7 +174,7 @@ function AnimStateNode({
     >
       <NodeBreakpointTab nodeId={id} data={data} placement="inset" />
       <AnimStateHandles id={id} />
-      <AnimCardTitle nodeId={id} kind="state" title={title} />
+      <AnimCardTitle nodeId={id} title={title} />
       {typeof data.clipLabel === "string" ? (
         <div
           className={cn(

@@ -1,3 +1,7 @@
+---
+asset: SpriteBlendSpace
+---
+
 # Sprite Blend Space
 
 [Sprite Animations](sprite-animation.md) placed on one or two axes, such as Direction or Speed. A [Sprite Blend Space Player](../scripting/animation/sprite-blend-space-player.md) in a 2D [Animation Graph](animation-graph.md) plays the one nearest its input, so a character faces the way it walks or steps from idle to walk to run. Frames cannot blend, so one sample plays at a time.

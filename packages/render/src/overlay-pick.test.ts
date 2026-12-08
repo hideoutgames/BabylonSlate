@@ -61,7 +61,7 @@ describe("overlay viewport picking", () => {
   };
 
   it("selects a 2D Joystick, whose faint fallback background writes no GPU id, anywhere in its rectangle", () => {
-    show([layerActor("stick", [-4, 0, 0], [{ id: "j", classId: "2DJoystickComponent", properties: { radius: 2 } }])]);
+    show([layerActor("stick", [-4, 0, 0], [{ id: "j", classId: "2DJoystickComponent", properties: { radius: 200 } }])]);
     expect(tap(-4, 0, null)).toBe("stick");
     expect(tap(-5.8, 1.8, null)).toBe("stick");
     expect(tap(-6.3, 0, null)).toBeNull();
@@ -91,6 +91,36 @@ describe("overlay viewport picking", () => {
     expect(tap(0, 0, "top")).toBe("top");
   });
 
+  it("puts a child over its parent at one Z-Order, wherever the document lists it", () => {
+    const parent = layerActor("parent", [0, 0, 0], [panel()], { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [3, 3, 1] } });
+    const child = { ...layerActor("child", [0, 0, 0], [panel()]), parentId: "parent" };
+    show([child, parent]);
+    const point = at(0, 0);
+    expect(overlayActorsAtCanvas(scene, sync, point.x, point.y)).toEqual(["child", "parent"]);
+  });
+
+  it("selects an empty 2D Panel, which draws nothing, anywhere in its rectangle", () => {
+    show([layerActor("frame", [2, 0, 0], [{ id: "p", classId: "2DPanelComponent", properties: { source: "material" } }],
+      { transform: { position: [2, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 1] } })]);
+    expect(sync.visualMeshesForActor("frame").map((mesh) => mesh.visibility)).toEqual([0]);
+    expect(tap(2, 0, null)).toBe("frame");
+    expect(tap(2.9, 0.9, null)).toBe("frame");
+    expect(tap(3.2, 0, null)).toBeNull();
+  });
+
+  it("selects an empty placed panel, 0 × 0 in its slot, on a 24 px target centred where it sits", () => {
+    const box = layerActor("box", [0, 0, 0], [{ id: "overlay", classId: "2DOverlayBoxComponent", properties: { width: 400, height: 400 } }]);
+    const empty = { ...layerActor("empty", [0, 0, -1], [{ id: "quad", classId: "2DPanelComponent", properties: {} }]), parentId: "box",
+      layoutSlot: { horizontalAlignment: "center" as const, verticalAlignment: "center" as const } };
+    show([box, empty]);
+    const camera = scene.activeCamera!;
+    const pixel = Math.abs((camera.orthoTop ?? 0) - (camera.orthoBottom ?? 0)) / HEIGHT;
+    // Laid out 0 × 0 at the box's centre: its target is 24 px across there, and the box answers outside it.
+    expect(tap(0, 0, null)).toBe("empty");
+    expect(tap(10 * pixel, -10 * pixel, null)).toBe("empty");
+    expect(tap(14 * pixel, 0, null)).toBe("box");
+  });
+
   it("follows a rotated visual's rectangle, not its axis-aligned bounds", () => {
     show([layerActor("bar", [0, 0, 0], [panel()], { transform: { position: [0, 0, 0], rotation: rollZ(90), scale: [6, 0.5, 1] } })]);
     expect(tap(0, 2.8, null)).toBe("bar");
@@ -106,6 +136,19 @@ describe("overlay viewport picking", () => {
     expect(tap(0, 0, null)).toBeNull();
   });
 
+  it("draws and picks nothing Hidden or Collapsed, nor what it holds, and still selects a Not Hit-Testable element", () => {
+    const at0 = (id: string, extra: Partial<SerializedActor> = {}) => ({ ...layerActor(id, [0, 0, 0], [{ ...panel(), id: `${id}-m` }]), ...extra });
+    for (const visibility of ["hidden", "collapsed"] as const) {
+      show([at0("parent", { visibility }), at0("child", { parentId: "parent" })]);
+      expect(tap(0, 0, null)).toBeNull();
+      expect(sync.meshForActor("child")!.isVisible).toBe(false);
+    }
+    // Editor selection is not game input: a Not Hit-Testable element is still tapped and selected.
+    show([at0("ghost", { visibility: "hitTestInvisible" })]);
+    expect(tap(0, 0, null)).toBe("ghost");
+    expect(sync.meshForActor("ghost")!.isVisible).toBe(true);
+  });
+
   it("marquee-selects an overlay layout plane only when invisible meshes count", () => {
     show([layerActor("column", [0, 0, 0], [{ id: "v", classId: "2DVerticalBoxComponent", properties: {} }])]);
     const point = at(0, 0);
@@ -119,11 +162,11 @@ describe("overlay viewport picking", () => {
     const sized = (id: string, position: [number, number, number], scale: [number, number], extra: Partial<SerializedActor> = {}): SerializedActor => ({
       ...layerActor(id, position, [panel()], { transform: { position, rotation: [0, 0, 0, 1], scale: [scale[0], scale[1], 1] } }), ...extra,
     });
-    /** A 2 × 2 Clip panel at the origin holding a 6 × 0.5 bar, with a backdrop behind its right side. */
+    /** A 2 × 2 Clip panel at the origin holding a bar kept 6 wide by its Min Width (a child is otherwise at most its cell), with a backdrop behind its right side. */
     const clipped = (bar: Partial<SerializedActor> = {}) => [
       sized("backdrop", [3, 0, 1], [2, 2]),
       sized("panel", [0, 0, 0], [2, 2], { layoutContainer: { clipping: "clip" } }),
-      sized("bar", [0, 0, 0], [6, 0.5], { parentId: "panel", ...bar }),
+      sized("bar", [0, 0, 0], [6, 0.5], { parentId: "panel", layoutSize: { minWidth: 600 }, ...bar }),
     ];
 
     it("falls through where a Clip container cuts its content off, and selects the visible part", () => {
@@ -147,7 +190,7 @@ describe("overlay viewport picking", () => {
       expect(tap(1.5, 0, null)).toBeNull();
       for (const classId of ["2DScrollBoxComponent", "2DMaskPanelComponent"]) {
         show([
-          layerActor("box", [0, 0, 0], [{ id: "b", classId, properties: { width: 2, height: 2 } }]),
+          layerActor("box", [0, 0, 0], [{ id: "b", classId, properties: { width: 200, height: 200 } }]),
           sized("bar", [0, 0, 0], [6, 0.5], { parentId: "box", layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } }),
         ]);
         // A Scroll Box stacks the bar at its top.

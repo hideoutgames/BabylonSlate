@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ariaKeyShortcuts,
+  chordFromClick,
   chordFromEvent,
   chordHasCommandModifier,
   describeChord,
@@ -42,6 +43,18 @@ describe("chordFromEvent", () => {
   it("keeps named keys such as F2 and Delete", () => {
     expect(chordFromEvent(press({ key: "F2", code: "F2" }), false)).toBe("F2");
     expect(chordFromEvent(press({ key: "Delete", code: "Delete" }), false)).toBe("Delete");
+  });
+});
+
+describe("chordFromClick", () => {
+  const click = (init: Partial<MouseEvent>) => ({ button: 0, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...init });
+  it("names primary clicks with their modifiers and nothing else", () => {
+    expect(chordFromClick(click({ altKey: true }), false)).toBe("Alt+Click");
+    expect(chordFromClick(click({ altKey: true, shiftKey: true }), true)).toBe("Alt+Shift+Click");
+    expect(chordFromClick(click({ metaKey: true }), true)).toBe("Mod+Click");
+    expect(chordFromClick(click({}), false)).toBe("Click");
+    expect(chordFromClick(click({ button: 2, altKey: true }), false)).toBeNull();
+    expect(normalizeChord("shift+alt+Click")).toBe("Alt+Shift+Click");
   });
 });
 

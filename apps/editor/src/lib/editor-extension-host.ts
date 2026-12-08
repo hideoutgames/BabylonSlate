@@ -2,10 +2,14 @@ import {
   normalizeExtensionFields, resolveExtensionFieldValues,
   type AssetDocument, type ExtensionCodeFile, type ExtensionField, type ExtensionFieldValues,
 } from "@haptic/assets";
-import { evaluateExtensionBundle, platformSymbols } from "@haptic/core";
+import {
+  evaluateExtensionBundle, EXTENSION_UI_HOST_MODULE, EXTENSION_UI_JSX_RUNTIME_MODULE, platformSymbols, type ExtensionJsonValue,
+} from "@haptic/core";
+import type { ComponentType } from "react";
 import type { GlslToMaterialOptions, GlslToMaterialResult } from "@haptic/shader-graph";
-import { editorBuildPlatform } from "@haptic/vfs";
+import { editorBuildPlatform, type SaveFileResult } from "@haptic/vfs";
 import { linkExtensionModules } from "./extension-modules";
+import type { ExtensionPalettesApi } from "./extension-palettes-api";
 
 export interface EditorExtensionEntry {
   id: string;
@@ -57,13 +61,60 @@ export interface EditorExtensionServices {
   materials: {
     convertGlsl(source: string, options?: GlslToMaterialOptions): GlslToMaterialResult | Promise<GlslToMaterialResult>;
   };
+  /** Files the person picks or saves; absent where the editor shows no picker (headless tests). */
+  files?: ExtensionFileServices;
+  /** The open project's color palettes. */
+  palettes?: ExtensionPalettesApi;
   log?(extensionId: string, message: string): void;
 }
+
+/** A file the person picked: its name without folders, and every byte. */
+export interface ExtensionPickedFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
+export interface ExtensionOpenFilesOptions {
+  /** File name extensions the picker offers, such as `[".gpl", ".ase"]`; iPhone and iPad offer every file. */
+  extensions?: readonly string[];
+  /** Lets the person pick several files; one by default. */
+  multiple?: boolean;
+}
+
+/** Asks the person for files to read, and saves files where they choose, through the editor's own pickers. */
+export interface ExtensionFileServices {
+  /** Resolves to the picked files, or none when the person cancels. */
+  open(options?: ExtensionOpenFilesOptions): Promise<ExtensionPickedFile[]>;
+  /** Saves `data` as `name` the way this editor saves exports; text is written as UTF-8. */
+  save(name: string, data: string | Uint8Array, type?: string): Promise<SaveFileResult>;
+}
+
+/** Props of a property editor an extension registers for its `custom` fields and the list fields that name it. */
+export interface ExtensionPropertyEditorProps {
+  value: ExtensionJsonValue;
+  /** A list field's new value is resolved as the list (item ids, `minItems`, `maxItems`) before it is stored. */
+  onChange(value: ExtensionJsonValue): void;
+  field: Extract<ExtensionField, { type: "custom" | "list" }>;
+  readOnly: boolean;
+}
+
+/** Props of a graph node body an extension registers; display-only. */
+export interface ExtensionNodeBodyProps {
+  nodeId: string;
+  type: string;
+  fields: Readonly<Record<string, ExtensionJsonValue>>;
+  readOnly: boolean;
+}
+
+export type ExtensionPropertyEditor = ComponentType<ExtensionPropertyEditorProps>;
+export type ExtensionNodeBody = ComponentType<ExtensionNodeBodyProps>;
 
 export interface EditorExtensionApi {
   assets: EditorExtensionServices["assets"];
   code: EditorExtensionServices["code"];
   materials: EditorExtensionServices["materials"];
+  files: ExtensionFileServices;
+  palettes: ExtensionPalettesApi;
   /** This extension's Project Settings values, with field defaults filled in. */
   settings: {
     get(): ExtensionFieldValues;
@@ -72,6 +123,11 @@ export interface EditorExtensionApi {
   };
   registerCommand(command: EditorExtensionCommand): () => void;
   log(message: string): void;
+  /** React components the editor renders for this extension; ids are scoped to it. Each returns an unregister function. */
+  ui: {
+    registerPropertyEditor(id: string, component: ExtensionPropertyEditor): () => void;
+    registerNodeBody(id: string, component: ExtensionNodeBody): () => void;
+  };
 }
 
 export interface EditorExtensionDiagnostic {
@@ -81,6 +137,21 @@ export interface EditorExtensionDiagnostic {
 }
 
 type Cleanup = () => void | Promise<void>;
+
+/** Checks `files.open` options from extension code; extensions become lower case. */
+function fileOpenOptions(options: unknown): ExtensionOpenFilesOptions {
+  if (options === undefined) return {};
+  if (typeof options !== "object" || options === null) throw new Error("files.open takes { extensions, multiple }.");
+  const { extensions, multiple } = options as Record<string, unknown>;
+  if (extensions !== undefined && (!Array.isArray(extensions)
+    || !extensions.every((value) => typeof value === "string" && /^\.[A-Za-z0-9]+$/.test(value)))) {
+    throw new Error("files.open extensions must be a list such as [\".gpl\", \".ase\"].");
+  }
+  return {
+    ...(extensions ? { extensions: (extensions as string[]).map((value) => value.toLowerCase()) } : {}),
+    multiple: multiple === true,
+  };
+}
 type RegisteredCommand = EditorExtensionCommandDescriptor & Pick<EditorExtensionCommand, "execute">;
 const EMPTY_VALUES: ExtensionFieldValues = Object.freeze({}) as ExtensionFieldValues;
 
@@ -93,14 +164,19 @@ interface ExtensionState {
   cleanup?: Cleanup;
   settings: ExtensionFieldValues;
   settingsListeners: Set<(values: ExtensionFieldValues) => void>;
+  propertyEditors: Map<string, ExtensionPropertyEditor>;
+  nodeBodies: Map<string, ExtensionNodeBody>;
 }
 
 async function evaluateExtension(entry: EditorExtensionEntry): Promise<(api: EditorExtensionApi) => unknown> {
   // Editor code runs in this editor, so its directives see this editor's platform.
-  const bundle = await linkExtensionModules(entry.files, entry.entry, platformSymbols(editorBuildPlatform(), { editor: true }));
+  const bundle = await linkExtensionModules(entry.files, entry.entry, platformSymbols(editorBuildPlatform(), { editor: true }), "editor");
+  // React and the editor's components load only for a bundle that imports them.
+  const usesUi = bundle.modules.some((module) => Object.values(module.imports).some((target) => target === EXTENSION_UI_HOST_MODULE || target === EXTENSION_UI_JSX_RUNTIME_MODULE));
+  const hostModules = usesUi ? (await import("./extension-ui-host-module")).extensionUiHostModules(entry.id) : {};
   // Extensions are trusted editor code, not a security sandbox. Every module is
   // CommonJS after linking, so ESM-transpiled and CommonJS entries both work.
-  const exports = evaluateExtensionBundle(bundle, entry.label ?? entry.id);
+  const exports = evaluateExtensionBundle(bundle, entry.label ?? entry.id, {}, hostModules);
   const activate = exports?.activate;
   if (typeof activate !== "function") {
     throw new Error("Extension entry must export an activate(api) function.");
@@ -115,6 +191,7 @@ export class EditorExtensionHost {
   private readonly diagnostics: EditorExtensionDiagnostic[] = [];
   private readonly listeners = new Set<() => void>();
   private disposed = false;
+  private uiChanges = 0;
 
   constructor(services: EditorExtensionServices) {
     this.services = services;
@@ -144,6 +221,26 @@ export class EditorExtensionHost {
     return this.diagnostics.map((diagnostic) => ({ ...diagnostic }));
   }
 
+  /**
+   * Advances whenever the property editors or node bodies any active extension
+   * offers change (registered, removed, or gone with their extension).
+   */
+  get uiRevision(): number {
+    return this.uiChanges;
+  }
+
+  /** The property editor an active extension registered as `id`. */
+  propertyEditor(extensionId: string, id: string): ExtensionPropertyEditor | undefined {
+    const state = this.states.get(extensionId);
+    return state?.ready && this.isCurrent(state) ? state.propertyEditors.get(id) : undefined;
+  }
+
+  /** The node body an active extension registered as `id`. */
+  nodeBody(extensionId: string, id: string): ExtensionNodeBody | undefined {
+    const state = this.states.get(extensionId);
+    return state?.ready && this.isCurrent(state) ? state.nodeBodies.get(id) : undefined;
+  }
+
   async activate(entry: EditorExtensionEntry): Promise<boolean> {
     if (this.disposed) throw new Error("The extension host has been disposed.");
     if (!entry.id.trim()) throw new Error("An extension ID is required.");
@@ -151,9 +248,11 @@ export class EditorExtensionHost {
     const state: ExtensionState = {
       id: entry.id, alive: true, ready: false, commands: new Map(), operations: new Set(),
       settings: Object.freeze({ ...(entry.settings ?? EMPTY_VALUES) }), settingsListeners: new Set(),
+      propertyEditors: new Map(), nodeBodies: new Map(),
     };
     this.states.set(entry.id, state);
     if (previous) {
+      this.retireUi(previous);
       this.notifyChange();
       await this.disposeState(previous);
     }
@@ -171,6 +270,8 @@ export class EditorExtensionHost {
         return false;
       }
       state.ready = true;
+      // Components registered while activating become available now.
+      if (state.propertyEditors.size > 0 || state.nodeBodies.size > 0) this.uiChanges += 1;
       this.clearDiagnostics(state.id, "activate");
       this.clearDiagnostics(state.id, "command");
       this.notifyChange();
@@ -204,6 +305,7 @@ export class EditorExtensionHost {
     const state = this.states.get(extensionId);
     if (!state) return;
     this.states.delete(extensionId);
+    this.retireUi(state);
     this.notifyChange();
     await this.disposeState(state);
   }
@@ -214,6 +316,7 @@ export class EditorExtensionHost {
     this.states.clear();
     // Invalidate every API synchronously before any asynchronous cleanup.
     for (const state of states) {
+      this.retireUi(state);
       state.alive = false;
       state.commands.clear();
     }
@@ -269,10 +372,17 @@ export class EditorExtensionHost {
     return this.diagnostics.length !== previousLength;
   }
 
+  /** A ready extension whose components were offered stops offering them: consumers re-read. */
+  private retireUi(state: ExtensionState): void {
+    if (state.ready && (state.propertyEditors.size > 0 || state.nodeBodies.size > 0)) this.uiChanges += 1;
+  }
+
   private async disposeState(state: ExtensionState): Promise<void> {
     state.alive = false;
     state.commands.clear();
     state.settingsListeners.clear();
+    state.propertyEditors.clear();
+    state.nodeBodies.clear();
     const cleanup = state.cleanup;
     state.cleanup = undefined;
     if (cleanup) {
@@ -298,6 +408,13 @@ export class EditorExtensionHost {
       void pending.then(() => state.operations.delete(pending), () => state.operations.delete(pending));
       return pending;
     };
+    // A picker or save dialog waits on the person, so disposal never waits for one; a stopped extension still gets nothing.
+    const interactive = async <T>(action: () => Promise<T>): Promise<T> => {
+      this.assertCurrent(state);
+      const result = await action();
+      this.assertCurrent(state);
+      return result;
+    };
     return {
       assets: {
         list: () => guarded(() => this.services.assets.list()),
@@ -311,6 +428,20 @@ export class EditorExtensionHost {
       },
       materials: {
         convertGlsl: (source, options) => guarded(() => this.services.materials.convertGlsl(source, options)),
+      },
+      files: {
+        open: (options) => interactive(async () => this.requireService("files").open(fileOpenOptions(options))),
+        save: (name, data, type) => interactive(async () => {
+          if (typeof name !== "string" || !name.trim()) throw new Error("files.save needs a file name.");
+          if (typeof data !== "string" && !(data instanceof Uint8Array)) throw new Error("files.save needs text or a Uint8Array.");
+          return this.requireService("files").save(name, data, typeof type === "string" ? type : undefined);
+        }),
+      },
+      palettes: {
+        list: () => { this.assertCurrent(state); return this.requireService("palettes").list(); },
+        add: (source) => { this.assertCurrent(state); return this.requireService("palettes").add(source); },
+        serialize: (source) => this.requireService("palettes").serialize(source),
+        parse: (text) => this.requireService("palettes").parse(text),
       },
       log: (message) => {
         this.assertCurrent(state);
@@ -351,6 +482,38 @@ export class EditorExtensionHost {
           }
         };
       },
+      ui: {
+        registerPropertyEditor: (id, component) => this.registerUi(state, state.propertyEditors, "property editor", "registerPropertyEditor", id, component),
+        registerNodeBody: (id, component) => this.registerUi(state, state.nodeBodies, "node body", "registerNodeBody", id, component),
+      },
     };
+  }
+
+  private requireService<K extends "files" | "palettes">(name: K): NonNullable<EditorExtensionServices[K]> {
+    const service = this.services[name];
+    if (!service) throw new Error(`${name} is not available in this editor.`);
+    return service;
+  }
+
+  /** Adds a component to one of the extension's registries; the returned function removes exactly that registration. */
+  private registerUi<T>(state: ExtensionState, registry: Map<string, T>, what: string, method: string, id: unknown, component: T): () => void {
+    this.assertCurrent(state);
+    if (typeof id !== "string" || !id.trim()) throw new Error(`ui.${method} needs a ${what} id: a non-empty string.`);
+    if (typeof component !== "function") throw new Error(`ui.${method}(${JSON.stringify(id)}) needs a React component (a function or class).`);
+    if (registry.has(id)) throw new Error(`Duplicate ${what}: ${id}. Call the function the first registration returned to remove it first.`);
+    registry.set(id, component);
+    this.uiChanged(state);
+    return () => {
+      if (registry.get(id) !== component) return;
+      registry.delete(id);
+      this.uiChanged(state);
+    };
+  }
+
+  /** Registrations of a ready extension take effect at once; earlier ones when activation completes. */
+  private uiChanged(state: ExtensionState): void {
+    if (!state.ready || !this.isCurrent(state)) return;
+    this.uiChanges += 1;
+    this.notifyChange();
   }
 }

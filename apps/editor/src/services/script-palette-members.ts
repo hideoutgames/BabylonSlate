@@ -31,7 +31,7 @@ import {
   type TimelineScriptAsset,
   type TimelineScriptClipAsset,
 } from "../lib/timeline-script-catalog";
-import { prefabComponentLabel } from "../panels/add-component-catalog";
+import { componentScriptName } from "../panels/add-component-catalog";
 import {
   callInterfaceTitle,
   SUBSYSTEM_GET_NODE_ID,
@@ -741,7 +741,7 @@ function scenePlacedComponentRows(
     }
     const labels = uniquifyLabels(
       entries.map(({ actor, component }) => {
-        const typeLabel = prefabComponentLabel(component);
+        const typeLabel = componentScriptName(component);
         return (classCounts.get(component.classId) ?? 0) > 1
           ? `${actor.name} ${typeLabel}`
           : typeLabel;
@@ -752,7 +752,7 @@ function scenePlacedComponentRows(
         classId,
         variable: {
           id: `scene:${scene.guid}:component:${entry.component.id}`,
-          name: labels[index] ?? prefabComponentLabel(entry.component),
+          name: labels[index] ?? componentScriptName(entry.component),
           typeId: "object",
           typeClassId: entry.component.classId,
           scope: "member",
@@ -864,7 +864,7 @@ function ownedActorPaletteNodes(
         const data = ownedGetNodeProperties({
           ...target,
           componentId: component.id,
-          componentName: component.name || prefabComponentLabel(component),
+          componentName: componentScriptName(component),
           componentClassId: component.classId,
         });
         return {
@@ -985,7 +985,7 @@ type DispatcherRow = {
   name: string;
   pins: GraphClassMemberPin[];
   implicitSelf: boolean;
-  /** Engine-declared (a Timeline Clip's): only the engine fires it, so there is no Call row. */
+  /** Engine-declared (a Timeline Clip's) or external (an extension class's): only the engine or game code fires it, so there is no Call row. */
   engine?: boolean;
 };
 
@@ -1001,7 +1001,8 @@ function dispatcherRows(options?: ScriptPaletteOptions): DispatcherRow[] {
       const key = implicitSelf ? `self:${member.name}` : `${classId}:${member.name}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      rows.push({ classId, name: member.name, pins: member.pins ?? [], implicitSelf });
+      // Game code fires an extension class's events, so graphs Bind to them but never Call them.
+      rows.push({ classId, name: member.name, pins: member.pins ?? [], implicitSelf, ...(member.external ? { engine: true } : {}) });
     }
   };
   push(localClassId, options?.graph, true);

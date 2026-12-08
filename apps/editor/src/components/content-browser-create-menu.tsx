@@ -1,11 +1,9 @@
 import {
   BoxIcon,
-  FilmIcon,
   FileCodeIcon,
   GitBranchIcon,
   Grid3x3Icon,
   ImageIcon,
-  ListTreeIcon,
   MapIcon,
   MonitorIcon,
   PackageIcon,
@@ -17,6 +15,7 @@ import {
   WorkflowIcon,
   ChartScatterIcon,
 } from "lucide-react";
+import { PhosphorTreeStructureIcon, TablerMovieIcon } from "@haptic/editor-kit";
 import type { ReactNode, RefObject } from "react";
 import {
   newAssetGuid,
@@ -262,7 +261,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     {
       id: "create-sheet-animation",
       label: "Create Sheet Animation",
-      icon: <FilmIcon />,
+      icon: <TablerMovieIcon />,
       onSelect: () => run(async (registry) => {
         // One Sheet animation per Texture, each beside its Texture, cutting a frame from each of its cells.
         const created: IndexedAsset[] = [];
@@ -276,7 +275,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     {
       id: "create-sprite-animation",
       label: "Create Sprite Animation",
-      icon: <FilmIcon />,
+      icon: <TablerMovieIcon />,
       onSelect: () => run(async (registry) => {
         const sources = targets(new Set(["Texture", "Sprite"]));
         const first = sources[0];
@@ -416,7 +415,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     {
       id: "create-data-tree",
       label: "Create Data Tree",
-      icon: <ListTreeIcon />,
+      icon: <PhosphorTreeStructureIcon />,
       onSelect: () => run(async (registry) => {
         const definition = targets("DataDefinition")[0];
         if (!definition) return [];

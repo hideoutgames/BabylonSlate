@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { SerializedGraph } from "@haptic/core";
-import { AssetOpenProvider } from "@haptic/editor-kit";
+import { AssetOpenProvider, DocumentationContext, type DocumentationHost } from "@haptic/editor-kit";
+import docsIndex from "virtual:haptic-docs-index";
+import { documentationHost } from "../lib/documentation-index";
 import { InspectorPanel } from "./inspector-panel";
 import { MyClassPanel } from "./my-class-panel";
 import { GraphEditingProvider } from "../context/graph-editing-context";
@@ -270,35 +272,39 @@ vi.mock("../context/play-context", () => ({
   usePlaySimulationDocumentId: () => null,
 }));
 
-function renderMemberInspector(memberId: string, includeClassPanel = false) {
+function renderMemberInspector(memberId: string, includeClassPanel = false, documentation: DocumentationHost | null = null) {
   return render(
-    <AssetOpenProvider
-      value={{
-        canOpen: (guid) =>
-          guid === "struct-stats" || guid === "enum-colors" || guid === "audio-1",
-        openAsset: () => {},
-      }}
-    >
-      <PrefabEditingProvider>
-        <GraphEditingProvider initialSelectedMemberId={memberId}>
-          {includeClassPanel ? (
-            <MyClassPanel {...({} as IDockviewPanelProps)} />
-          ) : null}
-          <InspectorPanel {...({} as IDockviewPanelProps)} />
-        </GraphEditingProvider>
-      </PrefabEditingProvider>
-    </AssetOpenProvider>,
+    <DocumentationContext.Provider value={documentation}>
+      <AssetOpenProvider
+        value={{
+          canOpen: (guid) =>
+            guid === "struct-stats" || guid === "enum-colors" || guid === "audio-1",
+          openAsset: () => {},
+        }}
+      >
+        <PrefabEditingProvider>
+          <GraphEditingProvider initialSelectedMemberId={memberId}>
+            {includeClassPanel ? (
+              <MyClassPanel {...({} as IDockviewPanelProps)} />
+            ) : null}
+            <InspectorPanel {...({} as IDockviewPanelProps)} />
+          </GraphEditingProvider>
+        </PrefabEditingProvider>
+      </AssetOpenProvider>
+    </DocumentationContext.Provider>,
   );
 }
 
 /** The Heal function's tab with its Input or Output node selected. */
-function renderFunctionNodeInspector(nodeId: string) {
+function renderFunctionNodeInspector(nodeId: string, documentation: DocumentationHost | null = null) {
   return render(
-    <PrefabEditingProvider initialSelectedId={null}>
-      <GraphEditingProvider initialActiveFunctionId="fn-heal" initialSelectedNodeIds={[nodeId]}>
-        <InspectorPanel {...({} as IDockviewPanelProps)} />
-      </GraphEditingProvider>
-    </PrefabEditingProvider>,
+    <DocumentationContext.Provider value={documentation}>
+      <PrefabEditingProvider initialSelectedId={null}>
+        <GraphEditingProvider initialActiveFunctionId="fn-heal" initialSelectedNodeIds={[nodeId]}>
+          <InspectorPanel {...({} as IDockviewPanelProps)} />
+        </GraphEditingProvider>
+      </PrefabEditingProvider>
+    </DocumentationContext.Provider>,
   );
 }
 
@@ -314,6 +320,18 @@ function expectDocumentOrder(earlier: HTMLElement, later: HTMLElement) {
 }
 
 describe("Inspector class member details", () => {
+  it("opens a variable's and a function's settings at their guide's Settings section", () => {
+    const openPage = vi.fn();
+    const host = documentationHost(docsIndex, openPage);
+    for (const [memberId, page] of [["var-1", "/scripting/variables#settings"], ["fn-1", "/scripting/functions#settings"]]) {
+      renderMemberInspector(memberId, false, host);
+      fireEvent.contextMenu(screen.getByTestId("property-name"));
+      fireEvent.click(screen.getByTestId("open-documentation"));
+      expect(openPage.mock.calls.at(-1)?.[0]).toBe(page);
+      cleanup();
+    }
+  });
+
   it("changes a structure variable to TagContainer with an empty selection", async () => {
     renderMemberInspector("var-struct");
     fireEvent.click(screen.getByTestId("inspector-member-type"));
@@ -365,6 +383,16 @@ describe("Inspector class member details", () => {
     expect(next?.members?.find((member) => member.id === "fn-1")?.pure).toBe(true);
   });
 
+  it("turns Expose On Spawn on for a Class variable, never offering it for a local", () => {
+    renderMemberInspector("var-1");
+    fireEvent.click(screen.getByTestId("property-exposeOnSpawn"));
+    const exposed = applyGraphChange.mock.calls.at(-1)?.[1];
+    expect(exposed?.members?.find((member) => member.id === "var-1")?.exposeOnSpawn).toBe(true);
+    cleanup();
+    renderMemberInspector("loc-1");
+    expect(screen.queryByTestId("property-exposeOnSpawn")).toBeNull();
+  });
+
   it.each([
     ["Input", "fn-heal-input", "in", "out"],
     ["Output", "fn-heal-output", "out", "in"],
@@ -374,6 +402,20 @@ describe("Inspector class member details", () => {
     expect(screen.getByTestId(`class-fn-${shown}-row-fn-heal-${shown}-0`)).toBeTruthy();
     expect(screen.queryByTestId(`class-fn-${hidden}-add`)).toBeNull();
     expect(screen.queryByTestId(`class-fn-${hidden}-row-fn-heal-${hidden}-0`)).toBeNull();
+  });
+
+  it("opens a function's Inputs at its Settings, and an Input node's at the Input node's Settings", () => {
+    const openPage = vi.fn();
+    const host = documentationHost(docsIndex, openPage);
+    renderMemberInspector("fn-heal", false, host);
+    fireEvent.contextMenu(screen.getByText("Inputs"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(openPage.mock.calls.at(-1)?.[0]).toBe("/scripting/functions#settings");
+    cleanup();
+    renderFunctionNodeInspector("fn-heal-input", host);
+    fireEvent.contextMenu(screen.getByText("Inputs"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(openPage.mock.calls.at(-1)?.[0]).toBe("/scripting/class/input#settings");
   });
 
   it("adds a function input from its Input node onto the function and both endpoint nodes", async () => {

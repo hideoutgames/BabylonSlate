@@ -38,10 +38,3 @@ export function isExpectedPreviewMessage(
   return event.source === expectedSource && event.origin === expectedOrigin;
 }
 
-/** Overlay Play, Preparing Preview, and the Preview iframe all own GPU. */
-export function editorViewportPausedForSession(options: {
-  playing: boolean;
-  preparing: boolean;
-}): boolean {
-  return options.playing || options.preparing;
-}

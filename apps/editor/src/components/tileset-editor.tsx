@@ -3,8 +3,6 @@ import type { IDockviewPanelProps } from "dockview-react";
 import {
   BrushIcon,
   Grid3x3Icon,
-  HandIcon,
-  MousePointerIcon,
   SquareDashedIcon,
   SquareIcon,
 } from "lucide-react";
@@ -21,6 +19,8 @@ import {
   useCollision2DSelection,
   type AtlasTileGridTool,
   type PropertyRow,
+  TablerHandStopIcon,
+  TablerPointer2Icon,
 } from "@haptic/editor-kit";
 import { FieldLegend, FieldSet } from "@haptic/ui/components/field";
 import { Toggle } from "@haptic/ui/components/toggle";
@@ -204,11 +204,11 @@ export function TilesetPreview({
           data-testid="tileset-preview-tools"
         >
           <ToggleGroupItem value="move" className={TOOL_ITEM} data-testid="tileset-tool-move">
-            <HandIcon />
+            <TablerHandStopIcon />
             Move
           </ToggleGroupItem>
           <ToggleGroupItem value="select" className={TOOL_ITEM} data-testid="tileset-tool-select">
-            <MousePointerIcon />
+            <TablerPointer2Icon />
             Select
           </ToggleGroupItem>
         </ToggleGroup>

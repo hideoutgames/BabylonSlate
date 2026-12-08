@@ -4,8 +4,9 @@ import { SceneLayerLayout } from "./scene-layer-layout";
 
 function row(world: World, layerId: string, id: string, authoredX: number) {
   const actor = world.createActor({ guid: id, classId: "SceneLayerActor", sceneLayerId: layerId });
-  const box = world.createComponent({ guid: "box", classId: "2DHorizontalBoxComponent", variables: { width: 4, height: 2 } });
-  const child = world.createComponent({ guid: "child", classId: "2DButtonComponent", parentId: "box" });
+  const box = world.createComponent({ guid: "box", classId: "2DHorizontalBoxComponent", variables: { width: 400, height: 200 } });
+  // A placed button is its content: its Min Width gives this empty one a 100 px cell.
+  const child = world.createComponent({ guid: "child", classId: "2DButtonComponent", parentId: "box", variables: { layoutSize: { minWidth: 100 } } });
   child.transform.position.x = authoredX;
   actor.attachComponent(box); actor.attachComponent(child); world.spawnActorNow(actor);
   return { actor, box, child };
@@ -26,6 +27,22 @@ describe("runtime layout ownership", () => {
     layout.update("layer-a", world.getActors(), 100);
     expect(a.child.transform.position.x).toBe(7);
     expect(b.child.transform.position.x).not.toBe(9);
+  });
+
+  it("keeps the rest of a slotted pose's design when only its Z (the Z-Order) is written", () => {
+    const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
+    const layout = new SceneLayerLayout();
+    const a = row(world, "layer-a", "a", 7);
+    layout.update("layer-a", world.getActors(), 100);
+    const laidOutX = a.child.transform.position.x;
+    expect(laidOutX).not.toBe(7);
+    a.child.transform.position.z = -5;
+    layout.update("layer-a", world.getActors(), 100);
+    expect([a.child.transform.position.x, a.child.transform.position.z]).toEqual([laidOutX, -5]);
+    // Out of its slot, the child returns to its authored X and keeps the Z written.
+    a.box.destroyed = true; a.child.parentId = null;
+    layout.update("layer-a", world.getActors(), 100);
+    expect([a.child.transform.position.x, a.child.transform.position.z]).toEqual([7, -5]);
   });
 
   it("arranges replacement objects even when their serialized source matches the previous instance", () => {
@@ -53,19 +70,19 @@ describe("unchanged layer detection", () => {
 
   it("reads no variable of a layer nothing wrote to, and ignores rewriting a value with itself", () => {
     const f = settled();
-    f.actor.setVariable("visible", true);
+    f.actor.setVariable("visibility", undefined);
     f.update();
     const reads = readsVariables(f.actor, f.box, f.child);
     expect(f.update()).toBeNull();
-    f.box.setVariable("width", 4);
-    f.actor.setVariable("visible", true);
+    f.box.setVariable("width", 400);
+    f.actor.setVariable("visibility", undefined);
     expect(f.update()).toBeNull();
     expect(reads.flatMap((read) => read.mock.calls)).toHaveLength(0);
   });
 
   it("arranges again after a variable write, then settles", () => {
     const f = settled();
-    f.box.setVariable("width", 8);
+    f.box.setVariable("width", 800);
     expect(f.update()).not.toBeNull();
     expect(f.child.transform.position.x).toBe(-3.5);
     const reads = readsVariables(f.actor, f.box, f.child);
@@ -105,7 +122,7 @@ describe("unchanged layer detection", () => {
     f.box.setVariable("opacity", 0.5);
     expect(f.update()).toBeNull();
     f.box.setVariable("opacity", 0.25);
-    f.box.setVariable("width", 8);
+    f.box.setVariable("width", 800);
     expect(f.update()).not.toBeNull();
     expect(f.child.transform.position.x).toBe(-3.5);
     // A value the layout no longer reads as set counts as a change too.
@@ -116,7 +133,7 @@ describe("unchanged layer detection", () => {
   it.each([
     ["its name", (f: ReturnType<typeof settled>) => { f.actor.setVariable("name", "Row"); }],
     ["its parent", (f: ReturnType<typeof settled>) => { f.actor.setVariable("parentId", "other"); }],
-    ["its visibility", (f: ReturnType<typeof settled>) => { f.actor.setVariable("visible", false); }],
+    ["its visibility", (f: ReturnType<typeof settled>) => { f.actor.setVariable("visibility", "collapsed"); }],
     ["its enabled state", (f: ReturnType<typeof settled>) => { f.actor.setVariable("enabled", false); }],
     ["the virtualized item it stands for", (f: ReturnType<typeof settled>) => {
       f.actor.setVariable("virtualizedContainerId", "list"); f.actor.setVariable("itemIndex", 2);
@@ -171,7 +188,7 @@ describe("unchanged layer detection", () => {
     const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
     const layout = new SceneLayerLayout();
     const actor = world.createActor({ guid: "screen", classId: "SceneLayerActor", sceneLayerId: "layer" });
-    actor.attachComponent(world.createComponent({ guid: "safe", classId: "2DSafeAreaComponent", variables: { width: 10, height: 10 } }));
+    actor.attachComponent(world.createComponent({ guid: "safe", classId: "2DSafeAreaComponent", variables: { width: 1000, height: 1000 } }));
     actor.attachComponent(world.createComponent({ guid: "content", classId: "2DMaterialComponent", parentId: "safe", variables: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" } } }));
     world.spawnActorNow(actor);
     const update = (ppu: number, insets: { left?: number; top?: number }) => layout.update("layer", world.getActors(), ppu, {}, insets);

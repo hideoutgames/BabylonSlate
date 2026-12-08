@@ -8,6 +8,9 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { areaLightLtcTexture, retainAreaLightLookup } from "./area-light-resources";
 import { internalTexturesHeldByScene } from "./scene-texture-references";
+import { ownSceneFrameGraph, releaseSceneFrameGraph } from "./scene-frame-graphs";
+import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
+import { FrameGraphClearTextureTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/clearTextureTask";
 
 describe("internalTexturesHeldByScene", () => {
   const engines: NullEngine[] = [];
@@ -68,5 +71,49 @@ describe("internalTexturesHeldByScene", () => {
     const held = internalTexturesHeldByScene(scene);
     expect(held).toEqual(new Set([target.getInternalTexture(), depth]));
     expect(held).not.toContain(otherDepth);
+  });
+
+  it("holds the targets its frame graphs allocated, until the graph is disposed", async () => {
+    const engine = adaptNullEngineFrameGraph(new NullEngine());
+    engines.push(engine);
+    const scene = new Scene(engine);
+    const graph = new FrameGraph(scene);
+    const handle = graph.textureManager.createRenderTargetTexture("Colour", {
+      size: { width: 8, height: 4 }, sizeIsPercentage: false,
+      options: { createMipMaps: false, samples: 1, types: [Constants.TEXTURETYPE_UNSIGNED_BYTE], formats: [Constants.TEXTUREFORMAT_RGBA], useSRGBBuffers: [false] },
+    });
+    const clear = new FrameGraphClearTextureTask("Clear", graph);
+    clear.targetTexture = handle;
+    graph.addTask(clear);
+    await graph.buildAsync();
+    const target = graph.textureManager.getTextureFromHandle(handle)!;
+    expect(target).toBeTruthy();
+    // Another Scene's graph targets are not this Scene's.
+    expect(internalTexturesHeldByScene(new Scene(engine))).not.toContain(target);
+    expect(internalTexturesHeldByScene(scene)).toContain(target);
+    graph.dispose();
+    expect(internalTexturesHeldByScene(scene)).not.toContain(target);
+  });
+
+  it("holds the targets of a frame graph the renderer owns outside scene.frameGraphs, until it releases it", async () => {
+    const engine = adaptNullEngineFrameGraph(new NullEngine());
+    engines.push(engine);
+    const scene = new Scene(engine);
+    const graph = new FrameGraph(scene);
+    ownSceneFrameGraph(scene, graph);
+    expect(scene.frameGraphs).not.toContain(graph);
+    const handle = graph.textureManager.createRenderTargetTexture("Colour", {
+      size: { width: 8, height: 4 }, sizeIsPercentage: false,
+      options: { createMipMaps: false, samples: 1, types: [Constants.TEXTURETYPE_UNSIGNED_BYTE], formats: [Constants.TEXTUREFORMAT_RGBA], useSRGBBuffers: [false] },
+    });
+    const clear = new FrameGraphClearTextureTask("Clear", graph);
+    clear.targetTexture = handle;
+    graph.addTask(clear);
+    await graph.buildAsync();
+    const target = graph.textureManager.getTextureFromHandle(handle)!;
+    expect(internalTexturesHeldByScene(scene)).toContain(target);
+    releaseSceneFrameGraph(scene, graph);
+    graph.dispose();
+    expect(internalTexturesHeldByScene(scene)).not.toContain(target);
   });
 });

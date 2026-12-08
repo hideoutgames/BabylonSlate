@@ -77,11 +77,13 @@ export {
   type VariableAccessKind,
 } from "./class-member-nodes";
 export {
+  addSuperNode,
   ensureCallParentForEvent,
   ensureEventNodeOnGraph,
   EVENT_COLUMN_X,
   inheritedCustomEventSeeds,
   nextEventRowY,
+  superNodeAvailability,
 } from "./class-event-nodes";
 export {
   canDropClassMember,
@@ -90,8 +92,10 @@ export {
   dropVariableBinding,
   joinNames,
   resolveClassMemberDrop,
+  valueGetDropFor,
   type ClassMemberDropRow,
   type GraphDropPoint,
+  type ValueGetDrop,
 } from "./class-member-drop";
 
 export const DEFAULT_FUNCTION_PINS: GraphClassMemberPin[] = [
@@ -674,6 +678,12 @@ export function patchClassMember(
       delete next.overridable;
     }
     if ("pure" in patch && patch.pure !== true) delete next.pure;
+    // Off is the absence of the property.
+    // Required belongs to Expose On Spawn, so it goes with it.
+    if ("exposeOnSpawn" in patch && patch.exposeOnSpawn !== true) {
+      delete next.exposeOnSpawn;
+      delete next.required;
+    }
     // Soft is the absence of the property.
     if ("loading" in patch && patch.loading !== "hard") delete next.loading;
     if ("unit" in patch && !patch.unit) delete next.unit;

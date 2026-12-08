@@ -1,3 +1,7 @@
+---
+asset: Material
+---
+
 # Material
 
 A node graph that decides how a surface, landscape, particle, piece of text, 2D interface element or full-screen pass looks.
@@ -13,7 +17,7 @@ Or select Textures, right-click one and choose **Create Material**. Textures nam
 Double-tap a Material to open it.
 
 - **Graph**: place nodes with **Add Node** and wire them into the output node for the Material's domain. **Format** in the graph toolbar lays out what feeds the output, flowing in from the left ([Format](../scripting/index.md#format)).
-- **Preview**: the Material on a shape. Pick **Cube**, **Sphere**, **Cylinder**, **Cone**, **Plane** or **Custom** to preview on one of your Models. A key light from the upper right and a soft fill light the shape, as they light thumbnails. The default sky behind the shape also lights it, so metallic and glossy Materials reflect it. A User Interface Material instead fills the whole Preview window as one flat element, with no shape to pick and no orbit or zoom ([User Interface Materials](../graphics/materials.md#user-interface-materials)).
+- **Preview**: the Material on a shape. Pick **Cube**, **Sphere**, **Cylinder**, **Cone**, **Plane** or **Custom** to preview on one of your Models. **2D** shows the Material flat and facing you, stretched to fill the whole window as a User Interface Material is, lit by the same lights, with no orbit or zoom; Text, Decal, Particle and Post Process Materials keep their own previews. A key light from the upper right and a soft fill light the shape, as they light thumbnails. The default sky behind the shape also lights it, so metallic and glossy Materials reflect it. A User Interface Material instead fills the whole Preview window as one flat element, with no shape to pick and no orbit or zoom ([User Interface Materials](../graphics/materials.md#user-interface-materials)).
 - **Inspector**: the Material's settings, or the selected node's properties. With several nodes selected, it shows the properties and input defaults they all have, such as **A** and **B** for an **Add** and a **Multiply**, with **Mixed Values** where they differ. An edit changes every selected node, and typing a sum such as `Mixed Values+4` changes each from its own value ([multi-selection](../start/editor-tour.md#scene-panels)).
 - **Compiler Results**: problems with the graph. Tap one to jump to its node, or double-tap it to also bring **Graph** forward. Right-click or hold one to copy it.
 
@@ -30,6 +34,14 @@ While a node is previewed:
 - The Preview keeps following your edits to the graph. The Inspector's cost is still the whole Material's.
 
 To return to the Material, choose **Stop Previewing** in the bar, or **Stop Previewing Node** from the menu of the previewed node or the output node. Deleting the previewed node also stops it. Previewing a node does not change the Material: it is not saved and is not an undo step. Texture outputs cannot be previewed, and Material Functions, which have no Preview, do not offer **Preview Node**.
+
+## Pin types
+
+Each pin is coloured and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4** or **Texture**. Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
+
+- Math nodes such as **Add**, **Multiply**, **Mix** and **Degrees To Radians** work at the widest type among their inputs: the types wired in and the types of their unconnected inputs. Their output and connected inputs show that type. A Float fills every channel of a wider value, and a shorter vector fills its missing channels with 1.
+- An unconnected math input is a **Float** until you convert it. To give it a vector value, right-click the pin and choose **Convert Pin**, then **Float**, **Vector2**, **Vector3** or **Vector4**. The pin's colour and its fields in the **Inspector** follow the new type, and its value keeps what it can: a Float 2 becomes (2, 2, 2) as a Vector3, and a Vector3 (1, 2, 3) becomes 1 as a Float. Converting is one undo step.
+- Converting never changes wires: any number still connects to any numeric pin. A connected input takes the node's type, and the type you chose applies again when you disconnect it. Connected inputs, outputs and the declared inputs of **Custom GLSL** and Material Function nodes do not offer **Convert Pin**.
 
 ## Named Reroutes
 
@@ -53,7 +65,7 @@ With no node selected, the **Inspector** shows these settings. Some apply to onl
 
 | Setting | Description |
 | --- | --- |
-| Domain | **Surface** (meshes and models), **Landscape**, **Post Process** (full-screen passes), **Particle**, **Text** (2D text in Scene Layers), **Decal** (projected by a [Decal](../components/decal.md) or [Spawn Decal](../scripting/class/spawn-decal.md)) or **User Interface** (2D Materials, 2D Panels, 2D Joysticks and 2D controls in Scene Layers). Changing it removes nodes the new domain does not support; between Surface and Decal the output node keeps the wires both outputs have. |
+| Domain | **Surface** (meshes and models), **Landscape**, **Post Process** (full-screen passes), **Particle**, **Text** (2D text in Scene Layers), **Decal** (projected by a [Decal](../components/decal.md) or [Spawn Decal](../scripting/class/spawn-decal.md)) or **User Interface** (2D Materials, 2D Panels, 2D Buttons, 2D Joysticks and 2D controls in Scene Layers). Changing it removes nodes the new domain does not support; between Surface and Decal the output node keeps the wires both outputs have. |
 | Shading Model | **PBR** (lit) or **Unlit**. Surface, Landscape and Decal. |
 | Blend Mode | **Opaque**, **Masked**, **Translucent**, **Additive** or **Multiply** (Surface, Landscape and Decal); User Interface and Text offer **Translucent**, **Additive** and **Multiply**. Multiply darkens what is behind by the colour, scaled by Opacity; on Scene Layers see [Multiply on Scene Layers](#multiply-on-scene-layers). Not shown for Particle or Post Process: particle emitters set their own blending, and a post-process pass replaces the picture. |
 | Alpha Cutoff | Masked only. Pixels with lower opacity are cut out. Under [MSAA](../graphics/post-processing.md#anti-aliasing) the cut-out edges are smoothed (not on decals). |
@@ -86,7 +98,7 @@ Every Material field takes Materials of one domain, and its picker lists only th
 | Landscape | **Landscape Material** |
 | Decal | **Material** on a Decal; the **Spawn Decal** node |
 | Text | **Text Material** on 2D Text and 2D Rich Text |
-| User Interface | Scene Layer **Material** fields: 2D Material, 2D Panel (Source set to Material), 2D Joystick and the 2D controls' part Materials |
+| User Interface | Scene Layer **Material** fields: 2D Material, 2D Panel (Source set to Material), 2D Button state Materials, 2D Joystick and the 2D controls' part Materials |
 | Particle | an emitter's **Material** |
 | Post Process | **Post-Process Passes** (Scene and Scene Layers); the **Material** of a Scene Layer post-processing panel; the Register and Unregister Post-Processing nodes |
 

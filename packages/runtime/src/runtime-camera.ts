@@ -1,7 +1,15 @@
 import type { CommandMessage } from "@haptic/bridge";
 import {
+  cameraViewFromLens,
   deprojectCursorRay,
   deprojectViewRay,
+  layerComponentCanvasToLayer,
+  layerComponentRayHit,
+  layerComponentScreenCanvasPoint,
+  layerComponentScreenPoint,
+  parseLayerComponentProperties,
+  type CameraView,
+  type CursorRay,
   pixelMatchedDesignFrame,
   pixelMatchedView,
   sceneDefaultCameraActor,
@@ -15,7 +23,7 @@ import {
   type SerializedScene,
 } from "@haptic/core";
 import type { ResolvedInputTick } from "@haptic/input";
-import type { Actor, ActorComponent, World } from "@haptic/object-model";
+import type { Actor, ActorComponent, SceneLayer, World } from "@haptic/object-model";
 import { actorChainWorldTransform } from "./actor-world-transform";
 import { componentWorldTransform } from "./tween-transforms";
 import { actorFromIlluminationTarget } from "./runtime-host-render";
@@ -25,6 +33,9 @@ import type { SceneLayerOverlay } from "./scene-layer-overlay";
 
 /** The Scene Layer camera's distance in front of the layer plane (`SceneLayerCompositor`'s HUD camera at z = -10). */
 const SCENE_LAYER_CAMERA_DISTANCE = 10;
+
+/** A Layer Component projection that lands on no canvas. */
+const LAYER_COMPONENT_MISS = () => ({ hit: false, layerLocation: { x: 0, y: 0 }, canvasPosition: { x: 0, y: 0 }, distance: 0 });
 
 function noTouchProjection() {
   return {
@@ -48,7 +59,7 @@ interface RuntimeCameraHost {
   cursor(): ResolvedInputTick["cursor"];
   /** The touches of the most recent resolved input tick. */
   touches(): ResolvedInputTick["touches"];
-  overlay(): Pick<SceneLayerOverlay, "canvasSize" | "viewBounds" | "pixelMatchContext">;
+  overlay(): Pick<SceneLayerOverlay, "canvasSize" | "viewBounds" | "pixelMatchContext" | "canvasRect">;
   /** Pixel-Perfect Mode with Nearest Texture Filtering: orthographic cameras are pixel-matched (`pixelMatchedView`). */
   pixelMatchedCameras?: boolean;
   physics(): Pick<RuntimePhysicsWorlds, "main" | "layer" | "kind">;
@@ -352,6 +363,103 @@ export class RuntimeCamera implements RuntimeSubsystem {
       bodyId: overlap.bodyIds[0] ?? null,
       worldOrigin: ray.origin,
       worldDirection: ray.direction,
+    };
+  }
+
+  /**
+   * The view the main Scene is drawn through, as a projection (`CameraView`): the possessed camera's view as Play last
+   * drew it (else its Camera component's pose and lens at the canvas's aspect), or the Layer Camera's orthographic view.
+   * `deprojectViewRay` through it is the ray Project Cursor To Scene casts.
+   */
+  currentView(): CameraView {
+    const canvas = this.host.overlay().canvasSize();
+    const camera = this.cameraActor();
+    const component = camera ? liveCameraComponent(camera) : null;
+    if (camera && component) {
+      const drawn = this.drawnView;
+      if (drawn && drawn.slotId === this.possessedSlotId) return drawn;
+      const findActor = (guid: string) => this.host.world().findActor(guid);
+      const pose = componentWorldTransform(component, findActor) ?? actorChainWorldTransform(camera, findActor) ?? camera.transform;
+      const projection = component.getVariable("projectionMode");
+      return cameraViewFromLens({
+        position: pose.position, rotation: pose.rotation,
+        lens: {
+          projectionMode: projection === "orthographic" ? "orthographic" : "perspective",
+          fieldOfView: Number(component.getVariable("fieldOfView") ?? 60),
+          orthographicSize: this.orthographicHalfHeight(Number(component.getVariable("orthographicSize") ?? 5)),
+          nearClip: Number(component.getVariable("nearClip") ?? 0.1),
+          farClip: Number(component.getVariable("farClip") ?? 1000),
+        },
+      }, canvas.width / Math.max(1, canvas.height));
+    }
+    // The Layer Camera: its view (Width × Height fitted to the canvas, over its zoom), rolled, at its location.
+    const bounds = this.layerCameraViewBounds();
+    const state = this.layerCameraState();
+    const zoom = state.zoom > 0 ? state.zoom : 1;
+    const half = (state.rotation * Math.PI) / 360;
+    return {
+      position: { x: state.x, y: state.y, z: -WORLD_LAYER_CAMERA_DISTANCE },
+      rotation: { x: 0, y: 0, z: Math.sin(half), w: Math.cos(half) },
+      projection: "orthographic",
+      scaleX: (2 * zoom) / Math.max(1e-9, bounds.width),
+      scaleY: (2 * zoom) / Math.max(1e-9, bounds.height),
+      offsetX: 0, offsetY: 0,
+      near: 0, far: WORLD_LAYER_CAMERA_FAR_CLIP,
+    };
+  }
+
+  /** The ray through `point` (game view CSS pixels) from the view the main Scene is drawn through. */
+  viewRay(point: { x: number; y: number }): CursorRay {
+    return deprojectViewRay(point, this.host.overlay().canvasSize(), this.currentView());
+  }
+
+  /**
+   * Project Cursor To Layer Component (and Touch, with a finger's position): where `point` lands on a Layer
+   * Component's canvas, as the last frame showed it. World: the cursor ray meets the component's quad, unless a nearer
+   * physics body blocks it. Screen: the canvas sits on screen with its pivot where the component projects, one design
+   * pixel per output design pixel. `layerLocation` is in the hosted layer's units, `canvasPosition` in design pixels
+   * from the canvas's top left.
+   */
+  projectCursorToLayerComponent(component: ActorComponent, layer: SceneLayer | null) {
+    return this.projectPointToLayerComponent(component, layer, this.host.cursor());
+  }
+
+  projectTouchToLayerComponent(component: ActorComponent, layer: SceneLayer | null, finger: number) {
+    const touch = this.touch(finger);
+    return touch ? this.projectPointToLayerComponent(component, layer, touch.Position) : LAYER_COMPONENT_MISS();
+  }
+
+  private projectPointToLayerComponent(component: ActorComponent, layer: SceneLayer | null, point: { x: number; y: number }) {
+    if (!layer || layer.destroyed || component.destroyed) return LAYER_COMPONENT_MISS();
+    const properties = parseLayerComponentProperties(Object.fromEntries(component.variables));
+    const findActor = (guid: string) => this.host.world().findActor(guid);
+    const pose = componentWorldTransform(component, findActor);
+    if (!pose) return LAYER_COMPONENT_MISS();
+    let u: number, v: number, distance: number;
+    if (properties.space === "world") {
+      const ray = this.viewRay(point);
+      const hit = layerComponentRayHit(ray, pose, properties);
+      if (!hit) return LAYER_COMPONENT_MISS();
+      if (properties.maxDrawDistance > 0 && hit.distance > properties.maxDrawDistance) return LAYER_COMPONENT_MISS();
+      // A nearer body between the camera and the quad hides it there, as world geometry does on screen.
+      const blocked = this.host.physics().kind === "3d" ? this.host.physics().main.lineTrace(ray.origin, hit.location, {}) : null;
+      if (blocked?.hit === true && blocked.distance < hit.distance - 1e-3 && blocked.actorId !== component.owner?.guid) return LAYER_COMPONENT_MISS();
+      ({ u, v, distance } = hit);
+    } else {
+      const canvas = this.host.overlay().canvasSize();
+      const anchor = layerComponentScreenPoint(pose.position, canvas, this.currentView(), properties.maxDrawDistance);
+      if (!anchor) return LAYER_COMPONENT_MISS();
+      const output = this.host.overlay().pixelMatchContext().output;
+      ({ u, v } = layerComponentScreenCanvasPoint(point, anchor, properties, canvas.height / Math.max(1, output.height)));
+      if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return LAYER_COMPONENT_MISS();
+      distance = anchor.distance;
+    }
+    const layerLocation = layerComponentCanvasToLayer(this.host.overlay().canvasRect(layer), u, v);
+    return {
+      hit: true,
+      layerLocation,
+      canvasPosition: { x: u * properties.drawSize[0], y: v * properties.drawSize[1] },
+      distance,
     };
   }
 

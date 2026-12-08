@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import type { GraphNodeStateStore } from "./graph-node-state";
 import type { GraphPinDragSource, NavigateRequest } from "./graph-types";
 import type { PinTypeRef } from "./node-theme";
@@ -50,8 +50,10 @@ export type GraphEditorContextValue = {
   runTrace?: GraphRunTrace;
   /** The graph's breakpoints; each node reads its own through `useNodeBreakpoint`. */
   breakpoints?: GraphBreakpoints;
-  /** What a node does, shown as its title's tooltip; undefined shows none. */
+  /** What a node does (its page's summary), shown as its title's tooltip; undefined shows none. */
   describeNode?: (nodeType: string, data: Record<string, unknown>) => string | undefined;
+  /** The host's icon left of a node's title in place of its kind icon (`GraphEditor.nodeIcon`). */
+  nodeIcon?: (nodeType: string, data: Record<string, unknown>) => ReactNode | undefined;
   /**
    * Context menu of script-style nodes: Copy, Paste, Duplicate, Delete, Break
    * Links and Refresh Node plus the host's items. `resolve` is given the element the gesture

@@ -1,3 +1,7 @@
+---
+asset: Audio
+---
+
 # Audio
 
 A sound: one or more clips with volume, pitch and routing settings.

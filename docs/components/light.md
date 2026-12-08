@@ -1,3 +1,7 @@
+---
+component: LightComponent
+---
+
 # Light
 
 A point, spot or directional light that lights and shades the scene.

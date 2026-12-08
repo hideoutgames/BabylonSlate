@@ -174,7 +174,7 @@ test("a click in a SceneLayerActor Prefab viewport selects a 2D Joystick and a f
   // Without Materials the Joystick's background is faint and the Panel is drawn at 0.2 opacity: the GPU id pass sees
   // neither, so the overlay pick on their rectangles must.
   await openMinimalTestProject(page, await project([
-    { id: "stick", classId: "2DJoystickComponent", parentId: null, properties: { radius: 1.5 }, transform: at(-5) },
+    { id: "stick", classId: "2DJoystickComponent", parentId: null, properties: { radius: 150 }, transform: at(-5) },
     { id: "faded", classId: "2DPanelComponent", parentId: null, properties: { opacity: 0.2 }, transform: at(5) },
   ]));
   await openMainClass(page);

@@ -34,6 +34,26 @@ describe("material graph serialization", () => {
       expect.objectContaining({ id: "out", type: { kind: "vec3" }, typeLabel: "V3" }),
     ]));
   });
+  it("draws no generic pin grey: outputs and wired inputs at the group's type, unwired inputs at their own", () => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push(
+      { id: "radians", type: "math.radians", position: { x: 0, y: 0 }, properties: {} },
+      { id: "mul", type: "math.multiply", position: { x: 0, y: 0 }, properties: {} },
+      { id: "converted", type: "math.multiply", position: { x: 0, y: 0 }, properties: { "pinType:b": "vec4" } },
+    );
+    doc.edges.push(
+      { id: "color-mul", sourceNodeId: "baseColor", sourcePinId: "out", targetNodeId: "mul", targetPinId: "a" },
+      { id: "color-converted", sourceNodeId: "baseColor", sourcePinId: "out", targetNodeId: "converted", targetPinId: "a" },
+    );
+    const pins = (nodeId: string) => (hydrateMaterialGraphForEditor(materialGraphToSerialized(doc)).nodes
+      .find((entry) => entry.id === nodeId)!.data.__pins as MaterialGraphPin[])
+      .map((pin) => [pin.id, pin.type.kind, pin.typeLabel]);
+    expect(pins("radians")).toEqual([["value", "float", "Float"], ["out", "float", "Float"]]);
+    // A Vector3 wired into A: B stays a Float pin, the node and its wired A are Vector3.
+    expect(pins("mul")).toEqual([["a", "vec3", "V3"], ["b", "float", "Float"], ["out", "vec3", "V3"]]);
+    // B converted to Vector4 widens the node past its wire.
+    expect(pins("converted")).toEqual([["a", "vec4", "V4"], ["b", "vec4", "V4"], ["out", "vec4", "V4"]]);
+  });
   it("gives a pasted parameter a free _N name while the original keeps its own", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push({ id: "roughness", type: "param.float", position: { x: 0, y: 0 }, properties: { name: "Roughness", value: [0.4] } });

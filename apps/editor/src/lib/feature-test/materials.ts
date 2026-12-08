@@ -48,6 +48,13 @@ export const FEATURE_TEST_MATERIAL_NAMES = {
   uiRoundedPanelInstance: "FT_MatUiRoundedPanelInstance",
   uiHealthBar: "FT_MatUiHealthBar",
   uiCooldown: "FT_MatUiCooldown",
+  /** A solid User Interface colour, and one Instance of it per 2D Button state. */
+  uiButtonSolid: "FT_MatUiButtonSolid",
+  uiButtonNormal: "FT_MatUiButtonNormal",
+  uiButtonHovered: "FT_MatUiButtonHovered",
+  uiButtonPressed: "FT_MatUiButtonPressed",
+  uiButtonDisabled: "FT_MatUiButtonDisabled",
+  uiButtonFocused: "FT_MatUiButtonFocused",
   text: "FT_MatText",
   /** Text Multiply: blue ink that darkens what is behind the glyphs. */
   textMultiply: "FT_MatTextMultiply",
@@ -104,6 +111,7 @@ export function featureTestMaterialAssetGuid(
  * - uiRoundedPanel: `Fill Color` (color), `Border Color` (color), `Corner Radius`, `Border Width`
  * - uiHealthBar: `Progress` (0..1), `Track Color` (color)
  * - uiCooldown: `Cooldown Speed` (sweeps per second), `Ready Color` (color), `Charging Color` (color)
+ * - uiButtonSolid: `Color` (color, its alpha the opacity); its five state Instances override it
  * - landscape: none (see `landscapeMaterial` for the paint layer semantics)
  * - decalLit: `Albedo` (texture), `Tint` (color), `Roughness`; decalGlow: `Glow Color` (color);
  *   decalMultiply: `Stain Color` (color); decalMasked: `Cell Density`; decalOpaque: `Stripe Color` (color)
@@ -151,6 +159,9 @@ export async function buildFeatureTestMaterials(ctx: FeatureTestContext): Promis
   });
   await saveMaterial(ctx, NAMES.uiHealthBar, uiHealthBarMaterial(NAMES.uiHealthBar));
   await saveMaterial(ctx, NAMES.uiCooldown, uiCooldownMaterial(NAMES.uiCooldown));
+  // One solid colour per 2D Button state: numeric colours, so a Play capture tells the states apart.
+  const uiButtonSolid = await saveMaterial(ctx, NAMES.uiButtonSolid, uiSolidMaterial(NAMES.uiButtonSolid));
+  for (const [name, rgb] of FEATURE_TEST_BUTTON_STATE_COLORS) await saveInstance(ctx, name, uiButtonSolid, "ui", { Color: color(rgb[0], rgb[1], rgb[2]) });
   await saveMaterial(ctx, NAMES.text, textMaterial(NAMES.text));
   await saveMaterial(ctx, NAMES.textMultiply, textMultiplyMaterial(NAMES.textMultiply));
   await saveMaterial(ctx, NAMES.layerGrade, layerGradeMaterial(NAMES.layerGrade));
@@ -694,6 +705,25 @@ function uiRoundedPanelMaterial(name: string): MaterialDocument {
   return doc;
 }
 
+/** The 2D Button state Instances (`uiButtonNormal` … `uiButtonFocused`) and their solid colours. */
+export const FEATURE_TEST_BUTTON_STATE_COLORS: ReadonlyArray<readonly [string, readonly [number, number, number]]> = [
+  [FEATURE_TEST_MATERIAL_NAMES.uiButtonNormal, [0.2, 0.35, 0.8]],
+  [FEATURE_TEST_MATERIAL_NAMES.uiButtonHovered, [0.25, 0.7, 0.9]],
+  [FEATURE_TEST_MATERIAL_NAMES.uiButtonPressed, [0.9, 0.55, 0.15]],
+  [FEATURE_TEST_MATERIAL_NAMES.uiButtonDisabled, [0.35, 0.35, 0.38]],
+  [FEATURE_TEST_MATERIAL_NAMES.uiButtonFocused, [0.6, 0.3, 0.85]],
+];
+
+/** A solid colour: the Color parameter's colour, its alpha the opacity. */
+function uiSolidMaterial(name: string): MaterialDocument {
+  const doc = blankMaterial(name, "ui");
+  node(doc, "fill", "param.color", 0, 0, { name: "Color", value: [1, 1, 1, 1] });
+  node(doc, "output", "output.ui", 1, 0);
+  wire(doc, "fill", "rgb", "output", "color");
+  wire(doc, "fill", "a", "output", "opacity");
+  return doc;
+}
+
 /**
  * A health bar: Linear Progress at the Progress parameter fills a red-to-green gradient (keyed by Progress) over the
  * Track Color, inside a fully rounded Rounded Rectangle mask.
@@ -715,7 +745,7 @@ function uiHealthBarMaterial(name: string): MaterialDocument {
   });
   node(doc, "filled", "math.mix", 2, 3);
   // A light rim on the border ring.
-  node(doc, "rim", "math.mix", 3, 2, { "default:b": [0.9, 0.95, 1] });
+  node(doc, "rim", "math.mix", 3, 2, { "default:b": [0.9, 0.95, 1], "pinType:b": "vec3" });
   node(doc, "output", "output.ui", 4, 1);
   wire(doc, "element", "elementPosition", "shape", "position");
   wire(doc, "element", "elementSize", "shape", "size");
@@ -748,7 +778,7 @@ function uiCooldownMaterial(name: string): MaterialDocument {
   node(doc, "disc", "ui.ellipse", 1, 0, { "default:border": [3] });
   node(doc, "wedge", "ui.radialProgress", 3, 1);
   node(doc, "charged", "math.mix", 4, 4);
-  node(doc, "ring", "math.mix", 5, 2, { "default:b": [1, 1, 1] });
+  node(doc, "ring", "math.mix", 5, 2, { "default:b": [1, 1, 1], "pinType:b": "vec3" });
   node(doc, "output", "output.ui", 6, 1);
   wire(doc, "element", "elementPosition", "disc", "position");
   wire(doc, "element", "elementSize", "disc", "size");
@@ -773,7 +803,7 @@ function uiCooldownMaterial(name: string): MaterialDocument {
 /** A round mask over the decal's projected UV: 1 inside radius 0.3, fading to 0 at the box's edge (radius 0.5). */
 function decalRoundMask(doc: MaterialDocument, column: number, row: number): string {
   node(doc, "maskUv", "input.uv", column, row);
-  node(doc, "maskDistance", "vector.distance", column + 1, row, { "default:b": [0.5, 0.5] });
+  node(doc, "maskDistance", "vector.distance", column + 1, row, { "default:b": [0.5, 0.5], "pinType:b": "vec2" });
   node(doc, "maskEdge", "math.smoothstep", column + 2, row, { "default:edgeA": [0.3], "default:edgeB": [0.5] });
   node(doc, "mask", "math.oneMinus", column + 3, row);
   wire(doc, "maskUv", "uv", "maskDistance", "a");
@@ -874,7 +904,7 @@ function decalOpaqueMaterial(name: string): MaterialDocument {
   node(doc, "count", "math.multiply", 2, 0, { "default:b": [4] });
   node(doc, "band", "math.fract", 3, 0);
   node(doc, "on", "math.step", 4, 0, { "default:edge": [0.5] });
-  node(doc, "paint", "math.mix", 5, 1, { "default:a": [0.08, 0.08, 0.1] });
+  node(doc, "paint", "math.mix", 5, 1, { "default:a": [0.08, 0.08, 0.1], "pinType:a": "vec3" });
   node(doc, "output", "output.decal", 6, 1);
   wire(doc, "uv", "uv", "split", "value");
   wire(doc, "split", "x", "count", "a");
@@ -956,7 +986,7 @@ function postGradeMaterial(name: string): MaterialDocument {
   node(doc, "amount", "param.float", 0, 2, { name: "Desaturation", value: [0.15] });
   node(doc, "vignette", "param.float", 0, 3, { name: "Vignette", value: [0.25] });
   node(doc, "sceneColor", "input.sceneColor", 1, 0);
-  node(doc, "distance", "vector.distance", 1, 2, { "default:b": [0.5, 0.5] });
+  node(doc, "distance", "vector.distance", 1, 2, { "default:b": [0.5, 0.5], "pinType:b": "vec2" });
   node(doc, "edge", "math.subtract", 1, 3, { "default:a": [1] });
   node(doc, "desaturate", "color.desaturate", 2, 0);
   node(doc, "falloff", "math.remap", 2, 2, {
@@ -996,7 +1026,7 @@ function particleSoftMaterial(name: string): MaterialDocument {
   node(doc, "uv", "input.uv", 0, 0);
   node(doc, "particleColor", "input.particleColor", 0, 2);
   node(doc, "intensity", "param.float", 0, 3, { name: "Intensity", value: [1.2] });
-  node(doc, "distance", "vector.distance", 1, 0, { "default:b": [0.5, 0.5] });
+  node(doc, "distance", "vector.distance", 1, 0, { "default:b": [0.5, 0.5], "pinType:b": "vec2" });
   node(doc, "falloff", "math.remap", 2, 0, {
     "default:fromMin": [0],
     "default:fromMax": [0.5],
@@ -1029,7 +1059,7 @@ function particleGlowMaterial(name: string): MaterialDocument {
   node(doc, "power", "param.float", 0, 1, { name: "Falloff", value: [2.5] });
   node(doc, "particleColor", "input.particleColor", 0, 2);
   node(doc, "intensity", "param.float", 0, 3, { name: "Intensity", value: [2] });
-  node(doc, "distance", "vector.distance", 1, 0, { "default:b": [0.5, 0.5] });
+  node(doc, "distance", "vector.distance", 1, 0, { "default:b": [0.5, 0.5], "pinType:b": "vec2" });
   node(doc, "falloff", "math.remap", 2, 0, {
     "default:fromMin": [0],
     "default:fromMax": [0.5],

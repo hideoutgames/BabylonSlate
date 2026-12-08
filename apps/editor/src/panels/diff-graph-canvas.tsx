@@ -13,6 +13,7 @@ import {
   type DiffNodeStatus,
   type DiffValueChange,
 } from "./diff-graph-canvas-model";
+import { SCRIPT_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 
 type NodeTypes = NonNullable<GraphEditorProps["nodeTypes"]>;
 type NodeComponent = NodeTypes[string];
@@ -116,6 +117,6 @@ export function DiffGraphCanvas({ section, mode, focusedNodeId, family }: DiffCa
 
 /** Class and Scene Script graphs, and an Animation Graph's script graphs: the graph editor's pin nodes, with the pins they were saved with. */
 export function ScriptDiffCanvas(props: DiffCanvasProps) {
-  const family = useMemo<DiffCanvasFamily>(() => ({ toGraph: scriptDiffGraph }), []);
+  const family = useMemo<DiffCanvasFamily>(() => ({ toGraph: scriptDiffGraph, editorProps: { documentation: SCRIPT_GRAPH_DOCUMENTATION } }), []);
   return <DiffGraphCanvas {...props} family={family} />;
 }

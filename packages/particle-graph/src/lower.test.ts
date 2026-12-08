@@ -218,7 +218,7 @@ describe("particle graph lowering", () => {
     expect(operation(lowered, "create/angle")).toEqual({ id: "create/angle", nodeType: "math.radians", resolvedType: "float",
       inputs: { value: { kind: "constant", type: "float", value: [90] } }, properties: {} });
     // The same literal in radians reaches Create Particle directly.
-    const radians = edited((doc) => Object.assign(nodeOf(doc, "create").properties, { "default:angle": [90] }));
+    const radians = edited((doc) => Object.assign(nodeOf(doc, "create").properties, { angleUnit: "radians", "default:angle": [90] }));
     expect(operation(plan(radians), "create").inputs.angle).toEqual({ kind: "constant", type: "float", value: [90] });
     expect(particleGraphCompileKey(radians)).not.toBe(particleGraphCompileKey(literal));
 
@@ -233,6 +233,22 @@ describe("particle graph lowering", () => {
     const wiredPlan = plan(wired);
     expect(operation(wiredPlan, "create/angle").inputs.value).toEqual({ kind: "operation", operationId: "half", pinId: "out" });
     expect(operation(wiredPlan, "shape/angle").inputs.value).toEqual({ kind: "constant", type: "float", value: [180] });
+  });
+
+  it("lowers Align Angle's Alignment from degrees to the radians Babylon's block takes", () => {
+    const aligned = (alignment: number) => edited((doc) => {
+      doc.nodes.push({ id: "align", type: "update.alignAngle", position: { x: 0, y: 0 }, properties: { alignment } });
+      doc.edges = doc.edges.filter((edge) => edge.id !== "e-color-output");
+      doc.edges.push(
+        { id: "e-color-align", sourceNodeId: "updateColor", sourcePinId: "out", targetNodeId: "align", targetPinId: "particle" },
+        { id: "e-align-output", sourceNodeId: "align", sourcePinId: "out", targetNodeId: "output", targetPinId: "particle" },
+      );
+    });
+    // 90° is π/2 (1.5707963…), Babylon's own default; 45° is π/4; -180° is -π.
+    expect(operation(plan(aligned(90)), "align").properties.alignment).toBeCloseTo(1.5707963267948966, 12);
+    expect(operation(plan(aligned(45)), "align").properties.alignment).toBeCloseTo(0.7853981633974483, 12);
+    expect(operation(plan(aligned(-180)), "align").properties.alignment).toBeCloseTo(-3.141592653589793, 12);
+    expect(particleGraphCompileKey(aligned(90))).not.toBe(particleGraphCompileKey(aligned(45)));
   });
 
   it("keys Parameter nodes by parameter id and type, never by name or default, and carries the parameters in the plan", () => {

@@ -5,8 +5,6 @@ import { NodeMaterialBlockTargets as Targets } from "@babylonjs/core/Materials/N
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
-import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
-import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -15,6 +13,7 @@ import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { DRAW_BATCH_TEXT_KINDS, drawBatchValue } from "./draw-batch-world-block";
 import { noteRenderChange } from "./render-change-journal";
 import { msdfCoverage } from "./unlit-material-blocks";
+import { whiteTexelView } from "./engine-shared-textures";
 
 /** Read-only: a glyph's values change through `bindTextMaterialGlyph`, which tells the render change journal. */
 export type TextMaterialBinding = Readonly<{
@@ -44,7 +43,7 @@ export function textMaterialGlyphBinding(mesh: Mesh): TextMaterialBinding | unde
 
 /** Text owns coverage and span tint; the authored graph owns the fill effect. */
 export class TextMaterialBlock extends NodeMaterialBlock {
-  private fallback: RawTexture | null = null;
+  private fallback: BaseTexture | null = null;
   private sampler = "";
   private parameters = "";
   private tint = "";
@@ -83,8 +82,7 @@ export class TextMaterialBlock extends NodeMaterialBlock {
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
     if (!this.fallback) {
-      this.fallback = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1,
-        state.sharedData.nodeMaterial.getScene(), false, false, Texture.NEAREST_SAMPLINGMODE);
+      this.fallback = whiteTexelView(state.sharedData.nodeMaterial.getScene(), "haptic:textFallback");
     }
     this.sampler = state._getFreeVariableName("textGlyphAtlas");
     this.parameters = state._getFreeVariableName("textGlyphParameters");

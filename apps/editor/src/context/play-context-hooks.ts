@@ -40,6 +40,12 @@ export interface PlayContextValue {
   registerSimulationViewport: (viewport: SimulationViewport) => () => void;
   playing: boolean;
   preparing: boolean;
+  /**
+   * Whether the editor's own views (Scene, Prefab and Timeline clip viewports) draw nothing: while a session prepares
+   * or a game covers or runs beside them. Play's Stop shows them again as its overlay closes, before its worker has
+   * finished End Play.
+   */
+  editorViewsPaused: boolean;
   requestPlay: (options?: PlayOptions) => Promise<void>;
   canPlay: boolean;
   previewBuild: boolean;

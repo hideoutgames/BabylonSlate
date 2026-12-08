@@ -1,3 +1,7 @@
+---
+asset: BlendSpace
+---
+
 # Blend Space
 
 Animations on one [Skeleton](skeleton.md), placed on one or two axes such as Speed and Direction. A [Blend Space Player](../scripting/animation/blend-space-player.md) in an [Animation Graph](animation-graph.md) blends the Animations nearest its input, so a character eases from idle to walk to run, or turns while it walks.

@@ -59,6 +59,8 @@ const CASES: Array<[string, Record<string, unknown>, boolean]> = [
   ["rich text tags and inline images", { text: "[b]Big[/b] [size=48]W[/size][img=icon size=20]\n[i]small[/i]", size: 18, wrapWidth: 0, wrapHeight: 0 }, true],
   ["an MSDF atlas with a missing glyph", { text: "Hello MSDF?", size: 40, fontAssetGuid: "msdf", renderer: "msdf", wrapWidth: 0, wrapHeight: 0 }, false],
   ["a pixel font at Scale 2", { text: "Pixel 12", fontAssetGuid: "pixel", pixelScale: 2, wrapWidth: 0, wrapHeight: 0 }, false],
+  ["an Ellipsis line cut at its box", { text: "Continue the adventure", size: 24, wrapWidth: 120, wrapHeight: 0, layoutLineWrap: 0, overflowPolicy: "ellipsis" }, false],
+  ["Ellipsis lines a short box drops", { text: "[b]Continue[/b] the adventure today", size: 20, wrapWidth: 110, wrapHeight: 30, overflowPolicy: "ellipsis" }, true],
 ];
 
 describe("2D Text measured for layout", () => {
@@ -111,6 +113,17 @@ describe("2D Text measured for layout", () => {
       scene.dispose();
       engine.dispose();
     }
+  });
+
+  it("measures the ellipsis with every face, so Play's worker cuts a line where the renderer does", async () => {
+    installCanvas();
+    const table = (await measureText2DLayoutFonts(assets, [], ["Continue"]))!.table;
+    // The texts hold no "…": the base characters bring it, in all four variants.
+    for (const variant of table.glyphs["\"Body\", sans-serif"]!) expect(variant["…"]).toBeDefined();
+    const properties = { text: "Continue the adventure", size: 24, wrapWidth: 120, wrapHeight: 0, layoutLineWrap: 0, overflowPolicy: "ellipsis" };
+    const worker = layoutText2DComponent(properties, { rich: false, pixelsPerUnit: 100, fonts: text2DFontCatalogOf(assets), source: text2DTableFontSource(table) });
+    expect(worker.items.at(-1)!.ch).toBe("…");
+    expect(worker.width).toBeLessThanOrEqual(1.2);
   });
 
   it("measures nothing without a 2D canvas, so Play lays text out with the bundled face as its renderer draws it", async () => {

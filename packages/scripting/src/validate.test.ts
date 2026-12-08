@@ -493,6 +493,35 @@ describe("validateGraphs", () => {
     expect(diags.some((d) => d.code === "member.unknown_class")).toBe(false);
   });
 
+  it("errors pin.missing_input for an empty input that must be set, where an optional one only warns", () => {
+    const create = (properties: Record<string, unknown>): LogicGraph => ({
+      id: "g",
+      kind: "event",
+      nodes: [
+        flowEntry(),
+        {
+          id: "create",
+          typeId: "object.create",
+          position: { x: 200, y: 0 },
+          pins: [
+            pin("execIn", "exec", "in", EXEC),
+            pin("execOut", "then", "out", EXEC),
+            { ...pin("dialogue", "Dialogue", "in", assetRef("extension.guid.dialogue.graph")), mustBeSet: true },
+            pin("portrait", "Portrait", "in", assetRef("Texture")),
+          ],
+          properties,
+        },
+      ],
+      edges: [execThen("entry", "create")],
+    });
+    const missing = (properties: Record<string, unknown>) => validateGraphs([create(properties)], { assetGuid: "a" })
+      .filter((d) => d.code === "pin.missing_input")
+      .map((d) => [d.pinId, d.severity]);
+    expect(missing({})).toEqual([["dialogue", "error"], ["portrait", "warning"]]);
+    // A set input clears it.
+    expect(missing({ "default:dialogue": "dialogue-1" })).toEqual([["portrait", "warning"]]);
+  });
+
   it("does not error pin.invalid_default for a boxedWildcard Print value", () => {
     const graph: LogicGraph = {
       id: "g",

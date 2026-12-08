@@ -754,6 +754,43 @@ describe("PrefabEditingContext selection", () => {
     );
   });
 
+  it("gives a component added under a selected Uniform Grid the grid's next free cell", () => {
+    documentOverrides.value = {
+      openDocuments: [{
+        id: "graph:assets/Hero.class.hasset",
+        ref: { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero Class" },
+        content: {
+          nodes: [], edges: [], members: [],
+          components: [
+            { id: "grid", classId: "2DUniformGridComponent", properties: {}, parentId: null },
+            { id: "first", classId: "2DTextComponent", properties: {}, parentId: "grid" },
+          ],
+        },
+        layout: null,
+        dirty: false,
+      }],
+    };
+    function GridProbe() {
+      const { setSelectedId, addComponent } = usePrefabEditing();
+      return (
+        <>
+          <button type="button" data-testid="select-grid" onClick={() => setSelectedId("grid")}>Grid</button>
+          <button type="button" data-testid="add-text" onClick={() => addComponent({ classId: "2DTextComponent" })}>Add</button>
+        </>
+      );
+    }
+    render(
+      <PrefabEditingProvider>
+        <GridProbe />
+      </PrefabEditingProvider>,
+    );
+    fireEvent.click(screen.getByTestId("select-grid"));
+    fireEvent.click(screen.getByTestId("add-text"));
+    const added = applyGraphChange.mock.calls.at(-1)![1].components!.at(-1)!;
+    expect(added.parentId).toBe("grid");
+    expect(added.properties.layoutSlot).toEqual({ column: 1 });
+  });
+
   it("selects the component that was just added", () => {
     render(
       <PrefabEditingProvider>

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   BOOL,
+  COLOR,
   FLOAT,
+  PALETTE_COLOR,
   INT,
   TAG,
   STRING,
@@ -24,6 +26,13 @@ describe("pin assignability", () => {
       expect(isAssignable(numeric, TAG)).toBe(false);
     }
     expect(isAssignable(TAG, BOXED_WILDCARD)).toBe(true);
+  });
+  it("keeps Palette Color apart from Color in both directions", () => {
+    expect(isAssignable(PALETTE_COLOR, PALETTE_COLOR)).toBe(true);
+    expect(isAssignable(PALETTE_COLOR, COLOR)).toBe(false);
+    expect(isAssignable(COLOR, PALETTE_COLOR)).toBe(false);
+    expect(isAssignable(PALETTE_COLOR, BOXED_WILDCARD)).toBe(true);
+    expect(defaultValueLiteral(PALETTE_COLOR)).toBe('{ paletteId: "", swatchId: "" }');
   });
   it("allows int → float widening only", () => {
     expect(isAssignable(INT, FLOAT)).toBe(true);

@@ -1,3 +1,7 @@
+---
+component: ColliderComponent
+---
+
 # Collider
 
 Gives an actor a collision shape. It can block other colliders or act as a trigger.

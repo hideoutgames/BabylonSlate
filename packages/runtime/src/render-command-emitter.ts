@@ -28,7 +28,13 @@ import {
   parseSkyboxSize,
   parseSpringArmProperties,
   parseText2DProperties,
+  overlayButtonCurrentMaterial,
+  overlayButtonHasMaterial,
+  TEXT2D_LINE_WRAP_KEY,
+  LAYER_COMPONENT_CLASS_ID,
   POST_PROCESSING_PANEL_CLASS_ID,
+  BACKGROUND_BLUR_CLASS_ID,
+  parseBackgroundBlurProperties,
   parseText3DProperties,
   SPRING_ARM_COMPONENT_CLASS_ID,
   supportsOverlayVisualStyle,
@@ -40,6 +46,7 @@ import {
 import { MaterialObject, type Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
 import { overlayPanelLayoutDest } from "./scene-layer-layout";
+import { layerActorTakesPointer, layerComponentTakesInput } from "./scene-layer-visibility";
 import type { CableWorldSync } from "./cable-sync";
 import type { SpringArmProbeSync } from "./spring-arm-probe";
 import type { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
@@ -113,8 +120,17 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
 
   /** The component is one of the owner's Play renderables, so it has a native view. */
   rendersComponent(owner: Actor, component: ActorComponent): boolean {
-    const skipButtonMesh = overlayButtonHasSiblingVisual(owner) || overlayButtonHasParentVisual(owner, this.host.world());
+    const skipButtonMesh = overlayButtonSkip(owner, this.host.world());
     return owner.components.some((entry) => entry === component && isPlayRenderable(entry, skipButtonMesh));
+  }
+
+  /** Send the Material a 2D Button draws now (its state's, `overlayButtonCurrentMaterial`), when it draws one at all. */
+  emitOverlayButtonMaterial(button: ActorComponent, slotId: number): void {
+    const owner = button.owner;
+    if (!owner || owner.destroyed) return;
+    const renderables = playRenderablesOf(owner.components, overlayButtonSkip(owner, this.host.world()));
+    if (!renderables.includes(button)) return;
+    this.emitMaterialAssignments([button], slotId, playPartsNeeded(renderables));
   }
 
   emitActorOutlines(actor: Actor, slotId: number): void {
@@ -267,8 +283,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
 
   emitComponentTransforms(actor: Actor, slotId: number): void {
     this.state.dirtyComponentTransformActors.delete(actor);
-    const renderables = playRenderablesOf(actor.components,
-      overlayButtonHasSiblingVisual(actor) || overlayButtonHasParentVisual(actor, this.host.world()));
+    const renderables = playRenderablesOf(actor.components, overlayButtonSkip(actor, this.host.world()));
     const ids = new Set(renderables.map(component => component.guid));
     const components = new Map(actor.components.map(component => [component.guid, component]));
     this.host.emit({ type: "setComponentTransforms", slotId, parts: renderables.map(component => ({
@@ -289,9 +304,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
     this.emitActorAreaLights(actor, slotId);
     this.emitActorLights2D(actor, slotId);
     this.emitActorOccluders2D(actor, slotId);
-    const skipButtonMesh =
-      overlayButtonHasSiblingVisual(actor) ||
-      overlayButtonHasParentVisual(actor, this.host.world());
+    const skipButtonMesh = overlayButtonSkip(actor, this.host.world());
     const renderables = playRenderablesOf(this.host.isStreamActor(actor)
       ? actor.components.filter((component) => component.classId !== "SkyboxComponent")
       : actor.components, skipButtonMesh);
@@ -322,7 +335,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
             ? componentAssetGuid
             : (componentAssetGuid ??
               primary.getVariable("textureGuid") ??
-              primary.getVariable("materialGuid"));
+              componentMaterialGuid(primary));
       const renderableIds = new Set(renderables.map((component) => component.guid));
       const componentsByGuid = new Map(
         actor.components.map((component) => [component.guid, component]),
@@ -353,6 +366,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
               ...(variables ? { joystick: parseJoystick2DProperties(variables) } : {}),
               ...(isUIControl2DClass(component.classId) ? { uiControl: { classId: component.classId, properties: this.host.uiControls().payload(component) } } : {}),
               ...(component.classId === "2DPainterComponent" ? { painter: this.host.painters().payload(component) } : {}),
+              ...(component.classId === BACKGROUND_BLUR_CLASS_ID ? { backgroundBlur: parseBackgroundBlurProperties(Object.fromEntries(component.variables)) } : {}),
               ...(component.classId === "DynamicRuntimeMeshComponent" ? { dynamicMesh: this.host.dynamicMeshes().assign(component) } : {}),
               ...(component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent" ? { light: lightAssignPayload(component) } : {}),
               ...(component.classId === "CameraComponent" ? { camera: this.cameraAssignPayload(component) } : {}),
@@ -492,7 +506,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
       const material = component.getVariable("materialObject");
       // The renderer may have rebuilt the slot and lost earlier writes, so the next write of each parameter is sent.
       if (material instanceof MaterialObject) this.host.materialParameters().resend(material);
-      const value = component.getVariable("materialGuid");
+      const value = componentMaterialGuid(component);
       const guid = typeof value === "string" && value.trim() ? value : null;
       if (guid) this.componentsWithMaterialAssignment.add(component);
       else if (
@@ -526,6 +540,7 @@ const OVERLAY_BUTTON_VISUAL_CLASS_IDS = new Set([
   "2DTextureComponent",
   "2DMaterialComponent",
   "2DPanelComponent",
+  "2DBackgroundBlurComponent",
   "2DTextComponent",
   "2DRichTextComponent",
   "SpriteComponent",
@@ -534,6 +549,21 @@ const OVERLAY_BUTTON_VISUAL_CLASS_IDS = new Set([
 
 function overlayButtonHasSiblingVisual(actor: Actor): boolean {
   return overlayActorHasVisual(actor);
+}
+
+/**
+ * Whether an actor's 2D Buttons draw no mesh of their own in Play: they only make another visual clickable. A button
+ * beside a visual still draws its own rectangle while it names a state Material; one that only makes its parent's
+ * visual clickable never does.
+ */
+function overlayButtonSkip(actor: Actor, world: World): boolean {
+  if (overlayButtonHasParentVisual(actor, world)) return true;
+  return overlayButtonHasSiblingVisual(actor) && !liveOverlayButtons(actor).some((button) => overlayButtonHasMaterial(Object.fromEntries(button.variables)));
+}
+
+/** The Material a component draws: its Material, or for a 2D Button the one of its current state. */
+function componentMaterialGuid(component: ActorComponent): unknown {
+  return component.classId === "2DButtonComponent" ? overlayButtonCurrentMaterial(Object.fromEntries(component.variables)) : component.getVariable("materialGuid");
 }
 
 function overlayActorHasVisual(actor: Actor): boolean {
@@ -607,8 +637,11 @@ function overlayMeshInteraction(
   if (buttons.length === 0) {
     for (const child of overlayButtonChildren(world, actor)) buttons.push(...liveOverlayButtons(child));
   }
+  // Not Hit-Testable (and what such an actor holds) takes no pointer input: its picks fall through as Ignore does.
+  const takesPointer = !actor.sceneLayerId || layerActorTakesPointer(actor, (guid) => world.findActor(guid))
+    && (!buttons[0] || buttons[0].owner !== actor || layerComponentTakesInput(buttons[0]));
   return {
-    hitTest: overlayHitTestOf(actor, buttons[0]),
+    hitTest: takesPointer ? overlayHitTestOf(actor, buttons[0]) : "ignore",
     hasButton: buttons.length > 0,
     ...(buttons.length === 1 ? { buttonComponentId: buttons[0]!.guid } : {}),
   };
@@ -636,6 +669,8 @@ function isPlayRenderable(
   if (isOverlayLayoutClass(component.classId)) return true;
   // An empty node that carries the panel actor's pose, from which the compositor frames the panel.
   if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) return !!component.owner?.sceneLayerId;
+  // An empty node that carries the component's pose: the renderer shows its hosted layer from it.
+  if (component.classId === LAYER_COMPONENT_CLASS_ID) return !component.owner?.sceneLayerId;
   if (component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent" || component.classId === "CameraComponent" || component.classId === SPRING_ARM_COMPONENT_CLASS_ID) return true;
   if (waterKindForClass(component.classId) || component.classId === "WaterRemovalVolumeComponent") return true;
   if (component.classId === "2DButtonComponent") return !skipButtonMesh;
@@ -654,6 +689,7 @@ function isPlayRenderable(
     component.classId === "2DTextureComponent" ||
     component.classId === "2DMaterialComponent" ||
     component.classId === "2DPanelComponent" ||
+    component.classId === BACKGROUND_BLUR_CLASS_ID ||
     component.classId === "2DPainterComponent" ||
     component.classId === "2DTextComponent" ||
     component.classId === "2DRichTextComponent"
@@ -688,6 +724,7 @@ function overlayHitTestOf(
       (component.classId === "2DTextureComponent" ||
         component.classId === "2DMaterialComponent" ||
         component.classId === "2DPanelComponent" ||
+        component.classId === BACKGROUND_BLUR_CLASS_ID ||
         component.classId === "2DPainterComponent" ||
         component.classId === "2DTextComponent" ||
         component.classId === "2DRichTextComponent") &&
@@ -724,6 +761,7 @@ function playMeshKindOf(component: ActorComponent): string | null {
   if (isUIControl2DClass(component.classId)) return "2dcontrol";
   if (isOverlayLayoutClass(component.classId)) return "2dlayout";
   if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) return "2dpostprocesspanel";
+  if (component.classId === LAYER_COMPONENT_CLASS_ID) return "layercomponent";
   if (component.classId === "CableComponent") return "cable";
   if (component.classId === "MirrorComponent") return "mirror";
   if (component.classId === "DynamicRuntimeMeshComponent") return "dynamicRuntimeMesh";
@@ -741,6 +779,7 @@ function playMeshKindOf(component: ActorComponent): string | null {
   if (component.classId === "2DTextureComponent") return "2dtexture";
   if (component.classId === "2DMaterialComponent") return "2dmaterial";
   if (component.classId === "2DPanelComponent") return "2dpanel";
+  if (component.classId === BACKGROUND_BLUR_CLASS_ID) return "2dbackgroundblur";
   if (component.classId === "2DPainterComponent") return "2dpainter";
   if (component.classId === "2DButtonComponent") return "2dbutton";
   if (component.classId === "ColliderComponent") {
@@ -785,7 +824,7 @@ function playPartsNeeded(components: readonly ActorComponent[]): boolean {
     components.some((component) => isUIControl2DClass(component.classId)) ||
     components.some((component) => isOverlayLayoutClass(component.classId) || component.classId === "LightComponent" || component.classId === "HemisphericFillLightComponent" || component.classId === "CameraComponent") ||
     components.some((component) => component.classId === "2DJoystickComponent") ||
-    components.some((component) => component.classId === "2DPainterComponent") ||
+    components.some((component) => component.classId === "2DPainterComponent" || component.classId === BACKGROUND_BLUR_CLASS_ID) ||
     components.some((component) => component.classId === "CableComponent" || component.classId === "MirrorComponent") ||
     components.some((component) => component.classId === "DynamicRuntimeMeshComponent") ||
     components.some((component) => waterKindForClass(component.classId) !== null || component.classId === "WaterRemovalVolumeComponent") ||
@@ -836,6 +875,8 @@ function text2dAssignPayload(
       underline: component.getVariable("underline"),
       wrapWidth: component.getVariable("wrapWidth"),
       wrapHeight: component.getVariable("wrapHeight"),
+      overflowPolicy: component.getVariable("overflowPolicy"),
+      [TEXT2D_LINE_WRAP_KEY]: component.getVariable(TEXT2D_LINE_WRAP_KEY),
       appearModes: component.getVariable("appearModes"),
       appearTransition: component.getVariable("appearTransition"),
       appearInterval: component.getVariable("appearInterval"),
@@ -863,6 +904,8 @@ function text2dAssignPayload(
     underline: parsed.underline,
     wrapWidth: parsed.wrapWidth,
     wrapHeight: parsed.wrapHeight,
+    ...(parsed.overflowPolicy !== "overflow" ? { overflowPolicy: parsed.overflowPolicy } : {}),
+    ...(parsed.lineWrap !== null ? { [TEXT2D_LINE_WRAP_KEY]: parsed.lineWrap } : {}),
     appearModes: parsed.appearModes,
     appearTransition: parsed.appearTransition,
     appearInterval: parsed.appearInterval,

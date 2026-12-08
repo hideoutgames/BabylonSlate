@@ -26,9 +26,9 @@ Shows a string as on-screen text while the game runs. Lines appear at the top le
 
 | Setting | Description |
 | --- | --- |
-| Development Only | On by default. Turn it off to keep the node in exported games. |
+| Node State | **Development Only** by default. Set it to **Enabled** to keep the node in exported games. |
 
 ## Notes
 
 - Use [**Print**](print.md) instead to show numbers, vectors or other values without converting them first.
-- Skipped in exported games unless you turn off **Development Only** in the **Inspector**.
+- Skipped in exported games unless you set its **Node State** to **Enabled** in the **Inspector**.

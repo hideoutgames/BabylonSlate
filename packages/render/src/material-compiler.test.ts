@@ -21,6 +21,7 @@ import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlo
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
 import type { MorphTargetsBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/morphTargetsBlock";
 import type { Rotate2dBlock } from "@babylonjs/core/Materials/Node/Blocks/rotate2dBlock";
+import { type TrigonometryBlock, TrigonometryBlockOperations } from "@babylonjs/core/Materials/Node/Blocks/trigonometryBlock";
 import {
   createDefaultMaterialDocument,
   createDefaultMaterialFunctionDocument,
@@ -2127,16 +2128,67 @@ describe("material compiler", () => {
     return result.material.attachedBlocks.find((block) => block instanceof TextureBlock) as TextureBlock;
   }
 
-  it("transforms UV by Tiling, then Rotation around the origin, then Offset", () => {
+  it("transforms UV by Tiling, then Rotation in degrees around the origin, then Offset", () => {
     const sample = compileSampledUv([
       { id: "uv", type: "input.uv", position: { x: 0, y: 0 }, properties: {} },
-      { id: "xform", type: "texture.transformUv", position: { x: 0, y: 0 }, properties: { "default:rotation": [0.5] } },
+      { id: "xform", type: "texture.transformUv", position: { x: 0, y: 0 }, properties: { "default:rotation": [30] } },
     ], "xform", "out");
     const offset = sample.uv.connectedPoint!.ownerBlock;
     const rotate = offset.inputs[0]!.connectedPoint!.ownerBlock as Rotate2dBlock;
     expect([offset.getClassName(), rotate.getClassName()]).toEqual(["AddBlock", "Rotate2dBlock"]);
     expect(rotate.input.connectedPoint!.ownerBlock.getClassName()).toBe("MultiplyBlock");
-    expect((rotate.angle.connectedPoint!.ownerBlock as InputBlock).value).toBe(0.5);
+    const radians = rotate.angle.connectedPoint!.ownerBlock as TrigonometryBlock;
+    expect([radians.getClassName(), radians.operation]).toEqual(["TrigonometryBlock", TrigonometryBlockOperations.Radians]);
+    expect((radians.input.connectedPoint!.ownerBlock as InputBlock).value).toBe(30);
+  });
+
+  /**
+   * The UV a Texture Sample reads at mesh UV `uv`, evaluated over the blocks the compiler wired into it with each
+   * block's GLSL: radians(x) = x·π/180 and Rotate 2D's vec2(cos·x − sin·y, sin·x + cos·y).
+   */
+  function sampledUv(sample: TextureBlock, uv: readonly number[]): number[] {
+    const value = (point: NodeMaterialConnectionPoint): number[] => {
+      const block = point.ownerBlock;
+      const input = (index: number) => value(block.inputs[index]!.connectedPoint!);
+      const each = (combine: (a: number, b: number) => number) => {
+        const [a, b] = [input(0), input(1)];
+        return Array.from({ length: Math.max(a.length, b.length) }, (_, index) => combine(a[index] ?? a[0]!, b[index] ?? b[0]!));
+      };
+      if (block instanceof InputBlock) {
+        const held = block.value as number | { x: number; y: number };
+        return typeof held === "number" ? [held] : [held.x, held.y];
+      }
+      switch (block.getClassName()) {
+        case "MorphTargetsBlock": return [...uv];
+        case "AddBlock": return each((a, b) => a + b);
+        case "SubtractBlock": return each((a, b) => a - b);
+        case "MultiplyBlock": return each((a, b) => a * b);
+        case "TrigonometryBlock":
+          expect((block as TrigonometryBlock).operation).toBe(TrigonometryBlockOperations.Radians);
+          return input(0).map((degrees) => (degrees * Math.PI) / 180);
+        case "Rotate2dBlock": {
+          const [[x, y], [angle]] = [input(0), input(1)];
+          return [Math.cos(angle!) * x! - Math.sin(angle!) * y!, Math.sin(angle!) * x! + Math.cos(angle!) * y!];
+        }
+      }
+      throw new Error(`No evaluation for ${block.getClassName()}`);
+    };
+    return value(sample.uv.connectedPoint!);
+  }
+
+  it.each([
+    // A quarter turn counter-clockwise around (0.5, 0.5) takes (1, 0.5) to (0.5, 1).
+    ["Rotator", { id: "turn", type: "texture.rotator", position: { x: 0, y: 0 }, properties: { "default:angle": [90] } }, [0.5, 1]],
+    // (1, 0.5) tiled by (2, 1) is (2, 0.5), a quarter turn around the origin makes it (-0.5, 2), offset by (0.25, 0).
+    ["Transform UV", {
+      id: "turn", type: "texture.transformUv", position: { x: 0, y: 0 },
+      properties: { "default:tiling": [2, 1], "default:rotation": [90], "default:offset": [0.25, 0] },
+    }, [-0.25, 2]],
+  ] as const)("turns UV counter-clockwise by %s's angle in degrees", (_, node, expected) => {
+    const sample = compileSampledUv([node], "turn", "out");
+    const [u, v] = sampledUv(sample, [1, 0.5]);
+    expect(u).toBeCloseTo(expected[0], 6);
+    expect(v).toBeCloseTo(expected[1], 6);
   });
 
   it("reads a mesh's second UV set from a UV node on channel 1", () => {

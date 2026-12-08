@@ -196,10 +196,12 @@ export class SceneRenderCoordinator {
    * Frees the view's prepared graph and its render targets while nothing draws the view (an editor view under Play):
    * its next drawn frame prepares them again, as after an invalidation. A view still preparing keeps them.
    */
-  releaseResources(): void {
-    if (this.disposed || this.pending) return;
+  /** Whether it released them: a preparation in flight keeps them. */
+  releaseResources(): boolean {
+    if (this.disposed || this.pending) return false;
     this.invalidate();
     this.graph.releaseResources();
+    return true;
   }
 
   async retire(): Promise<void> {

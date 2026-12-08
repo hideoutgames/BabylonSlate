@@ -1,9 +1,10 @@
+import { overlayVisibilityRow } from "./overlay-visibility-rows";
 import { componentPaddingPropertyRows, componentSizeLimitPropertyRows, componentSlotPropertyRows, withComponentLayoutAxes } from "./overlay-slot-property-rows";
 import { saveGamePropertyRows } from "./save-game-property-rows";
 import { isClassAssetType, isUIControl2DClass } from "@haptic/core";
 import { uiControlPropertyRows } from "./ui-control-property-rows";
 import { waterKindForClass } from "@haptic/core";
-import { isOverlayLayoutClass } from "@haptic/core";
+import { isOverlayLayoutClass, isOverlayVisibilityComponentClass, overlayComponentVisibility, overlaySlotParentClassUsesPadding, storedOverlayVisibility } from "@haptic/core";
 import { overlayLayoutPropertyRows } from "./overlay-layout-property-rows";
 import type { MarginValue, PropertyRow } from "@haptic/editor-kit";
 import {
@@ -52,7 +53,7 @@ import { cameraPropertyRows, renderTargetCapturePropertyRows, springArmPropertyR
 import { areaRectLightPropertyRows, hemisphericFillLightPropertyRows, light2DPropertyRows, lightPropertyRows } from "./light-property-rows";
 import { cableComponentPropertyRows, dynamicRuntimeMeshPropertyRows, meshPropertyRows } from "./mesh-property-rows";
 import { navAgentPropertyRows, navMeshBlockerPropertyRows, navMeshPropertyRows } from "./navigation-property-rows";
-import { anchor2DPropertyRows, joystick2DPropertyRows, panel2DPropertyRows, postProcessingPanelPropertyRows, visual2DPropertyRows } from "./overlay-element-property-rows";
+import { anchor2DPropertyRows, backgroundBlurPropertyRows, joystick2DPropertyRows, panel2DPropertyRows, postProcessingPanelPropertyRows, visual2DPropertyRows } from "./overlay-element-property-rows";
 import { splinePropertyRows } from "./path-property-rows";
 import { foliagePropertyRows, landscapePropertyRows } from "./landscape-property-rows";
 import { colliderPropertyRows, ragdollPropertyRows, rigidBodyPropertyRows } from "./physics-body-property-rows";
@@ -65,6 +66,7 @@ import {
   skyboxPropertyRows,
 } from "./render-feature-property-rows";
 import { text2DPropertyRows, text3DPropertyRows } from "./text-property-rows";
+import { layerComponentPropertyRows } from "./layer-component-property-rows";
 import { waterBodyPropertyRows, waterBuoyancyPropertyRows, waterRemovalPropertyRows } from "./water-property-rows";
 
 export type { AssetPickRequest, ComponentPropertyContext, ComponentPropertyUpdate } from "./component-property-row-helpers";
@@ -155,6 +157,7 @@ const COMPONENT_ROW_BUILDERS = {
   WaterBuoyancyComponent: waterBuoyancyPropertyRows,
 
   Text3DComponent: text3DPropertyRows,
+  LayerComponent: layerComponentPropertyRows,
   "2DTextComponent": text2DPropertyRows,
   "2DRichTextComponent": text2DPropertyRows,
 
@@ -166,6 +169,7 @@ const COMPONENT_ROW_BUILDERS = {
   "2DTextureComponent": visual2DPropertyRows,
   "2DMaterialComponent": visual2DPropertyRows,
   "2DPanelComponent": panel2DPropertyRows,
+  "2DBackgroundBlurComponent": backgroundBlurPropertyRows,
   "2DPostProcessingPanelComponent": postProcessingPanelPropertyRows,
 } satisfies Partial<Record<EngineComponentClassId, ComponentRowBuilder>>;
 
@@ -180,23 +184,54 @@ function builderFor(classId: string): ComponentRowBuilder {
   return BUILDERS.get(classId) ?? genericComponentRows;
 }
 
-/** Typed Details rows for a serialized component (asset picks, physics flatten). */
+/**
+ * A component's Details rows in the Inspector's two sections. **Layout** is how its parent places it: its slot rows
+ * (only those its parent's schema has), its Size Limits, and on a slot parent that is not a layout box its Container
+ * rows (Padding, Size To Content, Clipping). The **own** section is the class's rows in their order; a layout box's own
+ * rows end with its Clipping, as its box-size rows are its own.
+ */
+export interface ComponentPropertySections {
+  layout: PropertyRow[];
+  own: PropertyRow[];
+}
+
+/** Typed Details rows for a serialized component, by Inspector section (`ComponentPropertySections`). */
+export function componentPropertySections(
+  actorId: string,
+  component: SerializedComponent,
+  update: ComponentPropertyUpdate,
+  context: ComponentPropertyContext,
+): ComponentPropertySections {
+  const siblings = context.actorComponents?.(actorId) ?? [component];
+  const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
+  const container = componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component), context.elementSizeToContent?.(actorId, component), family);
+  const boxContainer = !overlaySlotParentClassUsesPadding(component.classId);
+  return {
+    layout: [
+      ...componentSlotPropertyRows(actorId, component, family, update),
+      ...componentSizeLimitPropertyRows(actorId, component, family, update),
+      ...(boxContainer ? [] : container),
+    ],
+    own: [
+      // An axis a slot sizes shows its laid-out size, disabled (a Fill text's wraps, a Fill control's Width and Height).
+      ...withComponentLayoutAxes(builderFor(component.classId)(actorId, component, update, context), actorId, component, context.componentLayoutAxes?.(actorId, component)),
+      ...(boxContainer ? container : []),
+      // A 2D component's Visibility (`overlay-visibility.ts`) ends its own rows.
+      ...(isOverlayVisibilityComponentClass(component.classId) ? [overlayVisibilityRow(`${actorId}-${component.id}-visibility`, [overlayComponentVisibility(component)],
+        (state) => update("visibility", storedOverlayVisibility(state)))] : []),
+    ],
+  };
+}
+
+/** Typed Details rows for a serialized component: its Layout rows, then its own (`componentPropertySections`). */
 export function componentPropertyRows(
   actorId: string,
   component: SerializedComponent,
   update: ComponentPropertyUpdate,
   context: ComponentPropertyContext,
 ): PropertyRow[] {
-  // A component placed by its parent component shows its Slot rows first; a slot parent without a box its Container rows.
-  const siblings = context.actorComponents?.(actorId) ?? [component];
-  const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
-  return [
-    ...componentSlotPropertyRows(actorId, component, family, update),
-    // An axis a slot sizes shows its laid-out size, disabled (a Fill text's wraps, a Fill control's Width and Height).
-    ...withComponentLayoutAxes(builderFor(component.classId)(actorId, component, update, context), actorId, component, context.componentLayoutAxes?.(actorId, component)),
-    ...componentSizeLimitPropertyRows(actorId, component, family, update),
-    ...componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component)),
-  ];
+  const { layout, own } = componentPropertySections(actorId, component, update, context);
+  return [...layout, ...own];
 }
 
 /** Engine GameInstance plus project Class assets in that lineage. */
@@ -267,7 +302,7 @@ export function subclassClassEntries(
 
 /** The four properties (Left, Top, Right, Bottom) a component Margin row edits, by its row id's last part. */
 const MARGIN_ROW_PROPERTY_KEYS: Record<string, readonly string[]> = {
-  margin: ["marginLeft", "marginTop", "marginRight", "marginBottom"],
+  nineSliceMargin: ["marginLeft", "marginTop", "marginRight", "marginBottom"],
   padding: ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"],
   inset: ["insetLeft", "insetTop", "insetRight", "insetBottom"],
 };
@@ -282,8 +317,8 @@ export function applyPrefabPropertyDefaults(
   if (prefab.classId === "SaveGameComponent") return rows;
   return rows.map((row) => {
     if (row.kind === "margin") {
-      // A Margin row edits four properties; slot margins and component padding live in one object property instead.
-      const suffix = row.id.endsWith("-slot-margin") ? null : row.id.slice(row.id.lastIndexOf("-") + 1);
+      // A four-sided row edits four properties; slot and container padding live in one object property instead.
+      const suffix = row.id.endsWith("-slot-padding") ? null : row.id.slice(row.id.lastIndexOf("-") + 1);
       const keys = suffix ? MARGIN_ROW_PROPERTY_KEYS[suffix] : undefined;
       if (!keys || !keys.some((key) => key in prefab.properties)) return row;
       const side = (key: string, index: number) => {

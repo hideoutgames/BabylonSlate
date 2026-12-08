@@ -115,3 +115,36 @@ export function LockBadge({
     </span>
   );
 }
+
+/**
+ * A Git LFS lock as a bare glyph beside a document's name (its tab, its Open
+ * Documents row, the phone document button), where a chip would be too heavy:
+ * this device's own as a lock in the text colour, someone else's as a person
+ * and a lock in the destructive colour, since that document cannot be saved.
+ * Named and titled for the holder, as `LockBadge` is.
+ */
+export function LockGlyph({
+  state,
+  ownerName,
+  className,
+  ...props
+}: { state: "mine" | "theirs"; ownerName?: string } & Omit<ComponentProps<"span">, "children">) {
+  const label = lockHolderLabel(state, ownerName);
+  const Glyph = state === "mine" ? LockIcon : UserLockIcon;
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-lock-state={state}
+      className={cn(
+        "lock-glyph inline-flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5",
+        state === "theirs" && "text-destructive",
+        className,
+      )}
+      {...props}
+    >
+      <Glyph strokeWidth={2.25} aria-hidden="true" />
+    </span>
+  );
+}

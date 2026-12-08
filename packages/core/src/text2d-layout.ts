@@ -1,5 +1,5 @@
 import { text2DFormattedText } from "./text2d-appear";
-import { parseText2DProperties, text2DEffectiveFontGuid, type Text2DAlignment, type Text2DProperties, type Text2DVerticalAlignment } from "./text2d";
+import { parseText2DProperties, text2DEffectiveFontGuid, text2DWrapUnits, type Text2DAlignment, type Text2DOverflowPolicy, type Text2DProperties, type Text2DVerticalAlignment } from "./text2d";
 import type { RichTextEffects, RichTextStyle } from "./rich-text";
 
 export type GlyphSource = "bitmap" | "msdf";
@@ -77,8 +77,13 @@ export type LayoutText2DInput = {
   color: [number, number, number];
   alignment: Text2DAlignment;
   verticalAlignment?: Text2DVerticalAlignment;
+  /** The text box's width in pixels, where lines also break unless `lineWrap` says otherwise; 0 for none. */
   wrapWidth: number;
   wrapHeight?: number;
+  /** Where lines break, pixels (0 never), when not at `wrapWidth`; null or absent breaks them at `wrapWidth`. */
+  lineWrap?: number | null;
+  /** What lines the box cannot hold do (`Text2DOverflowPolicy`); only Ellipsis changes the layout. Default Overflow. */
+  overflowPolicy?: Text2DOverflowPolicy;
   bold: boolean;
   italic: boolean;
   underline: boolean;
@@ -267,11 +272,96 @@ function flushLine(
 /** How far past its wrap width a line may run before it breaks: a layout given a width equal to its own lines' (a Fill cell around natural text) never breaks over rounding. */
 const WRAP_TOLERANCE = 1e-6;
 
+/** Whitespace a line may wrap at (a no-break space, figure space or narrow no-break space never breaks). */
+const BREAK_SPACE = /^[ \t\u1680\u2000-\u2006\u2008-\u200a\u205f\u3000]$/;
+const isBreakSpace = (entry: Pending) => entry.kind === "glyph" && !!entry.ch && BREAK_SPACE.test(entry.ch);
+
+/**
+ * Where a line that `next` would run past its wrap width breaks, as Unreal's Text Block wraps: at its last break
+ * opportunity, a run of whitespace (consumed: it ends neither line) or either side of an inline image (its own unit).
+ * `end` is how much of `line` stays, `next` where the carried word starts; null when the line has no opportunity (one
+ * word wider than the wrap width), so it breaks before `next` glyph by glyph. Spans and style changes are no
+ * opportunity. The one wrap rule every host lays text out with (`layoutText2D`).
+ */
+function wrapBreak(line: readonly Pending[], next: Pending): { end: number; next: number } | null {
+  if (next.kind === "image") {
+    let end = line.length;
+    while (end > 0 && isBreakSpace(line[end - 1]!)) end--;
+    return end > 0 ? { end, next: line.length } : null;
+  }
+  for (let index = line.length - 1; index >= 0; index--) {
+    const entry = line[index]!;
+    if (entry.kind === "image") return { end: index + 1, next: index + 1 };
+    if (!isBreakSpace(entry)) continue;
+    let start = index;
+    while (start > 0 && isBreakSpace(line[start - 1]!)) start--;
+    if (start === 0) return null;
+    return { end: start, next: index + 1 };
+  }
+  return null;
+}
+
+/** The character an Ellipsis text ends a cut line with. */
+export const TEXT2D_ELLIPSIS = "\u2026";
+
+/**
+ * Overflow Policy Ellipsis, in place on the broken lines (`layoutText2D`), as UMG's Text Block does it: the box is the
+ * wrap width (else the widest line) by the wrap height (else the lines' height). When the lines are taller than the
+ * box, the lines that fit stay (at least the first), the rest are dropped and the last kept one ends with "…"; a line
+ * wider than the box is cut at a glyph (an inline image is one) so its kept part and "…" fit, trailing breaking
+ * whitespace dropped. The "…" is measured like any glyph, in the style, effects and reveal index of the last glyph or
+ * image kept before it (so a reveal shows it when that one starts); a line with nothing kept shows "…" alone. Returns
+ * the box width.
+ */
+function ellipsizeLines(lines: Array<{ pending: Pending[]; width: number; height: number }>, wrapWorld: number, wrapHeightWorld: number, metrics: GlyphMetricsProvider): number {
+  const boxWidth = wrapWorld > 0 ? wrapWorld : Math.max(0, ...lines.map((entry) => entry.width));
+  const marked = new Set<number>();
+  if (wrapHeightWorld > 0) {
+    let used = 0, kept = 0;
+    for (const entry of lines) {
+      if (kept > 0 && used + entry.height > wrapHeightWorld + WRAP_TOLERANCE) break;
+      used += entry.height;
+      kept++;
+    }
+    if (kept < lines.length) {
+      lines.length = kept;
+      marked.add(kept - 1);
+    }
+  }
+  lines.forEach((entry, index) => {
+    if (!marked.has(index) && entry.width <= boxWidth + WRAP_TOLERANCE) return;
+    const first = entry.pending[0];
+    for (let end = entry.pending.length; end >= 0; end--) {
+      let keep = end;
+      while (keep > 0 && isBreakSpace(entry.pending[keep - 1]!)) keep--;
+      const last = entry.pending[keep - 1] ?? first;
+      const style = last?.style;
+      if (!style || !last) return;
+      const glyph = metrics.measureGlyph(TEXT2D_ELLIPSIS, style);
+      let width = glyph.advance;
+      for (let at = 0; at < keep; at++) width += entry.pending[at]!.advance;
+      if (end > 0 && width > boxWidth + WRAP_TOLERANCE) continue;
+      const ellipsis: Pending = {
+        kind: "glyph", ch: TEXT2D_ELLIPSIS, width: glyph.width, height: glyph.height, advance: glyph.advance, bearingX: glyph.bearingX,
+        bearingY: glyph.bearingY, style, effects: last.effects, source: glyph.source, inkBounds: glyph.inkBounds, uvs: glyph.uvs,
+        lineHeight: glyph.lineHeight, baseline: glyph.baseline, index: last.index,
+      };
+      entry.pending = [...entry.pending.slice(0, keep), ellipsis];
+      entry.width = width;
+      entry.height = Math.max(entry.height, glyph.lineHeight ?? glyph.height);
+      return;
+    }
+  });
+  return boxWidth;
+}
+
 /** Layout glyph/image quads in world units (pixels / pixelsPerUnit). */
 export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
   const ppu = input.pixelsPerUnit > 0 ? input.pixelsPerUnit : 100;
-  const wrapWorld = input.wrapWidth > 0 ? input.wrapWidth / ppu : 0;
-  const wrapHeightWorld = input.wrapHeight && input.wrapHeight > 0 ? input.wrapHeight / ppu : 0;
+  const wrapWorld = input.wrapWidth > 0 ? text2DWrapUnits(input.wrapWidth, ppu) : 0;
+  const lineWrap = input.lineWrap;
+  const breakWorld = lineWrap === undefined || lineWrap === null ? wrapWorld : lineWrap > 0 ? text2DWrapUnits(lineWrap, ppu) : 0;
+  const wrapHeightWorld = input.wrapHeight && input.wrapHeight > 0 ? text2DWrapUnits(input.wrapHeight, ppu) : 0;
   const vertical = input.verticalAlignment ?? "center";
   const items: Text2DLayoutItem[] = [];
   const lines: Array<{ pending: Pending[]; width: number; height: number }> = [];
@@ -286,9 +376,34 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
     lineAdvance = 0;
   };
 
-  const pushPending = (entry: Pending) => {
-    if (wrapWorld > 0 && lineAdvance > 0 && lineAdvance + entry.advance > wrapWorld + WRAP_TOLERANCE) {
-      breakLine();
+  /** Whitespace after a wrap break: consumed until the next word, so it starts no line. */
+  let skipSpaces = false;
+  const pushPending = (entry: Pending): void => {
+    if (skipSpaces) {
+      if (isBreakSpace(entry)) return;
+      skipSpaces = false;
+    }
+    if (breakWorld > 0 && lineAdvance > 0 && lineAdvance + entry.advance > breakWorld + WRAP_TOLERANCE) {
+      if (isBreakSpace(entry)) {
+        // A space past the edge ends the line where its word ended, and is consumed with the spaces after it.
+        let end = line.length;
+        while (end > 0 && isBreakSpace(line[end - 1]!)) end--;
+        line = line.slice(0, end);
+        breakLine();
+        skipSpaces = true;
+        return;
+      }
+      const at = wrapBreak(line, entry);
+      if (!at) breakLine();
+      else {
+        const carried = line.slice(at.next);
+        line = line.slice(0, at.end);
+        breakLine();
+        // The carried word fit on the line it leaves, so it fits here; `entry` may still need its own break.
+        for (const item of carried) { line.push(item); lineAdvance += item.advance; }
+        pushPending(entry);
+        return;
+      }
     }
     line.push(entry);
     lineAdvance += entry.advance;
@@ -298,6 +413,7 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
   for (const span of formatted.units) {
     if (span.kind === "lineBreak") {
       breakLine();
+      skipSpaces = false;
       continue;
     }
     if (span.kind === "image") {
@@ -339,8 +455,14 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
   }
   if (line.length > 0 || lines.length === 0) breakLine();
 
+  // An unwrapped text's box is its widest line: lines truncated by Ellipsis keep aligning in it.
+  let blockWidth: number | null = null;
+  if (input.overflowPolicy === "ellipsis") {
+    const box = ellipsizeLines(lines, wrapWorld, wrapHeightWorld, input.metrics);
+    if (wrapWorld <= 0) blockWidth = box;
+  }
   const totalHeight = lines.reduce((sum, entry) => sum + entry.height, 0);
-  const totalWidth = Math.max(0, ...lines.map((entry) => entry.width));
+  const totalWidth = blockWidth ?? Math.max(0, ...lines.map((entry) => entry.width));
   const frameHeight = wrapHeightWorld > 0 ? wrapHeightWorld : totalHeight;
   let cursorY =
     vertical === "top"
@@ -363,8 +485,9 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
 
 /**
  * How far line `line` moves sideways when it is laid out from its first `revealedWidth` of advance instead of its
- * whole width, as `layoutText2D` aligns lines; 0 at its whole width. Wrapping breaks before a glyph that would pass
- * the wrap width, so every prefix of the text breaks into the same lines and only their alignment moves. An unwrapped
+ * whole width, as `layoutText2D` aligns lines; 0 at its whole width. A reveal never lays a prefix out: it reads the
+ * whole text's layout, whose lines break between words (`wrapBreak`), so a word that is still typing out already sits
+ * on the line it ends on, and only the lines' alignment moves. An unwrapped
  * text aligns its lines in its revealed block (`revealedBlockWidth`, the widest revealed line: the width layout gives
  * it, `text2DRevealedExtent`), so the revealed glyphs fill the box layout sizes from them.
  */
@@ -410,6 +533,8 @@ export function layoutText2DFromProperties(
       verticalAlignment: parsed.verticalAlignment,
       wrapWidth: parsed.wrapWidth,
       wrapHeight: parsed.wrapHeight,
+      lineWrap: parsed.lineWrap,
+      overflowPolicy: parsed.overflowPolicy,
       bold: parsed.bold,
       italic: parsed.italic,
       underline: parsed.underline,
@@ -669,14 +794,18 @@ export function resolveText2DFontFace(parsed: Pick<Text2DProperties, "fontAssetG
   return { stack, pixelSize, msdf };
 }
 
-/** Lay a 2D Text or Rich Text component's properties out as the renderer draws them; `wrapWidth` replaces its own. */
-export function layoutText2DComponent(properties: unknown, options: { rich: boolean; pixelsPerUnit: number; fonts?: Text2DFontCatalog; source?: Text2DFontSource | null; wrapWidth?: number }): Text2DLayout {
+/**
+ * Lay a 2D Text or Rich Text component's properties out as the renderer draws them; `wrapWidth` replaces its own.
+ * `measure` lays out what the text asks for: every line, wrapped at `wrapWidth`, whatever its Overflow Policy.
+ */
+export function layoutText2DComponent(properties: unknown, options: { rich: boolean; pixelsPerUnit: number; fonts?: Text2DFontCatalog; source?: Text2DFontSource | null; wrapWidth?: number; measure?: boolean }): Text2DLayout {
   const parsed = parseText2DProperties(properties, { rich: options.rich });
   const face = resolveText2DFontFace(parsed, options.fonts);
   const metrics = text2DGlyphMetrics(face, options.pixelsPerUnit, options.source);
   return layoutText2D({
     text: parsed.text, rich: options.rich, size: face.pixelSize > 0 ? face.pixelSize * parsed.pixelScale : parsed.size, color: parsed.color,
     alignment: parsed.alignment, verticalAlignment: parsed.verticalAlignment, wrapWidth: options.wrapWidth ?? parsed.wrapWidth, wrapHeight: parsed.wrapHeight,
+    ...(options.measure ? {} : { lineWrap: parsed.lineWrap, overflowPolicy: parsed.overflowPolicy }),
     bold: parsed.bold, italic: parsed.italic, underline: parsed.underline, outline: parsed.outline, outlineColor: parsed.outlineColor,
     separateUnderlines: options.rich && parsed.appearModes.length > 0, pixelsPerUnit: options.pixelsPerUnit, metrics,
   });

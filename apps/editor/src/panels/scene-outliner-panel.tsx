@@ -1,4 +1,4 @@
-import { isClassAssetType } from "@haptic/core";
+import { isClassAssetType, overlayActorVisibility, overlayVisibilityDrawn, withOverlayActorVisibility } from "@haptic/core";
 import { SimulationOutliner } from "./simulation-outliner";
 import { useSimulationInspectionStore } from "../context/simulation-inspection-context";
 import { usePlaySimulationDocumentId } from "../context/play-context";
@@ -8,6 +8,7 @@ import {
   memo,
   type ComponentProps,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -19,10 +20,13 @@ import {
   NestedMenu,
   PanelFrame,
   TreeView,
+  primeSoftKeyboard,
   type NestedMenuItem,
   type TreeDropPlacement,
   type TreeSelectOptions,
   type TreeViewNode,
+  TablerMovieIcon,
+  TablerClickIcon,
 } from "@haptic/editor-kit";
 import {
   actorSubtree,
@@ -54,11 +58,9 @@ import {
   DiamondIcon,
   EyeIcon,
   EyeOffIcon,
-  FilmIcon,
   FocusIcon,
   FolderPlusIcon,
   LockIcon,
-  MousePointerClickIcon,
   MoreHorizontalIcon,
   PencilIcon,
   SquareArrowOutUpRightIcon,
@@ -112,9 +114,11 @@ import {
   outlinerTreeDropMoves,
 } from "../lib/outliner-drop";
 import { usePlaceActorItems } from "../lib/use-place-actor-items";
+import { selectedPlaceContainer } from "../lib/add-into-container";
 import { useProjectPlaceActors } from "../lib/use-project-place-actors";
 import { useRetainedValue } from "../lib/use-retained-value";
 import { flattenOutliner, sameOutlinerStructure } from "../lib/outliner-structure";
+import type { ActorLabelNames } from "../lib/scene-actor-labels";
 
 const NO_MENU_ITEMS: NestedMenuItem[] = [];
 const NO_PLACE_ACTOR_ITEMS: PlaceActorItem[] = [];
@@ -399,10 +403,19 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     return classParentLookup(assetRegistry?.list() ?? []);
   }, [assetRegistry, registryEpoch]);
 
+  // What actor labels name: a Class or Prefab, or the asset an actor was made from. A rename of one relabels rows.
+  const labelNames = useMemo<ActorLabelNames>(() => {
+    void registryEpoch;
+    return {
+      classAssetName: (classId) => classAssetById.get(classId)?.header.name,
+      assetName: (guid) => assetRegistry?.getByGuid?.(guid)?.header.name,
+    };
+  }, [assetRegistry, classAssetById, registryEpoch]);
+
   const nodes = useMemo(
     () =>
-      structureScene ? flattenOutliner(structureScene, { collapsed, search, parentOf }) : [],
-    [collapsed, parentOf, structureScene, search],
+      structureScene ? flattenOutliner(structureScene, { collapsed, search, parentOf, names: labelNames }) : [],
+    [collapsed, labelNames, parentOf, structureScene, search],
   );
   const lockedIds = useMemo(() => {
     const ids = new Set<string>();
@@ -497,6 +510,47 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   });
   const projectItems = useRetainedValue(openProjectItems, NO_PLACE_ACTOR_ITEMS);
   const placeItems = usePlaceActorItems({ documentId, scene, overlay, graphForPath });
+  // A newly selected actor inside a collapsed parent or folder (one just placed into a container, or picked in the
+  // viewport) opens its way down, so the selection shows. A just-placed actor joins the scene after its selection,
+  // so ids not found yet wait for the next structure change.
+  const pendingRevealRef = useRef<readonly string[]>([]);
+  useEffect(() => {
+    pendingRevealRef.current = selectedActorIds;
+  }, [selectedActorIds]);
+  useEffect(() => {
+    const current = structureScene;
+    if (!current || pendingRevealRef.current.length === 0) return;
+    const found = pendingRevealRef.current.filter((id) => current.actors.some((entry) => entry.id === id));
+    pendingRevealRef.current = pendingRevealRef.current.filter((id) => !found.includes(id));
+    const hidden = new Set<string>();
+    for (const id of found) {
+      const seen = new Set<string>();
+      let actor = current.actors.find((entry) => entry.id === id);
+      while (actor && !seen.has(actor.id)) {
+        seen.add(actor.id);
+        const parentId = actor.parentId;
+        if (!parentId) {
+          let folderId = actor.folderId;
+          while (folderId && !hidden.has(folderRowId(folderId))) {
+            hidden.add(folderRowId(folderId));
+            folderId = current.folders.find((folder) => folder.id === folderId)?.parentFolderId ?? null;
+          }
+          break;
+        }
+        hidden.add(actorRowId(parentId));
+        actor = current.actors.find((entry) => entry.id === parentId);
+      }
+    }
+    setCollapsed((collapsedRows) =>
+      [...hidden].some((rowId) => collapsedRows.has(rowId))
+        ? new Set([...collapsedRows].filter((rowId) => !hidden.has(rowId)))
+        : collapsedRows,
+    );
+  }, [selectedActorIds, structureScene]);
+
+  // In a Scene Layer, a pick goes into the one selected container.
+  const placeContainer = overlay && scene ? selectedPlaceContainer(scene.actors, selectedActorIds) : null;
+  const placeContainerId = placeContainer?.id ?? null;
   const addActor = useCallback(
     (item: PlaceActorItem) => {
       const placement = viewportDropApi?.placementAtViewCenter() ??
@@ -506,9 +560,9 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         // The dialog keeps focus until its exit animation ends, outside the
         // outliner's focus gate, so an immediate Delete would be ignored.
         outlinerRef.current?.querySelector<HTMLElement>('[role="tree"]')?.focus({ preventScroll: true });
-      }, placement.normal);
+      }, placement.normal, { containerId: placeContainerId });
     },
-    [placeItems, viewportDropApi],
+    [placeContainerId, placeItems, viewportDropApi],
   );
 
   const removeActors = useCallback(
@@ -537,11 +591,13 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       const current = currentScene.actors.find((actor) => actor.id === actorId);
       if (!current) return;
       const nextValue = !current[flag];
+      // A Scene Layer actor's eye switches its Visibility between Visible and Collapsed (Hidden shows as hidden too).
+      const layerVisibility = flag === "visible" && currentScene.overlayEditor;
+      const shown = !overlayVisibilityDrawn(overlayActorVisibility(current));
       mutate({
         ...currentScene,
-        actors: currentScene.actors.map((actor) =>
-          actor.id === actorId ? { ...actor, [flag]: nextValue } : actor,
-        ),
+        actors: currentScene.actors.map((actor) => actor.id !== actorId ? actor
+          : layerVisibility ? withOverlayActorVisibility(actor, shown ? "visible" : "collapsed") : { ...actor, [flag]: nextValue }),
       });
       if (flag === "locked") {
         setSelectedActorIds(
@@ -779,7 +835,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       {
         id: "select-actor",
         label: selectedActorIdSet.has(actorId) ? "Deselect" : "Select",
-        icon: <MousePointerClickIcon />,
+        icon: <TablerClickIcon />,
         testId: `outliner-select-${actorId}`,
         onSelect: () => selectActor(actorId, true),
       },
@@ -794,7 +850,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       ...(timelineClip ? [{
         id: "add-to-timeline-clip",
         label: "Add to Timeline Clip",
-        icon: <FilmIcon />,
+        icon: <TablerMovieIcon />,
         testId: `outliner-add-to-timeline-${actorId}`,
         disabled: (selectedActorIdSet.has(actorId) ? selectedActorIds : [actorId]).every((id) => timelineActorIds.has(id)),
         onSelect: () => addToTimelineClip(selectedActorIdSet.has(actorId) ? selectedActorIds : [actorId]),
@@ -822,6 +878,17 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         testId: `outliner-duplicate-${actorId}`,
         // Like Copy: the whole selection when this row is in it, otherwise just this row.
         onSelect: () => duplicateActors(selectedActorIdSet.has(actorId) ? selectedActorIds : [actorId]),
+      },
+      {
+        id: "rename-actor",
+        label: "Rename",
+        icon: <PencilIcon />,
+        shortcut: keybinds.get("edit.rename")?.[0],
+        testId: `outliner-rename-${actorId}`,
+        onSelect: () => {
+          primeSoftKeyboard();
+          setRenamingRowId(actorRowId(actorId));
+        },
       },
       { type: "separator", id: "delete-separator" },
       {
@@ -920,7 +987,9 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   useKeybindCommand(
     "edit.rename",
     () => {
-      if (selectedActorIds.length === 0 && selectedFolderIds.length === 1)
+      if (selectedActorIds.length === 1 && selectedFolderIds.length === 0)
+        setRenamingRowId(actorRowId(selectedActorIds[0]!));
+      else if (selectedActorIds.length === 0 && selectedFolderIds.length === 1)
         setRenameFolderId(selectedFolderIds[0]!);
     },
     outlinerKeys,
@@ -1124,6 +1193,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         open={placeOpen}
         onOpenChange={setPlaceOpen}
         anchor={placeAnchor}
+        title={placeContainer ? `Place In ${placeContainer.name}` : "Place Actors"}
         onSelect={addActor}
         projectItems={projectItems}
         overlay={overlay}

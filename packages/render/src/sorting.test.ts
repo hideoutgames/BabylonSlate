@@ -11,6 +11,7 @@ import {
   RENDERING_GROUP,
   applySortingToMesh,
   applySortingToParticleSystem,
+  applyWorldVisualGroup,
   compareOpaqueDraws,
   particleDrawOrderRevision,
   renderingGroupForLayer,
@@ -103,6 +104,32 @@ describe("applySorting", () => {
       const hudMeshes = [farA.subMeshes[0]!, nearA.subMeshes[0]!];
       hudMeshes.sort(compareOpaqueDraws);
       expect(hudMeshes.map((sub) => sub.getMesh().name)).toEqual(["farA", "nearA"]);
+    } finally {
+      scene.dispose();
+      engine.dispose();
+    }
+  });
+});
+
+describe("applyWorldVisualGroup", () => {
+  it("draws an overlay actor's 2D visuals before its 3D ones, as a Play layer does, and a world actor's in world", () => {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    try {
+      const root = MeshBuilder.CreatePlane("editorActor:hud", {}, scene);
+      const panel = MeshBuilder.CreatePlane("editorActor:hud|panel", {}, scene);
+      const box = MeshBuilder.CreateBox("editorActor:hud|box", {}, scene);
+      const boxPart = MeshBuilder.CreateBox("box-part", {}, scene);
+      panel.parent = root;
+      box.parent = root;
+      boxPart.parent = box;
+      const components = [{ id: "panel", classId: "2DPanelComponent" }, { id: "box", classId: "MeshComponent" }];
+      applyWorldVisualGroup(root, { components });
+      expect([root, panel, box, boxPart].map((mesh) => mesh.renderingGroupId))
+        .toEqual([RENDERING_GROUP.background, RENDERING_GROUP.background, RENDERING_GROUP.world, RENDERING_GROUP.world]);
+
+      applyWorldVisualGroup(root, { components: [{ id: "box", classId: "MeshComponent" }] });
+      expect([root, panel, box].map((mesh) => mesh.renderingGroupId)).toEqual([RENDERING_GROUP.world, RENDERING_GROUP.world, RENDERING_GROUP.world]);
     } finally {
       scene.dispose();
       engine.dispose();

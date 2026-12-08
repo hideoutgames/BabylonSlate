@@ -357,6 +357,19 @@ describe("syncAuthoredIllumination", () => {
     expect(camera.orthoRight).toBeCloseTo(5 * (4 / 3));
   });
 
+  it("keeps an authored perspective lens on an Engine with no render size, as while its context is lost", () => {
+    const { scene, engine } = createHandle();
+    // A zero height makes Babylon's projection cache never synchronized: every read recomputes and notifies again.
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(0);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(0);
+    const camera = new UniversalCamera("lost", Vector3.Zero(), scene);
+    applyAuthoredCameraLens(camera, { projectionMode: "perspective", fieldOfView: 60 }, 16 / 9);
+    expect(() => camera.getProjectionMatrix()).not.toThrow();
+    // The authored aspect still applies: the horizontal scale is the vertical one over 16 / 9.
+    const m = camera.getProjectionMatrix().m;
+    expect(m[0]).toBeCloseTo(m[5]! / (16 / 9));
+  });
+
   it("switches a live camera from perspective to a non-degenerate ortho box", () => {
     const { scene } = createHandle();
     const camera = new UniversalCamera("switch", Vector3.Zero(), scene);

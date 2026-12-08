@@ -258,6 +258,20 @@ describe("Font editor", () => {
     const outcome = await screen.findByTestId("msdf-atlas-outcome");
     expect(outcome.textContent).toContain("Ж И");
   });
+  it("shows why an atlas could not attach, and OK dismisses the notice", async () => {
+    fontHarness.content = createFontPayload("Display", { representations: { source: true } }) as unknown as Record<string, unknown>;
+    fontHarness.generate.mockResolvedValueOnce(generated());
+    // A Font in Engine Content: the registry refuses to write to its read-only root.
+    fontHarness.importFile.mockRejectedValueOnce(new Error('Content root "plugin:engine" is read-only'));
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    fireEvent.click(screen.getByTestId("font-generate-msdf"));
+    fireEvent.click(within(await screen.findByTestId("msdf-atlas-dialog")).getByTestId("msdf-atlas-generate"));
+    const outcome = within(await screen.findByRole("alertdialog", { name: "MSDF Atlas Not Generated" }));
+    expect(outcome.getByText('Content root "plugin:engine" is read-only')).toBeTruthy();
+    fireEvent.click(outcome.getByRole("button", { name: "OK" }));
+    await vi.waitFor(() => expect(screen.queryByTestId("msdf-atlas-outcome")).toBeNull());
+    expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+  });
   it("cancels a generation from its progress dialog without attaching anything", async () => {
     fontHarness.content = createFontPayload("Display", { representations: { source: true } }) as unknown as Record<string, unknown>;
     fontHarness.generate.mockImplementationOnce((_bytes: unknown, _request: unknown, context: { signal: AbortSignal }) =>

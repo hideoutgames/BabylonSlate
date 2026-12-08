@@ -1,3 +1,4 @@
+import type { LayerComponents } from "./layer-components";
 import type { RuntimeGlobalParameters } from "./runtime-global-parameters";
 import { isThenable } from "./tick-wait";
 import type { TimelineRuntime } from "./timeline-runtime";
@@ -213,6 +214,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly uiControls: UIControls2DRuntime;
   readonly overlay: SceneLayerOverlay;
   readonly layers: SceneLayers;
+  readonly layerComponents: LayerComponents;
   readonly dataCatalog: RuntimeDataCatalog;
   readonly curveCatalog: ReadonlyMap<string, CurveAssetCatalogEntry>;
   readonly cameraShakeCatalog: ReadonlyMap<string, CameraShakeCatalogEntry>;
@@ -231,7 +233,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   spawnScriptedActor(options: ScriptedActorSpawn): Actor | null;
   prepareScriptedActor(options: ScriptedActorSpawn): Actor | null;
   finishScriptedActor(actor: Actor): Actor | null;
-  createScriptedObject(classId: string): EngineObject | null;
+  createScriptedObject(classId: string, values?: Readonly<Record<string, unknown>>): EngineObject | null;
 }
 
 export function setWorldGravity(rt: RuntimeComposition, gravity: { x: number; y: number; z: number }): void {

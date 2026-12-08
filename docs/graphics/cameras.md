@@ -8,7 +8,7 @@ A [Camera](../components/camera.md) component is a view the player can see in Pl
 - A camera looks along its actor's forward (+Z) axis. Move and rotate the actor to frame the shot.
 - Select a camera to see its view frustum and a small preview of its view in the corner of the viewport.
 
-New scenes already contain a **Camera** actor set as the Default Camera.
+A **Basic 3D** or **Basic 2D** project's scene already contains a **Camera** actor set as the Default Camera. A new Scene has none, so Play starts on the Layer Camera until you place a camera and [choose it](#choose-the-camera-in-view).
 
 ## Camera settings
 
@@ -49,7 +49,7 @@ The Layer Camera is an orthographic camera that looks along +Z at the scene's XY
 
 - The view keeps the whole Width × Height in view: on a wider or taller screen it shows more around it, never stretching it.
 - It draws content up to 500 units in front of and behind the XY plane.
-- In the 2D viewport, an orange outline shows the Layer Camera's view, centred on **Layer Camera Location**. It is hidden while the scene starts on a Default Camera actor.
+- In the 2D viewport, an orange outline shows the Layer Camera's view, centred on **Layer Camera Location**. It is hidden while the scene starts on a Default Camera actor, and while **Show Outlines** is off.
 - Scripts can move, turn and zoom it. Each time the scene loads it starts again at **Layer Camera Location**, unturned, at zoom 1.
 
 ## Pixel-matched cameras

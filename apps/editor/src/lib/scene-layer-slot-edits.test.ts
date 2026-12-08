@@ -4,7 +4,7 @@ import { applyOutlinerDropMoves } from "./outliner-drop";
 import { duplicateSceneActors } from "./place-actors";
 import { copySceneActors, pasteSceneActors } from "./scene-actor-clipboard";
 
-/** A layer holding a column and a panel; the column's button stores a Fill Size, a right margin and its blocks. */
+/** A layer holding a column and a panel; the column's button stores a Fill Size, a right slot Padding and its blocks. */
 function layer() {
   // The outliner edits a Scene Layer's actors as it edits a Scene's.
   const scene = createDefaultScene();
@@ -13,8 +13,8 @@ function layer() {
     createActor("panel", "Panel", { classId: "SceneLayerActor", components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }] }),
     createActor("button", "Button", {
       classId: "SceneLayerActor", parentId: "column",
-      layoutSlot: { size: "fill", marginRight: 0.25 },
-      layoutContainer: { paddingLeft: 0.1, sizeToContent: true },
+      layoutSlot: { size: "fill", paddingRight: 25 },
+      layoutContainer: { paddingLeft: 10, sizeToContent: true },
       layoutSize: { minWidth: 1, maxHeight: 2 },
       components: [{ id: "surface", classId: "2DPanelComponent", properties: {} }],
     }),
@@ -30,11 +30,31 @@ describe("Scene Layer slot blocks through edits", () => {
     const moved = applyOutlinerDropMoves(scene, [{ kind: "actor", id: "button", parentId: "panel", folderId: null }]);
     const button = moved.actors.find((actor) => actor.id === "button")!;
     expect(blocks(button)).toEqual(blocks(scene.actors[2]!));
-    // A panel's one cell centres what it holds; Size only applies in a stack, so the stored Fill waits unused.
+    // A panel's one cell is filled by what it holds; Size only applies in a stack, so the stored Fill waits unused.
     const slot = resolveOverlaySlot(button.layoutSlot, overlaySlotSchema(moved.actors.find((actor) => actor.id === "panel")!));
-    expect(slot).toMatchObject({ horizontalAlignment: "center", verticalAlignment: "center", marginRight: 0.25, size: "auto" });
+    expect(slot).toMatchObject({ horizontalAlignment: "fill", verticalAlignment: "fill", paddingRight: 25, size: "auto" });
     const back = resolveOverlaySlot(button.layoutSlot, overlaySlotSchema(scene.actors[0]!));
-    expect(back).toMatchObject({ horizontalAlignment: "fill", verticalAlignment: "fill", marginRight: 0.25, size: "fill" });
+    expect(back).toMatchObject({ horizontalAlignment: "fill", verticalAlignment: "fill", paddingRight: 25, size: "fill" });
+  });
+
+  it("put actors dropped into a grid in its next free cells, in drop order, and keep a stack child's slot", () => {
+    const scene = layer();
+    scene.actors.push(
+      createActor("grid", "Grid", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DUniformGridComponent", properties: {} }] }),
+      createActor("first", "First", { classId: "SceneLayerActor", parentId: "grid", components: [] }),
+      createActor("loose", "Loose", { classId: "SceneLayerActor", layoutSlot: { paddingTop: 50, row: 4 }, components: [] }),
+    );
+    const moved = applyOutlinerDropMoves(scene, [
+      { kind: "actor", id: "loose", parentId: "grid", folderId: null },
+      { kind: "actor", id: "button", parentId: "grid", folderId: null },
+    ]);
+    const slot = (id: string) => moved.actors.find((actor) => actor.id === id)!.layoutSlot;
+    // "first" holds 0, 0: the grid grows to a square, so the next cells are 0, 1 then 1, 0.
+    expect(slot("loose")).toEqual({ paddingTop: 50, column: 1 });
+    expect(slot("button")).toEqual({ ...scene.actors[2]!.layoutSlot, row: 1 });
+    expect(slot("first")).toBeUndefined();
+    const restacked = applyOutlinerDropMoves(moved, [{ kind: "actor", id: "loose", parentId: "column", folderId: null }]);
+    expect(restacked.actors.find((actor) => actor.id === "loose")!.layoutSlot).toEqual({ paddingTop: 50, column: 1 });
   });
 
   it("are kept by Duplicate and by Copy and Paste", () => {

@@ -1,4 +1,4 @@
-import type { CurveAssetCatalogEntry, GameEnvironment, GlobalParameterType } from "@haptic/core";
+import type { ColorPalette, CurveAssetCatalogEntry, GameEnvironment, GlobalParameterType } from "@haptic/core";
 import type {
   AssetLoadHandleState,
   InputTypeValue,
@@ -118,14 +118,22 @@ export type ScriptColor = { x: number; y: number; z: number; w: number };
 
 /** How a load handle settled: Loaded succeeds; a Failed handle carries its error. */
 export type ScriptAssetLoadResult = Pick<RuntimeAssetPreloadResult, "success" | "errorMessage">;
-/** `blocking`: Spawn Actor (Blocking) and Spawn Actor Deferred (Blocking) hold the simulation while the Class prepares. */
-export type SpawnActorOptions = { blocking?: boolean };
+/** `values`: Expose On Spawn values by variable name, set before the actor's Begin Play over its class defaults. */
+export type SpawnActorOptions = { values?: Readonly<Record<string, unknown>> };
 
 /**
  * Engine services a compiled graph calls through `ctx`. The host implements the
  * subsystems that exist today; the rest are inert stubs so a graph that uses a
  * node from a later phase runs instead of throwing.
  */
+/** Where a screen point lands on a Layer Component's canvas (`RuntimeCamera.projectCursorToLayerComponent`). */
+export type LayerComponentProjection = {
+  hit: boolean;
+  layerLocation: { x: number; y: number };
+  canvasPosition: { x: number; y: number };
+  distance: number;
+};
+
 export interface ScriptHostServices {
   saveGame?: SaveGameService;
   registerSaveActor?(actor: EngineObject, persistentId?: string): void;
@@ -135,6 +143,8 @@ export interface ScriptHostServices {
   data?: RuntimeDataApi;
   /** Curve assets of the current sources, by guid; a missing entry means the asset is not loaded. */
   curves?: ReadonlyMap<string, CurveAssetCatalogEntry>;
+  /** The project's color palettes (Project Settings), read only: Palette Color values resolve against them. */
+  colorPalettes?: readonly ColorPalette[];
   /** Explicit editor-only capability; absent in every game runtime. */
   editorData?: EditorDataApi;
   /** Session seed shared with the world and trace metadata. */
@@ -262,13 +272,17 @@ export interface ScriptHostServices {
   /** Play Slot Animation's waits: true once the play blends out, or for `completed` once it has played through. */
   waitSlotAnimation?(handle: number, phase: "blendOut" | "completed", owner?: EngineObject | null): PromiseLike<boolean> | boolean;
   spawnActor?(classId: string, transform?: unknown, owner?: EngineObject | null): Actor | null;
-  /** Create Object: a collectable instance of a plain Object class, or null. */
-  createObject?(classId: string): EngineObject | null;
+  /** Create Object: a collectable instance of a plain Object class, or null. `values` (Expose On Spawn inputs) are set before its On Init. */
+  createObject?(classId: string, values?: Readonly<Record<string, unknown>>): EngineObject | null;
   /** Collect Garbage: request a collection pass at the end of the tick. */
   collectGarbage?(): void;
-  spawnActorAsync?(classId: string, transform?: unknown, owner?: EngineObject | null, options?: SpawnActorOptions): Promise<Actor | null>;
+  /**
+   * Spawn Actor: the actor at once when its Class is prepared, else a Promise of it once the Class has prepared while
+   * the simulation was held. A Scene Layer Actor Class spawns into the owner's Scene Layer instance.
+   */
+  spawnActorAsync?(classId: string, transform?: unknown, owner?: EngineObject | null, options?: SpawnActorOptions): Actor | null | Promise<Actor | null>;
   /** Spawn Actor Deferred: the prepared actor outside the World, without Begin Play, until `finishDeferredSpawn`. */
-  beginDeferredSpawnAsync?(classId: string, transform?: unknown, owner?: EngineObject | null, options?: SpawnActorOptions): Promise<Actor | null>;
+  beginDeferredSpawnAsync?(classId: string, transform?: unknown, owner?: EngineObject | null, options?: SpawnActorOptions): Actor | null | Promise<Actor | null>;
   /** Finish Deferred Spawn Actor: spawns a `beginDeferredSpawnAsync` actor, running its Begin Play; null when it was discarded. */
   finishDeferredSpawn?(actor: Actor): Actor | null;
   /** Emit a bone attachment (or detach with a null target); false when the renderer cannot address either actor. */
@@ -391,6 +405,8 @@ export interface ScriptHostServices {
   ): SceneLayer | null;
   createSceneLayerAsync?(assetGuid: string, zOrder: number, owner: EngineObject | null): Promise<SceneLayer | null>;
   removeSceneLayer?(layerGuid: string): void;
+  /** Set Scene Layer Z-Order: the live layer instance draws, takes pointer hits and owns focus in its new order. */
+  setSceneLayerZOrder?(layerGuid: string, zOrder: number): void;
   clearSceneLayers?(): void;
   switchSceneLayerActor?(target: unknown, index: unknown): Actor | null;
   /** A Scene or Scene Layer copy's Timeline Clip (`Get <Name> Timeline Clip`). */
@@ -408,6 +424,16 @@ export interface ScriptHostServices {
   /** Get Timeline Proxy: the objects bound to the proxy, in bind order. */
   timelineProxyGet?(instance: TimelineClipInstance, proxyId: string): EngineObject[];
   getCurrentSceneLayerActor?(target: unknown): Actor | null;
+  /** A Layer Component's Scene Layer Actor (a Class source's root actor). */
+  getLayerActor?(component: ActorComponent): Actor | null;
+  /** A Layer Component's hosted Scene Layer, for either source. */
+  getLayerComponentSceneLayer?(component: ActorComponent): SceneLayer | null;
+  /** Request Redraw on a World Layer Component. */
+  requestLayerRedraw?(component: ActorComponent): void;
+  /** Project Cursor To Layer Component. */
+  projectCursorToLayerComponent?(component: ActorComponent): LayerComponentProjection;
+  /** Project Touch To Layer Component. */
+  projectTouchToLayerComponent?(component: ActorComponent, finger: number): LayerComponentProjection;
   setFocusTarget?(target: unknown): boolean;
   clearFocusTarget?(target: unknown): void;
   /** Register Scene Layer Post-Processing: a new pass after the shared Scene Layer stack's passes. */

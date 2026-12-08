@@ -7,10 +7,13 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { TagGallery } from "./tag-gallery";
+import { PaletteColorGallery } from "./palette-color-gallery";
 import { GalleryComposites } from "./component-gallery-composites";
+import { GalleryColorPaletteProvider } from "./component-gallery-color-palettes";
 import {
   CatalogDialog,
   ChecklistDialog,
+  ColorField,
   ColorPicker,
   TypeColorMark,
   pinPickerColorVar,
@@ -210,19 +213,30 @@ function GalleryChecklistDialog() {
 function GalleryColorPickers() {
   const [rgba, setRgba] = useState<[number, number, number, number]>([0.9, 0.3, 0.1, 0.8]);
   const [rgb, setRgb] = useState<[number, number, number, number]>([0.2, 0.55, 0.85, 1]);
+  const [field, setField] = useState<[number, number, number, number]>([1, 0.5, 0, 1]);
   return (
     <section className="flex flex-col gap-4" data-testid="gallery-color-picker">
       <h2 className="text-lg font-medium">Color Picker</h2>
-      <FieldGroup className="grid gap-3 md:grid-cols-2">
-        <Field>
-          <FieldLabel>RGBA Color</FieldLabel>
-          <ColorPicker value={rgba} onChange={setRgba} aria-label="RGBA Color" data-testid="gallery-color-picker-rgba" />
-        </Field>
-        <Field>
-          <FieldLabel>RGB Color</FieldLabel>
-          <ColorPicker value={rgb} withAlpha={false} onChange={setRgb} aria-label="RGB Color" data-testid="gallery-color-picker-rgb" />
-        </Field>
-      </FieldGroup>
+      {/* Sample palettes, as a project supplies them; without a provider the popup has no Palette section. */}
+      <GalleryColorPaletteProvider>
+        <FieldGroup className="grid gap-3 md:grid-cols-3">
+          <Field>
+            <FieldLabel>RGBA Color</FieldLabel>
+            <ColorPicker value={rgba} onChange={setRgba} aria-label="RGBA Color" data-testid="gallery-color-picker-rgba" />
+          </Field>
+          <Field>
+            <FieldLabel>RGB Color</FieldLabel>
+            <ColorPicker value={rgb} withAlpha={false} onChange={setRgb} aria-label="RGB Color" data-testid="gallery-color-picker-rgb" />
+          </Field>
+          <Field>
+            <FieldLabel>Color Field</FieldLabel>
+            <ColorField aria-label="Color Field" value={[field[0], field[1], field[2]]} alpha={field[3]}
+              onChange={([r, g, b]) => setField((current) => [r, g, b, current[3]])}
+              onAlphaChange={(alpha) => setField((current) => [current[0], current[1], current[2], alpha])}
+              onRgbaChange={setField} data-testid="gallery-color-field" />
+          </Field>
+        </FieldGroup>
+      </GalleryColorPaletteProvider>
     </section>
   );
 }
@@ -573,6 +587,7 @@ export function ComponentGallery() {
           <GalleryChecklistDialog />
 
           <TagGallery />
+          <PaletteColorGallery />
 
           <GalleryResizable />
 

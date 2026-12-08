@@ -1,10 +1,12 @@
 import type { PropertyRow, Vector3Value } from "@haptic/editor-kit";
 import {
+  depthFromZOrder,
   eulerDegreesToQuaternion,
   quaternionToEulerDegrees,
   type SerializedActor,
+  zOrderFromDepth,
 } from "@haptic/core";
-import { depthFromZOrder, zOrderFromDepth, type TransformRowsMode } from "./transform-property-rows";
+import { type TransformRowsMode } from "./transform-property-rows";
 import { scaleLinkKey, type LinkedScale } from "./linked-scale";
 
 /**

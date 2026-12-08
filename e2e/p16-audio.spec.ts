@@ -9,7 +9,7 @@ import {
   openTestProject,
   pickAsset,
 } from "./open-test-project";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { saveAllIfEnabled } from "./save-all";
 import { openAudioTestProject } from "./audio-project";
 import { guidForPath } from "./material-graph";
@@ -199,7 +199,7 @@ test.describe("P16 audio", () => {
     await saveAllIfEnabled(page);
     await clickPlayAndWaitForOverlay(page);
     await expect(page.getByTestId("play-canvas")).toBeVisible();
-    await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 30_000 });
+    await waitForPlayLoaded(page, 30_000);
     await page.getByTestId("play-canvas").click({
       position: { x: 200, y: 200 },
     });
@@ -251,7 +251,7 @@ test.describe("P16 audio", () => {
     await saveAllIfEnabled(page);
     await clickPlayAndWaitForOverlay(page);
     await expect(page.getByTestId("play-canvas")).toBeVisible();
-    await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 30_000 });
+    await waitForPlayLoaded(page, 30_000);
     await page.getByTestId("play-canvas").click({
       position: { x: 200, y: 200 },
     });

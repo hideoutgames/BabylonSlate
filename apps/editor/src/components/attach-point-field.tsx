@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { PropertyGrid, SearchDropdown, type SearchDialogItem } from "@haptic/editor-kit";
-import { BoneIcon, CrosshairIcon, ListIcon } from "lucide-react";
+import { PropertyGrid, SearchDropdown, type SearchDialogItem, PhosphorListDashesIcon } from "@haptic/editor-kit";
+import { BoneIcon, CrosshairIcon } from "lucide-react";
 import type { SkeletonAttachPoints } from "../lib/skeleton-attach-points";
 import { IconActionButton } from "./icon-action-button";
 
@@ -88,7 +88,7 @@ export function AttachPointField({
             disabled={disabled}
             data-testid={testId ? `${testId}-pick` : undefined}
           >
-            <ListIcon />
+            <PhosphorListDashesIcon />
           </IconActionButton>
         </SearchDropdown>
       ) : null}

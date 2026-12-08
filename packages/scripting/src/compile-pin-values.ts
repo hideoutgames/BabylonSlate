@@ -1,4 +1,4 @@
-import { humanizePropertyLabel, normalizeTag, normalizeTagContainer } from "@haptic/core";
+import { humanizePropertyLabel, normalizePaletteColorValue, normalizeTag, normalizeTagContainer } from "@haptic/core";
 import type { GraphNode, GraphPin } from "./ir";
 import type { NodeRegistry, UnboxedVector } from "./node-registry";
 import { pinRejectsStoredDefault, readPinDefaultForPin } from "./pin-defaults";
@@ -149,7 +149,7 @@ export function guardPureExpression(
 }
 
 const IMMUTABLE_OBJECT_PIN_KINDS = new Set<PinType["kind"]>([
-  "vec2", "vec3", "vec4", "rotator", "quat", "color", "transform", "boxedWildcard",
+  "vec2", "vec3", "vec4", "rotator", "quat", "color", "paletteColor", "transform", "boxedWildcard",
 ]);
 
 /** Immutable deep-freeze literal text for pooling non-primitive value defaults. */
@@ -238,6 +238,7 @@ export function disconnectedPinLiteral(
   const prop = readPinDefaultForPin(node.properties, dataPin);
   if (prop !== undefined && !pinRejectsStoredDefault(dataPin.type)) {
     if (dataPin.type.kind === "tag") return JSON.stringify(normalizeTag(prop));
+    if (dataPin.type.kind === "paletteColor") return maybePool(JSON.stringify(normalizePaletteColorValue(prop)));
     if (dataPin.type.kind === "structRef" && dataPin.type.guid === "engine:TagContainer") {
       return maybePool(JSON.stringify(normalizeTagContainer(prop)));
     }

@@ -1,3 +1,7 @@
+---
+component: LandscapeComponent
+---
+
 # Landscape
 
 A sculptable terrain: a grid of height points you raise, lower, smooth, flatten and paint in the viewport.

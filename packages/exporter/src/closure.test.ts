@@ -1377,6 +1377,42 @@ it("exports virtual item classes, switcher default references and control visual
   expect(result).toMatchObject({ ok: true, value: { guids: ["base", "fill", "override", "popup", "scene", "screen", "thumb", "tile"] } });
 });
 
+it("exports a Layer Component's Class and Scene Layer asset with what they use", () => {
+  const scene = { ...createDefaultScene(), actors: [createActor("sign", "Sign", {
+    components: [
+      { id: "class", classId: "LayerComponent", properties: { layerActorClassId: "Badge" } },
+      { id: "asset", classId: "LayerComponent", properties: { layerAssetGuid: "hud" } },
+    ],
+  })] };
+  const graphs: Record<string, SerializedGraph> = {
+    badge: { nodes: [], edges: [], components: [{ id: "text", classId: "2DTextComponent", properties: { fontAssetGuid: "font" } }] },
+  };
+  const result = collectExportReachability({ startupSceneGuid: "scene", pluginEnabledGuids: new Set(), parentOf: () => null,
+    assets: [asset({ guid: "scene", name: "Scene", type: "Scene" }), asset({ guid: "badge", name: "Badge", type: "Class", parentClass: "SceneLayerActor" }),
+      asset({ guid: "font", name: "Font", type: "Font" }), asset({ guid: "hud", name: "Hud", type: "SceneLayer" }), asset({ guid: "unused", name: "Unused", type: "Texture" })],
+    sceneByGuid: () => scene, graphByGuid: guid => graphs[guid] ?? null,
+  });
+  expect(result).toMatchObject({ ok: true, value: { guids: ["badge", "font", "hud", "scene"] } });
+});
+
+it("ships the Default Font for a 2D Text without a Font in the Class a Layer Component shows", () => {
+  const scene = { ...createDefaultScene(), actors: [createActor("sign", "Sign", {
+    components: [{ id: "class", classId: "LayerComponent", properties: { layerActorClassId: "Badge" } }],
+  })] };
+  const exported = (text: Record<string, unknown>) => {
+    const graphs: Record<string, SerializedGraph> = { badge: { nodes: [], edges: [], components: [{ id: "text", classId: "2DTextComponent", properties: text }] } };
+    const result = collectExportReachability({ startupSceneGuid: "scene", pluginEnabledGuids: new Set(), parentOf: () => null, defaultFontGuid: "body",
+      assets: [asset({ guid: "scene", name: "Scene", type: "Scene" }), asset({ guid: "badge", name: "Badge", type: "Class", parentClass: "SceneLayerActor" }),
+        asset({ guid: "body", name: "Body", type: "Font" }), asset({ guid: "font", name: "Font", type: "Font" })],
+      sceneByGuid: () => scene, graphByGuid: guid => graphs[guid] ?? null,
+    });
+    if (!result.ok) throw new Error("closure failed");
+    return result.value.guids;
+  };
+  expect(exported({ text: "Hi" })).toEqual(["badge", "body", "scene"]);
+  expect(exported({ text: "Hi", fontAssetGuid: "font" })).toEqual(["badge", "font", "scene"]);
+});
+
 describe("Always Package Folders", () => {
   const withPath = (path: string, partial: Partial<ExportIndexedAsset> & Pick<ExportIndexedAsset, "guid" | "type" | "name">) =>
     asset({ path, ...partial });
@@ -1472,6 +1508,28 @@ describe("collectHeaderReachability", () => {
     expect(withBonus.value.guids).toContain("hero");
     expect(withoutStartup.value.guids).not.toContain("ground");
     expect(withoutStartup.value.guids).toEqual(expect.arrayContaining(["bonus", "bonus-tex", "jump", "crate", "hero"]));
+  });
+
+  it("lists the Default Font without documents, while an export walk ships it only for a Code asset or text that uses it", () => {
+    const font = withPath("assets/Body.font.hasset", { guid: "body-font", name: "Body", type: "Font" });
+    const code = withPath("assets/Door.code.hasset", { guid: "door", name: "Door", type: "Code", parentClass: "Actor" });
+    const listed = collectHeaderReachability({ ...roots, assets: [...assets, font], defaultFontGuid: "body-font", startupSceneGuid: "scene" });
+    if (!listed.ok) throw new Error("closure failed");
+    expect(listed.value.guids).toContain("body-font");
+    expect(listed.value.startupGuids.has("body-font")).toBe(false);
+    const exported = (extra: ExportIndexedAsset[], scene: Record<string, unknown> | null = null) => {
+      const result = collectExportReachability({
+        ...roots, assets: [...assets, font, ...extra], defaultFontGuid: "body-font", startupSceneGuid: "scene",
+        sceneByGuid: (guid) => guid === "scene" ? scene as never : null, graphByGuid: () => null,
+      });
+      if (!result.ok) throw new Error("closure failed");
+      return result.value.guids;
+    };
+    expect(exported([])).not.toContain("body-font");
+    expect(exported([], { actors: [{ components: [{ classId: "2DTextComponent", properties: { text: "Hi" } }] }] })).toContain("body-font");
+    // A Code asset can add components the walk cannot see.
+    expect(exported([{ ...code, dependencies: [] }].map((entry) => ({ ...entry })), { actors: [{ classId: "Door", components: [] }] }))
+      .toContain("body-font");
   });
 
   it("fails when no starting Scene exists", () => {

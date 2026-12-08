@@ -6,6 +6,7 @@ import { normalizeClassMemberCategory, isAnimGraphDocumentKind } from "@haptic/c
 import { useMemo, useState } from "react";
 import {
   ClassPicker,
+  DocumentationOwnerContext,
   PanelFrame,
   PropertyGrid,
   walkAncestry,
@@ -43,6 +44,7 @@ import {
 } from "../context/graph-editing-context";
 import { animCanvasStateId, useOptionalAnimGraphEditing } from "../context/anim-graph-editing-context";
 import { usePrefabEditing } from "../context/prefab-editing-context";
+import { pasteComponentData } from "../lib/component-clipboard";
 import { useOptionalSceneEditing } from "../context/scene-editing-context";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import {
@@ -66,6 +68,7 @@ import { isDataGraphNode } from "../lib/data-graph";
 import { isNumericOperatorNode } from "@haptic/scripting-nodes";
 import { MATH_EXPRESSION_NODE_ID } from "@haptic/scripting";
 import { classIdForGraphPath } from "../services/script-compiler";
+import { spawnsOrCreates } from "../services/spawn-variables";
 import { useCustomEventRename } from "./use-custom-event-rename";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import { documentComponentClassId } from "../lib/linked-scale";
@@ -77,6 +80,8 @@ import { PrefabComponentDetails, PrefabComponentsDetails } from "./inspector-pre
 import { GraphNodeDetails, GraphNodesDetails } from "./inspector-graph-node-details";
 import type { CommittedPinRowIds } from "./inspector-member-rows";
 import { useInspectorCatalogs } from "./use-inspector-catalogs";
+import { GUIDE_OWNERS } from "../lib/documentation-targets";
+import { graphLocationKey, inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 
 const WORLD_KINDS = ["scene", "scene-layer"] as const;
 const INTERFACE_KINDS = ["script-interface"] as const;
@@ -86,7 +91,7 @@ export function InspectorPanel(props: IDockviewPanelProps) {
   const simulationDocumentId = usePlaySimulationDocumentId();
   const store = useSimulationInspectionStore();
   return store && simulationDocumentId === documentId
-    ? <SimulationInspector store={store} panel={props} />
+    ? <SimulationInspector store={store} panel={props} scrollView={inspectorScrollMemory(documentId, "inspector")} />
     : <AuthoringInspectorPanel {...props} />;
 }
 
@@ -112,6 +117,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     components: prefabComponents,
     inheritedComponents,
     updateComponent,
+    editComponent,
     updateComponentTransform,
     setComponentCategory,
     batchComponentEdits,
@@ -163,7 +169,8 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   // Open Class and Script Interface tabs' unsaved content feeds pin hydration.
   const classGraphs = useClassGraphs();
   const interfaceDocuments = useOpenDocumentsOfKinds(INTERFACE_KINDS);
-  const graphClassId = logicGraphHostClass(doc?.ref.kind, docPath, indexed, classIdForGraphPath).classId;
+  const graphHost = logicGraphHostClass(doc?.ref.kind, docPath, indexed, classIdForGraphPath);
+  const graphClassId = graphHost.classId;
   const parsedAnim = useMemo(
     () =>
       isAnimGraphDocumentKind(doc?.ref.kind)
@@ -340,9 +347,13 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     defaultFontGuid,
   });
 
+  // Each view below remembers its own scroll offset in this document's Inspector.
+  const view = inspectorScrollMemory(documentId, "inspector");
+  const graphView = `${graphLocationKey(graphLocation)}:${activeFunctionId ?? ""}`;
+
   if (selectedPrefabComponents.length > 1) {
     return (
-      <PanelFrame data-testid="inspector-panel">
+      <PanelFrame data-testid="inspector-panel" scrollMemory={view(`components:${sortedIdsKey(selectedPrefabComponents.map((component) => component.id))}`)}>
         <PrefabComponentsDetails
           {...prefabDetailsProps()}
           selected={selectedPrefabComponents}
@@ -361,7 +372,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
 
   if (selectedPrefabComponent) {
     return (
-      <PanelFrame data-testid="inspector-panel">
+      <PanelFrame data-testid="inspector-panel" scrollMemory={view(`component:${selectedPrefabComponent.id}`)}>
         <PrefabComponentDetails
           {...prefabDetailsProps()}
           component={selectedPrefabComponent}
@@ -370,6 +381,9 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
           }
           onUpdateTransform={(transform) =>
             updateComponentTransform(selectedPrefabComponent.id, transform)
+          }
+          onPaste={(copied) =>
+            editComponent(selectedPrefabComponent.id, (component) => pasteComponentData(component, copied))
           }
         />
       </PanelFrame>
@@ -386,12 +400,13 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   if (selectedComponentMember) {
     const { componentId, name, category } = selectedComponentMember;
     return (
-      <PanelFrame data-testid="inspector-panel">
+      <PanelFrame data-testid="inspector-panel" scrollMemory={view(`member:${selectedComponentMember.id}`)}>
         <div
           className="flex flex-col gap-3 p-3"
           data-testid="inspector-member-component"
         >
           <div className="text-sm font-medium">{name}</div>
+          <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.componentVariable}>
           <PropertyGrid
             rows={[
               {
@@ -411,6 +426,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
               },
             ]}
           />
+          </DocumentationOwnerContext.Provider>
         </div>
       </PanelFrame>
     );
@@ -423,7 +439,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     selectedMember.kind !== "event"
   ) {
     return (
-      <PanelFrame data-testid="inspector-panel">
+      <PanelFrame data-testid="inspector-panel" scrollMemory={view(`member:${selectedMember.id}`)}>
         <ClassMemberDetails
           graph={graph}
           member={selectedMember}
@@ -434,6 +450,9 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
           schemas={typeSchemas}
           enumMembers={enumMembers}
           classId={graphClassId}
+          // Spawn Actor spawns Actors (Scene Layer Actors too) and Create Object plain Objects; never a Game Instance,
+          // a subsystem or a Scene's or Scene Layer's script.
+          spawnable={spawnsOrCreates(graphHost.parentClass, parentOf)}
           delegateSignatures={delegateSignatures}
           onChange={persistGraph}
         />
@@ -443,7 +462,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
 
   if (prefabSelectedId === PREFAB_ROOT_ID && doc?.ref.kind === "prefab") {
     return (
-      <PanelFrame data-testid="inspector-panel">
+      <PanelFrame data-testid="inspector-panel" scrollMemory={view("prefab-root")}>
         <div
           className="flex flex-col gap-2 p-3"
           data-testid="inspector-prefab-asset-root"
@@ -548,7 +567,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     graph
   ) {
     return (
-      <PanelFrame data-testid="inspector-panel">
+      <PanelFrame data-testid="inspector-panel" scrollMemory={view("class")}>
         {classSettings({ id: doc.id, path: doc.ref.path, label: doc.ref.label }, graph)}
       </PanelFrame>
     );
@@ -556,7 +575,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
 
   if (graph && multiNode && selectedNodes.length > 1) {
     return (
-      <PanelFrame data-testid="inspector-panel">
+      <PanelFrame data-testid="inspector-panel" scrollMemory={view(`nodes:${graphView}:${sortedIdsKey(selectedNodes.map((node) => node.id))}`)}>
         <GraphNodesDetails
           graph={graph}
           inspectGraph={inspectGraph}
@@ -578,13 +597,13 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     // A Class with nothing selected shows its own settings, as Prefab Root does.
     if (!openRuleId && doc?.ref.kind === "graph" && graph) {
       return (
-        <PanelFrame data-testid="inspector-panel">
+        <PanelFrame data-testid="inspector-panel" scrollMemory={view("class")}>
           {classSettings({ id: doc.id, path: doc.ref.path, label: doc.ref.label }, graph)}
         </PanelFrame>
       );
     }
     return (
-      <PanelFrame data-testid="inspector-panel">
+      <PanelFrame data-testid="inspector-panel" scrollMemory={view(`empty:${graphView}`)}>
         <p
           className="p-4 text-sm text-muted-foreground"
           data-testid={openRuleId ? "anim-rule-details-empty" : undefined}
@@ -598,7 +617,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   }
 
   return (
-    <PanelFrame data-testid="inspector-panel">
+    <PanelFrame data-testid="inspector-panel" scrollMemory={view(`node:${graphView}:${selectedNode.id}`)}>
       <GraphNodeDetails
         graph={graph}
         inspectGraph={inspectGraph}

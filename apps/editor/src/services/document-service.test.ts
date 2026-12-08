@@ -17,6 +17,7 @@ import {
 } from "./document-service";
 import { ProjectService } from "./project-service";
 import { clearTextEditorSessions, getTextEditorSession, upsertTextEditorSession } from "./text-editor-sessions";
+import { createDocumentationSession, getDocumentationSession } from "./documentation-sessions";
 
 function activeDocument(service: DocumentService) {
   const id = service.getState().activeDocumentId;
@@ -154,6 +155,52 @@ describe("DocumentService Text Editor tabs", () => {
   });
 });
 
+describe("DocumentService Documentation tabs", () => {
+  const docsRef = (session: string, label = "Documentation") => ({ kind: "documentation" as const, path: session, label });
+
+  it("opens a closable tab that takes a new label and returns to its opener when closed", async () => {
+    const service = new DocumentService();
+    service.ensureContentBrowserTab();
+    const graph = await service.openDocument(createMockProjectService(), { kind: "graph", path: MAIN_CLASS_FILE, label: "Main" });
+    const session = createDocumentationSession("/", graph);
+    const id = service.openTransientDocument(docsRef(session.id));
+    expect(id).toBe(`documentation:${session.id}`);
+    expect(service.getState().tabOrder).toEqual([CONTENT_BROWSER_ID, graph, id]);
+    expect(service.getDirtyDocuments()).toEqual([]);
+
+    // A page title renames the tab without bringing it to the front.
+    service.setActiveDocument(CONTENT_BROWSER_ID);
+    expect(service.openTransientDocument(docsRef(session.id, "Documentation: Branch"), false)).toBe(id);
+    expect(service.getDocument(id)?.ref.label).toBe("Documentation: Branch");
+    expect(service.getState().activeDocumentId).toBe(CONTENT_BROWSER_ID);
+
+    service.setActiveDocument(id);
+    service.closeDocument(id);
+    expect(service.getState().activeDocumentId).toBe(graph);
+    expect(getDocumentationSession(session.id)).toBeUndefined();
+  });
+
+  it("is never saved in layout.json and its sessions end with the project", async () => {
+    const service = new DocumentService();
+    service.ensureContentBrowserTab();
+    const graph = await service.openDocument(createMockProjectService(), { kind: "graph", path: MAIN_CLASS_FILE, label: "Main" });
+    const session = createDocumentationSession("/editor/", graph);
+    const id = service.openTransientDocument(docsRef(session.id));
+    const layouts = service.buildLayouts();
+    expect(layouts.tabOrder).toEqual([CONTENT_BROWSER_ID, graph]);
+    expect(layouts.activeDocumentId).toBe(graph);
+
+    const project = { ...createMockProjectService(), documentExists: vi.fn(async () => true) } as unknown as ProjectService;
+    await service.initializeFromProject(project, createEmptyProject("Restore"), {
+      ...createEmptyLayouts(),
+      tabOrder: [CONTENT_BROWSER_ID, id],
+      activeDocumentId: id,
+    });
+    expect(service.getState().tabOrder).toEqual([CONTENT_BROWSER_ID]);
+    expect(getDocumentationSession(session.id)).toBeUndefined();
+  });
+});
+
 describe("DocumentService Source Control tab", () => {
   it("pins Source Control after every other tab, never closes it and drops it when the mode turns Off", async () => {
     const service = new DocumentService();
@@ -249,16 +296,16 @@ describe("DocumentService", () => {
     const id = await service.openDocument(project, { kind: "material", path, label: "Shiny Material" });
 
     service.applyAssetRename(id, "Glossy");
-    expect(service.getDocument(id)).toMatchObject({ dirty: false, content: { name: "Glossy", roughness: 0.5 }, ref: { label: "Glossy Material" } });
+    expect(service.getDocument(id)).toMatchObject({ dirty: false, content: { name: "Glossy", roughness: 0.5 }, ref: { label: "Glossy" } });
     // A later edit writes the new name back, so the tab never reverts.
     const content = service.getDocument(id)!.content as Record<string, unknown>;
     service.updateAssetDocument(id, { ...content, roughness: 0.9 });
-    expect(service.getDocument(id)).toMatchObject({ dirty: true, ref: { label: "Glossy Material" } });
+    expect(service.getDocument(id)).toMatchObject({ dirty: true, ref: { label: "Glossy" } });
 
     service.applyAssetRename(id, "Matte");
-    expect(service.getDocument(id)).toMatchObject({ dirty: true, content: { name: "Matte", roughness: 0.9 }, ref: { label: "Matte Material" } });
+    expect(service.getDocument(id)).toMatchObject({ dirty: true, content: { name: "Matte", roughness: 0.9 }, ref: { label: "Matte" } });
     const moved = service.repathDocument("material", path, "assets/Matte.material.hasset")!;
-    expect(service.getDocument(moved.newId)?.ref.label).toBe("Matte Material");
+    expect(service.getDocument(moved.newId)?.ref.label).toBe("Matte");
   });
 
   it("leaves scenes and payloads without a name alone when an asset is renamed", async () => {
@@ -277,6 +324,18 @@ describe("DocumentService", () => {
     expect(service.getDocument(sceneId)).toBe(scene);
     expect(service.getDocument(treeId)).toBe(tree);
     expect(tree.content).toEqual({ nodes: [] });
+  });
+
+  it("never takes an extension asset's tab title from, or writes a rename into, a field named name", async () => {
+    const service = new DocumentService();
+    const saved = { name: "Speaker", color: [1, 1, 1, 1] };
+    const project = createMockProjectService({ loadDocument: vi.fn(async () => structuredClone(saved)) });
+    const id = await service.openDocument(project, { kind: "extension-asset", path: "assets/Guide.hasset", label: "Guide" });
+
+    service.updateAssetDocument(id, { ...saved, name: "Ada" });
+    expect(service.getDocument(id)).toMatchObject({ dirty: true, ref: { label: "Guide" } });
+    service.applyAssetRename(id, "Innkeeper");
+    expect(service.getDocument(id)?.content).toEqual({ ...saved, name: "Ada" });
   });
 
   it("protects document content and revisions while independent authoring owners hold leases", async () => {
@@ -1079,11 +1138,11 @@ describe("DocumentService", () => {
     expect(service.getState().openDocuments.get(newId)?.ref.path).toBe(newPath);
     expect(service.getState().tabOrder).toContain(newId);
     expect(service.getState().openDocuments.get(newId)?.ref.label).toBe(
-      "Main Scene",
+      "main",
     );
   });
 
-  it("opens Enum documents with the Enum tab suffix", async () => {
+  it("retitles an Enum tab with its payload name alone", async () => {
     const service = new DocumentService();
     const project = createMockProjectService({
       loadDocument: vi.fn(async () => ({
@@ -1109,7 +1168,7 @@ describe("DocumentService", () => {
     });
     const doc = service.getDocument(id);
     expect(doc?.dirty).toBe(true);
-    expect(doc?.ref.label).toBe("Palette Enum");
+    expect(doc?.ref.label).toBe("Palette");
     expect((doc?.content as { members: unknown[] }).members).toHaveLength(2);
   });
 
@@ -1383,5 +1442,29 @@ describe("DocumentService revisions", () => {
     // leak into this combination.
     service.updateScene(scene, { ...createDefaultScene(), name: "Edited Again" });
     expect(classesAndTypes()).toBe(afterClassEdit);
+  });
+});
+
+describe("DocumentService remembered editor cameras", () => {
+  const pose = { pose3d: { target: { x: 1, y: 2, z: 3 }, alpha: 0.4, beta: 1, radius: 20 }, pose2d: null };
+
+  it("reports a released camera and tracks whether layout.json holds the current poses, whatever their order", () => {
+    const service = new DocumentService();
+    const activity = vi.fn();
+    service.onEditorCameraActivity(activity);
+    expect(service.editorCamerasUnwritten()).toBe(false);
+
+    service.rememberEditorCamera("a", pose);
+    service.rememberEditorCamera("b", pose);
+    expect(activity.mock.calls).toEqual([["released"], ["released"]]);
+    expect(service.editorCamerasUnwritten()).toBe(true);
+    service.markEditorCamerasWritten(service.buildLayouts());
+    expect(service.editorCamerasUnwritten()).toBe(false);
+
+    // Rewriting the same pose moves it in write order but leaves nothing to write.
+    service.rememberEditorCamera("a", pose);
+    expect(service.editorCamerasUnwritten()).toBe(false);
+    service.rememberEditorCamera("a", { ...pose, pose3d: { ...pose.pose3d, radius: 30 } });
+    expect(service.editorCamerasUnwritten()).toBe(true);
   });
 });

@@ -1,3 +1,7 @@
+---
+asset: TimelineClip2D, TimelineClip3D
+---
+
 # Timeline Clip
 
 A **2D Timeline Clip** or **3D Timeline Clip** asset holds one Timeline Clip in its own file. Instead of actors placed in a Scene, it animates **Proxies**: stand-ins for an actor or a component of a chosen Class. Each instance of the clip that a script creates binds its proxies to real objects, so one clip can drive any door, any HUD element, or the actor that plays it.

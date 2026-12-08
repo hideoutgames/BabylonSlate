@@ -3,6 +3,7 @@ import { createDocumentRef, markSessionTrail } from "@haptic/core";
 import { writeTraceDocument } from "@haptic/assets";
 import type { TracePayload } from "@haptic/debugger";
 import type { PlaySessionResult } from "../services/play-session";
+import { markPlayStopPhase } from "../services/play-boot-timings";
 
 export function recordedTraceFileName(nowMs: number): string {
   return `session-${nowMs}`;
@@ -31,26 +32,18 @@ export async function spillRecordedTraceDocument(options: {
   };
 }
 
-/** Finalize an in-flight recorder, with a bounded wait if its Worker is unavailable. */
-export async function finishPlaySessionWithTrace(options: {
-  executeConsoleCommand: (line: string) => Promise<unknown>;
+/**
+ * Stop a Play session without waiting on its game: a diagnostic recording still running finishes first (at once when
+ * none is), then the view is disposed and the worker told to stop. A trace still recording is finalized by the
+ * runtime's own stop phase and arrives with `lastTrace`, so Stop never waits for a reply from a busy worker.
+ */
+export async function finishPlaySession(options: {
   stop: () => PlaySessionResult;
   diagnostics?: { dispose(): Promise<void> };
 }): Promise<PlaySessionResult> {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  // The view keeps drawing through this wait.
-  markSessionTrail("session: waiting for the game's last reply");
-  try {
-    await Promise.race([
-      options.executeConsoleCommand("snapshot stop"),
-      new Promise<void>((resolve) => { timeout = setTimeout(resolve, 2_000); }),
-    ]);
-  } catch {
-    // Worker may already be gone; in-process `stop()` still finalizes.
-  } finally {
-    clearTimeout(timeout);
-  }
   await options.diagnostics?.dispose();
   markSessionTrail("session: stopping its view and worker");
-  return options.stop();
+  const result = options.stop();
+  markPlayStopPhase("sessionStoppedMs");
+  return result;
 }

@@ -1,6 +1,16 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { DockviewPanelApi, IDockviewPanelHeaderProps } from "dockview-react";
-import { RectangleHorizontalIcon, SquareFunctionIcon } from "lucide-react";
+import { RectangleHorizontalIcon, SquareFunctionIcon, XIcon } from "lucide-react";
+import {
+  ContextMenuOverlay,
+  documentationMenuItem,
+  useContextMenu,
+  useDocumentation,
+  useDocumentationGesture,
+  type ContextMenuItem,
+  type DocumentationTarget,
+} from "@haptic/editor-kit";
+import { DockAssetTypeContext } from "./dock-documentation";
 import { isAnimStateGraphPanelId, isFunctionGraphPanelId } from "./function-graph-panels";
 
 /** Dockview's close glyph (`createCloseButton` in dockview-core). */
@@ -23,13 +33,31 @@ function usePanelTitle(api: DockviewPanelApi): string | undefined {
  * catalog, close on click), led by a kind icon chosen from the panel id, so
  * restored tabs get it too: Class function graphs show the Function icon, as
  * in My Class, to stand apart from the Event Graph and windows, and Animation
- * Graph state graphs a state card's outline.
+ * Graph state graphs a state card's outline. Its context menu (and the Open Documentation click) opens the window's
+ * page, or its asset type's when the window has none of its own.
  */
 export function HapticDockTab({ api, containerApi }: IDockviewPanelHeaderProps) {
   const title = usePanelTitle(api);
   const messages = containerApi.messages;
+  const docs = useDocumentation();
+  const assetType = useContext(DockAssetTypeContext);
+  const target = useMemo<DocumentationTarget>(
+    () => ({ kind: "panel", id: api.id, ...(assetType ? { assetType } : {}) }),
+    [api.id, assetType],
+  );
+  const tab = useRef<HTMLDivElement>(null);
+  useDocumentationGesture(tab, () => target);
+  const menu = useContextMenu({
+    items: (): ContextMenuItem[] => {
+      const documentation = documentationMenuItem(docs, target);
+      return [
+        ...(documentation ? [documentation] : []),
+        { id: "dock-tab-close", label: "Close", icon: <XIcon />, onSelect: () => api.close() },
+      ];
+    },
+  });
   return (
-    <>
+    <div ref={tab} className="contents" {...menu.bind}>
       {isFunctionGraphPanelId(api.id) ? (
         <SquareFunctionIcon className="dock-tab-icon" aria-hidden="true" data-tab-icon="function" />
       ) : isAnimStateGraphPanelId(api.id) ? (
@@ -54,6 +82,7 @@ export function HapticDockTab({ api, containerApi }: IDockviewPanelHeaderProps) 
           </svg>
         </div>
       </div>
-    </>
+      {menu.menu ? <ContextMenuOverlay menu={menu.menu} onClose={menu.closeMenu} contentTestId="dock-tab-menu" /> : null}
+    </div>
   );
 }

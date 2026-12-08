@@ -2,6 +2,7 @@ import { isReleasedObject, reportDestroyedTarget } from "./destroyed-access";
 import {
   cloneSaveGameValue,
   DEFORMER_PROPERTY_KEYS,
+  depthFromZOrder,
   emptyWaterSample,
   EULER_SCRATCH,
   eulerToQuatScratch,
@@ -11,6 +12,7 @@ import {
   rotatorToQuat,
   SaveGameError,
   updateDeformerProperties,
+  zOrderFromDepth,
   type DynamicDecalSpawnRequest,
   type RenderTargetCaptureProperty,
   type RandomStream,
@@ -215,6 +217,14 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     await services.waitForSimulation?.(owner);
     if (owner?.destroyed) throw new LatentCallAborted("The caller was destroyed");
     return result;
+  };
+  /** A spawn's actor: at once when its Class was prepared, else once it is, ending the graph if the caller died meanwhile. */
+  const spawned = (owner: EngineObject | null, actor: Actor | null | Promise<Actor | null>): Actor | null | Promise<Actor | null> => {
+    if (!(actor instanceof Promise)) return actor;
+    return actor.then((result) => {
+      if (owner?.destroyed) throw new LatentCallAborted("The spawn caller was destroyed");
+      return result;
+    });
   };
   const screenProjection = (hit: ReturnType<NonNullable<ScriptHostServices["projectCursorToScene"]>> | undefined): ScreenProjection => ({
     hit: hit?.hit === true,
@@ -520,11 +530,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         markContainerShared(value);
         return value;
       };
-      const writeVariableOnFor = (callerSelf: EngineObject | null, object: EngineObject | null | undefined, name: string, value: unknown): void => {
+      const writeVariableOnFor = (callerSelf: EngineObject | null, object: EngineObject | null | undefined, name: string, written: unknown): void => {
         if (isReleasedObject(object)) {
           reportDestroyedTarget(services, host.classDisplayName, "set", name, object);
           return;
         }
+        // A graph colour is `{x, y, z, w}`; a native property stored as an array keeps that storage (2D Text Color).
+        const value = object ? tweenStorageValue(object, name, written) : written;
         // An asset its owner did not load: the component keeps its value until the asset loads (`ScriptAssetLoads`).
         if (object instanceof ActorComponent && host.assetLoads.deferComponentWrite(object, name, value, callerSelf,
           () => writeVariable(object, name, value))) return;
@@ -628,7 +640,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
               return value;
             },
             set: (value) => {
-              if (object instanceof EngineObject) writeVariableOnFor(callerSelf, object, name, tweenStorageValue(object, name, value));
+              if (object instanceof EngineObject) writeVariableOnFor(callerSelf, object, name, value);
               else object.setVariable(name, value);
             },
           };
@@ -715,6 +727,18 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const position = finiteVector(location, 0);
           if (!target || !position) return;
           writeObservedPosition(target.transform, position.x, position.y, position.z);
+          services.teleportActor?.(target);
+        },
+        getActorZOrder(actor) {
+          const target = transformTarget(actor);
+          return target ? zOrderFromDepth(target.transform.position.z) : 0;
+        },
+        setActorZOrder(actor, zOrder) {
+          const target = transformTarget(actor);
+          const order = Math.trunc(Number(zOrder));
+          if (!target || !Number.isFinite(order)) return;
+          const position = target.transform.position;
+          if (!writeObservedPosition(target.transform, position.x, position.y, depthFromZOrder(order))) return;
           services.teleportActor?.(target);
         },
         setActorLocationXYZ(actor, x, y, z) {
@@ -901,19 +925,15 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const { self } = this;
           return services.spawnActor?.(String(classId), transform, self) ?? null;
         },
-        async spawnActorAsync(classId, transform, options) {
+        spawnActorAsync(classId, transform, values) {
           const { self } = this;
           if (!services.spawnActorAsync) throw new Error("This host cannot prepare a cold actor; use a runtime with asset loading");
-          const actor = await services.spawnActorAsync(String(classId), transform, self, { blocking: options?.blocking === true });
-          if (self?.destroyed) throw new LatentCallAborted("The spawn caller was destroyed");
-          return actor;
+          return spawned(self, services.spawnActorAsync(String(classId), transform, self, values ? { values } : undefined));
         },
-        async beginDeferredSpawnActorAsync(classId, transform, options) {
+        beginDeferredSpawnActorAsync(classId, transform, values) {
           const { self } = this;
           if (!services.beginDeferredSpawnAsync) throw new Error("This host cannot defer an actor spawn");
-          const actor = await services.beginDeferredSpawnAsync(String(classId), transform, self, { blocking: options?.blocking === true });
-          if (self?.destroyed) throw new LatentCallAborted("The spawn caller was destroyed");
-          return actor;
+          return spawned(self, services.beginDeferredSpawnAsync(String(classId), transform, self, values ? { values } : undefined));
         },
         finishDeferredSpawnActor(actor) {
           const target = asActor(actor);

@@ -22,7 +22,7 @@ Rotates each particle so its up direction follows its direction of travel on scr
 
 | Setting | Description |
 | --- | --- |
-| Alignment | Offset in radians added to the facing angle. The default of 1.5708 (pi divided by 2) points the particle's up direction along its travel. |
+| Alignment | Offset in degrees added to the facing angle. The default of 90 points the particle's up direction along its travel. |
 
 ## Notes
 

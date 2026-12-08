@@ -54,6 +54,7 @@ export const ASSET_DOCUMENT_KINDS = [
   "render-target",
   "render-target-texture",
   "extension-asset",
+  "extension-graph",
   "code",
   "global-event",
 ] as const;
@@ -65,9 +66,10 @@ export type ChromeDocumentKind = "content-browser" | "source-control";
 
 /**
  * Closable tabs with no asset behind them that live only for the session: never dirty, saved,
- * persisted in `layout.json` or restored. The Text Editor tab edits one Inspector field full size.
+ * persisted in `layout.json` or restored. The Text Editor tab edits one Inspector field full size;
+ * the Documentation tab shows a page of the bundled documentation.
  */
-export type TransientDocumentKind = "text-editor";
+export type TransientDocumentKind = "text-editor" | "documentation";
 
 export type DocumentKind = ChromeDocumentKind | TransientDocumentKind | AssetDocumentKind;
 
@@ -114,12 +116,12 @@ export function isChromeDocumentId(id: string): boolean {
 }
 
 export function isTransientDocumentKind(kind: string): kind is TransientDocumentKind {
-  return kind === "text-editor";
+  return kind === "text-editor" || kind === "documentation";
 }
 
-/** A transient tab's id (`text-editor:<session>`): closable, never persisted or restored. */
+/** A transient tab's id (`text-editor:<session>`, `documentation:<session>`): closable, never persisted or restored. */
 export function isTransientDocumentId(id: string): boolean {
-  return id.startsWith("text-editor:");
+  return id.startsWith("text-editor:") || id.startsWith("documentation:");
 }
 
 export interface DocumentRef {
@@ -144,8 +146,8 @@ export function isSceneWorkspaceKind(
 }
 
 /**
- * The header type each asset document kind reads and writes. `extension-asset` is a placeholder: each extension
- * asset keeps its own `extension.<guid>.<typeId>` header type, and this one is never written.
+ * The header type each asset document kind reads and writes. `extension-asset` and `extension-graph` are placeholders:
+ * each extension asset keeps its own `extension.<guid>.<typeId>` (or `….graph`) header type, and these are never written.
  */
 const ASSET_TYPE_BY_DOCUMENT_KIND = {
   scene: "Scene",
@@ -200,29 +202,53 @@ const ASSET_TYPE_BY_DOCUMENT_KIND = {
   "render-target": "RenderTarget",
   "render-target-texture": "RenderTargetTexture",
   "extension-asset": "ExtensionAsset",
+  "extension-graph": "ExtensionGraph",
   code: "Code",
   "global-event": "GlobalEvent",
 } as const satisfies Record<AssetDocumentKind, string>;
 
+/** The placeholder header types of the extension document kinds; never written. */
+export type ExtensionPlaceholderAssetType = "ExtensionAsset" | "ExtensionGraph";
+
 /** Every built-in asset header type. Extension asset types (`extension.<guid>.<typeId>`) are not in the union. */
-export type AssetType = Exclude<(typeof ASSET_TYPE_BY_DOCUMENT_KIND)[AssetDocumentKind], "ExtensionAsset">;
+export type AssetType = Exclude<(typeof ASSET_TYPE_BY_DOCUMENT_KIND)[AssetDocumentKind], ExtensionPlaceholderAssetType>;
+
+/** The never-written placeholder header type of an extension document kind. */
+export function isExtensionPlaceholderAssetType(type: string): type is ExtensionPlaceholderAssetType {
+  return type === "ExtensionAsset" || type === "ExtensionGraph";
+}
 
 export function assetTypeForDocumentKind<Kind extends AssetDocumentKind>(kind: Kind): (typeof ASSET_TYPE_BY_DOCUMENT_KIND)[Kind] {
   return ASSET_TYPE_BY_DOCUMENT_KIND[kind];
 }
 
-/** Header types an extension declares: `extension.<extensionGuid>.<typeId>`. */
+/**
+ * Header types an extension declares: `extension.<extensionGuid>.<typeId>`, and `extension.<extensionGuid>.<typeId>.graph`
+ * for a type that declares a graph type.
+ */
 export const EXTENSION_ASSET_TYPE_PREFIX = "extension.";
+const EXTENSION_GRAPH_ASSET_TYPE_SUFFIX = ".graph";
 
-export function extensionAssetType(extensionGuid: string, typeId: string): string {
-  return `${EXTENSION_ASSET_TYPE_PREFIX}${extensionGuid}.${typeId}`;
+export function extensionAssetType(extensionGuid: string, typeId: string, graph = false): string {
+  return `${EXTENSION_ASSET_TYPE_PREFIX}${extensionGuid}.${typeId}${graph ? EXTENSION_GRAPH_ASSET_TYPE_SUFFIX : ""}`;
 }
 
 export function isExtensionAssetType(type: string): boolean {
   return type.startsWith(EXTENSION_ASSET_TYPE_PREFIX);
 }
 
+/** An extension asset type that declares a graph type (`extension.<guid>.<typeId>.graph`). */
+export function isExtensionGraphAssetType(type: string): boolean {
+  return isExtensionAssetType(type) && type.endsWith(EXTENSION_GRAPH_ASSET_TYPE_SUFFIX);
+}
+
+/** The document kinds of extension asset types: `extension-asset` and `extension-graph`. */
+export function isExtensionDocumentKind(kind: string | null | undefined): kind is "extension-asset" | "extension-graph" {
+  return kind === "extension-asset" || kind === "extension-graph";
+}
+
 export function documentKindForAssetType(type: string): AssetDocumentKind | null {
+  if (isExtensionGraphAssetType(type)) return "extension-graph";
   if (isExtensionAssetType(type)) return "extension-asset";
   switch (type) {
     case "Scene":
@@ -442,6 +468,8 @@ export function documentKindLabel(kind: AssetDocumentKind): string {
       return "Render Target Texture";
     case "extension-asset":
       return "Extension Asset";
+    case "extension-graph":
+      return "Extension Graph";
     case "code":
       return "Code";
     case "global-event":
@@ -488,6 +516,11 @@ export interface ProjectLayouts {
   panelPlacements?: Record<string, Record<string, PanelPlacement>>;
   /** Content Browser visibility filter for mounted plugin roots. Default off. */
   showPluginContent?: boolean;
+  /**
+   * Each viewport document's last editor camera pose, keyed by asset guid (the editor's `EditorCameraSessionState`,
+   * validated when read). Per-user view state like the rest of this file; never part of the asset.
+   */
+  editorCameras?: Record<string, unknown>;
 }
 
 export function createEmptyLayouts(): ProjectLayouts {
@@ -499,6 +532,7 @@ export function createEmptyLayouts(): ProjectLayouts {
   };
 }
 
+/** An asset's file name without its folders and type suffix, exactly as named (`main`, `rock_wall`). */
 export function labelFromPath(path: string): string {
   const base =
     path
@@ -510,12 +544,14 @@ export function labelFromPath(path: string): string {
       )
       .replace(/\.hasset$/i, "")
       .replace(/\.htrace$/i, "") ?? path;
-  return base
-    .split(/[-_]/)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
+  return base;
 }
 
+/**
+ * A document's ref, labelled with its asset's own name and nothing else: the
+ * payload's `name`, or the file name, with no type suffix and no reformatting.
+ * A Scene is labelled by its file name. The type is the tab icon's to show.
+ */
 export function createDocumentRef(
   kind: AssetDocumentKind,
   path: string,
@@ -528,11 +564,12 @@ export function createDocumentRef(
   const fromPath = labelFromPath(path);
   const namedLabel =
     typeof named === "string" && named.trim() !== "" ? named.trim() : "";
+  // An extension asset's payload is its fields' values, so a field named `name` never titles it.
   const baseLabel =
-    kind === "scene"
+    kind === "scene" || isExtensionDocumentKind(kind)
       ? fromPath.trim() !== ""
         ? fromPath
         : namedLabel || fromPath
       : namedLabel || fromPath;
-  return { kind, path, label: `${baseLabel} ${documentKindLabel(kind)}` };
+  return { kind, path, label: baseLabel };
 }

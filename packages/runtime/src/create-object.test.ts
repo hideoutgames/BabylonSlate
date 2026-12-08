@@ -99,6 +99,55 @@ async function start() {
   return { scenario, makerActor, lifetime };
 }
 
+describe("Create Object Expose On Spawn inputs", () => {
+  it("sets the values passed for the picked Class's exposed variables before its On Init runs, keeping the other defaults", async () => {
+    // Tagged's On Init copies Label into Seen: Seen shows what On Init read.
+    const tagged = compileClassScript({
+      registry, classId: "Tagged", parentClassId: "Object",
+      variables: [{ name: "Label", type: "string", defaultValue: "none" }, { name: "Rank", type: "int", defaultValue: 1 }, { name: "Seen", type: "string", defaultValue: "" }],
+      graph: {
+        id: "event-graph",
+        kind: "event",
+        nodes: [
+          graphNode(registry, "init", "flow.event.init"),
+          graphNode(registry, "label", "variables.get", own("Label", "string")),
+          graphNode(registry, "seen", "variables.set", own("Seen", "string")),
+        ],
+        edges: [wire("init", "execOut", "seen", "execIn"), wire("label", "value", "seen", "value")],
+      },
+    });
+    const tagger = compileClassScript({
+      registry,
+      classId: "Tagger",
+      variables: [{ name: "Made", type: "object", typeClassId: "Tagged" }],
+      graph: {
+        id: "event-graph",
+        kind: "event",
+        nodes: [
+          graphNode(registry, "begin", "flow.event.beginPlay"),
+          graphNode(registry, "make", "object.create", {
+            "default:class": "Tagged",
+            spawnVariables: [{ id: "var-label", name: "Label", typeId: "string" }, { id: "var-rank", name: "Rank", typeId: "int", defaultValue: 1 }],
+            "default:var-label": "Gold",
+          }),
+          graphNode(registry, "made", "variables.set", own("Made", "object", "Tagged")),
+        ],
+        edges: [
+          wire("begin", "execOut", "make", "execIn"),
+          wire("make", "execOut", "made", "execIn"),
+          wire("make", "object", "made", "value"),
+        ],
+      },
+    });
+    scenario = await startGraphScenario({ scripts: [tagged, tagger], actors: [createActor("tagger-1", "Tagger", { classId: "Tagger" })] });
+    await scenario.tick();
+    const made = scenario.runtime.getWorld().findActor("tagger-1")!.getVariable("Made") as EngineObject;
+
+    expect(scenario.diagnostics()).toEqual([]);
+    expect([made.getVariable("Label"), made.getVariable("Seen"), made.getVariable("Rank")]).toEqual(["Gold", "Gold", 1]);
+  });
+});
+
 describe("Create Object in Play", () => {
   it("returns an object of the Class after its On Init ran, and ticks it only with Tickable Object", async () => {
     const { scenario, makerActor } = await start();

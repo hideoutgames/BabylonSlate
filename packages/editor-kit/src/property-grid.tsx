@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -10,8 +11,9 @@ import {
 } from "react";
 import { ClipboardPasteIcon, CopyIcon, Link2Icon, Link2OffIcon } from "lucide-react";
 import { useEditorReadOnly } from "./editor-read-only";
-import type { CustomEasingCurveRef, Tag, TagContainer } from "@haptic/core";
+import type { CustomEasingCurveRef, PaletteColorValue, Tag, TagContainer } from "@haptic/core";
 import { TagPicker } from "./tag-picker";
+import { PaletteColorField } from "./palette-color-field";
 import { Button } from "@haptic/ui/components/button";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { Toggle } from "@haptic/ui/components/toggle";
@@ -43,7 +45,8 @@ import { cn } from "@haptic/ui/lib/utils";
 import { NumericDragField } from "./numeric-drag-field";
 import { isInlineNumberUnit } from "./number-units";
 import { humanizePropertyLabel } from "./humanize-property-label";
-import { ColorField, type ColorValue } from "./color-field";
+import { ColorField } from "./color-field";
+import type { ColorValue } from "./color-hex";
 import { FlagsField } from "./flags-field";
 import { CollisionResponsesField, type CollisionResponsesValue } from "./collision-responses-field";
 import { PickerIdentity } from "./picker-identity";
@@ -60,6 +63,13 @@ import { MarginField } from "./margin-field";
 import type { MarginValue } from "./margin-values";
 import { editVectorAxis } from "./linked-axes";
 import { ContextMenuOverlay } from "./context-menu-overlay";
+import {
+  DocumentationOwnerContext,
+  documentationMenuItems,
+  useDocumentation,
+  useDocumentationGesture,
+  type DocumentationTarget,
+} from "./documentation";
 import { claimContextMenuEvent, useContextMenu, type ContextMenuItem } from "./use-context-menu";
 import { canCopyPropertyRow, canPastePropertyRow, copyPropertyRow, pastePropertyRow } from "./property-clipboard";
 import { LabelHint } from "./label-hint";
@@ -119,6 +129,13 @@ export type PropertyRow =
       onChange: (value: TagContainer) => void;
     })
   | (PropertyRowBase & {
+      /** A swatch of a project color palette (`PaletteColorField`), by reference. */
+      kind: "palette-color";
+      value: PaletteColorValue;
+      defaultValue?: PaletteColorValue;
+      onChange: (value: PaletteColorValue) => void;
+    })
+  | (PropertyRowBase & {
       kind: "number";
       value: number;
       defaultValue?: number;
@@ -145,6 +162,8 @@ export type PropertyRow =
       /** Axis labels; 2D mode hides the Z axis by passing two entries. */
       axes?: string[];
       mixedAxes?: boolean[];
+      /** Axes shown but not editable (something else sets them); `status` says why. */
+      disabledAxes?: boolean[];
       sensitivity?: number;
       onChange: (value: Vector3Value) => void;
       /** Optional per-axis edit; `onChange` still handles whole-row reset. */
@@ -358,6 +377,15 @@ export type PropertyRow =
       value: Color4Value;
       defaultValue?: Color4Value;
       onChange: (value: Color4Value) => void;
+    })
+  | (PropertyRowBase & {
+      /** A host-rendered control (an extension's property editor). Never copied or pasted. */
+      kind: "custom";
+      value: unknown;
+      defaultValue?: unknown;
+      /** Reset only; the rendered control writes its own changes. */
+      onChange?: (value: unknown) => void;
+      render: (control: { id: string; name: string; disabled: boolean }) => ReactNode;
     });
 
 export interface PropertyGridProps {
@@ -425,8 +453,16 @@ function isAtDefault(row: PropertyRow): boolean {
 
 /** A numeric row's short unit, which its fields show after the value instead of the label. */
 function inlineUnit(row: PropertyRow): string | undefined {
-  const numeric = row.kind === "number" || row.kind === "vector3" || row.kind === "slider";
+  const numeric = row.kind === "number" || row.kind === "vector3" || row.kind === "slider" || row.kind === "margin";
   return numeric && isInlineNumberUnit(row.unit) ? row.unit : undefined;
+}
+
+/**
+ * The unit a row's label names after it (`Padding (px)`): a long one its field cannot show, and a four-sided (margin)
+ * row's, whose combined field has no room for it beside four values (its side fields still show it).
+ */
+function labelUnit(row: PropertyRow): string | undefined {
+  return row.unit && (!inlineUnit(row) || row.kind === "margin") ? row.unit : undefined;
 }
 
 function resetRow(row: PropertyRow): void {
@@ -444,6 +480,9 @@ function resetRow(row: PropertyRow): void {
       row.onChange(row.defaultValue!);
       break;
     case "tag-container":
+      row.onChange(row.defaultValue!);
+      break;
+    case "palette-color":
       row.onChange(row.defaultValue!);
       break;
     case "boolean":
@@ -498,6 +537,9 @@ function resetRow(row: PropertyRow): void {
       break;
     case "color4":
       row.onChange(row.defaultValue!);
+      break;
+    case "custom":
+      row.onChange?.(structuredClone(row.defaultValue));
       break;
   }
 }
@@ -662,7 +704,7 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
             accent={axis.toLowerCase() as "x" | "y" | "z"}
             sensitivity={row.sensitivity}
             unit={inlineUnit(row)}
-            disabled={row.disabled}
+            disabled={row.disabled || row.disabledAxes?.[index] === true}
             onChange={(next) => {
               if (linked) {
                 editLinked(index, next);
@@ -742,6 +784,9 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
         disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
     case "tag-container":
       return <TagPicker mode="multiple" id={`property-${row.id}`} value={row.value} onChange={row.onChange}
+        disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
+    case "palette-color":
+      return <PaletteColorField id={`property-${row.id}`} value={row.value} onChange={row.onChange}
         disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
     case "number":
       return (
@@ -879,6 +924,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           max={row.max}
           sensitivity={row.sensitivity}
           precision={row.precision}
+          unit={inlineUnit(row)}
           disabled={row.disabled}
           onChange={row.onChange}
           onCommit={row.onCommit}
@@ -1078,15 +1124,18 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           disabled={row.disabled}
           onChange={([nextR, nextG, nextB]) => row.onChange([nextR, nextG, nextB, a])}
           onAlphaChange={(alpha) => row.onChange([r, g, b, alpha])}
+          onRgbaChange={row.onChange}
           data-testid={`property-${row.id}`}
         />
       );
     }
+    case "custom":
+      return row.render({ id: `property-${row.id}`, name, disabled: Boolean(row.disabled) });
   }
 }
 
 function rowResetButton(row: PropertyRow, name: string) {
-  if (!hasDefault(row) || row.disabled || (row.kind === "text" && row.readOnly)) return null;
+  if (!hasDefault(row) || row.disabled || (row.kind === "text" && row.readOnly) || (row.kind === "custom" && !row.onChange)) return null;
   return (
     <Button
       variant="ghost"
@@ -1124,20 +1173,29 @@ function isEditingText(target: Element): boolean {
  */
 function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
   const gridRef = useRef<HTMLDivElement>(null);
-  const latestRef = useRef({ rows, readOnly });
+  const docs = useDocumentation();
+  const owner = useContext(DocumentationOwnerContext);
+  const latestRef = useRef({ rows, readOnly, docs, owner });
   useLayoutEffect(() => {
-    latestRef.current = { rows, readOnly };
+    latestRef.current = { rows, readOnly, docs, owner };
   });
+  /** The documentation of this grid's row `id`: its owner's page at the row's label. */
+  const rowDocumentation = (id: string | null): DocumentationTarget | null => {
+    const { rows: current, owner: rowOwner } = latestRef.current;
+    const row = current.find((entry) => entry.id === id);
+    return row && rowOwner ? { kind: "property", owner: rowOwner, label: humanizePropertyLabel(row.label) } : null;
+  };
   const rowIdRef = useRef<string | null>(null);
   // A right press focuses a field before contextmenu fires, so whether the
   // user was typing is read at the press.
   const pressRef = useRef<{ target: EventTarget | null; editing: boolean } | null>(null);
   const { menu, closeMenu, bind } = useContextMenu({
     items: (): ContextMenuItem[] => {
-      const { rows: current, readOnly: locked } = latestRef.current;
+      const { rows: current, readOnly: locked, docs: host } = latestRef.current;
       const source = current.find((row) => row.id === rowIdRef.current);
       if (!source) return [];
       const row = locked ? readOnlyPropertyRow(source) : source;
+      const documentation = documentationMenuItems(host, rowDocumentation(source.id));
       return [
         {
           id: "property-copy",
@@ -1153,9 +1211,15 @@ function usePropertyRowMenu(rows: PropertyRow[], readOnly: boolean) {
           disabled: !canPastePropertyRow(row),
           onSelect: () => pastePropertyRow(row),
         },
+        ...documentation,
       ];
     },
   });
+  useDocumentationGesture(
+    gridRef,
+    (element) => rowDocumentation(rowIdFor({ target: element }, false)),
+    Boolean(owner),
+  );
   /** The row of this grid under the event, unless it belongs to a nested grid or the user is typing. */
   const rowIdFor = (event: { target: EventTarget | null }, editing: boolean): string | null => {
     const target = event.target;
@@ -1257,14 +1321,14 @@ export function PropertyGrid({
                   : cn(
                       "w-auto min-w-0 truncate",
                       !onLinkedChange && "flex-1",
-                      row.unit && !inlineUnit(row) && "gap-1",
+                      labelUnit(row) && "gap-1",
                     )
               }
             >
               {name}
-              {row.unit && !inlineUnit(row) ? (
+              {labelUnit(row) ? (
                 <span className="font-normal text-muted-foreground">
-                  {` (${row.unit})`}
+                  {` (${labelUnit(row)})`}
                 </span>
               ) : null}
             </FieldLabel>

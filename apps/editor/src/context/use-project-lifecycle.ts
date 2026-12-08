@@ -298,7 +298,7 @@ export function useProjectLifecycle({
   const createEmptyProject = useCallback(
     async (name: string, options?: CreateProjectOptions): Promise<CreateProjectOutcome> => {
       if (!await documentTransitions.check({ kind: "replace-project" })) return "refused";
-      const progress = createStepProgress(starterStepCount(options?.kind, options?.pixelArt), options?.onProgress);
+      const progress = createStepProgress(starterStepCount(options?.kind), options?.onProgress);
       await attachEnginePlugins({ reviewExecuteScript: options?.reviewExecuteScript });
       progress.advance();
       const { document, layouts, created } =
@@ -435,6 +435,7 @@ export function useProjectLifecycle({
       cancelDebouncedSave();
       if (clean && !projectService.authoringWriteBlockedReason) {
         captureAllLayouts();
+        documentService.captureEditorCameras((path) => projectService.guidForPath(path));
         // Layout is a convenience: a failed write must not keep the project open.
         await projectService.saveLayouts(documentService.buildLayouts()).catch((error: unknown) => {
           console.warn("[editor] Could not keep the layout when closing the project", error);

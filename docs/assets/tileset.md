@@ -1,3 +1,7 @@
+---
+asset: Tileset
+---
+
 # Tileset
 
 Tile definitions and collision for painting Tilemaps: a Texture sliced into a grid of tiles.

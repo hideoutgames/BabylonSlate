@@ -17,6 +17,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { UtilityLayerRenderer } from "@babylonjs/core/Rendering/utilityLayerRenderer";
+import { text2DWrapForDrawnSize, text2DWrapPixels, text2DWrapUnits } from "@haptic/core";
 import { SELECTION_COLOR } from "./selection-style";
 import type { RenderScheduler } from "./render-scheduler";
 import { overlayMinTargetWorldSize } from "./overlay-touch-target";
@@ -311,7 +312,7 @@ export function isText2DOverlayMesh(mesh: AbstractMesh): boolean {
 }
 
 /** Refill `into` with the meshes whose bounds make up the box. */
-function fillOverlayBoxSources(
+export function fillOverlayBoxSources(
   into: AbstractMesh[],
   origin: AbstractMesh,
   visuals: readonly AbstractMesh[],
@@ -338,7 +339,69 @@ export function overlayBoxLocalBounds(
   return boundsOfSources(origin, fillOverlayBoxSources([], origin, visuals));
 }
 
-function boundsOfSources(
+/**
+ * The smallest outline and tap target, in CSS pixels, a placed (slotted) element gets in the editor, centred on its
+ * laid-out rectangle: an empty panel or button is 0 × 0 yet stays visible and selectable. Layout and Play are unchanged.
+ */
+export const OVERLAY_MIN_OUTLINE_PX = 24;
+
+/** `OVERLAY_MIN_OUTLINE_PX` in world units at the scene's camera (0 without a sized canvas). */
+export function overlayMinOutlineWorldSize(scene: Scene, cssHeight?: number): number {
+  const camera = scene.activeCamera;
+  const engine = scene.getEngine();
+  // Without a laid-out canvas (a headless engine), its render height.
+  const canvasHeight = cssHeight != null && cssHeight > 0 ? cssHeight : engine.getRenderingCanvas()?.clientHeight || engine.getRenderHeight();
+  return overlayMinTargetWorldSize(OVERLAY_MIN_OUTLINE_PX, canvasHeight, Math.abs((camera?.orthoTop ?? 0) - (camera?.orthoBottom ?? 0)));
+}
+
+/** A laid-out world matrix that collapses X or Y (a zero-size element): nothing maps into its frame. */
+const DEGENERATE_SCALE = 1e-9;
+export function isDegenerateOverlayFrame(world: Matrix): boolean {
+  const m = world.m;
+  return Math.hypot(m[0]!, m[1]!) <= DEGENERATE_SCALE || Math.hypot(m[4]!, m[5]!) <= DEGENERATE_SCALE;
+}
+
+/** The world rectangle the box frames: its centre, its turn about Z and its width and height, in world units. */
+export interface OverlayBoxWorldRect {
+  x: number;
+  y: number;
+  z: number;
+  angle: number;
+  width: number;
+  height: number;
+}
+
+const scratchRectWorld = new Matrix();
+const scratchRectPoint = new Vector3();
+/**
+ * The world rectangle of `origin`'s box (`overlayBoxLocalBounds` at its laid-out pose). A zero-size element's frame
+ * maps nothing back, so it is the world bounds of what it draws, unturned, about its laid-out position.
+ */
+export function overlayBoxWorldRect(origin: AbstractMesh, visuals: readonly AbstractMesh[] = []): OverlayBoxWorldRect {
+  origin.computeWorldMatrix(true);
+  const world = renderLayoutWorldMatrix(origin, scratchRectWorld);
+  const m = world.m;
+  if (!isDegenerateOverlayFrame(world)) {
+    const bounds = overlayBoxLocalBounds(origin, visuals);
+    Vector3.TransformCoordinatesFromFloatsToRef((bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2, 0, world, scratchRectPoint);
+    return { x: scratchRectPoint.x, y: scratchRectPoint.y, z: scratchRectPoint.z, angle: Math.atan2(m[1]!, m[0]!),
+      width: (bounds.maxX - bounds.minX) * Math.hypot(m[0]!, m[1]!), height: (bounds.maxY - bounds.minY) * Math.hypot(m[4]!, m[5]!) };
+  }
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const source of fillOverlayBoxSources([], origin, visuals)) {
+    source.computeWorldMatrix(true);
+    source.refreshBoundingInfo(false, false);
+    for (const corner of renderLayoutWorldCorners(source)) {
+      minX = Math.min(minX, corner.x); maxX = Math.max(maxX, corner.x);
+      minY = Math.min(minY, corner.y); maxY = Math.max(maxY, corner.y);
+    }
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return { x: m[12]!, y: m[13]!, z: m[14]!, angle: 0, width: 0, height: 0 };
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: m[14]!, angle: 0, width: maxX - minX, height: maxY - minY };
+}
+
+/** The local XY bounds of `sources` in `origin`'s laid-out frame (`fillOverlayBoxSources` lists them). */
+export function boundsOfSources(
   origin: AbstractMesh,
   sources: readonly AbstractMesh[],
 ): OverlayBoxLocalBounds {
@@ -383,7 +446,7 @@ function boundsOfSources(
  * shows up on the next render id: one frame later, then it self-corrects. Only
  * the layout forces the matrices.
  */
-interface LayoutInputs {
+export interface LayoutInputs {
   numbers: number[];
   refs: unknown[];
 }
@@ -393,7 +456,7 @@ function pushMatrix(numbers: number[], matrix: Matrix): void {
   for (let i = 0; i < 16; i++) numbers.push(m[i]!);
 }
 
-function recordLayoutInputs(
+export function recordLayoutInputs(
   into: LayoutInputs,
   origin: AbstractMesh,
   sources: readonly AbstractMesh[],
@@ -429,7 +492,7 @@ function recordLayoutInputs(
   }
 }
 
-function sameLayoutInputs(a: LayoutInputs, b: LayoutInputs): boolean {
+export function sameLayoutInputs(a: LayoutInputs, b: LayoutInputs): boolean {
   if (a.numbers.length !== b.numbers.length || a.refs.length !== b.refs.length) {
     return false;
   }
@@ -442,24 +505,30 @@ function sameLayoutInputs(a: LayoutInputs, b: LayoutInputs): boolean {
   return true;
 }
 
+/**
+ * The wrap a box resize from `startScale` to `nextScale` gives a text whose wrap is `wrapWidthPx` x `wrapHeightPx`:
+ * the box it now draws, at the start scale it keeps (`text2DWrapForDrawnSize`, as the Inspector's Size writes).
+ */
 export function overlayTextWrapFromResize(
   startScale: readonly [number, number, number],
   nextScale: readonly [number, number, number],
   wrapWidthPx: number,
   wrapHeightPx: number,
+  pixelsPerUnit: number,
 ): { wrapWidth: number; wrapHeight: number } {
-  const rx = startScale[0] !== 0 ? nextScale[0] / startScale[0] : 1;
-  const ry = startScale[1] !== 0 ? nextScale[1] / startScale[1] : 1;
-  return {
-    wrapWidth: Math.max(1, wrapWidthPx * Math.abs(rx)),
-    wrapHeight: Math.max(1, wrapHeightPx * Math.abs(ry)),
+  const axis = (wrapPx: number, index: 0 | 1) => {
+    if (startScale[index] === 0) return Math.max(1, wrapPx);
+    const drawn = text2DWrapUnits(wrapPx, pixelsPerUnit) * Math.abs(nextScale[index]);
+    return text2DWrapForDrawnSize(drawn, startScale[index], pixelsPerUnit);
   };
+  return { wrapWidth: axis(wrapWidthPx, 0), wrapHeight: axis(wrapHeightPx, 1) };
 }
 
 type Text2DOverlayMeta = {
   text2d?: boolean;
   text2dWrapWidth?: number;
   text2dWrapHeight?: number;
+  text2dPixelsPerUnit?: number;
   text2dPendingWrap?: { wrapWidth: number; wrapHeight: number };
   text2dDragStartScale?: [number, number, number];
 };
@@ -493,14 +562,17 @@ export function writeOverlayBoxTransform(
   );
   const meta = (mesh.metadata ?? {}) as Text2DOverlayMeta;
   if (isText2DOverlayMesh(mesh) && start) {
+    // The layer's Pixels Per Unit the text was built with; its wrap plane is its wrap in layer units.
+    const ppu = meta.text2dPixelsPerUnit ?? 100;
+    const extent = mesh.getBoundingInfo().boundingBox.extendSize;
     const wrapWidthPx =
       typeof meta.text2dWrapWidth === "number" && meta.text2dWrapWidth > 0
         ? meta.text2dWrapWidth
-        : Math.max(1, mesh.getBoundingInfo().boundingBox.extendSize.x * 2 * 100);
+        : Math.max(1, text2DWrapPixels(extent.x * 2, ppu));
     const wrapHeightPx =
       typeof meta.text2dWrapHeight === "number" && meta.text2dWrapHeight > 0
         ? meta.text2dWrapHeight
-        : Math.max(1, mesh.getBoundingInfo().boundingBox.extendSize.y * 2 * 100);
+        : Math.max(1, text2DWrapPixels(extent.y * 2, ppu));
     mesh.metadata = {
       ...meta,
       text2dPendingWrap: overlayTextWrapFromResize(
@@ -508,6 +580,7 @@ export function writeOverlayBoxTransform(
         next.scale,
         wrapWidthPx,
         wrapHeightPx,
+        ppu,
       ),
       text2dDragStartScale: [...start.scale] as [number, number, number],
     };
@@ -588,8 +661,8 @@ function stemPoints(length: number): Vector3[] {
 
 /**
  * What an attached box offers. `"edit"` is every gesture: move, the eight resize handles and rotate. `"outline"` draws
- * only the frame: a slotted Scene Layer element is placed and sized by its parent, so its box shows that it is
- * selected and takes no pointer at all (a tap on it picks, a drag pans or marquee-selects, as anywhere else). `"move"`
+ * nothing of its own (the selection's bounds outlines show it): a slotted Scene Layer element is placed and sized by
+ * its parent, so its box takes no pointer at all (a tap on it picks, a drag pans or marquee-selects, as anywhere else). `"move"`
  * offers move and rotate but no resize handle: a free element sized to its content takes its size from its children.
  */
 export type OverlayBoxGestures = "edit" | "move" | "outline";
@@ -611,6 +684,8 @@ export interface OverlayTransformBox {
   setSnap: (snap: OverlayBoxSnap) => void;
   /** Linked Scale keeps the box's proportions (`OverlayBoxDragStart.linked`); read when a drag starts. */
   setLinkedScale: (linked: boolean) => void;
+  /** Show Outlines: whether the frame between the handles draws (default on); handles and gestures stay. */
+  setFrameVisible: (visible: boolean) => void;
   dispose: () => void;
 }
 
@@ -695,6 +770,7 @@ export function createOverlayTransformBox(
   let gestures: OverlayBoxGestures = "edit";
   let snap: OverlayBoxSnap | undefined;
   let linkedScale = false;
+  let frameVisible = true;
   let session: OverlayBoxDragStart | null = null;
   let dragging = false;
 
@@ -708,6 +784,24 @@ export function createOverlayTransformBox(
   // Refilled by every layout; the per-frame pass allocates no source list.
   const sources: AbstractMesh[] = [];
   let laidOut = false;
+
+  /** Size the frame and place the handles, stem and knob for a box `worldWidth` × `worldHeight` about the root. */
+  const placeBox = (worldWidth: number, worldHeight: number, handleSize: number) => {
+    const halfW = Math.max(worldWidth / 2, 1e-4);
+    const halfH = Math.max(worldHeight / 2, 1e-4);
+    boxScale.scaling.set(worldWidth || 1e-4, worldHeight || 1e-4, 1);
+    const visualSize = handleSize * OVERLAY_HANDLE_VISUAL_SCALE;
+    const stemLen = visualSize * ROTATE_STEM_HANDLES;
+    for (const [id, handle] of handles) {
+      const offset = HANDLE_OFFSET[id];
+      handle.position.set(offset.x * halfW, offset.y * halfH, -visualSize);
+      handle.scaling.set(handleSize, handleSize, handleSize);
+    }
+    stem.position.set(0, halfH, -visualSize * 0.5);
+    stem.scaling.set(1, stemLen, 1);
+    knob.position.set(0, halfH + stemLen, -visualSize * 1.5);
+    knob.scaling.set(handleSize, handleSize, handleSize);
+  };
 
   // Attach and drag always take the full path; the per-frame pass passes
   // `skipIfUnchanged` and returns early while nothing layout reads has moved.
@@ -734,9 +828,23 @@ export function createOverlayTransformBox(
       if (sameLayoutInputs(frameInputs, laidOutInputs)) return;
     }
     attached.computeWorldMatrix(true);
-    const bounds = boundsOfSources(attached, sources);
     // The box frames the laid-out pose, not what a render transform draws.
     const attachedWorld = renderLayoutWorldMatrix(attached, scratchLayoutWorld);
+    const degenerate = isDegenerateOverlayFrame(attachedWorld);
+    // A placed element's outline is at least OVERLAY_MIN_OUTLINE_PX on each side, centred, so a 0 × 0 one still shows.
+    const minOutline = gestures === "outline" ? overlayMinOutlineWorldSize(originalScene, options.canvasCssHeight?.()) : 0;
+    if (degenerate) {
+      // A zero-size element: nothing maps into its frame, so frame its world bounds, unturned.
+      const rect = overlayBoxWorldRect(attached, visuals);
+      root.position.set(rect.x, rect.y, rect.z);
+      root.rotationQuaternion ??= new Quaternion();
+      root.rotationQuaternion.set(0, 0, 0, 1);
+      placeBox(Math.max(rect.width, minOutline), Math.max(rect.height, minOutline), handleSize);
+      recordLayoutInputs(laidOutInputs, attached, sources, handleSize);
+      laidOut = true;
+      return;
+    }
+    const bounds = boundsOfSources(attached, sources);
     attachedWorld.decompose(
       scratchScale,
       scratchRotation,
@@ -769,21 +877,7 @@ export function createOverlayTransformBox(
       attachedWorld,
       scratchWorld,
     ).length();
-    const halfW = Math.max(worldWidth / 2, 1e-4);
-    const halfH = Math.max(worldHeight / 2, 1e-4);
-    boxScale.scaling.set(worldWidth || 1e-4, worldHeight || 1e-4, 1);
-
-    const visualSize = handleSize * OVERLAY_HANDLE_VISUAL_SCALE;
-    const stemLen = visualSize * ROTATE_STEM_HANDLES;
-    for (const [id, handle] of handles) {
-      const offset = HANDLE_OFFSET[id];
-      handle.position.set(offset.x * halfW, offset.y * halfH, -visualSize);
-      handle.scaling.set(handleSize, handleSize, handleSize);
-    }
-    stem.position.set(0, halfH, -visualSize * 0.5);
-    stem.scaling.set(1, stemLen, 1);
-    knob.position.set(0, halfH + stemLen, -visualSize * 1.5);
-    knob.scaling.set(handleSize, handleSize, handleSize);
+    placeBox(Math.max(worldWidth, minOutline), Math.max(worldHeight, minOutline), handleSize);
     // Recorded after the bounds refresh, which may have corrected stale bounds.
     recordLayoutInputs(laidOutInputs, attached, sources, handleSize);
     laidOut = true;
@@ -862,14 +956,15 @@ export function createOverlayTransformBox(
       attached = mesh;
       visuals = nextVisuals ? [...nextVisuals] : [];
       gestures = mesh ? nextGestures ?? "edit" : "edit";
-      // An outline is the frame alone: no handles, no rotate knob and no pickable interior, so the
-      // viewport's own tap, pan and marquee handle pointers over it.
+      // An outline has no frame, no handles, no rotate knob and no pickable interior, so the viewport's own tap,
+      // pan and marquee handle pointers over it; the selection's bounds outlines show what is selected.
       // `"move"` keeps the interior and rotate knob but no resize handle (a free element sized to its content).
       const edit = gestures === "edit", moves = gestures !== "outline";
       for (const handle of handles.values()) handle.setEnabled(edit);
       stem.setEnabled(moves);
       knob.setEnabled(moves);
       interior.setEnabled(moves);
+      frame.setEnabled(moves && frameVisible);
       layout();
     },
     attachedMesh: () => attached,
@@ -879,6 +974,11 @@ export function createOverlayTransformBox(
     },
     setLinkedScale: (next) => {
       linkedScale = next;
+    },
+    setFrameVisible: (visible) => {
+      frameVisible = visible;
+      frame.setEnabled(gestures !== "outline" && visible);
+      options.scheduler?.invalidate("gizmo");
     },
     dispose: () => {
       if (observer) util.onBeforeRenderObservable.remove(observer);

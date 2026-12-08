@@ -25,6 +25,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
     },
     scene: {},
     editor: {
+      setLayerPreviews: vi.fn(),
       camera: {
         importSessionState: vi.fn(),
         exportSessionState: vi.fn(() => ({})),
@@ -37,6 +38,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
       setViewportMode: vi.fn(),
       setViewportShadingMode: vi.fn(),
       setDrawMeshCollision: vi.fn(),
+      setShowOutlines: vi.fn(),
       setOcclusionCulling: vi.fn(),
       setPreviewGameCamera: vi.fn(),
       setGridSettings: vi.fn(),
@@ -108,6 +110,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
         id: string;
         ref: { kind: string; path: string; label: string };
         content: unknown;
+        layout?: Record<string, unknown> | null;
       }>,
       collectPlayWaterContent: vi.fn(async () => new Map()),
       collectPlayRenderTargets: vi.fn(async () => ({ renderTargets: new Map(), renderTargetTextures: new Map() })),
@@ -146,6 +149,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
       sharedEngineGeneration: 1,
       playing: false,
       preparing: false,
+      editorViewsPaused: false,
       reportSceneViewportLoading: vi.fn(),
       registerSimulationViewport: undefined as ((viewport: SimulationViewport) => () => void) | undefined,
     },
@@ -215,9 +219,11 @@ vi.mock("../context/scene-editing-context", () => ({
     previewGameCamera: false,
     saveEditorCameraPose: vi.fn(),
     loadEditorCameraPose: vi.fn(() => null),
+    registerLiveEditorCamera: vi.fn(() => () => {}),
     pivotAroundCenter: false,
     viewportShadingMode: "pbr",
     collisionsVisible: false,
+    outlinesVisible: true,
   }),
 }));
 
@@ -1053,6 +1059,30 @@ describe("ViewportPanel engine", () => {
     expect(createEngineMock).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps its Engine view and loaded scene through every Scene mode, with no blocking load", async () => {
+    const document = {
+      id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+      content: createDefaultScene(), layout: { sceneMode: "design" },
+    };
+    documents.openDocuments = [document];
+    const view = renderViewport();
+    await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    expect(handle.loadSceneAsync).toHaveBeenCalledOnce();
+    const loadingReports = play.reportSceneViewportLoading.mock.calls.length;
+    for (const sceneMode of ["landscape", "foliage", "timeline", "script", "design"]) {
+      documents.openDocuments = [{ ...document, layout: { sceneMode } }];
+      view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+    expect(createEngineMock).toHaveBeenCalledOnce();
+    expect(handle.dispose).not.toHaveBeenCalled();
+    expect(handle.loadSceneAsync).toHaveBeenCalledOnce();
+    // A mode change never holds Play behind a scene load.
+    expect(play.reportSceneViewportLoading).toHaveBeenCalledTimes(loadingReports);
+  });
+
   it("creates the viewport Scene on the project Engine", async () => {
     renderViewport();
     await waitFor(() => expect(createEngineMock).toHaveBeenCalledOnce());
@@ -1067,6 +1097,7 @@ describe("ViewportPanel engine", () => {
     expect(createEngineMock.mock.results[0]?.value.editor.setDrawMeshCollision).toHaveBeenCalledWith(
       false,
     );
+    expect(createEngineMock.mock.results[0]?.value.editor.setShowOutlines).toHaveBeenCalledWith(true);
   });
 
   it("requests the overlay transform box for SceneLayer documents", async () => {
@@ -1161,20 +1192,64 @@ describe("ViewportPanel engine", () => {
     selection.mode = "3d";
   });
 
-  it("pauses the editor viewport while Preview Build is preparing", async () => {
+  it("pauses its view while a session holds the editor's views, and draws the same view again, without reloading, once released", async () => {
+    documents.openDocuments = [{
+      id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+      content: createDefaultScene(),
+    }];
     const { rerender } = renderViewport();
-    await waitFor(() => expect(createEngineMock).toHaveBeenCalledOnce());
-    play.preparing = true;
-    rerender(
+    await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    const loads = handle.loadSceneAsync.mock.calls.length;
+    const rerenderPanel = () => rerender(
       <DocumentWorkspaceProvider documentId="scene:S">
         <ViewportPanel {...({} as IDockviewPanelProps)} />
       </DocumentWorkspaceProvider>,
     );
-    expect(syncEditorPlayState).toHaveBeenCalledWith(
-      expect.anything(),
-      true,
+    try {
+      play.editorViewsPaused = true;
+      rerenderPanel();
+      expect(syncEditorPlayState).toHaveBeenLastCalledWith(handle, true);
+      // Paused, it takes no picks or gizmo drags: it would change what it shows while drawing nothing.
+      expect(getComputedStyle(screen.getByTestId("viewport-canvas")).pointerEvents).toBe("none");
+      play.editorViewsPaused = false;
+      rerenderPanel();
+      expect(syncEditorPlayState).toHaveBeenLastCalledWith(handle, false);
+      expect(getComputedStyle(screen.getByTestId("viewport-canvas")).pointerEvents).not.toBe("none");
+      // Kept, not released: the same Engine view and Scene, ready throughout.
+      expect(handle.dispose).not.toHaveBeenCalled();
+      expect(createEngineMock).toHaveBeenCalledOnce();
+      expect(handle.loadSceneAsync).toHaveBeenCalledTimes(loads);
+      expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true");
+    } finally {
+      play.editorViewsPaused = false;
+    }
+  });
+
+  it("reloads after a context restore that came while a game held it paused only once it may draw again", async () => {
+    documents.openDocuments = [{
+      id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+      content: createDefaultScene(),
+    }];
+    const { rerender } = renderViewport();
+    await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    const rerenderPanel = () => rerender(
+      <DocumentWorkspaceProvider documentId="scene:S">
+        <ViewportPanel {...({} as IDockviewPanelProps)} />
+      </DocumentWorkspaceProvider>,
     );
-    play.preparing = false;
+    const restored = handle.engine.onContextRestoredObservable.add.mock.calls.at(-1)![0] as () => void;
+    try {
+      play.editorViewsPaused = true;
+      rerenderPanel();
+      // A reload now could not present, and would fail over the game.
+      act(() => restored());
+      expect(createEngineMock).toHaveBeenCalledOnce();
+      play.editorViewsPaused = false;
+      rerenderPanel();
+      await waitFor(() => expect(createEngineMock).toHaveBeenCalledTimes(2));
+    } finally {
+      play.editorViewsPaused = false;
+    }
   });
 
   it.each(["Material", "MaterialFunction"])("refreshes a saved %s without reloading the scene", async (type) => {

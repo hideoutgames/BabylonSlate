@@ -52,6 +52,7 @@ import {
   dropVariableBinding,
   droppedRowsNotice,
   resolveClassMemberDrop,
+  valueGetDropFor,
   addOwnedActorGetNode,
   sceneActorRows,
   SCENE_ACTORS_FOLDER_KEY,
@@ -61,6 +62,7 @@ import {
   type GraphDropPoint,
   type OwnedActorGetTarget,
   type SceneActorRow,
+  type ValueGetDrop,
   type VariableAccessKind,
 } from "../lib/class-members";
 import { ownedActorsOfScene } from "../lib/owned-actor-gets";
@@ -105,6 +107,7 @@ import {
 } from "../lib/logic-graph-document";
 import {
   collectOverridableEventRows,
+  implementComponentEvent,
   collectOverridableFunctionRows,
 } from "../lib/overridable-functions";
 import { componentGraphMembersForClass } from "../lib/component-graph-members";
@@ -268,7 +271,7 @@ function memberIcon(member: MyClassMember) {
     return shape === "circle" ? (
       <TypeColorMark colorVar={color} shape={pinPickerShape(variablePickerType(member))} data-testid={testId} />
     ) : (
-      <PinShapeGlyph shape={shape} connected outlined={false} color={color} size={12} data-testid={testId} />
+      <PinShapeGlyph shape={shape} connected color={color} size={12} data-testid={testId} />
     );
   }
   return <NodeKindIcon kind={memberNodeKind(member)} className="size-4" decorative />;
@@ -819,26 +822,24 @@ function ClassMembersView({
     if (!graph) return;
     const row = overridableEventRows.find((entry) => entry.id === id);
     if (!row || row.overwritten) return;
+    if (row.kind === "component") {
+      const result = implementComponentEvent(graph, row);
+      onGraphChange(result.graph);
+      if (result.nodeId) onFocusEventNode?.(result.nodeId, row.name);
+      return;
+    }
     const next =
       row.kind === "native"
         ? ensureEventNodeOnGraph(graph, row.eventType, { parentClassId: membersOptions?.parentClass })
-        : row.kind === "component"
-          ? ensureEventNodeOnGraph(graph, row.eventType, {
-              name: row.eventType === "flow.event.custom" ? row.name : undefined,
-              pins: row.pins,
-              componentId: row.componentId,
-              eventQualifier: row.eventQualifier,
-            })
-          : ensureEventNodeOnGraph(graph, "flow.event.custom", {
-              name: row.name,
-              pins: row.pins,
-              parentClassId: row.parentClassId,
-              eventQualifier: row.eventQualifier ?? "Inherited",
-            });
+        : ensureEventNodeOnGraph(graph, "flow.event.custom", {
+            name: row.name,
+            pins: row.pins,
+            parentClassId: row.parentClassId,
+            eventQualifier: row.eventQualifier ?? "Inherited",
+          });
     onGraphChange(next);
     const node = next.nodes.find((entry) => {
       if (entry.type !== row.eventType) return false;
-      if (row.componentId) return entry.data.componentId === row.componentId;
       if (row.eventType !== "flow.event.custom") return true;
       return entry.data.name === row.name;
     });
@@ -1352,6 +1353,18 @@ function ClassMembersView({
     enabled: () => Boolean(graph) && sessionState.hasCopiedClassMembers(),
   });
 
+  // The Get a drag of one value row would wire to an input, built once per drag and canvas.
+  const valueDropRef = useRef<{ key: string; canvas: GraphDropPoint | null; value: ValueGetDrop | null } | null>(null);
+  const valueDropOf = (id: string): ValueGetDrop | null => {
+    if (!graph) return null;
+    const ids = dragIdsOf(id);
+    const key = ids.join("\0");
+    const cached = valueDropRef.current;
+    if (cached?.key === key && cached.canvas === canvasDropApi) return cached.value;
+    const value = valueGetDropFor({ graph, memberIds: ids, members: dropRows, canvas: canvasDropApi ?? null, classId });
+    valueDropRef.current = { key, canvas: canvasDropApi ?? null, value };
+    return value;
+  };
   const dragIdsOf = (id: string) =>
     selectionIds.includes(id) ? inTreeOrder(selectionIds) : [id];
 
@@ -1415,21 +1428,32 @@ function ClassMembersView({
             }
             openMenuAt(x, y, entryMenuItems(id, targets, previous));
           }}
-          onExternalDrop={(id, clientX, clientY) => dropMembers(dragIdsOf(id), clientX, clientY)}
+          onExternalDrop={(id, clientX, clientY) => {
+            // Released on an input it snapped to: the Get, wired there, with no Get / Set choice.
+            const value = valueDropOf(id);
+            if (value && canvasDropApi?.valueDrag?.drop(clientX, clientY, value.node, value.pin.id)) return;
+            dropMembers(dragIdsOf(id), clientX, clientY);
+          }}
           onExternalDragMove={(id, clientX, clientY) => {
             const allowed = Boolean(canvasDropApi?.containsClientPoint(clientX, clientY));
             const count = dragIdsOf(id).filter((entry) => {
               const row = rowById.get(entry);
               return row && canDropClassMember(row);
             }).length;
+            const value = valueDropOf(id);
+            const snapped = Boolean(value && canvasDropApi?.valueDrag?.move(clientX, clientY, value.pin));
             setDropHint({
               clientX,
               clientY,
               allowed,
-              ...(allowed && count > 1 ? { label: `Add ${count} Nodes` } : {}),
+              ...(snapped && value ? { label: value.title } : allowed && count > 1 ? { label: `Add ${count} Nodes` } : {}),
             });
           }}
-          onExternalDragEnd={() => setDropHint(null)}
+          onExternalDragEnd={() => {
+            canvasDropApi?.valueDrag?.end();
+            valueDropRef.current = null;
+            setDropHint(null);
+          }}
           onActivate={(id) => {
             const member = rowById.get(id);
             if (!member) return;

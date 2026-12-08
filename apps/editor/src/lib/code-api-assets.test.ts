@@ -96,7 +96,7 @@ describe("Engine.Assets.loadAsset", () => {
     globalThis.__assetValues.push(Engine.Assets.loadAsset<Class>("assets/Hero.class.hasset#hero-guid"));
     const crate = Engine.Assets.loadAsset<Class>("assets/Crate.code.hasset#crate-guid");
     globalThis.__assetValues.push(crate);
-    await Engine.Actor.spawnActorBlocking(crate);
+    await Engine.Actor.spawnActor(crate);
   }
 }`, {}, [{ name: "Crate", source: "export default class Crate extends Actor {}" }]);
     expect(diagnostics).toEqual([]);

@@ -27,7 +27,8 @@ import { BabylonAudioPlaybackBackend } from "./babylon-audio-backend";
 import { createRttCanvasPresent } from "./rtt-canvas-present";
 import { directViewPresentationAllowed } from "./direct-view-presentation";
 import { admitRegisteredViewFrames, holdPresentedImage, registeredViewIsEnabled, retainOffscreenFrameDispatch, setRegisteredViewEnabled, VIEW_CANVAS_2D_ATTRIBUTES, viewCanvasHasLayoutBox, viewPresentedDirectly } from "./registered-view-admission";
-import { configureCutoutSorting, configureEditorRenderingGroups } from "./sorting";
+import { configureCutoutSorting, configureEditorRenderingGroups, RENDERING_GROUP } from "./sorting";
+import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
 import { nodeMaterialTexturesSampleReady } from "./material-compiler";
 import { hasFogVolumes, removeFogVolumes, upsertFogVolumes } from "./fog-volumes";
 import { clearDecals, refreshDecalMaterials, sceneDecalStats, removeDecals, setDecalMaterialSource, setDecalPendingListener, setDecalTimePaused, upsertDecals, warmDecalMaterials } from "./decal-pass";
@@ -83,6 +84,7 @@ import { estimateTextureMemory } from "./texture-memory-estimate";
 import { preserveDrawingBufferSetting, setPreserveDrawingBufferSetting } from "./preserve-drawing-buffer-setting";
 import { nativePreparationForEngine, prepareTogether } from "./native-preparation";
 import { createSceneStreamAdmission, isSceneStreamSlotPending } from "./scene-stream-admission";
+import type { EditorLayerPreviews } from "./editor-layer-previews";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { EngineView } from "@babylonjs/core/Engines/AbstractEngine/abstractEngine.views";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
@@ -168,8 +170,10 @@ import {
   releaseResourceCacheForEngine,
   ResourceCache,
   resourceCacheForEngine,
+  type TextureSamplingOptions,
 } from "./resource-cache";
 import { largeWorldEngineOptions } from "./large-world";
+import { shareEnvironmentBrdf } from "./shared-environment-brdf";
 import { HardwareScalingController } from "./hardware-scaling";
 import { sceneViewRenderSize, setSceneOutputScale } from "./scene-output-scale";
 import {
@@ -208,6 +212,7 @@ import {
   applyText2DAppearCommand,
   applyText2DLetterPosesCommand,
   applyOverlayVisualStyleCommand,
+  applyBackgroundBlurCommand,
   applyComponentTransformsCommand,
   retainAssignMeshComponentTransforms,
   applyPossessCamera,
@@ -540,6 +545,8 @@ function initializeEngine(
   // re-enable only those afterwards (a hidden tab's view stays disabled).
   const heldEngineViews = registeredView && options.playMode ? holdOtherEngineViews(engine, canvas) : [];
 
+  // Every Scene on the Engine (this one, its Scene Layers, previews) samples one environment BRDF table.
+  shareEnvironmentBrdf(engine);
   const scene = new Scene(engine, SCENE_LOOKUP_MAPS);
   // The editor world view, Play and the exported player draw previous Effects while a changed variant compiles;
   // Prefab Preview (with its studio lights) waits for the new one.
@@ -592,6 +599,8 @@ function initializeEngine(
     errorsCleared: boolean;
     /** Restarts the loading deadline (progress that is not a compile: a starting-state frame). */
     restart?: () => void;
+    /** The deadline found the view unable to present (hidden or resizing): its first frame once shown starts a full one. */
+    waitedUnshown: boolean;
   };
   const pendingPresentations = new Map<string, PendingPresentation>();
   /**
@@ -622,6 +631,8 @@ function initializeEngine(
   const presentationKey = (owner?: SceneLayerLoadIdentity) => owner ? `layer:${owner.layerId}` : "world";
   /** Set by `handOverTextures`: disposal holds what this view leases for the Engine's next world view. */
   let handOverTexturesOnDispose = false;
+  /** Set by `retainTexturesForNextPlay`: disposal keeps what this view leases uploaded for the Engine's next Play. */
+  let retainTexturesOnDispose = false;
   /** Ends the texture handover this view claimed (`claimTextureHandover`), flushing what it left unleased. */
   let endClaimedTextureHandover: (() => void) | null = null;
   const endTextureHandover = () => {
@@ -667,6 +678,8 @@ function initializeEngine(
   });
   setSceneRenderSettings(scene, options.renderSettings ?? {});
   configureCutoutSorting(scene);
+  // A Scene Layer document's view draws its 2D visuals in the background group, as Play does, in Play's paint order.
+  if (options.overlayTransformBox && !options.playMode) configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.background);
   scene.skipPointerMovePicking = true;
   scene.clearColor = options.environmentColor
     ? sceneClearColor(options.environmentColor)
@@ -885,6 +898,14 @@ function initializeEngine(
       // (the water scene copy is off at that size) and compiles the variants it then draws. Direct
       // presentation does not count such a view either.
       const noLayout = !locked && !viewCanvasHasLayoutBox(canvas);
+      if (!noLayout && scheduler.canPresentLoadingFrame()) {
+        // Shown again: a first frame whose deadline found the view hidden gets a full budget from now.
+        for (const pending of pendingPresentations.values()) {
+          if (!pending.waitedUnshown) continue;
+          pending.waitedUnshown = false;
+          pending.restart?.();
+        }
+      }
       if (noLayout) laidOut = false;
       else if (!laidOut) {
         // Shown again (a dock tab reselected): `resize` skipped this view while hidden, so size the backbuffer, fit
@@ -1182,6 +1203,11 @@ function initializeEngine(
       const bytes = binding.textureBytes?.get(guid);
       if (!bytes) return null;
       return acquireMaterialTexture(resourceCache, guid, engine, bytes, materialTextureSampling(filter));
+    },
+    textureReady: (guid, filter) => {
+      if (binding.renderTargetTextures?.has(guid)) return false;
+      const bytes = binding.textureBytes?.get(guid);
+      return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(filter) });
     },
     onTextureError: (diagnostic) => {
       options.onMaterialDiagnostic?.(diagnostic);
@@ -1495,6 +1521,10 @@ function initializeEngine(
         onLayerView: (layerId, view) => options.onSceneLayerView?.(layerId, view),
         // Post Processing Panels draw the meshes of their content actors' slots.
         slotRoot: (slotId) => binding.meshes.get(slotId),
+        // Layer Components show from their component's node in the world, through the camera the world draws with.
+        worldScene: scene,
+        worldCamera: () => scene.frameGraph?.findMainCamera() ?? scene.activeCamera,
+        hostNode: (slotId, componentId) => isSceneStreamSlotPending(scene, slotId) ? null : meshForPlayComponent(binding, slotId, componentId),
         postProcessingEnabled: () => postProcessingEnabled,
         isLayerReady: (layerId) => layerLoads.get(layerId)?.ready !== false,
         // The Scene Layer post-processing passes' Scene follows the world's settings and keeps full quality, as layer Scenes do.
@@ -1697,8 +1727,11 @@ function initializeEngine(
     : null;
   // Set once the editor tools exist; an apply can finish before then.
   const editorToolsRef: { current: EditorTools | null } = { current: null };
+  // Layer Components' previews of their sources: offscreen 2D Scenes drawn into targets the viewport's quads sample.
+  const layerPreviewsRef: { current: EditorLayerPreviews | null } = { current: null };
   const editorSync = options.editor && editorFeatures
     ? editorFeatures.createSceneSync(scene, scheduler, {
+        layerPreviewTexture: (properties) => layerPreviewsRef.current?.texture(properties) ?? null,
         resolveMaterial: (guid, options) => binding.resolveMaterial?.(guid, options) ?? null,
         releaseMaterialInstance: (key, guid) => binding.releaseMaterialInstance?.(key, guid),
         validateMaterialParameter: (guid, name, value) => binding.validateMaterialParameter?.(guid, name, value) ?? false,
@@ -1709,6 +1742,15 @@ function initializeEngine(
       })
     : null;
   onRollback(() => editorSync?.dispose());
+  const layerPreviews = editorSync && editorFeatures
+    ? editorFeatures.createLayerPreviews(engine, () => editorSync.meshAssets(), () => scheduler.invalidate("asset"), {
+        resolveMaterial: (guid, options) => binding.resolveMaterial?.(guid, options) ?? null,
+        releaseMaterialInstance: (key, guid) => binding.releaseMaterialInstance?.(key, guid),
+        validateMaterialParameter: (guid, name, value) => binding.validateMaterialParameter?.(guid, name, value) ?? false,
+      })
+    : null;
+  layerPreviewsRef.current = layerPreviews;
+  onRollback(() => layerPreviews?.dispose());
   const syncEditorDeformers = () => {
     const data = editorSync?.serializedScene();
     if (!editorSync || !data) return;
@@ -2092,6 +2134,7 @@ function initializeEngine(
       scene,
       options,
       editorSync,
+      layerPreviews,
       scheduler,
       outlineHost,
       worldRenderer,
@@ -2862,11 +2905,17 @@ function initializeEngine(
           if (pendingPresentations.get(key) === pending) cancelPresentation(error instanceof Error ? error : new Error(String(error)), key);
         });
       };
+      // Layer Component previews draw into their targets before the editor view samples them.
+      if (layerPreviews) {
+        layerPreviews.renderPending();
+        if (layerPreviews.pending) scheduler.invalidate("asset");
+      }
       // The layers' atlas uploads and cell copies, before the world, so none falls in the backbuffer's pass after it.
       if (sceneLayerCompositor && !layersHidden) {
         enterDrawPass(engine, "layers", true);
         try {
-          sceneLayerCompositor.beforeWorld(presentingLayers);
+          // World Layer Components draw their targets here, each its own loading owner.
+          sceneLayerCompositor.beforeWorld(presentingLayers, (layerId, draw, fallback) => drawOwner(`layer:${layerId}`, draw, fallback));
         } finally {
           leaveDrawPass(engine);
         }
@@ -2959,7 +3008,9 @@ function initializeEngine(
         heldFrames.count(reason);
         if (!reportedFrameFailures.has(reason)) {
           reportedFrameFailures.add(reason);
-          console.error(`[render] A frame failed and was held; the view keeps its last image and retries.`, error);
+          // The stack in the message itself: a log reader that keeps only the text (a test harness, a session report)
+          // still learns where the frame failed.
+          console.error(`[render] A frame failed and was held; the view keeps its last image and retries. ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
         }
         scheduler.noteActivity();
         return;
@@ -3219,6 +3270,8 @@ function initializeEngine(
       // And, once released, the textures this view leases now (`handOverTextures`). A handover it claimed and has not
       // ended joins that hold; without one, it ends here.
       const handedOverTextures = handOverTexturesOnDispose && !ownsEngine ? resourceCache.leasedKeys() : undefined;
+      // Before anything is released: disposing the Scene releases its Materials' textures.
+      if (retainTexturesOnDispose && !ownsEngine) sharedCache.retainForNextPlay(resourceCache.leasedKeys());
       if (handedOverTextures) endClaimedTextureHandover = null;
       else endTextureHandover();
       resetJoysticks();
@@ -3381,6 +3434,7 @@ function initializeEngine(
     },
     whenReleased: () => releasedHandle ?? Promise.resolve(),
     handOverTextures: () => { handOverTexturesOnDispose = true; },
+    retainTexturesForNextPlay: () => { retainTexturesOnDispose = true; },
     resize,
     setSize,
     loadScene,
@@ -3534,8 +3588,22 @@ function initializeEngine(
         applyOverlayVisualStyleCommand(binding, command);
         scheduler.invalidate("asset");
       }
+      if (command.type === "setBackgroundBlur") {
+        const part = pendingOverlayAssign.get(command.slotId)?.parts?.find((entry) => entry.componentId === command.componentId);
+        if (part) part.backgroundBlur = command.properties;
+        applyBackgroundBlurCommand(binding, command);
+        scheduler.invalidate("asset");
+      }
       if (command.type === "setRenderTransforms") {
         applyRenderTransformsCommand(binding, command);
+        scheduler.invalidate("snapshot");
+      }
+      if (command.type === "setOverlayPaintOrder") {
+        sceneLayerCompositor?.setPaintOrder(command);
+        scheduler.invalidate("snapshot");
+      }
+      if (command.type === "setOverlayInheritedOpacity") {
+        sceneLayerCompositor?.setInheritedOpacity(command);
         scheduler.invalidate("snapshot");
       }
       if (command.type === "setComponentTransforms") {
@@ -3656,6 +3724,14 @@ function initializeEngine(
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }
+      if (command.type === "sceneLayerHost") {
+        sceneLayerCompositor?.setHost(command.layerId, command.host);
+        scheduler.invalidate("snapshot");
+      }
+      if (command.type === "layerComponentRedraw") {
+        sceneLayerCompositor?.requestRedraw(command.layerId);
+        scheduler.invalidate("snapshot");
+      }
       if (command.type === "sceneLayerRemove") {
         overlayLayouts.remove(command.layerId);
         particleService?.retireSlots((slotId) => sceneLayerCompositor?.layerIdForSlot(slotId) === command.layerId);
@@ -3666,12 +3742,17 @@ function initializeEngine(
         scheduler.invalidate("snapshot");
       }
       if (command.type === "sceneLayerClear") {
-        overlayLayouts.dispose();
-        particleService?.retireSlots((slotId) => sceneLayerCompositor?.layerIdForSlot(slotId) != null);
-        for (const layerId of layerLoads.keys()) cancelPresentation(new Error("SceneLayer was removed."), `layer:${layerId}`);
-        layerLoads.clear();
-        pendingOverlayAssign.clear();
-        sceneLayerCompositor?.clear();
+        // Clear Scene Layers leaves the Layer Components' hosted layers to their components.
+        const hosted = (layerId: string | null | undefined) => !!layerId && sceneLayerCompositor?.isHosted(layerId) === true;
+        for (const layerId of [...layerLoads.keys()]) {
+          if (hosted(layerId)) continue;
+          overlayLayouts.remove(layerId);
+          cancelPresentation(new Error("SceneLayer was removed."), `layer:${layerId}`);
+          layerLoads.delete(layerId);
+        }
+        particleService?.retireSlots((slotId) => { const layerId = sceneLayerCompositor?.layerIdForSlot(slotId); return layerId != null && !hosted(layerId); });
+        for (const slotId of [...pendingOverlayAssign.keys()]) if (!hosted(sceneLayerCompositor?.layerIdForSlot(slotId))) pendingOverlayAssign.delete(slotId);
+        sceneLayerCompositor?.clear(true);
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }
@@ -3701,6 +3782,10 @@ function initializeEngine(
       if (command.type === "sceneLayerCamera") {
         sceneLayerCompositor?.setCamera(command.layerId, command.camera);
         scheduler.invalidate("camera");
+      }
+      if (command.type === "sceneLayerZOrder") {
+        sceneLayerCompositor?.setZOrder(command.layerId, command.zOrder);
+        scheduler.invalidate("snapshot");
       }
       if (command.type === "sceneCamera") {
         setLayerCamera(command.camera, command.bounds, command.poseTimeMs);
@@ -4026,7 +4111,8 @@ function initializeEngine(
       if (registeredView) setRegisteredViewEnabled(registeredView, enabled);
     },
     releaseViewResources: () => {
-      if (!disposed) worldRenderer.releaseResources();
+      // The shadow maps go with the graph that draws them; the atlas is parked for Play's Scene to take.
+      if (!disposed && worldRenderer.releaseResources()) findSceneShadowController(scene)?.releaseMaps();
     },
     liveObjectCounts: () => ({
       meshes: liveMeshCount(scene),
@@ -4224,15 +4310,35 @@ function initializeEngine(
           preparation.signal?.throwIfAborted();
           const prepared = sourceOwners.get(owner)!;
           const check = () => { preparation.signal?.throwIfAborted(); if (disposed) throw new Error("The render Scene is disposed."); };
-          const textures = [...prepared.assets?.textureBytes ?? []];
-          if (textures.length) check();
-          await prepareTogether(preparation.signal, textures.map(([guid, bytes]) => (signal) => {
-            const size = prepared.assets?.texturePixelSizes?.get(guid);
-            const sourceSize = bytes instanceof Blob ? bytes.size : bytes.byteLength;
+          // The samplings the scope's Materials take each texture in (a Texture Sample's Filter picks one).
+          const materialSamplings = new Map<string, Map<string, TextureSamplingOptions>>();
+          for (const [, document] of prepared.materialDocuments ?? []) {
+            const lowered = materialLibrary.planFor(document);
+            if (!lowered.ok) continue;
+            for (const binding of lowered.plan.textures) {
+              let samplings = materialSamplings.get(binding.textureGuid);
+              if (!samplings) materialSamplings.set(binding.textureGuid, samplings = new Map());
+              samplings.set(binding.filter ?? "linear", { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(binding.filter) });
+            }
+          }
+          type TexturePreparation = { guid: string; bytes: Uint8Array | Blob; isCube: boolean; sampling: TextureSamplingOptions };
+          const textures = [...prepared.assets?.textureBytes ?? []].flatMap(([guid, bytes]): TexturePreparation[] => {
             const isCube = bytes instanceof Blob
               ? bytes.type === "application/vnd.babylon.env" || bytes.type === "image/vnd-ms.dds"
               : environmentTextureContainer(bytes) !== null;
-            const sampling = isCube ? { isCube } : MATERIAL_TEXTURE_SAMPLING;
+            if (isCube) return [{ guid, bytes, isCube, sampling: { isCube } as TextureSamplingOptions }];
+            const sampled = materialSamplings.get(guid);
+            if (sampled) return [...sampled.values()].map((sampling) => ({ guid, bytes, isCube, sampling }));
+            // No Material here samples it: its consumer (a sprite, a 2D image, a Material of another scope) takes its own
+            // sampling. One already on the GPU in any sampling is decoded and uploaded: preparing it in a sampling nobody
+            // may take would upload it again. Otherwise warm the sampling Materials take, as most textures are theirs.
+            if (ResourceCache.hasAnyReadyTexture(sharedCache, guid, bytes)) return [];
+            return [{ guid, bytes, isCube, sampling: MATERIAL_TEXTURE_SAMPLING }];
+          });
+          if (textures.length) check();
+          await prepareTogether(preparation.signal, textures.map(({ guid, bytes, isCube, sampling }) => (signal) => {
+            const size = prepared.assets?.texturePixelSizes?.get(guid);
+            const sourceSize = bytes instanceof Blob ? bytes.size : bytes.byteLength;
             if (ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, sampling)) {
               check();
               const lease = resourceCache.acquireTexture(guid, engine, bytes, sampling);
@@ -4262,7 +4368,8 @@ function initializeEngine(
             return document.domain === "surface" ? material.material : null;
           };
           const spawnableMaterials = (await prepareTogether(preparation.signal, materials.map(([guid, document]) => (signal) =>
-            materialLibrary.isCompiled(scene, guid, document)
+            // Compiled here, or prepared on the Engine with its textures uploaded: a JavaScript build, never queued.
+            materialLibrary.isPreparedOnEngine(scene, guid, document)
               ? acquirePreparedMaterial(guid, document)
               : nativePreparation.schedule(
                   { label: `Material ${guid}`, signal, priority: preparation.priority, temporaryBytes: 1024 * 1024 },
@@ -4469,9 +4576,23 @@ function initializeEngine(
       const timer = createHeldThreadTimer(
         SCENE_FIRST_FRAME_TIMEOUT_MS,
         () => { if (pendingPresentations.get(key) === pending) expirePresentation(key); },
-        (now) => !pending.completionStarted && compiles.renew(now),
+        // A view that cannot present (a Simulation behind another editor tab, a hidden page) is not late: its budget
+        // runs again in full once it is shown.
+        (now) => {
+          if (pending.completionStarted) return false;
+          if (compiles.renew(now)) return true;
+          // A hidden dock tab's canvas has no layout box before the scheduler hears it is not shown.
+          if (scheduler.canPresentLoadingFrame() && (!(registeredView || presentRtt) || viewCanvasHasLayoutBox(canvas))) {
+            // Shown since the last check without an admission to restart it (no registered view): one more budget.
+            if (!pending.waitedUnshown) return false;
+            pending.waitedUnshown = false;
+            return true;
+          }
+          pending.waitedUnshown = true;
+          return true;
+        },
       );
-      const pending: PendingPresentation = { promise, resolve, reject, timer, ready: false, attempts: 0, rendered: false, owner, submission: null, copied: false, completionStarted: false, errorsCleared: false };
+      const pending: PendingPresentation = { promise, resolve, reject, timer, ready: false, attempts: 0, rendered: false, owner, submission: null, copied: false, completionStarted: false, errorsCleared: false, waitedUnshown: false };
       pending.restart = () => {
         if (pending.completionStarted || pendingPresentations.get(key) !== pending) return;
         pending.timer.restart();
@@ -4591,6 +4712,11 @@ function waitForSceneTextureProgress(scene: Scene): Promise<void> {
       resolve();
     };
     const timer = setTimeout(finish, 32);
+    // Work no texture event reports (an RGBD decode, environment prefiltering) progresses on Engine frames: check again
+    // after the next one rather than only at the fallback tick.
+    const engine = scene.getEngine();
+    const frame = engine.onEndFrameObservable.addOnce(finish);
+    if (frame) cleanups.push(() => engine.onEndFrameObservable.remove(frame));
     const watch = (texture: BaseTexture) => {
       if (texture.isRenderTarget || texture.isReady()) return;
       const withLoad = texture as BaseTexture & { onLoadObservable?: BaseTexture["onDisposeObservable"] };
@@ -4633,6 +4759,7 @@ function isOverlayOnlyMeshKind(meshKind: string | null | undefined): boolean {
     case "2dmaterial":
     case "2dbutton":
     case "2dpanel":
+    case "2dbackgroundblur":
     case "2dlayout":
     case "2dpostprocesspanel":
     case "2dpainter":

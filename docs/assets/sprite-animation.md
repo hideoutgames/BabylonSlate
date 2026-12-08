@@ -1,3 +1,7 @@
+---
+asset: SpriteAnimation
+---
+
 # Sprite Animation
 
 A 2D clip, played by an Animation Graph. Its frames are Textures or Sprites, or the cells of one sprite sheet.

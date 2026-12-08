@@ -27,3 +27,4 @@ Runs Loop Body once for every key and value pair in a map.
 
 - Pairs are visited in the order they were added. An empty or missing map skips Loop Body and runs **Completed**.
 - The loop works on a copy, so changing the map inside Loop Body does not change what is visited.
+- Connect [**Break**](break.md) inside Loop Body to leave the loop early. **Completed** then runs.

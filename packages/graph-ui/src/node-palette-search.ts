@@ -1,4 +1,5 @@
 import { humanizePropertyLabel } from "@haptic/editor-kit";
+import { paletteWeight } from "./graph-connect";
 import type { PaletteNode } from "./graph-types";
 
 const compact = (text: string) => text.toLowerCase().replace(/\s+/g, "");
@@ -20,9 +21,15 @@ const MATCH = {
 /**
  * Ranks nodes for a typed query: exact title, title prefix, every query word
  * starting a title word, every query word inside the title (any order), alias,
- * then category or description. Stable within a tier by catalog order.
+ * then category or description. Within a tier the learned score (Add Node
+ * history, `learnedScores` by row id) comes first, then the row's `weight`,
+ * then the given order.
  */
-export function searchPaletteNodes(nodes: readonly PaletteNode[], query: string): PaletteNode[] {
+export function searchPaletteNodes(
+  nodes: readonly PaletteNode[],
+  query: string,
+  learnedScores?: ReadonlyMap<string, number>,
+): PaletteNode[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [...nodes];
   const formula = compact(needle);
@@ -57,12 +64,14 @@ export function searchPaletteNodes(nodes: readonly PaletteNode[], query: string)
     return null;
   };
 
-  const ranked: Array<{ node: PaletteNode; tier: number; order: number }> = [];
+  const ranked: Array<{ node: PaletteNode; tier: number; learned: number; weight: number; order: number }> = [];
   nodes.forEach((node, order) => {
     const tier = tierOf(node);
-    if (tier !== null) ranked.push({ node, tier, order });
+    if (tier !== null) {
+      ranked.push({ node, tier, learned: learnedScores?.get(node.id) ?? 0, weight: paletteWeight(node), order });
+    }
   });
   return ranked
-    .sort((a, b) => a.tier - b.tier || a.order - b.order)
+    .sort((a, b) => a.tier - b.tier || b.learned - a.learned || b.weight - a.weight || a.order - b.order)
     .map((entry) => entry.node);
 }

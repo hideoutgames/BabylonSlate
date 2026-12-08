@@ -87,6 +87,13 @@ describe("runtimeOptionsFromLoadControl", () => {
     expect(runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "play-scene" })).not.toHaveProperty("environment");
   });
 
+  it("forwards the project's color palettes onto the runtime, and leaves them unset when absent", () => {
+    const colorPalettes = [{ id: "brand", name: "Brand", swatches: [{ id: "primary", name: "Primary", color: [1, 0, 0, 1] as [number, number, number, number] }] }];
+    expect(runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "play-scene", colorPalettes }))
+      .toMatchObject({ colorPalettes });
+    expect(runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "play-scene" })).not.toHaveProperty("colorPalettes");
+  });
+
   it("forwards audioAssetGuids onto the runtime", () => {
     expect(
       runtimeOptionsFromLoadControl({

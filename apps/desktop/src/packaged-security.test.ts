@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   allowsEditorPermission, allowsGamePermission, externalOpenUrl, gameExternalUrl, gameFile, insidePreviewFrame, isBillingFrameUrl, isEditorIpcSender,
-  isGameUrl, knownProjectFolder, MAX_MAILTO_LENGTH, previewFile, rendererFile, isEditorSender, isPreviewFrameUrl, MAX_IPC_BYTES, validateIpcArguments,
+  isDocsUrl, isGameUrl, knownProjectFolder, MAX_MAILTO_LENGTH, previewFile, rendererFile, isEditorSender, isPreviewFrameUrl, MAX_IPC_BYTES, validateIpcArguments,
   windowOpenExternalUrl,
 } from "./packaged-security";
 
@@ -18,6 +18,17 @@ describe("packaged renderer boundary", () => {
   it("resolves player and wasm resources only inside the renderer root", () => {
     expect(rendererFile("app://babylonslate/player/index.html", "renderer")).toBe(resolve("renderer/player/index.html"));
     expect(rendererFile("app://babylonslate/assets/physics.wasm", "renderer")).toBe(resolve("renderer/assets/physics.wasm"));
+    // The bundled documentation's clean URLs.
+    expect(rendererFile("app://babylonslate/docs/", "renderer")).toBe(resolve("renderer/docs/index.html"));
+    expect(rendererFile("app://babylonslate/docs/editor/", "renderer")).toBe(resolve("renderer/docs/editor/index.html"));
+    expect(rendererFile("app://babylonslate/docs/editor/documentation", "renderer")).toBe(resolve("renderer/docs/editor/documentation.html"));
+    expect(rendererFile("app://babylonslate/docs/editor/documentation.html", "renderer")).toBe(resolve("renderer/docs/editor/documentation.html"));
+    expect(rendererFile("app://babylonslate/docs/assets/app.js?v=1", "renderer")).toBe(resolve("renderer/docs/assets/app.js"));
+    expect(() => rendererFile("app://babylonslate/docs/../index", "renderer")).toThrow();
+    expect(isDocsUrl("app://babylonslate/docs/scripting/class/branch.html")).toBe(true);
+    for (const url of ["app://babylonslate/index.html", "app://preview/docs/", "https://hideoutgames.github.io/BabylonSlate/docs/"]) {
+      expect(isDocsUrl(url)).toBe(false);
+    }
     for (const url of ["file:///secret", "app://other/index.html", "app://babylonslate/%2e%2e/secret", "app://babylonslate/..%5csecret", "app://babylonslate/C:/secret", "app://babylonslate/%252e%252e/secret", "app://babylonslate/assets/key%00", "app://babylonslate/..%20/secret", "app://babylonslate/assets/..%20./secret", "app://babylonslate/.../secret"]) {
       expect(() => rendererFile(url, "renderer")).toThrow();
     }
@@ -131,6 +142,12 @@ describe("packaged renderer boundary", () => {
     expect(externalOpenUrl("https://gitlab.com/oauth/device")).toBe("https://gitlab.com/oauth/device");
     // The Homepage's Discord invite, exactly.
     expect(externalOpenUrl("https://discord.gg/7uPR4JK5q3")).toBe("https://discord.gg/7uPR4JK5q3");
+    // The repository files and folders documentation pages link to.
+    expect(externalOpenUrl("https://github.com/hideoutgames/BabylonSlate/blob/main/docs/index.md")).toBe("https://github.com/hideoutgames/BabylonSlate/blob/main/docs/index.md");
+    expect(externalOpenUrl("https://github.com/hideoutgames/BabylonSlate/tree/main/engine-plugins/")).toBe("https://github.com/hideoutgames/BabylonSlate/tree/main/engine-plugins/");
+    for (const url of ["https://github.com/hideoutgames/BabylonSlate/settings", "https://github.com/hideoutgames/Other/blob/main/x"]) {
+      expect(externalOpenUrl(url)).toBeNull();
+    }
     for (const url of ["https://discord.gg/other", "https://discord.gg/7uPR4JK5q3x", "https://discord.gg/", "https://evil.discord.gg/7uPR4JK5q3", "http://discord.gg/7uPR4JK5q3"]) {
       expect(externalOpenUrl(url)).toBeNull();
     }

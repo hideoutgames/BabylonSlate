@@ -1,6 +1,7 @@
 import {
-  ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer,
+  ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
 } from "@haptic/core";
+import { SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY, spawnActorPreloadsClass } from "@haptic/assets";
 import { dataGraphMetadata, dataGraphNodeTitle, isDataGraphNode, type DataGraphAssetEntry } from "./data-graph";
 import { projectCustomEasingCurves } from "./custom-easing-curves";
 import type {
@@ -33,9 +34,12 @@ import {
   enumAcceptsCustomEasingCurves,
   curveKindForStruct,
   hydrateStructInstance,
-  isDevelopmentOnlyNode,
   rangeKindForStruct,
-  isDevelopmentOnlyByDefaultTypeId,
+  canSetNodeEnabledState,
+  defaultNodeEnabledState,
+  NODE_ENABLED_STATES,
+  nodeEnabledState,
+  type NodeEnabledState,
   listUnconnectedLiteralPinDefaults,
   normalizeIntSwitchCases,
   normalizeStringSwitchCases,
@@ -56,6 +60,7 @@ import {
   type StructField,
 } from "@haptic/scripting";
 import { growablePinList } from "./graph-pin-lists";
+import { nodeEnabledStatePatch } from "./graph-node-states";
 import {
   isNumericOperandType,
   numericOperandChoices,
@@ -361,6 +366,16 @@ function pushPinDefaultRows(
           label: entry.name,
           value: normalizeTag(entry.value),
           defaultValue: 0,
+          onChange: (value) => onPatch({ [key]: value }),
+        });
+        break;
+      case "paletteColor":
+        rows.push({
+          kind: "palette-color",
+          id: entry.pinId,
+          label: entry.name,
+          value: normalizePaletteColorValue(entry.value),
+          defaultValue: { ...EMPTY_PALETTE_COLOR },
           onChange: (value) => onPatch({ [key]: value }),
         });
         break;
@@ -950,6 +965,24 @@ export function sequencePropertyRows(
   return pinListCountRows(typeId, data, "Outputs", onPatch);
 }
 
+/** Spawn Actor's **Preload Class** row: whether the Class picked on the node loads with the graph's owner. */
+export function spawnActorPropertyRows(
+  typeId: string,
+  data: Record<string, unknown>,
+  onPatch: (patch: Record<string, unknown>) => void,
+): PropertyRow[] {
+  if (typeId !== "actor.spawn") return [];
+  return [{
+    kind: "boolean",
+    id: SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY,
+    label: "Preload Class",
+    value: spawnActorPreloadsClass(data),
+    defaultValue: true,
+    description: "Loads the picked Class with the Scene, Scene Layer or Class that owns this graph, so the first spawn does not stall the game.",
+    onChange: (value) => onPatch({ [SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY]: value }),
+  }];
+}
+
 export function isFlowSwitchTypeId(typeId: string): boolean {
   return typeId === "flow.switchInt" || typeId === "flow.switchString";
 }
@@ -1043,25 +1076,28 @@ export function logNodePropertyRows(
   ];
 }
 
-export function developmentOnlyPropertyRows(
+const NODE_STATE_LABELS: Record<NodeEnabledState, string> = {
+  enabled: "Enabled",
+  disabled: "Disabled",
+  developmentOnly: "Development Only",
+};
+
+/** Node State: Enabled, Disabled or Development Only, for every node that can have one. */
+export function nodeStatePropertyRows(
   typeId: string,
   data: Record<string, unknown>,
   onPatch: (patch: Record<string, unknown>) => void,
 ): PropertyRow[] {
+  if (!canSetNodeEnabledState(typeId)) return [];
   return [
     {
-      kind: "boolean",
-      id: "developmentOnly",
-      label: "Development Only",
-      value: isDevelopmentOnlyNode({
-        id: typeId,
-        typeId,
-        position: { x: 0, y: 0 },
-        pins: [],
-        properties: data,
-      }),
-      defaultValue: isDevelopmentOnlyByDefaultTypeId(typeId),
-      onChange: (value) => onPatch({ developmentOnly: value }),
+      kind: "enum",
+      id: "nodeState",
+      label: "Node State",
+      value: nodeEnabledState({ typeId, properties: data }),
+      defaultValue: defaultNodeEnabledState(typeId),
+      options: NODE_ENABLED_STATES.map((state) => ({ value: state, label: NODE_STATE_LABELS[state] })),
+      onChange: (value) => onPatch(nodeEnabledStatePatch(typeId, data, value as NodeEnabledState)),
     },
   ];
 }

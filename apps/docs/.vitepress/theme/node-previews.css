@@ -27,6 +27,12 @@
   flex: none;
 }
 
+/* A container pin's glyph, whose inline size render.tsx moves here (stringifiableMarkup); its handle holds its color. */
+.vp-doc .haptic-node-preview svg.graph-pin-visual:not([style]) {
+  width: var(--graph-pin-glyph, var(--graph-pin-size, 22px));
+  height: var(--graph-pin-glyph, var(--graph-pin-size, 22px));
+}
+
 .vp-doc .haptic-pin-type {
   /* The editor's 22px pin has 0.3rem corners; keep that proportion at text size. */
   --radius: 0.36em;

@@ -23,6 +23,6 @@ Sets where a Scene Layer actor or 2D component sits in the cell its parent gives
 
 ## Notes
 
-- **Fill** sizes the element to its cell less its margins; it never stretches text or controls. See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
+- **Fill** sizes the element to its cell less its slot Padding; it never stretches text or controls. See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
 - A value that is not one of the names leaves that alignment as it was.
 - The layer is laid out again on the next frame. If **Target** is empty when the node runs, nothing happens and an error is logged.

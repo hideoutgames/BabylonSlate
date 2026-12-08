@@ -10,7 +10,7 @@ import {
   openWindowsMenu,
   pickAsset,
 } from "./open-test-project";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { saveAllIfEnabled } from "./save-all";
 
 /** New Material switched to the Particle Domain, which draws each particle's own color. */
@@ -370,16 +370,13 @@ test.describe("Particle Graph", () => {
     await clickPlayAndWaitForOverlay(page);
     await expect(page.getByTestId("play-canvas")).toBeVisible();
     try {
-      await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 30_000 });
+      await waitForPlayLoaded(page, 30_000);
     } catch (error) {
       await testInfo.attach("particle-graph-shader-failure.json", {
         body: JSON.stringify({ shaderErrors, shaderFallbacks }),
         contentType: "application/json",
       });
-      await page
-        .getByTestId("scene-loading-dialog")
-        .getByRole("button", { name: "Stop", exact: true })
-        .click({ timeout: 5_000 });
+      await page.getByTestId("play-overlay-close").click({ timeout: 5_000 });
       await expect(page.getByTestId("play-overlay")).toHaveCount(0);
       throw error;
     }

@@ -1,3 +1,7 @@
+---
+component: AudioComponent
+---
+
 # Audio
 
 Plays an Audio asset from an actor, at the start of Play or when a script says so.

@@ -93,7 +93,7 @@ describe("selector-typed outputs in the editor", () => {
 
   it("follows a Make Class with Hero picked into Spawn Actor", () => {
     const graph: SerializedGraph = {
-      nodes: [node("kind", "literal.makeClass", { "default:in": "Hero" }), node("spawn", "actor.spawnBlocking", {}, 200)],
+      nodes: [node("kind", "literal.makeClass", { "default:in": "Hero" }), node("spawn", "actor.spawn", {}, 200)],
       edges: [wire("c1", "kind", "out", "spawn", "classId")],
     };
     expect(hydratedPinType(graph, "spawn", "out")).toEqual({ kind: "objectRef", classId: "Hero" });
@@ -117,6 +117,43 @@ describe("selector-typed outputs in the editor", () => {
       edges: [wire("toHero", "spawn", "out", "hero", "value"), wire("toActor", "spawn", "out", "any", "value")],
     };
     expect(hydrateSerializedGraphForEditor(graph, registry, { parentOf }).edges.map((edge) => edge.id)).toEqual(["toActor"]);
+  });
+
+  describe("Finish Deferred Spawn Actor", () => {
+    const deferred = (data: Record<string, unknown>) => node("begin1", "actor.deferredSpawn", data);
+    const finish = node("finish", "actor.finishDeferredSpawn", {}, 200);
+    const toFinish = wire("a1", "begin1", "out", "finish", "actor");
+
+    it("types Out as the Class of the Actor wired in, so it feeds a Hero pin without a Cast", () => {
+      const graph: SerializedGraph = {
+        nodes: [deferred({ "default:classId": "Hero" }), finish, setVariable("hero", "Hero")],
+        edges: [toFinish, wire("d1", "finish", "out", "hero", "value")],
+      };
+      expect(hydratedPinType(graph, "finish", "out")).toEqual({ kind: "objectRef", classId: "Hero" });
+      expect(materializedPinType(graph, "finish", "out")).toEqual({ kind: "objectRef", classId: "Hero" });
+      expect(mismatches(graph)).toEqual([]);
+      // The Class is derived from the wire, never stored on the node.
+      const hydrated = hydrateSerializedGraphForEditor(graph, registry, { parentOf });
+      expect(hydrated.nodes.find((entry) => entry.id === "finish")?.data).not.toHaveProperty("default:actor");
+    });
+
+    it("follows a Class wired into Spawn Actor Deferred through to Out", () => {
+      const graph: SerializedGraph = {
+        nodes: [classVariable("Hero"), deferred({ "default:classId": "Enemy" }), finish],
+        edges: [wire("c1", "kind", "value", "begin1", "classId"), toFinish],
+      };
+      expect(hydratedPinType(graph, "finish", "out")).toEqual({ kind: "objectRef", classId: "Hero" });
+      expect(materializedPinType(graph, "finish", "out")).toEqual({ kind: "objectRef", classId: "Hero" });
+    });
+
+    it("types a plain Actor while nothing is wired in, and rejects the Hero wire", () => {
+      const graph: SerializedGraph = {
+        nodes: [deferred({ "default:classId": "Hero" }), finish, setVariable("hero", "Hero")],
+        edges: [wire("d1", "finish", "out", "hero", "value")],
+      };
+      expect(hydratedPinType(graph, "finish", "out")).toEqual({ kind: "objectRef", classId: "Actor" });
+      expect(mismatches(graph)).toEqual(["value"]);
+    });
   });
 
   describe("Create Scene Layer", () => {

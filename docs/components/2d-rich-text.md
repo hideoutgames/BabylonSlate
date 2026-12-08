@@ -1,16 +1,20 @@
+---
+component: 2DRichTextComponent
+---
+
 # 2D Rich Text
 
 Draws text with inline formatting, images and animated letters, and can reveal it one character at a time.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > 2D Rich Text**. You can also place a ready-made actor from **Place Actors > Overlay > 2D Rich Text**.
+Select an actor in a Scene Layer, then choose **Add Component > Common > 2D Rich Text**. You can also place a ready-made actor from **Place Actors > Common > 2D Rich Text**.
 
-Type the words and tags in the **Text** field below the other settings. For the list of tags, open the text in its own tab with the button next to **Text**: the tab shows every tag above the text and inserts the one you pick ([Long text and code](../start/editor-tour.md#long-text-and-code)). A new component starts with an example of [tags](#tags) and letter effects. It has no image: add one with `[img=…]` and a Texture of your own.
+Type the words and tags in the **Text** field below the other settings. For help with tags, open the text in its own tab with the button next to **Text** ([Long text and code](../start/editor-tour.md#long-text-and-code)). There, typing `[` opens a list of tags at the cursor, which narrows as you type a tag name, and `[color=` lists colors. Pick one to insert it with its closing tag, with the cursor where its value or text goes. **Show Completions** (<kbd>Ctrl</kbd>+<kbd>Space</kbd>), or **Complete** on a touch screen, lists every tag anywhere in the text. A new component starts with an example of [tags](#tags) and letter effects. It has no image: add one with `[img=…]` and a Texture of your own.
 
 ## Settings
 
-Rich Text has every setting of [2D Text](2d-text.md), plus the settings that reveal the text. The Font, Size, Color, Outline, Bold, Italic and Underline settings are the defaults that tags then override.
+Rich Text has every setting of [2D Text](2d-text.md), plus the settings that reveal the text. It wraps between words as 2D Text does ([Wrapping](2d-text.md#wrapping)); a tag that changes the style inside a word does not split it, and an inline image wraps as a word of its own. The Font, Size, Color, Outline, Bold, Italic and Underline settings are the defaults that tags then override.
 
 | Setting | Description |
 | --- | --- |
@@ -27,20 +31,25 @@ Rich Text has every setting of [2D Text](2d-text.md), plus the settings that rev
 
 The transition, timing and sound settings are greyed out when they do not apply, such as with Appear Modes Off. They keep their values.
 
+Inside a container, the settings that place the text, such as its alignment and Padding in the container, come first on its card, in the **Layout** section ([Editing placed elements](../scenes/scene-layers.md#editing-placed-elements)).
+
 ## Size To Revealed
 
 - A letter counts as soon as it starts appearing, so a letter that is still fading in already has its place. Spaces count only once a letter after them appears, so the visible words stay centred.
 - Left-aligned, top-aligned text with a Wrap Width and Wrap Height looks the same as without it.
+- With **Overflow Policy** Ellipsis, letters cut from the text are never revealed, and the "…" appears when the last letter kept before it starts ([Overflow Policy](2d-text.md#overflow-policy)).
 - The editor shows the whole text, and so does the text once it is fully revealed.
 - **Play Reverse** shrinks the text again as letters hide.
 - In a parent that places it, the text asks for the size of its revealed part, so a box or a Size To Content button around it grows as it types out; it is laid out again only when another letter starts. Clicks on the text still use the size of the whole text.
+- A Size To Content button narrower than the whole text, such as one with a **Max Width**, wraps it with **Auto Wrap Text** on, and grows taller as the later lines appear.
+- The text wraps as the whole text wraps, so a word that is still appearing already sits on the line it ends on and never jumps to the next one.
 
 ## Appear sound
 
 - The letter options count visible characters and inline images, and skip spaces. Letters that start at the same moment share one sound.
 - **Once** plays the sound a single time when the reveal starts, after **Sound Offset**.
 - **Loop Until Finished** starts the sound after **Sound Offset** and stops it when the last character has appeared.
-- The sound plays when the text reveals forwards, from **Play On Start**, **Trigger Appear** or **Play**. **Play Reverse** is silent and stops a looping sound.
+- The sound plays when the text reveals forwards, from **Play On Start**, **Play** or **Play From Start**. **Play Reverse** is silent and stops a looping sound.
 - A reveal that continues from part-way plays only the sounds of the letters still to appear.
 - A `[pause]` plays no letter sounds. **Loop Until Finished** keeps playing through a pause, including one at the end of the text.
 
@@ -95,7 +104,7 @@ Read and change a letter with **Get** and **Set** nodes on these variables:
 | Offset | Movement from the letter's place, in pixels. Positive Y is up. |
 | Scale | Size multiplier for width and height. 1 is the normal size. |
 | Rotation | Turn in degrees, added to the letter's own. |
-| Opacity | From 0 (invisible) to 1 (fully visible), multiplied with the built-in Fade. |
+| Opacity | From 0 (invisible) to 1 (fully visible), multiplied with the built-in Fade and with the Opacity of the elements that hold it ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | A colour the letter is multiplied by, on top of the component's **Tint**. White leaves it unchanged. Only red, green and blue are used, each from 0 to 1; use Opacity for transparency. |
 
 - Appear modes run first, each from the letter at rest; letter effects then change what the modes left.
@@ -152,7 +161,7 @@ A Decorator can also be written as a [Code](../scripting/code.md#what-each-paren
 
 - Scene Layers only.
 - Tags other than `[pause]` use no reveal time. Each inline image counts as one character. The whole text decides the wrapping, so text does not reflow as it appears.
-- Control the reveal from a graph. **Trigger Appear** restarts from hidden, **Play** continues toward fully revealed and **Play Reverse** continues toward hidden. **Set Appear Hidden** hides every letter at once and **Set Appear Revealed** shows every letter at once; both stop the reveal and its sound, and a later **Play** or **Trigger Appear** reveals from there as usual. The read-only **Appear Progress** variable runs from 0 to 1, and **Is Revealed** is true at 1.
+- Control the reveal from a graph. **Play** continues from the current progress toward fully revealed, **Play From Start** restarts from fully hidden and **Play Reverse** continues toward hidden. **Set Appear Hidden** hides every letter at once and **Set Appear Revealed** shows every letter at once; both stop the reveal and its sound, and a later **Play** reveals from there as usual. The read-only **Appear Progress** variable runs from 0 to 1, and **Is Revealed** is true at 1.
 - **Refresh Text** runs the [custom tags](#custom-tags) of the text again.
 - Letter effects pause while the game is paused.
 - **Set Text** and [Event On Text Changed](../scripting/class/event-on-text-changed.md) work as on 2D Text.

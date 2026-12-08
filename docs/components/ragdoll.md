@@ -1,3 +1,7 @@
+---
+component: RagdollComponent
+---
+
 # Ragdoll
 
 Turns a Model's skeleton into physics bodies that collapse from its current animation pose.

@@ -2,7 +2,9 @@ import type { RenderTargetWrapper } from "@babylonjs/core/Engines/renderTargetWr
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import type { Scene } from "@babylonjs/core/scene";
+import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { areaLightLtcTexture } from "./area-light-resources";
+import { ownedSceneFrameGraphs } from "./scene-frame-graphs";
 
 /**
  * The native textures a Scene still references: every texture registered with it, every texture
@@ -12,7 +14,9 @@ import { areaLightLtcTexture } from "./area-light-resources";
  * depth/stencil texture and every attachment of a multi render target are separate native textures
  * the Engine caches, so they are held with it. The rect area-light LTC tables are built once per Engine and
  * shared by reference count (`retainAreaLightLookup`); a Scene holds them, the native pair and the light block's
- * stacked copy, while it retains them. Reading never creates a texture.
+ * stacked copy, while it retains them. The targets its frame graphs allocated are its own too, the renderer's
+ * explicitly owned ones included (`ownSceneFrameGraph`): a paused editor view rebuilds its graph while a Play session
+ * ends. Reading never creates a texture.
  */
 export function internalTexturesHeldByScene(scene: Scene): Set<InternalTexture> {
   const held = new Set<InternalTexture>();
@@ -32,5 +36,25 @@ export function internalTexturesHeldByScene(scene: Scene): Set<InternalTexture> 
   hold(scene._ltcTextures?.LTC1);
   hold(scene._ltcTextures?.LTC2);
   hold(areaLightLtcTexture(scene));
+  for (const graph of [...scene.frameGraphs, ...ownedSceneFrameGraphs(scene)]) {
+    for (const internal of frameGraphTargets(graph)) held.add(internal);
+  }
   return held;
+}
+
+/**
+ * Babylon 9.29 `FrameGraphTextureManager` storage: one entry per handle (aliases share a native texture) and the
+ * ping-pong pairs of history textures.
+ */
+type GraphTextureStorage = {
+  _textures?: Map<number, { texture: InternalTexture | null }>;
+  _historyTextures?: Map<number, { textures: Array<InternalTexture | null> }>;
+};
+
+function frameGraphTargets(graph: FrameGraph): InternalTexture[] {
+  const storage = graph.textureManager as unknown as GraphTextureStorage;
+  const targets: InternalTexture[] = [];
+  for (const entry of storage._textures?.values() ?? []) if (entry.texture) targets.push(entry.texture);
+  for (const entry of storage._historyTextures?.values() ?? []) for (const texture of entry.textures) if (texture) targets.push(texture);
+  return targets;
 }

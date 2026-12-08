@@ -64,11 +64,19 @@ export interface PlaySessionResult {
     /** When `textureLeak`: the retained textures by name, size, references and owner. */
     textureLeakDetail?: string;
   }>;
+  /**
+   * Settles once the session's view confirms its native release, before the worker's End Play finishes: true when it
+   * confirmed. The editor's released Scene viewports rebuild from then on. Never rejects.
+   */
+  viewReleased: Promise<boolean>;
   /** Which runtime host was used. */
   runtimeMode: "worker" | "in-process";
   liveObjectCounts?: { meshes: number; textures: number };
-  /** Finalized recorder payload, if snapshot start ran this session. */
-  lastTrace: TracePayload | null;
+  /**
+   * The recorder payload `snapshot start` began this session, finalized by `snapshot stop` or by the runtime's own stop
+   * phase: settles once the stopped runtime finished (null without a recording). Never rejects.
+   */
+  lastTrace: Promise<TracePayload | null>;
 }
 
 export interface PlaySession {
@@ -122,6 +130,12 @@ export interface PlaySession {
    * session boundary after the tick's commands, so the paused view can redraw the result.
    */
   stepPaused: () => Promise<import("@haptic/bridge").SessionBoundaryResult>;
+  /**
+   * Settles true once the runtime completes a game tick after this call, with that tick's commands (a
+   * `sessionPaused` it raised included) already delivered; false if the session stops first. A frame
+   * that runs no tick (paused, held for loading or shaders) does not count.
+   */
+  afterNextTick: () => Promise<boolean>;
   lastTrace: () => TracePayload | null;
   accountedBytes: () => number;
   liveObjectCounts: () => { meshes: number; textures: number };
@@ -201,6 +215,11 @@ export type PlaySessionOptions = {
   canvas: HTMLCanvasElement;
   sharedEngine: EngineHandle["engine"];
   injectFixtureThrow?: boolean;
+  /**
+   * At Stop, keep the textures Play leased uploaded for the next Play (`retainTexturesForNextPlay`): set while the
+   * editor's world stays loaded during Play, never under Drop Editor World During Simulation And Play.
+   */
+  retainTexturesForNextPlay?: boolean;
   /** Scene physics world and gravity from the open scene document. */
   physics?: PlayPhysicsSettings;
   /** Compiled project graphs to run for this session. */
@@ -306,6 +325,8 @@ export type PlaySessionOptions = {
   pixelsPerUnit?: number;
   /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`). */
   collisionPresets?: readonly import("@haptic/core").CollisionPreset[];
+  /** Project color palettes (`ProjectSettings.colorPalettes`), read only during Play. */
+  colorPalettes?: readonly import("@haptic/core").ColorPalette[];
   sortingLayers?: readonly string[];
   pixelPerfect?: boolean;
   /** Pixel-Perfect Mode with Nearest Texture Filtering (`pixelMatchedCameras`), for the runtime's camera rays. */

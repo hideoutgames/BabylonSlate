@@ -71,6 +71,35 @@ describe("scene-layer nodes", () => {
     expect(finished).toBe(true);
   });
 
+  it("writes a grid cell and Fill Empty Space into the slot block, and reads them back from Get Layout Slot", async () => {
+    const registry = createDefaultNodeRegistry();
+    expect(registry.get("scene-layer.getLayoutSlot")!.pins({}).filter((entry) => entry.direction === "out").map((entry) => entry.name))
+      .toEqual(["Horizontal Alignment", "Vertical Alignment", "Padding", "Size", "Fill Weight", "Fill Empty Space", "Row", "Column", "Row Span", "Column Span"]);
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "cell", "scene-layer.setSlotCell", { "default:row": 1, "default:column": 2, "default:rowSpan": 1, "default:columnSpan": 3 }),
+        node(registry, "fill", "scene-layer.setSlotFillEmptySpace", { "default:fillEmptySpace": true }),
+      ],
+      edges: [
+        { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "cell", targetPinId: "execIn" },
+        { id: "e2", sourceNodeId: "cell", sourcePinId: "execOut", targetNodeId: "fill", targetPinId: "execIn" },
+      ],
+    };
+    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    const body = compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
+    const onBeginPlay = new Function(`${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => Promise<void>;
+    const writes: unknown[] = [];
+    const self = { guid: "self" };
+    await onBeginPlay({ self, setLayoutBlock: (target: unknown, block: string, fields: unknown) => writes.push([target, block, fields]) });
+    expect(writes).toEqual([
+      [self, "slot", { row: 1, column: 2, rowSpan: 1, columnSpan: 3 }],
+      [self, "slot", { fillEmptySpace: true }],
+    ]);
+  });
+
   it.each([
     ["scene-layer.registerPostProcess", "material", "surface", "Needs a Post Process Material; this is a Surface Material."],
     ["scene-layer.unregisterPostProcess", "material", "surface", "Needs a Post Process Material; this is a Surface Material."],
@@ -165,6 +194,51 @@ describe("scene-layer nodes", () => {
       ["set", pass, "Darkness", 0.6],
       ["unregister", "day"],
     ]);
+  });
+
+  it("reads and writes an actor's and a layer's Z-Order, the actor Self while unwired", () => {
+    const registry = createDefaultNodeRegistry();
+    for (const typeId of ["scene-layer.getActorZOrder", "scene-layer.setActorZOrder", "scene-layer.getSceneLayerZOrder", "scene-layer.setSceneLayerZOrder"]) {
+      const zOrder = registry.get(typeId)!.pins({}).find((entry) => entry.id === "zOrder")!;
+      expect([zOrder.name, zOrder.type]).toEqual(["Z-Order", { kind: "int" }]);
+    }
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "setActor", "scene-layer.setActorZOrder", { "default:zOrder": 99 }),
+        node(registry, "owning", "scene-layer.getOwningSceneLayer"),
+        node(registry, "getActor", "scene-layer.getActorZOrder"),
+        node(registry, "setLayer", "scene-layer.setSceneLayerZOrder"),
+        node(registry, "getLayer", "scene-layer.getSceneLayerZOrder"),
+        node(registry, "setAgain", "scene-layer.setActorZOrder"),
+      ],
+      edges: [
+        { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "setActor", targetPinId: "execIn" },
+        { id: "e2", sourceNodeId: "setActor", sourcePinId: "execOut", targetNodeId: "setLayer", targetPinId: "execIn" },
+        { id: "e3", sourceNodeId: "owning", sourcePinId: "out", targetNodeId: "setLayer", targetPinId: "layer" },
+        { id: "e4", sourceNodeId: "getActor", sourcePinId: "zOrder", targetNodeId: "setLayer", targetPinId: "zOrder" },
+        { id: "e5", sourceNodeId: "setLayer", sourcePinId: "execOut", targetNodeId: "setAgain", targetPinId: "execIn" },
+        { id: "e6", sourceNodeId: "owning", sourcePinId: "out", targetNodeId: "getLayer", targetPinId: "layer" },
+        { id: "e7", sourceNodeId: "getLayer", sourcePinId: "zOrder", targetNodeId: "setAgain", targetPinId: "zOrder" },
+      ],
+    };
+    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    const body = compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
+    const onBeginPlay = new Function(`${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => unknown;
+    const self = { guid: "hero" }, layer = { guid: "hud" };
+    const orders = new Map<object, number>([[self, 0], [layer, -2]]);
+    const calls: unknown[][] = [];
+    void onBeginPlay({
+      self,
+      getOwningSceneLayer: (actor: unknown) => actor === self ? layer : null,
+      getActorZOrder: (actor: object) => orders.get(actor),
+      setActorZOrder: (actor: object, order: number) => { calls.push(["actor", actor, order]); orders.set(actor, order); },
+      getSceneLayerZOrder: (target: object) => orders.get(target),
+      setSceneLayerZOrder: (target: object, order: number) => { calls.push(["layer", target, order]); orders.set(target, order); },
+    });
+    expect(calls).toEqual([["actor", self, 99], ["layer", layer, 99], ["actor", self, 99]]);
   });
 
   it("accepts a postProcess material on Register Scene Layer Post-processing", () => {

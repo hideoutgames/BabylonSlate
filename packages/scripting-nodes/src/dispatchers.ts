@@ -154,14 +154,12 @@ function execPins(): GraphPin[] {
 function bindingNode(
   id: string,
   title: string,
-  description: string,
   runtime: "bindDispatcher" | "unbindDispatcher",
 ): NodeDefinition {
   return {
     id,
     title,
     category: EVENT_DISPATCHER_CATEGORY,
-    description,
     pins: (properties) => [...execPins(), dispatcherTarget(properties), eventPin(properties)],
     codegen: (ctx) => {
       ctx.emit(
@@ -176,8 +174,6 @@ export const dispatcherNodes: NodeDefinition[] = [
     id: DISPATCHER_NODE_TYPE_IDS.call,
     title: "Call Event Dispatcher",
     category: EVENT_DISPATCHER_CATEGORY,
-    description:
-      "Runs every event bound to the Event Dispatcher on Target, in the order they were bound, then continues.",
     pins: (properties) => [
       ...execPins(),
       dispatcherTarget(properties),
@@ -201,20 +197,17 @@ export const dispatcherNodes: NodeDefinition[] = [
   bindingNode(
     DISPATCHER_NODE_TYPE_IDS.bind,
     "Bind Event To Event Dispatcher",
-    "Adds Event to the Event Dispatcher on Target. Binding the same event twice keeps one binding.",
     "bindDispatcher",
   ),
   bindingNode(
     DISPATCHER_NODE_TYPE_IDS.unbind,
     "Unbind Event From Event Dispatcher",
-    "Removes Event from the Event Dispatcher on Target.",
     "unbindDispatcher",
   ),
   {
     id: DISPATCHER_NODE_TYPE_IDS.unbindAll,
     title: "Unbind All Events From Event Dispatcher",
     category: EVENT_DISPATCHER_CATEGORY,
-    description: "Removes every event bound to the Event Dispatcher on Target.",
     pins: (properties) => [...execPins(), dispatcherTarget(properties)],
     codegen: (ctx) => {
       ctx.emit(
@@ -226,8 +219,6 @@ export const dispatcherNodes: NodeDefinition[] = [
     id: CREATE_EVENT_NODE_TYPE_ID,
     title: "Create Event",
     category: EVENT_DISPATCHER_CATEGORY,
-    description:
-      "A delegate that runs the chosen custom event or function on Object. Connect it to a Bind or Unbind node.",
     pure: true,
     pins: (properties) => {
       const classId = dispatcherClassId(properties);

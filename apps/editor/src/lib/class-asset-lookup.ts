@@ -7,7 +7,7 @@
 import type { AssetRegistry } from "@haptic/assets";
 import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
-import { documentClassParentOf, isLockedEngineClassId } from "@haptic/object-model";
+import { documentClassParentOf } from "@haptic/object-model";
 import { classIdForGraphPath } from "../services/script-compiler";
 import type { CreatableAssetType } from "./content-browser-helpers";
 
@@ -102,10 +102,7 @@ export function classAssetGuidLookup(assets: ReadonlyArray<ClassAssetRef>): (cla
   return (classId) => byId.get(classId);
 }
 
-/** Whether a class id names an engine class, which no project Class can take. */
-export function isEngineClassId(classId: string): boolean {
-  return isLockedEngineClassId(classId) || engineParentOf(classId) !== undefined;
-}
+export { isEngineClassId } from "./engine-class-ids";
 
 export function classParentLookup(
   assets: ReadonlyArray<ClassAssetRef>,

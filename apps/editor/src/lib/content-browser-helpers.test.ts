@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { IndexedAsset } from "@haptic/assets";
 import { AssetRegistry, createDefaultMigrationRegistry, encodeAssetDocument, projectContentRoot } from "@haptic/assets";
 import { MemoryStorageAdapter } from "@haptic/vfs";
-import { createDefaultWaterDefinition, createSceneStreamingActor } from "@haptic/core";
+import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
+import { createDefaultWaterDefinition, createSceneStreamingActor, type SerializedScene } from "@haptic/core";
 import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import { createDefaultMaterialDocument, createWaterMaterialDocument } from "@haptic/shader-graph";
 import {
@@ -1120,6 +1121,14 @@ describe("content-browser-helpers", () => {
     expect(visual.icon).not.toBe(resolveTypeVisual({ classId: "Object" }).icon);
   });
 
+  it("names an extension asset tile's kind by its type's title, never by its header type", () => {
+    const guide = asset({ type: "extension.dialogue.speaker", name: "Guide", guid: "g1", path: "assets/Guide.hasset" });
+    const speaker = { type: "extension.dialogue.speaker", title: "Speaker" } as ExtensionAssetTypeDescriptor;
+    expect(visualForIndexedAsset(guide, classParentLookup([]), [speaker]).classKind).toBe("Speaker");
+    // The extension is off: its type is unknown.
+    expect(visualForIndexedAsset(guide, classParentLookup([])).classKind).toBe("Extension Asset");
+  });
+
   it("parents Scene:{guid} types under engine Scene", () => {
     const parentOf = classParentLookup([]);
     expect(parentOf("Scene:scene-1")).toBe("Scene");
@@ -1238,6 +1247,24 @@ describe("content-browser-helpers", () => {
     const prefab = buildNewAssetResult({ type: "Prefab", name: "Crate", guid: "crate", parentClass: null, viewportMode: mode });
     const components = prefab.payload.components as Array<{ properties: { meshKind?: string } }>;
     expect(components.map((component) => component.properties.meshKind)).toEqual(meshKinds);
+  });
+
+  it("starts a new Scene empty: no actors, no sky, no Default Camera, a black background", () => {
+    const result = buildNewAssetResult({ type: "Scene", name: "Level", guid: "level", parentClass: null });
+    const scene = result.payload as unknown as SerializedScene;
+    expect(scene.name).toBe("Level");
+    expect(scene.viewportMode).toBe("3d");
+    expect(scene.actors).toEqual([]);
+    expect(scene.folders).toEqual([]);
+    expect(scene.settings).toMatchObject({
+      environmentSource: "none",
+      environmentColor: [0, 0, 0],
+      defaultCameraActorId: null,
+    });
+    // The stored document chunk is the same empty scene.
+    const stored = JSON.parse(new TextDecoder().decode(result.chunks[0]!.data)) as SerializedScene;
+    expect(stored.actors).toEqual([]);
+    expect(stored.settings.environmentColor).toEqual([0, 0, 0]);
   });
 
   it("takes the new-content viewport mode from the active Scene or Scene Layer tab", () => {

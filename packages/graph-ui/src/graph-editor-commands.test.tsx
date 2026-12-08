@@ -1,6 +1,12 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  DocumentationContext,
+  type DocumentationHost,
+  type DocumentationTarget,
+  type OpenDocumentationOptions,
+} from "@haptic/editor-kit";
 import { GraphEditor, type GraphPasteElements, type GraphPasteResult } from "./graph-editor";
 import { useGraphEditorContext, type GraphEditorContextValue } from "./graph-editor-context";
 import { DEFAULT_GRAPH_KEYBINDS, GraphKeybindsContext } from "./graph-keybinds";
@@ -106,6 +112,32 @@ describe("Reset Graph Zoom key", () => {
     expect(viewportScale(rebound.container)).toBe("1.25");
     expect(browserKeepsKey({ key: "º", code: "Digit0", altKey: true })).toBe(false);
     expect(viewportScale(rebound.container)).toBe("1");
+  });
+});
+
+describe("Open Documentation For Selection key", () => {
+  it("opens the first selected node's page, and claims the key with nothing to open", () => {
+    const opened: Array<{ target: DocumentationTarget; options?: OpenDocumentationOptions }> = [];
+    const docs: DocumentationHost = {
+      canOpen: (target) => target.kind === "node" && target.nodeId === "debug.log",
+      open: (target, options) => opened.push({ target, options }),
+      gesture: () => null,
+      selectionKey: (event) => (event.key === "F1" ? { newTab: event.shiftKey } : null),
+      nodeSummary: () => undefined,
+      pinDescription: () => undefined,
+    };
+    const { container } = render(
+      <DocumentationContext.Provider value={docs}>
+        <GraphEditor initialGraph={wiredGraph()} documentation={{ graph: "script" }} />
+      </DocumentationContext.Provider>,
+    );
+    engage();
+    expect(browserKeepsKey(key("F1"))).toBe(false);
+    expect(opened).toEqual([]);
+    selectNodes(container, "log-c", "log-b");
+    expect(browserKeepsKey({ ...key("F1"), shiftKey: true })).toBe(false);
+    expect(opened).toEqual([{ target: { kind: "node", graph: "script", nodeId: "debug.log" }, options: { newTab: true } }]);
+    expect(browserKeepsKey(key("F2"))).toBe(true);
   });
 });
 
@@ -410,6 +442,72 @@ describe("Format Graph key", () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(browserKeepsKey({ key: "f", code: "KeyF", ctrlKey: true, altKey: true })).toBe(false);
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Format Whole Graph", () => {
+  const placed = (id: string, x: number, y: number) => ({ ...logNode(id, x), position: { x, y } });
+  /** log-a alone, and log-c -> log-d with log-d far out of line. */
+  function graph(): GraphDocument {
+    return {
+      nodes: [placed("log-a", 0, 0), placed("log-c", 0, 400), placed("log-d", 37, 913)],
+      edges: [{ id: "e:log-c:execOut:log-d:execIn", source: "log-c", target: "log-d", sourceHandle: "execOut", targetHandle: "execIn" }],
+    };
+  }
+  const logD = (onChange: ReturnType<typeof vi.fn>) => lastGraph(onChange).nodes.find((node) => node.id === "log-d")!.position;
+  const wholeItem = () => screen.queryByTestId("graph-format-whole") as HTMLButtonElement | null;
+
+  it("opens from a right-click on Format and formats the whole graph whatever is selected, as the Format Graph key does", () => {
+    const onChange = vi.fn();
+    const { container } = render(<GraphEditor initialGraph={graph()} onChange={onChange} />);
+    selectNodes(container, "log-a");
+    fireEvent.contextMenu(screen.getByTestId("graph-format"), { clientX: 700, clientY: 20 });
+    // The chord of the Format Graph key it shares.
+    expect(wholeItem()!.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+F");
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(wholeItem()!);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(logD(onChange)).not.toEqual({ x: 37, y: 913 });
+    expect(selectedIds(container)).toEqual(["log-a"]);
+  });
+
+  it("opens on a touch hold without also formatting the selection on release", () => {
+    vi.useFakeTimers();
+    const onChange = vi.fn();
+    const { container } = render(<GraphEditor initialGraph={graph()} onChange={onChange} />);
+    selectNodes(container, "log-a");
+    const button = screen.getByTestId("graph-format");
+    dispatchTouchDown(button, 700, 20);
+    act(() => {
+      vi.advanceTimersByTime(499);
+    });
+    expect(wholeItem()).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(wholeItem()).not.toBeNull();
+    fireEvent.pointerUp(button, { pointerId: 1, pointerType: "touch" });
+    fireEvent.click(button, { detail: 1 });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(wholeItem()).not.toBeNull();
+  });
+
+  it("hands a host's Format layout no selection", () => {
+    const formatLayout = vi.fn(() => [{ id: "log-d", position: { x: 300, y: 400 } }]);
+    const { container } = render(<GraphEditor initialGraph={graph()} formatLayout={formatLayout} />);
+    selectNodes(container, "log-a");
+    fireEvent.contextMenu(screen.getByTestId("graph-format"));
+    fireEvent.click(wholeItem()!);
+    expect(formatLayout).toHaveBeenCalledTimes(1);
+    expect((formatLayout.mock.calls[0] as unknown as [{ selectedIds: string[] }])[0].selectedIds).toEqual([]);
+  });
+
+  it("does not open while Format is unavailable", () => {
+    const formatLayout = vi.fn(() => []);
+    render(<GraphEditor initialGraph={graph()} formatLayout={formatLayout} nodesDraggable={false} />);
+    expect(screen.getByTestId("graph-format")).toHaveProperty("disabled", true);
+    fireEvent.contextMenu(screen.getByTestId("graph-format"));
+    expect(wholeItem()).toBeNull();
   });
 });
 

@@ -1,3 +1,7 @@
+---
+component: RenderTargetCaptureComponent
+---
+
 # Render Target Capture
 
 A lens that renders the scene into a Render Target, for monitors, mirrors and minimaps.

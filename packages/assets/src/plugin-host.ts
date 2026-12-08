@@ -12,6 +12,7 @@ import {
   type PluginSettingsPayload,
 } from "./plugin-settings";
 import type { AssetRegistry } from "./registry";
+import { BUILT_IN_PLUGIN_GUIDS, isBuiltInPlugin } from "./engine-content";
 
 export type PluginSource = "project" | "engine";
 
@@ -90,6 +91,19 @@ export function resolvePluginEnabled(
   if (presetOverride !== undefined) return presetOverride;
   if (projectOverride !== undefined) return projectOverride;
   return enabledByDefault;
+}
+
+/**
+ * Whether a discovered plugin is enabled: built-in engine plugins (Engine Content) always are, whatever the
+ * project or export preset says; any other follows `resolvePluginEnabled`.
+ */
+export function resolveDescriptorEnabled(
+  plugin: { source: string; pluginGuid: string; settings: { enabledByDefault: boolean } },
+  projectOverride?: boolean,
+  presetOverride?: boolean,
+): boolean {
+  if (isBuiltInPlugin(plugin)) return true;
+  return resolvePluginEnabled(plugin.settings.enabledByDefault, projectOverride, presetOverride);
 }
 
 async function findPluginSettings(
@@ -225,7 +239,10 @@ export async function writeProjectPlugin(
   };
 }
 
-/** Project plugins with the same guid hide the bundled engine original. */
+/**
+ * Project plugins with the same guid hide the bundled engine original, except a built-in one: a project folder
+ * claiming a built-in guid is left out, so Engine Content is always the bundled copy.
+ */
 export function shadowEnginePlugins(
   projectPlugins: readonly PluginDescriptor[],
   enginePlugins: readonly PluginDescriptor[],
@@ -234,8 +251,8 @@ export function shadowEnginePlugins(
     projectPlugins.map((plugin) => plugin.pluginGuid),
   );
   return [
-    ...enginePlugins.filter((plugin) => !projectGuids.has(plugin.pluginGuid)),
-    ...projectPlugins,
+    ...enginePlugins.filter((plugin) => isBuiltInPlugin(plugin) || !projectGuids.has(plugin.pluginGuid)),
+    ...projectPlugins.filter((plugin) => !BUILT_IN_PLUGIN_GUIDS.has(plugin.pluginGuid)),
   ];
 }
 

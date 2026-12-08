@@ -40,7 +40,6 @@ function setter(kind: GlobalParameterKind): NodeDefinition {
     id: `globalParameters.set${kind}Parameter`,
     title: `Set Global ${kind} Parameter`,
     category: "globalParameters",
-    description: `Sets ${value.reads} of a Global Parameter Collection for the rest of Play. Every Material and Particle Graph that reads it follows at once. Not saved.`,
     searchAliases: ["global parameter", "parameter collection", `set global ${kind.toLowerCase()}`],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -60,7 +59,6 @@ function getter(kind: GlobalParameterKind): NodeDefinition {
     title: `Get Global ${kind} Parameter`,
     category: "globalParameters",
     pure: true,
-    description: `Returns ${VALUES[kind].reads} of a Global Parameter Collection: the value set this Play session, else its default.`,
     searchAliases: ["global parameter", "parameter collection", `get global ${kind.toLowerCase()}`],
     pins: () => [
       ...targetPins(),

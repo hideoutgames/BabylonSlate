@@ -402,6 +402,12 @@ describe("SceneLayerCompositor", () => {
       "b",
       "front",
     ]);
+    // Set Scene Layer Z-Order (`sceneLayerZOrder`) re-sorts the layers; ties still fall back to the layer id.
+    compositor.setZOrder("b", 9);
+    expect(compositor.sortedLayers().map((layer) => layer.layerId)).toEqual(["a", "front", "b"]);
+    compositor.setZOrder("front", -3);
+    compositor.setZOrder("a", 9);
+    expect(compositor.sortedLayers().map((layer) => [layer.layerId, layer.zOrder])).toEqual([["front", -3], ["a", 9], ["b", 9]]);
   });
 
   it("maps spawned slots onto the overlay scene and drops them on remove", () => {
@@ -927,7 +933,7 @@ describe("SceneLayerCompositor", () => {
       const { compositor, layer, plane } = busyLayer();
       plane("button", 0, 0, { overlayHitTest: "block", overlayActorGuid: "button", overlayHasButton: true });
       plane("panel", 3, 3, { overlayHitTest: "block", overlayActorGuid: "panel" });
-      vi.spyOn(layer.scene, "pick").mockReturnValue(new PickingInfo());
+      vi.spyOn(layer.scene, "pickWithRay").mockReturnValue(new PickingInfo());
       expect(compositor.pickHits(148, 128, floor).map((hit) => hit.actorGuid)).toEqual(["button"]);
     });
   });
@@ -1302,7 +1308,8 @@ describe("SceneLayerCompositor", () => {
     async function layersOver(engine: NullEngine, compositor: SceneLayerCompositor, ids: string[]) {
       const views = ids.map((layerId, zOrder) => {
         const view = compositor.create({ type: "sceneLayerCreate", layerId, assetGuid: layerId, zOrder, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
-        applyOverlayUnlitMaterial(MeshBuilder.CreatePlane(`${layerId}-quad`, { size: 1 }, view.scene));
+        // An opaque Material that writes depth (the unlit 2D visuals blend in their paint order and write none).
+        MeshBuilder.CreatePlane(`${layerId}-quad`, { size: 1 }, view.scene).material = new StandardMaterial(`${layerId}-opaque`, view.scene);
         return view;
       });
       for (const layerId of ids) await compositor.prepare(layerId, () => {});

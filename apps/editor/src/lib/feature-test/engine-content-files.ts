@@ -1,6 +1,7 @@
 /**
- * Repository `engine-content/` files the built-in starters import: the FeatureTest starter's content and the
- * Pixel Art Optimized fonts. Node-free so the Vite copy plugin and the browser scaffold share one list.
+ * Repository `engine-content/` files the FeatureTest starter imports. Node-free so the Vite copy plugin and the
+ * browser scaffold share one list. Every project also has these fonts as built-in Engine Content
+ * (`ENGINE_BUILT_IN_FONTS` in `@haptic/assets`); Feature Test imports its own copies to cover Font import.
  */
 
 /** Curated Kenney Holiday Pack models (CC0). Each one references `Textures/colormap.png`. */
@@ -32,8 +33,7 @@ const ONEST_LICENSE_PATH = "engine-content/fonts/Onest/OFL.txt";
 
 /**
  * Ark Pixel Font (SIL OFL 1.1), Latin flavor with every character, built from source at 10 and 12 px
- * (`Source.txt`); `OFL.txt` ships beside it. Pixel Art Optimized projects import all four as pixel Fonts and
- * make the first the project default Font.
+ * (`Source.txt`); `OFL.txt` ships beside it. Feature Test imports the first as `FT_ArkPixel`.
  */
 export const ARK_PIXEL_FONTS = [
   { name: "Ark Pixel 12px Proportional", path: "engine-content/fonts/ArkPixel/ark-pixel-12px-proportional-latin.woff2", pixelSize: 12 },

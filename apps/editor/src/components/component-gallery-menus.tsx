@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { PuzzleIcon } from "lucide-react";
+
 import {
   CatalogCard,
   CatalogCardGrid,
   CatalogResultRow,
+  CatalogSection,
   ContextMenuOverlay,
   NestedMenu,
   ToolbarOverflow,
@@ -14,12 +15,15 @@ import {
   resolveTypeVisual,
   useContextMenu,
   type NestedMenuItem,
+  PhosphorPuzzlePieceIcon,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
-import { LockBadge, StatusMarker } from "./source-control-markers";
+import { LockBadge, LockGlyph, StatusMarker } from "./source-control-markers";
+import { DocumentTitle } from "./document-title";
 
 const GALLERY_NESTED_ITEMS: NestedMenuItem[] = [
   { id: "rename", label: "Rename", shortcut: "F2", onSelect: () => {} },
+  { id: "implemented", label: "On Begin Overlap", muted: true, onSelect: () => {} },
   {
     id: "view",
     type: "radio-group",
@@ -57,7 +61,7 @@ const GALLERY_NESTED_ITEMS: NestedMenuItem[] = [
   },
 ];
 
-/** Source Control's status markers and lock badges, in rows and on a tile corner. */
+/** Source Control's status markers and lock badges, in rows and on a tile corner, and the bare lock beside a document's name. */
 export function GallerySourceControlMarkers() {
   return (
     <div className="flex flex-col gap-2" data-testid="gallery-source-control-markers">
@@ -74,6 +78,18 @@ export function GallerySourceControlMarkers() {
         <StatusMarker status="modified" variant="badge" />
         <LockBadge state="mine" />
         <LockBadge state="theirs" ownerName="Bob" />
+      </div>
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        <span className="flex items-center gap-1">Mine <LockGlyph state="mine" /></span>
+        <span className="flex items-center gap-1">Theirs <LockGlyph state="theirs" ownerName="Bob" /></span>
+        {/* A document title in a tab-wide box: the name is cut, its star and lock stay. */}
+        <span className="flex w-40 items-center gap-1 rounded-sm border px-2 py-1" data-testid="gallery-document-title">
+          <DocumentTitle
+            docRef={{ kind: "material", path: "assets/rock_wall_weathered.material.hasset", label: "rock_wall_weathered" }}
+            dirty
+            lock={{ state: "theirs", ownerName: "Bob" }}
+          />
+        </span>
       </div>
     </div>
   );
@@ -182,6 +198,27 @@ export function GalleryCatalogRows() {
           ))}
         </CatalogCardGrid>
       </div>
+      <h3 className="text-sm font-medium">Catalog Sections (Place Actors All UI)</h3>
+      <div className="flex max-w-xl flex-col gap-3" data-testid="gallery-catalog-sections">
+        {[
+          { label: "Recently Used", items: [["2D Text", "2DTextComponent"], ["2D Slider", "2DSliderComponent"]] },
+          { label: "Layout", items: [["2D Vertical Box", "2DVerticalBoxComponent"], ["2D Horizontal Box", "2DHorizontalBoxComponent"], ["2D Uniform Grid", "2DUniformGridComponent"]] },
+        ].map((section) => (
+          <CatalogSection key={section.label} label={section.label}>
+            <CatalogCardGrid label={section.label} size="compact">
+              {section.items.map(([title, classId]) => (
+                <CatalogCard
+                  key={title}
+                  title={title!}
+                  visual={resolveTypeVisual({ classId: classId! })}
+                  density="compact"
+                  onSelect={() => setSelected(title!)}
+                />
+              ))}
+            </CatalogCardGrid>
+          </CatalogSection>
+        ))}
+      </div>
       <h3 className="text-sm font-medium">Compact Cards (Assets Panel)</h3>
       <div className="max-w-xs" data-testid="gallery-catalog-cards-compact">
         <CatalogCardGrid label="Compact Catalog Cards" size="dense">
@@ -196,7 +233,7 @@ export function GalleryCatalogRows() {
               visual={item.visual}
               density="compact"
               selected={selected === item.title}
-              titleAdornment={item.plugin ? <PuzzleIcon aria-label="Plugin" className="size-2.5 shrink-0 text-muted-foreground" /> : null}
+              titleAdornment={item.plugin ? <PhosphorPuzzlePieceIcon aria-label="Plugin" className="size-2.5 shrink-0 text-muted-foreground" /> : null}
               onSelect={() => setSelected(item.title)}
             />
           ))}

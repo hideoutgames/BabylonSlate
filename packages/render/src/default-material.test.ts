@@ -19,7 +19,9 @@ import {
   engineDefaultMaterialDocument,
   installEngineDefaultMaterial,
   isEngineDefaultMaterial,
+  syncEngineDefaultMaterialEmission,
 } from "./default-material";
+import { ViewportShadingOverlay } from "./viewport-shading-mode";
 import { HapticLightingBlock } from "./haptic-lighting-block";
 import { createPrimitiveMesh } from "./scene-loader";
 import { applySceneEnvironment } from "./scene-illumination";
@@ -172,6 +174,28 @@ describe("engine default material", () => {
     applySceneEnvironment(scene, createDefaultScene("3d"));
     expect(emission()).toBe(0);
     await vi.waitFor(() => expect(material.compiledShaders).toContain("uniform HapticMaterial"));
+  });
+
+  it("shows its checker once in a 2D Unlit viewport (the Scene Layer tab), as a layer Scene's emission does in Play", () => {
+    const scene = rawScene();
+    const material = installEngineDefaultMaterial(scene) as NodeMaterial;
+    createPrimitiveMesh(scene, "box", "box");
+    const emissionBlock = nodeBlockName(engineDefaultMaterialDocument(), "emission");
+    const emission = () => (material.attachedBlocks.find((block) => block.name === emissionBlock) as { value?: unknown } | undefined)?.value;
+    applySceneEnvironment(scene, createDefaultScene("2d"));
+    const shading = new ViewportShadingOverlay(scene);
+    // Unlit draws Base Color as it is: the emission would add the checker a second time.
+    shading.setMode("unlit");
+    expect(emission()).toBe(0);
+    applySceneEnvironment(scene, createDefaultScene("2d"));
+    expect(emission()).toBe(0);
+    shading.setMode("pbr");
+    expect(emission()).toBe(1);
+    // A layer Scene (no lights, no Unlit mode) emits it, so Play shows the Base Color the tab shows.
+    const layer = rawScene();
+    const onLayer = installEngineDefaultMaterial(layer) as NodeMaterial;
+    syncEngineDefaultMaterialEmission(layer, true);
+    expect((onLayer.attachedBlocks.find((block) => block.name === emissionBlock) as { value?: unknown }).value).toBe(1);
   });
 
   it("installs as scene.defaultMaterial and reuses the same instance", () => {

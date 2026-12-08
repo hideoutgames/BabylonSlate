@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CircleAlertIcon, FileArchiveIcon, FolderGit2Icon, UploadIcon, SettingsIcon } from "lucide-react";
+import { CircleAlertIcon, FolderGit2Icon, UploadIcon, SettingsIcon, ArchiveIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -169,7 +169,7 @@ export default function PublishProjectDialog({ open, onOpenChange }: { open: boo
               Adds Git LFS settings and an ignore list
             </li>
             <li className="flex items-center gap-2" data-testid="publish-summary-push">
-              <FileArchiveIcon className="size-3.5 shrink-0" aria-hidden="true" />
+              <ArchiveIcon className="size-3.5 shrink-0" aria-hidden="true" />
               {summary ? summaryLine(summary) : "Counting assets…"}
             </li>
           </ul>

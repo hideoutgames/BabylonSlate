@@ -204,7 +204,6 @@ export const animationNodes: NodeDefinition[] = [
     title: "Play Slot Animation",
     category: "animation",
     latent: true,
-    description: "Plays an Animation (3D) or Sprite Animation (2D) once on a slot of the graph, over what the slot shows. On Blend Out runs as it starts blending out, On Completed once it has played through.",
     searchAliases: ["montage", "one shot", "play animation"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -233,7 +232,6 @@ export const animationNodes: NodeDefinition[] = [
     id: "anim.actor.stopSlotAnimation",
     title: "Stop Slot Animation",
     category: "animation",
-    description: "Blends a slot's Animation out over Blend Out Time; its Play Slot Animation runs On Blend Out but not On Completed.",
     searchAliases: ["stop montage"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -250,7 +248,6 @@ export const animationNodes: NodeDefinition[] = [
     id: "anim.actor.isSlotActive",
     title: "Is Slot Active",
     category: "animation",
-    description: "Whether a slot is playing an Animation, blending out included.",
     pure: true,
     searchAliases: ["is playing slot animation", "montage is playing"],
     pins: () => [

@@ -89,8 +89,6 @@ export const sceneOwnedNodes: NodeDefinition[] = [
     id: OWNED_ACTOR_GET_NODE_ID,
     title: "Get Actor",
     category: "scene",
-    description:
-      "Returns this Scene's or Scene Layer's placed actor, or null when it is gone.",
     pure: true,
     pins: (properties) => [
       pin("actor", "Actor", "out", objectRef(ownedGetProperties(properties).actorClassId || "Actor")),
@@ -104,8 +102,6 @@ export const sceneOwnedNodes: NodeDefinition[] = [
     id: OWNED_COMPONENT_GET_NODE_ID,
     title: "Get Component",
     category: "scene",
-    description:
-      "Returns a component of this Scene's or Scene Layer's placed actor, or null when it is gone.",
     pure: true,
     pins: (properties) => [
       pin("component", "Component", "out", objectRef(ownedGetProperties(properties).componentClassId || "ActorComponent")),
@@ -123,8 +119,6 @@ export const sceneOwnedNodes: NodeDefinition[] = [
     id: OWNED_TIMELINE_CLIP_GET_NODE_ID,
     title: "Get Timeline Clip",
     category: "scene",
-    description:
-      "Returns this Scene's or Scene Layer's Timeline Clip, for this loaded copy; each Scene Layer copy has its own.",
     pure: true,
     pins: (properties) => [pin("clip", "Timeline Clip", "out", objectRef(ownedTimelineClipProperties(properties).classId || "TimelineClip"))],
     codegen: (ctx) => {

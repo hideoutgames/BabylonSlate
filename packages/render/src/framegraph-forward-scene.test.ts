@@ -1,3 +1,4 @@
+import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { setSceneGameTimePaused } from "./scene-game-time";
 import { beginRenderFrameCapture } from "./render-frame-report";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
@@ -1004,7 +1005,7 @@ it("probes nothing for what leaves the Scene, nor for a particle system's readin
   // A mesh that leaves needs nothing compiled.
   expect(await probesOver(() => leaving.dispose())).toBe(0);
   // The placeholder a particle system holds for Babylon's own readiness is drawn by nothing.
-  let placeholder!: RawTexture;
+  let placeholder!: BaseTexture;
   expect(await probesOver(() => { placeholder = createParticleReadinessTexture(scene); })).toBe(0);
   expect(await probesOver(() => placeholder.dispose())).toBe(0);
   // An instance that leaves can change the variant its source's batch draws with (here: without instancing again).

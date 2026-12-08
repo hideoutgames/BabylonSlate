@@ -106,7 +106,7 @@ function rejectionKey(command: AssignMeshCommand, assets: MeshAssetContext, suff
   return () => key ??= `${JSON.stringify(command)}|${meshAssetFingerprint(assets)}${suffix}`;
 }
 
-const overlayVisualKinds = new Set(["2dtexture", "2dmaterial", "2dpanel", "2dtext", "2drichtext", "2dpainter", "2djoystick", "2dcontrol"]);
+const overlayVisualKinds = new Set(["2dtexture", "2dmaterial", "2dpanel", "2dbackgroundblur", "2dtext", "2drichtext", "2dpainter", "2djoystick", "2dcontrol"]);
 
 /** One assignMesh request, recorded on the binding, as each strategy below reads it. */
 interface AssignMeshContext {

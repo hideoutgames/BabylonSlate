@@ -7,6 +7,7 @@ import {
   parkedFilteredEnvironmentTextures,
   parkedShadowAtlasTextures,
   texturesHeldForHandover,
+  engineSharedInternalTextures,
   type EngineHandle,
 } from "@haptic/render";
 import {
@@ -133,6 +134,43 @@ export function applyPlaySessionStep(target: PlaySessionStepTarget): boolean {
   return false;
 }
 
+/**
+ * `PlaySession.afterNextTick`: callers wait for the runtime to finish a game tick after the one it last
+ * reported. The session reports the runtime's frame id (one per tick) once each frame's commands have been
+ * delivered, so a pause the tick raised reaches the caller before its wait settles.
+ */
+export type PlayTickWaiters = {
+  /** True once a tick completes after this call; false if the session ends first. */
+  wait: () => Promise<boolean>;
+  /** A frame finished with the runtime at this frame id (unchanged when the frame ran no tick). */
+  completed: (frameId: number) => void;
+  /** The session ended: every wait settles false, and later ones at once. */
+  dispose: () => void;
+};
+
+export function createPlayTickWaiters(currentFrameId: () => number): PlayTickWaiters {
+  let waiters: Array<{ after: number; resolve: (ticked: boolean) => void }> = [];
+  let disposed = false;
+  return {
+    wait: () => disposed
+      ? Promise.resolve(false)
+      : new Promise((resolve) => { waiters.push({ after: currentFrameId(), resolve }); }),
+    completed: (frameId) => {
+      if (waiters.length === 0) return;
+      const waiting = waiters;
+      waiters = [];
+      for (const waiter of waiting) {
+        if (frameId > waiter.after) waiter.resolve(true);
+        else waiters.push(waiter);
+      }
+    },
+    dispose: () => {
+      disposed = true;
+      for (const waiter of waiters.splice(0)) waiter.resolve(false);
+    },
+  };
+}
+
 export type PlaySessionGraphDebugTarget = {
   worker?: { postControl: (message: ControlMessage) => void } | null;
   runtime?: { applyDebugObserve(target: DebugObserveTarget | null, instanceId: string | null): void } | null;
@@ -181,7 +219,10 @@ export function applyPlayBreakpoints(
  * viewport) draws on the shared Engine and creates its own default checker and
  * BRDF table, which it releases when it closes. Nor is one the ResourceCache
  * holds, with no lease on it, for the editor's views that reload after Play
- * (`handOverTextures`): their load leases it or flushes it. Nor is the shadow
+ * (`handOverTextures`): their load leases it or flushes it, or keeps for the next Play
+ * (`retainTexturesForNextPlay`), which leases it or replaces it. Nor is a texture the Engine keeps for all its
+ * Scenes (`engineSharedInternalTextures`: the environment BRDF table, glyph pages, particle random data, placeholders),
+ * which a Play may have been the first to ask for. Nor is the shadow
  * atlas the Play Scene parked on the Engine for the next Scene
  * (`parkedShadowAtlasTextures`), which frees it unless it takes it. A texture no live
  * Scene references, or that only one of `playScenes` does, stays retained.
@@ -197,6 +238,7 @@ export function texturesRetainedAfterPlay(
   if (created.length === 0) return created;
   const heldByOthers = new Set<unknown>([
     ...texturesHeldForHandover(engine),
+    ...engineSharedInternalTextures(engine),
     ...parkedShadowAtlasTextures(engine),
     ...parkedFilteredEnvironmentTextures(engine),
   ]);

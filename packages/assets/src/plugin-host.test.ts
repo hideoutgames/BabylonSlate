@@ -12,12 +12,14 @@ import {
   discoverProjectPlugins,
   indexUnresolvedPlaceholders,
   mountEnabledPlugins,
+  resolveDescriptorEnabled,
   resolvePluginEnabled,
   resolvePluginGraph,
   shadowEnginePlugins,
   writeProjectPlugin,
 } from "./plugin-host";
 import { AssetRegistry } from "./registry";
+import { ENGINE_CONTENT_PLUGIN_GUID } from "./engine-content";
 
 async function projectStorage(): Promise<MemoryStorageAdapter> {
   const storage = new MemoryStorageAdapter("documents");
@@ -76,6 +78,23 @@ describe("resolvePluginEnabled", () => {
     expect(resolvePluginEnabled(true, true, false)).toBe(false);
     expect(resolvePluginEnabled(false, false, true)).toBe(true);
     expect(resolvePluginEnabled(true, undefined, false)).toBe(false);
+  });
+});
+
+describe("resolveDescriptorEnabled", () => {
+  const plugin = (source: "engine" | "project", pluginGuid: string, enabledByDefault: boolean) => ({ source, pluginGuid, settings: { enabledByDefault } });
+
+  it("keeps the bundled built-in Engine Content on whatever the project or export preset says", () => {
+    const builtIn = plugin("engine", ENGINE_CONTENT_PLUGIN_GUID, false);
+    expect(resolveDescriptorEnabled(builtIn)).toBe(true);
+    expect(resolveDescriptorEnabled(builtIn, false)).toBe(true);
+    expect(resolveDescriptorEnabled(builtIn, false, false)).toBe(true);
+  });
+
+  it("lets any other plugin, and a project copy claiming the built-in guid, follow its layers", () => {
+    expect(resolveDescriptorEnabled(plugin("engine", "starter", true), false)).toBe(false);
+    expect(resolveDescriptorEnabled(plugin("engine", "starter", false), undefined, true)).toBe(true);
+    expect(resolveDescriptorEnabled(plugin("project", ENGINE_CONTENT_PLUGIN_GUID, true), false)).toBe(false);
   });
 });
 
@@ -196,6 +215,23 @@ describe("shadowEnginePlugins", () => {
     expect(
       visible.find((plugin) => plugin.pluginGuid === "shared")?.source,
     ).toBe("project");
+  });
+});
+
+describe("shadowEnginePlugins with built-in Engine Content", () => {
+  it("keeps the bundled built-in and leaves out a project folder claiming its guid", () => {
+    const settings = createDefaultPluginSettings({ pluginGuid: ENGINE_CONTENT_PLUGIN_GUID, displayName: "Engine Content" });
+    const engine = {
+      pluginGuid: ENGINE_CONTENT_PLUGIN_GUID, folderName: "engine-content", folderPath: "engine-content",
+      settingsPath: "engine-content/engine-content.plugin.hasset", contentPath: "engine-content/assets",
+      source: "engine" as const, readOnly: true, settings,
+    };
+    const project = {
+      ...engine, folderPath: "plugins/engine-content", settingsPath: "plugins/engine-content/engine-content.plugin.hasset",
+      contentPath: "plugins/engine-content/assets", source: "project" as const, readOnly: false,
+    };
+    const visible = shadowEnginePlugins([project], [engine]);
+    expect(visible.map((plugin) => [plugin.pluginGuid, plugin.source])).toEqual([[ENGINE_CONTENT_PLUGIN_GUID, "engine"]]);
   });
 });
 

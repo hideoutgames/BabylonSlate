@@ -40,7 +40,6 @@ export interface ParticleGraphPin {
   min?: number;
   max?: number;
   typeLabel?: string;
-  description?: string;
   /** Particle outputs feed one input: a new wire from one replaces its old wire. */
   singleLink?: true;
 }
@@ -65,7 +64,6 @@ function toPin(pin: ParticlePinDefinition, direction: "in" | "out"): ParticleGra
     ...(pin.defaultValue ? { defaultValue: [...pin.defaultValue] } : {}),
     ...(pin.min !== undefined ? { min: pin.min } : {}),
     ...(pin.max !== undefined ? { max: pin.max } : {}),
-    ...(pin.description ? { description: pin.description } : {}),
     ...(direction === "out" && pin.type.kind === "particle" ? { singleLink: true as const } : {}),
   };
 }
@@ -121,7 +119,6 @@ export interface ParticlePaletteNode {
   nodeType?: string;
   title: string;
   category: string;
-  description?: string;
   searchAliases?: readonly string[];
   pins: ParticleGraphPin[];
   /** Starting properties plus `__particleRole`, so the palette chip matches the header. */
@@ -156,7 +153,6 @@ export function particlePaletteNodes(): ParticlePaletteNode[] {
       nodeType: PARTICLE_PARAMETER_NODE_TYPE,
       title,
       category: PARTICLE_PARAMETER_CATEGORY,
-      description: "Adds a new parameter of this type. Name it and set its default in the Inspector.",
       searchAliases: ["parameter", "new parameter"],
       pins: pinsForParticleNode(PARTICLE_PARAMETER_NODE_TYPE, properties),
       defaultData: { ...properties, __particleRole: "input" },
@@ -168,7 +164,6 @@ export function particlePaletteNodes(): ParticlePaletteNode[] {
       id: definition.type,
       title: definition.title,
       category: definition.category,
-      ...(definition.description ? { description: definition.description } : {}),
       ...(definition.searchAliases ? { searchAliases: definition.searchAliases } : {}),
       pins: pinsForParticleNode(definition.type, properties),
       defaultData: {

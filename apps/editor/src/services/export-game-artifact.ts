@@ -312,6 +312,7 @@ export async function exportProjectGameArtifact(
         ? "2d"
         : "3d",
     collisionPresets: exportDocument?.settings.physics.collisionPresets,
+    colorPalettes: exportDocument?.settings.colorPalettes,
     infiniteLoopDetection:
       exportDocument?.settings.infiniteLoopDetection,
     loopCount: exportDocument?.settings.loopCount,

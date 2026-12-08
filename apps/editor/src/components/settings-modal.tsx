@@ -70,6 +70,7 @@ import {
 import { ProjectPluginsSettings } from "./project-plugins-settings";
 import { ProjectExtensionsSettings } from "./project-extensions-settings";
 import { ProjectGameSettings } from "./project-game-settings";
+import { ProjectColorPaletteSettings } from "./project-color-palette-settings";
 import { ProjectAudioSettings } from "./project-audio-settings";
 import { ProjectRenderingSettings } from "./project-rendering-settings";
 import { ProjectExportSettings } from "./project-export-settings";
@@ -216,6 +217,7 @@ export function SettingsModal({
     scope === "engine" ? "undo" : "general",
   );
   const sections = useSettingsSectionsHost(scope, activeCategoryId);
+  const settingsPage = useMemo(() => ({ scope, page: activeCategoryId }), [scope, activeCategoryId]);
   const store = useMemo(() => createAppSettingsStore(), []);
   const [engineSettings, setEngineSettings] = useState<EngineSettings>(
     defaultEngineSettings(),
@@ -412,9 +414,10 @@ export function SettingsModal({
         <SettingsCategoryHeader
           title={source.find((category) => category.id === activeCategoryId)?.label ?? ""}
           host={sections}
+          page={settingsPage}
         />
       ) : null}
-      <SettingsSectionsProvider value={sections.value}>
+      <SettingsSectionsProvider value={sections.value} page={settingsPage}>
       {scope === "engine" ? (
         <EngineSettingsForm
           settings={engineSettings}
@@ -549,6 +552,10 @@ export function SettingsModal({
           setScenePickerOpen={setScenePickerOpen}
           setGameInstancePickerOpen={setGameInstancePickerOpen}
         />
+      ) : null}
+
+      {showProjectBody && projectDocument && activeCategoryId === "colorPalettes" ? (
+        <ProjectColorPaletteSettings projectDocument={projectDocument} updateProjectSettings={updateProjectSettings} />
       ) : null}
 
         {showProjectBody &&

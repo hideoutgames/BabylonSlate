@@ -1,10 +1,14 @@
+import type { LayerComponents } from "./layer-components";
 import type { CommandMessage } from "@haptic/bridge";
 import {
+  BACKGROUND_BLUR_CLASS_ID,
   CUSTOM_COLLISION_PRESET,
+  parseBackgroundBlurProperties,
   isOverlayScrollClass,
   isUIControl2DClass,
+  LAYER_COMPONENT_CLASS_ID,
   parseOverlayVisualStyle,
-  supportsOverlayVisualStyle,
+  supportsOverlayOpacity, supportsOverlayVisualStyle,
   type MaterialParameterValue,
 } from "@haptic/core";
 import {
@@ -46,7 +50,8 @@ interface RuntimePropertyWritesHost {
     "emitRenderTargetCapture" | "emitActorOutlines" | "emitActorFogVolumes" | "emitActorDecals" | "emitActorReflectionProbes" | "queueComponentTransforms" | "emitComponentTransforms" |
     "emitMeshAssignment">;
   uiControls(): Pick<UIControls2DRuntime, "refresh">;
-  overlay(): Pick<SceneLayerOverlay, "applyLayouts" | "refreshComponent" | "noteRenderTransform">;
+  layerComponents(): Pick<LayerComponents, "sync">;
+  overlay(): Pick<SceneLayerOverlay, "applyLayouts" | "refreshComponent" | "noteRenderTransform" | "noteOpacity">;
   textAppear(): Pick<Text2DAppearRuntime, "refresh">;
   /** Deformer and component transform changes made during a tick are sent after it. */
   ticks(): Pick<TickPipeline, "processing">;
@@ -124,6 +129,12 @@ export class RuntimePropertyWrites {
         component.setVariable("collisionPreset", CUSTOM_COLLISION_PRESET);
       }
     }
+    // Opacity multiplies everything under the element: the next publish sends what its subtree inherits. A container
+    // (a layout box, Button or Post Processing Panel) draws nothing of its own with it.
+    if (propertyName === "opacity" && supportsOverlayOpacity(component.classId)) {
+      this.host.overlay().noteOpacity(owner);
+      if (!supportsOverlayVisualStyle(component.classId)) return;
+    }
     if (isUIControl2DClass(component.classId)) {
       this.host.uiControls().refresh(component);
       if (owner.sceneLayerId) this.host.overlay().applyLayouts();
@@ -135,11 +146,23 @@ export class RuntimePropertyWrites {
         style: parseOverlayVisualStyle(Object.fromEntries(component.variables)) });
       return;
     }
+    // Blur Strength and Corner Radius change only how the quad draws: no layout, no rebuild.
+    if ((propertyName === "blurStrength" || propertyName === "cornerRadius") && component.classId === BACKGROUND_BLUR_CLASS_ID) {
+      const slotId = this.host.renderSlots().recordedSlot(owner);
+      if (slotId !== undefined) this.host.emit({ type: "setBackgroundBlur", slotId, componentId: component.guid,
+        properties: parseBackgroundBlurProperties(Object.fromEntries(component.variables)) });
+      return;
+    }
     if (component.classId === "2DRichTextComponent") this.host.textAppear().refresh(component);
     if (this.host.overlay().refreshComponent(owner, component, propertyName)) return;
     // Steering/tuning is consumed by the next motor tick; only dimensions
     // need immediate collider/query refresh after a property write.
     if (component.classId === "MovementComponent" && propertyName && propertyName !== "radius" && propertyName !== "height") return;
+    // A Layer Component re-creates or updates its hosted content; only its pose goes with the actor's visual.
+    if (component.classId === LAYER_COMPONENT_CLASS_ID && propertyName !== "transform") {
+      this.host.layerComponents().sync(component);
+      return;
+    }
     const slotId = this.host.renderSlots().recordedSlot(owner);
     const renderEmitter = this.host.renderEmitter();
     // Set Visibility changes only what the component draws: physics, sound and navigation stay as they are.

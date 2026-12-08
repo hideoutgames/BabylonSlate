@@ -1,9 +1,9 @@
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
-import type { SerializedActor } from "@haptic/core";
+import { overlayPaintOrder, overlaySlotParent, type SerializedActor } from "@haptic/core";
 import { overlayClipAllowsPoint, overlayClipOf } from "./overlay-layout-render";
-import { overlayBoxLocalBounds } from "./overlay-transform-box";
+import { isDegenerateOverlayFrame, overlayBoxLocalBounds, overlayBoxWorldRect, overlayMinOutlineWorldSize } from "./overlay-transform-box";
 import { projectToCanvas, type CanvasRect } from "./two-d";
 import { isRevealPending } from "./reveal-pending";
 import { hasRenderTransform, renderLayoutWorldMatrix } from "./render-transform";
@@ -30,10 +30,13 @@ function overlayPickRoot(actor: SerializedActor, source: OverlayPickSource): Abs
 
 /** Whether the picking ray crosses `origin`'s Z = 0 plane inside its 2D transform box rectangle. */
 function rayInsideOverlayBox(scene: Scene, origin: AbstractMesh, visuals: readonly AbstractMesh[], x: number, y: number): boolean {
-  const bounds = overlayBoxLocalBounds(origin, visuals);
   const ray = scene.createPickingRay(x, y, null, scene.activeCamera);
   // The laid-out rectangle is the hit area: a render transform moves only what is drawn.
-  renderLayoutWorldMatrix(origin, scratchInverse).invertToRef(scratchInverse);
+  renderLayoutWorldMatrix(origin, scratchInverse);
+  // A zero-size element's frame cannot be inverted: only its minimum target (`rayInsideMinimum`) can hold the point.
+  if (isDegenerateOverlayFrame(scratchInverse)) return false;
+  const bounds = overlayBoxLocalBounds(origin, visuals);
+  scratchInverse.invertToRef(scratchInverse);
   Vector3.TransformCoordinatesToRef(ray.origin, scratchInverse, scratchOrigin);
   Vector3.TransformNormalToRef(ray.direction, scratchInverse, scratchDirection);
   if (Math.abs(scratchDirection.z) < 1e-9) return false;
@@ -44,6 +47,23 @@ function rayInsideOverlayBox(scene: Scene, origin: AbstractMesh, visuals: readon
 }
 
 const scratchRayPoint = new Vector3();
+
+/**
+ * Whether the picking ray crosses a placed element's minimum tap target: its world rectangle (`overlayBoxWorldRect`)
+ * grown to `min` (world units) on each side it is smaller on, about its centre. Only small elements have one.
+ */
+function rayInsideMinimum(scene: Scene, origin: AbstractMesh, visuals: readonly AbstractMesh[], x: number, y: number, min: number): boolean {
+  if (!(min > 0)) return false;
+  const rect = overlayBoxWorldRect(origin, visuals);
+  if (rect.width >= min && rect.height >= min) return false;
+  const ray = scene.createPickingRay(x, y, null, scene.activeCamera);
+  if (Math.abs(ray.direction.z) < 1e-9) return false;
+  const t = (rect.z - ray.origin.z) / ray.direction.z;
+  const dx = ray.origin.x + ray.direction.x * t - rect.x, dy = ray.origin.y + ray.direction.y * t - rect.y;
+  const c = Math.cos(rect.angle), s = Math.sin(rect.angle);
+  const localX = c * dx + s * dy, localY = -s * dx + c * dy;
+  return Math.abs(localX) <= Math.max(rect.width, min) / 2 && Math.abs(localY) <= Math.max(rect.height, min) / 2;
+}
 
 /**
  * Whether the canvas pick point (`x`, `y`) shows `mesh` at all: outside every clip that bounds it (a Scroll Box's, a
@@ -62,20 +82,28 @@ function rayVisibleOn(scene: Scene, mesh: AbstractMesh, x: number, y: number): b
 /**
  * The actors of a 2D overlay viewport (a Scene Layer or a SceneLayerActor Prefab) whose drawn 2D visual rectangle,
  * the one the transform box frames, holds canvas pick point (`x`, `y`), front first: the draw order, nearer world Z
- * (higher Z-Order) first, then later in the document. Opacity plays no part, so a faint or transparent visual
- * picks where the GPU id pass, which writes no id below an alpha of 0.4, sees nothing. Where a clip cuts the element
- * off it is not listed, as Play does not hit it there.
+ * (higher Z-Order) first, then later in the paint order (`overlayPaintOrder`: a child over its parent, a later sibling
+ * over an earlier one). Opacity plays no part, so a faint or transparent visual
+ * picks where the GPU id pass, which writes no id below an alpha of 0.4, sees nothing. A placed (slotted) element
+ * smaller than `OVERLAY_MIN_OUTLINE_PX` is hit on that minimum, centred, as its outline shows it, so an empty panel or
+ * button stays selectable. Where a clip cuts the element off it is not listed, as Play does not hit it there.
  */
 export function overlayActorsAtCanvas(scene: Scene, source: OverlayPickSource, x: number, y: number): string[] {
   const actors = source.serializedScene()?.actors ?? [];
   if (!scene.activeCamera) return [];
   scene.updateTransformMatrix();
+  const ranks = overlayPaintOrder(actors);
+  const byId = new Map(actors.map((actor) => [actor.id, actor]));
+  const min = overlayMinOutlineWorldSize(scene);
   const hits: Array<{ id: string; z: number; index: number }> = [];
-  actors.forEach((actor, index) => {
+  actors.forEach((actor) => {
+    const index = ranks.get(actor.id)?.rank ?? 0;
     const origin = overlayPickRoot(actor, source);
     if (!origin) return;
     origin.computeWorldMatrix(true);
-    if (!rayInsideOverlayBox(scene, origin, source.visualMeshesForActor(actor.id), x, y)) return;
+    const visuals = source.visualMeshesForActor(actor.id);
+    if (!rayInsideOverlayBox(scene, origin, visuals, x, y)
+      && !(overlaySlotParent(actor, (id) => byId.get(id)) && rayInsideMinimum(scene, origin, visuals, x, y, min))) return;
     // Clipped away there: the tap goes to what is visibly there instead.
     if (!rayVisibleOn(scene, origin, x, y)) return;
     hits.push({ id: actor.id, z: origin.getAbsolutePosition().z, index });
@@ -104,11 +132,11 @@ export function overlayTapActor(scene: Scene, source: OverlayPickSource, x: numb
   if (!picked || covering.includes(picked)) return covering[0] ?? picked;
   const front = covering[0];
   if (!front) return picked;
-  const actors = source.serializedScene()?.actors ?? [];
+  const ranks = overlayPaintOrder(source.serializedScene()?.actors ?? []);
   const order = (id: string) => {
     const mesh = source.meshForActor(id);
     mesh?.computeWorldMatrix(true);
-    return { z: mesh?.getAbsolutePosition().z ?? 0, index: actors.findIndex((actor) => actor.id === id) };
+    return { z: mesh?.getAbsolutePosition().z ?? 0, index: ranks.get(id)?.rank ?? -1 };
   };
   const a = order(front), b = order(picked);
   return a.z < b.z || (a.z === b.z && a.index > b.index) ? front : picked;

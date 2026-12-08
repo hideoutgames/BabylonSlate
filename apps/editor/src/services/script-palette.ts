@@ -10,6 +10,7 @@ import {
   ANIM_NOTIFY_EVENT_TYPE,
   EXTENSION_NODE_TYPE_PREFIX,
   REROUTE_NODE_TYPE,
+  drawsAsLatent,
   isEventEntryNodeType,
   isTouchEventNodeType,
   type NodeDefinition,
@@ -401,9 +402,6 @@ function catalogPaletteRow(def: NodeDefinition): PaletteNode {
     defaultData.severity = "log";
     defaultData.category = "Script";
   }
-  if (def.developmentOnlyByDefault) {
-    defaultData.developmentOnly = true;
-  }
   if (def.id === "string.format") {
     defaultData["default:format"] = "{input}";
   }
@@ -417,7 +415,7 @@ function catalogPaletteRow(def: NodeDefinition): PaletteNode {
     searchAliases: def.searchAliases,
     pins,
     pure: def.pure,
-    latent: def.latent,
+    latent: drawsAsLatent(def),
     editorOnly: def.editorOnly,
     defaultData:
       Object.keys(defaultData).length > 0 ? defaultData : undefined,

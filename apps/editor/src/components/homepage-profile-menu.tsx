@@ -4,10 +4,9 @@ import {
   ChevronRightIcon,
   ChevronsUpDownIcon,
   CircleUserRoundIcon,
-  LogInIcon,
-  LogOutIcon,
   Settings2Icon,
 } from "lucide-react";
+import { TablerLogin2Icon, TablerLogoutIcon } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
   DropdownMenu,
@@ -190,13 +189,13 @@ export function HomepageProfileMenu({
               <DropdownMenuGroup>
                 {onSignIn && (
                   <DropdownMenuItem onClick={onSignIn}>
-                    <LogInIcon />
+                    <TablerLogin2Icon />
                     Sign In
                   </DropdownMenuItem>
                 )}
                 {signOut && (
                   <DropdownMenuItem disabled={busy} onClick={signOut}>
-                    <LogOutIcon />
+                    <TablerLogoutIcon />
                     Sign Out
                   </DropdownMenuItem>
                 )}

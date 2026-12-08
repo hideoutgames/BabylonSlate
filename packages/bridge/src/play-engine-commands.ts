@@ -8,7 +8,10 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "setText2DAppear",
   "setText2DLetterPoses",
   "setOverlayVisualStyle",
+  "setBackgroundBlur",
   "setRenderTransforms",
+  "setOverlayPaintOrder",
+  "setOverlayInheritedOpacity",
   "setComponentTransforms",
   "dynamicMeshUpdate",
   "setAreaLights",
@@ -96,6 +99,8 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "sceneStreamRemoved",
   "sceneLayerLoading",
   "sceneLayerCreate",
+  "sceneLayerHost",
+  "layerComponentRedraw",
   "sceneLayerRemove",
   "sceneLayerClear",
   "sceneLayerLayout",
@@ -103,6 +108,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "sceneLayerPostProcessPanels",
   "scenePostProcess",
   "sceneLayerCamera",
+  "sceneLayerZOrder",
   "sceneCamera",
 ] as const satisfies readonly CommandMessage["type"][];
 

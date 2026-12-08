@@ -1,3 +1,7 @@
+---
+component: DecalComponent
+---
+
 # Decal
 
 Projects a Decal Material onto underlying opaque world surfaces inside an oriented box volume without duplicating base textures or splitting geometry.

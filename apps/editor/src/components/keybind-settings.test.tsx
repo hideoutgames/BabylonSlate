@@ -41,6 +41,28 @@ describe("KeybindSettings", () => {
     expect(view.getByTestId("keybind-reset-edit.rename")).toHaveProperty("disabled", false);
   });
 
+  it("records the next modified click as a click shortcut and keeps that click from acting", () => {
+    const onKeybinds = vi.fn();
+    const view = render(<Harness onKeybinds={onKeybinds} />);
+    const record = view.getByTestId("keybind-record-help.openDocumentation");
+    expect(record.textContent).toContain("Alt");
+    expect(record.textContent).toContain("Click");
+    fireEvent.click(record);
+    expect(record.textContent).toContain("Hold Keys and Click");
+    // Keys are not recorded; a plain click is not a shortcut.
+    fireEvent.keyDown(window, { key: "R", code: "KeyR", ctrlKey: true });
+    fireEvent(document.body, new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    expect(onKeybinds).not.toHaveBeenCalled();
+    const clicked = vi.fn();
+    document.body.addEventListener("click", clicked);
+    fireEvent(document.body, new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, ctrlKey: true, shiftKey: true }));
+    fireEvent.click(document.body, { ctrlKey: true, shiftKey: true });
+    document.body.removeEventListener("click", clicked);
+    expect(onKeybinds).toHaveBeenLastCalledWith({ "help.openDocumentation": ["Mod+Shift+Click"] });
+    expect(clicked).not.toHaveBeenCalled();
+    expect(record.textContent).not.toContain("Hold Keys");
+  });
+
   it("records a second chord pressed straight after as a two-step shortcut", () => {
     vi.useFakeTimers();
     try {

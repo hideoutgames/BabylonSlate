@@ -1,6 +1,7 @@
 import type { GraphEdge, GraphNode, GraphPin, LogicGraph } from "./ir";
 import { findPin } from "./ir";
 import type { PinType } from "./types";
+import { skippedNodePassthroughPin } from "./node-enabled-state";
 import { pinTypeKey, resolveWildcardPinTypes } from "./wildcard-resolve";
 
 /** Node, incoming and outgoing edge lookups built once per compile. */
@@ -145,19 +146,95 @@ export function entryPinMatches(
   return !!pin && (pin.id === pinRef || pin.name === pinRef);
 }
 
-/** Static type of the pin wired into `pinId`, unless disconnected or stripped. */
+/**
+ * Where a wired data input's value comes from once skipped nodes are looked through:
+ * - `live`: an output of a node that runs (or a dangling wire's missing end is not this).
+ * - `literal`: the unwired passthrough input `pin` of a skipped node, read as that node's literal.
+ * - `default`: nothing passes through (a skipped node without a passthrough input, a dangling
+ *   wire or a passthrough cycle): the reader gets its type's default value.
+ */
+export type ResolvedDataSource =
+  | { kind: "live"; node: GraphNode; pin: GraphPin }
+  | { kind: "literal"; node: GraphNode; pin: GraphPin }
+  | { kind: "default" };
+
+const DEFAULT_SOURCE: ResolvedDataSource = { kind: "default" };
+
+/**
+ * The source a data wire reads, following skipped nodes (`skipped`) through their passthrough
+ * inputs (`skippedNodePassthroughPin`): the one rule every reader of a skipped node's output uses.
+ */
+export function resolveDataSource(
+  index: GraphIndex,
+  edge: Pick<GraphEdge, "sourceNodeId" | "sourcePinId">,
+  skipped: (node: GraphNode) => boolean,
+): ResolvedDataSource {
+  const seen = new Set<string>();
+  let current = edge;
+  for (;;) {
+    const node = index.node(current.sourceNodeId);
+    const pin = node && findPin(node, current.sourcePinId);
+    if (!node || !pin) return DEFAULT_SOURCE;
+    if (!skipped(node)) return { kind: "live", node, pin };
+    const through = skippedNodePassthroughPin(node, pin);
+    if (!through) return DEFAULT_SOURCE;
+    const key = `${node.id}\0${through.id}`;
+    if (seen.has(key)) return DEFAULT_SOURCE;
+    seen.add(key);
+    const next = index.incoming(node.id, through.id);
+    if (!next) return { kind: "literal", node, pin: through };
+    current = next;
+  }
+}
+
+/**
+ * The graph as its data flows once skipped nodes are looked through: a data wire out of a skipped
+ * node is rewired from its live source (`resolveDataSource`) or removed when nothing live passes
+ * through, and data wires into a skipped node are removed, since it reads nothing. Exec wires stay.
+ * Analyses that count a value's readers or follow its owners (sharing, copy-on-write, constant
+ * folding) see who really reads what. Returns `graph` itself when no node is skipped.
+ */
+export function withSkippedDataResolved(
+  graph: LogicGraph,
+  index: GraphIndex,
+  skipped: (node: GraphNode) => boolean,
+): LogicGraph {
+  if (!graph.nodes.some(skipped)) return graph;
+  const edges: GraphEdge[] = [];
+  for (const edge of graph.edges) {
+    const source = index.node(edge.sourceNodeId);
+    const target = index.node(edge.targetNodeId);
+    const kind = source && findPin(source, edge.sourcePinId)?.kind;
+    if (kind !== "data") {
+      edges.push(edge);
+      continue;
+    }
+    if (target && skipped(target)) continue;
+    if (!skipped(source!)) {
+      edges.push(edge);
+      continue;
+    }
+    const resolved = resolveDataSource(index, edge, skipped);
+    if (resolved.kind === "live") edges.push({ ...edge, sourceNodeId: resolved.node.id, sourcePinId: resolved.pin.id });
+  }
+  return { ...graph, edges };
+}
+
+/**
+ * Static type of the value wired into `pinId`, looking through skipped nodes: the live source's
+ * type, or a skipped node's passthrough input type when its literal is read. Undefined when
+ * disconnected or when the reader gets its type default.
+ */
 export function wiredSourceType(
   index: GraphIndex,
   node: GraphNode,
   pinId: string,
-  shouldStrip: (node: GraphNode) => boolean,
+  skipped: (node: GraphNode) => boolean,
 ): PinType | undefined {
   const incoming = index.incoming(node.id, pinId);
   if (!incoming) return undefined;
-  const srcNode = index.node(incoming.sourceNodeId);
-  const srcPin = srcNode && findPin(srcNode, incoming.sourcePinId);
-  if (!srcNode || !srcPin || shouldStrip(srcNode)) return undefined;
-  return srcPin.type;
+  const source = resolveDataSource(index, incoming, skipped);
+  return source.kind === "default" ? undefined : source.pin.type;
 }
 
 export function pinForCodegen(

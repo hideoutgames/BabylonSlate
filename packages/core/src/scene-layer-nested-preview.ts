@@ -1,6 +1,7 @@
+import { storedOverlayVisibility } from "./overlay-visibility";
 import { isVirtualizedOverlayClass, overlayVirtualizedItemsRealize, parseOverlayContainerProperties, serializedVirtualizedItem } from "./overlay-containers";
 import { overlayActorLayoutProxy, overlayLayoutKey, resolveOverlayLayout, type OverlayLayoutOptions } from "./overlay-layout";
-import { isOverlaySlotParent, normalizeOverlayLayoutBlocks } from "./overlay-slot";
+import { isOverlaySlotParent, normalizeOverlayLayoutBlocks, overlayLayoutPixels, overlaySlotSchema, type OverlayLayoutSlot } from "./overlay-slot";
 import { normalizeRenderTransform } from "./render-transform";
 import { identitySerializedTransform, type SerializedActor, type SerializedComponent } from "./scene";
 import { SCENE_LAYER_SPAWN_DEPTH_LIMIT, sceneLayerActorSwitcherEntryAt, sceneLayerActorSwitcherStartIndex } from "./scene-layer-actor-switcher";
@@ -122,10 +123,13 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
     const renderTransform = normalizeRenderTransform(properties.renderTransform);
     const actor: SerializedActor = {
       id, name: typeof properties.name === "string" && properties.name ? properties.name : cls.name, classId, parentId,
-      transform: identitySerializedTransform(), visible: properties.visible !== false && properties.enabled !== false,
+      transform: identitySerializedTransform(), visible: true,
       locked: placement.locked, folderId: null, components: cls.components as SerializedComponent[], properties,
       ...normalizeOverlayLayoutBlocks(properties), ...(renderTransform ? { renderTransform } : {}),
     };
+    // Its Visibility, as Play's actor reads it from its variables (a disabled actor counts as Collapsed).
+    const visibility = storedOverlayVisibility(properties.enabled === false ? "collapsed" : properties.visibility);
+    if (visibility) actor.visibility = visibility;
     generated.push(actor);
     owners.set(id, placement.owner);
     placements.set(id, placement);
@@ -147,6 +151,8 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
     });
     showEntry(shown.id, shown.classId, shown.properties, shown.id, placements.get(shown.id)!);
   };
+  /** The slot a frame's entry takes: the alignments the instance actor's own cell gives a child actor (`overlaySlotSchema`). */
+  const frameSlots = new Map<string, OverlayLayoutSlot>();
   /** Where a root's entry hangs: as a placed instance of the Class, whose one actor holds all its components, lays it out. */
   const rootEntryParent = (root: SceneLayerPreviewRoot, placement: Placement): string | null => {
     const proxy = overlayActorLayoutProxy(root.components);
@@ -159,8 +165,12 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
     const [width, height] = resolveOverlayLayout([instance], { ...options.layout, includeUnmanagedBounds: true }).sizes.get(instance.id) ?? [0, 0];
     const frame: SerializedActor = { id: `${root.id}${PREVIEW_MARKER}frame`, name: "Frame", classId: "SceneLayerActor", parentId: null,
       transform: identitySerializedTransform(), visible: true, locked: placement.locked, folderId: null,
-      components: [{ id: "frame", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed", width, height } }] };
+      // Box sizes are stored in pixels; the laid-out size is layer units.
+      components: [{ id: "frame", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed",
+        width: overlayLayoutPixels(width, options.layout?.pixelsPerUnit), height: overlayLayoutPixels(height, options.layout?.pixelsPerUnit) } }] };
     generated.push(frame);
+    const { horizontalAlignment, verticalAlignment } = overlaySlotSchema(instance).defaults;
+    frameSlots.set(frame.id, { horizontalAlignment, verticalAlignment });
     owners.set(frame.id, placement.owner);
     placements.set(frame.id, placement);
     byId.set(frame.id, frame);
@@ -170,7 +180,12 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
   for (const root of options.roots ?? []) {
     const placement = { owner: root.id, locked: root.locked === true, chain: 0, virtualDepth: 0, classes: new Set([...base, root.classId]) };
     if (!classOf(root.classId)?.switcher) continue;
-    showEntry(root.id, root.classId, root.properties, rootEntryParent(root, placement), placement);
+    const parentId = rootEntryParent(root, placement);
+    showEntry(root.id, root.classId, root.properties, parentId, placement);
+    // An Overlay Box frame places its child top-left by default: the entry takes the instance's cell defaults instead.
+    const slot = parentId ? frameSlots.get(parentId) : undefined;
+    const entry = slot ? generated.find((actor) => actor.parentId === parentId) : undefined;
+    if (entry && slot) entry.layoutSlot = slot;
   }
 
   // Lists realize what layout shows, so each pass lays the content out and realizes the lists it has not yet: those in

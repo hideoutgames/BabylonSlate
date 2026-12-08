@@ -39,7 +39,7 @@ Choose **Save All** in the toolbar or press <kbd>Mod</kbd>+<kbd>S</kbd>. It save
 
 If a save fails partway, for example because the device is out of storage space, the documents saved before the failure stay saved and the rest stay unsaved; a full device says **There is not enough storage space on this device**. Free some space, then choose **Save All** again. A new asset whose file can't be written is listed in **Save Failed** with the reason; it stays in the editor, unsaved, until a later **Save All** or auto-save writes it.
 
-The status bar shows the state: **All Changes Saved**, **2 Unsaved Documents**, **1 Unsaved Asset**, **Unsaved Project Changes**, **Unrecovered Edits**, **Auto-Saving…** or **All Changes Auto-Saved**. A dot in front of it means something is unsaved or unrecovered. An asterisk marks unsaved documents in the **Open Documents** menu.
+The status bar shows the state: **All Changes Saved**, **2 Unsaved Documents**, **1 Unsaved Asset**, **Unsaved Project Changes**, **Unrecovered Edits** or **Auto-Saving…**. A dot in front of it means something is unsaved or unrecovered. An asterisk marks unsaved documents in the **Open Documents** menu.
 
 ## New assets are unsaved until you save
 
@@ -52,7 +52,7 @@ An asset you create in the [Content Browser](content-browser.md) (**New Asset**,
 
 ## Auto-save
 
-Haptic saves automatically 2 minutes after your first unsaved change, so you lose at most a couple of minutes of work. Auto-save does what **Save All** does: it saves your edits and writes the new assets you have not saved yet, with their latest changes. When it finishes, the asterisks clear and the status bar shows **All Changes Auto-Saved**. Edits you make while it waits don't restart the countdown.
+Haptic saves automatically 2 minutes after your first unsaved change, so you lose at most a couple of minutes of work. Auto-save does what **Save All** does: it saves your edits and writes the new assets you have not saved yet, with their latest changes. When it finishes, the asterisks clear and the status bar shows **All Changes Saved**, as after **Save All**. Edits you make while it waits don't restart the countdown.
 
 Auto-save is an Engine Setting: it applies to every project you open on this device. Change the wait with **Engine Settings > Undo And Saving > Auto-Save Interval** (1 to 60 minutes, default 2); a new value starts a new countdown in the open project straight away. To save only when you choose **Save All**, turn off **Auto-Save** in the same section: nothing is written on its own, new assets included, and the prompts below still list your unsaved work. Turning it on again starts a new countdown if anything is unsaved.
 

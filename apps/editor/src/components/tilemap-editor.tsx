@@ -24,7 +24,6 @@ import {
   EyeIcon,
   EyeOffIcon,
   Grid2x2Icon,
-  HandIcon,
   LayersIcon,
   PaintBucketIcon,
   PencilIcon,
@@ -88,6 +87,7 @@ import {
   windowedSlice,
   type ContextMenuItem,
   type PropertyRow,
+  TablerHandStopIcon,
 } from "@haptic/editor-kit";
 import {
   addTilemapLayer,
@@ -179,7 +179,7 @@ const TOOLS: Array<{
   icon: typeof PencilIcon;
   command: EditorCommandId;
 }> = [
-  { id: "move", label: "Move", icon: HandIcon, command: "tilemapPaint.move" },
+  { id: "move", label: "Move", icon: TablerHandStopIcon, command: "tilemapPaint.move" },
   { id: "select", label: "Select", icon: SquareDashedMousePointerIcon, command: "tilemapPaint.select" },
   { id: "brush", label: "Brush", icon: PencilIcon, command: "tilemapPaint.brush" },
   { id: "eraser", label: "Eraser", icon: EraserIcon, command: "tilemapPaint.eraser" },

@@ -38,14 +38,14 @@ const recordLoadedHeroes = onGameLoaded(`for (const hero of ctx.getAllActorsOfCl
   hero.setVariable('loadedCoins', ctx.getSaveData().coins);
   hero.setVariable('loadedTarget', hero.getVariable('target'));
 }`);
-async function boot(storage: MemoryStorage, options: { sceneId?: string; onCommand?: (command: CommandMessage) => void; scripts?: CompiledScript[]; actorScript?: CompiledScript; gameInstance?: CompiledScript; definition?: SaveGameDefinition; referenceTarget?: boolean } = {}) {
+async function boot(storage: MemoryStorage, options: { sceneId?: string; onCommand?: (command: CommandMessage) => void; scripts?: CompiledScript[]; actorScript?: CompiledScript; gameInstance?: CompiledScript; definition?: SaveGameDefinition; referenceTarget?: boolean; classAssetGuids?: Record<string, string> } = {}) {
   const scene = createDefaultScene();
   const actorScript = options.actorScript ?? heroScript;
   scene.actors = [createActor("hero", "Hero", { classId: actorScript.classId, components: structuredClone(components) }),
     createActor("door", "Door", { components: [{ id: "door-save", classId: "SaveGameComponent", properties: {} }] })];
   if (options.referenceTarget) scene.actors.push(createActor("reference-only", "Reference Target"));
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
-    playScene: scene, playSceneGuid: options.sceneId ?? "level", onCommand: options.onCommand });
+    playScene: scene, playSceneGuid: options.sceneId ?? "level", onCommand: options.onCommand, classAssetGuids: options.classAssetGuids });
   const service = runtime.configureSaveGame({ projectId: "project", definition: options.definition ?? definition, storage });
   await runtime.loadScripts([actorScript, options.gameInstance ?? recordLoadedHeroes, ...(options.scripts ?? [])]);
   await runtime.realizePlayWorld();
@@ -55,6 +55,40 @@ async function boot(storage: MemoryStorage, options: { sceneId?: string; onComma
 function hero(runtime: RuntimeDriver) { return runtime.getWorld().findActor("hero")!; }
 
 describe("runtime Save Game", () => {
+  it("re-hosts a Layer Component whose selected variables a load changed", async () => {
+    const storage = new MemoryStorage();
+    const badge: CompiledScript = { assetGuid: "badge-asset", classId: "Badge", parentClassId: "SceneLayerActor", anchors: [], entryPoints: [], source: "",
+      components: [{ id: "label", classId: "2DTextComponent", properties: { text: "Hi" } }] };
+    const start = async (onCommand?: (command: CommandMessage) => void) => {
+      const scene = createDefaultScene();
+      scene.actors = [createActor("sign", "Sign", { components: [
+        { id: "sign-save", classId: "SaveGameComponent", properties: { componentVariables: { "sign-layer": ["space", "drawSize"] } } },
+        { id: "sign-layer", classId: "LayerComponent", properties: { layerActorClassId: "Badge", drawSize: [300, 100] } },
+      ] })];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene, playSceneGuid: "level", onCommand });
+      const service = runtime.configureSaveGame({ projectId: "project", definition, storage });
+      await runtime.loadScripts([badge]);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      runtime.tick();
+      return { runtime, service, layer: () => runtime.getWorld().findActor("sign")!.components.find((component) => component.classId === "LayerComponent")! };
+    };
+    const first = await start();
+    try {
+      first.layer().setVariable("space", "screen");
+      first.layer().setVariable("drawSize", { x: 640, y: 200 });
+      expect((await first.service.saveGame()).ok).toBe(true);
+    } finally { first.runtime.stop(); }
+    const commands: CommandMessage[] = [];
+    const next = await start((command) => commands.push(command));
+    try {
+      commands.length = 0;
+      expect((await next.service.loadGame()).ok).toBe(true);
+      const hosts = commands.flatMap((command) => command.type === "sceneLayerHost" ? [command.host] : []);
+      expect(hosts.at(-1)).toMatchObject({ space: "screen", drawSize: [640, 200] });
+    } finally { next.runtime.stop(); }
+  });
+
   it("runs virtualized overlay actor and component creation after restore and before On Game Loaded", async () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [createActor("menu", "Menu", { classId: "SceneLayerActor", components: [
@@ -214,6 +248,66 @@ describe("runtime Save Game", () => {
       runtime.tick();
       expect(runtime.getWorld().clock.tickIndex).toBe(tick);
     } finally { runtime.stop(); }
+  });
+
+  it("waits for a blocking load that starts later in the requesting tick, then captures what the tick left", async () => {
+    // A Spawn Actor whose Class is still loading, or Load Asset (Blocking), in another owner's graph holds the simulation
+    // after the Save Game request but before its boundary, as FT_GameInstance's deferred spawn does beside the Save Probe.
+    const saver: CompiledScript = {
+      ...heroScript, assetGuid: "saver-asset", classId: "Saver",
+      entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
+      source: `export function tick(ctx) {
+        if (ctx.self.getVariable('pending')) return;
+        ctx.self.setVariable('health', 5);
+        ctx.self.setVariable('pending', ctx.saveGame());
+        ctx.waitForAssetLoad(ctx.requestAssetLoad(['cold'], { priority: 'High' }), { blocking: true });
+      }`,
+    };
+    const commands: CommandMessage[] = [];
+    const { runtime, service } = await boot(new MemoryStorage(), {
+      scripts: [saver], onCommand: (command) => commands.push(command),
+      classAssetGuids: { Hero: "hero-asset", Saver: "saver-asset", GameInstance: "game-instance-asset" },
+    });
+    try {
+      const actor = runtime.spawnScriptedActor({ classId: "Saver" })!;
+      runtime.tick();
+      const request = commands.find((command) => command.type === "assetPreload");
+      expect(commands.filter((command) => command.type === "simulationBlocking")).toEqual([{ type: "simulationBlocking", blocking: true }]);
+      let settled = false;
+      const pending = (actor.getVariable("pending") as Promise<{ ok: boolean; error?: { message: string } }>).finally(() => { settled = true; });
+      for (let index = 0; index < 12; index++) await Promise.resolve();
+      expect(settled).toBe(false);
+      runtime.notifyAssetPreloadResult({ preloadId: (request as { preloadId: string }).preloadId, success: true });
+      expect(await pending).toEqual(expect.objectContaining({ ok: true }));
+      actor.setVariable("health", 99);
+      expect((await service.loadGame()).ok).toBe(true);
+      expect(actor.getVariable("health")).toBe(5);
+    } finally { runtime.stop(); }
+  });
+
+  it("ends a Save Game still waiting for a blocking load at Stop without writing a save", async () => {
+    const saver: CompiledScript = {
+      ...heroScript, assetGuid: "saver-asset", classId: "Saver",
+      entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
+      source: `export function tick(ctx) {
+        if (ctx.self.getVariable('pending')) return;
+        ctx.self.setVariable('pending', ctx.saveGame());
+        // Stop cancels the load's own continuation.
+        ctx.waitForAssetLoad(ctx.requestAssetLoad(['cold'], { priority: 'High' }), { blocking: true }).catch(() => {});
+      }`,
+    };
+    const storage = new MemoryStorage();
+    const { runtime } = await boot(storage, {
+      scripts: [saver], classAssetGuids: { Hero: "hero-asset", Saver: "saver-asset", GameInstance: "game-instance-asset" },
+    });
+    const actor = runtime.spawnScriptedActor({ classId: "Saver" })!;
+    runtime.tick();
+    const pending = actor.getVariable("pending") as Promise<unknown>;
+    for (let index = 0; index < 12; index++) await Promise.resolve();
+    runtime.stop();
+    // The calling graph ends with the session; a wait that outlived Stop would leave this pending.
+    await expect(pending).rejects.toMatchObject({ reason: "sessionStopped" });
+    expect(storage.files.size).toBe(0);
   });
 
   it("rejects incompatible scenes without changing live values or discarding the checkpoint", async () => {

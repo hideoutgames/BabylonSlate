@@ -1,6 +1,7 @@
 import type { SerializedGraph } from "@haptic/core";
 import { jsIdent } from "./compile-events";
 import type { NodeRegistry } from "./node-registry";
+import { isUserDisabledNode } from "./node-enabled-state";
 
 export function latentFunctionKey(
   classId: string,
@@ -28,6 +29,10 @@ function nodeIsLatentSource(
   registry: NodeRegistry,
   isLatentCall: (classId: string, functionName: string) => boolean,
 ): boolean {
+  // A disabled node is never compiled, so it cannot make its function wait. A Development Only one
+  // still counts: Play runs it, and a release export that strips it only leaves its callers
+  // waiting on a function that returns at once, which `yield` handles.
+  if (isUserDisabledNode(node)) return false;
   if (registry.get(node.typeId)?.latent) return true;
   if (node.typeId === EXECUTE_SCRIPT && node.properties.async === true) return true;
   if (node.typeId !== CALL_FUNCTION) return false;

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SerializedGraph } from "../packages/core/src/index.ts";
+import { graphDistanceScale } from "../packages/graph-ui/src/graph-distance-scale.ts";
 import { openAssetFromBrowser, openTestProject } from "./open-test-project";
 import { saveAllIfEnabled } from "./save-all";
 
@@ -10,6 +11,42 @@ async function center(locator: Locator): Promise<{ x: number; y: number }> {
   const box = await locator.boundingBox();
   expect(box).not.toBeNull();
   return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+}
+
+/** The Node Connection Assistant's default Connection Distance (Pixels), at the default graph zoom. */
+const ASSISTANT_DISTANCE_PX = 48;
+
+/**
+ * Where to drop the Destroy Actor title so both of its inputs land in reach of Spawn Actor's matching outputs:
+ * the reach is the assistant distance scaled by the canvas zoom, and each input must sit at or right of its output.
+ * The two pairs' offsets differ by the pins' layout, so the drop centres them on each other.
+ */
+async function nearDrop(page: Page, title: Locator): Promise<{ x: number; y: number }> {
+  const editor = page.getByTestId("graph-editor");
+  const pin = (node: string, handle: string) =>
+    center(editor.locator(`[data-id="${node}"] [data-handleid="${handle}"]`));
+  const [start, execOut, execIn, out, targetIn] = [
+    await center(title),
+    await pin("spawn", "execOut"),
+    await pin("destroy", "execIn"),
+    await pin("spawn", "out"),
+    await pin("destroy", "target"),
+  ];
+  const zoom = await editor.locator(".react-flow__viewport").evaluate((viewport) =>
+    Number(/scale\(([\d.]+)\)/.exec((viewport as HTMLElement).style.transform)?.[1]),
+  );
+  const reach = ASSISTANT_DISTANCE_PX * graphDistanceScale(zoom);
+  // The data pair's offset minus the exec pair's, whatever the drop.
+  const spread = {
+    x: targetIn.x - execIn.x - (out.x - execOut.x),
+    y: targetIn.y - execIn.y - (out.y - execOut.y),
+  };
+  const exec = { x: Math.max(0, -spread.x) + 2, y: -spread.y / 2 };
+  for (const offset of [exec, { x: exec.x + spread.x, y: exec.y + spread.y }]) {
+    expect(offset.x).toBeGreaterThanOrEqual(0);
+    expect(Math.hypot(offset.x, offset.y), `pin pair offset within ${reach}px at zoom ${zoom}`).toBeLessThan(reach - 2);
+  }
+  return { x: start.x + execOut.x + exec.x - execIn.x, y: start.y + execOut.y + exec.y - execIn.y };
 }
 
 async function readSavedGraph(page: Page): Promise<SerializedGraph> {
@@ -63,17 +100,8 @@ test("nearby unused graph pins preview during a node drag and connect only on dr
   const title = editor
     .locator('.react-flow__node[data-id="destroy"]')
     .getByText("Destroy Actor", { exact: true });
-  const source = await center(
-    editor.locator('[data-id="spawn"] [data-handleid="execOut"]'),
-  );
-  const target = await center(
-    editor.locator('[data-id="destroy"] [data-handleid="execIn"]'),
-  );
   const start = await center(title);
-  const near = {
-    x: start.x + source.x + 24 - target.x,
-    y: start.y + source.y - target.y,
-  };
+  const near = await nearDrop(page, title);
   await expect(preview).toHaveCount(0);
 
   await page.mouse.move(start.x, start.y);
@@ -108,19 +136,10 @@ test("nearby unused graph pins preview during a node drag and connect only on dr
   expect((await readSavedGraph(page)).edges).toEqual([]);
 
   const secondStart = await center(title);
-  const secondSource = await center(
-    editor.locator('[data-id="spawn"] [data-handleid="execOut"]'),
-  );
-  const secondTarget = await center(
-    editor.locator('[data-id="destroy"] [data-handleid="execIn"]'),
-  );
+  const secondNear = await nearDrop(page, title);
   await page.mouse.move(secondStart.x, secondStart.y);
   await page.mouse.down();
-  await page.mouse.move(
-    secondStart.x + secondSource.x + 24 - secondTarget.x,
-    secondStart.y + secondSource.y - secondTarget.y,
-    { steps: 30 },
-  );
+  await page.mouse.move(secondNear.x, secondNear.y, { steps: 30 });
   await expect(preview).toHaveCount(2);
   await expect(edges).toHaveCount(0);
   await page.mouse.up();

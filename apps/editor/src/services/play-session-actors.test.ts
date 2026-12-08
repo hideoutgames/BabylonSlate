@@ -20,7 +20,7 @@ vi.mock("@haptic/render", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/render")>()),
   createEngine: vi.fn(),
   // Actor tests drive ticks explicitly; browser paint is covered by the host tests.
-  waitForSceneLoadingPaint: () => Promise.resolve(),
+  waitForGameLoadingPaint: () => Promise.resolve(),
 }));
 vi.mock("@haptic/runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/runtime")>()),
@@ -100,6 +100,9 @@ describe.each(["worker", "in-process"] as const)(
         sceneSources?: PlaySceneSourceLoader;
         audioReverbByScene?: ReadonlyMap<string, Uint8Array>;
         onAudioReverbField?: (field: Uint8Array | null) => void;
+        retainTexturesForNextPlay?: boolean;
+        /** Observes the Play view's texture handover and retention at Stop, in call order. */
+        onTextureKeep?: (kind: "handOver" | "retain") => void;
       } = {},
     ): Promise<RuntimeDriver> {
       vi.stubGlobal("window", Object.assign(new EventTarget(), { location: new URL("http://localhost/") }));
@@ -143,7 +146,8 @@ describe.each(["worker", "in-process"] as const)(
         releaseInitialSources() {},
         setCommandSourceLoader() {},
         setSceneStreamingPaused: options.onSceneStreamingPaused ?? (() => {}),
-        handOverTextures() {},
+        handOverTextures() { options.onTextureKeep?.("handOver"); },
+        retainTexturesForNextPlay() { options.onTextureKeep?.("retain"); },
         dispose() {},
         whenReleased: () => Promise.resolve(),
       } as unknown as ReturnType<typeof createEngine>);
@@ -255,6 +259,7 @@ describe.each(["worker", "in-process"] as const)(
         getSourceControls: options.getSourceControls,
         acquireSceneSources: options.sceneSources,
         audioReverbByScene: options.audioReverbByScene,
+        retainTexturesForNextPlay: options.retainTexturesForNextPlay,
       });
       // A silent worker never boots: the caller drives its failure.
       if (options.silentWorker) return undefined as unknown as RuntimeDriver;
@@ -342,6 +347,34 @@ describe.each(["worker", "in-process"] as const)(
       await expect(released).resolves.toMatchObject({ quarantined: false });
       worker.command({ type: "runtimeStopped" });
       expect(terminate).toHaveBeenCalledOnce();
+    });
+
+    it.runIf(mode === "worker")("confirms the view's release before End Play finishes, and keeps the trace the stopping worker finalizes", async () => {
+      let worker!: { command(command: CommandMessage): void; snapshot(buffer: Float32Array): void };
+      const runtime = await play({ onWorker: (output) => { worker = output; } });
+      await runtime.executeConsoleCommandAsync("snapshot start");
+      runtime.tick();
+      // Stop asks the game nothing first: the recording still runs when the view stops.
+      const result = session!.stop();
+      session = undefined;
+      await expect(result.viewReleased).resolves.toBe(true);
+      let trace: unknown = "pending";
+      void result.lastTrace.then((value) => { trace = value; });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(trace).toBe("pending");
+      worker.command({ type: "runtimeStopped" });
+      await result.lastTrace;
+      expect(trace).toMatchObject({ retention: { stopReason: "session-ended" } });
+      expect((trace as { frames: unknown[] }).frames.length).toBeGreaterThan(0);
+    });
+
+    it.runIf(mode === "in-process")("keeps the trace the stopped runtime finalizes", async () => {
+      const runtime = await play();
+      await runtime.executeConsoleCommandAsync("snapshot start");
+      runtime.tick();
+      const result = session!.stop();
+      session = undefined;
+      await expect(result.lastTrace).resolves.toMatchObject({ retention: { stopReason: "session-ended" } });
     });
 
     it.runIf(mode === "worker")("terminates a stopped worker that never reports the stop finished", async () => {
@@ -692,6 +725,15 @@ describe.each(["worker", "in-process"] as const)(
           message: "This editor is out of date: a newer Preview replaced its files. Reload to continue. (The Play worker failed to start: Failed to fetch a worker script.)",
         })]);
       } finally { build.replaced = false; }
+    });
+
+    it.each([true, false])("at Stop hands its textures over, and keeps them for the next Play only when asked (%s)", async (retain) => {
+      const kept: string[] = [];
+      await play({ retainTexturesForNextPlay: retain, onTextureKeep: (kind) => kept.push(kind) });
+      session!.stop();
+      session = undefined;
+      await vi.waitFor(() => expect(kept).toContain("handOver"));
+      expect(kept).toEqual(retain ? ["handOver", "retain"] : ["handOver"]);
     });
 
     it("hands a runtime quit to the host once, so the host can stop the session as its Stop control does", async () => {

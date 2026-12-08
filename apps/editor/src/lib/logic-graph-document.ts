@@ -21,6 +21,7 @@ import {
 } from "@haptic/core";
 import { diffGraphCommands, graphEditMergeKey } from "@haptic/edit";
 import { pruneEventMembersToNodes } from "./class-members";
+import { clearAutoDisabledOnWiredNodes } from "./graph-node-states";
 import { codeHeaderMeta } from "./code-compile";
 import { loadedCodeTools } from "./code-tools";
 import {
@@ -152,6 +153,9 @@ function normalizeHeaderPins(value: unknown): GraphClassMemberPin[] {
     if (typeof typeClassId === "string" && typeClassId.trim()) {
       pin.typeClassId = typeClassId.trim();
     }
+    // A closed Class's Array and Map pins stay containers on its Calls and Binds.
+    const container = (row as { container?: unknown }).container;
+    if (container === "array" || container === "map") pin.container = container;
     const unit = declaredValueUnit(pin.typeId, (row as { unit?: unknown }).unit);
     if (unit) pin.unit = unit;
     if (pin.typeId === "delegate") pin.signature = normalizeHeaderSignature((row as { signature?: unknown }).signature);
@@ -412,7 +416,7 @@ export function classGraphFromHeaderPayload(
       const name = (entry as { name?: unknown }).name;
       const id = headerMemberId(entry);
       if (typeof name !== "string" || !name || !id) continue;
-      const { typeId, typeClassId, container, keyTypeId, keyTypeClassId, loading, unit } =
+      const { typeId, typeClassId, container, keyTypeId, keyTypeClassId, loading, unit, exposeOnSpawn, required, defaultValue } =
         entry as Record<string, unknown>;
       const member: GraphClassMember = {
         id,
@@ -431,6 +435,12 @@ export function classGraphFromHeaderPayload(
         member.keyTypeClassId = keyTypeClassId.trim();
       }
       if (loading === "hard") member.loading = "hard";
+      // A closed Class's spawn nodes show its Expose On Spawn inputs, with their defaults.
+      if (exposeOnSpawn === true) {
+        member.exposeOnSpawn = true;
+        if (required === true) member.required = true;
+        if (defaultValue !== undefined) member.defaultValue = defaultValue;
+      }
       const variableUnit = declaredValueUnit(member.typeId, unit);
       if (variableUnit) member.unit = variableUnit;
       if (member.typeId === "delegate") {
@@ -475,6 +485,8 @@ export function classGraphFromHeaderPayload(
         (entry as { category?: unknown }).category,
       );
       if (dispatcherCategory) dispatcher.category = dispatcherCategory;
+      // Game code fires it, so a closed Class's graphs still Bind but never Call.
+      if ((entry as { external?: unknown }).external === true) dispatcher.external = true;
       members.push(dispatcher);
     }
   }
@@ -833,13 +845,17 @@ export function applyLogicGraphCommit(
   else void actions.applyAssetDocumentChange(documentId, commit.payload, commit.mergeKey);
 }
 
-/** Persist a logic graph as a Class body, Animation Object or Scene / Scene Layer script. */
+/**
+ * Persist a logic graph as a Class body, Animation Object or Scene / Scene Layer script. Every logic graph edit passes
+ * here, so a default event that got its first wire loses its auto-disabled mark in the same change, and Undo puts it
+ * back with the wire.
+ */
 export function commitLogicGraph(
   kind: string,
   content: unknown,
   next: SerializedGraph,
 ): LogicGraphCommit {
-  next = pruneEventMembersToNodes(next);
+  next = clearAutoDisabledOnWiredNodes(pruneEventMembersToNodes(next));
   if ((kind === "scene" || kind === "scene-layer") && isRecord(content)) {
     // A script has no prefab: never store components or Actor Defaults on it.
     const { components: _components, actorDefaults: _actorDefaults, gameInstanceDefaults: _gameInstanceDefaults, overlayDesign: _overlayDesign, ...script } = next;

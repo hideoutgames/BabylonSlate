@@ -23,7 +23,9 @@ import {
 import { compileMaterialPlan, ensureAuthoredShadowDepthWrapper } from "./material-compiler";
 import { ensureLatticeShadowAdapter, releaseLatticeShadowAdapter, setLatticeBinding } from "./lattice-deformer-binding";
 import { ensureNativeLatticeShadowDepthWrapper, releaseNativeLatticeShadowDepthWrapper } from "./native-lattice-shadow";
-import { canCacheShadowMaterial } from "./shadow-material-policy";
+import { canCacheShadowMaterial, canCacheShadowMaterialFor, hasStockVertexStage } from "./shadow-material-policy";
+import { unlitMaterial } from "./unlit-material";
+import { OverlayPaintOrder, configureOverlayPaintOrder } from "./overlay-paint-order";
 import { TextureQualityPlugin } from "./texture-quality";
 import { ResourceCache } from "./resource-cache";
 
@@ -337,5 +339,17 @@ describe("shadow material cache policy", () => {
     expect(
       canCacheShadowMaterial(await compiledMaterial(scene, document), mesh),
     ).toBe(false);
+  });
+
+  it("asks the unlit Material about a caster without a real mesh, beside a Scene Layer's paint order", async () => {
+    // The Feature Test main scene once failed to load: the unlit Material asked the stand-in mesh for its Scene.
+    const { scene, mesh } = fixture();
+    configureOverlayPaintOrder(scene, new OverlayPaintOrder(), 1);
+    const material = unlitMaterial(scene, { textured: false, backFaceCulling: true, fog: true, role: "world" });
+    mesh.material = material;
+    // Registered as a cacheable stock vertex stage once its build finishes, so the gate reaches its alpha questions.
+    await vi.waitFor(() => expect(hasStockVertexStage(material)).toBe(true));
+    for (const vertexAlpha of [false, true]) expect(() => canCacheShadowMaterialFor(material, vertexAlpha)).not.toThrow();
+    expect(canCacheShadowMaterialFor(material, false)).toBe(canCacheShadowMaterial(material, mesh));
   });
 });

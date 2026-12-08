@@ -1,6 +1,4 @@
 import {
-  DEFAULT_TEXT2D_WRAP_HEIGHT,
-  DEFAULT_TEXT2D_WRAP_WIDTH,
   MAX_TEXT2D_PIXEL_SCALE,
   parseText2DProperties,
   parseText3DProperties,
@@ -9,6 +7,8 @@ import {
   SCENE_LAYER_HIT_TESTS,
   TEXT2D_ALIGNMENT_LABELS,
   TEXT2D_ALIGNMENTS,
+  TEXT2D_OVERFLOW_POLICIES,
+  TEXT2D_OVERFLOW_POLICY_LABELS,
   TEXT2D_RENDERER_LABELS,
   TEXT2D_RENDERERS,
   TEXT2D_VERTICAL_ALIGNMENT_LABELS,
@@ -31,6 +31,7 @@ import {
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
 import { richTextAppearPropertyRows } from "./rich-text-appear-property-rows";
+import { OVERLAY_VISUAL_STYLE_KEYS, overlayVisualStylePropertyRows } from "./overlay-visual-style-property-rows";
 
 const TEXT_ALIGNMENT_GLYPHS: Record<string, AlignmentGlyph> = { left: "start", top: "start", center: "center", right: "end", bottom: "end" };
 
@@ -273,9 +274,9 @@ export function text2DPropertyRows(
       min: 0,
       max: 1024,
       step: 1,
-      defaultValue: DEFAULT_TEXT2D_WRAP_WIDTH,
-      description:
-        "0 keeps newlines only until the 2D transform box is resized. Greater than 0 wraps at this width.",
+      unit: "px",
+      defaultValue: 0,
+      description: "The widest a line runs before it wraps; 0 for no limit.",
       onChange: (next) => update("wrapWidth", next),
     },
     {
@@ -286,10 +287,40 @@ export function text2DPropertyRows(
       min: 0,
       max: 1024,
       step: 1,
-      defaultValue: DEFAULT_TEXT2D_WRAP_HEIGHT,
-      description:
-        "Gizmo frame height in px. Extra lines may overflow top and bottom.",
+      unit: "px",
+      defaultValue: 0,
+      description: "The text box's height when nothing lays it out; 0 for its lines' height.",
       onChange: (next) => update("wrapHeight", next),
+    },
+    {
+      kind: "boolean",
+      id: rowId(actorId, component.id, "autoWrap"),
+      label: "Auto Wrap Text",
+      value: parsed.autoWrap,
+      defaultValue: true,
+      description: "Inside a parent, wraps the lines at the width the parent gives it; off, the text keeps its own size.",
+      onChange: (next) => update("autoWrap", next),
+    },
+    {
+      kind: "enum",
+      id: rowId(actorId, component.id, "overflowPolicy"),
+      label: "Overflow Policy",
+      value: parsed.overflowPolicy,
+      defaultValue: "overflow",
+      options: TEXT2D_OVERFLOW_POLICIES.map((value) => ({ value, label: TEXT2D_OVERFLOW_POLICY_LABELS[value] })),
+      description: "What happens to lines the text's box cannot hold: drawn past it, cut at it, or ended with an ellipsis.",
+      onChange: (next) => update("overflowPolicy", next),
+    },
+    {
+      kind: "number",
+      id: rowId(actorId, component.id, "minDesiredWidth"),
+      label: "Min Desired Width",
+      value: parsed.minDesiredWidth,
+      min: 0,
+      unit: "px",
+      defaultValue: 0,
+      description: "Inside a parent, the least width the text asks for; Size Limits also bound what the slot gives it.",
+      onChange: (next) => update("minDesiredWidth", Math.max(0, next)),
     },
     {
       kind: "boolean",
@@ -315,6 +346,7 @@ export function text2DPropertyRows(
       defaultValue: false,
       onChange: (next) => update("underline", next),
     },
+    ...overlayVisualStylePropertyRows(actorId, component, update),
     {
       kind: "enum",
       id: rowId(actorId, component.id, "hitTest"),
@@ -352,10 +384,14 @@ export function text2DPropertyRows(
         "verticalAlignment",
         "wrapWidth",
         "wrapHeight",
+        "autoWrap",
+        "overflowPolicy",
+        "minDesiredWidth",
         "bold",
         "italic",
         "underline",
         "hitTest",
+        ...OVERLAY_VISUAL_STYLE_KEYS,
         "appearModes",
         "appearTransition",
         "appearStart",

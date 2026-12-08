@@ -30,32 +30,32 @@ describe("public repository hygiene", () => {
     expect(violations).toEqual([]);
   }, 20_000);
 
-  it("flags agent session links and attribution footers", () => {
+  it("flags agent session links but not attribution footers", () => {
     expect(scanText("docs/x.md", sessionLink)).toMatchObject([
       { rule: "agent-session-link" },
     ]);
     expect(
       scanText("docs/x.md", "[Written by Devin](https://example.com)"),
-    ).toMatchObject([{ rule: "agent-attribution" }]);
+    ).toEqual([]);
     expect(
       scanText("docs/x.md", "See the Devin docs at docs.devin.ai"),
     ).toEqual([]);
   });
 
-  it("flags Claude Code session links, trailers and footers", () => {
+  it("flags Claude Code session links and trailers", () => {
     const flagged = [
       [claudeSessionLink, "agent-session-link"],
       [`${"Claude"}-Session: ${claudeSessionLink}`, "agent-session-link"],
       [`${"Co-Authored"}-By: Claude Opus <noreply@${"anthropic"}.com>`, "agent-request-attribution"],
       [`${"Co-authored"}-by: Someone <noreply@${"anthropic"}.com>`, "agent-request-attribution"],
       [`${"Claude"}-Session: pending`, "agent-request-attribution"],
-      [`\u{1F916} ${"Generated"} with [Claude Code](https://example.com)`, "agent-attribution"],
-      [`${"Generated"} by [Claude Code](https://example.com)`, "agent-attribution"],
     ];
     for (const [text, rule] of flagged) {
       expect(scanText("docs/x.md", text).map((violation: { rule: string }) => violation.rule)).toContain(rule);
     }
     expect(scanText("docs/x.md", "Claude Code reads AGENTS.md from the repository root.")).toEqual([]);
+    expect(scanText("docs/x.md", `\u{1F916} ${"Generated"} with [Claude Code](https://example.com)`)).toEqual([]);
+    expect(scanText("docs/x.md", `${"Generated"} by [Claude Code](https://example.com)`)).toEqual([]);
     expect(scanText("docs/x.md", "See https://claude.ai/code for the web app.")).toEqual([]);
   });
 
@@ -92,7 +92,6 @@ describe("public repository hygiene", () => {
       }),
     ).toMatchObject([
       { path: "pull-request:body", rule: "agent-session-link" },
-      { path: "pull-request:body", rule: "agent-attribution" },
       { path: "pull-request:body", rule: "github-token" },
     ]);
     expect(

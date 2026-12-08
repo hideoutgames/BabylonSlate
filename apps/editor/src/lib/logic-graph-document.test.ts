@@ -247,6 +247,37 @@ describe("collectClassGraphsForPalette", () => {
     ]);
   });
 
+  it("keeps array pins of functions and dispatchers through a closed Class header", () => {
+    const members = [
+      { id: "fn-1", kind: "function" as const, name: "Options", pure: true as const, pins: [
+        { name: "Options", typeId: "string", direction: "out" as const, container: "array" as const },
+      ] },
+      { id: "disp-1", kind: "dispatcher" as const, name: "On Choice", pins: [
+        { name: "Prompt", typeId: "string", direction: "in" as const },
+        { name: "Options", typeId: "string", direction: "in" as const, container: "array" as const },
+      ] },
+    ];
+    expect(classGraphFromHeaderPayload(JSON.parse(JSON.stringify(classHeaderMeta({ members })))).members).toEqual(members);
+  });
+
+  it("keeps required spawn inputs and external dispatchers through a closed Class header", () => {
+    const members = [
+      {
+        id: "var-1", kind: "variable" as const, name: "Dialogue", typeId: "asset", typeClassId: "extension.guid.dialogue.graph",
+        exposeOnSpawn: true as const, required: true as const,
+      },
+      { id: "disp-1", kind: "dispatcher" as const, name: "On Line", pins: [], external: true as const },
+      { id: "disp-2", kind: "dispatcher" as const, name: "On Hit", pins: [] },
+    ];
+    const header = classHeaderMeta({ members });
+    expect(classGraphFromHeaderPayload(JSON.parse(JSON.stringify(header))).members).toEqual(members);
+    // Required belongs to Expose On Spawn: a variable without it keeps neither in the header.
+    const hidden = classHeaderMeta({ members: [{ id: "var-1", kind: "variable", name: "Dialogue", typeId: "string", required: true }] });
+    expect(classGraphFromHeaderPayload(JSON.parse(JSON.stringify(hidden))).members).toEqual([
+      { id: "var-1", kind: "variable", name: "Dialogue", typeId: "string" },
+    ]);
+  });
+
   it("keeps component names and Material Instances through a closed Class header", () => {
     // Open-time sync copies both from the Class onto its instances, so a closed Class that lost them
     // would strip them from every placed instance.

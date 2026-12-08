@@ -4,7 +4,7 @@ import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuil
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
-import { painterRevision, painterTextureSize, parsePainter2DProperties, type Painter2DProperties, type PainterColor, type PainterCommand, type PainterPathSegment } from "@haptic/core";
+import { overlayLayoutUnits, painterRevision, painterTextureSize, parsePainter2DProperties, type Painter2DProperties, type PainterColor, type PainterCommand, type PainterPathSegment } from "@haptic/core";
 import { resampleMaterialTexture, trackMaterialTexture } from "./nearest-textures";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
@@ -62,7 +62,10 @@ function paint2DCommands(context: PaintContext, commands: readonly PainterComman
 
 type PainterVisual = {
   texture: DynamicTexture;
+  /** As drawn: Width and Height in layer units. */
   properties: Painter2DProperties;
+  /** The layer's Pixels Per Unit, which turns the stored Width and Height (pixels) into layer units. */
+  layerPixelsPerUnit: number | undefined;
   /** Inputs of the replay the canvas and its upload currently reflect; unset until one completes. `revision` is the runtime's stamp on those commands, when it sent one. */
   painted?: { commands: PainterCommand[]; revision?: number; width: number; height: number; textureWidth: number; textureHeight: number };
 };
@@ -83,8 +86,16 @@ function textureSizeFor(scene: Scene, properties: Painter2DProperties): { width:
   return painterTextureSize(properties.width, properties.height, properties.pixelsPerUnit, Math.min(4096, scene.getEngine().getCaps().maxTextureSize || 4096));
 }
 
-export function createPainter2DMesh(scene: Scene, name: string, value: unknown): Mesh {
-  const properties = parsePainter2DProperties(value);
+/**
+ * A painter's properties as it draws them: its stored Width and Height (pixels) in layer units at the layer's Pixels Per
+ * Unit. Drawing positions and Stroke Width are layer units already.
+ */
+function drawnPainterProperties(properties: Painter2DProperties, layerPixelsPerUnit: number | undefined): Painter2DProperties {
+  return { ...properties, width: overlayLayoutUnits(properties.width, layerPixelsPerUnit), height: overlayLayoutUnits(properties.height, layerPixelsPerUnit) };
+}
+
+export function createPainter2DMesh(scene: Scene, name: string, value: unknown, layerPixelsPerUnit?: number): Mesh {
+  const properties = drawnPainterProperties(parsePainter2DProperties(value), layerPixelsPerUnit);
   const mesh = MeshBuilder.CreatePlane(name, { width: properties.width, height: properties.height }, scene);
   mesh.metadata = { ...(mesh.metadata ?? {}), painter2d: true };
   let texture: DynamicTexture | undefined;
@@ -99,7 +110,7 @@ export function createPainter2DMesh(scene: Scene, name: string, value: unknown):
     setUnlitMaterial(mesh, PAINTER_MATERIAL, {
       texture, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true, twoSided: false,
     });
-    visuals.set(mesh, { texture, properties });
+    visuals.set(mesh, { texture, properties, layerPixelsPerUnit });
     updatePainter2DMesh(mesh, value);
     applyOverlayVisualStyle(mesh, value);
     return mesh;
@@ -121,9 +132,9 @@ export function updatePainter2DMesh(mesh: Mesh, value: unknown): boolean {
   const painted = visual.painted;
   const revision = painterRevision(value);
   const sameRevision = painted !== undefined && revision !== undefined && painted.revision === revision;
-  const properties = sameRevision
+  const properties = drawnPainterProperties(sameRevision
     ? { ...parsePainter2DProperties({ ...value as Record<string, unknown>, commands: [] }), commands: painted.commands }
-    : parsePainter2DProperties(value);
+    : parsePainter2DProperties(value), visual.layerPixelsPerUnit);
   if (properties.width !== visual.properties.width || properties.height !== visual.properties.height) {
     CreatePlaneVertexData({ width: properties.width, height: properties.height }).applyToMesh(mesh);
     // Babylon builds the new bounds at the origin and moves them with the next world matrix it computes, which a

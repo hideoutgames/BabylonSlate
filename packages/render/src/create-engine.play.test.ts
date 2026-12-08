@@ -74,7 +74,7 @@ import { createDefaultParticleGraphDocument } from "@haptic/particle-graph";
 import { encodeTriangleGlb, encodeUvSphereGlb } from "./glb-test-fixtures";
 import { nativePreparationForEngine } from "./native-preparation";
 import { SnapshotSampler } from "./snapshot-sync";
-import { acquireMaterialTexture, ResourceCache, resourceCacheForEngine } from "./resource-cache";
+import { acquireMaterialTexture, PIXEL_ART_TEXTURE_SAMPLING, ResourceCache, resourceCacheForEngine } from "./resource-cache";
 import { encodeRgbaPng } from "./png-encode";
 import { buildFloatDdsCubeFixture } from "@haptic/test-kit/environment-fixtures";
 import { editorComponentMeshName, editorMeshName } from "./scene-loader";
@@ -343,6 +343,39 @@ describe("Play createEngine view", () => {
       expect(nativePreparationForEngine(engine).snapshot()).toMatchObject({ active: 0, queued: 0, temporaryBytes: 0 });
     } finally {
       watched.restore();
+    }
+  });
+
+  it("queues neither a texture another sampling holds on the GPU nor a Material another Scene on the Engine prepared", async () => {
+    const engine = sharedEngine();
+    const editor = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine });
+    handles.push(editor);
+    const png = (value: number) => encodeRgbaPng(2, 2, new Uint8Array(16).fill(value));
+    const sprite = png(200);
+    const fresh = png(90);
+    const material = createDefaultMaterialDocument("Warm Material");
+    // The editor holds the sprite in its pixel-art sampling and has prepared the Material.
+    const spriteLease = editor.resourceCache.acquireTexture("sprite", engine, sprite, PIXEL_ART_TEXTURE_SAMPLING);
+    await spriteLease.ready;
+    const releaseEditor = await editor.acquireSceneSources({ materialDocuments: new Map([["warm-material", material]]) }, { prepare: true });
+    const play = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
+    handles.push(play);
+    const watched = watchPreparation(engine);
+    try {
+      const wrappers = play.resourceCache.resourceStats().wrappers;
+      const releasePlay = await play.acquireSceneSources({
+        assets: { textureBytes: new Map([["sprite", sprite], ["fresh", fresh]]) },
+        materialDocuments: new Map([["warm-material", material]]),
+      }, { prepare: true });
+      // Only the texture nothing on the Engine holds yet was queued, in the sampling Materials take.
+      expect([...watched.activeAtSchedule.keys()]).toEqual(["Texture fresh"]);
+      expect(play.resourceCache.resourceStats().wrappers).toBe(wrappers + 1);
+      expect(play.scene.materials.some((entry) => entry.name.includes("warm-material"))).toBe(true);
+      releasePlay();
+    } finally {
+      watched.restore();
+      releaseEditor();
+      spriteLease.release();
     }
   });
 
@@ -2027,6 +2060,44 @@ describe("Play createEngine view", () => {
   });
 
   // Software GL can take longer than the shader stall budget to produce a heavy scene's first valid frame.
+  it("holds a first frame's budget while its view is hidden, and gives it a full one once shown", async () => {
+    const engine = sharedEngine();
+    const { handle, canvas } = playHandle(engine);
+    await handle.prewarmSceneMaterials();
+    handle.setPaused(true);
+    const ready = vi.fn(() => false);
+    handle.scene.addIsReadyCheck({ isReady: ready });
+    markSceneReadinessDirty(handle.scene);
+    const frame = () => {
+      renderViews(engine);
+      engine.onEndFrameObservable.notifyObservers(engine);
+    };
+    vi.useFakeTimers();
+    let state = "pending";
+    const presented = handle.presentFirstFrame().then(() => { state = "ready"; }, (error) => { state = "failed"; return error as Error; });
+    try {
+      // A Simulation behind another editor tab: its canvas has no layout box while the scheduler still believes it shown.
+      Object.assign(canvas, { clientWidth: 0, clientHeight: 0 });
+      for (let second = 0; second < 2 * SCENE_FIRST_FRAME_TIMEOUT_MS / 1_000; second++) {
+        frame();
+        await vi.advanceTimersByTimeAsync(1_000);
+      }
+      expect(state).toBe("pending");
+      Object.assign(canvas, { clientWidth: 256, clientHeight: 256 });
+      frame();
+      await vi.advanceTimersByTimeAsync(SCENE_FIRST_FRAME_TIMEOUT_MS - 1_000);
+      expect(state).toBe("pending");
+      ready.mockReturnValue(true);
+      frame();
+      await presented;
+      expect(state).toBe("ready");
+    } finally {
+      handle.dispose();
+      await presented;
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["validates", "never validates"] as const)("gives a first frame that %s the first-frame budget", async (outcome) => {
     const engine = sharedEngine();
     const { handle } = playHandle(engine);
@@ -7009,13 +7080,20 @@ describe("Play createEngine view", () => {
     const count = scrolls.length;
     canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
     expect(scrolls).toHaveLength(count);
-    blocker.metadata.overlayHitTest = "ignore";
+    // Set Scene Layer Z-Order: under the HUD, the modal no longer blocks it; back on top, it does again.
+    handle.applyCommand({ type: "sceneLayerZOrder", layerId: "modal", zOrder: -1 });
     canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
     expect(scrolls).toHaveLength(count + 1);
+    handle.applyCommand({ type: "sceneLayerZOrder", layerId: "modal", zOrder: 10 });
+    canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
+    expect(scrolls).toHaveLength(count + 1);
+    blocker.metadata.overlayHitTest = "ignore";
+    canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
+    expect(scrolls).toHaveLength(count + 2);
     handle.dispose();
     expect(canvas.listeners.get("wheel")?.size ?? 0).toBe(0);
     canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
-    expect(scrolls).toHaveLength(count + 1);
+    expect(scrolls).toHaveLength(count + 2);
   });
 
   it("scrolls overlay content through a turned and zoomed Scene Layer camera", () => {
@@ -7060,7 +7138,7 @@ describe("Play createEngine view", () => {
     spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
     handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "btn", sceneLayerId: "hud", meshKind: "2dcontrol", meshAssetGuid: null, hitTest: "block",
       parts: [{ componentId: "control", meshKind: "2dcontrol", meshAssetGuid: null, parentId: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
-        uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 4, height: 2, options: ["First", "Second"] }) } }] });
+        uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 400, height: 200, options: ["First", "Second"] }) } }] });
     runRenderLoop.mock.calls[0]?.[0]?.();
     handle.applyCommand({ type: "sceneLayerLayout", layerId: "hud", entries: [{ actorId: "scroll", componentId: "viewport", slotId: 2,
       rect: { x: 0, y: 0, width: 9, height: 9 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 0, maxY: 20, axis: "vertical",
@@ -7103,7 +7181,7 @@ describe("Play createEngine view", () => {
     spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
     handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "btn", sceneLayerId: "hud", meshKind: "2djoystick", meshAssetGuid: null, hitTest: "block",
       parts: [{ componentId: "stick", meshKind: "2djoystick", meshAssetGuid: null, parentId: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
-        joystick: parseJoystick2DProperties({ radius: 2, joystickRadius: 1, deadZone: 0 }) }] });
+        joystick: parseJoystick2DProperties({ radius: 200, joystickRadius: 100, deadZone: 0 }) }] });
     runRenderLoop.mock.calls[0]?.[0]?.();
     canvas.emit("pointerdown", pointerAt(128, 128));
     canvas.emit("pointermove", pointerAt(150, 128));
@@ -7128,7 +7206,7 @@ describe("Play createEngine view", () => {
     spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
     handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "btn", sceneLayerId: "hud", meshKind: "2dcontrol", meshAssetGuid: null, hitTest: "block",
       parts: [{ componentId: "control", meshKind: "2dcontrol", meshAssetGuid: null, parentId: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
-        uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 4, height: 2 }) } }] });
+        uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 400, height: 200 }) } }] });
     runRenderLoop.mock.calls[0]?.[0]?.();
     handle.applyCommand({ type: "sceneLayerLayout", layerId: "hud", entries: [{ actorId: "scroll", componentId: "viewport", slotId: 2,
       rect: { x: 0, y: 0, width: 9, height: 9 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 0, maxY: 20, axis: "vertical", viewport: { x: 0, y: 0, width: 9, height: 9 }, scaleX: 1, scaleY: 1 } }] });

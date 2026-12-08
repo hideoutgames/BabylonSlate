@@ -13,10 +13,10 @@ import {
   CONTENT_BROWSER_REF,
   createDocumentRef,
   documentId,
-  documentKindLabel,
   isAssetDocumentKind,
   isChromeDocumentId,
   isChromeDocumentKind,
+  isExtensionDocumentKind,
   isSceneWorkspaceKind,
   isTransientDocumentId,
   isTransientDocumentKind,
@@ -25,10 +25,12 @@ import {
   SOURCE_CONTROL_REF,
 } from "@haptic/core";
 import type { ProjectDocument } from "@haptic/core";
-import type { AssetLoadScope } from "@haptic/assets";
+import { isExtensionGeneratedRootId, type AssetLoadScope } from "@haptic/assets";
 import { recordDocumentDirty } from "../lib/dirty-trace";
 import { documentContentIdentity } from "../lib/document-content-identity";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
+import type { EditorCameraSessionState } from "@haptic/render/editor-camera-state";
+import { EditorCameraMemory } from "../lib/editor-camera-memory";
 import type { ProjectService } from "./project-service";
 import {
   clearTextEditorSessions,
@@ -37,6 +39,11 @@ import {
   repathTextEditorSessions,
   textEditorSourceDocumentId,
 } from "./text-editor-sessions";
+import {
+  clearDocumentationSessions,
+  documentationReturnDocumentId,
+  removeDocumentationSession,
+} from "./documentation-sessions";
 
 export type DocumentContent =
   | SerializedScene
@@ -110,8 +117,14 @@ const DOCUMENT_KINDS: readonly DocumentKind[] = [
   "content-browser",
   "source-control",
   "text-editor",
+  "documentation",
   ...ASSET_DOCUMENT_KINDS,
 ];
+
+/** Where a closed transient tab returns: a Text Editor tab's field document, a Documentation tab's opener. */
+function transientReturnDocumentId(ref: DocumentRef): string | null {
+  return ref.kind === "documentation" ? documentationReturnDocumentId(ref.path) : textEditorSourceDocumentId(ref.path);
+}
 
 function initialDocumentRevisions(): DocumentRevisions {
   return Object.fromEntries(
@@ -155,6 +168,13 @@ function sameSceneContent(left: unknown, right: unknown): boolean {
  * clears it when the content equals the saved content.
  */
 export type DirtyUpdate = "edit" | "compare";
+
+/** `moved`: a viewport's editor camera moved; `released`: a viewport let go of its camera (tab closed, remount). */
+export type EditorCameraActivity = "moved" | "released";
+
+function editorCameraSnapshot(layout: Record<string, unknown> | undefined): Map<string, string> {
+  return new Map(Object.entries(layout ?? {}).map(([guid, pose]) => [guid, JSON.stringify(pose)]));
+}
 
 export class DocumentService {
   private readonly savedScenes = new WeakMap<OpenDocument, SerializedScene>();
@@ -225,7 +245,7 @@ export class DocumentService {
         const result = operation(baseline.content as SerializedScene);
         if (result.scene !== baseline.content) {
           current.content = result.scene; current.dirty = true; applied = true;
-          current.ref = { ...current.ref, label: `${result.scene.name} ${documentKindLabel(current.ref.kind)}` };
+          current.ref = createDocumentRef(current.ref.kind, current.ref.path, result.scene);
           this.advanceKinds([current.ref.kind]);
           recordDocumentDirty(current.ref.kind, id);
         }
@@ -295,6 +315,67 @@ export class DocumentService {
     panelPlacements: {},
     showPluginContent: false,
   };
+
+  /** Remembered editor cameras by asset guid, from and for `layout.json`. */
+  private editorCameras = new EditorCameraMemory();
+  /** Mounted viewports' live editor cameras by document id, read when `layout.json` is written. */
+  private readonly editorCameraSources = new Map<string, () => EditorCameraSessionState | null>();
+
+  /** The remembered editor camera of the asset `guid`, from this session or `layout.json`. */
+  rememberedEditorCamera(guid: string): EditorCameraSessionState | null {
+    return this.editorCameras.get(guid);
+  }
+
+  /** A viewport released its camera (tab closed, remount): remembered, and reported as `released` activity. */
+  rememberEditorCamera(guid: string, pose: EditorCameraSessionState): void {
+    this.editorCameras.set(guid, pose);
+    this.noteEditorCameraActivity("released");
+  }
+
+  /** Each remembered camera as `layout.json` last held it, by guid (JSON per pose, so order never matters). */
+  private editorCamerasWritten: ReadonlyMap<string, string> = new Map();
+  private readonly editorCameraActivityListeners = new Set<(activity: EditorCameraActivity) => void>();
+
+  /** Whether a remembered camera differs from what `layout.json` last held. */
+  editorCamerasUnwritten(): boolean {
+    const current = editorCameraSnapshot(this.editorCameras.toLayout());
+    if (current.size !== this.editorCamerasWritten.size) return true;
+    for (const [guid, pose] of current) if (this.editorCamerasWritten.get(guid) !== pose) return true;
+    return false;
+  }
+
+  /** `layouts` (from `buildLayouts`) is now in `layout.json`. */
+  markEditorCamerasWritten(layouts: ProjectLayouts): void {
+    this.editorCamerasWritten = editorCameraSnapshot(layouts.editorCameras);
+  }
+
+  /** Camera moves and releases, for the writer that keeps `layout.json`'s cameras current. */
+  onEditorCameraActivity(listener: (activity: EditorCameraActivity) => void): () => void {
+    this.editorCameraActivityListeners.add(listener);
+    return () => this.editorCameraActivityListeners.delete(listener);
+  }
+
+  noteEditorCameraActivity(activity: EditorCameraActivity): void {
+    for (const listener of this.editorCameraActivityListeners) listener(activity);
+  }
+
+  /** A mounted viewport's camera, read by `captureEditorCameras`; the returned call unregisters it. */
+  registerEditorCameraSource(id: string, read: () => EditorCameraSessionState | null): () => void {
+    this.editorCameraSources.set(id, read);
+    return () => {
+      if (this.editorCameraSources.get(id) === read) this.editorCameraSources.delete(id);
+    };
+  }
+
+  /** Remembers every mounted viewport's camera under its document's asset guid, before `layout.json` is written. */
+  captureEditorCameras(guidForPath: (path: string) => string | null): void {
+    for (const [id, read] of this.editorCameraSources) {
+      const path = this.state.openDocuments.get(id)?.ref.path;
+      const guid = path ? guidForPath(path) : null;
+      const pose = guid ? read() : null;
+      if (guid && pose) this.editorCameras.set(guid, pose);
+    }
+  }
 
   getState(): DocumentRegistryState {
     return this.state;
@@ -422,8 +503,9 @@ export class DocumentService {
     this.pendingLoads.clear();
     for (const scope of this.assetScopes.values()) scope.dispose();
     this.assetScopes.clear();
-    // Text Editor tabs edit the documents of the project being dropped.
+    // Text Editor tabs edit the documents of the project being dropped; no tab outlives it.
     clearTextEditorSessions();
+    clearDocumentationSessions();
     const closedKinds = [...this.state.openDocuments.values()].map(
       (doc) => doc.ref.kind,
     );
@@ -434,6 +516,8 @@ export class DocumentService {
       panelPlacements: structuredClone(layouts.panelPlacements ?? {}),
       showPluginContent: layouts.showPluginContent === true,
     };
+    this.editorCameras = new EditorCameraMemory(layouts.editorCameras);
+    this.editorCamerasWritten = editorCameraSnapshot(this.editorCameras.toLayout());
     // Every previous tab closed; each restored one advances its kind on open.
     this.advanceKinds(closedKinds);
 
@@ -470,7 +554,7 @@ export class DocumentService {
       // acquire a scope and read the document when the user actually needs it.
       this.state.openDocuments.set(id, {
         id,
-        // Same kind suffix openDocument adds on load ("Main Scene", not "Main").
+        // Labelled as openDocument labels it on load.
         ref: createDocumentRef(kind, path),
         content: null,
         layout: layouts.documents[id] ?? null,
@@ -512,6 +596,11 @@ export class DocumentService {
         this.state.activeDocumentId = ref.kind;
       }
       return ref.kind;
+    }
+    // An extension's Classes and Enums are generated from its manifest: there is nothing to edit.
+    const indexed = projectService.registry?.getByPath(ref.path);
+    if (indexed && isExtensionGeneratedRootId(indexed.rootId)) {
+      throw new Error(`${indexed.header.name} is declared by an extension and has no graph to edit.`);
     }
 
     const id = documentId(ref);
@@ -625,15 +714,19 @@ export class DocumentService {
 
   /**
    * Opens (or activates) a transient tab: no asset, no content, never dirty,
-   * saved, persisted or restored. Synchronous; the Text Editor tab's body
-   * reads its session from `text-editor-sessions`.
+   * saved, persisted or restored. Synchronous; the tab's body reads its session
+   * from `text-editor-sessions` or `documentation-sessions`. An open tab takes
+   * the ref's label (a Documentation tab names the page it shows).
    */
   openTransientDocument(ref: DocumentRef, setActive = true): string {
     if (!isTransientDocumentKind(ref.kind)) throw new Error(`${ref.kind} is not a transient document kind.`);
     const id = documentId(ref);
-    if (!this.state.openDocuments.has(id)) {
+    const open = this.state.openDocuments.get(id);
+    if (!open) {
       this.state.openDocuments.set(id, { id, ref, content: null, layout: null, dirty: false });
       this.state.tabOrder.push(id);
+    } else if (open.ref.label !== ref.label) {
+      this.state.openDocuments.set(id, { ...open, ref: { ...open.ref, label: ref.label } });
     }
     if (setActive) this.state.activeDocumentId = id;
     this.pinStickyTabs();
@@ -657,10 +750,13 @@ export class DocumentService {
     this.state.tabOrder = this.state.tabOrder.filter((tabId) => tabId !== id);
     delete this.state.panelPlacements[id];
     const transient = closed !== undefined && isTransientDocumentKind(closed.ref.kind);
-    if (transient) removeTextEditorSession(closed.ref.path);
+    const returnTo = transient ? transientReturnDocumentId(closed.ref) : null;
+    if (closed?.ref.kind === "text-editor") removeTextEditorSession(closed.ref.path);
+    if (closed?.ref.kind === "documentation") removeDocumentationSession(closed.ref.path);
     if (this.state.activeDocumentId === id) {
-      // A closed Text Editor tab returns to the document its field belongs to.
-      const source = transient ? this.state.openDocuments.get(textEditorSourceDocumentId(closed.ref.path)) : undefined;
+      // A closed Text Editor tab returns to the document its field belongs to; a Documentation tab to the tab it
+      // opened from.
+      const source = returnTo ? this.state.openDocuments.get(returnTo) : undefined;
       this.state.activeDocumentId = source && !source.background && (source.content !== null || !isAssetDocumentKind(source.ref.kind))
         ? source.id
         : this.state.tabOrder.find((tabId) => !this.state.openDocuments.get(tabId)?.background) ?? CONTENT_BROWSER_ID;
@@ -843,10 +939,7 @@ export class DocumentService {
     doc.content = scene;
     this.advanceKinds([doc.ref.kind]);
     this.updateDirty(doc, update, fromHistory ? this.savedScenes.get(doc) : undefined);
-    doc.ref = {
-      ...doc.ref,
-      label: `${scene.name} ${documentKindLabel(doc.ref.kind)}`,
-    };
+    doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, scene);
   }
 
   updateGraph(id: string, graph: SerializedGraph, update: DirtyUpdate = "edit"): void {
@@ -872,11 +965,9 @@ export class DocumentService {
     doc.content = content;
     this.advanceKinds([doc.ref.kind]);
     this.updateDirty(doc, update);
-    if (typeof content.name === "string" && content.name.trim() !== "") {
-      doc.ref = {
-        ...doc.ref,
-        label: `${content.name} ${documentKindLabel(doc.ref.kind)}`,
-      };
+    // An extension asset's payload is its fields' values: a field named `name` (a Speaker's) is not the asset's name.
+    if (!isExtensionDocumentKind(doc.ref.kind) && typeof content.name === "string" && content.name.trim() !== "") {
+      doc.ref = { ...doc.ref, label: content.name.trim() };
     }
   }
 
@@ -965,9 +1056,10 @@ export class DocumentService {
     const doc = this.state.openDocuments.get(id);
     if (!doc || !isAssetDocumentKind(doc.ref.kind) || isSceneWorkspaceKind(doc.ref.kind)) return;
     const content = doc.content;
-    if (!content || typeof (content as { name?: unknown }).name !== "string") return;
+    // An extension asset's payload holds its fields' values: a field named `name` is the user's, not the asset's name.
+    if (isExtensionDocumentKind(doc.ref.kind) || !content || typeof (content as { name?: unknown }).name !== "string") return;
     const renamed = { ...content, name } as DocumentContent;
-    doc.ref = { ...doc.ref, label: `${name} ${documentKindLabel(doc.ref.kind)}` };
+    doc.ref = { ...doc.ref, label: name };
     if (doc.dirty) this.patchLoadedContent(id, renamed);
     else this.replaceLoadedContent(id, renamed);
   }
@@ -989,16 +1081,20 @@ export class DocumentService {
     const tabOrder = this.state.tabOrder.filter(persisted);
     let activeDocumentId = this.state.activeDocumentId;
     if (activeDocumentId && isTransientDocumentId(activeDocumentId)) {
-      // An active Text Editor tab saves its field's document as active instead.
-      const source = textEditorSourceDocumentId(this.state.openDocuments.get(activeDocumentId)?.ref.path ?? "");
-      activeDocumentId = tabOrder.includes(source) ? source : CONTENT_BROWSER_ID;
+      // An active Text Editor tab saves its field's document as active instead, a Documentation tab the tab it
+      // opened from.
+      const ref = this.state.openDocuments.get(activeDocumentId)?.ref;
+      const source = ref ? transientReturnDocumentId(ref) : null;
+      activeDocumentId = source && tabOrder.includes(source) ? source : CONTENT_BROWSER_ID;
     }
+    const editorCameras = this.editorCameras.toLayout();
     return {
       documents,
       tabOrder,
       activeDocumentId,
       showPluginContent: this.state.showPluginContent,
       ...(Object.keys(panelPlacements).length > 0 ? { panelPlacements } : {}),
+      ...(editorCameras ? { editorCameras } : {}),
     };
   }
 

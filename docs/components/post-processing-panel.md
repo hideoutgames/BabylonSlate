@@ -1,10 +1,14 @@
+---
+component: 2DPostProcessingPanelComponent
+---
+
 # Post Processing Panel
 
 Runs a post-process Material over the part of a Scene Layer inside its rectangle, such as a blur behind a menu or a glitch on one HUD element.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Overlay > Post Processing Panel**. You can also place a ready-made actor from **Place Actors > Overlay > Post Processing Panel**.
+Select an actor in a Scene Layer, then choose **Add Component > Helpers > Post Processing Panel**. You can also place a ready-made actor from **Place Actors > Helpers > Post Processing Panel**.
 
 Everything on the actor and under it in the Outliner is the panel's content: its own visuals and every child, grandchild and further descendant.
 
@@ -14,10 +18,11 @@ Everything on the actor and under it in the Outliner is the panel's content: its
 | --- | --- |
 | Enabled | Off, the content draws as under any other actor and the panel costs nothing. Default on. |
 | Material | A [Material](../assets/material.md) whose **Domain** is **Post Process**, or a Material Instance of one. It runs over the panel's content in the game. **None** (the default) draws the content as if the panel were not there. |
+| Opacity | Fades the panel and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## How it draws
 
-- The panel is the actor's square, sized by the actor's scale as a [2D Panel](2d-panel.md) is. Resize it with the box around the actor in the viewport.
+- The panel is the actor's square, sized by the actor's scale as a [2D Panel](2d-panel.md) is. Resize it with the box around the actor in the viewport. Placed inside another element it has no size of its own, as a 2D Panel: it is its children plus its **Padding**, and **Size Limits**, a Fill alignment or a [2D Size Box](2d-size-box.md) give it a fixed size.
 - In the game, the content draws into an image the size of the panel's rectangle on screen, in screen pixels. The Material runs over that image, and the result takes the panel's place in the layer, in Z-Order with the layer's other elements. Read the content with [Scene Color](../scripting/material/scene-color.md); where nothing is drawn it is transparent.
 - Content outside the rectangle is cut off.
 - A panel inside another panel draws first. Its result is part of the outer panel's content.
@@ -37,7 +42,7 @@ Everything on the actor and under it in the Outliner is the panel's content: its
 - Switch the panel on and off with its **Enabled** variable.
 - A Material a script sets that has not loaded yet, such as one from a **Soft (Load On Demand)** variable, loads first: the panel keeps its current Material until then. See [Soft and Hard assets](../scripting/variables.md#soft-and-hard-assets).
 - If the game draws the panel without its Material, the **Output Log** warns that the post-process Material is missing and names it: it was not loaded, or the game does not include it.
-- **Clipping** in its Container rows decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
+- **Clipping** in the **Layout** section of its card decides whether child actors that run past its edges are drawn there: **Clip** cuts them off at its rectangle, **Allow Overflow** lets them show, and **Inherit** (default) does what the container holding it does ([Clipping](../scenes/scene-layers.md#clipping)).
 
 ## Related
 

@@ -71,6 +71,16 @@ function steppedNumber(min: number, max: number, step: number, fallback: number)
 }
 /** Linked Inspector Scale fields remembered on this device; linking another forgets the oldest. */
 const MAX_LINKED_SCALE_KEYS = 1000;
+/** Entries a Scene Layer Recently Used list keeps; adding another forgets the oldest. */
+export const MAX_RECENTLY_USED_ENTRIES = 6;
+
+/** A Recently Used list: ids newest first, bounded; anything malformed reads as empty. */
+const recentlyUsedIds = () =>
+  z
+    .array(z.string())
+    .catch([])
+    .default([])
+    .transform((ids) => ids.slice(0, MAX_RECENTLY_USED_ENTRIES));
 
 /**
  * Focus keep-list defaults: one key per dock document kind (plus the Scene
@@ -132,6 +142,7 @@ const DEFAULT_FOCUS_KEEP_PANELS = {
   trace: ["trace-timeline"],
   texture: ["texture-preview"],
   "extension-asset": ["extension-asset-details"],
+  "extension-graph": ["extension-graph-canvas"],
 } as const;
 
 type FocusKeepPanelKey = keyof typeof DEFAULT_FOCUS_KEEP_PANELS;
@@ -271,6 +282,11 @@ export const engineSettingsSchema = z.object({
   }, z.number().min(MIN_VIEWPORT_FRAME_CAP).max(MAX_VIEWPORT_FRAME_CAP).default(60)),
   /** Editor viewports draw at half `viewportFrameCap` after a second without activity (`RenderScheduler.setIdleHalfRate`). */
   viewportIdleHalfRate: z.boolean().default(true),
+  /**
+   * Play and Simulation release the editor's Scene viewports (their authoring Scenes and GPU memory) while the game
+   * runs and rebuild them when it stops, instead of keeping them built and paused (`keepEditorViewsForPlay`).
+   */
+  dropEditorWorldDuringPlay: z.boolean().default(false),
   cameraPreviewFrameRate: z.preprocess((value) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
     return Math.min(MAX_CAMERA_PREVIEW_FRAME_RATE, Math.max(MIN_CAMERA_PREVIEW_FRAME_RATE, value));
@@ -326,6 +342,10 @@ export const engineSettingsSchema = z.object({
     .catch([])
     .default([])
     .transform((keys) => keys.slice(-MAX_LINKED_SCALE_KEYS)),
+  /** Place Actors items last placed in a Scene Layer, by place item id, newest first. */
+  sceneLayerRecentPlaceActors: recentlyUsedIds(),
+  /** Add Component items last added in a Scene Layer host, by catalog item id, newest first. */
+  sceneLayerRecentComponents: recentlyUsedIds(),
   /**
    * New Project's last Hosting choice on this device (`local`, or `remote`: a
    * new repository on a Git host) and the host account Remote used, by its

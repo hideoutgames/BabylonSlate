@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   canSendPreviewPack,
-  editorViewportPausedForSession,
   isExpectedPreviewMessage,
   previewTargetFromSrc,
 } from "./preview-build-handoff";
@@ -41,19 +40,3 @@ describe("Preview Build message boundary", () => {
   });
 });
 
-describe("editorViewportPausedForSession", () => {
-  it("keeps the Scene viewport running when idle", () => {
-    expect(
-      editorViewportPausedForSession({ playing: false, preparing: false }),
-    ).toBe(false);
-  });
-
-  it("pauses the editor Engine while overlay Play or Preview pack/iframe is live", () => {
-    expect(
-      editorViewportPausedForSession({ playing: true, preparing: false }),
-    ).toBe(true);
-    expect(
-      editorViewportPausedForSession({ playing: false, preparing: true }),
-    ).toBe(true);
-  });
-});

@@ -62,6 +62,7 @@ const KINDS = Object.keys({
   "timeline-clip-2d": true,
   "timeline-clip-3d": true,
   "extension-asset": true,
+  "extension-graph": true,
   "source-control": true,
 } satisfies Record<DockviewDocumentKind, true>) as DockviewDocumentKind[];
 

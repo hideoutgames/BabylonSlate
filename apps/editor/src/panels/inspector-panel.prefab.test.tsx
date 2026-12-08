@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { SerializedGraph } from "@haptic/core";
 import { createMeshComponent } from "@haptic/core";
-import { AssetCreateProvider } from "@haptic/editor-kit";
+import { AssetCreateProvider, DocumentationContext, type DocumentationHost } from "@haptic/editor-kit";
+import docsIndex from "virtual:haptic-docs-index";
+import { documentationHost } from "../lib/documentation-index";
 import { InspectorPanel } from "./inspector-panel";
 import { GraphEditingProvider } from "../context/graph-editing-context";
-import { PrefabEditingProvider } from "../context/prefab-editing-context";
+import { PrefabEditingProvider, usePrefabEditing } from "../context/prefab-editing-context";
+import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 
 if (
@@ -75,7 +78,8 @@ vi.mock("../context/document-context", async () => {
           { id: "prefab-badge", classId: "2DMaterialComponent", properties: { materialGuid: null, hitTest: "ignore" } },
           // A 4 x 2 panel whose child panel fills its width.
           { id: "prefab-frame", classId: "2DPanelComponent", properties: {}, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } },
-          { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", marginLeft: 0.5 } } },
+          { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center", paddingLeft: 50 } } },
+          { id: "prefab-sprite", classId: "SpriteComponent", properties: { assetGuid: "hero-sprite" }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1.5, 1, 1] } },
         ],
       },
       layout: null,
@@ -146,6 +150,7 @@ function renderInspector(options?: {
   selectedComponentIds?: string[];
   selectedMemberId?: string | null;
   createAsset?: (request: { type: string }) => Promise<string>;
+  documentation?: DocumentationHost;
 }) {
   const inspector = (
     <PrefabEditingProvider
@@ -160,9 +165,13 @@ function renderInspector(options?: {
     </PrefabEditingProvider>
   );
   const createAsset = options?.createAsset;
-  return render(createAsset
-    ? <AssetCreateProvider value={{ canCreate: (type) => type === "Material" || type === "MaterialInstance", typeLabel: (type) => type, createAsset }}>{inspector}</AssetCreateProvider>
-    : inspector);
+  return render(
+    <DocumentationContext.Provider value={options?.documentation ?? null}>
+      {createAsset
+        ? <AssetCreateProvider value={{ canCreate: (type) => type === "Material" || type === "MaterialInstance", typeLabel: (type) => type, createAsset }}>{inspector}</AssetCreateProvider>
+        : inspector}
+    </DocumentationContext.Provider>,
+  );
 }
 
 afterEach(() => {
@@ -180,6 +189,25 @@ describe("Inspector prefab component details", () => {
     expect(
       screen.getByTestId("property-prefab-root-prefab-mesh-meshKind"),
     ).toBeTruthy();
+  });
+
+  it("documents a selected component as a placed actor's: its header opens its page, its rows their settings", () => {
+    const openPage = vi.fn();
+    renderInspector({ selectedComponentId: "prefab-mesh", documentation: documentationHost(docsIndex, openPage) });
+    fireEvent.contextMenu(screen.getByTestId("inspector-prefab-component-header-prefab-mesh"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(openPage.mock.calls.at(-1)?.[0]).toBe("/components/mesh");
+    fireEvent.contextMenu(screen.getByTestId("property-prefab-root-prefab-mesh-meshKind"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(openPage.mock.calls.at(-1)?.[0]).toBe("/components/mesh#settings");
+  });
+
+  it("opens Actor Defaults rows at the Class page's Settings", () => {
+    const openPage = vi.fn();
+    renderInspector({ selectedComponentId: PREFAB_ROOT_ID, documentation: documentationHost(docsIndex, openPage) });
+    fireEvent.contextMenu(screen.getByTestId("property-generateHitEvents"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(openPage.mock.calls.at(-1)?.[0]).toBe("/assets/class#settings");
   });
 
   it("lists only User Interface Materials for a 2D Material and creates one in that domain", async () => {
@@ -203,6 +231,41 @@ describe("Inspector prefab component details", () => {
     // Back at the parent's value, the inherited mesh is no longer stored: Base's later edits reach it again.
     expect(stored.map((row) => row.id)).not.toContain("prefab-mesh");
     expect(stored.map((row) => row.id)).toContain("prefab-sphere");
+  });
+
+  it("names the component card by its type label, never its class id", () => {
+    renderInspector({ selectedComponentId: "prefab-mesh" });
+    const header = screen.getByTestId("inspector-prefab-component-header-prefab-mesh");
+    expect(header.textContent).toBe("Mesh");
+  });
+
+  it("pastes a copied component onto an inherited one, storing only the fields that differ from the parent's", () => {
+    classState.parentClass = "Base";
+    const inspector = (selectedId: string) => (
+      <PrefabEditingProvider key={selectedId} initialSelectedId={selectedId}>
+        <GraphEditingProvider initialSelectedMemberId={null}>
+          <InspectorPanel {...({} as IDockviewPanelProps)} />
+        </GraphEditingProvider>
+      </PrefabEditingProvider>
+    );
+    const view = render(<EditorSessionStateProvider>{inspector("prefab-sphere")}</EditorSessionStateProvider>);
+    fireEvent.contextMenu(screen.getByTestId("inspector-prefab-component-header-prefab-sphere"));
+    fireEvent.click(screen.getByTestId("component-copy"));
+    view.rerender(<EditorSessionStateProvider>{inspector("prefab-movement")}</EditorSessionStateProvider>);
+    fireEvent.contextMenu(screen.getByTestId("inspector-prefab-component-header-prefab-movement"));
+    expect(screen.getByTestId("component-paste").hasAttribute("disabled")).toBe(true);
+
+    view.rerender(<EditorSessionStateProvider>{inspector("prefab-mesh")}</EditorSessionStateProvider>);
+    fireEvent.contextMenu(screen.getByTestId("inspector-prefab-component-header-prefab-mesh"));
+    fireEvent.click(screen.getByTestId("component-paste"));
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    const stored = applyGraphChange.mock.calls[0]![1].components ?? [];
+    const mesh = stored.find((row) => row.id === "prefab-mesh")!;
+    // Base's mesh is a cone with shadows on: the sphere and its shadows off are what the paste changed.
+    expect([...mesh.overrideKeys!].sort()).toEqual(["castShadows", "meshKind"]);
+    expect(mesh.properties).toMatchObject({ meshKind: "sphere", castShadows: false });
+    // The sphere's own transform is not pasted.
+    expect(mesh.transform?.position ?? [0, 0, 0]).toEqual([0, 0, 0]);
   });
 
   it("shows Position Rotation and Scale for the selected prefab component", () => {
@@ -237,16 +300,64 @@ describe("Inspector prefab component details", () => {
   it("shows a slotted component's laid-out Width from its stand-in, once the preview's fonts are registered", () => {
     sceneEditing.viewportMode = "2d";
     const view = renderInspector({ selectedComponentId: "prefab-fill" });
-    const width = () => screen.getByTestId("property-prefab-fill-size-width") as HTMLInputElement;
-    expect(width().value).toBe("");
+    expect((screen.getByTestId("property-prefab-fill-size") as HTMLInputElement).value).toBe("");
     sceneEditing.overlayLayoutOptions = { pixelsPerUnit: 100 };
     view.unmount();
     renderInspector({ selectedComponentId: "prefab-fill" });
-    // The 4 wide frame less the 0.5 Left margin; Height stays the component's own, editable.
-    expect(width().value).toBe("3.5");
+    const width = () => screen.getByTestId("property-prefab-fill-size-w") as HTMLInputElement;
+    // The 4 wide frame less the 50 px Left slot Padding, in pixels. A placed panel has no Height of its own: its
+    // content (none) sets it, shown and not edited.
+    expect(width().value).toBe("350 px");
     expect(width().disabled).toBe(true);
-    expect(screen.getByText("Fill sets the width")).toBeTruthy();
-    expect((screen.getByTestId("property-prefab-fill-size-height") as HTMLInputElement).disabled).toBe(false);
+    expect(screen.getByText("Fill sets the width; Content sets the size")).toBeTruthy();
+    const height = screen.getByTestId("property-prefab-fill-size-h") as HTMLInputElement;
+    expect(height.disabled).toBe(true);
+    expect(height.value).toBe("0 px");
+  });
+
+  it("shows a SceneLayerActor Class's Sprite its Size in pixels, and a world Actor's Sprite its Scale", () => {
+    sceneEditing.viewportMode = "2d";
+    // The Sprite's 128 x 64 px Texture at its 64 Pixels Per Unit: 2 x 1 units, drawn at its 1.5 x 1 scale.
+    sceneEditing.overlayLayoutOptions = { pixelsPerUnit: 100, spriteSize: (guid) => guid === "hero-sprite" ? { width: 2, height: 1 } : { width: 1, height: 1 } };
+    classState.parentClass = "SceneLayerActor";
+    const view = renderInspector({ selectedComponentId: "prefab-sprite" });
+    const width = () => screen.getByTestId("property-prefab-sprite-size-w") as HTMLInputElement;
+    expect(width().value).toBe("300 px");
+    expect((screen.getByTestId("property-prefab-sprite-size-h") as HTMLInputElement).value).toBe("100 px");
+    expect(screen.queryByTestId("property-prefab-sprite-scale-x")).toBeNull();
+    fireEvent.change(width(), { target: { value: "400" } });
+    const sprite = applyGraphChange.mock.calls.at(-1)![1].components?.find((component) => component.id === "prefab-sprite");
+    expect(sprite?.transform?.scale).toEqual([2, 1, 1]);
+    view.unmount();
+    classState.parentClass = "Actor";
+    renderInspector({ selectedComponentId: "prefab-sprite" });
+    expect(screen.getByTestId("property-prefab-sprite-scale-x")).toBeTruthy();
+    expect(screen.queryByTestId("property-prefab-sprite-size-w")).toBeNull();
+  });
+
+  it("shows a slotted 2D component's Layout section first, then its own rows under its type label, then Render Transform", () => {
+    renderInspector({ selectedComponentId: "prefab-fill" });
+    const card = screen.getByTestId("inspector-prefab-component");
+    expect([...card.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual(["Transform", "Layout", "2D Panel", "Render Transform"]);
+    const layout = screen.getByTestId("layout-grid-prefab-fill").textContent;
+    for (const label of ["Horizontal Alignment", "Max Height", "Padding", "Clipping"]) expect(layout).toContain(label);
+    // A placed panel is always its content: no Size To Content row.
+    expect(layout).not.toContain("Size To Content");
+    // Its slot Padding and its own container Padding, both in Layout.
+    expect(screen.getByTestId("property-prefab-root-prefab-fill-slot-padding")).toBeTruthy();
+    expect(screen.getByTestId("property-prefab-root-prefab-fill-padding")).toBeTruthy();
+    expect(layout).not.toContain("Nine Slice Margin");
+    // The nine-slice preview follows the Nine Slice Margin row, inside the own section.
+    const preview = screen.getByTestId("panel-nine-slice-preview");
+    const margin = screen.getByTestId("property-prefab-root-prefab-fill-nineSliceMargin");
+    expect(margin.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("own-grid-prefab-fill").textContent).toContain("Source");
+  });
+
+  it("groups two selected 2D components' shared Layout rows under Layout", () => {
+    renderInspector({ selectedComponentIds: ["prefab-frame", "prefab-fill"] });
+    expect(screen.getByTestId("inspector-prefab-multi-layout").textContent).toContain("Padding");
+    expect(screen.getByTestId("inspector-prefab-multi-properties").textContent).toContain("Source");
   });
 
   it("keeps class member details when Prefab Root is selected", () => {
@@ -418,5 +529,64 @@ describe("Inspector prefab component details", () => {
     renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
     fireEvent.click(screen.getByTestId("property-generateOverlapEvents"));
     expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults?.generateOverlapEvents).toBe(false);
+  });
+});
+
+describe("Inspector scroll memory", () => {
+  /**
+   * jsdom has no layout: the Inspector's scroller gets a 200px viewport over 2000px of content, and `scrollTop`
+   * clamps to that range as a browser does.
+   */
+  function emulateScroller(): HTMLElement {
+    const scroller = screen.getByTestId("inspector-panel").lastElementChild as HTMLElement;
+    let top = 0;
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 200 });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => { top = Math.max(0, Math.min(value, 1800)); },
+    });
+    return scroller;
+  }
+  function userScroll(scroller: HTMLElement, top: number) {
+    fireEvent.wheel(scroller);
+    scroller.scrollTop = top;
+    fireEvent.scroll(scroller);
+  }
+
+  it("brings each component, and each multi-selection whatever its order, back to where it was scrolled", () => {
+    let select: (ids: string[]) => void = () => {};
+    function Selection() {
+      select = usePrefabEditing().setSelectedIds;
+      return null;
+    }
+    render(
+      <PrefabEditingProvider initialSelectedId="prefab-mesh">
+        <GraphEditingProvider initialSelectedMemberId={null}>
+          <Selection />
+          <InspectorPanel {...({} as IDockviewPanelProps)} />
+        </GraphEditingProvider>
+      </PrefabEditingProvider>,
+    );
+    const scroller = emulateScroller();
+    userScroll(scroller, 300);
+
+    act(() => select(["prefab-sphere"]));
+    expect(screen.getByTestId("inspector-prefab-component-header-prefab-sphere")).toBeTruthy();
+    expect(scroller.scrollTop).toBe(0);
+    userScroll(scroller, 150);
+
+    act(() => select(["prefab-mesh"]));
+    expect(scroller.scrollTop).toBe(300);
+    act(() => select(["prefab-sphere"]));
+    expect(scroller.scrollTop).toBe(150);
+
+    act(() => select(["prefab-mesh", "prefab-movement"]));
+    expect(scroller.scrollTop).toBe(0);
+    userScroll(scroller, 90);
+    act(() => select(["prefab-mesh"]));
+    act(() => select(["prefab-movement", "prefab-mesh"]));
+    expect(scroller.scrollTop).toBe(90);
   });
 });

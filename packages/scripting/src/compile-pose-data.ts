@@ -1,11 +1,10 @@
 import { sourceUrlComment } from "@haptic/core";
 import { isPureNode } from "./node-registry";
 import type { GraphNode, GraphPin, LogicGraph } from "./ir";
-import { findPin } from "./ir";
 import { tagRuntimeSource } from "./tags";
 import type { CompileOptions, CompileResult } from "./compile-types";
 import { createCodegenState, emitBody, entryDeclarations, type CodegenState } from "./compile-codegen-state";
-import { ensurePure, inputExpression } from "./compile-expressions";
+import { ensurePure, inputExpression, wiredDataSource } from "./compile-expressions";
 
 /** Animation Graph pose and frame nodes: their data inputs are what a pose-data module computes. */
 export function isAnimPoseNodeType(typeId: string): boolean {
@@ -16,12 +15,14 @@ function isStructuralPin(pin: GraphPin): boolean {
   return pin.type.kind === "pose" || pin.type.kind === "frame";
 }
 
-/** A wired data input whose source compiles: a present, unstripped, pure node. */
+/**
+ * A wired data input whose source compiles: a present pure node, or the literal a skipped node
+ * passes through. Anything else reads as unwired: the evaluator uses the pin's stored default.
+ */
 function compiledInput(s: CodegenState, node: GraphNode, pin: GraphPin): string | null {
-  const edge = s.index.incoming(node.id, pin.id);
-  const source = edge && s.index.node(edge.sourceNodeId);
-  const readable = source && findPin(source, edge.sourcePinId) && !s.shouldStrip(source) &&
-    isPureNode(s.options.registry.get(source.typeId), source);
+  const source = wiredDataSource(s, node, pin.id);
+  const readable = source?.kind === "literal" ||
+    (source?.kind === "live" && isPureNode(s.options.registry.get(source.node.typeId), source.node));
   return readable ? inputExpression(s, node, pin) : null;
 }
 

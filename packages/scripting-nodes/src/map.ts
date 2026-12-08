@@ -35,6 +35,7 @@ const VALUE_KEY_KINDS = new Set<PinType["kind"]>([
   "rotator",
   "quat",
   "color",
+  "paletteColor",
   "transform",
   "structRef",
 ]);

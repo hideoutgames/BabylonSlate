@@ -1,3 +1,7 @@
+---
+asset: FloatCurve, VectorCurve, ColorCurve
+---
+
 # Curve
 
 A **Float Curve**, **Vector Curve** or **Color Curve** asset holds one curve that many classes share, such as damage that falls off with distance or a tint over a particle's life. Edit it in one place and every script that reads it uses the new curve.

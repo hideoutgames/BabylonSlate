@@ -3,7 +3,7 @@ import {
   type GraphClassMember,
   type SerializedGraph,
 } from "@haptic/core";
-import { prefabComponentLabel } from "../panels/add-component-catalog";
+import { componentScriptName } from "../panels/add-component-catalog";
 import {
   mergePrefabComponents,
   type PrefabComponentView,
@@ -54,14 +54,14 @@ export function componentGraphMembers(options: {
 }): ComponentGraphMember[] {
   const labels = uniquifyLabels(
     options.components.map((component) =>
-      prefabComponentLabel(component, options.assetLabel),
+      componentScriptName(component, options.assetLabel),
     ),
   );
   return options.components.map((component, index) => {
     const member: ComponentGraphMember = {
       id: `component:${component.id}`,
       kind: "variable",
-      name: labels[index] ?? prefabComponentLabel(component, options.assetLabel),
+      name: labels[index] ?? componentScriptName(component, options.assetLabel),
       typeId: "object",
       typeClassId: component.classId,
       componentId: component.id,

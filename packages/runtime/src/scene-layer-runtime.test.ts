@@ -616,9 +616,10 @@ describe("SceneLayer runtime compositor", () => {
     expect(runtime.getWorld().getSceneLayers()).toHaveLength(0);
   });
 
-  async function tickLayerRuntime(onTick: string) {
+  async function tickLayerRuntime(onTick: string, maxActors?: number) {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
+      ...(maxActors ? { maxActors } : {}),
       seed: 1,
       preferSoftwarePhysics: true,
       playScene: worldScene("A"),
@@ -650,6 +651,55 @@ describe("SceneLayer runtime compositor", () => {
     expect(runtime.getWorld().findActor(inLayer(layer, "banner"))).toBeTruthy();
     expect(layerCommands).toEqual([expect.stringMatching(/^spawn:/)]);
     runtime.stop();
+  });
+
+  it("sets and gets a layer's and an actor's Z-Order from a script, sending each layer change once", async () => {
+    // The first tick creates the layers; the second, once their actors are in the world, reorders.
+    const { runtime, commands, actor } = await tickLayerRuntime(`
+      if (!ctx.getVariable("layers")) {
+        ctx.setVariable("layers", [ctx.createSceneLayer('hud', 0), ctx.createSceneLayer('hud', 5)]);
+        done = false;
+        return;
+      }
+      const [low, high] = ctx.getVariable("layers");
+      ctx.setSceneLayerZOrder(low, 10.7);
+      ctx.setSceneLayerZOrder(low, 10);
+      ctx.setSceneLayerZOrder(ctx.self, 3);
+      const [banner] = ctx.getAllActorsOfClass('SceneLayerActor').filter((entry) => ctx.getOwningSceneLayer(entry) === low);
+      ctx.setActorZOrder(banner, 99);
+      ctx.setActorZOrder(ctx.self, -4);
+      ctx.setVariable("orders", [ctx.getSceneLayerZOrder(low), ctx.getSceneLayerZOrder(high), ctx.getSceneLayerZOrder(ctx.self),
+        ctx.getActorZOrder(banner), ctx.getActorZOrder(ctx.self)]);`);
+    try {
+      const [low, high] = actor!.getVariable("layers") as Array<{ guid: string; zOrder: number }>;
+      expect(commands.flatMap((command) => command.type === "sceneLayerZOrder" ? [command] : []))
+        .toEqual([{ type: "sceneLayerZOrder", layerId: low!.guid, zOrder: 10 }]);
+      expect([low!.zOrder, high!.zOrder]).toEqual([10, 5]);
+      // A world actor's Z-Order is stored as a layer actor's is: its negated local Z.
+      expect(actor!.getVariable("orders")).toEqual([10, 5, 0, 99, -4]);
+      expect(runtime.getWorld().findActor(inLayer(low, "banner"))!.transform.position.z).toBe(-99);
+      expect(actor!.transform.position.z).toBe(4);
+    } finally { runtime.stop(); }
+  });
+
+  it("draws a layer actor at the Z-Order a script sets: its slot's depth moves, its hierarchy paint order stays", async () => {
+    // Paint order breaks Z-Order ties only: the renderer sorts by depth first, so Set Actor Z-Order needs no new rank.
+    const { runtime, commands } = await tickLayerRuntime(`
+      if (!ctx.getVariable("layer")) { ctx.setVariable("layer", ctx.createSceneLayer('hud', 0)); done = false; return; }
+      const layer = ctx.getVariable("layer");
+      const [banner] = ctx.getAllActorsOfClass('SceneLayerActor').filter((entry) => ctx.getOwningSceneLayer(entry) === layer);
+      ctx.setActorZOrder(banner, 7);`, 16);
+    try {
+      const [layer] = runtime.getWorld().getSceneLayers();
+      const spawn = commands.find((command) => command.type === "spawn" && command.actorGuid === inLayer(layer, "banner"));
+      if (spawn?.type !== "spawn") throw new Error("Missing the banner's spawn");
+      const snapshot = new Float32Array(snapshotFloatCount(16));
+      expect(runtime.copySnapshot(snapshot)).toBe(true);
+      const slots = Array.from({ length: readSnapshotHeader(snapshot).actorCount }, (_, index) => readActorSlot(snapshot, index));
+      expect(slots.find((slot) => slot.slotId === spawn.slotId)?.position.z).toBe(-7);
+      expect(commands.filter((command) => command.type === "setOverlayPaintOrder" && command.slotId === spawn.slotId))
+        .toEqual([{ type: "setOverlayPaintOrder", slotId: spawn.slotId, rank: 0, components: [] }]);
+    } finally { runtime.stop(); }
   });
 
   it("moves, turns and zooms a layer's Layer Camera from a script, sending each change once", async () => {
@@ -1059,7 +1109,7 @@ describe("SceneLayer runtime compositor", () => {
             {
               id: "anchor",
               classId: "2DAnchorComponent",
-              properties: { anchor: "topLeft", offsetX: 1, offsetY: -0.5 },
+              properties: { anchor: "topLeft", offsetX: 100, offsetY: -50 },
             },
           ],
         }),
@@ -1155,7 +1205,7 @@ describe("SceneLayer runtime compositor", () => {
             {
               id: "anchor",
               classId: "2DAnchorComponent",
-              properties: { anchor: "bottomLeft", offsetX: 1, offsetY: 0.5 },
+              properties: { anchor: "bottomLeft", offsetX: 100, offsetY: 50 },
             },
           ],
         }),
@@ -1257,8 +1307,8 @@ describe("SceneLayer runtime compositor", () => {
     const a = visual("a", null, [10, 20, 0]);
     a.transform.rotation = eulerDegreesToQuaternion([0, 0, 90]);
     a.transform.scale = [2, 3, 1];
-    const actors = [anchor("nested", "upper", 80, 90), a, visual("b", "a", [2, 4, 0]), visual("c", "b", [1, 1, 0]),
-      anchor("upper", "a", 1, 2), anchor("lower", "b", 50, 60)];
+    const actors = [anchor("nested", "upper", 8000, 9000), a, visual("b", "a", [2, 4, 0]), visual("c", "b", [1, 1, 0]),
+      anchor("upper", "a", 100, 200), anchor("lower", "b", 5000, 6000)];
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, maxActors: 16, playScene: worldScene("A"),
       sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: reverse ? actors.reverse() : actors } },
@@ -1298,7 +1348,7 @@ describe("SceneLayer runtime compositor", () => {
       components: [
         // Text draws no slot rectangle: a reparented actor stays free and keeps its own position.
         { id: `${id}-text`, classId: "2DTextComponent", properties: {} },
-        { id: `${id}-anchor`, classId: "2DAnchorComponent", properties: { anchor: "center", offsetX: 10 * (index + 1) } },
+        { id: `${id}-anchor`, classId: "2DAnchorComponent", properties: { anchor: "center", offsetX: 1000 * (index + 1) } },
       ],
     }));
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"),
@@ -1440,45 +1490,215 @@ describe("SceneLayer runtime compositor", () => {
     ).toHaveLength(0);
   });
 
-  it("does not spawn SceneLayerActor into the world via Spawn Actor", async () => {
-    const runtime = createInProcessRuntime({
-      seed: 1,
-      preferSoftwarePhysics: true,
-      playScene: worldScene("A"),
+  describe("2D Button states", () => {
+    const STATE_MATERIALS = { normalMaterialGuid: "mat-normal", hoveredMaterialGuid: "mat-hovered", pressedMaterialGuid: "mat-pressed", disabledMaterialGuid: "mat-disabled", focusedMaterialGuid: "mat-focused" };
+    /** A layer holding one button actor (`properties` on its button) whose Class logs every pointer event, and a way to send them. */
+    async function buttonSession(properties: Record<string, unknown>) {
+      const commands: CommandMessage[] = [];
+      const hud = overlayLayer();
+      hud.actors[0] = createActor("banner", "Banner", { classId: "SceneLayerActor", components: [{ id: "btn", classId: "2DButtonComponent", properties }] });
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command) });
+      const events = ["onMouseEnter", "onMouseLeave", "onPressStart", "onPressEnd", "onClick"] as const;
+      await runtime.loadScripts([{
+        assetGuid: "hud-script", classId: "SceneLayerActor", parentClassId: "Actor",
+        source: events.map((event) => `export function ${event}(ctx) { ctx.log("log", "Button", "${event}"); }`).join("\n"),
+        anchors: [], entryPoints: events.map((event) => ({ name: event, event, isAsync: false, componentId: "btn" })),
+      }]);
+      runtime.realizePlayWorld();
+      const layer = runtime.createSceneLayer("hud", 0);
+      runtime.start(); runtime.tick();
+      const button = runtime.getWorld().findActor(inLayer(layer, "banner"))!.components[0]!;
+      const send = (event: (typeof events)[number]) => runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: layer!.guid, actorGuid: inLayer(layer, "banner"), event, componentId: "btn" });
+      const heard = () => commands.flatMap((command) => command.type === "log" && command.category === "Button" ? [command.message] : []);
+      /** The Material the button was last sent: its assignment's, or a later Material assignment's. */
+      const material = () => {
+        const last = commands.filter((command) => command.type === "assignMaterial" || command.type === "assignMesh" && command.actorGuid === inLayer(layer, "banner")).at(-1)!;
+        return last.type === "assignMaterial" ? last.materialAssetGuid : (last as Extract<CommandMessage, { type: "assignMesh" }>).meshAssetGuid;
+      };
+      return { runtime, button, send, heard, material, commands };
+    }
+
+    it("tracks Hovered and Pressed from the pointer, runs each event once, and draws each state's Material by priority", async () => {
+      const { runtime, button, send, heard, material } = await buttonSession(STATE_MATERIALS);
+      try {
+        expect(material()).toBe("mat-normal");
+        send("onMouseEnter");
+        expect(button.getVariable("hovered")).toBe(true);
+        expect(material()).toBe("mat-hovered");
+        send("onPressStart");
+        // Pressed wins over Hovered, and over the Focused the press gave it.
+        expect(button.getVariable("pressed")).toBe(true);
+        expect(button.getVariable("focused")).toBe(true);
+        expect(material()).toBe("mat-pressed");
+        send("onPressEnd"); send("onClick");
+        expect(button.getVariable("pressed")).toBe(false);
+        expect(material()).toBe("mat-hovered");
+        send("onMouseLeave");
+        expect(button.getVariable("hovered")).toBe(false);
+        expect(material()).toBe("mat-focused");
+        expect(heard()).toEqual(["onMouseEnter", "onPressStart", "onPressEnd", "onClick", "onMouseLeave"]);
+        // A release outside it (no Click from the host) ends the press with no Click.
+        send("onPressStart"); send("onPressEnd");
+        expect(heard().filter((event) => event === "onClick")).toHaveLength(1);
+      } finally { runtime.stop(); }
     });
-    await runtime.loadScripts([
-      {
-        assetGuid: "hud-script",
-        classId: "SceneLayerActor",
-        parentClassId: "Actor",
-        source: "export function onBeginPlay() {}",
-        anchors: [],
-        entryPoints: [
-          { name: "onBeginPlay", event: "onBeginPlay", isAsync: false },
-        ],
-      },
-      {
-        assetGuid: "banner-script",
-        classId: "HudBanner",
-        parentClassId: "SceneLayerActor",
-        source: "export function onBeginPlay() {}",
-        anchors: [],
-        entryPoints: [
-          { name: "onBeginPlay", event: "onBeginPlay", isAsync: false },
-        ],
-      },
-    ]);
-    runtime.realizePlayWorld();
-    expect(runtime.spawnScriptedActor({ classId: "SceneLayerActor" })).toBeNull();
-    expect(runtime.spawnScriptedActor({ classId: "HudBanner" })).toBeNull();
-    expect(
-      runtime
-        .getWorld()
-        .getActors()
-        .some((actor) =>
-          runtime.getWorld().classRegistry.isA(actor.classId, "SceneLayerActor"),
-        ),
-    ).toBe(false);
+
+    it("falls back to the Normal Material for a state without one, and draws nothing with none", async () => {
+      const partial = await buttonSession({ normalMaterialGuid: "mat-normal", pressedMaterialGuid: "mat-pressed" });
+      try {
+        partial.send("onMouseEnter");
+        expect(partial.material()).toBe("mat-normal");
+        partial.send("onPressStart");
+        expect(partial.material()).toBe("mat-pressed");
+      } finally { partial.runtime.stop(); }
+      const plain = await buttonSession({});
+      try {
+        plain.send("onMouseEnter"); plain.send("onPressStart");
+        expect(plain.commands.some((command) => command.type === "assignMaterial")).toBe(false);
+        expect(plain.button.getVariable("pressed")).toBe(true);
+      } finally { plain.runtime.stop(); }
+    });
+
+    it("with Is Enabled off runs no pointer event and takes no focus, and draws Disabled", async () => {
+      const { runtime, button, send, heard, material } = await buttonSession({ ...STATE_MATERIALS, enabled: false });
+      try {
+        expect(material()).toBe("mat-disabled");
+        send("onMouseEnter"); send("onPressStart"); send("onPressEnd"); send("onClick");
+        expect(heard()).toEqual([]);
+        expect(button.getVariable("hovered")).toBe(false);
+        expect(button.getVariable("pressed")).toBe(false);
+        expect(button.getVariable("focused")).not.toBe(true);
+        // Enabled again while the pointer stays over it: Hovered at the next tick, with no event of its own.
+        button.setVariable("enabled", true);
+        runtime.tick();
+        expect(button.getVariable("hovered")).toBe(true);
+        expect(material()).toBe("mat-hovered");
+      } finally { runtime.stop(); }
+    });
+
+    it("ends a press with On Press End and no On Click when a script turns Is Enabled off mid-press", async () => {
+      const { runtime, button, send, heard, material } = await buttonSession(STATE_MATERIALS);
+      try {
+        send("onMouseEnter"); send("onPressStart");
+        button.setVariable("enabled", false);
+        runtime.tick();
+        expect(button.getVariable("pressed")).toBe(false);
+        expect(button.getVariable("hovered")).toBe(false);
+        expect(material()).toBe("mat-disabled");
+        // The host's release that follows runs nothing more, even once it is enabled again.
+        button.setVariable("enabled", true);
+        send("onPressEnd"); send("onClick");
+        expect(heard()).toEqual(["onMouseEnter", "onPressStart", "onPressEnd"]);
+      } finally { runtime.stop(); }
+    });
+
+    it("ends a press when the button is collapsed", async () => {
+      const { runtime, button, send, heard } = await buttonSession(STATE_MATERIALS);
+      try {
+        send("onPressStart");
+        button.owner!.setVariable("visibility", "collapsed");
+        runtime.tick();
+        expect(button.getVariable("pressed")).toBe(false);
+        expect(heard()).toEqual(["onPressStart", "onPressEnd"]);
+      } finally { runtime.stop(); }
+    });
+
+    it("draws its own rectangle beside another visual only while it names a state Material", async () => {
+      const assigned = async (properties: Record<string, unknown>) => {
+        const commands: CommandMessage[] = [];
+        const hud = overlayLayer();
+        hud.actors[0] = createActor("banner", "Banner", { classId: "SceneLayerActor", components: [
+          { id: "tex", classId: "2DTextureComponent", properties: {} }, { id: "btn", classId: "2DButtonComponent", properties }] });
+        const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command) });
+        runtime.realizePlayWorld();
+        const layer = runtime.createSceneLayer("hud", 0);
+        runtime.stop();
+        return commands.find((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && command.actorGuid === inLayer(layer, "banner"))!;
+      };
+      expect((await assigned({})).parts).toBeUndefined();
+      expect((await assigned({ normalMaterialGuid: "mat-normal" })).parts?.map((part) => part.meshKind)).toEqual(["2dtexture", "2dbutton"]);
+    });
+  });
+
+  /** A Scene Layer Actor Class with a Label variable and a Sprite, recording the Label its Begin Play saw. */
+  const BADGE = {
+    assetGuid: "badge-script",
+    classId: "HudBadge",
+    parentClassId: "SceneLayerActor",
+    source: 'export function begin(ctx) { ctx.self.setVariable("seenLabel", ctx.self.getVariable("Label")); }',
+    anchors: [],
+    entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
+    variables: [{ name: "Label", type: "string", defaultValue: "none" }],
+    components: [{ id: "sprite", classId: "SpriteComponent", properties: {} }],
+  };
+  const SPAWN_BADGE = 'export function begin(ctx) { ctx.self.setVariable("badge", ctx.spawnActorAsync("HudBadge", { position: { x: 2, y: 1, z: 0 } }, { Label: "Gold" })); }';
+
+  it.each([
+    ["the layer's SceneLayerScript", { assetGuid: "hud-script", classId: "SceneLayer:hud", parentClassId: "SceneLayer" }, (layer: { guid: string }) => layer.guid],
+    ["an actor in the layer", { assetGuid: "spawner-script", classId: "HudSpawner", parentClassId: "SceneLayerActor" }, (layer: { guid: string }) => inLayer(layer, "banner")],
+  ] as const)("spawns a Scene Layer Actor Class from %s into that layer instance, drawn, laid out and removed with it", async (_caller, spawner, spawnerGuid) => {
+    const commands: CommandMessage[] = [];
+    const hud = overlayLayer();
+    hud.actors[0] = createActor("banner", "Banner", { classId: spawner.classId === "HudSpawner" ? "HudSpawner" : "SceneLayerActor" });
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, maxActors: 16, playScene: worldScene("A"),
+      sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command),
+    });
+    try {
+      await runtime.loadScripts([
+        { ...spawner, source: SPAWN_BADGE, anchors: [], entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }] },
+        BADGE,
+      ]);
+      runtime.realizePlayWorld();
+      runtime.start();
+      const layer = runtime.createSceneLayer("hud", 0)!;
+      const owner = layer.guid === spawnerGuid(layer) ? layer : runtime.getWorld().findActor(spawnerGuid(layer))!;
+      // A Class that needs no preparation spawns in the caller's stack, its Expose On Spawn value set before Begin Play.
+      const badge = owner.getVariable("badge") as Actor;
+      expect(badge?.classId).toBe("HudBadge");
+      expect(badge.sceneLayerId).toBe(layer.guid);
+      expect(runtime.getWorld().findActor(badge.guid)).toBe(badge);
+      expect(badge.getVariable("seenLabel")).toBe("Gold");
+      expect(badge.transform.position).toMatchObject({ x: 2, y: 1 });
+      const spawn = commands.find((command) => command.type === "spawn" && command.actorGuid === badge.guid);
+      expect(spawn).toMatchObject({ sceneLayerId: layer.guid });
+      const slotId = (spawn as { slotId: number }).slotId;
+      expect(commands.some((command) => command.type === "assignMesh" && command.actorGuid === badge.guid &&
+        command.meshKind === "sprite" && command.sceneLayerId === layer.guid)).toBe(true);
+      runtime.tick();
+      const layout = commands.filter((command) => command.type === "sceneLayerLayout" && command.layerId === layer.guid).at(-1);
+      expect(layout && "entries" in layout && layout.entries.some((entry) => entry.slotId === slotId)).toBe(true);
+      const buf = new Float32Array(snapshotFloatCount(16));
+      expect(runtime.copySnapshot(buf)).toBe(true);
+      const slot = readActorSlot(buf, slotId);
+      expect(slot.flags & (SNAPSHOT_FLAG_OVERLAY | SNAPSHOT_FLAG_VISIBLE)).toBe(SNAPSHOT_FLAG_OVERLAY | SNAPSHOT_FLAG_VISIBLE);
+      runtime.removeSceneLayer(layer.guid);
+      expect(badge.destroyed).toBe(true);
+      expect(commands.some((command) => command.type === "despawn" && command.slotId === slotId)).toBe(true);
+    } finally { runtime.stop(); }
+  });
+
+  it("refuses a Scene Layer Actor Class spawned outside a Scene Layer with a warning, spawning nothing into the world", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true,
+      playScene: { ...worldScene("A"), actors: [createActor("caller", "Caller", { classId: "WorldCaller" })] },
+      onCommand: (command) => commands.push(command),
+    });
+    try {
+      await runtime.loadScripts([
+        { assetGuid: "caller-script", classId: "WorldCaller", parentClassId: "Actor", source: SPAWN_BADGE, anchors: [],
+          entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }] },
+        BADGE,
+      ]);
+      runtime.realizePlayWorld();
+      runtime.start();
+      expect(runtime.getWorld().findActor("caller")!.getVariable("badge")).toBeNull();
+      expect(runtime.spawnScriptedActor({ classId: "HudBadge" })).toBeNull();
+      expect(runtime.getWorld().getActors().some((actor) => runtime.getWorld().classRegistry.isA(actor.classId, "SceneLayerActor"))).toBe(false);
+      expect(commands.filter((command) => command.type === "log" && command.severity === "warning" &&
+        command.message.includes("HudBadge is a Scene Layer Actor"))).toHaveLength(2);
+    } finally { runtime.stop(); }
   });
 
   it("emits a default 2DButton quad only when the overlay actor has no sibling visual", () => {

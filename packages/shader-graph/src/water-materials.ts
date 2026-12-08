@@ -66,7 +66,7 @@ export function createWaterMaterialDocument(name: string): MaterialDocument {
   node("water", "math.mix", 300, 200);
   wire("body", "out", "water", "a"); wire("reflection", "color", "water", "b"); splat("reflection", "fresnel", "water", "alpha");
   // Foam hides the water: rough lit albedo with a faint glow, so it stays light in shade.
-  node("foamGlow", "math.multiply", 300, 360, { b: [0.35, 0.35, 0.35] });
+  node("foamGlow", "math.multiply", 300, 360, { b: 0.35 });
   wire("colors", "foamColor", "foamGlow", "a");
   node("clear", "math.mix", 600, 260);
   wire("water", "out", "clear", "a"); wire("foamGlow", "out", "clear", "b"); splat("foam", "foam", "clear", "alpha");
@@ -76,7 +76,7 @@ export function createWaterMaterialDocument(name: string): MaterialDocument {
   node("shading", "math.mix", 1150, -200);
   wire("reflection", "shadingNormal", "shading", "a"); wire("waves", "normal", "shading", "b"); splat("foam", "foam", "shading", "alpha");
   out("shading", "out", "normal");
-  node("foamTint", "math.multiply", 300, -200, { b: [0.8, 0.8, 0.8] });
+  node("foamTint", "math.multiply", 300, -200, { b: 0.8 });
   wire("colors", "foamColor", "foamTint", "a");
   node("foamAlbedo", "math.multiply", 600, 0);
   wire("foamTint", "out", "foamAlbedo", "a"); splat("foam", "foam", "foamAlbedo", "b");

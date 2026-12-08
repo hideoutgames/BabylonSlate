@@ -36,6 +36,8 @@ import {
   type KeySelectMode,
   type KeyframeTimelineTrackRow,
   type NestedMenuItem,
+  TablerClickIcon,
+  TablerMovieIcon,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@haptic/ui/components/empty";
@@ -54,13 +56,11 @@ import {
   CrosshairIcon,
   ListChecksIcon,
   LocateIcon,
-  MousePointerClickIcon,
   ScissorsIcon,
   SplineIcon,
   UnfoldHorizontalIcon,
   DiamondIcon,
   DiamondPlusIcon,
-  FilmIcon,
   MagnetIcon,
   PauseIcon,
   PlayIcon,
@@ -169,7 +169,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
     return <PanelFrame>
       <Empty className="h-full gap-3 p-4" data-testid="scene-timeline-panel">
         <EmptyHeader>
-          <EmptyMedia variant="icon"><FilmIcon /></EmptyMedia>
+          <EmptyMedia variant="icon"><TablerMovieIcon /></EmptyMedia>
           <EmptyTitle data-testid="scene-timeline-title">{clips.length ? "No Clip Selected" : "No Timeline Clips"}</EmptyTitle>
           <EmptyDescription>{clips.length ? "Pick a clip in Clips to show its timeline." : "Create a clip in Clips."}</EmptyDescription>
         </EmptyHeader>
@@ -589,7 +589,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
     // Event keys have no interpolation; Copy and Paste carry them with property keys.
     if (targets.every((entry) => findTimelineEventTrack(clip, entry.trackId))) {
       return [
-        ...(touch ? [{ id: "select-key", label: "Select", icon: <MousePointerClickIcon />, testId: "timeline-key-menu-select",
+        ...(touch ? [{ id: "select-key", label: "Select", icon: <TablerClickIcon />, testId: "timeline-key-menu-select",
           onSelect: () => selectKeys([ref], "add") } satisfies ContextMenuItem] : []),
         { id: "go-to-key", label: "Go To Key", icon: <CrosshairIcon />, disabled: keyTime === undefined, testId: "timeline-key-menu-go",
           onSelect: () => { if (keyTime !== undefined) playhead.set(keyTime); } },
@@ -600,7 +600,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
       ];
     }
     return [
-      ...(touch ? [{ id: "select-key", label: "Select", icon: <MousePointerClickIcon />, testId: "timeline-key-menu-select",
+      ...(touch ? [{ id: "select-key", label: "Select", icon: <TablerClickIcon />, testId: "timeline-key-menu-select",
         onSelect: () => selectKeys([ref], "add") } satisfies ContextMenuItem] : []),
       { id: "go-to-key", label: "Go To Key", icon: <CrosshairIcon />, disabled: keyTime === undefined, testId: "timeline-key-menu-go",
         onSelect: () => { if (keyTime !== undefined) playhead.set(keyTime); } },
@@ -826,7 +826,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
       {clip.objects.length === 0 ? (
         <Empty className="min-h-0 flex-1 gap-3 p-4" data-testid="scene-timeline-empty">
           <EmptyHeader>
-            <EmptyMedia variant="icon"><FilmIcon /></EmptyMedia>
+            <EmptyMedia variant="icon"><TablerMovieIcon /></EmptyMedia>
             <EmptyTitle>No Tracks</EmptyTitle>
             <EmptyDescription>Drag an actor here from the Outliner, or use Track to add the selected actors.</EmptyDescription>
           </EmptyHeader>

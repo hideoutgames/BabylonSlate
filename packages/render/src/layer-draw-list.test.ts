@@ -141,10 +141,14 @@ describe("layer draw list", () => {
     // A move that keeps every place.
     q0.position.z = 2.9;
     expect(blended(frames())).toEqual(["q0", "q1", "q2"]);
-    // A lower alphaIndex sorts first whatever the distance (no write point notes it: polled).
+    // At one depth (one Z-Order), a lower alphaIndex sorts first (no write point notes it: polled).
+    q2.position.z = 2.9;
+    expect(blended(frames())).toEqual(["q0", "q2", "q1"]);
     q2.alphaIndex = 0;
     expect(blended(frames())).toEqual(["q2", "q0", "q1"]);
     q2.alphaIndex = Number.MAX_VALUE;
+    expect(blended(frames())).toEqual(["q0", "q2", "q1"]);
+    q2.position.z = 1;
     expect(blended(frames())).toEqual(["q0", "q1", "q2"]);
     // Moved out of the camera's view, then back: its pose alone takes it out of the cull and in again.
     q1.position.x = 500;
@@ -162,21 +166,21 @@ describe("layer draw list", () => {
     expect(blended(frames())).toEqual(["q0", "q2"]);
     q1.visibility = 1;
     expect(blended(frames())).toEqual(["q0", "q1", "q2"]);
-    // A style that turns opaque moves it to the opaque list.
+    // A style that turns opaque keeps its place: a layer's 2D visuals all sort in one blended list (its paint order).
     applyOverlayVisualStyle(q1, { tint: [0.2, 0.3, 0.5, 1] });
     const lists = frames();
-    expect(blended(lists)).toEqual(["q0", "q2"]);
-    expect(lists.filter((list) => !list.transparent).flatMap((list) => list.names)).toEqual(["q1"]);
+    expect(blended(lists)).toEqual(["q0", "q1", "q2"]);
+    expect(lists.filter((list) => !list.transparent)).toEqual([]);
     // Added and removed at runtime: q3 at (0, 0, 5), 15 away, draws first.
     quad(scene, "q3", 0, 5);
-    expect(blended(frames())).toEqual(["q3", "q0", "q2"]);
+    expect(blended(frames())).toEqual(["q3", "q0", "q1", "q2"]);
     q0.dispose();
-    expect(blended(frames())).toEqual(["q3", "q2"]);
+    expect(blended(frames())).toEqual(["q3", "q1", "q2"]);
     // A camera panned away frames nothing; back, the same lists.
     compositor.setCamera("hud", { x: 100, y: 0, rotation: 0, zoom: 1 });
     expect(blended(frames())).toEqual([]);
     compositor.setCamera("hud", { x: 0, y: 0, rotation: 0, zoom: 1 });
-    expect(blended(frames())).toEqual(["q3", "q2"]);
+    expect(blended(frames())).toEqual(["q3", "q1", "q2"]);
     expect(work()).toMatchObject({ fallbackFrames: 0, heals: 0, mismatches: 0 });
   });
 

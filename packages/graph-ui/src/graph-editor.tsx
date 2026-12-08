@@ -51,11 +51,17 @@ import { graphToolbarOverflow } from "./graph-toolbar-layout";
 import { leaveGraphCutLinks, setGraphToolMode, toggleGraphCutLinks, useGraphToolMode } from "./graph-tool-mode";
 import {
   AssetOpenProvider,
+  documentationMenuItem,
   doubleTapWindowMs,
   normalizeChord,
+  useDocumentation,
+  useDocumentationGesture,
   useEditorReadOnly,
+  type DocumentationNodeGraph,
+  type DocumentationTarget,
   type NestedMenuItem,
 } from "@haptic/editor-kit";
+import { docsPinLabel } from "./docs-pin-label";
 import {
   addPinOf,
   hasSerializedPins,
@@ -99,13 +105,15 @@ import { dimReplacedEdges, styleFlowEdges } from "./edge-style";
 import { edgeStyleForPin } from "./node-theme";
 import { NodePalette } from "./node-palette";
 import {
-  addNodeHistoryKey,
+  addNodeHistoryContexts,
   getAddNodeHistory,
+  type AddNodeHistoryContexts,
   type AddNodeHistoryScope,
 } from "./add-node-history";
 import { GraphConnectionLine } from "./connection-line";
 import { PendingConnectionWire } from "./pending-connection-wire";
 import { GraphRunOverlay } from "./graph-run-overlay";
+import { GraphPinHint, type PinHintContent } from "./graph-pin-hint";
 import type { GraphRunTrace } from "./run-trace";
 import {
   collectDisplayConnectPins,
@@ -145,8 +153,16 @@ import {
   type GraphViewport,
 } from "./graph-viewport";
 import { formatGraphNodes, formatPinOffsetKey } from "./graph-format";
+import { graphConnectionRadius, graphDistanceScale } from "./graph-distance-scale";
 import type { GraphFormatLayout } from "./format-layout";
-import { freeNodePosition } from "./graph-placement";
+import { freeColumnPosition, freeNodePosition } from "./graph-placement";
+import {
+  VALUE_DRAG_NODE_ID,
+  createValueDropPreviewStore,
+  nearestValueDropTarget,
+  type GraphValueDropTarget,
+} from "./graph-value-drop";
+import { ValueDropPreviewWire } from "./graph-value-drop-preview";
 import { placeConversion } from "./graph-conversion-placement";
 import { findProximityConnections, pinBox, pinBoxWithinReach, type PinBox, type ProximityPin } from "./graph-proximity";
 import { findWireInsertion, type InsertionWire, type WireInsertion } from "./graph-wire-insert";
@@ -168,11 +184,20 @@ import {
   nodesIntersectingMarquee,
 } from "./graph-marquee";
 import { attachGraphPanDrag } from "./graph-pan-drag";
+import { startConnectAutoPan, type ConnectAutoPanHandle } from "./graph-connect-auto-pan";
+import { attachGraphTouchPinch } from "./graph-touch-pinch";
 import {
   createGraphCanvasDropApi,
   freeCanvasViewPosition,
   type GraphCanvasDropApi,
 } from "./graph-canvas-api";
+
+/** Set on the input a value dragged in from outside would be wired to; graph-editor.css draws the pin highlight. */
+const VALUE_DROP_TARGET_ATTRIBUTE = "data-pin-drop-target";
+/** Between a value drop's placed node's output and the input it feeds, in flow units. */
+const VALUE_DROP_GAP = 120;
+/** Frames a placed value drop waits for its node to be measured before it is committed where it is. */
+const VALUE_DROP_MEASURE_FRAMES = 6;
 import {
   READ_ONLY_GRAPH_COMMANDS,
   GraphKeybindsContext,
@@ -219,6 +244,16 @@ export interface GraphNodeDrag {
   point: { x: number; y: number } | null;
   fromRect: GraphNodeRect | null;
   toRect: GraphNodeRect | null;
+}
+
+/** Which node reference a graph's nodes belong to, for their descriptions and Open Documentation. */
+export interface GraphDocumentation {
+  graph: DocumentationNodeGraph;
+  /**
+   * The node id its page is filed under, or null for a node with no page. Defaults to the node's type
+   * (`data.__nodeType`); Behaviour Trees pass the node's class id.
+   */
+  nodeId?: (nodeType: string, data: Record<string, unknown>) => string | null;
 }
 
 export interface GraphEditorProps {
@@ -280,10 +315,21 @@ export interface GraphEditorProps {
    */
   breakpoints?: GraphBreakpoints;
   /**
-   * What a node does, from the host's catalog, shown as its title's tooltip. Pins show their own
-   * `description`. Undefined for a node shows no tooltip.
+   * Which node reference the graph's nodes belong to. A node's page (`DocumentationContext`) gives its title's
+   * tooltip, its pins' tooltips and Add Node's row descriptions, and its menu and the Open Documentation gesture
+   * open it. Without it the graph shows no descriptions and offers no documentation.
+   */
+  documentation?: GraphDocumentation;
+  /**
+   * A node's description from the host, for graphs whose nodes have no documentation page: its title's tooltip.
+   * The `documentation` page's summary wins when both give one.
    */
   describeNode?: (nodeType: string, data: Record<string, unknown>) => string | undefined;
+  /**
+   * The icon left of a node's title and in its Add Node row chip, in place of its kind icon; undefined keeps the
+   * kind icon. Add Node rows pass the row's `nodeType ?? id` and `defaultData`.
+   */
+  nodeIcon?: (nodeType: string, data: Record<string, unknown>) => ReactNode | undefined;
   /** Pan/zoom only: no connect, node drag, palette, or Cut/Paste/Delete/Format. */
   readOnly?: boolean;
   /** Override or extend the default pin/log node components. */
@@ -338,6 +384,7 @@ export interface GraphEditorProps {
    * and never breaks structural edges. Animation Graph State Machine uses
    * `zone-add-node` (a release within 96px, `CONNECT_END_SNAP_PX`, of a
    * state's pin snap-connects, otherwise it behaves as the default mode).
+   * Both distances are at the default zoom and scale with it (`graphDistanceScale`).
    */
   connectEndMode?: ConnectEndMode;
   /**
@@ -426,7 +473,8 @@ export interface GraphEditorProps {
    */
   pinConversion?: (source: SerializedPin, target: SerializedPin) => PinConversion | null;
   /**
-   * Learn Add Node picks made from a dragged pin and rank them first next time
+   * Learn Add Node picks (from a dragged pin or not) and list them first next
+   * time: promoted pin suggestions, the **Suggested** category, search ties
    * (Engine Settings **Add Node History**). Unset keeps the default order.
    */
   addNodeHistoryScope?: AddNodeHistoryScope;
@@ -816,6 +864,21 @@ function estimatedOutPinCenterY(paletteNode: PaletteNode, outPinId: string): num
   return graphPinRowCenterY(row);
 }
 
+/**
+ * A pin's shown type in words: the header of its menu and the first line of its tooltip, read from the
+ * same nodes and display types (a resolved wildcard's) so the two never disagree.
+ */
+function pinTypeText(
+  nodes: CanvasNode[],
+  displayTypes: PinDisplayLookup,
+  nodeId: string,
+  pinId: string,
+  names: PinTypeNames | undefined,
+): string | undefined {
+  const pin = pinOnNode(nodes, nodeId, pinId);
+  return pin ? describePin(pin, displayTypes.get(pinTypeKey(nodeId, pinId)), names) : undefined;
+}
+
 function pinOnNode(
   nodes: CanvasNode[],
   nodeId: string,
@@ -1055,6 +1118,20 @@ function withoutEdgeSelection(edges: Edge[]): Edge[] {
     : edges;
 }
 
+/**
+ * Keeps XYFlow's `connectionRadius` (graph units, read when a wire drag starts) at the scaled on-screen pin snap
+ * (`graphConnectionRadius`). Written to the store from here rather than passed as a prop, so a zoom that changes it
+ * renders only this component; between zoom 0.25 and the ceiling it does not change at all.
+ */
+function ConnectionRadiusSync() {
+  const storeApi = useStoreApi();
+  const radius = useStore((state) => graphConnectionRadius(state.transform[2]));
+  useEffect(() => {
+    storeApi.setState({ connectionRadius: radius });
+  }, [radius, storeApi]);
+  return null;
+}
+
 function SelectedNodeSync({ selectedNodeId }: { selectedNodeId?: string }) {
   const { getNode, setNodes, setEdges } = useReactFlow();
   const nodeExists = useStore((state) => !!selectedNodeId && state.nodeLookup.has(selectedNodeId));
@@ -1168,7 +1245,9 @@ function GraphEditorCanvas({
   readOnly: readOnlyProp = false,
   runTrace,
   breakpoints,
-  describeNode,
+  documentation,
+  describeNode: hostDescribeNode,
+  nodeIcon,
   onPinSelect,
   nodeTypes: nodeTypesProp,
   edgeTypes,
@@ -1318,6 +1397,23 @@ function GraphEditorCanvas({
     connectEndHandled: boolean;
     connectCommitted: boolean;
   } | null>(null);
+  // Pans the canvas while the dragged wire's pointer is at its edge (`startConnectAutoPan`), for one wire drag.
+  const connectAutoPanRef = useRef<ConnectAutoPanHandle | null>(null);
+  // The last pointer, mouse or touch move on the document, in client px.
+  const lastMovePointRef = useRef<{ x: number; y: number } | null>(null);
+  const stopConnectAutoPan = useCallback(() => {
+    connectAutoPanRef.current?.stop();
+    connectAutoPanRef.current = null;
+  }, []);
+  // A node drag from its start to its stop: where the dragged nodes began, and whether a pinch
+  // (`attachGraphTouchPinch`) cancelled it, with the auto-pan setting it turned off meanwhile.
+  const nodeDragRef = useRef<{
+    origin: Map<string, { x: number; y: number }>;
+    cancelled: boolean;
+    autoPan: boolean;
+  } | null>(null);
+  // True while two fingers pinch the canvas.
+  const touchPinchRef = useRef(false);
   const [marqueeScreen, setMarqueeScreen] = useState<{
     x: number;
     y: number;
@@ -1352,6 +1448,42 @@ function GraphEditorCanvas({
     graphStateRef.current = { nodes, edges };
   });
   const runGraph = useCallback(() => graphStateRef.current, []);
+  // Node and pin descriptions and Open Documentation, all from the node pages.
+  const docsHost = useDocumentation();
+  const docsGraph = documentation?.graph;
+  const docsNodeIdOf = documentation?.nodeId;
+  const docsNodeId = useCallback(
+    (nodeType: string, data: Record<string, unknown>): string | null =>
+      docsNodeIdOf ? docsNodeIdOf(nodeType, data) : nodeType || null,
+    [docsNodeIdOf],
+  );
+  const describeNode = useMemo(() => {
+    if (!docsHost || !docsGraph) return hostDescribeNode;
+    return (nodeType: string, data: Record<string, unknown>) => {
+      const id = docsNodeId(nodeType, data);
+      return (id ? docsHost.nodeSummary(docsGraph, id) : undefined) ?? hostDescribeNode?.(nodeType, data);
+    };
+  }, [docsGraph, docsHost, docsNodeId, hostDescribeNode]);
+  const describePinDocs = useMemo(() => {
+    if (!docsHost || !docsGraph) return undefined;
+    return (nodeType: string, data: Record<string, unknown>, pin: SerializedPin) => {
+      const id = docsNodeId(nodeType, data);
+      return id ? docsHost.pinDescription(docsGraph, id, pin.direction, docsPinLabel(docsGraph, pin)) : undefined;
+    };
+  }, [docsGraph, docsHost, docsNodeId]);
+  const docsTargetOfNode = useCallback((nodeId: string): DocumentationTarget | null => {
+    if (!docsGraph) return null;
+    const node = graphStateRef.current.nodes.find((candidate) => candidate.id === nodeId);
+    if (!node) return null;
+    const data = node.data as Record<string, unknown>;
+    const id = docsNodeId(typeof data.__nodeType === "string" ? data.__nodeType : (node.type ?? ""), data);
+    return id ? { kind: "node", graph: docsGraph, nodeId: id } : null;
+  }, [docsGraph, docsNodeId]);
+  // Alt+Click (the bound gesture) on a node opens its page, without selecting or dragging it.
+  useDocumentationGesture(wrapperRef, (element) => {
+    const nodeId = element.closest(".react-flow__node")?.getAttribute("data-id");
+    return nodeId ? docsTargetOfNode(nodeId) : null;
+  }, Boolean(docsGraph));
   const proximityDragRef = useRef(false);
   const [proximityPaths, setProximityPaths] = useState<Array<{
     connection: OrientedConnection;
@@ -1384,6 +1516,16 @@ function GraphEditorCanvas({
     pinDisplayTypesRef.current = pinDisplayTypes;
     pinDisplaySourceRef.current = { nodes, edges, types: pinDisplayTypes };
   });
+  // A pin's tooltip: its menu header's type text from the nodes and display types this render draws,
+  // then its documentation page's description, if any.
+  const describePinHint = useCallback((nodeId: string, pinId: string): PinHintContent | null => {
+    const type = pinTypeText(nodes, pinDisplayTypes, nodeId, pinId, pinTypeNames);
+    if (type === undefined) return null;
+    const pin = pinOnNode(nodes, nodeId, pinId);
+    const data = nodes.find((candidate) => candidate.id === nodeId)?.data as Record<string, unknown> | undefined;
+    const description = pin && data ? describePinDocs?.(String(data.__nodeType ?? ""), data, pin) : undefined;
+    return description ? { type, description } : { type };
+  }, [describePinDocs, nodes, pinDisplayTypes, pinTypeNames]);
 
   const errorDiagnostics = useMemo(
     () =>
@@ -1604,7 +1746,13 @@ function GraphEditorCanvas({
   const addPinEnabled = Boolean(onAddPin) && !readOnly;
 
   const handleNodesChange = useCallback(
-    (changes: NodeChange<CanvasNode>[]) => {
+    (reported: NodeChange<CanvasNode>[]) => {
+      // A drag a pinch cancelled moves nothing more: its nodes are back where they began.
+      const cancelledDrag = nodeDragRef.current?.cancelled ? nodeDragRef.current.origin : null;
+      const changes = cancelledDrag
+        ? reported.filter((change) => change.type !== "position" || !cancelledDrag.has(change.id))
+        : reported;
+      if (changes.length === 0) return;
       // Snapped Nodes: a drag moves freely; its release lands on the grid.
       const released = nodeSnapGrid > 0
         ? changes.map((change) =>
@@ -1917,13 +2065,13 @@ function GraphEditorCanvas({
     ],
   );
 
-  // Whether two pins connect with a plain wire. Node Connection Assistant uses only this: it never converts.
-  const isDirectConnection = useCallback(
-    (connection: Connection | Edge) => {
+  // Whether two pins of `nodes` connect with a plain wire: the canvas's nodes, or those plus a node a value drag would place.
+  const directConnectionAmong = useCallback(
+    (nodes: CanvasNode[], connection: Connection | Edge) => {
       const incoming = asConnection(connection);
       const next = orientThenNormalize(
         incoming,
-        graphStateRef.current.nodes,
+        nodes,
         normalizeConnection,
       );
       if (
@@ -1935,20 +2083,20 @@ function GraphEditorCanvas({
         return false;
       }
       const sourcePin = pinOnNode(
-        graphStateRef.current.nodes,
+        nodes,
         next.source,
         next.sourceHandle,
       );
       const targetPin = pinOnNode(
-        graphStateRef.current.nodes,
+        nodes,
         next.target,
         next.targetHandle,
       );
       if (!sourcePin || !targetPin) return true;
-      const sourceNode = graphStateRef.current.nodes.find(
+      const sourceNode = nodes.find(
         (node) => node.id === next.source,
       );
-      const targetNode = graphStateRef.current.nodes.find(
+      const targetNode = nodes.find(
         (node) => node.id === next.target,
       );
       if (
@@ -1977,6 +2125,181 @@ function GraphEditorCanvas({
     },
     [canConnect, normalizeConnection, pinCompatibility],
   );
+  // Whether two pins connect with a plain wire. Node Connection Assistant uses only this: it never converts.
+  const isDirectConnection = useCallback(
+    (connection: Connection | Edge) => directConnectionAmong(graphStateRef.current.nodes, connection),
+    [directConnectionAmong],
+  );
+
+  // A value dragged in from outside the canvas (a Class variable's Get): the input a release would wire it to, its
+  // preview wire and the highlighted input, then the placed node. The pins and the snap radius are a dragged wire's.
+  const valueDropPreview = useMemo(() => createValueDropPreviewStore(), []);
+  const valueDropHighlightRef = useRef<Element | null>(null);
+  const pendingValueDropRef = useRef<{
+    nodeId: string;
+    pinId: string;
+    to: { x: number; y: number };
+    frames: number;
+    handle: number;
+  } | null>(null);
+  const clearValueDropPreview = useCallback(() => {
+    valueDropPreview.set(null);
+    valueDropHighlightRef.current?.removeAttribute(VALUE_DROP_TARGET_ATTRIBUTE);
+    valueDropHighlightRef.current = null;
+  }, [valueDropPreview]);
+  const valueDropTargetAt = useCallback(
+    (clientX: number, clientY: number, pin: SerializedPin): GraphValueDropTarget | null => {
+      const root = wrapperRef.current;
+      if (!root || readOnly) return null;
+      const bounds = root.getBoundingClientRect();
+      if (clientX < bounds.left || clientX > bounds.right || clientY < bounds.top || clientY > bounds.bottom) return null;
+      const nodes = graphStateRef.current.nodes;
+      const withDragged: CanvasNode[] = [
+        ...nodes,
+        { id: VALUE_DRAG_NODE_ID, position: { x: 0, y: 0 }, data: { __pins: [pin] } },
+      ];
+      return nearestValueDropTarget({
+        pointer: { x: clientX, y: clientY },
+        zoom: storeApi.getState().transform[2],
+        source: pin,
+        nodes,
+        displayType: displayTypeLookup(pinDisplayTypesRef.current),
+        rule: pinCompatibility,
+        accepts: (target) =>
+          directConnectionAmong(withDragged, {
+            source: VALUE_DRAG_NODE_ID,
+            sourceHandle: pin.id,
+            target: target.nodeId,
+            targetHandle: target.pinId,
+          }),
+        locate: (refs) => screenPinsForSafeRefs(root, refs),
+        readOnly,
+      });
+    },
+    [directConnectionAmong, pinCompatibility, readOnly, storeApi],
+  );
+  const moveValueDrag = useCallback(
+    (clientX: number, clientY: number, pin: SerializedPin): GraphValueDropTarget | null => {
+      const target = valueDropTargetAt(clientX, clientY, pin);
+      const to = target ? pinFlowPoint(target.nodeId, target.pinId, "in") : null;
+      if (!target || !to) {
+        clearValueDropPreview();
+        return null;
+      }
+      valueDropPreview.set({
+        from: screenToFlowPosition({ x: clientX, y: clientY }),
+        to,
+        style: edgeStyleForPin(pin.type),
+      });
+      // The input shows the highlight a pin under the pointer shows: its row, else its handle.
+      const handle = [...(wrapperRef.current?.querySelectorAll(".react-flow__handle") ?? [])].find(
+        (entry) => entry.getAttribute("data-nodeid") === target.nodeId && entry.getAttribute("data-handleid") === target.pinId,
+      );
+      const cell = handle?.closest("[data-pin-cell]") ?? handle ?? null;
+      if (cell !== valueDropHighlightRef.current) {
+        valueDropHighlightRef.current?.removeAttribute(VALUE_DROP_TARGET_ATTRIBUTE);
+        cell?.setAttribute(VALUE_DROP_TARGET_ATTRIBUTE, "");
+        valueDropHighlightRef.current = cell;
+      }
+      return target;
+    },
+    [clearValueDropPreview, pinFlowPoint, screenToFlowPosition, valueDropPreview, valueDropTargetAt],
+  );
+  // The placed node is committed once it has been measured, its output then level with the input it feeds and a
+  // gap left of it, nudged up or down clear of other nodes: one graph change with its wire.
+  const settleValueDrop = useCallback(() => {
+    const pending = pendingValueDropRef.current;
+    if (!pending) return;
+    const internal = storeApi.getState().nodeLookup.get(pending.nodeId);
+    const measured = internal?.internals.handleBounds?.source?.some((handle) => handle.id === pending.pinId);
+    if (!measured && pending.frames < VALUE_DROP_MEASURE_FRAMES) {
+      pending.frames += 1;
+      pending.handle = requestAnimationFrame(settleValueDrop);
+      return;
+    }
+    pendingValueDropRef.current = null;
+    const { nodes: current, edges: currentEdges } = graphStateRef.current;
+    const placed = current.find((node) => node.id === pending.nodeId);
+    const out = placed ? pinFlowPoint(pending.nodeId, pending.pinId, "out") : null;
+    if (!placed || !out) return;
+    const position = freeColumnPosition(
+      {
+        x: placed.position.x + pending.to.x - VALUE_DROP_GAP - out.x,
+        y: placed.position.y + pending.to.y - out.y,
+      },
+      // Its own measured size: the canvas's copy of the node may not hold it yet.
+      internal?.measured?.width && internal.measured.height
+        ? { width: internal.measured.width, height: internal.measured.height }
+        : graphNodeSize(placed),
+      current.filter((node) => node.id !== pending.nodeId),
+    );
+    commitGraph(
+      current.map((node) => (node.id === pending.nodeId ? { ...node, position } : node)),
+      currentEdges,
+    );
+  }, [commitGraph, pinFlowPoint, storeApi]);
+  useEffect(() => () => {
+    const pending = pendingValueDropRef.current;
+    if (pending) cancelAnimationFrame(pending.handle);
+  }, []);
+  const dropValueNode = useCallback(
+    (clientX: number, clientY: number, dropped: GraphDocument["nodes"][number], pinId: string): boolean => {
+      clearValueDropPreview();
+      const pins = hasSerializedPins(dropped.data) ? dropped.data.__pins : [];
+      const pin = pins.find((entry) => entry.id === pinId && entry.direction === "out");
+      const target = pin ? valueDropTargetAt(clientX, clientY, pin) : null;
+      const to = target ? pinFlowPoint(target.nodeId, target.pinId, "in") : null;
+      if (!pin || !target || !to || pendingValueDropRef.current) return false;
+      const { nodes: current, edges: currentEdges } = graphStateRef.current;
+      const nodeId = uniqueNodeId(dropped.id, new Set(current.map((node) => node.id)));
+      const [canvasNode] = toCanvasNodes([{ ...dropped, id: nodeId }], knownTypes, nodeDragHandle);
+      if (!canvasNode) return false;
+      // Where it goes before it is measured: an unmeasured node's right edge and middle hold its output.
+      const size = estimateGraphNodeSize(pins, dropped.data);
+      const placed: CanvasNode = {
+        ...canvasNode,
+        position: { x: to.x - VALUE_DROP_GAP - size.width, y: to.y - size.height / 2 },
+        selected: true,
+      };
+      const nextNodes = [
+        ...current.map((node) => (node.selected ? { ...node, selected: false } : node)),
+        placed,
+      ];
+      const nextEdges = connectEdge(withoutEdgeSelection(currentEdges), nextNodes, {
+        id: createEdgeId(nodeId, pinId, target.nodeId, target.pinId),
+        source: nodeId,
+        sourceHandle: pinId,
+        target: target.nodeId,
+        targetHandle: target.pinId,
+        ...(defaultEdgeOptions.type ? { type: defaultEdgeOptions.type } : {}),
+      });
+      graphStateRef.current = { nodes: nextNodes, edges: nextEdges };
+      setNodes(nextNodes);
+      setEdges(nextEdges);
+      pendingValueDropRef.current = {
+        nodeId,
+        pinId,
+        to,
+        frames: 0,
+        handle: requestAnimationFrame(settleValueDrop),
+      };
+      return true;
+    },
+    [
+      clearValueDropPreview,
+      connectEdge,
+      defaultEdgeOptions.type,
+      knownTypes,
+      nodeDragHandle,
+      pinFlowPoint,
+      settleValueDrop,
+      valueDropTargetAt,
+    ],
+  );
+  const valueDragRef = useRef({ move: moveValueDrag, drop: dropValueNode, end: clearValueDropPreview });
+  useLayoutEffect(() => {
+    valueDragRef.current = { move: moveValueDrag, drop: dropValueNode, end: clearValueDropPreview };
+  });
 
   // A dragged or tapped connection: a plain wire, or one the host bridges with a converter node.
   const isValidConnection = useCallback(
@@ -2048,7 +2371,9 @@ function GraphEditorCanvas({
       const moving = new Map(dragged.map((node) => [node.id, node]));
       const pins: ProximityPin[] = [];
       const store = storeApi.getState();
-      const maxDistance = interactions.assistantDistance / store.transform[2];
+      // The setting is the on-screen distance at the default zoom; it scales with zoom like the other connection distances.
+      const zoom = store.transform[2];
+      const maxDistance = (interactions.assistantDistance * graphDistanceScale(zoom)) / zoom;
       const enabledNodes = currentNodes.filter((node) => !isDisabledNode(node));
       const pinFor = (nodeId: string, pinId: string) =>
         connectPinOnNode(currentNodes, pinDisplayTypesRef.current, nodeId, pinId);
@@ -2358,6 +2683,12 @@ function GraphEditorCanvas({
 
   const handleNodeDragStop: OnNodeDrag<CanvasNode> = useCallback(
     (_event, node, dragged) => {
+      const drag = nodeDragRef.current;
+      nodeDragRef.current = null;
+      if (drag?.cancelled) {
+        storeApi.setState({ autoPanOnNodeDrag: drag.autoPan });
+        return;
+      }
       // XYFlow reports where the drag left the nodes; with Snapped Nodes they land on the grid.
       const moving = (dragged.length ? dragged : [node]).map((entry) =>
         nodeSnapGrid > 0 ? { ...entry, position: snapPositionToGrid(entry.position, nodeSnapGrid) } : entry,
@@ -2444,6 +2775,7 @@ function GraphEditorCanvas({
       readOnly,
       isDirectConnection,
       singleExecOutputOnConnect,
+      storeApi,
       uniqueDirectedPairOnConnect,
     ],
   );
@@ -2526,7 +2858,8 @@ function GraphEditorCanvas({
     const onPointerUp = (event: PointerEvent) => {
       const start = press;
       press = null;
-      if (!start || start.pointerId !== event.pointerId) return;
+      // A pinch keeps the chosen pin, even when one finger stayed still.
+      if (!start || start.pointerId !== event.pointerId || touchPinchRef.current) return;
       if (Math.hypot(event.clientX - start.x, event.clientY - start.y) <= CHOSEN_PIN_TAP_SLOP_PX) dropChosenPin();
     };
     const onPointerCancel = () => { press = null; };
@@ -2592,11 +2925,12 @@ function GraphEditorCanvas({
   const endConnectSession = useCallback(
     (session: NonNullable<typeof connectDragRef.current>) => {
       session.connectEndHandled = true;
+      stopConnectAutoPan();
       pendingPinRef.current = null;
       setPendingPin(null);
       storeApi.getState().cancelConnection();
     },
-    [storeApi],
+    [stopConnectAutoPan, storeApi],
   );
 
   const handleConnectStart = useCallback(
@@ -2614,9 +2948,22 @@ function GraphEditorCanvas({
       };
       connectDragRef.current = session;
       // The press already opened this pin's menu (`claimPinMenuGesture`): no wire.
-      if (pinMenuGestureRef.current) endConnectSession(session);
+      if (pinMenuGestureRef.current) {
+        endConnectSession(session);
+        return;
+      }
+      stopConnectAutoPan();
+      const touch = "changedTouches" in event ? event.changedTouches[0] : undefined;
+      connectAutoPanRef.current = startConnectAutoPan({
+        input: touch ? { kind: "touch", identifier: touch.identifier } : { kind: "mouse" },
+        // The move that started the wire (XYFlow passes the press), which these listeners will not see.
+        pointer: lastMovePointRef.current ?? session.pointer,
+        bounds: () => storeApi.getState().domNode?.getBoundingClientRect() ?? null,
+        panBy: (delta) => void storeApi.getState().panBy(delta),
+        target: ((event.target as Node | null)?.ownerDocument?.defaultView as (Window & typeof globalThis) | null) ?? window,
+      });
     },
-    [endConnectSession, readOnly],
+    [endConnectSession, readOnly, stopConnectAutoPan, storeApi],
   );
 
   const handleConnectEnd = useCallback(
@@ -2626,6 +2973,7 @@ function GraphEditorCanvas({
       const connectCommitted =
         connectDragRef.current?.connectCommitted === true;
       connectDragRef.current = null;
+      stopConnectAutoPan();
       const finishGesture = () => {
         storeApi.getState().cancelConnection();
         pendingPinRef.current = null;
@@ -2760,16 +3108,18 @@ function GraphEditorCanvas({
           pinCompatibility,
         ),
       );
+      const zoom = storeApi.getState().transform[2];
       const snap = nearestSnapConnectPin(point, {
         nodeId: fromNode.id,
         pinId,
-      }, located);
+      }, located, zoom);
       const decision = connectEndDecisionAt(
         root,
         point,
         { nodeId: fromNode.id, pinId },
         Boolean(state.toHandle),
         located,
+        zoom,
       );
       const action = connectEndAction(decision, connectEndMode);
       if (action === "connect" && snap) {
@@ -2821,9 +3171,12 @@ function GraphEditorCanvas({
       pinDrop,
       readOnly,
       screenToFlowPosition,
+      stopConnectAutoPan,
       storeApi,
     ],
   );
+  // A canvas that unmounts mid-drag leaves no pan loop behind.
+  useEffect(() => stopConnectAutoPan, [stopConnectAutoPan]);
 
   const historyEnabled = Boolean(
     addNodeHistoryScope && interactions.addNodeHistoryEnabled,
@@ -2831,31 +3184,39 @@ function GraphEditorCanvas({
   useEffect(() => {
     if (historyEnabled) getAddNodeHistory();
   }, [historyEnabled]);
-  /** Add Node history context while the palette is open from a dragged pin. */
-  const historyKey = useMemo(() => {
-    if (!historyEnabled || !pendingConnect?.pin || !pendingConnect.nodeId) {
-      return null;
-    }
+  /**
+   * Add Node history contexts of the open palette: the scope alone without a
+   * dragged pin, else also the pin's type and (with a known source node) the pin itself.
+   */
+  const historyContexts = useMemo((): AddNodeHistoryContexts | null => {
+    if (!historyEnabled) return null;
+    const pin = pendingConnect?.pin;
+    if (!pin) return addNodeHistoryContexts(addNodeHistoryScope!);
     const nodeId = pendingConnect.nodeId;
+    if (!nodeId) return addNodeHistoryContexts(addNodeHistoryScope!, pin);
     const source = nodes.find((node) => node.id === nodeId);
     const sourceType =
       typeof source?.data.__nodeType === "string"
         ? source.data.__nodeType
         : source?.type;
-    if (!sourceType) return null;
-    return addNodeHistoryKey(
+    return addNodeHistoryContexts(
       addNodeHistoryScope!,
+      overlayPin(pin, nodeId, pinDisplayTypes),
       sourceType,
-      overlayPin(pendingConnect.pin, nodeId, pinDisplayTypes),
     );
   }, [addNodeHistoryScope, historyEnabled, nodes, pendingConnect, pinDisplayTypes]);
   const rankPinSuggestions = useMemo(
     () =>
-      historyKey
+      historyContexts
         ? (suggested: PaletteNode[]) =>
-            getAddNodeHistory().rank(historyKey, suggested)
+            getAddNodeHistory().rank(historyContexts, suggested)
         : undefined,
-    [historyKey],
+    [historyContexts],
+  );
+  // Read when the palette opens: a pick closes it, so the next opening sees that pick.
+  const learnedScores = useMemo(
+    () => (historyContexts && paletteOpen ? getAddNodeHistory().scores(historyContexts) : undefined),
+    [historyContexts, paletteOpen],
   );
 
   const handleAddPaletteNode = useCallback(
@@ -2899,6 +3260,9 @@ function GraphEditorCanvas({
       const connect = pendingConnect;
       let nextEdges = withoutEdgeSelection(graphStateRef.current.edges);
       let replacedWire = false;
+      // A pick wired to the dragged pin teaches all its contexts; any other pick the scope only.
+      let learnedFrom: AddNodeHistoryContexts | null =
+        historyContexts && paletteNode.noHistory !== true ? { scope: historyContexts.scope } : null;
       if (connect?.pin && connect.nodeId) {
         const dragged = overlayPin(
           connect.pin,
@@ -2907,7 +3271,7 @@ function GraphEditorCanvas({
         );
         const match = paletteConnectPin(paletteNode, dragged, pinCompatibility);
         if (match) {
-          if (historyKey) getAddNodeHistory().record(historyKey, paletteNode.id);
+          if (learnedFrom) learnedFrom = historyContexts;
           const sourceIsDragged = connect.pin.direction === "out";
           const source = sourceIsDragged ? connect.nodeId : id;
           const sourceHandle = sourceIsDragged ? connect.pin.id : match.id;
@@ -2955,6 +3319,7 @@ function GraphEditorCanvas({
         ];
       }
       commitGraph(next, nextEdges);
+      if (learnedFrom) getAddNodeHistory().record(learnedFrom, paletteNode.id);
       if (replacedWire) noteReplacedWire();
       setPendingConnect(null);
       onPaletteNodeAddedRef.current?.(paletteNode, id);
@@ -2962,7 +3327,7 @@ function GraphEditorCanvas({
     [
       commitGraph,
       defaultEdgeOptions.type,
-      historyKey,
+      historyContexts,
       knownTypes,
       nodeDragHandle,
       noteReplacedWire,
@@ -3418,9 +3783,10 @@ function GraphEditorCanvas({
     [breakpoints],
   );
 
-  // The Script graph formatter: lays out the chains of `selectedIds` (every chain when empty), moving the nodes and
-  // adding the knots it asks for as one graph change (one undo step); the selection stays as it was. A Format that
-  // changes nothing emits nothing.
+  // The Script graph formatter: lays out the chains of `selectedIds` (every chain when empty), moving the nodes,
+  // deleting the Reroutes it removed with their wires, restoring the direct wires those stood for and adding the
+  // knots it asks for as one graph change (one undo step); the selection stays as it was, less the removed knots. A
+  // Format that changes nothing emits nothing.
   const formatScriptGraph = useCallback((selectedIds: readonly string[]) => {
     const { nodes: currentNodes, edges: currentEdges } = graphStateRef.current;
     if (currentNodes.length === 0) return;
@@ -3455,8 +3821,27 @@ function GraphEditorCanvas({
     const positions = new Map(
       formatted.nodes.map((node) => [node.id, node.position]),
     );
-    let changed = false;
-    const nextNodes = currentNodes.map((node) => {
+    const removed = new Set(formatted.removed);
+    let changed = removed.size > 0 || formatted.wires.length > 0;
+    // The direct wires that replace the knots Format removed come back before new knots split them.
+    const restored = new Map(
+      formatted.wires.map((edge) => {
+        const wire: Edge = {
+          id: createEdgeId(edge.source, edge.sourceHandle ?? "", edge.target, edge.targetHandle ?? ""),
+          source: edge.source,
+          target: edge.target,
+          sourceHandle: edge.sourceHandle ?? null,
+          targetHandle: edge.targetHandle ?? null,
+          ...(defaultEdgeOptions.type ? { type: defaultEdgeOptions.type } : {}),
+        };
+        return [edge, wire] as const;
+      }),
+    );
+    const liveEdges = [
+      ...(removed.size > 0 ? currentEdges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)) : currentEdges),
+      ...restored.values(),
+    ];
+    const nextNodes = currentNodes.filter((node) => !removed.has(node.id)).map((node) => {
       const position = positions.get(node.id);
       if (
         !position ||
@@ -3471,10 +3856,10 @@ function GraphEditorCanvas({
     const wires: Edge[] = [];
     const replaced = new Set<string>();
     if (paletteNode && formatted.knots.length > 0) {
-      const edgesById = new Map(currentEdges.map((edge) => [edge.id, edge]));
+      const edgesById = new Map(liveEdges.map((edge) => [edge.id, edge]));
       const setup: RerouteKnotSetup = {
         paletteNode,
-        nodes: currentNodes,
+        nodes: nextNodes,
         displayTypes,
         pinCompatibility,
         knownTypes,
@@ -3482,19 +3867,31 @@ function GraphEditorCanvas({
         edgeType: defaultEdgeOptions.type,
         taken: new Set(currentNodes.map((node) => node.id)),
       };
-      for (const { edge, positions } of formatted.knots) {
-        const wire = edge.id === undefined ? undefined : edgesById.get(edge.id);
+      // The knots each entry built, so a later entry's wire can leave one of them (a shared trunk).
+      const built: string[][] = [];
+      const outPin = paletteNode.pins?.find((pin) => pin.direction === "out")?.id;
+      for (const { edge, positions, from } of formatted.knots) {
+        const own: string[] = [];
+        built.push(own);
+        const wire = restored.get(edge) ?? (edge.id === undefined ? undefined : edgesById.get(edge.id));
         if (!wire || replaced.has(wire.id)) continue;
         // Chain the knots source to target: each splits the wire left from the knot before it.
         let rest: Edge = wire;
-        for (const position of positions) {
-          const built = rerouteKnotOnEdge(rest, position, false, setup);
-          if (!built) break;
+        const trunk = from ? built[from.knot]?.[from.index] : undefined;
+        if (from) {
+          if (!trunk || !outPin || !wire.targetHandle) continue;
+          rest = { ...wire, id: createEdgeId(trunk, outPin, wire.target, wire.targetHandle), source: trunk, sourceHandle: outPin };
           replaced.add(wire.id);
-          knots.push(built.knot);
-          setup.nodes = [...setup.nodes, built.knot];
-          wires.push(built.wires[0]);
-          rest = built.wires[1];
+        }
+        for (const position of positions) {
+          const next = rerouteKnotOnEdge(rest, position, false, setup);
+          if (!next) break;
+          replaced.add(wire.id);
+          own.push(next.knot.id);
+          knots.push(next.knot);
+          setup.nodes = [...setup.nodes, next.knot];
+          wires.push(next.wires[0]);
+          rest = next.wires[1];
         }
         if (rest !== wire) wires.push(rest);
       }
@@ -3503,8 +3900,8 @@ function GraphEditorCanvas({
     commitGraph(
       [...nextNodes, ...knots],
       replaced.size > 0
-        ? [...currentEdges.filter((edge) => !replaced.has(edge.id)), ...wires]
-        : currentEdges,
+        ? [...liveEdges.filter((edge) => !replaced.has(edge.id)), ...wires]
+        : liveEdges,
     );
   }, [addPinEnabled, commitGraph, defaultEdgeOptions.type, knownTypes, nodeDragHandle, pinCompatibility, readOnly, storeApi]);
 
@@ -3551,6 +3948,11 @@ function GraphEditorCanvas({
   );
   const formatSelection = useCallback(() => {
     formatNodes(graphStateRef.current.nodes.filter((node) => node.selected).map((node) => node.id));
+  }, [formatNodes]);
+  // The Format Graph key and the Format button's Format Whole Graph: the whole graph, whatever is selected; the
+  // selection stays.
+  const formatWholeGraph = useCallback(() => {
+    formatNodes([]);
   }, [formatNodes]);
 
   // The effective chords: the editor's keybinds, except a host that passes
@@ -3652,9 +4054,8 @@ function GraphEditorCanvas({
           return true;
         }
         case "format":
-          // The whole graph, whatever is selected; the selection stays.
           if (formatUnavailable) return false;
-          formatNodes([]);
+          formatWholeGraph();
           return true;
         case "resetZoom":
           // 100% about the view's centre; the zoom island has no button for it.
@@ -3662,11 +4063,24 @@ function GraphEditorCanvas({
           return true;
       }
     },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatNodes, formatUnavailable, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
+    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
   );
-  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand });
+  /**
+   * Open Documentation For Selection (F1 by default): the first selected node's page. Returns null when the key is
+   * not that command, else whether a page opened.
+   */
+  const openSelectionDocumentation = useCallback((event: KeyboardEvent): boolean | null => {
+    const options = docsHost?.selectionKey(event);
+    if (!docsHost || !options) return null;
+    const first = graphStateRef.current.nodes.find((node) => node.selected);
+    const target = first ? docsTargetOfNode(first.id) : null;
+    if (!target || !docsHost.canOpen(target)) return false;
+    docsHost.open(target, options);
+    return true;
+  }, [docsHost, docsTargetOfNode]);
+  const commandRef = useRef({ readOnly, bindings: commandBindings, run: runGraphCommand, docs: openSelectionDocumentation });
   useLayoutEffect(() => {
-    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand };
+    commandRef.current = { readOnly, bindings: commandBindings, run: runGraphCommand, docs: openSelectionDocumentation };
   });
 
   // React Flow's own delete key listens on the whole document, so hidden tabs
@@ -3684,7 +4098,7 @@ function GraphEditorCanvas({
     const onPointerDown = (event: PointerEvent) => { engaged = inside(event.target); };
     const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engaged = true; };
     const onKeyDown = (event: KeyboardEvent) => {
-      const { readOnly: locked, bindings, run } = commandRef.current;
+      const { readOnly: locked, bindings, run, docs } = commandRef.current;
       if (!engaged || event.defaultPrevented || event.isComposing) return;
       if (event.key === "Escape" && cutToolRef.current) {
         if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
@@ -3695,15 +4109,16 @@ function GraphEditorCanvas({
         return;
       }
       const command = graphCommandForEvent(event, bindings);
-      // Breakpoints and the view are not graph data, so a read-only canvas still takes their keys.
-      if (!command || (locked && !READ_ONLY_GRAPH_COMMANDS.has(command))) return;
+      // Breakpoints, the view and documentation are not graph data, so a read-only canvas still takes their keys.
+      if (command && locked && !READ_ONLY_GRAPH_COMMANDS.has(command)) return;
       if (event.target instanceof Element) {
         if (event.target.closest(KEY_EXEMPT_TARGETS)) return;
         const dialog = event.target.closest('[role="dialog"], [role="alertdialog"]');
         if (dialog && !dialog.contains(root)) return;
       }
       if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
-      if (run(command)) event.preventDefault();
+      // The documentation key is the graph's even with nothing to open: the browser's own Help is never wanted here.
+      if (command ? run(command) : docs(event) !== null) event.preventDefault();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("focusin", onFocusIn, true);
@@ -3826,7 +4241,8 @@ function GraphEditorCanvas({
           commandBindings,
         )
         : [];
-      const groups = [hostItems, breakpointItems];
+      const docsItem = documentationMenuItem(docsHost, docsTargetOfNode(nodeId));
+      const groups = [hostItems, breakpointItems, docsItem ? [docsItem] : []];
       if (!readOnly) groups.push(graphItems(currentNodes, currentEdges));
       return joinMenuGroups(groups);
     },
@@ -3834,6 +4250,8 @@ function GraphEditorCanvas({
       breakpoints,
       commandBindings,
       contextMenuItemsForNode,
+      docsHost,
+      docsTargetOfNode,
       graphItems,
       readOnly,
     ],
@@ -3842,14 +4260,8 @@ function GraphEditorCanvas({
   // Links (when it has wires and the graph is editable), then the host's items. It leaves the selection alone.
   const resolvePinMenu = useCallback(
     (nodeId: string, pinId: string): NestedMenuItem[] => {
-      const pin = pinOnNode(graphStateRef.current.nodes, nodeId, pinId);
-      const header: NestedMenuItem[] = pin
-        ? [{
-          type: "label",
-          id: "pin-type",
-          label: describePin(pin, pinDisplayTypesRef.current.get(pinTypeKey(nodeId, pinId)), pinTypeNames),
-        }]
-        : [];
+      const type = pinTypeText(graphStateRef.current.nodes, pinDisplayTypesRef.current, nodeId, pinId, pinTypeNames);
+      const header: NestedMenuItem[] = type !== undefined ? [{ type: "label", id: "pin-type", label: type }] : [];
       const builtIn: NestedMenuItem[] = [];
       if (!readOnly && !hiddenToolbar.has("breakLinks") && pinLinkIds(nodeId, pinId).size > 0) {
         builtIn.push({
@@ -3905,10 +4317,10 @@ function GraphEditorCanvas({
         }
       }
       // A read-only canvas with nothing for nodes neither opens a node menu nor moves the selection.
-      if (readOnly && !contextMenuItemsForNode && !breakpoints) return { items: [] };
+      if (readOnly && !contextMenuItemsForNode && !breakpoints && !docsGraph) return { items: [] };
       return { items: resolveNodeMenu(nodeId) };
     },
-    [breakpoints, claimPinMenuGesture, contextMenuItemsForNode, readOnly, resolveNodeMenu, resolvePinMenu],
+    [breakpoints, claimPinMenuGesture, contextMenuItemsForNode, docsGraph, readOnly, resolveNodeMenu, resolvePinMenu],
   );
   const nodeMenu = useMemo(
     () => ({
@@ -4007,6 +4419,11 @@ function GraphEditorCanvas({
         wrapperRef.current,
         (point) => screenToFlowPositionRef.current(point),
         () => graphStateRef.current.nodes,
+        {
+          move: (clientX, clientY, pin) => valueDragRef.current.move(clientX, clientY, pin),
+          drop: (clientX, clientY, node, pinId) => valueDragRef.current.drop(clientX, clientY, node, pinId),
+          end: () => valueDragRef.current.end(),
+        },
       ),
     );
     return () => onCanvasApi(null);
@@ -4137,8 +4554,66 @@ function GraphEditorCanvas({
     return () => handle.dispose();
   }, [storeApi]);
 
+  // Two fingers pinch and pan wherever they land, nodes, pins and wires included. The second
+  // finger cancels what the first began: a wire ends with no action, and a node drag puts its
+  // nodes back where they began and saves nothing.
+  const startTouchPinch = useCallback(() => {
+    touchPinchRef.current = true;
+    const session = connectDragRef.current;
+    if (session && !session.connectEndHandled) endConnectSession(session);
+    cancelProximityConnections();
+    const drag = nodeDragRef.current;
+    if (!drag || drag.cancelled) return;
+    drag.cancelled = true;
+    // XYFlow's drag would keep auto-panning toward the edge its finger was near.
+    drag.autoPan = storeApi.getState().autoPanOnNodeDrag;
+    storeApi.setState({ autoPanOnNodeDrag: false });
+    setNodes((current) =>
+      current.map((node) => {
+        const origin = drag.origin.get(node.id);
+        return origin ? { ...node, position: origin, dragging: false } : node;
+      }),
+    );
+  }, [cancelProximityConnections, endConnectSession, storeApi]);
+  const endTouchPinch = useCallback(() => {
+    touchPinchRef.current = false;
+    // XYFlow ends the drag on the release this pinch let through; one it never ends is dropped here.
+    const drag = nodeDragRef.current;
+    if (!drag?.cancelled) return;
+    setTimeout(() => {
+      if (nodeDragRef.current !== drag) return;
+      nodeDragRef.current = null;
+      storeApi.setState({ autoPanOnNodeDrag: drag.autoPan });
+    }, 0);
+  }, [storeApi]);
+  const touchPinchCallbacksRef = useRef({ start: startTouchPinch, end: endTouchPinch });
+  useLayoutEffect(() => {
+    touchPinchCallbacksRef.current = { start: startTouchPinch, end: endTouchPinch };
+  });
+  useEffect(() => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper) return;
+    const handle = attachGraphTouchPinch(wrapper, {
+      getViewport: () => {
+        const [x, y, zoom] = storeApi.getState().transform;
+        return { x, y, zoom };
+      },
+      setViewport: (viewport) => void setViewport(viewport),
+      limits: () => {
+        const { minZoom, maxZoom } = storeApi.getState();
+        return { minZoom, maxZoom };
+      },
+      onStart: () => touchPinchCallbacksRef.current.start(),
+      onEnd: () => touchPinchCallbacksRef.current.end(),
+    });
+    return () => handle.dispose();
+  }, [setViewport, storeApi]);
+
   useEffect(() => {
     const onMove = (event: Event) => {
+      // XYFlow starts a wire from inside a move this capture listener has already seen.
+      const moved = clientPoint(event as MouseEvent | TouchEvent);
+      if (moved) lastMovePointRef.current = moved;
       const session = connectDragRef.current;
       if (!session) return;
       if (
@@ -4225,6 +4700,7 @@ function GraphEditorCanvas({
           { nodeId: session.nodeId, pinId: session.pinId },
           Boolean(connection.inProgress && connection.toHandle),
           located,
+          storeApi.getState().transform[2],
         ),
         connectEndModeRef.current,
       ) === "add-node";
@@ -4307,8 +4783,14 @@ function GraphEditorCanvas({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  // The node a wire is dragged from stays mounted while the wire pans it out of view: a touch's moves and
+  // release go to the pin it started on, and never reach XYFlow's document listeners once that pin is unmounted.
+  const connectingNodeId = useStore((state) =>
+    state.connection.inProgress ? state.connection.fromNode.id : null,
+  );
   const keepIds = useMemo(() => {
     const ids = new Set<string>();
+    if (connectingNodeId) ids.add(connectingNodeId);
     if (focusedNodeId) ids.add(focusedNodeId);
     if (selectedNodeId) ids.add(selectedNodeId);
     // The node being renamed keeps its field, and its focus, while it is scrolled away.
@@ -4317,7 +4799,7 @@ function GraphEditorCanvas({
       for (const id of selectionKey.split("\0")) ids.add(id);
     }
     return [...ids];
-  }, [focusedNodeId, renamingNodeId, selectedNodeId, selectionKey]);
+  }, [connectingNodeId, focusedNodeId, renamingNodeId, selectedNodeId, selectionKey]);
   // The mounted nodes and edges follow the pan/zoom transform, but the editor renders
   // again only when that set changes, not on every pan or zoom frame.
   const visibleInputs = useRef<VisibleGraphInputs | null>(null);
@@ -4475,6 +4957,7 @@ function GraphEditorCanvas({
       runTrace,
       breakpoints,
       describeNode,
+      nodeIcon,
       onNodeRenameCommit,
       onNodeRenameCancel,
       titleDoubleClick: hasTitleRename ? titleDoubleClick : undefined,
@@ -4514,6 +4997,7 @@ function GraphEditorCanvas({
       runTrace,
       breakpoints,
       describeNode,
+      nodeIcon,
       onNodeRenameCommit,
       onNodeRenameCancel,
       hasTitleRename,
@@ -4578,6 +5062,16 @@ function GraphEditorCanvas({
       disabled: formatUnavailable,
       onClick: formatSelection,
       testId: "graph-format",
+      menu: [
+        {
+          id: "format-whole",
+          label: "Format Whole Graph",
+          icon: <WaypointsIcon />,
+          shortcut: commandBindings.format[0],
+          onSelect: formatWholeGraph,
+          testId: "graph-format-whole",
+        },
+      ],
     },
   ].filter((action) => !hiddenToolbar.has(action.id));
   const toolbarOverflow = graphToolbarOverflow(
@@ -4639,13 +5133,15 @@ function GraphEditorCanvas({
           edgesReconnectable={false}
           onlyRenderVisibleElements={false}
           onNodesChange={handleNodesChange}
-          onNodeDragStart={(_event, node) => { dropChosenPin(); proximityDragRef.current = !readOnly && nodesDraggable; shakenRef.current = false; shakenPairsRef.current.clear(); const zoom = storeApi.getState().transform[2]; shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, performance.now()); }}
+          onNodeDragStart={(_event, node, dragged) => { nodeDragRef.current = { origin: new Map((dragged.length ? dragged : [node]).map((entry) => [entry.id, { ...entry.position }])), cancelled: false, autoPan: true }; dropChosenPin(); proximityDragRef.current = !readOnly && nodesDraggable; shakenRef.current = false; shakenPairsRef.current.clear(); const zoom = storeApi.getState().transform[2]; shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, performance.now()); }}
           onNodeDrag={handleNodeDrag}
           onNodeDragStop={handleNodeDragStop}
           onEdgesChange={handleEdgesChange}
           onConnect={handleConnect}
           onConnectStart={handleConnectStart}
           onConnectEnd={handleConnectEnd}
+          // `startConnectAutoPan` pans for a dragged wire instead: XYFlow's loop outlived the pointer moves it read.
+          autoPanOnConnect={false}
           onNodeDoubleClick={handleNodeDoubleClick}
           onEdgeClick={handleEdgeClick}
           onEdgeDoubleClick={handleEdgeDoubleClick}
@@ -4692,6 +5188,9 @@ function GraphEditorCanvas({
               ))}
             </svg>
           </ViewportPortal>
+          <ViewportPortal>
+            <ValueDropPreviewWire store={valueDropPreview} connectionLineStyle={connectionLineStyle} />
+          </ViewportPortal>
           {paletteOpen && pendingConnect?.pin && pendingConnect.nodeId ? (
             <PendingConnectionWire
               nodeId={pendingConnect.nodeId}
@@ -4708,6 +5207,7 @@ function GraphEditorCanvas({
             color="var(--border)"
             bgColor="var(--graph-canvas)"
           />
+          <ConnectionRadiusSync />
           <SelectedNodeSync selectedNodeId={selectedNodeId} />
           <SelectedEdgeSync selectedEdgeId={selectedEdgeId} />
           <FocusedNodeSync
@@ -4718,6 +5218,7 @@ function GraphEditorCanvas({
         </ReactFlow>
         <GraphViewportControls onFitGraph={fitGraph} inactive={fullMenuOpen} />
         {runTrace ? <GraphRunOverlay root={wrapperRef} trace={runTrace} graph={runGraph} /> : null}
+        <GraphPinHint root={wrapperRef} describe={describePinHint} side={runTrace ? "bottom" : "top"} />
         {notice === null ? null : (
           // Clear of the zoom island in the bottom-left corner, and centred.
           <div className="pointer-events-none absolute inset-x-14 bottom-2.5 z-20 flex justify-center">
@@ -4783,6 +5284,8 @@ function GraphEditorCanvas({
             if (!next) setPendingConnect(null);
           }}
           paletteNodes={paletteNodes}
+          documentationGraph={docsGraph}
+          nodeIcon={nodeIcon}
           filterPin={
             pendingConnect?.pin
               ? pendingConnect.nodeId
@@ -4798,6 +5301,7 @@ function GraphEditorCanvas({
           classesRelated={classesRelated}
           sourcePins={paletteSourcePins}
           rankPinSuggestions={rankPinSuggestions}
+          learnedScores={learnedScores}
           onAddNode={handleAddPaletteNode}
           anchor={paletteAnchor}
           presentation={paletteFull ? "panel" : "popup"}

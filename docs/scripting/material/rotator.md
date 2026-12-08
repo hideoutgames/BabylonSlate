@@ -12,7 +12,7 @@ Rotates UV coordinates around a centre point.
 | --- | --- | --- | --- |
 | UV | Vector2 |  | Where to start from. When unconnected, uses the mesh UV, the particle UV or [**Screen UV**](screen-uv.md), depending on the material's domain. |
 | Center | Vector2 | (0.5, 0.5) | The point the UV turns around. |
-| Angle (Radians) | Float | 0 | How far to turn, in radians. |
+| Angle (Degrees) | Float | 0 | How far to turn, in degrees. |
 
 ## Outputs
 
@@ -22,7 +22,7 @@ Rotates UV coordinates around a centre point.
 
 ## Notes
 
-- A positive Angle turns the UV counter-clockwise, which turns the texture clockwise.
-- Multiply [**Time**](time.md) into Angle to spin a texture.
-- Use [**Degrees To Radians**](degrees-to-radians.md) to enter degrees.
+- A positive Angle turns the UV counter-clockwise, which turns the texture clockwise: at 90, UV (1, 0.5) becomes (0.5, 1).
+- Multiply [**Time**](time.md) into Angle to spin a texture: a factor of 360 turns it once a second.
+- To turn by an angle in radians, put [**Radians To Degrees**](radians-to-degrees.md) in front of Angle.
 - [**Transform UV**](transform-uv.md) rotates around UV (0, 0) instead.

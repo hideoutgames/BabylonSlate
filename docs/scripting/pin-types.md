@@ -16,9 +16,10 @@ Every data pin and variable has a type. A wire connects two pins only when their
 | Rotator | A rotation as pitch, yaw and roll, in degrees. |
 | Quaternion | A rotation as a quaternion. |
 | Color | A red, green, blue and alpha colour. |
+| Palette Color | One colour of a [color palette](../editor/color-palettes.md) in **Project Settings**, chosen by palette and then by colour. It stays linked: change that colour in **Project Settings** and every Palette Color that uses it changes too. See [Palette colors](#palette-colors). |
 | Transform | A location, rotation and scale. |
 | Object | A live object of a chosen class, or nothing. Choose **Actor** or one of its subclasses as the class to hold an actor. Pins show the class name, such as **Actor** or **Door**. |
-| Class | A class itself rather than an object, such as the class to pass to [Spawn Actor (Async)](class/spawn-actor-async.md). |
+| Class | A class itself rather than an object, such as the class to pass to [Spawn Actor](class/spawn-actor.md). |
 | Asset | An asset of one type, such as an Audio or Material asset. |
 | Structure / Data Definition | A record of named fields. See [Structures and Enums](structures-and-enums.md) and [Data](data.md). Ranges and curves are built-in Structures; see [Curves and ranges](curves-and-ranges.md). |
 | Delegate | An event or function to run on an object, such as a custom event bound to an [Event Dispatcher](event-dispatchers.md). Its **Signature** is the inputs it takes. Delegate pins are squares: dark red inside a light red border while unconnected, light red inside a dark red border once connected. Delegate is offered for variables and the inputs and outputs of functions, events, Event Dispatchers and Script Interfaces, not for Structure fields, Data Definitions, Save Games or Blackboard keys. |
@@ -31,11 +32,12 @@ A variable can also hold an **Array** or a **Map** of a type, and many nodes hav
 
 - An Int connects to a Float pin directly. Going the other way needs [Float To Int](class/float-to-int.md).
 - An object connects to a pin for its own class or any parent class, so every actor fits an **Actor** pin and every object fits an **Object** pin. To go the other way, use [Cast To](class/cast-to.md).
-- A node with a Class picked on it, such as [Spawn Actor (Async)](class/spawn-actor-async.md), [Get Actor Of Class](class/get-actor-of-class.md), [Get Component](class/get-component.md) or [Create Object](class/create-object.md), returns that Class, and [Create Scene Layer](class/create-scene-layer.md) returns the picked asset's Scene Layer, so their outputs need no Cast To. With the Class input connected, the output takes the Class of what is connected.
+- A node with a Class picked on it, such as [Spawn Actor](class/spawn-actor.md), [Get Actor Of Class](class/get-actor-of-class.md), [Get Component](class/get-component.md) or [Create Object](class/create-object.md), returns that Class, and [Create Scene Layer](class/create-scene-layer.md) returns the picked asset's Scene Layer, so their outputs need no Cast To. With the Class input connected, the output takes the Class of what is connected. [Finish Deferred Spawn Actor](class/finish-deferred-spawn-actor.md) returns the actor passed in, typed as the Class of what is connected to it.
 - Class pins accept a class or any of its subclasses, but not an object.
 - Asset pins need the same asset type. A Material Instance also fits a Material pin, and a Render Target Texture fits a Texture pin.
 - Structure and Enum pins need exactly the same Structure or Enum.
 - To show a value as text, use a To String node, such as [To String (Float)](class/to-string-float.md), or [Format String](class/format-string.md).
+- A Palette Color connects to a Color input: Haptic adds a [Get Palette Color](class/get-palette-color.md) node between them, which reads the colour. A Color does not connect to a Palette Color pin.
 - A Delegate connects to a Delegate pin that takes the same inputs in the same order. An Int input still fits a Float one. A custom event with no outputs connects to any Delegate input and takes its inputs; see [Bind a custom event](event-dispatchers.md#bind-a-custom-event).
 
 ## Wildcards
@@ -68,9 +70,22 @@ A small diamond, smaller than an execution pin, is a reference pin. It takes a v
 
 An unconnected input can hold a value, edited on the node or under **Defaults** in the **Inspector**.
 
-- Bool, Int, Float, String, vectors, Rotator, Quaternion, Color, Tag, TagContainer, Enum, Class and Asset inputs have inline editors. Color opens a colour picker; confirm it with **Done**.
+- Bool, Int, Float, String, vectors, Rotator, Quaternion, Color, Palette Color, Tag, TagContainer, Enum, Class and Asset inputs have inline editors. Color opens the [color picker](../editor/color-palettes.md#pick-a-color), with the project's palette colors; confirm it with **Done**. Palette Color shows a palette list and a color list of that palette only.
 - An input with an inline editor always has a value: the one you set, else the pin's own default, else zero, false or empty. **Compiler Results** never reports it as not connected. The exceptions are Class and Asset inputs, which warn while nothing is selected, and the outputs of an [Interface Implementation](interfaces.md), which need a wire or a value.
 - An unconnected object input shows its class in a dashed, read-only field, such as **Actor**, and must be wired; **Compiler Results** reports it as an error until it is. The exception is a pin whose field shows **Self**, such as **Target** on [Destroy Actor](class/destroy-actor.md), [Possess Camera](class/possess-camera.md) or **Actor** on [Get Component](class/get-component.md). While nothing is connected it uses the object running the graph; once you connect a reference the field disappears. Calls to a function, custom event or interface function of this graph's own class have such a **Target** pin, so you can wire in another object of the class instead.
 - Build arrays with [Make Array](class/make-array.md), maps with [Make Map](class/make-map.md), structures with [Make Structure](class/make-structure.md) and transforms with [Make Transform](class/make-transform.md).
 
 Text values are saved when you press <kbd>Enter</kbd> or leave the field; <kbd>Esc</kbd> cancels. To stop accidental edits on touch screens, turn on **Engine Settings > Graph > Read-Only Pin Defaults**. The **Inspector** stays editable.
+
+## Palette colors
+
+A Palette Color holds which colour to use, not the colour itself:
+
+- Pick the palette first, then one of its colours. The colour list shows only that palette's colours and can be searched by name.
+- Picking another palette keeps a colour of the same name if that palette has one; otherwise no colour is picked.
+- If the palette or the colour is deleted from **Project Settings**, the value shows **Missing Color** and **Compiler Results** warns about it. It reads as opaque white, and [Get Palette Color](class/get-palette-color.md) returns **Is Valid** false.
+- Palettes cannot change while the game runs. Play, Preview Build and exported games use the palettes as they were when the game started.
+- Save Games store the Palette Color itself, so a loaded value follows later palette changes.
+- Palette Color is offered for variables, the inputs and outputs of functions, events and Event Dispatchers, Structure fields, Save Game fields and Blackboard keys, not for Data Definitions.
+
+Use the [Color Palettes nodes](class/index.md#color-palettes) to read colours by name, list palettes and compare Palette Colors.

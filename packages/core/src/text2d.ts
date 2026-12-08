@@ -18,8 +18,6 @@ export { DEFAULT_RICH_TEXT_EXAMPLE };
 
 const DEFAULT_TEXT2D_TEXT = "Text";
 const DEFAULT_TEXT2D_SIZE = 32;
-export const DEFAULT_TEXT2D_WRAP_WIDTH = 200;
-export const DEFAULT_TEXT2D_WRAP_HEIGHT = 64;
 const DEFAULT_TEXT2D_COLOR: Rgb = [1, 1, 1];
 const DEFAULT_TEXT2D_OUTLINE_COLOR: Rgb = [0, 0, 0];
 
@@ -31,6 +29,21 @@ export type Text2DAlignment = (typeof TEXT2D_ALIGNMENTS)[number];
 
 export const TEXT2D_VERTICAL_ALIGNMENTS = ["top", "center", "bottom"] as const;
 export type Text2DVerticalAlignment = (typeof TEXT2D_VERTICAL_ALIGNMENTS)[number];
+
+/** UMG's Text Block Overflow Policy: what a text does with lines its box cannot hold. */
+export const TEXT2D_OVERFLOW_POLICIES = ["overflow", "clip", "ellipsis"] as const;
+export type Text2DOverflowPolicy = (typeof TEXT2D_OVERFLOW_POLICIES)[number];
+export const TEXT2D_OVERFLOW_POLICY_LABELS: Record<Text2DOverflowPolicy, string> = {
+  overflow: "Overflow",
+  clip: "Clip",
+  ellipsis: "Ellipsis",
+};
+
+/**
+ * Internal layout property (pixels): where a text's lines break when that is not its box width (`wrapWidth`). Layout
+ * writes it on a slotted text with Auto Wrap Text off that its Overflow Policy gives its cell's box; 0 never breaks.
+ */
+export const TEXT2D_LINE_WRAP_KEY = "layoutLineWrap";
 
 export const TEXT2D_COMPONENT_CLASS_IDS = [
   "2DTextComponent",
@@ -59,8 +72,18 @@ export type Text2DProperties = Text2DAppearProperties & {
   italic: boolean;
   underline: boolean;
   hitTest: SceneLayerHitTest;
+  /** The widest a line runs before it wraps, pixels; 0 for none (a text is as wide as its lines). */
   wrapWidth: number;
+  /** A free text's box height, pixels; 0 for its lines' height. A text its slot lays out ignores it. */
   wrapHeight: number;
+  /** Auto Wrap Text: a text its slot lays out wraps its lines at the width the slot gives it; off, layout never resizes it. */
+  autoWrap: boolean;
+  /** What the text does with lines its box cannot hold: drawn past it (default), cut at it, or ended with "…". */
+  overflowPolicy: Text2DOverflowPolicy;
+  /** The least width, pixels, a text its slot lays out asks for; 0 for none. A free text ignores it. */
+  minDesiredWidth: number;
+  /** Where lines break when not at `wrapWidth` (pixels, 0 never; `TEXT2D_LINE_WRAP_KEY`), null to break at `wrapWidth`. Written by layout only. */
+  lineWrap: number | null;
 };
 
 function parseRgb(value: unknown, fallback: Rgb): Rgb {
@@ -179,6 +202,28 @@ function parseText2DVerticalAlignment(
     : "center";
 }
 
+/**
+ * A 2D Text's Wrap Width or Wrap Height (pixels) in layer units, at the text's own scale 1: the one conversion that
+ * layout, the renderer, the transform box and the Inspector's Size share. `pixelsPerUnit` is the layer's (100 when unset).
+ */
+export function text2DWrapUnits(wrapPixels: number, pixelsPerUnit: number): number {
+  return wrapPixels / (pixelsPerUnit > 0 ? pixelsPerUnit : 100);
+}
+
+/** The Wrap Width or Wrap Height (pixels) of a text box `units` layer units across at its own scale 1. */
+export function text2DWrapPixels(units: number, pixelsPerUnit: number): number {
+  return units * (pixelsPerUnit > 0 ? pixelsPerUnit : 100);
+}
+
+/**
+ * The Wrap Width or Wrap Height (pixels, at least 1) that draws a 2D Text's box `drawnUnits` layer units across while
+ * the text is drawn at `scale` (its own times what it inherits): what the transform box and the Inspector's Size write.
+ */
+export function text2DWrapForDrawnSize(drawnUnits: number, scale: number, pixelsPerUnit: number): number {
+  const across = Math.abs(scale);
+  return Math.max(1, across > 0 ? text2DWrapPixels(drawnUnits / across, pixelsPerUnit) : 1);
+}
+
 export function parseText2DProperties(
   value: unknown,
   options: { rich?: boolean } = {},
@@ -235,7 +280,19 @@ export function parseText2DProperties(
     hitTest: parseSceneLayerHitTest(source.hitTest, "ignore"),
     wrapWidth,
     wrapHeight,
+    autoWrap: source.autoWrap !== false,
+    overflowPolicy: TEXT2D_OVERFLOW_POLICIES.includes(source.overflowPolicy as Text2DOverflowPolicy)
+      ? (source.overflowPolicy as Text2DOverflowPolicy)
+      : "overflow",
+    minDesiredWidth: nonNegative(source.minDesiredWidth),
+    lineWrap: typeof source[TEXT2D_LINE_WRAP_KEY] === "number" && Number.isFinite(source[TEXT2D_LINE_WRAP_KEY]) && (source[TEXT2D_LINE_WRAP_KEY] as number) >= 0
+      ? source[TEXT2D_LINE_WRAP_KEY] as number
+      : null,
   };
+}
+
+function nonNegative(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
 function componentProperties(rich: boolean): Record<string, unknown> {
@@ -258,8 +315,11 @@ function componentProperties(rich: boolean): Record<string, unknown> {
     italic: parsed.italic,
     underline: parsed.underline,
     hitTest: parsed.hitTest,
-    wrapWidth: DEFAULT_TEXT2D_WRAP_WIDTH,
-    wrapHeight: DEFAULT_TEXT2D_WRAP_HEIGHT,
+    wrapWidth: parsed.wrapWidth,
+    wrapHeight: parsed.wrapHeight,
+    autoWrap: parsed.autoWrap,
+    overflowPolicy: parsed.overflowPolicy,
+    minDesiredWidth: parsed.minDesiredWidth,
   };
 }
 

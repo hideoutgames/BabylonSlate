@@ -44,6 +44,11 @@ export function drawsAlphaCoverage(engine: AbstractEngine, material: Material | 
   if (!material) return false;
   const accepts = coverageMaterials.get(material);
   if (accepts === undefined || (accepts && (!mesh || !accepts(mesh)))) return false;
+  return drawsMultisampled(engine);
+}
+
+/** Whether `engine` draws into a multisampled target now. */
+export function drawsMultisampled(engine: AbstractEngine): boolean {
   return ((engine as CoverageEngine).currentSampleCount ?? 1) > 1;
 }
 
@@ -83,15 +88,20 @@ export function registerAlphaToCoverage(material: Material, accepts?: (mesh: Abs
   coverageMaterials.set(material, accepts ?? null);
 }
 
-/** The coverage clip: `value` against `cutoff`, writing the coverage alpha last while the uniform says so. */
-export function coverageClip(state: NodeMaterialBuildState, value: string, cutoff: string): void {
+/**
+ * The coverage clip: `value` against `cutoff`, writing the coverage alpha last while the uniform says so. While `soft`
+ * (a GLSL condition) holds, it keeps the edge as the coverage clip does without writing coverage: the caller blends
+ * with the returned coverage variable instead.
+ */
+export function coverageClip(state: NodeMaterialBuildState, value: string, cutoff: string, soft?: string): string {
   state._emitUniformFromString(ALPHA_COVERAGE_UNIFORM, Types.Float);
   const coverage = state._getFreeVariableName("hapticCoverage");
   // The derivative is taken first, outside the branches.
   state.compilationString += `${state._declareLocalVar(coverage, Types.Float)} = clamp((${value} - ${cutoff}) / max(fwidth(${value}), 0.0001) + 0.5, 0.0, 1.0);\n`
-    + `if (${ALPHA_COVERAGE_UNIFORM} > 0.5) { if (${coverage} <= 0.0) { discard; } } else if (${value} < ${cutoff}) { discard; }\n`;
+    + `if (${ALPHA_COVERAGE_UNIFORM} > 0.5${soft ? ` || ${soft}` : ""}) { if (${coverage} <= 0.0) { discard; } } else if (${value} < ${cutoff}) { discard; }\n`;
   // The geometry pass draws the Material too, into its own attachments (`PREPASS`), single-sample.
   state._injectAtEnd += `#ifndef PREPASS\nif (${ALPHA_COVERAGE_UNIFORM} > 0.5) { gl_FragColor.a = ${coverage}; }\n#endif\n`;
+  return coverage;
 }
 
 /**

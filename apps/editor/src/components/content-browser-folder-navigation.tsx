@@ -50,6 +50,8 @@ interface ContentBrowserFolderNavigationProps {
   renamingId: string | null;
   onRenameRequest: (id: string) => void;
   onRenameDone: (id: string, name: string | null) => void;
+  /** Opens an asset row's asset (double-click outside its name, or Enter), as its grid tile does. */
+  onOpenAsset: (asset: IndexedAsset) => void;
 }
 
 /**
@@ -79,6 +81,7 @@ export function ContentBrowserFolderNavigation({
   renamingId,
   onRenameRequest,
   onRenameDone,
+  onOpenAsset,
 }: ContentBrowserFolderNavigationProps) {
   const treeNodes = useMemo(
     () =>
@@ -165,6 +168,12 @@ export function ContentBrowserFolderNavigation({
           renamingId={renamingId}
           onRenameRequest={onRenameRequest}
           onRenameDone={onRenameDone}
+          onActivate={(id) => {
+            // Folder rows have no activation; asset rows open like their tiles.
+            const row = browserRows.find((candidate) => candidate.id === id);
+            const asset = row?.guid ? assetsByGuid.get(row.guid) : undefined;
+            if (asset) onOpenAsset(asset);
+          }}
           emptyLabel="No Folders"
           data-testid="content-browser-folder-tree"
         />

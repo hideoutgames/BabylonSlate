@@ -1,4 +1,5 @@
 import {
+  EXTENSION_ASSET_FORMAT_VERSION,
   newAssetGuid,
   nextCopyName,
   type AssetRegistry,
@@ -157,8 +158,8 @@ export async function createExtensionAsset(options: {
     type: options.type.type,
     name: options.name.trim(),
     guid: newAssetGuid(),
-    // Unregistered types have no schema version; saves write the same 0.
-    version: 0,
+    // Opening requires the extension asset format version, which saves write too.
+    version: EXTENSION_ASSET_FORMAT_VERSION,
     dependencies: [],
     payload: newExtensionAssetPayload(options.type),
     chunks: [],
@@ -305,6 +306,38 @@ function pickerCreateFolder(
 }
 
 type PickerRegistry = Pick<AssetRegistry, "createAsset" | "list" | "listRoots">;
+
+/**
+ * Creates an extension asset for a picker's Create New row (a Dialogue input's
+ * Create New Dialogue): beside the owning document as `createPickerAsset`
+ * places one, named `name` or the type's title, made free with `_N`. The
+ * asset stays unsaved until Save All.
+ */
+export async function createPickerExtensionAsset(options: {
+  registry: PickerRegistry;
+  ownerPath: string | null | undefined;
+  type: ExtensionAssetTypeDescriptor;
+  name?: string;
+}): Promise<IndexedAsset> {
+  const folder = pickerCreateFolder(options.ownerPath, options.registry.listRoots());
+  const requested = options.name?.trim() || `New ${options.type.title}`;
+  const prefix = `${folder.folderPath.replace(/\/+$/, "")}/`;
+  const used = new Set(options.registry.list().flatMap((asset) => asset.path.startsWith(prefix) ? [asset.path.slice(prefix.length)] : []));
+  let name = requested;
+  const blocked = [requested];
+  while (used.has(newAssetFileName(options.type.type, name))) {
+    name = nextCopyName(requested, blocked);
+    blocked.push(name);
+  }
+  return createExtensionAsset({
+    registry: options.registry,
+    pending: true,
+    rootId: folder.rootId,
+    folderRelative: folder.relative,
+    type: options.type,
+    name,
+  });
+}
 
 /**
  * Creates an asset for a picker's Create New row: unique name, owning-document

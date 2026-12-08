@@ -4,8 +4,6 @@ import type { SerializedGraph } from "@haptic/core";
 export type SerializedPin = {
   /** Optional compact display hint supplied by a typed graph host. */
   typeLabel?: string;
-  /** What the pin does, shown as the pin name's tooltip. */
-  description?: string;
   group?: string;
   id: string;
   name: string;
@@ -29,6 +27,8 @@ export type SerializedPin = {
   byReference?: boolean;
   /** An unwired reference input reads the actor running the graph and shows Self. */
   selfWhenUnwired?: boolean;
+  /** The name is the user's own text (an extension graph's Choice option), shown exactly as written, not Title Cased. */
+  literalLabel?: boolean;
   colorHint?: boolean;
   /**
    * The pin keeps one link: a new connection replaces its old one instead of
@@ -82,6 +82,18 @@ export type PaletteNode = {
   headerColor?: string;
   /** When true, added nodes stamp `data.__editorOnly` for the canvas banner. */
   editorOnly?: boolean;
+  /**
+   * How commonly this node is wanted: an integer 0–9, default 0. Pin-drag
+   * ranking orders by it below Target affinity and above type match quality;
+   * typed search breaks ties with it after learned picks; rows of 7 or more
+   * fill Add Node's **Suggested** category.
+   */
+  weight?: number;
+  /**
+   * Add Node history never records this row: its id names something in one
+   * document only (a Named Reroute usage), so a pick would teach nothing elsewhere.
+   */
+  noHistory?: boolean;
   /**
    * Not reachable from the host graph on its own (other-class members, engine
    * component APIs, scene-placed components, rows meant for a dragged pin).

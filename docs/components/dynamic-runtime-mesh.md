@@ -1,3 +1,7 @@
+---
+component: DynamicRuntimeMeshComponent
+---
+
 # Dynamic Runtime Mesh
 
 A mesh whose triangles a script creates and changes while the game runs.

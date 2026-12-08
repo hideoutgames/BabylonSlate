@@ -1,3 +1,7 @@
+---
+component: MovementComponent
+---
+
 # Movement
 
 Walks and jumps an actor as a character that follows input, gravity and ground. On its own it moves a capsule. Beside a dynamic [Rigid Body](rigid-body.md) it steers that body.

@@ -5,15 +5,16 @@
  */
 import {
   actorCameraComponent,
+  depthFromZOrder,
   isSceneLayerAnchorActor,
   UI_CONTROL_2D_CLASS_IDS,
   type SerializedActor,
   type SerializedScene,
   type SerializedTransform,
+  zOrderFromDepth,
 } from "@haptic/core";
 import { authoredActorWorldTransform } from "@haptic/render";
 import type { StackNewActors2D } from "@haptic/vfs";
-import { depthFromZOrder, zOrderFromDepth } from "./transform-property-rows";
 
 /** Components that draw in a 2D view. Cameras, lights, audio, colliders and volumes do not. */
 const DRAWN_2D_COMPONENT_CLASS_IDS: ReadonlySet<string> = new Set([
@@ -30,6 +31,7 @@ const DRAWN_2D_COMPONENT_CLASS_IDS: ReadonlySet<string> = new Set([
   "2DTextureComponent",
   "2DMaterialComponent",
   "2DPanelComponent",
+  "2DBackgroundBlurComponent",
   "2DButtonComponent",
   "2DJoystickComponent",
   ...UI_CONTROL_2D_CLASS_IDS,

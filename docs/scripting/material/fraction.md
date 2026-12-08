@@ -4,7 +4,7 @@ node: math.fract
 
 # Fraction
 
-Returns the part of the input after the decimal point.
+Returns the input minus the largest whole number at or below it, so the result is always from 0 up to, but not including, 1.
 
 ## Inputs
 
@@ -21,4 +21,4 @@ Returns the part of the input after the decimal point.
 ## Notes
 
 - Accepts a Float, Vector2, Vector3 or Color, and works on each component.
-- Negative values keep their sign, so -1.25 becomes -0.25.
+- Negative values count up from the whole number below, so -1.25 becomes 0.75. Use [**Truncate**](truncate.md) and Subtract for a fraction that keeps the sign.

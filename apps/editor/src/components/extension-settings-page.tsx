@@ -17,6 +17,7 @@ export function ExtensionSettingsPage({ entry, stored, onChange }: {
   return <FieldGroup data-testid={`settings-extension-category-${entry.extensionGuid}`}>
     {settings.sections.map((section) => <SettingsSection key={section.id} id={section.id} title={section.title}>
       <ExtensionFieldList
+        extensionGuid={entry.extensionGuid}
         fields={section.fields}
         values={values}
         idPrefix={extensionSettingsRowPrefix(entry.extensionGuid)}

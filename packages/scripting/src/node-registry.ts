@@ -1,7 +1,7 @@
 import type { ScriptBodyTransform, TrustGateKind } from "@haptic/core";
 import type { PinType } from "./types";
 import type { GraphNode, GraphPin, LogicGraph } from "./ir";
-import { registerDevelopmentOnlyByDefaultTypeId } from "./development-only";
+import { registerDevelopmentOnlyByDefaultTypeId } from "./node-enabled-state";
 import type { StructuredFlowMeta } from "./structured-flow";
 
 /** 1-based line in a hoist chunk mapped to an Execute Script body line. */
@@ -122,7 +122,10 @@ export type NodeDefinition = {
   id: string;
   title: string;
   category: string;
-  /** Author-facing contract shown in the node catalog. */
+  /**
+   * An extension node's description, written by its author. Catalog nodes leave it out: their description is the
+   * first paragraph of their documentation page (`docs/scripting/<graph>/<node>.md`).
+   */
   description?: string;
   /** Add Node search metadata; never part of an authored graph. */
   searchAliases?: readonly string[];
@@ -141,6 +144,13 @@ export type NodeDefinition = {
    * only when every dependency is also referentially transparent. */
   referentiallyTransparent?: boolean;
   latent?: boolean;
+  /**
+   * A latent node drawn as an ordinary function call: it still compiles with a
+   * yield and is restricted like any latent node (Event Graph only), but it
+   * usually completes in the same frame, so it takes no latent colour or clock.
+   * Spawn Actor and Spawn Actor Deferred use it.
+   */
+  showAsFunction?: boolean;
   /**
    * Render pins in their declared order instead of lifting exec pins to the
    * top. Function Input, Output, and Call nodes follow the signature order
@@ -166,9 +176,9 @@ export type NodeDefinition = {
    */
   targetClasses?: readonly string[];
   /**
-   * When the Inspector flag is omitted, export compiles strip this node.
-   * Print, Print String, and Draw Debug opt in so shipping games stay clean
-   * unless the author unchecks Development Only.
+   * The node's default enabled state is Development Only (`defaultNodeEnabledState`): a node that
+   * stores no `enabledState` runs in editor Play and is skipped by release export compiles. Print,
+   * Print String and Draw Debug opt in so shipping games stay clean unless the author enables them.
    */
   developmentOnlyByDefault?: boolean;
   /**
@@ -185,6 +195,11 @@ export type NodeDefinition = {
    */
   structuredFlow?: StructuredFlowMeta;
 };
+
+/** Whether a node of `def` draws as latent (colour and clock): `latent` without `showAsFunction`. */
+export function drawsAsLatent(def: Pick<NodeDefinition, "latent" | "showAsFunction"> | undefined): boolean {
+  return def?.latent === true && def.showAsFunction !== true;
+}
 
 /** Whether `node` compiles as a pure expression: its definition is `pure`, or `pureWhen` holds for its properties. */
 export function isPureNode(

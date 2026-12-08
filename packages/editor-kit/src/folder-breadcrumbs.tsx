@@ -1,7 +1,14 @@
 import { useEffect, useRef } from "react";
 import { ArrowUpIcon, ChevronRightIcon } from "lucide-react";
-import { Button } from "@haptic/ui/components/button";
+import { Button, buttonVariants } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
+
+/**
+ * Every crumb, the current folder included, shares one box, size and weight,
+ * so navigating changes no crumb's width; the current folder differs by
+ * colour only (foreground, ancestors muted).
+ */
+const CRUMB_CLASS = "max-w-48 font-normal";
 
 export interface FolderBreadcrumbsProps {
   root: { path: string; label: string };
@@ -68,19 +75,22 @@ export function FolderBreadcrumbs({
               <span
                 aria-current="page"
                 title={crumb.path}
+                data-testid="folder-breadcrumb"
                 className={cn(
-                  "max-w-64 truncate px-2 text-xs font-medium",
-                  touch && "py-3 text-sm",
+                  buttonVariants({ variant: "ghost", size: touch ? "touch" : "sm" }),
+                  CRUMB_CLASS,
+                  "cursor-default text-foreground hover:bg-transparent hover:text-foreground",
                 )}
               >
-                {crumb.label}
+                <span className="truncate">{crumb.label}</span>
               </span>
             ) : (
               <Button
                 variant="ghost"
                 size={touch ? "touch" : "sm"}
                 title={crumb.path}
-                className="max-w-48"
+                data-testid="folder-breadcrumb"
+                className={cn(CRUMB_CLASS, "text-muted-foreground")}
                 onClick={() => onNavigate(crumb.path)}
               >
                 <span className="truncate">{crumb.label}</span>

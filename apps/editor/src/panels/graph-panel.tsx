@@ -13,7 +13,7 @@ import {
   type GraphPinDrop,
   type PaletteNode,
 } from "@haptic/graph-ui";
-import { formatEventMemberName, PanelFrame, walkAncestry, type NestedMenuItem } from "@haptic/editor-kit";
+import { formatEventMemberName, PanelFrame, useColorPalettes, useEditorReadOnly, walkAncestry, type NestedMenuItem } from "@haptic/editor-kit";
 import { isEditorGraphHost, type GraphClassMemberPin, type SerializedGraph, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
 import { variableTypeFromPinType, type PinType } from "@haptic/scripting";
 import { parseAnimGraphDocument } from "@haptic/anim-graph";
@@ -52,6 +52,7 @@ import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
 import {
   DEFAULT_FUNCTION_PINS,
   addClassMember,
+  addSuperNode,
   adoptBoundEventSignatures,
   canRenameCustomEvent,
   convertVariableGetNode,
@@ -60,6 +61,7 @@ import {
   dispatcherEventPins,
   freeDispatcherEventName,
   functionLibraryShowsEventGraphEmpty,
+  superNodeAvailability,
   variableGetConversion,
 } from "../lib/class-members";
 import { createEventCandidates, createEventPickData } from "../lib/create-event-members";
@@ -84,6 +86,7 @@ import type { HydrateGraphOptions } from "../services/graph-node-refresh";
 import { refreshScriptGraphNodes } from "../services/refresh-graph-nodes";
 import { isInputWired, wiredSource, wiredTargets } from "../lib/reroute-wires";
 import { mathExpressionMenuItems } from "../lib/math-expression-menu";
+import { nodeStateToggle, stateNodes, toggleNodeEnabledState, type NodeStateToggle } from "../lib/graph-node-states";
 import { classIdForGraphPath, functionGraphExportName } from "../services/script-compiler";
 import { logicGraphHostClass } from "../lib/embedded-script";
 import { ownedActorsOfScene, ownedGetDiagnostics, ownedTimelineClipDispatcherSymbols, ownedTimelineClipsOfScene, refreshOwnedGetNodes } from "../lib/owned-actor-gets";
@@ -120,6 +123,7 @@ import { ClassParticleSystemsContext } from "../context/class-particle-systems-c
 import { particleSystemGuidsOf } from "../lib/use-particle-system-parameters";
 import { meshMaterialGuidsOf } from "../lib/use-material-parameter-names";
 import { ClassMaterialsContext } from "../context/class-materials-context";
+import { SCRIPT_GRAPH_DOCUMENTATION } from "../lib/graph-documentation";
 
 const VALIDATION_DEBOUNCE_MS = 250;
 
@@ -127,11 +131,6 @@ const VALIDATION_DEBOUNCE_MS = 250;
  * The Class Event Graph (`graph` panel), or one function graph when DockView
  * passes `functionId` params (`function-graph` panels).
  */
-/** A Class graph node's catalog description, as its title's tooltip; shared types such as Call Function have none. */
-function describeClassGraphNode(nodeType: string): string | undefined {
-  return defaultNodeRegistry().get(nodeType)?.description;
-}
-
 export function GraphPanel(
   props: IDockviewPanelProps<Partial<FunctionGraphPanelParams>>,
 ) {
@@ -467,14 +466,28 @@ export function GraphPanel(
   }, [activeDocumentId, containerApi, documentId, focusDiagnostic, functionId, panelApi]);
 
   const [canvasApi, setCanvasApi] = useState<GraphCanvasDropApi | null>(null);
+  // A node the Class panel would drop, hydrated as this canvas hydrates its own (its pins, title and Scene names).
+  const hydrateDropNode = useRef((node: SerializedGraph["nodes"][number]) => node);
+  hydrateDropNode.current = (node) =>
+    hydrateSerializedGraphForEditor(
+      refreshOwnedNodes({
+        nodes: [node],
+        edges: [],
+        members: graphContent?.members,
+        components: graphContent?.components,
+      }),
+      defaultNodeRegistry(),
+      hydrateOptions,
+    ).nodes[0] ?? node;
   useEffect(() => {
     if (!focused) return;
-    setCanvasDropApi(canvasApi);
+    setCanvasDropApi(canvasApi ? { ...canvasApi, hydrateNode: (node) => hydrateDropNode.current(node) } : null);
     return () => setCanvasDropApi(null);
   }, [canvasApi, focused, setCanvasDropApi]);
 
   // Without saved content the default graph is validated; with it, the position-free content.
   const validationGraph = positionFreeContent ?? graph;
+  const colorPalettes = useColorPalettes()?.palettes;
   const transformScriptBody = useTypeScriptStripper(validationGraph);
   // Edit-time validation is debounced so typing in a node does not re-run the
   // whole pass on every keystroke; save and pre-Preview sweeps are immediate.
@@ -524,6 +537,7 @@ export function GraphPanel(
           subsystemClasses,
           globalEvents,
           transformScriptBody,
+          colorPalettes,
         }),
         ...(ownedActors
           ? ownedGetDiagnostics(graphPayload, ownedActors, { assetGuid, graphId: documentId },
@@ -578,6 +592,7 @@ export function GraphPanel(
     ownedTimelineClips,
     timelineAssets,
     globalEvents,
+    colorPalettes,
   ]);
 
   // An Animation Object offers an event node for each Animation Event its graph can fire.
@@ -846,6 +861,94 @@ export function GraphPanel(
     }),
     [breakpointLabel, classId, runGraphId, watchAsset],
   );
+  // Add Super Node reads the Class's parent and its ancestors' custom events; a locked canvas offers none.
+  const editorReadOnly = useEditorReadOnly();
+  const superNodeOptions = useMemo(
+    () => ({ parentClass, parentOf, parentGraphs: otherClassGraphs, assetType: indexed?.header.type, graph: graphContent ?? undefined }),
+    [graphContent, indexed?.header.type, otherClassGraphs, parentClass, parentOf],
+  );
+  /** Whether a node's menu offers Add Super Node: only on an editable Event Graph, where the event can have it. */
+  const superNodeStateFor = useCallback(
+    (nodeId: string) => graphContent && doc && !activeFunctionId && !editorReadOnly
+      ? superNodeAvailability(graphContent, nodeId, superNodeOptions)
+      : null,
+    [activeFunctionId, doc, editorReadOnly, graphContent, superNodeOptions],
+  );
+  // One graph change that adds the event's Call Parent node, then selects and frames it, as the Class panel does for
+  // an event it adds.
+  const addSuperNodeFor = useCallback((nodeId: string) => {
+    if (!graphContent || !doc) return;
+    const added = addSuperNode(graphContent, nodeId, superNodeOptions);
+    if (!added) return;
+    applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, added.graph));
+    setSelectedNodeIds([added.callNodeId]);
+    setFocusDiagnostic({
+      severity: "info",
+      code: "add-super-node",
+      message: String(added.graph.nodes.find((entry) => entry.id === added.callNodeId)?.data.title ?? ""),
+      assetGuid: doc.ref.path ?? documentId,
+      graphId: documentId,
+      nodeId: added.callNodeId,
+    });
+  }, [doc, documentActions, documentId, graphContent, setFocusDiagnostic, setSelectedNodeIds, superNodeOptions]);
+  // Add Super Node's shortcut adds it for the one selected event while the canvas has focus; otherwise the key passes.
+  const superNodeChord = useKeybindChord("graph.addSuperNode");
+  const superNodeTargetId = selectedNodeIds.length === 1 && superNodeStateFor(selectedNodeIds[0]!) === "add"
+    ? selectedNodeIds[0]!
+    : null;
+  useKeybindCommand("graph.addSuperNode", () => { if (superNodeTargetId) addSuperNodeFor(superNodeTargetId); }, {
+    enabled: superNodeTargetId !== null,
+    focusWithinRef: canvasRef,
+  });
+  // Disable Node and Development Only toggle the state of every node that can have one, in the Event Graph or the
+  // open function, as one graph change: the selection for the keys, the right-clicked node's group for the menu.
+  const nodeStateSlice = activeFunctionId ? graphContent?.functionGraphs?.[activeFunctionId] : graphContent;
+  const canEditNodeStates = Boolean(doc && nodeStateSlice) && !editorReadOnly;
+  const toggleNodeStates = useCallback((nodeIds: readonly string[], target: NodeStateToggle) => {
+    const current = graphContentRef.current;
+    if (!doc || !current || editorReadOnly) return;
+    const next = toggleNodeEnabledState(current, nodeIds, target, activeFunctionId);
+    if (next) applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, next));
+  }, [activeFunctionId, doc, documentActions, documentId, editorReadOnly]);
+  const disableNodeChord = useKeybindChord("graph.toggleNodeDisabled");
+  const developmentOnlyChord = useKeybindChord("graph.toggleDevelopmentOnly");
+  // The keys act only while a selected node can have a state; otherwise the press passes.
+  const selectionHasStates = canEditNodeStates && stateNodes(nodeStateSlice!.nodes, selectedNodeIds).length > 0;
+  useKeybindCommand("graph.toggleNodeDisabled", () => toggleNodeStates(selectedNodeIds, "disabled"), {
+    enabled: selectionHasStates,
+    focusWithinRef: canvasRef,
+  });
+  useKeybindCommand("graph.toggleDevelopmentOnly", () => toggleNodeStates(selectedNodeIds, "developmentOnly"), {
+    enabled: selectionHasStates,
+    focusWithinRef: canvasRef,
+  });
+  /** The node menu's state items: none on a node that cannot have a state, or on a locked canvas. */
+  const nodeStateMenuItems = useCallback((nodeId: string): NestedMenuItem[] => {
+    if (!canEditNodeStates || !nodeStateSlice || stateNodes(nodeStateSlice.nodes, [nodeId]).length === 0) return [];
+    // A menu on an unselected node replaces the selection; on a selected node it acts on the group.
+    const targets = selectedNodeIds.includes(nodeId) ? selectedNodeIds : [nodeId];
+    const disabled = nodeStateToggle(nodeStateSlice.nodes, targets, "disabled");
+    const developmentOnly = nodeStateToggle(nodeStateSlice.nodes, targets, "developmentOnly");
+    return [
+      {
+        id: "toggle-node-disabled",
+        label: disabled?.all ? "Enable Node" : "Disable Node",
+        shortcut: disableNodeChord,
+        testId: "graph-toggle-node-disabled",
+        onSelect: () => toggleNodeStates(targets, "disabled"),
+      },
+      {
+        type: "checkbox",
+        id: "toggle-development-only",
+        label: "Development Only",
+        checked: developmentOnly?.all === true,
+        shortcut: developmentOnlyChord,
+        closeOnClick: true,
+        testId: "graph-toggle-development-only",
+        onCheckedChange: () => toggleNodeStates(targets, "developmentOnly"),
+      },
+    ];
+  }, [canEditNodeStates, developmentOnlyChord, disableNodeChord, nodeStateSlice, selectedNodeIds, toggleNodeStates]);
   // The canvas commit, for node menu actions that replace nodes (declared below the menu).
   const commitConversionRef = useRef<((next: SerializedGraph) => void) | null>(null);
   const contextMenuItemsForNode = useCallback(
@@ -858,6 +961,19 @@ export function GraphPanel(
       const items: NestedMenuItem[] = graphContent && canRenameCustomEvent(graphContent, nodeId)
         ? [{ id: "rename-event", label: "Rename Event", shortcut: renameChord, onSelect: () => renameEvent(nodeId) }]
         : [];
+      // Add Super Node: the event's Call Parent node, offered only where it can work and disabled once it is there.
+      const superNode = superNodeStateFor(nodeId);
+      if (superNode) {
+        items.push({
+          id: "add-super-node",
+          label: "Add Super Node",
+          shortcut: superNodeChord,
+          testId: "graph-add-super-node",
+          disabled: superNode === "present",
+          onSelect: () => addSuperNodeFor(nodeId),
+        });
+      }
+      items.push(...nodeStateMenuItems(nodeId));
       const { nodes, edges } = latestGraph.current;
       const node = nodes.find((candidate) => candidate.id === nodeId);
       const conversion = graphContent && doc
@@ -893,8 +1009,8 @@ export function GraphPanel(
       // The canvas adds the breakpoint items for the whole selection.
       return withExtensions(items);
     },
-    [activeFunctionId, doc, documentActions, documentId, graphContent, nodeExtensionItems, pinWatch, renameChord,
-      renameEvent, selectedNodeIds, watchAsset, watchStore],
+    [activeFunctionId, addSuperNodeFor, doc, documentActions, documentId, graphContent, nodeExtensionItems, nodeStateMenuItems,
+      pinWatch, renameChord, renameEvent, selectedNodeIds, superNodeChord, superNodeStateFor, watchAsset, watchStore],
   );
 
   // In a function graph, a wire dropped on the Input or Output node's body adds a pin of its type.
@@ -1026,7 +1142,7 @@ export function GraphPanel(
             initialGraph={graph}
             runTrace={runTrace}
             breakpoints={breakpoints}
-            describeNode={describeClassGraphNode}
+            documentation={SCRIPT_GRAPH_DOCUMENTATION}
             commitPositionsOnDragEnd
             singleExecOutputOnConnect
             colorMode="dark"

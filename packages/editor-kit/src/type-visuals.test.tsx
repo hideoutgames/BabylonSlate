@@ -9,15 +9,15 @@ import {
   FileBracesCornerIcon,
   FileCogIcon,
   FileIcon,
-  FileSlidersIcon,
   FileSpreadsheetIcon,
   FileStackIcon,
   FileTerminalIcon,
   HazeIcon,
-  SparklesIcon,
+  ServerCogIcon,
   SquareDashedIcon,
   TypeIcon,
 } from "lucide-react";
+import { TablerTextSizeIcon } from "./library-icons";
 import {
   TypeVisualIcon,
   engineParentOf,
@@ -72,7 +72,7 @@ describe("resolveTypeVisual", () => {
   it.each([
     ["Object", FileIcon],
     ["Actor", FileBoxIcon],
-    ["GameInstance", FileSlidersIcon],
+    ["GameInstance", ServerCogIcon],
     ["GameSubsystem", FileStackIcon],
     ["SceneSubsystem", FileAxis3dIcon],
     ["FunctionLibrary", FileSpreadsheetIcon],
@@ -153,7 +153,7 @@ describe("resolveTypeVisual", () => {
     expect(text2d.icon).toBe(TypeIcon);
     const rich = resolveTypeVisual({ classId: "2DRichTextComponent" });
     expect(rich.iconKey).toBe("2DRichTextComponent");
-    expect(rich.icon).toBe(SparklesIcon);
+    expect(rich.icon).toBe(TablerTextSizeIcon);
     expect(
       resolveTypeVisual({ classId: "MeshComponent", family: "class" }).colorVar,
     ).toBe("var(--asset-animation)");

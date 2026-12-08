@@ -6,6 +6,7 @@ import {
   resolveGameInstanceDefaults,
   createDefaultScene,
   createEmptyProject,
+  createEmptyScene,
   DEFAULT_CAMERA_FIELD_OF_VIEW,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
   DEFAULT_SORTING_LAYERS,
@@ -180,6 +181,22 @@ describe("project schema", () => {
     expect(scene.settings.cameraBounds2D).toEqual({ width: 6.4, height: 3.6 });
     expect(scene.actors[0]!.components[0]!.properties.orthographicSize).toBe(1.8);
     expect(createDefaultScene("2d").actors[0]!.components[0]!.properties.orthographicSize).toBe(DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE);
+  });
+
+  it.each(["3d", "2d"] as const)("creates an empty %s scene with no actors, no sky, no Default Camera and a black background", (mode) => {
+    const scene = createEmptyScene(mode);
+    expect(scene.viewportMode).toBe(mode);
+    expect(scene.actors).toEqual([]);
+    expect(scene.folders).toEqual([]);
+    expect(scene.settings.environmentSource).toBe("none");
+    expect(scene.settings.environmentColor).toEqual([0, 0, 0]);
+    expect(scene.settings.defaultCameraActorId).toBeNull();
+  });
+
+  it("frames an empty scene's Layer Camera bounds like a default scene", () => {
+    const framing = { orthographicSize: 1.8, cameraBounds2D: { width: 6.4, height: 3.6 } };
+    expect(createEmptyScene("3d", framing).settings.cameraBounds2D).toEqual({ width: 6.4, height: 3.6 });
+    expect(createEmptyScene("3d").settings.cameraBounds2D).toEqual(createDefaultScene("3d").settings.cameraBounds2D);
   });
 
   it("fades distance fog in new 3D scenes into the default sky's horizon", () => {
@@ -496,17 +513,24 @@ describe("project schema", () => {
     });
   });
 
-  it("keeps extension settings values that are plain text, numbers or toggles", () => {
+  it("keeps extension settings values that are JSON, and drops values JSON cannot hold", () => {
     expect(
       normalizeProjectSettings({
         extensionSettings: {
-          " discord ": { applicationId: "123", showElapsed: true, refresh: 15, nested: { a: 1 }, broken: Number.NaN },
+          " discord ": {
+            applicationId: "123", showElapsed: true, refresh: 15, cleared: null,
+            tint: [1, 0.5, 0, 1], choices: [{ id: "item-1", text: "Yes" }],
+            broken: Number.NaN, deep: [{ bad: Number.POSITIVE_INFINITY }], when: new Date(0), missing: undefined,
+          },
           "": { applicationId: "lost" },
-          empty: { nested: [] },
+          empty: { broken: Number.NaN },
           invalid: "text",
         },
       } as unknown as Partial<ProjectSettings>).extensionSettings,
-    ).toEqual({ discord: { applicationId: "123", showElapsed: true, refresh: 15 } });
+    ).toEqual({ discord: {
+      applicationId: "123", showElapsed: true, refresh: 15, cleared: null,
+      tint: [1, 0.5, 0, 1], choices: [{ id: "item-1", text: "Yes" }],
+    } });
     expect(normalizeProjectSettings({}).extensionSettings).toEqual({});
   });
 

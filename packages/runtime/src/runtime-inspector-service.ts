@@ -6,15 +6,16 @@ import type {
   RuntimeInspectorResult,
   RuntimeMaterialEditPreparation,
 } from "@haptic/bridge";
-import type { MaterialParameterValue } from "@haptic/core";
+import { normalizeOverlayVisibility, type MaterialParameterValue } from "@haptic/core";
 import { Actor, ActorComponent, MaterialObject, type World } from "@haptic/object-model";
 import { copyTransform } from "./actor-world-transform";
-import type { RuntimeAssetPreloads } from "./asset-preloads";
+import { assetLoadError, type RuntimeAssetPreloads } from "./asset-preloads";
 import type { RagdollWorldSync } from "./ragdoll-sync";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { RenderSlots } from "./render-slots";
 import { RuntimeInspector, hasEnabledRagdoll, type RuntimeInspectorHost } from "./runtime-inspector";
 import { RuntimeMaterialEditGate } from "./runtime-material-edit-gate";
+import { hasLayerVisibility, writeLayerVisibility } from "./scene-layer-visibility";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import { runtimeEditLocalTransform } from "./runtime-transform-edit";
@@ -191,6 +192,8 @@ export class RuntimeInspectorService {
           else if (target instanceof Actor && key === "generateOverlapEvents") target.generateOverlapEvents = next as boolean;
           else if (target instanceof Actor && key === "tickOnPause") target.tickOnPause = next as boolean;
           else if (target instanceof Actor && key === "tickInterval") target.tickInterval = next as number;
+          // A Scene Layer element stores its Visibility only when it is not Visible.
+          else if (key === "visibility" && hasLayerVisibility(target)) writeLayerVisibility(target, normalizeOverlayVisibility(next));
           else target.setVariable(key, next);
           if (target instanceof ActorComponent) this.host.refreshComponent(target, key);
         };
@@ -203,7 +206,7 @@ export class RuntimeInspectorService {
           }
           apply(prior); throw error;
         }
-        if (target instanceof Actor && key === "visible") this.publishSnapshot();
+        if (target instanceof Actor && (key === "visible" || key === "visibility")) this.publishSnapshot();
       },
       applyTransform: (target, transform, space) => {
         const world = this.host.world();
@@ -256,7 +259,7 @@ export class RuntimeInspectorService {
       slot: component => component.owner ? this.host.renderSlots().recordedSlot(component.owner) : undefined,
       acquireSource: this.demandAssetCatalog ? async (component, guids, signal) => {
         const result = await this.host.assetPreloads().acquire(guids, component.guid, {}, signal);
-        if (!result.success) throw new Error(result.errorMessage || "Material source preparation failed.");
+        if (!result.success) throw assetLoadError(result, "loaded", "The Material's sources");
         return result.preloadId;
       } : undefined,
       releaseSource: id => this.host.assetPreloads().release(id),

@@ -16,7 +16,7 @@ Returns a class that you pick on the node.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Out | Object Class | The Class, typed as the one picked, so it connects to Class inputs that need it, such as **Class ID** on [**Spawn Actor (Async)**](spawn-actor-async.md). |
+| Out | Object Class | The Class, typed as the one picked, so it connects to Class inputs that need it, such as **Class ID** on [**Spawn Actor**](spawn-actor.md). |
 
 ## Notes
 

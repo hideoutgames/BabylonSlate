@@ -140,26 +140,42 @@ describe("script load handles in a running session", () => {
     } finally { runtime.stop(); }
   });
 
-  it.each([
-    // Blocking: High priority, gameplay ticks held until the Class is prepared.
-    [true, "gameplay", 0, [true, false]],
-    // Async: Normal priority, gameplay keeps ticking and nothing is held.
-    [false, "preload", 1, []],
-  ] as const)("a spawn with blocking %s prepares its Class at %s priority, then spawns it", async (blockingSpawn, priority, ticksWhileLoading, holds) => {
+  it("a spawn prepares a cold Class at High priority, holding gameplay ticks until it is prepared, then spawns it", async () => {
     const { runtime, commands, world, actor } = await start(`export async function begin(ctx) {
-      const boss = await ctx.spawnActorAsync("Boss", undefined, { blocking: ${blockingSpawn} });
+      const boss = await ctx.spawnActorAsync("Boss");
       ctx.setVariable("spawned", boss ? boss.classId : "none");
     }`, { Boss: "boss-class" });
     try {
       const [request] = requests(commands);
-      expect(request).toMatchObject({ assetGuids: ["boss-class"], ownerId: "actor", priority });
+      expect(request).toMatchObject({ assetGuids: ["boss-class"], ownerId: "actor", priority: "gameplay" });
       runtime.tick();
-      expect(world.clock.tickIndex).toBe(ticksWhileLoading);
+      expect(world.clock.tickIndex).toBe(0);
       await runtime.loadScripts([{ classId: "Boss", parentClassId: "Actor", assetGuid: "boss-class", anchors: [], source: "", entryPoints: [] }]);
       runtime.setAssetLoadStates([{ guid: "boss-class", state: "ready" }]);
       runtime.notifyAssetPreloadResult({ preloadId: request!.preloadId, success: true });
       await vi.waitFor(() => expect(actor.getVariable("spawned")).toBe("Boss"));
-      expect(blocking(commands)).toEqual(holds);
+      expect(blocking(commands)).toEqual([true, false]);
+    } finally { runtime.stop(); }
+  });
+
+  it("spawns a prepared Class in the caller's stack, holding nothing, and the actor holds its own Class load", async () => {
+    // The scene's Loader waits; a Loader spawned once Boss is prepared spawns it at once.
+    const { runtime, commands, world } = await start(`export function begin(ctx) {
+      if (ctx.self.guid === "actor") return;
+      const boss = ctx.spawnActorAsync("Boss");
+      ctx.setVariable("spawned", boss && typeof boss.then !== "function" ? boss.guid : "waiting");
+    }`, { Boss: "boss-class" });
+    try {
+      await runtime.loadScripts([{ classId: "Boss", parentClassId: "Actor", assetGuid: "boss-class", anchors: [], source: "", entryPoints: [] }]);
+      runtime.setAssetLoadStates([{ guid: "boss-class", state: "ready" }, { guid: "loader-script", state: "ready" }]);
+      commands.length = 0;
+      const spawner = runtime.spawnScriptedActor({ classId: "Loader" })!;
+      await vi.waitFor(() => expect(spawner.getVariable("spawned")).toBeTypeOf("string"));
+      const guid = spawner.getVariable("spawned") as string;
+      expect(world.findActor(guid)?.classId).toBe("Boss");
+      expect(blocking(commands)).toEqual([]);
+      expect(requests(commands).filter((request) => request.assetGuids.includes("boss-class")))
+        .toMatchObject([{ assetGuids: ["boss-class"], ownerId: guid }]);
     } finally { runtime.stop(); }
   });
 
@@ -187,6 +203,48 @@ describe("script load handles in a running session", () => {
       expect(actor.getVariable("missing")).toEqual(["Failed", "Class Nowhere is missing from the asset catalog; choose a Class from this project"]);
       expect(actor.getVariable("engine")).toBe("Loaded");
       expect(requests(commands)).toHaveLength(1);
+    } finally { runtime.stop(); }
+  });
+});
+
+describe("a load that fails in the project", () => {
+  const diagnostics = (commands: CommandMessage[]) => commands.flatMap(command => command.type === "diagnostic"
+    ? [{ code: command.code, message: command.message, assetGuid: command.assetGuid, graphId: command.graphId, nodeId: command.nodeId }] : []);
+  const WIDGET = { assetGuid: "assets/Widget.class.hasset", graphId: "graph:assets/Widget.class.hasset" };
+  const staleCall = { code: "member.missing_function", message: 'Class "Widget" does not compile. Function "Go" is not declared.', ...WIDGET, nodeId: "call-go" };
+  const staleVariable = { code: "member.missing_variable", message: 'Class "Widget" does not compile. Variable "Speed" is not declared.', ...WIDGET, nodeId: "get-speed" };
+
+  it("reports a Scene Layer that cannot be created at the node that does not compile, naming the layer, then each further error", async () => {
+    const { runtime, commands } = await start(`export async function begin(ctx) { await ctx.createSceneLayerAsync("hud-layer", 0); }`);
+    try {
+      await vi.waitFor(() => expect(requests(commands)).toHaveLength(1));
+      const [request] = requests(commands);
+      expect(request!.assetGuids).toEqual(["hud-layer"]);
+      runtime.notifyAssetPreloadResult({ preloadId: request!.preloadId, success: false, assetLabel: 'Scene Layer "HUD"',
+        error: 'Class "Widget" does not compile. Function "Go" is not declared. 1 more compile error.', sources: [staleCall, staleVariable] });
+      await vi.waitFor(() => expect(diagnostics(commands)).toHaveLength(2));
+      expect(diagnostics(commands)).toEqual([
+        { code: "runtime.uncaught", ...WIDGET, nodeId: "call-go",
+          message: 'Scene Layer "HUD" could not be created: Class "Widget" does not compile. Function "Go" is not declared. 1 more compile error.' },
+        staleVariable,
+      ]);
+    } finally { runtime.stop(); }
+  });
+
+  it("reports a Class that cannot be spawned at its cause, and as the runtime knows it when the host names nothing", async () => {
+    const { runtime, commands } = await start(`export async function begin(ctx) {
+      try { await ctx.spawnActorAsync("Boss"); } catch (error) { ctx.setVariable("first", error.message); }
+      await ctx.spawnActorAsync("Boss");
+    }`, { Boss: "boss-class" });
+    try {
+      const [first] = requests(commands);
+      runtime.notifyAssetPreloadResult({ preloadId: first!.preloadId, success: false, assetLabel: 'Class "Boss"', error: "Storage is offline" });
+      await vi.waitFor(() => expect(requests(commands)).toHaveLength(2));
+      expect(runtime.getWorld().findActor("actor")!.getVariable("first")).toBe('Class "Boss" could not be spawned: Storage is offline');
+      runtime.notifyAssetPreloadResult({ preloadId: requests(commands)[1]!.preloadId, success: false, error: staleCall.message, sources: [staleCall] });
+      await vi.waitFor(() => expect(diagnostics(commands)).toHaveLength(1));
+      expect(diagnostics(commands)).toEqual([{ code: "runtime.uncaught", ...WIDGET, nodeId: "call-go",
+        message: 'Class Boss could not be spawned: Class "Widget" does not compile. Function "Go" is not declared.' }]);
     } finally { runtime.stop(); }
   });
 });

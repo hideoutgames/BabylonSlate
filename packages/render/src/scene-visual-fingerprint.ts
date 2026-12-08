@@ -4,12 +4,16 @@
  * `scene-loader.ts` re-exports the public names.
  */
 import {
+  BACKGROUND_BLUR_CLASS_ID,
+  parseBackgroundBlurProperties,
   isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, overlayPanelDest, parseCableProperties,
   POST_PROCESSING_PANEL_CLASS_ID,
   parseFogVolumeProperties, parseDecalProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
   parseReflectionProbeProperties, parseSkyboxFaces, parseSkyboxSize, parseSpringArmProperties, parseText2DProperties,
-  parseText3DProperties, SKYBOX_FACE_KEYS, SPRING_ARM_COMPONENT_CLASS_ID, waterKindForClass, type SerializedActor,
+  parseText3DProperties,
+  parseLayerComponentProperties, SKYBOX_FACE_KEYS, SPRING_ARM_COMPONENT_CLASS_ID, waterKindForClass, type SerializedActor,
   type SerializedComponent,
+  overlayButtonCurrentMaterial,
 } from "@haptic/core";
 import { meshCollisionFingerprint } from "@haptic/assets";
 import { editorBillboardKind, light2DBillboardIcon, lightBillboardIcon } from "./editor-billboard";
@@ -36,7 +40,7 @@ function componentVisualKind(
   actor?: SerializedActor,
 ): string {
   if (isOverlayLayoutClass(component.classId)) {
-    const props = parseOverlayLayoutProperties(component.properties, component.classId);
+    const props = parseOverlayLayoutProperties(component.properties, component.classId, assets?.pixelsPerUnit);
     return `layout:${component.classId}:${component.properties.layoutResolvedWidth ?? props.width}:${component.properties.layoutResolvedHeight ?? props.height}`;
   }
   if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) return "postProcessingPanel";
@@ -98,6 +102,11 @@ function componentVisualKind(
     const faces = parseSkyboxFaces(component.properties.faces);
     return `skybox:${size}:${SKYBOX_FACE_KEYS.map((key) => faces[key] ?? "").join(",")}`;
   }
+  // Draw Size, Pivot and Space shape the quad; its source's preview texture is the same object for one source and size.
+  if (component.classId === "LayerComponent") {
+    const parsed = parseLayerComponentProperties(component.properties);
+    return `layercomponent:${parsed.layerActorClassId ?? ""}:${parsed.layerAssetGuid ?? ""}:${parsed.space}:${parsed.drawSize.join("x")}:${parsed.pivot.join(",")}:${parsed.pixelsPerUnit}:${parsed.twoSided}`;
+  }
   if (component.classId === "Text3DComponent") {
     const parsed = parseText3DProperties(component.properties);
     return `text3d:${parsed.text}:${parsed.size}:${parsed.color.join(",")}:${parsed.fontAssetGuid ?? ""}:${parsed.alignment}`;
@@ -109,7 +118,7 @@ function componentVisualKind(
     const parsed = parseText2DProperties(component.properties, {
       rich: component.classId === "2DRichTextComponent",
     });
-    return `2dtext:${component.classId}:${parsed.text}:${parsed.size}:${parsed.pixelScale}:${parsed.renderer}:${parsed.fontAssetGuid ?? ""}:${parsed.color.join(",")}:${parsed.alignment}:${parsed.verticalAlignment}:${parsed.bold}:${parsed.italic}:${parsed.underline}:${parsed.outline}:${parsed.wrapWidth}:${parsed.wrapHeight}:${parsed.hitTest}:${parsed.materialGuid ?? ""}:${parsed.materialUv}`;
+    return `2dtext:${component.classId}:${parsed.text}:${parsed.size}:${parsed.pixelScale}:${parsed.renderer}:${parsed.fontAssetGuid ?? ""}:${parsed.color.join(",")}:${parsed.alignment}:${parsed.verticalAlignment}:${parsed.bold}:${parsed.italic}:${parsed.underline}:${parsed.outline}:${parsed.wrapWidth}:${parsed.wrapHeight}:${parsed.lineWrap ?? ""}:${parsed.overflowPolicy}:${parsed.hitTest}:${parsed.materialGuid ?? ""}:${parsed.materialUv}`;
   }
   if (component.classId === "2DTextureComponent") {
     return overlayTextureVisualKind(
@@ -122,6 +131,10 @@ function componentVisualKind(
   }
   if (component.classId === "2DMaterialComponent") {
     return `2dmaterial:${stringProp(component.properties.materialGuid) ?? ""}:${String(component.properties.hitTest ?? "ignore")}`;
+  }
+  if (component.classId === BACKGROUND_BLUR_CLASS_ID) {
+    const { blurStrength, cornerRadius } = parseBackgroundBlurProperties(component.properties);
+    return `2dbackgroundblur:${blurStrength}:${cornerRadius}:${String(component.properties.hitTest ?? "ignore")}:${assets?.pixelsPerUnit ?? 100}`;
   }
   // A render transform is a pivot on the built visual (`render-transform.ts`), never a rebuild.
   if (isUIControl2DClass(component.classId)) return `2dcontrol:${component.classId}:${JSON.stringify(withoutRenderTransform(component.properties))}`;
@@ -145,7 +158,7 @@ function componentVisualKind(
     );
   }
   if (component.classId === "2DButtonComponent") {
-    return `2dbutton:${String(component.properties.hitTest ?? "block")}`;
+    return `2dbutton:${String(component.properties.hitTest ?? "block")}:${overlayButtonCurrentMaterial(component.properties) ?? ""}`;
   }
   if (component.classId === "ParticleComponent") {
     return editorBillboardKind("particle");
@@ -262,6 +275,8 @@ export function editorMeshKindOf(
     (component) => component.classId === "2DPanelComponent",
   );
   if (panel2dComponent) return componentVisualKind(panel2dComponent, assets, actor);
+  const blur2dComponent = actor.components.find((component) => component.classId === BACKGROUND_BLUR_CLASS_ID);
+  if (blur2dComponent) return componentVisualKind(blur2dComponent, assets, actor);
   const control2dComponent = actor.components.find(component => isUIControl2DClass(component.classId));
   if (control2dComponent) return componentVisualKind(control2dComponent, assets, actor);
   const joystick2dComponent = actor.components.find(component => component.classId === "2DJoystickComponent");

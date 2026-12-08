@@ -1,3 +1,7 @@
+---
+asset: AudioMixer
+---
+
 # Audio Mixer
 
 Sets a global volume and a default volume for each Audio Channel in the project.

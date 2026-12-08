@@ -6,7 +6,7 @@ It is always the first document tab and cannot be closed. Press <kbd>Alt</kbd>+<
 
 ## Layout
 
-- **Folders** on the left shows the folder tree. Drag the divider (**Resize Folders**) to change its width. With **Filter** set, the tree lists only assets of the ticked types; every folder still shows.
+- **Folders** on the left shows the folder tree. Drag the divider (**Resize Folders**) to change its width. With **Filter** set, the tree lists only assets of the ticked types; every folder still shows. Double-tap an asset's row anywhere except its name, or select it and press <kbd>Enter</kbd>, to open it as from the grid.
 - The asset grid on the right shows the selected folder. Double-tap an asset to open it, or a folder to go into it.
 - Each tile shows the asset's name and, below it, its type. A Class shows what it derives from instead: **Actor** for anything based on Actor, **Subsystem**, **Game Instance**, **Component**, **Function Library**, **Editor Function Library**, **Debug Command**, **Editor Utility Object**, **Behaviour Tree Task**, **Behaviour Tree Decorator**, **Behaviour Tree Service**, **Behaviour Tree Composite**, **Rich Text Appear Mode**, **Rich Text Letter Effect**, **Rich Text Decorator** or **Easing Curve**; any other Class shows **Object**.
 - An asterisk (**\***) after an asset's name, on its tile and in **Folders**, means the asset is unsaved: a new asset you have not saved yet, or one with unsaved changes in an open tab (see [New assets are unsaved until you save](undo-and-saving.md#new-assets-are-unsaved-until-you-save)). Folders are never marked.
@@ -144,7 +144,7 @@ Deleting asks for confirmation and cannot be undone.
 
 ## Plugin content
 
-Plugin folders appear in the tree when **Project Settings > Plugins > Show Plugin Content** is on. Engine plugins are marked **(Read Only)**: you cannot create, import, move or delete there. See [Plugins](../projects/plugins.md).
+Plugin folders appear in the tree when **Project Settings > Plugins > Show Plugin Content** is on. Engine plugins are marked **(Read Only)**: you cannot create, import, move or delete there. The read-only **Engine Content** folder holds the [built-in Fonts](../assets/font.md#built-in-fonts) every project has; pickers list them whether or not the folder is shown. See [Plugins](../projects/plugins.md).
 
 The content folder of an enabled gameplay extension appears when its **Appear In Content Browser** is on, whatever **Show Plugin Content** says. See [Gameplay extensions](../projects/extensions.md#gameplay-extensions).
 

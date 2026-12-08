@@ -26,6 +26,7 @@ import {
   applyPlayActiveScene,
   texturesRetainedAfterPlay,
 } from "./play-session";
+import { createPlayTickWaiters } from "./play-session-helpers";
 
 describe("texturesRetainedAfterPlay", () => {
   it("counts session textures still loaded, not engine placeholders or cache size", () => {
@@ -516,6 +517,39 @@ describe("applyPlaySessionStep", () => {
     expect(resume).not.toHaveBeenCalled();
     expect(tick).not.toHaveBeenCalled();
     expect(pause).not.toHaveBeenCalled();
+  });
+});
+
+describe("createPlayTickWaiters", () => {
+  const settled = async (wait: Promise<boolean>) => {
+    let value: boolean | "pending" = "pending";
+    void wait.then((ticked) => { value = ticked; });
+    await Promise.resolve();
+    return value;
+  };
+
+  it("settles a wait only when a frame completes a tick after it began", async () => {
+    let frameId = 7;
+    const waiters = createPlayTickWaiters(() => frameId);
+    const wait = waiters.wait();
+    // Paused or held frames answer with the same frame id: no tick ran.
+    waiters.completed(7);
+    expect(await settled(wait)).toBe("pending");
+    frameId = 8;
+    const later = waiters.wait();
+    waiters.completed(8);
+    expect(await settled(wait)).toBe(true);
+    expect(await settled(later)).toBe("pending");
+    waiters.completed(9);
+    expect(await settled(later)).toBe(true);
+  });
+
+  it("ends every wait when the session stops, and later waits at once", async () => {
+    const waiters = createPlayTickWaiters(() => 0);
+    const wait = waiters.wait();
+    waiters.dispose();
+    expect(await settled(wait)).toBe(false);
+    expect(await settled(waiters.wait())).toBe(false);
   });
 });
 

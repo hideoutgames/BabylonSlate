@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { createActor, type ExtensionGameLibrary } from "@haptic/core";
+import { describe, expect, it, vi } from "vitest";
+import { createActor, jsIdent, type ExtensionGameLibrary } from "@haptic/core";
+import { EngineObject } from "@haptic/object-model";
 import type { LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { runtimeOptionsFromLoadControl } from "./play-load";
+import { ScriptHost } from "./script-host";
 import { compileClassScript, graphNode, startGraphScenario, wire } from "./testing/graph-scenario";
 
 const registry = createDefaultNodeRegistry();
@@ -14,6 +16,7 @@ function library(libraryName: string, modules: Record<string, string>, entry = O
     label: libraryName[0]!.toUpperCase() + libraryName.slice(1),
     settings,
     assets,
+    classes: [],
     bundle: { entry, modules: Object.entries(modules).map(([path, code]) => ({ path, code, imports: imports[path] ?? {} })) },
   };
 }
@@ -101,6 +104,50 @@ describe("Extension game libraries", () => {
     expect(scenario.logs("Probe")).toEqual(["Dry=0,Wet=6|3|Coast|null|false"]);
   });
 
+  it("run a library's graph assets, whose nodes call the library's own functions", async () => {
+    // A compiled graph as the editor ships it: Greet (state 0) → Finish (state 1), both in this library.
+    const graph = {
+      graphType: "dialogue",
+      entries: { start: 0 },
+      source: [
+        "\"use strict\";",
+        `const nodes = JSON.parse(${JSON.stringify(JSON.stringify([
+          { id: "n1", type: "greet", title: "Greet", call: "greet", pure: false, fields: { text: "Hi" }, exec: ["then"], outputs: ["name"] },
+          { id: "n2", type: "finish", title: "Finish", call: "finish", pure: false, fields: {}, exec: [], outputs: [] },
+        ]))});`,
+        "async function run(rt, state) {",
+        "  let v0_0;",
+        "  for (;;) switch (state) {",
+        "    case 0: { const r = await rt.call(0, {}); v0_0 = rt.out(0, r, \"name\"); state = rt.next(0, r, [1]); break; }",
+        "    case 1: return await rt.call(1, { [\"name\"]: v0_0 });",
+        "    default: return undefined;",
+        "  }",
+        "}",
+        "return { nodes, run };",
+      ].join("\n"),
+    };
+    const dialogue = library("dialogue", {
+      "game.js": [
+        "const { graphs, assets } = require('haptic:extension');",
+        "exports.greet = ({ fields, context }) => ({ outputs: { name: `${fields.text} ${context}` } });",
+        "exports.finish = ({ inputs }) => inputs.name;",
+        // Graph runs are asynchronous; Execute Script cannot await, so the result is posted where the test reads it.
+        "exports.play = (value) => { graphs.run(assets.list('dialogue')[0], { context: value }).then((result) => { globalThis.__dialogueResult = result; }); return 'started'; };",
+      ].join("\n"),
+    }, "game.js", { "game.js": { "haptic:extension": "haptic:extension" } }, {}, [
+      { guid: "intro-guid", name: "Intro", type: "dialogue", values: {}, graph },
+    ]);
+
+    const posted = globalThis as { __dialogueResult?: unknown };
+    delete posted.__dialogueResult;
+    const scenario = await run("result = extensions.dialogue.play(value);", [dialogue]);
+
+    expect(scenario.diagnostics()).toEqual([]);
+    expect(scenario.logs("Probe")).toEqual(["started"]);
+    await vi.waitFor(() => expect(posted.__dialogueResult).toBe("Hi 3"));
+    delete posted.__dialogueResult;
+  });
+
   it("reports a library that fails to load and still loads the others", async () => {
     const broken = library("broken", { "game.js": "throw new Error('boom');" });
     const base = library("base", { "game.js": "exports.ready = true;" });
@@ -111,6 +158,98 @@ describe("Extension game libraries", () => {
       expect.objectContaining({ severity: "error", message: expect.stringContaining("Extension Broken failed to load: boom") }),
     ]);
     expect(scenario.logs("Probe")).toEqual(["base"]);
+  });
+
+  it("let a library reach an instance of its class: set and get its property and fire its event from a promise continuation", async () => {
+    // Talker's own Event Graph, compiled by the real compiler: Begin Play binds Heard to On Line, then hands Self to the library.
+    const onLine = {
+      name: "On Line", classId: "Talker", implicitSelf: true,
+      pins: [{ name: "Speaker", typeId: "string", direction: "in" }, { name: "Text", typeId: "string", direction: "in" }],
+    };
+    const graph: LogicGraph = {
+      id: "event-graph",
+      kind: "event",
+      nodes: [
+        graphNode(registry, "begin", "flow.event.beginPlay"),
+        graphNode(registry, "bind", "flow.dispatcher.bind", onLine),
+        graphNode(registry, "js", "debug.executeScript", { outputs: [{ name: "result", type: { kind: "string" } }], body: "result = extensions.dialogue.start(ctx.self);" }),
+        graphNode(registry, "log", "debug.log", { category: "Probe" }),
+        graphNode(registry, "heard", "flow.event.custom", {
+          name: "Heard", pins: [{ name: "Who", typeId: "string", direction: "out" }, { name: "Said", typeId: "string", direction: "out" }],
+        }),
+        graphNode(registry, "who", "debug.log", { category: "Heard" }),
+        graphNode(registry, "said", "debug.log", { category: "Heard" }),
+      ],
+      edges: [
+        wire("begin", "execOut", "bind", "execIn"),
+        wire("heard", "OutputDelegate", "bind", "event"),
+        wire("bind", "execOut", "js", "execIn"),
+        wire("js", "execOut", "log", "execIn"),
+        wire("js", "out_result", "log", "message"),
+        wire("heard", "execOut", "who", "execIn"),
+        wire("who", "execOut", "said", "execIn"),
+        wire("heard", "Who", "who", "message"),
+        wire("heard", "Said", "said", "message"),
+      ],
+    };
+    const dialogue: ExtensionGameLibrary = {
+      ...library("dialogue", {
+        "game.js": [
+          "const { objects } = require('haptic:extension');",
+          "exports.start = (self) => {",
+          "  const before = objects.get(self, 'dialogue');",
+          "  objects.set(self, 'dialogue', 'intro-guid');",
+          "  Promise.resolve().then(() => objects.fire(self, 'onLine', { text: objects.require(self, 'dialogue'), speaker: 'Ada' }));",
+          "  return before;",
+          "};",
+        ].join("\n"),
+      }, "game.js", { "game.js": { "haptic:extension": "haptic:extension" } }),
+      // As the editor links Talker: the variable is the property's display name, the dispatcher jsIdent of the event's.
+      classes: [{
+        id: "Talker", displayName: "Talker",
+        properties: [{ id: "dialogue", variable: "Dialogue", displayName: "Dialogue", required: true }],
+        events: [{ id: "onLine", dispatcher: jsIdent(onLine.name), pins: ["speaker", "text"] }],
+      }],
+    };
+
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({ registry, classId: "Talker", graph, variables: [{ name: "Dialogue", type: "string", defaultValue: "none" }] })],
+      actors: [createActor("talker", "Talker", { classId: "Talker" })],
+      runtime: { extensionLibraries: [dialogue] },
+    });
+    await scenario.tick();
+    const talker = scenario.runtime.getWorld().findActor("talker")!;
+    scenario.stop();
+
+    expect(scenario.diagnostics()).toEqual([]);
+    expect(scenario.logs("Probe")).toEqual(["none"]);
+    expect(talker.getVariable("Dialogue")).toBe("intro-guid");
+    expect(scenario.logs("Heard")).toEqual(["Ada", "intro-guid"]);
+  });
+
+  it("fire nothing, and throw nothing, once the script host is disposed", async () => {
+    const posted = globalThis as { __fireLater?: (self: unknown) => void };
+    const host = new ScriptHost({
+      log: () => undefined, print: () => undefined, destroyActor: () => undefined,
+      executeConsoleCommand: () => ({ success: true, output: "" }), delay: async () => undefined, reportError: () => undefined,
+      extensionLibraries: [{
+        ...library("dialogue", {
+          "game.js": "const { objects } = require('haptic:extension');\nglobalThis.__fireLater = (self) => objects.fire(self, 'onDone');",
+        }, "game.js", { "game.js": { "haptic:extension": "haptic:extension" } }),
+        classes: [{ id: "Talker", displayName: "Talker", properties: [], events: [{ id: "onDone", dispatcher: "On_Done", pins: [] }] }],
+      }],
+    });
+    await host.replaceScripts([]);
+    const fired = vi.spyOn(host, "fireDispatcher");
+    const talker = new EngineObject({ classId: "Talker" });
+
+    posted.__fireLater!(talker);
+    expect(fired).toHaveBeenCalledWith(talker, "On_Done", []);
+    fired.mockClear();
+    host.dispose();
+    expect(() => posted.__fireLater!(talker)).not.toThrow();
+    expect(fired).not.toHaveBeenCalled();
+    delete posted.__fireLater;
   });
 
   it("reach the runtime from the worker load message", () => {

@@ -12,7 +12,7 @@ export interface ClassAssetReplacement extends ClassAssetReference {
 const CLASS_FIELDS = new Set([
   "class", "classId", "classRef", "actorClass", "componentClass",
   "typeClassId", "keyTypeClassId", "valueTypeClassId", "parentClass",
-  "gameInstanceClass", "editorUtilityObjects",
+  "gameInstanceClass", "editorUtilityObjects", "layerActorClassId",
 ]);
 
 /**

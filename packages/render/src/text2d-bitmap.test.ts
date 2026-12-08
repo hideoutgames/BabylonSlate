@@ -33,6 +33,55 @@ function opaqueCount(pixels: Uint8Array | Uint8ClampedArray): number {
 }
 
 describe("rasterizeBitmapGlyph", () => {
+  it("measures every glyph without a scratch of its own on one canvas per document, each caller from a reset context", () => {
+    const previous = (globalThis as { document?: unknown }).document;
+    type Context = { font: string; textAlign: string; resets: number; reset(): void; measureText(text: string): object };
+    const created: Array<{ getContext: () => Context | null }> = [];
+    const contexts: Context[] = [];
+    const seen: Array<{ font: string; textAlign: string }> = [];
+    let makeContext = (): Context | null => {
+      const context: Context = {
+        font: "10px sans-serif", textAlign: "start", resets: 0,
+        reset() { this.resets += 1; this.font = "10px sans-serif"; this.textAlign = "start"; },
+        measureText() { seen.push({ font: this.font, textAlign: this.textAlign }); return { width: 8, fontBoundingBoxAscent: 16, fontBoundingBoxDescent: 4 }; },
+      };
+      contexts.push(context);
+      return context;
+    };
+    const host: { createElement: () => unknown } = {
+      createElement: () => {
+        const make = makeContext;
+        const canvas = { width: 1, height: 1, ownerDocument: host, getContext: () => make() };
+        created.push(canvas);
+        return canvas;
+      },
+    };
+    (globalThis as { document: unknown }).document = host;
+    try {
+      forgetRasterizedGlyphs();
+      for (const ch of "abc") measureBitmapGlyph(ch, STYLE);
+      expect(created).toHaveLength(1);
+      // Another caller left state behind: each later caller's context is reset before it is handed out.
+      const resets = contexts[0]!.resets;
+      contexts[0]!.textAlign = "center";
+      measureBitmapGlyph("d", STYLE);
+      expect(contexts[0]!.resets).toBeGreaterThan(resets);
+      // Canvases now make their contexts another way (a test mocking getContext): a new canvas, not the old context.
+      makeContext = () => null;
+      for (const canvas of created) canvas.getContext = () => null;
+      measureBitmapGlyph("e", STYLE);
+      // No context is not kept: one that can be made later is used.
+      makeContext = () => ({ ...contexts[0]!, font: "", textAlign: "start", resets: 0 });
+      measureBitmapGlyph("f", STYLE);
+      expect(created.length).toBeGreaterThanOrEqual(3);
+      expect(seen.length).toBeGreaterThan(4);
+    } finally {
+      if (previous === undefined) Reflect.deleteProperty(globalThis, "document");
+      else (globalThis as { document: unknown }).document = previous;
+      forgetRasterizedGlyphs();
+    }
+  });
+
   it("paints letter-shaped alpha, not a solid rectangle", () => {
     const cell = rasterizeBitmapGlyph("A", STYLE);
     const opaque = opaqueCount(cell.pixels);

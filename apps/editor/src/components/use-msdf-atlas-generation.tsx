@@ -103,7 +103,7 @@ export function useMsdfAtlasGeneration({
             <AlertDialogDescription>{outcome?.message}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogAction>OK</AlertDialogAction>
+            <AlertDialogAction onClick={() => setOutcome(null)}>OK</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

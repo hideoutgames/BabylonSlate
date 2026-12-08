@@ -27,57 +27,23 @@ describe("createDefaultLayoutForKind", () => {
     ).toBe(600);
   });
 
-  it("sizes Sprite Animation Details once a dock built while hidden is laid out", async () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const api = createDockview(host, {
-      createComponent: () => ({
-        element: document.createElement("div"),
-        init() {},
-      }),
-    });
-    try {
-      // DockviewReact lays a hidden host out at its 0×0 client size.
-      api.layout(0, 0);
-      createDefaultLayoutForKind(api, "sprite-animation", undefined, 0);
-      api.layout(1000, 600);
-      await Promise.resolve();
-      expect(api.getPanel("sprite-animation-details")!.api.width).toBe(750);
-    } finally {
-      api.dispose();
-      host.remove();
-    }
-  });
-
-  /** The Integrated Source Control tab's default widths: the stacked Changes, History and Locks; Actors; Diff. */
-  async function sourceControlWidths(hidden: boolean): Promise<number[]> {
+  it("gives the Integrated Source Control tab's stacked windows, Actors and Diff a quarter, a quarter and half of the width", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     const api = createDockview(host, {
       createComponent: () => ({ element: document.createElement("div"), init() {} }),
     });
     try {
-      // A tab built while another one is in front lays out at 0×0 first.
-      api.layout(hidden ? 0 : 1200, hidden ? 0 : 600);
-      createDefaultLayoutForKind(api, "source-control", { sourceControlIntegrated: true }, hidden ? 0 : 1200);
-      if (hidden) api.layout(1200, 600);
-      await Promise.resolve();
+      api.layout(1200, 600);
+      createDefaultLayoutForKind(api, "source-control", { sourceControlIntegrated: true });
       // Changes, History and Locks stay stacked as tabs of one group.
       expect(api.getPanel("history")!.group).toBe(api.getPanel("changes")!.group);
       expect(api.getPanel("locks")!.group).toBe(api.getPanel("changes")!.group);
-      return ["changes", "diff-actors", "diff"].map((id) => api.getPanel(id)!.api.width);
+      expect(["changes", "diff-actors", "diff"].map((id) => api.getPanel(id)!.api.width)).toEqual([300, 300, 600]);
     } finally {
       api.dispose();
       host.remove();
     }
-  }
-
-  it("gives the Integrated Source Control tab's stacked windows, Actors and Diff a quarter, a quarter and half of the width", async () => {
-    expect(await sourceControlWidths(false)).toEqual([300, 300, 600]);
-  });
-
-  it("gives the Source Control tab the same widths when it was built behind another tab", async () => {
-    expect(await sourceControlWidths(true)).toEqual([300, 300, 600]);
   });
 
   it("adds the Behaviour Tree graph before docks that split from it", () => {

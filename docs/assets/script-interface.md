@@ -1,3 +1,7 @@
+---
+asset: ScriptInterface
+---
+
 # Script Interface
 
 A list of methods that any [Class](../scripting/classes.md) can implement, so one call works on different kinds of objects.

@@ -17,18 +17,18 @@ const handlePin = (): GraphPin => pin("handle", "Handle", "in", TIMER_HANDLE);
 const execPins = (): GraphPin[] => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)];
 
 /** A pure read of a timer by its handle. */
-function timerRead(id: string, title: string, description: string, outId: string, outName: string, type: GraphPin["type"], member: string): NodeDefinition {
+function timerRead(id: string, title: string, outId: string, outName: string, type: GraphPin["type"], member: string): NodeDefinition {
   return {
-    id, title, category: "timers", pure: true, description,
+    id, title, category: "timers", pure: true,
     pins: () => [handlePin(), pin(outId, outName, "out", type)],
     codegen: (ctx) => ({ [outId]: `ctx.${member}(${ctx.input("handle")})` }),
   };
 }
 
 /** An exec action on a timer by its handle. */
-function timerAction(id: string, title: string, description: string, statement: (handle: string) => string): NodeDefinition {
+function timerAction(id: string, title: string, statement: (handle: string) => string): NodeDefinition {
   return {
-    id, title, category: "timers", description,
+    id, title, category: "timers",
     pins: () => [...execPins(), handlePin()],
     codegen: (ctx) => {
       ctx.emit(statement(ctx.input("handle")));
@@ -83,7 +83,6 @@ export const timerNodes: NodeDefinition[] = [
     id: "timers.setTimerByEvent",
     title: "Set Timer By Event",
     category: "timers",
-    description: "Runs Event after Time seconds of game time, and again every Time seconds while Looping is on. Setting the same Event again restarts its timer. Returns a Handle for the other Timer nodes.",
     searchAliases: ["timer", "set timer", "repeat", "interval", "schedule"],
     pins: () => [
       ...execPins(),
@@ -97,26 +96,25 @@ export const timerNodes: NodeDefinition[] = [
       ctx.emit(`${ctx.output("handle")} = ctx.setTimer(${ctx.input("event")}, ${ctx.input("time")}, ${ctx.input("looping")}, ${ctx.input("firstDelay")});`);
     },
   },
-  timerAction("timers.clearTimer", "Clear Timer By Handle", "Stops the timer; it will not run its event again.",
+  timerAction("timers.clearTimer", "Clear Timer By Handle",
     (handle) => `ctx.clearTimer(${handle});`),
   {
     id: "timers.clearAndInvalidateTimer",
     title: "Clear And Invalidate Timer By Handle",
     category: "timers",
-    description: "Stops the timer and empties the Handle variable connected to it, so the handle names no timer.",
     pins: () => [...execPins(), { ...pin("handle", "Handle", "in", TIMER_HANDLE), reference: "required" as const }],
     codegen: (ctx) => {
       ctx.emit(`ctx.clearTimer(${ctx.input("handle")});`);
       if (ctx.reference) ctx.emit(`(${ctx.reference("handle")})?.set({ Id: 0 });`);
     },
   },
-  timerAction("timers.pauseTimer", "Pause Timer By Handle", "Holds the timer where it is until Unpause Timer By Handle.",
+  timerAction("timers.pauseTimer", "Pause Timer By Handle",
     (handle) => `ctx.setTimerPaused(${handle}, true);`),
-  timerAction("timers.unpauseTimer", "Unpause Timer By Handle", "Lets a paused timer count on from where it stopped.",
+  timerAction("timers.unpauseTimer", "Unpause Timer By Handle",
     (handle) => `ctx.setTimerPaused(${handle}, false);`),
-  timerRead("timers.isTimerActive", "Is Timer Active By Handle", "True while the timer exists and is not paused.", "active", "Active", BOOL, "isTimerActive"),
-  timerRead("timers.isTimerPaused", "Is Timer Paused By Handle", "True while the timer exists and is paused.", "paused", "Paused", BOOL, "isTimerPaused"),
-  timerRead("timers.timerExists", "Does Timer Exist By Handle", "True until the timer is cleared, its owner is destroyed or, when not looping, it has run.", "exists", "Exists", BOOL, "timerExists"),
-  timerRead("timers.timerRemaining", "Get Timer Remaining Time By Handle", "Seconds until the timer runs its event, or -1 when there is no timer.", "seconds", "Seconds", FLOAT, "timerRemaining"),
-  timerRead("timers.timerElapsed", "Get Timer Elapsed Time By Handle", "Seconds since the timer last ran or started, or -1 when there is no timer.", "seconds", "Seconds", FLOAT, "timerElapsed"),
+  timerRead("timers.isTimerActive", "Is Timer Active By Handle", "active", "Active", BOOL, "isTimerActive"),
+  timerRead("timers.isTimerPaused", "Is Timer Paused By Handle", "paused", "Paused", BOOL, "isTimerPaused"),
+  timerRead("timers.timerExists", "Does Timer Exist By Handle", "exists", "Exists", BOOL, "timerExists"),
+  timerRead("timers.timerRemaining", "Get Timer Remaining Time By Handle", "seconds", "Seconds", FLOAT, "timerRemaining"),
+  timerRead("timers.timerElapsed", "Get Timer Elapsed Time By Handle", "seconds", "Seconds", FLOAT, "timerElapsed"),
 ];

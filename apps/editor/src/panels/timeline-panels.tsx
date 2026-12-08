@@ -13,6 +13,7 @@ import {
   type ContextMenuItem,
   type TreeViewNode,
   useAssetCreate,
+  TablerMovieIcon,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@haptic/ui/components/empty";
@@ -20,7 +21,6 @@ import {
   ClipboardPasteIcon,
   CopyIcon,
   CopyPlusIcon,
-  FilmIcon,
   FolderSearchIcon,
   Link2Icon,
   Link2OffIcon,
@@ -231,7 +231,7 @@ export function TimelineClipsPanel(_props: IDockviewPanelProps) {
     expanded: false,
     renamable: true,
     draggable: false,
-    icon: <FilmIcon className="size-3.5 text-muted-foreground" />,
+    icon: <TablerMovieIcon className="size-3.5 text-muted-foreground" />,
     trailing: clipBadges(clip),
   }));
 
@@ -271,7 +271,7 @@ export function TimelineClipsPanel(_props: IDockviewPanelProps) {
           }}
         /> : <Empty className="h-full gap-3 p-4" data-testid="timeline-clips-empty">
           <EmptyHeader>
-            <EmptyMedia variant="icon"><FilmIcon /></EmptyMedia>
+            <EmptyMedia variant="icon"><TablerMovieIcon /></EmptyMedia>
             <EmptyTitle>No Timeline Clips</EmptyTitle>
             <EmptyDescription>A clip animates this document's actors over time.</EmptyDescription>
           </EmptyHeader>

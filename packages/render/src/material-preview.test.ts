@@ -210,6 +210,64 @@ describe("material preview scene", () => {
     expect([host.camera.orthoLeft, host.camera.orthoRight, host.camera.orthoBottom, host.camera.orthoTop]).toEqual([null, null, null, null]);
     expect({ alpha: host.camera.alpha, beta: host.camera.beta, radius: host.camera.radius, target: host.camera.target.asArray() }).toEqual(orbit);
   });
+  it("previews a Surface Material flat on the 2D mesh whichever comes first, and restores the orbit on another mesh", async () => {
+    const host = createMaterialPreviewScene(engine() as never);
+    disposers.push(host.dispose);
+    host.camera.alpha = 1.2;
+    host.camera.beta = 0.8;
+    host.camera.radius = 5;
+    const surface = new StandardMaterial("surface", host.scene);
+    const flatOn = (material: StandardMaterial) => {
+      expect(host.flat).toBe(true);
+      expect(host.camera.mode).toBe(Camera.ORTHOGRAPHIC_CAMERA);
+      expect([host.camera.orthoLeft, host.camera.orthoRight, host.camera.orthoBottom, host.camera.orthoTop]).toEqual([-0.5, 0.5, -0.5, 0.5]);
+      expect(host.mesh.isEnabled()).toBe(false);
+      expect(host.scene.getMeshByName("materialPreviewUserInterface")!.material).toBe(material);
+    };
+    const orbitRestored = () => {
+      expect(host.flat).toBe(false);
+      expect(host.scene.getMeshByName("materialPreviewUserInterface")).toBeNull();
+      expect(host.mesh.isEnabled()).toBe(true);
+      expect(host.camera.mode).toBe(Camera.PERSPECTIVE_CAMERA);
+      expect([host.camera.orthoLeft, host.camera.orthoRight, host.camera.orthoBottom, host.camera.orthoTop]).toEqual([null, null, null, null]);
+      expect([host.camera.alpha, host.camera.beta, host.camera.radius]).toEqual([1.2, 0.8, 5]);
+    };
+    // The mesh chosen before the Material arrives.
+    await host.setMesh("flat");
+    host.applyMaterial(surface);
+    flatOn(surface);
+    await host.setMesh("sphere");
+    orbitRestored();
+    expect(host.mesh.material).toBe(surface);
+    // The Material applied before the mesh is chosen, then a later Material keeps the 2D view.
+    await host.setMesh("flat");
+    flatOn(surface);
+    const next = new StandardMaterial("next", host.scene);
+    host.applyMaterial(next);
+    flatOn(next);
+    await host.setMesh("plane");
+    orbitRestored();
+  });
+  it("starts flat with the 2D mesh, which Text, Decal and particle Materials ignore", () => {
+    const host = createMaterialPreviewScene(engine() as never, { mesh: "flat" });
+    disposers.push(host.dispose);
+    expect(host.flat).toBe(true);
+    const library = new MaterialLibrary();
+    disposers.push(() => library.dispose());
+    host.applyMaterial(library.resolve(host.scene, "text", createDefaultMaterialDocument("Letters", "text"))!);
+    expect(host.flat).toBe(false);
+    expect(host.scene.getMeshByName("materialPreviewText")).not.toBeNull();
+    host.applyMaterial(library.resolve(host.scene, "decal", createDefaultMaterialDocument("Stamp", "decal"))!);
+    expect(host.flat).toBe(false);
+    expect(host.decalStageMeshes().length).toBeGreaterThan(0);
+    host.applyMaterial(new StandardMaterial("surface", host.scene));
+    expect(host.flat).toBe(true);
+    expect(host.decalStageMeshes()).toHaveLength(0);
+    host.applyParticleMaterial(new NodeMaterial("particle-preview", host.scene));
+    host.applyMaterial(null);
+    expect(host.flat).toBe(false);
+    expect(host.scene.getMeshByName("materialPreviewParticlePlane")).not.toBeNull();
+  });
   it("previews one particle plane and removes it when leaving the domain", () => {
     const host = createMaterialPreviewScene(engine() as never);
     disposers.push(host.dispose);

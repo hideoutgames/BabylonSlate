@@ -1,5 +1,6 @@
 import {
   discoverEnginePlugins,
+  isBuiltInPlugin,
   encodePluginSettingsDocument,
   executeScriptInPluginFiles,
   readProjectTree,
@@ -167,8 +168,9 @@ export class EnginePluginLibrary {
     return createMountedProjectStorage(mounts, `engine-plugin-snapshot-${newGuid()}`);
   }
 
+  /** The library's plugins. Built-in Engine Content is in every project and has no library entry to manage. */
   list(): Promise<EnginePluginEntry[]> {
-    return this.serialize(async () => (await this.readState()).entries);
+    return this.serialize(async () => (await this.readState()).entries.filter((entry) => !isBuiltInPlugin(entry)));
   }
 
   /**
@@ -220,7 +222,7 @@ export class EnginePluginLibrary {
   export(guid: string): Promise<Uint8Array> {
     return this.serialize(async () => {
       const state = await this.readState();
-      const entry = state.entries.find((plugin) => plugin.pluginGuid === guid);
+      const entry = state.entries.find((plugin) => plugin.pluginGuid === guid && !isBuiltInPlugin(plugin));
       if (!entry) throw new Error("The Engine Plugin no longer exists.");
       const storage = await this.captureStorage({ ...state, entries: [entry] });
       return exportPluginZip(storage, entry);
@@ -230,7 +232,7 @@ export class EnginePluginLibrary {
   setEnabledByDefault(guid: string, enabled: boolean): Promise<void> {
     return this.serialize(async () => {
       const { entries, defaults } = await this.readState();
-      if (!entries.some((entry) => entry.pluginGuid === guid)) {
+      if (!entries.some((entry) => entry.pluginGuid === guid && !isBuiltInPlugin(entry))) {
         throw new Error("The Engine Plugin no longer exists.");
       }
       defaults[guid] = enabled;

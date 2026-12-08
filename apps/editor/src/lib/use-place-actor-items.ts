@@ -9,15 +9,18 @@ import type { IndexedAsset } from "@haptic/assets";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { FALLBACK_PLACE_POSITION, useSceneEditing } from "../context/scene-editing-context";
 import { getAppSettingsSnapshot } from "../context/app-settings-context";
+import { placeIntoContainer } from "./add-into-container";
 import { addNewSceneActors } from "./new-actor-z-order";
 import {
   nextActorId,
+  placeActorsForHost,
   placementMergeKey,
   prefabComponentsForGuid,
   spawnPlacedActor,
   type PlaceActorItem,
 } from "./place-actors";
 import { authoredPrefabComponents } from "./prefab-preview";
+import { useRecordRecentlyUsed } from "./ui-palette-recents";
 
 type Position = readonly [number, number, number];
 
@@ -42,7 +45,10 @@ function pendingClassAsset(
  * same actor ids. `onPlaced` runs after the change with the new actor ids.
  * With the `surfaceNormal` of a placement trace hit, the viewport then rests
  * each actor against that surface through its own position, in the same
- * undo entry.
+ * undo entry. With `containerId` (a Scene Layer's selected container,
+ * `selectedPlaceContainer`) the actors go into that container instead
+ * (`placeIntoContainer`), ignoring `positions` and `surfaceNormal`. In a
+ * Scene Layer every placement joins Place Actors' Recently Used.
  */
 export function usePlaceActorItems(options: {
   documentId: string;
@@ -54,16 +60,23 @@ export function usePlaceActorItems(options: {
   positions: readonly Position[],
   onPlaced?: (actorIds: string[]) => void,
   surfaceNormal?: readonly [number, number, number] | null,
+  options?: { containerId?: string | null },
 ) => void {
   const { documentId, scene, overlay, graphForPath } = options;
   const { applySceneChange, getOpenDocuments, loadGraphDocument } = useDocumentActions();
   const { assetRegistry } = useRegistryState();
   const { setSelectedActorIds, viewportDropApi } = useSceneEditing();
   const waitingRef = useRef(false);
+  const recordRecentlyUsed = useRecordRecentlyUsed("place");
 
   return useCallback(
-    (items, positions, onPlaced, surfaceNormal) => {
+    (items, positions, onPlaced, surfaceNormal, options) => {
       if (!scene || waitingRef.current || items.length === 0) return;
+      if (overlay) {
+        const engineIds = new Set(placeActorsForHost({ overlay: true }).map((item) => item.id));
+        recordRecentlyUsed(items.map((item) => item.id), (id) =>
+          engineIds.has(id) || (id.startsWith("asset-") && Boolean(assetRegistry?.getByGuid?.(id.slice("asset-".length)))));
+      }
       const assets = assetRegistry?.list() ?? [];
       // `loaded` is null when no Class waited for its graph.
       const commit = (base: SerializedScene, loaded: ReadonlyMap<string, SerializedGraph> | null) => {
@@ -100,10 +113,14 @@ export function usePlaceActorItems(options: {
           spawned.push(actor);
           ids.push(id);
         });
+        const container = options?.containerId
+          ? base.actors.find((actor) => actor.id === options.containerId)
+          : undefined;
+        const added = container ? placeIntoContainer(base.actors, spawned, container) : spawned;
         const mergeKey = placementMergeKey(ids[0]!);
         const stack = getAppSettingsSnapshot().settings.viewportStackNewActors2D;
-        void applySceneChange(documentId, addNewSceneActors(base, spawned, { copies: false, stack }), { mergeKey });
-        if (surfaceNormal) {
+        void applySceneChange(documentId, addNewSceneActors(base, added, { copies: false, stack }), { mergeKey });
+        if (surfaceNormal && !container) {
           const normal: [number, number, number] = [surfaceNormal[0], surfaceNormal[1], surfaceNormal[2]];
           viewportDropApi.restOnSurface(
             ids.map((actorId, index) => ({ actorId, point: placed[index]!, normal })),
@@ -142,6 +159,7 @@ export function usePlaceActorItems(options: {
       graphForPath,
       loadGraphDocument,
       overlay,
+      recordRecentlyUsed,
       scene,
       setSelectedActorIds,
       viewportDropApi,

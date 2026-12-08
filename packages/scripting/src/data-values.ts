@@ -284,6 +284,7 @@ function validateFieldValue(
     case "vec3": valid = components(value, ["x", "y", "z"]); break;
     case "vec4":
     case "color": valid = components(value, ["x", "y", "z", "w"]); break;
+    case "paletteColor": valid = record(value) && typeof value.paletteId === "string" && typeof value.swatchId === "string"; break;
     case "quat": valid = components(value, ["x", "y", "z", "w"]) && record(value) &&
       [value.x, value.y, value.z, value.w].some((component) => component !== 0); break;
     case "rotator": valid = components(value, ["pitch", "yaw", "roll"]); break;

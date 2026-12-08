@@ -37,6 +37,7 @@ import {
   seedFunctionGraph,
   type ClassEventOptions,
 } from "./class-members";
+import { withoutAutoDisabled } from "./graph-node-states";
 import { eventNameKeys, freeCustomEventName } from "./custom-event-names";
 import { customEventsFromGraph } from "./overridable-functions";
 import { defaultPrefabComponents, nextPrefabComponentId } from "./prefab-preview";
@@ -849,7 +850,8 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
     ? { x: bounds.x, y: bounds.y + bounds.height + NODE_PLACEMENT_GAP }
     : { x: 80, y: 80 };
   const placeEvent = (node: GraphNode, pins: ReadonlyArray<{ direction?: string }>): GraphNode => {
-    const placed = { ...node, id: newId(), position: { x: cursor.x, y: cursor.y } };
+    // A pasted event is one the user added: a default event's auto-disabled mark stays behind.
+    const placed = { ...node, id: newId(), position: { x: cursor.x, y: cursor.y }, data: withoutAutoDisabled(node.data) };
     cursor.y += estimateGraphNodeSize([{ direction: "out" }, ...pins]).height + NODE_PLACEMENT_GAP;
     eventNodes.push(placed);
     return placed;

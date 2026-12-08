@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { createActor, createTimelineClip, type SerializedScene, type SerializedTimelineClip, type TimelineKey } from "@haptic/core";
-import { keyRefId } from "@haptic/editor-kit";
+import { DocumentationContext, keyRefId, type DocumentationHost } from "@haptic/editor-kit";
+import docsIndex from "virtual:haptic-docs-index";
+import { documentationHost } from "../lib/documentation-index";
 import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-context";
 import { TimelineInspector } from "./timeline-inspector";
 
@@ -59,14 +61,18 @@ function Select({ keys = [], row = null, time = 0, unkeyed = [] }: Selection) {
   return null;
 }
 
-function renderInspector(selection: Selection = {}) {
+function renderInspector(selection: Selection = {}, documentation: DocumentationHost | null = null) {
   const withEvents = { ...clip(), eventTracks: [{
     id: "e-line", name: "On Line",
     inputs: [{ name: "Text", typeId: "string", direction: "in" as const }, { name: "Loud", typeId: "bool", direction: "in" as const }],
     keys: [{ id: "ek", time: 1, values: { Text: "Hello" } }],
   }] };
   harness.scene = { actors: [createActor("door", "Door")], settings: {}, timelineClips: [withEvents] } as unknown as SerializedScene;
-  return render(<SceneToolsProvider><Select {...selection} /><TimelineInspector /></SceneToolsProvider>);
+  return render(
+    <DocumentationContext.Provider value={documentation}>
+      <SceneToolsProvider><Select {...selection} /><TimelineInspector /></SceneToolsProvider>
+    </DocumentationContext.Provider>,
+  );
 }
 
 afterEach(() => {
@@ -170,6 +176,14 @@ describe("TimelineInspector", () => {
     fireEvent.change(within(values).getByLabelText("Location Y"), { target: { value: "1" } });
     expect(lastClip().objects[0]!.tracks[0]!.keys.at(-1)).toMatchObject({ Time: 3, Value: { x: 9, y: 1, z: 0 } });
     expect((within(values).getByLabelText("Location X") as HTMLInputElement).value).toBe("9");
+  });
+
+  it("opens its rows at the Timeline page's Inspector section", () => {
+    const openPage = vi.fn();
+    renderInspector({}, documentationHost(docsIndex, openPage));
+    fireEvent.contextMenu(within(screen.getByTestId("timeline-inspector-clip")).getByLabelText("Loop Mode"));
+    fireEvent.click(screen.getByTestId("open-documentation"));
+    expect(openPage.mock.calls.at(-1)?.[0]).toBe("/scenes/timeline#inspector");
   });
 
   it("edits the clip's settings and keeps its name unique", () => {

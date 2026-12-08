@@ -167,3 +167,42 @@ export function CatalogCardGrid({
     </div>
   );
 }
+
+/** A catalog section's 20px muted heading; a grid of sections that windows its rows places it alone. */
+export function CatalogSectionHeading({
+  className,
+  ...props
+}: ComponentProps<"h3">) {
+  return (
+    <h3
+      {...props}
+      className={cn("h-5 truncate px-0.5 text-xs leading-5 font-medium text-muted-foreground", className)}
+    />
+  );
+}
+
+/**
+ * A titled block of a catalog page: a small muted heading above the cards or
+ * rows it groups (Place Actors' All UI groups, the Assets window's 2D groups).
+ */
+export function CatalogSection({
+  label,
+  children,
+  className,
+  ...props
+}: Omit<ComponentProps<"section">, "children"> & {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      role="group"
+      aria-label={label}
+      {...props}
+      className={cn("flex flex-col gap-1", className)}
+    >
+      <CatalogSectionHeading>{label}</CatalogSectionHeading>
+      {children}
+    </section>
+  );
+}

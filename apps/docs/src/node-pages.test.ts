@@ -10,6 +10,7 @@ import {
 import { PARTICLE_CATALOG } from "@haptic/particle-graph";
 import { allNodeDefinitions } from "@haptic/scripting-nodes";
 import { MATERIAL_CATALOG } from "@haptic/shader-graph";
+import { DOCS_SUMMARY_MAX_LENGTH, readDocsIndex } from "@haptic/build-config";
 import { scriptGraphFolder } from "./node-previews/catalog";
 import { docsRoot, NODE_GRAPHS } from "./sidebar";
 
@@ -56,5 +57,41 @@ describe("node reference pages", () => {
     const documented = new Set(pages.keys);
     expect([...catalog].filter((key) => !documented.has(key))).toEqual([]);
     expect(pages.keys.length).toBe(documented.size);
+  });
+});
+
+/** Every catalog node definition and the pins it shows by default, with the graph folder its page lives in. */
+function catalogDefinitions(): { key: string; definition: object; pins: readonly object[] }[] {
+  return [
+    ...allNodeDefinitions().map((def) => ({ key: `${scriptGraphFolder(def.id)}/${def.id}`, definition: def, pins: def.pins({}) })),
+    ...MATERIAL_CATALOG.map((def) => ({ key: `material/${def.type}`, definition: def, pins: [...def.inputs, ...def.outputs] })),
+    ...PARTICLE_CATALOG.map((def) => ({ key: `particle/${def.type}`, definition: def, pins: [...def.inputs, ...def.outputs] })),
+    ...[...BT_COMPOSITE_CATALOG, ...BT_TASK_CATALOG, ...BT_DECORATOR_CATALOG, ...BT_SERVICE_CATALOG].map((entry) => ({
+      key: `behaviour-tree/${entry.classId}`,
+      definition: entry,
+      pins: [],
+    })),
+  ];
+}
+
+describe("node and pin descriptions", () => {
+  const index = readDocsIndex(docsRoot);
+
+  it("come from each catalog node's page: a first paragraph within the summary budget", () => {
+    const problems = [...new Set(catalogNodeKeys())].flatMap((key) => {
+      const summary = index.nodes[key]?.summary ?? "";
+      if (!summary) return [`${key}: no summary paragraph after the title`];
+      if (summary.length > DOCS_SUMMARY_MAX_LENGTH) return [`${key}: summary is ${summary.length} characters`];
+      return [];
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it("are never baked into node or pin definitions", () => {
+    const baked = catalogDefinitions().flatMap(({ key, definition, pins }) => [
+      ...("description" in definition ? [key] : []),
+      ...pins.filter((pin) => "description" in pin).map((pin) => `${key} pin ${(pin as { name?: string }).name ?? "?"}`),
+    ]);
+    expect(baked).toEqual([]);
   });
 });

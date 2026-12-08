@@ -187,6 +187,9 @@ export function normalizeParticleGraphSettings(value: unknown): ParticleGraphSet
   };
 }
 
+/** Align Angle's Alignment, in degrees (lowering converts it): 90 points a particle's up direction along its travel. */
+export const PARTICLE_ALIGN_ANGLE_DEFAULT_DEGREES = 90;
+
 const CONDITION_TEST_IDS = PARTICLE_CONDITION_TESTS.map((test) => test.id);
 
 /** Properties a new node of `type` starts with (Add Node and the default graph). */
@@ -209,11 +212,11 @@ export function newParticleNodeProperties(type: string): Record<string, unknown>
     case "shape.sphere":
       return { hemisphere: false };
     case "particle.create":
-      return { angleUnit: "radians" };
+      return { angleUnit: "degrees" };
     case "shape.cone":
-      return { emitFromSpawnPointOnly: false, angleUnit: "radians" };
+      return { emitFromSpawnPointOnly: false, angleUnit: "degrees" };
     case "update.alignAngle":
-      return { alignment: Math.PI / 2 };
+      return { alignment: PARTICLE_ALIGN_ANGLE_DEFAULT_DEGREES };
     case "utility.localVariable":
       return { scope: "particle" };
     case "update.noise":
@@ -283,7 +286,7 @@ function normalizeParticleNodeProperties(
       next.emitFromSpawnPointOnly = next.emitFromSpawnPointOnly === true;
       break;
     case "update.alignAngle":
-      next.alignment = asFinite(next.alignment, Math.PI / 2);
+      next.alignment = asFinite(next.alignment, PARTICLE_ALIGN_ANGLE_DEFAULT_DEGREES);
       break;
     case "utility.localVariable":
       next.scope = next.scope === "loop" ? "loop" : "particle";

@@ -1,10 +1,13 @@
 import {
+  overlayVisibilityChildrenHitTestable, overlayVisibilityDrawn, overlayVisibilitySelfHitTestable,
   isFocusTargetClass, normalizeFocusNavigationSettings, parseFocusTargetProperties,
   type FocusDirection, type FocusNavigationSettings, type FocusTargetProperties, type InputValueState,
 } from "@haptic/core";
 import { Actor, ActorComponent, type World } from "@haptic/object-model";
 import { InputResolver, type AxisBinding, type RawInputEvent, type ResolvedInputTick } from "@haptic/input";
 import { actorParentGuid, actorWorldTransform, composeParentChildTransform } from "./actor-world-transform";
+
+import { layerVisibilityOf } from "./scene-layer-visibility";
 
 /** x/y are the rectangle center in the owning layer's design coordinates. */
 export interface FocusBounds { x: number; y: number; width: number; height: number }
@@ -68,8 +71,12 @@ function directionOf(value: InputValueState["value"] | undefined): FocusDirectio
     : value.y > 0 ? "up" : "down";
 }
 function available(object: Actor | ActorComponent): boolean {
-  return !object.destroyed && object.getVariable("visible") !== false && object.getVariable("enabled") !== false;
+  return !object.destroyed && object.getVariable("visible") !== false && object.getVariable("enabled") !== false && overlayVisibilityDrawn(layerVisibilityOf(object));
 }
+/** Whether what a Scene Layer element holds may take focus: not Not Hit-Testable (Self And All Children) (`visible` already says it draws). */
+const holdsFocus = (object: Actor | ActorComponent) => overlayVisibilityChildrenHitTestable(layerVisibilityOf(object));
+/** Whether a Scene Layer element's own visuals may take focus: Visible. */
+const takesFocus = (object: Actor | ActorComponent) => overlayVisibilitySelfHitTestable(layerVisibilityOf(object));
 
 /** Runtime-owned focus; no browser DOM, rendering dependency, or gameplay-input consumption. */
 export class SceneLayerFocusNavigation {
@@ -153,7 +160,8 @@ export class SceneLayerFocusNavigation {
   private candidates(): Candidate[] {
     if (!this.settings.enabled) return [];
     // Focus targets live only on Scene Layer actors; a world without a live layer has none to walk.
-    const liveLayers = this.world.getSceneLayers().filter((layer) => !layer.destroyed);
+    // A Layer Component's hosted layer takes no focus navigation: it shows content in the world or beside it.
+    const liveLayers = this.world.getSceneLayers().filter((layer) => !layer.destroyed && !layer.ownerComponent);
     if (liveLayers.length === 0) return [];
     const targets = this.focusTargets();
     const result: Candidate[] = [];
@@ -188,20 +196,21 @@ export class SceneLayerFocusNavigation {
    * appends those with usable bounds as candidates.
    */
   private collect({ actor, components }: FocusEntry, result: Candidate[] | null): void {
-    if (!available(actor) || !this.host.canRun(actor)) return;
+    // A Not Hit-Testable actor's own components take no focus; nor does anything a Self And All Children one holds.
+    if (!available(actor) || !takesFocus(actor) || !this.host.canRun(actor)) return;
     const byGuid = this.actors;
     const visited = new Set<string>([actor.guid]);
     let parentId = actorParentGuid(actor);
     while (parentId) {
       const parent = byGuid.get(parentId);
-      if (!parent || visited.has(parentId) || !available(parent) || parent.sceneLayerId !== actor.sceneLayerId) return;
+      if (!parent || visited.has(parentId) || !available(parent) || !holdsFocus(parent) || parent.sceneLayerId !== actor.sceneLayerId) return;
       visited.add(parentId);
       parentId = actorParentGuid(parent);
     }
     const actorTransform = actorWorldTransform(actor, byGuid);
     if (!actorTransform) return;
     for (const component of components) {
-      if (!available(component)) continue;
+      if (!available(component) || !takesFocus(component)) continue;
       const properties = this.focusProperties(component);
       if (!properties.focusEnabled) continue;
       if (component.getVariable("focused") === undefined) component.setVariable("focused", false);
@@ -212,7 +221,7 @@ export class SceneLayerFocusNavigation {
       let eligible = true;
       while (attachment) {
         const parent = actor.components.find((entry) => entry.guid === attachment || entry.sourceId === attachment);
-        if (!parent || seen.has(parent.guid) || !available(parent)) { eligible = false; break; }
+        if (!parent || seen.has(parent.guid) || !available(parent) || !holdsFocus(parent)) { eligible = false; break; }
         seen.add(parent.guid);
         chain.unshift(parent.transform);
         attachment = parent.parentId;
@@ -407,7 +416,7 @@ export class SceneLayerFocusNavigation {
     // The last live layer in the walk's order (zOrder, then guid).
     let top: { guid: string; zOrder: number } | null = null;
     for (const layer of this.world.getSceneLayers()) {
-      if (layer.destroyed) continue;
+      if (layer.destroyed || layer.ownerComponent) continue;
       if (!Number.isFinite(layer.zOrder)) return false;
       if (!top || layer.zOrder > top.zOrder || (layer.zOrder === top.zOrder && layer.guid.localeCompare(top.guid) > 0)) top = layer;
     }

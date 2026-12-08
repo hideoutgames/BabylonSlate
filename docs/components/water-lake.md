@@ -1,3 +1,7 @@
+---
+component: WaterLakeComponent
+---
+
 # Water Lake
 
 A bounded oval of water with gentle waves.

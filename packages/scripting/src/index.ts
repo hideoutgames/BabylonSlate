@@ -20,7 +20,7 @@ export {
 } from "./compile-events";
 export * from "./latent-functions";
 export * from "./variable-references";
-export * from "./development-only";
+export * from "./node-enabled-state";
 export * from "./wildcard";
 export * from "./wildcard-resolve";
 export * from "./serialize";

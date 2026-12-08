@@ -4,7 +4,7 @@ import type { EngineSceneDiagnostics } from "../apps/editor/src/testing/viewport
 import { MAIN_SCENE_FILE, type SerializedScene } from "../packages/core/src/index";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene, openTestProject } from "./open-test-project";
-import { showOverlayButtons } from "./play";
+import { dropEditorWorldDuringPlay, showOverlayButtons, waitForPlayLoaded } from "./play";
 import { setPreviewScene } from "./preview-parity";
 import { previewPhysicsScene, previewPlacementScene } from "./preview-scene-fixture";
 import { readSaveAllDiagnostics } from "./save-all";
@@ -55,8 +55,8 @@ async function startSimulation(page: Page) {
   await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-mode", "simulate", { timeout: 60_000 });
   await expect(page.getByTestId("play-overlay")).toHaveCount(1);
   await expect(page.getByTestId("play-canvas")).toBeVisible();
-  // The modal loading status owns focus until the scene is presented; game input starts after it.
-  await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 60_000 });
+  // Game input goes to the canvas as the session starts; the Scene presents once its load finishes.
+  await waitForPlayLoaded(page, 60_000);
   const viewport = await page.getByTestId("viewport-panel").boundingBox();
   const gameCanvas = await page.getByTestId("play-canvas").boundingBox();
   expect(viewport).not.toBeNull();
@@ -192,8 +192,27 @@ test("Simulation discard preserves unsaved authoring content and the existing Un
   await evidence(page, testInfo, { dirtyBefore, savedSceneUnchanged: true, priorUndoRedoPreserved: true });
 });
 
+test("Simulation keeps the editor's viewport, paused, and Stop shows it again without reloading it", async ({ page }) => {
+  test.setTimeout(180_000);
+  await openMinimalTestProject(page);
+  await openMainScene(page);
+  await page.evaluate(() => {
+    const host = globalThis as unknown as { __hapticEditorLoadTimings?: object; __markedEditorLoad?: object };
+    host.__markedEditorLoad = host.__hapticEditorLoadTimings;
+  });
+  await startSimulation(page);
+  await stopSimulation(page);
+  await expect(page.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true");
+  expect(await page.evaluate(() => {
+    const host = globalThis as unknown as { __hapticEditorLoadTimings?: object; __markedEditorLoad?: object };
+    return host.__hapticEditorLoadTimings !== host.__markedEditorLoad;
+  }), "Stop reloaded the kept viewport").toBe(false);
+});
+
 test("A second Simulation reaches running while the viewport Stop restored is still loading", async ({ page }) => {
   test.setTimeout(180_000);
+  // Only a dropped editor world is rebuilt after Stop.
+  await dropEditorWorldDuringPlay(page);
   await openMinimalTestProject(page);
   await openMainScene(page);
   await startSimulation(page);

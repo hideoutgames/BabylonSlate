@@ -51,6 +51,7 @@ const {
   const handle = {
     engine: { id: "created" },
     editor: {
+      setLayerPreviews: vi.fn(),
       camera: {
         importSessionState: vi.fn(),
         exportSessionState: vi.fn(() => ({})),
@@ -61,6 +62,7 @@ const {
       setViewportMode: vi.fn(),
       setViewportShadingMode: vi.fn(),
       setDrawMeshCollision: vi.fn(),
+      setShowOutlines: vi.fn(),
       setOcclusionCulling: vi.fn(),
       setSelectedActors: vi.fn(),
       syncSelectionDebug: vi.fn(),
@@ -176,6 +178,7 @@ const {
       registerScheduler: vi.fn(() => () => {}),
       playing: false,
       preparing: false,
+      editorViewsPaused: false,
     },
   };
 });
@@ -261,9 +264,11 @@ vi.mock("../context/scene-editing-context", () => ({
     gridVisible: true,
     saveEditorCameraPose: vi.fn(),
     loadEditorCameraPose: vi.fn(() => null),
+    registerLiveEditorCamera: vi.fn(() => () => {}),
     pivotAroundCenter: viewportState.pivotAroundCenter,
     viewportShadingMode: viewportState.shading,
     collisionsVisible: false,
+    outlinesVisible: true,
     setOverlayLayoutOptions: pickSelection.setOverlayLayoutOptions,
     setFrameActorHandler: vi.fn(),
   }),
@@ -554,6 +559,7 @@ describe("PrefabViewportPanel engine", () => {
     expect(options.sharedEngine).toBe(engine);
     expect(options.present).toBe("rtt");
     expect(handle.editor.setDrawMeshCollision).toHaveBeenCalledWith(false);
+    expect(handle.editor.setShowOutlines).toHaveBeenCalledWith(true);
   });
 
   it("links the scale gizmo as the selected component's Inspector Scale", async () => {
@@ -690,6 +696,17 @@ describe("PrefabViewportPanel engine", () => {
       expect(handle.loadScene).toHaveBeenCalled();
       expect(collectPlayMaterialLibrary).toHaveBeenCalled();
     });
+  });
+
+  it("registers only the Fonts its texts draw with, not every Font in the project", async () => {
+    const font = (guid: string, name: string) => ({ path: `assets/Fonts/${name}.hasset`, header: { guid, type: "Font", name, payload: { family: name } } });
+    prefabDocs.assetRegistry = { list: () => [font("font-used", "Used"), font("font-unused", "Unused")] } as never;
+    prefabState.components = [
+      { id: "label", classId: "2DTextComponent", properties: { text: "Hi", fontAssetGuid: "font-used" } },
+    ] as never;
+    render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
+    await waitFor(() => expect(collectPlayFontFaceEntries).toHaveBeenCalled());
+    expect(collectPlayFontFaceEntries).toHaveBeenLastCalledWith(new Set(["font-used"]));
   });
 
   it("does not log a cancelled asset load as a failure but still reports real ones", async () => {

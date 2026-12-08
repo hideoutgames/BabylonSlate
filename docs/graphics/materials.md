@@ -6,7 +6,7 @@ A [Material](../assets/material.md) is a node graph that decides how a surface, 
 
 1. In the **Content Browser**, create a **Material** (in the **Rendering** group of the **New Asset** menu) and open it.
 2. Choose **Add Node** in the graph and wire nodes into the output node, such as [Material Output](../scripting/material/material-output.md).
-3. Check the result in **Preview**. Pick a preview shape (**Cube**, **Sphere**, **Cylinder**, **Cone**, **Plane**) or **Custom** to preview on one of your Models.
+3. Check the result in **Preview**. Pick a preview shape (**Cube**, **Sphere**, **Cylinder**, **Cone**, **Plane**), **2D** to see the Material flat and front-on, filling the window, or **Custom** to preview on one of your Models.
 4. Save, then assign the Material to a [Mesh](../components/mesh.md) component's **Material** field.
 
 Simple graphs refresh the preview as you edit. Expensive graphs, Custom GLSL and post-process Materials wait until you choose **Render** in the toolbar. Problems appear in **Compiler Results**; select one to jump to its node. To check one step of the graph, right-click a node and choose **Preview Node** ([Preview a node](../assets/material.md#preview-a-node)).

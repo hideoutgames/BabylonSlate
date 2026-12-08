@@ -1,3 +1,7 @@
+---
+component: ReflectionProbeComponent
+---
+
 # Reflection Probe
 
 Captures the static scene around a point so surfaces inside its box reflect their real surroundings instead of the sky.

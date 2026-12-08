@@ -12,7 +12,7 @@ import {
   ownedGetNodeProperties,
   ownedGetProperties,
 } from "@haptic/scripting-nodes";
-import { prefabComponentLabel } from "../panels/add-component-catalog";
+import { componentScriptName } from "../panels/add-component-catalog";
 
 /** An actor a SceneScript's Scene or a SceneLayerScript's layer places, as its Get rows name it. */
 export type OwnedActorEntry = {
@@ -69,7 +69,7 @@ export function ownedTimelineClipDispatcherSymbols(clips: readonly OwnedTimeline
 /** The actors (Outliner order) a Scene or Scene Layer tab places, for Get <Actor> / Get <Component> (<Actor>). */
 export function ownedActorsOfScene(scene: Pick<SerializedScene, "actors"> | null | undefined): OwnedActorEntry[] {
   return (scene?.actors ?? []).map((actor) => {
-    const labels = actor.components.map((component) => prefabComponentLabel(component));
+    const labels = actor.components.map((component) => componentScriptName(component));
     const seen = new Map<string, number>();
     return {
       id: actor.id,

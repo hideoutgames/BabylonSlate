@@ -119,10 +119,10 @@
   --dv-inactivegroup-hiddenpanel-tab-color: var(--foreground);
 }
 
+/* No weight change: the visible tab's card, border and colour mark it, so its width stays put. */
 .dockview-theme-haptic .dv-active-tab {
   border-color: var(--border);
   color: var(--foreground);
-  font-weight: 500;
   box-shadow: 0 1px 1px color-mix(in oklch, var(--foreground) 8%, transparent);
 }
 

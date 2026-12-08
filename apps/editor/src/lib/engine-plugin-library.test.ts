@@ -11,6 +11,8 @@ import {
   writeProjectPlugin,
 } from "@haptic/assets";
 import { unpackEnginePluginZip } from "@haptic/assets/test-support/engine-plugins";
+import { engineContentStorage } from "@haptic/assets/test-support/engine-content-node";
+import { ENGINE_CONTENT_PLUGIN_GUID } from "@haptic/assets";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { enginePluginsVitePlugin } from "../../vite-engine-plugins";
 import { EnginePluginLibrary } from "./engine-plugin-library";
@@ -119,6 +121,17 @@ describe("EnginePluginLibrary", () => {
     await store.setEnabledByDefault("bundled-guid", true);
     expect((await inspectHplugin(await store.export("bundled-guid"))).settings.enabledByDefault)
       .toBe(true);
+  });
+
+  it("leaves built-in Engine Content out of the library while new projects still mount it", async () => {
+    const bundled = await engineContentStorage();
+    await unpackEnginePluginZip(bundled, await archive("bundled-guid", "Bundled Pack"), "bundled");
+    const store = new EnginePluginLibrary(bundled, await storage("saved"));
+    expect((await store.list()).map((entry) => entry.pluginGuid)).toEqual(["bundled-guid"]);
+    await expect(store.setEnabledByDefault(ENGINE_CONTENT_PLUGIN_GUID, false)).rejects.toThrow(/no longer exists/);
+    await expect(store.export(ENGINE_CONTENT_PLUGIN_GUID)).rejects.toThrow(/no longer exists/);
+    const snapshot = await store.createStorageSnapshot({ forNewProject: true });
+    expect(await snapshot.exists("engine-content/assets/Fonts/Onest.hasset")).toBe(true);
   });
 
   it("does not replace two different entries when the incoming name and GUID disagree", async () => {

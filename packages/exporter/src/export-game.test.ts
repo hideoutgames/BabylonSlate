@@ -249,10 +249,26 @@ describe("exportGame", () => {
     expect(() => parseGameManifest(JSON.stringify(json))).toThrow(/physicsRate/);
   });
 
+  it("ships every project color palette in game.json for the player", async () => {
+    const colorPalettes = [
+      { id: "brand", name: "Brand", swatches: [{ id: "primary", name: "Primary", color: [1, 0.5, 0, 1] as [number, number, number, number] }] },
+      { id: "unused", name: "Unused", swatches: [] },
+    ];
+    const result = await exportGame({
+      platform: "web",
+      bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
+      colorPalettes, scripts: [], assets: [], playerFiles: stubPlayer(),
+    });
+    if (!result.ok) throw new Error(result.error);
+    const json = JSON.parse(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE)));
+    expect(json.colorPalettes).toEqual(colorPalettes);
+    expect(parseGameManifest(JSON.stringify(json)).colorPalettes).toEqual(colorPalettes);
+  });
+
   it("ships gameplay Extension libraries and their assets in game.json for the player to load", async () => {
     const library = {
       extensionGuid: "weather-guid", libraryName: "weather", label: "Weather", settings: { region: "north" },
-      assets: [{ guid: "rain-guid", name: "Rain", type: "preset", values: { chance: 0.5, storms: true } }],
+      assets: [{ guid: "rain-guid", name: "Rain", type: "preset", values: { chance: 0.5, storms: true } }], classes: [],
       bundle: { entry: "game.ts", modules: [{ path: "game.ts", code: "exports.rain = 1;", imports: {} }] },
     };
     const withLibrary = await exportGame({

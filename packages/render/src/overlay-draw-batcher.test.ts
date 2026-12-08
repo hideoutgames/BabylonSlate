@@ -26,6 +26,7 @@ import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { buildSceneLayerHud } from "./scene-layer-hud-fixture";
 import { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "./sprite-quad";
 import { compileMaterialPlan } from "./material-compiler";
+import { RENDERING_GROUP } from "./sorting";
 import { bindTextMaterialGlyph, textMaterialGlyphBinding, type TextMaterialBinding } from "./text-material-block";
 import { noteRenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -344,18 +345,18 @@ describe("Scene Layer draw batching", () => {
     };
     const uvs = (mesh: Mesh) => Array.from(mesh.getVerticesData("uv")!.slice(0, 16));
     const xs = (mesh: Mesh) => Array.from(mesh.getVerticesData("position")!.slice(0, 24)).filter((_value, index) => index % 3 === 0).map((x) => x + 0);
-    // Equally far, the two keep their order: idle, then walker.
+    // At one Z-Order, the two keep their order: walker, then idle.
     expect(uvs(batchOf())).toEqual([0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1]);
     // The sprite's next frame rewrites its UV array in place.
     setSpriteQuadUvs(walker, { u0: 0.5, v0: 0, u1: 0.75, v1: 0.25 });
-    expect(uvs(batchOf())).toEqual([0, 0, 1, 0, 1, 1, 0, 1, 0.5, 0, 0.75, 0, 0.75, 0.25, 0.5, 0.25]);
+    expect(uvs(batchOf())).toEqual([0.5, 0, 0.75, 0, 0.75, 0.25, 0.5, 0.25, 0, 0, 1, 0, 1, 1, 0, 1]);
     // A resize rewrites its position array in place: idle's own corners are ∓0.32 (in 32 bits), walker's now 0 and 1.
     setSpriteQuadSize(walker, 1, 0.5, { x: 0, y: 0 });
     const half = Math.fround(0.32);
-    expect(xs(batchOf())).toEqual([-half, half, half, -half, 0, 1, 1, 0]);
-    // Where each stands is its world matrix's, with its vertices: idle at x = 2, walker at -2.
+    expect(xs(batchOf())).toEqual([0, 1, 1, 0, -half, half, half, -half]);
+    // Where each stands is its world matrix's, with its vertices: walker at x = -2, idle at 2.
     const translations = Array.from(batchOf().getVerticesData("batchWorld0")!.slice(0, 32)).filter((_value, index) => index % 4 === 3);
-    expect(translations).toEqual([2, 2, 2, 2, -2, -2, -2, -2]);
+    expect(translations).toEqual([-2, -2, -2, -2, 2, 2, 2, 2]);
   });
 
   it("uses each batch mesh once per Engine frame", async () => {
@@ -422,7 +423,7 @@ describe("Scene Layer draw batching", () => {
     authored.position.set(-6, 3, 0);
     quad(scene, "coloured", -3, 3).setVerticesData(VertexBuffer.ColorKind, new Array<number>(16).fill(1));
     quad(scene, "hooked", 0, 3).onBeforeRenderObservable.add(() => {});
-    // The alpha-tested pass's only draw.
+    // Cut out, it sorts with the others (a layer's 2D visuals share one pass), but binds its own texture.
     sprite(scene, "sprite", 3, RawTexture.CreateRGBATexture(new Uint8Array(64 * 64 * 4).fill(255), 64, 64, scene)).position.y = 3;
     await compositor.prepare("hud", () => {});
     layerDraws(engine, compositor);
@@ -431,7 +432,7 @@ describe("Scene Layer draw batching", () => {
     // Nine visuals: three in one draw, six in a draw each.
     expect(stats).toEqual({
       visuals: 9, draws: 7, batches: 1, batched: 3,
-      alone: { single: 1, material: 1, transform: 1, vertexColor: 1, other: 1, unmatched: 1 },
+      alone: { single: 0, material: 1, transform: 1, vertexColor: 1, other: 1, unmatched: 2 },
     });
     expect(draws).toBe(7);
     // Every layer drawn meanwhile counts: a second one with two visuals that share a draw.
@@ -696,7 +697,7 @@ describe("Scene Layer draw batching", () => {
     const unbatched = layerDraws(engine, compositor);
     // The unevenly scaled cards' and the turned widgets' unlit visuals batch with the rest, as do texts of different
     // colours: each visual carries its own pose, colour and tint.
-    expect({ batched, unbatched }).toEqual({ batched: 54, unbatched: 195 });
+    expect({ batched, unbatched }).toEqual({ batched: 50, unbatched: 195 });
     // Batch meshes join no Scene list: nothing culls, picks, probes or counts them.
     expect(scene.meshes).toHaveLength(meshes);
     await compositor.dispose();
@@ -867,7 +868,8 @@ describe("Scene Layer draw batching", () => {
       });
       applyClip(clip);
       const sprites = [0, 1].map((index) => sprite(scene, `sprite${index}`, -2 + index * 4, layerImage(scene, 16)));
-      for (const mesh of sprites) mesh.position.y = 3;
+      // On the default sorting layer, as a layer's sprites draw: the world group's cut-out pass, after the 2D group's.
+      for (const mesh of sprites) { mesh.position.y = 3; mesh.renderingGroupId = RENDERING_GROUP.world; }
       await compositor.prepare("hud", () => {});
       /**
        * What the batcher did while `run` ran: members skipped outright, members read again, members on the full path,
@@ -898,9 +900,9 @@ describe("Scene Layer draw batching", () => {
       const { work, frame, scene } = await retainedLayer();
       // The first frame takes the full path, asks the page for the two images and draws them from their own textures.
       expect(await work(frame)).toEqual(counts(0, 0, 6, 0));
-      // The page holds them now: every member is read again; the sprites' pass (drawn first) groups again (they sample
-      // one texture) and shares a draw on a new batch mesh.
-      expect(await work(() => expect(drawnMeshes(frame).map((mesh) => mesh.name)).toEqual(["drawBatch:1", "drawBatch:0"])))
+      // The page holds them now: every member is read again; the sprites' pass (drawn after the quads') groups again
+      // (they sample one texture) and shares a draw on a new batch mesh.
+      expect(await work(() => expect(drawnMeshes(frame).map((mesh) => mesh.name)).toEqual(["drawBatch:0", "drawBatch:1"])))
         .toEqual(counts(0, 6, 0, 1));
       expect(sceneImagePages(scene)).toEqual({ images: 2, drawn: 2 });
       for (let index = 0; index < 3; index += 1) expect(await work(() => expect(frame()).toBe(2))).toEqual(unchanged);
@@ -1244,7 +1246,7 @@ describe("Scene Layer draw batching", () => {
     setSceneImagePages(scene, false);
     const own = layerDraws(engine, compositor);
     // The row of turned widgets draws its seven icons in one draw in place of seven, as far as draw order allows.
-    expect({ shared, own }).toEqual({ shared: 23, own: 30 });
+    expect({ shared, own }).toEqual({ shared: 16, own: 23 });
     await compositor.dispose();
   });
 });

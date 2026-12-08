@@ -1,3 +1,7 @@
+---
+asset: ParticleSystem
+---
+
 # Particle System
 
 Plays up to eight Basic Particle Emitters or Particle Graphs together. This is the asset a Particle component plays.

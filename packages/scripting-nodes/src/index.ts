@@ -1,4 +1,3 @@
-import { withNodeDescriptions } from "./node-descriptions";
 import { waterNodes } from "./water";
 import { EVENT_BY_TYPE_ID, NodeRegistry, type NodeDefinition } from "@haptic/scripting";
 import { catalogEventDefinitions, flowNodes } from "./flow";
@@ -65,6 +64,7 @@ import { enumNodes } from "./enum";
 import { literalNodes } from "./literal";
 import { rotatorNodes } from "./rotator";
 import { colorNodes } from "./color";
+import { colorPaletteNodes } from "./color-palettes";
 import { quatNodes } from "./quat";
 import { tagNodes } from "./tags";
 import { dispatcherNodes } from "./dispatchers";
@@ -130,6 +130,7 @@ export * from "./enum";
 export * from "./literal";
 export * from "./rotator";
 export * from "./color";
+export * from "./color-palettes";
 export * from "./quat";
 export * from "./tags";
 export * from "./dispatchers";
@@ -140,7 +141,7 @@ export * from "./math-expression";
 export * from "./math-expression-nodes";
 
 export function allNodeDefinitions(): NodeDefinition[] {
-  return withNodeDescriptions([
+  return [
     ...flowNodes,
     ...mathNodes,
     mathExpressionNode,
@@ -205,10 +206,11 @@ export function allNodeDefinitions(): NodeDefinition[] {
     ...literalNodes,
     ...rotatorNodes,
     ...colorNodes,
+    ...colorPaletteNodes,
     ...quatNodes,
     ...tagNodes,
     ...curveRangeNodes,
-  ]);
+  ];
 }
 
 // Call Parent takes its pins from the event it calls, wherever that event is defined.

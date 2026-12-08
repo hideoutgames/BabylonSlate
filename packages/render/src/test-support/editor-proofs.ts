@@ -62,3 +62,4 @@ export { allowSceneOcclusionCulling } from "../view-occlusion";
 export { retainWaterPlanarReflections } from "../water-planar-reflection";
 export { setSceneWorldDebug } from "../world-debug";
 export { setSceneWorldSpriteBatching, worldSpriteBatchStats } from "../world-sprite-batcher";
+export { engineGlyphAtlasTextures } from "../text2d-glyph-atlas";

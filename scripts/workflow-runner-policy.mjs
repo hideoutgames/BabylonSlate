@@ -15,6 +15,8 @@ const standardRunners = new Set([
   "macos-14",
   "macos-15",
   "macos-26",
+  // The standard Xcode 27 image (macOS 27, arm64); its "-xlarge" twin is a larger runner.
+  "xcode-27",
 ]);
 
 export function validateJobRunner(job, context) {

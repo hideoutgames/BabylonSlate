@@ -1,3 +1,7 @@
+---
+asset: CameraShake
+---
+
 # Camera Shake
 
 A reusable shake for the player's view, such as a hit, an explosion, an engine rumble or a slow sway. Scripts play it with [Play Camera Shake](../scripting/class/play-camera-shake.md).

@@ -228,6 +228,7 @@ afterEach(async () => {
   docs.encodingTextures = new Set();
   layout.phone = false;
   docs.openDocument.mockClear();
+  docs.setActiveDocument.mockClear();
   docs.repathDocument.mockClear();
   docs.repathProjectFolder.mockClear();
   docs.refreshAssetRegistry.mockReset();
@@ -822,6 +823,45 @@ describe("ContentBrowserWorkspace grid window", () => {
     await waitFor(() => expect(renameAsset).toHaveBeenCalledWith(asset.header.guid, "Renamed"));
   });
 
+  it("opens an asset from a tree row double-click outside its name, as its tile does", async () => {
+    const asset = texture(0);
+    installRegistry([asset]);
+    render(<ContentBrowserWorkspace />);
+    const tree = screen.getByTestId("content-browser-folder-tree");
+    const row = within(tree).getByTestId(`tree-row-${asset.path}`);
+    tapTreeRow(row);
+    tapTreeRow(row);
+    await waitFor(() =>
+      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: asset.path, label: "tex-0" }),
+    );
+    expect(docs.openDocument).toHaveBeenCalledOnce();
+    expect(within(tree).queryByRole("textbox")).toBeNull();
+  });
+
+  it("opens the active asset row with Enter in the tree", async () => {
+    const asset = texture(0);
+    installRegistry([asset]);
+    render(<ContentBrowserWorkspace />);
+    const tree = screen.getByTestId("content-browser-folder-tree");
+    tapTreeRow(within(tree).getByTestId(`tree-row-${asset.path}`));
+    fireEvent.keyDown(tree, { key: "Enter" });
+    await waitFor(() =>
+      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: asset.path, label: "tex-0" }),
+    );
+  });
+
+  it("opens nothing and renames nothing from a folder row double-click outside its name", () => {
+    installRegistry([texture(0)], ["Characters"]);
+    render(<ContentBrowserWorkspace />);
+    const tree = screen.getByTestId("content-browser-folder-tree");
+    const row = within(tree).getByTestId("tree-row-assets/Characters");
+    tapTreeRow(row);
+    tapTreeRow(row);
+    expect(docs.openDocument).not.toHaveBeenCalled();
+    expect(docs.setActiveDocument).not.toHaveBeenCalled();
+    expect(within(tree).queryByRole("textbox")).toBeNull();
+  });
+
   it("renames the selected asset inline with F2 once its clicked tile has focus; Escape keeps the name", async () => {
     const asset = texture(0);
     installRegistry([asset]);
@@ -866,7 +906,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(screen.getByTestId("content-browser-deselect-all").textContent).toBe("Deselect");
     fireEvent.click(screen.getByTestId("content-browser-open-selected"));
     await waitFor(() =>
-      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-0.hasset", label: "Tex 0" }),
+      expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-0.hasset", label: "tex-0" }),
     );
   });
 
@@ -971,6 +1011,33 @@ describe("ContentBrowserWorkspace grid window", () => {
     await waitFor(() => expect(docs.openDocument).toHaveBeenCalledWith({ kind: "extension-asset", path: "assets/Drizzle.hasset", label: "Drizzle" }));
     expect(createAsset).toHaveBeenCalledExactlyOnceWith("project", "Drizzle.hasset",
       expect.objectContaining({ type: "extension.weather.preset", name: "Drizzle", payload: { rain: 3 } }), { pending: true });
+  });
+
+  it("offers a Class of a root the browser does not list, such as an extension's generated Dialogue Player, as a New Class parent", async () => {
+    const hero = texture(0);
+    hero.path = "assets/Hero.class.hasset";
+    hero.header = { ...hero.header, type: "Class", name: "Hero", guid: "hero" };
+    const player = texture(1);
+    player.rootId = "extension-generated:dialogue";
+    player.path = "extension-generated/dialogue/DialoguePlayer.class.hasset";
+    player.header = { ...player.header, type: "Class", name: "Dialogue Player", guid: "dialogue-player", parentClass: "Object" };
+    installRegistry([hero, player]);
+    // The registry lists each root's own assets; the browser asks only for the roots it shows.
+    const registry = docs.assetRegistry as { list: (options?: { rootId?: string }) => IndexedAsset[] };
+    registry.list = (options) => [hero, player].filter((asset) => options?.rootId === undefined || (asset.rootId ?? "project") === options.rootId);
+    const createAsset = vi.fn(async () => ({ ...hero, path: "assets/Innkeeper.class.hasset" }));
+    docs.assetRegistry = { ...(docs.assetRegistry as object), createAsset };
+    render(<ContentBrowserWorkspace />);
+    expect(screen.queryByTestId(`content-item-${player.path}`)).toBeNull();
+
+    fireEvent.click(screen.getByTestId("content-browser-new-asset"));
+    fireEvent.click(screen.getByTestId("search-item-Class"));
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "Innkeeper" } });
+    tapTreeRow(screen.getByRole("tree", { name: "Parent Class" }).querySelector('[data-testid="tree-row-DialoguePlayer"]')!);
+    fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
+
+    await waitFor(() => expect(createAsset).toHaveBeenCalledOnce());
+    expect(createAsset).toHaveBeenCalledWith("project", "Innkeeper.class.hasset", expect.objectContaining({ parentClass: "DialoguePlayer" }), { pending: true });
   });
 
   it("retains the new asset draft when the storage write fails", async () => {
@@ -1394,7 +1461,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(within(dialog).queryByTestId("graph-add-node")).toBeNull();
     fireEvent.click(within(dialog).getByTestId("asset-reference-node-tex-1"));
     fireEvent.click(within(dialog).getByRole("button", { name: "Open Asset" }));
-    await waitFor(() => expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-1.hasset", label: "Tex 1" }));
+    await waitFor(() => expect(docs.openDocument).toHaveBeenCalledWith({ kind: "texture", path: "assets/tex-1.hasset", label: "tex-1" }));
   });
   it("explains a failed New Folder and creates the folder on the next try", async () => {
     installRegistry([]);
@@ -2081,7 +2148,7 @@ describe("ContentBrowserWorkspace grid window", () => {
       expect(docs.openDocument).toHaveBeenCalledWith({
         kind: "texture",
         path: "assets/tex-0.hasset",
-        label: "Tex 0",
+        label: "tex-0",
       }),
     );
     fireEvent.click(screen.getByTestId("content-browser-deselect-all"));

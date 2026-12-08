@@ -53,9 +53,9 @@ export function isExtensionLibraryName(value: string): boolean {
   return LIBRARY_NAME.test(value);
 }
 
-/** TypeScript or JavaScript source inside a package (never under its `assets/` root). */
+/** TypeScript or JavaScript source (JSX included) inside a package (never under its `assets/` root). */
 export function isExtensionCodePath(path: string): boolean {
-  return isExtensionPackagePath(path) && /\.(?:ts|js)$/.test(path) && !/^assets(?:\/|$)/i.test(path);
+  return isExtensionPackagePath(path) && /\.(?:tsx?|jsx?)$/.test(path) && !/^assets(?:\/|$)/i.test(path);
 }
 
 /** camelCase identifier from a display name: "GLSL to Material" -> "glslToMaterial". */
@@ -107,12 +107,12 @@ export function normalizeExtensionSettings(value: unknown): ExtensionSettings {
   };
   const entryPoint = requiredText("entryPoint");
   if (!isExtensionCodePath(entryPoint)) {
-    throw new Error("Extension Entry Point must be a relative .ts or .js file.");
+    throw new Error("Extension Entry Point must be a relative .ts, .tsx, .js or .jsx file.");
   }
   const gameEntryPoint = typeof record.gameEntryPoint === "string" && record.gameEntryPoint.trim()
     ? record.gameEntryPoint.trim() : DEFAULT_EXTENSION_GAME_ENTRY_POINT;
   if (!isExtensionCodePath(gameEntryPoint)) {
-    throw new Error("Extension Game Entry Point must be a relative .ts or .js file.");
+    throw new Error("Extension Game Entry Point must be a relative .ts, .tsx, .js or .jsx file.");
   }
   if (gameEntryPoint.toLowerCase() === entryPoint.toLowerCase()) {
     throw new Error("Extension Game Entry Point must differ from its Entry Point.");

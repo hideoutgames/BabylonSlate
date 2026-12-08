@@ -2,11 +2,11 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { documentId, labelFromPath, normalizeTimelineAsset } from "@haptic/core";
 import { TIMELINE_CLIP_BUILT_IN_DISPATCHERS } from "@haptic/object-model";
-import { PanelFrame, PropertyGrid, TreeView, TypeVisualIcon, pinPickerLabel, resolveTypeVisual, useTouchUi, type PropertyRow, type TreeViewNode } from "@haptic/editor-kit";
+import { PanelFrame, PropertyGrid, TreeView, TypeVisualIcon, pinPickerLabel, resolveTypeVisual, useTouchUi, type PropertyRow, type TreeViewNode, TablerMovieIcon } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@haptic/ui/components/empty";
 import { FieldDescription } from "@haptic/ui/components/field";
-import { FilmIcon, LayersIcon, MapIcon, ZapIcon } from "lucide-react";
+import { LayersIcon, MapIcon, ZapIcon } from "lucide-react";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { isSceneClipDocument, projectTimelineClips, timelineAssetClips, type ProjectTimelineClip } from "../lib/timeline-asset-index";
@@ -83,7 +83,7 @@ export function TimelineAssetClipsPanel(_props: IDockviewPanelProps) {
     expanded: false,
     renamable: false,
     draggable: false,
-    icon: <FilmIcon className="size-3.5 text-muted-foreground" />,
+    icon: <TablerMovieIcon className="size-3.5 text-muted-foreground" />,
     trailing: <span className="flex items-center gap-2 text-xs text-muted-foreground">
       {entry.documentKind === "scene" ? <MapIcon className="size-3.5" aria-hidden />
         : entry.documentKind === "scene-layer" ? <LayersIcon className="size-3.5" aria-hidden />
@@ -110,7 +110,7 @@ export function TimelineAssetClipsPanel(_props: IDockviewPanelProps) {
           onSelect={(key) => selectClip(id, key)}
         /> : <Empty className="h-full gap-3 p-4" data-testid="timeline-asset-empty">
           <EmptyHeader>
-            <EmptyMedia variant="icon"><FilmIcon /></EmptyMedia>
+            <EmptyMedia variant="icon"><TablerMovieIcon /></EmptyMedia>
             <EmptyTitle>No Clips</EmptyTitle>
             <EmptyDescription>In a Scene's Timeline mode, right-click a clip in Clips and choose Bind to Timeline Asset.</EmptyDescription>
           </EmptyHeader>

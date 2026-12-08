@@ -15,9 +15,11 @@ import { drawsAlphaCoverage } from "./alpha-to-coverage";
 import { isDrawBatchMesh, markDrawBatchMesh } from "./draw-batch-world-block";
 import { acquireAuthoredMaterialVariant } from "./material-compiler";
 import { materialIneligibility } from "./instance-pool";
-import { unlitBinding, unlitTexelGrid } from "./unlit-material-blocks";
+import { unlitAlphaUse, unlitBinding, unlitTexelGrid } from "./unlit-material-blocks";
 import { ensureLatticeShadowAdapter, releaseLatticeShadowAdapter } from "./lattice-deformer-binding";
-import { applyOverlayVisualStyle } from "./overlay-visual-style";
+import { applyOverlayVisualStyle, overlayVisualStyle, setOverlayInheritedOpacity } from "./overlay-visual-style";
+import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
+import { RENDERING_GROUP } from "./sorting";
 import { hasStockVertexStage } from "./shadow-material-policy";
 import { drawsOnlyBlended } from "./shadow-mesh-policy";
 import { isWorldSpriteBatchMesh, markWorldSpriteBatchMesh } from "./sprite-batch-block";
@@ -349,6 +351,24 @@ describe("unlit Material", () => {
     expect(material.getAlphaTestTexture()).toBeNull();
   });
 
+  it("blends opaque, cut-out and blended visuals under a faded parent at their own alpha times the inherited Opacity", () => {
+    const target = scene();
+    const material = unlitMaterial(target, world);
+    const named = ["opaque", "cutout", "blended"].map((id) => MeshBuilder.CreatePlane(`actor-1|${id}`, {}, target));
+    setUnlitMaterial(named[0]!, world, binding());
+    setUnlitMaterial(named[1]!, world, binding({ cutoff: 0.4 }));
+    setUnlitMaterial(named[2]!, world, binding({ blend: true }));
+    named.forEach((mesh, index) => applyOverlayVisualStyle(mesh, { opacity: index === 2 ? 0.5 : 1 }));
+    expect(named.map((mesh) => material.needAlphaBlendingForMesh(mesh))).toEqual([false, false, true]);
+    for (const mesh of named) setOverlayInheritedOpacity(target, mesh.name, 0.5);
+    // Faded by their parent, all three blend; the cutout still discards below its cutoff and keeps its alpha above it.
+    expect(named.map((mesh) => material.needAlphaBlendingForMesh(mesh))).toEqual([true, true, true]);
+    expect(named.map((mesh) => unlitAlphaUse(mesh, unlitBinding(mesh)))).toEqual([1, 1, 1]);
+    expect(named.map((mesh) => overlayVisualStyle(mesh).opacity)).toEqual([0.5, 0.5, 0.25]);
+    for (const mesh of named) setOverlayInheritedOpacity(target, mesh.name, 1);
+    expect(named.map((mesh) => material.needAlphaBlendingForMesh(mesh))).toEqual([false, false, true]);
+  });
+
   it("writes alpha-to-coverage under MSAA only for a cutout whose texture is filtered", () => {
     const target = scene();
     const engine = target.getEngine();
@@ -367,6 +387,45 @@ describe("unlit Material", () => {
       draws(Constants.TEXTURE_TRILINEAR_SAMPLINGMODE), draws(Constants.TEXTURE_LINEAR_NEAREST),
       draws(Constants.TEXTURE_BILINEAR_SAMPLINGMODE, { cutoff: 0 }),
     ]).toEqual([false, false, false, true, true, true, false]);
+  });
+
+  it("blends every mesh of a Scene Layer's 2D paint order, drawing what it would draw unblended", () => {
+    const target = scene();
+    const engine = target.getEngine() as unknown as { _currentRenderTarget: { samples: number } | null };
+    configureOverlayPaintOrder(target, new OverlayPaintOrder(), RENDERING_GROUP.background);
+    const material = unlitMaterial(target, world);
+    const mesh = (name: string, overrides: Partial<UnlitBinding> = {}, group: number = RENDERING_GROUP.background) => {
+      const plane = MeshBuilder.CreatePlane(name, {}, target);
+      setUnlitMaterial(plane, world, binding(overrides));
+      plane.renderingGroupId = group;
+      return plane;
+    };
+    const filtered = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 0]), 1, 1, target, false, false, Texture.BILINEAR_SAMPLINGMODE);
+    const stepped = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 0]), 1, 1, target, false, false, Texture.NEAREST_SAMPLINGMODE);
+    const meshes = [
+      mesh("opaque"), mesh("cutout", { texture: filtered, cutoff: 0.4 }), mesh("pixel art", { texture: stepped, cutoff: 0.4 }),
+      mesh("blended", { alpha: 0.5 }), mesh("3D opaque", {}, RENDERING_GROUP.world), mesh("3D cutout", { texture: filtered, cutoff: 0.4 }, RENDERING_GROUP.world),
+    ];
+    // One list for the 2D group, the blended one; another group keeps Standard's rules.
+    expect(meshes.map((plane) => material.needAlphaBlendingForMesh(plane))).toEqual([true, true, true, true, false, false]);
+    expect(meshes.map((plane) => material.needAlphaTestingForMesh(plane))).toEqual([false, false, false, false, false, true]);
+    // What each draw does with its alpha (`unlitAlpha.y`): 1 keeps it, -1 writes 1 (blended over, it covers), -2 a
+    // cutout's edge coverage under MSAA where its texture is filtered, 0 Standard's opaque and cutout rule.
+    const surface = material.getBlockByPredicate((block) => block.getClassName() === "UnlitSurfaceBlock")!;
+    const alphaUse = () => meshes.map((plane) => {
+      let use = Number.NaN;
+      const effect = new Proxy({}, {
+        get: (_target, key) => key === "setFloat4"
+          ? (name: string, _x: number, y: number) => { if (name === "unlitAlpha") use = y; }
+          : () => {},
+      });
+      surface.bind(effect as never, material, plane);
+      return use;
+    });
+    engine._currentRenderTarget = null;
+    expect(alphaUse()).toEqual([-1, -1, -1, 1, 0, 0]);
+    engine._currentRenderTarget = { samples: 4 };
+    expect(alphaUse()).toEqual([-1, -2, -1, 1, 0, 0]);
   });
 
   it("reports the textures its meshes sample", () => {

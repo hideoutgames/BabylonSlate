@@ -847,6 +847,44 @@ describe("material library", () => {
     expect(second.material).not.toBe(first.material);
   });
 
+  it("reports a generation another Scene on the Engine prepared as needing no native work once its textures are ready", async () => {
+    const editor = host();
+    const play = new Scene(editor.getEngine());
+    disposers.push(() => play.dispose());
+    let textureReady = false;
+    const cache = new ResourceCache();
+    setTestTextureBudget(cache, 16 * 1024 * 1024);
+    disposers.push(() => cache.dispose());
+    const library = new MaterialLibrary({
+      acquireTexture: (guid, owner) => acquireMaterialTexture(cache, guid, owner.getEngine(), new Uint8Array([1, 2, 3])),
+      textureReady: () => textureReady,
+    });
+    disposers.push(() => library.dispose());
+    const plain = tinted(0.25);
+    const sampled = textureDocument("albedo");
+    // Nothing prepared yet: a first acquisition anywhere queues.
+    expect(library.isPreparedOnEngine(play, "plain", plain)).toBe(false);
+    const built = library.acquire(editor, "plain", plain);
+    if (!built.ok) throw new Error("Expected a compiled material");
+    expect(await built.ready).toEqual([]);
+    // Prepared in the editor's Scene: the Play Scene's build reuses the Engine's program.
+    expect(library.isCompiled(play, "plain", plain)).toBe(false);
+    expect(library.isPreparedOnEngine(play, "plain", plain)).toBe(true);
+    // Another generation (an edit) and another shading variant were never prepared.
+    expect(library.isPreparedOnEngine(play, "plain", tinted(0.5))).toBe(false);
+    expect(library.isPreparedOnEngine(play, "plain", plain, { unlit: true })).toBe(false);
+    // A sampled texture the Engine has not uploaded still needs native work.
+    const sampledBuilt = library.acquire(editor, "sampled", sampled);
+    if (!sampledBuilt.ok) throw new Error("Expected a compiled material");
+    expect(await sampledBuilt.ready).toEqual([]);
+    expect(library.isPreparedOnEngine(play, "sampled", sampled)).toBe(false);
+    textureReady = true;
+    expect(library.isPreparedOnEngine(play, "sampled", sampled)).toBe(true);
+    // A separate Engine shares nothing.
+    const other = host();
+    expect(library.isPreparedOnEngine(other, "plain", plain)).toBe(false);
+  });
+
   it("recompiles a material document its host replaced with an edited one", () => {
     const scene = host();
     const library = new MaterialLibrary();

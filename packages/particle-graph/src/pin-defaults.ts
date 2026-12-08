@@ -45,7 +45,6 @@ export interface ParticlePinDefault {
   value: number[];
   min?: number;
   max?: number;
-  description?: string;
   unit?: string;
 }
 
@@ -88,7 +87,6 @@ export function listUnconnectedParticlePinDefaults(
       value: resizeParticleValue(value, type),
       ...(pin.min !== undefined ? { min: pin.min } : {}),
       ...(pin.max !== undefined ? { max: pin.max } : {}),
-      ...(pin.description ? { description: pin.description } : {}),
       ...(pin.unit ? { unit: pin.unit } : {}),
     });
   }

@@ -26,7 +26,7 @@ import { onSceneReadinessScope, sceneUnscopedReadinessRevision } from "./scene-r
 import { hasStockOrPlannedVertexStage } from "./shadow-material-policy";
 import { bindTextMaterialGlyph, textMaterialGlyphBinding, type TextMaterialBinding } from "./text-material-block";
 import { isUnlitMaterial } from "./unlit-material";
-import { setUnlitBinding, UNLIT_TEXEL_WHOLE, unlitBinding, unlitTexelGrid, type UnlitBinding } from "./unlit-material-blocks";
+import { setUnlitBinding, UNLIT_TEXEL_WHOLE, unlitAlphaUse, unlitBinding, unlitTexelGrid, type UnlitBinding } from "./unlit-material-blocks";
 import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
 
 /**
@@ -503,8 +503,9 @@ function sameDraw(a: Entry, b: Entry): boolean {
       a.text.weight !== b.text.weight || a.text.distanceRange !== b.text.distanceRange ||
       !sameColor(a.text.outlineColor, b.text.outlineColor)) return false;
   } else if (meshA.visibility !== meshB.visibility) return false;
-  // What else a draw binds per mesh: the unlit binding, or an authored Material's lighting term, Receive Shadows.
-  if (a.binding && b.binding) return sameBinding(a, b);
+  // What else a draw binds per mesh: the unlit binding and what it does with alpha (a Scene Layer's pass mixes opaque,
+  // cutout and blended draws), or an authored Material's lighting term, Receive Shadows.
+  if (a.binding && b.binding) return sameBinding(a, b) && unlitAlphaUse(meshA, a.binding) === unlitAlphaUse(meshB, b.binding);
   return meshA.receiveShadows === meshB.receiveShadows;
 }
 
@@ -595,6 +596,7 @@ function stampDraw(entry: Entry): boolean {
     stamp.put(binding !== null);
     if (binding) {
       stamp.put(sampled(entry)); stamp.put(binding.cutoff); stamp.put(binding.blend); stamp.put(binding.textureAlpha); stamp.put(binding.twoSided);
+      stamp.put(unlitAlphaUse(mesh, binding));
       const msdf = binding.msdf;
       stamp.put(!!msdf);
       if (msdf) {
@@ -1489,6 +1491,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     shareOverlayVisualStyle(mesh, member);
     if (mesh.visibility !== member.visibility) mesh.visibility = member.visibility;
     if (mesh.sideOrientation !== member.sideOrientation) mesh.sideOrientation = member.sideOrientation;
+    // Its group decides whether it draws in its Scene's paint order, as its members do (`unlitAlphaUse`).
+    if (mesh.renderingGroupId !== member.renderingGroupId) mesh.renderingGroupId = member.renderingGroupId;
     if (!(slot.owner === batch && slot.serial === batch.serial)) {
       // Owned by no batch until the fill is whole.
       slot.owner = null;

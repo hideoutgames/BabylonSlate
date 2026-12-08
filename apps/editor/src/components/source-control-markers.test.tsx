@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { LockBadge, StatusMarker, type SourceControlStatus } from "./source-control-markers";
+import { LockBadge, LockGlyph, StatusMarker, type SourceControlStatus } from "./source-control-markers";
 
 afterEach(cleanup);
 
@@ -57,5 +57,21 @@ describe("LockBadge", () => {
   it("names a holder the host did not name", () => {
     render(<LockBadge state="theirs" />);
     expect(screen.getByRole("img", { name: "Locked By Another User" })).toBeTruthy();
+  });
+});
+
+describe("LockGlyph", () => {
+  it("draws this device's lock bare in the text colour and someone else's with a person in the destructive colour", () => {
+    render(<><LockGlyph state="mine" /><LockGlyph state="theirs" ownerName="Bob" /></>);
+    const mine = screen.getByRole("img", { name: "Locked By You" });
+    expect(mine.getAttribute("title")).toBe("Locked By You");
+    expect(glyph(mine)).toBe("lucide-lock");
+    expect(mine.className).not.toContain("text-destructive");
+    expect(mine.className).not.toContain("bg-");
+    const theirs = screen.getByRole("img", { name: "Locked By Bob" });
+    expect(theirs.getAttribute("title")).toBe("Locked By Bob");
+    expect(glyph(theirs)).toBe("lucide-user-lock");
+    expect(theirs.className).toContain("text-destructive");
+    expect(theirs.className).not.toContain("bg-");
   });
 });

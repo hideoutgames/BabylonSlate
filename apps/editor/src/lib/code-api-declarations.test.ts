@@ -31,13 +31,26 @@ describe("the node API's IDE types", () => {
 const rock = Engine.Assets.loadAsset<Texture>("assets/Rock.texture.hasset#rock");
 Engine.Material.setMaterialTextureParameter(null, "Albedo", rock);
 const hero = Engine.Assets.loadAsset<Class>("assets/Hero.class.hasset#hero");
-async function spawn() { const actor = await Engine.Actor.spawnActorBlocking(hero); return actor; }
+async function spawn() { const actor = await Engine.Actor.spawnActor(hero); return actor; }
 const at: { x: number; y: number; z: number } = Engine.Transform.getActorLocation();
 const half: number = Math.lerp(0, 10, 0.5) + Math.floor(2.5);
 Engine.GlobalEvents.call<{ Points: number }>("assets/Scored.globalevent.hasset#scored", { Points: 3 });
 const unbind: () => void = Engine.GlobalEvents.bind<{ Points: number }>("assets/Scored.globalevent.hasset#scored", (fields) => { const points: number = fields.Points; void points; });
 void spawn; void at; void half; void unbind;
 `)).toEqual([]);
+  });
+
+  it("type a Palette Color as its reference, which the Color Palettes functions read", () => {
+    expect(check(`
+const tint = Engine.ColorPalettes.makePaletteColor("Brand", "Primary");
+const ids: { paletteId: string; swatchId: string } = tint;
+const read = Engine.ColorPalettes.getPaletteColor(tint);
+const color: { x: number; y: number; z: number; w: number } = read.color;
+const valid: boolean = read.isValid;
+void ids; void color; void valid;
+`)).toEqual([]);
+    expect(check(`Engine.ColorPalettes.getPaletteColor({ x: 1, y: 0, z: 0, w: 1 });`))
+      .toEqual([expect.stringMatching(/'x' does not exist in type 'HapticPaletteColor'/)]);
   });
 
   it("type the engine members a class has on this", () => {

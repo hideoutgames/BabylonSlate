@@ -19,6 +19,7 @@ import { SaveFailedDialog } from "../components/save-failed-dialog";
 import { JournalPausedNotice } from "../components/journal-paused-notice";
 import { SourceControlActionsProvider } from "../components/source-control-actions";
 import { ProjectSettingsOpenerProvider } from "../components/project-settings-opener";
+import { ColorPalettesHost } from "../components/color-palettes-host";
 import {
   useDocumentActions,
   useActiveDocumentId,
@@ -34,8 +35,10 @@ import { GraphPinDefaultsProvider } from "../context/graph-pin-defaults-provider
 import { BreakpointsProvider } from "../context/breakpoints-context";
 import { WatchesProvider } from "../context/watches-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
+import { useEditorCameraLayoutWrites } from "../lib/use-editor-camera-layout-writes";
 import { PlayProvider, usePlay } from "../context/play-context";
 import { KeybindProvider } from "../context/keybind-context";
+import { DocumentationProvider } from "../context/documentation-provider";
 import { ProjectSearchProvider } from "../context/project-search-context";
 import { ValidationProvider } from "../context/validation-context";
 import { MaterialRenderControlProvider } from "../context/material-render-control-context";
@@ -508,19 +511,28 @@ function EditorLayout() {
   return (
     <div className="safe-frame flex h-full min-h-0 flex-col overflow-clip bg-background text-foreground">
       <ProjectSettingsOpenerProvider>
-        <SourceControlActionsProvider>
-          <EditorChromeAndPrompts />
-          <RecoveryDialog />
-          <JournalPausedNotice />
-          <main className="flex min-h-0 flex-1 flex-col">
-            {profileRegion("document-workspace", <DocumentWorkspace />)}
-          </main>
-          {profileRegion("editor-status-bar", <EditorStatusBar />)}
-        </SourceControlActionsProvider>
+        {/* Below the opener, so a picker's palette menu can open Project Settings; every picker is below it. */}
+        <ColorPalettesHost>
+          <SourceControlActionsProvider>
+            <EditorChromeAndPrompts />
+            <RecoveryDialog />
+            <JournalPausedNotice />
+            <main className="flex min-h-0 flex-1 flex-col">
+              {profileRegion("document-workspace", <DocumentWorkspace />)}
+            </main>
+            {profileRegion("editor-status-bar", <EditorStatusBar />)}
+          </SourceControlActionsProvider>
+        </ColorPalettesHost>
       </ProjectSettingsOpenerProvider>
       <UnsavedChangesGuard />
     </div>
   );
+}
+
+/** Keeps `layout.json`'s remembered editor cameras current between saves. */
+function EditorCameraLayoutWriter() {
+  useEditorCameraLayoutWrites();
+  return null;
 }
 
 function PlayAwareKeybinds({ children }: { children: ReactNode }) {
@@ -565,6 +577,7 @@ export default function EditorRoute({
                       <PlayProvider>
                         <MaterialRenderControlProvider>
                           <EditorUtilityRuntime />
+                          <EditorCameraLayoutWriter />
                           <EditorExtensionsRuntime />
                           <TestAudioHostStats />
                           <TestParticleHostStats />
@@ -572,9 +585,11 @@ export default function EditorRoute({
                           <ProjectSearchProvider>
                             <ExtensionCommandHost>
                               <PlayAwareKeybinds>
-                                {gallery
-                                  ? <ComponentGallery />
-                                  : profileRegion("editor-layout", <EditorLayout />)}
+                                <DocumentationProvider>
+                                  {gallery
+                                    ? <ComponentGallery />
+                                    : profileRegion("editor-layout", <EditorLayout />)}
+                                </DocumentationProvider>
                               </PlayAwareKeybinds>
                             </ExtensionCommandHost>
                           </ProjectSearchProvider>

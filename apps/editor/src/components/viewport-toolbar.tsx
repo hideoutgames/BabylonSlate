@@ -4,6 +4,7 @@ import {
   ariaKeyShortcuts,
   useContextMenuGesture,
   type NestedMenuItem,
+  TablerPointer2Icon,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Separator } from "@haptic/ui/components/separator";
@@ -28,7 +29,6 @@ import {
   EyeIcon,
   GlobeIcon,
   MagnetIcon,
-  MousePointer2Icon,
   MoveIcon,
   RotateCwIcon,
   ScalingIcon,
@@ -70,7 +70,7 @@ const TOOLS: Array<{
   command: EditorCommandId;
 }> = [
   // Select shows no transform gizmo; a click still selects.
-  { id: "none", key: "select", label: "Select", icon: MousePointer2Icon, command: "viewport.select" },
+  { id: "none", key: "select", label: "Select", icon: TablerPointer2Icon, command: "viewport.select" },
   { id: "translate", key: "translate", label: "Move", icon: MoveIcon, command: "viewport.translate" },
   { id: "rotate", key: "rotate", label: "Rotate", icon: RotateCwIcon, command: "viewport.rotate" },
   { id: "scale", key: "scale", label: "Scale", icon: ScalingIcon, command: "viewport.scale" },
@@ -117,6 +117,8 @@ export function ViewportToolbar({
   showGameCamera = true,
   onDrop,
   dropDisabled = true,
+  onResetCamera,
+  resetCameraDisabled = true,
   extra,
   brush,
   fps,
@@ -130,6 +132,9 @@ export function ViewportToolbar({
   showGameCamera?: boolean;
   onDrop?: () => void;
   dropDisabled?: boolean;
+  /** The View menu's Reset Editor Camera, for a viewport with an editor camera; disabled while it has none (Play). */
+  onResetCamera?: () => void;
+  resetCameraDisabled?: boolean;
   /** Host-specific controls at the start of the view island, before a separator. */
   extra?: ReactNode;
   /** Landscape or Foliage mode: brush tools replace the gizmo tools, snapping and selection controls. */
@@ -175,6 +180,8 @@ export function ViewportToolbar({
     setNavmeshVisible,
     collisionsVisible,
     setCollisionsVisible,
+    outlinesVisible,
+    setOutlinesVisible,
     dragSelectActive,
     setDragSelectActive,
     viewportMode,
@@ -299,6 +306,7 @@ export function ViewportToolbar({
   });
   useKeybindCommand("viewport.toggleGrid", () => toggleGrid(!gridVisible), viewportKeys);
   useKeybindCommand("viewport.toggleCollisions", () => setCollisionsVisible(!collisionsVisible), viewportKeys);
+  useKeybindCommand("viewport.toggleOutlines", () => setOutlinesVisible(!outlinesVisible), viewportKeys);
   useKeybindCommand("viewport.toggleNavmesh", () => toggleNavmesh(!navmeshVisible), viewportKeys);
   useKeybindCommand("viewport.toggleGameCamera", () => setPreviewGameCamera(!previewGameCamera), {
     ...viewportKeys, enabled: gameCamera,
@@ -311,6 +319,9 @@ export function ViewportToolbar({
   });
   useKeybindCommand("viewport.drop", () => drop?.(), {
     ...viewportKeys, enabled: Boolean(drop) && !dropDisabled,
+  });
+  useKeybindCommand("viewport.resetCamera", () => onResetCamera?.(), {
+    ...viewportKeys, enabled: Boolean(onResetCamera) && !resetCameraDisabled,
   });
 
   const litLabel = projectDocument?.settings.render.mode === "cel" ? "CEL" : "PBR";
@@ -384,6 +395,17 @@ export function ViewportToolbar({
       onCheckedChange: toggleGrid,
     },
     {
+      // Selection outlines only: gizmos, handles and guides stay.
+      type: "checkbox",
+      id: "show-outlines",
+      label: "Show Outlines",
+      shortcut: bindings.get("viewport.toggleOutlines")?.[0],
+      checked: outlinesVisible,
+      closeOnClick: false,
+      testId: `${testIdPrefix}viewport-show-outlines-toggle`,
+      onCheckedChange: setOutlinesVisible,
+    },
+    {
       type: "checkbox",
       id: "show-navmesh",
       label: "Show Navmesh",
@@ -413,6 +435,20 @@ export function ViewportToolbar({
       testId: `${testIdPrefix}viewport-show-fps-toggle`,
       onCheckedChange: (enabled: boolean) => void patchEngineViewportPrefs({ viewportShowFps: enabled }),
     },
+    ...(onResetCamera
+      ? ([
+          { type: "separator", id: "camera-separator" },
+          {
+            // View state only: never a scene edit, so no Undo step and no unsaved change.
+            id: "reset-editor-camera",
+            label: "Reset Editor Camera",
+            shortcut: bindings.get("viewport.resetCamera")?.[0],
+            disabled: resetCameraDisabled,
+            testId: `${testIdPrefix}viewport-reset-editor-camera`,
+            onSelect: onResetCamera,
+          },
+        ] satisfies NestedMenuItem[])
+      : []),
   ];
   // A collapsed top-left island keeps Snap and Grid Settings; the rest goes in More.
   const moreItems: NestedMenuItem[] = [

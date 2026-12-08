@@ -93,6 +93,12 @@ export interface EngineHandle {
    * stopping); a view on its own Engine hands nothing over.
    */
   handOverTextures: () => void;
+  /**
+   * Keep what this view leases at `dispose()` uploaded for the Engine's next Play past the handover's claim window
+   * (`ResourceCache.retainForNextPlay`, bounded): for a stopping Play whose editor world stayed loaded, so the next Play
+   * finds its own textures (those the editor does not sample) on the GPU still.
+   */
+  retainTexturesForNextPlay?: () => void;
   resize: () => void;
   setSize: (width: number, height: number) => void;
   loadScene: (
@@ -644,8 +650,16 @@ export interface EditorTools {
   setViewportMode: (mode: ViewportMode) => void;
   /** Session overlay: PBR / Unlit / Wireframe. */
   setViewportShadingMode: (mode: ViewportShadingMode) => void;
+  /**
+   * Show Outlines (default on): the selection's outlines, 3D silhouettes and 2D bounds rectangles, the 2D box's frame
+   * and the yellow guide frames (the grid's camera frame, Screen space Layer Component outlines). Off draws none of
+   * them and runs no selection outline pass; gizmos, handles, the grid and picking are unchanged.
+   */
+  setShowOutlines: (visible: boolean) => void;
   /** Session MeshComponent collision dashes (default off). */
   setDrawMeshCollision: (enabled: boolean) => void;
+  /** The Layer Component sources the document shows, as their previews' content (`EditorLayerPreviews.set`). */
+  setLayerPreviews: (entries: readonly import("./editor-layer-previews").EditorLayerPreviewEntry[]) => void;
   /** Session: the viewport culls by occlusion whatever the project setting (default off). */
   setOcclusionCulling: (enabled: boolean) => void;
   /**

@@ -343,3 +343,126 @@
     transition: none;
   }
 }
+
+/* Inside the editor's Documentation tab the editor's theme decides light or dark (theme/embedded.ts). */
+.haptic-embedded .VPNavBarAppearance,
+.haptic-embedded .VPNavScreenAppearance,
+.haptic-embedded .VPNavBarExtra .group:has(.VPSwitchAppearance) {
+  display: none;
+}
+
+/* The home page the tab loads while the page it asked for is on its way (theme/embedded.ts). */
+.haptic-going body {
+  visibility: hidden;
+}
+
+/*
+ * The editor's compact density inside its Documentation tab. The section links stay (the sidebar lists only the
+ * current section); the GitHub link goes.
+ */
+.haptic-embedded {
+  --vp-nav-height: 44px;
+  --vp-sidebar-width: 240px;
+}
+
+.haptic-embedded .VPNavBarMenuLink,
+.haptic-embedded .VPNavBarMenuGroup .button {
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.haptic-embedded .VPNavBarSocialLinks,
+.haptic-embedded .VPNavScreenSocialLinks,
+.haptic-embedded .VPNavBarExtra .social-links {
+  display: none;
+}
+
+.haptic-embedded .VPNavBarTitle .logo {
+  height: 18px;
+}
+
+.haptic-embedded .VPSidebarItem .text,
+.haptic-embedded .VPSidebarItem.level-0 > .item .text {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.haptic-embedded .VPSidebarItem .item {
+  padding: 2px 0;
+}
+
+.haptic-embedded .VPDoc {
+  padding: 20px 24px 48px !important;
+}
+
+.haptic-embedded .vp-doc h1 {
+  font-size: 24px;
+}
+
+.haptic-embedded .vp-doc h2 {
+  margin-top: 28px;
+  font-size: 17px;
+}
+
+.haptic-embedded .vp-doc h3 {
+  margin-top: 20px;
+  font-size: 14px;
+}
+
+.haptic-embedded .vp-doc p,
+.haptic-embedded .vp-doc li,
+.haptic-embedded .vp-doc td,
+.haptic-embedded .vp-doc th {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.haptic-embedded .vp-doc p {
+  margin: 10px 0;
+}
+
+.haptic-embedded .vp-doc th,
+.haptic-embedded .vp-doc td {
+  padding: 4px 10px;
+}
+
+.haptic-embedded .vp-doc .haptic-node-preview {
+  margin: 12px 0 16px;
+  padding: 20px;
+}
+
+.haptic-embedded .VPDocAsideOutline .outline-title,
+.haptic-embedded .VPDocAsideOutline .outline-link {
+  font-size: 12px;
+  line-height: 24px;
+}
+
+.haptic-embedded .haptic-home {
+  padding: 32px 16px 48px;
+}
+
+.haptic-embedded .haptic-home .haptic-wordmark img {
+  width: min(100%, 360px);
+}
+
+.haptic-embedded .haptic-home .haptic-tagline {
+  font-size: 20px;
+}
+
+.haptic-embedded .haptic-home .haptic-lead,
+.haptic-embedded .haptic-home .haptic-topics strong {
+  font-size: 14px;
+}
+
+.haptic-embedded .haptic-home .haptic-actions a {
+  padding: 6px 14px;
+  font-size: 13px;
+}
+
+.haptic-embedded .haptic-home .haptic-topics a {
+  padding: 14px 16px;
+}
+
+.haptic-embedded .haptic-home .haptic-topics span {
+  font-size: 12px;
+}

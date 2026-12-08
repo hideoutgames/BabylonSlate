@@ -19,7 +19,7 @@ import {
   openWindowsMenu,
   pickAsset,
 } from "./open-test-project";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { saveAllIfEnabled } from "./save-all";
 
 /** Picks a Value Mode for a Basic emitter Details row (`value-mode-<rowId>`). */
@@ -226,12 +226,12 @@ test.describe("P17 particles", () => {
     await clickPlayAndWaitForOverlay(page);
     await expect(page.getByTestId("play-canvas")).toBeVisible();
     try {
-      await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0, { timeout: 30_000 });
+      await waitForPlayLoaded(page, 30_000);
     } catch (error) {
       await testInfo.attach("particle-shader-failure.json", { body: JSON.stringify({
         shaderErrors, shaderFallbacks,
       }), contentType: "application/json" });
-      await page.getByTestId("scene-loading-dialog").getByRole("button", { name: "Stop", exact: true }).click({ timeout: 5_000 });
+      await page.getByTestId("play-overlay-close").click({ timeout: 5_000 });
       await expect(page.getByTestId("play-overlay")).toHaveCount(0);
       throw error;
     }

@@ -30,13 +30,13 @@ function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: stri
   const documents = new DocumentService();
   const files = new Map(assets.map((asset) => [asset.path, asset.content]));
   const indexed = assets.map((asset) => ({
-    path: asset.path,
+    path: asset.path, rootId: "project",
     header: { guid: asset.guid, type: asset.type, name: asset.name, payload: asset.header ?? {} },
   }));
   const project = {
     guid: "project-guid",
     plugins: [],
-    registry: { generation: 0, list: () => indexed, getRoot: () => undefined },
+    registry: { generation: 0, list: () => indexed, getRoot: () => undefined, getByPath: (path: string) => indexed.find((entry) => entry.path === path) },
     loadDocument: vi.fn(async (_kind: string, path: string) => fromDisk(files.get(path))),
     documentContentFromStored: (_kind: string, stored: { payload: unknown }) => fromDisk(stored.payload),
     guidForPath: (path: string) => assets.find((asset) => asset.path === path)?.guid ?? null,
@@ -96,6 +96,28 @@ describe("createPlayContentService", () => {
     const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts();
     expect(diagnostics.filter((diagnostic) => diagnostic.severity !== "warning").map((diagnostic) => diagnostic.code)).toEqual([]);
     expect(await runStaleGlobalEventScripts(bundles)).toEqual(STALE_DELIVERY);
+  });
+
+  it("compiles Create Scene Layer of a Scene Layer without a script, its Layer typed as that layer's class", async () => {
+    const graph: SerializedGraph = {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "create", type: "scene-layer.create", position: { x: 200, y: 0 }, data: { "default:asset": "hud" } },
+        { id: "remove", type: "scene-layer.remove", position: { x: 400, y: 0 }, data: {} },
+      ],
+      edges: [
+        { id: "x1", source: "begin", target: "create", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "x2", source: "create", target: "remove", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "d1", source: "create", target: "remove", sourceHandle: "out", targetHandle: "layer" },
+      ],
+    };
+    const { playContent } = createPlayContent([
+      { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: graph },
+      { guid: "hud", type: "SceneLayer", name: "Hud", path: "Hud.scenelayer.hasset", content: { name: "Hud", actors: [] } },
+    ]);
+    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts();
+    expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error").map((diagnostic) => diagnostic.message)).toEqual([]);
+    expect(bundles.find((bundle) => bundle.classId === "Hero")?.source).toContain("ctx.createSceneLayerAsync(");
   });
 
   it("leaves a Class edit made while a whole-project compile loads closed Classes uncompiled", async () => {

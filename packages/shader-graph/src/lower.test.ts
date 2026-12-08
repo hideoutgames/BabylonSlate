@@ -165,6 +165,46 @@ describe("material lowering", () => {
     expect(multiply?.resolvedType).toBe("vec3");
   });
 
+  it.each([
+    ["a Vector3 B as its own (1, 2, 3)", "const.float", { "pinType:b": "vec3", "default:b": [1, 2, 3] }, "vec3", [1, 2, 3]],
+    ["a Float B by its first component", "const.float", { "default:b": [1, 2, 3] }, "float", [1]],
+    ["a Vector2 B in a Vector4 group as (x, y, 1, 1)", "const.vec4", { "pinType:b": "vec2", "default:b": [5, 6] }, "vec4", [5, 6, 1, 1]],
+    ["a Float B in a Vector4 group on every channel", "const.vec4", { "default:b": [2] }, "vec4", [2, 2, 2, 2]],
+  ] as const)("lowers an unwired generic input at its own type, widened to the group: %s", (_label, source, properties, type, value) => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push(
+      { id: "source", type: source, position: { x: 0, y: 0 }, properties: {} },
+      { id: "mul", type: "math.multiply", position: { x: 0, y: 0 }, properties: { ...properties } },
+    );
+    doc.edges = doc.edges.filter((edge) => edge.id !== "e-color-output");
+    doc.edges.push(
+      { id: "e-source-mul", sourceNodeId: "source", sourcePinId: "out", targetNodeId: "mul", targetPinId: "a" },
+      { id: "e-mul-out", sourceNodeId: "mul", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" },
+    );
+    const result = lowerMaterialDocument(doc);
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    const multiply = result.plan.operations.find((operation) => operation.nodeType === "math.multiply")!;
+    // A Float B in a Float group stays a Float; a Vector3 B widens the group, so the node is a Vector3 Multiply.
+    expect(multiply.resolvedType).toBe(source === "const.vec4" ? "vec4" : type);
+    expect(multiply.inputs.b).toMatchObject({ kind: "constant", type, value });
+  });
+
+  it("keeps the program of a Material whose only change is an own type that leaves the literal as it was", () => {
+    const withB = (properties: Record<string, unknown>) => {
+      const doc = surfaceWithMultiply();
+      doc.edges = doc.edges.filter((edge) => edge.targetPinId !== "b" || edge.targetNodeId !== "mul");
+      doc.nodes.find((node) => node.id === "mul")!.properties = properties;
+      const result = lowerMaterialDocument(doc);
+      if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+      return result.plan;
+    };
+    // In a Vector3 group, a Float 2 and a Vector3 (2, 2, 2) are the same literal.
+    const float = withB({ "default:b": [2] });
+    const vector = withB({ "pinType:b": "vec3", "default:b": [2, 2, 2] });
+    expect(vector.programHash).toBe(float.programHash);
+    expect(vector.valueHash).toBe(float.valueHash);
+  });
+
   it("records an explicit conversion when a float feeds a vector pin", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push(

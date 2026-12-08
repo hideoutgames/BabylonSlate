@@ -90,6 +90,15 @@ export class SimulationWaits {
     if (!this.host.streams().ownerReady(owner)) throw new RuntimeContinuationCancelled("streamNotLoaded");
   }
 
+  /**
+   * Resolves once no blocking load holds the simulation, or the session stopped. Pause does not count: a Save Game
+   * boundary runs while paused, but never inside a blocking load.
+   */
+  async blockingLoadsSettled(): Promise<void> {
+    while (this.host.blocks().active && !this.host.stopped())
+      await new Promise<void>((resolve) => this.waiters.add(resolve));
+  }
+
   /** Resume continuations waiting on the simulation, unless a blocking load still holds it. */
   resumeWaiters(): void {
     if (this.host.blocks().active) return;

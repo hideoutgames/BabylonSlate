@@ -1,3 +1,7 @@
+---
+asset: Enum
+---
+
 # Enum
 
 A fixed list of named options, each with a value from 0 to 255, used by pins and variables.

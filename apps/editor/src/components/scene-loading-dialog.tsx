@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type RefObject } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { Dialog } from "@haptic/ui/components/dialog";
 import { Button } from "@haptic/ui/components/button";
 import type { SceneViewportLoadPhase } from "../lib/scene-viewport-load";
@@ -20,13 +20,10 @@ export type SceneLoadingDialogProps = {
   phase: SceneLoadingPhase;
   /** Shown after the phase as `(done/total)`: shader warm-up units. */
   count?: SceneLoadCount;
-  onStop?: () => void;
   failed?: boolean;
   rendering?: boolean;
   onRetry?: () => void;
   onDismiss?: () => void;
-  /** Where focus returns on close, e.g. the game canvas that owns exclusive input. */
-  finalFocus?: RefObject<HTMLElement | null>;
   /** Debug Mode only: builds the text **Copy Error** / **Copy Details** puts on the clipboard. */
   onCopyDetails?: () => string;
   /** A user-facing failure reason (such as an unsupported file format) shown instead of the generic text. */
@@ -34,7 +31,7 @@ export type SceneLoadingDialogProps = {
 };
 
 /** Copies synchronously built text inside the tap and shows the result briefly. */
-function CopyDetailsButton({ label, build, ...props }: { label: string; build: () => string } & Omit<ComponentProps<typeof Button>, "onClick" | "children">) {
+export function CopyDetailsButton({ label, build, ...props }: { label: string; build: () => string } & Omit<ComponentProps<typeof Button>, "onClick" | "children">) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
     if (state === "idle") return;
@@ -57,13 +54,11 @@ export function SceneLoadingDialog({
   rendering = false,
   onRetry,
   onDismiss,
-  onStop,
-  finalFocus,
   onCopyDetails,
   reason,
 }: SceneLoadingDialogProps) {
-  // Every blocking load shows this dialog: while it shows a load's progress,
-  // background captures on the shared Engine wait. A rendering update does not
+  // While this dialog shows a load's progress, background captures on the
+  // shared Engine wait. A rendering update does not
   // hold them: each settings change starts one, and a dragged slider would
   // interrupt the same capture over and over.
   useBlockingSceneLoad(open && !failed && !rendering);
@@ -73,7 +68,6 @@ export function SceneLoadingDialog({
         failed={failed}
         overlayClassName="data-closed:pointer-events-none"
         data-testid="scene-loading-dialog"
-        finalFocus={finalFocus}
       >
         {failed ? (
           <ProgressDialogFailure
@@ -98,15 +92,8 @@ export function SceneLoadingDialog({
             value={progress}
             valueLabel={progress === null ? null : `${Math.round(progress)}%`}
             progressProps={{ "data-testid": "scene-loading-progress" }}
-            action={onStop || onCopyDetails ? (
-              <>
-                {onCopyDetails ? (
-                  <CopyDetailsButton label="Copy Details" build={onCopyDetails} variant="ghost" size="xs" className="text-muted-foreground hover:text-foreground" />
-                ) : null}
-                {onStop ? (
-                  <Button variant="ghost" size="xs" className="-mr-1 text-muted-foreground hover:text-foreground" onClick={onStop}>Stop</Button>
-                ) : null}
-              </>
+            action={onCopyDetails ? (
+              <CopyDetailsButton label="Copy Details" build={onCopyDetails} variant="ghost" size="xs" className="-mr-1 text-muted-foreground hover:text-foreground" />
             ) : null}
           />
         )}

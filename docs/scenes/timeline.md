@@ -4,7 +4,7 @@ Timeline mode is where a Scene or Scene Layer keeps its Timeline Clips: named cl
 
 ## Open Timeline mode
 
-With a Scene or Scene Layer open, pick **Timeline** in the **Scene Mode** picker in the toolbar, or press <kbd>Shift</kbd>+<kbd>5</kbd>. **Design** returns to ordinary editing. Switching modes keeps the scene, its selection and its undo history, and each mode keeps its own window layout.
+With a Scene or Scene Layer open, pick **Timeline** in the **Scene Mode** picker in the toolbar, or press <kbd>Shift</kbd>+<kbd>5</kbd>. **Design** returns to ordinary editing. Switching modes keeps the scene, its selection and its undo history, and each mode keeps its own window layout. The viewport keeps the scene loaded and its camera where it was, so switching does not load the scene again.
 
 | Window | Shows |
 | --- | --- |
@@ -37,7 +37,7 @@ A clip animates actors through tracks. Each actor in the clip has a row in the *
 
 | Group | Properties |
 | --- | --- |
-| **Actor** | **Location**, **Rotation**, **Scale** and **Visible**. |
+| **Actor** | **Location**, **Rotation**, **Scale** and **Visible**. On a Scene Layer actor, **Visible** sets its [Visibility](scene-layers.md#visibility) to Visible or Collapsed. |
 | **Class Variables** | The actor's Class variables (inherited ones too) of a single Bool, Int, Float, String, Vector2, Vector3, Rotator, Color, Enum or Asset value. |
 | A component | The properties Play can change while the game runs: for example a Light's **Intensity** and **Color**, a Mesh's **Cast Shadows** and **Material**, an Audio component's **Volume**, and the opacity, tint, offset, size and text values of 2D components. |
 

@@ -641,6 +641,7 @@ export class World {
     canvas?: import("@haptic/core").SceneLayerCanvasDesign;
     cameraLocation?: readonly [number, number] | null;
     tickOnPause?: boolean;
+    ownerComponent?: import("./objects").ActorComponent | null;
     variables?: Record<string, unknown>;
     hooks?: LifecycleHooks;
   }): SceneLayer {
@@ -654,7 +655,8 @@ export class World {
     }
     this.sceneLayers.push(layer);
     layer.callOnCreation();
-    if (!layer.destroyed && this.sceneSubsystems.length > 0) {
+    // A Layer Component's hosted layer is the component's, never announced as a Scene's layer.
+    if (!layer.destroyed && !layer.ownerComponent && this.sceneSubsystems.length > 0) {
       this.announceToSceneSubsystems(layer, (subsystem) =>
         subsystem.callOnSceneLayerAdded(layer),
       );

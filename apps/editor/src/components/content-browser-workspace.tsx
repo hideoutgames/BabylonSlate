@@ -19,6 +19,7 @@ import { animationRetargetMatchingClips } from "@haptic/render";
 import {
   ContextMenuOverlay,
   AssetPicker,
+  useDocumentationGesture,
 } from "@haptic/editor-kit";
 import { AssetReferenceDialog } from "./asset-reference-dialog";
 import { openOrFocusAssetDocument } from "../lib/open-asset-document";
@@ -672,7 +673,6 @@ function ContentBrowserWorkspaceBody({
     browserRoots,
     folderTrees,
     isReadOnlyFolder,
-    classParentOf,
     selectedFolderPath,
     setSelectedFolderPath,
     setSelectedGuids,
@@ -860,6 +860,12 @@ function ContentBrowserWorkspaceBody({
 
   const workspaceRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // The Open Documentation click on an asset opens its asset type's page.
+  useDocumentationGesture(workspaceRef, (element) => {
+    const guid = element.closest("[data-asset-guid]")?.getAttribute("data-asset-guid");
+    const type = guid ? assetRegistry?.getByGuid(guid)?.header.type : undefined;
+    return type ? { kind: "assetType", type } : null;
+  });
   const selectionKeys = { enabled: !busy, focusWithinRef: workspaceRef };
   useKeybindCommand("edit.duplicate", () => runSelectionAction("duplicate"), selectionKeys);
   useKeybindCommand("edit.rename", () => runSelectionAction("rename"), selectionKeys);
@@ -939,6 +945,9 @@ function ContentBrowserWorkspaceBody({
       renamingId={treeRenamingId}
       onRenameRequest={setTreeRenamingId}
       onRenameDone={finishTreeRename}
+      onOpenAsset={(asset) => {
+        void openOrFocusDocument(asset);
+      }}
     />
   );
 

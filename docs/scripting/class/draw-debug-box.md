@@ -27,8 +27,8 @@ Draws a wireframe box at a world position.
 
 | Setting | Description |
 | --- | --- |
-| Development Only | On by default. Turn it off to keep the node in exported games. |
+| Node State | **Development Only** by default. Set it to **Enabled** to keep the node in exported games. |
 
 ## Notes
 
-- Draws in world space while the game runs, and is skipped in exported games unless you turn off **Development Only** in the **Inspector**.
+- Draws in world space while the game runs, and is skipped in exported games unless you set its **Node State** to **Enabled** in the **Inspector**.

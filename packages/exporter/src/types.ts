@@ -32,6 +32,11 @@ export type ExportClosureInput = {
   /** Assets referenced by project render settings, such as the grading LUT. */
   renderAssetGuids?: readonly string[];
   /**
+   * Project Default Font. An export ships it only when a reached document may draw text with it
+   * (`documentMayUseDefaultFont`) or a Code asset is reached; the header-only walk always lists it.
+   */
+  defaultFontGuid?: string | null;
+  /**
    * Storage folders (`assets/Weapons`) whose assets all ship, with their
    * subfolders, even when nothing references them.
    */
@@ -63,6 +68,11 @@ export type ExportReachability = {
    * mixer and the render assets. An export marks them `startupRequired`.
    */
   startupGuids: ReadonlySet<string>;
+  /**
+   * References the walk met that name no included asset: engine class ids, guids of missing assets, or content of a
+   * disabled plugin. Callers check the ones that must resolve, such as built-in Engine Content.
+   */
+  unresolvedRefs: ReadonlySet<string>;
 };
 
 export type ExportAssetBytes = {
@@ -174,6 +184,8 @@ export type GameManifest = {
   platform: import("@haptic/core").BuildPlatform;
   /** Project Collision Presets. */
   collisionPresets: import("@haptic/core").CollisionPreset[];
+  /** Project color palettes, every one of them; read only at runtime. */
+  colorPalettes: import("@haptic/core").ColorPalette[];
   /** Linked game modules of enabled gameplay Extensions, dependencies first; absent when there are none. */
   extensionLibraries?: import("@haptic/core").ExtensionGameLibrary[];
   assets: GameAssetIndexEntry[];
@@ -224,6 +236,8 @@ export type ExportGameOptions = {
   platform: import("@haptic/core").BuildPlatform;
   /** Project Collision Presets (`PhysicsProjectSettings.collisionPresets`). */
   collisionPresets?: readonly import("@haptic/core").CollisionPreset[];
+  /** Project color palettes (`ProjectSettings.colorPalettes`); every palette ships. */
+  colorPalettes?: readonly import("@haptic/core").ColorPalette[];
   infiniteLoopDetection?: boolean;
   loopCount?: number;
   scripts: readonly ScriptBundleEntry[];

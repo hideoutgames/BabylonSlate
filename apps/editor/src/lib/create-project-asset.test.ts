@@ -248,17 +248,16 @@ describe("createProjectAsset", () => {
     expect(createAsset).not.toHaveBeenCalled();
   });
 
-  it("frames a new Scene's camera as the project's scene camera framing says", async () => {
+  it("frames a new Scene's Layer Camera bounds as the project's scene camera framing says, with no camera actor", async () => {
     const createAsset = vi.fn(async (_rootId: string, _path: string, result: ImportResult) => ({ header: { payload: result.payload } }) as unknown as IndexedAsset);
     const scene = async (sceneCameraFraming?: { orthographicSize: number; cameraBounds2D: { width: number; height: number } }) => {
       createAsset.mockClear();
       await createProjectAsset({ registry: { createAsset }, rootId: "project", folderRelative: "", type: "Scene", name: "Level", sceneCameraFraming });
       const payload = createAsset.mock.calls[0]![2].payload as unknown as SerializedScene;
-      const camera = payload.actors.flatMap((actor) => actor.components).find((component) => component.classId === "CameraComponent")!;
-      return { bounds: payload.settings.cameraBounds2D, orthographicSize: camera.properties.orthographicSize };
+      return { bounds: payload.settings.cameraBounds2D, actors: payload.actors.length };
     };
-    expect(await scene({ orthographicSize: 1.8, cameraBounds2D: { width: 6.4, height: 3.6 } })).toEqual({ bounds: { width: 6.4, height: 3.6 }, orthographicSize: 1.8 });
-    expect(await scene()).toEqual({ bounds: { width: 16, height: 9 }, orthographicSize: 5 });
+    expect(await scene({ orthographicSize: 1.8, cameraBounds2D: { width: 6.4, height: 3.6 } })).toEqual({ bounds: { width: 6.4, height: 3.6 }, actors: 0 });
+    expect(await scene()).toEqual({ bounds: { width: 16, height: 9 }, actors: 0 });
   });
 });
 
@@ -329,7 +328,28 @@ describe("createExtensionAsset", () => {
 
     expect(asset.path).toBe("assets/Weather/Rain_Storm.hasset");
     expect(asset.header.type).toBe("extension.weather.preset");
+    // Opening requires the current format version, so a new asset must not be version 0.
+    expect(asset.header.version).toBe(1);
     expect(asset.header.name).toBe("Rain Storm");
     expect(asset.header.payload).toEqual({ rain: 2, kind: "drizzle" });
+  });
+
+  it("starts an asset of a graph type with its fields' defaults and an empty graph", async () => {
+    const registry = await registryWith([]);
+    const [type] = extensionAssetTypes([{
+      extensionGuid: "dialogue", folderName: "dialogue", folderPath: "extensions/dialogue", settingsPath: "extensions/dialogue/extension.json",
+      contentPath: "extensions/dialogue/assets", source: "project", readOnly: false,
+      settings: { ...createExtensionSettings("Dialogue", "dialogue"), contributes: { assetTypes: [{
+        id: "dialogue", title: "Dialogue", editorOnly: false, graph: "dialogue",
+        sections: normalizeExtensionContributions({ assetTypes: [{ id: "d", title: "D", sections: [{ id: "main", title: "Main", fields: [
+          { id: "title", label: "Title", type: "text", default: "Intro" },
+        ] }] }] }).assetTypes![0]!.sections,
+      }], graphTypes: [{ id: "dialogue", displayName: "Dialogue", pinTypes: [], nodes: [] }] } },
+    }]);
+
+    const asset = await createExtensionAsset({ registry, rootId: projectContentRoot().id, folderRelative: "", type: type!, name: "Intro" });
+
+    expect(asset.header.type).toBe("extension.dialogue.dialogue.graph");
+    expect(asset.header.payload).toEqual({ title: "Intro", graph: { nodes: expect.any(Array), edges: [] } });
   });
 });

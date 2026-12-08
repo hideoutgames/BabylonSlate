@@ -96,6 +96,24 @@ describe("createPinTypeResolver", () => {
     expect(skipping.outputType("k", "out")).toBeNull();
   });
 
+  it("widens a group by the types its unwired generic inputs give, ignoring them on wired inputs", () => {
+    type Node = { id: string; type: string; own?: Record<string, string> };
+    const resolverWith = (nodes: Node[], edges: ReturnType<typeof edge>[], hooked: boolean) => createPinTypeResolver({
+      nodes,
+      edges,
+      definition: (node: Node) => DEFINITIONS[node.type],
+      group: (definition: Definition) => (definition.inputs.some((pin) => pin.type.kind === "generic") ? true : null),
+      resolve: (connected: readonly string[]) => connected.reduce((widest, type) => (WIDTH[type]! > WIDTH[widest]! ? type : widest), "float"),
+      ...(hooked ? { unwired: (node: Node, pin: Pin) => node.own?.[pin.id] ?? null } : {}),
+      wildcard: "float",
+    });
+    const nodes: Node[] = [{ id: "f", type: "float" }, { id: "add", type: "add", own: { a: "float", b: "vec3" } }];
+    const unwiredB = [edge("e1", "f", "out", "add", "a")];
+    expect(resolverWith(nodes, unwiredB, true).outputType("add", "out")).toBe("vec3");
+    expect(resolverWith(nodes, unwiredB, false).outputType("add", "out")).toBe("float");
+    expect(resolverWith(nodes, [...unwiredB, edge("e2", "f", "out", "add", "b")], true).outputType("add", "out")).toBe("float");
+  });
+
   it("follows a shared incoming index instead of indexing its own edges", () => {
     const wired = edge("e1", "v", "out", "add", "a");
     const resolver = createPinTypeResolver({

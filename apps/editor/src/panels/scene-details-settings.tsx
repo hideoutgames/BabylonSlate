@@ -5,6 +5,7 @@ import {
   AssetPickerControl,
   EntryListEditor,
   DisclosureSection,
+  DocumentationOwnerContext,
   NumberField,
   PropertyGrid,
   SceneActorPicker,
@@ -34,6 +35,7 @@ import { PostProcessPassList, type PostProcessPassPick } from "../components/pos
 import type { DocumentActions } from "../context/document-context-types";
 import { sceneDefaultCameraEntries } from "../lib/scene-actor-entries";
 import { ENVIRONMENT_ROW_IDS, sceneDetailsSettingsRows } from "./scene-details-settings-rows";
+import { GUIDE_OWNERS } from "../lib/documentation-targets";
 
 /** Inspector state and actions the Scene Settings sections read; the Inspector owns all of it. */
 export interface SceneDetailsSettingsProps {
@@ -203,7 +205,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
   };
   const showSceneLayers = !overlay && matches("Scene Layers Z-Order Enabled");
   return (
-    <>
+    <DocumentationOwnerContext.Provider value={overlay ? GUIDE_OWNERS.sceneLayerSettings : GUIDE_OWNERS.sceneSettings}>
       {visibleSettingsRows.length > 0 ? (
         <PropertyGrid
           title="Scene Settings"
@@ -411,7 +413,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
         }}
         data-testid="scene-default-camera-picker"
       />
-    </>
+    </DocumentationOwnerContext.Provider>
   );
 }, (prev, next) => {
   // Actor transform edits replace `scene` without touching settings, viewportMode, name, or camera actor entries.

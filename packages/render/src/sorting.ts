@@ -7,7 +7,7 @@ import { setMeshRenderingGroup } from "./instance-pool";
 import { sortPooledLeaf } from "./pooled-visuals";
 import { tilemapLayerMeshes } from "./tilemap-chunk-parent";
 import { batchedSpriteOf, compareMeshDrawIdentity, markSceneSortingChanged } from "./sprite-batch-handle";
-import { sortingLayerSortKey } from "@haptic/core";
+import { SCENE_LAYER_3D_COMPONENT_CLASS_IDS, SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS, sortingLayerSortKey } from "@haptic/core";
 
 /**
  * Babylon supports four rendering groups, reserved here for coarse separation
@@ -173,26 +173,58 @@ function usesSpriteOrTilemapSorting(actor: {
   );
 }
 
-/** 3D MeshComponent visuals share `RENDERING_GROUP.world` with the editor grid. */
+/**
+ * 3D MeshComponent visuals share `RENDERING_GROUP.world` with the editor grid. An actor with Scene Layer (overlay)
+ * components draws them in `RENDERING_GROUP.background`, as a Play layer does, and only its 3D components' visuals
+ * (`SCENE_LAYER_3D_COMPONENT_CLASS_IDS`) in `world`, so the editor's 2D overlay viewports, which clear depth before
+ * `world` (`configureOverlayRenderingGroups`), draw a layer's 3D content over its 2D content whatever their Z-Order.
+ */
 export function applyWorldVisualGroup(
   mesh: {
+    name: string;
     renderingGroupId: number;
     metadata?: unknown;
-    getChildMeshes: () => Array<{ renderingGroupId: number; metadata?: unknown }>;
+    getChildMeshes: () => Array<{ name: string; parent: unknown; renderingGroupId: number; metadata?: unknown }>;
   },
-  actor: { components: ReadonlyArray<{ classId: string }> },
+  actor: { components: ReadonlyArray<{ id?: string; classId: string }> },
 ): void {
   if (usesSpriteOrTilemapSorting(actor)) return;
+  const groupOf = overlayVisualGroup(mesh, actor);
   if (!isEditorHelperBillboard(mesh)) {
-    mesh.renderingGroupId = RENDERING_GROUP.world;
+    mesh.renderingGroupId = groupOf(mesh);
   }
   for (const child of mesh.getChildMeshes()) {
     if (isEditorHelperBillboard(child)) continue;
+    const group = groupOf(child);
     // A pool member draws in its group's rendering group (its own setter warns and does nothing).
-    if (child instanceof InstancedMesh) setMeshRenderingGroup(child, RENDERING_GROUP.world);
-    else child.renderingGroupId = RENDERING_GROUP.world;
+    if (child instanceof InstancedMesh) setMeshRenderingGroup(child, group);
+    else child.renderingGroupId = group;
   }
 }
+
+type GroupedMesh = { name: string; parent?: unknown };
+
+/** The rendering group of each of an actor's visuals: `world`, except for the 2D visuals of an overlay actor. */
+function overlayVisualGroup(
+  root: GroupedMesh,
+  actor: { components: ReadonlyArray<{ id?: string; classId: string }> },
+): (mesh: GroupedMesh) => number {
+  if (!actor.components.some((component) => OVERLAY_CLASS_IDS.has(component.classId))) return () => RENDERING_GROUP.world;
+  const threeD = actor.components.filter((component) => SCENE_LAYER_3D_CLASS_IDS.has(component.classId) && component.id);
+  if (threeD.length === 0) return () => RENDERING_GROUP.background;
+  // A component's visual is named `<actor mesh>|<component id>` (`editorComponentMeshName`); its parts hang under it.
+  const names = new Set(threeD.map((component) => `${root.name}|${component.id!}`));
+  return (mesh) => {
+    for (let node: GroupedMesh | null = mesh; node; node = (node.parent as GroupedMesh | null) ?? null) {
+      if (names.has(node.name)) return RENDERING_GROUP.world;
+      if (node === root) break;
+    }
+    return RENDERING_GROUP.background;
+  };
+}
+
+const OVERLAY_CLASS_IDS: ReadonlySet<string> = new Set(SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS);
+const SCENE_LAYER_3D_CLASS_IDS: ReadonlySet<string> = new Set(SCENE_LAYER_3D_COMPONENT_CLASS_IDS);
 
 function isEditorHelperBillboard(mesh: { metadata?: unknown }): boolean {
   return (
@@ -222,6 +254,18 @@ export function configureEditorRenderingGroups(scene: {
   ] as const) {
     scene.setRenderingAutoClearDepthStencil(group, false);
   }
+}
+
+/**
+ * A 2D overlay viewport (a Scene Layer tab, a SceneLayerActor Class) clears depth before `RENDERING_GROUP.world`, as a
+ * Play layer Scene does (Babylon's default), so its 3D visuals draw over its 2D ones; its grid draws with the 2D
+ * visuals in `background` (`createEditorGrid`'s `overlay`). Every other group keeps the editor's one depth buffer.
+ */
+export function configureOverlayRenderingGroups(scene: {
+  setRenderingAutoClearDepthStencil: (renderingGroupId: number, autoClear: boolean, depth?: boolean, stencil?: boolean) => void;
+}): void {
+  configureEditorRenderingGroups(scene);
+  scene.setRenderingAutoClearDepthStencil(RENDERING_GROUP.world, true, true, true);
 }
 
 const particleSortKeys = new WeakMap<object, number>();

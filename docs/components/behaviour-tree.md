@@ -1,3 +1,7 @@
+---
+component: BehaviourTreeComponent
+---
+
 # Behaviour Tree
 
 Runs a Behaviour Tree on an actor to drive its AI.

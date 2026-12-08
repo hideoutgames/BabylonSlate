@@ -11,6 +11,7 @@ import {
 } from "./document-context";
 import { useDocumentWorkspace } from "./document-workspace-context";
 import { useDataCatalog } from "../lib/use-data-catalog";
+import { offersAssetLoadingPolicy } from "../lib/asset-ref-picker-types";
 
 export const DATA_DEFINITION_FIELD_TYPES = ["bool", "int", "float", "string", "tag", "tagContainer", "enum", "vec2", "vec3", "vec4", "rotator", "quat", "color", "transform", "class", "asset", "struct"];
 
@@ -68,7 +69,8 @@ function useDataDefinitionState() {
         (previous.container ?? "single") !== field.container || previous.keyTypeId !== field.keyTypeId || previous.keyTypeClassId !== field.keyTypeClassId) {
         delete field.fields;
         delete field.keyFields;
-        if (!carriesLoadingPolicy(field)) delete field.loading;
+        // An extension asset ships inside its library, so it is never loaded Hard.
+        if (!carriesLoadingPolicy(field) || !offersAssetLoadingPolicy(field)) delete field.loading;
         const defaults = structInstanceDefaultWithSchema([{ ...field, defaultValue: undefined }], catalog.schemas);
         Object.assign(field, defaults.schema[0], { defaultValue: defaults.values[field.name] });
         delete field.min;

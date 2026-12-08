@@ -1,3 +1,7 @@
+---
+component: WaterPuddleComponent
+---
+
 # Water Puddle
 
 A shallow oval of water with small ripples.

@@ -127,7 +127,6 @@ export const sceneLayerNodes: NodeDefinition[] = [
   {
     id: "scene-layer.registerPostProcess",
     title: "Register Scene Layer Post-Processing",
-    description: "Adds a post-process Material after the passes every Scene Layer shares and returns the new pass's Material Object.",
     category: "scene-layer",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -144,7 +143,6 @@ export const sceneLayerNodes: NodeDefinition[] = [
   {
     id: "scene-layer.unregisterPostProcess",
     title: "Unregister Scene Layer Post-Processing",
-    description: "Removes the first pass that uses a Material from the post-processing every Scene Layer shares.",
     category: "scene-layer",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -170,15 +168,61 @@ export const sceneLayerNodes: NodeDefinition[] = [
       out: `ctx.getOwningSceneLayer(${ctx.input("actor")})`,
     }),
   },
+  ...zOrderNodes(),
   ...layoutNodes(),
 ];
 
+/**
+ * Z-Order from scripts. An actor's Z-Order is its draw order in a 2D view (the Details panel's Z-Order row: its negated
+ * local Z), for any actor in or outside a Scene Layer, slotted or not; a layer's is its order among the live layers.
+ * A higher order draws in front; equal orders keep their tie rule.
+ */
+function zOrderNodes(): NodeDefinition[] {
+  const exec = () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)];
+  return [
+    {
+      id: "scene-layer.getActorZOrder",
+      title: "Get Actor Z-Order",
+      category: "scene-layer",
+      pure: true,
+      pins: () => [selfActorPin("actor", "Actor"), pin("zOrder", "Z-Order", "out", INT)],
+      codegen: (ctx) => ({ zOrder: `ctx.getActorZOrder(${ctx.input("actor")})` }),
+    },
+    {
+      id: "scene-layer.setActorZOrder",
+      title: "Set Actor Z-Order",
+      category: "scene-layer",
+      pins: () => [...exec(), selfActorPin("actor", "Actor"), pin("zOrder", "Z-Order", "in", INT)],
+      codegen: (ctx) => {
+        ctx.emit(`ctx.setActorZOrder(${ctx.input("actor")}, ${ctx.input("zOrder")});`);
+      },
+    },
+    {
+      id: "scene-layer.getSceneLayerZOrder",
+      title: "Get Scene Layer Z-Order",
+      category: "scene-layer",
+      pure: true,
+      pins: () => [subject(pin("layer", "Layer", "in", LAYER)), pin("zOrder", "Z-Order", "out", INT)],
+      codegen: (ctx) => ({ zOrder: `ctx.getSceneLayerZOrder(${ctx.input("layer")})` }),
+    },
+    {
+      id: "scene-layer.setSceneLayerZOrder",
+      title: "Set Scene Layer Z-Order",
+      category: "scene-layer",
+      pins: () => [...exec(), subject(pin("layer", "Layer", "in", LAYER)), pin("zOrder", "Z-Order", "in", INT)],
+      codegen: (ctx) => {
+        ctx.emit(`ctx.setSceneLayerZOrder(${ctx.input("layer")}, ${ctx.input("zOrder")});`);
+      },
+    },
+  ];
+}
 
 /**
  * Scene Layer layout from scripts, on a Scene Layer actor or a 2D component alike (`scriptLayoutBlock` in the runtime):
- * the slot its parent places it by, its container settings and its size limits. Margins and padding are a Vector 4
- * (x Left, y Top, z Right, w Bottom) in layer units; alignments are the names `left`, `center`, `right`, `fill` and
- * `top`, `center`, `bottom`, `fill`; Clipping is `inherit`, `overflow` (Allow Overflow) or `clip`; a size limit of -1 is none. Every write lays the layer out again.
+ * the slot its parent places it by, its container settings and its size limits. Slot and container padding are a Vector 4
+ * (x Left, y Top, z Right, w Bottom) in pixels, as are size limits; alignments are the names `left`, `center`, `right`, `fill` and
+ * `top`, `center`, `bottom`, `fill`; Row and Column count from 0 and spans from 1 (a negative Row or Column, or a span below 1,
+ * leaves it as it was); Clipping is `inherit`, `overflow` (Allow Overflow) or `clip`; a size limit of -1 is none. Every write lays the layer out again.
  */
 function layoutNodes(): NodeDefinition[] {
   const setter = (id: string, title: string, blockName: string, inputs: Array<[string, string, PinType]>, fields: string[]): NodeDefinition => ({
@@ -193,15 +237,22 @@ function layoutNodes(): NodeDefinition[] {
     {
       id: "scene-layer.getLayoutSlot", title: "Get Layout Slot", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
       pins: () => [elementPin(), pin("horizontalAlignment", "Horizontal Alignment", "out", STRING), pin("verticalAlignment", "Vertical Alignment", "out", STRING),
-        pin("margin", "Margin", "out", VEC4), pin("size", "Size", "out", STRING), pin("fillWeight", "Fill Weight", "out", FLOAT)],
+        pin("padding", "Padding", "out", VEC4), pin("size", "Size", "out", STRING), pin("fillWeight", "Fill Weight", "out", FLOAT),
+        pin("fillEmptySpace", "Fill Empty Space", "out", BOOL), pin("row", "Row", "out", INT), pin("column", "Column", "out", INT),
+        pin("rowSpan", "Row Span", "out", INT), pin("columnSpan", "Column Span", "out", INT)],
       codegen: (ctx) => ({
         horizontalAlignment: `${block(ctx, "slot")}.horizontalAlignment`, verticalAlignment: `${block(ctx, "slot")}.verticalAlignment`,
-        margin: `${block(ctx, "slot")}.margin`, size: `${block(ctx, "slot")}.size`, fillWeight: `${block(ctx, "slot")}.fillWeight`,
+        padding: `${block(ctx, "slot")}.padding`, size: `${block(ctx, "slot")}.size`, fillWeight: `${block(ctx, "slot")}.fillWeight`,
+        fillEmptySpace: `${block(ctx, "slot")}.fillEmptySpace`, row: `${block(ctx, "slot")}.row`, column: `${block(ctx, "slot")}.column`,
+        rowSpan: `${block(ctx, "slot")}.rowSpan`, columnSpan: `${block(ctx, "slot")}.columnSpan`,
       }),
     },
     setter("setSlotAlignment", "Set Slot Alignment", "slot", [["horizontalAlignment", "Horizontal Alignment", STRING], ["verticalAlignment", "Vertical Alignment", STRING]], ["horizontalAlignment", "verticalAlignment"]),
-    setter("setSlotMargin", "Set Slot Margin", "slot", [["margin", "Margin", VEC4]], ["margin"]),
+    setter("setSlotPadding", "Set Slot Padding", "slot", [["padding", "Padding", VEC4]], ["padding"]),
     setter("setSlotSize", "Set Slot Size", "slot", [["size", "Size", STRING], ["fillWeight", "Fill Weight", FLOAT]], ["size", "fillWeight"]),
+    setter("setSlotFillEmptySpace", "Set Slot Fill Empty Space", "slot", [["fillEmptySpace", "Fill Empty Space", BOOL]], ["fillEmptySpace"]),
+    setter("setSlotCell", "Set Slot Cell", "slot", [["row", "Row", INT], ["column", "Column", INT], ["rowSpan", "Row Span", INT], ["columnSpan", "Column Span", INT]],
+      ["row", "column", "rowSpan", "columnSpan"]),
     {
       id: "scene-layer.getLayoutContainer", title: "Get Layout Container", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
       pins: () => [elementPin(), pin("padding", "Padding", "out", VEC4), pin("sizeToContent", "Size To Content", "out", BOOL), pin("clipping", "Clipping", "out", STRING)],
@@ -210,6 +261,17 @@ function layoutNodes(): NodeDefinition[] {
     setter("setContainerPadding", "Set Container Padding", "container", [["padding", "Padding", VEC4]], ["padding"]),
     setter("setSizeToContent", "Set Size To Content", "container", [["sizeToContent", "Size To Content", BOOL]], ["sizeToContent"]),
     setter("setClipping", "Set Clipping", "container", [["clipping", "Clipping", STRING]], ["clipping"]),
+    // Visibility (`overlay-visibility.ts`): visible, collapsed, hidden, hitTestInvisible or selfHitTestInvisible.
+    {
+      id: "scene-layer.getVisibility", title: "Get Element Visibility", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
+      pins: () => [elementPin(), pin("visibility", "Visibility", "out", STRING)],
+      codegen: (ctx) => ({ visibility: `ctx.getElementVisibility(${ctx.input("target")})` }),
+    },
+    {
+      id: "scene-layer.setVisibility", title: "Set Element Visibility", category: "scene-layer", targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
+      pins: () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC), elementPin(), pin("visibility", "Visibility", "in", STRING)],
+      codegen: (ctx) => { ctx.emit(`ctx.setElementVisibility(${ctx.input("target")}, ${ctx.input("visibility")});`); },
+    },
     {
       id: "scene-layer.getSizeLimits", title: "Get Size Limits", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
       pins: () => [elementPin(), pin("minWidth", "Min Width", "out", FLOAT), pin("maxWidth", "Max Width", "out", FLOAT),

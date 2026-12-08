@@ -15,6 +15,8 @@ import {
   pinRowIdsFor,
   type CommittedPinRowIds,
 } from "./inspector-member-rows";
+import { assetRefPickerItems } from "../lib/asset-ref-picker-types";
+import { useExtensionAssetTypes } from "../components/use-extension-asset-types";
 
 /**
  * A function's Inputs and Outputs lists. The function shows both; its Input
@@ -44,6 +46,8 @@ export function FunctionPinListEditors({
   onChange: (next: SerializedGraph) => void;
 }) {
   const [pinRowIds, setPinRowIds] = useState<CommittedPinRowIds | null>(null);
+  const extensionAssetTypes = useExtensionAssetTypes();
+  const assetTypes = assetRefPickerItems(extensionAssetTypes);
   const inputRows = memberPinRows(member.pins, member.id, "in",
     pinRowIdsFor(pinRowIds, member.id, member.pins, "in"));
   const outputRows = memberPinRows(member.pins, member.id, "out",
@@ -67,6 +71,7 @@ export function FunctionPinListEditors({
           testIdPrefix="class-fn-in"
           data-testid="inspector-member-inputs"
           delegateSignatures={delegateSignatures}
+          assetTypes={assetTypes}
           showOptional={false}
           showDefault={false}
           showUnit
@@ -86,6 +91,7 @@ export function FunctionPinListEditors({
           testIdPrefix="class-fn-out"
           data-testid="inspector-member-outputs"
           delegateSignatures={delegateSignatures}
+          assetTypes={assetTypes}
           showOptional={false}
           showDefault={false}
           readOnly={readOnly}

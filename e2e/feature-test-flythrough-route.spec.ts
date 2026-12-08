@@ -11,7 +11,7 @@ import {
   waitForThumbnails,
   type FeatureTestSceneName,
 } from "./feature-test-project";
-import { clickPlayAndWaitForOverlay, runConsoleCommand } from "./play";
+import { clickPlayAndWaitForOverlay, runConsoleCommand, waitForPlayLoaded } from "./play";
 import { applyScalabilityPatch, qualityPresetPatch } from "../packages/core/src/index";
 
 /**
@@ -406,7 +406,7 @@ async function flyPlay(page: Page, cdp: CDPSession, scene: FeatureTestSceneName)
   const started = Date.now();
   await clickPlayAndWaitForOverlay(page);
   await expect(page.getByTestId("play-blocked-dialog")).toHaveCount(0);
-  await expect(page.getByTestId("scene-loading-dialog")).toBeHidden({ timeout: 300_000 });
+  await waitForPlayLoaded(page, 300_000);
   await expect(page.getByTestId("play-canvas")).toBeVisible({ timeout: 60_000 });
   await expect
     .poll(() => page.evaluate(() => (globalThis as unknown as PlayHost).__hapticPlayTest?.tickIndex() ?? -1), { timeout: 300_000 })

@@ -3,7 +3,7 @@ import type { ModelMaterialSlot } from "@haptic/assets";
 import { assetRowIdentity, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import type { MaterialDomain } from "@haptic/shader-graph";
 import { materialSlotRowState, type MaterialDomainLookup } from "./material-asset-filters";
-import type { ComponentLayoutAxes } from "./overlay-slot-property-rows";
+import type { ComponentLayoutAxes, ElementSizeToContent } from "./overlay-slot-property-rows";
 
 // Shared rows for the per-family Details builders (*-property-rows.ts) that
 // componentPropertyRows dispatches to by class id. Builders are function
@@ -62,12 +62,21 @@ export type ComponentPropertyContext = {
    * (`componentLayoutAxes`): those rows show the laid-out size, disabled. Omitted outside Scene Layer layout.
    */
   componentLayoutAxes?: (actorId: string, component: SerializedComponent) => ComponentLayoutAxes | null;
+  /**
+   * An actor's root visual's Size To Content as one element with the actor (`overlayElementSizeToContent`): its card row
+   * shows and writes what the actor's Layout row does. Omitted where the component has no actor (a Prefab's stand-ins).
+   */
+  elementSizeToContent?: (actorId: string, component: SerializedComponent) => ElementSizeToContent | undefined;
   /** What a slot-container component's Clipping resolves to in the layout, shown for Inherit. Omitted outside Scene Layer layout. */
   componentClipping?: (actorId: string, component: SerializedComponent) => import("@haptic/core").OverlayEffectiveClipping | undefined;
   actorVariableNames?: (actorId: string) => readonly string[];
   componentVariableNames?: (classId: string) => readonly string[];
   onPickActor?: (componentId: string) => void;
   sceneLayerClasses?: readonly ClassPickerEntry[];
+  /** The project's Scene Layer assets, which a Layer Component's Source lists beside its Scene Layer Actor Classes. */
+  sceneLayerAssets?: readonly { guid: string; name: string }[];
+  /** A Layer Component source's Custom frame or canvas size in pixels, which picking it copies to Draw Size; null when unknown. */
+  layerSourceDrawSize?: (source: import("@haptic/core").LayerComponentSource) => readonly [number, number] | null;
   /** A Class's asset guid by its class id, for the Open Asset control of rows that pick a Class. */
   classAssetGuid?: (classId: string) => string | undefined;
   focusTargets?: readonly { value: string; label: string }[];
@@ -210,6 +219,12 @@ export function sliderRow(
  * One Margin row over four numeric properties, keyed Left, Top, Right, Bottom. An edit writes only the sides it
  * changed, in one update, so a prefab instance overrides just those sides.
  */
+/**
+ * What a Scene Layer layout length row (stored in pixels: padding, box sizes and gaps, control sizes) adds to a number
+ * or Padding row: the `px` unit and a drag of one pixel per pointer pixel.
+ */
+export const LAYOUT_PIXEL_ROW = { unit: "px", sensitivity: 1 } as const;
+
 export function marginRow(
   actorId: string,
   componentId: string,
@@ -218,7 +233,7 @@ export function marginRow(
   keys: readonly [left: string, top: string, right: string, bottom: string],
   value: MarginValue,
   update: ComponentPropertyUpdate,
-  limits: { min?: number; max?: number; defaultValue?: MarginValue } = {},
+  limits: { min?: number; max?: number; defaultValue?: MarginValue; unit?: string; sensitivity?: number; description?: string } = {},
 ): PropertyRow {
   return {
     kind: "margin",

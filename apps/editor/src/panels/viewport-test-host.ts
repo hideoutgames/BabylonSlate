@@ -27,6 +27,10 @@ export type ViewportTestHost = {
     commitMultiSelectGizmoNudge: () => Promise<boolean>;
     activeSceneMeshPosition: () => [number, number, number] | null;
     actorCanvasFraction: (actorId: string) => { x: number; y: number } | null;
+    /** The XY world bounds of what the actors draw (`EditorTools.visualBounds2D`), for a test to check a drawn size. */
+    visualBounds2D: (actorIds: readonly string[]) => { minX: number; minY: number; maxX: number; maxY: number } | null;
+    /** A 2D Text actor's drawn lines' widest width, pixels (its mesh's `text2dLayoutWidth`): what its line breaks made. */
+    text2DLayoutWidth: (actorId: string) => number | null;
     /** The nested preview content the viewport draws (Switcher entries, list items): each generated actor, its texts and whether it has a mesh. */
     nestedPreviewActors: () => Array<{ id: string; classId: string; parentId: string | null; texts: string[]; drawn: boolean }>;
     sceneTexturePixels: () => Promise<unknown>;
@@ -40,6 +44,22 @@ export type ViewportTestHost = {
     hardwareScalingLevel: () => number | null;
     /** The editor camera's zoom: 3D orbit radius and 2D orthographic half height (both shrink as it zooms in). */
     editorCameraZoom: () => { mode: "2d" | "3d"; radius: number; orthoHalfHeight: number } | null;
+    /** The editor camera's whole pose, both mode slots as a remount or `layout.json` keeps them, and the shown mode. */
+    editorCameraPose: () => ({ mode: "2d" | "3d" } & import("@haptic/render").EditorCameraSessionState) | null;
+    /**
+     * What the viewport shows against its box, read-only: the view canvas's CSS box, the Engine canvas's drawing buffer
+     * (sized on `setSize`), the presented frame (the view canvas bitmap, sized only by a coherent frame) and the aspect
+     * of the projection the editor camera last drew with. A presented size unlike the buffer is a held, scaled frame.
+     */
+    presentationSizes: () => {
+      box: { width: number; height: number };
+      scaling: number;
+      buffer: { width: number; height: number } | null;
+      presented: { width: number; height: number };
+      projectionAspect: number | null;
+    } | null;
+    /** The renderer's presentation diagnostics, read-only: held-frame reasons, renderer work and frame admission. */
+    presentationDiagnostics: () => Record<string, unknown> | null;
     postProcessPassCount: () => number | null;
     /** The editor Scene's decals (`sceneDecalStats`): authored, visible, batches drawn and pending. */
     decalStats: () => import("@haptic/render").SceneDecalStats | null;
@@ -383,6 +403,15 @@ export function installViewportTestHost({
       );
       return { x: (ndc.x + 1) / 2, y: (1 - ndc.y) / 2 };
     },
+    visualBounds2D: (actorIds) => engineRef.current?.editor?.visualBounds2D(actorIds) ?? null,
+    text2DLayoutWidth: (actorId) => {
+      const sync = engineRef.current?.editor?.sync;
+      for (const mesh of [sync?.meshForActor(actorId), ...(sync?.visualMeshesForActor(actorId) ?? [])]) {
+        const width = (mesh?.metadata as { text2dLayoutWidth?: unknown } | null | undefined)?.text2dLayoutWidth;
+        if (typeof width === "number") return width;
+      }
+      return null;
+    },
     nestedPreviewActors: () => {
       const sync = engineRef.current?.editor?.sync;
       return (sync?.serializedScene()?.actors ?? []).filter((actor) => isSceneLayerPreviewActorId(actor.id)).map((actor) => ({
@@ -392,9 +421,35 @@ export function installViewportTestHost({
       }));
     },
     hardwareScalingLevel: () => engineRef.current?.scaling.getLevel() ?? null,
+    presentationSizes: () => {
+      const handle = engineRef.current;
+      const canvas = canvasRef.current;
+      if (!handle || !canvas) return null;
+      const source = handle.engine.getRenderingCanvas();
+      // The cached projection, as the last draw used it: reading `getProjectionMatrix()` would recompute it.
+      const projection = (handle.editor?.camera.camera as unknown as { _projectionMatrix?: { m: ArrayLike<number> } } | undefined)
+        ?._projectionMatrix?.m;
+      return {
+        box: { width: canvas.clientWidth, height: canvas.clientHeight },
+        scaling: handle.engine.getHardwareScalingLevel(),
+        buffer: source ? { width: source.width, height: source.height } : null,
+        presented: { width: canvas.width, height: canvas.height },
+        projectionAspect: projection && projection[0] ? projection[5]! / projection[0]! : null,
+      };
+    },
+    presentationDiagnostics: () => {
+      const diagnostics = engineRef.current?.renderDiagnostics() as Record<string, unknown> | undefined;
+      return diagnostics
+        ? { presentation: diagnostics.presentation, rendererWork: diagnostics.rendererWork, frameAdmission: diagnostics.frameAdmission }
+        : null;
+    },
     editorCameraZoom: () => {
       const camera = engineRef.current?.editor?.camera;
       return camera ? { mode: camera.mode, radius: camera.camera.radius, orthoHalfHeight: camera.orthoHalfHeight() } : null;
+    },
+    editorCameraPose: () => {
+      const camera = engineRef.current?.editor?.camera;
+      return camera ? { mode: camera.mode, ...camera.exportSessionState() } : null;
     },
     postProcessPassCount: () =>
       engineRef.current?.postProcessPassCount() ?? null,

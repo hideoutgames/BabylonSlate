@@ -31,7 +31,6 @@ const T = RESOLVING_WILDCARD;
 type DrawSpec = {
   id: string;
   title: string;
-  description: string;
   inputs: GraphPin[];
   outputs: GraphPin[];
   /** Codegen of the draw's arguments after the draw name. */
@@ -54,45 +53,36 @@ const ARRAY_ITEM_READ = (value: string, ctx: CodegenContext) => ({
 const DRAWS: readonly DrawSpec[] = [
   {
     id: "Float", title: "Float", draw: "float",
-    description: "Returns a random number from 0 up to, but not including, 1.",
     inputs: [], outputs: [pin("out", "Out", "out", FLOAT)], args: () => [],
   },
   {
     id: "Int", title: "Int", draw: "int",
-    description: "Returns a random whole number between Min and Max, both included.",
     inputs: [pin("min", "Min", "in", INT), pin("max", "Max", "in", INT)],
     outputs: [pin("out", "Out", "out", INT)],
     args: (ctx) => [ctx.input("min"), ctx.input("max")],
   },
   {
     id: "Bool", title: "Bool", draw: "bool",
-    description: "Returns true or false with equal chance.",
     inputs: [], outputs: [pin("out", "Out", "out", BOOL)], args: () => [],
   },
   {
     id: "BoolWithWeight", title: "Bool With Weight", draw: "boolWithWeight",
-    description: "Returns true with the chance Weight, from 0 (never) to 1 (always).",
     inputs: [pin("weight", "Weight", "in", FLOAT, "data", false, 0.5)],
     outputs: [pin("out", "Out", "out", BOOL)],
     args: (ctx) => [ctx.input("weight")],
   },
   {
     id: "UnitVector", title: "Unit Vector", draw: "unitVector",
-    description: "Returns a random direction of length 1.",
     inputs: [], outputs: [pin("out", "Out", "out", VEC3)], args: () => [],
   },
   ...RANDOM_RANGE_NODES.map((entry): DrawSpec => ({
     id: `${entry.id}InRange`, title: `${entry.title} In Range`, draw: `range:${entry.spec.kind}`,
-    description: entry.spec.kind === "int"
-      ? "Returns a random whole number from the range's Min to its Max."
-      : "Returns a random value inside the range, with each axis drawn on its own.",
     inputs: [rangePin("range", "Range", entry.spec)],
     outputs: [pin("value", "Value", "out", entry.spec.type)],
     args: (ctx) => [ctx.input("range")],
   })),
   {
     id: "ArrayItem", title: "Array Item", draw: "arrayItem",
-    description: "Returns a random item of the Array and its index; an empty Array returns no item at Index -1.",
     inputs: [pin("array", "Array", "in", arrayOf(T))],
     outputs: [pin("item", "Item", "out", T), pin("index", "Index", "out", INT)],
     args: (ctx) => [ctx.input("array")],
@@ -115,7 +105,6 @@ function plainDrawNode(spec: DrawSpec): NodeDefinition {
     title: `Random ${spec.title}`,
     category: "random",
     pure: true,
-    description: spec.description,
     pins: () => [...spec.inputs, ...spec.outputs],
     codegen: (ctx) => drawOutputs(spec, ctx, `ctx.randomDraw(${[JSON.stringify(spec.draw), ...spec.args(ctx)].join(", ")})`),
   };
@@ -137,7 +126,6 @@ function seededDrawNode(spec: DrawSpec): NodeDefinition {
     title: `Seeded Random ${spec.title}`,
     category: "random",
     pure: true,
-    description: `${spec.description} Draws from Seed and moves its Step on.`,
     pins: () => [seedPin(), ...spec.inputs, ...spec.outputs],
     codegen: (ctx) => drawOutputs(spec, ctx, seededCall(ctx, spec.draw, spec.args(ctx))),
   };
@@ -153,7 +141,6 @@ export const randomNodes: NodeDefinition[] = [
     title: "Shuffle Array",
     category: "random",
     pure: true,
-    description: "Returns the Array's items in a random order; the Array itself is unchanged.",
     pins: () => [SHUFFLE_INPUT(), SHUFFLE_OUTPUT()],
     codegen: (ctx) => ({ out: `ctx.randomDraw("shuffle", ${ctx.input("array")})` }),
   },
@@ -163,7 +150,6 @@ export const randomNodes: NodeDefinition[] = [
     title: "Seeded Shuffle Array",
     category: "random",
     pure: true,
-    description: "Returns the Array's items in a random order drawn from Seed, and moves its Step on.",
     pins: () => [seedPin(), SHUFFLE_INPUT(), SHUFFLE_OUTPUT()],
     codegen: (ctx) => ({ out: seededCall(ctx, "shuffle", [ctx.input("array")]) }),
   },
@@ -171,7 +157,6 @@ export const randomNodes: NodeDefinition[] = [
     id: "random.setGlobalSeed",
     title: "Set Global Randomization Seed",
     category: "random",
-    description: "The normal Random nodes continue from this Seed and its Step.",
     searchAliases: ["random seed", "seed", "randomize"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -187,7 +172,6 @@ export const randomNodes: NodeDefinition[] = [
     title: "Get Global Randomization Seed",
     category: "random",
     pure: true,
-    description: "Returns the global seed and, as its Step, how many values the normal Random nodes have drawn.",
     searchAliases: ["random seed", "seed"],
     pins: () => [pin("seed", "Seed", "out", SEED)],
     codegen: () => ({ seed: "ctx.getGlobalRandomSeed()" }),
@@ -197,7 +181,6 @@ export const randomNodes: NodeDefinition[] = [
     title: "Get Step Count",
     category: "random",
     pure: true,
-    description: "Returns how many values have been drawn from Seed.",
     pins: () => [pin("seed", "Seed", "in", SEED), pin("step", "Step Count", "out", INT)],
     codegen: (ctx) => ({ step: `ctx.randomSeedStep(${ctx.input("seed")})` }),
   },

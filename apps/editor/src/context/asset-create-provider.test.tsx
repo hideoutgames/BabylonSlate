@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import {
   AssetRegistry,
+  createExtensionSettings,
+  normalizeExtensionContributions,
   projectContentRoot,
 } from "@haptic/assets";
 import { encodeHasset } from "@haptic/assets/hasset";
@@ -9,6 +11,7 @@ import { useAssetCreate, type AssetCreateApi } from "@haptic/editor-kit";
 import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
 import { AssetCreateDocumentsProvider } from "./asset-create-provider";
 import { dataGraphAssetCreateOptions } from "../lib/data-graph";
+import { extensionAssetTypes } from "../lib/extension-asset-types";
 
 const docs = vi.hoisted(() => ({
   value: {} as Record<string, unknown>,
@@ -139,6 +142,38 @@ describe("AssetCreateDocumentsProvider", () => {
     await expect(api.createAsset({ type: "Audio" })).rejects.toThrow(
       /cannot be created/,
     );
+  });
+
+  it("creates an enabled extension's asset type beside the owner, named after the type, as New Asset writes it", async () => {
+    const registry = await projectRegistry();
+    const [line] = extensionAssetTypes([{
+      extensionGuid: "talk", folderName: "talk", folderPath: "extensions/talk", settingsPath: "extensions/talk/extension.json",
+      contentPath: "extensions/talk/assets", source: "project", readOnly: false,
+      settings: { ...createExtensionSettings("Talk", "talk"), editorOnly: false, contributes: normalizeExtensionContributions({
+        assetTypes: [{ id: "line", title: "Line", editorOnly: false, sections: [{ id: "main", title: "Main", fields: [
+          { id: "text", label: "Text", type: "text", default: "Hello" },
+        ] }] }],
+      }) },
+    }]);
+    const snapshot = { assetTypes: [line!] };
+    const noteAssetsCreated = vi.fn();
+    docs.value = {
+      assetRegistry: registry, noteAssetsCreated, activeDocumentId: null, openDocuments: [],
+      extensionService: { subscribe: () => () => {}, getSnapshot: () => snapshot },
+    };
+    const api = renderApi()!;
+
+    expect(api.canCreate("extension.talk.line")).toBe(true);
+    expect(api.canCreate("extension.gone.line")).toBe(false);
+    expect(api.typeLabel("extension.talk.line")).toBe("Line");
+    const first = await api.createAsset({ type: "extension.talk.line", ownerPath: "assets/Levels/Main.scene.hasset" });
+    const second = await api.createAsset({ type: "extension.talk.line", ownerPath: "assets/Levels/Main.scene.hasset" });
+    expect(registry.getByGuid(first)).toMatchObject({
+      path: "assets/Levels/New_Line.hasset", header: { type: "extension.talk.line", name: "New Line", payload: { text: "Hello" } },
+    });
+    expect(registry.getByGuid(second)?.path).toBe("assets/Levels/New_Line_1.hasset");
+    expect(registry.isUnsaved("assets/Levels/New_Line.hasset")).toBe(true);
+    expect(noteAssetsCreated).toHaveBeenCalledTimes(2);
   });
 
   it("offers nothing without a project registry", () => {

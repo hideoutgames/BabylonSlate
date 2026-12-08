@@ -5,6 +5,7 @@ import { nextCopyName } from "@haptic/assets";
 import { cn } from "@haptic/ui/lib/utils";
 import { EditableName } from "./inline-rename";
 import { LabelHint } from "./label-hint";
+import { DocumentationHeading } from "./documentation-heading";
 import { TagPicker } from "./tag-picker";
 import { VariableTypeFields, type VariableContainer } from "./variable-type-fields";
 import { Button } from "@haptic/ui/components/button";
@@ -66,6 +67,15 @@ export type PinListRow = {
   byReference?: boolean;
 };
 
+/** One Asset Type choice of an asset row. */
+export type PinListAssetType = { id: string; label: string; description: string };
+
+const BUILT_IN_ASSET_TYPES: readonly PinListAssetType[] = ASSET_REF_PICKER_TYPES.map((assetType) => ({
+  id: assetType,
+  label: assetType,
+  description: "Asset",
+}));
+
 export type PinListEditorProps = {
   rows: PinListRow[];
   onChange: (rows: PinListRow[]) => void;
@@ -89,6 +99,8 @@ export type PinListEditorProps = {
   structAssetType?: "Structure" | "DataDefinition";
   /** Signatures a Delegate row can take (Event Dispatchers of every Class). */
   delegateSignatures?: readonly DelegateSignatureEntry[];
+  /** Asset rows' Asset Type choices (`id` is the stored type); the built-in Content Browser types when absent. */
+  assetTypes?: readonly PinListAssetType[];
   itemLabel?: string;
   testIdPrefix?: string;
   readOnly?: boolean;
@@ -184,6 +196,7 @@ export function PinListEditor({
   typeAssets,
   structAssetType,
   delegateSignatures = [],
+  assetTypes = BUILT_IN_ASSET_TYPES,
   itemLabel = "Pin",
   testIdPrefix = "pin",
   readOnly = false,
@@ -249,7 +262,7 @@ export function PinListEditor({
 
   return (
     <div className="flex flex-col gap-1" data-testid={testId}>
-      {title ? <div className="text-sm font-medium">{title}</div> : null}
+      {title ? <DocumentationHeading label={title} className="text-sm font-medium">{title}</DocumentationHeading> : null}
       {addPosition === "top" ? addField : null}
       {rows.map((row, index) => {
         const selected = effectiveSelectedId === row.id;
@@ -443,11 +456,7 @@ export function PinListEditor({
                     <FieldLabel>Asset Type</FieldLabel>
                     <SearchDropdown
                       title="Asset Type"
-                      items={ASSET_REF_PICKER_TYPES.map((assetType) => ({
-                        id: assetType,
-                        label: assetType,
-                        description: "Asset",
-                      }))}
+                      items={assetTypes.map((assetType) => ({ ...assetType }))}
                       onSelect={(id) =>
                         onChange(patchRow(rows, row.id, { typeClassId: id }))
                       }
@@ -461,7 +470,7 @@ export function PinListEditor({
                         data-testid={`${testIdPrefix}-${row.id}-asset-type`}
                       >
                         {row.typeClassId?.trim()
-                          ? row.typeClassId
+                          ? assetTypes.find((assetType) => assetType.id === row.typeClassId)?.label ?? row.typeClassId
                           : "Pick type"}
                       </Button>
                     </SearchDropdown>

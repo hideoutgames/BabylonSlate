@@ -34,9 +34,10 @@ import {
   normalizeIntSwitchCases,
   normalizeStringSwitchCases,
 } from "./flow-switch-pins";
-import { isBreakableLoopKind } from "./structured-flow";
+import { isLoopKind } from "./structured-flow";
 import { eventNameForEntry, localVariableIdent } from "./compile";
 import { collapseReroutes } from "./reroute";
+import { isSkippedNode, wiredNodeIds } from "./node-enabled-state";
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as FunctionConstructor;
 
@@ -128,6 +129,9 @@ function hasCycle(
   return null;
 }
 
+/** The loop nodes a Break can leave, for graphs validated without a registry. */
+const LOOP_TYPE_IDS: ReadonlySet<string> = new Set(["flow.forLoop", "flow.forEach", "flow.forEachMap", "flow.whileLoop"]);
+
 function validateBreakContext(
   graph: LogicGraph,
   ctx: TypeContext,
@@ -148,13 +152,7 @@ function validateBreakContext(
     if (!compiled.has(node.id)) continue;
     const meta = registry?.get(node.typeId)?.structuredFlow;
     const kind = meta?.kind;
-    const breakable =
-      isBreakableLoopKind(kind) ||
-      node.typeId === "flow.whileLoop" ||
-      node.typeId === "flow.forLoopWithBreak" ||
-      node.typeId === "flow.forEachWithBreak" ||
-      node.typeId === "flow.forEachMapWithBreak";
-    if (!breakable) continue;
+    if (!isLoopKind(kind) && !LOOP_TYPE_IDS.has(node.typeId)) continue;
     const loopBodyPin =
       meta && "loopBodyPin" in meta
         ? meta.loopBodyPin
@@ -189,7 +187,7 @@ function validateBreakContext(
     out.push(
       diagnostic({
         code: "flow.break_outside_loop",
-        message: "Break must be inside a While Loop or a For Loop / For Each With Break body",
+        message: "Break must be inside a loop body",
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId: brk.id,
@@ -454,7 +452,10 @@ function validatePinTyping(
       const catalogPin = catalogPinOf(pin.id);
       const connected = incoming(node.id, pin.id) !== undefined;
       const stored = readPinDefaultForPin(node.properties, pin);
-      const hasStored = stored !== undefined;
+      // A pin that must be set counts an empty Class or Asset pick as unset, as the variable it fills reads it.
+      const mustBeSet = (catalogPin ?? pin).mustBeSet === true;
+      const unset = (value: unknown) => value === undefined || (mustBeSet && value === "");
+      const hasStored = !unset(stored);
       const requiresReference = pin.reference === "required" ||
         catalogPin?.reference === "required";
       if (hasStored && (requiresReference || pinRejectsStoredDefault(pin.type))) {
@@ -474,8 +475,8 @@ function validatePinTyping(
         const readsSelf = (catalogPin ?? pin).selfWhenUnwired === true;
         // A catalog default is as authored as a stored one: compile and the
         // editor both fall back to it before the type default.
-        const authored = hasStored || pin.defaultValue !== undefined ||
-          catalogPin?.defaultValue !== undefined;
+        const authored = hasStored || !unset(pin.defaultValue) ||
+          !unset(catalogPin?.defaultValue);
         const defaultClearsMissing =
           !requiresReference && authored &&
           (pinAcceptsLiteralDefault(pin.type) ||
@@ -504,7 +505,7 @@ function validatePinTyping(
           const liveRef = pin.type.kind === "objectRef" || pin.type.kind === "delegate";
           out.push(
             diagnostic({
-              severity: requiresReference || liveRef || interfaceOutput ? "error" : "warning",
+              severity: requiresReference || liveRef || interfaceOutput || mustBeSet ? "error" : "warning",
               code: "pin.missing_input",
               message: `Required input "${humanizePropertyLabel(pin.name)}" is not connected`,
               assetGuid: ctx.assetGuid,
@@ -1452,12 +1453,14 @@ export function singletonEventKey(
 function validateDuplicateEvents(
   graph: LogicGraph,
   ctx: TypeContext,
+  compiled: ReadonlySet<string>,
   registry: ValidateOptions["registry"],
   incoming: IncomingEdge,
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   const firstByKey = new Map<string, GraphNode>();
-  for (const node of entryNodes(graph)) {
+  // A disabled or auto-disabled event is not compiled, so it never runs twice.
+  for (const node of entryNodes(graph).filter((entry) => compiled.has(entry.id))) {
     const key = singletonEventKey(node, incoming(node.id, "binding") !== undefined);
     if (key === undefined) continue;
     const first = firstByKey.get(key);
@@ -1503,11 +1506,13 @@ function validateEventsInFunctions(
  * An impure node (one with exec pins) that no event reaches never runs, so
  * its outputs keep their type defaults: the compiler declares each impure
  * output slot at the top of the entry and only the node's own run fills it.
+ * A skipped (disabled) source is not reported: its outputs pass an input through by design.
  */
 function validateUnexecutedSources(
   graph: LogicGraph,
   ctx: TypeContext,
   compiled: ReadonlySet<string>,
+  skipped: (node: GraphNode) => boolean,
   registry: ValidateOptions["registry"],
   incoming: IncomingEdge,
 ): Diagnostic[] {
@@ -1515,7 +1520,7 @@ function validateUnexecutedSources(
   for (const edge of graph.edges) {
     const source = findNode(graph, edge.sourceNodeId);
     const target = findNode(graph, edge.targetNodeId);
-    if (!source || !target || compiled.has(source.id) || !compiled.has(target.id)) continue;
+    if (!source || !target || compiled.has(source.id) || !compiled.has(target.id) || skipped(source)) continue;
     const sp = findPin(source, edge.sourcePinId);
     const tp = findPin(target, edge.targetPinId);
     if (sp?.kind !== "data" || sp.direction !== "out" || tp?.kind !== "data" || tp.direction !== "in") continue;
@@ -1545,6 +1550,15 @@ export function extensionNodeTypeId(extensionGuid: string, nodeId: string): stri
   return `${EXTENSION_NODE_TYPE_PREFIX}${extensionGuid}.${nodeId}`;
 }
 
+/**
+ * The internal node inside an extension class function's graph:
+ * `extension.<extensionGuid>.<classId>.<functionId>`. It never clashes with
+ * `extensionNodeTypeId`, whose node ids cannot contain a dot.
+ */
+export function extensionClassFunctionNodeTypeId(extensionGuid: string, classId: string, functionId: string): string {
+  return `${EXTENSION_NODE_TYPE_PREFIX}${extensionGuid}.${classId}.${functionId}`;
+}
+
 /** An extension node whose definition is not registered: its extension is disabled, Editor Only or gone. */
 function validateExtensionNodes(graph: LogicGraph, ctx: TypeContext, registry: ValidateOptions["registry"]): Diagnostic[] {
   if (!registry) return [];
@@ -1569,8 +1583,13 @@ export function validateGraphs(
   const graphs = authoredGraphs.map(collapseReroutes);
   const diagnostics: Diagnostic[] = [];
   const compiledByGraph = new Map<string, ReadonlySet<string>>();
-  for (const graph of graphs) {
-    const compiled = compiledNodeIds(graph);
+  for (const [graphIndex, graph] of graphs.entries()) {
+    // Disabled and auto-disabled nodes are never compiled, so nothing is reported on them. An
+    // event's wires are judged as authored, where a wire to a Reroute counts. Development Only
+    // nodes run in Play, so they are validated.
+    const wired = wiredNodeIds(authoredGraphs[graphIndex]!.edges);
+    const skipped = (node: GraphNode) => isSkippedNode(node, wired.has(node.id), false);
+    const compiled = compiledNodeIds(graph, skipped);
     compiledByGraph.set(graph.id, compiled);
     const keep = (diags: readonly Diagnostic[]) =>
       keepCompiledNodeDiagnostics(diags, compiled);
@@ -1580,10 +1599,10 @@ export function validateGraphs(
     );
     diagnostics.push(...keep(validateBreakContext(graph, ctx, compiled, options)));
     diagnostics.push(...keep(validatePinTyping(graph, ctx, options.registry, incoming)));
-    diagnostics.push(...keep(validateDuplicateEvents(graph, ctx, options.registry, incoming)));
+    diagnostics.push(...keep(validateDuplicateEvents(graph, ctx, compiled, options.registry, incoming)));
     diagnostics.push(...validateEventsInFunctions(graph, ctx, options.registry));
     diagnostics.push(
-      ...keep(validateUnexecutedSources(graph, ctx, compiled, options.registry, incoming)),
+      ...keep(validateUnexecutedSources(graph, ctx, compiled, skipped, options.registry, incoming)),
     );
     diagnostics.push(...keep(validateExecuteScript(graph, ctx, options.transformScriptBody)));
     diagnostics.push(...keep(validateMemberBindings(graph, ctx)));

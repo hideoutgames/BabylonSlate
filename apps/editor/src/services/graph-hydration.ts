@@ -18,6 +18,7 @@ import {
   normalizeIntSwitchCases,
   normalizeStringSwitchCases,
   isLatentFunctionKey,
+  drawsAsLatent,
   firstEnumMember,
   pinDefaultPropertyKey,
   REROUTE_NODE_TYPE,
@@ -34,6 +35,7 @@ import {
   editorLatentFunctions,
   parentLookup,
 } from "./graph-class-symbols";
+import { applySpawnVariables, spawnVariableLookup } from "./spawn-variables";
 import {
   applyInterfaceCallPins,
   applyGlobalEventPins,
@@ -228,6 +230,12 @@ export function hydrateSerializedGraphForEditor(
       typeof data.functionName === "string" ? data.functionName : "fn";
     return isLatentFunctionKey(classId, functionName, latentFunctions, parentOf);
   };
+  const spawnVariables = options?.spawnVariables ?? spawnVariableLookup({
+    classId: options?.classId,
+    members: graph.members,
+    otherClassGraphs: options?.otherClassGraphs,
+    parentOf,
+  });
   const nodes = graph.nodes.map((node) => {
       const rawData = { ...(node.data as Record<string, unknown>) };
       const typeIdHint = catalogTypeId({ type: node.type, data: rawData });
@@ -295,6 +303,7 @@ export function hydrateSerializedGraphForEditor(
         applyInterfaceCallPins(properties, options);
       }
       if (isGlobalEventNodeType(typeId)) applyGlobalEventPins(properties, options);
+      applySpawnVariables(typeId, properties, graph, node.id, spawnVariables);
 
       if (typeId === "flow.event.call") {
         const rawName =
@@ -391,6 +400,7 @@ function withVisualMeta(
         category: string;
         pure?: boolean;
         latent?: boolean;
+        showAsFunction?: boolean;
         editorOnly?: boolean;
         declaredPinOrder?: boolean;
       }
@@ -410,7 +420,7 @@ function withVisualMeta(
     __category:
       typeof data.__category === "string" ? data.__category : def?.category,
     __pure: call ? pureCall : (data.__pure ?? def?.pure ?? false),
-    __latent: call ? latent : (data.__latent ?? def?.latent ?? false),
+    __latent: call ? latent : (data.__latent ?? drawsAsLatent(def)),
   };
   if (def?.editorOnly === true) {
     next.__editorOnly = true;
@@ -462,6 +472,12 @@ export function materializeLogicGraph(
   if (isLogicGraphPayload(content)) return content;
   const logic = fromSerializedGraph(content, graphId, kind);
   const registry = defaultNodeRegistry();
+  const spawnVariables = options?.spawnVariables ?? spawnVariableLookup({
+    classId: options?.classId,
+    members: content.members,
+    otherClassGraphs: options?.otherClassGraphs,
+    parentOf: parentLookup(options?.parentOf),
+  });
   for (let i = 0; i < logic.nodes.length; i++) {
     const data = content.nodes[i]?.data as
       | { __pins?: LogicGraph["nodes"][0]["pins"]; __nodeType?: string }
@@ -480,6 +496,7 @@ export function materializeLogicGraph(
       applyInterfaceCallPins(properties, options);
     }
     if (isGlobalEventNodeType(typeId)) applyGlobalEventPins(properties, options);
+    applySpawnVariables(typeId, properties, content, logic.nodes[i]!.id, spawnVariables);
     if (typeId === "flow.switchInt") {
       properties.cases = normalizeIntSwitchCases(properties.cases).cases;
     }

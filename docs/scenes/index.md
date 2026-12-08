@@ -9,7 +9,7 @@ A scene is a world: the actors you place in 3D or 2D space, plus settings for th
 
 Only one scene is open at a time. Opening another scene closes the current one; if it has unsaved changes, the editor asks you to save or discard them first.
 
-A new Scene starts in 3D with an empty actor, a skybox, a directional light and a camera. The **Basic 2D** starter on the Homepage creates a 2D scene with only a camera. See [2D](../2d/index.md).
+A new Scene starts in 3D and empty, on a black background. The **Basic 3D** starter on the Homepage creates a scene with an empty actor, a skybox, a directional light and a camera; the **Basic 2D** starter creates a 2D scene with only a camera; the **Blank** starter's scene is empty. See [2D](../2d/index.md).
 
 ## Move around the viewport
 
@@ -17,7 +17,10 @@ A new Scene starts in 3D with an empty actor, a skybox, a directional light and 
 - **2D**: drag to pan, pinch or scroll to zoom. Hold, then drag, to box-select actors.
 - The on-screen **Joystick** moves the editor camera too. It is one editor setting for every viewport: turn it on or off in **Viewport Settings** or in **Engine Settings > Viewport**. While **Disable Joystick In 2D Views** is on there (the default), it shows only in 3D.
 - To zoom without pinching, turn on **Viewport Zoom Buttons** in [Engine Settings > Accessibility](../editor/settings.md#accessibility): tap or hold **Zoom In** and **Zoom Out** in the viewport's bottom-right corner. They also appear in other viewports and in asset previews.
-- Press <kbd>F</kbd> to frame the selection, or double-tap an actor's icon or the blank space beside its name in the **Outliner**. Double-tapping the name renames it.
+- Press <kbd>F</kbd> to frame the selection, or double-tap an actor's icon or the blank space beside its name in the **Outliner**. Double-tapping the name, or **Rename** in the row's **⋯** menu, renames it.
+- **View > Reset Editor Camera** returns the view to where a new scene opens: in 3D, looking at the origin from the default angle and distance; in 2D, centred on 0, 0 at the default zoom. It has no key until you assign one in **Engine Settings > Keybinds**.
+
+The editor remembers where you left the view of each Scene, Scene Layer, Class, Prefab and Timeline Clip. It is stored with your editor layout a few seconds after the view stops moving, when you close the tab, and on **Save All**, so the asset opens there again, also after a reload or a restart. You never need to save for it. Moving the view never changes the asset or marks it unsaved, is not an **Undo** step and never shows as a change in source control. Play, Preview Build and exported games always start from the scene's own cameras.
 
 See [Touch Gestures](../start/gestures.md) for the full list.
 
@@ -34,7 +37,7 @@ The toolbar is three groups that keep their place in every viewport: the tools d
 | **Drag Select** | The next drag draws a selection box (<kbd>B</kbd>). |
 | **Drop** | Drops the selected actors straight down onto the nearest collision surface (<kbd>End</kbd>). |
 | **2D** / **3D** | One switch: tap anywhere on it to flip the scene between 2D and 3D (<kbd>Alt</kbd>+<kbd>V</kbd>). The active side is highlighted. |
-| **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Navmesh**, **Show Collisions** and **Show FPS**. |
+| **View** | Shows how the viewport draws the scene (**PBR** or **CEL**, **Unlit**, **Wireframe**) and holds **Show Grid**, **Show Outlines**, **Show Navmesh**, **Show Collisions**, **Show FPS** and **Reset Editor Camera**. |
 | **Game Camera** | Looks through the scene's Default Camera (<kbd>Shift</kbd>+<kbd>C</kbd>); viewport navigation then moves that camera. A hold or right-click on it opens **Camera Speed** instead. Not shown for Scene Layers, whose camera only scripts move. |
 | **Viewport Settings** | **Joystick**, **Pivot Around Center**, and the **Grid Settings** and **Camera Speed** panels, which open beside the menu. |
 
@@ -42,7 +45,13 @@ Scene Layers have no gizmo tools, so their toolbar starts with **Snap Grid** at 
 
 In a narrow viewport the toolbar first drops its labels (**World**, the snap step and the shading name), leaving the icons. Narrower still, **World** / **Local**, **Drag Select** and **Drop** move into a **More** menu (**…**) beside **Snap Grid**, and **2D** / **3D** and **Game Camera** move to the top of the **View** menu; **Camera Speed** is then in **Viewport Settings** only. The tools on the left always stay.
 
+**Show Outlines** (on by default, <kbd>Alt</kbd>+<kbd>O</kbd>) draws the orange selection outlines, around a selected 3D actor's shape and around a selected 2D element's box ([Selection outlines](#selection-outlines)), and the yellow frames around 2D areas: the Layer Camera's view in a 2D scene, a Scene Layer's design canvas, the frame in a Scene Layer Actor's **Prefab** and the outline of a Screen space [Layer Component](../components/layer-component.md). Turn it off to see your content without them. The line the Scene Layer box draws between its handles goes too. Selecting, the gizmos, the Scene Layer box's handles, the grid and its axis lines (**Show Grid**), collision shapes and light, camera and audio guides keep working and showing. **Show Grid** never hides the yellow frames; only **Show Outlines** does. It applies to the viewport you change it in until you close that tab, and never changes Play or the game: **Outline** components and CEL outlines still draw.
+
 **Show FPS** (off by default) shows the frames the viewport draws per second as plain text under the view controls, at the right, as a whole number that updates four times a second. It is green from 55, yellow from 25, orange from 15 and red below 15. It is an editor preference: it applies to every viewport and stays on until you turn it off. The viewport draws no faster than **Viewport Frame Cap (FPS)** in [Engine Settings](../editor/settings.md) (default 60), and at half that while it sits idle when **Half Rate When Idle** is on (the default).
+
+### Selection outlines
+
+A selected 3D actor is outlined around its shape. A selected 2D element is outlined by its box instead, the rectangle it takes up, whatever its transparent parts: a sprite by its whole image, a 2D Text by its text box rather than its letters, and a Scene Layer element placed by its parent by the space its parent gives it. The box turns and scales with the element. With several actors selected, each has its own outline. An actor with both 2D and 3D parts is outlined around its shape. The outline stays one pixel wide at any zoom.
 
 **Grid Settings** holds **Grid Size** (visible cell spacing), **Grid Snap** (move increment), **Rotation Snap** and **Scale Snap**. From **Viewport Settings** it opens beside the menu; from **Snap Grid** or the arrow beside it, it opens as a small popup under the button. Changes apply when you press Enter or close it by tapping outside. New scenes use 1, 1, 15 and 0.25.
 

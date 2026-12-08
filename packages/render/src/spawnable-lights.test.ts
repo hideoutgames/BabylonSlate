@@ -7,10 +7,10 @@ const script = (classId: string, source = ""): ScriptBundleEntry =>
 
 describe("spawnsUnseenClasses", () => {
   it.each([
-    ["Spawn Actor Deferred (Async)", 'out = await ctx.beginDeferredSpawnActorAsync("Torch", transform);'],
-    ["Spawn Actor (Blocking)", 'out = await ctx.spawnActorAsync("Torch", transform, { blocking: true });'],
-    ["Spawn Actor Deferred (Blocking)", 'out = await ctx.beginDeferredSpawnActorAsync("Torch", transform, { blocking: true });'],
-  ])("counts the Class of %s like Spawn Actor (Async)'s", (_node, source) => {
+    ["Spawn Actor", 'out = (yield ctx.spawnActorAsync("Torch", transform));'],
+    ["Spawn Actor Deferred", 'out = (yield ctx.beginDeferredSpawnActorAsync("Torch", transform));'],
+    ["Spawn Actor with Expose On Spawn values", 'out = (yield ctx.spawnActorAsync("Torch", transform, { Label: "Gold" }));'],
+  ])("counts the Class of %s", (_node, source) => {
     const spawner = script("Spawner", source);
     const load = (scripts: ScriptBundleEntry[]) => spawnsUnseenClasses({ scripts, assets: [], isClass: () => true });
     expect([load([spawner]), load([spawner, script("Torch")])]).toEqual([true, false]);

@@ -1,3 +1,7 @@
+---
+component: DeformerComponent
+---
+
 # Deformer
 
 Bends and squashes a Mesh with a lattice of control points, after animation.

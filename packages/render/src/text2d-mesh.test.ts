@@ -23,6 +23,8 @@ import {
   createSnapshotSceneBinding,
 } from "./snapshot-apply";
 import { isUnlitMaterial } from "./unlit-material";
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { engineGlyphAtlasTextures } from "./text2d-glyph-atlas";
 
 function fixedMetrics(): GlyphMetricsProvider {
   return {
@@ -467,7 +469,8 @@ function drawnText(root: Mesh) {
 const atlasPage = (root: Mesh) => unlitBinding(root.getChildMeshes()[0]!).texture!;
 
 /** The Scene's glyph atlas pages. */
-const atlasPages = (host: { textures: Array<{ name: string }> }) => host.textures.filter((texture) => texture.name.startsWith("text2d-glyph-atlas:"));
+/** The glyph pages a Scene's texts draw from: its Engine's (`sceneGlyphAtlas`). */
+const atlasPages = (host: { getEngine(): AbstractEngine }) => engineGlyphAtlasTextures(host.getEngine());
 
 /** `count` characters no other test text draws, each a glyph of its own, from `first` on. */
 const distinctGlyphs = (count: number, first = 0) => Array.from({ length: count }, (_, index) => String.fromCodePoint(0x4e00 + first + index)).join("");
@@ -1022,7 +1025,7 @@ describe("a Play 2D text a command rewrites", () => {
     binding.meshes.get(7)!.dispose();
     // Nothing is drawn any more: 234 new glyphs fill one page, which they could not beside a glyph still held.
     createText2DMesh(scene, "filler", { text: Array.from({ length: 234 }, (_, index) => String.fromCodePoint(0x4e00 + index)).join(""), size: 32 });
-    expect(scene.textures.filter((texture) => texture.name.startsWith("text2d-glyph-atlas:"))).toHaveLength(1);
+    expect(atlasPages(scene)).toHaveLength(1);
   });
 
   it("applies the rest of a refused assignment when a later command changes only its text", () => {

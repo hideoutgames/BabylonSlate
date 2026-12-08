@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  extensionSettingsFields, normalizeExtensionContributions, normalizeExtensionFields, resolveExtensionFieldValues,
+  extensionFieldAssetReferences, extensionSettingsFields, normalizeExtensionContributions, normalizeExtensionFields, resolveExtensionFieldValues,
 } from "./extension-fields";
 import { createDefaultExtensionSettings, decodeExtensionSettings, encodeExtensionSettings } from "./extension-settings";
 
@@ -74,6 +74,61 @@ describe("Extension fields", () => {
     expect(normalizeExtensionContributions({ nodes: [] })).toEqual({});
   });
 
+  it("normalize every pin form, naming the extension's own enums and asset types, and read the normalized form back", () => {
+    const raw = {
+      assetTypes: [
+        { id: "dialogue", title: "Dialogue", editorOnly: false, sections: [{ id: "s", title: "S", fields: [{ id: "x", label: "X", type: "text" }] }] },
+        { id: "notes", title: "Notes", sections: [{ id: "s", title: "S", fields: [{ id: "x", label: "X", type: "text" }] }] },
+      ],
+      enums: [{ id: "dialogueState", displayName: "Dialogue State", members: [{ name: "Idle" }] }],
+      nodes: [{ id: "n", title: "N", call: "f", inputs: [
+        { id: "player", name: "Player", type: "object", class: "DialoguePlayer" },
+        { id: "dialogue", name: "Dialogue", type: "asset", assetType: "dialogue" },
+        { id: "texture", name: "Texture", type: "asset", assetType: "Texture" },
+        { id: "state", name: "State", type: "enum", enum: "dialogueState" },
+        { id: "mode", name: "Mode", type: "enum", enum: "engine:collisionChannel" },
+        { id: "lines", name: "Lines", type: "array", of: "string" },
+        { id: "states", name: "States", type: "array", of: { type: "enum", enum: "dialogueState" } },
+        { id: "players", name: "Players", type: "array", of: { type: "object", class: "Actor" } },
+        { id: "dialogues", name: "Dialogues", type: "array", of: { type: "asset", assetType: "dialogue" } },
+      ] }],
+    };
+    const contributes = normalizeExtensionContributions(raw);
+    expect(contributes.nodes?.[0]?.inputs.map((pin) => [pin.id, pin.type])).toEqual([
+      ["player", { kind: "object", class: "DialoguePlayer" }],
+      ["dialogue", { kind: "asset", assetType: "dialogue" }],
+      ["texture", { kind: "asset", assetType: "Texture" }],
+      ["state", { kind: "enum", enum: "dialogueState" }],
+      ["mode", { kind: "enum", enum: "engine:collisionChannel" }],
+      ["lines", { kind: "array", of: "string" }],
+      ["states", { kind: "array", of: { kind: "enum", enum: "dialogueState" } }],
+      ["players", { kind: "array", of: { kind: "object", class: "Actor" } }],
+      ["dialogues", { kind: "array", of: { kind: "asset", assetType: "dialogue" } }],
+    ]);
+    // Saved manifests hold the normalized form.
+    const manifest = { ...createDefaultExtensionSettings({ extensionGuid: "dialogue", displayName: "Dialogue" }), contributes };
+    expect(decodeExtensionSettings(encodeExtensionSettings(manifest)).contributes).toEqual(contributes);
+  });
+
+  it.each([
+    ["an unknown type", { type: "actor" }, "Node n pin p has an unknown type: actor. Use a built-in pin type, object, asset, enum or array."],
+    ["an object without a class", { type: "object" }, "Node n pin p needs a class."],
+    ["an asset without an assetType", { type: "asset" }, "Node n pin p needs an assetType."],
+    ["an enum without an enum", { type: "enum", enum: " " }, "Node n pin p needs an enum."],
+    ["an array of arrays", { type: "array", of: { type: "array", of: "string" } }, "Node n pin p: an array cannot hold arrays."],
+    ["an array of array by name", { type: "array", of: "array" }, "Node n pin p: an array cannot hold arrays."],
+    ["an array item without its class", { type: "array", of: { type: "object" } }, "Node n pin p needs a class."],
+    ["an Editor Only asset type of its own", { type: "asset", assetType: "notes" }, "Node n pin p names the asset type notes, which is Editor Only and never reaches games."],
+    ["an enum that is neither its own nor a guid", { type: "enum", enum: "mood" }, "Node n pin p names an unknown enum: mood."],
+    ["a default on an enum input", { type: "enum", enum: "state", default: "Idle" }, "Node n input p has a default that does not match its type."],
+  ])("reject a node pin with %s", (_name, type, message) => {
+    expect(() => normalizeExtensionContributions({
+      assetTypes: [{ id: "notes", title: "Notes", sections: [{ id: "s", title: "S", fields: [{ id: "x", label: "X", type: "text" }] }] }],
+      enums: [{ id: "state", displayName: "State", members: [{ name: "Idle" }] }],
+      nodes: [{ id: "n", title: "N", call: "f", inputs: [{ id: "p", name: "P", ...type }] }],
+    })).toThrow(message);
+  });
+
   it.each([
     ["a call that is not an identifier", { id: "n", title: "N", call: "a.b" }, /must name a game library export/],
     ["a pure latent node", { id: "n", title: "N", call: "f", pure: true, latent: true, outputs: [{ id: "o", name: "O", type: "int" }] }, /both pure and latent/],
@@ -128,8 +183,135 @@ describe("Extension fields", () => {
     expect(() => normalizeExtensionContributions({ assetTypes })).toThrow(message);
   });
 
+  it("normalize the asset, vector, colour, list and custom types with their defaults", () => {
+    expect(normalizeExtensionFields([
+      { id: "speaker", label: "Speaker", type: "asset", assetTypes: ["extension.dialogue.speaker", "Texture"] },
+      { id: "icon", label: "Icon", type: "asset", default: "tex-1" },
+      { id: "offset", label: "Offset", type: "vector2", unit: "px" },
+      { id: "spawn", label: "Spawn", type: "vector3", default: [1, 2, 3] },
+      { id: "tint", label: "Tint", type: "color" },
+      { id: "tags", label: "Tags", type: "list", item: { type: "text", default: "new" }, default: ["a"], maxItems: 4 },
+      { id: "choices", label: "Choices", type: "list", fields: [{ id: "text", label: "Text", type: "text" }], labelField: "text",
+        default: [{ text: "Yes" }, { id: "keep", text: "No" }], minItems: 1 },
+      { id: "layout", label: "Layout", type: "custom", editor: "layout", default: { columns: 2 } },
+      { id: "blank", label: "Blank", type: "custom", editor: "blank" },
+      { id: "steps", label: "Steps", type: "list", item: { type: "number", default: 5 }, minItems: 2 },
+      { id: "lines", label: "Lines", type: "list", item: { type: "text" }, editor: "lines" },
+    ])).toEqual([
+      { id: "speaker", label: "Speaker", type: "asset", assetTypes: ["extension.dialogue.speaker", "Texture"], default: null },
+      { id: "icon", label: "Icon", type: "asset", assetTypes: [], default: "tex-1" },
+      { id: "offset", label: "Offset", type: "vector2", default: [0, 0], unit: "px" },
+      { id: "spawn", label: "Spawn", type: "vector3", default: [1, 2, 3] },
+      { id: "tint", label: "Tint", type: "color", default: [1, 1, 1, 1] },
+      { id: "tags", label: "Tags", type: "list", of: { kind: "value", field: { id: "value", label: "Item", type: "text", default: "new" } },
+        default: ["a"], maxItems: 4 },
+      { id: "choices", label: "Choices", type: "list",
+        of: { kind: "struct", fields: [{ id: "text", label: "Text", type: "text", default: "" }], labelField: "text" },
+        // The item without an id gets the smallest unused one.
+        default: [{ id: "item-1", text: "Yes" }, { id: "keep", text: "No" }], minItems: 1 },
+      { id: "layout", label: "Layout", type: "custom", editor: "layout", default: { columns: 2 } },
+      { id: "blank", label: "Blank", type: "custom", editor: "blank", default: null },
+      // Without a default, a list starts with minItems items of defaults.
+      { id: "steps", label: "Steps", type: "list", of: { kind: "value", field: { id: "value", label: "Item", type: "number", default: 5, integer: false } },
+        default: [5, 5], minItems: 2 },
+      // A list may name a property editor; its value is still resolved as a list.
+      { id: "lines", label: "Lines", type: "list", of: { kind: "value", field: { id: "value", label: "Item", type: "text", default: "" } },
+        default: [], editor: "lines" },
+    ]);
+  });
+
+  const field = (extra: Record<string, unknown>) => ({ id: "x", label: "X", ...extra });
+  it.each([
+    ["an asset default that is not a guid", field({ type: "asset", default: 3 }), /does not match its type/],
+    ["asset types that are not a list", field({ type: "asset", assetTypes: "Texture" }), /assetTypes must be a list/],
+    ["a vector2 default of three numbers", field({ type: "vector2", default: [1, 2, 3] }), /does not match its type/],
+    ["a vector3 default with text", field({ type: "vector3", default: [1, "2", 3] }), /does not match its type/],
+    ["a colour channel above 1", field({ type: "color", default: [2, 0, 0, 1] }), /does not match its type/],
+    ["a colour without alpha", field({ type: "color", default: [1, 0, 0] }), /does not match its type/],
+    ["a list with neither item nor fields", field({ type: "list" }), /needs either item or fields/],
+    ["a list with both item and fields", field({ type: "list", item: { type: "text" }, fields: [{ id: "a", label: "A", type: "text" }] }), /needs either item or fields/],
+    ["a list inside a list", field({ type: "list", item: { type: "list", item: { type: "text" } } }), /Lists cannot contain lists/],
+    ["a list inside a struct list", field({ type: "list", fields: [{ id: "inner", label: "Inner", type: "list", item: { type: "text" } }] }), /Lists cannot contain lists/],
+    ["an item field named id", field({ type: "list", fields: [{ id: "id", label: "Id", type: "text" }] }), /cannot have an item field with id id/],
+    ["one item field id twice", field({ type: "list", fields: [{ id: "a", label: "A", type: "text" }, { id: "a", label: "B", type: "text" }] }), /duplicate item field id: a/],
+    ["a labelField naming no item field", field({ type: "list", fields: [{ id: "a", label: "A", type: "text" }], labelField: "b" }), /labelField names no item field: b/],
+    ["a default item of the wrong type", field({ type: "list", item: { type: "number" }, default: ["one"] }), /does not match its type/],
+    ["a default struct item with a bad field", field({ type: "list", fields: [{ id: "a", label: "A", type: "toggle" }], default: [{ a: "yes" }] }), /does not match its type/],
+    ["a default struct item with an empty id", field({ type: "list", fields: [{ id: "a", label: "A", type: "toggle" }], default: [{ id: "" }] }), /does not match its type/],
+    ["a default longer than maxItems", field({ type: "list", item: { type: "text" }, default: ["a", "b"], maxItems: 1 }), /default of 2 items, outside its minItems and maxItems/],
+    ["a default shorter than minItems", field({ type: "list", item: { type: "text" }, minItems: 1, default: [] }), /default of 0 items/],
+    ["minItems above maxItems", field({ type: "list", item: { type: "text" }, minItems: 3, maxItems: 2 }), /minItems is above its maxItems/],
+    ["a fractional maxItems", field({ type: "list", item: { type: "text" }, maxItems: 1.5 }), /maxItems must be a whole number/],
+    ["a custom field without an editor", field({ type: "custom" }), /Field x editor is required/],
+    ["a list with a blank editor", field({ type: "list", item: { type: "text" }, editor: " " }), /editor must be the id of a property editor/],
+    ["a custom default that is not JSON", field({ type: "custom", editor: "e", default: { at: Number.NaN } }), /does not match its type/],
+  ])("reject %s", (_name, value, message) => {
+    expect(() => normalizeExtensionFields([value])).toThrow(message);
+  });
+
+  it("allow custom fields in lists and resolve list items by their item field, keeping ids and filling missing ones", () => {
+    const [list] = normalizeExtensionFields([{ id: "choices", label: "Choices", type: "list", minItems: 1, maxItems: 3, fields: [
+      { id: "text", label: "Text", type: "text", default: "Choice" },
+      { id: "weight", label: "Weight", type: "number", min: 0 },
+      { id: "style", label: "Style", type: "custom", editor: "style", default: "plain" },
+    ] }]);
+    const resolve = (value: unknown) => resolveExtensionFieldValues([list!], { choices: value }).choices;
+    expect(resolve([
+      { id: "item-2", text: "Go", weight: -4, stray: 1 },
+      { text: "Stay", style: { bold: true } },
+      { id: "item-2", text: "Repeat" },
+      { text: "Over the maximum" },
+    ])).toEqual([
+      { id: "item-2", text: "Go", weight: 0, style: "plain" },
+      // item-1 is the smallest unused id; the repeated item-2 gets the next free one.
+      { id: "item-1", text: "Stay", weight: 0, style: { bold: true } },
+      { id: "item-3", text: "Repeat", weight: 0, style: "plain" },
+    ]);
+    // Below minItems, an item of defaults is added; a value that is not a list falls back to the default.
+    expect(resolve([])).toEqual([{ id: "item-1", text: "Choice", weight: 0, style: "plain" }]);
+    expect(resolve("choices")).toEqual([{ id: "item-1", text: "Choice", weight: 0, style: "plain" }]);
+
+    const [tags] = normalizeExtensionFields([{ id: "tags", label: "Tags", type: "list", item: { type: "number", integer: true, default: 1 } }]);
+    expect(resolveExtensionFieldValues([tags!], { tags: [2.4, "x", 7] }).tags).toEqual([2, 1, 7]);
+  });
+
+  it("resolve stored asset, vector, colour and custom values, falling back to defaults", () => {
+    const fields = normalizeExtensionFields([
+      { id: "icon", label: "Icon", type: "asset", default: "tex-1" },
+      { id: "offset", label: "Offset", type: "vector2", default: [1, 1] },
+      { id: "spawn", label: "Spawn", type: "vector3" },
+      { id: "tint", label: "Tint", type: "color" },
+      { id: "layout", label: "Layout", type: "custom", editor: "layout", default: { columns: 2 } },
+    ]);
+    expect(resolveExtensionFieldValues(fields, { icon: null, offset: [3, 4], spawn: [1, 2], tint: [2, -1, 0.5, 1], layout: [1, "two", null] }))
+      .toEqual({ icon: null, offset: [3, 4], spawn: [0, 0, 0], tint: [1, 0, 0.5, 1], layout: [1, "two", null] });
+    expect(resolveExtensionFieldValues(fields, { icon: "", offset: [1, Number.NaN], tint: "red", layout: { bad: undefined } }))
+      .toEqual({ icon: "tex-1", offset: [1, 1], spawn: [0, 0, 0], tint: [1, 1, 1, 1], layout: { columns: 2 } });
+  });
+
+  it("list the asset guids of asset fields and list items once each, in field order", () => {
+    const fields = normalizeExtensionFields([
+      { id: "portrait", label: "Portrait", type: "asset" },
+      { id: "voices", label: "Voices", type: "list", item: { type: "asset" } },
+      { id: "lines", label: "Lines", type: "list", fields: [{ id: "speaker", label: "Speaker", type: "asset" }, { id: "text", label: "Text", type: "text" }] },
+      { id: "note", label: "Note", type: "text" },
+    ]);
+    expect(extensionFieldAssetReferences(fields, {
+      portrait: "tex-1",
+      voices: ["snd-1", null, "tex-1"],
+      lines: [{ id: "item-1", speaker: "spk-1", text: "tex-9" }, { id: "item-2", speaker: null }, "broken"],
+      note: "spk-2",
+    })).toEqual(["tex-1", "snd-1", "spk-1"]);
+  });
+
   it("round-trip in the manifest and reject a malformed command form", () => {
-    const contributes = normalizeExtensionContributions({ settings });
+    const contributes = normalizeExtensionContributions({ settings: { ...settings, sections: [...settings.sections, { id: "more", title: "More", fields: [
+      { id: "portrait", label: "Portrait", type: "asset", assetTypes: ["Texture"] },
+      { id: "tint", label: "Tint", type: "color" },
+      { id: "tags", label: "Tags", type: "list", item: { type: "text" }, maxItems: 3 },
+      { id: "choices", label: "Choices", type: "list", fields: [{ id: "text", label: "Text", type: "text" }], labelField: "text", default: [{ text: "Yes" }] },
+      { id: "layout", label: "Layout", type: "custom", editor: "layout" },
+    ] }] } });
     const manifest = { ...createDefaultExtensionSettings({ extensionGuid: "discord", displayName: "Discord" }), contributes };
     expect(decodeExtensionSettings(encodeExtensionSettings(manifest)).contributes).toEqual(contributes);
     expect(() => normalizeExtensionFields([{ id: "a", label: "A", type: "text" }, { id: "a", label: "B", type: "text" }])).toThrow(/Duplicate field id/);

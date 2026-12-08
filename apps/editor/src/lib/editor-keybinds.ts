@@ -10,7 +10,8 @@ export type EditorCommandCategory =
   | "Content Browser"
   | "Material"
   | "Tilemap Paint"
-  | "Code Editor";
+  | "Code Editor"
+  | "Help";
 
 export interface EditorCommandDefinition {
   id: EditorCommandId;
@@ -23,6 +24,11 @@ export interface EditorCommandDefinition {
   repeat?: boolean;
   /** The chord's browser action (Save Page As) never runs, even when the command cannot. */
   blocksBrowserDefault?: boolean;
+  /**
+   * A click gesture instead of a key press: its chords are modifiers plus `Click` (`Alt+Click`), recorded by clicking,
+   * and the surfaces that offer it match them (`chordFromClick`); key presses never run it.
+   */
+  pointer?: boolean;
 }
 
 /** How long a multi-step shortcut, or its recording, waits for the next step. */
@@ -58,11 +64,14 @@ const COMMAND_LIST = [
   { id: "viewport.toggleSnap", label: "Toggle Snap Grid", category: "Viewport", defaultChords: ["G"] },
   { id: "viewport.toggleGrid", label: "Toggle Grid", category: "Viewport", defaultChords: ["Shift+G"] },
   { id: "viewport.toggleCollisions", label: "Toggle Collisions", category: "Viewport", defaultChords: ["Alt+C"] },
+  { id: "viewport.toggleOutlines", label: "Toggle Outlines", category: "Viewport", defaultChords: ["Alt+O"] },
   { id: "viewport.toggleNavmesh", label: "Toggle Navmesh", category: "Viewport", defaultChords: ["Shift+N"] },
   { id: "viewport.toggleGameCamera", label: "Toggle Game Camera", category: "Viewport", defaultChords: ["Shift+C"] },
   { id: "viewport.toggleDragSelect", label: "Toggle Drag Select", category: "Viewport", defaultChords: ["B"] },
   { id: "viewport.toggleMode", label: "Switch 2D / 3D", category: "Viewport", defaultChords: ["Alt+V"] },
   { id: "viewport.drop", label: "Drop Selection", category: "Viewport", defaultChords: ["End"] },
+  // Unassigned: no free key has this meaning by convention (Home frames everything in other tools).
+  { id: "viewport.resetCamera", label: "Reset Editor Camera", category: "Viewport", defaultChords: [] },
   { id: "scene.modeDesign", label: "Design Mode", category: "Viewport", defaultChords: ["Shift+1"] },
   { id: "scene.modeLandscape", label: "Landscape Mode", category: "Viewport", defaultChords: ["Shift+2"] },
   { id: "scene.modeFoliage", label: "Foliage Mode", category: "Viewport", defaultChords: ["Shift+3"] },
@@ -78,6 +87,11 @@ const COMMAND_LIST = [
   { id: "graph.breakLinks", label: "Break Links", category: "Editing", defaultChords: ["Alt+L"] },
   { id: "graph.refreshNode", label: "Refresh Node", category: "Editing", defaultChords: ["Alt+Shift+R"] },
   { id: "graph.cutLinks", label: "Cut Links", category: "Editing", defaultChords: ["Alt+X"] },
+  // Matched by physical key, so Option+S on macOS adds the node instead of typing "ß".
+  { id: "graph.addSuperNode", label: "Add Super Node", category: "Editing", defaultChords: ["Alt+S"] },
+  // Matched by physical key, so Option+D and Option+Shift+D on macOS toggle instead of typing "∂" or "Î".
+  { id: "graph.toggleNodeDisabled", label: "Disable Or Enable Node", category: "Editing", defaultChords: ["Alt+D"] },
+  { id: "graph.toggleDevelopmentOnly", label: "Toggle Development Only", category: "Editing", defaultChords: ["Alt+Shift+D"] },
   // Matched by physical key, so Option+Shift+F on macOS formats instead of typing a character.
   { id: "graph.format", label: "Format Graph", category: "Editing", defaultChords: ["Alt+Shift+F"] },
   // Mod+0 is the browser's and the desktop app's Actual Size, which a page cannot reliably take.
@@ -105,6 +119,10 @@ const COMMAND_LIST = [
   { id: "code.complete", label: "Show Completions", category: "Code Editor", defaultChords: ["Ctrl+Space"] },
   { id: "code.acceptCompletion", label: "Accept Completion", category: "Code Editor", defaultChords: ["Enter"] },
   { id: "code.dismissCompletion", label: "Dismiss Completion", category: "Code Editor", defaultChords: ["Escape"] },
+  // Shift with it opens another Documentation tab.
+  { id: "help.openDocumentation", label: "Open Documentation", category: "Help", defaultChords: ["Alt+Click"], pointer: true },
+  // A graph's first selected node, or the highlighted Add Node row; Shift with it opens another Documentation tab.
+  { id: "help.openDocumentationForSelection", label: "Open Documentation For Selection", category: "Help", defaultChords: ["F1"] },
 ] as const;
 
 export type EditorCommandId = (typeof COMMAND_LIST)[number]["id"];
@@ -122,6 +140,7 @@ export const EDITOR_COMMAND_CATEGORIES: readonly EditorCommandCategory[] = [
   "Material",
   "Tilemap Paint",
   "Code Editor",
+  "Help",
 ];
 
 /**

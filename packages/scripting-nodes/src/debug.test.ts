@@ -159,25 +159,13 @@ describe("Print and Print String", () => {
     expect(compiled.source).not.toContain("formatValue");
   });
 
-  it("treats Print String as development-only unless opted out", () => {
+  it("treats Print String as Development Only unless enabled", () => {
     createDefaultNodeRegistry();
     expect(
-      isDevelopmentOnlyNode({
-        id: "p",
-        typeId: "debug.printString",
-        position: { x: 0, y: 0 },
-        pins: [],
-        properties: {},
-      }),
+      isDevelopmentOnlyNode({ typeId: "debug.printString", properties: {} }),
     ).toBe(true);
     expect(
-      isDevelopmentOnlyNode({
-        id: "p",
-        typeId: "debug.printString",
-        position: { x: 0, y: 0 },
-        pins: [],
-        properties: { developmentOnly: false },
-      }),
+      isDevelopmentOnlyNode({ typeId: "debug.printString", properties: { enabledState: "enabled" } }),
     ).toBe(false);
   });
 });
@@ -305,7 +293,7 @@ describe("Execute Script", () => {
 
     it("reports nothing for a node a release compile strips", () => {
       const graph = graphWith("ctx.log('hi');", true);
-      graph.nodes[1]!.properties.developmentOnly = true;
+      graph.nodes[1]!.properties.enabledState = "developmentOnly";
       const compiled = compileGraph(graph, { assetGuid: "a", registry, stripDevelopmentOnly: true });
       expect(compiled.source).not.toContain("--- user body ---");
       expect(compiled.trustGatedNodes).toEqual([]);

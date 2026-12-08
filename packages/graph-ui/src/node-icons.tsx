@@ -1,15 +1,12 @@
 import type { ReactElement } from "react";
 import { FunctionIcon } from "@phosphor-icons/react/dist/csr/Function";
-import { UserFocusIcon } from "@phosphor-icons/react/dist/csr/UserFocus";
-import { IconRun, IconSphere, IconSquareLetterE, IconVariable } from "@tabler/icons-react";
+import { IconCode, IconForms, IconRun, IconSphere, IconSquareLetterE, IconVariable } from "@tabler/icons-react";
 import {
   ArrowUpFromLineIcon,
   BlendIcon,
   BoneIcon,
-  CircleDotIcon,
   CirclePlusIcon,
   ClockIcon,
-  CodeXmlIcon,
   Columns3Icon,
   FlameIcon,
   FlipHorizontal2Icon,
@@ -19,21 +16,21 @@ import {
   ImageIcon,
   LinkIcon,
   ListOrderedIcon,
-  MegaphoneIcon,
   PersonStandingIcon,
   PlayIcon,
   PlugIcon,
+  RadioIcon,
   RadioTowerIcon,
   RefreshCwIcon,
   RepeatIcon,
   RouteIcon,
+  RssIcon,
   Settings2Icon,
   ShapesIcon,
   SplitIcon,
   SquareFunctionIcon,
   type LucideIcon,
 } from "lucide-react";
-import ImageGlyph from "react-bootstrap-icons/dist/icons/image";
 import { cn } from "@haptic/ui/lib/utils";
 import type { NodeKind } from "./node-theme";
 
@@ -52,15 +49,9 @@ const tabler = (Icon: typeof IconRun): Glyph =>
 /** Phosphor's bold weight matches Lucide's 2px stroke at 24px. */
 const PureGlyph: Glyph = ({ className }) => <FunctionIcon className={className} weight="bold" aria-hidden="true" />;
 
-/** The Pose pin glyph, as published (regular weight). */
-const PoseGlyph: Glyph = ({ className }) => <UserFocusIcon className={className} weight="regular" aria-hidden="true" />;
-
-/** The Frame pin glyph. Bootstrap fills its whole box, so it is drawn smaller to sit with padded icons. */
-const FrameGlyph: Glyph = ({ className }) => <ImageGlyph className={cn(className, "scale-[0.85]")} aria-hidden="true" />;
-
 /**
  * The icon and accessible name for each `NodeKind`. Icons come from the
- * approved sets only (Lucide, Phosphor, Bootstrap, Tabler), used as published.
+ * approved sets only (Lucide, Phosphor, Tabler), used as published.
  */
 const NODE_KIND_ICON: Record<NodeKind, { Icon: Glyph; label: string }> = {
   event: { Icon: tabler(IconSquareLetterE), label: "Event" },
@@ -70,8 +61,8 @@ const NODE_KIND_ICON: Record<NodeKind, { Icon: Glyph; label: string }> = {
   latent: { Icon: lucide(ClockIcon), label: "Latent Function" },
   interface: { Icon: lucide(PlugIcon), label: "Interface Function" },
   dispatcher: { Icon: lucide(RadioTowerIcon), label: "Event Dispatcher" },
-  "global-event": { Icon: lucide(MegaphoneIcon), label: "Global Event" },
-  "call-event": { Icon: lucide(RadioTowerIcon), label: "Call Event" },
+  "global-event": { Icon: lucide(RadioIcon), label: "Global Event" },
+  "call-event": { Icon: lucide(RssIcon), label: "Call Event" },
   "call-parent": { Icon: lucide(ArrowUpFromLineIcon), label: "Call Parent" },
   flow: { Icon: lucide(SplitIcon), label: "Flow Control" },
   loop: { Icon: lucide(RepeatIcon), label: "Loop" },
@@ -80,9 +71,9 @@ const NODE_KIND_ICON: Record<NodeKind, { Icon: Glyph; label: string }> = {
   operation: { Icon: PureGlyph, label: "Operation" },
   constant: { Icon: lucide(HashIcon), label: "Constant" },
   parameter: { Icon: lucide(Settings2Icon), label: "Parameter" },
-  input: { Icon: tabler(IconVariable), label: "Input" },
+  input: { Icon: tabler(IconForms), label: "Input" },
   texture: { Icon: lucide(ImageIcon), label: "Texture" },
-  "custom-code": { Icon: lucide(CodeXmlIcon), label: "Custom Code" },
+  "custom-code": { Icon: tabler(IconCode), label: "Custom Code" },
   "emitter-output": { Icon: lucide(FlameIcon), label: "Emitter Output" },
   create: { Icon: lucide(CirclePlusIcon), label: "Create" },
   shape: { Icon: lucide(ShapesIcon), label: "Shape" },
@@ -93,9 +84,6 @@ const NODE_KIND_ICON: Record<NodeKind, { Icon: Glyph; label: string }> = {
   "rest-pose": { Icon: lucide(PersonStandingIcon), label: "Rest Pose" },
   flip: { Icon: lucide(FlipHorizontal2Icon), label: "Flip" },
   "skeletal-control": { Icon: lucide(BoneIcon), label: "Skeletal Control" },
-  "output-pose": { Icon: PoseGlyph, label: "Output Pose" },
-  "output-frame": { Icon: FrameGlyph, label: "Output Frame" },
-  state: { Icon: lucide(CircleDotIcon), label: "State" },
   "state-alias": { Icon: lucide(LinkIcon), label: "State Alias" },
   "bt-selector": { Icon: lucide(SplitIcon), label: "Selector" },
   "bt-sequence": { Icon: lucide(ListOrderedIcon), label: "Sequence" },

@@ -12,6 +12,7 @@ import {
   parseSceneLayerHitTest,
   parseText2DLetterPoses,
   parseText2DProperties,
+  TEXT2D_LINE_WRAP_KEY,
   resolveText2DRenderer,
   text2DCharacterReveal,
   text2DCharacterStarted,
@@ -25,6 +26,8 @@ import {
   text2DEffectiveFontGuid,
   text2DGlyphMetrics,
   text2DPixelScaleOf,
+  text2DWrapPixels,
+  text2DWrapUnits,
   type Text2DMsdfAtlas,
 } from "@haptic/core";
 import { applyAlbedoTexture, type MeshAssetContext } from "./mesh-assets";
@@ -594,7 +597,7 @@ function draftText2D(
   const metrics = options.metrics ?? inkedMetrics(text2DGlyphMetrics({ stack: fontStack, pixelSize: pixel ? pixelSize : 0, msdf: atlas }, ppu, canvasText2DFontSource), measure);
   const layoutOptions = { rich, pixelsPerUnit: ppu, metrics };
   // A pixel font's base size is its Pixel Size times the text's whole-number Scale.
-  const layoutProperties = pixel ? { ...parsed, size: pixelSize * parsed.pixelScale } : properties;
+  const layoutProperties = pixel ? { ...parsed, [TEXT2D_LINE_WRAP_KEY]: parsed.lineWrap, size: pixelSize * parsed.pixelScale } : properties;
   const layOut = () => {
     const result = layoutText2DFromProperties(layoutProperties, layoutOptions).layout;
     return pixel ? snapLayoutToPixels(result, ppu) : result;
@@ -640,9 +643,9 @@ function draftText2D(
       bitmapBytes += cell.width * cell.height * 8;
     }
     const wrapW =
-      parsed.wrapWidth > 0 ? parsed.wrapWidth / ppu : Math.max(layout.width, 0.01);
+      parsed.wrapWidth > 0 ? text2DWrapUnits(parsed.wrapWidth, ppu) : Math.max(layout.width, 0.01);
     const wrapH =
-      parsed.wrapHeight > 0 ? parsed.wrapHeight / ppu : Math.max(layout.height, 0.01);
+      parsed.wrapHeight > 0 ? text2DWrapUnits(parsed.wrapHeight, ppu) : Math.max(layout.height, 0.01);
     return { ...setup, layout, glyphs, bitmapBytes, release, wrapW, wrapH };
   };
   return { ...setup, finish };
@@ -655,8 +658,10 @@ function text2DSizeMetadata(plan: Text2DPlan) {
     /** Laid-out width in pixels from the glyph cells actually drawn. */
     text2dLayoutWidth: layout.width * ppu,
     text2dBitmapBytes: plan.bitmapBytes,
-    text2dWrapWidth: parsed.wrapWidth > 0 ? parsed.wrapWidth : wrapW * ppu,
-    text2dWrapHeight: parsed.wrapHeight > 0 ? parsed.wrapHeight : wrapH * ppu,
+    text2dWrapWidth: parsed.wrapWidth > 0 ? parsed.wrapWidth : text2DWrapPixels(wrapW, ppu),
+    text2dWrapHeight: parsed.wrapHeight > 0 ? parsed.wrapHeight : text2DWrapPixels(wrapH, ppu),
+    /** The layer's Pixels Per Unit its wrap converts with (`text2DWrapUnits`). */
+    text2dPixelsPerUnit: ppu,
   };
 }
 

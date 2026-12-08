@@ -62,7 +62,7 @@ vi.mock("./app-settings-context", async () => {
   return { useAppSettings: () => host.settings, useScalabilitySettings: () => scalability };
 });
 vi.mock("./use-project-rendering", () => {
-  const engine = { onContextRestoredObservable: { add: () => null } };
+  const engine = { onContextRestoredObservable: { add: () => null }, onContextLostObservable: { add: () => null, remove: () => {} } };
   const rendering = {
     engineRef: { current: engine },
     ownedEngineRef: { current: engine },
@@ -82,6 +82,7 @@ vi.mock("./use-project-rendering", () => {
 vi.mock("../services/game-worker-host", () => ({
   prewarmGameWorker: () => {},
   preloadPrewarmedGameWorkerPhysics: () => {},
+  disposePrewarmedGameWorker: () => {},
 }));
 vi.mock("../services/play-asset-sources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/play-asset-sources")>()),

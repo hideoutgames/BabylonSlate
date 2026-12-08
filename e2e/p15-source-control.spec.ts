@@ -45,6 +45,11 @@ async function turnOnManualAndSignIn(page: Page): Promise<void> {
     .toBe(true);
 }
 
+/** The lock glyph on the tab of the open document of `kind`. */
+function tabLock(page: Page, kind: string) {
+  return page.locator(`[data-testid="document-tab"][data-document-kind="${kind}"] [data-testid="document-title-lock"]`);
+}
+
 function visibleLocksPanel(page: Page) {
   return page.getByTestId("locks-panel").filter({ visible: true });
 }
@@ -133,6 +138,9 @@ test.describe("P15 source-control locking", () => {
     await expect(
       page.locator(`[data-asset-path="${SCENE_PATH}"] [data-lock-slot]`),
     ).toHaveAttribute("data-lock-state", "mine");
+    // The Scene's tab shows our lock after its name.
+    await expect(tabLock(page, "scene")).toHaveAttribute("data-lock-state", "mine");
+    await expect(tabLock(page, "scene")).toHaveAttribute("aria-label", "Locked By You");
 
     await page.evaluate(async () => {
       const host = globalThis as {
@@ -156,6 +164,8 @@ test.describe("P15 source-control locking", () => {
     await expect(page.getByTestId("document-lock-banner")).toContainText(
       "Locked by Teammate",
     );
+    await expect(tabLock(page, "graph")).toHaveAttribute("data-lock-state", "theirs");
+    await expect(tabLock(page, "graph")).toHaveAttribute("aria-label", "Locked By Teammate");
     // Edit Anyway keeps the owner banner but lifts the read-only guard.
     await expect.poll(() => classReadOnly(page)).toBe(true);
     await page.getByTestId("document-lock-edit-anyway").click();
@@ -177,6 +187,8 @@ test.describe("P15 source-control locking", () => {
     await expect(
       visibleLocksPanel(page).getByTestId(`locks-row-${SCENE_PATH}`),
     ).toHaveCount(0);
+    // Releasing the lock clears it from the Scene's tab at once.
+    await expect(tabLock(page, "scene")).toHaveCount(0);
 
     await page.evaluate(async (path) => {
       const host = globalThis as {

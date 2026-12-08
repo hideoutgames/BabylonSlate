@@ -113,6 +113,7 @@ export function getVar(id: string, member: GraphClassMember, x: number, y: numbe
     implicitSelf: true,
     typeId: member.typeId ?? "float",
     ...(member.typeClassId ? { typeClassId: member.typeClassId } : {}),
+    ...(member.container === "array" || member.container === "map" ? { container: member.container } : {}),
   });
 }
 
@@ -129,12 +130,9 @@ export function setVar(id: string, member: GraphClassMember, x: number, y: numbe
   });
 }
 
-/** Print String (development only unless `keepInExport`). */
-export function printString(id: string, x: number, y: number, text: string, keepInExport = false): GraphNode {
-  return gNode(id, "debug.printString", x, y, {
-    "default:inString": text,
-    ...(keepInExport ? { developmentOnly: false } : {}),
-  });
+/** Print String, Development Only as its type's default. */
+export function printString(id: string, x: number, y: number, text: string): GraphNode {
+  return gNode(id, "debug.printString", x, y, { "default:inString": text });
 }
 
 /** Assemble a Class document graph. */

@@ -6,6 +6,7 @@ import type { ThinEngine } from "@babylonjs/core/Engines/thinEngine";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { glyphCellIdentity, type BitmapGlyphCell } from "./text2d-bitmap";
 import { noteLayerUpload } from "./layer-frame-stats";
+import { registerEngineSharedTextures } from "./engine-shared-textures";
 
 /**
  * The bitmap glyphs of every 2D Text in a Scene, on shared atlas pages. A text of its own atlas texture could never
@@ -54,16 +55,16 @@ class Page implements GlyphAtlasPage {
   private x = 1;
   private y = 1;
   private rowHeight = 0;
-  private readonly scene: Scene;
+  private readonly engine: AbstractEngine;
 
-  constructor(id: number, width: number, height: number, scene: Scene, nearest: boolean) {
+  constructor(id: number, width: number, height: number, engine: AbstractEngine, nearest: boolean) {
     this.id = id;
     this.width = width;
     this.height = height;
-    this.scene = scene;
+    this.engine = engine;
     this.pixels = new Uint8Array(width * height * 4);
     this.texture = RawTexture.CreateRGBATexture(
-      this.pixels, width, height, scene, false, true,
+      this.pixels, width, height, engine, false, true,
       // A pixel font's texels stay square on screen.
       nearest ? Texture.NEAREST_SAMPLINGMODE : Texture.BILINEAR_SAMPLINGMODE,
     );
@@ -160,11 +161,11 @@ class Page implements GlyphAtlasPage {
    * stored top row first and uploaded flipped (`invertY`), so the band's rows land `height - dirtyTo` from the
    * texture's first row, as a whole-page upload would put them.
    */
-  upload(): void {
+  upload(through: AbstractEngine = this.engine): void {
     const from = this.dirtyFrom, to = this.dirtyTo;
     if (to <= from) return;
     this.dirtyFrom = this.dirtyTo = 0;
-    const engine = this.scene.getEngine() as AbstractEngine & Partial<Pick<ThinEngine, "updateTextureData">>;
+    const engine = through as AbstractEngine & Partial<Pick<ThinEngine, "updateTextureData">>;
     const internal = this.texture.getInternalTexture();
     // A NullEngine has no GL context to update a region of; its whole-texture update keeps only the data.
     if (!internal || !engine.updateTextureData || engine instanceof NullEngine) this.texture.update(this.pixels);
@@ -173,16 +174,16 @@ class Page implements GlyphAtlasPage {
   }
 }
 
-/** A Scene's glyph pages for one sampling mode. */
+/** An Engine's glyph pages for one sampling mode, which every Scene on it draws its bitmap texts from. */
 export class SceneGlyphAtlas {
   private readonly pages: Page[] = [];
   private readonly entries = new Map<string, Entry>();
   private nextPage = 0;
-  private readonly scene: Scene;
+  private readonly engine: AbstractEngine;
   private readonly nearest: boolean;
 
-  constructor(scene: Scene, nearest: boolean) {
-    this.scene = scene;
+  constructor(engine: AbstractEngine, nearest: boolean) {
+    this.engine = engine;
     this.nearest = nearest;
   }
 
@@ -219,7 +220,7 @@ export class SceneGlyphAtlas {
         if (entry) return entry;
       }
     }
-    const limit = this.scene.getEngine().getCaps().maxTextureSize;
+    const limit = this.engine.getCaps().maxTextureSize;
     const edge = Math.min(PAGE_EDGE, limit);
     // A cell larger than a page gets a page of its own size. The text's allocation preflight has refused any cell
     // the device's largest texture cannot hold.
@@ -227,7 +228,7 @@ export class SceneGlyphAtlas {
       this.nextPage++,
       Math.min(limit, Math.max(edge, nextPowerOfTwo(cell.width + 2))),
       Math.min(limit, Math.max(edge, nextPowerOfTwo(cell.height + 2))),
-      this.scene,
+      this.engine,
       this.nearest,
     );
     this.pages.push(page);
@@ -258,9 +259,14 @@ export class SceneGlyphAtlas {
     return dropped;
   }
 
+  /** The pages' textures. */
+  textures(): RawTexture[] {
+    return this.pages.map((page) => page.texture);
+  }
+
   /** Uploads the pages written since the last upload: once a frame, however many texts were built in it. */
-  upload(): void {
-    for (const page of this.pages) page.upload();
+  upload(engine: AbstractEngine): void {
+    for (const page of this.pages) page.upload(engine);
   }
 
   dispose(): void {
@@ -270,27 +276,48 @@ export class SceneGlyphAtlas {
   }
 }
 
-const atlases = new WeakMap<Scene, { nearest?: SceneGlyphAtlas; bilinear?: SceneGlyphAtlas }>();
+const atlases = new WeakMap<AbstractEngine, { nearest?: SceneGlyphAtlas; bilinear?: SceneGlyphAtlas }>();
+/** The Engine atlases each Scene drawing from them uploads before it renders. */
+const uploadingScenes = new WeakMap<Scene, { nearest?: SceneGlyphAtlas; bilinear?: SceneGlyphAtlas }>();
 
-/** The Scene's glyph atlas for pixel fonts (`nearest`) or for every other bitmap glyph; disposed with the Scene. */
+/**
+ * The glyph atlas for pixel fonts (`nearest`) or for every other bitmap glyph that `scene` draws its texts from: one
+ * per Engine, shared by every Scene on it (the editor's world, Play's world and Scene Layers, previews), since a cell
+ * is found again by what it draws (`glyphCellIdentity`) whichever Scene's text asked for it. Its pages live as long as
+ * the Engine; a cell no text holds is dropped when a page needs room.
+ */
 export function sceneGlyphAtlas(scene: Scene, nearest: boolean): SceneGlyphAtlas {
-  let owned = atlases.get(scene);
+  const engine = scene.getEngine();
+  let owned = atlases.get(engine);
   if (!owned) {
     const created: { nearest?: SceneGlyphAtlas; bilinear?: SceneGlyphAtlas } = owned = {};
-    atlases.set(scene, created);
+    atlases.set(engine, created);
+    registerEngineSharedTextures(engine, () => engineGlyphAtlasTextures(engine));
+    engine.onDisposeObservable.addOnce(() => {
+      created.nearest?.dispose();
+      created.bilinear?.dispose();
+      atlases.delete(engine);
+    });
+  }
+  if (!uploadingScenes.has(scene)) {
+    uploadingScenes.set(scene, owned);
     // A frame draws what the texts built since the last one hold. First of the Scene's before-render work: a render
     // target capture draws the Scene from there. A Play layer's pages are uploaded before the world draws
     // (`uploadSceneGlyphPages`); this one then finds nothing written since.
     const upload = scene.onBeforeRenderObservable.add(() => uploadSceneGlyphPages(scene), undefined, true);
     scene.onDisposeObservable.addOnce(() => {
       scene.onBeforeRenderObservable.remove(upload);
-      created.nearest?.dispose();
-      created.bilinear?.dispose();
-      atlases.delete(scene);
+      uploadingScenes.delete(scene);
     });
   }
   const key = nearest ? "nearest" : "bilinear";
-  return owned[key] ??= new SceneGlyphAtlas(scene, nearest);
+  return owned[key] ??= new SceneGlyphAtlas(engine, nearest);
+}
+
+/** The native textures of `engine`'s glyph pages: the Engine's, not any one Scene's or session's. */
+export function engineGlyphAtlasTextures(engine: AbstractEngine): RawTexture[] {
+  const owned = atlases.get(engine);
+  return [owned?.nearest, owned?.bilinear].flatMap((atlas) => atlas?.textures() ?? []);
 }
 
 /**
@@ -299,7 +326,7 @@ export function sceneGlyphAtlas(scene: Scene, nearest: boolean): SceneGlyphAtlas
  * the backbuffer's pass. A page holds the same pixels whenever it is uploaded before the Scene's draws.
  */
 export function uploadSceneGlyphPages(scene: Scene): void {
-  const owned = atlases.get(scene);
-  owned?.nearest?.upload();
-  owned?.bilinear?.upload();
+  const owned = uploadingScenes.get(scene);
+  owned?.nearest?.upload(scene.getEngine());
+  owned?.bilinear?.upload(scene.getEngine());
 }

@@ -1,3 +1,7 @@
+---
+asset: RenderTargetTexture
+---
+
 # Render Target Texture
 
 A live Render Target that Materials can sample like a Texture, for security monitors, mirrors and minimaps.

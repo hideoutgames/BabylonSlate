@@ -26,6 +26,6 @@ Resizes a 2D layout component from size A to size B over Duration seconds.
 ## Notes
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
-- Only dimensions set to Fixed change, in scene layer units. If neither width nor height is Fixed, the tween is cancelled.
+- Only dimensions set to Fixed change, in pixels, the unit the box's Width and Height use. If neither width nor height is Fixed, the tween is cancelled.
 - A new tween on the same property cancels the running one, which then never runs **Completed**.
 - Latent: the node finishes later without pausing the rest of the game.

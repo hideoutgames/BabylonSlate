@@ -1,3 +1,7 @@
+---
+asset: Tilemap
+---
+
 # Tilemap
 
 A painted 2D tile map made of layers, each drawing tiles from one or more Tilesets.

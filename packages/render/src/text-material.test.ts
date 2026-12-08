@@ -1,3 +1,4 @@
+import { engineGlyphAtlasTextures } from "./text2d-glyph-atlas";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -109,7 +110,7 @@ describe("Text Materials", () => {
     expect(textMaterialGlyphBinding(firstGlyph)!.atlasRect).not.toEqual(textMaterialGlyphBinding(secondGlyph)!.atlasRect);
     first.dispose();
     expect(secondGlyph.material).toBe(material);
-    expect(scene.textures).toContain(textMaterialGlyphBinding(secondGlyph)!.atlas);
+    expect(engineGlyphAtlasTextures(scene.getEngine())).toContain(textMaterialGlyphBinding(secondGlyph)!.atlas);
   });
 
   it("preserves inline images and default glyphs for non-Text assignments", () => {

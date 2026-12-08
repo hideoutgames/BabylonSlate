@@ -14,6 +14,7 @@ Variables store values on each object of a class, such as health, a score or a t
 | --- | --- |
 | Name | The name shown on its nodes. Renaming updates every Get and Set node. |
 | Category | Groups variables into folders in the **Class** window. Separate subfolders with a vertical bar, for example `Combat\|AI`. |
+| Expose On Spawn | Variables of Actor, Scene Layer Actor and plain Object Classes only (not a function's local variables, and not shown for a Game Instance, a subsystem or a Scene's or Scene Layer's script): [Spawn Actor](class/spawn-actor.md), [Spawn Actor Deferred](class/spawn-actor-deferred.md) and [Create Object](class/create-object.md) show an input for the variable when this Class, or a Class that inherits from it, is picked on them. The value is set before the actor's **Event Begin Play** or the object's **Event On Init** runs. Off by default. |
 | Type | The kind of value. See [Pin Types](pin-types.md). |
 | Container | **Single** (one value), **Array** (an ordered list) or **Map** (values looked up by key). |
 | Key Type | Maps only: the type of the keys. |
@@ -22,13 +23,14 @@ Variables store values on each object of a class, such as health, a score or a t
 | Enum Type, Record Type | Enum and structure variables: the [Enum, Structure](structures-and-enums.md) or [Data Definition](data.md) to use. |
 | Unit | Integer, Float and Vector variables: shows a unit after the value in number fields, such as 90° for **Degrees** or 16 px for **Pixels**. The value itself is unchanged. The default value, array and map items, and the value input of Set nodes show it. |
 | Loading | Asset and Class variables: **Soft (Load On Demand)** loads on first use or through the load nodes; **Hard (Load With Owner)** loads with the object. See [Soft and Hard assets](#soft-and-hard-assets). |
-| Default | The starting value. Arrays use **Add Item** and maps use **Add Entry**. Object variables start empty. |
+| Default | The starting value. Arrays use **Add Item** and maps use **Add Entry**. Object variables start empty. A Palette Color picks a palette, then one of its colours (see [Palette colors](pin-types.md#palette-colors)). |
 
 Changing the type or container resets the default.
 
 ## Get and set values
 
-- Drag a variable from the **Class** window onto the graph, then choose **Get** or **Set**. Single Object variables also offer **Validated Get**. To drop several at once, select them first: your choice applies to each one that can take it ([Select, copy and paste members](classes.md#select-copy-and-paste-members)).
+- Drag a variable from the **Class** window onto the graph, then choose **Get** or **Set**. Single Object variables also offer **Validated Get**.
+- Drag a variable close to an input it can connect to, and the input lights up, a wire runs to it from your finger or pointer, and the label reads **Get** and the variable's name, such as **Get Speed**. Let go there to add the Get node to the left of the input, already wired to it, with no Get or Set choice; an input that already has a wire gets the new one instead. Undo removes the node and its wire together. The distance is the one a dragged wire snaps over: 96 pixels at the default zoom, growing as you zoom in and shrinking as you zoom out. It works for one variable at a time, including inherited, local and component variables; read-only graphs, such as one shown during a Simulation, never snap. To drop several at once, select them first: your choice applies to each one that can take it ([Select, copy and paste members](classes.md#select-copy-and-paste-members)).
 - Or open the variable's context menu and choose **Get** or **Set**. The node appears in the middle of the graph view, in the nearest free spot, as **Add Node** places one.
 
 Deleting a variable removes its Get and Set nodes from this class. If any node uses it, here or in another asset, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).

@@ -65,7 +65,7 @@ One codec, manifest kind `project` | `plugin`:
 ```
 MyGame/                      (directory) or MyGame.zip
   project.json               # kind=project
-  layout.json                # editor dock layout (projects only)
+  layout.json                # editor tabs, dock layouts, remembered editor cameras (projects only)
   cover.webp|cover.jpg|cover.png  # Homepage picture, when the project has one
   assets/                    # .hasset tree = Content Browser tree
     .blobs/

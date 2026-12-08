@@ -1,8 +1,8 @@
 import type { DockviewPanelApi, IDockviewPanelProps } from "dockview-react";
 import { useCallback, useMemo, useState } from "react";
-import { BoxIcon, FileIcon, FolderIcon, ListTreeIcon, SquareFunctionIcon, VariableIcon, WorkflowIcon } from "lucide-react";
+import { BoxIcon, FileIcon, FolderIcon, SquareFunctionIcon, WorkflowIcon } from "lucide-react";
 import type { AssetDiff, DiffStatus, GraphDiff, GraphMemberGroupId, SceneDiff } from "@haptic/assets/asset-diff";
-import { PanelFrame, SearchInput, TreeView, type TreeViewNode } from "@haptic/editor-kit";
+import { PanelFrame, PhosphorTreeStructureIcon, SearchInput, TablerVariableIcon, TreeView, type TreeViewNode } from "@haptic/editor-kit";
 import { useSourceControlDiff, useSourceControlDiffState } from "../components/source-control-actions";
 import { StatusMarker } from "../components/source-control-markers";
 import { DiffCountBadges, DiffPlaceholder, useDiffWindowShown } from "./diff-common";
@@ -29,9 +29,9 @@ const ICONS = {
   actor: BoxIcon,
   graph: WorkflowIcon,
   node: BoxIcon,
-  variable: VariableIcon,
+  variable: TablerVariableIcon,
   function: SquareFunctionIcon,
-  group: ListTreeIcon,
+  group: PhosphorTreeStructureIcon,
 } as const;
 
 function sceneRows(view: SceneDiff): ItemRow[] {

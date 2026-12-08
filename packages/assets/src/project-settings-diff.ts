@@ -2,8 +2,11 @@ import {
   PROJECT_FILE,
   collisionResponseTo,
   defaultExportPreset,
+  paletteColorToHex,
   humanizePropertyLabel,
   type CollisionPreset,
+  type ColorPalette,
+  type PaletteRgba,
   type ExportPreset,
   type ProjectDocument,
   type SceneLayerPostProcessEntry,
@@ -53,6 +56,7 @@ export const PROJECT_DIFF_CATEGORIES = [
   ["export", "Export"],
   ["game", "Game"],
   ["tags", "Tags"],
+  ["colorPalettes", "Color Palettes"],
   ["saveGames", "Save Games"],
   ["physics", "Physics"],
   ["focusNavigation", "Focus Navigation"],
@@ -265,6 +269,37 @@ function extensionName(guid: string, lookup: ProjectDiffLookup): string {
   return lookup.extension(guid)?.name ?? `Missing Extension (${shortId(guid)})`;
 }
 
+/** A swatch color as its palette shows it: `#RRGGBB`, with `AA` when not opaque. */
+function swatchColor(value: unknown): string {
+  if (!Array.isArray(value)) return formatDiffValue(value);
+  const hex = paletteColorToHex(value as PaletteRgba).toUpperCase();
+  return hex.endsWith("FF") ? hex.slice(0, 7) : hex;
+}
+
+/**
+ * Color palettes by id: each palette's name, then a name and a color row per swatch (`<Palette> · <Color>`, the
+ * color with its chip), then the swatch order when only it moved; last the palette order.
+ */
+function colorPaletteRows(before: readonly ColorPalette[] | undefined, after: readonly ColorPalette[] | undefined): PropertyDiffRow[] {
+  const rows: PropertyDiffRow[] = [];
+  for (const id of entryIds(before, after, (palette) => palette.id)) {
+    const from = before?.find((palette) => palette.id === id);
+    const to = after?.find((palette) => palette.id === id);
+    const palette = (to ?? from)!.name;
+    rows.push(valueRow(`colorPalettes:${id}:name`, `${palette} · Name`, from?.name, to?.name, (shown) => text(shown, EMPTY_PROJECT_DIFF_LOOKUP)));
+    for (const swatchId of entryIds(from?.swatches, to?.swatches, (swatch) => swatch.id)) {
+      const a = from?.swatches.find((swatch) => swatch.id === swatchId);
+      const b = to?.swatches.find((swatch) => swatch.id === swatchId);
+      const swatch = (b ?? a)!.name;
+      rows.push(valueRow(`colorPalettes:${id}:${swatchId}:name`, `${palette} · ${swatch} · Name`, a?.name, b?.name, (shown) => text(shown, EMPTY_PROJECT_DIFF_LOOKUP)));
+      rows.push(valueRow(`colorPalettes:${id}:${swatchId}:color`, `${palette} · ${swatch}`, a?.color, b?.color, swatchColor));
+    }
+    rows.push(...orderRow(`colorPalettes:${id}:swatches`, `${palette} · Color Order`, from?.swatches, to?.swatches, (swatch) => swatch.id, (swatch) => swatch.name));
+  }
+  rows.push(...orderRow("colorPalettes", "Palette Order", before, after, (palette) => palette.id, (palette) => palette.name));
+  return rows;
+}
+
 const NO_OVERRIDE = "No Override";
 
 /**
@@ -296,9 +331,19 @@ function enablementMap(key: "pluginOverrides" | "extensionOverrides", category: 
   };
 }
 
-function formatExtensionField(field: ExtensionField | undefined, shown: unknown): string {
+function formatExtensionField(field: ExtensionField | undefined, shown: unknown, lookup: ProjectDiffLookup): string {
   if (field?.type === "toggle" || typeof shown === "boolean") return shown ? "On" : "Off";
   if (field?.type === "choice") return field.options.find((option) => option.value === shown)?.label ?? formatDiffValue(shown);
+  if (field?.type === "asset") return assetLabel(shown, lookup);
+  if ((field?.type === "vector2" || field?.type === "vector3") && Array.isArray(shown)) {
+    const axes = shown.map((axis) => typeof axis === "number" ? formatSettingNumber(axis) : formatDiffValue(axis)).join(", ");
+    return field.unit ? `${axes} ${field.unit}` : axes;
+  }
+  if (field?.type === "color" && Array.isArray(shown)) {
+    return shown.map((channel) => typeof channel === "number" ? formatSettingNumber(channel) : formatDiffValue(channel)).join(", ");
+  }
+  if (field?.type === "list" && Array.isArray(shown)) return shown.length === 1 ? "1 Item" : `${shown.length} Items`;
+  if (field?.type === "custom") return shown === undefined || shown === null ? "None" : JSON.stringify(shown);
   if (typeof shown === "number") return field?.type === "number" && field.unit ? `${formatSettingNumber(shown)} ${field.unit}` : formatSettingNumber(shown);
   return formatDiffValue(shown);
 }
@@ -382,6 +427,13 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
     itemLabel: (path) => path,
     orderLabel: "Tag Order",
   }),
+
+  {
+    kind: "list",
+    key: "colorPalettes",
+    category: "colorPalettes",
+    rows: (base, compare) => colorPaletteRows(base?.settings.colorPalettes, compare?.settings.colorPalettes),
+  },
 
   value("saveGame.definitionGuid", "saveGames", "Default Definition", asset()),
   value("saveGame.defaultSlot", "saveGames", "Default Slot", text),
@@ -583,7 +635,7 @@ function extensionSettingsGroups(base: ProjectDocument | null, compare: ProjectD
         const values = stored(document) ?? {};
         return field ? resolveExtensionFieldValue(field, values[key]) : values[key];
       };
-      return valueRow(`extensionSettings:${guid}:${key}`, field?.label ?? humanizePropertyLabel(key), read(base), read(compare), (shown) => formatExtensionField(field, shown));
+      return valueRow(`extensionSettings:${guid}:${key}`, field?.label ?? humanizePropertyLabel(key), read(base), read(compare), (shown) => formatExtensionField(field, shown, lookup));
     });
     return {
       id: `extension:${guid}`,

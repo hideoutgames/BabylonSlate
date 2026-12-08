@@ -1,3 +1,7 @@
+---
+component: WaterBuoyancyComponent
+---
+
 # Water Buoyancy
 
 Makes an actor float on water: it rides the waves and reacts to impacts.

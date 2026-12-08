@@ -7,8 +7,11 @@ import {
   identitySerializedTransform,
   normalizeMaterialInstanceOverrides,
   springArmChildOffset,
+  isOverlayGridClass,
   normalizeOverlayLayoutBlocks,
+  storedOverlayVisibility,
   normalizeRenderTransform,
+  overlaySlotInNextGridCell,
   wouldCreateComponentCycle,
   type PhysicsWorldKind,
   type SerializedActor,
@@ -251,8 +254,23 @@ export function reparentPrefabComponents(
     if (wouldCreateComponentCycle(components, id, parentId)) return components;
   }
   const rootSet = new Set(roots);
+  // Components dropped into a Uniform Grid or Grid Panel from another parent take its next free cells in drop order.
+  const grid = parentId ? byId.get(parentId) : undefined;
+  const cells = new Map<string, Record<string, unknown>>();
+  if (grid && isOverlayGridClass(grid.classId)) {
+    for (const id of roots) {
+      const component = byId.get(id);
+      if (!component || component.parentId === parentId) continue;
+      const siblings = components.filter((sibling) => sibling.parentId === parentId).map((sibling) => sibling.properties.layoutSlot);
+      const placed = [...cells.values()].map((properties) => properties.layoutSlot);
+      const properties: Record<string, unknown> = { ...component.properties };
+      const slot = overlaySlotInNextGridCell(component.properties.layoutSlot, grid, [...siblings, ...placed]);
+      if (slot) properties.layoutSlot = slot; else delete properties.layoutSlot;
+      cells.set(id, properties);
+    }
+  }
   const reparented = components.map((component) =>
-    rootSet.has(component.id) ? { ...component, parentId } : component,
+    rootSet.has(component.id) ? { ...component, parentId, ...(cells.has(component.id) ? { properties: cells.get(component.id)! } : {}) } : component,
   );
   if (!around || targetIsRoot || !targetId) return reparented;
   return moveIdsRelativeTo(reparented, roots, targetId, placement);
@@ -522,6 +540,8 @@ export function previewSceneFor(
           parentId: component.parentId ?? null,
           // A stand-in is placed by its parent stand-in as the component is by its parent component.
           ...normalizeOverlayLayoutBlocks(component.properties),
+          // Its component's Visibility reaches the stand-ins it holds, as it reaches its child components.
+          ...(storedOverlayVisibility(component.properties.visibility) ? { visibility: storedOverlayVisibility(component.properties.visibility) } : {}),
           transform: previewTransformFor(components, component),
           components: component.classId === "DeformerComponent" ? [] : [previewVisualComponent(components, component),
             ...(deformersByTarget.has(component.id) ? [{
