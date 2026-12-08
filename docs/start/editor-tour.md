@@ -56,6 +56,8 @@ When a project setting names the missing asset, such as **Startup Scene** or **G
 
 Other asset editors have their own windows, such as **Preview** and **Inspector** for a Texture. See [Scenes](../scenes/index.md) and [Actors](../scenes/actors.md).
 
+The **Inspector** remembers how far you scrolled for each thing it shows, such as each actor, component, Class member or graph node. Select something else and come back, or switch tabs and return, and it opens where you left it; something you have not looked at yet starts at the top. Each tab's Inspector remembers on its own, for as long as the editor is open; nothing is saved with the project.
+
 Number fields show their unit after the value, such as **45°**, **120 ms** or **50%**. You can type the unit or leave it out. Drag a field's handle to change the value, or type a sum such as `90+45`. While you drag, round values such as 0.1, 0.25, 1, 10 and 100 hold for a moment, so they are easy to land on; keep dragging to move past them. **Number Snap Strength** in **Engine Settings > Accessibility** sets how long they hold, or turns this off.
 
 With several items selected, such as nodes or components, the **Inspector** shows only the properties they all have, and a field whose values differ shows **Mixed Values**. A value you set applies to every item, as one undo step. In a number field, a plain number sets them all, while a sum that starts from **Mixed Values**, such as `Mixed Values+4` or `Mixed Values*2`, changes each item from its own value; dragging the handle does the same.

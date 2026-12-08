@@ -33,6 +33,18 @@ const HELPER_NAME_PREFIXES = [
   "playDebugDraw:",
 ] as const;
 
+/**
+ * Tag an editor guide frame drawn around a 2D area (a Screen space Layer Component's outline), which Show Outlines
+ * hides with the selection outlines (`isEditorGuideFrame`). Replaces the metadata object, as helper flags must.
+ */
+export function markEditorGuideFrame(mesh: { metadata: unknown }): void {
+  mesh.metadata = { ...((mesh.metadata as Record<string, unknown> | null) ?? {}), editorGuideFrame: true };
+}
+
+export function isEditorGuideFrame(mesh: { metadata: unknown }): boolean {
+  return (mesh.metadata as { editorGuideFrame?: unknown } | null)?.editorGuideFrame === true;
+}
+
 /** Tag an editor-owned helper so rendering systems that sample world content skip it. */
 export function markEditorHelperMesh(mesh: { metadata: unknown }): void {
   mesh.metadata = { ...((mesh.metadata as Record<string, unknown> | null) ?? {}), editorHelper: true };

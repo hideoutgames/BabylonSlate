@@ -177,6 +177,7 @@ import {
   nodesIntersectingMarquee,
 } from "./graph-marquee";
 import { attachGraphPanDrag } from "./graph-pan-drag";
+import { startConnectAutoPan, type ConnectAutoPanHandle } from "./graph-connect-auto-pan";
 import { attachGraphTouchPinch } from "./graph-touch-pinch";
 import {
   createGraphCanvasDropApi,
@@ -1382,6 +1383,14 @@ function GraphEditorCanvas({
     connectEndHandled: boolean;
     connectCommitted: boolean;
   } | null>(null);
+  // Pans the canvas while the dragged wire's pointer is at its edge (`startConnectAutoPan`), for one wire drag.
+  const connectAutoPanRef = useRef<ConnectAutoPanHandle | null>(null);
+  // The last pointer, mouse or touch move on the document, in client px.
+  const lastMovePointRef = useRef<{ x: number; y: number } | null>(null);
+  const stopConnectAutoPan = useCallback(() => {
+    connectAutoPanRef.current?.stop();
+    connectAutoPanRef.current = null;
+  }, []);
   // A node drag from its start to its stop: where the dragged nodes began, and whether a pinch
   // (`attachGraphTouchPinch`) cancelled it, with the auto-pan setting it turned off meanwhile.
   const nodeDragRef = useRef<{
@@ -2727,11 +2736,12 @@ function GraphEditorCanvas({
   const endConnectSession = useCallback(
     (session: NonNullable<typeof connectDragRef.current>) => {
       session.connectEndHandled = true;
+      stopConnectAutoPan();
       pendingPinRef.current = null;
       setPendingPin(null);
       storeApi.getState().cancelConnection();
     },
-    [storeApi],
+    [stopConnectAutoPan, storeApi],
   );
 
   const handleConnectStart = useCallback(
@@ -2749,9 +2759,22 @@ function GraphEditorCanvas({
       };
       connectDragRef.current = session;
       // The press already opened this pin's menu (`claimPinMenuGesture`): no wire.
-      if (pinMenuGestureRef.current) endConnectSession(session);
+      if (pinMenuGestureRef.current) {
+        endConnectSession(session);
+        return;
+      }
+      stopConnectAutoPan();
+      const touch = "changedTouches" in event ? event.changedTouches[0] : undefined;
+      connectAutoPanRef.current = startConnectAutoPan({
+        input: touch ? { kind: "touch", identifier: touch.identifier } : { kind: "mouse" },
+        // The move that started the wire (XYFlow passes the press), which these listeners will not see.
+        pointer: lastMovePointRef.current ?? session.pointer,
+        bounds: () => storeApi.getState().domNode?.getBoundingClientRect() ?? null,
+        panBy: (delta) => void storeApi.getState().panBy(delta),
+        target: ((event.target as Node | null)?.ownerDocument?.defaultView as (Window & typeof globalThis) | null) ?? window,
+      });
     },
-    [endConnectSession, readOnly],
+    [endConnectSession, readOnly, stopConnectAutoPan, storeApi],
   );
 
   const handleConnectEnd = useCallback(
@@ -2761,6 +2784,7 @@ function GraphEditorCanvas({
       const connectCommitted =
         connectDragRef.current?.connectCommitted === true;
       connectDragRef.current = null;
+      stopConnectAutoPan();
       const finishGesture = () => {
         storeApi.getState().cancelConnection();
         pendingPinRef.current = null;
@@ -2958,9 +2982,12 @@ function GraphEditorCanvas({
       pinDrop,
       readOnly,
       screenToFlowPosition,
+      stopConnectAutoPan,
       storeApi,
     ],
   );
+  // A canvas that unmounts mid-drag leaves no pan loop behind.
+  useEffect(() => stopConnectAutoPan, [stopConnectAutoPan]);
 
   const historyEnabled = Boolean(
     addNodeHistoryScope && interactions.addNodeHistoryEnabled,
@@ -4362,6 +4389,9 @@ function GraphEditorCanvas({
 
   useEffect(() => {
     const onMove = (event: Event) => {
+      // XYFlow starts a wire from inside a move this capture listener has already seen.
+      const moved = clientPoint(event as MouseEvent | TouchEvent);
+      if (moved) lastMovePointRef.current = moved;
       const session = connectDragRef.current;
       if (!session) return;
       if (
@@ -4531,8 +4561,14 @@ function GraphEditorCanvas({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  // The node a wire is dragged from stays mounted while the wire pans it out of view: a touch's moves and
+  // release go to the pin it started on, and never reach XYFlow's document listeners once that pin is unmounted.
+  const connectingNodeId = useStore((state) =>
+    state.connection.inProgress ? state.connection.fromNode.id : null,
+  );
   const keepIds = useMemo(() => {
     const ids = new Set<string>();
+    if (connectingNodeId) ids.add(connectingNodeId);
     if (focusedNodeId) ids.add(focusedNodeId);
     if (selectedNodeId) ids.add(selectedNodeId);
     // The node being renamed keeps its field, and its focus, while it is scrolled away.
@@ -4541,7 +4577,7 @@ function GraphEditorCanvas({
       for (const id of selectionKey.split("\0")) ids.add(id);
     }
     return [...ids];
-  }, [focusedNodeId, renamingNodeId, selectedNodeId, selectionKey]);
+  }, [connectingNodeId, focusedNodeId, renamingNodeId, selectedNodeId, selectionKey]);
   // The mounted nodes and edges follow the pan/zoom transform, but the editor renders
   // again only when that set changes, not on every pan or zoom frame.
   const visibleInputs = useRef<VisibleGraphInputs | null>(null);
@@ -4882,6 +4918,8 @@ function GraphEditorCanvas({
           onConnect={handleConnect}
           onConnectStart={handleConnectStart}
           onConnectEnd={handleConnectEnd}
+          // `startConnectAutoPan` pans for a dragged wire instead: XYFlow's loop outlived the pointer moves it read.
+          autoPanOnConnect={false}
           onNodeDoubleClick={handleNodeDoubleClick}
           onEdgeClick={handleEdgeClick}
           onEdgeDoubleClick={handleEdgeDoubleClick}

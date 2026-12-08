@@ -73,7 +73,7 @@ With **Receive Input** on, the pointer reaches the content in both spaces: hover
 
 ## Editor
 
-- The Scene and Prefab editors show the content on the component: on its panel in World space, and facing the camera with an orange outline in Screen space, at the size it would have in the world at its **Pixels Per Unit**. The preview shows what the Class's Prefab editor or the Scene Layer's tab shows, unsaved edits included, and runs no scripts.
+- The Scene and Prefab editors show the content on the component: on its panel in World space, and facing the camera with an orange outline in Screen space (hidden while **Show Outlines** is off in the viewport's **View** menu), at the size it would have in the world at its **Pixels Per Unit**. The preview shows what the Class's Prefab editor or the Scene Layer's tab shows, unsaved edits included, and runs no scripts.
 - A missing Source or a Class that is not a Scene Layer Actor shows an error on **Source** and nothing in Play.
 - Class thumbnails don't draw the content.
 

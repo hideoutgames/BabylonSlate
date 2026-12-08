@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { RUNTIME_VISIBILITY_TYPE_ID, runtimeIdentityKey, type RuntimeInspectorValue, type RuntimeObjectIdentity, type RuntimePropertyDescriptor } from "@haptic/bridge";
 import type { MaterialParameterValue, SerializedTransform, ViewportMode } from "@haptic/core";
-import { AssetPicker, DocumentationOwnerContext, EditorReadOnlyContext, PanelFrame, PropertyGrid, SearchInput, type AssetPickerEntry, type DocumentationOwner, type PropertyRow } from "@haptic/editor-kit";
+import { AssetPicker, DocumentationOwnerContext, EditorReadOnlyContext, PanelFrame, PropertyGrid, SearchInput, type AssetPickerEntry, type DocumentationOwner, type PropertyRow, type ScrollMemoryBinding } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { useRegistryState } from "../context/document-context";
 import { useOptionalSceneEditing } from "../context/scene-editing-context";
@@ -185,7 +185,12 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
   </div>;
 }
 
-export function SimulationInspector({ store, panel }: { store: SimulationInspectionStore; panel: IDockviewPanelProps }) {
+export function SimulationInspector({ store, panel, scrollView }: {
+  store: SimulationInspectionStore;
+  panel: IDockviewPanelProps;
+  /** Binds a view key to the hosting Inspector's scroll memory. */
+  scrollView?: (key: string | null) => ScrollMemoryBinding;
+}) {
   const state = useSimulationInspection(store, panel, "selection");
   const { assetRegistry, registryEpoch } = useRegistryState();
   const assets = useMemo(() => {
@@ -212,7 +217,7 @@ export function SimulationInspector({ store, panel }: { store: SimulationInspect
     () => componentClassId ? { kind: "component", classId: componentClassId } : GUIDE_OWNERS.simulationInspector,
     [componentClassId],
   );
-  return <PanelFrame data-testid="simulation-inspector">
+  return <PanelFrame data-testid="simulation-inspector" scrollMemory={scrollView?.(`runtime:${identity ?? ""}`)}>
     <div className="p-2"><SearchInput value={search} onChange={setSearch} placeholder="Search Runtime Properties" /></div>
     <p className="px-2 pb-2 text-xs text-muted-foreground">{selectedRow ? `${selectedRow.name || selectedRow.classId} · Tick ${state.tickIndex}` : state.selected ? "Selected Runtime Object" : "Select a runtime object in the Outliner or viewport."}</p>
     {state.selectionError ? <p role="status" className="p-2 text-xs text-destructive">{state.selectionError}</p> : null}

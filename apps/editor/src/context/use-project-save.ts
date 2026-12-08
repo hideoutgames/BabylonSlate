@@ -273,9 +273,12 @@ export function useProjectSave({
         if (document.settings.compileOnSave) {
           setLastCompiledSignature(await playContent.compileOpenGraphs(document.settings.tags));
         }
+        // Each open viewport's editor camera is remembered with the layout, never in the asset.
+        documentService.captureEditorCameras((path) => projectService.guidForPath(path));
         const layouts = documentService.buildLayouts();
         progress.phase("project");
         await writer.saveProject(document, layouts);
+        documentService.markEditorCamerasWritten(layouts);
         progress.phase("mtime");
         await refreshMtimeSnapshotAfterEditorSave(captureMtimeSnapshot);
         if (codeConflicts.length > 0) onCodeSourceConflict?.(codeConflicts);
@@ -520,6 +523,30 @@ export function useProjectSave({
     projectSaveState.current.complete(projectSave);
   }), [captureMtimeSnapshot, documentService, enqueueProjectWrite, projectService, projectSaveState]);
 
+  /**
+   * Writes `layout.json` when a remembered editor camera changed since it was last written, in the project write
+   * queue (after a running Save All). Requests while one waits there share it; a project whose writes are blocked
+   * (read-only, Simulation) writes nothing. Camera state is never unsaved work: nothing here marks a document dirty.
+   */
+  const editorCameraWriteRef = useRef<Promise<void> | null>(null);
+  const writeEditorCameras = useCallback((): Promise<void> => {
+    editorCameraWriteRef.current ??= enqueueProjectWrite(async () => {
+      editorCameraWriteRef.current = null;
+      if (!projectService.guid || projectService.authoringWriteBlockedReason || documentService.getAuthoringLock().readOnly) return;
+      documentService.captureEditorCameras((path) => projectService.guidForPath(path));
+      if (!documentService.editorCamerasUnwritten()) return;
+      const layouts = documentService.buildLayouts();
+      try {
+        await projectService.saveLayouts(layouts);
+        documentService.markEditorCamerasWritten(layouts);
+      } catch (error) {
+        // A convenience, like the layout on close: a failed write leaves the cameras for the next one.
+        console.warn("[editor] Could not remember the editor cameras", error);
+      }
+    });
+    return editorCameraWriteRef.current;
+  }, [documentService, enqueueProjectWrite, projectService]);
+
   const actions = useMemo(
     (): Pick<
       DocumentActions,
@@ -527,17 +554,20 @@ export function useProjectSave({
       | "saveAll"
       | "setAutoSavePaused"
       | "dismissSaveFailed"
+      | "writeEditorCameras"
     > => ({
       saveProject,
       saveAll,
       setAutoSavePaused,
       dismissSaveFailed,
+      writeEditorCameras,
     }),
     [
       saveProject,
       saveAll,
       setAutoSavePaused,
       dismissSaveFailed,
+      writeEditorCameras,
     ],
   );
 
