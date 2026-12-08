@@ -646,6 +646,67 @@ describe("Scene Layer slots in Play", () => {
     } finally { session.runtime.stop(); }
   });
 
+  describe("2D Named Slots", () => {
+    const text = (id: string, value: string) => ({ id: "text", classId: "2DTextComponent", properties: { text: value, size: 32, wrapWidth: 0, wrapHeight: 0 } });
+    /** A card: a fixed Vertical Box holding a header and the Named Slots "Content" and "Footer", and children asking for them. */
+    function cardLayer() {
+      const layer = createDefaultSceneLayer();
+      const left = { layoutSlot: { horizontalAlignment: "left" } };
+      layer.actors = [
+        createActor("card", "card", { classId: "SceneLayerActor", components: [
+          { id: "frame", classId: "2DVerticalBoxComponent", properties: { width: 400, height: 300 } },
+          { id: "header", classId: "2DTextComponent", parentId: "frame", properties: { ...text("header", "Ab").properties, ...left } },
+          { id: "content", classId: "2DNamedSlotComponent", parentId: "frame", properties: { slotName: "Content", ...left } },
+          { id: "footer", classId: "2DNamedSlotComponent", parentId: "frame", properties: { slotName: "Footer", ...left } },
+        ] }),
+        createActor("item", "item", { classId: "SceneLayerActor", parentId: "card", layoutSlot: { slotName: "Footer" }, components: [text("text", "Xyz")] }),
+        createActor("plain", "plain", { classId: "SceneLayerActor", parentId: "card", components: [text("text", "Q")] }),
+      ];
+      return layer;
+    }
+
+    it("routes children into Named Slots in Play exactly as the editor does", () => {
+      const layer = cardLayer();
+      const session = play(layer);
+      try {
+        const editor = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 }).entries;
+        for (const [actorId, componentId] of [["card", "header"], ["card", "content"], ["card", "footer"], ["item", "text"], ["plain", "text"]] as const) {
+          expect(session.rect(actorId, componentId)).toEqual(editor.get(overlayLayoutKey(actorId, componentId))!.rect);
+        }
+        expect(session.rect("item", "text").y).toBeCloseTo(session.rect("card", "footer").y);
+      } finally { session.runtime.stop(); }
+    });
+
+    it("routes an actor spawned with a slot name, and moves a child as a script sets or clears its Slot Name", () => {
+      const session = play(cardLayer());
+      try {
+        const world = session.world, guid = session.liveLayer.guid;
+        const card = world.findActor(`${guid}:card`)!;
+        const spawned = world.createActor({ guid: `${guid}:spawned`, classId: "SceneLayerActor", sceneLayerId: guid, variables: { parentId: card.guid, layoutSlot: { slotName: "Content" } } });
+        spawned.attachComponent(world.createComponent({ guid: "spawned-text", classId: "2DTextComponent", variables: { text: "Spawned", size: 32, wrapWidth: 0, wrapHeight: 0 } }));
+        world.spawnActorNow(spawned);
+        session.runtime.tick();
+        // The empty slot now hugs the spawned text, which sits in it (a Left / Top cell the text fills exactly).
+        const content = () => session.rect("card", "content");
+        expect(content().width).toBeGreaterThan(0);
+        const at = actorWorldTransform(spawned, world.liveActorsByGuid())!.position;
+        expect([at.x, at.y]).toEqual([expect.closeTo(content().x, 6), expect.closeTo(content().y, 6)]);
+
+        const item = world.findActor(`${guid}:item`)!;
+        const write = (owner: { setVariable(name: string, value: unknown): void }, name: string, value: unknown) => owner.setVariable(name, value);
+        expect(scriptLayoutBlock(world, item, "slot")).toMatchObject({ slotName: "Footer", horizontalAlignment: "left", verticalAlignment: "top" });
+        setScriptLayoutBlock(item, "slot", { slotName: "" }, write);
+        session.runtime.tick();
+        expect(item.getVariable("layoutSlot")).toBeUndefined();
+        expect(scriptLayoutBlock(world, item, "slot")).toMatchObject({ slotName: "", horizontalAlignment: "fill" });
+        expect(session.rect("card", "footer").width).toBe(0);
+        setScriptLayoutBlock(item, "slot", { slotName: "Content" }, write);
+        session.runtime.tick();
+        expect(session.rect("item", "text").y).toBeCloseTo(content().y);
+      } finally { session.runtime.stop(); }
+    });
+  });
+
   it("gives an unwrapped Ellipsis text its cell's box in Play as the editor does, and sends its renderer the box and line wrap", () => {
     const layer = labelLayer("A label much wider than its panel");
     layer.actors[0] = { ...layer.actors[0]!, layoutContainer: undefined, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 0.5, 1] } };

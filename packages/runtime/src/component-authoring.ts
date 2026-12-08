@@ -1,6 +1,6 @@
 import { OVERLAY_CONTAINER_CLASSES, parseOverlayContainerProperties, isUIControl2DClass, parseUIControl2DProperties } from "@haptic/core";
 import { normalizeWaterBody, normalizeWaterBuoyancy, normalizeWaterRemoval, waterKindForClass } from "@haptic/core";
-import { isOverlayLayoutClass, overlayPanelBoxAuthoringProperties, parseOverlayLayoutProperties } from "@haptic/core";
+import { isOverlayLayoutClass, OVERLAY_NAMED_SLOT_CLASS_ID, OVERLAY_NAMED_SLOT_DEFAULT_NAME, overlayPanelBoxAuthoringProperties, parseOverlayLayoutProperties } from "@haptic/core";
 import { DEFAULT_COLLISION_PRESET_ID } from "@haptic/core";
 import { parseBackgroundBlurProperties } from "@haptic/core";
 import type {
@@ -52,6 +52,8 @@ export function defaultComponentAuthoringProperties(
   if (isUIControl2DClass(classId)) return { ...parseUIControl2DProperties(classId, {}) };
   const panelBox = overlayPanelBoxAuthoringProperties(classId);
   if (panelBox) return panelBox;
+  // A Named Slot has only its Slot Name and Padding: it is always sized by its content.
+  if (classId === OVERLAY_NAMED_SLOT_CLASS_ID) return { slotName: OVERLAY_NAMED_SLOT_DEFAULT_NAME, paddingLeft: 0, paddingTop: 0, paddingRight: 0, paddingBottom: 0 };
   if (isOverlayLayoutClass(classId)) return { ...parseOverlayLayoutProperties({}, classId), ...((OVERLAY_CONTAINER_CLASSES as readonly string[]).includes(classId) ? parseOverlayContainerProperties({}) : {}) };
   const waterKind = waterKindForClass(classId);
   if (waterKind) return { ...normalizeWaterBody({}, waterKind) };

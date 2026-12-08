@@ -292,6 +292,12 @@ describe("Add Component 2D groups", () => {
     expect(new Set(twoD.map((entry) => entry.description)).size).toBe(twoD.length);
     expect(byId.has("SceneLayerActorSwitcher")).toBe(false);
   });
+
+  it("offers the 2D Named Slot under Layout only on a layer, authored with the Slot Name Content and no size of its own", () => {
+    expect(addableComponentsForHost({ overlay: true }).find((entry) => entry.id === "2DNamedSlotComponent")).toMatchObject({ category: "Layout", label: "2D Named Slot" });
+    expect(addableComponentsForHost({ overlay: false }).some((entry) => entry.id === "2DNamedSlotComponent")).toBe(false);
+    expect(defaultPropertiesFor("2DNamedSlotComponent", "2d", "2d")).toEqual({ slotName: "Content", paddingLeft: 0, paddingTop: 0, paddingRight: 0, paddingBottom: 0 });
+  });
 });
 
 describe("addableProjectItemsForHost", () => {

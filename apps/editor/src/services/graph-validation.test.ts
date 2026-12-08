@@ -4526,3 +4526,16 @@ describe("Palette Color defaults", () => {
     expect(missing(graph(reference("gone", "primary")))).toEqual([]);
   });
 });
+
+describe("2D Named Slots", () => {
+  const slot = (id: string, slotName: string) => ({ id, classId: "2DNamedSlotComponent", properties: { slotName }, parentId: null });
+  const codes = (components: SerializedGraph["components"]) =>
+    validateSerializedGraph({ nodes: [], edges: [], components } as unknown as SerializedGraph, { assetGuid: "card", graphId: "main", classId: "Card" })
+      .filter((entry) => entry.code === "namedSlot.duplicate").map((entry) => entry.message);
+
+  it("warns once per Slot Name that several Named Slots share, and never about distinct or empty names", () => {
+    expect(codes([slot("a", "Content"), slot("b", "Content"), slot("c", "Content"), slot("d", "Footer"), slot("e", ""), slot("f", "")]))
+      .toEqual(["Several 2D Named Slots are named 'Content'. Content for it goes into the first one"]);
+    expect(codes([slot("a", "Content"), slot("b", "Footer")])).toEqual([]);
+  });
+});

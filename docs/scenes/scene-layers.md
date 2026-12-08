@@ -35,7 +35,7 @@ With nothing selected, the **Inspector** shows the layer's settings:
 | Group | Components |
 | --- | --- |
 | Common | [2D Panel](../components/2d-panel.md), [2D Text](../components/2d-text.md), [2D Rich Text](../components/2d-rich-text.md), [2D Button](../components/2d-button.md), [2D Texture](../components/2d-texture.md), [2D Material](../components/2d-material.md) |
-| Layout | [2D Vertical Box](../components/2d-vertical-box.md), [2D Horizontal Box](../components/2d-horizontal-box.md), [2D Overlay Box](../components/2d-overlay-box.md), [2D Size Box](../components/2d-size-box.md), [2D Scale Box](../components/2d-scale-box.md), [2D Wrap Box](../components/2d-wrap-box.md), [2D Uniform Grid](../components/2d-uniform-grid.md), [2D Grid Panel](../components/2d-grid-panel.md), [2D Scroll Box](../components/2d-scroll-box.md), [2D Spacer](../components/2d-spacer.md), [2D Safe Area](../components/2d-safe-area.md) |
+| Layout | [2D Vertical Box](../components/2d-vertical-box.md), [2D Horizontal Box](../components/2d-horizontal-box.md), [2D Overlay Box](../components/2d-overlay-box.md), [2D Named Slot](../components/2d-named-slot.md), [2D Size Box](../components/2d-size-box.md), [2D Scale Box](../components/2d-scale-box.md), [2D Wrap Box](../components/2d-wrap-box.md), [2D Uniform Grid](../components/2d-uniform-grid.md), [2D Grid Panel](../components/2d-grid-panel.md), [2D Scroll Box](../components/2d-scroll-box.md), [2D Spacer](../components/2d-spacer.md), [2D Safe Area](../components/2d-safe-area.md) |
 | Input | [2D Button](../components/2d-button.md), [2D Focus Target](../components/2d-focus-target.md), [2D Joystick](../components/2d-joystick.md) |
 | Form Controls | [2D Slider](../components/2d-slider.md), [2D Range Slider](../components/2d-range-slider.md), [2D Checkbox](../components/2d-checkbox.md), [2D Radio Button](../components/2d-radio-button.md), [2D Toggle](../components/2d-toggle.md), [2D Text Input](../components/2d-text-input.md), [2D Numeric Input](../components/2d-numeric-input.md), [2D Dropdown](../components/2d-dropdown.md), [2D Progress Bar](../components/2d-progress-bar.md) |
 | Clip And Repeat | [2D Mask Panel](../components/2d-mask-panel.md), [2D Mask](../components/2d-mask.md), [2D Virtualized List](../components/2d-virtualized-list.md), [2D Virtualized Grid](../components/2d-virtualized-grid.md) |
@@ -75,6 +75,12 @@ In a Scene Layer Actor's **Prefab**, the orange frame shows the space the actor 
 | Root Pivot | The point of a Fullscreen or Custom frame that sits on the Prefab Root, picked on a grid of nine points: the corners, edge centres or the centre. Default **Center**. A Desired frame follows the content instead. |
 
 The frame is saved with the Class and only changes the editor view; it does not affect the game.
+
+## Scene Layer Actor Classes
+
+A Scene Layer Actor Class is a reusable piece of UI, such as a card, a dialog frame or a list row: its **Prefab** holds its 2D components, and you place it in a layer like any actor. Each placed instance follows the Class.
+
+To let each instance hold its own content, add a [2D Named Slot](../components/2d-named-slot.md) where that content goes, such as under a dialog's title. Children you add to an instance in the **Outliner** go into the Class's box; choose a Named Slot in their **Slot** row under **Layout** to put them in it instead. Every instance fills its slots with its own children, in the editor and while the game runs, and instances placed in another instance's slot keep their own slots.
 
 ## Scene Layer Actor Switcher
 
@@ -150,7 +156,7 @@ This content belongs to its Class. It is not listed in the **Outliner** and is n
 
 ## Elements inside elements
 
-An actor whose parent draws a rectangle is placed by that parent, as a widget is by its panel in other UI tools: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Size Box**, **2D Scale Box**, **2D Wrap Box**, **2D Uniform Grid**, **2D Grid Panel**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. A [2D Anchor](../components/2d-anchor.md) actor in between changes nothing: its children are placed by the parent above it.
+An actor whose parent draws a rectangle is placed by that parent, as a widget is by its panel in other UI tools: a 2D Text inside a 2D Button, a 2D Panel inside another panel, a control inside a box. The parent is any actor with a **2D Panel**, **2D Button**, **2D Texture**, **2D Material**, **Post Processing Panel**, a form control, or a layout box (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Named Slot**, **2D Size Box**, **2D Scale Box**, **2D Wrap Box**, **2D Uniform Grid**, **2D Grid Panel**, **2D Scroll Box**, **2D Mask Panel**, **2D Safe Area**, **2D Virtualized List** or **2D Virtualized Grid**). The children of an actor that only has text, a painter, a joystick, a mesh or nothing stay free. A [2D Anchor](../components/2d-anchor.md) actor in between changes nothing: its children are placed by the parent above it.
 
 The same goes for components inside one actor, as in a Scene Layer Actor Class's **Prefab**: a component attached beneath a component of those kinds, such as a 2D Text beneath a 2D Panel, is placed by it however the actor is scaled. A component at the top of the actor is placed by the actor as before.
 
@@ -240,7 +246,7 @@ A child can draw outside its parent: a title longer than its panel, or a child p
 
 ### Wrap With and Replace With
 
-Right-click an actor in the **Outliner**, or a 2D component in a Scene Layer Actor Class's **Prefab** component tree, to change the hierarchy around it as in Unreal's UMG designer. Both menus list the containers by their **Add Component** group: **2D Panel** and **2D Button** under Common, then the layout boxes (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Size Box**, **2D Scale Box**, **2D Wrap Box**, **2D Uniform Grid**, **2D Grid Panel**, **2D Scroll Box** and **2D Safe Area**). Each is one step to **Undo**.
+Open the menu of an actor in the **Outliner**, or of a 2D component in a Scene Layer Actor Class's **Prefab** component tree, to change the hierarchy around it as in Unreal's UMG designer. Both menus list the containers by their **Add Component** group: **2D Panel** and **2D Button** under Common, then the layout boxes (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Size Box**, **2D Scale Box**, **2D Wrap Box**, **2D Uniform Grid**, **2D Grid Panel**, **2D Scroll Box** and **2D Safe Area**). Each is one step to **Undo**.
 
 **Wrap With** puts the selected elements into a new container. The selection must share one parent; otherwise the menu says why and its entries are greyed. The container goes where the first selected element was, in the same parent and order, and takes that element's slot (alignment, padding, size, grid cell) and, for an actor, its position. The selected elements move into it in their order and start from the container's default slot; in a Uniform Grid or Grid Panel each takes the next free cell. Free actors you wrap lose their own position: the container places them now. The new container is selected.
 

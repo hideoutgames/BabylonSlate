@@ -1,6 +1,6 @@
 import {
   clampOverlaySize, isOverlayContentSizedClass, isOverlayScaleSizedClass, overlayActorContentSized, overlayLayoutPixels, overlayLayoutSizeUnits, overlayLayoutUnits, overlaySlotUnits, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
-  overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer,
+  overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer, normalizeOverlayLayoutSlot, overlayNamedSlotComponent, OVERLAY_NAMED_SLOT_CLASS_ID,
   normalizeOverlayLayoutSize, resolveOverlaySlot, type OverlayLayoutContainer, type OverlayLayoutInsets, type OverlayLayoutSize, type OverlaySlotSchema,
   type ResolvedOverlaySlot,
 } from "./overlay-slot";
@@ -21,7 +21,7 @@ import {
   parseOverlayScaleBoxProperties, parseOverlaySizeBoxProperties, parseOverlayUniformGridProperties, parseOverlayWrapBoxProperties,
 } from "./overlay-panel-boxes";
 
-export const OVERLAY_LAYOUT_CLASSES = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent", "2DSpacerComponent", ...OVERLAY_CONTAINER_CLASSES,
+export const OVERLAY_LAYOUT_CLASSES = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent", "2DSpacerComponent", OVERLAY_NAMED_SLOT_CLASS_ID, ...OVERLAY_CONTAINER_CLASSES,
   ...OVERLAY_PANEL_BOX_CLASSES] as const;
 export function isOverlayLayoutClass(classId: string): boolean { return (OVERLAY_LAYOUT_CLASSES as readonly string[]).includes(classId); }
 export type OverlayLayoutRect = { x: number; y: number; width: number; height: number };
@@ -46,8 +46,9 @@ const mode = (v: unknown, fallback: OverlayLayoutMode): OverlayLayoutMode => v =
 export function parseOverlayLayoutProperties(value: Record<string, unknown> = {}, classId = "2DOverlayBoxComponent", pixelsPerUnit?: number): OverlayLayoutProperties {
   const spacer = classId === "2DSpacerComponent";
   const box = isOverlayLayoutClass(classId) && !spacer;
-  // A Size Box has no Width or Height of its own: it is always its overrides or its content, clamped.
-  const sizeBox = classId === OVERLAY_SIZE_BOX_CLASS_ID;
+  // A Size Box has no Width or Height of its own: it is always its overrides or its content, clamped. A Named Slot is
+  // always its content.
+  const sizeBox = classId === OVERLAY_SIZE_BOX_CLASS_ID || classId === OVERLAY_NAMED_SLOT_CLASS_ID;
   const px = (pixels: number) => pixelsPerUnit === undefined ? pixels : overlayLayoutUnits(pixels, pixelsPerUnit);
   return {
     width: px(positive(value.width, box ? 400 : 100)), height: px(positive(value.height, box ? 400 : 100)),
@@ -355,7 +356,12 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   for (const node of actorNodes.values()) {
     const virtual = virtualItems?.[node.actor.id];
     const virtualParent = virtual && node.parent ? nodes.get(overlayLayoutKey(node.parent.actor.id, virtual.containerId)) : undefined;
+    // A child naming one of its parent actor's Named Slots goes into the first with that name (`overlayNamedSlotComponent`).
+    const named = !virtualParent && node.parent && !anchorActors.has(node.actor.id)
+      ? overlayNamedSlotComponent(node.parent.actor.components, normalizeOverlayLayoutSlot(node.actor.layoutSlot)?.slotName) : undefined;
+    const namedParent = named ? nodes.get(overlayLayoutKey(node.parent!.actor.id, named.id)) : undefined;
     if (virtualParent) node.parent = virtualParent;
+    else if (namedParent) node.parent = namedParent;
     else if (!anchorActors.has(node.actor.id) && node.parent?.proxy) node.parent = node.parent.proxy;
   }
   for (const node of nodes.values()) {

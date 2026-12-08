@@ -33,9 +33,11 @@ function schemaOf(world: World | undefined, target: Actor | ActorComponent): Ove
   }
   const parentId = target.getVariable("parentId");
   const parent = typeof parentId === "string" ? world?.findActor(parentId) : undefined;
+  // A child naming one of its parent's Named Slots is placed by that slot.
   return overlaySlotSchema({ components: parent ? parent.components.filter((component) => !component.destroyed).map((component) => ({
-    classId: component.classId, parentId: component.parentId, properties: { scrollAxis: component.getVariable("scrollAxis"), orientation: component.getVariable("orientation") },
-  })) : [] });
+    classId: component.classId, parentId: component.parentId,
+    properties: { scrollAxis: component.getVariable("scrollAxis"), orientation: component.getVariable("orientation"), slotName: component.getVariable("slotName") },
+  })) : [] }, normalizeOverlayLayoutSlot(target.getVariable("layoutSlot"))?.slotName);
 }
 
 const isBox = (target: Actor | ActorComponent): target is ActorComponent => target instanceof ActorComponent && isOverlayLayoutClass(target.classId);
@@ -76,6 +78,8 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
       horizontalAlignment: slot.horizontalAlignment, verticalAlignment: slot.verticalAlignment,
       padding: { x: slot.paddingLeft, y: slot.paddingTop, z: slot.paddingRight, w: slot.paddingBottom }, size: slot.size, fillWeight: slot.fillWeight,
       fillEmptySpace: slot.fillEmptySpace, row: slot.row, column: slot.column, rowSpan: slot.rowSpan, columnSpan: slot.columnSpan,
+      // The Named Slot it asks for, "" for none (Default).
+      slotName: target instanceof Actor ? normalizeOverlayLayoutSlot(target.getVariable("layoutSlot"))?.slotName ?? "" : "",
     };
   }
   if (block === "container") {
@@ -95,7 +99,7 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
 
 /**
  * Write `fields` of `target`'s layout block (lengths in pixels, as stored): for a slot `horizontalAlignment`, `verticalAlignment`, `padding`, `size`,
- * `fillWeight`, `fillEmptySpace`, `row`, `column`, `rowSpan`, `columnSpan`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
+ * `fillWeight`, `fillEmptySpace`, `slotName` (an actor's; "" clears it), `row`, `column`, `rowSpan`, `columnSpan`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
  * Invalid values leave their field as it was, and a placed content-sized element's Size To Content is not written
  * (`slottedContentSized`). `write` stores a variable.
  */
@@ -111,6 +115,10 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
     if (fields.size === "auto" || fields.size === "fill") slot.size = fields.size;
     if (finite(fields.fillWeight) !== undefined) slot.fillWeight = fields.fillWeight;
     if (typeof fields.fillEmptySpace === "boolean") slot.fillEmptySpace = fields.fillEmptySpace;
+    // A Slot Name routes an actor into its parent's Named Slot of that name; "" goes back to Default. Components have none.
+    if (typeof fields.slotName === "string" && target instanceof Actor) {
+      if (fields.slotName === "") delete slot.slotName; else slot.slotName = fields.slotName;
+    }
     // Row and Column from 0, spans from 1; anything else leaves the field as it was.
     for (const [key, min] of [["row", 0], ["column", 0], ["rowSpan", 1], ["columnSpan", 1]] as const) {
       const value = finite(fields[key]);

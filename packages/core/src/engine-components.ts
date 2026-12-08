@@ -66,6 +66,7 @@ export const ENGINE_COMPONENT_DESCRIPTORS = [
   { classId: "2DVerticalBoxComponent", placement: "overlay", surface: null },
   { classId: "2DHorizontalBoxComponent", placement: "overlay", surface: null },
   { classId: "2DOverlayBoxComponent", placement: "overlay", surface: null },
+  { classId: "2DNamedSlotComponent", placement: "overlay", surface: null },
   { classId: "2DSpacerComponent", placement: "overlay", surface: null },
   { classId: "2DPainterComponent", placement: "overlay", surface: "2d" },
   { classId: "2DJoystickComponent", placement: "overlay", surface: "2d" },

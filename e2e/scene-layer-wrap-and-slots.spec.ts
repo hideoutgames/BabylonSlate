@@ -1,11 +1,14 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { createActor, createDefaultScene, createDefaultSceneLayer, createText2DComponent, MAIN_SCENE_FILE, type SerializedActor, type SerializedScene } from "../packages/core/src/index.ts";
+import {
+  createActor, createDefaultScene, createDefaultSceneLayer, createText2DComponent, MAIN_SCENE_FILE, type SerializedActor, type SerializedComponent, type SerializedScene,
+} from "../packages/core/src/index.ts";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { openMinimalTestProject } from "./minimal-project";
 import { openAssetFromBrowser, waitForSceneViewportReady } from "./open-test-project";
+import { clickPlayAndWaitForOverlay } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
@@ -21,6 +24,9 @@ const save = async (name: string, locator: Locator) => {
 };
 
 const LAYER = "assets/Hud.scenelayer.hasset";
+const CARD_CLASS = "assets/Card.class.hasset";
+type PlayHost = { __hapticPlayTest?: { inspectWorld(): Promise<{ nodes: Array<{ id: string; kind: string; label: string; classId: string; parentId: string | null;
+  transform?: { position: number[] } }> }> } };
 type Host = { __hapticTest: { openDocumentContent(path: string): unknown } };
 type ViewportHost = { __hapticViewportTest: { visualBounds2D(ids: readonly string[]): Bounds | null } };
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
@@ -106,4 +112,71 @@ test("Wrap With puts two Outliner siblings in a Vertical Box in one Undo step, a
   await expect.poll(() => arrangement(page, "score", "lives")).toBe("row");
   await save("after-replace-viewport", viewport);
   await save("after-replace-outliner", outliner);
+});
+
+test("a child actor set to a Class's 2D Named Slot in the Inspector is drawn inside the slot, in the editor and in Play", async ({ page }) => {
+  test.setTimeout(240_000);
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  const classGuid = "00000000-0000-4000-8000-000000000093", layerGuid = "00000000-0000-4000-8000-000000000091";
+  const headerText = createText2DComponent("header");
+  // The Card Class: a fixed 400 × 200 px Vertical Box holding a header, then a Named Slot "Content" 60 px in from the left.
+  const cardComponents: SerializedComponent[] = [
+    { id: "frame", classId: "2DVerticalBoxComponent", parentId: null, properties: { width: 400, height: 200, widthMode: "fixed", heightMode: "fixed" } },
+    { ...headerText, parentId: "frame", properties: { ...headerText.properties, text: "Header", size: 24, layoutSlot: { horizontalAlignment: "left" } } },
+    { id: "content", classId: "2DNamedSlotComponent", parentId: "frame", properties: { slotName: "Content", layoutSlot: { horizontalAlignment: "left", paddingLeft: 60 } } },
+  ];
+  files.set(CARD_CLASS, await encodeAssetDocument({ guid: classGuid, type: "Class", name: "Card", version: versions.currentVersion("Class"),
+    payload: { members: [], components: cardComponents, nodes: [], edges: [] } as unknown as Record<string, unknown> }, { parentClass: "SceneLayerActor" }));
+  const layer = createDefaultSceneLayer();
+  layer.settings.canvas = { sizeMode: "custom", customSizePx: { width: 600, height: 340 }, rootAnchor: "center", scaling: "fitToScreen" };
+  layer.actors = [
+    createActor("card", "Card", { classId: "Card", components: cardComponents.map((component) => ({ ...structuredClone(component), id: `card-${component.id}`,
+      parentId: component.parentId ? `card-${component.parentId}` : null, sourceId: component.id })) }),
+    // The same text as the header, so in the slot its glyphs sit exactly the slot's 60 px padding right of the header's.
+    { ...label("routed", "Header", 0, 0), parentId: "card" },
+  ];
+  files.set(LAYER, await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud", version: versions.currentVersion("SceneLayer"),
+    payload: layer as unknown as Record<string, unknown> }, { dependencies: [classGuid] }));
+  const scene = createDefaultScene();
+  scene.settings.sceneLayers = [{ assetGuid: layerGuid, zOrder: 0, enabled: true }];
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
+    version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }, { dependencies: [layerGuid] }));
+  await openMinimalTestProject(page, files);
+  await openAssetFromBrowser(page, LAYER);
+  await waitForSceneViewportReady(page);
+  const workspace = page.getByTestId("document-workspace-scene-layer");
+  const viewport = workspace.getByTestId("viewport-panel"), inspector = workspace.getByTestId("scene-details-panel");
+
+  // Default: the child goes into the Class's Vertical Box, after the header and the empty slot, at the box's left edge.
+  await expect.poll(() => bounds(page, "routed")).not.toBeNull();
+  const header = (await bounds(page, "card"))!;
+  const before = (await bounds(page, "routed"))!;
+  expect(before.minX).toBeCloseTo(header.minX, 2);
+
+  await workspace.getByTestId("scene-outliner-panel").getByTestId("tree-row-actor:routed").click();
+  const slotRow = inspector.getByTestId("property-actor-slot-name");
+  await expect(slotRow).toBeVisible();
+  await slotRow.click();
+  await expect(page.getByRole("option", { name: "Content", exact: true })).toBeVisible();
+  await save("slot-dropdown-inspector", inspector);
+  await page.getByRole("option", { name: "Content", exact: true }).click();
+  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === "routed")?.layoutSlot).toEqual({ slotName: "Content" });
+
+  // In the slot: 60 px (0.6 units) in from the box's left edge, below the header.
+  await expect.poll(async () => (await bounds(page, "routed"))!.minX - before.minX).toBeCloseTo(0.6, 2);
+  const routed = (await bounds(page, "routed"))!;
+  expect(routed.maxY).toBeLessThan(header.maxY);
+  await save("routed-child-viewport", viewport);
+  await save("routed-child-inspector", inspector);
+
+  // Play routes it the same: in the card's frame, the routed text sits the slot's 0.6 units right of the header text.
+  await clickPlayAndWaitForOverlay(page);
+  await expect.poll(async () => page.evaluate(async () => {
+    const snapshot = await (globalThis as unknown as PlayHost).__hapticPlayTest!.inspectWorld();
+    const card = snapshot.nodes.find((node) => node.kind === "actor" && node.label === "Card");
+    const child = snapshot.nodes.find((node) => node.kind === "actor" && node.label === "routed");
+    const head = snapshot.nodes.find((node) => node.classId === "2DTextComponent" && node.parentId === card?.id);
+    if (!child?.transform || !head?.transform) return null;
+    return Math.round((child.transform.position[0]! - head.transform.position[0]!) * 100) / 100;
+  }), { timeout: 30_000 }).toBe(0.6);
 });

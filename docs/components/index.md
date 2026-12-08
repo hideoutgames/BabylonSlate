@@ -89,6 +89,7 @@ These components work only in Scene Layers.
 | [2D Vertical Box](2d-vertical-box.md) | Stacks its children from top to bottom. |
 | [2D Horizontal Box](2d-horizontal-box.md) | Lines up its children from left to right. |
 | [2D Overlay Box](2d-overlay-box.md) | Layers its children in the same area. |
+| [2D Named Slot](2d-named-slot.md) | Marks a place in a Scene Layer Actor Class where each instance puts its own content. |
 | [2D Size Box](2d-size-box.md) | Gives its content a set size, or limits the size it asks for. |
 | [2D Scale Box](2d-scale-box.md) | Scales its content to fit or fill its area. |
 | [2D Wrap Box](2d-wrap-box.md) | Lines up its children and wraps them onto new lines. |

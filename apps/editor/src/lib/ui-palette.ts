@@ -59,6 +59,7 @@ export const UI_ELEMENTS: readonly UIElement[] = [
   element("2DVerticalBoxComponent", "2D Vertical Box", "layout", "Stacks its children from top to bottom", ["vbox", "column", "stack"]),
   element("2DHorizontalBoxComponent", "2D Horizontal Box", "layout", "Lines up its children from left to right", ["hbox", "row"]),
   element("2DOverlayBoxComponent", "2D Overlay Box", "layout", "Layers its children in the same area, aligning each one", ["overlay", "layers", "stack"]),
+  element("2DNamedSlotComponent", "2D Named Slot", "layout", "Marks a place in a Scene Layer Actor Class where each placed instance puts its own content", ["named slot", "slot", "content", "placeholder"]),
   element("2DSizeBoxComponent", "2D Size Box", "layout", "Gives its content a set size, or limits the size it asks for", ["width", "height", "min", "max"]),
   element("2DScaleBoxComponent", "2D Scale Box", "layout", "Scales its content to fit or fill its area", ["fit", "fill", "aspect"]),
   element("2DWrapBoxComponent", "2D Wrap Box", "layout", "Lines up its children and starts a new line when one does not fit", ["wrap", "flow"]),

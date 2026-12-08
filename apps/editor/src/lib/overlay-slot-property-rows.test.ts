@@ -35,6 +35,49 @@ function document() {
 }
 const row = (rows: readonly PropertyRow[], id: string) => rows.find((entry) => entry.id === id)!;
 
+describe("the Slot row of a child of an actor with Named Slots", () => {
+  function card() {
+    let actors: SerializedActor[] = [
+      createActor("card", "Card", { classId: "SceneLayerActor", components: [
+        { id: "frame", classId: "2DVerticalBoxComponent", properties: {} },
+        { id: "content", classId: "2DNamedSlotComponent", properties: { slotName: "Content" }, parentId: "frame" },
+        { id: "footer", classId: "2DNamedSlotComponent", properties: { slotName: "Footer" }, parentId: "frame" },
+        { id: "unnamed", classId: "2DNamedSlotComponent", properties: { slotName: "" }, parentId: "frame" },
+      ] }),
+      text("plain", "card"),
+      text("stale", "card", { layoutSlot: { slotName: "Sidebar" } }),
+      text("column-child", "column"),
+      createActor("column", "Column", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DVerticalBoxComponent", properties: {} }] }),
+    ];
+    const lookup = (id: string) => actors.find((actor) => actor.id === id);
+    const update = (ids: string[]) => (change: (actor: SerializedActor) => SerializedActor) => { actors = actors.map((actor) => ids.includes(actor.id) ? change(actor) : actor); };
+    return { lookup, update, get: (id: string) => lookup(id)! };
+  }
+
+  it("comes first, lists Default and each Slot Name in component order, and moving into a slot gives the Overlay Box's rows", () => {
+    const doc = card();
+    const rows = overlaySlotPropertyRows([doc.get("plain")], doc.lookup, doc.update(["plain"]));
+    expect(rows[0]).toMatchObject({ id: "actor-slot-name", label: "Slot", value: "", options: [{ value: "", label: "Default" }, { value: "Content", label: "Content" }, { value: "Footer", label: "Footer" }] });
+    expect(rows.some((entry) => entry.id === "actor-slot-size")).toBe(true);
+    (rows[0] as Extract<PropertyRow, { kind: "enum" }>).onChange("Footer");
+    expect(doc.get("plain").layoutSlot).toEqual({ slotName: "Footer" });
+    const routed = overlaySlotPropertyRows([doc.get("plain")], doc.lookup, doc.update(["plain"]));
+    expect(routed.some((entry) => entry.id === "actor-slot-size")).toBe(false);
+    expect(row(routed, "actor-slot-horizontalAlignment")).toMatchObject({ value: "left" });
+    (routed[0] as Extract<PropertyRow, { kind: "enum" }>).onChange("");
+    expect(doc.get("plain").layoutSlot).toBeUndefined();
+  });
+
+  it("shows a name the parent no longer has as Missing, and is absent under a parent without Named Slots", () => {
+    const doc = card();
+    const rows = overlaySlotPropertyRows([doc.get("stale")], doc.lookup, doc.update(["stale"]));
+    expect(rows[0]).toMatchObject({ value: "Sidebar", options: expect.arrayContaining([{ value: "Sidebar", label: "Missing: Sidebar" }]) });
+    // It lays out as Default: the root Vertical Box's stack rows.
+    expect(rows.some((entry) => entry.id === "actor-slot-size")).toBe(true);
+    expect(overlaySlotPropertyRows([doc.get("column-child")], doc.lookup, doc.update(["column-child"])).some((entry) => entry.id === "actor-slot-name")).toBe(false);
+  });
+});
+
 describe("Slot rows", () => {
   it("follow the parent's kind: a stack offers Size and Fill Weight and Fill defaults, one cell its parent's defaults", () => {
     const doc = document();

@@ -827,8 +827,9 @@ export function createOverlayTransformBox(
     // The box frames the laid-out pose, not what a render transform draws.
     const attachedWorld = renderLayoutWorldMatrix(attached, scratchLayoutWorld);
     const degenerate = isDegenerateOverlayFrame(attachedWorld);
-    // A placed element's outline is at least OVERLAY_MIN_OUTLINE_PX on each side, centred, so a 0 × 0 one still shows.
-    const minOutline = gestures === "outline" ? overlayMinOutlineWorldSize(originalScene, options.canvasCssHeight?.()) : 0;
+    // A placed element's outline, or a free one its content sizes (an empty Named Slot), is at least
+    // OVERLAY_MIN_OUTLINE_PX on each side, centred, so a 0 × 0 one still shows.
+    const minOutline = gestures === "outline" || gestures === "move" ? overlayMinOutlineWorldSize(originalScene, options.canvasCssHeight?.()) : 0;
     if (degenerate) {
       // A zero-size element: nothing maps into its frame, so frame its world bounds, unturned.
       const rect = overlayBoxWorldRect(attached, visuals);
