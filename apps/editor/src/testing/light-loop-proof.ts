@@ -26,9 +26,9 @@ import { isForwardLightExcluded } from "@haptic/render/editor-proofs";
 
 const COLUMNS = 8;
 const ROWS = 6;
-const SPACING = 3;
-const HEIGHT = 1.2;
-const RANGE = 4.5;
+const SPACING = 300;
+const HEIGHT = 120;
+const RANGE = 450;
 /** The device's point light maximum: the grid's 48 lights rank down to this many. */
 const ADMITTED = 32;
 /** Every SAMPLE_STEP-th pixel in each direction is picked on the CPU. */
@@ -104,10 +104,10 @@ async function lightsGrid<T>(proof: boolean, run: (grid: Grid) => Promise<T>): P
   try {
     scene.clearColor = new Color4(0, 0, 0, 1);
     // The Feature Test's lights scene camera.
-    const camera = new FreeCamera("camera", new Vector3(0, 16, -18), scene);
-    camera.setTarget(new Vector3(0, 0, 6));
-    camera.minZ = 0.1;
-    camera.maxZ = 100;
+    const camera = new FreeCamera("camera", new Vector3(0, 1600, -1800), scene);
+    camera.setTarget(new Vector3(0, 0, 600));
+    camera.minZ = 10;
+    camera.maxZ = 10_000;
     scene.activeCamera = camera;
     if (proof) setHapticLightLoopProof(scene);
     const settings = (mode: RenderMode) => setSceneRenderSettings(scene, {
@@ -122,7 +122,7 @@ async function lightsGrid<T>(proof: boolean, run: (grid: Grid) => Promise<T>): P
     if (!compiled.ok) throw new Error("The floor Material did not compile");
     await compiled.ready;
     const centerZ = ((ROWS - 1) * SPACING) / 2;
-    const floor = MeshBuilder.CreateGround("floor", { width: COLUMNS * SPACING + 8, height: ROWS * SPACING + 8 }, scene);
+    const floor = MeshBuilder.CreateGround("floor", { width: COLUMNS * SPACING + 800, height: ROWS * SPACING + 800 }, scene);
     floor.position.z = centerZ;
     floor.material = compiled.material;
     const lights: PointLight[] = [];

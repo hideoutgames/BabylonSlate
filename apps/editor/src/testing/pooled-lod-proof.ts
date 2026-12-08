@@ -38,9 +38,10 @@ export async function runPooledLodProof() {
   try {
     scene.clearColor = new Color4(0, 0, 0, 1);
     setSceneInstancing(scene, true);
-    const camera = new FreeCamera("camera", new Vector3(0, 0, -4), scene);
+    const camera = new FreeCamera("camera", new Vector3(0, 0, -400), scene);
     camera.setTarget(new Vector3(0, 0, 0));
-    camera.maxZ = 500;
+    camera.minZ = 10;
+    camera.maxZ = 50_000;
     scene.activeCamera = camera;
     setSceneRenderSettings(scene, {
       quality: normalizeRenderingQuality({ geometry: { autoLod: true, lodDistanceScale: 1 } }),
@@ -67,9 +68,9 @@ export async function runPooledLodProof() {
       attachModelLods(root, lods);
       return members[0];
     };
-    const near = sphere("near", new Vector3(-0.8, 0, 0), 0.6);
+    const near = sphere("near", new Vector3(-80, 0, 0), 60);
     // Far away but scaled up, so it still covers pixels while its coverage selects a coarse level.
-    const far = sphere("far", new Vector3(30, 0, 300), 20);
+    const far = sphere("far", new Vector3(3000, 0, 30_000), 2000);
     const sun = new DirectionalLight("sun", new Vector3(0.2, -0.5, 1).normalize(), scene);
     sun.intensity = 2;
 

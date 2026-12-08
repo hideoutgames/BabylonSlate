@@ -39,16 +39,16 @@ export async function runShadowFilterProof() {
   try {
     scene.clearColor = new Color4(0, 0, 0, 1);
     // Straight down at the floor from below the slab: the shadow's edge runs across the image, its texels a few pixels wide.
-    const camera = new FreeCamera("camera", new Vector3(0, 5.5, 0), scene);
-    camera.setTarget(new Vector3(0, 0, 0.001));
-    camera.minZ = 0.5;
-    camera.maxZ = 30;
+    const camera = new FreeCamera("camera", new Vector3(0, 550, 0), scene);
+    camera.setTarget(new Vector3(0, 0, 0.1));
+    camera.minZ = 50;
+    camera.maxZ = 3000;
     scene.activeCamera = camera;
     setSceneBindsPreviousEffects(scene);
     const shadows = (filterQuality: ShadowSettings["filterQuality"]) => setSceneRenderSettings(scene, {
       quality: normalizeRenderingQuality({}),
       // One cascade over a long distance at the smallest map: texels of about 0.3 m, wider than the view's pixels.
-      shadows: normalizeShadowSettings({ cascades: 1, mapSize: 256, distance: 60, filter: "pcf", filterQuality, screenShadows: "off" }),
+      shadows: normalizeShadowSettings({ cascades: 1, mapSize: 256, distance: 6000, filter: "pcf", filterQuality, screenShadows: "off" }),
     });
     shadows("high");
     const doc = createDefaultMaterialDocument("matte");
@@ -62,17 +62,17 @@ export async function runShadowFilterProof() {
     const compiled = compileMaterialPlan(lowered.plan, { scene, name: "matte" });
     if (!compiled.ok) throw new Error("matte did not compile");
     await compiled.ready;
-    const floor = MeshBuilder.CreateGround("floor", { width: 40, height: 40 }, scene);
+    const floor = MeshBuilder.CreateGround("floor", { width: 4000, height: 4000 }, scene);
     floor.material = compiled.material;
     // A slab above the camera, out of its view, turned so its edge crosses the shadow texels diagonally.
     // Its right edge runs through the view's centre; the slab reaches well past the view's other sides.
-    const slab = MeshBuilder.CreateBox("slab", { width: 30, height: 0.2, depth: 30 }, scene);
+    const slab = MeshBuilder.CreateBox("slab", { width: 3000, height: 20, depth: 3000 }, scene);
     slab.rotation.y = Math.PI / 6;
-    slab.position.set(-15 * Math.cos(Math.PI / 6), 6, 15 * Math.sin(Math.PI / 6));
+    slab.position.set(-1500 * Math.cos(Math.PI / 6), 600, 1500 * Math.sin(Math.PI / 6));
     slab.material = compiled.material;
     const sun = new DirectionalLight("sun", new Vector3(0.02, -1, 0.01).normalize(), scene);
     const sunShadows = (castShadows: boolean) =>
-      applyAuthoredLightProperties(sun, { color: [1, 1, 1], intensity: 3, castShadows, range: 40, outerAngle: 70, innerAngle: 40 });
+      applyAuthoredLightProperties(sun, { color: [1, 1, 1], intensity: 3, castShadows, range: 4000, outerAngle: 70, innerAngle: 40 });
     sunShadows(true);
 
     const graph = new ForwardSceneFrameGraph(scene);

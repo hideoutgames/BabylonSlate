@@ -21,8 +21,8 @@ test("a Sprite's 2D and 3D Shading Modes compile and light it, and 2D casters sh
   expect(result.twoDNear, "2D near").toBeGreaterThan(200);
   expect(result.twoDFar, "2D far").toBeGreaterThan(15);
   expect(result.twoDFar, "2D far").toBeLessThan(40);
-  // A caster between the light and a pixel leaves only the Global light there. The same distance (2.2 of the
-  // radius 4) in the open is lit by the falloff: 255 × (0.1 + (1 - 0.55)²) ≈ 77.
+  // A caster between the light and a pixel leaves only the Global light there. The same distance (220 of the
+  // radius 400) in the open is lit by the falloff: 255 × (0.1 + (1 - 0.55)²) ≈ 77.
   expect(result.twoDShadowed, "2D behind a caster").toBeLessThan(40);
   expect(result.twoDBeside, "2D beside a caster").toBeGreaterThan(60);
   expect(result.twoDBeside - result.twoDShadowed, "2D shadow contrast").toBeGreaterThan(30);

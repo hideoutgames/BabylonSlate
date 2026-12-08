@@ -208,7 +208,8 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
       const surface = predicate(state);
       for (let i = 0; i < count; i++) {
         const angle = random() * Math.PI * 2; const radius = Math.sqrt(random()) * brush.radius;
-        const height = Math.max(100, brush.radius * 2);
+        // Cast from at least 100 m above the dab, so terrain rising within the brush is still found from above.
+        const height = Math.max(100 * UNITS_PER_METRE, brush.radius * 2);
         const hit = handle.scene.pickWithRay(new Ray(new Vector3(point.x + Math.cos(angle) * radius, point.y + height, point.z + Math.sin(angle) * radius), Vector3.Down(), height * 2), surface);
         const normal = hit?.getNormal(true, true)?.normalize(); const position = hit?.pickedPoint;
         if (!position || !normal || normal.y < Math.cos(brush.maxSlope * Math.PI / 180) || hasNeighbour(current, position)) continue;

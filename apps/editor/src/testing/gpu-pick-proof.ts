@@ -17,8 +17,8 @@ import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/sh
 const WIDTH = 240, HEIGHT = 160;
 // Orthographic 6 × 4 world units: 40 px per unit, origin at the canvas centre.
 // The perspective camera frames the same 6 × 4 rectangle on the z = 0 plane.
-const toPixel = (x: number, y: number) => ({ x: WIDTH / 2 + x * 40, y: HEIGHT / 2 - y * 40 });
-const CAMERA_DISTANCE = 8;
+const toPixel = (x: number, y: number) => ({ x: WIDTH / 2 + x * 0.4, y: HEIGHT / 2 - y * 0.4 });
+const CAMERA_DISTANCE = 800;
 
 /**
  * `bare` is a plain engine and scene. `editor` matches the editor viewport of a project with Large World Rendering on:
@@ -36,17 +36,17 @@ export async function runGpuPickProof(variant: GpuPickProofVariant = "bare") {
   const scene = new Scene(engine); scene.clearColor = new Color4(0, 0, 0, 1);
   const camera = new FreeCamera("Pick Camera", new Vector3(0, 0, -CAMERA_DISTANCE), scene);
   camera.setTarget(Vector3.Zero()); camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
-  camera.orthoLeft = -3; camera.orthoRight = 3; camera.orthoTop = 2; camera.orthoBottom = -2;
-  camera.minZ = 0.1; camera.maxZ = 30; scene.activeCamera = camera;
+  camera.orthoLeft = -300; camera.orthoRight = 300; camera.orthoTop = 200; camera.orthoBottom = -200;
+  camera.minZ = 10; camera.maxZ = 3000; scene.activeCamera = camera;
   try {
-    const plain = MeshBuilder.CreateBox("Plain", { size: 1 }, scene);
-    plain.position.x = -2;
+    const plain = MeshBuilder.CreateBox("Plain", { size: 100 }, scene);
+    plain.position.x = -200;
     plain.material = new StandardMaterial("Plain Material", scene);
 
-    // Haptic node material moving the box 2 units right in the vertex shader.
-    const graph = createDefaultMaterialDocument(); graph.shadingModel = "unlit"; graph.boundsPadding = 3;
+    // Haptic node material moving the box 2 m right in the vertex shader.
+    const graph = createDefaultMaterialDocument(); graph.shadingModel = "unlit"; graph.boundsPadding = 300;
     graph.nodes.push(
-      { id: "shift", type: "param.float", position: { x: 0, y: 0 }, properties: { name: "Shift", value: [2] } },
+      { id: "shift", type: "param.float", position: { x: 0, y: 0 }, properties: { name: "Shift", value: [200] } },
       { id: "offset", type: "vector.combine", position: { x: 0, y: 0 }, properties: {} },
     );
     graph.edges.push(
@@ -58,7 +58,7 @@ export async function runGpuPickProof(variant: GpuPickProofVariant = "bare") {
     const compiled = compileMaterialPlan(lowered.plan, { scene, name: "Displaced" });
     if (compiled.ok === false) throw new Error(JSON.stringify(compiled.diagnostics));
     const errors = await compiled.ready; if (errors.length) throw new Error(JSON.stringify(errors));
-    const displaced = MeshBuilder.CreateBox("Displaced", { size: 1 }, scene);
+    const displaced = MeshBuilder.CreateBox("Displaced", { size: 100 }, scene);
     displaced.material = compiled.material;
 
     // Frame corners and edges, where an off-centre pick projection is extreme.
@@ -68,21 +68,21 @@ export async function runGpuPickProof(variant: GpuPickProofVariant = "bare") {
       mesh.material = new StandardMaterial(`${name} Material`, scene);
       return mesh;
     };
-    box("Top Left", 0.5, -2.75, 1.75);
-    box("Top Right", 0.5, 2.75, 1.75);
-    box("Bottom Left", 0.5, -2.75, -1.75);
-    // Drawn 2 units right of its bind pose, covering the bottom-right corner.
-    const displacedCorner = MeshBuilder.CreateBox("Displaced Corner", { size: 0.5 }, scene);
-    displacedCorner.position.set(0.75, -1.75, 0);
+    box("Top Left", 50, -275, 175);
+    box("Top Right", 50, 275, 175);
+    box("Bottom Left", 50, -275, -175);
+    // Drawn 2 m right of its bind pose, covering the bottom-right corner.
+    const displacedCorner = MeshBuilder.CreateBox("Displaced Corner", { size: 50 }, scene);
+    displacedCorner.position.set(75, -175, 0);
     displacedCorner.material = compiled.material;
     // Near is drawn first: only the depth test keeps Far from overwriting it.
-    box("Near", 0.6, -2.7, 0, -1);
-    box("Far", 1.5, -2.75, 0, 1);
+    box("Near", 60, -270, 0, -100);
+    box("Far", 150, -275, 0, 100);
     // An editor pick proxy (actor origin sphere): drawn by neither view, yet picked in front of what lies behind it.
-    const proxy = MeshBuilder.CreateSphere("Hidden Proxy", { diameter: 0.6 }, scene);
-    proxy.position.set(-0.9, -1.2, -1);
+    const proxy = MeshBuilder.CreateSphere("Hidden Proxy", { diameter: 60 }, scene);
+    proxy.position.set(-90, -120, -100);
     proxy.visibility = 0;
-    box("Behind Proxy", 0.4, -0.9, -1.2);
+    box("Behind Proxy", 40, -90, -120);
 
     await scene.whenReadyAsync();
     const gizmoLayer = variant === "editor" ? new UtilityLayerRenderer(scene, true, true) : undefined;
@@ -109,26 +109,26 @@ export async function runGpuPickProof(variant: GpuPickProofVariant = "bare") {
       }
     };
     const pickAll = async () => ({
-      plain: await at(toPixel(-2, 0)),
-      displacedDrawn: await at(toPixel(2, 0)),
+      plain: await at(toPixel(-200, 0)),
+      displacedDrawn: await at(toPixel(200, 0)),
       displacedBindPose: await at(toPixel(0, 0)),
-      background: await at(toPixel(0, 1.6)),
+      background: await at(toPixel(0, 160)),
       topLeft: await at({ x: 0.5, y: 0.5 }),
       topRight: await at({ x: WIDTH - 0.5, y: 0.5 }),
       bottomLeft: await at({ x: 0.5, y: HEIGHT - 0.5 }),
       bottomRightDisplaced: await at({ x: WIDTH - 0.5, y: HEIGHT - 0.5 }),
-      displacedCornerBindPose: await at(toPixel(0.75, -1.75)),
+      displacedCornerBindPose: await at(toPixel(75, -175)),
       leftEdgeOccluded: await at({ x: 0.5, y: HEIGHT / 2 + 0.5 }),
-      hiddenProxy: await at(toPixel(-0.9, -1.2)),
+      hiddenProxy: await at(toPixel(-90, -120)),
     });
     const orthographic = await pickAll();
     camera.mode = Camera.PERSPECTIVE_CAMERA;
-    camera.fov = 2 * Math.atan(2 / CAMERA_DISTANCE);
+    camera.fov = 2 * Math.atan(200 / CAMERA_DISTANCE);
     for (let frame = 0; frame < 2; frame++) await new Promise<void>((resolve) => scene.onAfterRenderObservable.addOnce(() => resolve()));
     const perspective = await pickAll();
     // In-place changes between taps, with no frame in between and no signal the pick listens to:
     // the next tap must still draw the changed mesh instead of selecting what lies behind it.
-    const plainPixel = toPixel(-2, 0);
+    const plainPixel = toPixel(-200, 0);
     const plainMaterial = plain.material as StandardMaterial;
     const before = await at(plainPixel);
     plainMaterial.markDirty(true);
