@@ -58,6 +58,7 @@ export function useViewportEditorSync({
     pivotAroundCenter,
     viewportShadingMode,
     collisionsVisible,
+    outlinesVisible,
   } = useSceneEditing();
   // Editor Settings > Viewport > Occlusion Culling; the project's setting governs Play and exports.
   const occlusionCulling = useAppSettings().settings.viewportOcclusionCulling;
@@ -121,6 +122,10 @@ export function useViewportEditorSync({
   useEffect(() => {
     engineRef.current?.editor?.setDrawMeshCollision(collisionsVisible);
   }, [collisionsVisible, engineEpoch, engineRef]);
+
+  useEffect(() => {
+    engineRef.current?.editor?.setShowOutlines(outlinesVisible);
+  }, [outlinesVisible, engineEpoch, engineRef]);
 
   useEffect(() => {
     engineRef.current?.editor?.setOcclusionCulling(occlusionCulling);

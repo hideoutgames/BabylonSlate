@@ -435,6 +435,7 @@ export function useProjectLifecycle({
       cancelDebouncedSave();
       if (clean && !projectService.authoringWriteBlockedReason) {
         captureAllLayouts();
+        documentService.captureEditorCameras((path) => projectService.guidForPath(path));
         // Layout is a convenience: a failed write must not keep the project open.
         await projectService.saveLayouts(documentService.buildLayouts()).catch((error: unknown) => {
           console.warn("[editor] Could not keep the layout when closing the project", error);

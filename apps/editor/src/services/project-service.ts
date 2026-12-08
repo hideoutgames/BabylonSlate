@@ -2459,13 +2459,22 @@ export class ProjectService {
 
   /** Write only `layout.json` (tabs, dock layouts and panel placements), which holds no project content. */
   async saveLayouts(layouts: ProjectLayouts): Promise<void> {
+    // Remembered editor cameras of deleted assets are dropped, so the file stays bounded by the project.
+    const registry = this.assetRegistry;
+    const editorCameras = layouts.editorCameras && registry
+      ? Object.fromEntries(Object.entries(layouts.editorCameras).filter(([guid]) => registry.getByGuid(guid)))
+      : layouts.editorCameras;
     await this.storage.writeText(
       LAYOUT_FILE,
-      JSON.stringify({ ...layouts, assetGuids: Object.fromEntries(layouts.tabOrder.flatMap((id) => {
-        const ref = parseDocumentId(id);
-        const guid = ref ? this.guidForPath(ref.path) : null;
-        return guid ? [[id, guid]] : [];
-      })) }, null, 2),
+      JSON.stringify({
+        ...layouts,
+        assetGuids: Object.fromEntries(layouts.tabOrder.flatMap((id) => {
+          const ref = parseDocumentId(id);
+          const guid = ref ? this.guidForPath(ref.path) : null;
+          return guid ? [[id, guid]] : [];
+        })),
+        ...(editorCameras && Object.keys(editorCameras).length > 0 ? { editorCameras } : { editorCameras: undefined }),
+      }, null, 2),
     );
   }
 
@@ -2479,9 +2488,13 @@ export class ProjectService {
       return createEmptyLayouts();
     }
 
-    const parsed = JSON.parse(
-      await this.storage.readText(LAYOUT_FILE),
-    ) as Record<string, unknown>;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(await this.storage.readText(LAYOUT_FILE)) as Record<string, unknown>;
+    } catch {
+      // A write cut short (a crash, a closed tab) leaves text that is not JSON; the project still opens.
+      return createEmptyLayouts();
+    }
 
     if (
       typeof parsed === "object" &&

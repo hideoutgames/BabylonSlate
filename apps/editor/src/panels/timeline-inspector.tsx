@@ -22,6 +22,7 @@ import {
   snapToFrame,
   type PinListRow,
   type PropertyRow,
+  type ScrollMemoryBinding,
 } from "@haptic/editor-kit";
 import type { Dispatch, SetStateAction } from "react";
 import { useRegistryState } from "../context/document-context";
@@ -176,8 +177,8 @@ function TimelineTrackValues({ title, testId, entries, actor, context, clip, com
  * (or keys, or track or actor, with the values at the playhead), then the
  * clip's settings.
  */
-export function TimelineInspector() {
-  return <PanelFrame data-testid="scene-details-panel">
+export function TimelineInspector({ scrollMemory }: { scrollMemory?: ScrollMemoryBinding }) {
+  return <PanelFrame data-testid="scene-details-panel" scrollMemory={scrollMemory}>
     <TimelineInspectorContent />
   </PanelFrame>;
 }

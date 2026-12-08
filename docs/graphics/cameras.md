@@ -49,7 +49,7 @@ The Layer Camera is an orthographic camera that looks along +Z at the scene's XY
 
 - The view keeps the whole Width × Height in view: on a wider or taller screen it shows more around it, never stretching it.
 - It draws content up to 500 units in front of and behind the XY plane.
-- In the 2D viewport, an orange outline shows the Layer Camera's view, centred on **Layer Camera Location**. It is hidden while the scene starts on a Default Camera actor.
+- In the 2D viewport, an orange outline shows the Layer Camera's view, centred on **Layer Camera Location**. It is hidden while the scene starts on a Default Camera actor, and while **Show Outlines** is off.
 - Scripts can move, turn and zoom it. Each time the scene loads it starts again at **Layer Camera Location**, unturned, at zoom 1.
 
 ## Pixel-matched cameras
