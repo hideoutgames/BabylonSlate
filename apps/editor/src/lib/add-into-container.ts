@@ -74,7 +74,7 @@ const HELPER_COMPONENT_CLASS_IDS: ReadonlySet<string> = new Set([
 ]);
 
 /** Whether a new component of this class (or of a project class with this ancestry) is a 2D element that a container lays out. */
-function laidOutComponent(classId: string, ancestry: readonly string[] = []): boolean {
+export function isLaidOutComponentClass(classId: string, ancestry: readonly string[] = []): boolean {
   const engine = [classId, ...ancestry].find(isSceneLayerExclusiveComponent);
   return engine !== undefined && !HELPER_COMPONENT_CLASS_IDS.has(engine);
 }
@@ -98,7 +98,7 @@ export function addedComponentPlacement(
   classId: string,
   ancestry?: readonly string[],
 ): { parentId: string; layoutSlot?: OverlayLayoutSlot } | null {
-  if (!laidOutComponent(classId, ancestry)) return null;
+  if (!isLaidOutComponentClass(classId, ancestry)) return null;
   const parent = rootContainer(components);
   if (!parent) return null;
   const slot = componentSlotUnder(components, parent);

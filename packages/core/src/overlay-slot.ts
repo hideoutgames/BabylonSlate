@@ -398,6 +398,22 @@ export function resolveOverlaySlot(stored: unknown, schema: OverlaySlotSchema): 
   };
 }
 
+/**
+ * A stored slot with only the fields `schema` has, as an element whose parent changes kind keeps it: alignments and
+ * padding always; Size and Fill Weight in a stack, Fill Empty Space in a Wrap Box, Row and Column in either grid, the
+ * spans in a Grid Panel; nothing for generated items. Undefined when nothing is left.
+ */
+export function overlaySlotForSchema(stored: unknown, schema: OverlaySlotSchema): OverlayLayoutSlot | undefined {
+  const slot = normalizeOverlayLayoutSlot(stored);
+  if (!slot || schema.kind === "generated") return undefined;
+  const kept: OverlayLayoutSlot = { ...slot };
+  if (schema.kind !== "stack") { delete kept.size; delete kept.fillWeight; }
+  if (schema.kind !== "wrap") delete kept.fillEmptySpace;
+  if (schema.kind !== "uniformGrid" && schema.kind !== "grid") { delete kept.row; delete kept.column; }
+  if (schema.kind !== "grid") { delete kept.rowSpan; delete kept.columnSpan; }
+  return normalizeOverlayLayoutSlot(kept);
+}
+
 const isAnchorCarrier = (actor: SlotActor): boolean => {
   const components = live(actor);
   return components.length > 0 && components.every((component) => component.classId === "2DAnchorComponent");

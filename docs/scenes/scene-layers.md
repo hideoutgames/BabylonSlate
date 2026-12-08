@@ -238,6 +238,20 @@ A child can draw outside its parent: a title longer than its panel, or a child p
 - Scripts read and change all of this on a Scene Layer actor or a 2D component with [Get Layout Slot](../scripting/class/get-layout-slot.md), [Set Slot Alignment](../scripting/class/set-slot-alignment.md), [Set Slot Padding](../scripting/class/set-slot-padding.md), [Set Slot Size](../scripting/class/set-slot-size.md), [Set Slot Cell](../scripting/class/set-slot-cell.md), [Set Slot Fill Empty Space](../scripting/class/set-slot-fill-empty-space.md), [Get Layout Container](../scripting/class/get-layout-container.md), [Set Container Padding](../scripting/class/set-container-padding.md), [Set Size To Content](../scripting/class/set-size-to-content.md), [Set Clipping](../scripting/class/set-clipping.md), [Get Size Limits](../scripting/class/get-size-limits.md) and [Set Size Limits](../scripting/class/set-size-limits.md), in pixels as the **Inspector** shows them. The layer is laid out again after each change.
 - In Play, text is measured from the same fonts the game draws with, so a layer lays out as it does in the editor.
 
+### Wrap With and Replace With
+
+Right-click an actor in the **Outliner**, or a 2D component in a Scene Layer Actor Class's **Prefab** component tree, to change the hierarchy around it as in Unreal's UMG designer. Both menus list the containers by their **Add Component** group: **2D Panel** and **2D Button** under Common, then the layout boxes (**2D Vertical Box**, **2D Horizontal Box**, **2D Overlay Box**, **2D Size Box**, **2D Scale Box**, **2D Wrap Box**, **2D Uniform Grid**, **2D Grid Panel**, **2D Scroll Box** and **2D Safe Area**). Each is one step to **Undo**.
+
+**Wrap With** puts the selected elements into a new container. The selection must share one parent; otherwise the menu says why and its entries are greyed. The container goes where the first selected element was, in the same parent and order, and takes that element's slot (alignment, padding, size, grid cell) and, for an actor, its position. The selected elements move into it in their order and start from the container's default slot; in a Uniform Grid or Grid Panel each takes the next free cell. Free actors you wrap lose their own position: the container places them now. The new container is selected.
+
+A new box is sized by its content (**Width Mode** and **Height Mode** Content), so a Vertical Box around one element hugs it; a Scroll Box keeps a fixed size along its scroll direction. A 2D Size Box is always its content, and a 2D Panel or 2D Button is sized by its content when placed.
+
+**Replace With** shows on a container that holds children and lists the other containers. It changes the container's type in place: its name, place, slot, **Visibility**, **Size Limits**, **Render Transform** and children stay. Settings both types have carry over (**Padding**, **Gap**, **Width** and **Height** and their modes, **Clipping**); the others start from the new type's defaults. Each child keeps the slot settings its new parent has: alignment and padding always, **Size** and **Fill Weight** between Vertical, Horizontal and Scroll Boxes, cells between grids. Children moving into a grid from another kind of container take the next free cells.
+
+- Wrapping a placed Class instance in the **Outliner** works as for any actor. A container that comes from the actor's Class cannot be replaced there: change it in the Class.
+- In a Class, components inherited from a parent Class cannot be wrapped or replaced.
+- 2D Anchor actors cannot be wrapped.
+
 ## Render Transform
 
 Every Scene Layer actor has a **Render Transform** group in its **Inspector**, below its transform and Slot rows, and every 2D component card has its own **Render Transform** group with the same rows. A render transform changes only what is drawn, as a material or shader would: the element and everything attached to it draw moved, turned, scaled or slanted, while its place and size stay as they were.
