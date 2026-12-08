@@ -130,6 +130,7 @@ describe("Playwright iPad project filter", () => {
       "a touch traces into the Scene where it lands on the Play view (lag camera)",
       "a touch traces into the Scene where it lands on the Play view (plain camera)",
       "a viewport tap selects the actor under it, not the one at the view centre",
+      "a wire dragged to the canvas edge › on touch, keeps following the finger after panning its pin out of view and ends on release",
       "graph pinch zoom › a pinch zooms about the fingers wherever they land: nodes, pins, wires or empty canvas",
       "graph pinch zoom › a second finger ends a node drag the first started: the node goes back and the pinch zooms",
       "in Cut Links, a one-finger drag from empty canvas cuts the wire it crosses",
