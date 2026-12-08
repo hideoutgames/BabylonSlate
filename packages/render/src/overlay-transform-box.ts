@@ -312,7 +312,7 @@ export function isText2DOverlayMesh(mesh: AbstractMesh): boolean {
 }
 
 /** Refill `into` with the meshes whose bounds make up the box. */
-function fillOverlayBoxSources(
+export function fillOverlayBoxSources(
   into: AbstractMesh[],
   origin: AbstractMesh,
   visuals: readonly AbstractMesh[],
@@ -400,7 +400,8 @@ export function overlayBoxWorldRect(origin: AbstractMesh, visuals: readonly Abst
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: m[14]!, angle: 0, width: maxX - minX, height: maxY - minY };
 }
 
-function boundsOfSources(
+/** The local XY bounds of `sources` in `origin`'s laid-out frame (`fillOverlayBoxSources` lists them). */
+export function boundsOfSources(
   origin: AbstractMesh,
   sources: readonly AbstractMesh[],
 ): OverlayBoxLocalBounds {
@@ -445,7 +446,7 @@ function boundsOfSources(
  * shows up on the next render id: one frame later, then it self-corrects. Only
  * the layout forces the matrices.
  */
-interface LayoutInputs {
+export interface LayoutInputs {
   numbers: number[];
   refs: unknown[];
 }
@@ -455,7 +456,7 @@ function pushMatrix(numbers: number[], matrix: Matrix): void {
   for (let i = 0; i < 16; i++) numbers.push(m[i]!);
 }
 
-function recordLayoutInputs(
+export function recordLayoutInputs(
   into: LayoutInputs,
   origin: AbstractMesh,
   sources: readonly AbstractMesh[],
@@ -491,7 +492,7 @@ function recordLayoutInputs(
   }
 }
 
-function sameLayoutInputs(a: LayoutInputs, b: LayoutInputs): boolean {
+export function sameLayoutInputs(a: LayoutInputs, b: LayoutInputs): boolean {
   if (a.numbers.length !== b.numbers.length || a.refs.length !== b.refs.length) {
     return false;
   }
@@ -660,8 +661,8 @@ function stemPoints(length: number): Vector3[] {
 
 /**
  * What an attached box offers. `"edit"` is every gesture: move, the eight resize handles and rotate. `"outline"` draws
- * only the frame: a slotted Scene Layer element is placed and sized by its parent, so its box shows that it is
- * selected and takes no pointer at all (a tap on it picks, a drag pans or marquee-selects, as anywhere else). `"move"`
+ * nothing of its own (the selection's bounds outlines show it): a slotted Scene Layer element is placed and sized by
+ * its parent, so its box takes no pointer at all (a tap on it picks, a drag pans or marquee-selects, as anywhere else). `"move"`
  * offers move and rotate but no resize handle: a free element sized to its content takes its size from its children.
  */
 export type OverlayBoxGestures = "edit" | "move" | "outline";
@@ -683,6 +684,8 @@ export interface OverlayTransformBox {
   setSnap: (snap: OverlayBoxSnap) => void;
   /** Linked Scale keeps the box's proportions (`OverlayBoxDragStart.linked`); read when a drag starts. */
   setLinkedScale: (linked: boolean) => void;
+  /** Show Outlines: whether the frame between the handles draws (default on); handles and gestures stay. */
+  setFrameVisible: (visible: boolean) => void;
   dispose: () => void;
 }
 
@@ -767,6 +770,7 @@ export function createOverlayTransformBox(
   let gestures: OverlayBoxGestures = "edit";
   let snap: OverlayBoxSnap | undefined;
   let linkedScale = false;
+  let frameVisible = true;
   let session: OverlayBoxDragStart | null = null;
   let dragging = false;
 
@@ -953,14 +957,15 @@ export function createOverlayTransformBox(
       attached = mesh;
       visuals = nextVisuals ? [...nextVisuals] : [];
       gestures = mesh ? nextGestures ?? "edit" : "edit";
-      // An outline is the frame alone: no handles, no rotate knob and no pickable interior, so the
-      // viewport's own tap, pan and marquee handle pointers over it.
+      // An outline has no frame, no handles, no rotate knob and no pickable interior, so the viewport's own tap,
+      // pan and marquee handle pointers over it; the selection's bounds outlines show what is selected.
       // `"move"` keeps the interior and rotate knob but no resize handle (a free element sized to its content).
       const edit = gestures === "edit", moves = gestures !== "outline";
       for (const handle of handles.values()) handle.setEnabled(edit);
       stem.setEnabled(moves);
       knob.setEnabled(moves);
       interior.setEnabled(moves);
+      frame.setEnabled(moves && frameVisible);
       layout();
     },
     attachedMesh: () => attached,
@@ -970,6 +975,11 @@ export function createOverlayTransformBox(
     },
     setLinkedScale: (next) => {
       linkedScale = next;
+    },
+    setFrameVisible: (visible) => {
+      frameVisible = visible;
+      frame.setEnabled(gestures !== "outline" && visible);
+      options.scheduler?.invalidate("gizmo");
     },
     dispose: () => {
       if (observer) util.onBeforeRenderObservable.remove(observer);

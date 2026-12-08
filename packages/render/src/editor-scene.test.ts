@@ -22,11 +22,14 @@ import { isEngineDefaultMaterial } from "./default-material";
 import {
   createEditorCamera,
   DEFAULT_CAMERA_RADIUS,
-  MAX_CAMERA_RADIUS,
-  MIN_CAMERA_RADIUS,
   TWO_D_ALPHA,
   TWO_D_BETA,
 } from "./editor-camera";
+import {
+  MAX_CAMERA_RADIUS,
+  MIN_CAMERA_RADIUS,
+  readEditorCameraSessionState,
+} from "./editor-camera-state";
 import { worldPositionFromCanvas } from "./editor-place";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { glbContainerLoadCount, accountedGeometryBytesForScene } from "./glb-anim";
@@ -577,6 +580,89 @@ describe("editor camera controller", () => {
     expect(controller.camera.target.x).toBeCloseTo(target.x, 5);
     expect(controller.camera.target.y).toBeCloseTo(target.y, 5);
     expect(controller.camera.target.z).toBeCloseTo(target.z, 5);
+  });
+
+  it("resets a moved 3D camera to the pose a new viewport opens with, for both mode slots", () => {
+    const { scene } = createHandle();
+    const controller = createEditorCamera(scene, { mode: "3d" });
+    controller.setMode("2d");
+    controller.frame(new Vector3(9, -4, 0));
+    controller.zoom(3);
+    controller.setMode("3d");
+    controller.look(0.7, -0.3);
+    controller.frame(new Vector3(5, 6, 7), 40);
+
+    controller.reset();
+
+    expect(controller.camera.alpha).toBeCloseTo(-Math.PI / 2, 6);
+    expect(controller.camera.beta).toBeCloseTo(Math.PI / 2.5, 6);
+    expect(controller.camera.radius).toBe(12);
+    expect(controller.camera.target.asArray()).toEqual([0, 0, 0]);
+    // The 2D slot is reset too, so switching shows the default 2D view rather than the old pan and zoom.
+    controller.setMode("2d");
+    expect(controller.camera.target.asArray()).toEqual([0, 0, 0]);
+    expect(controller.orthoHalfHeight()).toBe(6);
+  });
+
+  it("resets a panned and zoomed 2D camera to the origin at 100% zoom", () => {
+    const { scene } = createHandle();
+    const controller = createEditorCamera(scene, { mode: "2d" });
+    controller.setPixelPerfect({ pixelsPerUnit: 16 });
+    controller.pan(4, -2);
+    controller.zoom(2.5);
+    controller.setPixelPerfect(null);
+    controller.zoom(4);
+
+    controller.reset();
+
+    expect(controller.camera.target.x).toBe(0);
+    expect(controller.camera.target.y).toBe(0);
+    expect(controller.orthoHalfHeight()).toBe(6);
+    expect(controller.pixelZoom()).toBe(1);
+    expect(controller.camera.alpha).toBeCloseTo(TWO_D_ALPHA, 6);
+  });
+
+  it("restores a remembered state read back from stored JSON", () => {
+    const { scene } = createHandle();
+    const controller = createEditorCamera(scene, { mode: "3d" });
+    controller.look(0.2, 0.1);
+    controller.frame(new Vector3(2, 3, 4), 20);
+    const stored = JSON.parse(JSON.stringify(controller.exportSessionState())) as unknown;
+
+    const remounted = createEditorCamera(scene, { mode: "3d" });
+    remounted.importSessionState(readEditorCameraSessionState(stored));
+
+    expect(remounted.camera.radius).toBeCloseTo(20, 6);
+    expect(remounted.camera.target.asArray()).toEqual([2, 3, 4]);
+    expect(remounted.camera.alpha).toBeCloseTo(controller.camera.alpha, 6);
+  });
+});
+
+describe("readEditorCameraSessionState", () => {
+  const pose3d = { target: { x: 1, y: 2, z: 3 }, alpha: 0.5, beta: 1, radius: 20 };
+  const pose2d = { target: { x: -4, y: 5, z: 0 }, orthoHalfHeight: 3, pixelZoom: 2 };
+
+  it("keeps complete poses of finite numbers", () => {
+    expect(readEditorCameraSessionState({ pose3d, pose2d })).toEqual({ pose3d, pose2d });
+  });
+
+  it.each([
+    ["a NaN target", { pose3d: { ...pose3d, target: { x: Number.NaN, y: 0, z: 0 } }, pose2d: null }],
+    ["a zero orbit distance", { pose3d: { ...pose3d, radius: 0 }, pose2d: null }],
+    ["a zero 2D zoom", { pose3d: null, pose2d: { ...pose2d, orthoHalfHeight: 0 } }],
+    ["a missing pixel zoom", { pose3d: null, pose2d: { target: pose2d.target, orthoHalfHeight: 3 } }],
+    ["a string angle", { pose3d: { ...pose3d, alpha: "1" }, pose2d: null }],
+    ["no poses", { pose3d: null, pose2d: null }],
+    ["not an object", 42],
+  ])("ignores %s", (_case, value) => {
+    expect(readEditorCameraSessionState(value)).toBeNull();
+  });
+
+  it("drops only the invalid slot and clamps limits", () => {
+    expect(readEditorCameraSessionState({
+      pose3d: { ...pose3d, beta: 4, radius: 10_000 },
+      pose2d: { ...pose2d, pixelZoom: -1 },
+    })).toEqual({ pose3d: { ...pose3d, beta: Math.PI - 0.01, radius: MAX_CAMERA_RADIUS }, pose2d: null });
   });
 });
 
@@ -2113,6 +2199,29 @@ describe("editor grid", () => {
       (grid.boundsMesh?.material as ShaderMaterial).serialize().floats
         .boundsVisible,
     ).toBe(0);
+    grid.dispose();
+  });
+
+  it("hides only the 2D camera frame for Show Outlines, whatever Show Grid does", () => {
+    const { scene } = createHandle();
+    const grid = createEditorGrid(scene, { mode: "2d" });
+    grid.setCameraBounds({ width: 10, height: 6 });
+    grid.setFrameVisible(false);
+    // Not drawn at all, and the grid keeps showing.
+    expect(grid.boundsMesh?.isVisible).toBe(false);
+    expect(grid.mesh.visibility).toBe(1);
+    expect((grid.mesh.material as ShaderMaterial).serialize().floats.gridVisible).toBe(1);
+    // Show Grid and new bounds never bring it back.
+    grid.setVisible(false);
+    grid.setVisible(true);
+    grid.setCameraBounds({ width: 4, height: 3, center: [1, 2] });
+    expect(grid.boundsMesh?.isVisible).toBe(false);
+    grid.setFrameVisible(true);
+    expect(grid.boundsMesh?.isVisible).toBe(true);
+    expect(grid.boundsMesh?.scaling.x).toBe(4);
+    // With the grid hidden the frame still follows Show Outlines alone.
+    grid.setVisible(false);
+    expect(grid.boundsMesh?.isVisible).toBe(true);
     grid.dispose();
   });
 

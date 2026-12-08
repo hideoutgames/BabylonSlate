@@ -1,11 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { createTestEngine } from "./test-support/test-engine";
-import {
-  DEFAULT_CAMERA_RADIUS,
-  MAX_CAMERA_RADIUS,
-  MIN_CAMERA_RADIUS,
-} from "./editor-camera";
+import { DEFAULT_CAMERA_RADIUS } from "./editor-camera";
+import { MAX_CAMERA_RADIUS, MIN_CAMERA_RADIUS } from "./editor-camera-state";
 import {
   ACTOR_FRAMING_RADIUS_PADDING,
   actorFramingRadius,

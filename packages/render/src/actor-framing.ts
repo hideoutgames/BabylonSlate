@@ -3,7 +3,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
   MAX_CAMERA_RADIUS,
   MIN_CAMERA_RADIUS,
-} from "./editor-camera";
+} from "./editor-camera-state";
 import { visualHierarchyBoundingVectors } from "./visual-meshes";
 
 /** Extra orbit radius as a multiple of the visual AABB diagonal. */

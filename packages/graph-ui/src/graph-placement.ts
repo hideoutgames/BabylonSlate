@@ -52,3 +52,26 @@ export function freeNodePosition(
   }
   return origin;
 }
+
+/**
+ * Top-left position for a new node of `size` at `origin` or, when that spot is taken, nudged straight down or up to
+ * the nearest height clear of every existing node (with `NODE_PLACEMENT_GAP` around it), keeping its column: a node
+ * placed beside the pin it feeds stays on that side of it.
+ */
+export function freeColumnPosition(
+  origin: Point,
+  size: Size,
+  existing: readonly GraphVirtualizeNode[],
+): Point {
+  const boxes = existing
+    .map((node) => ({ ...node.position, ...graphNodeSize(node) }))
+    .filter((box) => origin.x < box.x + box.width + NODE_PLACEMENT_GAP && box.x < origin.x + size.width + NODE_PLACEMENT_GAP);
+  const isClear = (y: number) =>
+    !boxes.some((box) => y < box.y + box.height + NODE_PLACEMENT_GAP && box.y < y + size.height + NODE_PLACEMENT_GAP);
+  const heights = [
+    origin.y,
+    ...boxes.flatMap((box) => [box.y + box.height + NODE_PLACEMENT_GAP, box.y - NODE_PLACEMENT_GAP - size.height]),
+  ].sort((a, b) => Math.abs(a - origin.y) - Math.abs(b - origin.y) || b - a);
+  const y = heights.find(isClear) ?? origin.y;
+  return { x: origin.x, y };
+}

@@ -66,11 +66,13 @@ While the game runs in the editor, these keys also work. They cannot be rebound:
 | Toggle Snap Grid | <kbd>G</kbd> |
 | Toggle Grid | <kbd>Shift</kbd>+<kbd>G</kbd> |
 | Toggle Collisions | <kbd>Alt</kbd>+<kbd>C</kbd> |
+| Toggle Outlines | <kbd>Alt</kbd>+<kbd>O</kbd> |
 | Toggle Navmesh | <kbd>Shift</kbd>+<kbd>N</kbd> |
 | Toggle Game Camera | <kbd>Shift</kbd>+<kbd>C</kbd> |
 | Toggle Drag Select | <kbd>B</kbd> |
 | Switch 2D / 3D | <kbd>Alt</kbd>+<kbd>V</kbd> |
 | Drop Selection | <kbd>End</kbd> |
+| Reset Editor Camera | None; assign one in **Keybinds** |
 | Design Mode | <kbd>Shift</kbd>+<kbd>1</kbd> |
 | Landscape Mode | <kbd>Shift</kbd>+<kbd>2</kbd> |
 | Foliage Mode | <kbd>Shift</kbd>+<kbd>3</kbd> |

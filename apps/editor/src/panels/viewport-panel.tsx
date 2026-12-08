@@ -693,6 +693,8 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       <ViewportToolbar
         onDrop={dropSelection}
         dropDisabled={dropDisabled}
+        onResetCamera={() => engineRef.current?.editor?.camera.reset()}
+        resetCameraDisabled={!sceneReady || playing || preparing}
         showViewportModeToggle={doc?.ref.kind !== "scene-layer"}
         showGameCamera={doc?.ref.kind !== "scene-layer"}
         showGizmoTools={!overlayTransformBox}
