@@ -141,11 +141,16 @@
   visibility: visible;
 }
 
+/*
+ * A pin a dragged wire cannot join is marked `data-wire-refused` (on its cell, else its handle) by the
+ * connection line, not matched with `:has(.connectingto:not(.valid))`, which made the browser re-check
+ * `:has()` from every pin a moving wire crossed, as XYFlow toggles those classes.
+ */
 @media (hover: hover) and (pointer: fine) {
   .graph-editor-canvas :is([data-pin-cell], .react-flow__handle[data-graph-pin]):hover:not(
     [data-graph-tool="cut"] *,
     .connectingto:not(.valid),
-    :has(.react-flow__handle.connectingto:not(.valid))
+    [data-wire-refused]
   )::before {
     visibility: visible;
   }

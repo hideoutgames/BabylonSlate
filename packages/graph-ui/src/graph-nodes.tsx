@@ -540,7 +540,7 @@ export type NodeBreakpointPlacement = "titleBar" | "cardTop" | "inset";
 const BREAKPOINT_TAB_PLACEMENT: Record<NodeBreakpointPlacement, string> = {
   // Outside the title bar's left end, as tall as the bar (42px below the shell's 1px border).
   titleBar:
-    "right-full top-px h-[2.625rem] w-9 rounded-l-md [&_svg]:size-[1.375rem] group-has-[[data-node-title]:hover]/node:opacity-40",
+    "right-full top-px h-[2.625rem] w-9 rounded-l-md [&_svg]:size-[1.375rem]",
   // On a card's top edge at its left: siblings sit only 24px apart, so a tab beside the card would overlap one.
   cardTop: "bottom-full left-3 h-7 w-9 rounded-t-md [&_svg]:size-[1.125rem] group-hover/title:opacity-40",
   // Inside a node's top-left corner, for nodes whose sides carry handles (states).
@@ -571,7 +571,10 @@ export function NodeBreakpointTab({ nodeId, data, placement }: {
       className={cn(
         "graph-breakpoint-tab nodrag absolute z-10 flex items-center justify-center pointer-coarse:pointer-events-none",
         BREAKPOINT_TAB_PLACEMENT[placement],
-        !state && "opacity-0 hover:opacity-40 pointer-coarse:hidden",
+        // Faint while the title bar is hovered: the node sets `--node-title-hover-tab-opacity` from its own
+        // `:has()`, since a `:has()` that styles a descendant restyles the whole document on every DOM change.
+        placement === "titleBar" && (state ? "opacity-[var(--node-title-hover-tab-opacity,1)]" : "opacity-[var(--node-title-hover-tab-opacity,0)]"),
+        !state && cn(placement !== "titleBar" && "opacity-0", "hover:opacity-40 pointer-coarse:hidden"),
       )}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
@@ -678,7 +681,7 @@ export function BlueprintNodeShell({
   const headerPins = card ? [] : headerPinsOf(data);
 
   return (
-    <div className={cn("group/node relative", card && "group/title")}>
+    <div className={cn("group/node relative has-[[data-node-title]:hover]:[--node-title-hover-tab-opacity:0.4]", card && "group/title")}>
       <NodeErrorBadge nodeId={nodeId} count={errorCount} leading={headerPins.length > 0} />
       {previewed ? <NodePreviewTag label={previewed.label} /> : null}
       {/* Outside the shell, which clips its body to the rounded corners. */}
