@@ -257,7 +257,7 @@ describe("createProjectAsset", () => {
       return { bounds: payload.settings.cameraBounds2D, actors: payload.actors.length };
     };
     expect(await scene({ orthographicSize: 1.8, cameraBounds2D: { width: 6.4, height: 3.6 } })).toEqual({ bounds: { width: 6.4, height: 3.6 }, actors: 0 });
-    expect(await scene()).toEqual({ bounds: { width: 16, height: 9 }, actors: 0 });
+    expect(await scene()).toEqual({ bounds: { width: 1600, height: 900 }, actors: 0 });
   });
 });
 

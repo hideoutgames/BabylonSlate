@@ -10,7 +10,7 @@ Makes an actor react to taps, clicks, hover and keyboard or gamepad focus.
 
 Select an actor in a Scene Layer, then choose **Add Component > Input > 2D Button**. You can also place a ready-made actor from **Place Actors > Input > 2D Button**.
 
-A button draws nothing itself. It uses the actor's visual as its tap area: a [2D Texture](2d-texture.md), [2D Material](2d-material.md), [2D Panel](2d-panel.md), [2D Text](2d-text.md) or [2D Rich Text](2d-rich-text.md) on the same actor, or on the parent actor when the button sits on a child. With no visual, it covers a rectangle that draws nothing but can still be selected in the viewport: one unit square at the top of the layer, its content and Padding when placed inside another element. A placed one that holds nothing and has no Padding is 0 × 0; the viewport still shows its outline and lets you tap it as a small square where it sits.
+A button draws nothing itself. It uses the actor's visual as its tap area: a [2D Texture](2d-texture.md), [2D Material](2d-material.md), [2D Panel](2d-panel.md), [2D Text](2d-text.md) or [2D Rich Text](2d-rich-text.md) on the same actor, or on the parent actor when the button sits on a child. With no visual, it covers a rectangle that draws nothing but can still be selected in the viewport: a 100 × 100 pixel square at the top of the layer, its content and Padding when placed inside another element. A placed one that holds nothing and has no Padding is 0 × 0; the viewport still shows its outline and lets you tap it as a small square where it sits.
 
 ## Settings
 

@@ -19,6 +19,7 @@ import {
   type SceneLayerSizeMode,
   type ProjectDocument,
   type SerializedScene,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import {
   assetRowIdentity,
@@ -27,6 +28,7 @@ import {
   type ClassPickerEntry,
   type PropertyRow,
 } from "@haptic/editor-kit";
+import { worldLengthUnit } from "../lib/component-property-row-helpers";
 import { sceneActorDisplayLabel } from "../lib/scene-actor-entries";
 import { PIXEL_MATCHED_SIZE_HINT, pixelMatchedSizeStatus, projectPixelMatchedLens } from "../lib/pixel-matched-camera-status";
 
@@ -177,7 +179,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
                   id: "scene-fog-start",
                   label: "Fog Start",
                   description: "Distance from the camera where fog begins. Moving beyond End also moves End.",
-                  unit: "scene units",
+                  ...worldLengthUnit({ physicsWorld: scene.settings.physicsWorld }),
                   value: scene.settings.fogStart,
                   defaultValue: defaults.fogStart,
                   min: 0,
@@ -195,10 +197,10 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
                   id: "scene-fog-end",
                   label: "Fog End",
                   description: "Distance where fog reaches full color. Moving before Start also moves Start.",
-                  unit: "scene units",
+                  ...worldLengthUnit({ physicsWorld: scene.settings.physicsWorld }),
                   value: scene.settings.fogEnd,
                   defaultValue: defaults.fogEnd,
-                  min: 0.01,
+                  min: 0.01 * UNITS_PER_METRE,
                   onChange: (fogEnd: number) =>
                     changeScene((current) => ({
                       ...current,
@@ -206,7 +208,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
                         ...current.settings,
                         ...normalizeSceneFogSettings({
                           ...current.settings,
-                          fogStart: Math.min(current.settings.fogStart, fogEnd - 0.01),
+                          fogStart: Math.min(current.settings.fogStart, fogEnd - 0.01 * UNITS_PER_METRE),
                           fogEnd,
                         }),
                       },

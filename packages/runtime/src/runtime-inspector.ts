@@ -1,5 +1,5 @@
 import { runtimeEditWorldTransform } from "./runtime-transform-edit";
-import { MAX_ACTOR_TICK_INTERVAL_SECONDS, POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform } from "@haptic/core";
+import { MAX_ACTOR_TICK_INTERVAL_SECONDS, POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform, DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP } from "@haptic/core";
 import type {
   RuntimeIdentityCursor, RuntimeIdentityRow, RuntimeInspectorAction, RuntimeInspectorPayload,
   RuntimeInspectorRequest, RuntimeInspectorResult, RuntimeInspectorValue, RuntimeObjectIdentity,
@@ -404,8 +404,8 @@ function validateProperty(target: Target, key: string, value: unknown): void {
     if (["nearClip", "farClip", "orthographicSize", "fieldOfView"].includes(key) && (typeof value !== "number" || value <= 0)) throw new Error("This camera property must be positive.");
     if (target.classId === "CameraComponent" && typeof value === "number") {
       if (key === "fieldOfView" && value >= 180) throw new Error("Field of view must be below 180 degrees.");
-      if (key === "nearClip" && value >= Number(target.getVariable("farClip") ?? 1000)) throw new Error("Near clip must be below far clip.");
-      if (key === "farClip" && value <= Number(target.getVariable("nearClip") ?? 0.1)) throw new Error("Far clip must exceed near clip.");
+      if (key === "nearClip" && value >= Number(target.getVariable("farClip") ?? DEFAULT_CAMERA_FAR_CLIP)) throw new Error("Near clip must be below far clip.");
+      if (key === "farClip" && value <= Number(target.getVariable("nearClip") ?? DEFAULT_CAMERA_NEAR_CLIP)) throw new Error("Far clip must exceed near clip.");
     }
     if (target.classId === "NavAgentComponent" && ["radius", "height"].includes(key) && (typeof value !== "number" || value <= 0)) throw new Error("Navigation dimensions must be positive.");
   }

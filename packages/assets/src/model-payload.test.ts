@@ -25,7 +25,7 @@ describe("normalizeModelPayload", () => {
         { index: 1, name: "Slot 2", materialGuid: "mat-2" },
       ],
       skeletonGuid: null,
-      importScale: 1,
+      importScale: 100,
       simpleColliders: [],
       autoLod: true,
       occluder: null,
@@ -70,8 +70,8 @@ describe("normalizeModelPayload", () => {
     expect(normalizeModelPayload({}).skeletonGuid).toBeNull();
   });
 
-  it("treats missing importScale as 1 so legacy models keep authored size", () => {
-    expect(normalizeModelPayload({}).importScale).toBe(1);
+  it("imports at 100 when importScale is missing: glTF metres become centimetre world units", () => {
+    expect(normalizeModelPayload({}).importScale).toBe(100);
   });
 
   it("keeps a positive finite importScale", () => {
@@ -79,11 +79,11 @@ describe("normalizeModelPayload", () => {
     expect(normalizeModelPayload({ importScale: 2.5 }).importScale).toBe(2.5);
   });
 
-  it("falls back to 1 for non-positive or non-finite importScale", () => {
-    expect(normalizeModelPayload({ importScale: 0 }).importScale).toBe(1);
-    expect(normalizeModelPayload({ importScale: -3 }).importScale).toBe(1);
+  it("falls back to 100 for non-positive or non-finite importScale", () => {
+    expect(normalizeModelPayload({ importScale: 0 }).importScale).toBe(100);
+    expect(normalizeModelPayload({ importScale: -3 }).importScale).toBe(100);
     expect(normalizeModelPayload({ importScale: Number.NaN }).importScale).toBe(
-      1,
+      100,
     );
   });
 

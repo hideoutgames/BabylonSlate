@@ -1,3 +1,4 @@
+import { DEFAULT_CAMERA_FAR_CLIP, UNITS_PER_METRE } from "@haptic/core";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
@@ -37,7 +38,7 @@ import { drawingMesh, isInstanceSource } from "./instance-source";
 
 /** Edits and mesh changes settle this long before probes recapture, so a drag recaptures once. */
 export const REFLECTION_PROBE_RECAPTURE_DELAY_MS = 750;
-const NEAR = 0.05;
+const NEAR = 0.05 * UNITS_PER_METRE;
 
 /**
  * A capture's targets under one lease: the raw half-float cube its faces are written into, display-referred, and the
@@ -483,7 +484,7 @@ export class ReflectionProbes {
     const center = this.position.copyFrom(probe.min).addInPlace(probe.max).scaleInPlace(0.5);
     center.addToRef(faceTargets[face]!, this.lookAt);
     Matrix.LookAtLHToRef(center, this.lookAt, Vector3.Up(), this.viewMatrix);
-    const far = Math.max(this.scene.activeCamera?.maxZ ?? 1000, 1000);
+    const far = Math.max(this.scene.activeCamera?.maxZ ?? DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_FAR_CLIP);
     const engine = this.scene.getEngine();
     this.projection = Matrix.PerspectiveFovLH(Math.PI / 2, 1, engine.useReverseDepthBuffer ? far : NEAR,
       engine.useReverseDepthBuffer ? NEAR : far);

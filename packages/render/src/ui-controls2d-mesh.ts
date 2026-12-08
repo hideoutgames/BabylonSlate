@@ -4,7 +4,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseUIControl2DProperties, uiControl2DDisplayText, uiControl2DFraction, uiControl2DLayerProperties, type UIControl2DProperties } from "@haptic/core";
+import { parseUIControl2DProperties, uiControl2DDisplayText, uiControl2DFraction, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
@@ -19,10 +19,7 @@ export type UIControl2DSource = { classId: string; properties: Record<string, un
 export interface UIControl2DMesh {
   mesh: Mesh;
   classId: string;
-  /** As stored: Width, Height and Font Size in pixels. */
   properties: UIControl2DProperties;
-  /** As drawn and picked: `properties` with Width, Height and Font Size in layer units (`uiControl2DLayerProperties`). */
-  drawn: UIControl2DProperties;
   surfaces: Surface[];
   expanded: boolean;
   focused: boolean;
@@ -104,15 +101,15 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     let menu: Mesh[] = [];
     let menuKey = "";
     const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, singleLine = false) => {
-      const p = visual.drawn;
+      const p = visual.properties;
       const key = JSON.stringify([text, width, height, p.fontSize, p.textColor, singleLine]);
       let entry = labels.get(id);
       if (entry?.key !== key) {
         entry?.mesh.dispose();
-        const ppu = assets?.pixelsPerUnit ?? 100;
+        // Font Size, the control's size and a 2D Text's Size and Wrap are all layer units (design pixels).
         const next = createText2DMesh(scene, `${name}:${id}`, {
-          text, renderer: "bitmap", size: p.fontSize * ppu, color: Color3.FromHexString(p.textColor).asArray(),
-          alignment: "center", verticalAlignment: "center", wrapWidth: singleLine ? 0 : width * ppu, wrapHeight: height * ppu, hitTest: "ignore",
+          text, renderer: "bitmap", size: p.fontSize, color: Color3.FromHexString(p.textColor).asArray(),
+          alignment: "center", verticalAlignment: "center", wrapWidth: singleLine ? 0 : width, wrapHeight: height, hitTest: "ignore",
         }, assets);
         next.parent = mesh;
         for (const child of [next, ...next.getChildMeshes()]) {
@@ -135,7 +132,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       part.position.x = x; part.position.y = y;
     };
     const render = () => {
-      const p = visual.drawn;
+      const p = visual.properties;
       const kind = visual.classId;
       const radio = kind === "2DRadioButtonComponent";
       const discBackground = radio && !p.backgroundMaterialGuid && !p.backgroundTextureGuid;
@@ -208,8 +205,8 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           const start = point(startIndex) * textMesh.scaling.x + textMesh.position.x;
           const end = point(endIndex) * textMesh.scaling.x + textMesh.position.x;
           const height = Math.min(p.fontSize * 1.2, p.height * 0.85);
-          if (selectionStart === selectionEnd) place(caret, Math.max(0.012, p.fontSize * 0.045), height, start);
-          else place(selection, Math.max(0.001, end - start), height, (start + end) / 2);
+          if (selectionStart === selectionEnd) place(caret, Math.max(1.2, p.fontSize * 0.045), height, start);
+          else place(selection, Math.max(0.1, end - start), height, (start + end) / 2);
           caret.position.z = -0.06; selection.position.z = -0.025;
           caret.alphaIndex = 24; selection.alphaIndex = 19;
         }
@@ -245,17 +242,10 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       applyOverlayVisualStyle(mesh, p);
       refreshUIControl2DMaterials(mesh, assets);
     };
-    const ppu = assets?.pixelsPerUnit;
-    const stored = parseUIControl2DProperties(source.classId, source.properties);
     const visual: UIControl2DMesh = {
-      mesh, classId: source.classId, properties: stored, drawn: uiControl2DLayerProperties(stored, ppu), surfaces,
+      mesh, classId: source.classId, properties: parseUIControl2DProperties(source.classId, source.properties), surfaces,
       expanded: false, focused: false,
-      update(next) {
-        visual.classId = next.classId;
-        visual.properties = parseUIControl2DProperties(next.classId, next.properties);
-        visual.drawn = uiControl2DLayerProperties(visual.properties, ppu);
-        render();
-      },
+      update(next) { visual.classId = next.classId; visual.properties = parseUIControl2DProperties(next.classId, next.properties); render(); },
       setExpanded(expanded) { if (visual.expanded !== expanded) { visual.expanded = expanded; render(); } },
       setFocused(focused) { if (visual.focused !== focused) { visual.focused = focused; render(); } },
       setEditing(text, start = 0, end = start) {

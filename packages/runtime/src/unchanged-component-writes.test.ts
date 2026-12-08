@@ -15,9 +15,9 @@ import type { RuntimePropertyWrites } from "./runtime-property-writes";
 import type { SceneLayerOverlay } from "./scene-layer-overlay";
 import type { CompiledScript } from "./script-host";
 
-/** A Custom canvas of `width` × `height` layer units at 100 Pixels Per Unit, Root Center, fitted to the screen. */
+/** A Custom canvas of `width` × `height` design pixels, Root Center, fitted to the screen. */
 function customCanvas(width: number, height: number): SceneLayerCanvasDesign {
-  return { sizeMode: "custom", customSizePx: { width: width * 100, height: height * 100 }, rootAnchor: "center", scaling: "fitToScreen" };
+  return { sizeMode: "custom", customSizePx: { width, height }, rootAnchor: "center", scaling: "fitToScreen" };
 }
 
 
@@ -176,9 +176,9 @@ describe("unchanged component property writes", () => {
   it("still re-anchors on an equal 2D Anchor write", async () => {
     const layer: SerializedSceneLayer = {
       ...createDefaultSceneLayer(), name: "HUD",
-      settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(16, 9) },
+      settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(1600, 900) },
       actors: [
-        createActor("visual", "Visual", { classId: "SceneLayerActor", transform: { position: [-7, 4, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }),
+        createActor("visual", "Visual", { classId: "SceneLayerActor", transform: { position: [-700, 400, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }),
         createActor("badge", "Badge", { classId: "Hud", parentId: "visual", components: [
           { id: "anchor", classId: "2DAnchorComponent", properties: { anchor: "topLeft", offsetX: 100, offsetY: -50 } },
         ] }),
@@ -195,7 +195,7 @@ describe("unchanged component property writes", () => {
 
   it("still takes the clamped scroll back on an equal Scroll Y write", async () => {
     const layer: SerializedSceneLayer = { ...createDefaultSceneLayer(), name: "HUD", actors: [createActor("menu", "Menu", { classId: "Hud", components: [
-      { id: "viewport", classId: "2DScrollBoxComponent", properties: { width: 400, height: 400, scrollY: 99 } },
+      { id: "viewport", classId: "2DScrollBoxComponent", properties: { width: 400, height: 400, scrollY: 9900 } },
       { id: "column", classId: "2DVerticalBoxComponent", parentId: "viewport", properties: { width: 400, heightMode: "content", gap: 100 } },
       { id: "a", classId: "2DPainterComponent", parentId: "column", properties: { width: 400, height: 300 } },
       { id: "b", classId: "2DPainterComponent", parentId: "column", properties: { width: 400, height: 300 } },
@@ -203,10 +203,11 @@ describe("unchanged component property writes", () => {
     const { runtime, layer: live } = await start({ actors: [], layer, scripts: [tickScript("Hud", rewrite("viewport", ["scrollY"]))] });
     const menu = runtime.getWorld().findActor(`${live!.guid}:menu`)!;
     const viewport = menu.components.find((component) => component.guid === "viewport")!;
-    expect(viewport.getVariable("scrollY")).toBe(99);
+    expect(viewport.getVariable("scrollY")).toBe(9900);
     menu.setVariable("writes", true);
     runtime.tick();
-    expect(viewport.getVariable("scrollY")).toBe(3);
+    // Two 300 px Painters 100 px apart in a 400 px window: 300 px of scroll.
+    expect(viewport.getVariable("scrollY")).toBe(300);
   });
 
   it("still sends an equal post-process parameter write", async () => {

@@ -65,7 +65,7 @@ export function cameraShakeDetailRows(
     const { locationAmplitude: la, locationFrequency: lf, rotationAmplitude: ra, rotationFrequency: rf } = shake;
     rows.push(
       {
-        id: "locationAmplitude", kind: "vector3", label: "Location Amplitude", unit: "m", value: [la.x, la.y, la.z],
+        id: "locationAmplitude", kind: "vector3", label: "Location Amplitude", unit: "cm", value: [la.x, la.y, la.z],
         description: "Along the view's right, up and forward axes.",
         onChange: ([x, y, z]) => commit({ ...shake, locationAmplitude: { x: x!, y: y!, z: z! } }, "locationAmplitude"),
       },

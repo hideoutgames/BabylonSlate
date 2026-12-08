@@ -4,6 +4,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import {
   overlayNineSliceCells,
   overlayPanelDestFromScale,
+  overlayPanelDestSize,
   parseOverlayPanelProperties,
   type OverlayPanelProperties,
 } from "@haptic/core";
@@ -11,7 +12,7 @@ import { applyAlbedoTexture, type MeshAssetContext } from "./mesh-assets";
 import {
   applyOverlayUnlitMaterial,
   applyUserInterfaceFallback,
-  overlayTextureWorldSize,
+  overlayTextureSize,
 } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
 import { markEmptySurface } from "./overlay-empty-surface";
@@ -21,23 +22,17 @@ export type OverlayPanelMeshOptions = OverlayPanelProperties & {
   destHeight?: number;
 };
 
+/** The source the panel slices, in pixels: its Texture's, else its own destination (layer units are design pixels). */
 function sourceSizePx(
   properties: OverlayPanelProperties,
   destWidth: number,
   destHeight: number,
   assets?: MeshAssetContext,
 ): { width: number; height: number } {
-  const ppu = assets?.pixelsPerUnit && assets.pixelsPerUnit > 0 ? assets.pixelsPerUnit : 100;
   if (properties.source !== "texture" || !properties.textureGuid) {
-    return { width: destWidth * ppu, height: destHeight * ppu };
+    return { width: destWidth, height: destHeight };
   }
-  const world = overlayTextureWorldSize(
-    properties.textureGuid,
-    assets?.textureBytes,
-    ppu,
-    assets?.texturePixelSizes,
-  );
-  return { width: world.width * ppu, height: world.height * ppu };
+  return overlayTextureSize(properties.textureGuid, assets?.textureBytes, assets?.texturePixelSizes);
 }
 
 /** 9-slice unlit overlay panel used by editor Preview and Play `2dpanel`. */
@@ -52,29 +47,32 @@ export function createOverlayPanelMesh(
     typeof properties.destWidth === "number" ? properties.destWidth : 1,
     typeof properties.destHeight === "number" ? properties.destHeight : 1,
   );
-  const ppu = assets?.pixelsPerUnit && assets.pixelsPerUnit > 0 ? assets.pixelsPerUnit : 100;
-  const src = sourceSizePx(parsed, dest.destWidth, dest.destHeight, assets);
+  // The panel slices in layer units (design pixels): its corners keep one design pixel per texel.
+  const size = overlayPanelDestSize(dest);
+  const src = sourceSizePx(parsed, size.width, size.height, assets);
   const cells = overlayNineSliceCells({
-    destWidth: dest.destWidth,
-    destHeight: dest.destHeight,
+    destWidth: size.width,
+    destHeight: size.height,
     srcWidthPx: src.width,
     srcHeightPx: src.height,
     marginLeft: parsed.marginLeft,
     marginRight: parsed.marginRight,
     marginTop: parsed.marginTop,
     marginBottom: parsed.marginBottom,
-    pixelsPerUnit: ppu,
   });
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
   let vertex = 0;
+  // The mesh spans the `OVERLAY_SURFACE_SIZE` square its node's scale (the destination scale) sizes.
+  const unitX = 1 / dest.destWidth;
+  const unitY = 1 / dest.destHeight;
   for (const cell of cells) {
     if (cell.width <= 1e-8 || cell.height <= 1e-8) continue;
-    const x0 = cell.x / dest.destWidth;
-    const y0 = cell.y / dest.destHeight;
-    const x1 = (cell.x + cell.width) / dest.destWidth;
-    const y1 = (cell.y + cell.height) / dest.destHeight;
+    const x0 = cell.x * unitX;
+    const y0 = cell.y * unitY;
+    const x1 = (cell.x + cell.width) * unitX;
+    const y1 = (cell.y + cell.height) * unitY;
     positions.push(x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0);
     uvs.push(cell.u0, cell.v0, cell.u1, cell.v0, cell.u1, cell.v1, cell.u0, cell.v1);
     indices.push(vertex, vertex + 1, vertex + 2, vertex, vertex + 2, vertex + 3);
@@ -113,10 +111,7 @@ export function createOverlayPanelMesh(
   return mesh;
 }
 
-export function overlayPanelVisualKind(
-  properties: OverlayPanelMeshOptions,
-  assets?: MeshAssetContext,
-): string {
+export function overlayPanelVisualKind(properties: OverlayPanelMeshOptions): string {
   const parsed = parseOverlayPanelProperties(properties);
   const dest = overlayPanelDestFromScale(
     typeof properties.destWidth === "number" ? properties.destWidth : 1,
@@ -132,7 +127,6 @@ export function overlayPanelVisualKind(
     parsed.marginTop,
     parsed.marginBottom,
     parsed.hitTest,
-    assets?.pixelsPerUnit ?? 100,
     dest.destWidth,
     dest.destHeight,
   ].join(":");

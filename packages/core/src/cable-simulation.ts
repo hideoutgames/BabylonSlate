@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 import { parseCableProperties, type CableProperties } from "./cable-component";
 import { writeCableRestShape, type CablePointBuffer } from "./cable-rest-shape";
 
@@ -22,7 +23,7 @@ export type CableCollision = (
  * the current pace (script teleport, undo, Details edit) still re-poses.
  */
 const TELEPORT_LENGTH_FRACTION = 0.5;
-const TELEPORT_MINIMUM_DISTANCE = 1;
+const TELEPORT_MINIMUM_DISTANCE = UNITS_PER_METRE;
 const TELEPORT_MOTION_RATIO = 4;
 /** Seconds for remembered anchor motion to decay to 1/e. */
 const TELEPORT_MOTION_DECAY = 0.25;

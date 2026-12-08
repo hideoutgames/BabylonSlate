@@ -5,8 +5,11 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { waterFootprint } from "@haptic/core";
+import { UNITS_PER_METRE, waterFootprint } from "@haptic/core";
 import { L_CX, L_CZ, type RestBuffers, type Surface } from "./water-mesh-surface";
+
+/** Bank distance (10 km) of a vertex with no bank, and the cap of every other. */
+const NO_BANK = 10000 * UNITS_PER_METRE;
 
 const normalMatrix = new Matrix();
 const point = new Vector3(), baseNormal = new Vector3(), localNormal = new Vector3(), flowVector = new Vector3(), edge = new Vector3();
@@ -58,11 +61,11 @@ export function restDataRange(s: Surface, b: RestBuffers, world: Matrix, inverse
     b.bankGradient[v] = -edge.x / outward; b.bankGradient[v + 1] = -edge.z / outward;
     flowVector.set(footprint.flowX, footprint.flowY, footprint.flowZ); Vector3.TransformNormalToRef(flowVector, world, flowVector);
     flowVector.scaleInPlace(s.body.flowSpeed / Math.max(1e-6, Math.hypot(flowVector.x, flowVector.z))).toArray(b.flow, i);
-    b.data[d + 1] = Math.min(10000, Math.max(0, footprint.edge / outward));
+    b.data[d + 1] = Math.min(NO_BANK, Math.max(0, footprint.edge / outward));
     b.data[d + 2] = depth;
     const r = n * 6;
     // A blending grid keeps its own bank distance signed: an extended grid discards past it.
-    if (blended) b.data[d + 1] = Math.min(10000, Math.max(-10000, footprint.edge / outward));
+    if (blended) b.data[d + 1] = Math.min(NO_BANK, Math.max(-NO_BANK, footprint.edge / outward));
     if (blended && !Number.isNaN(b.blendRest[r]!)) {
       // Blending: the union shoreline (negative outside it, where the fragment discards), blended depth and current.
       b.data[d + 1] = b.blendRest[r]!; b.data[d + 2] = b.blendRest[r + 1]!;
@@ -118,7 +121,7 @@ export function globalRestRange(s: Surface, b: RestBuffers, world: Matrix, inver
   globalNormal.scaleInPlace(globalNormal.y < 0 ? -1 : 1).normalize();
   for (let v = first; v < end; v++) {
     const i = v * 3, d = v * 4, r = v * 6, own = Number.isNaN(rest[r]!);
-    b.data[d + 1] = own ? 10000 : rest[r]!; b.data[d + 2] = own ? depth : rest[r + 1]!;
+    b.data[d + 1] = own ? NO_BANK : rest[r]!; b.data[d + 2] = own ? depth : rest[r + 1]!;
     b.flow[i] = own ? globalFlow.x : rest[r + 2]!; b.flow[i + 1] = own ? globalFlow.y : rest[r + 3]!; b.flow[i + 2] = own ? globalFlow.z : rest[r + 4]!;
     globalNormal.toArray(b.baseNormals, i);
     b.normals[i] = 0; b.normals[i + 1] = 1; b.normals[i + 2] = 0;

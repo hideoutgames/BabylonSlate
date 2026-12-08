@@ -47,9 +47,9 @@ describe("strict asset format versions", () => {
     expect(scene.name).toBe("Stored");
     expect(scene.actors).toEqual([]);
     expect(scene.settings.environmentColor).toEqual([0.06, 0.07, 0.09]);
-    expect(scene.settings.grid.snapTranslate).toBe(1);
+    expect(scene.settings.grid.snapTranslate).toBe(100);
     expect(scene.settings.grid.showGrid).toBe(true);
-    expect(scene.settings.cameraBounds2D).toEqual({ width: 16, height: 9 });
+    expect(scene.settings.cameraBounds2D).toEqual({ width: 1600, height: 900 });
   });
 
   it.each([

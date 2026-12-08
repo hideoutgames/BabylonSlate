@@ -12,7 +12,7 @@ A **Basic 3D** project's scene includes a locked **Skybox** actor that shows the
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| **Size** | 1000 | Edge length of the sky cube, 1 to 10,000. |
+| **Size** | 100,000 | Edge length of the sky cube, in centimetres, 100 to 1,000,000 (1 m to 10 km). |
 | **Positive X** … **Negative Z** | Engine Default | One Texture per cube face. An empty face uses the default sky's face. |
 
 - The Skybox follows its actor's position, rotation and scale. Rotate the actor to turn the sky.
@@ -43,8 +43,8 @@ Distance fog is set per scene in **Scene Settings**.
 | **Fog** | Off | Turns distance fog on. |
 | **Fog Mode** | Linear | **Linear** fades between Start and End. **Exponential** and **Exponential Squared** use Density; Exponential Squared builds more gradually nearby. |
 | **Fog Color** | Sky blue | The colour far objects fade to. A **Basic 3D** project's scene uses the default sky's horizon colour, so far objects fade into the sky; other scenes start grey. |
-| **Fog Start**, **Fog End** | 0, 100 | Linear only. Distances from the camera, in scene units. |
-| **Fog Density** | 0.01 | Exponential modes only. Higher values hide nearby objects. 0 shows no fog. |
+| **Fog Start**, **Fog End** | 0, 10,000 | Linear only. Distances from the camera, in world units (centimetres): the default ends at 100 m. |
+| **Fog Density** | 0.0001 | Exponential modes only, per world unit (0.01 per metre). Higher values hide nearby objects. 0 shows no fog. |
 
 Every surface fades alike: Materials, water, 3D Text and sprites take the same amount of fog at the same distance, and what you see through water keeps its own fog only.
 
@@ -57,11 +57,11 @@ Volumetric fog is lit by directional, point and spot lights, so light shafts sho
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Scene-Wide Fog** | Off | Fills the whole scene with lit fog. |
-| **Scene-Wide Fog Density** | 0.003 | Fog thickness per scene unit at and below **Fog Height**. The default adds a light haze that builds with distance; values around 0.01 and above veil nearby objects too. |
+| **Scene-Wide Fog Density** | 0.00003 | Fog thickness per world unit (0.003 per metre) at and below **Fog Height**. The default adds a light haze that builds with distance; values around 0.0001 and above veil nearby objects too. |
 | **Fog Height** | 0 | World height below which scene-wide fog is at full density. |
-| **Fog Height Falloff** | 0.1 | How fast scene-wide fog thins above **Fog Height**, per scene unit: at 0.1 it halves about every 7 units. 0 keeps it the same at every height. Higher values keep fog low, in valleys and over water. |
+| **Fog Height Falloff** | 0.001 | How fast scene-wide fog thins above **Fog Height**, per world unit: at 0.001 it halves about every 700 units (7 m). 0 keeps it the same at every height. Higher values keep fog low, in valleys and over water. |
 | **Volumetric Intensity** | 1 | Brightness of scattered light. 0 removes beams but keeps the darkening. |
-| **Volumetric Distance** | 50 | How far from the camera scene-wide fog is sampled, in scene units. Fog Volumes are fogged up to the nearest surface at any distance, and lights near them still light them. |
+| **Volumetric Distance** | 5000 | How far from the camera scene-wide fog is sampled, in world units (50 m). Fog Volumes are fogged up to the nearest surface at any distance, and lights near them still light them. |
 | **Scattering Anisotropy** | 0.2 | Positive values strengthen beams when looking toward a light. |
 | **Volumetric Resolution Scale** | 0.5 | Lower values cost less and look softer. Below the Ultra quality level, fog draws at half this scale ([Volumetric Detail](post-processing.md#quality)). |
 | **Volumetric Steps** | 24 | More steps reduce banding, at a higher cost. In a scene with Fog Volumes and Scene-Wide Fog on, half the steps go to each. Below the Ultra quality level, fog takes half of them. |
@@ -78,8 +78,8 @@ A [Fog Volume](../components/fog-volume.md) adds fog inside a box or sphere, ind
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Shape** | Box | **Box** or **Sphere**. |
-| **Size** | 10, 10, 10 | Full size along local X, Y and Z. Actor scale also applies. |
-| **Density** | 0.1 | Fog added inside the volume. Overlapping volumes add together. |
+| **Size** | 1000, 1000, 1000 | Full size along local X, Y and Z, in centimetres. Actor scale also applies. |
+| **Density** | 0.001 | Fog added inside the volume, per world unit (0.1 per metre). Overlapping volumes add together. |
 | **Edge Falloff** | 0.2 | Soft edge as a fraction of the half-size. 0 is a hard edge; 1 fades from the centre. |
 
 Up to eight nearby visible Fog Volumes contribute at once.

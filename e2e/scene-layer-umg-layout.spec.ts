@@ -30,7 +30,7 @@ type ViewportHost = { __hapticViewportTest: {
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
 const layerActors = (page: Page) => page.evaluate((path) =>
   ((globalThis as unknown as Host).__hapticTest.openDocumentContent(path) as SerializedScene | null)?.actors ?? [], LAYER);
-/** What an actor draws, in layer units. */
+/** What an actor draws, in layer units (pixels). */
 const bounds = (page: Page, id: string) => page.evaluate((actorId) =>
   (globalThis as unknown as ViewportHost).__hapticViewportTest.visualBounds2D([actorId]), id);
 const size = (box: Bounds | null) => box ? [box.maxX - box.minX, box.maxY - box.minY] : null;
@@ -71,11 +71,11 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   // A small canvas, so the viewport shows the elements large.
   layer.settings.canvas = { sizeMode: "custom", customSizePx: { width: 400, height: 225 }, rootAnchor: "center", scaling: "fitToScreen" };
   // Beside it, a button that draws: a 2D Panel with a Texture and a 2D Button on one actor, sized to its label (as a new
-  // panel and button are), with 10 px (0.1 units) of Padding. A Place Actors 2D Button draws nothing of its own.
+  // panel and button are), with 10 px of Padding. A Place Actors 2D Button draws nothing of its own.
   const text = createText2DComponent("framed-text");
   const pad = { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 };
   layer.actors = [
-    { ...createActor("framed", "Framed Button", { classId: "SceneLayerActor", transform: { position: [0.1, -0.55, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    { ...createActor("framed", "Framed Button", { classId: "SceneLayerActor", transform: { position: [10, -55, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: [
         { id: "framed-panel", classId: "2DPanelComponent", properties: { source: "texture", textureGuid: TEXTURE_GUID, layoutContainer: { sizeToContent: true } } },
         { id: "framed-hit", classId: "2DButtonComponent", properties: { layoutContainer: { sizeToContent: true } } },
@@ -109,7 +109,7 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   // An Overlay Box, a 2D Button placed into it, and a 2D Text (a button is not a Place Actors container) dragged onto
   // the button in the Outliner, as the user built it.
   const box = await place(page, "2d-overlay-box", "2D Overlay Box");
-  // Inside the small canvas: 360 x 200 px, 3.6 x 2 units.
+  // Inside the small canvas: 360 x 200 px.
   for (const [key, value] of [["width", "360"], ["height", "200"]] as const) {
     const field = inspector.getByTestId(`property-${box.id}-${box.components[0]!.id}-${key}`);
     await field.fill(value);
@@ -121,7 +121,7 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
     const [outer, inner] = [size(await bounds(page, "framed")), size(await bounds(page, "framed-label"))];
     return outer && inner ? [outer[0]! - inner[0]!, outer[1]! - inner[1]!] : null;
   };
-  await expect.poll(hugged).toEqual([expect.closeTo(0.2, 3), expect.closeTo(0.2, 3)]);
+  await expect.poll(hugged).toEqual([expect.closeTo(20, 3), expect.closeTo(20, 3)]);
   const button = await place(page, "2d-button", "2D Button");
   expect(button.parentId).toBe(box.id);
   expect(button.components[0]!.properties.layoutContainer).toEqual({ sizeToContent: true });
@@ -142,7 +142,7 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   await textField.blur();
   await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === label.id)?.components[0]?.properties.text).toBe("Start");
 
-  // Give the button 10 px (0.1 units) of Padding: it is the text's size plus that, the text at its centre.
+  // Give the button 10 px of Padding: it is the text's size plus that, the text at its centre.
   await workspace.getByTestId(`tree-row-actor:${button.id}`).click();
   const padding = inspector.getByTestId("property-actor-padding");
   await padding.fill("10");
@@ -152,9 +152,9 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
     const [w, h] = size(outer) ?? [0, 0], [tw, th] = size(inner) ?? [0, 0];
     return [w - tw, h - th, tw];
   };
-  await expect.poll(fitted).toEqual([expect.closeTo(0.2, 3), expect.closeTo(0.2, 3), expect.any(Number)]);
+  await expect.poll(fitted).toEqual([expect.closeTo(20, 3), expect.closeTo(20, 3), expect.any(Number)]);
   const short = (await fitted())[2]!;
-  expect(short).toBeGreaterThan(0.2);
+  expect(short).toBeGreaterThan(20);
   // Zoom the view in about the buttons for the screenshots.
   const canvas = (await workspace.getByTestId("viewport-canvas").boundingBox())!;
   const at = (await page.evaluate((id) => (globalThis as unknown as ViewportHost).__hapticViewportTest.actorCanvasFraction(id), button.id))!;
@@ -175,14 +175,14 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   await workspace.getByTestId(`tree-row-actor:${label.id}`).click();
   const measure = async (value: string) => {
     await typed(value);
-    await expect.poll(async () => (await fitted())[0]).toBeCloseTo(0.2, 3);
+    await expect.poll(async () => (await fitted())[0]).toBeCloseTo(20, 3);
     return (await linesWidth(page, label.id))!;
   };
   const halves = [await measure("Start A"), await measure("New Game")];
   // A longer label grows the button with it.
   await typed("Start A New Game");
   await expect.poll(async () => (await fitted())[2]).toBeGreaterThan(short * 2);
-  await expect.poll(fitted).toEqual([expect.closeTo(0.2, 3), expect.closeTo(0.2, 3), expect.any(Number)]);
+  await expect.poll(fitted).toEqual([expect.closeTo(20, 3), expect.closeTo(20, 3), expect.any(Number)]);
   const oneLine = size(await bounds(page, label.id))!;
   const whole = (await linesWidth(page, label.id))!;
   await shots("2-grows-with-text", inspector.getByTestId(`property-row-${label.id}-${label.components[0]!.id}-wrapWidth`));
@@ -202,22 +202,22 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   await limit("minWidth", String(narrow));
   await limit("maxWidth", String(narrow));
   await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === button.id)?.layoutSize).toEqual({ minWidth: narrow, maxWidth: narrow });
-  await expect.poll(async () => size(await bounds(page, button.id))?.[0]).toBeCloseTo(narrow / 100, 3);
+  await expect.poll(async () => size(await bounds(page, button.id))?.[0]).toBeCloseTo(narrow, 3);
   await expect.poll(async () => size(await bounds(page, label.id))?.[1]).toBeGreaterThan(oneLine[1]! * 1.5);
   // It breaks between the words, "Start A" over "New Game": its widest line is the wider half, not the room it has.
   expect(size(await bounds(page, label.id))![1]).toBeLessThan(oneLine[1]! * 2.5);
   expect(await linesWidth(page, label.id)).toBeCloseTo(Math.max(...halves), 0);
   const outer = (await bounds(page, button.id))!, inner = (await bounds(page, label.id))!;
   // Inside the button less its padding.
-  expect(inner.minX).toBeGreaterThanOrEqual(outer.minX + 0.1 - 1e-3);
-  expect(inner.maxX).toBeLessThanOrEqual(outer.maxX - 0.1 + 1e-3);
+  expect(inner.minX).toBeGreaterThanOrEqual(outer.minX + 10 - 1e-3);
+  expect(inner.maxX).toBeLessThanOrEqual(outer.maxX - 10 + 1e-3);
   await shots("3-fixed-size-wraps", inspector.getByTestId("property-row-actor-slot-horizontalAlignment"));
   await workspace.getByTestId(`tree-row-actor:${label.id}`).click();
   await expect(inspector.getByText("Lines set the height")).toBeVisible();
   await shots("4-text-rows", inspector.getByTestId(`property-row-${label.id}-${label.components[0]!.id}-wrapWidth`));
 
-  // Padding in pixels, at the project's 100 Pixels Per Unit. Sized to a short text again (well inside its cell), the
-  // button grows by twice its container Padding: 30 px a side is 0.6 units more than the text each way.
+  // Padding in pixels. Sized to a short text again (well inside its cell), the button grows by twice its container
+  // Padding: 30 px a side is 60 px more than the text each way.
   await typed("Start");
   await workspace.getByTestId(`tree-row-actor:${button.id}`).click();
   await limit("minWidth", "");
@@ -226,8 +226,8 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   await padding.fill("30");
   await padding.press("Enter");
   await expect(padding).toHaveValue("30, 30, 30, 30");
-  await expect.poll(fitted).toEqual([expect.closeTo(0.6, 3), expect.closeTo(0.6, 3), expect.any(Number)]);
-  // Its slot Padding in the Overlay Box (Left / Top): 20 px left and 10 px top move it 0.2 right and 0.1 down, its size kept.
+  await expect.poll(fitted).toEqual([expect.closeTo(60, 3), expect.closeTo(60, 3), expect.any(Number)]);
+  // Its slot Padding in the Overlay Box (Left / Top): 20 px left and 10 px top move it 20 px right and 10 px down, its size kept.
   const placed = (await bounds(page, button.id))!;
   const slotPadding = inspector.getByTestId("property-actor-slot-padding");
   await slotPadding.fill("20, 10, 0, 0");
@@ -235,9 +235,9 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === button.id)?.layoutSlot)
     .toEqual({ paddingLeft: 20, paddingTop: 10 });
   await expect(slotPadding).toHaveValue("20, 10, 0, 0");
-  await expect.poll(async () => (await bounds(page, button.id))?.minX).toBeCloseTo(placed.minX + 0.2, 3);
+  await expect.poll(async () => (await bounds(page, button.id))?.minX).toBeCloseTo(placed.minX + 20, 3);
   const moved = (await bounds(page, button.id))!;
-  expect(moved.maxY).toBeCloseTo(placed.maxY - 0.1, 3);
+  expect(moved.maxY).toBeCloseTo(placed.maxY - 10, 3);
   expect(size(moved)).toEqual([expect.closeTo(size(placed)![0]!, 3), expect.closeTo(size(placed)![1]!, 3)]);
   await shots("5-slot-padding", inspector.getByTestId("property-row-actor-slot-padding"), "center");
   await shots("6-container-padding", inspector.getByTestId("property-row-actor-padding"), "center");
@@ -273,12 +273,12 @@ test("a 2D Panel placed in an Overlay Box hugs its text with no Size To Content,
   const viewport = workspace.getByTestId("viewport-panel");
   const inspector = workspace.getByTestId("scene-details-panel");
 
-  // It is its text plus 10 px (0.1 units) of Padding a side, at the box's top-left.
+  // It is its text plus 10 px of Padding a side, at the box's top-left.
   const hug = async () => {
     const [outer, inner] = [size(await bounds(page, "card")), size(await bounds(page, "caption"))];
     return outer && inner ? [outer[0]! - inner[0]!, outer[1]! - inner[1]!] : null;
   };
-  await expect.poll(hug).toEqual([expect.closeTo(0.2, 3), expect.closeTo(0.2, 3)]);
+  await expect.poll(hug).toEqual([expect.closeTo(20, 3), expect.closeTo(20, 3)]);
   await workspace.getByTestId("tree-row-actor:card").click();
   await expect(inspector.getByText("Content sets the size", { exact: true })).toBeVisible();
   await expect(inspector.getByTestId("property-actor-size-to-content")).toHaveCount(0);
@@ -286,12 +286,12 @@ test("a 2D Panel placed in an Overlay Box hugs its text with no Size To Content,
   await save("p2-panel-hugs-viewport", viewport);
   await save("p2-panel-hugs-inspector", inspector);
 
-  // A Min Width of 300 px makes it 3 units wide; its height stays its text's and Padding.
+  // A Min Width of 300 px makes it 300 px wide; its height stays its text's and Padding.
   const minWidth = inspector.getByTestId("property-actor-size-minWidth");
   await minWidth.fill("300");
   await minWidth.press("Enter");
-  await expect.poll(async () => size(await bounds(page, "card"))?.[0]).toBeCloseTo(3, 3);
-  expect((await hug())![1]).toBeCloseTo(0.2, 3);
+  await expect.poll(async () => size(await bounds(page, "card"))?.[0]).toBeCloseTo(300, 3);
+  expect((await hug())![1]).toBeCloseTo(20, 3);
   await expect.poll(() => inspector.getByTestId("property-actor-size-w").inputValue()).toBe("300 px");
   await save("p2-panel-min-width-viewport", viewport);
   await save("p2-panel-min-width-inspector", inspector);
@@ -302,7 +302,7 @@ test("a Hidden element keeps its place in a Vertical Box, a Collapsed one closes
   const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
   const layer = createDefaultSceneLayer();
   layer.settings.canvas = { sizeMode: "custom", customSizePx: { width: 400, height: 225 }, rootAnchor: "center", scaling: "fitToScreen" };
-  /** A 1-high Texture swatch in the column, drawn in its Tint. */
+  /** A 100 px high Texture swatch in the column, drawn in its Tint. */
   const swatch = (id: string, tint: number[]) => createActor(id, id, { classId: "SceneLayerActor", parentId: "column",
     components: [{ id: `${id}-quad`, classId: "2DTextureComponent", properties: { tint } }] });
   layer.actors = [
@@ -324,8 +324,8 @@ test("a Hidden element keeps its place in a Vertical Box, a Collapsed one closes
     const [first, last] = [await bounds(page, "first"), await bounds(page, "last")];
     return first && last ? first.minY - last.maxY : null;
   };
-  // The 1-unit middle swatch and two 0.1 gaps.
-  await expect.poll(between).toBeCloseTo(1.2, 3);
+  // The 100 px middle swatch and two 10 px gaps.
+  await expect.poll(between).toBeCloseTo(120, 3);
 
   const visibility = async (label: string, state: string) => {
     await workspace.getByTestId("tree-row-actor:middle").click();
@@ -336,17 +336,17 @@ test("a Hidden element keeps its place in a Vertical Box, a Collapsed one closes
   // Hidden: the middle swatch is not drawn, and the last keeps its place below the gap.
   await visibility("Hidden", "hidden");
   await expect.poll(() => bounds(page, "middle")).toBeNull();
-  expect(await between()).toBeCloseTo(1.2, 3);
+  expect(await between()).toBeCloseTo(120, 3);
   await expect(workspace.getByTestId("outliner-visibility-middle")).toHaveAttribute("aria-pressed", "false");
   await save("p2-visibility-hidden-viewport", viewport);
   await save("p2-visibility-hidden-inspector", inspector);
-  // Collapsed: the gap closes to the column's one 0.1 gap.
+  // Collapsed: the gap closes to the column's one 10 px gap.
   await visibility("Collapsed", "collapsed");
-  await expect.poll(between).toBeCloseTo(0.1, 3);
+  await expect.poll(between).toBeCloseTo(10, 3);
   await save("p2-visibility-collapsed-viewport", viewport);
   await save("p2-visibility-collapsed-inspector", inspector);
   // The Outliner's eye shows it again: Visible, back in its place.
   await workspace.getByTestId("outliner-visibility-middle").click();
   await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === "middle")?.visibility).toBeUndefined();
-  await expect.poll(between).toBeCloseTo(1.2, 3);
+  await expect.poll(between).toBeCloseTo(120, 3);
 });

@@ -11,7 +11,8 @@ import { createLandscapeMesh, intersectLandscapeChunk, updateLandscapeMesh } fro
 const disposers: Array<() => void> = [];
 afterEach(() => { while (disposers.length) disposers.pop()!(); });
 
-const raise: LandscapeBrush = { tool: "raise", radius: 5, strength: 3, falloff: 0.5, height: 0, layer: 0 };
+/** A 5 m brush that raises 3 m (Strength is in metres). */
+const raise: LandscapeBrush = { tool: "raise", radius: 500, strength: 3, falloff: 0.5, height: 0, layer: 0 };
 
 /** The terrain after one dab, from a session over `terrain` (which keeps its own arrays). */
 function sculpted(terrain: LandscapeProperties, x: number, z: number, brush: LandscapeBrush): LandscapeProperties {
@@ -24,15 +25,15 @@ it("updates chunked geometry and shared-edge normals in place through scene edit
   const { engine, scene } = createTestEngine(); const sync = new EditorSceneSync(scene);
   disposers.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
   const material = new StandardMaterial("displaced", scene);
-  material.metadata = { boundsPadding: 2 };
+  material.metadata = { boundsPadding: 200 };
   sync.setMeshAssets({ resolveMaterial: () => material });
-  const landscape = parseLandscapeProperties({ width: 64, depth: 64, subdivisions: 64, materialGuid: "terrain-material" });
+  const landscape = parseLandscapeProperties({ width: 6400, depth: 6400, subdivisions: 64, materialGuid: "terrain-material" });
   const before = { ...createDefaultScene(), actors: [createActor("terrain", "Terrain", { components: [{ id: "land", classId: "LandscapeComponent", properties: { ...landscape } }] })] };
   sync.apply(before);
   const root = sync.meshForComponent("terrain", "land")!;
   const chunks = root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh);
   expect(chunks).toHaveLength(4);
-  expect(chunks.every((chunk) => chunk.getBoundingInfo().boundingBox.maximum.y === 2)).toBe(true);
+  expect(chunks.every((chunk) => chunk.getBoundingInfo().boundingBox.maximum.y === 200)).toBe(true);
   const edited = sculpted(landscape, 0, 0, raise);
   sync.apply({ ...before, actors: [{ ...before.actors[0]!, components: [{ id: "land", classId: "LandscapeComponent", properties: { ...edited } }] }] });
   expect(sync.meshForComponent("terrain", "land")).toBe(root);
@@ -45,16 +46,17 @@ it("updates chunked geometry and shared-edge normals in place through scene edit
   });
   expect(borderSamples).toHaveLength(4);
   for (const sample of borderSamples) {
-    expect(sample.height).toBe(3);
+    expect(sample.height).toBe(300);
     expect(sample.normal[0]).toBeCloseTo(0);
     expect(sample.normal[1]).toBeCloseTo(1);
     expect(sample.normal[2]).toBeCloseTo(0);
   }
-  expect(chunks.every((chunk) => chunk.getBoundingInfo().boundingBox.maximum.y === 5)).toBe(true);
+  expect(chunks.every((chunk) => chunk.getBoundingInfo().boundingBox.maximum.y === 500)).toBe(true);
   sync.apply(before);
-  expect(chunks.every((chunk) => chunk.getBoundingInfo().boundingBox.maximum.y === 2)).toBe(true);
+  expect(chunks.every((chunk) => chunk.getBoundingInfo().boundingBox.maximum.y === 200)).toBe(true);
   expect(chunks[0]!.getVerticesData(VertexBuffer.PositionKind)!.slice(0, 33 * 33 * 3).filter((_, i) => i % 3 === 1).every((v) => v === 0)).toBe(true);
-  sync.apply({ ...before, actors: [{ ...before.actors[0]!, components: [{ id: "land", classId: "LandscapeComponent", properties: { ...landscape, width: 128 } }] }] });
+  sync.apply({ ...before, actors: [{ ...before.actors[0]!, components: [{ id: "land", classId: "LandscapeComponent", properties: { ...landscape, width: 12_800 } }] }] });
+  // The Material repeats every 8 m: the 128 m landscape's west edge is 8 repeats out.
   expect(chunks[0]!.getVerticesData(VertexBuffer.UVKind)![0]).toBe(-8);
   sync.apply({ ...before, actors: [{ ...before.actors[0]!, locked: true }] });
   expect(chunks.every((chunk) => !chunk.isPickable && chunk.isVisible)).toBe(true);
@@ -66,37 +68,37 @@ it("updates chunked geometry and shared-edge normals in place through scene edit
 
 it.each([
   { title: "the default Material", pad: 0 },
-  { title: "a Material that pads its bounds by 2", pad: 2 },
+  { title: "a Material that pads its bounds by 2 m", pad: 200 },
 ])("keeps a sculpted chunk's bounds where its landscape stands, with $title", ({ pad }) => {
   const { engine, scene } = createTestEngine();
   disposers.push(() => { scene.dispose(); engine.dispose(); });
   const material = new StandardMaterial("displaced", scene);
-  material.metadata = { boundsPadding: 2 };
+  material.metadata = { boundsPadding: 200 };
   const assets = { resolveMaterial: () => material };
-  const landscape = parseLandscapeProperties({ width: 64, depth: 64, subdivisions: 64, materialGuid: pad ? "terrain-material" : null });
+  const landscape = parseLandscapeProperties({ width: 6400, depth: 6400, subdivisions: 64, materialGuid: pad ? "terrain-material" : null });
   const root = createLandscapeMesh(scene, "terrain", landscape, assets);
-  root.position.set(100, 10, 50);
+  root.position.set(10_000, 1000, 5000);
   const chunks = root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh);
   // A frame computes each chunk's world matrix and culls it by its bounds: the quarter of the landscape it covers, down
   // to the skirts hanging from its edges shared with the other chunks.
   const frame = () => chunks.map((chunk) => {
     chunk.computeWorldMatrix();
     const box = chunk.getBoundingInfo().boundingBox;
-    expect(box.minimumWorld.y).toBeLessThan(10 - pad);
+    expect(box.minimumWorld.y).toBeLessThan(1000 - pad);
     return [[box.minimumWorld.x, box.minimumWorld.z], box.maximumWorld.asArray()];
   });
   const quarters = (top: number) => [
-    [[68 - pad, 18 - pad], [100 + pad, top + pad, 50 + pad]],
-    [[100 - pad, 18 - pad], [132 + pad, top + pad, 50 + pad]],
-    [[68 - pad, 50 - pad], [100 + pad, top + pad, 82 + pad]],
-    [[100 - pad, 50 - pad], [132 + pad, top + pad, 82 + pad]],
+    [[6800 - pad, 1800 - pad], [10_000 + pad, top + pad, 5000 + pad]],
+    [[10_000 - pad, 1800 - pad], [13_200 + pad, top + pad, 5000 + pad]],
+    [[6800 - pad, 5000 - pad], [10_000 + pad, top + pad, 8200 + pad]],
+    [[10_000 - pad, 5000 - pad], [13_200 + pad, top + pad, 8200 + pad]],
   ];
-  expect(frame()).toEqual(quarters(10));
+  expect(frame()).toEqual(quarters(1000));
 
-  // Raise the middle of the landscape, where its four chunks meet, by 3. The landscape itself does not move.
+  // Raise the middle of the landscape, where its four chunks meet, by 3 m. The landscape itself does not move.
   updateLandscapeMesh(root, sculpted(landscape, 0, 0, raise), assets);
 
-  expect(frame()).toEqual(quarters(13));
+  expect(frame()).toEqual(quarters(1300));
 });
 
 it("picks every chunk on its full-resolution surface at any drawn LOD, never on a skirt", async () => {
@@ -107,16 +109,16 @@ it("picks every chunk on its full-resolution surface at any drawn LOD, never on 
   const subdivisions = 48;
   const side = subdivisions + 1;
   const heights = (shift: number) => Float32Array.from({ length: side * side }, (_, i) =>
-    Math.sin((i % side) * 0.7 + shift) * 0.8 + Math.cos(Math.floor(i / side) * 1.3) * 0.5);
-  const properties = { width: 24, depth: 30, subdivisions, heights: heights(0), materialGuid: null, collisionsEnabled: false };
+    Math.sin((i % side) * 0.7 + shift) * 80 + Math.cos(Math.floor(i / side) * 1.3) * 50);
+  const properties = { width: 2400, depth: 3000, subdivisions, heights: heights(0), materialGuid: null, collisionsEnabled: false };
   const root = createLandscapeMesh(scene, "terrain", properties);
-  root.position.set(3, -1, 2);
+  root.position.set(300, -100, 200);
   root.rotationQuaternion = Quaternion.RotationAxis(new Vector3(0.2, 1, 0.1).normalize(), 0.6);
   root.scaling.set(1.5, 0.8, 1.2);
   const chunks = root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh);
   expect(chunks.length).toBe(4);
   // Far away, every chunk draws a coarse LOD with skirts on its inner edges.
-  const camera = new FreeCamera("cam", new Vector3(0, 400, 0), scene);
+  const camera = new FreeCamera("cam", new Vector3(0, 40_000, 0), scene);
   camera.getViewMatrix();
   updateLandscapeLods(scene, camera);
   expect(chunks.every((chunk) => chunk.subMeshes[0]!.indexStart > 0)).toBe(true);
@@ -145,13 +147,13 @@ it("picks every chunk on its full-resolution surface at any drawn LOD, never on 
   const rays: Ray[] = [];
   for (let i = 0; i < 160; i++) {
     const onGrid = i % 4 === 0;
-    const lx = onGrid ? -12 + (i % 49) * 0.5 : -13 + ((i * 7.31) % 26);
-    const lz = onGrid ? -15 + ((i * 3) % 61) * 0.5 : -16 + ((i * 11.17) % 32);
-    const top = Vector3.TransformCoordinates(new Vector3(lx, 3, lz), root.getWorldMatrix());
+    const lx = onGrid ? -1200 + (i % 49) * 50 : -1300 + ((i * 7.31) % 26) * 100;
+    const lz = onGrid ? -1500 + ((i * 3) % 61) * 50 : -1600 + ((i * 11.17) % 32) * 100;
+    const top = Vector3.TransformCoordinates(new Vector3(lx, 300, lz), root.getWorldMatrix());
     const long = i % 10 === 1;
     const tilt = long ? new Vector3(1, 0, -1) : new Vector3(0.3, 0, -0.2);
     const direction = i % 5 === 1 ? up.negate().addInPlace(tilt).normalize() : up.negate();
-    rays.push(new Ray(top, direction, long ? 40 : 6));
+    rays.push(new Ray(top, direction, long ? 4000 : 600));
   }
   const compare = () => {
     let hits = 0;
@@ -166,7 +168,8 @@ it("picks every chunk on its full-resolution surface at any drawn LOD, never on 
         if (!expected) continue;
         hits++;
         const point = Vector3.TransformCoordinates(local.origin.add(local.direction.scale(expected.distance)), world);
-        expect(Vector3.Distance(actual.pickedPoint!, point)).toBeLessThan(1e-4);
+        // Within 1 µm, as at metre scale.
+        expect(Vector3.Distance(actual.pickedPoint!, point)).toBeLessThan(1e-4 * 100);
         nearest = Math.min(nearest, Vector3.Distance(ray.origin, point));
         // Away from cell edges, where two faces meet at one point, the face is the same one.
         if (ray.direction.y !== 0 && rays.indexOf(ray) % 4 !== 0) expect(actual.faceId).toBe(expected.faceId);
@@ -175,7 +178,7 @@ it("picks every chunk on its full-resolution surface at any drawn LOD, never on 
       // A scene pick meets the same nearest surface.
       const picked = scene.pickWithRay(ray, (mesh) => chunks.includes(mesh as Mesh));
       expect(picked?.hit ?? false).toBe(Number.isFinite(nearest));
-      if (picked?.hit) expect(picked.distance).toBeCloseTo(nearest, 4);
+      if (picked?.hit) expect(picked.distance).toBeCloseTo(nearest, 2);
     }
     return hits;
   };
@@ -185,11 +188,11 @@ it("picks every chunk on its full-resolution surface at any drawn LOD, never on 
   compare();
   // A trace just under a flat landscape's surface, across the seam of its chunks (local x = 0), crosses the drawn
   // skirts but picks nothing.
-  const flat = createLandscapeMesh(scene, "flat", { width: 64, depth: 64, subdivisions: 64 });
+  const flat = createLandscapeMesh(scene, "flat", { width: 6400, depth: 6400, subdivisions: 64 });
   updateLandscapeLods(scene, camera);
   const seam = flat.getChildMeshes().find((chunk) => chunk.name.endsWith(":0:0")) as Mesh;
   const world = seam.computeWorldMatrix(true);
-  const under = new Ray(new Vector3(-0.5, -0.2, -10), new Vector3(1, 0, 0), 1);
+  const under = new Ray(new Vector3(-50, -20, -1000), new Vector3(1, 0, 0), 100);
   const positions = seam.getVerticesData(VertexBuffer.PositionKind)!;
   const indices = seam.getIndices()!;
   const { indexStart, indexCount } = seam.subMeshes[0]!;
@@ -209,7 +212,7 @@ it("transitions chunks across LOD0..LOD3 with hysteresis, lodDistanceScale, auto
 
   const { engine, scene } = createTestEngine();
   disposers.push(() => { scene.dispose(); engine.dispose(); });
-  const camera = new FreeCamera("cam", new Vector3(0, 5, 0), scene);
+  const camera = new FreeCamera("cam", new Vector3(0, 500, 0), scene);
   camera.getViewMatrix();
   scene.activeCamera = camera;
   updateSceneRenderingSettings(scene, {
@@ -219,9 +222,9 @@ it("transitions chunks across LOD0..LOD3 with hysteresis, lodDistanceScale, auto
   // Single 32x32 chunk centered at origin with a sharp 1-cell spike at center (0, 0) = 6m
   // that coarse LOD3 (stride 8) would miss if picking used the active render LOD.
   const heights = new Float32Array(33 * 33);
-  heights[16 * 33 + 16] = 6; // stride-8 hits x=16, z=16; put another sharp peak at x=17, z=17 (off stride-8 grid!)
-  heights[17 * 33 + 17] = 9;
-  const root = createLandscapeMesh(scene, "terrain", { width: 32, depth: 32, subdivisions: 32, heights });
+  heights[16 * 33 + 16] = 600; // stride-8 hits x=16, z=16; put another sharp peak at x=17, z=17 (off stride-8 grid!)
+  heights[17 * 33 + 17] = 900;
+  const root = createLandscapeMesh(scene, "terrain", { width: 3200, depth: 3200, subdivisions: 32, heights });
   const chunk = root.getChildMeshes()[0] as Mesh;
   chunk.computeWorldMatrix(true);
   const subMesh = chunk.subMeshes[0]!;
@@ -242,20 +245,20 @@ it("transitions chunks across LOD0..LOD3 with hysteresis, lodDistanceScale, auto
 
   // A lone chunk's edges are all the landscape's outer border, which has no skirts.
   // LOD1 (stride 2): 16x16x2 surface = 512 tris (1536 indices)
-  placeCameraAtDist(50);
+  placeCameraAtDist(5000);
   expect(subMesh.indexStart).toBeGreaterThan(0);
   expect(subMesh.indexCount).toBe(16 * 16 * 6);
 
   // Hysteresis: stepping slightly inside 45m (to 44m, above 45 * 0.95 = 42.75m) keeps LOD1.
-  placeCameraAtDist(44);
+  placeCameraAtDist(4400);
   expect(subMesh.indexCount).toBe(16 * 16 * 6);
 
   // LOD2 (stride 4): 8x8x2 surface = 128 tris (384 indices)
-  placeCameraAtDist(130);
+  placeCameraAtDist(13_000);
   expect(subMesh.indexCount).toBe(8 * 8 * 6);
 
   // LOD3 (stride 8): 4x4x2 surface = 32 tris (96 indices)
-  placeCameraAtDist(280);
+  placeCameraAtDist(28_000);
   expect(subMesh.indexCount).toBe(4 * 4 * 6);
 
   // Zero geometry replacement, zero subMesh replacement, and zero readiness invalidation across all LOD transitions.
@@ -265,10 +268,10 @@ it("transitions chunks across LOD0..LOD3 with hysteresis, lodDistanceScale, auto
 
   // A scene pick (brush, foliage, placement) while the chunk draws LOD3 still meets the LOD0 spike at (x=1, z=1), as
   // foot placement's trace does.
-  const pickAtLod3 = scene.pickWithRay(new Ray(new Vector3(1, 20, 1), Vector3.Down(), 40));
+  const pickAtLod3 = scene.pickWithRay(new Ray(new Vector3(100, 2000, 100), Vector3.Down(), 4000));
   expect(pickAtLod3?.pickedMesh).toBe(chunk);
-  expect(pickAtLod3!.pickedPoint!.y).toBeCloseTo(9, 4);
-  expect(intersectLandscapeChunk(chunk, new Ray(new Vector3(1, 20, 1), Vector3.Down(), 40), chunk.computeWorldMatrix(true))!.pickedPoint!.y).toBeCloseTo(9, 4);
+  expect(pickAtLod3!.pickedPoint!.y).toBeCloseTo(900, 2);
+  expect(intersectLandscapeChunk(chunk, new Ray(new Vector3(100, 2000, 100), Vector3.Down(), 4000), chunk.computeWorldMatrix(true))!.pickedPoint!.y).toBeCloseTo(900, 2);
 
   // Scaling lodDistanceScale to 2 doubles thresholds -> 280m drops from LOD3 back to LOD2.
   updateSceneRenderingSettings(scene, {
@@ -287,8 +290,8 @@ it("transitions chunks across LOD0..LOD3 with hysteresis, lodDistanceScale, auto
 });
 
 it.each([
-  { title: "a valley", amplitude: -40 },
-  { title: "a ridge", amplitude: 40 },
+  { title: "a valley", amplitude: -4000 },
+  { title: "a ridge", amplitude: 4000 },
 ])("leaves no crack where a LOD0 chunk meets a LOD3 chunk along $title on their seam", async ({ amplitude }) => {
   const { FreeCamera } = await import("@babylonjs/core/Cameras/freeCamera");
   const { RENDER_QUALITY_PROFILES } = await import("@haptic/core");
@@ -303,11 +306,11 @@ it.each([
   // LOD3 edge (every eighth sample) is a straight line while the LOD0 edge beside it follows the full relief.
   const side = 65;
   const heights = Float32Array.from({ length: side * side }, (_, i) => amplitude * Math.sin(Math.PI * (Math.floor(i / side) % 8) / 8));
-  const root = createLandscapeMesh(scene, "terrain", { width: 640, depth: 640, subdivisions: 64, heights });
+  const root = createLandscapeMesh(scene, "terrain", { width: 64_000, depth: 64_000, subdivisions: 64, heights });
   const chunks = root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh);
   const near = chunks.find((chunk) => chunk.name.endsWith(":0:0"))!;
   const far = chunks.find((chunk) => chunk.name.endsWith(":32:0"))!;
-  const camera = new FreeCamera("cam", new Vector3(-160, 0, -160), scene);
+  const camera = new FreeCamera("cam", new Vector3(-16_000, 0, -16_000), scene);
   camera.getViewMatrix();
   updateLandscapeLods(scene, camera);
   expect(near.subMeshes[0]!.indexStart).toBe(0);
@@ -327,12 +330,12 @@ it.each([
   let probes = 0;
   const holes: string[] = [];
   for (let row = 1; row < 8; row++) {
-    const z = row * 10 - 320 + 0.5;
+    const z = row * 1000 - 32_000 + 50;
     const trueEdge = amplitude * Math.sin(Math.PI * (row + 0.05) / 8);
     for (let f = 0.1; f < 0.95; f += 0.2) {
       const y = trueEdge * f;
       probes++;
-      const ray = new Ray(new Vector3(-1, y, z), new Vector3(1, 0, 0), 2);
+      const ray = new Ray(new Vector3(-100, y, z), new Vector3(1, 0, 0), 200);
       if (!surfaces.some(([a, b, c]) => ray.intersectsTriangle(a!, b!, c!))) holes.push(`z ${z.toFixed(1)} y ${y.toFixed(1)}`);
     }
   }

@@ -39,6 +39,9 @@ import {
   type SerializedComponent,
   type SerializedScene,
   type Transform,
+  DEFAULT_CAMERA_FAR_CLIP,
+  DEFAULT_CAMERA_NEAR_CLIP,
+  DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
 } from "@haptic/core";
 import { MaterialObject, type Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
@@ -252,9 +255,9 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
       projectionMode:
         projection === "orthographic" ? "orthographic" : "perspective",
       fieldOfView: Number(camera.getVariable("fieldOfView") ?? 60),
-      orthographicSize: Number(camera.getVariable("orthographicSize") ?? 5),
-      nearClip: Number(camera.getVariable("nearClip") ?? 0.1),
-      farClip: Number(camera.getVariable("farClip") ?? 1000),
+      orthographicSize: Number(camera.getVariable("orthographicSize") ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE),
+      nearClip: Number(camera.getVariable("nearClip") ?? DEFAULT_CAMERA_NEAR_CLIP),
+      farClip: Number(camera.getVariable("farClip") ?? DEFAULT_CAMERA_FAR_CLIP),
     };
   }
 

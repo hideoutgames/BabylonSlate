@@ -7,12 +7,14 @@ import {
   normalizeProjectAppearance,
   normalizeScalabilitySettings,
   storedProjectAppearance,
+  DEFAULT_GRID_TILE_SIZE,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 
 /** Each undo step retains a document snapshot; keep the history bounded. */
 export const MAX_UNDO_HISTORY_LENGTH = 1000;
-/** Placement trace reach for new actors; short, so far surfaces do not grab them. */
-const DEFAULT_EDITOR_PLACEMENT_DISTANCE = 25;
+/** Placement trace reach for new actors (25 m); short, so far surfaces do not grab them. */
+const DEFAULT_EDITOR_PLACEMENT_DISTANCE = 25 * UNITS_PER_METRE;
 
 const MEBIBYTE = 1024 * 1024;
 /** Per-document Undo memory limit, in bytes (Undo Memory Limit preference). */
@@ -316,7 +318,7 @@ export const engineSettingsSchema = z.object({
   modelImportDefaultScale: z.preprocess((value) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
     return Math.max(0.0001, value);
-  }, z.number().positive().default(1)),
+  }, z.number().positive().default(100)),
   /** Largest cube face for `.hdr` panoramas imported from now on; each Texture can change its own. */
   hdrImportFaceSize: z.union([z.literal(128), z.literal(256), z.literal(512)]).catch(256).default(256),
   /** Fonts imported from now on get an MSDF atlas generated with the default options (never a pixel font). */
@@ -324,7 +326,7 @@ export const engineSettingsSchema = z.object({
   viewportFlySpeed: z.preprocess((value) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
     return Math.max(0.0001, value);
-  }, z.number().positive().default(8)),
+  }, z.number().positive().default(800)),
   /** The on-screen editor camera stick in every editor viewport (Viewport Settings > Joystick, Engine Settings > Viewport). */
   viewportJoystickEnabled: z.boolean().default(true),
   /** With the Joystick on, editor viewports in 2D (and every Scene Layer viewport) hide it. */
@@ -332,9 +334,9 @@ export const engineSettingsSchema = z.object({
   viewportGridSize: z.preprocess((value) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
     return Math.max(0.0001, value);
-  }, z.number().positive().default(1)),
+  }, z.number().positive().default(DEFAULT_GRID_TILE_SIZE)),
   viewportSnapRotateDeg: z.number().finite().positive().default(15),
-  viewportSnapTranslate: z.number().finite().positive().default(1),
+  viewportSnapTranslate: z.number().finite().positive().default(DEFAULT_GRID_TILE_SIZE),
   viewportSnapScale: z.number().finite().positive().default(0.25),
   /** Inspector Scale fields whose axes are linked, by owner key, newest last; the rest start unlinked. */
   linkedScaleKeys: z

@@ -16,9 +16,9 @@ Select an actor, then choose **Add Component > Water > Global Water Volume**. Yo
 | --- | --- |
 | Water | The [Water](../assets/water.md) asset that sets the look and waves. Empty uses the Realistic defaults. |
 | Enabled | Draws the water and includes it in water queries and buoyancy. Default on. |
-| Depth | Depth of the water below the surface, 0.01 to 10,000. Default 1000. |
+| Depth | Depth of the water below the surface, in centimetres, 1 to 1,000,000. Default 100,000. |
 | Wave Scale | Multiplies the asset's waves, 0 to 10. Default 1. |
-| Flow Speed | Speed of the current, -100 to 100. Default 0. |
+| Flow Speed | Speed of the current, in centimetres per second, -10,000 to 10,000. Default 0. |
 | Flow Direction | Direction of the current, in degrees. Default 0. |
 | Surface Resolution | Mesh detail, 8 to 128. Default 96. |
 

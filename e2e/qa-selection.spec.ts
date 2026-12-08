@@ -91,19 +91,19 @@ test("M5: shared Details edits preserve other axes and survive group Undo and re
   await x.press("Tab");
   await expect(page.getByTestId("save-all-project")).toBeEnabled();
   await b.click();
-  await expect(x).toHaveValue("9");
-  await expect(y).toHaveValue("5");
+  await expect(x).toHaveValue("9 cm");
+  await expect(y).toHaveValue("5 cm");
   await a.click();
-  await expect(x).toHaveValue("9");
-  await expect(y).toHaveValue("2");
+  await expect(x).toHaveValue("9 cm");
+  await expect(y).toHaveValue("2 cm");
   await page.getByTestId("undo-document").click();
-  await expect(x).toHaveValue("1");
+  await expect(x).toHaveValue("1 cm");
   await b.click();
-  await expect(x).toHaveValue("4");
+  await expect(x).toHaveValue("4 cm");
   await page.getByTestId("redo-document").click();
-  await expect(x).toHaveValue("9");
+  await expect(x).toHaveValue("9 cm");
   await a.click();
-  await expect(x).toHaveValue("9");
+  await expect(x).toHaveValue("9 cm");
   await b.click({ modifiers: ["Control"] });
   await page.getByTestId("property-actor-visible").click();
   await saveAllIfEnabled(page);
@@ -111,11 +111,11 @@ test("M5: shared Details edits preserve other axes and survive group Undo and re
   await openTestProject(page);
   await openMainScene(page);
   for (const [id, wantY] of [
-    ["a", "2"],
-    ["b", "5"],
+    ["a", "2 cm"],
+    ["b", "5 cm"],
   ]) {
     await page.getByTestId(`tree-row-actor:${id}`).click();
-    await expect(x).toHaveValue("9");
+    await expect(x).toHaveValue("9 cm");
     await expect(y).toHaveValue(wantY!);
     await expect(page.getByTestId("property-actor-visible")).toHaveAttribute(
       "aria-checked",
@@ -123,7 +123,7 @@ test("M5: shared Details edits preserve other axes and survive group Undo and re
     );
   }
   await page.getByTestId("tree-row-actor:control").click();
-  await expect(x).toHaveValue("0");
+  await expect(x).toHaveValue("0 cm");
   await expect(page.getByTestId("property-actor-visible")).toHaveAttribute(
     "aria-checked",
     "true",

@@ -106,7 +106,7 @@ import { Scene, ScenePerformancePriority } from "@babylonjs/core/scene";
 import type {
   SerializedScene,
 } from "@haptic/core";
-import { engineCommandBus, markSessionTrail, recordSessionTrailEvent, SessionTrailEventKind } from "@haptic/core";
+import { engineCommandBus, markSessionTrail, resolvePixelsPerUnit, recordSessionTrailEvent, SessionTrailEventKind } from "@haptic/core";
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { liveMeshCount } from "./model-lod";
 import { spatialEffectsUnsupported } from "./spatial-effects";
@@ -1513,11 +1513,8 @@ function initializeEngine(
   const sceneLayerCompositor = options.playMode
     ? new SceneLayerCompositor({
         engine,
-        screen: () => {
-          const output = sceneLayerOutput();
-          const ppu = binding.pixelsPerUnit && binding.pixelsPerUnit > 0 ? binding.pixelsPerUnit : 100;
-          return { width: output.width / ppu, height: output.height / ppu };
-        },
+        // Layer units are design pixels: the screen is the output in design pixels.
+        screen: sceneLayerOutput,
         onLayerView: (layerId, view) => options.onSceneLayerView?.(layerId, view),
         // Post Processing Panels draw the meshes of their content actors' slots.
         slotRoot: (slotId) => binding.meshes.get(slotId),
@@ -1554,7 +1551,7 @@ function initializeEngine(
    */
   const syncPixelMatchedCameras = () => {
     if (!options.playMode) return;
-    const ppu = binding.pixelsPerUnit && binding.pixelsPerUnit > 0 ? binding.pixelsPerUnit : 100;
+    const ppu = resolvePixelsPerUnit(binding.pixelsPerUnit);
     const lens = binding.pixelPerfect && nearestTexturesEnabled(engine)
       ? { design: sceneLayerDesignResolution(playOutput), output: sceneLayerOutput(), pixelsPerUnit: ppu }
       : null;

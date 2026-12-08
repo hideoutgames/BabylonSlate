@@ -71,6 +71,8 @@ export interface ContentBrowserNewAssetFlowDeps extends Pick<
   openOrFocusDocument: (asset: IndexedAsset) => Promise<void>;
   /** The project's new-scene camera framing (`projectSceneCameraFraming`): a Pixel Art Optimized project's. */
   sceneCameraFraming: import("@haptic/core").SceneCameraFraming | null;
+  /** The project's Pixels Per Unit, which a new Sprite takes. */
+  pixelsPerUnit?: number;
 }
 
 /** New Asset: the type menu, the New Asset dialog and the asset it creates. */
@@ -102,6 +104,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     noteAssetsCreated,
     openOrFocusDocument,
     sceneCameraFraming,
+    pixelsPerUnit,
   } = deps;
   const [newAssetMenuOpen, setNewAssetMenuOpen] = useState(false);
   const [newAssetMenuAnchor, setNewAssetMenuAnchor] = useState<{ x: number; y: number } | null>(null);
@@ -227,6 +230,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
         timelineAsset,
         skeletonGuid: type === "AnimationGraph3D" || type === "BlendSpace" ? newSkeleton : undefined,
         sceneCameraFraming: type === "Scene" ? sceneCameraFraming : undefined,
+        pixelsPerUnit: type === "Sprite" ? pixelsPerUnit : undefined,
       });
       setNewAssetOpen(false);
       // A Location changed in the dialog shows the folder the asset went to.
@@ -252,6 +256,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     browserRoots,
     referenceAssets,
     sceneCameraFraming,
+    pixelsPerUnit,
     newAssetFolder,
     newAssetName,
     newAssetTakenError,

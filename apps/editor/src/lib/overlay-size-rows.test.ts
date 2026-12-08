@@ -6,48 +6,46 @@ import {
   type OverlaySizeEdit, type OverlaySizeItem,
 } from "./overlay-size-rows";
 
-/** A 1 x 1 layer unit visual (a 2D Panel) at its own scale, under no inherited scale. */
+/** A 100 x 100 pixel visual (a 2D Panel at scale 1) at its own scale, under no inherited scale. */
 const item = (scale: [number, number], extra: Partial<OverlaySizeItem> = {}): OverlaySizeItem =>
-  ({ natural: [1, 1], inherited: [1, 1], scale: [scale[0], scale[1], 1], ...extra });
+  ({ natural: [100, 100], inherited: [1, 1], scale: [scale[0], scale[1], 1], ...extra });
 const vector = (row: PropertyRow) => {
   if (row.kind !== "vector3") throw new Error("expected a vector row");
   return row;
 };
 
 describe("Size and Scale", () => {
-  it("shows the drawn size in pixels: natural size times its own and inherited scale times Pixels Per Unit", () => {
-    expect(overlaySizePixels(item([2, 0.5]), 100)).toEqual([200, 50]);
-    // A 200 x 100 px Texture at 32 Pixels Per Unit is 6.25 x 3.125 units; at scale 1 it is its pixels again.
-    expect(overlaySizePixels(item([1, 1], { natural: [6.25, 3.125] }), 32)).toEqual([200, 100]);
+  it("shows the drawn size in pixels: natural size (layer units, which are pixels) times its own and inherited scale", () => {
+    expect(overlaySizePixels(item([2, 0.5]))).toEqual([200, 50]);
+    // A 200 x 100 px Texture is 200 x 100 layer units at scale 1.
+    expect(overlaySizePixels(item([1, 1], { natural: [200, 100] }))).toEqual([200, 100]);
     // A parent scaled 3 x 2 draws it larger; a flipped scale is still a positive size.
-    expect(overlaySizePixels(item([-1, 1], { inherited: [3, 2] }), 100)).toEqual([300, 200]);
+    expect(overlaySizePixels(item([-1, 1], { inherited: [3, 2] }))).toEqual([300, 200]);
   });
 
   it("writes the scale that draws the entered pixels, keeping a flipped sign and making a zero scale positive", () => {
-    expect(overlaySizeEdit(item([2, 1]), [300, 100], 100)).toEqual({ scale: [3, 1, 1] });
-    expect(overlaySizeEdit(item([-2, 1]), [300, 100], 100)).toEqual({ scale: [-3, 1, 1] });
-    expect(overlaySizeEdit(item([0, 1]), [50, 100], 100)).toEqual({ scale: [0.5, 1, 1] });
-    // Inherited scale and Pixels Per Unit divide out: 96 px under a 2x parent at 32 ppu, natural 1.5 units, is scale 1.
-    expect(overlaySizeEdit(item([4, 1], { natural: [1.5, 1], inherited: [2, 1] }), [96, 32], 32)).toEqual({ scale: [1, 1, 1] });
+    expect(overlaySizeEdit(item([2, 1]), [300, 100])).toEqual({ scale: [3, 1, 1] });
+    expect(overlaySizeEdit(item([-2, 1]), [300, 100])).toEqual({ scale: [-3, 1, 1] });
+    expect(overlaySizeEdit(item([0, 1]), [50, 100])).toEqual({ scale: [0.5, 1, 1] });
+    // Inherited scale divides out: 96 px under a 2x parent, natural 48 px, is scale 1.
+    expect(overlaySizeEdit(item([4, 1], { natural: [48, 32], inherited: [2, 1] }), [96, 32])).toEqual({ scale: [1, 1, 1] });
     // Nothing changed, nothing written; an axis layout sets is never written.
-    expect(overlaySizeEdit(item([2, 1]), [200, 100], 100)).toBeNull();
-    expect(overlaySizeEdit(item([2, 1]), [300, 400], 100, { disabledAxes: [true, false] })).toEqual({ scale: [2, 4, 1] });
+    expect(overlaySizeEdit(item([2, 1]), [200, 100])).toBeNull();
+    expect(overlaySizeEdit(item([2, 1]), [300, 400], { disabledAxes: [true, false] })).toEqual({ scale: [2, 4, 1] });
   });
 
   it("resets to the natural size: scale 1, and a text unwrapped", () => {
-    expect(overlaySizeEdit(item([-3, 0.25]), [0, 0], 100, { reset: true })).toEqual({ scale: [1, 1, 1] });
-    const text = item([2, 2], { text: { unwrapped: [0.5, 0.2] } });
-    expect(overlaySizeEdit(text, [0, 0], 100, { reset: true })).toEqual({ scale: [1, 1, 1], wrap: { wrapWidth: 0, wrapHeight: 0 } });
+    expect(overlaySizeEdit(item([-3, 0.25]), [0, 0], { reset: true })).toEqual({ scale: [1, 1, 1] });
+    const text = item([2, 2], { text: { unwrapped: [50, 20] } });
+    expect(overlaySizeEdit(text, [0, 0], { reset: true })).toEqual({ scale: [1, 1, 1], wrap: { wrapWidth: 0, wrapHeight: 0 } });
   });
 
   it("sizes a single 2D Text through its wrap in pixels, as the transform box does, keeping its scale", () => {
-    // Measured 0.5 x 0.25 units at scale 2 under a 1.5x parent: 150 x 75 px drawn.
-    const text = item([2, 2], { natural: [0.5, 0.25], inherited: [1.5, 1.5], text: { unwrapped: [0.5, 0.25] } });
-    expect(overlaySizePixels(text, 100)).toEqual([150, 75]);
+    // Measured 50 x 25 px at scale 2 under a 1.5x parent: 150 x 75 px drawn.
+    const text = item([2, 2], { natural: [50, 25], inherited: [1.5, 1.5], text: { unwrapped: [50, 25] } });
+    expect(overlaySizePixels(text)).toEqual([150, 75]);
     // 300 px drawn is 100 px of the text's own units.
-    expect(overlaySizeEdit(text, [300, 75], 100)).toEqual({ wrap: { wrapWidth: expect.closeTo(100, 6) } });
-    // At 50 Pixels Per Unit the wrap is still the text's drawn pixels over its scale: 300 px at scale 2 x 1.5 is 100 px.
-    expect(overlaySizeEdit(text, [300, 37.5], 50)).toEqual({ wrap: { wrapWidth: expect.closeTo(100, 6) } });
+    expect(overlaySizeEdit(text, [300, 75])).toEqual({ wrap: { wrapWidth: expect.closeTo(100, 6) } });
     // A zero-scaled text draws nothing, so its wrap cannot be derived: it keeps Scale.
     expect(overlaySizeDrivable({ ...text, scale: [0, 2, 1] })).toBe(false);
     expect(overlaySizeDrivable(item([0, 1]))).toBe(true);
@@ -59,7 +57,7 @@ describe("Size row", () => {
   it("shows Width and Height in pixels with the Scale row's lock, and resets each element to its own natural size", () => {
     const writes: Array<ReadonlyArray<OverlaySizeEdit | null>> = [];
     const onLinkedChange = () => {};
-    const row = vector(overlaySizeRow("actor-size", [item([2, 1])], 100, { link: { linked: true, onLinkedChange }, write: (edits) => writes.push(edits) }));
+    const row = vector(overlaySizeRow("actor-size", [item([2, 1])], { link: { linked: true, onLinkedChange }, write: (edits) => writes.push(edits) }));
     expect(row).toMatchObject({ label: "Size", unit: "px", axes: ["W", "H"], value: [200, 100, 0], defaultValue: [100, 100, 0], linked: true, onLinkedChange });
     row.onChange([300, 150, 0]);
     row.onChange(row.defaultValue!);
@@ -68,8 +66,8 @@ describe("Size row", () => {
 
   it("shows a multi-selection's differing sizes as mixed and sizes each element by its own natural size, in one write", () => {
     const writes: Array<ReadonlyArray<OverlaySizeEdit | null>> = [];
-    // A 2 x 1 panel and a 200 x 100 px texture at scale 0.5: 200 x 100 and 100 x 50 px.
-    const row = vector(overlaySizeRow("actor-size", [item([2, 1]), item([0.5, 0.5], { natural: [2, 1] })], 100, { write: (edits) => writes.push(edits) }));
+    // A panel at scale 2 x 1 and a 200 x 100 px texture at scale 0.5: 200 x 100 and 100 x 50 px.
+    const row = vector(overlaySizeRow("actor-size", [item([2, 1]), item([0.5, 0.5], { natural: [200, 100] })], { write: (edits) => writes.push(edits) }));
     expect(row).toMatchObject({ value: [200, 100, 0], mixed: true, mixedAxes: [true, true, false], itemValues: [[200, 100, 0], [100, 50, 0]] });
     // One Width for both: each takes the scale that draws it.
     row.onAxisChange!(0, 400);
@@ -85,14 +83,14 @@ describe("Size row", () => {
   });
 
   it("disables an axis layout sets, showing the laid-out size and why, and all of it when layout sets both", () => {
-    const fill = item([9, 1], { laid: [7, 2] });
+    const fill = item([9, 1], { laid: [700, 200] });
     const writes: Array<ReadonlyArray<OverlaySizeEdit | null>> = [];
-    const row = vector(overlaySizeRow("actor-size", [fill], 100, { status: { width: "Fill sets the width" }, write: (edits) => writes.push(edits) }));
+    const row = vector(overlaySizeRow("actor-size", [fill], { status: { width: "Fill sets the width" }, write: (edits) => writes.push(edits) }));
     expect(row).toMatchObject({ value: [700, 100, 0], disabledAxes: [true, false, false], status: "Fill sets the width" });
     expect(row.disabled).toBeUndefined();
     row.onChange([500, 300, 0]);
     expect(writes).toEqual([[{ scale: [9, 3, 1] }]]);
-    const both = overlaySizeRow("actor-size", [fill], 100, { status: { width: "Fill sets the width", height: "Fill sets the height" }, write: () => {} });
+    const both = overlaySizeRow("actor-size", [fill], { status: { width: "Fill sets the width", height: "Fill sets the height" }, write: () => {} });
     expect(both).toMatchObject({ value: [700, 200, 0], disabled: true, status: "Fill sets the width; Fill sets the height" });
     expect("defaultValue" in both).toBe(false);
   });

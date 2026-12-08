@@ -49,7 +49,7 @@ import {
 } from "@haptic/bridge";
 import {
   areaRectLightBindings, createDefaultScene, type AntiAliasingMode, normalizeRenderingQuality,
-  normalizeRenderSettings, parseText2DProperties, parseText3DProperties,
+  normalizeRenderSettings, parseText2DProperties, parseText3DProperties, UNITS_PER_METRE,
 } from "@haptic/core";
 import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission } from "@haptic/assets";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
@@ -210,6 +210,10 @@ function driverModel(engine: NullEngine, model: Model) {
   };
 }
 
+/** World units per metre: `Actor` positions and light ranges are written in metres. */
+const M = UNITS_PER_METRE;
+
+/** An actor of the Play world; its position is in metres. */
 type Actor = { slotId: number; guid: string; position: Vec3; rotation?: Quat; scale?: Vec3; assign: Omit<AssignMeshCommand, "type" | "slotId" | "actorGuid"> };
 
 const part = (componentId: string, meshKind: string, extra: Partial<AssignMeshPart> = {}): AssignMeshPart => ({
@@ -217,7 +221,7 @@ const part = (componentId: string, meshKind: string, extra: Partial<AssignMeshPa
 });
 const light = (kind: "point" | "spot" | "directional" | "hemispheric", properties: Partial<PlayLightProperties> = {}) =>
   ({ meshAssetGuid: null, meshKind: null, parts: [part("light", `light:${kind}`, {
-    light: { color: [1, 1, 1], intensity: 1, enabled: true, range: 12, outerAngle: 70, innerAngle: 40, ...properties },
+    light: { color: [1, 1, 1], intensity: 1, enabled: true, range: 12 * M, outerAngle: 70, innerAngle: 40, ...properties },
   })] });
 /** Rotates +Z (a light's forward) to straight down. */
 const DOWN: Quat = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
@@ -304,7 +308,7 @@ function playWorld(
     writeSnapshotHeader(snapshot, { frameId: ++frameId, tickIndex: frameId, actorCount: world.length, scriptMs: 0, physicsMs: 0 });
     world.forEach((actor, index) => writeActorSlot(snapshot, index, {
       slotId: actor.slotId,
-      position: { x: actor.position[0], y: actor.position[1], z: actor.position[2] },
+      position: { x: actor.position[0] * M, y: actor.position[1] * M, z: actor.position[2] * M },
       rotation: { x: actor.rotation?.[0] ?? 0, y: actor.rotation?.[1] ?? 0, z: actor.rotation?.[2] ?? 0, w: actor.rotation?.[3] ?? 1 },
       scale: { x: actor.scale?.[0] ?? 1, y: actor.scale?.[1] ?? 1, z: actor.scale?.[2] ?? 1 },
       flags: SNAPSHOT_FLAG_VISIBLE,
@@ -615,14 +619,14 @@ describe("compile holds after the first frame", () => {
   });
 
   /** A torch: a shadowed spot. */
-  const TORCH = { castShadows: true, range: 12, outerAngle: 70, innerAngle: 40 };
+  const TORCH = { castShadows: true, range: 12 * M, outerAngle: 70, innerAngle: 40 };
   /** A Class whose prefab holds the torch. */
   const TORCH_CLASS = () => classesLoad([lightClass("Torch", { lightKind: "spot", ...TORCH })]);
   /** A Spawn Actor names Pickup, a Class the load does not hold: Load On Demand, it arrives with its spawn. */
   const ON_DEMAND = () => classesLoad([{ assetGuid: "spawner", classId: "Spawner", source: "", anchors: [], entryPoints: [] }],
     [{ guid: "spawner", dependencies: ["pickup"] }]);
   /** Play's camera high above the floor, looking down at the crate. */
-  const HIGH_CAMERA = new Vector3(0, 25, -10);
+  const HIGH_CAMERA = new Vector3(0, 25 * M, -10 * M);
   const SPAWN_CASES: ReadonlyArray<readonly [string, {
     /** The startup sources' Classes and dependencies. */
     load: () => SpawnableLightLoad;
@@ -640,7 +644,7 @@ describe("compile holds after the first frame", () => {
     // The stand-in at the camera reaches the casters only by reaching as far as the shadow distance; no authored point
     // starting to cast draws a point map's caster depth variants (a cube of distances) instead.
     ["a lantern spawns near the casters below a high camera", {
-      load: () => classesLoad([lightClass("Lantern", { lightKind: "point", castShadows: true, range: 12 })]),
+      load: () => classesLoad([lightClass("Lantern", { lightKind: "point", castShadows: true, range: 12 * M })]),
       camera: HIGH_CAMERA, lights: () => [spot(12, [0, 5, 0])],
       spawn: { position: [0, 3, -2], assign: light("point", { castShadows: true }), shadows: true },
     }],
@@ -1448,12 +1452,12 @@ describe("the lighting CI gate", () => {
     // Steps, pixel cap and world cap of the frame's last march.
     const march = () => uniforms.mock.calls.filter(([name]) => name === "ssMarch").at(-1)?.slice(1, 4);
     await world.frame();
-    expect(march()).toEqual([16, 64, 0.8]);
+    expect(march()).toEqual([16, 64, 80]);
     screenShadows("low");
     const frames: boolean[] = [];
     for (let index = 0; index < 3; index++) frames.push((await world.frame()).view?.rendered === true);
     expect({ march: march(), frames, builds: builds.mock.calls.length, tasks: world.handle.renderTaskNames() })
-      .toEqual({ march: [6, 30, 0.35], frames: [true, true, true], builds: 0, tasks });
+      .toEqual({ march: [6, 30, 35], frames: [true, true, true], builds: 0, tasks });
   });
 
   it.each(MODELS)("turning Screen-Space Shadows off links no lit program again, and its draws stop reading them: %s", async (model) => {

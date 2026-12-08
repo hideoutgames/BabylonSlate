@@ -23,9 +23,9 @@ Each stroke adds an actor named after the group, such as **Foliage Group 1 Strok
 | Weight | How often this Model is chosen, 0 to 100. Default 1. |
 | Scale Range | Minimum and maximum scale for each instance. Default 0.8 to 1.2. |
 | Material Override | A Material to use instead of the Model's own. |
-| Cull Distance | Distance from the camera, in meters, at which this Model's foliage stops drawing. 0 never culls. Default 120. |
-| Fade Range | Width, in meters, of the dithered fade-out that ends at **Cull Distance**. Default 15. |
-| Shadow Distance | Distance from the camera, in meters, beyond which this Model's foliage stops casting shadows. 0 follows **Cull Distance**. Default 45. |
+| Cull Distance | Distance from the camera, in centimetres, at which this Model's foliage stops drawing. 0 never culls. Default 12,000 (120 m). |
+| Fade Range | Width, in centimetres, of the dithered fade-out that ends at **Cull Distance**. Default 1500. |
+| Shadow Distance | Distance from the camera, in centimetres, beyond which this Model's foliage stops casting shadows. 0 follows **Cull Distance**. Default 4500. |
 
 **Material Override**, **Cull Distance**, **Fade Range** and **Shadow Distance** also change the strokes already painted with the Model.
 
@@ -35,9 +35,9 @@ In **Foliage Settings**:
 
 | Setting | Description |
 | --- | --- |
-| Radius | Brush size. Default 4. |
-| Density | Instances per square unit. Default 0.25. |
-| Minimum Spacing | Smallest gap between instances. Default 0.5. |
+| Radius | Brush size, in centimetres. Default 400. |
+| Density | Instances per square metre. Default 0.25. |
+| Minimum Spacing | Smallest gap between instances, in centimetres. Default 50. |
 | Maximum Slope | Steepest surface that receives foliage, in degrees. Default 60. |
 | Align To Surface | Tilts each instance to the surface. Default on. |
 | Random Rotation | Turns each instance by a random angle around the up axis. Default on. |

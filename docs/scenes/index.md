@@ -59,7 +59,7 @@ As you zoom out, the grid fades its finest lines and adds coarser ones every 10,
 
 **Camera Speed** sets how fast the editor camera flies, in world units per second. From **Viewport Settings** it opens beside the menu; from a hold or right-click on **Game Camera**, it opens as a small popup under the button. Like **Grid Settings**, a change applies when you press Enter or close it by tapping outside, and an invalid value is never saved.
 
-**Camera Speed** (default 8 units per second), **Joystick** (default on), **Disable Joystick In 2D Views** (default on), **Drop Distance** (default 10,000 units), **Place On Surfaces** (default on), **Placement Trace Distance** (default 25 units) and **Stack New 2D Actors** (default **Disabled**) are in **Engine Settings > Viewport**. See [Place an actor](actors.md#place-an-actor) and [Draw order](../2d/index.md#draw-order).
+**Camera Speed** (default 800 units, 8 m, per second), **Joystick** (default on), **Disable Joystick In 2D Views** (default on), **Drop Distance** (default 1,000,000 units, 10 km), **Place On Surfaces** (default on), **Placement Trace Distance** (default 2500 units, 25 m) and **Stack New 2D Actors** (default **Disabled**) are in **Engine Settings > Viewport**. See [Place an actor](actors.md#place-an-actor) and [Draw order](../2d/index.md#draw-order).
 
 ## Scene Settings
 
@@ -74,9 +74,9 @@ Tap empty space in the viewport, or clear the selection, to show **Scene Setting
 | Environment | Background colour. |
 | Fog | Distance fog, with **Fog Mode**, **Fog Color** and its distance or density settings. See [Sky and Fog](../graphics/sky-and-fog.md). |
 | Default Camera | The placed actor Play looks through when the scene starts; **None** starts on the Layer Camera. See [Cameras](../graphics/cameras.md#choose-the-camera-in-view). |
-| Gravity | Default 0, −9.81, 0. |
+| Gravity | In world units per second squared. Default 0, −981, 0 (9.81 m/s² down). |
 | Grid Snap, Grid Size, Grid Subdivisions | The snap distance for moving actors, the distance between major grid lines, and how many minor cells each grid cell is split into. The same as the viewport toolbar's grid settings. |
-| Layer Camera Location, Layer Camera Width, Layer Camera Height | Where the scene's [Layer Camera](../graphics/cameras.md#layer-camera) starts and the area it frames, shown as the orange outline in 2D. Default 0, 0 and 16 × 9. |
+| Layer Camera Location, Layer Camera Width, Layer Camera Height | Where the scene's [Layer Camera](../graphics/cameras.md#layer-camera) starts and the area it frames, shown as the orange outline in 2D. Default 0, 0 and 1600 × 900. |
 
 Below the settings are the scene's **Post-Process Passes**, its overrides of **Project Settings > Rendering** (**Shadows**, **Environment Lighting**, **Post Processing** and, in the CEL render mode, **CEL Shading**, with the same fields in the same order as there), and the **Scene Layers** that appear with it. See [Post-Processing](../graphics/post-processing.md), [Shadows](../graphics/shadows.md) and [Scene Layers](scene-layers.md).
 

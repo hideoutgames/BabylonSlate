@@ -14,7 +14,7 @@ function cameraEditor(projectionMode = "perspective") {
   let committed: SerializedComponent = {
     id: "camera",
     classId: "CameraComponent",
-    properties: { nearClip: 0.1, farClip: 1000, fieldOfView: 60, projectionMode },
+    properties: { nearClip: 10, farClip: 100_000, fieldOfView: 60, projectionMode },
   };
   function Editor() {
     const [component, setComponent] = useState(committed);
@@ -33,14 +33,15 @@ function cameraEditor(projectionMode = "perspective") {
 }
 
 describe("camera Details editing", () => {
-  it("can reach whole orthographic sizes from the slider's fractional minimum", async () => {
+  it("steps the orthographic size in whole centimetres from the slider's minimum", async () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 20));
     const editor = cameraEditor("orthographic");
     const slider = await editor.findByRole("slider", { name: "Orthographic Size" });
     fireEvent.keyDown(slider, { key: "Home" });
     for (let step = 0; step < 9; step += 1) fireEvent.keyDown(slider, { key: "ArrowRight" });
-    expect(editor.current().orthographicSize).toBe(1);
-    expect((editor.getByTestId("property-actor-camera-orthographicSize") as HTMLInputElement).value).toBe("1");
+    // The minimum is 10 cm; nine steps of 1 cm reach 19.
+    expect(editor.current().orthographicSize).toBe(19);
+    expect((editor.getByTestId("property-actor-camera-orthographicSize") as HTMLInputElement).value).toBe("19 cm");
   });
 
   it.each(["perspective", "orthographic"])("shows controls used by %s projection without validation warnings", (projectionMode) => {
@@ -63,8 +64,8 @@ describe("camera Details editing", () => {
   });
 
   it.each([
-    { property: "nearClip", value: "1001" },
-    { property: "farClip", value: "0.01" },
+    { property: "nearClip", value: "100001" },
+    { property: "farClip", value: "1" },
   ])("prevents $property from crossing the other clipping plane", ({ property, value }) => {
     const editor = cameraEditor();
     const input = editor.getByTestId(`property-actor-camera-${property}`);
@@ -72,7 +73,7 @@ describe("camera Details editing", () => {
     fireEvent.blur(input);
     expect(editor.current().nearClip).toBeGreaterThan(0);
     expect(editor.current().nearClip).toBeLessThan(editor.current().farClip as number);
-    expect(Number((input as HTMLInputElement).value)).toBeCloseTo(editor.current()[property] as number, 2);
+    expect(parseFloat((input as HTMLInputElement).value)).toBeCloseTo(editor.current()[property] as number, 2);
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(editor.getByRole("alert").textContent).toMatch(/Clip must/);
   });

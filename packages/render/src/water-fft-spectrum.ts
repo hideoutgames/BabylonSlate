@@ -7,7 +7,7 @@
  * Conventions shared with core's spectrum (`evaluateWaterSpectrum`): texel x and y are cascade c's turned frame
  * p = R(−turn_c)·(X, Z) (`WATER_FFT_CASCADE_TURNS`; cascade 0 is the world frame), and a mode with wavevector k travels
  * along +k with phase k·p − ωt, ω = √(g|k|) · Wave Speed. Each mode's Gerstner offset is D = i·k̂·h̃ (water gathers
- * under crests). The stored h0 is in absolute metres; only Wave Speed and the quality's FFT Size / FFT Cascades are
+ * under crests). The stored h0 is in absolute world units; only Wave Speed and the quality's FFT Size / FFT Cascades are
  * outside the stored spectrum (`spectrumKey`).
  */
 import { WATER_SPECTRUM_PERIOD, WATER_SPECTRUM_TURNS, WaterSpectrumModes, type WaterSpectrum } from "@haptic/core";
@@ -31,10 +31,10 @@ export interface WaterFftLayout {
   /** Grid cells per side (power of two). */
   readonly size: number;
   readonly cascades: number;
-  /** World metres covered by each cascade's periodic patch. */
+  /** World units covered by each cascade's periodic patch. */
   readonly patchSizes: number[];
   /**
-   * Wavenumber edges (rad/m): cascade i synthesizes bandEdges[i] ≤ |k| < min(bandEdges[i + 1], nyquist[i]); the last
+   * Wavenumber edges (rad per world unit): cascade i synthesizes bandEdges[i] ≤ |k| < min(bandEdges[i + 1], nyquist[i]); the last
    * edge is capped by the last cascade's Nyquist radius.
    */
   readonly bandEdges: number[];
@@ -44,13 +44,13 @@ export interface WaterFftLayout {
    */
   readonly nyquist: number[];
   /**
-   * Per cascade, the wavenumber (rad/m) ∂Dx/∂z is divided by while it shares a complex FFT with Dz, so both halves have
+   * Per cascade, the wavenumber (rad per world unit) ∂Dx/∂z is divided by while it shares a complex FFT with Dz, so both halves have
    * similar magnitudes and GPU rounding in one never swamps the other; the final pass multiplies it back. The geometric
    * mean of the cascade's band edges.
    */
   readonly shearScales: number[];
   readonly seed: number;
-  /** Metres per unit of the stored spectrum (1: it is stored in metres). */
+  /** World units per unit of the stored spectrum (1: it is stored in world units). */
   readonly amplitude: number;
   /** Spectrum clock per second of water time: Wave Speed (`waterFftCycle`). */
   readonly timeScale: number;
@@ -69,7 +69,7 @@ export function waterFftStages(size: number): number {
 
 /**
  * Layout of a spectrum (`waterSpectrum`): the spectrum's own cascades (the first `cascades` of them) on `size`-grids,
- * in absolute metres (amplitude 1) on the spectrum's clock (`WATER_SPECTRUM_PERIOD`, at Wave Speed). Each cascade's
+ * in absolute world units (amplitude 1) on the spectrum's clock (`WATER_SPECTRUM_PERIOD`, at Wave Speed). Each cascade's
  * band is the spectrum's, cut at its grid's Nyquist radius. Allocates; call when the waves or the Water quality change.
  */
 export function waterSpectrumLayout(spectrum: WaterSpectrum, size: number, cascades: number): WaterFftLayout {
@@ -156,7 +156,7 @@ export function waterSpectrumBuild(spectrum: WaterSpectrum, layout: WaterFftLayo
 /**
  * The initial spectrum, as uploaded to the GPU: an RGBA32F atlas `cascades · size` texels wide and `size` high, cascade c
  * in columns [c·size, (c+1)·size). Texel (x, y) of a cascade is the mode k = 2π/L · (signed x, signed y) and holds
- * (Re h0(k), Im h0(k), frequency multiple m, 0) in metres, where √(g·k) ≈ m · 2π / `WATER_SPECTRUM_PERIOD` for every
+ * (Re h0(k), Im h0(k), frequency multiple m, 0) in world units, where √(g·k) ≈ m · 2π / `WATER_SPECTRUM_PERIOD` for every
  * in-band mode (`WaterSpectrumModes.mode`). Modes outside the cascade's band are zero.
  */
 export function waterSpectrumInitial(spectrum: WaterSpectrum, layout: WaterFftLayout): Float32Array {
@@ -280,7 +280,7 @@ export function waterFftInverse(work: Float64Array, size: number, segments: numb
 /**
  * CPU reference of the whole GPU dispatch for `cycle` (`waterFftEvolve`, then `waterFftInverse`). Returns the
  * `2 · cascades` output layers in the GPU output's packing: layer 2c = (Dx, H, Dz, ∂Dx/∂z) and layer 2c + 1 =
- * (∂H/∂x, ∂H/∂z, ∂Dx/∂x, ∂Dz/∂z) of cascade c, in metres and slopes at Wave Scale 1 and λ = 1.
+ * (∂H/∂x, ∂H/∂z, ∂Dx/∂x, ∂Dz/∂z) of cascade c, in world units and slopes at Wave Scale 1 and λ = 1.
  */
 export function waterFftSynthesize(spectrum: Float32Array, layout: WaterFftLayout, cycle: number): Float64Array[] {
   const alphaScales = Array.from({ length: 2 * layout.cascades }, (_, layer) => (layer & 1 ? 1 : layout.shearScales[layer >> 1]!));

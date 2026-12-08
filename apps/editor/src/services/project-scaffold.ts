@@ -10,7 +10,7 @@ import {
   type ProjectStorage,
   type SerializedScene,
 } from "@haptic/core";
-import type { AssetRegistry } from "@haptic/assets";
+import { DEFAULT_MODEL_IMPORT_SCALE, type AssetRegistry } from "@haptic/assets";
 import type { NavMeshGenerateInput } from "@haptic/navigation";
 import { createAppSettingsStore } from "@haptic/vfs";
 import { newAssetFileName } from "../lib/class-asset-lookup";
@@ -196,7 +196,7 @@ export async function scaffoldFeatureTest(host: StarterScaffoldHost, document: P
         loadBytes: content.loadEngineContentBytes,
         loadOptional: content.loadOptionalEngineContent,
         generateNavMesh: generateFeatureTestNavMesh,
-        modelImportScale: 1,
+        modelImportScale: DEFAULT_MODEL_IMPORT_SCALE,
         // The Content Browser's converter, on this thread: the starter imports one small FBX.
         convertFbx: async (file) => (await import("@haptic/render/fbx-conversion")).convertFbxToGlb(file),
       },

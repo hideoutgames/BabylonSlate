@@ -1299,8 +1299,8 @@ describe("built-in starter Default Font", () => {
     // The starter scene frames the 640 x 360 design resolution at one design pixel per texel.
     const scene = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
     expect(project.document.settings.render).toMatchObject({ width: 640, height: 360 });
-    expect(scene.settings.cameraBounds2D).toEqual({ width: 6.4, height: 3.6 });
-    expect(scene.actors.flatMap((actor) => actor.components).find((component) => component.classId === "CameraComponent")?.properties.orthographicSize).toBe(1.8);
+    expect(scene.settings.cameraBounds2D).toEqual({ width: 640, height: 360 });
+    expect(scene.actors.flatMap((actor) => actor.components).find((component) => component.classId === "CameraComponent")?.properties.orthographicSize).toBe(180);
   });
 
   it.each(["blank", "empty", "2d"] as const)("makes built-in Onest a %s project's Default Font", async (kind) => {

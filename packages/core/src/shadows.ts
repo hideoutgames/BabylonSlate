@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 /** Authored shadow settings. Device limits never mutate these values. */
 export type ShadowProfile = "low" | "medium" | "high" | "ultra";
 /**
@@ -66,7 +67,8 @@ export const DEFAULT_SHADOW_PROJECT_SETTINGS: Readonly<ShadowProjectSettings> = 
   softness: 0.05,
   autoBias: true,
   depthBias: 0.0001,
-  normalBias: 0.005,
+  /** World-space floor of the normal inset (5 mm); the depth bias is in normalized depth. */
+  normalBias: 0.005 * UNITS_PER_METRE,
   fadeFraction: 0.1,
 };
 const SHADOW_PROFILE_COMMON = {
@@ -79,7 +81,7 @@ export const SHADOW_PROFILES = {
     ...SHADOW_PROFILE_COMMON,
     reflections: false,
     screenShadows: "off",
-    distance: 120,
+    distance: 120 * UNITS_PER_METRE,
     mapSize: 2048,
     cascades: 2,
     filterQuality: "low",
@@ -90,7 +92,7 @@ export const SHADOW_PROFILES = {
     ...SHADOW_PROFILE_COMMON,
     reflections: false,
     screenShadows: "off",
-    distance: 250,
+    distance: 250 * UNITS_PER_METRE,
     mapSize: 2048,
     cascades: 3,
     filterQuality: "medium",
@@ -101,7 +103,7 @@ export const SHADOW_PROFILES = {
     ...SHADOW_PROFILE_COMMON,
     reflections: false,
     screenShadows: "medium",
-    distance: 350,
+    distance: 350 * UNITS_PER_METRE,
     mapSize: 2048,
     cascades: 4,
     filterQuality: "high",
@@ -112,7 +114,7 @@ export const SHADOW_PROFILES = {
     ...SHADOW_PROFILE_COMMON,
     reflections: true,
     screenShadows: "high",
-    distance: 600,
+    distance: 600 * UNITS_PER_METRE,
     mapSize: 4096,
     cascades: 4,
     filterQuality: "high",
@@ -130,12 +132,12 @@ export const DEFAULT_SHADOW_SETTINGS: Readonly<ShadowSettings> = {
   ...SHADOW_PROFILES.medium,
 };
 export const SHADOW_LIMITS = {
-  distance: [1, 1_000_000],
+  distance: [1, 1_000_000 * UNITS_PER_METRE],
   fadeFraction: [0, 0.5],
   cascades: [1, 4],
   softness: [0, 1],
   depthBias: [0, 0.05],
-  normalBias: [0, 1],
+  normalBias: [0, UNITS_PER_METRE],
   maxLocalLights: [0, Number.MAX_SAFE_INTEGER],
 } as const;
 /**

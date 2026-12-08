@@ -63,22 +63,22 @@ function host(quality: RenderTargetCaptureQuality) {
   });
   const scene = new Scene(engine);
   configureEditorRenderingGroups(scene);
-  const camera = new FreeCamera("Main Camera", new Vector3(0, 6, -12), scene);
+  const camera = new FreeCamera("Main Camera", new Vector3(0, 600, -1200), scene);
   camera.setTarget(Vector3.Zero());
   scene.activeCamera = camera;
-  const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 4, length: 4, resolution: 8 }),
+  const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 400, length: 400, resolution: 8 }),
     { ...createDefaultWaterDefinition(), refraction: 0.35 }, builtInWaterMaterial(scene));
-  const pier = MeshBuilder.CreateBox("pier", {}, scene);
+  const pier = MeshBuilder.CreateBox("pier", { size: 100 }, scene);
   pier.material = new StandardMaterial("pier", scene);
-  pier.position.y = 0.5;
-  const helper = MeshBuilder.CreateBox("helper", {}, scene);
+  pier.position.y = 50;
+  const helper = MeshBuilder.CreateBox("helper", { size: 100 }, scene);
   helper.metadata = { editorHelper: true };
   const view = new SceneRenderCoordinator(scene);
   const captures = new RenderTargetCaptures(scene);
   captures.setAssets(new Map([["target", { mode: "SceneColor", width: 32, height: 16 }]]),
     new Map([["texture", { renderTargetGuid: "target" }]]));
   const root = new Mesh("Capture Root", scene);
-  root.position.set(0, 5, -6);
+  root.position.set(0, 500, -600);
   root.lookAt(Vector3.Zero());
   const settings = { ...createDefaultRenderTargetCaptureProperties(), renderTargetGuid: "target", quality };
   captures.configure("capture", settings, () => root);
@@ -245,8 +245,8 @@ it("draws gameplay outlines in a Full Quality capture but never the editor selec
 
 it("draws only the captured actors' outlines in a Capture Only Actors capture", async () => {
   const { scene, pier, view, captures, root, settings } = host("fullQuality");
-  const post = MeshBuilder.CreateBox("post", {}, scene);
-  post.position.x = 2;
+  const post = MeshBuilder.CreateBox("post", { size: 100 }, scene);
+  post.position.x = 200;
   captures.registerActor("pier", () => pier);
   captures.registerActor("post", () => post);
   const outlines = new SceneOutlineHost(scene, view, () => {});

@@ -1,4 +1,5 @@
 import type { PhysicsBackend } from "./backend";
+import { DEFAULT_GRAVITY } from "@haptic/core";
 import type { PhysicsBackendOptions, PhysicsWorldKind, Vec3 } from "./types";
 import { SoftwarePhysicsBackend } from "./software-backend";
 
@@ -75,7 +76,7 @@ export async function loadRapier2DBackendFactory(): Promise<(gravity: Vec3) => P
 
 export function createSoftwarePhysicsBackend(
   kind: PhysicsWorldKind,
-  gravity = { x: 0, y: -9.81, z: 0 },
+  gravity = { x: DEFAULT_GRAVITY[0], y: DEFAULT_GRAVITY[1], z: DEFAULT_GRAVITY[2] },
 ): PhysicsBackend {
   return new SoftwarePhysicsBackend(kind, gravity);
 }

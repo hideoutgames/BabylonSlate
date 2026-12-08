@@ -14,10 +14,9 @@ describe("2D Background Blur properties", () => {
     expect(parseBackgroundBlurProperties({ blurStrength: NaN, cornerRadius: "1" })).toEqual({ blurStrength: DEFAULT_BACKGROUND_BLUR_STRENGTH, cornerRadius: 0 });
   });
 
-  it("spreads Blur Strength design pixels over the layer's Pixels Per Unit, so it looks the same at any resolution", () => {
-    expect(backgroundBlurSigma({ blurStrength: 20, cornerRadius: 0 }, 100)).toBeCloseTo(0.2);
-    expect(backgroundBlurSigma({ blurStrength: 20, cornerRadius: 0 }, 50)).toBeCloseTo(0.4);
-    expect(backgroundBlurSigma({ blurStrength: 20, cornerRadius: 0 }, 0)).toBeCloseTo(0.2);
+  it("spreads Blur Strength in design pixels, which are layer units", () => {
+    expect(backgroundBlurSigma({ blurStrength: 20, cornerRadius: 0 })).toBe(20);
+    expect(backgroundBlurSigma({ blurStrength: 0, cornerRadius: 0 })).toBe(0);
   });
 
   it("is a 2D surface visual, sized by scale like a 2D Panel, with Tint and Opacity", () => {

@@ -1,7 +1,4 @@
 import { UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d-classes";
-import { overlayLayoutUnits } from "./overlay-units";
-
-export { overlayLayoutPixels, overlayLayoutUnits } from "./overlay-units";
 import {
   OVERLAY_GRID_PANEL_CLASS_ID, OVERLAY_GRID_TRACK_LIMIT, OVERLAY_PANEL_BOX_CLASSES, OVERLAY_SIZE_BOX_CLASS_ID, OVERLAY_UNIFORM_GRID_CLASS_ID, OVERLAY_WRAP_BOX_CLASS_ID, overlayNextGridCell,
   parseOverlayGridPanelProperties,
@@ -12,8 +9,7 @@ import {
  * places it (its slot parent) arranges it into a cell from its slot data, whose fields depend on the parent's type
  * (`overlaySlotSchema`). A slotted element has no layout transform: its stored position, rotation and scale are not read
  * by layout, except that a scale-sized visual keeps its own Width and Height in its scale XY. Slot and container
- * padding, gaps, box sizes and size limits are stored in pixels; layout converts them to layer units once
- * (`overlayLayoutUnits`, at the layer's Pixels Per Unit).
+ * padding, gaps, box sizes and size limits are layer units, which are design pixels.
  */
 export const OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS = ["left", "center", "right", "fill"] as const;
 export const OVERLAY_SLOT_VERTICAL_ALIGNMENTS = ["top", "center", "bottom", "fill"] as const;
@@ -191,26 +187,9 @@ export function normalizeOverlayLayoutBlocks(source: { layoutSlot?: unknown; lay
   return { ...(layoutSlot ? { layoutSlot } : {}), ...(layoutContainer ? { layoutContainer } : {}), ...(layoutSize ? { layoutSize } : {}) };
 }
 
-/** A container's padding as insets (0 where unset): stored pixels, or layer units given the layer's `pixelsPerUnit`. */
-export function overlayContainerPadding(container: OverlayLayoutContainer | undefined, pixelsPerUnit?: number): OverlayLayoutInsets {
-  const side = (value: number | undefined) => pixelsPerUnit === undefined ? value ?? 0 : overlayLayoutUnits(value ?? 0, pixelsPerUnit);
-  return { left: side(container?.paddingLeft), top: side(container?.paddingTop), right: side(container?.paddingRight), bottom: side(container?.paddingBottom) };
-}
-
-/** Size limits in layer units at the layer's Pixels Per Unit (they are stored in pixels). */
-export function overlayLayoutSizeUnits(limits: OverlayLayoutSize | undefined, pixelsPerUnit: number): OverlayLayoutSize | undefined {
-  if (!limits) return undefined;
-  const result: OverlayLayoutSize = {};
-  for (const key of OVERLAY_LAYOUT_SIZE_KEYS) if (limits[key] !== undefined) result[key] = overlayLayoutUnits(limits[key], pixelsPerUnit);
-  return result;
-}
-
-/** A resolved slot with its padding in layer units at the layer's Pixels Per Unit (it is stored in pixels). */
-export function overlaySlotUnits(slot: ResolvedOverlaySlot, pixelsPerUnit: number): ResolvedOverlaySlot {
-  return {
-    ...slot, paddingLeft: overlayLayoutUnits(slot.paddingLeft, pixelsPerUnit), paddingTop: overlayLayoutUnits(slot.paddingTop, pixelsPerUnit),
-    paddingRight: overlayLayoutUnits(slot.paddingRight, pixelsPerUnit), paddingBottom: overlayLayoutUnits(slot.paddingBottom, pixelsPerUnit),
-  };
+/** A container's padding as insets (0 where unset). */
+export function overlayContainerPadding(container: OverlayLayoutContainer | undefined): OverlayLayoutInsets {
+  return { left: container?.paddingLeft ?? 0, top: container?.paddingTop ?? 0, right: container?.paddingRight ?? 0, bottom: container?.paddingBottom ?? 0 };
 }
 
 /** Clamp a size to its limits: Max first, then Min, so Min wins a conflict. */
@@ -223,7 +202,16 @@ export function clampOverlaySize(size: number, axis: 0 | 1, limits: OverlayLayou
   return value;
 }
 
-/** Components whose rectangle is the actor's unit square (a Texture's pixel size) times their scale: their Size is that scale. */
+/**
+ * The side, in layer units (design pixels), of the square a scale-sized visual draws at scale 1 (`OVERLAY_SCALE_SIZED_CLASS_IDS`):
+ * a 2D Panel, 2D Button, 2D Material, 2D Background Blur or Post Processing Panel at scale 1 is 100 × 100 pixels.
+ */
+export const OVERLAY_SURFACE_SIZE = 100;
+
+/**
+ * Components whose rectangle is the actor's `OVERLAY_SURFACE_SIZE` square (a Texture's pixel size) times their scale:
+ * their Size is that square times their scale.
+ */
 export const OVERLAY_SCALE_SIZED_CLASS_IDS = ["2DPanelComponent", "2DButtonComponent", "2DTextureComponent", "2DMaterialComponent", "2DPostProcessingPanelComponent",
   "2DBackgroundBlurComponent"] as const;
 /** Layout boxes whose resolved rectangle holds slotted children (Spacer, Mask and Anchor are not boxes). */

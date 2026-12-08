@@ -50,9 +50,9 @@ import { applyScalabilityPatch, qualityPresetPatch } from "../packages/core/src/
  *        in Engine Settings > Scalability. High and Ultra allow the starter's scene-wide Volumetric Lighting, which Medium skips),
  *      HAPTIC_RENDER_NATIVE_GPU=1 keeps the project's launch arguments (perf-gpu); otherwise the run launches
  *        with --enable-precise-memory-info alone,
- *      HAPTIC_FLY_SPEED (m/s, default 8, the editor's default fly speed), HAPTIC_FLY_PASSES (default 2),
+ *      HAPTIC_FLY_SPEED (world units per second, default 800 (8 m/s), the editor's default fly speed), HAPTIC_FLY_PASSES (default 2),
  *      HAPTIC_FLY_WARMUP_MS (static hold before the first pass, default 5000), HAPTIC_PERF_SETTLE_MS (default 5000),
- *      HAPTIC_FLY_PATH (JSON array of [x, y, z] eye waypoints, applied to every selected scene),
+ *      HAPTIC_FLY_PATH (JSON array of [x, y, z] eye waypoints in world units, applied to every selected scene),
  *      HAPTIC_FLY_PROFILE=1 (CDP CPU profile of the passes; the passes as a whole (frame i -1) and each spike frame
  *        list their hottest functions), HAPTIC_FLY_PROFILE_DIR (absolute directory that also receives each
  *        flight's raw `<scene>-<editor|play>.cpuprofile`, for DevTools),
@@ -72,7 +72,7 @@ const number = (name: string, fallback: number, min = 0) => {
 const QUALITIES = ["low", "medium", "high", "ultra"] as const;
 const QUALITY = QUALITIES.find((level) => level === process.env.HAPTIC_PERF_QUALITY) ?? null;
 const NATIVE_GPU = process.env.HAPTIC_RENDER_NATIVE_GPU === "1";
-const SPEED = number("HAPTIC_FLY_SPEED", 8, 0.5);
+const SPEED = number("HAPTIC_FLY_SPEED", 800, 50);
 const PASSES = number("HAPTIC_FLY_PASSES", 2, 1);
 const WARMUP_MS = number("HAPTIC_FLY_WARMUP_MS", 5_000);
 const SETTLE_MS = number("HAPTIC_PERF_SETTLE_MS", 5_000);
@@ -98,9 +98,9 @@ const PLAY_SCENES = sceneList(process.env.HAPTIC_FLY_PLAY ?? "");
  * Lights: two loops around the 48-light grid.
  */
 const DEFAULT_PATHS: Partial<Record<FeatureTestSceneName, FlyVec3[]>> = {
-  main: [[-84, 4, -3], [84, 4, -3], [84, 5, 18], [40, 5, 30]],
-  world: [[-60, 8, -40], [-36, 9, -22], [-28, 6, -8], [-10, 5, 14], [-30, 13, 26], [0, 8, 20], [30, 5, 6], [44, 5, -14], [20, 5, -26]],
-  lights: [[-16, 3, -6], [16, 3, -6], [16, 3, 20], [-16, 3, 20], [-16, 3, -6], [16, 3, -6], [16, 3, 20], [-16, 3, 20], [-16, 3, -6]],
+  main: [[-8400, 400, -300], [8400, 400, -300], [8400, 500, 1800], [4000, 500, 3000]],
+  world: [[-6000, 800, -4000], [-3600, 900, -2200], [-2800, 600, -800], [-1000, 500, 1400], [-3000, 1300, 2600], [0, 800, 2000], [3000, 500, 600], [4400, 500, -1400], [2000, 500, -2600]],
+  lights: [[-1600, 300, -600], [1600, 300, -600], [1600, 300, 2000], [-1600, 300, 2000], [-1600, 300, -600], [1600, 300, -600], [1600, 300, 2000], [-1600, 300, 2000], [-1600, 300, -600]],
 };
 
 function pathFor(scene: FeatureTestSceneName): FlyVec3[] | null {

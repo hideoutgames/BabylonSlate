@@ -241,7 +241,7 @@ describe("previewSceneFor", () => {
     const components = createSceneStreamingActor("stream", "target-scene", "A").components;
     const streaming = components[0]!;
     const text = components[1]!;
-    streaming.transform!.position = [4, 0, 0];
+    streaming.transform!.position = [400, 0, 0];
     text.properties.text = "Stale authored label";
     const { scene, engine } = createTestEngine();
     try {
@@ -251,8 +251,9 @@ describe("previewSceneFor", () => {
       expect(label.billboardMode).toBe(Mesh.BILLBOARDMODE_ALL);
       expect(label.parent).toBe(scene.getMeshByName(editorMeshName(streaming.id)));
       label.computeWorldMatrix(true);
-      expect(label.absolutePosition.x).toBeCloseTo(4);
-      expect(label.absolutePosition.y).toBeCloseTo(0.8);
+      expect(label.absolutePosition.x).toBeCloseTo(400);
+      // The label floats 80 cm above the streaming origin.
+      expect(label.absolutePosition.y).toBeCloseTo(80);
       expect(scene.getMeshByName(editorComponentMeshName(streaming.id, `${streaming.id}:label`))).toBeNull();
       const width = label.getBoundingInfo().boundingBox.extendSize.x;
 
@@ -512,7 +513,7 @@ describe("Prefab preview of slotted components", () => {
     ];
     const preview = previewSceneFor(components, "2d");
     expect(preview.actors.find((actor) => actor.id === "label")?.layoutSlot).toEqual(slot);
-    // The Prefab's panel is 4 × 2: its stand-in carries that scale, as the placed actor does.
+    // The Prefab's panel is 400 × 200 px (scale 4 × 2): its stand-in carries that scale, as the placed actor does.
     preview.actors = preview.actors.map((actor) => actor.id === "hit" ? { ...actor, transform: { ...actor.transform, scale: [4, 2, 1] } } : actor);
     const instance = createDefaultScene("2d");
     instance.actors = [{ ...createActor("button", "Button", { components }), transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } }];
@@ -527,10 +528,10 @@ describe("Prefab preview of slotted components", () => {
     };
     const standIn = world(preview, editorMeshName("label")), placed = world(instance, editorComponentMeshName("button", "label"));
     standIn.forEach((value, index) => expect(value).toBeCloseTo(placed[index]!));
-    // Right / Top in the 4 × 2 panel, at the text's own size (its 1 unit Wrap Width, as high as its lines there):
+    // Right / Top in the 400 × 200 px panel, at the text's own size (its 100 px Wrap Width, as high as its lines there):
     // scale 1 and the corner less the slot padding.
-    const height = overlayTextSize({ text: "Go go go go go" }, "2DTextComponent", { pixelsPerUnit: 100 }, 1, true)[1];
-    expect([standIn[0], standIn[5], standIn[12], standIn[13]].map((value) => Number(value!.toFixed(6)))).toEqual([1, 1, 1.25, Number((1 - 0.1 - height / 2).toFixed(6))]);
+    const height = overlayTextSize({ text: "Go go go go go" }, "2DTextComponent", {}, 100, true)[1];
+    expect([standIn[0], standIn[5], standIn[12], standIn[13]].map((value) => Number(value!.toFixed(6)))).toEqual([1, 1, 125, Number((100 - 10 - height / 2).toFixed(6))]);
   });
 });
 

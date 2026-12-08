@@ -1154,9 +1154,9 @@ describe("ViewportPanel engine", () => {
       name: "HUD",
       viewportMode: "2d" as const,
       settings: {
-        grid: { tileSize: 4, tileSubdivisions: 4, snapTranslate: 0.5 },
+        grid: { tileSize: 400, tileSubdivisions: 4, snapTranslate: 50 },
         cameraBounds2D: { width: 16, height: 9 },
-        cameraLocation2D: [2, -1],
+        cameraLocation2D: [200, -100],
         defaultCameraActorId: null,
         layerCanvas: { sizeMode: "custom", customSizePx: { width: 3200, height: 1800 }, rootAnchor: "center", scaling: "fitToScreen" },
       },
@@ -1179,14 +1179,14 @@ describe("ViewportPanel engine", () => {
     await waitFor(() => {
       expect(handle.editor.setGridSettings).toHaveBeenCalledWith(
         expect.objectContaining({
-          tileSize: 4,
-          // The outline is the layer's canvas (3200 x 1800 px at the default 100 Pixels Per Unit) moved by its Camera Location.
-          cameraBounds2D: { width: 32, height: 18, center: [2, -1] },
+          tileSize: 400,
+          // The outline is the layer's 3200 x 1800 px canvas (layer units are pixels) moved by its Camera Location.
+          cameraBounds2D: { width: 3200, height: 1800, center: [200, -100] },
         }),
       );
       // Grid is applied during construction; snap follows the engineEpoch effect.
       expect(handle.editor.gizmos.setSnap).toHaveBeenLastCalledWith(
-        expect.objectContaining({ translate: 0.5 }),
+        expect.objectContaining({ translate: 50 }),
       );
     });
     selection.mode = "3d";

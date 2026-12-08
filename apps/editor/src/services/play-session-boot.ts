@@ -1,3 +1,4 @@
+import { defaultGravity } from "@haptic/core";
 import type { ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { parseAnimGraphDocument, resolveAnimGraphClips } from "@haptic/anim-graph";
@@ -160,7 +161,7 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
   const scripts = options.scripts ?? [];
   const physics = options.physics ?? {
     physicsWorld: "3d" as const,
-    gravity: [0, -9.81, 0] as [number, number, number],
+    gravity: defaultGravity(),
   };
   const animClipCatalog = options.animClipCatalog && [...options.animClipCatalog];
   const animGraphs = options.animGraphs?.map((entry) => {

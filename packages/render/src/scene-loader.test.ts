@@ -263,7 +263,7 @@ describe("scene-loader", () => {
     applySceneToBabylonScene(scene, sceneWithActors([createActor("a", "A"), createActor("b", "B")]));
     const a = scene.getMeshByName(editorMeshName("a")) as Mesh;
     const b = scene.getMeshByName(editorMeshName("b")) as Mesh;
-    const reference = MeshBuilder.CreateSphere("reference", { diameter: 0.75 }, scene);
+    const reference = MeshBuilder.CreateSphere("reference", { diameter: 75 }, scene);
     reference.setEnabled(false);
     const referenceVertices = reference.getTotalVertices();
     expect(a.geometry).not.toBeNull();
@@ -539,10 +539,10 @@ describe("scene-loader", () => {
               id: "col",
               classId: "ColliderComponent",
               properties: {
-                shape: { kind: "box", halfExtents: { x: 0.5, y: 0.25, z: 0.5 } },
+                shape: { kind: "box", halfExtents: { x: 50, y: 25, z: 50 } },
               },
               transform: {
-                position: [1, 2, 3],
+                position: [100, 200, 300],
                 rotation: [0, 0, 0, 1],
                 scale: [2, 1, 1],
               },
@@ -558,7 +558,7 @@ describe("scene-loader", () => {
     expect(dashes!.parent).toBe(origin);
     expect(dashes!.isPickable).toBe(false);
     expect([dashes!.position.x, dashes!.position.y, dashes!.position.z]).toEqual(
-      [1, 2, 3],
+      [100, 200, 300],
     );
     expect(dashes!.scaling.x).toBe(2);
     expect(dashes!.renderingGroupId).toBe(1);
@@ -942,10 +942,10 @@ describe("scene-loader", () => {
     expect(isUnlitMaterial(mesh!.material)).toBe(true);
     mesh!.refreshBoundingInfo(false, false);
     const extent = mesh!.getBoundingInfo().boundingBox.extendSize;
-    expect(extent.x * 2).toBeCloseTo(0.64);
-    expect(extent.y * 2).toBeCloseTo(0.32);
+    expect(extent.x * 2).toBeCloseTo(64);
+    expect(extent.y * 2).toBeCloseTo(32);
     expect(actorVisualFingerprint(actor, assets)).toContain("tex-64x32");
-    expect(actorVisualFingerprint(actor, assets)).toContain("0.64x0.32");
+    expect(actorVisualFingerprint(actor, assets)).toContain("64x32");
     const taller = {
       ...assets,
       textureBytes: new Map([["tex-64x32", pngIhdr(64, 64)]]),

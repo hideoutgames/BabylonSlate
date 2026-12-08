@@ -8,7 +8,7 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseLandscapeProperties, type LandscapeProperties, type LandscapeRegion } from "@haptic/core";
+import { parseLandscapeProperties, UNITS_PER_METRE, type LandscapeProperties, type LandscapeRegion } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
 import { RENDERING_GROUP } from "./sorting";
 import { applyMaterialBounds } from "./material-bounds";
@@ -16,11 +16,14 @@ import { sceneRenderingSettings } from "./render-settings";
 import { markSmoothNormalShadowCaster } from "./shadow-bias";
 
 const CHUNK_CELLS = 32;
-/** Camera-space distances (metres) for transitioning from LOD0 -> LOD1 -> LOD2 -> LOD3 at `lodDistanceScale = 1`. */
-export const LANDSCAPE_LOD_DISTANCES = [45, 110, 240] as const;
+/** Camera distances for transitioning from LOD0 -> LOD1 -> LOD2 -> LOD3 at `lodDistanceScale = 1` (45, 110 and 240 m). */
+export const LANDSCAPE_LOD_DISTANCES: readonly number[] = [45, 110, 240].map((metres) => metres * UNITS_PER_METRE);
 const LOD_HYSTERESIS = 0.05;
-const CAMERA_MOVE_THRESHOLD_SQ = 0.25; // 0.5 m
+/** The squared camera move (0.5 m) below which chunk LODs are not reconsidered. */
+const CAMERA_MOVE_THRESHOLD_SQ = (0.5 * UNITS_PER_METRE) ** 2;
 const LOD_STRIDES = [1, 2, 4, 8] as const;
+/** Texture coordinates per world unit: the landscape's Material repeats every 8 m. */
+const UV_PER_UNIT = 1 / (8 * UNITS_PER_METRE);
 const INV_255 = 1 / 255;
 /** Skirt depth beyond twice the largest edge error, in cells: covers rasterization gaps at T-junctions. */
 const SKIRT_MARGIN_CELLS = 0.5;
@@ -255,8 +258,8 @@ function fillChunkBuffers(data: LandscapeProperties, chunk: Chunk): void {
       normals[p3 + 2] = nz * invLen;
 
       const p2 = vi * 2;
-      uvs[p2] = px * 0.125;
-      uvs[p2 + 1] = pz * 0.125;
+      uvs[p2] = px * UV_PER_UNIT;
+      uvs[p2 + 1] = pz * UV_PER_UNIT;
 
       const p4 = vi * 4;
       const w4 = i * 4;

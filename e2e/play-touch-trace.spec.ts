@@ -29,10 +29,10 @@ type TraceReport = { hit: boolean; actor: string; origin: Vec3; direction: Vec3;
 type Rig = "plain" | "arm" | "lag";
 
 const RED_GUID = "00000000-0000-4000-8000-000000000040";
-/** Where the red target box (a unit box) starts, in front of every camera below. */
-const TARGET: Vec3 = { x: 1.5, y: 0.6, z: 3 };
-/** How fast the `lag` rig's box carries its camera along +X, in metres per second. */
-const LAG_RIG_SPEED = 0.5;
+/** Where the red target box (a 150-unit primitive box) starts, in front of every camera below. */
+const TARGET: Vec3 = { x: 150, y: 60, z: 300 };
+/** How fast the `lag` rig's box carries its camera along +X, in units per second (50 cm/s). */
+const LAG_RIG_SPEED = 50;
 
 /** sin and cos of 9 degrees: half the 18 degree pitch of the Feature Test tour camera's arm. */
 const HALF_PITCH = { s: Math.sin(Math.PI / 20), c: Math.cos(Math.PI / 20) };
@@ -118,22 +118,22 @@ async function traceProject(rig: Rig): Promise<Map<string, Uint8Array>> {
   box.components = [{ ...redBox("mesh-1"), sourceId: "prefab-mesh" }];
   const camera = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!;
   const lens = camera.components.find((component) => component.classId === "CameraComponent")!;
-  lens.properties = { ...lens.properties, projectionMode: "perspective", fieldOfView: 60, nearClip: 0.1, farClip: 200 };
+  lens.properties = { ...lens.properties, projectionMode: "perspective", fieldOfView: 60, nearClip: 10, farClip: 20000 };
   if (rig === "plain") {
-    camera.transform = { ...identitySerializedTransform(), position: [0, 2, -6] };
+    camera.transform = { ...identitySerializedTransform(), position: [0, 200, -600] };
     lens.transform = identitySerializedTransform();
     lens.parentId = null;
     camera.components = [lens];
   } else {
     // The pivot sits low and close; the arm swings the lens 9 m back and up, looking down 18 degrees.
-    const pivot: [number, number, number] = [0, 0.5, 0];
+    const pivot: [number, number, number] = [0, 50, 0];
     camera.transform = rig === "lag"
       ? { ...identitySerializedTransform(), position: [pivot[0] - TARGET.x, pivot[1] - TARGET.y, pivot[2] - TARGET.z] }
       : { ...identitySerializedTransform(), position: pivot };
     if (rig === "lag") camera.parentId = box.id;
     const arm: SerializedComponent = {
       id: "trace-arm", classId: "SpringArmComponent", parentId: null,
-      properties: { ...parseSpringArmProperties({ armLength: 9, enableLocationLag: rig === "lag", locationLagSpeed: 0.5 }) },
+      properties: { ...parseSpringArmProperties({ armLength: 900, enableLocationLag: rig === "lag", locationLagSpeed: 0.5 }) },
       transform: { ...identitySerializedTransform(), rotation: [HALF_PITCH.s, 0, 0, HALF_PITCH.c] },
     };
     camera.components = [arm, { ...lens, parentId: "trace-arm", transform: identitySerializedTransform() }];
@@ -205,7 +205,7 @@ function parseTraces(messages: readonly string[]): TraceReport[] {
   });
 }
 
-/** How far the ray passes from the box's centre where the game had it when the touch traced, in metres. */
+/** How far the ray passes from the box's centre where the game had it when the touch traced, in world units (cm). */
 function missDistance(report: TraceReport): number {
   const d = report.direction;
   const length = Math.hypot(d.x, d.y, d.z) || 1;
@@ -214,12 +214,12 @@ function missDistance(report: TraceReport): number {
   return Math.sqrt(Math.max(0, v.x * v.x + v.y * v.y + v.z * v.z - along * along));
 }
 
-/** The touch hit the box, through its middle: well inside its half-metre faces. */
+/** The touch hit the box, through its middle: well inside its faces, 75 cm from its centre. */
 function expectHitThroughBox(reports: TraceReport[]): void {
   const [report] = reports;
   const missed = missDistance(report!);
-  expect(report, `ray ${JSON.stringify(report)} passes ${missed.toFixed(3)} m from the box`).toMatchObject({ hit: true, actor: "Actor" });
-  expect(missed).toBeLessThan(0.25);
+  expect(report, `ray ${JSON.stringify(report)} passes ${missed.toFixed(1)} cm from the box`).toMatchObject({ hit: true, actor: "Actor" });
+  expect(missed).toBeLessThan(25);
 }
 
 for (const rig of ["plain", "arm", "lag"] as const) {

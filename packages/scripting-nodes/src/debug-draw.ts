@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import {
   pin,
   type NodeDefinition,
@@ -11,9 +12,12 @@ import {
 
 const WHITE = { x: 1, y: 1, z: 1, w: 1 };
 const ORIGIN = { x: 0, y: 0, z: 0 };
-const UNIT_X = { x: 1, y: 0, z: 0 };
+/** Default shape sizes are written in metres; world units are centimetres. */
+const M = UNITS_PER_METRE;
+const METRE_X = { x: M, y: 0, z: 0 };
+const METRE_Y = { x: 0, y: M, z: 0 };
 const UNIT_Y = { x: 0, y: 1, z: 0 };
-const HALF = { x: 0.5, y: 0.5, z: 0.5 };
+const HALF = { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M };
 const ZERO_ROT = { pitch: 0, yaw: 0, roll: 0 };
 
 function debugDrawPins(geometry: GraphPin[]): GraphPin[] {
@@ -61,7 +65,7 @@ export const debugDrawNodes: NodeDefinition[] = [
     "line",
     [
       pin("start", "Start", "in", VEC3, "data", true, ORIGIN),
-      pin("end", "End", "in", VEC3, "data", true, UNIT_X),
+      pin("end", "End", "in", VEC3, "data", true, METRE_X),
       pin("thickness", "Thickness", "in", FLOAT, "data", true, 1),
     ],
     ["start", "end", "thickness"],
@@ -72,7 +76,7 @@ export const debugDrawNodes: NodeDefinition[] = [
     "point",
     [
       pin("position", "Position", "in", VEC3, "data", true, ORIGIN),
-      pin("size", "Size", "in", FLOAT, "data", true, 0.1),
+      pin("size", "Size", "in", FLOAT, "data", true, 0.1 * M),
     ],
     ["position", "size"],
   ),
@@ -93,7 +97,7 @@ export const debugDrawNodes: NodeDefinition[] = [
     "sphere",
     [
       pin("center", "Center", "in", VEC3, "data", true, ORIGIN),
-      pin("radius", "Radius", "in", FLOAT, "data", true, 0.5),
+      pin("radius", "Radius", "in", FLOAT, "data", true, 0.5 * M),
       pin("segments", "Segments", "in", FLOAT, "data", true, 12),
     ],
     ["center", "radius", "segments"],
@@ -104,7 +108,7 @@ export const debugDrawNodes: NodeDefinition[] = [
     "circle",
     [
       pin("center", "Center", "in", VEC3, "data", true, ORIGIN),
-      pin("radius", "Radius", "in", FLOAT, "data", true, 0.5),
+      pin("radius", "Radius", "in", FLOAT, "data", true, 0.5 * M),
       pin("rotation", "Rotation", "in", ROTATOR, "data", true, ZERO_ROT),
     ],
     ["center", "radius", "rotation"],
@@ -115,8 +119,8 @@ export const debugDrawNodes: NodeDefinition[] = [
     "rectangle",
     [
       pin("center", "Center", "in", VEC3, "data", true, ORIGIN),
-      pin("width", "Width", "in", FLOAT, "data", true, 1),
-      pin("height", "Height", "in", FLOAT, "data", true, 1),
+      pin("width", "Width", "in", FLOAT, "data", true, M),
+      pin("height", "Height", "in", FLOAT, "data", true, M),
       pin("rotation", "Rotation", "in", ROTATOR, "data", true, ZERO_ROT),
     ],
     ["center", "width", "height", "rotation"],
@@ -127,7 +131,7 @@ export const debugDrawNodes: NodeDefinition[] = [
     "square",
     [
       pin("center", "Center", "in", VEC3, "data", true, ORIGIN),
-      pin("size", "Size", "in", FLOAT, "data", true, 1),
+      pin("size", "Size", "in", FLOAT, "data", true, M),
       pin("rotation", "Rotation", "in", ROTATOR, "data", true, ZERO_ROT),
     ],
     ["center", "size", "rotation"],
@@ -139,7 +143,7 @@ export const debugDrawNodes: NodeDefinition[] = [
     [
       pin("origin", "Origin", "in", VEC3, "data", true, ORIGIN),
       pin("direction", "Direction", "in", VEC3, "data", true, UNIT_Y),
-      pin("length", "Length", "in", FLOAT, "data", true, 1),
+      pin("length", "Length", "in", FLOAT, "data", true, M),
       pin("angle", "Angle", "in", FLOAT, "data", true, 30),
     ],
     ["origin", "direction", "length", "angle"],
@@ -150,8 +154,8 @@ export const debugDrawNodes: NodeDefinition[] = [
     "cylinder",
     [
       pin("start", "Start", "in", VEC3, "data", true, ORIGIN),
-      pin("end", "End", "in", VEC3, "data", true, UNIT_Y),
-      pin("radius", "Radius", "in", FLOAT, "data", true, 0.25),
+      pin("end", "End", "in", VEC3, "data", true, METRE_Y),
+      pin("radius", "Radius", "in", FLOAT, "data", true, 0.25 * M),
     ],
     ["start", "end", "radius"],
   ),
@@ -161,8 +165,8 @@ export const debugDrawNodes: NodeDefinition[] = [
     "arrow",
     [
       pin("start", "Start", "in", VEC3, "data", true, ORIGIN),
-      pin("end", "End", "in", VEC3, "data", true, UNIT_Y),
-      pin("size", "Size", "in", FLOAT, "data", true, 0.2),
+      pin("end", "End", "in", VEC3, "data", true, METRE_Y),
+      pin("size", "Size", "in", FLOAT, "data", true, 0.2 * M),
     ],
     ["start", "end", "size"],
   ),
@@ -175,8 +179,8 @@ export const debugDrawNodes: NodeDefinition[] = [
       pin("rotation", "Rotation", "in", ROTATOR, "data", true, ZERO_ROT),
       pin("fov", "FOV", "in", FLOAT, "data", true, 90),
       pin("aspect", "Aspect", "in", FLOAT, "data", true, 16 / 9),
-      pin("near", "Near", "in", FLOAT, "data", true, 0.1),
-      pin("far", "Far", "in", FLOAT, "data", true, 10),
+      pin("near", "Near", "in", FLOAT, "data", true, 0.1 * M),
+      pin("far", "Far", "in", FLOAT, "data", true, 10 * M),
     ],
     ["origin", "rotation", "fov", "aspect", "near", "far"],
   ),
@@ -187,7 +191,7 @@ export const debugDrawNodes: NodeDefinition[] = [
     [
       pin("origin", "Origin", "in", VEC3, "data", true, ORIGIN),
       pin("rotation", "Rotation", "in", ROTATOR, "data", true, ZERO_ROT),
-      pin("scale", "Scale", "in", FLOAT, "data", true, 1),
+      pin("scale", "Scale", "in", FLOAT, "data", true, M),
     ],
     ["origin", "rotation", "scale"],
   ),

@@ -15,9 +15,9 @@ import {
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
 
-/** A Custom canvas of `width` × `height` layer units at 100 Pixels Per Unit, Root Center, fitted to the screen. */
+/** A Custom canvas of `width` × `height` design pixels, Root Center, fitted to the screen. */
 function customCanvas(width: number, height: number): SceneLayerCanvasDesign {
-  return { sizeMode: "custom", customSizePx: { width: width * 100, height: height * 100 }, rootAnchor: "center", scaling: "fitToScreen" };
+  return { sizeMode: "custom", customSizePx: { width, height }, rootAnchor: "center", scaling: "fitToScreen" };
 }
 
 
@@ -73,11 +73,11 @@ describe("component script API", () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
       waters: { water: { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0 } },
       playScene: sceneOf([createActor("lake", "Lake", { classId: "Hero", components: [
-        { id: "surface", classId, properties: { assetGuid: "water", width: 20 } },
+        { id: "surface", classId, properties: { assetGuid: "water", width: 2000 } },
       ] })]), onCommand: (command) => commands.push(command),
     });
     try {
-      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "surface"); ctx.setVariable("before", ctx.sampleWater({x:5,y:0,z:0}).found); ctx.setVariableOn(c, "width", 2); ctx.setVariable("after", ctx.sampleWater({x:5,y:0,z:0}).found); }',
+      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "surface"); ctx.setVariable("before", ctx.sampleWater({x:500,y:0,z:0}).found); ctx.setVariableOn(c, "width", 200); ctx.setVariable("after", ctx.sampleWater({x:500,y:0,z:0}).found); }',
         { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
       runtime.realizePlayWorld();
       const actor = runtime.getWorld().findActor("lake")!;
@@ -85,7 +85,7 @@ describe("component script API", () => {
       expect(actor.getVariable("before")).toBe(true);
       expect(actor.getVariable("after")).toBe(false);
       expect(commands.filter((command) => command.type === "assignMesh").at(-1)).toMatchObject({
-        parts: [{ componentId: "surface", meshKind: "water", water: { width: 2, assetGuid: "water" } }],
+        parts: [{ componentId: "surface", meshKind: "water", water: { width: 200, assetGuid: "water" } }],
       });
     } finally { runtime.stop(); }
   });
@@ -287,8 +287,8 @@ describe("component script API", () => {
       const sent = commands.filter((command): command is Extract<CommandMessage, { type: "setOccluders2D" }> => command.type === "setOccluders2D");
       expect(sent.filter((command) => command.shapes.length)).toHaveLength(1);
       expect(sent.find((command) => command.shapes.length)!.shapes).toEqual([{ closed: true, points: [-1, -0.5, 1, -0.5, 1, 0.5, -1, 0.5] }]);
-      // A Blocking Volume casts its published box in its body's frame once physics has built it.
-      expect(sent.find((command) => command.bodyShapes?.length)!.bodyShapes).toEqual([{ closed: true, points: [-0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5] }]);
+      // A Blocking Volume casts its published box (1 m, 100 units, at scale 1) in its body's frame once physics has built it.
+      expect(sent.find((command) => command.bodyShapes?.length)!.bodyShapes).toEqual([{ closed: true, points: [-50, -50, 50, -50, 50, 50, -50, 50] }]);
     } finally { runtime.stop(); }
   });
   it("sends a Sprite's Light Only shapes with no body, and none for a Physics Only Collider or Sprite shape", () => {
@@ -647,7 +647,7 @@ describe("component script API", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("visual", "Visual", { classId: "SceneLayerActor", transform: {
@@ -660,7 +660,7 @@ describe("component script API", () => {
             {
               id: "anchor",
               classId: "2DAnchorComponent",
-              properties: { anchor: "topLeft", offsetX: 100, offsetY: -50 },
+              properties: { anchor: "topLeft", offsetX: 1, offsetY: -0.5 },
             },
           ],
         }),
@@ -677,7 +677,7 @@ describe("component script API", () => {
         [
           "export function onBeginPlay(ctx) {",
           '  const c = ctx.getComponentById(ctx.self, "anchor");',
-          '  ctx.setVariableOn(c, "offsetX", 300);',
+          '  ctx.setVariableOn(c, "offsetX", 3);',
           '  ctx.setActorLocation(ctx.self, { x: 20, y: 30, z: 40 });',
           '  ctx.addActorWorldOffset(ctx.self, { x: 1, y: 2, z: 3 });',
           '  ctx.setActorRotation(ctx.self, { pitch: 10, yaw: 20, roll: 30 });',

@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -24,7 +25,9 @@ export interface SceneBrushState {
 }
 
 const RING_SEGMENTS = 48;
-const RING_LIFT = 0.03;
+const RING_LIFT = 0.03 * UNITS_PER_METRE;
+/** Shortest distance between interpolated dabs (5 cm); a dab otherwise falls every fifth of the brush radius. */
+const MIN_DAB_STEP = 0.05 * UNITS_PER_METRE;
 const RING_COLOR = new Color4(0.95, 0.65, 0.2, 1);
 const RING_INNER_COLOR = new Color4(0.95, 0.65, 0.2, 0.5);
 
@@ -322,7 +325,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     consume(event);
     if (state.scene !== stroke.before) { finish(true); return; }
     if (!hit?.pickedPoint) { stroke.last = null; return; }
-    const step = Math.max(0.05, radiusOf(state) * 0.2);
+    const step = Math.max(MIN_DAB_STEP, radiusOf(state) * 0.2);
     const start = stroke.last ?? hit.pickedPoint;
     const distance = Vector3.Distance(start, hit.pickedPoint);
     const count = Math.min(128, Math.floor(distance / step));

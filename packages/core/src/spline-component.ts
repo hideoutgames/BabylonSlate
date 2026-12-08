@@ -1,3 +1,5 @@
+import { UNITS_PER_METRE } from "./world-units";
+
 export const SPLINE_COMPONENT_CLASS_ID = "SplineComponent";
 /** Sub-segments per curved control segment, shared with river authoring. */
 export const SPLINE_SUBDIVISIONS = 8;
@@ -5,7 +7,7 @@ export const SPLINE_SUBDIVISIONS = 8;
 export type SplinePoint = [number, number, number];
 
 export interface SplineProperties {
-  /** Control points in component-local metres. */
+  /** Control points in component-local world units. */
   points: SplinePoint[];
   /** 0 is straight segments; 1 is a centripetal Catmull-Rom curve. */
   curvature: number;
@@ -13,12 +15,15 @@ export interface SplineProperties {
   closed: boolean;
 }
 
+/** Control point coordinates stay within 100 km of the component. */
+const SPLINE_COORDINATE_LIMIT = 100_000 * UNITS_PER_METRE;
+
 export function parseSplineProperties(value: unknown): SplineProperties {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const authored = Array.isArray(source.points) ? source.points.slice(0, 128).filter((point) =>
     Array.isArray(point) && point.length === 3 && [0, 1, 2].every((axis) => typeof point[axis] === "number" && Number.isFinite(point[axis])),
-  ).map((point) => point.map((coordinate: number) => Math.max(-100000, Math.min(100000, coordinate))) as SplinePoint) : [];
-  const points: SplinePoint[] = authored.length >= 2 ? authored : [[0, 0, -5], [0, 0, 5]];
+  ).map((point) => point.map((coordinate: number) => Math.max(-SPLINE_COORDINATE_LIMIT, Math.min(SPLINE_COORDINATE_LIMIT, coordinate))) as SplinePoint) : [];
+  const points: SplinePoint[] = authored.length >= 2 ? authored : [[0, 0, -5 * UNITS_PER_METRE], [0, 0, 5 * UNITS_PER_METRE]];
   return {
     points,
     curvature: typeof source.curvature === "number" && Number.isFinite(source.curvature)

@@ -224,8 +224,8 @@ describe("audio payloads", () => {
       ],
     });
     expect(createDefaultSoundAttenuationPayload()).toEqual({
-      innerRadius: 10,
-      maxRadius: 250,
+      innerRadius: 1000,
+      maxRadius: 25000,
       falloff: "natural",
       falloffCurveGuid: null,
       spatialisation: "equalPower",
@@ -575,11 +575,12 @@ describe("audio payloads", () => {
 
   it("keeps attenuation full inside the inner radius and silent beyond max", () => {
     const atten = { ...createDefaultSoundAttenuationPayload(), curve: BUILT_IN_FALLOFF_CURVES.linear };
+    // 10 m and 250 m, in centimetres.
     expect(computeAttenuationGain(0, atten)).toBe(1);
-    expect(computeAttenuationGain(10, atten)).toBe(1);
-    expect(computeAttenuationGain(250, atten)).toBe(0);
-    expect(computeAttenuationGain(130, atten)).toBeCloseTo(0.5);
-    expect(computeAttenuationGain(1000, atten)).toBe(0);
+    expect(computeAttenuationGain(1000, atten)).toBe(1);
+    expect(computeAttenuationGain(25000, atten)).toBe(0);
+    expect(computeAttenuationGain(13000, atten)).toBeCloseTo(0.5);
+    expect(computeAttenuationGain(100000, atten)).toBe(0);
   });
 
   it("silences a distance that is not a finite number", () => {
@@ -707,28 +708,28 @@ describe("audio payloads", () => {
 
   it("plots the steps at Inner and Max Radius and the silence past Max", () => {
     const half: Curve<number> = { Keys: [{ Time: 0, Value: 0.5, Interpolation: "linear", ArriveTangent: 0, LeaveTangent: 0 }], Before: "constant", After: "constant" };
-    expect(attenuationPlotPoints({ innerRadius: 10, maxRadius: 20, curve: half }, 2)).toEqual([
+    expect(attenuationPlotPoints({ innerRadius: 1000, maxRadius: 2000, curve: half }, 2)).toEqual([
       { distance: 0, gain: 1 },
-      { distance: 10, gain: 1 },
-      { distance: 10, gain: 0.5 },
-      { distance: 20, gain: 0.5 },
-      { distance: 20, gain: 0 },
-      { distance: 22, gain: 0 },
+      { distance: 1000, gain: 1 },
+      { distance: 1000, gain: 0.5 },
+      { distance: 2000, gain: 0.5 },
+      { distance: 2000, gain: 0 },
+      { distance: 2200, gain: 0 },
     ]);
     // A curve from 1 to 0 needs no step.
-    expect(attenuationPlotPoints({ innerRadius: 0, maxRadius: 10, curve: BUILT_IN_FALLOFF_CURVES.linear }, 3)).toEqual([
+    expect(attenuationPlotPoints({ innerRadius: 0, maxRadius: 1000, curve: BUILT_IN_FALLOFF_CURVES.linear }, 3)).toEqual([
       { distance: 0, gain: 1 },
       { distance: 0, gain: 1 },
-      { distance: 5, gain: 0.5 },
-      { distance: 10, gain: 0 },
-      { distance: 11, gain: 0 },
+      { distance: 500, gain: 0.5 },
+      { distance: 1000, gain: 0 },
+      { distance: 1100, gain: 0 },
     ]);
     // Max equal to Inner: full volume to the radius, then silent.
-    expect(attenuationPlotPoints({ innerRadius: 4, maxRadius: 4, curve: BUILT_IN_FALLOFF_CURVES.linear })).toEqual([
+    expect(attenuationPlotPoints({ innerRadius: 400, maxRadius: 400, curve: BUILT_IN_FALLOFF_CURVES.linear })).toEqual([
       { distance: 0, gain: 1 },
-      { distance: 4, gain: 1 },
-      { distance: 4, gain: 0 },
-      { distance: 4.4, gain: 0 },
+      { distance: 400, gain: 1 },
+      { distance: 400, gain: 0 },
+      { distance: 440, gain: 0 },
     ]);
   });
 
@@ -754,8 +755,8 @@ describe("audio payloads", () => {
   });
 
   it("enforces attenuation radii and known falloffs", () => {
-    expect(normalizeSoundAttenuationPayload({})).toMatchObject({ innerRadius: 10, maxRadius: 250, falloff: "natural", falloffCurveGuid: null });
-    expect(normalizeSoundAttenuationPayload({ innerRadius: NaN, maxRadius: Infinity })).toMatchObject({ innerRadius: 10, maxRadius: 250 });
+    expect(normalizeSoundAttenuationPayload({})).toMatchObject({ innerRadius: 1000, maxRadius: 25000, falloff: "natural", falloffCurveGuid: null });
+    expect(normalizeSoundAttenuationPayload({ innerRadius: NaN, maxRadius: Infinity })).toMatchObject({ innerRadius: 1000, maxRadius: 25000 });
     expect(normalizeSoundAttenuationPayload({ innerRadius: 1, maxRadius: 50 })).toMatchObject({ innerRadius: 1, maxRadius: 50 });
     const swapped = normalizeSoundAttenuationPayload({
       innerRadius: 20,

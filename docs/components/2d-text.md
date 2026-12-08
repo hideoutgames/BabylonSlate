@@ -62,7 +62,7 @@ What differs, and why:
 
 - Scene Layers only.
 - With Wrap Width 0 the text box is as wide as the longest line, and with Wrap Height 0 as tall as the lines; it is centred on the actor's position, and Alignment places shorter lines inside it. A text inside a parent is drawn exactly in the cell its slot gives it.
-- Size, Wrap Width and Wrap Height are in pixels. Haptic divides them by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100) to get layer units.
+- Size, Wrap Width and Wrap Height are in pixels, which are the layer's units: a Wrap Width of 200 is as wide as a 2D Panel 200 pixels wide.
 - Dragging the handles of the box in the viewport changes Wrap Width and Wrap Height. It does not scale the letters.
 - Inside a parent that draws a rectangle, the text asks for the size of its lines: as wide as its longest line, no wider than its **Wrap Width** when that is set, and as tall as its lines. Its Wrap Height is not used there. With **Auto Wrap Text** on, a parent narrower than the lines makes them wrap inside it and the height follows, and a **Fill** alignment gives the text its cell's width or height; the letters keep their size ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)). With it off, the text keeps its own size whatever the parent, centred on a Fill alignment, and [Clipping](../scenes/scene-layers.md#clipping) decides whether what runs past the parent shows.
 - A pixel font draws pixel perfect: no smoothing, letters on whole pixels, at whole multiples of its size. See [Pixel fonts](../assets/font.md#pixel-fonts).

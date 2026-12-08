@@ -62,7 +62,7 @@ export class WaterWavesBlock extends NodeMaterialBlock {
   get position() { return this._outputs[0]!; }
   /** The displaced position less the rest position: the grid's recentring and the waves, for World Position Offset. */
   get offset() { return this._outputs[1]!; }
-  /** Vertical displacement in metres. */
+  /** Vertical displacement in world units. */
   get height() { return this._outputs[2]!; }
   /** World normal of the displaced surface. */
   get normal() { return this._outputs[3]!; }

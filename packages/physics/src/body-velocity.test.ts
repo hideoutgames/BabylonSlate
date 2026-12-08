@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { UNITS_PER_METRE as M } from "@haptic/core";
 import { createPhysicsBackend } from "./create-backend";
 
 describe.each([
@@ -41,10 +42,10 @@ describe.each([
       backend.createBody({ id: "body", actorId: "actor", motionType: "dynamic", mass: 1,
         linearDamping: 0, angularDamping: 0, gravityScale: 1, lockRotation: true, transform: pose });
       backend.createCollider({ id: "shape", bodyId: "body", shape: kind === "3d"
-        ? { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } : { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } },
+        ? { kind: "box", halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M } } : { kind: "box2d", halfExtents: { x: 0.5 * M, y: 0.5 * M } },
         friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff });
-      // Pushing up at the right edge twists the body about Z.
-      const push = () => backend.addImpulseAtPoint("body", { x: 0, y: 1, z: 0 }, { x: 0.5, y: 0, z: 0 });
+      // Pushing up (1 kg·m/s) at the right edge of a 1 m box twists the body about Z.
+      const push = () => backend.addImpulseAtPoint("body", { x: 0, y: M, z: 0 }, { x: 0.5 * M, y: 0, z: 0 });
       const spin = () => {
         for (let i = 0; i < 10; i++) backend.step(1 / 60);
         return Math.abs(backend.getBodyVelocity("body")!.angular.z);
@@ -52,7 +53,7 @@ describe.each([
       push();
       expect(spin()).toBe(0);
       expect(backend.getBodyTransform("body")!.rotation.z).toBeCloseTo(0);
-      expect(backend.getBodyVelocity("body")!.linear.y).toBeGreaterThan(0.5);
+      expect(backend.getBodyVelocity("body")!.linear.y).toBeGreaterThan(0.5 * M);
       backend.updateBody("body", { lockRotation: false });
       push();
       expect(spin()).toBeGreaterThan(0.1);

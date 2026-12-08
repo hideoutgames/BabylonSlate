@@ -10,11 +10,11 @@ Returns water data for the current point: wave height, bank distance, depth, tim
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Wave Height | Float | Vertical wave displacement in metres. |
-| Bank Distance | Float | Distance from the nearest bank in metres; 0 at the shore. |
-| Water Depth | Float | Depth of the water body in metres. |
+| Wave Height | Float | Vertical wave displacement in world units (centimetres). |
+| Bank Distance | Float | Distance from the nearest bank in world units; 0 at the shore. |
+| Water Depth | Float | Depth of the water body in world units. |
 | Simulation Time | Float | Time in seconds that drives the waves. |
-| Local Flow | Vector3 | World-space direction and speed of the water current. |
+| Local Flow | Vector3 | World-space direction and speed of the water current, in world units per second. |
 
 ## Notes
 

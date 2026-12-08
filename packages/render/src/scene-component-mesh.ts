@@ -11,8 +11,8 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import {
   BACKGROUND_BLUR_CLASS_ID, isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, normalizeWaterBody, overlayPanelDest,
-  parseCableProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
-  parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
+  OVERLAY_SURFACE_SIZE, parseCableProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
+  parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, PRIMITIVE_MESH_DIMENSIONS, UNITS_PER_METRE, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
   type SerializedActor, type SerializedComponent,
 } from "@haptic/core";
 import type { TilemapPayload } from "@haptic/assets";
@@ -39,7 +39,7 @@ import { createModelActorRoot } from "./glb-anim";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { createJoystick2DMesh } from "./joystick2d-mesh";
 import { createLandscapeMesh } from "./landscape-mesh";
-import { applyAlbedoTexture, applyTilemapAlbedoTextures, type MeshAssetContext } from "./mesh-assets";
+import { applyAlbedoTexture, applyTilemapAlbedoTextures, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 import { attachMeshCollisionDashes } from "./mesh-collision-dashes";
 import { createMirrorSurfaceMesh } from "./mirrors";
 import { createOverlayPanelMesh } from "./overlay-panel-mesh";
@@ -81,16 +81,16 @@ export function createPrimitiveMesh(
 function buildPrimitiveMesh(scene: Scene, name: string, meshKind: string | null | undefined): Mesh {
   switch (meshKind) {
     case "sphere":
-      return MeshBuilder.CreateSphere(name, { diameter: 1.5 }, scene);
+      return MeshBuilder.CreateSphere(name, { diameter: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
     case "cylinder":
-      return MeshBuilder.CreateCylinder(name, { height: 1.5, diameter: 1 }, scene);
+      return MeshBuilder.CreateCylinder(name, { height: PRIMITIVE_MESH_DIMENSIONS.size, diameter: PRIMITIVE_MESH_DIMENSIONS.cylinderDiameter }, scene);
     case "plane":
     case "quad":
-      return MeshBuilder.CreatePlane(name, { size: 1.5 }, scene);
+      return MeshBuilder.CreatePlane(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
     case "ground":
-      return MeshBuilder.CreateGround(name, { width: 10, height: 10 }, scene);
+      return MeshBuilder.CreateGround(name, { width: PRIMITIVE_MESH_DIMENSIONS.groundSize, height: PRIMITIVE_MESH_DIMENSIONS.groundSize }, scene);
     case "box":
-      return MeshBuilder.CreateBox(name, { size: 1.5 }, scene);
+      return MeshBuilder.CreateBox(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
     case "sprite":
       return createSpriteQuad(scene, name, { pivot: { x: 0.5, y: 0.5 } });
     case "tilemap":
@@ -98,14 +98,15 @@ function buildPrimitiveMesh(scene: Scene, name: string, meshKind: string | null 
     case "pivot":
       return createPivotMarkerMesh(scene, name);
     default:
-      return MeshBuilder.CreateBox(name, { size: 1.5 }, scene);
+      return MeshBuilder.CreateBox(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
   }
 }
 
+const PIVOT_AXIS_LENGTH = 0.55 * UNITS_PER_METRE;
 const PIVOT_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling: true, fog: false, role: "helper" };
 
 function createPivotMarkerMesh(scene: Scene, name: string): Mesh {
-  const root = MeshBuilder.CreateSphere(name, { diameter: 0.14 }, scene);
+  const root = MeshBuilder.CreateSphere(name, { diameter: 0.14 * UNITS_PER_METRE }, scene);
   root.isPickable = true;
   // A pale marker, front faces only; editor helpers draw without fog.
   setUnlitMaterial(root, PIVOT_MATERIAL, {
@@ -116,9 +117,9 @@ function createPivotMarkerMesh(scene: Scene, name: string): Mesh {
     end: Vector3;
     color: Color3;
   }> = [
-    { suffix: "axis-x", end: new Vector3(0.55, 0, 0), color: GIZMO_AXIS_COLORS.x },
-    { suffix: "axis-y", end: new Vector3(0, 0.55, 0), color: GIZMO_AXIS_COLORS.y },
-    { suffix: "axis-z", end: new Vector3(0, 0, 0.55), color: GIZMO_AXIS_COLORS.z },
+    { suffix: "axis-x", end: new Vector3(PIVOT_AXIS_LENGTH, 0, 0), color: GIZMO_AXIS_COLORS.x },
+    { suffix: "axis-y", end: new Vector3(0, PIVOT_AXIS_LENGTH, 0), color: GIZMO_AXIS_COLORS.y },
+    { suffix: "axis-z", end: new Vector3(0, 0, PIVOT_AXIS_LENGTH), color: GIZMO_AXIS_COLORS.z },
   ];
   for (const axis of axes) {
     const line = MeshBuilder.CreateLines(
@@ -168,7 +169,7 @@ export function createSpriteComponentMesh(
   const spriteGuid = stringProp(component.properties.assetGuid);
   const payload = spriteGuid ? assets?.spritePayloads?.get(spriteGuid) : undefined;
   const mesh = payload
-    ? createSpriteQuad(scene, name, payload, payload.pixelsPerUnit ?? assets?.pixelsPerUnit)
+    ? createSpriteQuad(scene, name, payload, spritePixelsPerUnit(payload.pixelsPerUnit, assets))
     : createPrimitiveMesh(scene, name, "sprite");
   applyAlbedoTexture(mesh, scene, payload?.textureGuid, assets, { shadingMode: parseSurfaceShadingMode(component.properties.shadingMode) });
   applyAuthoredComponentSorting(mesh, component, assets?.sortingLayers);
@@ -185,7 +186,7 @@ export function createTilemapComponentMesh(
   const tilemap = mapGuid ? assets?.tilemaps?.get(mapGuid) : undefined;
   const tilesets = assets?.tilesets ?? new Map();
   if (tilemap && tilesets.size > 0) {
-    const size = worldTileSize(tilemap, assets?.pixelsPerUnit ?? 100);
+    const size = worldTileSize(tilemap, spritePixelsPerUnit(undefined, assets));
     const mesh = createTilemapMeshes(
       scene,
       name,
@@ -218,7 +219,7 @@ export function patchTilemapComponentMesh(
 ): boolean {
   const tilesets = assets.tilesets;
   if (!tilesets || tilesets.size === 0 || mesh.metadata?.tilemapAssetGuid !== stringProp(component.properties.assetGuid)) return false;
-  const size = worldTileSize(next, assets.pixelsPerUnit ?? 100);
+  const size = worldTileSize(next, spritePixelsPerUnit(undefined, assets));
   const made = patchTilemapMeshes(mesh.getScene(), mesh, previous, next, tilesets, size.width, size.height);
   if (!made) return false;
   if (made.length > 0) {
@@ -251,16 +252,15 @@ function createComponentMesh(
   allActors?: SceneActorSource,
 ): Mesh {
   if (isOverlayLayoutClass(component.classId)) {
-    // The box's laid-out size (layer units), else its own Width and Height (pixels) in layer units.
-    const props = parseOverlayLayoutProperties(component.properties, component.classId, assets?.pixelsPerUnit);
+    const props = parseOverlayLayoutProperties(component.properties, component.classId);
     const mesh = MeshBuilder.CreatePlane(name, { width: Number(component.properties.layoutResolvedWidth ?? props.width) || 0.001, height: Number(component.properties.layoutResolvedHeight ?? props.height) || 0.001 }, scene);
     mesh.visibility = 0;
     return mesh;
   }
   if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) {
-    // The panel's rectangle: the actor's centred unit square, sized by its scale. It draws nothing in the editor; its
-    // Material runs only in Play.
-    const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
+    // The panel's rectangle: the actor's centred `OVERLAY_SURFACE_SIZE` square, sized by its scale. It draws nothing in
+    // the editor; its Material runs only in Play.
+    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     mesh.visibility = 0;
     return mesh;
   }
@@ -362,7 +362,7 @@ function createComponentMesh(
     );
   }
   if (component.classId === "2DMaterialComponent") {
-    const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
+    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     applyUserInterfaceFallback(mesh);
     // Without a User Interface Material it draws nothing.
     markEmptySurface(mesh);
@@ -391,18 +391,18 @@ function createComponentMesh(
     );
   }
   if (component.classId === BACKGROUND_BLUR_CLASS_ID) {
-    return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(component.properties, assets?.pixelsPerUnit));
+    return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(component.properties));
   }
   if (component.classId === "2DButtonComponent") {
     // Its surface is its hit area alone: it draws nothing.
-    const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
+    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     applyOverlayUnlitMaterial(mesh);
     markEmptySurface(mesh);
     return mesh;
   }
   if (isUIControl2DClass(component.classId)) return createUIControl2DMesh(scene, name, component, assets, component.id);
   if (component.classId === "2DJoystickComponent") return createJoystick2DMesh(scene, name, component.properties, assets);
-  if (component.classId === "2DPainterComponent") return createPainter2DMesh(scene, name, component.properties, assets?.pixelsPerUnit);
+  if (component.classId === "2DPainterComponent") return createPainter2DMesh(scene, name, component.properties);
   if (component.classId === "ParticleComponent") {
     return createEditorBillboard(scene, name, "particle");
   }

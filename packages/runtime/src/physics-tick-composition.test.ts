@@ -4,6 +4,7 @@ import {
   createDefaultSceneSettings,
   createDefaultWaterDefinition,
   identityTransform,
+  UNITS_PER_METRE,
   type SerializedActor,
 } from "@haptic/core";
 import { ClassRegistry, World, type Actor } from "@haptic/object-model";
@@ -13,6 +14,9 @@ import { PhysicsWorldSync } from "./physics-sync";
 import type { CompiledScript } from "./script-host";
 
 afterEach(() => vi.restoreAllMocks());
+
+/** Worlds measure in centimetres; the water scene below is written in metres. */
+const M = UNITS_PER_METRE;
 
 type Components = Array<[string, Record<string, unknown>]>;
 
@@ -97,18 +101,18 @@ describe("physics tick composition work", () => {
     const decorations = Array.from({ length: 2048 }, (_, index) =>
       spawn(`decoration-${index}`, { x: index }),
     );
-    const landscape = spawn("landscape", { x: -40, y: -2 }, [
-      ["LandscapeComponent", { width: 20, depth: 20, subdivisions: 4, heights: new Float32Array(25).fill(3) }],
+    const landscape = spawn("landscape", { x: -40 * M, y: -2 * M }, [
+      ["LandscapeComponent", { width: 20 * M, depth: 20 * M, subdivisions: 4, heights: new Float32Array(25).fill(3 * M) }],
     ]);
     const decorationReads = countTransformReads(decorations);
     const landscapeReads = countTransformReads([landscape]);
     const sync = new PhysicsWorldSync(
-      createSoftwarePhysicsBackend("3d", { x: 0, y: -9.81, z: 0 }),
+      createSoftwarePhysicsBackend("3d", { x: 0, y: -9.81 * M, z: 0 }),
     );
     sync.water.setContent({ water: { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0 } });
     let tick = 0;
     const step = (count: number) => {
-      for (let i = 0; i < count; i++) sync.step(1 / 60, world, tick++ / 60, 9.81);
+      for (let i = 0; i < count; i++) sync.step(1 / 60, world, tick++ / 60, 9.81 * M);
     };
     try {
       step(20);
@@ -117,21 +121,21 @@ describe("physics tick composition work", () => {
 
       spawn("sea", {}, [["WaterOceanComponent", { assetGuid: "water" }]]);
       // The parented float must receive the same buoyancy as its unparented twin.
-      const raft = spawn("raft", { x: 10, y: 1 });
+      const raft = spawn("raft", { x: 10 * M, y: M });
       const float = spawn("float", {}, [["WaterBuoyancyComponent", { drag: 4 }]], raft.guid);
-      const twin = spawn("twin", { x: 20, y: 1 }, [["WaterBuoyancyComponent", { drag: 4 }]]);
+      const twin = spawn("twin", { x: 20 * M, y: M }, [["WaterBuoyancyComponent", { drag: 4 }]]);
       step(300);
       const withWater = { decorations: decorationReads.count - landscapeOnly.decorations };
       const floatY = raft.transform.position.y + float.transform.position.y;
       console.info("water composition transform reads", { landscapeOnly, withWater, floatY, twinY: twin.transform.position.y });
       expect(landscapeOnly).toEqual({ decorations: 0, landscape: 0 });
       expect(withWater).toEqual({ decorations: 0 });
-      expect(twin.transform.position.y).toBeGreaterThan(-1);
-      expect(twin.transform.position.y).toBeLessThan(1);
-      expect(floatY).toBeCloseTo(twin.transform.position.y, 9);
+      expect(twin.transform.position.y / M).toBeGreaterThan(-1);
+      expect(twin.transform.position.y / M).toBeLessThan(1);
+      expect(floatY / M).toBeCloseTo(twin.transform.position.y / M, 9);
       // With water present, the landscape still cuts it.
-      expect(sync.water.sample({ x: 0, y: -1, z: 0 }).found).toBe(true);
-      expect(sync.water.sample({ x: -40, y: -1, z: 0 }).found).toBe(false);
+      expect(sync.water.sample({ x: 0, y: -M, z: 0 }).found).toBe(true);
+      expect(sync.water.sample({ x: -40 * M, y: -M, z: 0 }).found).toBe(false);
     } finally {
       sync.dispose();
     }

@@ -1,7 +1,8 @@
-import type { CollisionTriangleMesh } from "@haptic/core";
+import { UNITS_PER_METRE, type CollisionTriangleMesh } from "@haptic/core";
 import { newAssetGuid } from "./guid";
 import { convexHull3d, type HullVec3 } from "./convex-hull";
 import { readGltfPositionBounds, readGltfTriangles, type GltfBounds, type GltfTriangles } from "./glb-geometry";
+import { normalizeModelImportScale } from "./model-payload";
 
 export type ModelSimpleColliderKind =
   | "box"
@@ -108,7 +109,7 @@ function boundsBoxFromPoints(points: readonly HullVec3[]): {
   center: [number, number, number];
   halfExtents: { x: number; y: number; z: number };
 } {
-  if (points.length === 0) return { center: [0, 0, 0], halfExtents: { x: 0.5, y: 0.5, z: 0.5 } };
+  if (points.length === 0) return { center: [0, 0, 0], halfExtents: { x: 0.5 * UNITS_PER_METRE, y: 0.5 * UNITS_PER_METRE, z: 0.5 * UNITS_PER_METRE } };
   let minX = Infinity;
   let minY = Infinity;
   let minZ = Infinity;
@@ -147,22 +148,27 @@ export function createDefaultSimpleCollider(
     rotation: [...IDENTITY_SIMPLE_COLLIDER_TRANSFORM.rotation] as [number, number, number, number],
     scale: [...IDENTITY_SIMPLE_COLLIDER_TRANSFORM.scale] as [number, number, number],
   };
+  // A new collider is a metre across, in world units like the Model's imported size.
+  const m = UNITS_PER_METRE;
   switch (kind) {
     case "sphere":
-      return { ...base, kind, radius: 0.5 };
+      return { ...base, kind, radius: 0.5 * m };
     case "capsule":
-      return { ...base, kind, radius: 0.25, halfHeight: 0.5 };
+      return { ...base, kind, radius: 0.25 * m, halfHeight: 0.5 * m };
     case "cylinder":
-      return { ...base, kind, radius: 0.5, height: 1 };
+      return { ...base, kind, radius: 0.5 * m, height: m };
     case "cone":
-      return { ...base, kind, radius: 0.5, height: 1 };
+      return { ...base, kind, radius: 0.5 * m, height: m };
     case "generated":
       return { ...base, kind, points: [] };
     case "box":
     default:
-      return { ...base, kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } };
+      return { ...base, kind: "box", halfExtents: { x: 0.5 * m, y: 0.5 * m, z: 0.5 * m } };
   }
 }
+
+/** The thinnest a collider dimension gets (1 mm). */
+const MIN_COLLIDER_EXTENT = 0.001 * UNITS_PER_METRE;
 
 function normalizeModelSimpleCollider(value: unknown): ModelSimpleCollider {
   const record = asRecord(value);
@@ -184,21 +190,21 @@ function normalizeModelSimpleCollider(value: unknown): ModelSimpleCollider {
   };
   switch (kind) {
     case "sphere":
-      return { ...base, kind, radius: Math.max(0.001, numberOr(record.radius, 0.5)) };
+      return { ...base, kind, radius: Math.max(MIN_COLLIDER_EXTENT, numberOr(record.radius, 0.5 * UNITS_PER_METRE)) };
     case "capsule":
       return {
         ...base,
         kind,
-        radius: Math.max(0.001, numberOr(record.radius, 0.25)),
-        halfHeight: Math.max(0.001, numberOr(record.halfHeight, 0.5)),
+        radius: Math.max(MIN_COLLIDER_EXTENT, numberOr(record.radius, 0.25 * UNITS_PER_METRE)),
+        halfHeight: Math.max(MIN_COLLIDER_EXTENT, numberOr(record.halfHeight, 0.5 * UNITS_PER_METRE)),
       };
     case "cylinder":
     case "cone":
       return {
         ...base,
         kind,
-        radius: Math.max(0.001, numberOr(record.radius, 0.5)),
-        height: Math.max(0.001, numberOr(record.height, 1)),
+        radius: Math.max(MIN_COLLIDER_EXTENT, numberOr(record.radius, 0.5 * UNITS_PER_METRE)),
+        height: Math.max(MIN_COLLIDER_EXTENT, numberOr(record.height, 1 * UNITS_PER_METRE)),
       };
     case "generated":
       return { ...base, kind, points: parsePoints(record.points) };
@@ -209,9 +215,9 @@ function normalizeModelSimpleCollider(value: unknown): ModelSimpleCollider {
         ...base,
         kind: "box",
         halfExtents: {
-          x: Math.max(0.001, numberOr(extents.x, 0.5)),
-          y: Math.max(0.001, numberOr(extents.y, 0.5)),
-          z: Math.max(0.001, numberOr(extents.z, 0.5)),
+          x: Math.max(MIN_COLLIDER_EXTENT, numberOr(extents.x, 0.5 * UNITS_PER_METRE)),
+          y: Math.max(MIN_COLLIDER_EXTENT, numberOr(extents.y, 0.5 * UNITS_PER_METRE)),
+          z: Math.max(MIN_COLLIDER_EXTENT, numberOr(extents.z, 0.5 * UNITS_PER_METRE)),
         },
       };
     }
@@ -266,7 +272,7 @@ export function cookGeneratedCollisionFromGltf(
   bytes: Uint8Array,
   options?: { importScale?: number; id?: string; name?: string },
 ): ModelSimpleCollider {
-  const importScale = options?.importScale ?? 1;
+  const importScale = normalizeModelImportScale(options?.importScale);
   const { triangles, problem } = readGltfTriangles(bytes, importScale);
   return cookGeneratedCollisionFromTriangles(triangles, {
     id: options?.id,

@@ -8,7 +8,7 @@ describe("rectangular area light authoring", () => {
   });
   it("normalizes invalid documents without serializing native resources", () => {
     expect(parseAreaRectLightProperties({ width: NaN, height: -2, intensity: Infinity, color: [-1, 0.5, 4], textureGuid: " tex ", castShadows: true })).toEqual({
-      enabled: true, width: 1, height: 1, intensity: 1, color: [0, 0.5, 1], textureGuid: "tex",
+      enabled: true, width: 100, height: 100, intensity: 1, color: [0, 0.5, 1], textureGuid: "tex",
     });
     expect(parseAreaRectLightProperties({ enabled: false, intensity: 0 }).intensity).toBe(0);
   });

@@ -8,7 +8,7 @@ import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { CreateSphereVertexData } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
-import { resolveOverlayLayout } from "@haptic/core";
+import { resolveOverlayLayout, UNITS_PER_METRE } from "@haptic/core";
 import { overlayLayoutTextOf } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
 import { bindEditorCable, configureCableMesh, findEditorCableMesh, hasEditorCableMeshes, pruneEditorCables, updateCablePreview } from "./cable-mesh";
@@ -84,8 +84,8 @@ export const EDITOR_ACTOR_MESH_PREFIX = "editorActor:";
 /** Child visual meshes: `editorActor:<actorId>|<componentId>`. */
 const EDITOR_COMPONENT_MESH_SEP = "|";
 
-/** Hidden volumetric collider on origin-root actors so tap pick hits a volume, not a thin billboard. */
-const EDITOR_ORIGIN_PICK_DIAMETER = 0.75;
+/** Hidden volumetric collider on origin-root actors so tap pick hits a volume, not a thin billboard (75 cm). */
+const EDITOR_ORIGIN_PICK_DIAMETER = 0.75 * UNITS_PER_METRE;
 
 const EDITOR_HELPER_BILLBOARD_ID = "billboard";
 
@@ -690,7 +690,7 @@ export function applySceneToBabylonScene(
   sceneData: SerializedScene,
   assets?: MeshAssetContext,
 ): void {
-  const layout = resolveOverlayLayout(sceneData.actors, { pixelsPerUnit: assets?.pixelsPerUnit, textureSize: guid => assets?.texturePixelSizes?.get(guid), text: overlayLayoutTextOf(assets) });
+  const layout = resolveOverlayLayout(sceneData.actors, { textureSize: guid => assets?.texturePixelSizes?.get(guid), text: overlayLayoutTextOf(assets) });
   sceneData = { ...sceneData, actors: layout.actors };
   clearSceneMeshes(scene);
 

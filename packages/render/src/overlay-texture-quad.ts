@@ -4,25 +4,25 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import { sniffImageSize, sniffKtx2Size } from "@haptic/assets";
+import { OVERLAY_SURFACE_SIZE } from "@haptic/core";
 import { applyAlbedoTexture, type MeshAssetContext } from "./mesh-assets";
 import { setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { setUserInterfaceFallback } from "./user-interface-material";
 
-export const OVERLAY_TEXTURE_DEFAULT_WORLD_SIZE = { width: 1, height: 1 };
+/** A 2D Texture's size without a known image: the `OVERLAY_SURFACE_SIZE` square every scale-sized visual draws. */
+export const OVERLAY_TEXTURE_DEFAULT_SIZE = { width: OVERLAY_SURFACE_SIZE, height: OVERLAY_SURFACE_SIZE };
 
 /**
- * Overlay 2DTexture world size from authored Texture pixels / pixelsPerUnit.
- * GPU bytes (LOD/KTX2) are a fallback sniff only. Missing guid/size stays 1×1.
+ * A 2D Texture's size at scale 1 in layer units: its authored Texture's pixels, one design pixel per texel.
+ * GPU bytes (LOD/KTX2) are a fallback sniff only. A missing guid or size takes `OVERLAY_TEXTURE_DEFAULT_SIZE`.
  */
-export function overlayTextureWorldSize(
+export function overlayTextureSize(
   guid: string | null | undefined,
   textureBytes: ReadonlyMap<string, Uint8Array | Blob> | undefined,
-  pixelsPerUnit = 100,
   texturePixelSizes?: ReadonlyMap<string, { width: number; height: number }>,
 ): { width: number; height: number } {
-  const ppu = pixelsPerUnit > 0 ? pixelsPerUnit : 100;
   if (!guid) {
-    return { ...OVERLAY_TEXTURE_DEFAULT_WORLD_SIZE };
+    return { ...OVERLAY_TEXTURE_DEFAULT_SIZE };
   }
   const authored = texturePixelSizes?.get(guid);
   if (
@@ -30,41 +30,29 @@ export function overlayTextureWorldSize(
     authored.width > 0 &&
     authored.height > 0
   ) {
-    return {
-      width: authored.width / ppu,
-      height: authored.height / ppu,
-    };
+    return { width: authored.width, height: authored.height };
   }
   if (!textureBytes) {
-    return { ...OVERLAY_TEXTURE_DEFAULT_WORLD_SIZE };
+    return { ...OVERLAY_TEXTURE_DEFAULT_SIZE };
   }
   const bytes = textureBytes.get(guid);
   if (!(bytes instanceof Uint8Array)) {
-    return { ...OVERLAY_TEXTURE_DEFAULT_WORLD_SIZE };
+    return { ...OVERLAY_TEXTURE_DEFAULT_SIZE };
   }
   const px = sniffKtx2Size(bytes) ?? sniffImageSize(bytes);
   if (!px) {
-    return { ...OVERLAY_TEXTURE_DEFAULT_WORLD_SIZE };
+    return { ...OVERLAY_TEXTURE_DEFAULT_SIZE };
   }
-  return {
-    width: px.width / ppu,
-    height: px.height / ppu,
-  };
+  return { width: px.width, height: px.height };
 }
 
 export function overlayTextureVisualKind(
   guid: string | null | undefined,
   hitTest: unknown,
   textureBytes?: ReadonlyMap<string, Uint8Array | Blob>,
-  pixelsPerUnit?: number,
   texturePixelSizes?: ReadonlyMap<string, { width: number; height: number }>,
 ): string {
-  const size = overlayTextureWorldSize(
-    guid,
-    textureBytes,
-    pixelsPerUnit,
-    texturePixelSizes,
-  );
+  const size = overlayTextureSize(guid, textureBytes, texturePixelSizes);
   return `2dtexture:${guid ?? ""}:${size.width}x${size.height}:${String(hitTest ?? "ignore")}`;
 }
 
@@ -111,12 +99,7 @@ export function createOverlayTextureQuad(
   textureGuid: string | null | undefined,
   assets?: MeshAssetContext,
 ): Mesh {
-  const size = overlayTextureWorldSize(
-    textureGuid,
-    assets?.textureBytes,
-    assets?.pixelsPerUnit,
-    assets?.texturePixelSizes,
-  );
+  const size = overlayTextureSize(textureGuid, assets?.textureBytes, assets?.texturePixelSizes);
   const mesh = MeshBuilder.CreatePlane(
     name,
     { width: size.width, height: size.height },

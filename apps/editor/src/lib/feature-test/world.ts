@@ -25,6 +25,7 @@ import {
   type WaterRiverSample,
   type UpdateRate,
   UPDATE_RATE_LABELS,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import { newAssetFileName, type CreatableAssetType } from "../content-browser-helpers";
 import {
@@ -34,11 +35,12 @@ import {
   requireRef,
   SCENE_SAVE_ORDER,
   tf,
+  tfm,
   type FeatureTestContext,
   type Vec3,
 } from "./context";
 import type { FeatureTestHolidayModel } from "./engine-content-files";
-import { stressPoint } from "./layout";
+import { m, metrePoint, stressPoint } from "./layout";
 import { monitorMaterial } from "./rendering";
 import { TIMELINE_PAVILION, placeTimelineListener, placeTimelinePavilion, placeTimelineSwingDoors } from "./timeline";
 
@@ -50,6 +52,9 @@ import { TIMELINE_PAVILION, placeTimelineListener, placeTimelinePavilion, placeT
  *
  * Landscape-local coordinates (`land(x, y, z)`) share the landscape actor's
  * origin, so river points, the lake, splines and foliage reuse its height data.
+ * The layout and terrain are authored in metres; `at` and `land` return world
+ * units (centimetres), and lengths are converted with `m` where they meet
+ * a component.
  */
 
 /**
@@ -60,7 +65,7 @@ import { TIMELINE_PAVILION, placeTimelineListener, placeTimelinePavilion, placeT
 const FEATURE_TEST_WORLD_SCENE = "FT_World";
 const SCENES_FOLDER = "Scenes";
 /** High over the south shore, looking across the island to the Ocean. */
-const WORLD_CAMERA = { position: [-4, 52, -82] as Vec3, target: [4, 0, 6] as Vec3 };
+const WORLD_CAMERA = { position: metrePoint([-4, 52, -82]), target: metrePoint([4, 0, 6]) };
 
 /** Folder under `assets/FeatureTest/` for the Water assets. */
 const FEATURE_TEST_WORLD_FOLDER = "World";
@@ -101,7 +106,7 @@ const LAKE_MONITOR_SIZE = 7;
 const WATER_LOOKS: Record<WaterKey, Partial<WaterDefinition>> = {
   // Ray-marched reflections over the whole horizon are the costliest pixels on software GL; the Ocean keeps them.
   sea: { objectReflections: false },
-  ocean: { waveSeed: 7, waveHeight: 0.6, waveLength: 18, swellHeight: 0 },
+  ocean: { waveSeed: 7, waveHeight: m(0.6), waveLength: m(18), swellHeight: 0 },
   lake: {},
   // The Lake's waves at the River's own Wave Scale: equal spectra share one FFT simulation, a third would cost as much
   // as the Ocean's for centimetre ripples.
@@ -215,10 +220,10 @@ export async function buildFeatureTestWorld(ctx: FeatureTestContext): Promise<vo
 export async function placeFeatureTestWorld(ctx: FeatureTestContext): Promise<void> {
   const scene = createWorldScene();
   const add = (next: SerializedActor) => ctx.addActor(next, { scene });
-  const at = (x: number, y: number, z: number): Vec3 => [x, y, z];
+  const at = (x: number, y: number, z: number): Vec3 => metrePoint([x, y, z]);
   const land = (x: number, y: number, z: number): Vec3 => at(LAND_CENTER[0] + x, y, LAND_CENTER[1] + z);
   const island = buildIsland(requireRef(ctx.assets.materials.landscape, "the landscape Material"));
-  const ground = (x: number, z: number) => landscapeHeightAt(island.data, x, z) ?? SEABED;
+  const ground = (x: number, z: number) => islandHeight(island, x, z) ?? SEABED;
   /** Terrain height under a scene point. */
   const seabed = (x: number, z: number) => ground(x - LAND_CENTER[0], z - LAND_CENTER[1]);
   const presentModel = requireRef(ctx.assets.models["present-a-cube"], "the present-a-cube Model");
@@ -235,36 +240,36 @@ export async function placeFeatureTestWorld(ctx: FeatureTestContext): Promise<vo
   add(actor(OCEAN.id, "Ocean", tf(at(OCEAN.x, SEA, OCEAN.z)), [
     comp("ft-world-ocean-water", "WaterOceanComponent", {
       assetGuid: waterGuid(ctx, "ocean"),
-      width: OCEAN.width,
-      length: OCEAN.length,
+      width: m(OCEAN.width),
+      length: m(OCEAN.length),
     }),
   ]));
   add(actor(LAKE_ID, "Lake", tf(land(LAKE.x, LAKE.surface, LAKE.z)), [
     comp("ft-world-lake-water", "WaterLakeComponent", {
       assetGuid: waterGuid(ctx, "lake"),
-      width: LAKE.width,
-      length: LAKE.length,
-      depth: LAKE.bed + 0.5,
+      width: m(LAKE.width),
+      length: m(LAKE.length),
+      depth: m(LAKE.bed + 0.5),
     }),
   ]));
   const source = island.riverPoints[0]!;
   add(actor("ft-world-river", "River", tf(land(source[0], 0, source[2])), [
     comp("ft-world-river-water", "WaterRiverComponent", {
       assetGuid: waterGuid(ctx, "river"),
-      width: RIVER_WIDTH,
-      depth: RIVER_BED + 0.5,
-      flowSpeed: 2,
+      width: m(RIVER_WIDTH),
+      depth: m(RIVER_BED + 0.5),
+      flowSpeed: m(2),
       curvature: 1,
-      points: island.riverPoints.map(([x, y, z]) => [round(x - source[0]), y, round(z - source[2])]),
+      points: island.riverPoints.map(([x, y, z]) => metrePoint([round(x - source[0]), y, round(z - source[2])])),
       widthScales: RIVER_COURSE.map((point) => point.scale),
     }),
   ]));
   add(riverFord(island.riverLine, land));
   // No Water asset: the Puddle renders and simulates with the engine's Realistic defaults.
   add(actor("ft-world-puddle", "Puddle", tf(land(PUDDLE.x, PUDDLE.height + 0.03, PUDDLE.z)), [
-    comp("ft-world-puddle-water", "WaterPuddleComponent", { width: 3, length: 2 }),
+    comp("ft-world-puddle-water", "WaterPuddleComponent", { width: m(3), length: m(2) }),
   ]));
-  add(dryDock(at(DRY_DOCK.x, SEA, DRY_DOCK.z), seabed(DRY_DOCK.x, DRY_DOCK.z)));
+  add(dryDock([DRY_DOCK.x, SEA, DRY_DOCK.z], seabed(DRY_DOCK.x, DRY_DOCK.z)));
   lakeCaptures(ctx, add, land, ground);
   for (const { x } of LAKE_CAPTURES) keepOut.push([x, LAKE_MONITOR_Z, LAKE_MONITOR_SIZE / 2]);
 
@@ -282,11 +287,11 @@ export async function placeFeatureTestWorld(ctx: FeatureTestContext): Promise<vo
       postMesh(`${id}-mesh`, height, 0.5),
       comp(`${id}-line`, "CableComponent", {
         targetActorId: presentId,
-        endPosition: [0, PRESENT_HEIGHT, 0],
-        cableLength: 7,
+        endPosition: [0, m(PRESENT_HEIGHT), 0],
+        cableLength: m(7),
         numSegments: 20,
-        cableWidth: 0.06,
-      }, tf([0, height - 0.2, 0])),
+        cableWidth: m(0.06),
+      }, tfm([0, height - 0.2, 0])),
     ]));
   });
   addPresent("ft-world-lake-float", "Lake Present", land(LAKE.x + 3, LAKE.surface + 0.15, LAKE.z + 1), 25, LAKE_ID);
@@ -305,13 +310,13 @@ export async function placeFeatureTestWorld(ctx: FeatureTestContext): Promise<vo
     if (index === 0) {
       components.push(comp(`${id}-rope`, "CableComponent", {
         targetActorId: crossingIds[1],
-        endPosition: [0, 1.9, 0],
-        cableLength: round(crossing.span * 1.12),
+        endPosition: [0, m(1.9), 0],
+        cableLength: m(round(crossing.span * 1.12)),
         numSegments: 24,
-        cableWidth: 0.06,
+        cableWidth: m(0.06),
         materialGuid: cableMaterial,
         tileMaterial: 6,
-      }, tf([0, 1.9, 0])));
+      }, tfm([0, 1.9, 0])));
     }
     add(actor(id, `River Crossing Post ${index + 1}`, tf(land(x, ground(x, z), z)), components));
     keepOut.push([x, z, 1.5]);
@@ -326,11 +331,11 @@ export async function placeFeatureTestWorld(ctx: FeatureTestContext): Promise<vo
       const span = Math.hypot(next[0] - x, next[1] - z);
       components.push(comp(`${id}-wire`, "CableComponent", {
         targetActorId: `ft-world-pole-${index + 2}`,
-        endPosition: [0, 4.8, 0],
-        cableLength: round(span * 1.04),
+        endPosition: [0, m(4.8), 0],
+        cableLength: m(round(span * 1.04)),
         numSegments: 20,
-        cableWidth: 0.04,
-      }, tf([0, 4.8, 0])));
+        cableWidth: m(0.04),
+      }, tfm([0, 4.8, 0])));
     }
     add(actor(id, `Power Line Pole ${index + 1}`, tf(land(x, ground(x, z), z)), components));
     keepOut.push([x, z, 1.5]);
@@ -343,11 +348,11 @@ export async function placeFeatureTestWorld(ctx: FeatureTestContext): Promise<vo
     boxMesh("ft-world-swing-beam", [0, 3.1, 0], [2.8, 0.2, 0.2]),
     comp("ft-world-swing-rope", "CableComponent", {
       attachEnd: false,
-      cableLength: 2.2,
+      cableLength: m(2.2),
       numSegments: 12,
-      cableWidth: 0.05,
-      cableForce: [0.6, 0, 0.3],
-    }, tf([0, 3, 0])),
+      cableWidth: m(0.05),
+      cableForce: metrePoint([0.6, 0, 0.3]),
+    }, tfm([0, 3, 0])),
   ]));
   keepOut.push([swing[0], swing[1], 3.5]);
 
@@ -360,13 +365,13 @@ export async function placeFeatureTestWorld(ctx: FeatureTestContext): Promise<vo
     if (index === 0) {
       components.push(comp(`${id}-cable`, "CableComponent", {
         targetActorId: pegIds[1],
-        endPosition: [0, 0.8, 0],
-        cableLength: 7.2,
+        endPosition: [0, m(0.8), 0],
+        cableLength: m(7.2),
         numSegments: 32,
-        cableWidth: 0.05,
+        cableWidth: m(0.05),
         solverIterations: 8,
         enableCollision: true,
-      }, tf([0, 0.8, 0])));
+      }, tfm([0, 0.8, 0])));
     }
     add(actor(id, `Draped Cable Peg ${index + 1}`, tf(land(x, ground(x, drape.z), drape.z)), components));
   });
@@ -442,7 +447,8 @@ function createWorldScene(): SerializedScene {
   }
   scene.settings.fogEnabled = true;
   scene.settings.fogMode = "exponential";
-  scene.settings.fogDensity = 0.003;
+  // Exponential fog density per world unit (0.003 per metre).
+  scene.settings.fogDensity = 0.003 / UNITS_PER_METRE;
   scene.settings.fogColor = [0.68, 0.76, 0.86];
   return scene;
 }
@@ -476,15 +482,15 @@ function lakeCaptures(
         renderTargetGuid: worldAssetGuid(ctx, "RenderTarget", `FT_WorldLakeCapture${asset}`),
         quality,
         fieldOfView: 55,
-        nearClip: 0.3,
-        farClip: 120,
+        nearClip: m(0.3),
+        farClip: m(120),
         // The starter's Update Rate showcase, kept out of the main scene so its measured cost stays as it was.
         updateRate: LAKE_CAPTURE_UPDATE_RATE,
       }),
     ], { classId: "RenderTargetCapture" }));
     // The plane's front faces local -Z: turn +Z away from the world camera.
     const base = land(x, Math.max(SEA, ground(x, LAKE_MONITOR_Z)), LAKE_MONITOR_Z);
-    const center: Vec3 = [base[0], base[1] + 5, base[2]];
+    const center: Vec3 = [base[0], base[1] + m(5), base[2]];
     const away: Vec3 = [2 * center[0] - WORLD_CAMERA.position[0], 2 * center[1] - WORLD_CAMERA.position[1], 2 * center[2] - WORLD_CAMERA.position[2]];
     const facing = lookAtRotation(center, away);
     const id = `ft-world-lake-monitor-${slug}`;
@@ -492,10 +498,10 @@ function lakeCaptures(
     screen.properties.castShadows = false;
     add(actor(id, `Lake ${label} Monitor`, tf(base), [
       postMesh(`${id}-post`, 5 - LAKE_MONITOR_SIZE / 2, 0.4),
-      { ...screen, transform: tf([0, 5, 0], { rotation: facing, scale: [LAKE_MONITOR_SIZE, LAKE_MONITOR_SIZE, 1] }) },
+      { ...screen, transform: tfm([0, 5, 0], { rotation: facing, scale: [LAKE_MONITOR_SIZE, LAKE_MONITOR_SIZE, 1] }) },
       comp(`${id}-caption`, "Text3DComponent", {
-        text: `${label} (${UPDATE_RATE_LABELS[LAKE_CAPTURE_UPDATE_RATE]})`, size: 1.2, color: [0.95, 0.95, 0.95], alignment: "center", fontAssetGuid: null,
-      }, tf([0, 5 + LAKE_MONITOR_SIZE / 2 + 0.9, 0], { rotation: facing })),
+        text: `${label} (${UPDATE_RATE_LABELS[LAKE_CAPTURE_UPDATE_RATE]})`, size: m(1.2), color: [0.95, 0.95, 0.95], alignment: "center", fontAssetGuid: null,
+      }, tfm([0, 5 + LAKE_MONITOR_SIZE / 2 + 0.9, 0], { rotation: facing })),
     ]));
   });
 }
@@ -503,19 +509,19 @@ function lakeCaptures(
 // ---------------------------------------------------------------------------
 // Props
 
-/** Upright cylinder standing on the actor origin, with simple collision. */
+/** Upright cylinder (metres) standing on the actor origin, with simple collision. */
 function postMesh(id: string, height: number, diameter: number): SerializedComponent {
   return {
     ...meshComp(id, "cylinder", { collision: "simple" }),
-    transform: tf([0, height / 2, 0], { scale: [diameter, height / 1.5, diameter] }),
+    transform: tfm([0, height / 2, 0], { scale: [diameter, height / 1.5, diameter] }),
   };
 }
 
-/** Box of `size` metres centered at `center`, with simple collision. */
+/** Box of `size` metres centered at `center` (metres), with simple collision. */
 function boxMesh(id: string, center: Vec3, size: Vec3): SerializedComponent {
   return {
     ...meshComp(id, "box", { collision: "simple" }),
-    transform: tf(center, { scale: [size[0] / 1.5, size[1] / 1.5, size[2] / 1.5] }),
+    transform: tfm(center, { scale: [size[0] / 1.5, size[1] / 1.5, size[2] / 1.5] }),
   };
 }
 
@@ -534,13 +540,13 @@ function floatingPresent(
     meshComp(`${id}-mesh`, "box", { assetGuid: modelGuid }),
     comp(`${id}-body`, "RigidBodyComponent", { motionType: "dynamic", mass: 40, angularDamping: 0.4 }),
     comp(`${id}-collider`, "ColliderComponent", {
-      shape: { kind: "box", halfExtents: { x: PRESENT_HALF_WIDTH, y: center, z: PRESENT_HALF_WIDTH } },
-    }, tf([0, center, 0])),
+      shape: { kind: "box", halfExtents: { x: m(PRESENT_HALF_WIDTH), y: m(center), z: m(PRESENT_HALF_WIDTH) } },
+    }, tfm([0, center, 0])),
     comp(`${id}-buoyancy`, "WaterBuoyancyComponent", {
-      width: PRESENT_HALF_WIDTH * 2,
-      length: PRESENT_HALF_WIDTH * 2,
-      height: PRESENT_HEIGHT,
-      offset: [0, center, 0],
+      width: m(PRESENT_HALF_WIDTH * 2),
+      length: m(PRESENT_HALF_WIDTH * 2),
+      height: m(PRESENT_HEIGHT),
+      offset: [0, m(center), 0],
       waterActorId,
     }),
   ]);
@@ -548,15 +554,16 @@ function floatingPresent(
 
 /**
  * Water Removal box cut out of the ocean at sea level, walled from the seabed
- * to just above the surface, with a hull resting on the dry floor.
+ * to just above the surface, with a hull resting on the dry floor. Scene
+ * position and seabed in metres.
  */
 function dryDock(position: Vec3, seabed: number): SerializedActor {
   const wallTop = 1.2;
   const height = wallTop - (seabed - position[1]);
   const wallY = (seabed - position[1] + wallTop) / 2;
   const { width, length } = DRY_DOCK;
-  return actor("ft-world-drydock", "Dry Dock", tf(position), [
-    comp("ft-world-drydock-removal", "WaterRemovalVolumeComponent", { shape: "box", width, height: 6, length }),
+  return actor("ft-world-drydock", "Dry Dock", tfm(position), [
+    comp("ft-world-drydock-removal", "WaterRemovalVolumeComponent", { shape: "box", width: m(width), height: m(6), length: m(length) }),
     boxMesh("ft-world-drydock-wall-north", [0, wallY, length / 2], [width + 0.4, height, 0.4]),
     boxMesh("ft-world-drydock-wall-south", [0, wallY, -length / 2], [width + 0.4, height, 0.4]),
     boxMesh("ft-world-drydock-wall-east", [width / 2, wallY, 0], [0.4, height, length]),
@@ -574,7 +581,7 @@ function riverFord(line: readonly WaterRiverSample[], land: (x: number, y: numbe
   const at = line[index]!, next = line[index + 1]!;
   const yaw = round(Math.atan2(next.x - at.x, next.z - at.z) * 180 / Math.PI);
   return actor("ft-world-ford", "River Ford", tf(land(round(at.x), round(at.y), round(at.z)), { rotationDeg: [0, yaw, 0] }), [
-    comp("ft-world-ford-removal", "WaterRemovalVolumeComponent", { shape: "box", width: round(at.halfWidth * 2 + 2), height: 4, length: 2 }),
+    comp("ft-world-ford-removal", "WaterRemovalVolumeComponent", { shape: "box", width: m(round(at.halfWidth * 2 + 2)), height: m(4), length: m(2) }),
   ]);
 }
 
@@ -592,7 +599,7 @@ function splineActor(
   return actor(id, name, tf(land(ox, oy, oz)), [
     comp(`${id}-curve`, "SplineComponent", {
       ...options,
-      points: course.map(([x, z]) => [round(x - ox), round(ground(x, z) + 0.25 - oy), round(z - oz)]),
+      points: course.map(([x, z]) => metrePoint([round(x - ox), round(ground(x, z) + 0.25 - oy), round(z - oz)])),
     }),
   ]);
 }
@@ -618,11 +625,11 @@ function riverCrossing(line: readonly WaterRiverSample[]): { posts: Array<readon
 // Island terrain
 
 interface Island {
-  /** LandscapeComponent properties (heights to the centimetre, paint weights to 0.05). */
+  /** LandscapeComponent properties (world units; heights to the centimetre, paint weights to 0.05). */
   properties: Record<string, unknown>;
-  /** Parsed copy for height queries. */
+  /** Parsed copy for height queries (world units; `islandHeight` reads it in metres). */
   data: LandscapeProperties;
-  /** Landscape-local river control points and the sampled centreline that carves the channel. */
+  /** Landscape-local river control points and the sampled centreline that carves the channel, in metres. */
   riverPoints: Vec3[];
   riverLine: WaterRiverSample[];
 }
@@ -641,12 +648,15 @@ interface Channel {
  */
 function buildIsland(materialGuid: string): Island {
   const riverPoints = riverControlPoints();
+  // The River component's own centreline, in world units, read back in metres.
   const riverLine = waterRiverCentreline(normalizeWaterBody({
-    width: RIVER_WIDTH,
-    points: riverPoints,
+    width: m(RIVER_WIDTH),
+    points: riverPoints.map(metrePoint),
     widthScales: RIVER_COURSE.map((point) => point.scale),
     curvature: 1,
-  }, "river"));
+  }, "river")).map((sample) => ({
+    x: sample.x / UNITS_PER_METRE, y: sample.y / UNITS_PER_METRE, z: sample.z / UNITS_PER_METRE, halfWidth: sample.halfWidth / UNITS_PER_METRE,
+  }));
   const side = LAND_SUBDIVISIONS + 1;
   const heights = new Float32Array(side * side);
   const weights = new Uint8Array(side * side * 4);
@@ -662,14 +672,14 @@ function buildIsland(materialGuid: string): Island {
         lakeProfile(lake),
       ));
       const vertex = iz * side + ix;
-      heights[vertex] = height;
+      heights[vertex] = Math.round(m(height));
       const [w0, w1, w2, w3] = paintLayers(height, channel, lake);
       quantizeVertexWeights(w0, w1, w2, w3, weights, vertex * 4);
     }
   }
   const data = parseLandscapeProperties({
-    width: LAND_SIZE,
-    depth: LAND_SIZE,
+    width: m(LAND_SIZE),
+    depth: m(LAND_SIZE),
     subdivisions: LAND_SUBDIVISIONS,
     heights,
     weights,
@@ -678,6 +688,12 @@ function buildIsland(materialGuid: string): Island {
   });
   const properties = { ...serializeLandscapeProperties(data) };
   return { properties, data, riverPoints, riverLine };
+}
+
+/** Landscape height in metres at a landscape-local point in metres, or null outside it. */
+function islandHeight(island: Island, x: number, z: number): number | null {
+  const height = landscapeHeightAt(island.data, m(x), m(z));
+  return height === null ? null : height / UNITS_PER_METRE;
 }
 
 /** Uncarved terrain: land, mountain, hill and puddle terrace, masked into the seabed at the shores. */
@@ -815,16 +831,16 @@ function scatterIsland(
       if (lakeRadius(x, z) < 1.25 || keepOut.some(([kx, kz, radius]) => Math.hypot(x - kx, z - kz) < radius)) continue;
       const channel = riverChannelAt(island.riverLine, x, z);
       if (channel && channel.distance < channel.halfWidth + 2) continue;
-      const height = landscapeHeightAt(island.data, x, z);
-      if (height === null || height < spec.minHeight || slopeAt(island.data, x, z) > spec.maxSlope) continue;
+      const height = islandHeight(island, x, z);
+      if (height === null || height < spec.minHeight || slopeAt(island, x, z) > spec.maxSlope) continue;
       transforms.push(foliageTransform(x, height - 0.05, z, yaw, scale));
     }
     return {
       modelGuid: requireRef(models[spec.model], `the ${spec.model} Model`),
       materialGuid: null,
-      cullDistance: 120,
-      fadeRange: 18,
-      shadowDistance: 45,
+      cullDistance: m(120),
+      fadeRange: m(18),
+      shadowDistance: m(45),
       transforms: packFoliageTransforms(transforms),
     };
   });
@@ -850,9 +866,9 @@ function stressFoliage(models: Record<FeatureTestHolidayModel, string>): Foliage
   return picks.map((model, index): FoliageBatch => ({
     modelGuid: requireRef(models[model], `the ${model} Model`),
     materialGuid: null,
-    cullDistance: 90,
-    fadeRange: 15,
-    shadowDistance: 35,
+    cullDistance: m(90),
+    fadeRange: m(15),
+    shadowDistance: m(35),
     transforms: packFoliageTransforms(instances[index]!),
   }));
 }
@@ -868,9 +884,9 @@ function foliageGroup(models: Record<FeatureTestHolidayModel, string>): FoliageG
       weight: spec.count / 2,
       minScale: spec.minScale,
       maxScale: spec.maxScale,
-      cullDistance: 120,
-      fadeRange: 18,
-      shadowDistance: 45,
+      cullDistance: m(120),
+      fadeRange: m(18),
+      shadowDistance: m(45),
     })),
   };
 }
@@ -880,19 +896,19 @@ function addFoliageGroup(scene: SerializedScene, group: FoliageGroup): void {
   scene.settings.foliageGroups = [...existing, group];
 }
 
-/** Compact instance transform: yaw only, uniform scale. */
+/** Compact instance transform from a position in metres: yaw only, uniform scale. */
 function foliageTransform(x: number, y: number, z: number, yawDegrees: number, scale: number): SerializedTransform {
   const half = (yawDegrees * Math.PI) / 360;
   return {
-    position: [round(x), round(y), round(z)],
+    position: [Math.round(m(x)), Math.round(m(y)), Math.round(m(z))],
     rotation: [0, round(Math.sin(half), 10000), 0, round(Math.cos(half), 10000)],
     scale: [round(scale), round(scale), round(scale)],
   };
 }
 
-function slopeAt(data: LandscapeProperties, x: number, z: number): number {
+function slopeAt(island: Island, x: number, z: number): number {
   const step = 0.75;
-  const sample = (dx: number, dz: number) => landscapeHeightAt(data, x + dx, z + dz) ?? 0;
+  const sample = (dx: number, dz: number) => islandHeight(island, x + dx, z + dz) ?? 0;
   return Math.hypot(sample(step, 0) - sample(-step, 0), sample(0, step) - sample(0, -step)) / (2 * step);
 }
 

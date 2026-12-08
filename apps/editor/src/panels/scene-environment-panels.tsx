@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { createActor, DEFAULT_FOLIAGE_CULL_DISTANCE, DEFAULT_FOLIAGE_FADE_RANGE, DEFAULT_FOLIAGE_SHADOW_DISTANCE, applyFoliageModelEdit, foliageInstanceCount, identitySerializedTransform, normalizeSerializedLandscapeProperties, parseFoliageProperties, parseLandscapeProperties, resizeLandscape, serializeLandscapeProperties, type SerializedScene, type FoliageGroup, type SerializedComponent } from "@haptic/core";
+import { createActor, DEFAULT_FOLIAGE_CULL_DISTANCE, DEFAULT_FOLIAGE_FADE_RANGE, DEFAULT_FOLIAGE_SHADOW_DISTANCE, MAX_FOLIAGE_DISTANCE, MAX_FOLIAGE_FADE_RANGE, applyFoliageModelEdit, foliageInstanceCount, identitySerializedTransform, normalizeSerializedLandscapeProperties, parseFoliageProperties, parseLandscapeProperties, resizeLandscape, serializeLandscapeProperties, type SerializedScene, type FoliageGroup, type SerializedComponent } from "@haptic/core";
 import { AssetPicker, PanelFrame, PropertyGrid, PropertySectionTitle, ToolbarStrip, TreeView, TypeVisualIcon, resolveTypeVisual, useTouchUi } from "@haptic/editor-kit";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Badge } from "@haptic/ui/components/badge";
@@ -25,7 +25,7 @@ import { useSceneEditing } from "../context/scene-editing-context";
 import { useSceneTools } from "../context/scene-tools-context";
 import { isMaterialAssetType, materialDomainsFromAssets } from "../lib/content-browser-helpers";
 import { materialDomainMatches, materialSlotRowState } from "../lib/material-asset-filters";
-import { landscapeCellSizeDescription } from "../lib/landscape-property-rows";
+import { landscapeCellSizeDescription, landscapeSize } from "../lib/landscape-property-rows";
 
 const NEW_LANDSCAPE_SIZE = 64;
 const NEW_LANDSCAPE_CELLS = 64;
@@ -148,7 +148,7 @@ export function LandscapeSettingsPanel(_props: IDockviewPanelProps) {
     <PropertyGrid rows={brushRows} />
     {data && selected ? <PropertyGrid title="Landscape" readOnly={selected.actor.locked} rows={[
       { id: "name", label: "Name", kind: "text", value: selected.actor.name, onChange: (name) => { if (scene) void commit({ ...scene, actors: scene.actors.map((a) => a.id === selected.actor.id ? { ...a, name } : a) }); } },
-      { id: "size", label: "Size", kind: "vector3", axes: ["W", "D"], value: [data.width, data.depth, 0], onChange: ([width, depth]) => setData({ ...data, width: Math.min(4096, Math.max(1, width)), depth: Math.min(4096, Math.max(1, depth)) }) },
+      { id: "size", label: "Size", kind: "vector3", axes: ["W", "D"], value: [data.width, data.depth, 0], onChange: ([width, depth]) => setData({ ...data, width: landscapeSize(width), depth: landscapeSize(depth) }) },
       { id: "cells", label: "Cells", kind: "number", value: data.subdivisions, min: 4, max: 256, sensitivity: 1, description: landscapeCellSizeDescription(data), onChange: (value) => setData(resizeLandscape(data, value)) },
       { id: "landscape-collisions", label: "Landscape Collisions", kind: "boolean", value: data.collisionsEnabled, onChange: (collisionsEnabled) => setData({ ...data, collisionsEnabled }) },
       { id: "material", label: "Landscape Material", kind: "asset", value: data.materialGuid, displayLabel: materials.find((m) => m.guid === data.materialGuid)?.name, displayType: "Material", visual: { assetType: "Material" }, placeholder: "Default", assetTypes: ["Material", "MaterialInstance"], ...materialSlotRowState("landscape", data.materialGuid, (guid) => domains[guid]), onPick: () => setMaterialPicker(true), onChange: (materialGuid) => setData({ ...data, materialGuid }) },
@@ -230,9 +230,9 @@ export function FoliageGroupsPanel(_props: IDockviewPanelProps) {
                 updateModel(index, min !== model.minScale ? { minScale, maxScale: Math.max(minScale, maxScale) } : { maxScale, minScale: Math.min(minScale, maxScale) });
               } },
               { id: "material", label: "Material Override", kind: "asset", value: model.materialGuid, displayLabel: assets.find((asset) => asset.guid === model.materialGuid)?.name, displayType: "Material", visual: { assetType: "Material" }, placeholder: "Model Materials", assetTypes: ["Material", "MaterialInstance"], ...materialSlotRowState("surface", model.materialGuid, domainOf), onPick: () => setPicker(index), onChange: (materialGuid) => updateModel(index, { materialGuid }) },
-              { id: "cullDistance", label: "Cull Distance", description: "0 never culls.", kind: "number", unit: "m", value: model.cullDistance, min: 0, max: 10000, onChange: (cullDistance) => updateModel(index, { cullDistance }) },
-              { id: "fadeRange", label: "Fade Range", kind: "number", unit: "m", value: model.fadeRange, min: 0, max: 1000, onChange: (fadeRange) => updateModel(index, { fadeRange }) },
-              { id: "shadowDistance", label: "Shadow Distance", description: "0 follows Cull Distance.", kind: "number", unit: "m", value: model.shadowDistance, min: 0, max: 10000, onChange: (shadowDistance) => updateModel(index, { shadowDistance }) },
+              { id: "cullDistance", label: "Cull Distance", description: "0 never culls.", kind: "number", unit: "cm", value: model.cullDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (cullDistance) => updateModel(index, { cullDistance }) },
+              { id: "fadeRange", label: "Fade Range", kind: "number", unit: "cm", value: model.fadeRange, min: 0, max: MAX_FOLIAGE_FADE_RANGE, onChange: (fadeRange) => updateModel(index, { fadeRange }) },
+              { id: "shadowDistance", label: "Shadow Distance", description: "0 follows Cull Distance.", kind: "number", unit: "cm", value: model.shadowDistance, min: 0, max: MAX_FOLIAGE_DISTANCE, onChange: (shadowDistance) => updateModel(index, { shadowDistance }) },
             ]} />
           </li>;
         })}

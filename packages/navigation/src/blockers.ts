@@ -1,6 +1,6 @@
 import type { NavBakeMeshPart } from "./geometry";
 import { recastToWorld, worldToRecast } from "./remap";
-import type { NavObstacleKind, NavPoint } from "./types";
+import { NAV_UNITS_PER_METRE, type NavObstacleKind, type NavPoint } from "./types";
 
 export type SolidBlockerInput = {
   kind: NavObstacleKind;
@@ -53,7 +53,13 @@ function pushQuad(
 const IDENTITY_ROTATION = { x: 0, y: 0, z: 0, w: 1 };
 
 /** Width of the wall a zero-thickness 2D chain edge bakes to. */
-const WALL_THICKNESS = 0.8;
+const WALL_THICKNESS = 0.8 * NAV_UNITS_PER_METRE;
+/** How tall 2D walls and solids stand on the walk plane (Recast Y) when a 2D world bakes (2 m). */
+export const NAV_2D_WALL_HEIGHT = 2 * NAV_UNITS_PER_METRE;
+/** A Nav Mesh Blocker's volume at scale 1: a 1 m box, or a 1 m cylinder 1 m tall, as the editor draws it. */
+export const NAV_BLOCKER_UNIT_SIZE = NAV_UNITS_PER_METRE;
+/** The thinnest a blocker bakes on any axis (5 cm). */
+const MIN_BLOCKER_EXTENT = 0.05 * NAV_UNITS_PER_METRE;
 
 function rotatePoint(
   rotation: { x: number; y: number; z: number; w: number },
@@ -93,9 +99,9 @@ export function rotatedBoxWorldAabb(
   rotation: [number, number, number, number],
   scale: [number, number, number],
 ): { center: NavPoint; size: NavPoint; min: NavPoint; max: NavPoint } {
-  const hx = Math.abs(scale[0] ?? 1) / 2;
-  const hy = Math.abs(scale[1] ?? 1) / 2;
-  const hz = Math.abs(scale[2] ?? 1) / 2;
+  const hx = Math.abs(scale[0] ?? 1) * NAV_BLOCKER_UNIT_SIZE / 2;
+  const hy = Math.abs(scale[1] ?? 1) * NAV_BLOCKER_UNIT_SIZE / 2;
+  const hz = Math.abs(scale[2] ?? 1) * NAV_BLOCKER_UNIT_SIZE / 2;
   const quat = asRotation({
     x: rotation[0] ?? 0,
     y: rotation[1] ?? 0,
@@ -140,9 +146,9 @@ export function rotatedBoxWorldAabb(
       z: (minZ + maxZ) / 2,
     },
     size: {
-      x: Math.max(0.05, maxX - minX),
-      y: Math.max(0.05, maxY - minY),
-      z: Math.max(0.05, maxZ - minZ),
+      x: Math.max(MIN_BLOCKER_EXTENT, maxX - minX),
+      y: Math.max(MIN_BLOCKER_EXTENT, maxY - minY),
+      z: Math.max(MIN_BLOCKER_EXTENT, maxZ - minZ),
     },
   };
 }
@@ -163,9 +169,9 @@ function boxMesh(
   positions: number[];
   indices: number[];
 } {
-  const hx = Math.max(size.x, 0.05) / 2;
-  const hy = Math.max(size.y, 0.05) / 2;
-  const hz = Math.max(size.z, 0.05) / 2;
+  const hx = Math.max(size.x, MIN_BLOCKER_EXTENT) / 2;
+  const hy = Math.max(size.y, MIN_BLOCKER_EXTENT) / 2;
+  const hz = Math.max(size.z, MIN_BLOCKER_EXTENT) / 2;
   const local: NavPoint[] = [
     { x: -hx, y: -hy, z: -hz },
     { x: hx, y: -hy, z: -hz },
@@ -199,9 +205,9 @@ function cylinderMesh(
   positions: number[];
   indices: number[];
 } {
-  const radiusX = Math.max(size.x, 0.05) / 2;
-  const radiusZ = Math.max(size.z, 0.05) / 2;
-  const height = Math.max(size.y, 0.05);
+  const radiusX = Math.max(size.x, MIN_BLOCKER_EXTENT) / 2;
+  const radiusZ = Math.max(size.z, MIN_BLOCKER_EXTENT) / 2;
+  const height = Math.max(size.y, MIN_BLOCKER_EXTENT);
   const segments = 12;
   const y0 = -height / 2;
   const y1 = height / 2;
@@ -311,7 +317,7 @@ export function recastWallsFromXyChains(
   chains: readonly XyChain[],
   height: number,
 ): { positions: number[]; indices: number[] } {
-  const wallHeight = Math.max(height, 0.05);
+  const wallHeight = Math.max(height, MIN_BLOCKER_EXTENT);
   const parts: Array<{ positions: number[]; indices: number[] }> = [];
   for (const chain of chains) {
     if (chain.points.length < 2) continue;
@@ -415,7 +421,7 @@ function blockerWorldAffine(
 ): Affine {
   // A blocker never collapses below the bake's minimum extent on any axis.
   const scale = (actor.transform.scale ?? [1, 1, 1]).map((value) =>
-    Math.sign(value || 1) * Math.max(Math.abs(value), 0.05));
+    Math.sign(value || 1) * Math.max(Math.abs(value), MIN_BLOCKER_EXTENT / NAV_BLOCKER_UNIT_SIZE));
   return actorChainAffine(actor, actorsById, scale);
 }
 
@@ -456,17 +462,17 @@ export function blockerWorldMatrix(
 }
 
 /**
- * The unit volume the editor draws for a blocker (a box or a diameter-1
- * cylinder, height 1 along local Y) placed by its world transform. In 2D the
- * actor's local XY plane is the walk plane and the volume becomes a prism
- * on Recast Y from 0 to 2.
+ * The volume the editor draws for a blocker (`NAV_BLOCKER_UNIT_SIZE`: a box, or a
+ * cylinder that wide and tall along local Y) placed by its world transform. In 2D
+ * the actor's local XY plane is the walk plane and the volume becomes a prism
+ * on Recast Y from 0 to `NAV_2D_WALL_HEIGHT`.
  */
 function blockerSolid(
   kind: NavObstacleKind,
   world: Affine,
   viewportMode: "2d" | "3d",
 ): { positions: number[]; indices: number[] } {
-  const unit = solidBlockerMesh({ kind, pose: { x: 0, y: 0, z: 0 }, size: { x: 1, y: 1, z: 1 } });
+  const unit = solidBlockerMesh({ kind, pose: { x: 0, y: 0, z: 0 }, size: { x: NAV_BLOCKER_UNIT_SIZE, y: NAV_BLOCKER_UNIT_SIZE, z: NAV_BLOCKER_UNIT_SIZE } });
   const positions: number[] = [];
   for (let i = 0; i < unit.positions.length; i += 3) {
     const lx = unit.positions[i]!;
@@ -475,7 +481,7 @@ function blockerSolid(
     if (viewportMode === "2d") {
       const planar = applyAffine(world, lx, lz, 0);
       const recast = worldToRecast(planar);
-      positions.push(recast.x, 1 + ly * 2, recast.z);
+      positions.push(recast.x, NAV_2D_WALL_HEIGHT / 2 + (ly / NAV_BLOCKER_UNIT_SIZE) * NAV_2D_WALL_HEIGHT, recast.z);
     } else {
       const point = applyAffine(world, lx, ly, lz);
       positions.push(point.x, point.y, point.z);
@@ -637,7 +643,7 @@ export function staticBlockerBakeParts(
 }
 
 /** Scene units the 2D floor reaches past its outermost actor origin or wall. */
-const XY_BOUNDS_PAD = 8;
+const XY_BOUNDS_PAD = 8 * NAV_UNITS_PER_METRE;
 
 /**
  * 2D floor bounds: actor origins plus the Recast XZ walls and solids baked on
@@ -693,7 +699,7 @@ export type Collider2dPose = { x: number; y: number; angle?: number };
 export function recastMeshesFromCollider2d(
   pose: Collider2dPose,
   shape: Record<string, unknown> | undefined,
-  height = 2,
+  height = NAV_2D_WALL_HEIGHT,
 ): NavBakeMeshPart[] {
   if (!shape) return [];
   const angle = pose.angle ?? 0;
@@ -737,12 +743,12 @@ export function recastMeshesFromCollider2d(
   };
   const center = worldToRecast({ x: pose.x, y: pose.y, z: 0 });
   if (kind === "circle") {
-    return [disc(pose, positive(shape.radius, 0.5))];
+    return [disc(pose, positive(shape.radius, 0.5 * NAV_UNITS_PER_METRE))];
   }
   if (kind === "capsule2d") {
     // A stadium along the collider's local Y: a box between the two end discs.
-    const radius = positive(shape.radius, 0.25);
-    const halfHeight = positive(shape.halfHeight, 0.5);
+    const radius = positive(shape.radius, 0.25 * NAV_UNITS_PER_METRE);
+    const halfHeight = positive(shape.halfHeight, 0.5 * NAV_UNITS_PER_METRE);
     return [
       solidBlockerMesh({
         kind: "box",
@@ -755,8 +761,8 @@ export function recastMeshesFromCollider2d(
     ];
   }
   const half = (shape.halfExtents ?? {}) as { x?: unknown; y?: unknown };
-  const hx = typeof half.x === "number" ? half.x : 0.5;
-  const hy = typeof half.y === "number" ? half.y : 0.5;
+  const hx = typeof half.x === "number" ? half.x : 0.5 * NAV_UNITS_PER_METRE;
+  const hy = typeof half.y === "number" ? half.y : 0.5 * NAV_UNITS_PER_METRE;
   return [
     solidBlockerMesh({
       kind: "box",

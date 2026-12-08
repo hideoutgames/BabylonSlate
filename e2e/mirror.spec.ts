@@ -94,25 +94,25 @@ test("a Mirror shows an object behind the camera in the editor, Play and Preview
   const decoded = await decodeAssetDocument(sceneFile);
   const scene = decoded.payload as unknown as SerializedScene;
   const camera = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!;
-  camera.transform = { ...identitySerializedTransform(), position: [0, 2, -4] };
+  camera.transform = { ...identitySerializedTransform(), position: [0, 200, -400] };
   const box = createMeshComponent("red-box-mesh", "box");
   // Static unlit Text 3D beside the box, inside the reflection: it must not keep the reflection redrawing.
   const label = createText3DComponent("label-text");
-  label.properties = { ...label.properties, text: "Haptic", size: 0.6 };
+  label.properties = { ...label.properties, text: "Haptic", size: 60 };
   box.properties = { ...box.properties, materialGuid };
   scene.actors = [
     camera,
     // The mirror's reflective side (local -Z) faces the camera; the box stands behind the camera.
     createActor("mirror", "Mirror", {
-      transform: { ...identitySerializedTransform(), position: [0, 2, 0] },
-      components: [{ id: "mirror-surface", classId: "MirrorComponent", properties: { ...parseMirrorProperties({ width: 6, height: 4 }) }, parentId: null, transform: identitySerializedTransform() }],
+      transform: { ...identitySerializedTransform(), position: [0, 200, 0] },
+      components: [{ id: "mirror-surface", classId: "MirrorComponent", properties: { ...parseMirrorProperties({ width: 600, height: 400 }) }, parentId: null, transform: identitySerializedTransform() }],
     }),
     createActor("red-box", "Red Box", {
-      transform: { ...identitySerializedTransform(), position: [0, 2, -10], scale: [4, 4, 4] },
+      transform: { ...identitySerializedTransform(), position: [0, 200, -1000], scale: [4, 4, 4] },
       components: [box],
     }),
     createActor("label", "Label", {
-      transform: { ...identitySerializedTransform(), position: [-1.5, 3, -7] },
+      transform: { ...identitySerializedTransform(), position: [-150, 300, -700] },
       components: [label],
     }),
   ];
@@ -124,7 +124,7 @@ test("a Mirror shows an object behind the camera in the editor, Play and Preview
   await openMinimalTestProject(page, files);
   await openMainScene(page);
   // The editor view looks down at the mirror from just in front of the scene camera (and its camera model).
-  await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 2.6, -3], [0, 2, 0], 0.8));
+  await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 260, -300], [0, 200, 0], 0.8));
   await expectReflected(page.getByTestId("viewport-canvas"), "mirror-editor", "red");
 
   // A static view keeps its reflection, the unlit Text 3D in it included: renders reuse it, draw nothing, and the mirror shows the same pixels.
@@ -138,7 +138,7 @@ test("a Mirror shows an object behind the camera in the editor, Play and Preview
   }, { timeout: 30_000 }).toBe(true);
   // Moving the box out of the reflection draws it again on the next render, and moving it back shows it again.
   await page.getByTestId("tree-row-actor:red-box").click();
-  await page.getByTestId("property-actor-position-x").fill("40");
+  await page.getByTestId("property-actor-position-x").fill("4000");
   await page.getByTestId("property-actor-position-x").press("Enter");
   await expect.poll(async () => { const [r, g, b] = await centerColor(viewport); return r! - Math.max(g!, b!); }, { timeout: 30_000 }).toBeLessThan(40);
   await page.getByTestId("property-actor-position-x").fill("0");
@@ -154,7 +154,7 @@ test("a Mirror shows an object behind the camera in the editor, Play and Preview
   await page.getByTestId("property-mirror-mirror-surface-materialGuid").click();
   await page.getByTestId(`search-item-${glassGuid}`).click();
   await expect(page.getByTestId("property-mirror-mirror-surface-materialGuid")).toContainText("Mirror Glass");
-  await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 2.6, -3], [0, 2, 0], 0.8));
+  await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 260, -300], [0, 200, 0], 0.8));
   await expectReflected(page.getByTestId("viewport-canvas"), "mirror-node-editor", "blue");
   await clickPlayAndWaitForOverlay(page);
   await expectReflected(page.getByTestId("play-canvas"), "mirror-node-play", "blue");
@@ -189,7 +189,7 @@ test("a Mirror draws only what its footprint can show, with the same pixels as t
   const decoded = await decodeAssetDocument(sceneFile);
   const scene = decoded.payload as unknown as SerializedScene;
   const camera = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!;
-  camera.transform = { ...identitySerializedTransform(), position: [0, 2, -4] };
+  camera.transform = { ...identitySerializedTransform(), position: [0, 200, -400] };
   const box = (id: string, position: [number, number, number], scale: number) => createActor(id, id, {
     transform: { ...identitySerializedTransform(), position, scale: [scale, scale, scale] },
     components: [createMeshComponent(`${id}-mesh`, "box")],
@@ -199,17 +199,17 @@ test("a Mirror draws only what its footprint can show, with the same pixels as t
     // A small mirror: its reflection shows the box behind the camera, never the one off to the side, which the whole
     // mirrored view still contains.
     createActor("mirror", "Mirror", {
-      transform: { ...identitySerializedTransform(), position: [0, 2, 0] },
-      components: [{ id: "mirror-surface", classId: "MirrorComponent", properties: { ...parseMirrorProperties({ width: 1, height: 1 }) }, parentId: null, transform: identitySerializedTransform() }],
+      transform: { ...identitySerializedTransform(), position: [0, 200, 0] },
+      components: [{ id: "mirror-surface", classId: "MirrorComponent", properties: { ...parseMirrorProperties({ width: 100, height: 100 }) }, parentId: null, transform: identitySerializedTransform() }],
     }),
-    box("reflected-box", [0, 2, -10], 4),
-    box("side-box", [6, 2, -10], 2),
+    box("reflected-box", [0, 200, -1000], 4),
+    box("side-box", [600, 200, -1000], 2),
   ];
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ ...decoded, payload: scene as unknown as Record<string, unknown> }));
 
   await openMinimalTestProject(page, files);
   await openMainScene(page);
-  await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 2.6, -3], [0, 2, 0], 0.8));
+  await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 260, -300], [0, 200, 0], 0.8));
   const viewport = page.getByTestId("viewport-canvas");
   const mirrors = () => page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.mirrorDiagnostics()!);
   /** Waits for the reflection to settle (renders reuse it); the canvas then and the meshes per draw since `from`. */
@@ -244,7 +244,7 @@ test("a Mirror keeps its reflection while a caster whose shadow it cannot show m
   const decoded = await decodeAssetDocument(sceneFile);
   const scene = decoded.payload as unknown as SerializedScene;
   const camera = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!;
-  camera.transform = { ...identitySerializedTransform(), position: [0, 2, -4] };
+  camera.transform = { ...identitySerializedTransform(), position: [0, 200, -400] };
   const box = (id: string, position: [number, number, number], scale: [number, number, number]) => createActor(id, id, {
     transform: { ...identitySerializedTransform(), position, scale },
     components: [createMeshComponent(`${id}-mesh`, "box")],
@@ -252,21 +252,21 @@ test("a Mirror keeps its reflection while a caster whose shadow it cannot show m
   scene.actors = [
     camera,
     createActor("mirror", "Mirror", {
-      transform: { ...identitySerializedTransform(), position: [0, 2, 0] },
-      components: [{ id: "mirror-surface", classId: "MirrorComponent", properties: { ...parseMirrorProperties({ width: 2, height: 2 }) }, parentId: null, transform: identitySerializedTransform() }],
+      transform: { ...identitySerializedTransform(), position: [0, 200, 0] },
+      components: [{ id: "mirror-surface", classId: "MirrorComponent", properties: { ...parseMirrorProperties({ width: 200, height: 200 }) }, parentId: null, transform: identitySerializedTransform() }],
     }),
     // Behind the camera, seen only in the mirror: a floor under a spot light. The near caster hangs above what the
     // mirror shows, so only its shadow on the floor is reflected.
-    box("floor", [0, -0.1, -9], [8, 0.2, 8]),
-    box("near-caster", [0, 6, -9], [1, 1, 1]),
+    box("floor", [0, -10, -900], [8, 0.2, 8]),
+    box("near-caster", [0, 600, -900], [1, 1, 1]),
     // Within the light's range, so its map redraws when it moves, but outside its cone and the mirror's view.
-    box("far-caster", [10, 1, -9], [1, 1, 1]),
+    box("far-caster", [1000, 100, -900], [1, 1, 1]),
     createActor("spot", "Spot", {
       // Pointing down.
-      transform: { ...identitySerializedTransform(), position: [0, 9, -9], rotation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] },
+      transform: { ...identitySerializedTransform(), position: [0, 900, -900], rotation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] },
       components: [{
         id: "spot-light", classId: "LightComponent", parentId: null, transform: identitySerializedTransform(),
-        properties: { lightKind: "spot", color: [1, 1, 1], intensity: 4, range: 15, innerAngle: 45, outerAngle: 90, enabled: true, castShadows: true },
+        properties: { lightKind: "spot", color: [1, 1, 1], intensity: 4, range: 1500, innerAngle: 45, outerAngle: 90, enabled: true, castShadows: true },
       }],
     }),
   ];
@@ -274,7 +274,7 @@ test("a Mirror keeps its reflection while a caster whose shadow it cannot show m
 
   await openMinimalTestProject(page, files);
   await openMainScene(page);
-  await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 2.6, -3], [0, 2, 0], 0.8));
+  await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 260, -300], [0, 200, 0], 0.8));
   const mirrors = () => page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.mirrorDiagnostics()!);
   const settled = () => expect.poll(async () => {
     const before = await mirrors();
@@ -291,7 +291,7 @@ test("a Mirror keeps its reflection while a caster whose shadow it cannot show m
 
   // The far caster's map pass changes no shadow the reflection shows: the reflection is reused.
   const beforeFar = await mirrors();
-  await moveX("far-caster", 11);
+  await moveX("far-caster", 1100);
   await expect.poll(async () => (await mirrors()).shadowPasses, { timeout: 30_000 }).toBeGreaterThan(beforeFar.shadowPasses);
   await settled();
   const afterFar = await mirrors();
@@ -299,7 +299,7 @@ test("a Mirror keeps its reflection while a caster whose shadow it cannot show m
   expect(afterFar.reuses).toBeGreaterThan(beforeFar.reuses);
 
   // The near caster's shadow lies on the reflected floor: the reflection draws again.
-  await moveX("near-caster", 0.5);
+  await moveX("near-caster", 50);
   await expect.poll(async () => (await mirrors()).draws, { timeout: 30_000 }).toBeGreaterThan(afterFar.draws);
 });
 
@@ -329,7 +329,7 @@ test("a Mirror shows the sun's shadow on what only it shows with Reflection Shad
   const decoded = await decodeAssetDocument(sceneFile);
   const scene = decoded.payload as unknown as SerializedScene;
   const camera = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!;
-  camera.transform = { ...identitySerializedTransform(), position: [0, 2, -4] };
+  camera.transform = { ...identitySerializedTransform(), position: [0, 200, -400] };
   const box = (id: string, position: [number, number, number], scale: [number, number, number], materialGuid?: string) => {
     const mesh = createMeshComponent(`${id}-mesh`, "box");
     if (materialGuid) mesh.properties = { ...mesh.properties, materialGuid };
@@ -338,16 +338,16 @@ test("a Mirror shows the sun's shadow on what only it shows with Reflection Shad
   scene.actors = [
     camera,
     createActor("mirror", "Mirror", {
-      transform: { ...identitySerializedTransform(), position: [0, 2, 0] },
-      components: [{ id: "mirror-surface", classId: "MirrorComponent", properties: { ...parseMirrorProperties({ width: 6, height: 4 }) }, parentId: null, transform: identitySerializedTransform() }],
+      transform: { ...identitySerializedTransform(), position: [0, 200, 0] },
+      components: [{ id: "mirror-surface", classId: "MirrorComponent", properties: { ...parseMirrorProperties({ width: 600, height: 400 }) }, parentId: null, transform: identitySerializedTransform() }],
     }),
     // Behind the camera, seen only in the mirror: a white floor, whose part from 7.5 m to 13.5 m behind the mirror fills
     // the middle of the view, under a slab high enough for the reflected view to pass beneath it.
-    box("floor", [0, -0.1, -10], [10, 0.2, 12], whiteGuid),
-    box("slab", [0, 3, -10.5], [4, 0.2, 9]),
+    box("floor", [0, -10, -1000], [10, 0.2, 12], whiteGuid),
+    box("slab", [0, 300, -1050], [4, 0.2, 9]),
     createActor("sun", "Sun", {
       // Pointing down, tilted 10 degrees toward +Z.
-      transform: { ...identitySerializedTransform(), position: [0, 10, -10], rotation: [Math.sin(Math.PI * 2 / 9), 0, 0, Math.cos(Math.PI * 2 / 9)] },
+      transform: { ...identitySerializedTransform(), position: [0, 1000, -1000], rotation: [Math.sin(Math.PI * 2 / 9), 0, 0, Math.cos(Math.PI * 2 / 9)] },
       components: [{
         id: "sun-light", classId: "LightComponent", parentId: null, transform: identitySerializedTransform(),
         properties: { lightKind: "directional", color: [1, 1, 1], intensity: 2, enabled: true, castShadows: true },
@@ -361,7 +361,7 @@ test("a Mirror shows the sun's shadow on what only it shows with Reflection Shad
 
   await openMinimalTestProject(page, files);
   await openMainScene(page);
-  await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 2.6, -3], [0, 2, 0], 0.8));
+  await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 260, -300], [0, 200, 0], 0.8));
   const viewport = page.getByTestId("viewport-canvas");
   const mirrors = () => page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.mirrorDiagnostics()!);
   /** Waits until renders keep the reflection (its own sun maps unchanged too) and the mirror's middle holds still; its brightness then. */
@@ -391,7 +391,7 @@ test("a Mirror shows the sun's shadow on what only it shows with Reflection Shad
     await page.keyboard.press("Escape");
     await expect(modal).toHaveCount(0);
     await waitForSceneViewportReady(page);
-    await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 2.6, -3], [0, 2, 0], 0.8));
+    await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 260, -300], [0, 200, 0], 0.8));
   };
   const moveSlabX = async (x: number) => {
     await page.getByTestId("tree-row-actor:slab").click();
@@ -406,7 +406,7 @@ test("a Mirror shows the sun's shadow on what only it shows with Reflection Shad
   const onWithSlab = await settled();
   expect((await mirrors()).sunShadowViews).toBe(1);
   await page.screenshot({ path: testInfo.outputPath("reflection-shadows-on.png") });
-  await moveSlabX(40);
+  await moveSlabX(4000);
   const onWithoutSlab = await settled();
   await reflectionShadows(false);
   const offWithoutSlab = await settled();
@@ -458,7 +458,7 @@ test("a Mirror draws what its Reflects property and the quality level's cap say,
     const decoded = await decodeAssetDocument(sceneFile);
     const scene = decoded.payload as unknown as SerializedScene;
     const camera = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!;
-    camera.transform = { ...identitySerializedTransform(), position: [0, 2, -4] };
+    camera.transform = { ...identitySerializedTransform(), position: [0, 200, -400] };
     const mesh = (id: string, materialGuid: string) => {
       const component = createMeshComponent(id, "box");
       component.properties = { ...component.properties, materialGuid };
@@ -467,21 +467,21 @@ test("a Mirror draws what its Reflects property and the quality level's cap say,
     scene.actors = [
       camera,
       createActor("mirror", "Mirror", {
-        transform: { ...identitySerializedTransform(), position: [0, 2, 0] },
-        components: [{ id: "mirror-surface", classId: "MirrorComponent", properties: { ...parseMirrorProperties({ width: 6, height: 4, reflects }) }, parentId: null, transform: identitySerializedTransform() }],
+        transform: { ...identitySerializedTransform(), position: [0, 200, 0] },
+        components: [{ id: "mirror-surface", classId: "MirrorComponent", properties: { ...parseMirrorProperties({ width: 600, height: 400, reflects }) }, parentId: null, transform: identitySerializedTransform() }],
       }),
       createActor("wall", "Wall", {
-        transform: { ...identitySerializedTransform(), position: [0, 2, -14], scale: [40, 24, 0.5] },
+        transform: { ...identitySerializedTransform(), position: [0, 200, -1400], scale: [40, 24, 0.5] },
         components: [mesh("wall-mesh", red)],
       }),
       createActor("mover", "Mover", {
-        transform: { ...identitySerializedTransform(), position: [0, 2, -9], scale: [3, 3, 3] },
+        transform: { ...identitySerializedTransform(), position: [0, 200, -900], scale: [3, 3, 3] },
         components: [mesh("mover-mesh", blue), { id: "mover-body", classId: "RigidBodyComponent", properties: { motionType: "kinematic", mass: 0, gravityScale: 0 }, parentId: null }],
       }),
       // Its box holds the Mirror and ends just behind the wall.
       createActor("probe", "Reflection Probe", {
-        transform: { ...identitySerializedTransform(), position: [0, 2, -6] },
-        components: [{ id: "probe-box", classId: "ReflectionProbeComponent", properties: { ...parseReflectionProbeProperties({ size: [44, 28, 20] }) }, parentId: null }],
+        transform: { ...identitySerializedTransform(), position: [0, 200, -600] },
+        components: [{ id: "probe-box", classId: "ReflectionProbeComponent", properties: { ...parseReflectionProbeProperties({ size: [4400, 2800, 2000] }) }, parentId: null }],
       }),
     ];
     files.set(MAIN_SCENE_FILE, await encodeAssetDocument(
@@ -490,7 +490,7 @@ test("a Mirror draws what its Reflects property and the quality level's cap say,
     ));
     await openMinimalTestProject(page, files);
     await openMainScene(page);
-    await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 2, -4], [0, 2, 0], 0.8));
+    await page.evaluate(() => (window as unknown as ViewportHost).__hapticViewportTest.setShadowCaptureView([0, 200, -400], [0, 200, 0], 0.8));
     const viewport = page.getByTestId("viewport-canvas");
     try {
       await expect.poll(async () => `${dominant(await centerColor(viewport))} in the middle, ${dominant(await centerColor(viewport, 0.25))} to the side`,

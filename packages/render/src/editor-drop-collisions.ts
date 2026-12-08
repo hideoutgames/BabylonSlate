@@ -3,6 +3,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
   convexHullMesh,
   extractGltfCollisionMesh,
+  normalizeModelImportScale,
   collision2DPhysicsGeometry,
   resolveMeshCollisions,
   spriteCollision2DFrame,
@@ -16,6 +17,8 @@ import {
   springArmChildOffset,
   type SerializedScene,
   type SerializedTransform,
+  DEFAULT_EDITOR_DROP_DISTANCE,
+  VOLUME_UNIT_SIZE,
 } from "@haptic/core";
 import {
   colliderAffectsNavigation,
@@ -26,7 +29,7 @@ import {
   type ColliderShape,
   type HeightFieldColliderShape,
 } from "@haptic/physics";
-import type { MeshAssetContext } from "./mesh-assets";
+import { spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 
 const EPS = 1e-8;
 const IDENTITY_LOCAL = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
@@ -161,7 +164,7 @@ export function collisionSurfaces(
             pivot: sprite.pivot,
             pixelWidth: sprite.width ?? DEFAULT_SPRITE_PIXEL_SIZE,
             pixelHeight: sprite.height ?? DEFAULT_SPRITE_PIXEL_SIZE,
-            pixelsPerUnit: sprite.pixelsPerUnit || assets?.pixelsPerUnit || 100,
+            pixelsPerUnit: spritePixelsPerUnit(sprite.pixelsPerUnit, assets),
           }))
         : [];
     /** A placed 2D shape on `world`: a circle's centre moves its pose. */
@@ -218,8 +221,8 @@ export function collisionSurfaces(
         add(
           actor.id,
           worldKind === "2d"
-            ? { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } }
-            : { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } },
+            ? { kind: "box2d", halfExtents: { x: VOLUME_UNIT_SIZE / 2, y: VOLUME_UNIT_SIZE / 2 } }
+            : { kind: "box", halfExtents: { x: VOLUME_UNIT_SIZE / 2, y: VOLUME_UNIT_SIZE / 2, z: VOLUME_UNIT_SIZE / 2 } },
           world,
         );
       } else if (
@@ -241,7 +244,7 @@ export function collisionSurfaces(
           complexMeshes.set(
             guid,
             bytes
-              ? extractGltfCollisionMesh(bytes, modelPayload?.importScale ?? 1)
+              ? extractGltfCollisionMesh(bytes, normalizeModelImportScale(modelPayload?.importScale))
               : null,
           );
         }
@@ -288,7 +291,7 @@ export function collisionSurfaces(
           typeof properties.assetGuid === "string" ? properties.assetGuid : "";
         const map = assets?.tilemaps?.get(guid);
         if (map && assets?.tilesets) {
-          const ppu = assets.pixelsPerUnit || 100;
+          const ppu = spritePixelsPerUnit(undefined, assets);
           for (const { geometry } of tilemapPhysicsShapes(
             map,
             assets.tilesets,
@@ -513,7 +516,7 @@ function shapeHit(
         }
         if (inside) return 0;
       }
-      const ray = new Ray(origin, direction, 10_000);
+      const ray = new Ray(origin, direction, DEFAULT_EDITOR_DROP_DISTANCE);
       let closest: number | null = null;
       for (let index = 0; index + 2 < shape.indices.length; index += 3) {
         const a = shape.vertices[shape.indices[index]!],
@@ -617,9 +620,9 @@ function heightFieldHit(
     return t >= -EPS ? Math.max(0, t) : null;
   }
 
-  // General case (tilted/rotated landscape): clip [0, 10_000] to X/Z footprint and traverse cells via 2D DDA.
+  // General case (tilted/rotated landscape): clip [0, DEFAULT_EDITOR_DROP_DISTANCE] to X/Z footprint and traverse cells via 2D DDA.
   let tMin = 0;
-  let tMax = 10_000;
+  let tMax = DEFAULT_EDITOR_DROP_DISTANCE;
   if (Math.abs(direction.x) < EPS) {
     if (origin.x < -hx || origin.x > hx) return null;
   } else {
@@ -666,7 +669,7 @@ function heightFieldHit(
       ? (-hz + iz * stepZ - origin.z) / direction.z
       : Infinity;
 
-  const ray = new Ray(origin, direction, 10_000);
+  const ray = new Ray(origin, direction, DEFAULT_EDITOR_DROP_DISTANCE);
   const v00 = new Vector3();
   const v10 = new Vector3();
   const v01 = new Vector3();

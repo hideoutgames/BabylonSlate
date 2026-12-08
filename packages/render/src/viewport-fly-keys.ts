@@ -1,8 +1,9 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import type { EditorCameraController } from "./editor-camera";
 import type { RenderScheduler } from "./render-scheduler";
 
 /** World units per second at full WASD deflection. */
-export const DEFAULT_FLY_SPEED = 8;
+export const DEFAULT_FLY_SPEED = 8 * UNITS_PER_METRE;
 /** Radians per second at full joystick deflection in Pivot Around Center. */
 export const DEFAULT_ORBIT_SPEED = 1.5;
 

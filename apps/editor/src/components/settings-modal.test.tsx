@@ -733,10 +733,10 @@ describe("SettingsModal project authoring", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
     const field = screen.getByLabelText("Water Blend Distance") as HTMLInputElement;
-    expect(field.value).toBe("8");
-    fireEvent.change(field, { target: { value: "500" } });
+    expect(field.value).toBe("800 cm");
+    fireEvent.change(field, { target: { value: "50000" } });
     fireEvent.blur(field);
-    expect(field.value).toBe("64");
+    expect(field.value).toBe("6400 cm");
     fireEvent.change(field, { target: { value: "0" } });
     fireEvent.blur(field);
     expect(lastProjectRender.current).toBeNull();
@@ -758,7 +758,7 @@ describe("SettingsModal project authoring", () => {
     fireEvent.click(screen.getByTestId("project-effects-reflections"));
     expect(screen.queryByLabelText("Occlusion Radius")).toBeNull();
     fireEvent.click(screen.getByTestId("project-effects-ambient-occlusion"));
-    fireEvent.change(screen.getByLabelText("Occlusion Radius"), { target: { value: "1.5" } });
+    fireEvent.change(screen.getByLabelText("Occlusion Radius"), { target: { value: "150" } });
     fireEvent.blur(screen.getByLabelText("Occlusion Radius"));
     expect(screen.queryByTestId("project-effects-lut")).toBeNull();
     fireEvent.click(screen.getByTestId("project-effects-color-grading"));
@@ -771,7 +771,7 @@ describe("SettingsModal project authoring", () => {
     expect(screen.getByLabelText("Volumetric Steps")).toHaveProperty("value", "32");
     expect(lastProjectRender.current).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(lastProjectRender.current).toMatchObject({ effects: { upscaling: { enabled: true, renderScale: 0.5, sharpness: 0.2 }, colorGrading: { enabled: true, lutTextureGuid: null }, ambientOcclusion: { enabled: true, radius: 1.5 }, reflections: { enabled: true }, volumetricLighting: { enabled: false, density: 0.0085, steps: 32 } } });
+    expect(lastProjectRender.current).toMatchObject({ effects: { upscaling: { enabled: true, renderScale: 0.5, sharpness: 0.2 }, colorGrading: { enabled: true, lutTextureGuid: null }, ambientOcclusion: { enabled: true, radius: 150 }, reflections: { enabled: true }, volumetricLighting: { enabled: false, density: 0.0085, steps: 32 } } });
   });
 
   it("picks the default font from Font assets instead of a guid field", async () => {

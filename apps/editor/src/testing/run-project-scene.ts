@@ -1,3 +1,4 @@
+import { resolvePixelsPerUnit } from "@haptic/core";
 import { buildParticleParameterCatalog } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
 import { createSessionSaveStorage, type ExtensionGameLibrary, type ProjectDocument, type SaveGameStorage } from "@haptic/core";
@@ -115,7 +116,7 @@ export async function runProjectScene(options: {
       physicsRate: document.settings.physics.physicsRate,
       maxPhysicsStepsPerFrame: document.settings.physics.maxPhysicsStepsPerFrame,
       garbageCollectionIntervalSeconds: document.settings.garbageCollectionIntervalSeconds,
-      pixelsPerUnit: document.settings.twoD.pixelsPerUnit ?? 100,
+      pixelsPerUnit: resolvePixelsPerUnit(document.settings.twoD.pixelsPerUnit),
       texturePixelSizes: Object.fromEntries(content.texturePixelSizes ?? []),
       audioAssetGuids: views.audioAssetGuids,
       particleParameterCatalog: buildParticleParameterCatalog(content.particleLibrary),

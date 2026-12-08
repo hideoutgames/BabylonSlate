@@ -13,6 +13,8 @@ import {
 import { worldPositionFromCanvas } from "./editor-place";
 import { EDITOR_CAMERA_MODEL_LAYER } from "./editor-camera-model";
 import {
+  EDITOR_CAMERA_FAR_CLIP,
+  EDITOR_CAMERA_NEAR_CLIP,
   MAX_CAMERA_RADIUS,
   MIN_CAMERA_RADIUS,
   MIN_ORTHO_HALF_HEIGHT,
@@ -26,6 +28,7 @@ export const DEFAULT_CAMERA_ALPHA = DEFAULT_EDITOR_CAMERA_ORBIT.alpha;
 export const DEFAULT_CAMERA_BETA = DEFAULT_EDITOR_CAMERA_ORBIT.beta;
 /** 2D orthographic half-height a new viewport opens with and Reset Editor Camera returns to. */
 export const DEFAULT_ORTHO_HALF_HEIGHT = DEFAULT_CAMERA_RADIUS / 2;
+export { EDITOR_CAMERA_FAR_CLIP, EDITOR_CAMERA_NEAR_CLIP } from "./editor-camera-state";
 
 /**
  * 2D convention (engineplan §13): the camera sits at negative Z looking toward
@@ -142,6 +145,8 @@ export function createEditorCamera(
     scene,
   );
   camera.lowerRadiusLimit = MIN_CAMERA_RADIUS;
+  camera.minZ = EDITOR_CAMERA_NEAR_CLIP;
+  camera.maxZ = EDITOR_CAMERA_FAR_CLIP;
   camera.layerMask |= EDITOR_CAMERA_MODEL_LAYER;
   camera.upperRadiusLimit = MAX_CAMERA_RADIUS;
   camera.inertia = 0;

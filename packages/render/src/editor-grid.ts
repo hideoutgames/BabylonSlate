@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Effect } from "@babylonjs/core/Materials/effect";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
@@ -22,7 +23,7 @@ const GRID_ALPHA_INDEX = 0;
 
 const GRID_SHADER_NAME = "editorGrid";
 const BOUNDS_SHADER_NAME = "editorCameraBounds";
-const GRID_PLANE_OFFSET = 0.002;
+const GRID_PLANE_OFFSET = 0.002 * UNITS_PER_METRE;
 
 /** Line colours are display-space; the world axes use the transform gizmo's axis colours. */
 const GRID_MINOR_COLOR = new Color3(0.52, 0.53, 0.56);

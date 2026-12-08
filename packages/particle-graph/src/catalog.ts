@@ -1,4 +1,4 @@
-import { globalParameterSelection } from "@haptic/core";
+import { DEFAULT_GRAVITY, globalParameterSelection, UNITS_PER_METRE } from "@haptic/core";
 import { PARTICLE_REROUTE_NODE_TYPE } from "./reroute";
 import type { ParticleGraphNode } from "./document";
 import { PARTICLE_GLOBAL_PARAMETER_NODE_TYPE, particleGlobalParameterValueType } from "./global-parameter";
@@ -391,7 +391,7 @@ const EMITTER_NODES: ParticleNodeDefinition[] = [
     category: "Emitter",
     role: "create",
     inputs: [
-      { id: "emitPower", name: "Emit Power", type: FLOAT, defaultValue: [1], unit: "m/s" },
+      { id: "emitPower", name: "Emit Power", type: FLOAT, defaultValue: [UNITS_PER_METRE], unit: "cm/s" },
       { id: "lifetime", name: "Lifetime", type: FLOAT, defaultValue: [1], min: 0.01, clampWired: true, unit: "s" },
       {
         id: "color",
@@ -400,7 +400,7 @@ const EMITTER_NODES: ParticleNodeDefinition[] = [
         defaultValue: [1, 1, 1, 1],
       },
       { id: "deadColor", name: "Dead Color", type: COLOR, defaultValue: [0, 0, 0, 0] },
-      { id: "size", name: "Size", type: FLOAT, defaultValue: [1], min: 0 },
+      { id: "size", name: "Size", type: FLOAT, defaultValue: [UNITS_PER_METRE], min: 0 },
       { id: "scale", name: "Scale", type: VEC2, defaultValue: [1, 1] },
       { id: "angle", name: "Angle (Radians)", type: FLOAT, defaultValue: [0], unit: "rad" },
     ],
@@ -412,7 +412,7 @@ const DIRECTION_PAIR: readonly ParticlePinDefinition[] = [
   { id: "direction1", name: "Direction 1", type: VEC3 },
   { id: "direction2", name: "Direction 2", type: VEC3 },
 ];
-const RADIUS: ParticlePinDefinition = { id: "radius", name: "Radius", type: FLOAT, defaultValue: [1], min: 0 };
+const RADIUS: ParticlePinDefinition = { id: "radius", name: "Radius", type: FLOAT, defaultValue: [UNITS_PER_METRE], min: 0 };
 const RADIUS_RANGE: ParticlePinDefinition = {
   id: "radiusRange",
   name: "Radius Range",
@@ -453,8 +453,8 @@ const SHAPE_NODES: ParticleNodeDefinition[] = [
     [
       { id: "direction1", name: "Direction 1", type: VEC3, defaultValue: [0, 1, 0] },
       { id: "direction2", name: "Direction 2", type: VEC3, defaultValue: [0, 1, 0] },
-      { id: "boxMin", name: "Box Min", type: VEC3, defaultValue: [-0.5, -0.5, -0.5] },
-      { id: "boxMax", name: "Box Max", type: VEC3, defaultValue: [0.5, 0.5, 0.5] },
+      { id: "boxMin", name: "Box Min", type: VEC3, defaultValue: [-0.5 * UNITS_PER_METRE, -0.5 * UNITS_PER_METRE, -0.5 * UNITS_PER_METRE] },
+      { id: "boxMax", name: "Box Max", type: VEC3, defaultValue: [0.5 * UNITS_PER_METRE, 0.5 * UNITS_PER_METRE, 0.5 * UNITS_PER_METRE] },
     ],
   ),
   shapeNode(
@@ -487,7 +487,7 @@ const SHAPE_NODES: ParticleNodeDefinition[] = [
     "Cylinder Shape",
     [
       RADIUS,
-      { id: "height", name: "Height", type: FLOAT, defaultValue: [1], min: 0 },
+      { id: "height", name: "Height", type: FLOAT, defaultValue: [UNITS_PER_METRE], min: 0 },
       RADIUS_RANGE,
       DIRECTION_RANDOMIZER,
       ...DIRECTION_PAIR,
@@ -510,13 +510,13 @@ const UPDATE_NODES: ParticleNodeDefinition[] = [
     "force.gravity",
     "Gravity",
     "Forces",
-    [{ id: "acceleration", name: "Acceleration", type: VEC3, defaultValue: [0, -9.81, 0], unit: "m/s²" }],
+    [{ id: "acceleration", name: "Acceleration", type: VEC3, defaultValue: [...DEFAULT_GRAVITY], unit: "cm/s²" }],
   ),
   updateNode(
     "update.noise",
     "Noise",
     "Forces",
-    [{ id: "strength", name: "Strength", type: VEC3, defaultValue: [2, 2, 2], unit: "m/s²" }],
+    [{ id: "strength", name: "Strength", type: VEC3, defaultValue: [2 * UNITS_PER_METRE, 2 * UNITS_PER_METRE, 2 * UNITS_PER_METRE], unit: "cm/s²" }],
   ),
   {
     type: "sprite.setup",

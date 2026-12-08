@@ -33,7 +33,7 @@ describe("Content Browser Create actions", () => {
       type: "Sprite",
       name: "Hero",
       dependencies: ["hero-tex"],
-      payload: { textureGuid: "hero-tex", pixelsPerUnit: 100, pivot: { x: 0.5, y: 0.5 }, atlasTextures: ["hero-tex"] },
+      payload: { textureGuid: "hero-tex", pixelsPerUnit: 1, pivot: { x: 0.5, y: 0.5 }, atlasTextures: ["hero-tex"] },
     });
   });
 

@@ -6,7 +6,7 @@
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  createWaterBlendSample, evaluateWaterBlend, MAX_WATER_BLEND_DISTANCE, sameWaterColors, WATER_BLEND_COLOR_PARTNERS, waterBlendReach, waterFootprint,
+  createWaterBlendSample, evaluateWaterBlend, MAX_WATER_BLEND_DISTANCE, sameWaterColors, UNITS_PER_METRE, WATER_BLEND_COLOR_PARTNERS, waterBlendReach, waterFootprint,
   type WaterBlendIndex,
 } from "@haptic/core";
 import { globalRestRange, uploadGlobalRows } from "./water-mesh-rest-data";
@@ -230,7 +230,7 @@ let marginScratch = new Float32Array(0);
 /**
  * A blending surface's rest normals follow the blended rest height: its world slope from the grid neighbours' rest
  * heights (least squares over the four neighbours), as world base normals and, on the GPU path, local vertex normals.
- * The ownership margin becomes an approximate signed distance in metres (margin over the length of its fitted gradient):
+ * The ownership margin becomes an approximate signed distance in world units (margin over the length of its fitted gradient):
  * nearly linear across the seam, it interpolates alike on both surfaces' triangulations, so the overlap the cut code
  * keeps can stay a few centimetres wide. Vertices [first, end) only; the caller uploads. (A recentred Global grid's
  * world rest points are not rewritten on the GPU path, but its grid lines are fixed offsets from the centre, so the
@@ -255,7 +255,7 @@ function marginAt(inputs: BlendInputs, x: number, y: number, z: number): number 
 }
 
 /**
- * Signed distance in metres from world (x, y, z), whose kernel margin is `margin`, to the seam (margin 0) along the
+ * Signed distance in world units from world (x, y, z), whose kernel margin is `margin`, to the seam (margin 0) along the
  * margin's gradient (`ux`, `uz`, a unit vector), searched within `reach`: positive where this body owns the point.
  * Beyond the reach it is ±reach.
  */
@@ -313,7 +313,7 @@ export function blendFit(s: Surface, b: RestBuffers, volume: Matrix, metres: Flo
     const gx = solve ? (zz * xh - xz * zh) / det : 0, gz = solve ? (xx * zh - xz * xh) / det : 0;
     const slope = solve ? Math.hypot((zz * xm - xz * zm) / det, (xx * zm - xz * xm) / det) : 0;
     // A flat margin (deep inside one body) is far from the seam: the floor keeps it large and its sign intact.
-    metres[v] = Math.max(-MAX_WATER_BLEND_DISTANCE, Math.min(MAX_WATER_BLEND_DISTANCE, margin / Math.max(slope, 0.02)));
+    metres[v] = Math.max(-MAX_WATER_BLEND_DISTANCE, Math.min(MAX_WATER_BLEND_DISTANCE, margin / Math.max(slope, 0.02 / UNITS_PER_METRE)));
     // Where a coarse cell beside this vertex crosses the seam, the fit cannot place it (the margin swings across the
     // whole blend band within the cell): measure the distance to the seam instead, so it interpolates as on a fine grid.
     // Across a 4-neighbour it is measured along the fitted gradient; across only a diagonal (a convex corner, where

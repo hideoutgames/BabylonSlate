@@ -1,5 +1,5 @@
 import {
-  clampOverlaySize, isOverlayContentSizedClass, isOverlayScaleSizedClass, overlayActorContentSized, overlayLayoutPixels, overlayLayoutSizeUnits, overlayLayoutUnits, overlaySlotUnits, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
+  clampOverlaySize, isOverlayContentSizedClass, isOverlayScaleSizedClass, overlayActorContentSized, OVERLAY_SURFACE_SIZE, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
   overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer,
   normalizeOverlayLayoutSize, resolveOverlaySlot, type OverlayLayoutContainer, type OverlayLayoutInsets, type OverlayLayoutSize, type OverlaySlotSchema,
   type ResolvedOverlaySlot,
@@ -11,7 +11,7 @@ import {
 } from "./overlay-visibility";
 import { parseJoystick2DProperties } from "./joystick2d";
 import { parsePainter2DProperties } from "./painter2d";
-import { parseText2DProperties, text2DWrapPixels, text2DWrapUnits } from "./text2d";
+import { parseText2DProperties } from "./text2d";
 import { layoutText2DComponent, resolveText2DFontFace, text2DRevealedExtent, type Text2DFontCatalog, type Text2DFontSource, type Text2DLayout } from "./text2d-layout";
 import { isUIControl2DClass, parseUIControl2DProperties, UI_CONTROL_2D_CLASS_IDS } from "./ui-controls2d";
 import { OVERLAY_CONTAINER_CLASSES, isVirtualizedOverlayClass, isOverlayScrollClass, parseOverlayContainerProperties, serializedVirtualizedItem, virtualizedOverlayWindow, type OverlaySafeAreaInsets, type VirtualizedItem, type VirtualizedOverlayWindow } from "./overlay-containers";
@@ -27,10 +27,7 @@ export function isOverlayLayoutClass(classId: string): boolean { return (OVERLAY
 export type OverlayLayoutRect = { x: number; y: number; width: number; height: number };
 /** A box's own size on one axis: its Width or Height, or its children's desired size. Fill is a slot's, never a box's. */
 export type OverlayLayoutMode = "fixed" | "content";
-/**
- * A layout box's (or Spacer's) own properties. Width, Height, Gap and Padding are stored in pixels; parsed with the
- * layer's Pixels Per Unit they come back in layer units. Scroll X and Scroll Y are layer units.
- */
+/** A layout box's (or Spacer's) own properties, in layer units (design pixels). */
 export type OverlayLayoutProperties = {
   width: number; height: number; widthMode: OverlayLayoutMode; heightMode: OverlayLayoutMode;
   gap: number; paddingLeft: number; paddingRight: number; paddingTop: number; paddingBottom: number;
@@ -39,22 +36,18 @@ export type OverlayLayoutProperties = {
 const finite = (v: unknown, fallback = 0) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
 const positive = (v: unknown, fallback = 0) => Math.max(0, finite(v, fallback));
 const mode = (v: unknown, fallback: OverlayLayoutMode): OverlayLayoutMode => v === "fixed" || v === "content" ? v : fallback;
-/**
- * A box's (or Spacer's) properties: lengths in stored pixels (defaults 400 × 400 for a box, 100 × 100 for a Spacer), or
- * in layer units given the layer's `pixelsPerUnit` (the resolver's and renderers' boundary, `overlayLayoutUnits`).
- */
-export function parseOverlayLayoutProperties(value: Record<string, unknown> = {}, classId = "2DOverlayBoxComponent", pixelsPerUnit?: number): OverlayLayoutProperties {
+/** A box's (or Spacer's) properties: lengths in layer units, which are design pixels (defaults 400 × 400 for a box, 100 × 100 for a Spacer). */
+export function parseOverlayLayoutProperties(value: Record<string, unknown> = {}, classId = "2DOverlayBoxComponent"): OverlayLayoutProperties {
   const spacer = classId === "2DSpacerComponent";
   const box = isOverlayLayoutClass(classId) && !spacer;
   // A Size Box has no Width or Height of its own: it is always its overrides or its content, clamped.
   const sizeBox = classId === OVERLAY_SIZE_BOX_CLASS_ID;
-  const px = (pixels: number) => pixelsPerUnit === undefined ? pixels : overlayLayoutUnits(pixels, pixelsPerUnit);
   return {
-    width: px(positive(value.width, box ? 400 : 100)), height: px(positive(value.height, box ? 400 : 100)),
+    width: positive(value.width, box ? 400 : 100), height: positive(value.height, box ? 400 : 100),
     widthMode: spacer ? "fixed" : sizeBox ? "content" : mode(value.widthMode, box ? "fixed" : "content"),
     heightMode: spacer ? "fixed" : sizeBox ? "content" : mode(value.heightMode, box ? "fixed" : "content"),
-    gap: px(positive(value.gap)),
-    paddingLeft: px(positive(value.paddingLeft)), paddingRight: px(positive(value.paddingRight)), paddingTop: px(positive(value.paddingTop)), paddingBottom: px(positive(value.paddingBottom)),
+    gap: positive(value.gap),
+    paddingLeft: positive(value.paddingLeft), paddingRight: positive(value.paddingRight), paddingTop: positive(value.paddingTop), paddingBottom: positive(value.paddingBottom),
     scrollX: positive(value.scrollX), scrollY: positive(value.scrollY), scrollAxis: value.scrollAxis === "horizontal" || value.scrollAxis === "both" ? value.scrollAxis : "vertical",
   };
 }
@@ -123,10 +116,10 @@ export type OverlayLayoutOptions = {
    * `itemIndex` and `virtualizedContainerId` properties say it (`serializedVirtualizedItem`: the editor's preview items).
    */
   virtualItems?: Readonly<Record<string, VirtualizedItem>>;
-  pixelsPerUnit?: number;
+  /** A Texture's pixel size by guid: a 2D Texture's rectangle at scale 1, in layer units (design pixels). */
   textureSize?: (guid: string) => { width: number; height: number } | undefined;
   /**
-   * A Sprite asset's drawn width and height at scale 1, layer units (its Texture's pixels over its own Pixels Per Unit),
+   * A Sprite asset's drawn width and height at scale 1, layer units (its frame's pixels: one design pixel per texel),
    * by Sprite guid (`""` for none): what `naturalSizes` reads for an actor's Sprites. Slot layout does not read it.
    * Without it, a Sprite adds nothing to its actor's natural size.
    */
@@ -201,19 +194,19 @@ const NO_SOURCE = {};
 const TEXT_CACHE_LIMIT = 4096;
 const msdfIds = new WeakMap<object, number>();
 let nextMsdfId = 0;
-function cachedTextLayout(properties: Record<string, unknown>, rich: boolean, ppu: number, text: OverlayLayoutText | undefined, wrapWidth: number | undefined): Text2DLayout {
+function cachedTextLayout(properties: Record<string, unknown>, rich: boolean, text: OverlayLayoutText | undefined, wrapWidth: number | undefined): Text2DLayout {
   const parsed = parseText2DProperties(properties, { rich });
   const face = resolveText2DFontFace(parsed, text?.fonts);
   let msdf = 0;
   if (face.msdf) { msdf = msdfIds.get(face.msdf) ?? ++nextMsdfId; msdfIds.set(face.msdf, msdf); }
   const size = face.pixelSize > 0 ? face.pixelSize * parsed.pixelScale : parsed.size;
-  const key = [face.stack, face.pixelSize, msdf, rich ? 1 : 0, ppu, size, parsed.bold ? 1 : 0, parsed.italic ? 1 : 0, parsed.outline, wrapWidth ?? parsed.wrapWidth, parsed.wrapHeight, parsed.text].join("\u0000");
+  const key = [face.stack, face.pixelSize, msdf, rich ? 1 : 0, size, parsed.bold ? 1 : 0, parsed.italic ? 1 : 0, parsed.outline, wrapWidth ?? parsed.wrapWidth, parsed.wrapHeight, parsed.text].join("\u0000");
   const owner = text?.source ?? NO_SOURCE;
   let cache = textLayoutCache.get(owner);
   if (!cache) { cache = new Map(); textLayoutCache.set(owner, cache); }
   const hit = cache.get(key);
   if (hit) return hit;
-  const layout = layoutText2DComponent(properties, { rich, pixelsPerUnit: ppu, fonts: text?.fonts, source: text?.source, wrapWidth });
+  const layout = layoutText2DComponent(properties, { rich, fonts: text?.fonts, source: text?.source, wrapWidth });
   if (cache.size >= TEXT_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
   cache.set(key, layout);
   return layout;
@@ -225,12 +218,12 @@ const TEXT_CAP_TOLERANCE = 1e-6;
  * The Wrap Width (pixels) a text laid out by its slot draws at its own desired size: its Wrap Width when that breaks
  * its lines (the maximum line width), else 0 (its unwrapped lines).
  */
-function slottedTextWrap(properties: Record<string, unknown>, classId: string, options: { pixelsPerUnit?: number; text?: OverlayLayoutText }): number {
-  const ppu = positive(options.pixelsPerUnit, 100) || 100, rich = classId === "2DRichTextComponent";
+function slottedTextWrap(properties: Record<string, unknown>, classId: string, options: { text?: OverlayLayoutText }): number {
+  const rich = classId === "2DRichTextComponent";
   const parsed = parseText2DProperties(properties, { rich });
   if (!(parsed.wrapWidth > 0)) return 0;
-  const open = cachedTextLayout(properties, rich, ppu, options.text, 0);
-  return open.width > text2DWrapUnits(parsed.wrapWidth, ppu) + TEXT_CAP_TOLERANCE ? parsed.wrapWidth : 0;
+  const open = cachedTextLayout(properties, rich, options.text, 0);
+  return open.width > parsed.wrapWidth + TEXT_CAP_TOLERANCE ? parsed.wrapWidth : 0;
 }
 
 /**
@@ -238,23 +231,22 @@ function slottedTextWrap(properties: Record<string, unknown>, classId: string, o
  * Free, it is its wrap box (Wrap Width and Wrap Height) or its measured lines. `slotted` (its slot lays it out): its
  * lines' size, unwrapped unless its Wrap Width breaks them (then that width), and never its Wrap Height.
  */
-export function overlayTextSize(properties: Record<string, unknown>, classId: string, options: { pixelsPerUnit?: number; text?: OverlayLayoutText }, width?: number, slotted = false): Size {
-  const ppu = positive(options.pixelsPerUnit, 100) || 100, rich = classId === "2DRichTextComponent";
+export function overlayTextSize(properties: Record<string, unknown>, classId: string, options: { text?: OverlayLayoutText }, width?: number, slotted = false): Size {
+  const rich = classId === "2DRichTextComponent";
   const parsed = parseText2DProperties(properties, { rich });
-  const wrap = width !== undefined ? text2DWrapPixels(width, ppu) : slotted ? slottedTextWrap(properties, classId, options) : parsed.wrapWidth;
-  const layout = cachedTextLayout(properties, rich, ppu, options.text, width !== undefined || slotted ? wrap : undefined);
+  const wrap = width !== undefined ? width : slotted ? slottedTextWrap(properties, classId, options) : parsed.wrapWidth;
+  const layout = cachedTextLayout(properties, rich, options.text, width !== undefined || slotted ? wrap : undefined);
   const started = properties[OVERLAY_LAYOUT_REVEALED_KEY];
   // The runtime sets the key only while a Size To Revealed reveal plays (`Text2DAppearRuntime.revealedUnits`).
   const extent = rich && typeof started === "number" ? text2DRevealedExtent(layout, started) : layout;
-  return [wrap > 0 ? text2DWrapUnits(wrap, ppu) : extent.width, !slotted && parsed.wrapHeight > 0 ? text2DWrapUnits(parsed.wrapHeight, ppu) : extent.height];
+  return [wrap > 0 ? wrap : extent.width, !slotted && parsed.wrapHeight > 0 ? parsed.wrapHeight : extent.height];
 }
 
 /**
  * Measure then arrange the two authored hierarchies without changing source data, as Unreal's panels do: every element
  * reports a desired size bottom-up (`measure`), and every slot parent arranges its slotted children top-down into cells
- * by their slot data, whose fields depend on its type (`overlaySlotSchema`). Stored lengths (padding, gaps, box sizes,
- * size limits, control sizes) are pixels, converted once to layer units as nodes are built (`overlayLayoutUnits` at
- * `pixelsPerUnit`), so the maths and the result are layer units; array order is layout order. A slotted element has no layout transform: its laid-out world
+ * by their slot data, whose fields depend on its type (`overlaySlotSchema`). Every stored length (padding, gaps, box
+ * sizes, size limits, control sizes) and the result are layer units, which are design pixels; array order is layout order. A slotted element has no layout transform: its laid-out world
  * pose is its cell's position under its parent's rotation, and its world scale is its own size (a scale-sized visual)
  * or 1 (text, controls and boxes are resized instead), so it never inherits its parent's scale and never shears.
  */
@@ -276,9 +268,6 @@ function serializedVirtualItems(source: readonly SerializedActor[]): Record<stri
   return items;
 }
 export function resolveOverlayLayout(source: readonly SerializedActor[], options: OverlayLayoutOptions = {}): OverlayLayoutResult {
-  const ppu = positive(options.pixelsPerUnit, 100) || 100;
-  /** A stored length (pixels) in layer units: the one conversion layout makes. */
-  const units = (pixels: number) => overlayLayoutUnits(pixels, ppu);
   const sourceById = new Map<string, SerializedActor>();
   for (const actor of source) if (!sourceById.has(actor.id)) sourceById.set(actor.id, actor);
   // Slotted actors by id, slotted components by layout key.
@@ -304,13 +293,13 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   const actors = source.map(a => ({ ...a, transform: anchorActors.has(a.id) ? identitySerializedTransform() : copyTransform(a.transform), components: a.components.map(c => ({ ...c, properties: { ...c.properties }, transform: c.transform ? copyTransform(c.transform) : identitySerializedTransform() })) }));
   const nodes = new Map<string, Node>(), actorNodes = new Map<string, Node>();
   for (const actor of actors) {
-    const node: Node = { key: actor.id, actor, classId: "actor", props: parseOverlayLayoutProperties({}, "actor", ppu), local: actor.transform, parent: null, actualParent: null, children: [], size: [1, 1], slotted: slotted.has(actor.id),
-      limits: overlayLayoutSizeUnits(normalizeOverlayLayoutSize(actor.layoutSize), ppu), container: normalizeOverlayLayoutContainer(actor.layoutContainer) };
+    const node: Node = { key: actor.id, actor, classId: "actor", props: parseOverlayLayoutProperties({}, "actor"), local: actor.transform, parent: null, actualParent: null, children: [], size: [1, 1], slotted: slotted.has(actor.id),
+      limits: normalizeOverlayLayoutSize(actor.layoutSize), container: normalizeOverlayLayoutContainer(actor.layoutContainer) };
     nodes.set(node.key, node); actorNodes.set(actor.id, node);
     for (const component of actor.components) {
       const key = overlayLayoutKey(actor.id, component.id);
-      nodes.set(key, { key, actor, component, classId: component.classId, props: parseOverlayLayoutProperties(component.properties, component.classId, ppu), local: component.transform!, parent: node, actualParent: node, children: [], size: [1, 1], slotted: slotted.has(key),
-        limits: overlayLayoutSizeUnits(normalizeOverlayLayoutSize(component.properties.layoutSize), ppu), container: normalizeOverlayLayoutContainer(component.properties.layoutContainer) });
+      nodes.set(key, { key, actor, component, classId: component.classId, props: parseOverlayLayoutProperties(component.properties, component.classId), local: component.transform!, parent: node, actualParent: node, children: [], size: [1, 1], slotted: slotted.has(key),
+        limits: normalizeOverlayLayoutSize(component.properties.layoutSize), container: normalizeOverlayLayoutContainer(component.properties.layoutContainer) });
     }
   }
   // Anchor carriers are Outliner-only. Their descendants use the nearest
@@ -356,7 +345,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   const schemaOf = (parent: Node): OverlaySlotSchema => parent.component ? overlaySlotSchemaForComponent(parent.component, parent.actor.components) : overlaySlotSchema(parent.actor);
   for (const node of nodes.values()) {
     if (!node.slotted || !node.parent) continue;
-    node.slot = overlaySlotUnits(resolveOverlaySlot(node.component ? node.component.properties.layoutSlot : node.actor.layoutSlot, schemaOf(node.parent)), ppu);
+    node.slot = resolveOverlaySlot(node.component ? node.component.properties.layoutSlot : node.actor.layoutSlot, schemaOf(node.parent));
   }
   const interactionOnly = (n: Node) => n.classId === "2DMaskComponent" || n.classId === "2DAnchorComponent" || n.classId === "2DFocusTargetComponent" || n.classId === "2DButtonComponent" && (
     n.actor.components.some(c => SURFACE_CLASSES.has(c.classId)) || (n.actor.parentId ? sourceById.get(n.actor.parentId)?.components.some(c => SURFACE_CLASSES.has(c.classId)) : false)
@@ -437,19 +426,19 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   };
   const textureNative = (n: Node): Size => {
     const size = n.component ? options.textureSize?.(String(n.component.properties.textureGuid ?? "")) : undefined;
-    return size ? [size.width / ppu, size.height / ppu] : [1, 1];
+    return size ? [size.width, size.height] : [OVERLAY_SURFACE_SIZE, OVERLAY_SURFACE_SIZE];
   };
-  /** A scale-sized component's rectangle at scale 1: a unit square, or a Texture's pixels. */
-  const surfaceNative = (n: Node): Size => n.classId === "2DTextureComponent" ? textureNative(n) : [1, 1];
+  /** A scale-sized component's rectangle at scale 1: the `OVERLAY_SURFACE_SIZE` square, or a Texture's pixels. */
+  const surfaceNative = (n: Node): Size => n.classId === "2DTextureComponent" ? textureNative(n) : [OVERLAY_SURFACE_SIZE, OVERLAY_SURFACE_SIZE];
   /**
    * What a slot parent insets its cell by (its container padding, layer units): a non-box parent's container Padding, a
    * box's own Padding (plus a Safe Area's insets). Not a child's slot padding, which `slotPadding` and `align` take.
    */
   function containerPadding(n: Node): OverlayLayoutInsets {
-    if (!isBox(n)) return overlayContainerPadding(n.container, ppu);
+    if (!isBox(n)) return overlayContainerPadding(n.container);
     const p = { left: n.props.paddingLeft, top: n.props.paddingTop, right: n.props.paddingRight, bottom: n.props.paddingBottom };
     if (n.classId === "2DSafeAreaComponent") {
-      const safe = parseOverlayContainerProperties(n.component?.properties, ppu);
+      const safe = parseOverlayContainerProperties(n.component?.properties);
       for (const side of ["left", "right", "top", "bottom"] as const) {
         const enabled = { left: safe.safeLeft, right: safe.safeRight, top: safe.safeTop, bottom: safe.safeBottom }[side];
         const manual = { left: safe.insetLeft, right: safe.insetRight, top: safe.insetTop, bottom: safe.insetBottom }[side];
@@ -599,7 +588,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
    */
   function placeWrap(n: Node, children: Node[], inner: Inner, main: 0 | 1): Placed {
     const cross = main === 0 ? 1 : 0, placements: Placement[] = [];
-    const wrap = parseOverlayWrapBoxProperties(n.component!.properties, ppu), pad = containerPadding(n), gap = n.props.gap;
+    const wrap = parseOverlayWrapBoxProperties(n.component!.properties), pad = containerPadding(n), gap = n.props.gap;
     const own = main === 0 ? n.props.widthMode === "fixed" ? n.props.width - pad.left - pad.right : undefined
       : n.props.heightMode === "fixed" ? n.props.height - pad.top - pad.bottom : undefined;
     const wrapLength = wrap.wrapSize ?? inner[main] ?? (own !== undefined ? Math.max(0, own) : Infinity);
@@ -651,7 +640,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
    * Min Desired Slot size); in a given box the cells divide it evenly. Children align inside their cell less Slot Padding.
    */
   function placeUniformGrid(n: Node, children: Node[], inner: Inner): Placed {
-    const grid = parseOverlayUniformGridProperties(n.component!.properties, ppu), placements: Placement[] = [];
+    const grid = parseOverlayUniformGridProperties(n.component!.properties), placements: Placement[] = [];
     const padH = grid.slotPaddingLeft + grid.slotPaddingRight, padV = grid.slotPaddingTop + grid.slotPaddingBottom;
     let columns = 0, rows = 0, cw = grid.minDesiredSlotWidth, ch = grid.minDesiredSlotHeight;
     for (const child of children) {
@@ -778,7 +767,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       if (n.classId === "2DSpacerComponent") return [n.props.width, n.props.height];
       if (n.classId === OVERLAY_SIZE_BOX_CLASS_ID) {
         // Its overrides, else its content (at the width it takes) clamped by its Min and Max Desired sizes.
-        const box = parseOverlaySizeBoxProperties(p, ppu);
+        const box = parseOverlaySizeBoxProperties(p);
         const w = width ?? box.widthOverride ?? overlaySizeBoxExtent(contentSize(n, undefined)[0], undefined, box.minDesiredWidth, box.maxDesiredWidth);
         return [w, box.heightOverride ?? overlaySizeBoxExtent(contentSize(n, w)[1], undefined, box.minDesiredHeight, box.maxDesiredHeight)];
       }
@@ -792,11 +781,13 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
         return [w ?? content[0], fixedH ? n.props.height : content[1]];
       }
       if (TEXT_CLASSES.has(n.classId)) return overlayTextSize(p, n.classId, options, width, layoutText(n));
-      if (isUIControl2DClass(n.classId)) { const control = parseUIControl2DProperties(n.classId, p); return [width ?? units(control.width), units(control.height)]; }
-      if (n.classId === "2DJoystickComponent") { const diameter = units(parseJoystick2DProperties(p).radius * 2); return [width ?? diameter, diameter]; }
-      if (n.classId === "2DPainterComponent") { const painter = parsePainter2DProperties(p); return [width ?? units(painter.width), units(painter.height)]; }
+      if (isUIControl2DClass(n.classId)) { const control = parseUIControl2DProperties(n.classId, p); return [width ?? control.width, control.height]; }
+      if (n.classId === "2DJoystickComponent") { const diameter = parseJoystick2DProperties(p).radius * 2; return [width ?? diameter, diameter]; }
+      if (n.classId === "2DPainterComponent") { const painter = parsePainter2DProperties(p); return [width ?? painter.width, painter.height]; }
       if (stc(n)) return elementContent(n, width);
-      const nat = isOverlayScaleSizedClass(n.classId) ? surfaceNative(n) : [1, 1];
+      // A lone Focus Target is a 2D Button's 100 px square; a 3D mesh's unit is one layer pixel.
+      const nat = isOverlayScaleSizedClass(n.classId) ? surfaceNative(n)
+        : n.classId === "2DFocusTargetComponent" ? [OVERLAY_SURFACE_SIZE, OVERLAY_SURFACE_SIZE] : [1, 1];
       return [width ?? nat[0] * Math.abs(n.local.scale[0]), nat[1] * Math.abs(n.local.scale[1])];
     })();
     return [width ?? clamp(n, 0, result[0]), clamp(n, 1, result[1])];
@@ -805,7 +796,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   function actorNative(n: Node): Size {
     let w = 0, h = 0;
     for (const part of ownParts(n)) {
-      const nat = isOverlayScaleSizedClass(part.classId) ? surfaceNative(part) : part.classId === "2DButtonComponent" ? [1, 1] : measure(part);
+      const nat = isOverlayScaleSizedClass(part.classId) ? surfaceNative(part) : part.classId === "2DButtonComponent" ? [OVERLAY_SURFACE_SIZE, OVERLAY_SURFACE_SIZE] : measure(part);
       w = Math.max(w, nat[0] * Math.abs(part.local.scale[0])); h = Math.max(h, nat[1] * Math.abs(part.local.scale[1]));
     }
     return [w || 1, h || 1];
@@ -822,20 +813,20 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       // A text its slot lays out draws its lines at the width it is given (unwrapped, or at its Wrap Width, at its own
       // desired width), in a box as high as its lines unless a Fill gives it more: its authored Wrap Height is not read.
       const parsed = parseText2DProperties(p, { rich: n.classId === "2DRichTextComponent" });
-      const wrap = Math.abs(size[0] - current[0]) > SAME ? Math.max(0, text2DWrapPixels(size[0], ppu)) : slottedTextWrap(p, n.classId, options);
+      const wrap = Math.abs(size[0] - current[0]) > SAME ? Math.max(0, size[0]) : slottedTextWrap(p, n.classId, options);
       const lines = measure(n, size[0])[1];
-      const height = Math.abs(size[1] - lines) > SAME ? Math.max(0, text2DWrapPixels(size[1], ppu)) : 0;
+      const height = Math.abs(size[1] - lines) > SAME ? Math.max(0, size[1]) : 0;
       if (Math.abs(wrap - parsed.wrapWidth) > SAME) p.wrapWidth = wrap;
       if (Math.abs(height - parsed.wrapHeight) > SAME) p.wrapHeight = height;
       return size;
     }
     if (n.classId === "2DJoystickComponent") {
       const radius = Math.min(size[0], size[1]) / 2;
-      if (Math.abs(radius * 2 - current[0]) > SAME) p.radius = Math.max(MIN_RESIZED_PIXELS, overlayLayoutPixels(radius, ppu));
+      if (Math.abs(radius * 2 - current[0]) > SAME) p.radius = Math.max(MIN_RESIZED_PIXELS, radius);
       return [radius * 2, radius * 2];
     }
-    if (Math.abs(size[0] - current[0]) > SAME) p.width = Math.max(MIN_RESIZED_PIXELS, overlayLayoutPixels(size[0], ppu));
-    if (Math.abs(size[1] - current[1]) > SAME) p.height = Math.max(MIN_RESIZED_PIXELS, overlayLayoutPixels(size[1], ppu));
+    if (Math.abs(size[0] - current[0]) > SAME) p.width = Math.max(MIN_RESIZED_PIXELS, size[0]);
+    if (Math.abs(size[1] - current[1]) > SAME) p.height = Math.max(MIN_RESIZED_PIXELS, size[1]);
     return size;
   }
 
@@ -972,7 +963,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       entry.clipping = effective;
       if (effective === "clip" && !overlayClassAlwaysClips(n.classId)) childClip = intersectOverlayRects(clip, rect);
       childMode = maskOwners.has(n) ? "clip" : effective;
-      const virtualWindow = virtual ? virtualizedOverlayWindow(n.classId, n.component?.properties ?? {}, innerW / absX, innerH / absY, children.length, ppu) : undefined;
+      const virtualWindow = virtual ? virtualizedOverlayWindow(n.classId, n.component?.properties ?? {}, innerW / absX, innerH / absY, children.length) : undefined;
       if (virtualWindow) entry.virtual = virtualWindow;
       if (scroll) {
         // A Scroll Box stacks from its start, so its content may run past its inner box on its scroll axis.
@@ -997,7 +988,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
         arrangeSlotted(placement.child, world, [placement.center[0] * lsx + offsetX, placement.center[1] * lsy + offsetY], placement.size, childClip, ancestors, realized, childMode, scale);
       }
       if (virtualWindow) {
-        const p = parseOverlayContainerProperties(n.component?.properties, ppu);
+        const p = parseOverlayContainerProperties(n.component?.properties);
         const gap = Math.min(1_000_000, n.props.gap) * absX;
         const itemW = p.itemWidth * absX, itemH = p.itemHeight * absY, gapY = Math.min(1_000_000, n.props.gap) * absY;
         children.forEach((child, position) => {
@@ -1038,7 +1029,8 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       else { const size = measure(n); local = [size[0], size[1]]; }
     } else if (isBox(n)) local = freeBoxSize(n, absX / layoutScale[0], absY / layoutScale[1]);
     else if (isOverlayScaleSizedClass(n.classId)) local = surfaceNative(n);
-    else if (n.classId === "2DButtonComponent" || !resizable(n) && !TEXT_CLASSES.has(n.classId)) local = [1, 1];
+    else if (n.classId === "2DButtonComponent" || n.classId === "2DFocusTargetComponent") local = [OVERLAY_SURFACE_SIZE, OVERLAY_SURFACE_SIZE];
+    else if (!resizable(n) && !TEXT_CLASSES.has(n.classId)) local = [1, 1];
     else local = measure(n);
     // A Content axis of a box is its content whatever its scale; Size To Content ignores its scale.
     const box = n.classId === "actor" ? n.proxy : isBox(n) ? n : undefined;

@@ -63,16 +63,16 @@ test("a render-transformed button draws moved in the editor and Play while its h
     payload: { members: [], components, nodes, edges } as unknown as Record<string, unknown>,
   }, { parentClass: "SceneLayerActor", dependencies: [whiteGuid] }));
   const layer = createDefaultSceneLayer();
-  // A Custom 3200 x 1800 px canvas: 32 x 18 layer units.
+  // A Custom 3200 x 1800 px canvas: layer positions are its pixels.
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   layer.actors = [
     { ...createActor("button", "Button", { classId: "main", components: placedInstanceRows(components),
-      transform: { position: [-6, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } }),
+      transform: { position: [-600, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } }),
       // Shear 11.31° slants by tan = 0.2.
-      renderTransform: renderTransformOf({ rotation: 15, scale: [1.2, 1.2], shear: [11.31, 0], translation: [3, 1.5] }) },
+      renderTransform: renderTransformOf({ rotation: 15, scale: [1.2, 1.2], shear: [11.31, 0], translation: [300, 150] }) },
     createActor("label", "Label", { classId: "SceneLayerActor", parentId: "button", transform: { position: [0, 0, -0.1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: [{ ...createText2DComponent("text"), properties: { ...createText2DComponent("text").properties, text: "Press", size: 48, color: [0.1, 0.1, 0.1] } }] }),
-    createActor("panel", "Panel", { classId: "SceneLayerActor", transform: { position: [7, -3, 0], rotation: [0, 0, 0, 1], scale: [5, 3, 1] },
+    createActor("panel", "Panel", { classId: "SceneLayerActor", transform: { position: [700, -300, 0], rotation: [0, 0, 0, 1], scale: [5, 3, 1] },
       components: [{ id: "p", classId: "2DPanelComponent", properties: { source: "material", materialGuid: blueGuid } }] }),
   ];
   files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "Hud",
@@ -108,9 +108,9 @@ test("a render-transformed button draws moved in the editor and Play while its h
   const canvas = page.getByTestId("play-canvas");
   const box = (await canvas.boundingBox())!;
   save("rt-play", await page.screenshot({ clip: box }));
-  // Layer units to CSS pixels on the 32 x 18 canvas.
-  const css = (x: number, y: number) => ({ x: box.x + (0.5 + x / 32) * box.width, y: box.y + (0.5 - y / 18) * box.height });
-  const laidOut = css(-6, 0), drawn = css(-3, 1.5);
+  // Layer pixels to CSS pixels on the 3200 x 1800 canvas.
+  const css = (x: number, y: number) => ({ x: box.x + (0.5 + x / 3200) * box.width, y: box.y + (0.5 - y / 1800) * box.height });
+  const laidOut = css(-600, 0), drawn = css(-300, 150);
   await page.mouse.click(drawn.x, drawn.y);
   await page.waitForTimeout(500);
   expect(await host.clicks()).toBe(0);
@@ -158,7 +158,7 @@ test("a layout box component's render transform turns and scales what it holds i
   const layer = createDefaultSceneLayer();
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   layer.actors = [
-    // A 12 × 7 panel holding a Vertical Box of three texts; the box, not the panel, is turned 20° and scaled 1.3.
+    // A 1200 × 700 px panel (scale 12 × 7) holding a Vertical Box of three texts; the box, not the panel, is turned 20° and scaled 1.3.
     createActor("card", "Card", { classId: "SceneLayerActor", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [12, 7, 1] }, components: [
       { id: "panel", classId: "2DPanelComponent", properties: { source: "material", materialGuid: panelGuid } },
       // In front of the panel, as its contents.
@@ -209,11 +209,11 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   layer.actors = [
     createActor("ref-a", "Ref A", { classId: "SceneLayerActor", transform: at(0, 0, 0.2, 0.2), components: [quad("q")] }),
-    createActor("ref-b", "Ref B", { classId: "SceneLayerActor", transform: at(4, 3, 0.2, 0.2), components: [quad("q")] }),
-    { ...createActor("free", "Free", { classId: "SceneLayerActor", transform: at(-4, -2, 6, 3), components: [quad("q")] }),
-      renderTransform: renderTransformOf({ rotation: 30, translation: [2, 0.5] }) },
-    { ...createActor("card", "Card", { classId: "SceneLayerActor", transform: at(3, -3, 4, 2), components: [quad("q")] }),
-      renderTransform: renderTransformOf({ rotation: 20, translation: [1, 0] }) },
+    createActor("ref-b", "Ref B", { classId: "SceneLayerActor", transform: at(400, 300, 0.2, 0.2), components: [quad("q")] }),
+    { ...createActor("free", "Free", { classId: "SceneLayerActor", transform: at(-400, -200, 6, 3), components: [quad("q")] }),
+      renderTransform: renderTransformOf({ rotation: 30, translation: [200, 50] }) },
+    { ...createActor("card", "Card", { classId: "SceneLayerActor", transform: at(300, -300, 4, 2), components: [quad("q")] }),
+      renderTransform: renderTransformOf({ rotation: 20, translation: [100, 0] }) },
     { ...createActor("badge", "Badge", { classId: "SceneLayerActor", parentId: "card", transform: at(0, 0, 1, 0.5),
       components: [{ id: "q", classId: "2DMaterialComponent", properties: { tint: [0.9, 0.2, 0.2, 1] } }] }),
       layoutSlot: { horizontalAlignment: "right", verticalAlignment: "bottom", paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } },
@@ -231,10 +231,10 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
   await expect.poll(() => fraction("ref-b"), { timeout: 30_000 }).not.toBeNull();
   const canvas = (await workspace.getByTestId("viewport-canvas").boundingBox())!;
   const a = (await fraction("ref-a"))!, b = (await fraction("ref-b"))!;
-  // Layer units to CSS pixels, from the two untransformed reference quads.
+  // Layer pixels to CSS pixels, from the two untransformed reference quads.
   const css = (x: number, y: number) => ({
-    x: canvas.x + (a.x + (b.x - a.x) * x / 4) * canvas.width,
-    y: canvas.y + (a.y + (b.y - a.y) * y / 3) * canvas.height,
+    x: canvas.x + (a.x + (b.x - a.x) * x / 400) * canvas.width,
+    y: canvas.y + (a.y + (b.y - a.y) * y / 300) * canvas.height,
   });
   const drag = async (from: { x: number; y: number }, to: { x: number; y: number }, hold?: () => Promise<void>) => {
     await page.mouse.move(from.x, from.y);
@@ -245,29 +245,30 @@ test("the editor's box moves and resizes a render-transformed actor in its laid-
   };
   const field = (id: string) => page.getByTestId(id).inputValue().then(parseFloat);
 
-  // Move: grab the free actor's laid-out rectangle (its drawing is turned and moved away) and drag it 2 right, 1 up.
+  // Move: grab the free actor's laid-out rectangle (its drawing is turned and moved away) and drag it 200 right, 100 up.
   await workspace.getByTestId("tree-row-actor:free").click();
   await page.waitForTimeout(500);
   save("rt-drag-free-before", await page.screenshot({ clip: canvas }));
-  await drag(css(-4, -2), css(-2, -1));
+  await drag(css(-400, -200), css(-200, -100));
   await page.waitForTimeout(800);
-  await expect.poll(() => field("property-actor-position-x")).toBeCloseTo(-2, 1);
-  expect(await field("property-actor-position-y")).toBeCloseTo(-1, 1);
-  // The Inspector shows Size in pixels for a 2D actor: scale 6 of a unit quad at 100 Pixels Per Unit.
+  // A drag lands within a pixel or two of the target, the move snapping to whole layer pixels.
+  await expect.poll(() => field("property-actor-position-x")).toBeCloseTo(-200, -1);
+  expect(await field("property-actor-position-y")).toBeCloseTo(-100, -1);
+  // The Inspector shows Size in pixels for a 2D actor: scale 6 of the 100-pixel quad.
   expect(await field("property-actor-size-w")).toBeCloseTo(600, 1);
   save("rt-drag-free-after", await page.screenshot({ clip: canvas }));
 
-  // Resize: the card's east handle on its laid-out right edge, dragged 2 right; the west edge stays.
+  // Resize: the card's east handle on its laid-out right edge, dragged 200 right; the west edge stays.
   await workspace.getByTestId("tree-row-actor:card").click();
   await page.waitForTimeout(500);
   let held: { x: number; y: number } | null = null;
-  await drag(css(5, -3), css(7, -3), async () => {
+  await drag(css(500, -300), css(700, -300), async () => {
     await page.waitForTimeout(300);
     held = await fraction("badge");
     save("rt-resize-held", await page.screenshot({ clip: canvas }));
   });
   await expect.poll(() => field("property-actor-size-w")).toBeCloseTo(600, -1);
-  expect(await field("property-actor-position-x")).toBeCloseTo(4, 1);
+  expect(await field("property-actor-position-x")).toBeCloseTo(400, -1);
   // The slotted badge keeps its slot (bottom right of the laid-out card) and draws with the card's transform: the
   // committed document draws it where the drag left it.
   await page.waitForTimeout(1000);
@@ -332,11 +333,11 @@ test("a Clip panel cuts its overflowing title in the editor and Play beside an A
   const layer = createDefaultSceneLayer();
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   layer.actors = [
-    // The same default-aligned (Left) title, about 5 units wide, centred by its slot in two 3 × 1 panels: Inherit at the top (Allow Overflow) and Clip.
-    panel("overflow", "blue", [-4, 2], [3, 1]), label("overflow-title", "overflow", "Overflowing Title Text", 48, [1, 0.85, 0]),
-    { ...panel("clip", "green", [4, 2], [3, 1]), layoutContainer: { clipping: "clip" } }, label("clip-title", "clip", "Overflowing Title Text", 48, [1, 0.85, 0]),
+    // The same default-aligned (Left) title, about 500 px wide, centred by its slot in two 300 × 100 px panels: Inherit at the top (Allow Overflow) and Clip.
+    panel("overflow", "blue", [-400, 200], [3, 1]), label("overflow-title", "overflow", "Overflowing Title Text", 48, [1, 0.85, 0]),
+    { ...panel("clip", "green", [400, 200], [3, 1]), layoutContainer: { clipping: "clip" } }, label("clip-title", "clip", "Overflowing Title Text", 48, [1, 0.85, 0]),
     // A Clip holder around an Inherit button whose label is wider than the button but not the holder.
-    { ...panel("holder", "purple", [0, -2.5], [10, 2]), layoutContainer: { clipping: "clip" } },
+    { ...panel("holder", "purple", [0, -250], [10, 2]), layoutContainer: { clipping: "clip" } },
     // The button keeps its own size, centred: a panel's children fill it by default.
     { ...panel("button", "white", [0, 0], [2.5, 0.8], "holder"), layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } }, label("button-label", "button", "Inherit clips to the button", 40, [0.9, 0.05, 0.05]),
   ];

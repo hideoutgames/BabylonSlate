@@ -14,6 +14,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import {
   DEFAULT_SORTING_LAYERS,
   emptySkyboxFaces,
+  OVERLAY_SURFACE_SIZE,
   parseMirrorProperties,
   parseOverlayPanelProperties,
   type SurfaceShadingMode,
@@ -26,6 +27,7 @@ import { parseColliderProperties, type AuthoredColliderShape } from "@haptic/phy
 import {
   applyAlbedoTexture,
   applyTilemapAlbedoTextures,
+  spritePixelsPerUnit,
 } from "./mesh-assets";
 import {
   createOverlayTextureQuad,
@@ -184,9 +186,9 @@ function parsePlayColliderShape(encoded: string): AuthoredColliderShape {
       return parseColliderProperties({ shape: parsed }, world, { validation: "authoring" }).shape;
     }
   } catch {
-    // Fall through to a unit box so Play still has a visible collider.
+    // Fall through to the default Collider box so Play still has a visible collider.
   }
-  return { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } };
+  return parseColliderProperties({}, "3d").shape;
 }
 
 /** The component ids of the parts Set Visibility turned off. */
@@ -317,6 +319,8 @@ export function createPlayMesh(
   illuminationPart?: AssignMeshPart,
 ): Mesh {
   const name = meshName ?? `actor-${slotId}`;
+  // A Scene Layer's Sprites and Tilemaps draw one design pixel per texel (`spritePixelsPerUnit`).
+  const layerSpace = binding?.isOverlaySlot?.(slotId) === true;
   // A part carries its own Shading Mode; the slot's single visual, the command's.
   const shadingMode = (meshName === undefined ? binding?.meshSorting.get(slotId)?.shadingMode : illuminationPart?.shadingMode) ?? "2d";
   if (meshKind === "dynamicRuntimeMesh") return finishPlayWorldMesh(createDynamicRuntimeMesh(scene, name, dynamicMesh));
@@ -330,13 +334,13 @@ export function createPlayMesh(
   if (meshKind === "2dbackgroundblur") {
     // A slot whose only visual is the blur draws it without an origin, and so without its part.
     const part = illuminationPart ?? binding?.meshParts.get(slotId)?.find((candidate) => candidate.meshKind === "2dbackgroundblur");
-    return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(part?.backgroundBlur, binding?.pixelsPerUnit));
+    return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(part?.backgroundBlur));
   }
   if (meshKind === "2dcontrol" && illuminationPart?.uiControl) return createUIControl2DMesh(scene, name, illuminationPart.uiControl, binding, illuminationPart.componentId);
   if (meshKind === "2djoystick") return createJoystick2DMesh(scene, name, illuminationPart?.joystick, binding);
   if (meshKind === "2dpainter") {
     const properties = painter ?? binding?.meshParts.get(slotId)?.find((part) => part.meshKind === "2dpainter" && (!meshName || playComponentMeshName(slotId, part.componentId) === meshName))?.painter;
-    return createPainter2DMesh(scene, name, properties, binding?.pixelsPerUnit);
+    return createPainter2DMesh(scene, name, properties);
   }
   if (meshKind === "cable" && cable) {
     const mesh = createCableMesh(scene, name, cable, cable.simulationId, (id) => binding?.meshes.get(id));
@@ -356,7 +360,7 @@ export function createPlayMesh(
     const tilemap = binding.tilemaps.get(assetGuid);
     const tilesets = binding.tilesets ?? new Map();
     if (tilemap && tilesets.size > 0) {
-      const size = worldTileSize(tilemap, binding.pixelsPerUnit ?? 100);
+      const size = worldTileSize(tilemap, spritePixelsPerUnit(undefined, binding, layerSpace));
       const mesh = createTilemapMeshes(
         scene,
         name,
@@ -375,7 +379,7 @@ export function createPlayMesh(
       : undefined;
     const partComponentId = illuminationPart?.componentId ?? binding?.primaryComponentIds.get(slotId);
     if (batchesPlaySprite(scene, binding, slotId, partComponentId)) {
-      const ppu = payload?.pixelsPerUnit ?? binding?.pixelsPerUnit ?? 100;
+      const ppu = spritePixelsPerUnit(payload?.pixelsPerUnit, binding, layerSpace);
       const { width, height } = spriteWorldSize({ pixelsPerUnit: ppu, width: payload?.width, height: payload?.height });
       const pivot = payload?.pivot ?? { x: 0.5, y: 0.5 };
       const root = new Mesh(name, scene);
@@ -395,7 +399,7 @@ export function createPlayMesh(
           scene,
           name,
           payload,
-          payload.pixelsPerUnit ?? binding?.pixelsPerUnit,
+          spritePixelsPerUnit(payload.pixelsPerUnit, binding, layerSpace),
         )
       : createPrimitiveMesh(scene, name, "sprite");
     applyAlbedoTexture(mesh, scene, payload?.textureGuid, binding, { shadingMode });
@@ -407,7 +411,7 @@ export function createPlayMesh(
         scene,
         `${name}-blend`,
         payload,
-        payload.pixelsPerUnit ?? binding.pixelsPerUnit,
+        spritePixelsPerUnit(payload.pixelsPerUnit, binding, layerSpace),
       );
       overlay.parent = mesh;
       overlay.visibility = 0;
@@ -439,7 +443,7 @@ export function createPlayMesh(
       mesh.isPickable = false;
       return mesh;
     }
-    const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
+    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     if (meshKind === "2dmaterial") applyUserInterfaceFallback(mesh);
     else applyOverlayUnlitMaterial(mesh);
     // A 2D Material with no User Interface Material, and a 2D Button's surface, draw nothing.

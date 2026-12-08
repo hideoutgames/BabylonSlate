@@ -4,7 +4,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { Scene } from "@babylonjs/core/scene";
 import { liveShadowAtlasEdge } from "./shadow-atlas";
 import { findSceneShadowController, shadowLightDiagnostics } from "./shadow-controller";
-import { effectiveShadowSettings } from "@haptic/core";
+import { effectiveShadowSettings, UNITS_PER_METRE } from "@haptic/core";
 import { resolveSceneRenderingQuality, sceneEffectsQualityLimits, sceneRenderingSettings } from "./render-settings";
 import { sceneViewRenderSize } from "./scene-output-scale";
 import { sceneLightingLimits } from "./scene-lighting";
@@ -442,7 +442,7 @@ export function lightsDebugText(diagnostics: RenderDiagnostics): string | null {
     .map(
       (light) =>
         `${light.name}: illumination ${light.illumination}; shadows ${light.status}${light.reason ? ` (${light.reason})` : ""}; ${light.mapSize}px / ${light.passes} passes${light.effectiveFilter ? ` / ${light.effectiveFilter}` : ""}${
-          light.cascades.length ? `; cascades ${light.cascades.map((cascade) => `${cascade.end.toFixed(1)} m @ ${Math.round(cascade.texelsPerMetre)}/m`).join(", ")}` : ""}`,
+          light.cascades.length ? `; cascades ${light.cascades.map((cascade) => `${(cascade.end / UNITS_PER_METRE).toFixed(1)} m @ ${Math.round(cascade.texelsPerMetre)}/m`).join(", ")}` : ""}`,
     )
     .join("\n");
 }

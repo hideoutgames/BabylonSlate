@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { sceneShadowController } from "./shadow-controller";
 import { isForwardLightExcluded } from "./light-policy";
 import { AUTHORED_LIGHT_PREFIX, authoredLight2DRecord } from "./scene-illumination";
@@ -33,7 +34,7 @@ const EDITOR_BILLBOARD_ICONS = [
 export type EditorBillboardIcon = (typeof EDITOR_BILLBOARD_ICONS)[number];
 
 const BILLBOARD_KIND_PREFIX = "billboard:";
-const BILLBOARD_SIZE = 0.5;
+const BILLBOARD_SIZE = 0.5 * UNITS_PER_METRE;
 /** Later than the editor grid so helper icons are not sorted behind the plane. */
 const EDITOR_BILLBOARD_ALPHA_INDEX = 1000;
 const DEFAULT_FILL = new Color3(1, 1, 1);

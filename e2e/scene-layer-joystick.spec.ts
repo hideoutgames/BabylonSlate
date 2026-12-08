@@ -14,7 +14,7 @@ async function colorAt(canvas: Locator, x: number) {
     copy.width = node.width; copy.height = node.height;
     const context = copy.getContext("2d")!;
     context.drawImage(node, 0, 0);
-    const [r, g, b] = context.getImageData(Math.round((0.5 + localX / 32) * copy.width), Math.round(copy.height / 2), 1, 1).data;
+    const [r, g, b] = context.getImageData(Math.round((0.5 + localX / 3200) * copy.width), Math.round(copy.height / 2), 1, 1).data;
     return r! > 220 && g! < 30 && b! < 30 ? "red" : b! > 220 && r! < 30 && g! < 30 ? "blue" : "other";
   }, x);
 }
@@ -34,7 +34,7 @@ for (const mode of ["Play"] as const) {
         version: versions.currentVersion("Material"), payload: material as unknown as Record<string, unknown> }));
     }
     const layer = createDefaultSceneLayer();
-    // A Custom 3200 x 1800 px canvas keeps the 32 x 18 layer units this test is laid out in.
+    // A Custom 3200 x 1800 px canvas: positions and sizes below are its pixels.
     layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
     layer.actors = [createActor("stick", "Stick", { classId: "SceneLayerActor", components: [{ id: "joystick", classId: "2DJoystickComponent",
       properties: { radius: 300, joystickRadius: 100, backgroundMaterialGuid: backgroundGuid, joystickMaterialGuid: joystickGuid } }] })];
@@ -51,7 +51,7 @@ for (const mode of ["Play"] as const) {
     await clickPlayAndWaitForOverlay(page);
     const canvas = page.getByTestId("play-canvas");
     await expect.poll(() => colorAt(canvas, 0), { timeout: 30000 }).toBe("blue");
-    await expect.poll(() => colorAt(canvas, 2.5)).toBe("red");
+    await expect.poll(() => colorAt(canvas, 250)).toBe("red");
     // Rendering can finish before Play dismisses its loading overlay. CDP touch
     // injection has no actionability checks, so wait until the canvas owns hits.
     await canvas.click({ trial: true });
@@ -61,12 +61,12 @@ for (const mode of ["Play"] as const) {
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [center] });
     await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...center, x: center.x + box.width / 8 }] });
     await expect.poll(() => colorAt(canvas, 0)).toBe("red");
-    await expect.poll(() => colorAt(canvas, 2)).toBe("blue");
+    await expect.poll(() => colorAt(canvas, 200)).toBe("blue");
     await expect.poll(async () => Number(await page.getByTestId("play-move-x").getAttribute("data-move-x"))).toBeGreaterThan(0.9);
     await canvas.screenshot({ path: testInfo.outputPath("joystick-drag.png") });
     await session.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
     await expect.poll(() => colorAt(canvas, 0)).toBe("blue");
-    await expect.poll(() => colorAt(canvas, 2.5)).toBe("red");
+    await expect.poll(() => colorAt(canvas, 250)).toBe("red");
     await expect.poll(async () => Number(await page.getByTestId("play-move-x").getAttribute("data-move-x"))).toBe(0);
     await session.detach();
     await page.getByTestId("play-overlay-close").click();

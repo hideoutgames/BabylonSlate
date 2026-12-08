@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 /**
  * 2D light shadows: for each shadowed Point light, a ring of `SHADOW_2D_BINS` directions (a row of the Scene's 2D
  * shadow map), each holding where shadow starts along that direction as a share of the light's radius (1: none within
@@ -60,7 +61,7 @@ const segmentBinList = new Int16Array(SHADOW_2D_BINS);
 const binStamp = new Float64Array(SHADOW_2D_BINS);
 let stampCounter = 0;
 /** Past this distance from the light the rounding bound behind the bin margin no longer holds. */
-const BUCKETED_REACH = 1e4;
+const BUCKETED_REACH = 1e4 * UNITS_PER_METRE;
 
 /** The bin whose directions hold `angle` (radians, any turn). */
 function binOfAngle(angle: number): number {

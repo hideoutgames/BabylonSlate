@@ -80,10 +80,13 @@ describe("scene schema", () => {
       visible: true,
       locked: false,
     });
-    expect(scene.settings.grid.tileSize).toBe(1);
+    // 1 m tiles and a 16:9 Layer Camera, in centimetres.
+    expect(scene.settings.grid.tileSize).toBe(100);
+    expect(scene.settings.grid.snapTranslate).toBe(100);
     expect(scene.settings.grid.tileSubdivisions).toBe(4);
     expect(scene.settings.grid.showGrid).toBe(true);
-    expect(scene.settings.cameraBounds2D).toEqual({ width: 16, height: 9 });
+    expect(scene.settings.cameraBounds2D).toEqual({ width: 1600, height: 900 });
+    expect(scene.settings.gravity).toEqual([0, -981, 0]);
     expect(scene.settings.showNavmesh).toBe(false);
     expect(scene.settings.sceneLayers).toEqual([]);
   });
@@ -321,10 +324,10 @@ describe("scene schema", () => {
   it("fills additive lighting settings when keys are missing", () => {
     const settings = normalizeScene({}).settings;
     expect(settings.fogMode).toBe("linear");
-    expect(settings.fogDensity).toBe(0.01);
+    expect(settings.fogDensity).toBe(0.0001);
     expect(settings.fogColor).toEqual([0.5, 0.5, 0.5]);
     expect(settings.fogStart).toBe(0);
-    expect(settings.fogEnd).toBe(100);
+    expect(settings.fogEnd).toBe(10000);
     expect(settings.environmentTextureGuid).toBeNull();
     expect(settings.environmentSource).toBe("none");
     expect(settings.defaultCameraActorId).toBeNull();
@@ -396,19 +399,19 @@ describe("scene schema", () => {
   it.each([
     {
       input: { fogMode: "unknown", fogDensity: Number.NaN, fogStart: Infinity, fogEnd: Number.NaN },
-      expected: { fogMode: "linear", fogDensity: 0.01, fogStart: 0, fogEnd: 100 },
+      expected: { fogMode: "linear", fogDensity: 0.0001, fogStart: 0, fogEnd: 10000 },
     },
     {
-      input: { fogDensity: -0.5, fogStart: 20, fogEnd: 10 },
-      expected: { fogDensity: 0, fogStart: 20, fogEnd: 20.01 },
+      input: { fogDensity: -0.5, fogStart: 2000, fogEnd: 1000 },
+      expected: { fogDensity: 0, fogStart: 2000, fogEnd: 2001 },
     },
     {
-      input: { fogDensity: Infinity, fogStart: 150, fogEnd: 150 },
-      expected: { fogDensity: 0.01, fogStart: 150, fogEnd: 150.01 },
+      input: { fogDensity: Infinity, fogStart: 15000, fogEnd: 15000 },
+      expected: { fogDensity: 0.0001, fogStart: 15000, fogEnd: 15001 },
     },
     {
       input: { fogStart: Number.MAX_VALUE, fogEnd: Number.MAX_VALUE },
-      expected: { fogStart: 0, fogEnd: 100 },
+      expected: { fogStart: 0, fogEnd: 10000 },
     },
     {
       input: { fogDensity: 0, fogStart: -20, fogEnd: 1_000_000 },
@@ -441,29 +444,31 @@ describe("scene schema", () => {
     expect(sceneLayerCameraFrame({ actors: [prop], settings: { ...settings, defaultCameraActorId: "prop" } })).not.toBeNull();
     // A Scene Layer's canvas always shows: its own size from the project, moved by Camera Location.
     expect(sceneLayerCameraFrame({ actors: [camera], settings: { ...settings, defaultCameraActorId: "rig" }, overlayEditor: true }))
-      .toEqual({ width: 19.2, height: 10.8, center: [4, -1] });
+      .toEqual({ width: 1920, height: 1080, center: [4, -1] });
   });
 
   it("draws a pixel-matched Layer Camera's outline as the design area at the whole ratio its bounds pick", () => {
     const settings = { ...createDefaultSceneSettings(), cameraBounds2D: { width: 20, height: 10 }, cameraLocation2D: [4, -1] as [number, number] };
-    const context = { resolution: { width: 640, height: 360 }, pixelsPerUnit: 100 };
+    const context = { resolution: { width: 640, height: 360 } };
     // 20 x 10 fitted to 16:9 is 20 x 11.25 units: nearest three texels per design pixel, so 19.2 x 10.8.
-    expect(sceneLayerCameraFrame({ actors: [], settings }, { context, pixelMatched: true }))
+    expect(sceneLayerCameraFrame({ actors: [], settings }, { context, pixelsPerUnit: 100, pixelMatched: true }))
       .toEqual({ width: expect.closeTo(19.2, 9), height: expect.closeTo(10.8, 9), center: [4, -1] });
-    expect(sceneLayerCameraFrame({ actors: [], settings: { ...settings, cameraBounds2D: { width: 3.2, height: 1.8 } } }, { context, pixelMatched: true }))
+    expect(sceneLayerCameraFrame({ actors: [], settings: { ...settings, cameraBounds2D: { width: 3.2, height: 1.8 } } }, { context, pixelsPerUnit: 100, pixelMatched: true }))
       .toEqual({ width: 3.2, height: 1.8, center: [4, -1] });
-    expect(sceneLayerCameraFrame({ actors: [], settings }, { context })).toEqual({ width: 20, height: 10, center: [4, -1] });
+    expect(sceneLayerCameraFrame({ actors: [], settings }, { context, pixelsPerUnit: 100 })).toEqual({ width: 20, height: 10, center: [4, -1] });
   });
 
-  it("outlines a Scene Layer's canvas from the project's design resolution, its Root and its content", () => {
-    const context = { resolution: { width: 640, height: 360 }, pixelsPerUnit: 100 };
+  it("outlines a Scene Layer's canvas in design pixels from the project's design resolution, its Root and its content", () => {
+    const context = { resolution: { width: 640, height: 360 } };
     const layer = (layerCanvas: Record<string, unknown>) => ({
       actors: [], overlayEditor: true,
       settings: { ...createDefaultSceneSettings(), cameraLocation2D: [1, 0] as [number, number], layerCanvas: normalizeSceneLayerCanvasDesign(layerCanvas) },
     });
-    expect(sceneLayerCameraFrame(layer({}), { context })).toEqual({ width: 6.4, height: 3.6, center: [1, 0] });
+    expect(sceneLayerCameraFrame(layer({}), { context })).toEqual({ width: 640, height: 360, center: [1, 0] });
+    // The project's Pixels Per Unit converts world units only: a layer's canvas stays its pixels.
+    expect(sceneLayerCameraFrame(layer({}), { context, pixelsPerUnit: 16, pixelMatched: true })).toEqual({ width: 640, height: 360, center: [1, 0] });
     expect(sceneLayerCameraFrame(layer({ sizeMode: "custom", customSizePx: { width: 200, height: 100 }, rootAnchor: "topLeft" }), { context }))
-      .toEqual({ width: 2, height: 1, center: [2, -0.5] });
+      .toEqual({ width: 200, height: 100, center: [101, -50] });
     expect(sceneLayerCameraFrame(layer({ sizeMode: "desired" }), { context })).toBeNull();
     expect(sceneLayerCameraFrame(layer({ sizeMode: "desired" }), { context, contentBounds: { minX: 0, minY: 0, maxX: 2, maxY: 2 } }))
       .toEqual({ width: 2, height: 2, center: [2, 1] });
@@ -491,7 +496,7 @@ describe("scene schema", () => {
       },
     });
     expect(scene.settings.grid.tileSubdivisions).toBe(4);
-    expect(scene.settings.cameraBounds2D).toEqual({ width: 16, height: 12 });
+    expect(scene.settings.cameraBounds2D).toEqual({ width: 1600, height: 12 });
   });
 
   it("normalizes an empty payload to a 3d scene with no actors", () => {

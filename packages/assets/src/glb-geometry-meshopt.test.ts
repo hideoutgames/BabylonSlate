@@ -7,6 +7,10 @@ import { gltfGeometryDecodersReady } from "./gltf-geometry-decoders";
 import { ImportLimitError } from "./import-limits";
 import { encodeGlbJsonBin } from "./importers/glb-parse";
 import { cookComplexCollision } from "./mesh-collision";
+import { normalizeModelPayload } from "./model-payload";
+
+/** Geometry at the file's own scale (Import Scale 1), so positions read as the fixture wrote them. */
+const AT_SOURCE_SCALE = normalizeModelPayload({ importScale: 1 });
 import { bytesOf, meshoptBoxGlb, meshoptFixtureGlb, type MeshoptFixtureCompression } from "./test-support/meshopt-gltf";
 
 const FLOAT = 5126, UNSIGNED_BYTE = 5121, SHORT = 5122, UNSIGNED_INT = 5125;
@@ -17,7 +21,7 @@ beforeAll(async () => {
 });
 
 function cooked(source: Uint8Array) {
-  const { mesh, problem } = cookComplexCollision(source, null);
+  const { mesh, problem } = cookComplexCollision(source, AT_SOURCE_SCALE);
   return { positions: mesh && Array.from(mesh.positions), indices: mesh && Array.from(mesh.indices), problem };
 }
 

@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 /**
  * A Layer Camera's Play pose: the layer-space point at the centre of the view,
  * its roll in degrees (positive turns the camera counter-clockwise, so content
@@ -18,12 +19,12 @@ export const DEFAULT_LAYER_CAMERA_STATE: Readonly<LayerCameraState> = Object.fre
 /**
  * A Scene's Layer Camera sits this far in front of the XY plane (looking
  * along +Z) and draws to {@link WORLD_LAYER_CAMERA_FAR_CLIP}, so it sees
- * world content from z = -499.9 to z = 500. A Scene Layer's camera sits 10
+ * world content from z = -49990 to z = 50000. A Scene Layer's camera sits 10
  * units in front of its flat layer instead.
  */
-export const WORLD_LAYER_CAMERA_DISTANCE = 500;
-export const WORLD_LAYER_CAMERA_NEAR_CLIP = 0.1;
-export const WORLD_LAYER_CAMERA_FAR_CLIP = 1000;
+export const WORLD_LAYER_CAMERA_DISTANCE = 500 * UNITS_PER_METRE;
+export const WORLD_LAYER_CAMERA_NEAR_CLIP = 0.1 * UNITS_PER_METRE;
+export const WORLD_LAYER_CAMERA_FAR_CLIP = 1000 * UNITS_PER_METRE;
 
 /** Zoom never reaches 0, where the view would have no size (an overshooting tween can ask for less). */
 export const LAYER_CAMERA_MIN_ZOOM = 0.01;

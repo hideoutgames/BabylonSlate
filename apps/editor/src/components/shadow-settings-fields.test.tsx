@@ -181,7 +181,7 @@ it("edits the project's shadow defaults alone, with no level to make Custom", as
   const pcss = await screen.findByRole("option", { name: "Contact Hardening (PCSS)" });
   fireEvent.pointerDown(pcss);
   fireEvent.click(pcss);
-  await waitFor(() => expect(written.at(-1)).toEqual({ filter: "pcss", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 }));
+  await waitFor(() => expect(written.at(-1)).toEqual({ filter: "pcss", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.5, fadeFraction: 0.1 }));
   fireEvent.click(screen.getByRole("switch", { name: "Automatic Shadow Bias" }));
   await waitFor(() => expect(written.at(-1)).toMatchObject({ filter: "pcss", autoBias: false }));
   expect(written.at(-1)).not.toHaveProperty("preset");

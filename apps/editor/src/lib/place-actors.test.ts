@@ -66,7 +66,7 @@ it("places a fog volume at the requested position and keeps it out of SceneLayer
   expect(actor.transform.position).toEqual([3, 4, 5]);
   expect(actor.components).toEqual([expect.objectContaining({
     classId: "FogVolumeComponent",
-    properties: { enabled: true, shape: "box", size: [10, 10, 10], density: 0.1, edgeFalloff: 0.2 },
+    properties: { enabled: true, shape: "box", size: [1000, 1000, 1000], density: 0.001, edgeFalloff: 0.2 },
   })]);
   expect(placeActorsForHost({ overlay: true }).some((item) => item.id === "fog-volume")).toBe(false);
 });
@@ -74,7 +74,7 @@ it("places a fog volume at the requested position and keeps it out of SceneLayer
 it("places a Global Water Volume with usable water defaults", () => {
   const entry = ENGINE_PLACE_ACTORS.find((item) => item.id === "water-global")!;
   const actor = spawnPlacedActor(createDefaultScene(), entry, "global-water", [0, 5, 0]);
-  expect(actor.components).toEqual([expect.objectContaining({ classId: "GlobalWaterVolumeComponent", properties: expect.objectContaining({ kind: "global", enabled: true, waveScale: 1, depth: 1000 }) })]);
+  expect(actor.components).toEqual([expect.objectContaining({ classId: "GlobalWaterVolumeComponent", properties: expect.objectContaining({ kind: "global", enabled: true, waveScale: 1, depth: 100000 }) })]);
 });
 
 it("places a cable ready to simulate and hides it from overlay placement", () => {
@@ -83,7 +83,7 @@ it("places a cable ready to simulate and hides it from overlay placement", () =>
   expect(actor.transform.position).toEqual([0, 5, 0]);
   expect(actor.components).toEqual([expect.objectContaining({
     classId: "CableComponent",
-    properties: expect.objectContaining({ cableLength: 4, endPosition: [3, 0, 0], attachStart: true, attachEnd: true, enableCollision: false }),
+    properties: expect.objectContaining({ cableLength: 400, endPosition: [300, 0, 0], attachStart: true, attachEnd: true, enableCollision: false }),
   })]);
   expect(placeActorsForHost({ overlay: true }).some((item) => item.id === "cable")).toBe(false);
 });
@@ -107,14 +107,14 @@ it("duplicates cable attachments within the copied actor or selection and retain
 it("places a Water Removal Volume that cuts a 4 m box by default", () => {
   const entry = ENGINE_PLACE_ACTORS.find((item) => item.id === "water-removal")!;
   const actor = spawnPlacedActor(createDefaultScene(), entry, "cut", ORIGIN);
-  expect(actor.components).toEqual([expect.objectContaining({ classId: "WaterRemovalVolumeComponent", properties: { enabled: true, shape: "box", width: 4, height: 4, length: 4 } })]);
+  expect(actor.components).toEqual([expect.objectContaining({ classId: "WaterRemovalVolumeComponent", properties: { enabled: true, shape: "box", width: 400, height: 400, length: 400 } })]);
 });
 
 it("places a Water asset as a lake that already references the selected asset", () => {
   const [water] = projectPlaceActors([{ path: "assets/Lagoon.water.hasset", header: { guid: "lagoon", name: "Lagoon", type: "Water" } }]);
   expect(water).toBeDefined();
   const actor = spawnPlacedActor(createDefaultScene(), water!, "lake", ORIGIN);
-  expect(actor.components).toEqual([expect.objectContaining({ classId: "WaterLakeComponent", properties: expect.objectContaining({ assetGuid: "lagoon", depth: 5 }) })]);
+  expect(actor.components).toEqual([expect.objectContaining({ classId: "WaterLakeComponent", properties: expect.objectContaining({ assetGuid: "lagoon", depth: 500 }) })]);
 });
 
 describe("camera names", () => {
@@ -369,7 +369,7 @@ describe("spawnPlacedActor", () => {
     const actor = spawnPlacedActor(scene, item, "actor-2", ORIGIN);
     expect(actor.components[0]?.classId).toBe("LightComponent");
     expect(actor.components[0]?.properties.lightKind).toBe("point");
-    expect(actor.components[0]?.properties.range).toBe(10);
+    expect(actor.components[0]?.properties.range).toBe(1000);
   });
 
   it("spawns a hemispheric fill actor", () => {
@@ -392,7 +392,7 @@ describe("spawnPlacedActor", () => {
     expect(actor.name).toBe("Skybox 2");
     expect(actor.locked).toBe(true);
     expect(actor.components[0]?.classId).toBe("SkyboxComponent");
-    expect(actor.components[0]?.properties.size).toBe(1000);
+    expect(actor.components[0]?.properties.size).toBe(100000);
   });
 
   it("spawns an unlocked 3D Text actor with a Text3DComponent", () => {
@@ -411,7 +411,7 @@ describe("spawnPlacedActor", () => {
     const actor = spawnPlacedActor(scene, item, "actor-nav", ORIGIN);
     expect(actor.name).toBe("NavMesh");
     expect(actor.components[0]?.classId).toBe("NavMeshComponent");
-    expect(actor.components[0]?.properties.cellSize).toBe(0.2);
+    expect(actor.components[0]?.properties.cellSize).toBe(20);
     expect(actor.components[0]?.properties.tiled).toBe(false);
     expect(actor.components[0]?.properties.supportDynamicObstacles).toBe(false);
     expect(actor.components[0]?.properties.autoBakeOnSave).toBe(false);
@@ -441,8 +441,8 @@ describe("spawnPlacedActor", () => {
     const actor = spawnPlacedActor(scene, item, "actor-cam", ORIGIN);
     expect(actor.components[0]?.classId).toBe("CameraComponent");
     expect(actor.components[0]?.properties.projectionMode).toBe("perspective");
-    expect(actor.components[0]?.properties.nearClip).toBe(0.1);
-    expect(actor.components[0]?.properties.farClip).toBe(1000);
+    expect(actor.components[0]?.properties.nearClip).toBe(10);
+    expect(actor.components[0]?.properties.farClip).toBe(100000);
   });
 
   it("spawns an empty actor", () => {

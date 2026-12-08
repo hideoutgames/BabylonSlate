@@ -59,7 +59,7 @@ const fontsWith = (atlas: Text2DMsdfAtlas | null): Text2DFontCatalog => ({
 });
 
 function layOut(renderer: "bitmap" | "msdf", properties: Record<string, unknown>, atlas: Text2DMsdfAtlas | null = ATLAS): Text2DLayout {
-  return layoutText2DComponent({ ...properties, fontAssetGuid: "face", renderer }, { rich: true, pixelsPerUnit: 100, fonts: fontsWith(atlas), source: canvas });
+  return layoutText2DComponent({ ...properties, fontAssetGuid: "face", renderer }, { rich: true, fonts: fontsWith(atlas), source: canvas });
 }
 
 const glyphs = (layout: Text2DLayout): Text2DLayoutItem[] => layout.items.filter((item) => item.kind === "glyph");
@@ -68,7 +68,7 @@ const glyphs = (layout: Text2DLayout): Text2DLayoutItem[] => layout.items.filter
 function baselineOf(item: Text2DLayoutItem): number {
   if (item.source === "msdf") return item.y + item.baseline!;
   const cell = text2DBitmapGlyphCell({ width: 0, ascent: ASCENT_EM * TEXT2D_REFERENCE_SIZE, descent: DESCENT_EM * TEXT2D_REFERENCE_SIZE }, item.style);
-  return item.y + (cell.height / 2 - cell.baseline) / 100;
+  return item.y + (cell.height / 2 - cell.baseline);
 }
 
 /** Where a glyph's pen stands, in layer units: a bitmap cell's left edge, an MSDF quad's left edge less its atlas offset. */
@@ -112,8 +112,8 @@ describe("Bitmap and MSDF layout parity", () => {
         expect(Math.abs(baselineOf(other) - baselineOf(item)), `${label} ${item.ch} baseline`).toBeLessThan(EXACT);
         // The MSDF quad starts where its atlas puts the ink, from the pen Bitmap draws the glyph at (the cell's padding).
         const glyph = ATLAS.chars.get(item.ch.codePointAt(0)!)!;
-        const texel = Math.max(1, Math.round(item.style.size)) / ATLAS.size / 100;
-        const pad = Math.max(2, Math.ceil(item.style.outline) + 1) / 100;
+        const texel = Math.max(1, Math.round(item.style.size)) / ATLAS.size;
+        const pad = Math.max(2, Math.ceil(item.style.outline) + 1);
         expect(Math.abs(penOf(other) - glyph.xoffset * texel - (penOf(item) + pad)), `${label} ${item.ch} pen`).toBeLessThan(EXACT);
       });
       // Underlines run under the same advances, so they match too.
@@ -136,7 +136,7 @@ describe("Bitmap and MSDF layout parity", () => {
     const atlas = parseText2DMsdfAtlas(atlasJson(42, { lineBox: false }))!;
     expect([atlas.lineHeight, atlas.base]).toEqual([0, 0]);
     const blind: Text2DFontSource = { ...canvas, glyph: (_stack, ch) => ({ width: advanceEm(ch) * TEXT2D_REFERENCE_SIZE, ascent: 0, descent: 0 }) };
-    const bitmap = layoutText2DComponent({ text: "Ab", size: 32, fontAssetGuid: "face" }, { rich: false, pixelsPerUnit: 100, fonts: fontsWith(atlas), source: blind });
+    const bitmap = layoutText2DComponent({ text: "Ab", size: 32, fontAssetGuid: "face" }, { rich: false, fonts: fontsWith(atlas), source: blind });
     const msdf = layOut("msdf", { text: "Ab", size: 32 }, atlas);
     expect(msdf.height).toBeCloseTo(bitmap.height, 6);
     expect(msdf.width).toBeCloseTo(bitmap.width, 6);

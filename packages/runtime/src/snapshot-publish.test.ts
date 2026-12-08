@@ -33,7 +33,8 @@ function pose(position: Vec3, rotation: [number, number, number, number] = [0, 0
   return { transform: { position, rotation, scale } };
 }
 
-const navAgent = { id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5, height: 2, maxSpeed: 3.5 } };
+/** A 0.5 m agent walking at 3.5 m/s, in centimetres. */
+const navAgent = { id: "nav", classId: "NavAgentComponent", properties: { radius: 50, height: 200, maxSpeed: 350 } };
 
 function tickScript(classId: string, body: string, parentClassId = "Actor"): CompiledScript {
   return {
@@ -166,7 +167,8 @@ describe("snapshot publishing", () => {
   beforeAll(async () => {
     await initNavigation();
     navMesh = await generateNavMesh({
-      positions: [-10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10],
+      // A 20 m floor, in centimetres.
+      positions: [-1000, 0, -1000, 1000, 0, -1000, 1000, 0, 1000, -1000, 0, 1000],
       indices: [0, 3, 2, 0, 2, 1],
     });
   });
@@ -212,21 +214,21 @@ describe("snapshot publishing", () => {
 
   it("steers the crowd from NavAgent actors and their ancestors only", async () => {
     countPublishWork();
-    // The agent starts at world (-4, 0, -4) under a parent that a script moves
+    // The agent starts at world (-4, 0, -4) m under a parent that a script moves
     // every tick; the crowd owns its world pose, so it must follow the path of
     // a root agent placed there.
     const parented = await launch(scene([
       createActor("still", "Still"),
-      createActor("base", "Base", { classId: "Mover", ...pose([1, 0, 1]) }),
-      createActor("agent", "Agent", { parentId: "base", ...pose([-5, 0, -5]), components: [navAgent] }),
-      createActor("rider", "Rider", { parentId: "agent", ...pose([0, 2, 0]) }),
+      createActor("base", "Base", { classId: "Mover", ...pose([100, 0, 100]) }),
+      createActor("agent", "Agent", { parentId: "base", ...pose([-500, 0, -500]), components: [navAgent] }),
+      createActor("rider", "Rider", { parentId: "agent", ...pose([0, 200, 0]) }),
     ]), navMesh);
     const root = await launch(scene([
-      createActor("agent", "Agent", { ...pose([-4, 0, -4]), components: [navAgent] }),
+      createActor("agent", "Agent", { ...pose([-400, 0, -400]), components: [navAgent] }),
     ]), navMesh);
     try {
       for (const { runtime } of [parented, root]) {
-        expect(runtime.setNavAgentTarget("agent", { x: 4, y: 0, z: -2 })).toBe(true);
+        expect(runtime.setNavAgentTarget("agent", { x: 400, y: 0, z: -200 })).toBe(true);
       }
       const reads = countWholeWorldReads(parented.runtime.getWorld().findActor("still")!);
       for (let tick = 0; tick < 30; tick += 1) {
@@ -240,17 +242,17 @@ describe("snapshot publishing", () => {
       const frame = published(parented.runtime);
       const agent = slotPose(frame, parented.slots.get("agent"))!;
       const rider = slotPose(frame, parented.slots.get("rider"))!;
-      expect(expected.position.x).toBeGreaterThan(-3.5);
+      expect(expected.position.x).toBeGreaterThan(-350);
       for (const axis of ["x", "y", "z"] as const) {
-        expect(agent.position[axis]).toBeCloseTo(expected.position[axis], 4);
+        expect(agent.position[axis]).toBeCloseTo(expected.position[axis], 2);
       }
       for (const axis of ["x", "y", "z", "w"] as const) {
         expect(agent.rotation[axis]).toBeCloseTo(expected.rotation[axis], 4);
       }
       // Yaw-only agent rotation leaves the rider's vertical offset unrotated.
-      expect(rider.position.x).toBeCloseTo(agent.position.x, 4);
-      expect(rider.position.y).toBeCloseTo(agent.position.y + 2, 4);
-      expect(rider.position.z).toBeCloseTo(agent.position.z, 4);
+      expect(rider.position.x).toBeCloseTo(agent.position.x, 2);
+      expect(rider.position.y).toBeCloseTo(agent.position.y + 200, 2);
+      expect(rider.position.z).toBeCloseTo(agent.position.z, 2);
       expect(rider.rotation).toEqual(agent.rotation);
     } finally {
       parented.runtime.stop();
@@ -460,10 +462,10 @@ describe("snapshot publishing", () => {
       createActor("pivot", "Pivot", { classId: "Mover", ...pose([2, 0, -1], yaw30, [2, 2, 2]) }),
       createActor("arm", "Arm", { parentId: "pivot", ...pose([1, 0.5, 0], yaw30) }),
       createActor("hand", "Hand", { parentId: "arm", ...pose([0, 0, 1]) }),
-      createActor("base", "Base", pose([1, 0, 1])),
-      createActor("agent", "Agent", { parentId: "base", ...pose([-5, 0, -5]), components: [navAgent] }),
-      createActor("rider", "Rider", { parentId: "agent", ...pose([0, 2, 0]) }),
-      createActor("walker", "Walker", { ...pose([3, 0, -3]), components: [navAgent] }),
+      createActor("base", "Base", pose([100, 0, 100])),
+      createActor("agent", "Agent", { parentId: "base", ...pose([-500, 0, -500]), components: [navAgent] }),
+      createActor("rider", "Rider", { parentId: "agent", ...pose([0, 200, 0]) }),
+      createActor("walker", "Walker", { ...pose([300, 0, -300]), components: [navAgent] }),
       createActor("late", "Late", { classId: "LateDoomed", ...pose([0, 1, 0]) }),
       createActor("orphan", "Orphan", { parentId: "late", ...pose([0, 1, 0]) }),
       createActor("spawner", "Spawner", { classId: "Spawner" }),
@@ -474,8 +476,8 @@ describe("snapshot publishing", () => {
       commands.filter((command) => command.type === "spawn" || command.type === "despawn");
     try {
       for (const { runtime } of [framed, perTick]) {
-        expect(runtime.setNavAgentTarget("agent", { x: 4, y: 0, z: 4 })).toBe(true);
-        expect(runtime.setNavAgentTarget("walker", { x: -4, y: 0, z: 4 })).toBe(true);
+        expect(runtime.setNavAgentTarget("agent", { x: 400, y: 0, z: 400 })).toBe(true);
+        expect(runtime.setNavAgentTarget("walker", { x: -400, y: 0, z: 400 })).toBe(true);
       }
       for (let round = 0; round < 5; round += 1) {
         fourFrames(framed.runtime);

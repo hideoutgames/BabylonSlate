@@ -15,6 +15,13 @@ Simulation in the game worker: the `PhysicsBackend` port, Havok / Rapier / softw
 - Within-build determinism is required (same build, backend and inputs → same transforms). Havok vs Rapier file goldens are never required; a Rapier upgrade changes 2D results between builds. Work reductions must leave `stringifyWorldSnapshot(createWorldSnapshot(world))` unchanged for acyclic hierarchies.
 - Out of scope: configurable per-channel responses, a `CharacterControllerComponent`, flying/stair-climbing Movement, moving-platform carry, ragdoll get-up or animation blend.
 
+## Units
+
+- Worlds measure in world units: centimetres in 3D, pixels in 2D and Scene Layers ([engine plan](../engine-plan.md#units)). Default gravity is `DEFAULT_GRAVITY` (0, -981, 0); masses stay kilograms, so forces are kg·cm/s² and impulses kg·cm/s.
+- Rapier: every world sets `lengthUnit` to `UNITS_PER_METRE`, which scales Rapier's contact tolerances, prediction distance and sleep thresholds to centimetres. The character controller's `normalNudgeFactor` stays Rapier's absolute 1e-4: scaling it changes kinematic slides and launches; Rapier's zero-progress floor-contact frames occur at either scale. Rapier finds the ground its own snap needs within an absolute 5 cm of the start pose, so a character that was grounded and loses the ground on a downward move probes down by its ground-snap distance from the solve (`moveCharacter` in [`rapier-backend.ts`](../../../packages/physics/src/rapier-backend.ts)).
+- Havok exposes no length scale or tolerances, only `HP_World_SetSpeedLimit`: `HAVOK_MAX_LINEAR_SPEED` is 200 m/s (its built-in 200 units/s would cap bodies at 2 m/s). Its internal collision tolerance and deactivation thresholds stay absolute (its C API has no world scale or tolerance setter), so at centimetre scale they are 100 times tighter in metres; `world-scale.test.ts` pins drop timing and resting on all backends, and a three-box Havok stack that settles and then neither creeps 1 mm nor moves 1 mm/s over five seconds. The character push weighs Havok's inertia in metres (`PUSH_ANGULAR_SCALE`), and the software backend's unit inertia is its mass at a metre.
+- Character controllers take 1 cm of skin and 10 cm of ground snap (`CHARACTER_SKIN`, `CHARACTER_GROUND_SNAP` in [`physics-sync.ts`](../../../packages/runtime/src/physics-sync.ts)) in every world, a Scene Layer's included; the software backend's tolerances are in centimetres.
+
 ## Ownership
 
 | Area | Source |
@@ -73,7 +80,7 @@ Simulation in the game worker: the `PhysicsBackend` port, Havok / Rapier / softw
 | `MeshComponent` | `collisionMode` `simple`/`complex`/`none`; **new components default `none`** (opt-in), a missing value parses as `simple`. 3D only |
 | `LandscapeComponent` | `collisionsEnabled` default false; native Havok heightfield (`HP_Shape_CreateHeightField`, centered, X-major transpose, `(1,0)–(0,1)` diagonal matching the terrain mesh). A heightfield cannot split its cells along the other diagonal, so `colliderLocalPose` turns a field mirrored on exactly one of X and Z into an upside-down one turned half a turn about Z (`foldHeightFieldMirror`; editor Drop does the same) and `scaleColliderShape` rejects one it was not given. `SoftwarePhysicsBackend` traces lines against it exactly (2D DDA); its contacts, overlaps and sweeps use the field's box, as for every software shape. 3D only |
 | `BlockingVolumeComponent`, Tilemap, `DynamicRuntimeMeshComponent` (Enable Collision) | Implicit static body |
-| Movement | Two modes by Rigid Body ([Movement](#movement)): a kinematic capsule (radius 0.4, height 1.8 world units, ignores actor scale) moved by a character controller, or steering of a dynamic Rigid Body. Not with a static Rigid Body, Nav Agent, Ragdoll, Water Buoyancy or a second Movement on one actor; not in SceneLayers |
+| Movement | Two modes by Rigid Body ([Movement](#movement)): a kinematic capsule (radius 40, height 180 world units, ignores actor scale) moved by a character controller, or steering of a dynamic Rigid Body. Not with a static Rigid Body, Nav Agent, Ragdoll, Water Buoyancy or a second Movement on one actor; not in SceneLayers |
 | Physics Constraint | Fixed, Ball Socket, Hinge (both backends), Distance (Havok only) |
 | Ragdoll | 3D Model actors only, ≤ 128 bones, one per actor; not in 2D or SceneLayers |
 

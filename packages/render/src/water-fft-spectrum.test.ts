@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  createDefaultWaterDefinition, createSeededRng, normalizeWaterDefinition, WATER_SPECTRUM_PERIOD, waterSpectrum, waterSpectrumDensity, type WaterDefinition,
+  createDefaultWaterDefinition, createSeededRng, normalizeWaterDefinition, WATER_SPECTRUM_GRAVITY, WATER_SPECTRUM_PERIOD, waterSpectrum, waterSpectrumDensity, type WaterDefinition,
 } from "@haptic/core";
 import {
   WATER_FFT_CASCADE_TURNS, waterFftCycle, waterFftInverse, waterFftSynthesize, waterSpectrumBuild, waterSpectrumInitial, waterSpectrumLayout,
@@ -100,7 +100,7 @@ describe("FFT ocean spectrum and CPU reference", () => {
         if (initial[i] === 0 && initial[i + 1] === 0) continue;
         const k = Math.hypot(x < 8 ? x : x - 16, y < 8 ? y : y - 16) * scale;
         const omega = initial[i + 2]! * TAU / WATER_SPECTRUM_PERIOD * layout.timeScale;
-        expect(Math.abs(omega - Math.sqrt(9.81 * k) * 1.3)).toBeLessThanOrEqual(Math.PI / WATER_SPECTRUM_PERIOD * 1.3 + 1e-12);
+        expect(Math.abs(omega - Math.sqrt(WATER_SPECTRUM_GRAVITY * k) * 1.3)).toBeLessThanOrEqual(Math.PI / WATER_SPECTRUM_PERIOD * 1.3 + 1e-12);
         modes++;
       }
     }

@@ -23,13 +23,18 @@ const MAGENTA: Rgb = [1, 0, 1], CYAN: Rgb = [0, 1, 1], WHITE: Rgb = [1, 1, 1], O
 
 /** Z-Order is the negated local Z (`depthFromZOrder`). */
 const depth = (order: number) => order === 0 ? 0 : -order;
+/**
+ * The cases below are laid out in steps of 100 layer pixels on the Fullscreen 1920 × 1080 design canvas: x, y and the
+ * mappings' points are in steps, `transform` places them at step × 100 px.
+ */
+const STEP = 100;
 const transform = (x: number, y: number, order = 0, sx = 1, sy = 1) => ({
-  position: [x, y, depth(order)] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number],
+  position: [x * STEP, y * STEP, depth(order)] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number],
   scale: [sx, sy, 1] as [number, number, number],
 });
 const tint = (color: Rgb, alpha = 1): Rgba => [...color, alpha];
 /**
- * A solid square of `color`, `size` layer units across, at component Z-Order `order`: a 2D Texture with no Texture draws
+ * A solid square of `color`, `size` steps (100 px each) across, at component Z-Order `order`: a 2D Texture with no Texture draws
  * its Tint (a 2D Panel with no image draws nothing).
  */
 const panel = (id: string, color: Rgb, size: number, order = 0, x = 0, y = 0, alpha = 1): SerializedComponent => ({
@@ -94,19 +99,19 @@ const shot = (target: Locator, testInfo: TestInfo, name: string) =>
   target.screenshot({ path: process.env.HAPTIC_Z_ORDER_SHOTS ? `${process.env.HAPTIC_Z_ORDER_SHOTS}/${name}` : testInfo.outputPath(name) });
 
 type ViewportHost = typeof globalThis & { __hapticViewportTest?: { actorCanvasFraction(actorId: string): { x: number; y: number } | null } };
-/** Layer units to canvas fractions in the Scene Layer tab, from where two actors at known positions draw. */
+/** Steps to canvas fractions in the Scene Layer tab, from where two actors at known positions draw. */
 async function editorMapping(page: Page, a: { id: string; x: number; y: number }, b: { id: string; x: number; y: number }) {
   const at = (id: string) => page.evaluate((actorId) => (globalThis as ViewportHost).__hapticViewportTest?.actorCanvasFraction(actorId) ?? null, id);
   const fa = (await at(a.id))!, fb = (await at(b.id))!;
   const ku = (fb.x - fa.x) / (b.x - a.x), kv = (fb.y - fa.y) / (b.y - a.y);
   return (x: number, y: number) => ({ u: fa.x + (x - a.x) * ku, v: fa.y + (y - a.y) * kv });
 }
-/** Layer units to canvas fractions in Play: a Fullscreen 1920 × 1080 design at 100 pixels per unit, widened to the output. */
+/** Steps to canvas fractions in Play: the Fullscreen 1920 × 1080 px design canvas, widened to the output. */
 async function playMapping(canvas: Locator) {
   const { width, height } = await canvas.evaluate((node: HTMLCanvasElement) => ({ width: node.width, height: node.height }));
   const aspect = width / height;
-  const viewHeight = aspect >= 16 / 9 ? 10.8 : 19.2 / aspect, viewWidth = viewHeight * aspect;
-  return (x: number, y: number) => ({ u: 0.5 + x / viewWidth, v: 0.5 - y / viewHeight });
+  const viewHeight = aspect >= 16 / 9 ? 1080 : 1920 / aspect, viewWidth = viewHeight * aspect;
+  return (x: number, y: number) => ({ u: 0.5 + x * STEP / viewWidth, v: 0.5 - y * STEP / viewHeight });
 }
 
 const close = (actual: readonly number[], expected: readonly number[], tolerance = 40) =>
@@ -250,7 +255,7 @@ test("a 3D mesh on a layer looks the same in its tab and in Play, with no Materi
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1600, height: 900 });
   // Layers are unlit: a lit surface Material shows its Base Color, an unlit one its Color, and a mesh with no Material
-  // the engine default's grey checker, never black.
+  // the engine default's grey checker, never black. A 3D mesh's unit is one layer pixel: the 150-unit box primitive at scale 2 draws a 300 px box.
   const box = (id: string, x: number, materialGuid: string | null) => {
     const mesh = createMeshComponent(`${id}-mesh`, "box");
     mesh.properties.materialGuid = materialGuid;
@@ -269,7 +274,7 @@ test("a 3D mesh on a layer looks the same in its tab and in Play, with no Materi
   const viewport = await openLayerTab(page);
   const inEditor = await editorMapping(page, { id: "no-material", x: -5, y: 0 }, { id: "lit", x: 5, y: 0.0001 });
   const points = [-5, 0, 5].map((x) => ({ x, y: 0 }));
-  // Each face's mean over a square of ±0.6 units (several checker cells), so the checker compares by its average.
+  // Each face's mean over a square of ±0.6 steps (several checker cells), so the checker compares by its average.
   const faces = async (canvas: Locator, map: (x: number, y: number) => { u: number; v: number }) => {
     const rows = await Promise.all([-0.45, -0.15, 0.15, 0.45].flatMap((dy) => [-0.45, -0.15, 0.15, 0.45].map((dx) =>
       sample(canvas, points.map((p) => map(p.x + dx, p.y + dy))))));
@@ -366,7 +371,7 @@ function parityFixture(): { actors: SerializedActor[]; probes: Probe[]; anchors:
     const [cx, cy] = cell(5);
     actors.push(createActor("box", "box", {
       classId: "SceneLayerActor", transform: transform(cx, cy, 0),
-      components: [{ id: "overlay", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed", width: 300, height: 300 }, transform: transform(0, 0) }],
+      components: [{ id: "overlay", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed", width: 3 * STEP, height: 3 * STEP }, transform: transform(0, 0) }],
     }));
     actors.push(panelActor("slot-high", RED, 1.2, 2, 0, 0, { parentId: "box", layoutSlot: CENTERED }));
     actors.push(panelActor("slot-low", BLUE, 2, 1, 0, 0, { parentId: "box", layoutSlot: CENTERED }));

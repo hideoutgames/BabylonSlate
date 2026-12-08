@@ -63,10 +63,10 @@ describe("physics Details authoring", () => {
     const editor = physicsEditor("MovementComponent", {}, "2d");
     expect(editor.queryByTestId("property-actor-physics-inputYaw")).toBeNull();
     expect(editor.queryByTestId("property-actor-physics-inputSpace")).toBeNull();
-    editor.edit("height", "0.1");
-    expect(editor.current().height).toBe(0.8);
-    editor.edit("radius", "2");
-    expect(editor.current().radius).toBe(0.4);
+    editor.edit("height", "10");
+    expect(editor.current().height).toBe(80);
+    editor.edit("radius", "200");
+    expect(editor.current().radius).toBe(40);
     editor.edit("airControl", "2");
     expect(editor.current().airControl).toBe(1);
   });

@@ -4,7 +4,7 @@ node: input.contextual.direction
 
 # Direction
 
-Returns the current velocity of the particle in metres per second.
+Returns the current velocity of the particle in centimetres per second.
 
 ## Outputs
 

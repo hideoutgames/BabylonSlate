@@ -851,14 +851,14 @@ describe("SceneDetailsPanel authoring", () => {
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     // Before the viewport has registered its fonts there is no laid-out size to show.
     expect((screen.getByTestId("property-actor-size") as HTMLInputElement).value).toBe("");
-    harness.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    harness.overlayLayoutOptions = {};
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     const width = () => screen.getByTestId("property-actor-size-w") as HTMLInputElement;
     expect(width().value).toBe("700 px");
     expect(width().disabled).toBe(true);
     // The row's Fill vertical alignment sets its height too.
     expect(screen.getByText("Fill sets the width; Fill sets the height")).toBeTruthy();
-    // The Auto sibling grows to 4: the Fill panel's 6 shows in the render that shows the edit, with no viewport round trip.
+    // The Auto sibling grows to scale 4 (400 px): the Fill panel's 600 shows in the render that shows the edit, with no viewport round trip.
     harness.scene = { ...scene(), actors: actors(4) };
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(width().value).toBe("600 px");
@@ -870,10 +870,10 @@ describe("SceneDetailsPanel authoring", () => {
       transform: { ...identitySerializedTransform(), scale },
     });
     scene().viewportMode = "2d";
-    // A 1 x 1 unit panel drawn 2 x 1, and a 200 x 100 px texture drawn at a quarter size, at 50 Pixels Per Unit.
+    // A 100 x 100 px panel drawn at scale 2 x 1, and a 200 x 100 px texture drawn at a quarter size.
     scene().actors = [layerActor("card", "2DPanelComponent", [2, -1, 1]), layerActor("icon", "2DTextureComponent", [0.25, 0.25, 1], { textureGuid: "tex" })];
     harness.documentKind = "scene-layer";
-    harness.overlayLayoutOptions = { pixelsPerUnit: 50, textureSize: () => ({ width: 200, height: 100 }) };
+    harness.overlayLayoutOptions = { textureSize: () => ({ width: 200, height: 100 }) };
     harness.selectedActorIds = ["card"];
     const store = new MemoryAppSettingsStore();
     const panel = () => <AppSettingsProvider store={store}><SceneDetailsPanel {...({} as IDockviewPanelProps)} /></AppSettingsProvider>;
@@ -882,15 +882,15 @@ describe("SceneDetailsPanel authoring", () => {
     const field = (axis: "w" | "h") => screen.getByTestId(`property-actor-size-${axis}`) as HTMLInputElement;
     const scales = () => harness.applySceneChange.mock.calls.at(-1)![1].actors.map((actor) => actor.transform.scale);
     expect(screen.queryByTestId("property-actor-scale-x")).toBeNull();
-    expect([field("w").value, field("h").value]).toEqual(["100 px", "50 px"]);
+    expect([field("w").value, field("h").value]).toEqual(["200 px", "100 px"]);
     // Unlocked, Width sets X only; a flipped axis keeps its sign.
-    fireEvent.change(field("w"), { target: { value: "150" } });
+    fireEvent.change(field("w"), { target: { value: "300" } });
     expect(scales()[0]).toEqual([3, -1, 1]);
     // The lock is the Scale link: locked, Height follows Width's factor.
     fireEvent.click(screen.getByRole("button", { name: "Link Size Axes" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Link Size Axes" }).getAttribute("aria-pressed")).toBe("true"));
     expect((await store.load()).linkedScaleKeys).toEqual(["actor:card"]);
-    fireEvent.change(field("w"), { target: { value: "200" } });
+    fireEvent.change(field("w"), { target: { value: "400" } });
     expect(scales()[0]).toEqual([4, -2, 1]);
 
     // Two actors: each keeps its own size, mixed, and a typed Width sizes each by its own natural size, in one change.
@@ -898,21 +898,21 @@ describe("SceneDetailsPanel authoring", () => {
     view.rerender(panel());
     expect(field("w").placeholder).toBe("Mixed Values");
     const calls = harness.applySceneChange.mock.calls.length;
-    fireEvent.change(field("h"), { target: { value: "150" } });
+    fireEvent.change(field("h"), { target: { value: "300" } });
     expect(harness.applySceneChange.mock.calls.length).toBe(calls + 1);
-    // 150 px is 3 units: the panel's scale 3, the 2 unit high texture's 1.5; the panel is linked, so its Width follows.
-    expect(scales()).toEqual([[6, -3, 1], [0.25, 1.5, 1]]);
+    // 300 px: the 100 px panel's scale 3, the 100 px high texture's 3; the panel is linked, so its Width follows.
+    expect(scales()).toEqual([[6, -3, 1], [0.25, 3, 1]]);
   });
 
   it("opens a Scene Layer actor's Size row and its own rows at the guide sections that describe them", async () => {
     scene().viewportMode = "2d";
     scene().actors = [
-      createActor("row", "Row", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DHorizontalBoxComponent", properties: { width: 10, height: 2 } }] }),
+      createActor("row", "Row", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DHorizontalBoxComponent", properties: { width: 1000, height: 200 } }] }),
       createActor("cell", "Cell", { classId: "SceneLayerActor", parentId: "row", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
       createActor("card", "Card", { classId: "SceneLayerActor", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
     ];
     harness.documentKind = "scene-layer";
-    harness.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    harness.overlayLayoutOptions = {};
     harness.selectedActorIds = ["cell"];
     const openPage = vi.fn();
     const panel = () => (
@@ -970,7 +970,7 @@ describe("SceneDetailsPanel authoring", () => {
       transform: { ...identitySerializedTransform(), scale: [2, 1, 1] as [number, number, number] } };
     scene().actors = [createActor("group", "Group", { classId: "SceneLayerActor" }), fit, inner];
     harness.documentKind = "scene-layer";
-    harness.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    harness.overlayLayoutOptions = {};
     harness.selectedActorIds = ["group"];
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(screen.getByTestId("property-actor-scale-x")).toBeTruthy();
@@ -997,7 +997,7 @@ describe("SceneDetailsPanel authoring", () => {
       transform: { ...identitySerializedTransform(), scale: [2, 2, 1] as [number, number, number] },
     }];
     harness.documentKind = "scene-layer";
-    harness.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    harness.overlayLayoutOptions = {};
     harness.selectedActorIds = ["label"];
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     // Its 80 x 20 px wrap box drawn at scale 2.
@@ -1020,8 +1020,8 @@ describe("SceneDetailsPanel authoring", () => {
       createActor("map", "Map", { classId: "SceneLayerActor", components: [{ id: "tiles", classId: "TilemapComponent", properties: {} }] }),
     ];
     harness.documentKind = "scene-layer";
-    // A 128 x 64 px Texture at the Sprite's 64 Pixels Per Unit is 2 x 1 units; without a Sprite, the 1 x 1 default quad.
-    harness.overlayLayoutOptions = { pixelsPerUnit: 100, spriteSize: (guid) => guid === "hero-sprite" ? { width: 2, height: 1 } : { width: 1, height: 1 } };
+    // A 200 x 100 px Sprite frame is 200 x 100 layer units whatever its Pixels Per Unit; without a Sprite, the 100 x 100 default quad.
+    harness.overlayLayoutOptions = { spriteSize: (guid) => guid === "hero-sprite" ? { width: 200, height: 100 } : { width: 100, height: 100 } };
     harness.selectedActorIds = ["blank"];
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     const field = (axis: "w" | "h") => screen.getByTestId(`property-actor-size-${axis}`) as HTMLInputElement;
@@ -1029,7 +1029,7 @@ describe("SceneDetailsPanel authoring", () => {
     harness.selectedActorIds = ["hero"];
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect(screen.queryByTestId("property-actor-scale-x")).toBeNull();
-    // Drawn 3 x 1 units at the layer's 100 Pixels Per Unit; flipped, still a positive size.
+    // Drawn at scale 1.5 x 1; flipped, still a positive size.
     expect([field("w").value, field("h").value]).toEqual(["300 px", "100 px"]);
     fireEvent.change(field("w"), { target: { value: "400" } });
     expect(harness.applySceneChange.mock.calls.at(-1)![1].actors[0]!.transform.scale).toEqual([2, -1, 1]);
@@ -1424,8 +1424,9 @@ describe("SceneDetailsPanel authoring", () => {
     expect(scene().settings.fogEnabled).toBe(true);
     expect(screen.getByTestId("property-scene-fog-mode").textContent).toContain("Linear");
     expect(screen.getByTestId("property-scene-fog-color")).toBeTruthy();
-    expect(screen.getByTestId("property-scene-fog-start")).toBeTruthy();
-    expect(screen.getByTestId("property-scene-fog-end")).toBeTruthy();
+    // Fog distances are world lengths: centimetres in a 3D scene.
+    expect((screen.getByTestId("property-scene-fog-start") as HTMLInputElement).value).toMatch(/ cm$/);
+    expect((screen.getByTestId("property-scene-fog-end") as HTMLInputElement).value).toMatch(/ cm$/);
     expect(screen.queryByTestId("property-scene-fog-density")).toBeNull();
   });
 
@@ -1525,19 +1526,19 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.getByTestId("property-scene-fog-density")).toHaveProperty("value", "0.000125");
     fireEvent.click(screen.getByRole("button", { name: "Reset Fog Density" }));
     applyChange();
-    expect(scene().settings).toMatchObject({ fogDensity: 0.01, fogMode: "exponentialSquared" });
+    expect(scene().settings).toMatchObject({ fogDensity: 0.0001, fogMode: "exponentialSquared" });
 
     fireEvent.click(screen.getByRole("button", { name: "Reset Fog Mode" }));
     applyChange();
-    expect(scene().settings).toMatchObject({ fogMode: "linear", fogDensity: 0.01 });
-    expect(screen.getByTestId("property-scene-fog-start")).toHaveProperty("value", "25");
-    expect(screen.getByTestId("property-scene-fog-end")).toHaveProperty("value", "350");
+    expect(scene().settings).toMatchObject({ fogMode: "linear", fogDensity: 0.0001 });
+    expect(screen.getByTestId("property-scene-fog-start")).toHaveProperty("value", "25 cm");
+    expect(screen.getByTestId("property-scene-fog-end")).toHaveProperty("value", "350 cm");
     fireEvent.click(screen.getByTestId("property-scene-fog"));
     applyChange();
     expect(screen.queryByTestId("property-scene-fog-mode")).toBeNull();
     expect(scene().settings).toMatchObject({
       fogEnabled: false, fogMode: "linear", fogStart: 25, fogEnd: 350,
-      fogDensity: 0.01, fogColor: [0.2, 0.3, 0.4],
+      fogDensity: 0.0001, fogColor: [0.2, 0.3, 0.4],
     });
   });
 
@@ -1549,13 +1550,14 @@ describe("SceneDetailsPanel authoring", () => {
     });
     harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
     expect(scene().settings.fogStart).toBe(30);
-    expect(scene().settings.fogEnd).toBeCloseTo(30.01);
+    // A centimetre apart.
+    expect(scene().settings.fogEnd).toBeCloseTo(31);
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.change(screen.getByTestId("property-scene-fog-end"), {
       target: { value: "5" },
     });
     harness.scene = harness.applySceneChange.mock.calls.at(-1)![1];
-    expect(scene().settings.fogStart).toBeCloseTo(4.99);
+    expect(scene().settings.fogStart).toBeCloseTo(4);
     expect(scene().settings.fogEnd).toBe(5);
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     fireEvent.change(screen.getByTestId("property-scene-fog-end"), {
@@ -1563,7 +1565,7 @@ describe("SceneDetailsPanel authoring", () => {
     });
     fireEvent.blur(screen.getByTestId("property-scene-fog-end"));
     expect(harness.applySceneChange.mock.calls.at(-1)![1].settings).toMatchObject({
-      fogStart: 0, fogEnd: 0.01,
+      fogStart: 0, fogEnd: 1,
     });
   });
 

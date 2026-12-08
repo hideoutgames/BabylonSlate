@@ -8,7 +8,7 @@ import { Vector3, type Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { waterFootprint, waterRiverCentreline, type WaterBodyProperties } from "@haptic/core";
+import { UNITS_PER_METRE, waterFootprint, waterRiverCentreline, type WaterBodyProperties } from "@haptic/core";
 import { sceneWaterQualityDeviceClamp, sceneWaterQualityRevision } from "./render-settings";
 import { sceneBlends } from "./water-mesh-blend-data";
 import { writeRestPositions } from "./water-mesh-rest-data";
@@ -51,6 +51,8 @@ export const WATER_GLOBAL_CELL_BUDGET = 192;
 export const WATER_OCEAN_CELL_BUDGET = 256;
 /** A spectrum Ocean rebuilds its graded grid when the camera moves this share of the dense region's width. */
 const OCEAN_RECENTRE_SHARE = 0.125;
+/** River vertices stay this far (0.1 mm) inside the swept bank. */
+const BANK_INSET = 1e-4 * UNITS_PER_METRE;
 export const WATER_FINITE_CELL_BUDGET = 160;
 const WATER_RIVER_ROW_BUDGET = 512;
 const WATER_RIVER_COLUMN_BUDGET = 64;
@@ -156,7 +158,7 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
   const resolution = body.resolution * s.density;
   // The vertex stage reads each cascade at the mip its spacing resolves, so the spacing follows the wind sea's
   // wavelength only loosely (a twentieth of it, within a few centimetres and metres).
-  const step = Math.min(3, Math.max(0.2, water.waveLength / 20)) * 96 / resolution;
+  const step = Math.min(3 * UNITS_PER_METRE, Math.max(0.2 * UNITS_PER_METRE, water.waveLength / 20)) * 96 / resolution;
   const graded = body.kind === "ocean";
   const budget = body.kind === "global" ? globalBudget(resolution) : graded ? oceanBudget(resolution) : 0;
   let cx = 0, cz = 0, extent = 0;
@@ -184,7 +186,7 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
       const shift = reach > 1e-6 ? Math.min(reach / 2, half * 0.85) / reach : 0;
       local.x += dx * shift / sx; local.z += dz * shift / sz;
     }
-    extent = Math.max(256, (camera?.maxZ ?? 1000) * 1.2);
+    extent = Math.max(256 * UNITS_PER_METRE, (camera?.maxZ ?? 1000 * UNITS_PER_METRE) * 1.2);
     cx = Math.round(local.x * sx / step) * step / sx; cz = Math.round(local.z * sz / step) * step / sz;
   }
   // Finite layouts depend only on the body and the volume's rotation/scale, so the camera never reshapes them. A blending
@@ -241,7 +243,7 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
       // (an extended grid reaches past the bank on purpose).
       if (!reach) {
         const bank = waterFootprint(body, x, z);
-        if (bank.edge < 1e-4) { x += bank.edgeX * (bank.edge - 1e-4); z += bank.edgeZ * (bank.edge - 1e-4); }
+        if (bank.edge < BANK_INSET) { x += bank.edgeX * (bank.edge - BANK_INSET); z += bank.edgeZ * (bank.edge - BANK_INSET); }
       }
     }
     else if (body.kind === "lake" || body.kind === "puddle") {

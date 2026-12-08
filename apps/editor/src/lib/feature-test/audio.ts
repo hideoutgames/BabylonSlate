@@ -14,6 +14,7 @@ import {
 import { lookAtRotation, type SerializedActor } from "@haptic/core";
 import { actor, comp, meshComp, tf, type FeatureTestContext, type Vec3 } from "./context";
 import { FEATURE_TEST_OPTIONAL_SLOTS } from "./engine-content-files";
+import { m } from "./layout";
 
 /**
  * Audio area: a three-level Audio Channel hierarchy, three Sound Attenuations
@@ -93,8 +94,8 @@ export async function buildFeatureTestAudio(ctx: FeatureTestContext): Promise<vo
 
   const near = await createAttenuation(ctx, NAMES.nearAttenuation, {
     ...createDefaultSoundAttenuationPayload(),
-    innerRadius: 2,
-    maxRadius: 20,
+    innerRadius: m(2),
+    maxRadius: m(20),
     falloff: "inverse",
     spatialisation: "equalPower",
     cone: { innerAngle: 120, outerAngle: 260, outerGain: 0.3 },
@@ -102,8 +103,8 @@ export async function buildFeatureTestAudio(ctx: FeatureTestContext): Promise<vo
   });
   const wide = await createAttenuation(ctx, NAMES.wideAttenuation, {
     ...createDefaultSoundAttenuationPayload(),
-    innerRadius: 20,
-    maxRadius: 150,
+    innerRadius: m(20),
+    maxRadius: m(150),
     falloff: "linear",
     spatialisation: "hrtf",
   });
@@ -112,8 +113,8 @@ export async function buildFeatureTestAudio(ctx: FeatureTestContext): Promise<vo
   })).guid;
   const shaped = await createAttenuation(ctx, NAMES.shapedAttenuation, {
     ...createDefaultSoundAttenuationPayload(),
-    innerRadius: 4,
-    maxRadius: 24,
+    innerRadius: m(4),
+    maxRadius: m(24),
     falloff: "custom",
     falloffCurveGuid: falloffCurve,
   });
@@ -202,7 +203,7 @@ export async function placeFeatureTestAudio(ctx: FeatureTestContext): Promise<vo
   const listener = zone.at(0, 4, -11);
   const listenerView = tf(listener, { rotation: lookAtRotation(listener, zone.at(0, 1, 2)) });
   add(actor("ft-audio-listener", "Audio Listener Camera", listenerView, [
-    comp("ft-audio-listener-cam", "CameraComponent", { fieldOfView: 60, farClip: 120 }),
+    comp("ft-audio-listener-cam", "CameraComponent", { fieldOfView: 60, farClip: m(120) }),
   ]));
 
   const slotLabel = (guid: string | null, label: string) => (guid ? label : `${label} (Empty Slot)`);
@@ -279,7 +280,7 @@ function caption(id: string, name: string, position: Vec3, text: string, fontAss
   return actor(id, name, tf(position), [
     comp(`${id}-text`, "Text3DComponent", {
       text,
-      size: 0.45,
+      size: m(0.45),
       color: [0.9, 0.9, 0.95],
       alignment: "center",
       fontAssetGuid,

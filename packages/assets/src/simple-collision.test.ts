@@ -50,7 +50,7 @@ describe("normalizeModelSimpleColliders", () => {
       position: [0, 0, 0],
       rotation: [0, 0, 0, 1],
       scale: [1, 1, 1],
-      halfExtents: { x: 0.5, y: 0.5, z: 0.5 },
+      halfExtents: { x: 50, y: 50, z: 50 },
     });
   });
 });
@@ -172,10 +172,10 @@ describe("the placeholder Generated Collision of geometry that cannot be read", 
   it("normalizes the raw integer bounds of a normalized (quantized) accessor before the node dequantizes them", () => {
     // glTF 2.0: "The normalized property has no effect on array values: they always correspond to the actual values
     // stored in the buffer", so min and max hold shorts; normalized they span [0, 1] x [0, 1] x [-1, 0], and the
-    // node's scale of 4 dequantizes that to [0, 4] x [0, 4] x [-4, 0].
+    // node's scale of 4 dequantizes that to [0, 4] x [0, 4] x [-4, 0] metres, 100 times that in world units.
     const glb = dracoGlb({ componentType: 5122, normalized: true, min: [0, 0, -32767], max: [32767, 32767, 0] }, { scale: [4, 4, 4] });
     expect(shape(cookGeneratedCollisionFromGltf(glb))).toEqual({
-      kind: "box", position: [-2, 2, -2], rotation: [0, 0, 0, 1], halfExtents: { x: 2, y: 2, z: 2 },
+      kind: "box", position: [-200, 200, -200], rotation: [0, 0, 0, 1], halfExtents: { x: 200, y: 200, z: 200 },
     });
   });
 
@@ -184,7 +184,7 @@ describe("the placeholder Generated Collision of geometry that cannot be read", 
     ["bounds that are not numbers", dracoGlb({ min: [-1, -1, -1], max: [1, "1", 1] })],
   ])("keeps the 1 m box at the origin for %s", (_name, glb) => {
     expect(shape(cookGeneratedCollisionFromGltf(glb))).toEqual({
-      kind: "box", position: [0, 0, 0], rotation: [0, 0, 0, 1], halfExtents: { x: 0.5, y: 0.5, z: 0.5 },
+      kind: "box", position: [0, 0, 0], rotation: [0, 0, 0, 1], halfExtents: { x: 50, y: 50, z: 50 },
     });
   });
 
@@ -194,7 +194,7 @@ describe("the placeholder Generated Collision of geometry that cannot be read", 
     const { json, bin } = splitGlbJsonBin(buildBoxGlbFixture(4))!;
     for (const accessor of json.accessors as Record<string, unknown>[]) accessor.count = 0;
     expect(shape(cookGeneratedCollisionFromGltf(encodeGlbJsonBin(json, bin)))).toEqual({
-      kind: "box", position: [0, 0, 0], rotation: [0, 0, 0, 1], halfExtents: { x: 0.5, y: 0.5, z: 0.5 },
+      kind: "box", position: [0, 0, 0], rotation: [0, 0, 0, 1], halfExtents: { x: 50, y: 50, z: 50 },
     });
   });
 });

@@ -46,7 +46,7 @@ describe("camera shake nodes", () => {
       ["setCameraShakePaused", { Id: 4 }, true],
       ["setCameraShakeScale", { Id: 4 }, 0.5],
       ["stopCameraShake", { Id: 4 }, false],
-      ["playWorldCameraShake", "shake-guid", { x: 1, y: 2, z: 3 }, 0, 10, 1],
+      ["playWorldCameraShake", "shake-guid", { x: 1, y: 2, z: 3 }, 0, 1000, 1],
     ]);
   });
 });

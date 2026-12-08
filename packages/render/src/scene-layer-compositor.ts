@@ -122,7 +122,7 @@ export interface SceneLayerCompositorOptions {
   /** The passes' Scene, as it is built: it follows the world's settings and keeps full quality, as layer Scenes do. */
   preparePostProcessScene?: (scene: Scene) => void;
   /**
-   * The output in design pixels over Pixels Per Unit, in layer units (`sceneLayerOutputDesignSize`): what Fullscreen
+   * The output in design pixels, which are layer units (`sceneLayerOutputDesignSize`): what Fullscreen
    * and True Pixel Size frame. Without it a layer frames its canvas widened to the output's aspect.
    */
   screen?: () => { width: number; height: number } | null;
@@ -533,7 +533,10 @@ export class SceneLayerCompositor {
     this.rebuildStack();
   }
 
-  /** Shake a layer's view (`setCameraShake`); picks keep the unshaken camera. */
+  /**
+   * Shake a layer's view (`setCameraShake`); picks keep the unshaken camera. A shake's location is world units, which
+   * are design pixels on a layer.
+   */
   setShake(layerId: string, offset: CameraShakeViewOffset | null): void {
     const layer = this.byId.get(layerId);
     if (!layer || (!offset && !layer.shake)) return;
@@ -1293,7 +1296,10 @@ export class SceneLayerCompositor {
       // Touch targets widen by the same screen fraction of the canvas as the HUD's do of the output.
       const minWorld = overlayMinTargetWorldSize(options?.minTargetPx ?? 0, options?.canvasCssHeight ?? 0,
         layer.viewBounds.height / layer.cameraState.zoom);
-      this.pickLayer(layer, new Ray(new Vector3(point.x, point.y, -10), Vector3.Forward(), 1000), point,
+      // Along +Z through the whole depth the layer's content spans (its depth fit's range, in layer pixels).
+      this.fitDepth(layer);
+      const { lo, hi } = layer.depth.range;
+      this.pickLayer(layer, new Ray(new Vector3(point.x, point.y, lo - 1), Vector3.Forward(), hi - lo + 2), point,
         target ? { x: world.u * target.width, y: world.v * target.height, height: target.height } : null, minWorld, pushHit);
     }
     return hits;

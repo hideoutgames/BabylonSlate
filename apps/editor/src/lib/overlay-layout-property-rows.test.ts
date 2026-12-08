@@ -13,7 +13,8 @@ describe("SceneLayer layout authoring", () => {
     if (mode?.kind === "enum") mode.onChange("content");
     expect(overlayLayoutPropertyRows("actor", box, update).some(r => r.id.endsWith("-width"))).toBe(false);
     const actor = createActor("actor", "Layout", { classId: "SceneLayerActor", components: [box, { id: "one", classId: "2DMaterialComponent", parentId: "box", properties: {} }, { id: "two", classId: "2DMaterialComponent", parentId: "box", properties: {} }] });
-    expect(resolveOverlayLayout([actor]).entries.get("actor/box")?.rect.width).toBe(2);
+    // Two 100 px surfaces side by side.
+    expect(resolveOverlayLayout([actor]).entries.get("actor/box")?.rect.width).toBe(200);
   });
 });
 
@@ -80,8 +81,8 @@ describe("panel box rows", () => {
     max.onChange("");
     min.onChange("-1");
     expect(box.properties).toEqual({ minDesiredWidth: 150, maxDesiredWidth: undefined });
-    // The cleared size is unset, so layout reads the content alone: 150 px is 1.5 layer units.
-    expect(resolveOverlayLayout([createActor("actor", "Box", { classId: "SceneLayerActor", components: [box] })]).entries.get("actor/box")?.rect.width).toBe(1.5);
+    // The cleared size is unset, so layout reads the content alone.
+    expect(resolveOverlayLayout([createActor("actor", "Box", { classId: "SceneLayerActor", components: [box] })]).entries.get("actor/box")?.rect.width).toBe(150);
   });
 
   it("offers every Stretch rule and uses User Specified Scale only with that rule", () => {

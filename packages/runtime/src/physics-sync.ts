@@ -1,6 +1,6 @@
 import { WaterWorld } from "./water-world";
 import { componentColliderPhysicsId } from "./physics-collider-id";
-import type { CollisionFilter, CollisionPreset, MovementProperties, Transform } from "@haptic/core";
+import { STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
   multiplyQuat,
   parseRigidBodyProperties,
@@ -482,12 +482,14 @@ export class PhysicsWorldSync {
   }
 
   setTileContent(options: TileContent): void {
-    this.colliders.tiles.setTileContent(options);
+    // A Scene Layer's world is in design pixels: its tiles and sprites collide at one unit per texel whatever the
+    // project's or the Sprite's Pixels Per Unit.
+    this.colliders.tiles.setTileContent(typeof this.observedLayerId === "string" ? { ...options, layerSpace: true } : options);
     if (this.world) this.markActorsDirty(componentOwners(this.world, "TilemapComponent"));
   }
 
   setSpriteContent(options: SpriteContent): void {
-    this.colliders.tiles.setSpriteContent(options);
+    this.colliders.tiles.setSpriteContent(typeof this.observedLayerId === "string" ? { ...options, layerSpace: true } : options);
     if (this.world) this.markActorsDirty(componentOwners(this.world, "SpriteComponent"));
   }
 
@@ -1376,7 +1378,7 @@ export class PhysicsWorldSync {
    * ragdoll bones included, and none created or destroyed since its last step) water, the native step and readback
    * are skipped: they would change nothing.
    */
-  step(dt: number, world: World, time = 0, gravity = 9.81, beforeStep?: () => unknown): void {
+  step(dt: number, world: World, time = 0, gravity = STANDARD_GRAVITY, beforeStep?: () => unknown): void {
     this.syncFromWorld(world);
     const recompose = beforeStep !== undefined && beforeStep() !== false;
     if (this.backend.idle) {
@@ -1609,11 +1611,12 @@ export class PhysicsWorldSync {
     const bodyId = this.bodyByActor.get(actor.guid);
     if (!bodyId) return;
     if (!this.characterByActor.has(actor.guid)) {
-      const skin = offset != null && offset > 0 ? offset : 0.01;
+      const skin = offset != null && offset > 0 ? offset : CHARACTER_SKIN;
       this.backend.createCharacterController({
         id: actor.guid,
         bodyId,
         offset: skin,
+        groundSnapDistance: CHARACTER_GROUND_SNAP,
       });
       this.characterByActor.set(actor.guid, actor.guid);
     }
@@ -1661,7 +1664,7 @@ export class PhysicsWorldSync {
     const descriptor = [props.radius, props.height, props.maxSlopeAngle, props.groundSnapDistance];
     if (!sameDescriptor(this.movementControllerDescriptors.get(actor.guid), descriptor)) {
       this.backend.createCharacterController({
-        id: actor.guid, bodyId, offset: Math.min(0.01, props.radius * 0.1),
+        id: actor.guid, bodyId, offset: Math.min(CHARACTER_SKIN, props.radius * 0.1),
         radius: props.radius, height: props.height,
         maxSlopeAngle: props.maxSlopeAngle, groundSnapDistance: props.groundSnapDistance,
       });
@@ -1879,8 +1882,11 @@ function physicsPoseInto(world: Transform, out: PhysicsTransform): PhysicsTransf
 }
 
 /** Ground probe: shapes start this far above their pose and reach Ground Snap Distance plus the margin below it. */
-const GROUND_PROBE_LIFT = 0.05;
-const GROUND_PROBE_MARGIN = 0.02;
+const GROUND_PROBE_LIFT = 0.05 * UNITS_PER_METRE;
+const GROUND_PROBE_MARGIN = 0.02 * UNITS_PER_METRE;
+/** A character controller's skin (1 cm) and a scripted character's ground snap (10 cm), in world units. */
+const CHARACTER_SKIN = 0.01 * UNITS_PER_METRE;
+const CHARACTER_GROUND_SNAP = 0.1 * UNITS_PER_METRE;
 
 function physicsPoseDescriptor(pose: PhysicsTransform): readonly number[] {
   return [pose.position.x, pose.position.y, pose.position.z,

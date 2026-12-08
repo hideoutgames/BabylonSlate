@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import "./gltf-loader";
 import { applyMaterialBounds } from "./material-bounds";
 import { setDrawnMaterial } from "./pooled-visuals";
@@ -8,7 +9,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { loadModelContainer, modelMaterialIndexOf, parentContainerRoots } from "./model-container";
-import { normalizeModelImportScale, type ModelMaterialSlot } from "@haptic/assets";
+import { DEFAULT_MODEL_IMPORT_SCALE, normalizeModelImportScale, type ModelMaterialSlot } from "@haptic/assets";
 import {
   createMaterialPreviewScene,
   type MaterialPreviewScene,
@@ -43,6 +44,10 @@ export function applyModelMaterialSlots(
   }
 }
 
+/** The model preview's closest and farthest orbit (25 cm and 400 m). */
+const MODEL_PREVIEW_MIN_RADIUS = 0.25 * UNITS_PER_METRE;
+const MODEL_PREVIEW_MAX_RADIUS = 400 * UNITS_PER_METRE;
+
 export function createModelPreviewScene(
   engine: Parameters<typeof createMaterialPreviewScene>[0],
   options: { transparent?: boolean } = {},
@@ -50,11 +55,12 @@ export function createModelPreviewScene(
   const host = createMaterialPreviewScene(engine);
   host.mesh.isVisible = false;
   host.mesh.isPickable = false;
-  host.camera.lowerRadiusLimit = 0.25;
-  host.camera.upperRadiusLimit = 400;
+  host.camera.lowerRadiusLimit = MODEL_PREVIEW_MIN_RADIUS;
+  host.camera.upperRadiusLimit = MODEL_PREVIEW_MAX_RADIUS;
   // Imported models can be much smaller than the material preview primitive.
-  // Keep the near plane inside the closest allowed orbit distance.
-  host.camera.minZ = 0.01;
+  // Keep the near plane inside the closest allowed orbit distance, and the far plane well past the farthest.
+  host.camera.minZ = 0.01 * UNITS_PER_METRE;
+  host.camera.maxZ = 10_000 * UNITS_PER_METRE;
   if (options.transparent) {
     host.scene.clearColor = new Color4(0, 0, 0, 0);
   }
@@ -88,7 +94,7 @@ function nodeExtent(root: TransformNode): { min: Vector3; max: Vector3 } {
 export async function loadModelPreviewSource(
   host: MaterialPreviewScene,
   bytes: Uint8Array,
-  importScale = 1,
+  importScale = DEFAULT_MODEL_IMPORT_SCALE,
 ): Promise<{ dispose: () => void; animationGroups: AnimationGroup[]; hasMesh: boolean } | null> {
   if (!isGltfModelBytes(bytes)) return null;
   const request = {};
@@ -129,8 +135,8 @@ export async function loadModelPreviewSource(
     if ([center.x, center.y, center.z].every(Number.isFinite)) host.camera.setTarget(center);
     const size = extent.max.subtract(extent.min).length();
     if (Number.isFinite(size) && size > 0) {
-      const lower = host.camera.lowerRadiusLimit ?? 0.5;
-      const upper = host.camera.upperRadiusLimit ?? 400;
+      const lower = host.camera.lowerRadiusLimit ?? MODEL_PREVIEW_MIN_RADIUS;
+      const upper = host.camera.upperRadiusLimit ?? MODEL_PREVIEW_MAX_RADIUS;
       host.camera.radius = Math.min(upper, Math.max(lower, size * 1.2));
     }
     container.addAllToScene();

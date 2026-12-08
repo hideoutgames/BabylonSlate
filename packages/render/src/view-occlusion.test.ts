@@ -30,6 +30,9 @@ afterEach(() => {
   for (const engine of engines.splice(0)) engine.dispose();
 });
 
+/** Worlds measure in centimetres, as the 1.5 m primitive boxes do: positions below are written in metres. */
+const M = 100;
+
 /** A camera at the origin looking down +Z, a 9 m wall 5 m ahead, and boxes behind and beside it. */
 function view({ rightHanded = false } = {}) {
   const engine = new NullEngine({ renderWidth: 512, renderHeight: 256, textureSize: 256, deterministicLockstep: false, lockstepMaxSteps: 1 });
@@ -37,9 +40,9 @@ function view({ rightHanded = false } = {}) {
   const scene = new Scene(engine);
   scene.useRightHandedSystem = rightHanded;
   const camera = new UniversalCamera("camera", Vector3.Zero(), scene);
-  if (rightHanded) camera.setTarget(new Vector3(0, 0, 5));
-  camera.minZ = 0.1;
-  camera.maxZ = 1000;
+  if (rightHanded) camera.setTarget(new Vector3(0, 0, 5 * M));
+  camera.minZ = 0.1 * M;
+  camera.maxZ = 1000 * M;
   scene.activeCamera = camera;
   allowSceneOcclusionCulling(scene, "setting");
   occlusionSetting(scene, true);
@@ -48,12 +51,12 @@ function view({ rightHanded = false } = {}) {
     return mesh;
   };
   const wall = world(createPrimitiveMesh(scene, "wall", "box"));
-  wall.position.set(0, 0, 5);
+  wall.position.set(0, 0, 5 * M);
   wall.scaling.set(6, 4, 0.2);
   const hidden = world(createPrimitiveMesh(scene, "hidden", "box"));
-  hidden.position.set(0, 0, 12);
+  hidden.position.set(0, 0, 12 * M);
   const beside = world(createPrimitiveMesh(scene, "beside", "box"));
-  beside.position.set(9, 0, 12);
+  beside.position.set(9 * M, 0, 12 * M);
   const meshes: AbstractMesh[] = [wall, hidden, beside];
   const occlusion = new ViewOcclusion();
   /** Filters `list` after a frame of the scene, which gives each mesh its colour pass Effect (the first-draw rule). */
@@ -113,10 +116,10 @@ describe("ViewOcclusion", () => {
     expect(filter()).toBe(kept);
     expect(names(kept)).toEqual(["wall", "beside"]);
     // The box beside the wall moves behind it: the list shrinks.
-    beside.position.set(1.5, 0, 12);
+    beside.position.set(1.5 * M, 0, 12 * M);
     expect(filter()).toBe(kept);
     expect(names(kept)).toEqual(["wall"]);
-    beside.position.set(9, 0, 12);
+    beside.position.set(9 * M, 0, 12 * M);
     expect(names(filter())).toEqual(["wall", "beside"]);
     expect(lightDirty).not.toHaveBeenCalled();
     pass.dispose();
@@ -150,7 +153,7 @@ describe("ViewOcclusion", () => {
     expect(names(filter())).toEqual(["wall", "beside"]);
     setSceneOcclusionFrozen(scene, true);
     // Moved behind the hidden box, looking back at it with nothing between: the frozen view still hides it.
-    camera.position.set(0, 0, 22);
+    camera.position.set(0, 0, 22 * M);
     camera.setTarget(hidden.position);
     expect(names(filter())).toEqual(["wall", "beside"]);
     expect(occlusion.diagnostics).toMatchObject({ culled: 1, occluders: 2 });
@@ -164,7 +167,7 @@ describe("ViewOcclusion", () => {
     const buffer = sceneOcclusionBuffer(scene)!;
     expect({ width: buffer.width, height: buffer.height }).toEqual({ width: 256, height: 128 });
     // The wall's near side, 4.85 m away, fills the middle; a corner sees past it.
-    expect(buffer.depth[64 * 256 + 128]).toBeCloseTo(4.85, 3);
+    expect(buffer.depth[64 * 256 + 128]).toBeCloseTo(4.85 * M, 1);
     expect(buffer.depth[0]).toBe(Infinity);
     occlusionSetting(scene, false);
     expect(sceneOcclusionBuffer(scene)).toBeNull();
@@ -227,7 +230,7 @@ describe("ViewOcclusion", () => {
   it("hides behind a plane only with back-face culling off", () => {
     const { scene, hidden, beside, filter, world } = view();
     const plane = world(createPrimitiveMesh(scene, "plane", "plane"));
-    plane.position.set(0, 0, 5);
+    plane.position.set(0, 0, 5 * M);
     plane.scaling.set(6, 4, 1);
     const material = new StandardMaterial("sheet", scene);
     plane.material = material;
@@ -240,17 +243,17 @@ describe("ViewOcclusion", () => {
     const { scene, wall, hidden, filter } = view();
     const instance = hidden.createInstance("hidden-instance");
     instance.renderingGroupId = RENDERING_GROUP.world;
-    instance.position.set(9, 0, 12);
+    instance.position.set(9 * M, 0, 12 * M);
     const behind = hidden.createInstance("behind-instance");
     behind.renderingGroupId = RENDERING_GROUP.world;
-    behind.position.set(0, 0, 14);
+    behind.position.set(0, 0, 14 * M);
     expect(names(filter([wall, hidden, instance, behind]))).toEqual(["wall", "hidden-instance"]);
     // The wall as an instance of a box occluder.
     const source = createPrimitiveMesh(scene, "source", "box");
     source.renderingGroupId = RENDERING_GROUP.world;
     const copy = source.createInstance("wall-instance");
     copy.renderingGroupId = RENDERING_GROUP.world;
-    copy.position.set(0, 0, 5);
+    copy.position.set(0, 0, 5 * M);
     copy.scaling.set(6, 4, 0.2);
     expect(names(filter([copy, hidden]))).toEqual(["wall-instance"]);
   });
@@ -286,7 +289,7 @@ describe("ViewOcclusion", () => {
     expect(names(setup.filter())).not.toContain("hidden");
     // The wall's faces toward the camera lie 4.85 m away, its back 5.15 m.
     const buffer = (setup.occlusion as unknown as { buffer: { depthAt(x: number, y: number): number } }).buffer;
-    expect(buffer.depthAt(128, 64)).toBeCloseTo(4.85, 3);
+    expect(buffer.depthAt(128, 64)).toBeCloseTo(4.85 * M, 1);
   });
 
   it("follows a mesh's Occluder: Never hides nothing, Always occludes even when small on screen", () => {
@@ -295,9 +298,9 @@ describe("ViewOcclusion", () => {
     expect(names(never.filter())).toContain("hidden");
     // A post far away, too small on screen to draw as an occluder, right in front of a smaller box.
     const small = view();
-    small.wall.position.set(0, 0, 60);
+    small.wall.position.set(0, 0, 60 * M);
     small.wall.scaling.set(4, 4, 0.2);
-    small.hidden.position.set(0, 0, 70);
+    small.hidden.position.set(0, 0, 70 * M);
     small.hidden.scaling.set(0.4, 0.4, 0.4);
     expect(names(small.filter())).toContain("hidden");
     setOccluderMode(small.wall, "always");
@@ -308,24 +311,24 @@ describe("ViewOcclusion", () => {
     const { scene, camera, hidden, beside, filter } = view();
     // A model: an actor root at 5 m with a mesh under it; its baked box spans the wall's extent.
     const root = new TransformNode("model-root", scene);
-    root.position.set(0, 0, 5);
-    const part = MeshBuilder.CreateBox("model-part", { width: 9, height: 6, depth: 0.3 }, scene);
+    root.position.set(0, 0, 5 * M);
+    const part = MeshBuilder.CreateBox("model-part", { width: 9 * M, height: 6 * M, depth: 0.3 * M }, scene);
     part.parent = root;
     part.renderingGroupId = RENDERING_GROUP.world;
-    registerModelOccluder(root, { min: [-4.4, -2.9, -0.1], max: [4.4, 2.9, 0.1], boundsMin: [-4.5, -3, -0.15], boundsMax: [4.5, 3, 0.15] });
+    registerModelOccluder(root, { min: [-4.4 * M, -2.9 * M, -0.1 * M], max: [4.4 * M, 2.9 * M, 0.1 * M], boundsMin: [-4.5 * M, -3 * M, -0.15 * M], boundsMax: [4.5 * M, 3 * M, 0.15 * M] });
     expect(names(filter([part, hidden, beside]))).toEqual(["model-part", "beside"]);
     // A viewer inside the model's bounds is never shown its box.
-    camera.position.set(0, 0, 5);
+    camera.position.set(0, 0, 5 * M);
     expect(names(filter([part, hidden, beside]))).toContain("hidden");
     // A see-through part of the model (its glass) stops the box occluding.
     camera.position.set(0, 0, 0);
-    const glass = MeshBuilder.CreateBox("model-glass", { size: 1 }, scene);
+    const glass = MeshBuilder.CreateBox("model-glass", { size: M }, scene);
     glass.parent = root;
     glass.renderingGroupId = RENDERING_GROUP.world;
     const material = new StandardMaterial("glass", scene);
     material.alpha = 0.4;
     glass.material = material;
-    registerModelOccluder(root, { min: [-4.4, -2.9, -0.1], max: [4.4, 2.9, 0.1], boundsMin: [-4.5, -3, -0.15], boundsMax: [4.5, 3, 0.15] });
+    registerModelOccluder(root, { min: [-4.4 * M, -2.9 * M, -0.1 * M], max: [4.4 * M, 2.9 * M, 0.1 * M], boundsMin: [-4.5 * M, -3 * M, -0.15 * M], boundsMax: [4.5 * M, 3 * M, 0.15 * M] });
     expect(names(filter([part, glass, hidden, beside]))).toContain("hidden");
   });
 
@@ -334,7 +337,7 @@ describe("ViewOcclusion", () => {
     const small: AbstractMesh[] = [];
     for (let index = 0; index < OCCLUDER_TRIANGLE_BUDGET / 12 + 20; index++) {
       const mesh = world(createPrimitiveMesh(scene, `post-${index}`, "box"));
-      mesh.position.set(-40 + (index % 40) * 2, -6, 30 + Math.floor(index / 40) * 2);
+      mesh.position.set((-40 + (index % 40) * 2) * M, -6 * M, (30 + Math.floor(index / 40) * 2) * M);
       small.push(mesh);
     }
     expect(names(filter([...small, wall, hidden]))).not.toContain("hidden");
@@ -378,12 +381,12 @@ describe("ViewOcclusion backing off while it culls nothing", () => {
   it("returns to every frame as soon as a probe culls", () => {
     const { wall, hidden, beside, filter, occlusion } = view();
     const list = [wall, hidden, beside];
-    hidden.position.set(-9, 0, 12);
+    hidden.position.set(-9 * M, 0, 12 * M);
     // Four quiet runs, then the first of two idle frames.
     for (let frame = 0; frame < 5; frame++) filter(list);
     expect(occlusion.diagnostics.idle).toBe(true);
     // Behind the wall again: drawn on the idle frame left, then the probe culls it, and the filter runs every frame.
-    hidden.position.set(0, 0, 12);
+    hidden.position.set(0, 0, 12 * M);
     const idle = idleFrames(() => filter(list), occlusion, 8);
     expect(idle).toEqual([true, false, false, false, false, false, false, false]);
     expect(names(filter(list))).toEqual(["wall", "beside"]);
@@ -431,7 +434,7 @@ describe("ViewOcclusion's kept buffer", () => {
     const { wall, filter, occlusion } = view();
     const rasterize = vi.spyOn(OcclusionBuffer.prototype, "rasterize");
     expect(names(filter())).toEqual(["wall", "beside"]);
-    wall.position.set(20, 0, 5);
+    wall.position.set(20 * M, 0, 5 * M);
     expect(names(filter())).toEqual(["wall", "hidden", "beside"]);
     expect(rasterize.mock.calls.length).toBeGreaterThan(2);
     expect(occlusion.diagnostics.keptBuffers).toBe(0);
@@ -441,7 +444,7 @@ describe("ViewOcclusion's kept buffer", () => {
     const { camera, hidden, beside, wall, filter, occlusion } = view();
     expect(names(filter())).toEqual(["wall", "beside"]);
     // Sideways past the wall's edge: the hidden box shows.
-    camera.position.set(9, 0, 0);
+    camera.position.set(9 * M, 0, 0);
     expect(names(filter())).toContain("hidden");
     camera.position.set(0, 0, 0);
     expect(names(filter())).toEqual(["wall", "beside"]);

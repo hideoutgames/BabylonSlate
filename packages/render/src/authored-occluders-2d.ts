@@ -1,5 +1,8 @@
 import { collision2DLightOutlines, spriteCollision2DFrame, tilemapLightOutlines, tilemapTilesetGuids } from "@haptic/assets";
-import { collision2DBlocksLight, parseMovementProperties, type SerializedActor, type SerializedTransform } from "@haptic/core";
+import {
+  collision2DBlocksLight, MIN_BLOCKING_VOLUME_HALF_EXTENT, parseMovementProperties, resolvePixelsPerUnit, VOLUME_UNIT_SIZE,
+  type SerializedActor, type SerializedTransform,
+} from "@haptic/core";
 import { colliderShapeOutline2D, parseColliderProperties, parseRigidBodyProperties, transformOutlines2D, type Occluder2DShape } from "@haptic/physics";
 import type { MeshAssetContext } from "./mesh-assets";
 
@@ -48,7 +51,7 @@ export function authoredOccluders2D(
       pivot: spritePayload.pivot,
       pixelWidth: spritePayload.width ?? 100,
       pixelHeight: spritePayload.height ?? 100,
-      pixelsPerUnit: spritePayload.pixelsPerUnit > 0 ? spritePayload.pixelsPerUnit : assets?.pixelsPerUnit ?? 100,
+      pixelsPerUnit: resolvePixelsPerUnit(spritePayload.pixelsPerUnit > 0 ? spritePayload.pixelsPerUnit : assets?.pixelsPerUnit),
     });
     const shapes = spritePayload.collision.filter((shape) => shape.blocks === "light" || (spriteCollider && shape.blocks === "physicsAndLight"));
     outlines.push(...transformOutlines2D(collision2DLightOutlines(shapes, frame), local(sprite.transform)));
@@ -57,7 +60,7 @@ export function authoredOccluders2D(
   const tilemap = tilemapComponent ? assets?.tilemaps?.get(guid(tilemapComponent.properties.assetGuid)) : undefined;
   const tilesets = assets?.tilesets;
   if (tilemapComponent && tilemap && tilesets && tilemapTilesetGuids(tilemap).length > 0) {
-    const ppu = assets?.pixelsPerUnit && assets.pixelsPerUnit > 0 ? assets.pixelsPerUnit : 100;
+    const ppu = resolvePixelsPerUnit(assets?.pixelsPerUnit);
     const shapes = tilemapLightOutlines(tilemap, tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu);
     outlines.push(...transformOutlines2D(shapes, local(tilemapComponent.transform)));
   }
@@ -65,16 +68,17 @@ export function authoredOccluders2D(
 }
 
 /**
- * A Blocking Volume's box (half the actor's scale, at least 0.05) and a Movement capsule (world size, upright),
- * as `PhysicsColliderSets` builds them, in the body's frame. `solid` says the actor has shapes of its own, which a
- * Movement steering a dynamic Rigid Body keeps instead of the capsule.
+ * A Blocking Volume's box (half its scaled `VOLUME_UNIT_SIZE`, at least `MIN_BLOCKING_VOLUME_HALF_EXTENT`) and a
+ * Movement capsule (world size, upright), as `PhysicsColliderSets` builds them, in the body's frame. `solid` says the
+ * actor has shapes of its own, which a Movement steering a dynamic Rigid Body keeps instead of the capsule.
  */
 function bodyOccluders(actor: SerializedActor, pose: AuthoredBodyPose, solid: boolean): Occluder2DShape[] {
   const outlines: Occluder2DShape[] = [];
   const has = (classId: string) => actor.components.some((component) => component.classId === classId);
   const volume = actor.components.some((component) => component.classId === "BlockingVolumeComponent");
   if (volume) {
-    const hx = Math.max(Math.abs(pose.scale.x) / 2, 0.05), hy = Math.max(Math.abs(pose.scale.y) / 2, 0.05);
+    const hx = Math.max(Math.abs(pose.scale.x) * VOLUME_UNIT_SIZE / 2, MIN_BLOCKING_VOLUME_HALF_EXTENT);
+    const hy = Math.max(Math.abs(pose.scale.y) * VOLUME_UNIT_SIZE / 2, MIN_BLOCKING_VOLUME_HALF_EXTENT);
     outlines.push({ closed: true, points: [-hx, -hy, hx, -hy, hx, hy, -hx, hy] });
   }
   const movements = actor.components.filter((component) => component.classId === "MovementComponent");

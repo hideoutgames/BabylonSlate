@@ -12,6 +12,7 @@ import { withNetMaterialChanges } from "./material-change-batch";
 import {
   DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, isSceneLayerAnchorActor, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
   overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, type OverlayLayoutOptions,
+  OVERLAY_SURFACE_SIZE,
 } from "@haptic/core";
 import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
 import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
@@ -1035,8 +1036,8 @@ export class EditorSceneSync {
   }
 
   /** The installed Sprite payloads and pixels per unit, for bakes that place Sprite Collision shapes. */
-  spriteCollisionAssets(): Pick<MeshAssetContext, "spritePayloads" | "pixelsPerUnit"> {
-    return { spritePayloads: this.assets?.spritePayloads, pixelsPerUnit: this.assets?.pixelsPerUnit };
+  spriteCollisionAssets(): Pick<MeshAssetContext, "spritePayloads" | "pixelsPerUnit" | "layerSpace"> {
+    return { spritePayloads: this.assets?.spritePayloads, pixelsPerUnit: this.assets?.pixelsPerUnit, layerSpace: this.assets?.layerSpace };
   }
 
   /** The options this sync lays a Scene Layer out with (`resolveOverlayLayout`). */
@@ -1292,7 +1293,7 @@ export class EditorSceneSync {
       const panelMesh = panel && parts.find((part) => part.name === editorComponentMeshName(actor.id, panel.id));
       if (panel && panelMesh) {
         wholeActorComponent = {
-          transform: componentRenderTransformOf(panel), rect: { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 },
+          transform: componentRenderTransformOf(panel), rect: { minX: -OVERLAY_SURFACE_SIZE / 2, maxX: OVERLAY_SURFACE_SIZE / 2, minY: -OVERLAY_SURFACE_SIZE / 2, maxY: OVERLAY_SURFACE_SIZE / 2 },
           frame: (out) => panelMesh.isDisposed() ? null : renderLayoutWorldMatrix(panelMesh, out),
         };
       }

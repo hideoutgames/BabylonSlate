@@ -25,12 +25,13 @@ import type {
   Vec3,
   PhysicsContactEvent,
 } from "./types";
+import { DEFAULT_CHARACTER_GROUND_SNAP } from "./types";
 import { listDebugCollidersFromRecords } from "./debug-colliders";
 import { quatToPlanarAngle } from "./collider-bake";
 import { ownIgnoredActors, queryAdmitsEveryShape, queryAdmitsShape, queryIgnoresActor } from "./query-filter";
 import { copyColliderDesc, linearSweepPoses, normalizedPhysicsPose } from "./collider-validation";
 import { colliderPairResponse } from "./collision-response";
-import type { CollisionResponse } from "@haptic/core";
+import { UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
 import { copyConstraintDesc } from "./constraint-validation";
 
 type RapierEventQueue = {
@@ -49,6 +50,8 @@ type RapierApi = {
   SolverFlags: { EMPTY: number; COMPUTE_IMPULSE: number };
   World: new (gravity: { x: number; y: number }) => {
     gravity: { x: number; y: number };
+    /** World units per metre, which scales Rapier's length tolerances and sleep thresholds. */
+    lengthUnit: number;
     timestep: number;
     step(eventQueue?: RapierEventQueue, hooks?: PhysicsHooks): void;
     propagateModifiedBodyPositionsToColliders(): void;
@@ -243,7 +246,10 @@ type ColliderRecord = {
 type CharacterRecord = {
   desc: CharacterControllerDesc;
   controller: RapierCharacterController;
+  /** Whether the last move ended grounded, which lets the next one snap down to the ground. */
+  grounded: boolean;
 };
+
 
 function miss(): HitResult {
   return {
@@ -292,6 +298,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private constructor(RAPIER: RapierApi, gravity: Vec3) {
     this.RAPIER = RAPIER;
     this.world = new RAPIER.World({ x: gravity.x, y: gravity.y });
+    // Rapier's tolerances assume metres; every Haptic world measures in centimetres (a Scene Layer's in design pixels).
+    this.world.lengthUnit = UNITS_PER_METRE;
     this.eventQueue = new RAPIER.EventQueue(true);
     // Rapier interaction groups only contain 16 membership bits; authored
     // Haptic masks have 32. Hooks retain all bits for contacts and sensors.
@@ -976,9 +984,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const angle = (desc.maxSlopeAngle ?? 50) * Math.PI / 180;
     controller.setMaxSlopeClimbAngle(angle);
     controller.setMinSlopeSlideAngle(angle);
-    if ((desc.groundSnapDistance ?? 0.1) > 0)
-      controller.enableSnapToGround(desc.groundSnapDistance ?? 0.1);
-    this.characters.set(desc.id, { desc: { ...desc }, controller });
+    const snap = desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
+    if (snap > 0) controller.enableSnapToGround(snap);
+    this.characters.set(desc.id, { desc: { ...desc }, controller, grounded: false });
   }
 
   destroyCharacterController(id: string): void {
@@ -1018,6 +1026,19 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const position = start?.position ?? current;
     const rotation = start ? quatToPlanarAngle(start.rotation) : currentRotation;
     const reposition = position.x !== current.x || position.y !== current.y || rotation !== currentRotation;
+    const solve = (desired: { x: number; y: number }) => {
+      character.controller.computeColliderMovement(collider.collider, desired, undefined, undefined, (candidate) => {
+        const candidateId = this.colliderIdByHandle.get(candidate.handle);
+        const other = candidateId ? this.colliders.get(candidateId)?.desc : undefined;
+        return !!other && other.bodyId !== bodyRecord.desc.id && !other.isTrigger &&
+          (other.layer & collider.desc.mask) !== 0 && (collider.desc.layer & other.mask) !== 0;
+      });
+      return { movement: character.controller.computedMovement(), grounded: character.controller.computedGrounded() };
+    };
+    const snap = character.desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
+    let moved = reposition;
+    let movement: { x: number; y: number };
+    let grounded: boolean;
     try {
       if (reposition) {
         // Query from the authored pose, including inherited parent motion. Only
@@ -1027,24 +1048,27 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
         bodyRecord.body.setRotation(rotation, true);
         this.world.propagateModifiedBodyPositionsToColliders();
       }
-      character.controller.computeColliderMovement(collider.collider, {
-        x: translation.x,
-        y: translation.y,
-      }, undefined, undefined, (candidate) => {
-        const candidateId = this.colliderIdByHandle.get(candidate.handle);
-        const other = candidateId ? this.colliders.get(candidateId)?.desc : undefined;
-        return !!other && other.bodyId !== bodyRecord.desc.id && !other.isTrigger &&
-          (other.layer & collider.desc.mask) !== 0 && (collider.desc.layer & other.mask) !== 0;
-      });
+      ({ movement, grounded } = solve({ x: translation.x, y: translation.y }));
+      if (!grounded && character.grounded && snap > 0 && translation.y <= 0) {
+        // Rapier keeps the ground only within an absolute 5 cm of the start pose (its metre tuning), so a character
+        // walking off a ledge at centimetre scale loses the ground its own snap needs: probe down from the solve.
+        moved = true;
+        bodyRecord.body.setTranslation({ x: position.x + movement.x, y: position.y + movement.y }, true);
+        this.world.propagateModifiedBodyPositionsToColliders();
+        const down = solve({ x: 0, y: -snap });
+        if (down.grounded) movement = { x: movement.x + down.movement.x, y: movement.y + down.movement.y };
+        grounded = down.grounded;
+      }
     } finally {
-      if (reposition) {
+      if (moved) {
         // Keep native contacts and old-to-target kinematic integration intact.
         bodyRecord.body.setTranslation(current, true);
         bodyRecord.body.setRotation(currentRotation, true);
         this.queriesDirty = true;
       }
     }
-    const movement = character.controller.computedMovement();
+    grounded = translation.y <= 0 && grounded;
+    character.grounded = grounded;
     // The solve keeps the start pose's rotation (including any tilt out of the plane).
     const pose: PhysicsTransform = {
       position: { x: position.x + movement.x, y: position.y + movement.y, z: 0 },
@@ -1060,7 +1084,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     return {
       ...pose,
       velocity: { x: movement.x * inverseDt, y: movement.y * inverseDt, z: 0 },
-      grounded: translation.y <= 0 && character.controller.computedGrounded(),
+      grounded,
     };
   }
 

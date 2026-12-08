@@ -17,7 +17,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { UtilityLayerRenderer } from "@babylonjs/core/Rendering/utilityLayerRenderer";
-import { text2DWrapForDrawnSize, text2DWrapPixels, text2DWrapUnits } from "@haptic/core";
+import { OVERLAY_SURFACE_SIZE, text2DWrapForDrawnSize } from "@haptic/core";
 import { SELECTION_COLOR } from "./selection-style";
 import type { RenderScheduler } from "./render-scheduler";
 import { overlayMinTargetWorldSize } from "./overlay-touch-target";
@@ -339,6 +339,10 @@ export function overlayBoxLocalBounds(
   return boundsOfSources(origin, fillOverlayBoxSources([], origin, visuals));
 }
 
+/** An actor that draws nothing gets a box the size of an unscaled 2D Panel: 100 layer pixels square. */
+const EMPTY_HALF = OVERLAY_SURFACE_SIZE / 2;
+const emptyBounds = (): OverlayBoxLocalBounds => ({ minX: -EMPTY_HALF, maxX: EMPTY_HALF, minY: -EMPTY_HALF, maxY: EMPTY_HALF });
+
 /**
  * The smallest outline and tap target, in CSS pixels, a placed (slotted) element gets in the editor, centred on its
  * laid-out rectangle: an empty panel or button is 0 × 0 yet stays visible and selectable. Layout and Play are unchanged.
@@ -405,9 +409,7 @@ export function boundsOfSources(
   origin: AbstractMesh,
   sources: readonly AbstractMesh[],
 ): OverlayBoxLocalBounds {
-  if (sources.length === 0) {
-    return { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
-  }
+  if (sources.length === 0) return emptyBounds();
   origin.computeWorldMatrix(true);
   // The laid-out rectangle: a render transform moves only what is drawn, never the box or the hit area.
   renderLayoutWorldMatrix(origin, scratchLayoutWorld).invertToRef(scratchInv);
@@ -426,9 +428,7 @@ export function boundsOfSources(
       maxY = Math.max(maxY, scratchLocal.y);
     }
   }
-  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) {
-    return { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
-  }
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return emptyBounds();
   return { minX, maxX, minY, maxY };
 }
 
@@ -514,12 +514,10 @@ export function overlayTextWrapFromResize(
   nextScale: readonly [number, number, number],
   wrapWidthPx: number,
   wrapHeightPx: number,
-  pixelsPerUnit: number,
 ): { wrapWidth: number; wrapHeight: number } {
   const axis = (wrapPx: number, index: 0 | 1) => {
     if (startScale[index] === 0) return Math.max(1, wrapPx);
-    const drawn = text2DWrapUnits(wrapPx, pixelsPerUnit) * Math.abs(nextScale[index]);
-    return text2DWrapForDrawnSize(drawn, startScale[index], pixelsPerUnit);
+    return text2DWrapForDrawnSize(wrapPx * Math.abs(nextScale[index]), startScale[index]);
   };
   return { wrapWidth: axis(wrapWidthPx, 0), wrapHeight: axis(wrapHeightPx, 1) };
 }
@@ -528,7 +526,6 @@ type Text2DOverlayMeta = {
   text2d?: boolean;
   text2dWrapWidth?: number;
   text2dWrapHeight?: number;
-  text2dPixelsPerUnit?: number;
   text2dPendingWrap?: { wrapWidth: number; wrapHeight: number };
   text2dDragStartScale?: [number, number, number];
 };
@@ -562,17 +559,16 @@ export function writeOverlayBoxTransform(
   );
   const meta = (mesh.metadata ?? {}) as Text2DOverlayMeta;
   if (isText2DOverlayMesh(mesh) && start) {
-    // The layer's Pixels Per Unit the text was built with; its wrap plane is its wrap in layer units.
-    const ppu = meta.text2dPixelsPerUnit ?? 100;
+    // The text's wrap plane is its wrap in layer units (design pixels).
     const extent = mesh.getBoundingInfo().boundingBox.extendSize;
     const wrapWidthPx =
       typeof meta.text2dWrapWidth === "number" && meta.text2dWrapWidth > 0
         ? meta.text2dWrapWidth
-        : Math.max(1, text2DWrapPixels(extent.x * 2, ppu));
+        : Math.max(1, extent.x * 2);
     const wrapHeightPx =
       typeof meta.text2dWrapHeight === "number" && meta.text2dWrapHeight > 0
         ? meta.text2dWrapHeight
-        : Math.max(1, text2DWrapPixels(extent.y * 2, ppu));
+        : Math.max(1, extent.y * 2);
     mesh.metadata = {
       ...meta,
       text2dPendingWrap: overlayTextWrapFromResize(
@@ -580,7 +576,6 @@ export function writeOverlayBoxTransform(
         next.scale,
         wrapWidthPx,
         wrapHeightPx,
-        ppu,
       ),
       text2dDragStartScale: [...start.scale] as [number, number, number],
     };

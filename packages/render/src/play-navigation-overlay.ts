@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
@@ -13,8 +14,11 @@ const PATH_COLOR = new Color3(0.2, 0.85, 1);
 const AGENT_COLOR = new Color3(0.4, 1, 0.45);
 type Point = { x: number; y: number; z: number };
 type Slot = { mesh: Mesh; key: string };
-/** Labels show speed rounded to this step, so crowd jitter and steady acceleration do not remesh every update. */
-const LABEL_SPEED_STEP = 0.5;
+/**
+ * Labels show speed in metres per second, rounded to this step (0.5 m/s), so crowd jitter and steady acceleration do
+ * not remesh every update.
+ */
+const LABEL_SPEED_STEP = 0.5 * UNITS_PER_METRE;
 
 function vector(point: Point): Vector3 {
   return new Vector3(point.x, point.y, point.z);
@@ -97,7 +101,7 @@ export function createPlayNavigationOverlay(scene: Scene): {
       syncLines(`${name}bounds`, rings, AGENT_COLOR, seen);
       slots.get(`${name}bounds`)!.mesh.position.copyFrom(position);
       if (world === "3d") slots.get(`${name}bounds`)!.mesh.position.y += agent.height / 2;
-      const velocityOrigin = position.add(world === "3d" ? new Vector3(0, 0.1, 0) : new Vector3(0, 0, -0.1));
+      const velocityOrigin = position.add(world === "3d" ? new Vector3(0, 0.1 * UNITS_PER_METRE, 0) : new Vector3(0, 0, -0.1 * UNITS_PER_METRE));
       syncLines(`${name}velocity`, [[velocityOrigin, velocityOrigin.add(vector(agent.velocity))]], AGENT_COLOR, seen);
 
       const labelName = `${name}label`;
@@ -105,14 +109,14 @@ export function createPlayNavigationOverlay(scene: Scene): {
       let label = slots.get(labelName);
       const measured = Math.hypot(agent.velocity.x, agent.velocity.y, agent.velocity.z);
       const speed = Math.round(measured / LABEL_SPEED_STEP) * LABEL_SPEED_STEP;
-      const text = `${agent.actorName.slice(0, 48)} (${agent.actorGuid.slice(0, 8)})\n${agent.state} - ${speed.toFixed(1)} u/s`;
+      const text = `${agent.actorName.slice(0, 48)} (${agent.actorGuid.slice(0, 8)})\n${agent.state} - ${(speed / UNITS_PER_METRE).toFixed(1)} m/s`;
       if (label && label.key !== text) {
         remove(labelName, label);
         label = undefined;
       }
       if (!label) {
         const mesh = createText3DMesh(scene, labelName, {
-          text, size: 0.22, alignment: "center", color: [0.75, 1, 0.8],
+          text, size: 0.22 * UNITS_PER_METRE, alignment: "center", color: [0.75, 1, 0.8],
         });
         mesh.billboardMode = Mesh.BILLBOARDMODE_ALL;
         markPlayDebugOverlay(mesh);
@@ -121,7 +125,7 @@ export function createPlayNavigationOverlay(scene: Scene): {
         slots.set(labelName, label);
       }
       label.mesh.position.copyFrom(position);
-      label.mesh.position.y += (world === "3d" ? agent.height : agent.radius) + 0.3;
+      label.mesh.position.y += (world === "3d" ? agent.height : agent.radius) + 0.3 * UNITS_PER_METRE;
     }
     for (const [name, slot] of slots) {
       if (!seen.has(name)) remove(name, slot);

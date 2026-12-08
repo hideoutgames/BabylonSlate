@@ -722,6 +722,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
               {
                 defaults: template?.transform,
                 scaleLink: linkedScale.link(scaleLinkKey.actorComponent(owner.id, component.id)),
+                pixelUnits: overlay,
               },
             )
           : [];
@@ -810,6 +811,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   }, [
     selectedComponentOwners,
     hasScene,
+    overlay,
     layoutActorsById,
     laidOut,
     sortingLayers,
@@ -1002,13 +1004,14 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         transformMode,
         (update) => updateSelectedActors((entry) => isSceneLayerAnchorActor(entry) ? entry : keepSlottedPosition(entry, update(entry), sceneActorById)),
         linkedScale,
+        overlay,
       )
     : spatialTransformPropertyRows(
         "actor",
         transformMode,
         actor.transform,
         (transform) => updateActor((entry) => ({ ...entry, transform })),
-        { scaleLink: linkedScale.link(scaleLinkKey.actor(actor.id)) },
+        { scaleLink: linkedScale.link(scaleLinkKey.actor(actor.id)), pixelUnits: overlay },
       ), overlay ? spatialActors : [], sceneActorById, laidOut, updateSelectedActors);
   const transformRows: PropertyRow[] = [
     {

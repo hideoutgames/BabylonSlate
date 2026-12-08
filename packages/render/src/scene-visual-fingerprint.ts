@@ -39,7 +39,7 @@ function componentVisualKind(
   actor?: SerializedActor,
 ): string {
   if (isOverlayLayoutClass(component.classId)) {
-    const props = parseOverlayLayoutProperties(component.properties, component.classId, assets?.pixelsPerUnit);
+    const props = parseOverlayLayoutProperties(component.properties, component.classId);
     return `layout:${component.classId}:${component.properties.layoutResolvedWidth ?? props.width}:${component.properties.layoutResolvedHeight ?? props.height}`;
   }
   if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) return "postProcessingPanel";
@@ -124,7 +124,6 @@ function componentVisualKind(
       stringProp(component.properties.textureGuid),
       component.properties.hitTest,
       assets?.textureBytes,
-      assets?.pixelsPerUnit,
       assets?.texturePixelSizes,
     );
   }
@@ -133,7 +132,7 @@ function componentVisualKind(
   }
   if (component.classId === BACKGROUND_BLUR_CLASS_ID) {
     const { blurStrength, cornerRadius } = parseBackgroundBlurProperties(component.properties);
-    return `2dbackgroundblur:${blurStrength}:${cornerRadius}:${String(component.properties.hitTest ?? "ignore")}:${assets?.pixelsPerUnit ?? 100}`;
+    return `2dbackgroundblur:${blurStrength}:${cornerRadius}:${String(component.properties.hitTest ?? "ignore")}`;
   }
   // A render transform is a pivot on the built visual (`render-transform.ts`), never a rebuild.
   if (isUIControl2DClass(component.classId)) return `2dcontrol:${component.classId}:${JSON.stringify(withoutRenderTransform(component.properties))}`;
@@ -153,7 +152,6 @@ function componentVisualKind(
         destWidth: dest.destWidth,
         destHeight: dest.destHeight,
       },
-      assets,
     );
   }
   if (component.classId === "2DButtonComponent") {

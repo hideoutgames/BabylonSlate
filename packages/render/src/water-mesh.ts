@@ -8,7 +8,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  createDefaultWaterDefinition, createWaterBlendSample, createWaterWaveOutput, evaluateWaterBlend, evaluateWaterVertex,
+  createDefaultWaterDefinition, UNITS_PER_METRE, createWaterBlendSample, createWaterWaveOutput, evaluateWaterBlend, evaluateWaterVertex,
   normalizeWaterBody, normalizeWaterDefinition, waterBankFadeLength, waterEulerianGradient, waterFootprint,
   waterHorizontalEnvelope, waterSpectrum, waterWaveEnvelope, type WaterBodyProperties, type WaterDefinition, type WaterDebugPart,
 } from "@haptic/core";
@@ -531,7 +531,7 @@ function attachFields(surface: Surface): void {
     // Read live: `updateWaterMeshDefinition` edits the shared definition in place.
     get contactRange() { return contactRange(water); },
     // The envelope bounds |H| exactly; the margin keeps the outermost contact layers off the clamp.
-    get amplitude() { return waterWaveEnvelope(water, body.waveScale) + 0.05; },
+    get amplitude() { return waterWaveEnvelope(water, body.waveScale) + 0.05 * UNITS_PER_METRE; },
     // Contact Resolution caps the contact texture's cells per side; a change rebuilds it.
     get contactCells() { return sceneWaterQualityDeviceClamp(scene).quality.contactResolution; },
     // A blending surface discards the water a neighbour owns (the share margin is negative there), and what lies

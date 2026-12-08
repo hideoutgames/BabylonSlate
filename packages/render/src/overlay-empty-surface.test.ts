@@ -78,7 +78,7 @@ describe("empty 2D surfaces", () => {
     expect(build("2dmaterial", "ui").visibility).toBe(1);
   });
 
-  it("draws a 2D Texture with no texture as a solid 1 × 1 quad in its Tint", () => {
+  it("draws a 2D Texture with no texture as a solid 100 × 100 quad in its Tint", () => {
     const scene = testScene();
     const actor = createActor("a", "A", { classId: "SceneLayerActor" });
     const quad = createMeshForComponent(scene, "editorActor:a|t", actor, component("2DTextureComponent", { tint: [1, 0.5, 0.25, 1] }));
@@ -87,7 +87,7 @@ describe("empty 2D surfaces", () => {
     expect(unlitBinding(quad)).toMatchObject({ texture: null, color: [1, 1, 1], alpha: 1 });
     expect(overlayVisualStyle(quad).tint).toEqual([1, 0.5, 0.25, 1]);
     const box = quad.getBoundingInfo().boundingBox;
-    expect([box.maximum.x - box.minimum.x, box.maximum.y - box.minimum.y]).toEqual([1, 1]);
+    expect([box.maximum.x - box.minimum.x, box.maximum.y - box.minimum.y]).toEqual([100, 100]);
   });
 
   it("draws an empty panel's children and not the panel, in Play", async () => {

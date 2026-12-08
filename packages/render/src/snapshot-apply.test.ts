@@ -312,7 +312,7 @@ describe("createPlayMesh", () => {
     expect(mesh.getTotalVertices()).toBe(36);
   });
 
-  it("sizes a 2DTexture plane to sniffed PNG pixels / pixelsPerUnit", () => {
+  it("sizes a 2DTexture plane to sniffed PNG pixels, one layer unit per pixel whatever the Pixels Per Unit", () => {
     const handle = createTestEngine();
     handles.push(handle);
     const binding = createSnapshotSceneBinding();
@@ -321,8 +321,8 @@ describe("createPlayMesh", () => {
     const mesh = createPlayMesh(handle.scene, 1, "2dtexture", "tex-64x32", binding);
     mesh.refreshBoundingInfo(false, false);
     const extent = mesh.getBoundingInfo().boundingBox.extendSize;
-    expect(extent.x * 2).toBeCloseTo(0.64);
-    expect(extent.y * 2).toBeCloseTo(0.32);
+    expect(extent.x * 2).toBeCloseTo(64);
+    expect(extent.y * 2).toBeCloseTo(32);
   });
 
   it("sizes a 2DTexture plane from authored pixels when GPU bytes are LOD-downsampled", () => {
@@ -337,11 +337,11 @@ describe("createPlayMesh", () => {
     const mesh = createPlayMesh(handle.scene, 1, "2dtexture", "tex-1", binding);
     mesh.refreshBoundingInfo(false, false);
     const extent = mesh.getBoundingInfo().boundingBox.extendSize;
-    expect(extent.x * 2).toBeCloseTo(10.24);
-    expect(extent.y * 2).toBeCloseTo(5.12);
+    expect(extent.x * 2).toBeCloseTo(1024);
+    expect(extent.y * 2).toBeCloseTo(512);
   });
 
-  it("keeps a 1x1 2DTexture plane when the guid or bytes are missing", () => {
+  it("keeps a 100 × 100 2DTexture plane when the guid or bytes are missing", () => {
     const handle = createTestEngine();
     handles.push(handle);
     const binding = createSnapshotSceneBinding();
@@ -357,8 +357,8 @@ describe("createPlayMesh", () => {
     for (const mesh of [missingGuid, missingBytes]) {
       mesh.refreshBoundingInfo(false, false);
       const extent = mesh.getBoundingInfo().boundingBox.extendSize;
-      expect(extent.x * 2).toBeCloseTo(1);
-      expect(extent.y * 2).toBeCloseTo(1);
+      expect(extent.x * 2).toBeCloseTo(100);
+      expect(extent.y * 2).toBeCloseTo(100);
     }
   });
 
@@ -2283,11 +2283,11 @@ describe("createPlayMesh", () => {
   });
 
   it.each([
-    { label: "box", shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } },
+    { label: "box", shape: { kind: "box", halfExtents: { x: 50, y: 50, z: 50 } } },
     // Authored triangle meshes store vertex rows; the visual needs the packed form.
     {
       label: "authored triangle mesh",
-      shape: { kind: "mesh", vertices: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }], indices: [0, 1, 2] },
+      shape: { kind: "mesh", vertices: [{ x: 0, y: 0, z: 0 }, { x: 100, y: 0, z: 0 }, { x: 0, y: 0, z: 100 }], indices: [0, 1, 2] },
     },
   ])("draws Play collider dashes when meshKind encodes a $label collider shape", ({ shape }) => {
     const handle = createTestEngine();

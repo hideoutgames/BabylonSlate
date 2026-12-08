@@ -122,8 +122,8 @@ test("Camera Speed opens as a Viewport Settings sub-menu and from a right-click 
   await expect(panel).toBeVisible();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   const panelSpeed = panel.getByTestId("camera-speed-input");
-  await expect(panelSpeed).toHaveValue("8");
-  await panelSpeed.fill("12");
+  await expect(panelSpeed).toHaveValue("800");
+  await panelSpeed.fill("1200");
   await panelSpeed.press("Enter");
   const canvasBox = (await page.getByTestId("viewport-canvas").boundingBox())!;
   const outside = { x: canvasBox.x + canvasBox.width / 2, y: canvasBox.y + canvasBox.height - 40 };
@@ -139,8 +139,8 @@ test("Camera Speed opens as a Viewport Settings sub-menu and from a right-click 
   const buttonBox = (await gameCamera.boundingBox())!;
   expect(popupBox.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height - 1);
   const popupSpeed = popup.getByTestId("camera-speed-input");
-  await expect(popupSpeed).toHaveValue("12");
-  await popupSpeed.fill("20");
+  await expect(popupSpeed).toHaveValue("1200");
+  await popupSpeed.fill("2000");
   // A press outside closes the popup and applies the edit.
   await page.mouse.click(outside.x, outside.y);
   await expect(popup).toHaveCount(0);
@@ -150,5 +150,5 @@ test("Camera Speed opens as a Viewport Settings sub-menu and from a right-click 
   await page.getByTestId("settings-menu").click();
   await page.getByTestId("engine-settings").click();
   await page.getByTestId("engine-settings-modal-category-viewport").click();
-  await expect(page.getByTestId("setting-fly-speed")).toHaveValue("20");
+  await expect(page.getByTestId("setting-fly-speed")).toHaveValue("2000");
 });

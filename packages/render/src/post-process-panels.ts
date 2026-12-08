@@ -11,7 +11,7 @@ import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraph
 import type { Scene } from "@babylonjs/core/scene";
 import type { DeepImmutable } from "@babylonjs/core/types";
 import type { SceneLayerPostProcessPanelPayload } from "@haptic/bridge";
-import type { MaterialParameterValue, ScenePostProcessEntry } from "@haptic/core";
+import { OVERLAY_SURFACE_SIZE, type MaterialParameterValue, type ScenePostProcessEntry } from "@haptic/core";
 import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 
@@ -81,7 +81,9 @@ type PanelGpuView = {
   skewed: boolean;
 };
 
-const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as const;
+/** The corners of a panel's rectangle in its actor's space: the centred `OVERLAY_SURFACE_SIZE` square. */
+const HALF = OVERLAY_SURFACE_SIZE / 2;
+const corners = [[-HALF, -HALF], [HALF, -HALF], [HALF, HALF], [-HALF, HALF]] as const;
 const scratchCorner = new Vector3();
 const scratchProjected = new Vector3();
 const scratchViewProjection = new Matrix();
@@ -128,7 +130,7 @@ function pixelBounds(world: DeepImmutable<Matrix>, toPixels: Matrix,points: read
 }
 
 /**
- * Where a panel (its actor's centred unit square, sized by the actor's scale as a 2D Panel is) lands in the layer's
+ * Where a panel (its actor's centred `OVERLAY_SURFACE_SIZE` square, sized by the actor's scale as a 2D Panel is) lands in the layer's
  * output: the pixels its laid-out projected corners cover, rounded outward and clamped to the output. Null when
  * nothing of it is on screen.
  *

@@ -57,7 +57,7 @@ function host(floatingOrigin = false) {
     return target;
   });
   const scene = new Scene(engine, { useFloatingOrigin: floatingOrigin });
-  const camera = new FreeCamera("Main Camera", new Vector3(0, 0, -5), scene);
+  const camera = new FreeCamera("Main Camera", new Vector3(0, 0, -500), scene);
   const captures = new RenderTargetCaptures(scene);
   captures.setAssets(new Map([["target", { mode: "SceneColor", width: 16, height: 8 }]]),
     new Map([["texture", { renderTargetGuid: "target" }]]));
@@ -210,7 +210,7 @@ it("stores a Depth Pass capture as one half-float channel, charged at two bytes 
   engine.getCaps().textureHalfFloatRender = true;
   vi.spyOn(normalMaterial, "createRenderTargetDepthMaterial").mockImplementation((scene) => new NodeMaterial("Capture Depth Variant", scene));
   captures.setAssets(new Map([["target", { mode: "DepthPass", width: 16, height: 8 }]]), new Map([["texture", { renderTargetGuid: "target" }]]));
-  MeshBuilder.CreateBox("Model", {}, scene).material = new StandardMaterial("Source", scene);
+  MeshBuilder.CreateBox("Model", { size: 100 }, scene).material = new StandardMaterial("Source", scene);
   captures.acquireTexture("texture");
   // Beside the shared 1 × 1 data fallback.
   const fallback = managedRenderReservations(engine).categoryBytes.geometry;
@@ -248,8 +248,8 @@ it("keeps color and data sampling distinct while sharing the uncaptured fallback
 it("actor filtering is opt-in, includes component descendants, and an empty list clears the output", () => {
   const { scene, captures, root, settings, draws } = host();
   const selected = new Mesh("Actor A", scene);
-  const child = MeshBuilder.CreateBox("Component A", {}, scene); child.parent = selected;
-  const other = MeshBuilder.CreateBox("Actor B", {}, scene);
+  const child = MeshBuilder.CreateBox("Component A", { size: 100 }, scene); child.parent = selected;
+  const other = MeshBuilder.CreateBox("Actor B", { size: 100 }, scene);
   captures.registerActor("a", () => selected); captures.registerActor("b", () => other);
   captures.request("capture"); captures.render();
   expect(draws[0]).toEqual(expect.arrayContaining([child, other]));
@@ -265,10 +265,10 @@ it("draws a capture that samples itself into its own pass, and stores the image 
   const { scene, captures, draws, engine, stored } = host();
   const output = captures.acquireTexture("texture")!.resource;
   const fallback = output.getInternalTexture();
-  const screen = MeshBuilder.CreatePlane("Screen", {}, scene);
+  const screen = MeshBuilder.CreatePlane("Screen", { size: 100 }, scene);
   const material = new StandardMaterial("Screen Material", scene);
   material.emissiveTexture = output; screen.material = material;
-  const other = MeshBuilder.CreateBox("Other", {}, scene);
+  const other = MeshBuilder.CreateBox("Other", { size: 100 }, scene);
   // What the screen samples while each pass draws, and what that pass draws into.
   const sampled: unknown[] = [], passes: string[] = [];
   const draw = vi.mocked(RenderTargetTexture.prototype.render).getMockImplementation()!;
@@ -331,21 +331,21 @@ it("draws only what a Fast capture's camera sees, at its target's shape", () => 
     mesh.position.set(x, 0, z);
     return mesh;
   };
-  const ahead = at("ahead", 0, 10), behind = at("behind", 0, -10), beside = at("beside", 30, 10);
+  const ahead = at("ahead", 0, 1000), behind = at("behind", 0, -1000), beside = at("beside", 3000, 1000);
   // Inside the view at its width; a view as wide as tall would end before it.
-  at("wide", 8.5, 10);
+  at("wide", 850, 1000);
   // What follows the camera, and what is marked always drawn, pass whatever the view.
-  const sky = at("sky", 0, -10); sky.infiniteDistance = true;
-  const marked = at("marked", 0, -10); marked.alwaysSelectAsActiveMesh = true;
+  const sky = at("sky", 0, -1000); sky.infiniteDistance = true;
+  const marked = at("marked", 0, -1000); marked.alwaysSelectAsActiveMesh = true;
   // Babylon draws a system only while its emitter is in the pass's list: it stays though it is behind the camera.
-  const emitter = new Mesh("emitter", scene); emitter.position.z = -10;
+  const emitter = new Mesh("emitter", scene); emitter.position.z = -1000;
   new ParticleSystem("particles", 8, scene).emitter = emitter;
   // A frame's passes move the Scene's render id on, under which a mesh compares its transform again.
   const drawn = () => { scene.incrementRenderId(); captures.request("capture"); captures.render(); return draws.at(-1)!.map((mesh) => mesh.name).sort(); };
   expect(drawn()).toEqual(["ahead", "emitter", "marked", "sky", "wide"]);
   // A move made since counts.
-  behind.position.z = 10;
-  ahead.position.z = -10;
+  behind.position.z = 1000;
+  ahead.position.z = -1000;
   expect(drawn()).toEqual(["behind", "emitter", "marked", "sky", "wide"]);
   // The capture's own pose too.
   root.rotation.y = Math.PI;
@@ -361,7 +361,7 @@ it("captures another target's output without allocating feedback storage", () =>
     ["other", { mode: "SceneColor", width: 16, height: 8 }],
   ]), new Map([["texture", { renderTargetGuid: "other" }]]));
   captures.configure("other capture", { ...settings, renderTargetGuid: "other", captureOnlyActors: true, actorIds: [] }, () => root);
-  const screen = MeshBuilder.CreatePlane("Screen", {}, scene);
+  const screen = MeshBuilder.CreatePlane("Screen", { size: 100 }, scene);
   const material = new StandardMaterial("Screen Material", scene);
   material.emissiveTexture = captures.acquireTexture("texture")!.resource; screen.material = material;
   captures.request("other capture"); captures.render();
@@ -376,10 +376,10 @@ it("captures another target's output without allocating feedback storage", () =>
 
 it("omits editor grids, camera bounds, debug geometry and pick proxies from world captures", () => {
   const { scene, captures, draws } = host();
-  const world = MeshBuilder.CreateBox("World", {}, scene);
+  const world = MeshBuilder.CreateBox("World", { size: 100 }, scene);
   for (const name of [GRID_MESH_NAME, CAMERA_BOUNDS_MESH_NAME, "debugAudio:range", "debugFrustum:camera"])
     MeshBuilder.CreatePlane(name, {}, scene);
-  const proxy = MeshBuilder.CreateBox("Actor Pick Proxy", {}, scene); proxy.metadata = { editorPickProxy: true };
+  const proxy = MeshBuilder.CreateBox("Actor Pick Proxy", { size: 100 }, scene); proxy.metadata = { editorPickProxy: true };
   captures.request("capture"); captures.render();
   expect(draws[0]).toEqual([world]);
 });
@@ -403,9 +403,9 @@ it("retires deleted, disabled and scene-cleared capture outputs without invalida
 
 it("filtered captures follow replacement actor roots and exclude attached unselected actors", () => {
   const { scene, captures, root, settings, draws } = host();
-  let selected = MeshBuilder.CreateBox("Selected Actor", {}, scene);
-  const attached = MeshBuilder.CreateBox("Nested Actor", {}, scene); attached.parent = selected;
-  const sibling = MeshBuilder.CreateBox("Sibling Actor", {}, scene);
+  let selected = MeshBuilder.CreateBox("Selected Actor", { size: 100 }, scene);
+  const attached = MeshBuilder.CreateBox("Nested Actor", { size: 100 }, scene); attached.parent = selected;
+  const sibling = MeshBuilder.CreateBox("Sibling Actor", { size: 100 }, scene);
   captures.registerActor("selected", () => selected);
   captures.registerActor("attached", () => attached);
   captures.registerActor("sibling", () => sibling);
@@ -414,7 +414,7 @@ it("filtered captures follow replacement actor roots and exclude attached unsele
   expect(draws[0]).toEqual([selected]);
   const previous = selected;
   attached.parent = null;
-  selected = MeshBuilder.CreateBox("Replacement Actor", {}, scene);
+  selected = MeshBuilder.CreateBox("Replacement Actor", { size: 100 }, scene);
   previous.dispose();
   captures.request("capture"); captures.render();
   expect(draws[1]).toEqual([selected]);
@@ -435,12 +435,12 @@ describe("Capture Only Actors lists from the actors' meshes", () => {
 
   it("follows meshes parented into and out of an actor, in Scene order", () => {
     const { scene, selected, other, draw } = filtered();
-    const late = MeshBuilder.CreateBox("Moves In", {}, scene); late.parent = other;
-    const early = MeshBuilder.CreateBox("Stays", {}, scene); early.parent = selected;
+    const late = MeshBuilder.CreateBox("Moves In", { size: 100 }, scene); late.parent = other;
+    const early = MeshBuilder.CreateBox("Stays", { size: 100 }, scene); early.parent = selected;
     expect(draw()).toEqual([early]);
     late.parent = selected;
     expect(draw()).toEqual([late, early]);
-    const grandchild = MeshBuilder.CreateBox("Grandchild", {}, scene); grandchild.parent = early;
+    const grandchild = MeshBuilder.CreateBox("Grandchild", { size: 100 }, scene); grandchild.parent = early;
     expect(draw()).toEqual([late, early, grandchild]);
     early.parent = other;
     expect(draw()).toEqual([late]);
@@ -448,8 +448,8 @@ describe("Capture Only Actors lists from the actors' meshes", () => {
 
   it("leaves out a mesh under the actor that another listed actor owns", () => {
     const { scene, captures, selected, draw } = filtered();
-    const nested = MeshBuilder.CreateBox("Nested Actor", {}, scene); nested.parent = selected;
-    const part = MeshBuilder.CreateBox("Nested Part", {}, scene); part.parent = nested;
+    const nested = MeshBuilder.CreateBox("Nested Actor", { size: 100 }, scene); nested.parent = selected;
+    const part = MeshBuilder.CreateBox("Nested Part", { size: 100 }, scene); part.parent = nested;
     expect(draw()).toEqual([nested, part]);
     captures.registerActor("nested", () => nested);
     expect(draw()).toEqual([]);
@@ -465,7 +465,7 @@ describe("Capture Only Actors lists from the actors' meshes", () => {
 
   it("makes every 120th list by the walk of every mesh, and every list while verifying", () => {
     const { scene, selected, draw } = filtered();
-    const child = MeshBuilder.CreateBox("Child", {}, scene); child.parent = selected;
+    const child = MeshBuilder.CreateBox("Child", { size: 100 }, scene); child.parent = selected;
     for (let index = 0; index < 119; index++) draw();
     expect(captureActorListDiagnostics(scene)).toBeNull();
     expect(draw()).toEqual([child]);
@@ -483,7 +483,7 @@ describe("Capture Only Actors lists from the actors' meshes", () => {
 
   it("draws the full walk's list when the actors' meshes miss one, and counts it", () => {
     const { scene, selected, draw } = filtered();
-    const child = MeshBuilder.CreateBox("Child", {}, scene); child.parent = selected;
+    const child = MeshBuilder.CreateBox("Child", { size: 100 }, scene); child.parent = selected;
     // Stands in for a mesh the descendants of the actors' roots would not reach.
     vi.spyOn(Mesh.prototype, "getChildMeshes").mockReturnValue([]);
     expect(draw()).toEqual([]);
@@ -513,7 +513,7 @@ it("Scene Color particle selection follows emitter actor ownership", () => {
 
 it("keeps pending streamed meshes, imports and particles out of parent captures", () => {
   const { scene, captures, draws, particleDraws } = host();
-  const parent = MeshBuilder.CreateBox("Parent", {}, scene);
+  const parent = MeshBuilder.CreateBox("Parent", { size: 100 }, scene);
   const parentParticles = new ParticleSystem("Parent Particles", 8, scene);
   const binding = createSnapshotSceneBinding();
   binding.meshes.set(1, parent);
@@ -521,8 +521,8 @@ it("keeps pending streamed meshes, imports and particles out of parent captures"
   const identity = { actorGuid: "stream", streamLoadId: 1 };
   admission.receive({ type: "sceneStreamLoading", ...identity });
   admission.receive({ type: "spawn", slotId: 2, actorGuid: "child", classId: "Actor", sceneStreamActorGuid: "stream", streamLoadId: 1 });
-  const child = MeshBuilder.CreateBox("Child", {}, scene);
-  const pendingImport = MeshBuilder.CreateBox("Unbound Import", {}, scene);
+  const child = MeshBuilder.CreateBox("Child", { size: 100 }, scene);
+  const pendingImport = MeshBuilder.CreateBox("Unbound Import", { size: 100 }, scene);
   vi.spyOn(pendingImport, "isReady").mockReturnValue(false);
   binding.meshes.set(2, child);
   const childParticles = new ParticleSystem("Child Particles", 8, scene);
@@ -587,9 +587,9 @@ it.each(["WorldNormal", "DepthPass"] as const)("filters mixed %s slots per mesh 
   mask.hasAlpha = true; cutout.diffuseTexture = mask;
   const blended = new StandardMaterial("Blended", scene); blended.alpha = 0.5;
   const source = new MultiMaterial("Source Slots", scene); source.subMaterials = [first, shared, cutout, blended];
-  const mesh = MeshBuilder.CreateBox("Model", {}, scene); mesh.material = source;
-  const faded = MeshBuilder.CreateBox("Model With Vertex Alpha", {}, scene); faded.material = source; faded.hasVertexAlpha = true;
-  const sibling = MeshBuilder.CreateBox("Sibling", {}, scene); sibling.material = shared;
+  const mesh = MeshBuilder.CreateBox("Model", { size: 100 }, scene); mesh.material = source;
+  const faded = MeshBuilder.CreateBox("Model With Vertex Alpha", { size: 100 }, scene); faded.material = source; faded.hasVertexAlpha = true;
+  const sibling = MeshBuilder.CreateBox("Sibling", { size: 100 }, scene); sibling.material = shared;
   captures.request("capture"); captures.render();
   const target = scene.textures.find((entry) => entry.name === "renderTarget:target") as RenderTargetTexture;
   const slots = mesh.getMaterialForRenderPass(target.renderPassId) as MultiMaterial;
@@ -636,8 +636,8 @@ it.each(["WorldNormal", "DepthPass"] as const)("keeps a steady %s capture's draw
   const opaque = new StandardMaterial("Opaque", scene);
   const blended = new StandardMaterial("Blended", scene); blended.alpha = 0.5;
   const slots = new MultiMaterial("Slots", scene); slots.subMaterials = [opaque, opaque];
-  const single = MeshBuilder.CreateBox("Single", {}, scene); single.material = opaque;
-  const multi = MeshBuilder.CreateBox("Multi", {}, scene); multi.material = slots;
+  const single = MeshBuilder.CreateBox("Single", { size: 100 }, scene); single.material = opaque;
+  const multi = MeshBuilder.CreateBox("Multi", { size: 100 }, scene); multi.material = slots;
   const capture = () => { captures.request("capture"); captures.render(); };
   capture();
   const pass = (scene.textures.find((entry) => entry.name === "renderTarget:target") as RenderTargetTexture).renderPassId;
@@ -683,7 +683,7 @@ it.each(["WorldNormal", "DepthPass"] as const)("prepares a frozen authored %s va
     if (!source.ok) throw new Error(JSON.stringify(source.diagnostics));
     expect(await source.ready).toEqual([]);
     const root = new Mesh("Deformed Component", scene);
-    const mesh = MeshBuilder.CreateBox("Deformed Part", { size: 2 }, scene);
+    const mesh = MeshBuilder.CreateBox("Deformed Part", { size: 200 }, scene);
     mesh.parent = root; mesh.material = source.material;
     captures.setAssets(new Map([["target", { mode, width: 16, height: 8 }]]));
     const capture = () => { captures.request("capture"); captures.render(); };
@@ -742,7 +742,7 @@ it.each(["WorldNormal", "DepthPass"] as const)("borrows retained authored %s geo
     const source = library.acquire(scene, "source", graph);
     if (!source.ok) throw new Error(JSON.stringify(source.diagnostics));
     expect(await source.ready).toEqual([]);
-    const mesh = MeshBuilder.CreateBox("Authored Caster", {}, scene);
+    const mesh = MeshBuilder.CreateBox("Authored Caster", { size: 100 }, scene);
     mesh.material = source.material;
     captures.setAssets(new Map([["target", { mode, width: 16, height: 8 }]]));
     captures.request("capture"); captures.render();
@@ -869,7 +869,7 @@ describe("a rehearsal whose first try does not draw, in Play's starting state", 
     engine.getCaps().textureHalfFloatRender = true;
     vi.spyOn(normalMaterial, "createRenderTargetDepthMaterial").mockImplementation((scene) => new NodeMaterial("Capture Depth Variant", scene));
     captures.setAssets(new Map([["target", { mode: "DepthPass", width: 16, height: 8 }]]), new Map([["texture", { renderTargetGuid: "target" }]]));
-    const mesh = MeshBuilder.CreateBox("Model", {}, scene); mesh.material = new StandardMaterial("Source", scene);
+    const mesh = MeshBuilder.CreateBox("Model", { size: 100 }, scene); mesh.material = new StandardMaterial("Source", scene);
     captures.acquireTexture("texture");
     const draw = createStartingStateDraw(scene, () => !captures.preparing(), { draws: true, drawAgain: () => captures.rehearsalPending() });
     captures.rehearseManualCaptures(() => !draw.done);
@@ -910,7 +910,7 @@ it("rehearses a manual capture not yet requested in Play's starting state, unpub
   engine.getCaps().textureHalfFloatRender = true;
   vi.spyOn(normalMaterial, "createRenderTargetDepthMaterial").mockImplementation((scene) => new NodeMaterial("Capture Depth Variant", scene));
   captures.setAssets(new Map([["target", { mode: "DepthPass", width: 16, height: 8 }]]), new Map([["texture", { renderTargetGuid: "target" }]]));
-  const mesh = MeshBuilder.CreateBox("Model", {}, scene); mesh.material = new StandardMaterial("Source", scene);
+  const mesh = MeshBuilder.CreateBox("Model", { size: 100 }, scene); mesh.material = new StandardMaterial("Source", scene);
   captures.acquireTexture("texture");
   // A gameplay frame leaves the manual capture alone.
   captures.render();
@@ -948,7 +948,7 @@ describe("an every-frame capture draws only while something shows its output", (
     const made = host();
     const { scene, engine, captures, root, settings } = made;
     captures.configure("capture", { ...settings, captureEveryFrame: true }, () => root);
-    const screen = MeshBuilder.CreatePlane("screen", { size: 1 }, scene);
+    const screen = MeshBuilder.CreatePlane("screen", { size: 100 }, scene);
     const material = new StandardMaterial("screen", scene);
     material.emissiveTexture = captures.acquireTexture("texture")!.resource;
     screen.material = material;
@@ -967,7 +967,7 @@ describe("an every-frame capture draws only while something shows its output", (
     // Its first image, then one a frame while the view shows the screen.
     expect([frame(), frame(), frame()]).toEqual([1, 1, 1]);
     // Behind the camera: nothing shows the output.
-    place(-50);
+    place(-5000);
     expect([frame(), frame()]).toEqual([0, 0]);
     place(0);
     expect(frame()).toBe(1);
@@ -982,12 +982,12 @@ describe("an every-frame capture draws only while something shows its output", (
     // The camera turns away and back: the output is drawn in the frame the view shows the screen again.
     place(0);
     expect(frame()).toBe(1);
-    camera.setTarget(new Vector3(0, 0, -10));
+    camera.setTarget(new Vector3(0, 0, -1000));
     expect([frame(), frame()]).toEqual([0, 0]);
     camera.setTarget(Vector3.Zero());
     expect(frame()).toBe(1);
     // A mesh that draws nothing itself shows nothing, wherever it is: an actor's geometry-less root with the Material.
-    place(-50);
+    place(-5000);
     const root = new Mesh("root", screen.getScene());
     root.material = screen.material;
     expect(frame()).toBe(0);
@@ -996,7 +996,7 @@ describe("an every-frame capture draws only while something shows its output", (
   it("keeps drawing while a consumer cannot be placed", () => {
     const { scene, captures, screen, material, frame, place } = shown();
     frame();
-    place(-50);
+    place(-5000);
     expect(frame()).toBe(0);
     // A Material no mesh draws with samples it: a post-process's or a particle system's.
     const unplaced = new StandardMaterial("unplaced", scene);
@@ -1020,8 +1020,8 @@ describe("an every-frame capture draws only while something shows its output", (
   it("draws in the frame after a reflection or another capture's pass lists the screen, not for its own pass", () => {
     const { scene, camera, frame, place, screen } = shown();
     // The view looks away; the capture itself faces the screen and lists it in its own pass.
-    camera.setTarget(new Vector3(0, 0, -10));
-    place(3);
+    camera.setTarget(new Vector3(0, 0, -1000));
+    place(300);
     expect([frame(), frame(), frame()]).toEqual([1, 0, 0]);
     // A reflection that draws the screen shows the output: the capture draws in the next frame.
     notePassListed(scene, [screen]);
@@ -1039,7 +1039,7 @@ describe("an every-frame capture draws only while something shows its output", (
     // A second screen, whose slot container samples the output through its child.
     const slots = new MultiMaterial("slots", scene);
     slots.subMaterials.push(material);
-    const second = MeshBuilder.CreatePlane("second", { size: 1 }, scene);
+    const second = MeshBuilder.CreatePlane("second", { size: 100 }, scene);
     second.material = slots;
     expect(frame()).toBe(1);
     const answers = [state.consumers.get(screen), state.consumers.get(second)];
@@ -1060,7 +1060,7 @@ describe("an every-frame capture draws only while something shows its output", (
   it("still draws a manual capture when asked, whatever shows it", () => {
     const { captures, root, settings, frame, place } = shown();
     frame();
-    place(-50);
+    place(-5000);
     captures.configure("capture", { ...settings, captureEveryFrame: false }, () => root);
     captures.request("capture");
     expect([frame(), frame()]).toEqual([1, 0]);
@@ -1076,7 +1076,7 @@ describe("Update Rate", () => {
     before?.(scene);
     const everyFrame = { ...settings, captureEveryFrame: true, updateRate: rate } as typeof settings;
     captures.configure("capture", everyFrame, () => root);
-    const screen = MeshBuilder.CreatePlane("screen", { size: 1 }, scene);
+    const screen = MeshBuilder.CreatePlane("screen", { size: 100 }, scene);
     const material = new StandardMaterial("screen", scene);
     material.emissiveTexture = captures.acquireTexture("texture")!.resource;
     screen.material = material;
@@ -1122,7 +1122,7 @@ describe("Update Rate", () => {
       new Map([["texture", { renderTargetGuid: "target" }], ["secondTexture", { renderTargetGuid: "second" }]]));
     const secondRoot = new Mesh("Second Root", scene);
     captures.configure("second", { ...everyFrame, renderTargetGuid: "second" }, () => secondRoot);
-    const screen = MeshBuilder.CreatePlane("second screen", { size: 1 }, scene);
+    const screen = MeshBuilder.CreatePlane("second screen", { size: 100 }, scene);
     const material = new StandardMaterial("second screen", scene);
     material.emissiveTexture = captures.acquireTexture("secondTexture")!.resource;
     screen.material = material;
@@ -1155,7 +1155,7 @@ describe("Update Rate", () => {
     captures.configure("capture", { ...everyFrame, fieldOfView: 40 }, () => root);
     expect(frame()).toBe(1);
     captures.configure("capture", { ...everyFrame, fieldOfView: 40 }, () => root, {
-      position: [1, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
+      position: [100, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
     });
     expect(frame()).toBe(0);
     expect(frame()).toBe(1); // Render 4, on its phase.
@@ -1170,7 +1170,7 @@ describe("Update Rate", () => {
   it("keeps asking while nothing shows it on its rate's render, and draws in the frame its screen comes into view", () => {
     const { captures, frame, place } = rated("every4thFrame");
     expect(frame()).toBe(1);
-    place(-50);
+    place(-5000);
     // Render 4 is its phase's, but nothing shows it: it stays due, asks again on render 5 and draws on render 6.
     expect([frame(), frame(), frame(), frame()]).toEqual([0, 0, 0, 0]);
     place(0);

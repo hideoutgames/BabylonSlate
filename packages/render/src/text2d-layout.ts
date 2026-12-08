@@ -36,7 +36,7 @@ export type Text2DEffectContext = {
   last?: Text2DEffectSample;
 };
 
-/** Stack shake / wave / hover / rotate in world units; `out` is filled and
+/** Stack shake / wave / hover / rotate in layer units (design pixels); `out` is filled and
  * returned when given, except while paused, which returns `context.last`. */
 export function combineText2DEffects(
   effects: RichTextEffects,
@@ -44,7 +44,7 @@ export function combineText2DEffects(
   out?: Text2DEffectSample,
 ): Text2DEffectSample {
   if (context.paused && context.last) return context.last;
-  const fontSize = context.fontSize > 0 ? context.fontSize : 0.32;
+  const fontSize = context.fontSize > 0 ? context.fontSize : 32;
   let x = 0;
   let y = 0;
   if (effects.shake) {

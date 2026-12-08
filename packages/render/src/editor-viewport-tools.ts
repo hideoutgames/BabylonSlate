@@ -752,7 +752,8 @@ export function createEditorViewportTools({
         sceneData, selectedActorIds: selectedActorIds.filter((id) => !slotted(id)), maxDistance, meshForActor: (id) => editorSync.meshForActor(id),
         assets: { modelBytes: binding.modelBytes, modelSources: binding.modelSources, modelPayloads: binding.modelPayloads,
           spritePayloads: binding.spritePayloads, tilemaps: binding.tilemaps, tilesets: binding.tilesets,
-          pixelsPerUnit: binding.pixelsPerUnit },
+          // A Scene Layer document's Sprites and Tilemaps measure in layer pixels, as the sync draws them.
+          pixelsPerUnit: binding.pixelsPerUnit, layerSpace: editorSync.spriteCollisionAssets().layerSpace },
       }) : [];
     },
     attachedActorTransform: () => {

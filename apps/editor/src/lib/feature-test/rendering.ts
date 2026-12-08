@@ -41,6 +41,7 @@ import {
   requireRef,
   SCENE_SAVE_ORDER,
   tf,
+  tfm,
   instanceComponents,
   type FeatureTestClassRef,
   type FeatureTestContext,
@@ -57,13 +58,14 @@ import {
   varMember,
   type GraphNode,
 } from "./graph";
-import { FEATURE_TEST_CAMERA_TOUR, FEATURE_TEST_MAIN_CAMERA, FEATURE_TEST_PROFILE_VIEWS, type FeatureTestZoneId } from "./layout";
+import { FEATURE_TEST_CAMERA_TOUR, FEATURE_TEST_MAIN_CAMERA, FEATURE_TEST_PROFILE_VIEWS, m, metrePoint, type FeatureTestZoneId } from "./layout";
 
 /**
  * Rendering area: lights and shadows, effects (fog volume, outline, lattice
  * deformer, 3D text, dynamic runtime mesh, spring arm), render targets and mirrors, the
  * automatic Model LOD lane, the touring main camera / sky / sun, project
  * render settings, scalability console commands and the `FT_Lights` scene.
+ * Zone offsets and lengths are written in metres and converted with `m`, `tfm` and `metrePoint`.
  */
 
 const RENDER_FOLDER = "Rendering";
@@ -94,7 +96,7 @@ const LOD_CAMERA_X = -27;
 const LIGHT_GRID_COLUMNS = 8;
 const LIGHT_GRID_ROWS = 6;
 const LIGHT_GRID_SPACING = 3;
-const LIGHT_GRID_CAMERA = { position: [0, 16, -18] as Vec3, target: [0, 0, 6] as Vec3 };
+const LIGHT_GRID_CAMERA = { position: metrePoint([0, 16, -18]), target: metrePoint([0, 0, 6]) };
 
 const POST_PROCESS_ENTRY_ID = "ft-render-post-process";
 
@@ -293,11 +295,11 @@ function getArrayVar(id: string, member: ReturnType<typeof varMember>, x: number
 async function saveSpringArmRig(ctx: FeatureTestContext): Promise<PlacedClass> {
   const turnRate = varMember("ft-render-var-turn-rate", "TurnRate", "float", 40, { category: "Spring Arm" });
   const components: SerializedComponent[] = [
-    { ...meshComp("prefab-post", "cylinder"), transform: tf([0, 0.75, 0], { scale: [0.4, 1, 0.4] }) },
-    { ...meshComp("prefab-target", "sphere"), transform: tf([2, 0.75, 0], { scale: [0.6, 0.6, 0.6] }) },
+    { ...meshComp("prefab-post", "cylinder"), transform: tfm([0, 0.75, 0], { scale: [0.4, 1, 0.4] }) },
+    { ...meshComp("prefab-target", "sphere"), transform: tfm([2, 0.75, 0], { scale: [0.6, 0.6, 0.6] }) },
     comp("prefab-arm", "SpringArmComponent", {
       ...parseSpringArmProperties({
-        armLength: 4,
+        armLength: m(4),
         enableLocationLag: true,
         locationLagSpeed: 3,
         enableRotationLag: true,
@@ -306,8 +308,8 @@ async function saveSpringArmRig(ctx: FeatureTestContext): Promise<PlacedClass> {
         cameraProbe: true,
         probeReturnSpeed: 4,
       }),
-    }, tf([2, 1, 0], { rotationDeg: [25, 0, 0] })),
-    comp("prefab-camera", "CameraComponent", { fieldOfView: 70, farClip: 300 }, undefined, { parentId: "prefab-arm" }),
+    }, tfm([2, 1, 0], { rotationDeg: [25, 0, 0] })),
+    comp("prefab-camera", "CameraComponent", { fieldOfView: 70, farClip: m(300) }, undefined, { parentId: "prefab-arm" }),
   ];
   const graph = classGraph({
     members: [turnRate],
@@ -380,7 +382,7 @@ async function saveCameraTour(ctx: FeatureTestContext): Promise<{ tourPath: Plac
   const components: SerializedComponent[] = [
     comp("prefab-arm", "SpringArmComponent", {
       ...parseSpringArmProperties({
-        armLength: 9,
+        armLength: m(9),
         enableLocationLag: true,
         locationLagSpeed: 1.5,
         enableRotationLag: true,
@@ -390,8 +392,8 @@ async function saveCameraTour(ctx: FeatureTestContext): Promise<{ tourPath: Plac
     comp("prefab-cam", "CameraComponent", {
       projectionMode: "perspective",
       fieldOfView: 60,
-      nearClip: 0.1,
-      farClip: 1000,
+      nearClip: m(0.1),
+      farClip: m(1000),
       attemptPossessViewTarget: true,
     }, undefined, { parentId: "prefab-arm" }),
   ];
@@ -450,8 +452,8 @@ async function saveCameraTour(ctx: FeatureTestContext): Promise<{ tourPath: Plac
 
 /** Flat-shaded four-sided pyramid (2 m base, 2.2 m tall) wound for outward front faces. */
 function pyramidGeometry(): { positions: number[]; indices: number[]; normals: number[]; texCoords: number[] } {
-  const corners: Vec3[] = [[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]];
-  const apex: Vec3 = [0, 2.2, 0];
+  const corners: Vec3[] = ([[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]] as Vec3[]).map(metrePoint);
+  const apex: Vec3 = metrePoint([0, 2.2, 0]);
   const round = (value: number) => Math.round(value * 10000) / 10000;
   const positions: number[] = [];
   const indices: number[] = [];
@@ -543,10 +545,10 @@ async function saveDecalSpawner(ctx: FeatureTestContext): Promise<PlacedClass> {
     });
   const components = [
     // A plate of its own for its decal to land on, so the Prefab Preview (which has no floor) shows it.
-    { ...meshComp("prefab-decal-plate", "box"), transform: tf([1.6, -0.02, 0], { scale: [1.4, 0.04, 1.4] }) },
+    { ...meshComp("prefab-decal-plate", "box"), transform: tfm([1.6, -0.02, 0], { scale: [1.4, 0.04, 1.4] }) },
     comp("prefab-decal", "DecalComponent", {
-      ...parseDecalProperties({ materialGuid: requireRef(ctx.assets.materials.decalGlow, "the Additive decal Material"), size: [1.2, 1, 1.2], tint: [1, 0.6, 0.3] }),
-    }, tf([1.6, 0, 0])),
+      ...parseDecalProperties({ materialGuid: requireRef(ctx.assets.materials.decalGlow, "the Additive decal Material"), size: metrePoint([1.2, 1, 1.2]), tint: [1, 0.6, 0.3] }),
+    }, tfm([1.6, 0, 0])),
   ];
   const graph = classGraph({
     members: [],
@@ -557,7 +559,7 @@ async function saveDecalSpawner(ctx: FeatureTestContext): Promise<PlacedClass> {
       gNode("self-loc", "transform.getActorLocation", 0, 140),
       gNode("spawn", "decals.spawn", 320, 0, {
         "default:material": decalMaterial,
-        "default:size": { x: 1.5, y: 1, z: 1.5 },
+        "default:size": { x: m(1.5), y: m(1), z: m(1.5) },
         "default:tint": { x: 1, y: 0.9, z: 0.8, w: 1 },
         "default:opacity": 0.9,
         "default:lifetime": 0,
@@ -636,8 +638,8 @@ async function saveManualCapture(ctx: FeatureTestContext, renderTargetGuid: stri
       captureOnlyActors: true,
       actorIds: [...CAPTURE_SUBJECT_IDS],
       fieldOfView: 50,
-      nearClip: 0.5,
-      farClip: 30,
+      nearClip: m(0.5),
+      farClip: m(30),
     }),
   ];
   const graph = classGraph({
@@ -808,7 +810,8 @@ function placeGlobals(ctx: FeatureTestContext, refs: RenderingRefs): void {
 
   scene.settings.fogEnabled = true;
   scene.settings.fogMode = "exponential";
-  scene.settings.fogDensity = 0.003;
+  // Exponential fog density per world unit (0.003 per metre).
+  scene.settings.fogDensity = 0.003 / m(1);
   scene.settings.fogColor = [0.68, 0.76, 0.86];
   const postProcess = requireRef(ctx.assets.materials.postProcess, "the post-process Material");
   scene.settings.postProcessStack = [
@@ -827,7 +830,7 @@ function placeLights(ctx: FeatureTestContext): void {
 
   // Spot shadows over a small caster group (left).
   add(lightActor("ft-render-spot-shadowed", "Shadowed Spot Light", zone.at(-6, 7, -7), zone.at(-6, 0, -1), {
-    lightKind: "spot", color: [1, 0.92, 0.8], intensity: 3, range: 16, innerAngle: 25, outerAngle: 45,
+    lightKind: "spot", color: [1, 0.92, 0.8], intensity: 3, range: m(16), innerAngle: 25, outerAngle: 45,
     castShadows: true, shadowPriority: 50,
   }));
   add(primitive("ft-render-spot-caster-box", "Spot Caster Box", "box", zone.at(-6, 0.75, -1), { materialGuid: surface, rotationDeg: [0, 30, 0] }));
@@ -837,7 +840,7 @@ function placeLights(ctx: FeatureTestContext): void {
   // Point light cube shadows radiating from a ring of pillars (right).
   const pointCenter = zone.at(6, 2.5, -1);
   add(lightActor("ft-render-point-shadowed", "Shadowed Point Light", pointCenter, null, {
-    lightKind: "point", color: [1, 0.8, 0.55], intensity: 2.5, range: 10, castShadows: true, shadowPriority: 40,
+    lightKind: "point", color: [1, 0.8, 0.55], intensity: 2.5, range: m(10), castShadows: true, shadowPriority: 40,
   }));
   add(primitive("ft-render-point-bulb", "Point Light Bulb", "sphere", pointCenter, {
     materialGuid: emissive, scale: [0.2, 0.2, 0.2], castShadows: false,
@@ -860,18 +863,18 @@ function placeLights(ctx: FeatureTestContext): void {
   colors.forEach((color, index) => {
     const x = -6 + index * 6;
     add(lightActor(`ft-render-color-light-${index + 1}`, `Color Point Light ${index + 1}`, zone.at(x, 1.8, 7), null, {
-      lightKind: "point", color, intensity: 2, range: 6, castShadows: false,
+      lightKind: "point", color, intensity: 2, range: m(6), castShadows: false,
     }));
     add(primitive(`ft-render-color-sphere-${index + 1}`, `Color Lit Sphere ${index + 1}`, "sphere", zone.at(x, 0.75, 8.5)));
   });
   add(lightActor("ft-render-spot-unshadowed", "Unshadowed Spot Light", zone.at(0, 6, -6), zone.at(0, 0, -8), {
-    lightKind: "spot", color: [0.55, 0.75, 1], intensity: 3, range: 12, innerAngle: 20, outerAngle: 35, castShadows: false,
+    lightKind: "spot", color: [0.55, 0.75, 1], intensity: 3, range: m(12), innerAngle: 20, outerAngle: 35, castShadows: false,
   }));
 
   // Rect area light over open floor; it is unshadowed and emits along local +Z (down).
   add(actor("ft-render-area-light", "Area Rect Light", tf(zone.at(7, 3.2, -8), { rotationDeg: [90, 0, 0] }), [
     comp("ft-render-area-light-rect", "AreaRectLightComponent", {
-      ...parseAreaRectLightProperties({ width: 4, height: 1.5, color: [0.65, 0.8, 1], intensity: 5 }),
+      ...parseAreaRectLightProperties({ width: m(4), height: m(1.5), color: [0.65, 0.8, 1], intensity: 5 }),
     }),
   ]));
   add(primitive("ft-render-area-lit-box", "Area Lit Box", "box", zone.at(7, 0.75, -8), { materialGuid: surface }));
@@ -886,9 +889,9 @@ function placeLights(ctx: FeatureTestContext): void {
   ]));
 }
 
-/** 2 × 2 × 2 cage: the top four corners pinch inward, rise and twist 35° about Y. */
+/** 2 × 2 × 2 cage around the 1.5 m box: the top four corners pinch inward, rise and twist 35° about Y. */
 function latticeTwistOffsets(): number[] {
-  const half = 0.75;
+  const half = m(0.75);
   const angle = (35 * Math.PI) / 180;
   const round = (value: number) => Math.round(value * 10000) / 10000;
   const offsets: number[] = [];
@@ -904,7 +907,7 @@ function latticeTwistOffsets(): number[] {
         const pz = (z * 2 - 1) * half;
         const tx = (px * Math.cos(angle) + pz * Math.sin(angle)) * 0.6;
         const tz = (-px * Math.sin(angle) + pz * Math.cos(angle)) * 0.6;
-        offsets.push(round(tx - px), 0.25, round(tz - pz));
+        offsets.push(round(tx - px), m(0.25), round(tz - pz));
       }
     }
   }
@@ -920,7 +923,7 @@ function placeEffects(ctx: FeatureTestContext, refs: RenderingRefs): void {
 
   add(actor("ft-render-fog-volume", "Fog Volume", tf(zone.at(-7, 1.5, -6)), [
     comp("ft-render-fog-volume-box", "FogVolumeComponent", {
-      ...parseFogVolumeProperties({ shape: "box", size: [6, 3, 6], density: 0.3, edgeFalloff: 0.3 }),
+      ...parseFogVolumeProperties({ shape: "box", size: metrePoint([6, 3, 6]), density: 0.3 / m(1), edgeFalloff: 0.3 }),
     }),
   ]));
   add(primitive("ft-render-fog-glow", "Fog Glow Sphere", "sphere", zone.at(-7, 0.75, -6), {
@@ -934,29 +937,29 @@ function placeEffects(ctx: FeatureTestContext, refs: RenderingRefs): void {
   const decalLit = requireRef(decals.decalLit, "the lit decal Material");
   add(actor("ft-render-decal-floor", "Lit Floor Decal", tf(zone.at(2, 0.1, 4.5)), [
     comp("ft-render-decal-floor-comp", "DecalComponent", {
-      ...parseDecalProperties({ materialGuid: decalLit, size: [2.2, 1.0, 2.2], sortOrder: 0 }),
+      ...parseDecalProperties({ materialGuid: decalLit, size: metrePoint([2.2, 1.0, 2.2]), sortOrder: 0 }),
     }),
   ]));
   add(actor("ft-render-decal-override", "Decal With Own Tint", tf(zone.at(-0.6, 0.1, 4.5)), [{
     ...comp("ft-render-decal-override-comp", "DecalComponent", {
-      ...parseDecalProperties({ materialGuid: decalLit, size: [1.6, 1.0, 1.6], tint: [0.9, 0.9, 1] }),
+      ...parseDecalProperties({ materialGuid: decalLit, size: metrePoint([1.6, 1.0, 1.6]), tint: [0.9, 0.9, 1] }),
     }),
     // Scene-owned values of the Material's parameters: a private copy of it, which shares its program.
     materialInstance: { materialGuid: decalLit, parameters: { Tint: { kind: "color", value: [0.4, 0.6, 1, 1] } } },
   }]));
   add(actor("ft-render-decal-multiply", "Multiply Stain Decal", tf(zone.at(4.6, 0.1, 2.4)), [
     comp("ft-render-decal-multiply-comp", "DecalComponent", {
-      ...parseDecalProperties({ materialGuid: requireRef(decals.decalMultiply, "the Multiply decal Material"), size: [1.8, 1.0, 1.8], sortOrder: 2 }),
+      ...parseDecalProperties({ materialGuid: requireRef(decals.decalMultiply, "the Multiply decal Material"), size: metrePoint([1.8, 1.0, 1.8]), sortOrder: 2 }),
     }),
   ]));
   add(actor("ft-render-decal-masked", "Masked Cells Decal", tf(zone.at(-0.6, 0.1, 6.8)), [
     comp("ft-render-decal-masked-comp", "DecalComponent", {
-      ...parseDecalProperties({ materialGuid: requireRef(decals.decalMasked, "the Masked decal Material"), size: [1.6, 1.0, 1.6] }),
+      ...parseDecalProperties({ materialGuid: requireRef(decals.decalMasked, "the Masked decal Material"), size: metrePoint([1.6, 1.0, 1.6]) }),
     }),
   ]));
   add(actor("ft-render-decal-opaque", "Opaque Stripes Decal", tf(zone.at(4.6, 0.1, 7.4)), [
     comp("ft-render-decal-opaque-comp", "DecalComponent", {
-      ...parseDecalProperties({ materialGuid: requireRef(decals.decalOpaque, "the Opaque decal Material"), size: [1.6, 1.0, 0.8] }),
+      ...parseDecalProperties({ materialGuid: requireRef(decals.decalOpaque, "the Opaque decal Material"), size: metrePoint([1.6, 1.0, 0.8]) }),
     }),
   ]));
   add(primitive("ft-render-decal-ramp", "Decal Test Ramp", "box", zone.at(5.5, 0.55, 5.2), {
@@ -970,7 +973,7 @@ function placeEffects(ctx: FeatureTestContext, refs: RenderingRefs): void {
         materialGuid: requireRef(decals.decalGlow, "the Additive decal Material"),
         tint: [0.4, 0.9, 1.0],
         opacity: 0.85,
-        size: [2.2, 1.8, 1.8],
+        size: metrePoint([2.2, 1.8, 1.8]),
         fadeAngle: 60,
         sortOrder: 1,
       }),
@@ -988,7 +991,7 @@ function placeEffects(ctx: FeatureTestContext, refs: RenderingRefs): void {
   // A three-walled, roofed booth: the probe captures its static walls, so the chrome ball inside
   // reflects them instead of the open sky.
   const booth = zone.at(-7, 0, 1);
-  const boothAt = (x: number, y: number, z: number): Vec3 => [booth[0] + x, booth[1] + y, booth[2] + z];
+  const boothAt = (x: number, y: number, z: number): Vec3 => [booth[0] + m(x), booth[1] + m(y), booth[2] + m(z)];
   add(primitive("ft-render-probe-back", "Probe Booth Back Wall", "box", boothAt(0, 1.5, 2), { materialGuid: surface, scale: [4, 3, 0.2] }));
   add(primitive("ft-render-probe-left", "Probe Booth Left Wall", "box", boothAt(-2, 1.5, 0), { materialGuid: surface, scale: [0.2, 3, 4] }));
   add(primitive("ft-render-probe-right", "Probe Booth Right Wall", "box", boothAt(2, 1.5, 0), { scale: [0.2, 3, 4] }));
@@ -996,13 +999,13 @@ function placeEffects(ctx: FeatureTestContext, refs: RenderingRefs): void {
   add(primitive("ft-render-probe-ball", "Probe Chrome Ball", "sphere", boothAt(0, 0.75, 0), { materialGuid: refs.chrome }));
   add(actor("ft-render-probe", "Reflection Probe", tf(boothAt(0, 1.5, 0)), [
     comp("ft-render-probe-box", "ReflectionProbeComponent", {
-      ...parseReflectionProbeProperties({ size: [4, 3, 4], resolution: 128 }),
+      ...parseReflectionProbeProperties({ size: metrePoint([4, 3, 4]), resolution: 128 }),
     }),
   ]));
   // On the back wall, facing out of the booth: it draws live only what can move (a mannequin walking up to it) and
   // shows the booth's walls and the ball from the probe it stands in.
   add(actor("ft-render-probe-mirror", "Probe Booth Mirror", tf(boothAt(0, 1.5, 1.85)), [
-    comp("ft-render-probe-mirror-surface", "MirrorComponent", { ...parseMirrorProperties({ width: 2, height: 1.5, reflects: "movingActors" }) }),
+    comp("ft-render-probe-mirror-surface", "MirrorComponent", { ...parseMirrorProperties({ width: m(2), height: m(1.5), reflects: "movingActors" }) }),
   ]));
 
   // The wall stands between the main camera and the cylinder, so only the x-ray outline shows through.
@@ -1049,22 +1052,22 @@ function placeEffects(ctx: FeatureTestContext, refs: RenderingRefs): void {
 
   const facetype = requireRef(ctx.assets.fonts.facetype, "the facetype Font");
   add(text3d("ft-render-text-facetype", "Facetype Font Text", zone.at(3, 3.4, 9), "Text3D Facetype Font", {
-    size: 0.55, color: [0.95, 0.95, 1], fontAssetGuid: facetype,
+    size: m(0.55), color: [0.95, 0.95, 1], fontAssetGuid: facetype,
   }));
   add(text3d("ft-render-text-bundled", "Bundled ASCII Text", zone.at(3, 2.4, 9), "Text3D Bundled ASCII", {
-    size: 0.55, color: [0.6, 1, 0.7], fontAssetGuid: null,
+    size: m(0.55), color: [0.6, 1, 0.7], fontAssetGuid: null,
   }));
   add(text3d("ft-render-text-shadow", "Shadow Casting Text", zone.at(3, 1.4, 9), "Text3D Casts Shadows", {
-    size: 0.55, color: [1, 0.85, 0.5], fontAssetGuid: null, castShadows: true,
+    size: m(0.55), color: [1, 0.85, 0.5], fontAssetGuid: null, castShadows: true,
   }));
 
   // Top-down orthographic view of the zone: `possess "Effects Ortho Camera"`.
   add(actor("ft-render-ortho-camera", "Effects Ortho Camera", tf(zone.at(0, 30, 0), { rotationDeg: [90, 0, 0] }), [
     comp("ft-render-ortho-camera-cam", "CameraComponent", {
       projectionMode: "orthographic",
-      orthographicSize: 13,
-      nearClip: 0.1,
-      farClip: 80,
+      orthographicSize: m(13),
+      nearClip: m(0.1),
+      farClip: m(80),
     }),
   ]));
 }
@@ -1080,11 +1083,11 @@ function placeRenderTargets(ctx: FeatureTestContext, refs: RenderingRefs): void 
 
   // Reflective sides (local -Z) face the subjects across the zone.
   add(actor("ft-render-mirror", "Mirror", tf(zone.at(-6, 1.5, -5), { rotationDeg: [0, -90, 0] }), [
-    comp("ft-render-mirror-surface", "MirrorComponent", { ...parseMirrorProperties({ width: 4, height: 3 }) }),
+    comp("ft-render-mirror-surface", "MirrorComponent", { ...parseMirrorProperties({ width: m(4), height: m(3) }) }),
   ]));
   add(actor("ft-render-mirror-ripple", "Ripple Mirror", tf(zone.at(6, 1.5, -5), { rotationDeg: [0, 90, 0] }), [
     comp("ft-render-mirror-ripple-surface", "MirrorComponent", {
-      ...parseMirrorProperties({ width: 4, height: 3, resolutionScale: 0.5, materialGuid: refs.mirrorRipple }),
+      ...parseMirrorProperties({ width: m(4), height: m(3), resolutionScale: 0.5, materialGuid: refs.mirrorRipple }),
     }),
   ]));
 
@@ -1114,8 +1117,8 @@ function placeRenderTargets(ctx: FeatureTestContext, refs: RenderingRefs): void 
           captureOnlyActors: true,
           actorIds: [...CAPTURE_SUBJECT_IDS],
           fieldOfView: 50,
-          nearClip: 0.5,
-          farClip: mode === "DepthPass" ? 20 : 30,
+          nearClip: m(0.5),
+          farClip: m(mode === "DepthPass" ? 20 : 30),
           // Fast and High Quality side by side; FT_World's lake capture is Full Quality.
           quality,
         }),
@@ -1133,7 +1136,7 @@ function placeRenderTargets(ctx: FeatureTestContext, refs: RenderingRefs): void 
     const modeLabel = RENDER_TARGET_MODE_LABELS[mode];
     const caption = !everyFrame ? `${modeLabel} (Manual)` : mode === "SceneColor" ? `${modeLabel} (${qualityLabel})` : modeLabel;
     add(text3d(`${monitor}-caption`, `${label} Caption`, zone.at(x, 0.3, 6.2), caption, {
-      size: 0.4, color: [0.9, 0.9, 0.9], fontAssetGuid: null,
+      size: m(0.4), color: [0.9, 0.9, 0.9], fontAssetGuid: null,
     }));
   }
 }
@@ -1146,7 +1149,7 @@ function placeRenderTargets(ctx: FeatureTestContext, refs: RenderingRefs): void 
 function placeProfileViews(ctx: FeatureTestContext): void {
   for (const view of Object.values(FEATURE_TEST_PROFILE_VIEWS)) {
     ctx.addActor(actor(view.actorId, view.name, tf(view.position, { rotation: lookAtRotation(view.position, view.target) }), [
-      comp(`${view.actorId}-cam`, "CameraComponent", { fieldOfView: view.fieldOfView, nearClip: 0.1, farClip: 1000 }),
+      comp(`${view.actorId}-cam`, "CameraComponent", { fieldOfView: view.fieldOfView, nearClip: m(0.1), farClip: m(1000) }),
     ]));
   }
 }
@@ -1160,7 +1163,7 @@ function placeLodLane(ctx: FeatureTestContext): void {
   const cameraPosition = zone.at(LOD_CAMERA_X, 1.8, 0);
   add(actor("ft-render-lod-camera", "LOD Lane Camera",
     tf(cameraPosition, { rotation: lookAtRotation(cameraPosition, zone.at(0, 1.2, 0)) }), [
-      comp("ft-render-lod-camera-cam", "CameraComponent", { fieldOfView: 60, nearClip: 0.1, farClip: 200 }),
+      comp("ft-render-lod-camera-cam", "CameraComponent", { fieldOfView: 60, nearClip: m(0.1), farClip: m(200) }),
     ]));
   LOD_DISTANCES.forEach((distance, index) => {
     const id = `ft-render-lod-menorah-${index + 1}`;
@@ -1202,7 +1205,7 @@ async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
   const width = LIGHT_GRID_COLUMNS * LIGHT_GRID_SPACING + 8;
   const depth = LIGHT_GRID_ROWS * LIGHT_GRID_SPACING + 8;
   ctx.addActor(actor("ft-render-grid-floor", "Grid Floor",
-    tf([0, -0.15, centerZ], { scale: [width / 1.5, 0.3 / 1.5, depth / 1.5] }),
+    tfm([0, -0.15, centerZ], { scale: [width / 1.5, 0.3 / 1.5, depth / 1.5] }),
     [meshComp("ft-render-grid-floor-mesh", "box", { collision: "simple" })]), { scene });
   const colors: Vec3[] = [[1, 0.35, 0.3], [0.35, 1, 0.4], [0.35, 0.5, 1], [1, 0.85, 0.35]];
   for (let index = 0; index < LIGHT_GRID_COLUMNS * LIGHT_GRID_ROWS; index += 1) {
@@ -1210,9 +1213,9 @@ async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
     const row = Math.floor(index / LIGHT_GRID_COLUMNS);
     const number = String(index + 1).padStart(2, "0");
     ctx.addActor(lightActor(`ft-render-grid-light-${number}`, `Grid Light ${number}`,
-      [(column - (LIGHT_GRID_COLUMNS - 1) / 2) * LIGHT_GRID_SPACING, 1.2, row * LIGHT_GRID_SPACING],
+      metrePoint([(column - (LIGHT_GRID_COLUMNS - 1) / 2) * LIGHT_GRID_SPACING, 1.2, row * LIGHT_GRID_SPACING]),
       null,
-      { lightKind: "point", color: colors[index % colors.length]!, intensity: 2.5, range: 4.5, castShadows: false },
+      { lightKind: "point", color: colors[index % colors.length]!, intensity: 2.5, range: m(4.5), castShadows: false },
     ), { scene });
   }
   const kinds = ["box", "sphere", "cylinder"] as const;
@@ -1221,7 +1224,7 @@ async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
       const kind = kinds[(column + row) % kinds.length]!;
       const id = `ft-render-grid-${kind}-${column + 1}-${row + 1}`;
       ctx.addActor(primitive(id, `Grid ${kind[0]!.toUpperCase()}${kind.slice(1)} ${column + 1}-${row + 1}`, kind,
-        [x, 0.75, z - 1.5]), { scene });
+        metrePoint([x, 0.75, z - 1.5])), { scene });
     });
   });
   await ctx.addSceneDocument({
@@ -1250,7 +1253,7 @@ function applyRenderSettings(settings: ProjectSettings, lut: string | null): Pro
       mode: "pbr",
       antiAliasing: { method: "msaa" },
       occlusionCulling: true,
-      shadows: normalizeShadowProjectSettings({ filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 }),
+      shadows: normalizeShadowProjectSettings({ filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: m(0.005), fadeFraction: 0.1 }),
       cel: normalizeCelShadingSettings(render.cel),
       effects: {
         ...effects,
@@ -1265,11 +1268,11 @@ function applyRenderSettings(settings: ProjectSettings, lut: string | null): Pro
         colorGrading: { enabled: lut !== null, lutTextureGuid: lut },
         ambientOcclusion: { ...effects.ambientOcclusion, enabled: true, resolutionScale: 0.5, samples: 12 },
         reflections: {
-          ...effects.reflections, enabled: true, resolutionScale: 0.5, maxSteps: 24, maxDistance: 40, strength: 0.5,
+          ...effects.reflections, enabled: true, resolutionScale: 0.5, maxSteps: 24, maxDistance: m(40), strength: 0.5,
         },
         volumetricLighting: {
           ...effects.volumetricLighting, enabled: true, resolutionScale: 0.5, steps: 16, maxLights: 2,
-          density: 0.003, maxDistance: 60,
+          density: 0.003 / m(1), maxDistance: m(60),
         },
       },
     },

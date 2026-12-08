@@ -17,6 +17,7 @@ import {
   text2dMsdfDescription,
   text2dMsdfStatus,
   type SerializedComponent,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import type { AlignmentGlyph, AlignmentOption, PropertyRow } from "@haptic/editor-kit";
 import {
@@ -49,18 +50,21 @@ export function text3DPropertyRows(
     parsed.fontAssetGuid && context.fontHasFacetype?.(parsed.fontAssetGuid),
   );
   const rows: PropertyRow[] = [
-    sliderRow(
-      actorId,
-      component.id,
-      "size",
-      "Size",
-      parsed.size,
-      0.01,
-      100,
-      update,
-      0.01,
-      1,
-    ),
+    {
+      ...sliderRow(
+        actorId,
+        component.id,
+        "size",
+        "Size",
+        parsed.size,
+        0.01 * UNITS_PER_METRE,
+        100 * UNITS_PER_METRE,
+        update,
+        1,
+        UNITS_PER_METRE,
+      ),
+      unit: "cm",
+    },
     {
       kind: "color",
       id: rowId(actorId, component.id, "color"),

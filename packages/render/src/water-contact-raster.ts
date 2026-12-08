@@ -18,6 +18,8 @@ const LAYERS = WATER_CONTACT_LAYER_OFFSETS.length;
 /** Surfaces above or below a layer count a little more than horizontal ones, so nearness is not contact. */
 const VERTICAL_WEIGHT = 1.5;
 const INF = 1e20;
+/** Barycentric slack of `seedTriangle`'s inside test (dimensionless). */
+const EDGE_EPSILON = 1e-9;
 
 /**
  * The smoothing radius of the contact distances is the contact range over this (about half the Contact Foam Width):
@@ -54,11 +56,11 @@ export type ContactRasterGrid = {
   /** World X/Z of the allocation's cell (0, 0) corner. */
   rectMinX: number;
   rectMinZ: number;
-  /** Cell size, metres. */
+  /** Cell size, world units. */
   cell: number;
-  /** Contact range, metres. */
+  /** Contact range, world units. */
   range: number;
-  /** Wave envelope the layers span, metres either side of rest. */
+  /** Wave envelope the layers span, world units either side of rest. */
   amplitude: number;
   /** `contactSmoothRadius(range, cell)`. */
   smoothRadius: number;
@@ -278,7 +280,9 @@ function seedTriangle(seed: Float32Array, width: number, height: number,
   for (let j = jMin; j <= jMax; j++) for (let i = iMin; i <= iMax; i++) {
     const b1 = ((i - u0) * (v2 - v0) - (u2 - u0) * (j - v0)) / area;
     const b2 = ((u1 - u0) * (j - v0) - (i - u0) * (v1 - v0)) / area;
-    if (b1 < 0 || b2 < 0 || b1 + b2 > 1) continue;
+    // A cell centre on an edge belongs to the triangle whatever the rounding: a face resting on the waterline seeds
+    // its edge's cells only where they fall within its thin band, so losing them would drop the contact there.
+    if (b1 < -EDGE_EPSILON || b2 < -EDGE_EPSILON || b1 + b2 > 1 + EDGE_EPSILON) continue;
     const gap = Math.abs(y0 + (y1 - y0) * b1 + (y2 - y0) * b2) * weight;
     if (gap > limit) continue;
     const index = j * width + i;

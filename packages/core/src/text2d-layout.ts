@@ -1,5 +1,5 @@
 import { text2DFormattedText } from "./text2d-appear";
-import { parseText2DProperties, text2DEffectiveFontGuid, text2DWrapUnits, type Text2DAlignment, type Text2DProperties, type Text2DVerticalAlignment } from "./text2d";
+import { parseText2DProperties, text2DEffectiveFontGuid, type Text2DAlignment, type Text2DProperties, type Text2DVerticalAlignment } from "./text2d";
 import type { RichTextEffects, RichTextStyle } from "./rich-text";
 
 export type GlyphSource = "bitmap" | "msdf";
@@ -86,7 +86,6 @@ export type LayoutText2DInput = {
   outlineColor: [number, number, number];
   /** Reveal underlines with their formatted character rather than the entire run. */
   separateUnderlines?: boolean;
-  pixelsPerUnit: number;
   metrics: GlyphMetricsProvider;
 };
 
@@ -296,17 +295,16 @@ function wrapBreak(line: readonly Pending[], next: Pending): { end: number; next
   return null;
 }
 
-/** Layout glyph/image quads in world units (pixels / pixelsPerUnit). */
+/** Layout glyph/image quads in layer units (design pixels). */
 export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
-  const ppu = input.pixelsPerUnit > 0 ? input.pixelsPerUnit : 100;
-  const wrapWorld = input.wrapWidth > 0 ? text2DWrapUnits(input.wrapWidth, ppu) : 0;
-  const wrapHeightWorld = input.wrapHeight && input.wrapHeight > 0 ? text2DWrapUnits(input.wrapHeight, ppu) : 0;
+  const wrapWorld = input.wrapWidth > 0 ? input.wrapWidth : 0;
+  const wrapHeightWorld = input.wrapHeight && input.wrapHeight > 0 ? input.wrapHeight : 0;
   const vertical = input.verticalAlignment ?? "center";
   const items: Text2DLayoutItem[] = [];
   const lines: Array<{ pending: Pending[]; width: number; height: number }> = [];
   let line: Pending[] = [];
   let lineAdvance = 0;
-  const defaultLineHeight = input.size / ppu;
+  const defaultLineHeight = input.size;
 
   const breakLine = () => {
     const flushed = flushLine(line, 0, input.alignment, wrapWorld, 0, []);
@@ -450,7 +448,6 @@ export function layoutText2DFromProperties(
   properties: unknown,
   options: {
     rich: boolean;
-    pixelsPerUnit: number;
     metrics: GlyphMetricsProvider;
   },
 ): { parsed: Text2DProperties; layout: Text2DLayout } {
@@ -472,7 +469,6 @@ export function layoutText2DFromProperties(
       outline: parsed.outline,
       outlineColor: parsed.outlineColor,
       separateUnderlines: options.rich && parsed.appearModes.length > 0,
-      pixelsPerUnit: options.pixelsPerUnit,
       metrics: options.metrics,
     }),
   };
@@ -643,24 +639,23 @@ export function text2DPixelGlyphCell(raw: Text2DRawPixelGlyph, line: Text2DRawPi
 export type Text2DFontFace = { stack: string; pixelSize: number; msdf?: Text2DMsdfAtlas | null };
 
 /**
- * The glyph metrics of one text's face, in layer units: what `layoutText2D` lays it out with. Whitespace advances 0.4 em
+ * The glyph metrics of one text's face, in layer units (design pixels): what `layoutText2D` lays it out with. Whitespace advances 0.4 em
  * on a bitmap face; an MSDF glyph missing from its atlas takes its bitmap cell. Drawing hosts add ink bounds; neither
  * they nor anything else a host adds changes a layout's size.
  */
-export function text2DGlyphMetrics(face: Text2DFontFace, pixelsPerUnit: number, source?: Text2DFontSource | null): GlyphMetricsProvider {
-  const ppu = pixelsPerUnit > 0 ? pixelsPerUnit : 100;
+export function text2DGlyphMetrics(face: Text2DFontFace, source?: Text2DFontSource | null): GlyphMetricsProvider {
   const bitmap: GlyphMetricsProvider = {
     measureGlyph(ch, style) {
       if (!ch.trim()) {
-        const world = style.size / ppu;
+        const world = style.size;
         return { width: world * 0.4, height: world, bearingX: 0, bearingY: 0, advance: world * 0.4, source: "bitmap" };
       }
       const raw = source?.glyph(face.stack, ch, style.bold, style.italic) ?? null;
       const cell = raw ? text2DBitmapGlyphCell(raw, style) : text2DSoftwareGlyphCell(style);
-      return { width: cell.width / ppu, height: cell.height / ppu, bearingX: 0, bearingY: 0, advance: cell.width / ppu, source: "bitmap" };
+      return { width: cell.width, height: cell.height, bearingX: 0, bearingY: 0, advance: cell.width, source: "bitmap" };
     },
     measureImage(_guid, sizePx) {
-      const height = sizePx / ppu;
+      const height = sizePx;
       return { width: height, height };
     },
   };
@@ -670,7 +665,7 @@ export function text2DGlyphMetrics(face: Text2DFontFace, pixelsPerUnit: number, 
         const raw = source?.pixelGlyph(face.stack, face.pixelSize, ch, style.bold, style.italic) ?? null;
         const line = raw ? source?.pixelLine(face.stack, face.pixelSize, style.bold, style.italic) ?? null : null;
         if (!raw || !line) return bitmap.measureGlyph(ch, style);
-        const cell = text2DPixelGlyphCell(raw, line, style, face.pixelSize), unit = text2DPixelScaleOf(style, face.pixelSize) / ppu;
+        const cell = text2DPixelGlyphCell(raw, line, style, face.pixelSize), unit = text2DPixelScaleOf(style, face.pixelSize);
         return { width: cell.width * unit, height: cell.height * unit, bearingX: -cell.originX * unit, bearingY: 0, advance: cell.advance * unit, source: "bitmap" };
       },
       measureImage: bitmap.measureImage,
@@ -683,12 +678,12 @@ export function text2DGlyphMetrics(face: Text2DFontFace, pixelsPerUnit: number, 
       const glyph = atlas.chars.get(ch.codePointAt(0) ?? -1);
       if (!glyph || glyph.width <= 0) return bitmap.measureGlyph(ch, style);
       const cell = text2DMsdfGlyphCell(atlas, glyph, style);
-      const width = cell.width / ppu, height = cell.height / ppu;
+      const width = cell.width, height = cell.height;
       // The field's margin around the ink: half the distance range on each side.
-      const margin = Math.min(height / 2, atlas.distanceRange / 2 * cell.texel / ppu);
+      const margin = Math.min(height / 2, atlas.distanceRange / 2 * cell.texel);
       return {
-        width, height, bearingX: cell.centerX / ppu - width / 2, bearingY: cell.centerY / ppu,
-        advance: cell.advance / ppu, lineHeight: cell.lineHeight / ppu, baseline: cell.baseline / ppu, source: "msdf",
+        width, height, bearingX: cell.centerX - width / 2, bearingY: cell.centerY,
+        advance: cell.advance, lineHeight: cell.lineHeight, baseline: cell.baseline, source: "msdf",
         inkBounds: { top: height / 2 - margin, bottom: margin - height / 2 },
         uvs: { u0: glyph.x / atlas.scaleW, v0: 1 - (glyph.y + glyph.height) / atlas.scaleH, u1: (glyph.x + glyph.width) / atlas.scaleW, v1: 1 - glyph.y / atlas.scaleH },
       };
@@ -726,15 +721,15 @@ export function resolveText2DFontFace(parsed: Pick<Text2DProperties, "fontAssetG
 }
 
 /** Lay a 2D Text or Rich Text component's properties out as the renderer draws them; `wrapWidth` replaces its own. */
-export function layoutText2DComponent(properties: unknown, options: { rich: boolean; pixelsPerUnit: number; fonts?: Text2DFontCatalog; source?: Text2DFontSource | null; wrapWidth?: number }): Text2DLayout {
+export function layoutText2DComponent(properties: unknown, options: { rich: boolean; fonts?: Text2DFontCatalog; source?: Text2DFontSource | null; wrapWidth?: number }): Text2DLayout {
   const parsed = parseText2DProperties(properties, { rich: options.rich });
   const face = resolveText2DFontFace(parsed, options.fonts);
-  const metrics = text2DGlyphMetrics(face, options.pixelsPerUnit, options.source);
+  const metrics = text2DGlyphMetrics(face, options.source);
   return layoutText2D({
     text: parsed.text, rich: options.rich, size: face.pixelSize > 0 ? face.pixelSize * parsed.pixelScale : parsed.size, color: parsed.color,
     alignment: parsed.alignment, verticalAlignment: parsed.verticalAlignment, wrapWidth: options.wrapWidth ?? parsed.wrapWidth, wrapHeight: parsed.wrapHeight,
     bold: parsed.bold, italic: parsed.italic, underline: parsed.underline, outline: parsed.outline, outlineColor: parsed.outlineColor,
-    separateUnderlines: options.rich && parsed.appearModes.length > 0, pixelsPerUnit: options.pixelsPerUnit, metrics,
+    separateUnderlines: options.rich && parsed.appearModes.length > 0, metrics,
   });
 }
 

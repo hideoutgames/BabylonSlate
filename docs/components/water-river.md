@@ -16,10 +16,10 @@ Select an actor, then choose **Add Component > Water > Water River**. You can al
 | --- | --- |
 | Water | The [Water](../assets/water.md) asset that sets the look and waves. Empty uses the Realistic defaults. |
 | Enabled | Draws the water and includes it in water queries and buoyancy. Default on. |
-| Width | River width in units, 0.1 to 10,000. Default 6. |
-| Depth | Depth of the water below the surface, 0.01 to 10,000. Default 5. |
+| Width | River width in centimetres, 10 to 1,000,000. Default 600. |
+| Depth | Depth of the water below the surface, in centimetres, 1 to 1,000,000. Default 500. |
 | Wave Scale | Multiplies the asset's waves, 0 to 10. Default 0.15. |
-| Flow Speed | Speed of the current along the path, -100 to 100. Default 1.5. |
+| Flow Speed | Speed of the current along the path, in centimetres per second, -10,000 to 10,000. Default 150. |
 | Surface Resolution | Mesh detail, 8 to 128. Default 48. |
 | Curvature | 0 joins points with straight reaches. 1 bends the river smoothly through every point. Default 1. |
 | Path Point Count | Number of points, 2 to 128. Default 2. |

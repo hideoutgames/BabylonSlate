@@ -28,7 +28,7 @@ describe("SceneLayer controls", () => {
       type: "assignMesh", slotId: 1, actorGuid: "control-actor", sceneLayerId: "controls", meshKind: "2dcontrol", meshAssetGuid: null, hitTest: "block",
       parts: [{ componentId: "control", meshKind: "2dcontrol", meshAssetGuid: null, parentId: null,
         position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
-        uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 400, height: 100, min: 0, max: 10, step: 1, ...properties }) } }],
+        uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 4, height: 1, min: 0, max: 10, step: 1, ...properties }) } }],
     };
     applyAssignMesh(layer.scene, binding, command);
     const root = binding.meshes.get(1)!;
@@ -185,7 +185,7 @@ describe("SceneLayer controls", () => {
     const resolveMaterial = () => selected;
     const scene = createDefaultScene();
     scene.actors = [createActor("editor-control", "Slider", { classId: "SceneLayerActor", components: [{ id: "slider", classId: "2DSliderComponent",
-      properties: { thumbMaterialGuid: "material", width: 600, height: 100 } }] })];
+      properties: { thumbMaterialGuid: "material", width: 6, height: 1 } }] })];
     applySceneToBabylonScene(layer.scene, scene, { resolveMaterial });
     const mesh = layer.scene.meshes.find(candidate => candidate.name.includes("editor-control") && uiControl2DMesh(candidate))!;
     const visual = uiControl2DMesh(mesh)!;

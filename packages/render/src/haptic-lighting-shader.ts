@@ -1,5 +1,9 @@
 import { HAPTIC_LIGHT_MAXIMUM, HAPTIC_SHADOW_VIEW_VEC4S } from "./haptic-lights";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { CLUSTER_SLICES, CLUSTER_TILES_X, CLUSTER_TILES_Y } from "./light-clusters";
+
+/** Square metres in one square world unit, as a GLSL float: point and spot falloff measures distance in metres. */
+const HAPTIC_SQUARE_METRES_PER_SQUARE_UNIT = (1 / (UNITS_PER_METRE * UNITS_PER_METRE)).toFixed(6);
 
 /**
  * The lighting function of `HapticLightingBlock`, in GLSL: a metallic-roughness
@@ -377,7 +381,7 @@ float hapticScreenShadowLit(vec3 P, vec3 eye, vec2 slope) {
   ivec2 last = textureSize(hapticScreenShadowSampler, 0) - 1;
   ivec2 fragment = ivec2(gl_FragCoord.xy);
   ivec2 block = clamp(fragment / 2, ivec2(0), last);
-  float tolerance = 0.004 * distance + 0.01;
+  float tolerance = 0.004 * distance + ${(0.01 * UNITS_PER_METRE).toFixed(1)};
   vec4 own = texelFetch(hapticScreenShadowSampler, block, 0);
   float bits = mod(own.b, 16.0);
   int index = (fragment.x % 2) + 2 * (fragment.y % 2);
@@ -481,11 +485,12 @@ vec3 hapticSpecular(hapticSurface surface, vec3 N, vec3 V, vec3 L, float NdotL, 
 }
 #endif
 
-// Inverse-square falloff, windowed to zero at the light's range.
+// Inverse-square falloff, windowed to zero at the light's range. The square is in metres (world units are
+// centimetres), so an Intensity lights a surface 1 m away as it always did.
 float hapticRangeFalloff(float distanceSquared, float range) {
   float ratio = distanceSquared / (range * range);
   float window = clamp(1.0 - ratio * ratio, 0.0, 1.0);
-  return window * window / max(distanceSquared, HAPTIC_EPSILON);
+  return window * window / max(distanceSquared * ${HAPTIC_SQUARE_METRES_PER_SQUARE_UNIT}, HAPTIC_EPSILON);
 }
 
 // A spot light's cone, glTF's (KHR_lights_punctual): full inside the inner half angle, zero past the outer, squared

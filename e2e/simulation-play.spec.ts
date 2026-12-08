@@ -143,10 +143,10 @@ test("Simulation hosts real gameplay, edits parent-local transforms while paused
   await pause(page);
   const pausedTick = await tick(page);
   await selectRuntimeActor(page, "Child Actor");
-  await editRuntimePosition(page, "X", 9);
-  // Parent x=-3 and edited local x=9 must produce world x=6, not x=9.
-  await expect.poll(async () => (await visuals(page)).some(visual => visual.visible && Math.abs(visual.position[0]! - 6) < 0.001 && Math.abs(visual.position[1]! - 1) < 0.001)).toBe(true);
-  expect((await visuals(page)).some(visual => Math.abs(visual.position[0]! + 3) < 0.001)).toBe(true);
+  await editRuntimePosition(page, "X", 900);
+  // Parent x=-300 and edited local x=900 must produce world x=600, not x=900.
+  await expect.poll(async () => (await visuals(page)).some(visual => visual.visible && Math.abs(visual.position[0]! - 600) < 0.001 && Math.abs(visual.position[1]! - 100) < 0.001)).toBe(true);
+  expect((await visuals(page)).some(visual => Math.abs(visual.position[0]! + 300) < 0.001)).toBe(true);
   expect(await tick(page)).toBe(pausedTick);
   expect(await content(page)).toEqual(baseline);
   await expect(page.getByTestId("undo-document")).toBeDisabled();
@@ -168,9 +168,9 @@ test("Simulation discard preserves unsaved authoring content and the existing Un
   const saved = await savedSceneBytes(page);
   await page.getByTestId("tree-row-actor:material-actor").click();
   const authoredX = page.getByTestId("scene-details-panel").getByRole("textbox", { name: "Position X", exact: true });
-  await authoredX.fill("-7");
+  await authoredX.fill("-700");
   await authoredX.press("Tab");
-  await expect.poll(async () => (await content(page))?.actors.find(actor => actor.id === "material-actor")?.transform.position[0]).toBe(-7);
+  await expect.poll(async () => (await content(page))?.actors.find(actor => actor.id === "material-actor")?.transform.position[0]).toBe(-700);
   const before = await content(page);
   const dirtyBefore = (await readSaveAllDiagnostics(page)).dirty;
   expect(dirtyBefore.length).toBeGreaterThan(0);
@@ -178,7 +178,7 @@ test("Simulation discard preserves unsaved authoring content and the existing Un
   await enterEdit(page);
   await pause(page);
   await selectRuntimeActor(page, "Material Actor");
-  await editRuntimePosition(page, "X", 12);
+  await editRuntimePosition(page, "X", 1200);
   await stopSimulation(page);
   expect(await content(page)).toEqual(before);
   expect((await readSaveAllDiagnostics(page)).dirty).toEqual(dirtyBefore);
@@ -387,7 +387,7 @@ test("Simulation freezes real physics while Edit camera redraws and resumes with
   await openMainScene(page);
   await setPreviewScene(page, previewPhysicsScene());
   await startSimulation(page);
-  await expect.poll(async () => (await visuals(page)).some(visual => Math.abs(visual.position[2]! + 10.5) < 0.1 && visual.position[1]! < 7.8)).toBe(true);
+  await expect.poll(async () => (await visuals(page)).some(visual => Math.abs(visual.position[2]! + 1050) < 10 && visual.position[1]! < 780)).toBe(true);
   await enterEdit(page);
   await pause(page);
   const before = await pauseSamples(page, 2);
@@ -451,7 +451,7 @@ test("Simulation releases native scene owners across 20 sequential pause/edit/st
     await enterEdit(page);
     await pause(page);
     await selectRuntimeActor(page, "Child Actor");
-    await editRuntimePosition(page, "X", cycle + 3);
+    await editRuntimePosition(page, "X", (cycle + 3) * 100);
     await stopSimulation(page);
     await expect.poll(nativeCounts, { timeout: 30_000 }).toEqual(baseline);
     cycles.push({ cycle: cycle + 1, owner: await state(page), native: await nativeCounts() });
@@ -504,7 +504,7 @@ test("Simulation redraws initialized GPU particles without advancing their visib
   await enterEdit(page);
   await pause(page);
   await selectRuntimeActor(page, "Redraw Control");
-  await editRuntimePosition(page, "X", -2.5);
+  await editRuntimePosition(page, "X", -250);
   await pauseSamples(page, 2);
   const frozen = await pixels();
   expect(frozen.red).toBeGreaterThan(10);

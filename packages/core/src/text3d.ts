@@ -3,9 +3,10 @@ import {
   type SerializedComponent,
   type SerializedScene,
 } from "./scene";
+import { UNITS_PER_METRE } from "./world-units";
 
 const DEFAULT_TEXT3D_TEXT = "Text";
-const DEFAULT_TEXT3D_SIZE = 1;
+const DEFAULT_TEXT3D_SIZE = UNITS_PER_METRE;
 const DEFAULT_TEXT3D_COLOR: [number, number, number] = [1, 1, 1];
 const DEFAULT_TEXT3D_ALIGNMENT = "left" as const;
 

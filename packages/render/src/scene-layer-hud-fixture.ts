@@ -13,6 +13,15 @@ import type { TextureResources } from "./resource-cache";
 import { createText2DMesh } from "./text2d-mesh";
 import { createUIControl2DMesh } from "./ui-controls2d-mesh";
 
+/**
+ * The fixture lays its HUD out on a 32 × 18 grid of 100-pixel steps: a 3200 × 1800 pixel canvas (`SCENE_LAYER_HUD_CANVAS`).
+ * Positions, clips, panel sizes and control sizes are grid steps times this; depths are not.
+ */
+const STEP = 100;
+
+/** The canvas, in layer units (design pixels), the fixture's HUD fills. */
+export const SCENE_LAYER_HUD_CANVAS = { width: 32 * STEP, height: 18 * STEP } as const;
+
 /** Icon guids the fixture draws, each a 64 px texture. */
 export const SCENE_LAYER_HUD_ICONS = ["camera", "navmesh", "audio", "particles", "spot_light", "point_light", "colormap"] as const;
 
@@ -41,7 +50,6 @@ const TEXT_MATERIAL_GUID = "text-material";
  */
 export function buildSceneLayerHud(scene: Scene, options: SceneLayerHudOptions): OverlayLayoutRenderer {
   const assets = {
-    pixelsPerUnit: 100,
     textureBytes: new Map(SCENE_LAYER_HUD_ICONS.map((guid) => [guid, new Uint8Array([1])])),
     texturePixelSizes: new Map(SCENE_LAYER_HUD_ICONS.map((guid) => [guid, { width: 64, height: 64 }])),
     resourceCache: { acquireTexture: (guid: string) => ({ resource: options.texture(guid), release: () => {} }) } as unknown as TextureResources,
@@ -52,21 +60,21 @@ export function buildSceneLayerHud(scene: Scene, options: SceneLayerHudOptions):
   const clipped: Array<{ slotId: number; clip: OverlayLayoutRect }> = [];
   const actor = (x: number, y: number, z = 0, clip?: OverlayLayoutRect) => {
     const root = new Mesh(`actor-${next}`, scene);
-    root.position.set(x, y, z);
-    if (clip) clipped.push({ slotId: next, clip });
+    root.position.set(x * STEP, y * STEP, z);
+    if (clip) clipped.push({ slotId: next, clip: { x: clip.x * STEP, y: clip.y * STEP, width: clip.width * STEP, height: clip.height * STEP } });
     next += 1;
     return root;
   };
   const part = <T extends Mesh>(root: Mesh, mesh: T, x = 0, y = 0, z = 0, scaleX = 1, scaleY = scaleX): T => {
     mesh.parent = root;
-    mesh.position.set(x, y, z);
+    mesh.position.set(x * STEP, y * STEP, z);
     mesh.scaling.set(scaleX, scaleY, 1);
     return mesh;
   };
   const label = (root: Mesh, text: string, size: number, wrap: [number, number], extra: Record<string, unknown> = {}, y = 0) =>
     part(root, createText2DMesh(scene, `${root.name}|label`, { text, size, wrapWidth: wrap[0], wrapHeight: wrap[1], ...extra }, assets), 0, y, -0.05);
   const panel = (root: Mesh, tint: [number, number, number, number], width: number, height: number, z = 0.05) => {
-    const mesh = MeshBuilder.CreatePlane(`${root.name}|background`, { width: 1, height: 1 }, scene);
+    const mesh = MeshBuilder.CreatePlane(`${root.name}|background`, { size: STEP }, scene);
     applyOverlayUnlitMaterial(mesh);
     if (options.panelMaterial) mesh.material = options.panelMaterial;
     if (options.authoredPanelMaterial && panels++ % 2 === 1) mesh.material = options.authoredPanelMaterial;
@@ -80,7 +88,7 @@ export function buildSceneLayerHud(scene: Scene, options: SceneLayerHudOptions):
     const mesh = createOverlayPanelMesh(scene, `${root.name}|panel`,
       { source: "texture", textureGuid: "colormap", materialGuid: null, marginLeft: 0.0625, marginRight: 0.0625, marginTop: 0.0625, marginBottom: 0.0625, hitTest: "ignore", destWidth: width, destHeight: height }, assets);
     applyOverlayVisualStyle(mesh, { tint: [0.09, 0.1, 0.15, 0.82] });
-    // The panel's vertices span its destination size divided by it (-0.5..0.5): the actor's scale gives it in Play.
+    // The panel's vertices span the 100-pixel square its destination scale sizes: the actor's scale gives it in Play.
     part(root, mesh, 0, 0, 0, width, height);
   };
 
@@ -99,7 +107,7 @@ export function buildSceneLayerHud(scene: Scene, options: SceneLayerHudOptions):
   texturePanel(-13.45, 2.55, 4.7, 5.4);
   label(actor(-13.45, 4.9), "Form Controls", 28, [410, 34], { bold: true, color: [1, 0.86, 0.42] });
   const controls: Array<[string, Record<string, unknown>]> = [
-    // Control sizes are pixels (100 per layer unit).
+    // Control sizes are layer units (design pixels).
     ["2DSliderComponent", { width: 410, max: 100, value: 40, thumbTextureGuid: "point_light" }],
     ["2DRangeSliderComponent", { width: 410, max: 10, lowerValue: 2, upperValue: 7 }],
     ["2DCheckboxComponent", { width: 50, checked: true }],

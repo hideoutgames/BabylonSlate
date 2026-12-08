@@ -6,52 +6,50 @@ import {
 } from "./nine-slice";
 
 describe("overlayNineSliceCells", () => {
-  it("keeps 0.1 source-fraction corners at 10px/ppu and stretches the center on a 1x1 dest", () => {
+  it("keeps 0.1 source-fraction corners at their 10 px and stretches the center on a 100 × 100 px dest", () => {
     const cells = overlayNineSliceCells({
-      destWidth: 1,
-      destHeight: 1,
+      destWidth: 100,
+      destHeight: 100,
       srcWidthPx: 100,
       srcHeightPx: 100,
       marginLeft: 0.1,
       marginRight: 0.1,
       marginTop: 0.1,
       marginBottom: 0.1,
-      pixelsPerUnit: 100,
     });
     expect(cells).toHaveLength(9);
     const center = cells[4]!;
-    expect(center.width).toBeCloseTo(0.8);
-    expect(center.height).toBeCloseTo(0.8);
+    expect(center.width).toBeCloseTo(80);
+    expect(center.height).toBeCloseTo(80);
     expect(center.u0).toBeCloseTo(0.1);
     expect(center.v0).toBeCloseTo(0.1);
     expect(center.u1).toBeCloseTo(0.9);
     expect(center.v1).toBeCloseTo(0.9);
     const topLeft = cells[6]!;
-    expect(topLeft.width).toBeCloseTo(0.1);
-    expect(topLeft.height).toBeCloseTo(0.1);
+    expect(topLeft.width).toBeCloseTo(10);
+    expect(topLeft.height).toBeCloseTo(10);
     expect(topLeft.u0).toBe(0);
     expect(topLeft.u1).toBeCloseTo(0.1);
   });
 
   it("keeps source UV splits independent of dest scale", () => {
     const cells = overlayNineSliceCells({
-      destWidth: 4,
-      destHeight: 2,
+      destWidth: 400,
+      destHeight: 200,
       srcWidthPx: 100,
       srcHeightPx: 100,
       marginLeft: 0.1,
       marginRight: 0.1,
       marginTop: 0.1,
       marginBottom: 0.1,
-      pixelsPerUnit: 100,
     });
     const center = cells[4]!;
     expect(center.u0).toBeCloseTo(0.1);
     expect(center.u1).toBeCloseTo(0.9);
     expect(center.v0).toBeCloseTo(0.1);
     expect(center.v1).toBeCloseTo(0.9);
-    expect(center.width).toBeCloseTo(3.8);
-    expect(center.height).toBeCloseTo(1.8);
+    expect(center.width).toBeCloseTo(380);
+    expect(center.height).toBeCloseTo(180);
   });
 
   it("treats margins as 0-1 source fractions", () => {
@@ -96,18 +94,17 @@ describe("overlayNineSliceCells", () => {
 
   it("squeezes whole corners when margins exceed the destination size", () => {
     const cells = overlayNineSliceCells({
-      destWidth: 0.1,
-      destHeight: 0.1,
+      destWidth: 10,
+      destHeight: 10,
       srcWidthPx: 100,
       srcHeightPx: 100,
       marginLeft: 0.4,
       marginRight: 0.4,
       marginTop: 0.4,
       marginBottom: 0.4,
-      pixelsPerUnit: 100,
     });
     const widths = cells.map((cell) => cell.width);
-    expect(widths.reduce((sum, width) => sum + width, 0) / 3).toBeCloseTo(0.1);
+    expect(widths.reduce((sum, width) => sum + width, 0) / 3).toBeCloseTo(10);
     // The texture splits stay at the authored 40px corners rather than the shrunken size.
     const center = cells[4]!;
     expect(center.u0).toBeCloseTo(0.4);

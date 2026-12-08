@@ -39,7 +39,7 @@ function polylineLength(points: readonly Vector3[]): number {
 }
 
 /** Rope targeting a Hook actor's origin; both actors start at the world origin frame. */
-function ropeScene(cable: Record<string, unknown>, hook: [number, number, number] = [3, 0, 0], gravity: [number, number, number] = [0, -9.81, 0]): SerializedScene {
+function ropeScene(cable: Record<string, unknown>, hook: [number, number, number] = [300, 0, 0], gravity: [number, number, number] = [0, -981, 0]): SerializedScene {
   const rope = createActor("rope", "Rope", { components: [{ id: "cable", classId: "CableComponent", properties: { targetActorId: "hook", endPosition: [0, 0, 0], numSides: 4, ...cable } }] });
   const target = createActor("hook", "Hook", { components: [] });
   target.transform.position = hook;
@@ -270,15 +270,16 @@ describe("cable rendering", () => {
 
   it("previews the settled length and sags along scene gravity", () => {
     const { scene } = setup();
-    for (const [gravity, sagAxis] of [[[0, -9.81, 0], 1], [[0, 0, -9.81], 2]] as const) {
-      applySceneToBabylonScene(scene, ropeScene({ numSegments: 16 }, [3, 0, 0], [...gravity]));
+    for (const [gravity, sagAxis] of [[[0, -981, 0], 1], [[0, 0, -981], 2]] as const) {
+      applySceneToBabylonScene(scene, ropeScene({ numSegments: 16 }, [300, 0, 0], [...gravity]));
       const mesh = scene.getMeshByName(editorComponentMeshName("rope", "cable")) as Mesh;
       const axis = ringCenters(mesh, 4);
-      expect(polylineLength(axis) / 4).toBeGreaterThan(0.98);
-      expect(polylineLength(axis) / 4).toBeLessThan(1.02);
-      // Catenary for level pins 3 apart with 4 units of cable: 1.177 deep.
-      expect(axis[8]!.asArray()[sagAxis]).toBeCloseTo(-1.177, 2);
-      expect(axis[8]!.asArray()[3 - sagAxis]).toBeCloseTo(0, 5);
+      // The default 4 m of cable.
+      expect(polylineLength(axis) / 400).toBeGreaterThan(0.98);
+      expect(polylineLength(axis) / 400).toBeLessThan(1.02);
+      // Catenary for level pins 3 m apart with 4 m of cable: 1.177 m deep (to 5 mm, as at metre scale).
+      expect(axis[8]!.asArray()[sagAxis]).toBeCloseTo(-117.7, 0);
+      expect(axis[8]!.asArray()[3 - sagAxis]).toBeCloseTo(0, 3);
     }
   });
 
@@ -292,10 +293,10 @@ describe("cable rendering", () => {
     settle(600);
     const hook = sync.meshForActor("hook")!;
     unfreezeActorWorldMatrix(hook); // As a gizmo drag does.
-    hook.position.set(3, 2, 0);
+    hook.position.set(300, 200, 0);
     expect(stepEditorCables(scene, now += 1000 / 60)).toBe(true);
     const moved = ringCenters(mesh, 4);
-    expect(moved.at(-1)!.asArray().map((value) => Number(value.toFixed(4)))).toEqual([3, 2, 0]);
+    expect(moved.at(-1)!.asArray().map((value) => Number(value.toFixed(4)))).toEqual([300, 200, 0]);
     settle(600);
     const upload = vi.spyOn(mesh, "updateVerticesData");
     let changed = false;
@@ -323,21 +324,21 @@ describe("cable rendering", () => {
     step(600);
     const owner = sync.meshForActor("rope")!;
     unfreezeActorWorldMatrix(owner); // As a gizmo drag does.
-    // Drag 1.5 along z over half a second; each frame's move is drag motion.
+    // Drag 1.5 m along z over half a second; each frame's move is drag motion.
     let changed = false;
     for (let frame = 1; frame <= 30; frame++) {
-      owner.position.set(0, 0, 0.05 * frame);
+      owner.position.set(0, 0, 5 * frame);
       changed = step(1) || changed;
     }
     expect(changed).toBe(true);
     const dragged = ringCenters(mesh, 4);
     const rounded = (point: Vector3) => point.asArray().map((value) => Number(value.toFixed(4)) + 0); // + 0 folds -0.
-    expect(rounded(dragged[0]!)).toEqual([0, 0, 1.5]);
-    expect(rounded(dragged.at(-1)!)).toEqual([3, 0, 1.5]);
+    expect(rounded(dragged[0]!)).toEqual([0, 0, 150]);
+    expect(rounded(dragged.at(-1)!)).toEqual([300, 0, 150]);
     // The interior trails the pins instead of moving rigidly with the actor.
-    expect(dragged[8]!.z).toBeLessThan(1.4);
+    expect(dragged[8]!.z).toBeLessThan(140);
     step(600);
-    expect(ringCenters(mesh, 4)[8]!.z).toBeCloseTo(1.5, 2);
+    expect(ringCenters(mesh, 4)[8]!.z).toBeCloseTo(150, 0);
     const upload = vi.spyOn(mesh, "updateVerticesData");
     expect(step(30)).toBe(false);
     expect(upload).not.toHaveBeenCalled();
@@ -360,19 +361,19 @@ describe("cable rendering", () => {
       return peak;
     };
     peakMid(600);
-    // Details raises the cable's owner by 1 (a document apply).
+    // Details raises the cable's owner by 1 m (a document apply).
     const raised = ropeScene({});
-    raised.actors[0]!.transform.position = [0, 1, 0];
+    raised.actors[0]!.transform.position = [0, 100, 0];
     sync.apply(raised);
-    expect(ringCenters(mesh, 4)[0]!.y).toBeCloseTo(1, 4);
+    expect(ringCenters(mesh, 4)[0]!.y).toBeCloseTo(100, 2);
     // The midpoint stays below the lower pin; fed as motion it would fly above both.
     expect(peakMid(600)).toBeLessThan(0);
-    // A snapped gizmo step jumps the hook by a whole unit between frames.
+    // A snapped gizmo step jumps the hook by a whole metre between frames.
     const hook = sync.meshForActor("hook")!;
     unfreezeActorWorldMatrix(hook);
-    hook.position.set(3, 1, 0);
-    expect(peakMid(600)).toBeLessThan(1);
-    expect(ringCenters(mesh, 4).at(-1)!.y).toBeCloseTo(1, 4);
+    hook.position.set(300, 100, 0);
+    expect(peakMid(600)).toBeLessThan(100);
+    expect(ringCenters(mesh, 4).at(-1)!.y).toBeCloseTo(100, 2);
     sync.dispose();
   });
 
@@ -387,15 +388,15 @@ describe("cable rendering", () => {
     for (let frame = 0; frame < 120; frame++) stepEditorCables(scene, now += 1000 / 60);
     const hook = sync.meshForActor("hook")!;
     unfreezeActorWorldMatrix(hook);
-    hook.position.set(3, 1.5, 0);
+    hook.position.set(300, 150, 0);
     for (let frame = 0; frame < 8; frame++) stepEditorCables(scene, now += 1000 / 60);
     const swinging = ringCenters(scene.getMeshByName(name) as Mesh, 4);
-    sync.apply(ropeScene({ materialGuid: "steel" }, [3, 1.5, 0]));
+    sync.apply(ropeScene({ materialGuid: "steel" }, [300, 150, 0]));
     const rebuilt = scene.getMeshByName(name) as Mesh;
     expect(rebuilt.material).toBe(materials.steel);
     const shown = ringCenters(rebuilt, 4);
-    for (let ring = 1; ring < swinging.length - 1; ring++) expect(Vector3.Distance(shown[ring]!, swinging[ring]!)).toBeLessThan(1e-4);
-    sync.apply(ropeScene({ materialGuid: null }, [3, 1.5, 0]));
+    for (let ring = 1; ring < swinging.length - 1; ring++) expect(Vector3.Distance(shown[ring]!, swinging[ring]!)).toBeLessThan(1e-2);
+    sync.apply(ropeScene({ materialGuid: null }, [300, 150, 0]));
     expect(scene.getMeshByName(name)!.material).toBeNull();
     sync.dispose();
   });
@@ -410,17 +411,17 @@ describe("cable rendering", () => {
     for (let frame = 0; frame < 120; frame++) stepEditorCables(scene, now += 1000 / 60);
     const hook = sync.meshForActor("hook")!;
     unfreezeActorWorldMatrix(hook);
-    hook.position.set(3, 1.5, 0);
+    hook.position.set(300, 150, 0);
     for (let frame = 0; frame < 8; frame++) stepEditorCables(scene, now += 1000 / 60);
     const swinging = ringCenters(mesh, 4);
     // The drag commits with a wider tube and more damping.
-    sync.apply(ropeScene({ cableWidth: 0.2, damping: 0.1 }, [3, 1.5, 0]));
+    sync.apply(ropeScene({ cableWidth: 20, damping: 0.1 }, [300, 150, 0]));
     expect(scene.getMeshByName(mesh.name)).toBe(mesh);
     expect(mesh.geometry).toBe(geometry);
     const rebound = ringCenters(mesh, 4);
-    for (let ring = 1; ring < swinging.length - 1; ring++) expect(Vector3.Distance(rebound[ring]!, swinging[ring]!)).toBeLessThan(1e-4);
+    for (let ring = 1; ring < swinging.length - 1; ring++) expect(Vector3.Distance(rebound[ring]!, swinging[ring]!)).toBeLessThan(1e-2);
     const positions = mesh.getVerticesData(VertexBuffer.PositionKind)!;
-    expect(Vector3.Distance(Vector3.FromArray(positions, 0), Vector3.FromArray(positions, 6))).toBeCloseTo(0.2, 4);
+    expect(Vector3.Distance(Vector3.FromArray(positions, 0), Vector3.FromArray(positions, 6))).toBeCloseTo(20, 2);
     sync.dispose();
   });
 });

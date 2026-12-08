@@ -21,7 +21,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Helpers > 2D Anc
 ## Notes
 
 - Scene Layers only.
-- Offsets are pixels: Haptic divides them by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100) to get layer units, as for the Scene Layer's canvas ([Canvas size and scaling](../scenes/scene-layers.md#canvas-size-and-scaling)).
+- Layer units are pixels of the project's design resolution ([Canvas size and scaling](../scenes/scene-layers.md#canvas-size-and-scaling)).
 - When the screen is wider or taller than the canvas, the anchor point moves to that screen edge or corner and the actor keeps its distance from it, at its original size.
 - On a **Desired** canvas, or a **Custom** canvas at **True Pixel Size**, the canvas is all the layer shows, so anchors leave actors where they are.
 - Anchors use the layer's default view. When a script moves, turns or zooms the [layer camera](../scenes/scene-layers.md#move-the-layer-camera), anchored actors move with the rest of the layer.

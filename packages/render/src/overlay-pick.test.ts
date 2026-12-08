@@ -10,6 +10,11 @@ import { meshNamesInCanvasRect, projectToCanvas } from "./two-d";
 
 const WIDTH = 800;
 const HEIGHT = 600;
+/**
+ * The tests place layer content on a 100-pixel grid: a position or tap of 1 is 100 layer units (pixels), and a 2D
+ * Material at scale 1 is one step square.
+ */
+const STEP = 100;
 
 /** A Z rotation quaternion. */
 const rollZ = (degrees: number): [number, number, number, number] => {
@@ -20,7 +25,7 @@ const rollZ = (degrees: number): [number, number, number, number] => {
 function layerActor(id: string, position: [number, number, number], components: SerializedComponent[], extra: Partial<SerializedActor> = {}) {
   return createActor(id, id, {
     classId: "SceneLayerActor",
-    transform: { position, rotation: extra.transform?.rotation ?? [0, 0, 0, 1], scale: extra.transform?.scale ?? [1, 1, 1] },
+    transform: { position: [position[0] * STEP, position[1] * STEP, position[2]], rotation: extra.transform?.rotation ?? [0, 0, 0, 1], scale: extra.transform?.scale ?? [1, 1, 1] },
     components,
     ...(extra.locked ? { locked: true } : {}),
     ...(extra.visible === false ? { visible: false } : {}),
@@ -37,7 +42,7 @@ describe("overlay viewport picking", () => {
   beforeEach(() => {
     engine = new NullEngine({ renderWidth: WIDTH, renderHeight: HEIGHT, textureSize: 4, deterministicLockstep: false, lockstepMaxSteps: 1 });
     scene = new Scene(engine);
-    const camera = createEditorCamera(scene, { mode: "2d" });
+    const camera = createEditorCamera(scene, { mode: "2d", orthoHalfHeight: 6 * STEP });
     camera.updateOrthoBounds(WIDTH / HEIGHT);
     sync = new EditorSceneSync(scene);
   });
@@ -54,14 +59,14 @@ describe("overlay viewport picking", () => {
   }
 
   /** The canvas pick point of a world XY. */
-  const at = (x: number, y: number) => projectToCanvas(scene, new Vector3(x, y, 0), WIDTH, HEIGHT)!;
+  const at = (x: number, y: number) => projectToCanvas(scene, new Vector3(x * STEP, y * STEP, 0), WIDTH, HEIGHT)!;
   const tap = (x: number, y: number, picked: string | null) => {
     const point = at(x, y);
     return overlayTapActor(scene, sync, point.x, point.y, picked);
   };
 
   it("selects a 2D Joystick, whose faint fallback background writes no GPU id, anywhere in its rectangle", () => {
-    show([layerActor("stick", [-4, 0, 0], [{ id: "j", classId: "2DJoystickComponent", properties: { radius: 200 } }])]);
+    show([layerActor("stick", [-4, 0, 0], [{ id: "j", classId: "2DJoystickComponent", properties: { radius: 2 * STEP } }])]);
     expect(tap(-4, 0, null)).toBe("stick");
     expect(tap(-5.8, 1.8, null)).toBe("stick");
     expect(tap(-6.3, 0, null)).toBeNull();
@@ -114,7 +119,8 @@ describe("overlay viewport picking", () => {
       layoutSlot: { horizontalAlignment: "center" as const, verticalAlignment: "center" as const } };
     show([box, empty]);
     const camera = scene.activeCamera!;
-    const pixel = Math.abs((camera.orthoTop ?? 0) - (camera.orthoBottom ?? 0)) / HEIGHT;
+    // One CSS pixel in tap steps (`tap` multiplies by `STEP`).
+    const pixel = Math.abs((camera.orthoTop ?? 0) - (camera.orthoBottom ?? 0)) / HEIGHT / STEP;
     // Laid out 0 × 0 at the box's centre: its target is 24 px across there, and the box answers outside it.
     expect(tap(0, 0, null)).toBe("empty");
     expect(tap(10 * pixel, -10 * pixel, null)).toBe("empty");
@@ -190,11 +196,11 @@ describe("overlay viewport picking", () => {
       expect(tap(1.5, 0, null)).toBeNull();
       for (const classId of ["2DScrollBoxComponent", "2DMaskPanelComponent"]) {
         show([
-          layerActor("box", [0, 0, 0], [{ id: "b", classId, properties: { width: 200, height: 200 } }]),
+          layerActor("box", [0, 0, 0], [{ id: "b", classId, properties: { width: 2 * STEP, height: 2 * STEP } }]),
           sized("bar", [0, 0, 0], [6, 0.5], { parentId: "box", layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } }),
         ]);
         // A Scroll Box stacks the bar at its top.
-        const y = sync.meshForActor("bar")!.getAbsolutePosition().y;
+        const y = sync.meshForActor("bar")!.getAbsolutePosition().y / STEP;
         expect(tap(0.5, y, null)).toBe("bar");
         expect(tap(2.5, y, null)).toBeNull();
       }

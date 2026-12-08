@@ -263,7 +263,14 @@ export function useViewportEngine({
             showGrid: gridVisible,
           });
         }
-        handle.editor?.camera.importSessionState(loadEditorCameraPose());
+        // A Scene Layer opened for the first time frames its canvas: its units are design pixels, which the default
+        // 2D framing (a few world units across) would show a sliver of.
+        const savedPose = loadEditorCameraPose();
+        const layerFrame = !savedPose && gridScene?.overlayEditor ? sceneLayerCameraFrame(gridScene) : null;
+        handle.editor?.camera.importSessionState(savedPose ?? (layerFrame ? {
+          pose3d: null,
+          pose2d: { target: { x: layerFrame.center[0], y: layerFrame.center[1], z: 0 }, orthoHalfHeight: layerFrame.height * 0.55, pixelZoom: 1 },
+        } : null));
         if (handle.editor) disposers.push(registerLiveEditorCamera(handle.editor.camera));
         const navDebug = new NavMeshDebugOverlay(handle.scene);
         navDebugRef.current = navDebug;

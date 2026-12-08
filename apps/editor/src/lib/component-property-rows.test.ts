@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SerializedComponent } from "@haptic/core";
+import type { PropertyRow } from "@haptic/editor-kit";
 import { defaultPropertiesFor } from "../panels/add-component-catalog";
 import { MODEL_MATERIALS_PICKER_VALUE, patchInspectorComponentProperty } from "./mesh-material-properties";
 import { componentMaterialDomain } from "./material-asset-filters";
@@ -185,7 +186,8 @@ it.each(["WaterRiverComponent", "SplineComponent"])("edits %s through typed XYZ 
   point.onChange([4, 1, 9]);
   expect(update).toHaveBeenLastCalledWith("points", [[0, 3, 0], [4, 1, 9]]);
   count.onChange(3);
-  expect(update).toHaveBeenLastCalledWith("points", [[0, 3, 0], [4, 2, 8], [4, 2, 13]]);
+  // A new point continues 5 m (500 units) along Z from the last one.
+  expect(update).toHaveBeenLastCalledWith("points", [[0, 3, 0], [4, 2, 8], [4, 2, 508]]);
   curvature.onChange(0.25);
   expect(update).toHaveBeenLastCalledWith("curvature", 0.25);
   expect(properties.points).toEqual([[0, 3, 0], [4, 2, 8]]);
@@ -209,7 +211,7 @@ it("bounds path point counts and preserves existing points when truncating", () 
   const extended = update.mock.lastCall?.[1] as number[][];
   expect(extended).toHaveLength(128);
   expect(extended.slice(0, 3)).toEqual([[0, 0, 0], [1, 2, 3], [4, 5, 6]]);
-  expect(extended.at(-1)).toEqual([4, 5, 631]);
+  expect(extended.at(-1)).toEqual([4, 5, 6 + 125 * 500]);
   update.mockClear();
   count.onChange(Number.POSITIVE_INFINITY);
   expect(update).not.toHaveBeenCalled();
@@ -307,10 +309,10 @@ describe("componentPropertyRows", () => {
     // The other actor's origin keeps the zero offset.
     expect(patchInspectorComponentProperty({ ...cable, properties: onComponent }, "targetComponentId", "")).toMatchObject({ targetActorId: "hook", targetComponentId: null, endPosition: [0, 0, 0] });
     // Self with a zero offset would be a zero-length cable: restore the default offset.
-    expect(patchInspectorComponentProperty({ ...cable, properties: onComponent }, "targetActorId", null)).toMatchObject({ targetActorId: null, targetComponentId: null, endPosition: [3, 0, 0] });
+    expect(patchInspectorComponentProperty({ ...cable, properties: onComponent }, "targetActorId", null)).toMatchObject({ targetActorId: null, targetComponentId: null, endPosition: [300, 0, 0] });
     const local = patchInspectorComponentProperty(cable, "targetComponentId", "grip");
     expect(local).toMatchObject({ targetComponentId: "grip", endPosition: [0, 0, 0] });
-    expect(patchInspectorComponentProperty({ ...cable, properties: local }, "targetComponentId", "")).toMatchObject({ targetComponentId: null, endPosition: [3, 0, 0] });
+    expect(patchInspectorComponentProperty({ ...cable, properties: local }, "targetComponentId", "")).toMatchObject({ targetComponentId: null, endPosition: [300, 0, 0] });
     // Authored offsets survive a return to Self.
     expect(patchInspectorComponentProperty({ ...cable, properties: { targetActorId: "hook", endPosition: [1, 2, 3] } }, "targetActorId", null)).toMatchObject({ endPosition: [1, 2, 3] });
   });
@@ -413,7 +415,7 @@ describe("componentPropertyRows", () => {
     const length = row("Arm Length");
     const debug = row("Draw Debug Lag");
     if (length.kind !== "number" || debug.kind !== "boolean") throw new Error("Missing Spring Arm controls");
-    expect(length).toMatchObject({ value: 4, min: 0 });
+    expect(length).toMatchObject({ value: 400, min: 0 });
     length.onChange(7.5);
     debug.onChange(true);
     expect(update.mock.calls).toEqual([["armLength", 7.5], ["drawDebugLag", true]]);
@@ -1031,9 +1033,10 @@ describe("componentPropertyRows", () => {
       min: 0,
       max: 16,
     });
+    // An unset Range reads the engine default, 10 m.
     expect(light.rows.find((row) => row.id.endsWith("-range"))).toMatchObject({
       kind: "number",
-      value: 10,
+      value: 1000,
       min: 0,
     });
     expect(light.rows.find((row) => row.id.endsWith("-lightKind"))).toMatchObject({
@@ -1115,6 +1118,25 @@ describe("componentPropertyRows", () => {
     );
     const gravity = body.rows.find((row) => row.id.endsWith("-gravityScale"));
     expect(gravity).toMatchObject({ kind: "slider", value: 1, min: 0, max: 10 });
+  });
+
+  it("shows world lengths and speeds in centimetres in 3D and leaves a 2D world's units unnamed", () => {
+    const unitOf = (rows: PropertyRow[], label: string) => rows.find((row) => row.label === label)?.unit;
+    const collider = { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 50 } } };
+    expect(unitOf(rowsFor(collider, { physicsWorld: "3d" }).rows, "Radius")).toBe("cm");
+    expect(unitOf(rowsFor({ ...collider, properties: { shape: { kind: "circle", radius: 50 } } }, { physicsWorld: "2d" }).rows, "Radius")).toBeUndefined();
+    const movement = { id: "move", classId: "MovementComponent", properties: {} };
+    expect(unitOf(rowsFor(movement, { physicsWorld: "3d" }).rows, "Max Speed")).toBe("cm/s");
+    expect(unitOf(rowsFor(movement, { physicsWorld: "3d" }).rows, "Height")).toBe("cm");
+    expect(unitOf(rowsFor(movement, { physicsWorld: "2d" }).rows, "Max Speed")).toBe("units/s");
+    const camera = rowsFor({ id: "cam", classId: "CameraComponent", properties: {} }, { physicsWorld: "3d" }).rows;
+    expect([unitOf(camera, "Near Clip"), unitOf(camera, "Far Clip")]).toEqual(["cm", "cm"]);
+    const light = rowsFor({ id: "lamp", classId: "LightComponent", properties: { lightKind: "point" } }, { physicsWorld: "3d" }).rows;
+    expect(unitOf(light, "Range")).toBe("cm");
+    // An unset Nav Agent reads the navigation defaults (50 cm, 3.5 m/s), not metre-sized fallbacks.
+    const agent = rowsFor({ id: "agent", classId: "NavAgentComponent", properties: {} }, { physicsWorld: "3d" }).rows;
+    expect(agent.find((row) => row.label === "Radius")).toMatchObject({ unit: "cm", value: 50 });
+    expect(agent.find((row) => row.label === "Max Speed")).toMatchObject({ unit: "cm/s", value: 350 });
   });
 
   it("flattens collider shape kind and numeric extents instead of object text", () => {
@@ -1755,6 +1777,11 @@ it("edits a Landscape's size, cells, collisions and landscape Material without e
   const { rows, update, onPickAsset } = rowsFor({ id: "terrain", classId: "LandscapeComponent",
     properties: { ...sculpted } });
   expect(rows.map((row) => row.label)).toEqual(["Size", "Cells", "Landscape Collisions", "Landscape Material"]);
+  // Size is centimetres within 1 m to 4096 m: the 64 m default fits, and a larger value stops at the limit.
+  const size = rows.find((row) => row.label === "Size");
+  if (size?.kind !== "vector3") throw new Error("Missing Size row");
+  size.onChange([6400, 500_000, 0]);
+  expect(update).toHaveBeenLastCalledWith("width", 6400, { depth: 409_600 });
 
   const cells = rows.find((row) => row.label === "Cells");
   if (cells?.kind !== "number") throw new Error("Missing Cells row");

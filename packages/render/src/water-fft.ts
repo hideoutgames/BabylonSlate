@@ -12,7 +12,7 @@
  *   final pass multiplies it back: rounding in one half never swamps the other.
  *
  * Output (`WaterFftResult.texture`): ONE 2D-array texture, N × N × (2 · cascades), RGBA16F (RGBA32F only where
- * half-float targets are not renderable), trilinear where filterable, REPEAT, mipmapped. Values are metres and slopes at
+ * half-float targets are not renderable), trilinear where filterable, REPEAT, mipmapped. Values are world units and slopes at
  * Wave Scale 1 and horizontal scale λ = 1:
  * - layer 2c     = (Dx, H, Dz, ∂Dx/∂z) of cascade c: Gerstner offset, height, and the shear term;
  * - layer 2c + 1 = (∂H/∂x, ∂H/∂z, ∂Dx/∂x, ∂Dz/∂z): slope and the Jacobian diagonal minus one (∂Dz/∂x = ∂Dx/∂z).
@@ -72,7 +72,7 @@ export interface WaterFftResult {
   /** 2D array, `2 · cascades` layers (see the module header for packing, sampling and the consumer contract). */
   readonly texture: BaseTexture;
   readonly cascades: number;
-  /** World metres of each cascade's periodic patch. */
+  /** World units of each cascade's periodic patch. */
   readonly patchSizes: number[];
   /** False until the first dispatch completed (and again after a context restore or a respectrum); draw flat until then. */
   readonly ready: boolean;

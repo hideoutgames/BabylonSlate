@@ -21,7 +21,7 @@ describe("decal core schema", () => {
       materialGuid: "decal-mat",
       tint: [1, 0, 0.5],
       opacity: 1,
-      size: [2, 1, 5],
+      size: [200, 100, 5],
       fadeAngle: 180,
       sortOrder: 4,
       cullDistance: 0,

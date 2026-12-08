@@ -12,7 +12,7 @@ import type { PropertyRow, Vector3Value } from "@haptic/editor-kit";
 import type { OverlayLaidOut } from "./overlay-laid-out";
 
 /**
- * Scene Layer Size: a 2D element's drawn width and height in design pixels (layer units times Pixels Per Unit), which
+ * Scene Layer Size: a 2D element's drawn width and height in design pixels (layer units), which
  * the Inspector shows instead of Scale. Nothing new is stored: Size is its natural size (what layout measures at its own
  * scale 1) times its own scale times the scale it inherits, and an edit writes its own X and Y scale, or a single 2D
  * Text's Wrap Width and Wrap Height, as the viewport's transform box does.
@@ -48,21 +48,21 @@ export function overlaySizeDrivable(item: OverlaySizeItem): boolean {
 }
 
 /** The element's drawn size in pixels: its natural size times its own and inherited scale. */
-export function overlaySizePixels(item: OverlaySizeItem, pixelsPerUnit: number): [number, number] {
-  return [0, 1].map((axis) => Math.abs(item.scale[axis]!) * item.natural[axis]! * item.inherited[axis]! * pixelsPerUnit) as [number, number];
+export function overlaySizePixels(item: OverlaySizeItem): [number, number] {
+  return [0, 1].map((axis) => Math.abs(item.scale[axis]!) * item.natural[axis]! * item.inherited[axis]!) as [number, number];
 }
 
 /** Its size at its scale 1: the natural size it is reset to (a text unwrapped). */
-export function overlaySizeResetPixels(item: OverlaySizeItem, pixelsPerUnit: number): [number, number] {
+export function overlaySizeResetPixels(item: OverlaySizeItem): [number, number] {
   const natural = item.text?.unwrapped ?? item.natural;
-  return [natural[0] * item.inherited[0] * pixelsPerUnit, natural[1] * item.inherited[1] * pixelsPerUnit];
+  return [natural[0] * item.inherited[0], natural[1] * item.inherited[1]];
 }
 
 /**
  * What sizing `item` to `next` pixels writes: on each axis that changed and is not `disabledAxes`, its scale (sign
  * kept, positive from zero) so it draws `next`, or a text's wrap. `reset` gives it scale 1 and clears a text's wrap.
  */
-export function overlaySizeEdit(item: OverlaySizeItem, next: Pair, pixelsPerUnit: number,
+export function overlaySizeEdit(item: OverlaySizeItem, next: Pair,
   options: { reset?: boolean; disabledAxes?: readonly boolean[] } = {}): OverlaySizeEdit | null {
   const scale: [number, number, number] = [item.scale[0], item.scale[1], item.scale[2]];
   if (options.reset) {
@@ -71,7 +71,7 @@ export function overlaySizeEdit(item: OverlaySizeItem, next: Pair, pixelsPerUnit
     if (!keep[1]) scale[1] = 1;
     return item.text ? { scale, wrap: { ...(keep[0] ? {} : { wrapWidth: 0 }), ...(keep[1] ? {} : { wrapHeight: 0 }) } } : { scale };
   }
-  const current = overlaySizePixels(item, pixelsPerUnit);
+  const current = overlaySizePixels(item);
   const wrap: { wrapWidth?: number; wrapHeight?: number } = {};
   let changed = false;
   for (const axis of [0, 1] as const) {
@@ -81,9 +81,9 @@ export function overlaySizeEdit(item: OverlaySizeItem, next: Pair, pixelsPerUnit
     if (item.text) {
       // The wrap that draws `value` design pixels at its own and inherited scale, as the transform box writes it.
       wrap[axis === 0 ? "wrapWidth" : "wrapHeight"] =
-        text2DWrapForDrawnSize(value / pixelsPerUnit, item.scale[axis] * item.inherited[axis], pixelsPerUnit);
+        text2DWrapForDrawnSize(value, item.scale[axis] * item.inherited[axis]);
     } else {
-      scale[axis] = (Math.sign(item.scale[axis]) || 1) * value / (item.natural[axis] * item.inherited[axis] * pixelsPerUnit);
+      scale[axis] = (Math.sign(item.scale[axis]) || 1) * value / (item.natural[axis] * item.inherited[axis]);
     }
   }
   if (!changed) return null;
@@ -103,7 +103,7 @@ const SIZE_AXES = ["W", "H"];
  * A multi-selection shows Mixed Values where sizes differ and sizes each element by its own natural size; `write` gets
  * every element's edit (null for unchanged) at once, so an edit is one change.
  */
-export function overlaySizeRow(id: string, items: readonly OverlaySizeItem[], pixelsPerUnit: number, options: {
+export function overlaySizeRow(id: string, items: readonly OverlaySizeItem[], options: {
   status?: { width?: string; height?: string };
   link?: SizeLink;
   write: (edits: ReadonlyArray<OverlaySizeEdit | null>) => void;
@@ -111,16 +111,16 @@ export function overlaySizeRow(id: string, items: readonly OverlaySizeItem[], pi
   const status = options.status ?? {};
   const disabledAxes = [Boolean(status.width), Boolean(status.height), false];
   const shown = items.map((item): Vector3Value => {
-    const drawn = overlaySizePixels(item, pixelsPerUnit);
-    const laid = item.laid ? [Math.abs(item.laid[0]) * pixelsPerUnit, Math.abs(item.laid[1]) * pixelsPerUnit] : drawn;
+    const drawn = overlaySizePixels(item);
+    const laid = item.laid ? [Math.abs(item.laid[0]), Math.abs(item.laid[1])] : drawn;
     return [disabledAxes[0] ? laid[0]! : drawn[0], disabledAxes[1] ? laid[1]! : drawn[1], 0];
   });
   const first = shown[0]!;
   const mixedAxes = [0, 1, 2].map((axis) => shown.some((value) => Math.abs(value[axis]! - first[axis]!) > 1e-6));
-  const reset = overlaySizeResetPixels(items[0]!, pixelsPerUnit);
+  const reset = overlaySizeResetPixels(items[0]!);
   const defaultValue: Vector3Value = [reset[0], reset[1], 0];
   const write = (next: (index: number) => Pair, isReset = false) =>
-    options.write(items.map((item, index) => overlaySizeEdit(item, next(index), pixelsPerUnit, { reset: isReset, disabledAxes })));
+    options.write(items.map((item, index) => overlaySizeEdit(item, next(index), { reset: isReset, disabledAxes })));
   const reason = status.width && status.height && status.width !== status.height
     ? `${status.width}; ${status.height}` : status.width ?? status.height;
   const all = disabledAxes[0] && disabledAxes[1];

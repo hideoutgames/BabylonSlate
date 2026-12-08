@@ -1,9 +1,11 @@
 import {
   createActor,
+  DEFAULT_LIGHT_RANGE,
   identitySerializedTransform,
   type SerializedComponent,
 } from "./scene";
 import type { QuaternionTuple } from "./euler";
+import { UNITS_PER_METRE } from "./world-units";
 
 /** Babylon CubeTexture face order: +X, +Y, +Z, -X, -Y, -Z. */
 export const SKYBOX_FACE_KEYS = [
@@ -19,7 +21,7 @@ export type SkyboxFaceKey = (typeof SKYBOX_FACE_KEYS)[number];
 
 export type SkyboxFaces = Record<SkyboxFaceKey, string | null>;
 
-export const DEFAULT_SKYBOX_SIZE = 1000;
+export const DEFAULT_SKYBOX_SIZE = 1000 * UNITS_PER_METRE;
 
 export function parseSkyboxSize(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -107,7 +109,7 @@ const DEFAULT_SCENE_SUN_INTENSITY = 1.5;
  * sun disc is baked toward this azimuth (`engine-content/skybox/Source.txt`).
  */
 export const DEFAULT_SCENE_SUN_POSITION: [number, number, number] = [
-  -2, 3.5, -2.9,
+  -2 * UNITS_PER_METRE, 3.5 * UNITS_PER_METRE, -2.9 * UNITS_PER_METRE,
 ];
 
 export function createDefaultSkyboxActor() {
@@ -134,7 +136,7 @@ export function createDefaultSunActor(rotation: QuaternionTuple) {
           intensity: DEFAULT_SCENE_SUN_INTENSITY,
           color: DEFAULT_SCENE_SUN_COLOR,
           lightKind: "directional",
-          range: 10,
+          range: DEFAULT_LIGHT_RANGE,
           outerAngle: 45,
           innerAngle: 30,
           enabled: true,

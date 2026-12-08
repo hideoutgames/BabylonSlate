@@ -1,5 +1,6 @@
 import type { CommandMessage } from "@haptic/bridge";
 import {
+  DEFAULT_PIXELS_PER_UNIT,
   findCollisionPreset,
   normalizeWaterBlendDistance,
   normalizeWaterDefinition,
@@ -126,7 +127,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   private sprites = new Map<string, SpritePayload>();
   private spriteAnimations = new Map<string, SpriteAnimationPayload>();
   private models = new Map<string, ModelPayload>();
-  private _pixelsPerUnit = 100;
+  private _pixelsPerUnit = DEFAULT_PIXELS_PER_UNIT;
   private readonly collisionPresets: readonly Pick<CollisionPreset, "id" | "layer" | "mask" | "overlapMask">[] | undefined;
   private readonly interpolation: PhysicsPoseTracker | undefined;
   /** Installed union: on-demand answers overlaid by the latest `loadModels` meshes. */
@@ -660,7 +661,10 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     for (const entry of this.layerWorlds.values()) if (entry.sync) yield entry.sync;
   }
 
-  /** One layer instance's 2D world: native once `load` initialized Rapier, else software. */
+  /**
+   * One layer instance's 2D world: native once `load` initialized Rapier, else software. It simulates in layer units
+   * (design pixels), which are world units.
+   */
   private createLayerSync(layerGuid: string, gravity: Vec3Tuple): PhysicsWorldSync {
     const backend = this.nativeLayerBackend?.(vec3(gravity)) ?? createSoftwarePhysicsBackend("2d", vec3(gravity));
     const sync = new PhysicsWorldSync(backend, {

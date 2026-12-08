@@ -157,7 +157,7 @@ test("a Simulation lights up what a Class graph runs for the chosen instance and
     ...scene.actors.filter((actor) => actor.classId !== "main"),
     ...(["Alpha", "Beta"] as const).map((name, index) => createActor(name.toLowerCase(), name, {
       classId: "main",
-      transform: { ...identitySerializedTransform(), position: [index * 10 - 5, 0, 0] },
+      transform: { ...identitySerializedTransform(), position: [index * 1000 - 500, 0, 0] },
       components: placedInstanceRows(CLASS_GRAPH.components!),
     })),
   ];

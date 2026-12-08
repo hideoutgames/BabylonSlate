@@ -142,7 +142,7 @@ describe("playLoadControl", () => {
   it("defaults to a 3d world and standard gravity", () => {
     const msg = playLoadControl({});
     expect(msg.physicsWorld).toBe("3d");
-    expect(msg.gravity).toEqual([0, -9.81, 0]);
+    expect(msg.gravity).toEqual([0, -981, 0]);
     expect(msg.sceneAssetGuid).toBe("play-scene");
   });
 });
@@ -212,7 +212,7 @@ describe("playPhysicsFromOpenDocuments", () => {
   it("falls back to 3d defaults when no scene is open", () => {
     expect(playPhysicsFromOpenDocuments([], null)).toEqual({
       physicsWorld: "3d",
-      gravity: [0, -9.81, 0],
+      gravity: [0, -981, 0],
     });
   });
 });

@@ -50,8 +50,8 @@ describe("gizmo screen-scale clamp", () => {
   });
 
   it("preserves a healthy perspective scale and handedness", () => {
-    expect(clampGizmoScreenScale(12, 1.8)).toBe(12);
-    expect(clampGizmoScreenScale(-0.02, 1.8)).toBeCloseTo(
+    expect(clampGizmoScreenScale(1200, 1.8)).toBe(1200);
+    expect(clampGizmoScreenScale(-2, 1.8)).toBeCloseTo(
       -(1.8 * GIZMO_MIN_CAMERA_DISTANCE),
     );
   });

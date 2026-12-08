@@ -35,7 +35,7 @@ Only one directional light lights a scene at a time: the first enabled one in th
 | **Color**, **Intensity** | New lights use white at intensity 1. **Light Kind** switches between Point, Spot and Directional. |
 | **Cast Shadows** | Off for new lights. See [Shadows](shadows.md). |
 | **Shadow Priority** | Which lights keep their shadows when the shadow budget is full. |
-| **Range** | Point and spot only. Default 10. Light falls off with the square of the distance and fades to nothing at Range, on every surface in PBR and CEL. |
+| **Range** | Point and spot only, in centimetres. Default 1000 (10 m). Light falls off with the square of the distance and fades to nothing at Range, on every surface in PBR and CEL. |
 | **Inner Angle**, **Outer Angle** | Spot only, in degrees. Defaults 30 and 45. |
 
 For a textured **Rectangular Area Light**, pick a Texture in **Emission Texture**. The editor prepares its emission data automatically; the light stays off until it is ready.

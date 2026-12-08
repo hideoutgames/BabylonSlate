@@ -20,7 +20,7 @@ import {
   type TilesetPayload,
   type TilesetTile,
 } from "@haptic/assets";
-import { DEFAULT_SORTING_LAYERS } from "@haptic/core";
+import { DEFAULT_SORTING_LAYERS, resolvePixelsPerUnit } from "@haptic/core";
 import { markOwnerNotifiedGeometry } from "./geometry-revision";
 import { applyComponentSorting } from "./sorting";
 import { setTilemapPivotNode, tilemapChunkParent } from "./tilemap-chunk-parent";
@@ -283,7 +283,7 @@ export function worldTileSize(
   tilemap: TilemapPayload,
   pixelsPerUnit: number,
 ): { width: number; height: number } {
-  const ppu = pixelsPerUnit > 0 ? pixelsPerUnit : 100;
+  const ppu = resolvePixelsPerUnit(pixelsPerUnit);
   return {
     width: tilemap.tileWidth / ppu,
     height: tilemap.tileHeight / ppu,

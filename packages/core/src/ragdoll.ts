@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 /** Serializable skeletal pose shared by the render host and worker physics. */
 export interface RagdollBonePose {
   name: string;
@@ -46,7 +47,7 @@ export function parseRagdollProperties(properties: Record<string, unknown>): Rag
     enabled: properties.enabled === true,
     boneNames: [...names] as string[],
     totalMass: number("totalMass", 60, 0.001),
-    radius: number("radius", 0.08, 0.001),
+    radius: number("radius", 0.08 * UNITS_PER_METRE, 0.001 * UNITS_PER_METRE),
     angularLimit: number("angularLimit", 45, 0, 180),
     linearDamping: number("linearDamping", 0.05, 0),
     angularDamping: number("angularDamping", 0.3, 0),

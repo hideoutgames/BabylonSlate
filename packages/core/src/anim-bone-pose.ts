@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 import type { AnimSpringBonesChange } from "./anim-spring-bones";
 
 /**
@@ -203,8 +204,8 @@ export function normalizeAnimFootPlacement(data: Record<string, unknown>): Omit<
   return {
     feet: [...new Set(feet)],
     ...(pelvis ? { pelvisBone: pelvis } : {}),
-    traceUp: distance(data.traceUp, 0.5),
-    traceDown: distance(data.traceDown, 0.5),
+    traceUp: distance(data.traceUp, 0.5 * UNITS_PER_METRE),
+    traceDown: distance(data.traceDown, 0.5 * UNITS_PER_METRE),
     alignToGround: data.alignToGround !== false,
   };
 }

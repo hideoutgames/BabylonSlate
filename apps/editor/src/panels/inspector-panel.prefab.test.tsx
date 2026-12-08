@@ -301,11 +301,11 @@ describe("Inspector prefab component details", () => {
     sceneEditing.viewportMode = "2d";
     const view = renderInspector({ selectedComponentId: "prefab-fill" });
     expect((screen.getByTestId("property-prefab-fill-size") as HTMLInputElement).value).toBe("");
-    sceneEditing.overlayLayoutOptions = { pixelsPerUnit: 100 };
+    sceneEditing.overlayLayoutOptions = {};
     view.unmount();
     renderInspector({ selectedComponentId: "prefab-fill" });
     const width = () => screen.getByTestId("property-prefab-fill-size-w") as HTMLInputElement;
-    // The 4 wide frame less the 50 px Left slot Padding, in pixels. A placed panel has no Height of its own: its
+    // The 400 px wide frame (scale 4) less the 50 px Left slot Padding. A placed panel has no Height of its own: its
     // content (none) sets it, shown and not edited.
     expect(width().value).toBe("350 px");
     expect(width().disabled).toBe(true);
@@ -317,8 +317,8 @@ describe("Inspector prefab component details", () => {
 
   it("shows a SceneLayerActor Class's Sprite its Size in pixels, and a world Actor's Sprite its Scale", () => {
     sceneEditing.viewportMode = "2d";
-    // The Sprite's 128 x 64 px Texture at its 64 Pixels Per Unit: 2 x 1 units, drawn at its 1.5 x 1 scale.
-    sceneEditing.overlayLayoutOptions = { pixelsPerUnit: 100, spriteSize: (guid) => guid === "hero-sprite" ? { width: 2, height: 1 } : { width: 1, height: 1 } };
+    // The Sprite's 200 x 100 px frame, one layer unit (pixel) per texel whatever its Pixels Per Unit, drawn at its 1.5 x 1 scale.
+    sceneEditing.overlayLayoutOptions = { spriteSize: (guid) => guid === "hero-sprite" ? { width: 200, height: 100 } : { width: 100, height: 100 } };
     classState.parentClass = "SceneLayerActor";
     const view = renderInspector({ selectedComponentId: "prefab-sprite" });
     const width = () => screen.getByTestId("property-prefab-sprite-size-w") as HTMLInputElement;
@@ -492,7 +492,7 @@ describe("Inspector prefab component details", () => {
     expect(screen.queryByTestId("inspector-prefab-component")).toBeNull();
     expect(screen.getByTestId("property-prefab-root-prefab-mesh-meshKind").textContent).toContain("Mixed Values");
     expect((screen.getByTestId("property-prefab-mesh-position-x") as HTMLInputElement).value).toBe("Mixed Values");
-    expect((screen.getByTestId("property-prefab-mesh-position-y") as HTMLInputElement).value).toBe("0");
+    expect((screen.getByTestId("property-prefab-mesh-position-y") as HTMLInputElement).value).toBe("0 cm");
   });
 
   it("sets a value on every selected component in one change", () => {

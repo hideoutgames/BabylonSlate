@@ -2,7 +2,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { EngineStore } from "@babylonjs/core/Engines/engineStore";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { RefObject } from "react";
-import { isSceneLayerPreviewActorId, type SerializedScene } from "@haptic/core";
+import { isSceneLayerPreviewActorId, UNITS_PER_METRE, type SerializedScene } from "@haptic/core";
 import {
   applyGizmoMultiSelectDrag,
   beginGizmoMultiSelectDrag,
@@ -312,8 +312,9 @@ export function installViewportTestHost({
       camera.setTarget(Vector3.FromArray(target));
       camera.setPosition(Vector3.FromArray(position));
       camera.fov = fov;
-      camera.minZ = 0.1;
-      camera.maxZ = 100;
+      // 10 cm to 100 m, in centimetres.
+      camera.minZ = 0.1 * UNITS_PER_METRE;
+      camera.maxZ = 100 * UNITS_PER_METRE;
       handle.scheduler.invalidate("camera");
     },
     renderingBaseline: () => {

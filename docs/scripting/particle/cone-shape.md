@@ -11,7 +11,7 @@ Spawns particles inside a cone that opens along the emitter's Y axis and launche
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
 | Particle | Particle |  |  |
-| Radius | Float | 1 | Radius of the wide end of the cone, in metres. |
+| Radius | Float | 100 | Radius of the wide end of the cone, in centimetres. |
 | Angle (Degrees) | Float (°) | 30 | Full opening angle of the cone, from 0.57° to 180°. With **Angle Unit** set to **Radians** the pin reads **Angle (Radians)** and takes 0.01 to pi radians (default 0.5236). |
 | Radius Range | Float | 1 | 0 spawns on the surface and 1 fills the volume. |
 | Height Range | Float | 1 | 0 spawns at the wide end only and 1 spawns anywhere from the tip to the wide end. |

@@ -1,5 +1,5 @@
-import { packCollisionTriangleMesh, type CollisionTriangleMesh } from "@haptic/core";
-import type { ModelPayload } from "./model-payload";
+import { packCollisionTriangleMesh, PRIMITIVE_MESH_DIMENSIONS, type CollisionTriangleMesh } from "@haptic/core";
+import { normalizeModelImportScale, type ModelPayload } from "./model-payload";
 import { readGltfCollisionMesh } from "./glb-geometry";
 import {
   createDefaultSimpleCollider,
@@ -28,19 +28,22 @@ export function parseMeshCollisionMask(value: unknown): number {
     : 0xffffffff;
 }
 
+const P = PRIMITIVE_MESH_DIMENSIONS;
+const HALF = P.size / 2;
+
 /** Built-in simple colliders matching `createPrimitiveMesh` sizes. */
 export function simpleCollidersForMeshKind(
   meshKind: string | null | undefined,
 ): ModelSimpleCollider[] {
   switch (meshKind) {
     case "sphere":
-      return [{ ...createDefaultSimpleCollider("sphere", { id: "primitive", name: "Sphere" }), radius: 0.75 }];
+      return [{ ...createDefaultSimpleCollider("sphere", { id: "primitive", name: "Sphere" }), radius: HALF }];
     case "cylinder":
       return [
         {
           ...createDefaultSimpleCollider("cylinder", { id: "primitive", name: "Cylinder" }),
-          radius: 0.5,
-          height: 1.5,
+          radius: P.cylinderDiameter / 2,
+          height: P.size,
         },
       ];
     case "plane":
@@ -48,14 +51,14 @@ export function simpleCollidersForMeshKind(
       return [
         {
           ...createDefaultSimpleCollider("box", { id: "primitive", name: "Plane" }),
-          halfExtents: { x: 0.75, y: 0.75, z: 0.01 },
+          halfExtents: { x: HALF, y: HALF, z: P.flatHalfThickness },
         },
       ];
     case "ground":
       return [
         {
           ...createDefaultSimpleCollider("box", { id: "primitive", name: "Ground" }),
-          halfExtents: { x: 5, y: 0.01, z: 5 },
+          halfExtents: { x: P.groundSize / 2, y: P.flatHalfThickness, z: P.groundSize / 2 },
         },
       ];
     case "box":
@@ -63,7 +66,7 @@ export function simpleCollidersForMeshKind(
       return [
         {
           ...createDefaultSimpleCollider("box", { id: "primitive", name: "Box" }),
-          halfExtents: { x: 0.75, y: 0.75, z: 0.75 },
+          halfExtents: { x: HALF, y: HALF, z: HALF },
         },
       ];
   }
@@ -97,17 +100,17 @@ export function complexCollisionMeshForMeshKind(
   const mesh = (() => {
     switch (meshKind) {
       case "sphere":
-        return latLongSphere(0.75, 12, 8);
+        return latLongSphere(HALF, 12, 8);
       case "cylinder":
-        return latLongCylinder(0.5, 1.5, 12);
+        return latLongCylinder(P.cylinderDiameter / 2, P.size, 12);
       case "plane":
       case "quad":
-        return boxMesh(0.75, 0.75, 0.01);
+        return boxMesh(HALF, HALF, P.flatHalfThickness);
       case "ground":
-        return boxMesh(5, 0.01, 5);
+        return boxMesh(P.groundSize / 2, P.flatHalfThickness, P.groundSize / 2);
       case "box":
       default:
-        return boxMesh(0.75, 0.75, 0.75);
+        return boxMesh(HALF, HALF, HALF);
     }
   })();
   return packCollisionTriangleMesh(mesh.vertices, mesh.indices);
@@ -225,7 +228,7 @@ export function cookComplexCollision(
   source: Uint8Array,
   modelPayload?: ModelPayload | null,
 ): { mesh: CollisionTriangleMesh | null; problem: string | null } {
-  const { mesh, problem } = readGltfCollisionMesh(source, modelPayload?.importScale ?? 1);
+  const { mesh, problem } = readGltfCollisionMesh(source, normalizeModelImportScale(modelPayload?.importScale));
   return { mesh: mesh && mesh.positions.length >= 9 ? mesh : null, problem };
 }
 

@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import type { ModelOccluder } from "./occluder-bake";
 import { normalizeSkeletonSockets, type SkeletonSocket } from "./skeleton-payload";
 import { concatBytes } from "./bytes";
@@ -13,7 +14,8 @@ export interface ModelMaterialSlot {
 }
 
 /** Importer fallback when Engine Settings are not passed. Not used for missing payload fields. */
-export const DEFAULT_MODEL_IMPORT_SCALE = 1;
+/** glTF, OBJ, FBX and STL sources are in metres; world units are centimetres. */
+export const DEFAULT_MODEL_IMPORT_SCALE = UNITS_PER_METRE;
 
 export interface ModelPayload {
   materialSlots: ModelMaterialSlot[];
@@ -53,7 +55,7 @@ export function withSkeletonSockets(model: ModelPayload, skeletonSockets: readon
 export function normalizeModelImportScale(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? value
-    : 1;
+    : DEFAULT_MODEL_IMPORT_SCALE;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

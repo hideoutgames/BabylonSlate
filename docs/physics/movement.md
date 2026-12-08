@@ -44,21 +44,21 @@ Read the current state from **Velocity**, **Speed** (horizontal), **Is Grounded*
 | Setting | Default | Description |
 | --- | --- | --- |
 | Enabled | On | Off stops movement but keeps the capsule. |
-| Max Speed | 5 | Top speed from input, in units per second. |
-| Acceleration | 30 | How quickly movement reaches its target speed. |
-| Braking | 40 | How quickly the actor slows when input stops. |
-| Jump Speed | 6 | Upward speed when a jump starts. |
+| Max Speed | 500 | Top speed from input, in units per second (cm/s in 3D). |
+| Acceleration | 3000 | How quickly movement reaches its target speed, in units per second squared. |
+| Braking | 4000 | How quickly the actor slows when input stops, in units per second squared. |
+| Jump Speed | 600 | Upward speed when a jump starts, in units per second. |
 | Gravity Scale | 1 | Multiplier for the scene's gravity. Ignored beside a dynamic Rigid Body, which uses its own Gravity Scale. |
 | Air Control | 0.35 | Steering while airborne, from 0 (keep momentum) to 1 (full control). |
-| Max Fall Speed | 40 | Fastest downward speed. |
+| Max Fall Speed | 4000 | Fastest downward speed, in units per second. |
 | Input Space | World | 3D only. **World** or **Actor**: whether Convert Input uses fixed directions or the actor's heading. |
 | Input Yaw | 0 | 3D only. Turns input directions around world Y, in degrees. Set it from a graph for camera-relative controls. |
 | Input Scale | 1 | Scales input strength in Convert Input. |
 | Dead Zone | 0.1 | Small input values that Convert Input ignores. |
-| Radius | 0.4 | Capsule radius in world units. |
-| Height | 1.8 | Total capsule height in world units. |
+| Radius | 40 | Capsule radius in world units. |
+| Height | 180 | Total capsule height in world units. |
 | Max Slope Angle | 50° | Steepest surface that counts as ground. |
-| Ground Snap Distance | 0.1 | Keeps the actor on the ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. |
+| Ground Snap Distance | 10 | Keeps the actor on the ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. |
 | Coyote Time | 0.1 s | A jump still works this long after walking off an edge. |
 | Jump Buffer Time | 0.1 s | A jump pressed this long before landing still happens. |
 

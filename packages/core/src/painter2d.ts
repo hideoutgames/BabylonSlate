@@ -33,6 +33,12 @@ export const PAINTER_MAX_COMMANDS = 16_384;
 export const PAINTER_MAX_PATH_SEGMENTS = 8_192;
 export const PAINTER_MAX_TOTAL_SEGMENTS = 65_536;
 export const PAINTER_MAX_MASK_DEPTH = 32;
+/**
+ * A Painter's Pixels Per Unit is its canvas's texels per layer unit (design pixel): 1 (the default) paints one texel per
+ * design pixel, a larger value paints sharper on a high-density screen.
+ */
+export const PAINTER_MIN_PIXELS_PER_UNIT = 0.01;
+export const PAINTER_MAX_PIXELS_PER_UNIT = 16;
 
 function finite(value: unknown, fallback = 0): number { return typeof value === "number" && Number.isFinite(value) ? value : fallback; }
 export function painterPoint(value: unknown): PainterPoint | null {
@@ -48,7 +54,7 @@ function color(value: unknown): PainterColor {
 }
 function parsePainterStyle(value: unknown): PainterStyle {
   const p = (value ?? {}) as Record<string, unknown>;
-  return { fillColor: color(p.fillColor), strokeColor: color(p.strokeColor), strokeWidth: Math.max(0, finite(p.strokeWidth, 0.02)),
+  return { fillColor: color(p.fillColor), strokeColor: color(p.strokeColor), strokeWidth: Math.max(0, finite(p.strokeWidth, 2)),
     lineCap: p.lineCap === "round" || p.lineCap === "square" ? p.lineCap : "butt",
     lineJoin: p.lineJoin === "round" || p.lineJoin === "bevel" ? p.lineJoin : "miter" };
 }
@@ -94,7 +100,7 @@ function parsePainterCommands(value: unknown): PainterCommand[] {
 export function parsePainter2DProperties(value: unknown): Painter2DProperties {
   const p = (value ?? {}) as Record<string, unknown>;
   return { ...parsePainterStyle(p), width: Math.max(0.1, Math.min(100_000_000, finite(p.width, 1000))), height: Math.max(0.1, Math.min(100_000_000, finite(p.height, 1000))),
-    pixelsPerUnit: Math.max(1, Math.min(1024, finite(p.pixelsPerUnit, 100))), clearEachFrame: p.clearEachFrame !== false,
+    pixelsPerUnit: Math.max(PAINTER_MIN_PIXELS_PER_UNIT, Math.min(PAINTER_MAX_PIXELS_PER_UNIT, finite(p.pixelsPerUnit, 1))), clearEachFrame: p.clearEachFrame !== false,
     fill: p.fill !== false, stroke: p.stroke !== false, fillRule: p.fillRule === "evenodd" ? "evenodd" : "nonzero",
     hitTest: parseSceneLayerHitTest(p.hitTest), commands: parsePainterCommands(p.commands) };
 }

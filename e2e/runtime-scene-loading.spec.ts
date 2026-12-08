@@ -86,11 +86,11 @@ for (const mode of ["Play"] as const) {
     scene.settings.grid.showGrid = false;
     scene.settings.shadowOverrides = { enabled: false };
     scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
-    scene.actors[0]!.transform.position = [0, 1.5, -10];
+    scene.actors[0]!.transform.position = [0, 150, -1000];
     scene.actors[0]!.transform.rotation = [0, 0, 0, 1];
     scene.actors.push(createActor("fill", "Fill", { components: [{ id: "fill-light", classId: "HemisphericFillLightComponent", properties: { intensity: 1, color: [1, 1, 1], groundColor: [1, 1, 1] } }] }));
     for (let i = 0; i < 48; i++) scene.actors.push(createActor(`box-${i}`, `Box ${i}`, {
-      transform: { position: [(i % 8) * 0.6 - 2.1, Math.floor(i / 8) * 0.6, 0], rotation: [0, 0, 0, 1], scale: [0.4, 0.4, 0.4] },
+      transform: { position: [(i % 8) * 60 - 210, Math.floor(i / 8) * 60, 0], rotation: [0, 0, 0, 1], scale: [0.4, 0.4, 0.4] },
       components: [createMeshComponent(`mesh-${i}`, "box")],
     }));
     files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: SCENE_GUID, type: "Scene", name: "Main", version: createDefaultMigrationRegistry().currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }));

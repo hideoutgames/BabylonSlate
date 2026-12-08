@@ -46,6 +46,14 @@ function fixedMetrics(): GlyphMetricsProvider {
   };
 }
 
+/** `fixedMetrics` in layer units, which are pixels, as a real text measures: wraps and slides are pixels too. */
+function pixelMetrics(): GlyphMetricsProvider {
+  return {
+    measureGlyph: (_ch, style) => ({ width: style.size * 0.5, height: style.size, bearingX: 0, bearingY: 0, advance: style.size * 0.5, source: "bitmap" }),
+    measureImage: (_guid, sizePx) => ({ width: sizePx, height: sizePx }),
+  };
+}
+
 describe("createText2DMesh", () => {
   const handles: Array<{ engine: { dispose: () => void }; scene: { dispose: () => void } }> =
     [];
@@ -95,20 +103,20 @@ describe("createText2DMesh", () => {
         wrapWidth: 32,
         wrapHeight: 16,
       },
-      { pixelsPerUnit: 100 },
-      { metrics: fixedMetrics() },
+      {},
+      { metrics: pixelMetrics() },
     );
     mesh.refreshBoundingInfo(false, false);
     const size = mesh.getBoundingInfo().boundingBox.extendSize;
-    expect(size.x * 2).toBeCloseTo(0.32);
-    expect(size.y * 2).toBeCloseTo(0.16);
+    expect(size.x * 2).toBeCloseTo(32);
+    expect(size.y * 2).toBeCloseTo(16);
     expect((mesh.metadata as { text2dWrapWidth?: number }).text2dWrapWidth).toBe(32);
     expect((mesh.metadata as { text2dWrapHeight?: number }).text2dWrapHeight).toBe(16);
-    // The drawn glyphs wrap onto two lines taller than the 0.16 pick plane.
+    // The drawn glyphs wrap onto two lines taller than the 16 px pick plane.
     const glyphs = mesh.getChildMeshes().map((child) => child.getBoundingInfo().boundingBox);
     const top = Math.max(...glyphs.map((box) => box.maximum.y));
     const bottom = Math.min(...glyphs.map((box) => box.minimum.y));
-    expect(top - bottom).toBeGreaterThan(0.16);
+    expect(top - bottom).toBeGreaterThan(16);
   });
 
   it("samples a glyph atlas for rich text color spans instead of a solid fill", () => {
@@ -389,7 +397,7 @@ describe("createText2DMesh", () => {
         appearDuration: 1,
       },
       undefined,
-      { rich: true, metrics: fixedMetrics(), isPaused: () => paused },
+      { rich: true, metrics: pixelMetrics(), isPaused: () => paused },
     );
     const child = mesh.getChildMeshes()[0]!;
     const restY = child.position.y;
@@ -401,13 +409,13 @@ describe("createText2DMesh", () => {
     expect(liveY).not.toBeCloseTo(restY);
     paused = true;
     updateText2DAppear(mesh, 0.5);
-    // Cubic Out is 0.875 here; slide adds the remaining 0.125 of a 0.32-unit glyph.
+    // Cubic Out is 0.875 here; slide adds the remaining 0.125 of a 32 px glyph.
     expect(child.scaling.x).toBeCloseTo(0.875);
     expect(child.position.x).toBeCloseTo(liveX);
-    expect(child.position.y).toBeCloseTo(liveY - 0.04);
+    expect(child.position.y).toBeCloseTo(liveY - 4);
     tick?.(4);
     expect(child.position.x).toBeCloseTo(liveX);
-    expect(child.position.y).toBeCloseTo(liveY - 0.04);
+    expect(child.position.y).toBeCloseTo(liveY - 4);
     updateText2DAppear(mesh, 1);
     expect(child.position.y).toBeCloseTo(liveY);
   });

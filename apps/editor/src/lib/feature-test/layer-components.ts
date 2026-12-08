@@ -7,7 +7,7 @@ import {
   type SerializedTransform,
 } from "@haptic/core";
 import { engineScriptApiFor, type EngineScriptFunction } from "@haptic/object-model";
-import { actor, comp, instanceComponents, meshComp, SCENE_SAVE_ORDER, tf, type FeatureTestClassRef, type FeatureTestContext } from "./context";
+import { actor, comp, instanceComponents, meshComp, SCENE_SAVE_ORDER, tf, tfm, type FeatureTestClassRef, type FeatureTestContext } from "./context";
 import { classGraph, gExec, gNode, gWire } from "./graph";
 import { featureTestSceneLayerClasses } from "./scene-layers";
 
@@ -45,7 +45,7 @@ export async function buildFeatureTestLayerComponents(ctx: FeatureTestContext): 
   layerPanelByContext.set(ctx, { panel: panel.guid, sign, signComponents: graph.components ?? [] });
 }
 
-/** A 360 × 160 pixel panel: a dark rounded backdrop and two lines of text, laid out around the canvas centre. */
+/** A 360 × 160 pixel panel: a dark rounded backdrop (a 350 × 150 px Material: scale 3.5 × 1.5) and two lines of text, laid out in pixels around the canvas centre. */
 function layerPanel(overlayMaterial: string, font: string): SerializedSceneLayer {
   const layer: SerializedSceneLayer = { ...createDefaultSceneLayer(), name: NAMES.panel };
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 360, height: 160 }, rootAnchor: "center" };
@@ -59,9 +59,9 @@ function layerPanel(overlayMaterial: string, font: string): SerializedSceneLayer
       components: [comp("ft-layer-panel-backdrop-material", "2DMaterialComponent", { materialGuid: overlayMaterial, tint: [0.1, 0.16, 0.3, 0.92] }, undefined, { physicsWorld: "2d" })],
     }),
     createActor("ft-layer-panel-title", "Title", { classId: "SceneLayerActor", transform: identitySerializedTransform(),
-      components: [text("ft-layer-panel-title-text", "Scene Layer Source", 24, 0.3)] }),
+      components: [text("ft-layer-panel-title-text", "Scene Layer Source", 24, 30)] }),
     createActor("ft-layer-panel-caption", "Caption", { classId: "SceneLayerActor", transform: identitySerializedTransform(),
-      components: [text("ft-layer-panel-caption-text", "Layer Component", 18, -0.3)] }),
+      components: [text("ft-layer-panel-caption-text", "Layer Component", 18, -30)] }),
   ];
   return layer;
 }
@@ -69,10 +69,11 @@ function layerPanel(overlayMaterial: string, font: string): SerializedSceneLayer
 /** A post with the Click Me button on a World quad above it; Begin Play asserts the hosted content exists. */
 function signGraph(clickButton: FeatureTestClassRef) {
   const components: SerializedComponent[] = [
-    { ...meshComp("prefab-post", "box"), transform: tf([0, 0.75, 0], { scale: [0.15, 1, 0.15] }) },
+    { ...meshComp("prefab-post", "box"), transform: tfm([0, 0.75, 0], { scale: [0.15, 1, 0.15] }) },
+    // 200 × 60 design pixels at half a pixel per centimetre: a 4 × 1.2 m panel.
     comp("prefab-layer", "LayerComponent", {
-      layerActorClassId: clickButton.classId, space: "world", drawSize: [200, 60], pivot: [0.5, 1], pixelsPerUnit: 50,
-    }, tf([0, 2.7, 0]), { name: "Sign" }),
+      layerActorClassId: clickButton.classId, space: "world", drawSize: [200, 60], pivot: [0.5, 1], pixelsPerUnit: 0.5,
+    }, tfm([0, 2.7, 0]), { name: "Sign" }),
   ];
   const call = (id: string, x: number, y: number, name: string) => {
     const fn = engineFunction("LayerComponent", name);
@@ -118,13 +119,13 @@ export function placeFeatureTestLayerComponents(ctx: FeatureTestContext): void {
     [meshComp("ft-layer-wall-mesh", "box", { collision: "simple" })]), { zone: ZONE });
   ctx.addActor(actor("ft-layer-panel", "Layer Panel", tf(zone.at(1, 2, 2), { rotationDeg: [0, 35, 0] }), [
     comp("ft-layer-panel-layer", "LayerComponent", {
-      layerAssetGuid: built.panel, space: "world", drawSize: [360, 160], pixelsPerUnit: 100, twoSided: true, blendMode: "opaque",
+      layerAssetGuid: built.panel, space: "world", drawSize: [360, 160], pixelsPerUnit: 1, twoSided: true, blendMode: "opaque",
       backgroundColor: [0.02, 0.03, 0.06, 1], updateRate: "every2ndFrame",
     }, identitySerializedTransform(), { name: "Panel" }),
   ]), { zone: ZONE });
   const pillar = (id: string, name: string, x: number, z: number, layer: Record<string, unknown>) => ctx.addActor(actor(id, name, tf(zone.at(x, 0, z)), [
-    { ...meshComp(`${id}-mesh`, "cylinder"), transform: tf([0, 0.75, 0], { scale: [0.4, 1, 0.4] }) },
-    comp(`${id}-plate`, "LayerComponent", { space: "screen", pivot: [0.5, 1], ...layer }, tf([0, 2, 0]), { name: "Nameplate" }),
+    { ...meshComp(`${id}-mesh`, "cylinder"), transform: tfm([0, 0.75, 0], { scale: [0.4, 1, 0.4] }) },
+    comp(`${id}-plate`, "LayerComponent", { space: "screen", pivot: [0.5, 1], ...layer }, tfm([0, 2, 0]), { name: "Nameplate" }),
   ]), { zone: ZONE });
   pillar("ft-layer-near", "Near Nameplate", 6, -2, { layerActorClassId: classes.cardA.classId, drawSize: [180, 60] });
   pillar("ft-layer-far", "Far Nameplate", 8, 8, { layerAssetGuid: built.panel, drawSize: [360, 160], zOrder: 1 });
