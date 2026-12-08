@@ -204,7 +204,7 @@ describe("exportGame", () => {
     if (!result.ok) throw new Error(result.error);
     const restored = parseGameManifest(new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE))).render;
     expect(restored).toMatchObject({ antiAliasing: { method: "fxaa" }, occlusionCulling: false, quality: { postprocessing: { antiAliasingQuality: "high" } } });
-    expect(restored.shadows).toMatchObject({ ...project.shadows, distance: 600, preset: "ultra" });
+    expect(restored.shadows).toMatchObject({ ...project.shadows, distance: 60_000, preset: "ultra" });
     // What the game draws: the project's method at the packaging device's quality.
     expect(resolveAntiAliasingMode(restored.antiAliasing!.method, restored.quality.postprocessing.antiAliasingQuality)).toBe("fxaa");
   });
