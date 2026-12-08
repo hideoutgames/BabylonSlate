@@ -5,7 +5,6 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
-  ViewportPortal,
   applyEdgeChanges,
   applyNodeChanges,
   getBezierPath,
@@ -178,6 +177,7 @@ import {
 } from "./graph-marquee";
 import { attachGraphPanDrag } from "./graph-pan-drag";
 import { startConnectAutoPan, type ConnectAutoPanHandle } from "./graph-connect-auto-pan";
+import { GraphViewportPortal } from "./graph-viewport-portal";
 import { attachGraphTouchPinch } from "./graph-touch-pinch";
 import {
   createGraphCanvasDropApi,
@@ -4953,7 +4953,7 @@ function GraphEditorCanvas({
           zoomOnDoubleClick={graphViewport.zoomOnDoubleClick}
           proOptions={{ hideAttribution: true }}
         >
-          <ViewportPortal>
+          <GraphViewportPortal>
             <svg aria-hidden="true" width="1" height="1" style={{ position: "absolute", overflow: "visible", pointerEvents: "none" }}>
               {proximityPreviews.map(({ id, path, strokeWidth }) => (
                 <path
@@ -4965,7 +4965,7 @@ function GraphEditorCanvas({
                 />
               ))}
             </svg>
-          </ViewportPortal>
+          </GraphViewportPortal>
           {paletteOpen && pendingConnect?.pin && pendingConnect.nodeId ? (
             <PendingConnectionWire
               nodeId={pendingConnect.nodeId}
