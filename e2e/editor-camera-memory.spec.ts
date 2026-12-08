@@ -79,7 +79,7 @@ async function storedRadii(page: Page): Promise<number[]> {
   });
 }
 
-test("a camera-only change is remembered without saving: after the camera rests, and when the page is hidden", async ({ page }) => {
+test("a camera-only change is remembered without saving: after the camera rests", async ({ page }) => {
   await openMinimalTestProject(page);
   await openMainScene(page);
   await shownPose(page, "3d");
@@ -97,19 +97,6 @@ test("a camera-only change is remembered without saving: after the camera rests,
   expectClose(afterRest.radius, rested.radius);
   expectClose(afterRest.alpha, rested.alpha);
 
-  // Hiding the page writes at once, without waiting for the camera to rest.
-  await moveEditorCamera(page);
-  const hidden = (await shownPose(page, "3d")).pose3d!;
-  await page.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  await expect.poll(async () => (await storedRadii(page)).some((radius) => Math.abs(radius - hidden.radius) < 1e-4),
-    { timeout: 1_500 }).toBe(true);
-  await reloadAndReopenMainScene(page);
-  const afterHide = (await shownPose(page, "3d")).pose3d!;
-  expectSameVec(afterHide.target, hidden.target);
-  expectClose(afterHide.radius, hidden.radius);
   await expect(page.getByTestId("save-all-dirty")).toHaveCount(0);
 });
 

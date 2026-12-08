@@ -2488,9 +2488,13 @@ export class ProjectService {
       return createEmptyLayouts();
     }
 
-    const parsed = JSON.parse(
-      await this.storage.readText(LAYOUT_FILE),
-    ) as Record<string, unknown>;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(await this.storage.readText(LAYOUT_FILE)) as Record<string, unknown>;
+    } catch {
+      // A write cut short (a crash, a closed tab) leaves text that is not JSON; the project still opens.
+      return createEmptyLayouts();
+    }
 
     if (
       typeof parsed === "object" &&

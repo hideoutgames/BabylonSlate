@@ -49,15 +49,15 @@ it("writes at once when a viewport releases its camera, and drops the waiting mo
   expect(documents.writeEditorCameras).toHaveBeenCalledOnce();
 });
 
-it("writes when the page is hidden or unloading", () => {
+it("writes nothing while the page hides or unloads, where a cut write would truncate the file", () => {
   renderHook(() => useEditorCameraLayoutWrites());
+  report("moved");
   act(() => { window.dispatchEvent(new Event("pagehide")); });
-  expect(documents.writeEditorCameras).toHaveBeenCalledTimes(1);
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
   try {
     act(() => { document.dispatchEvent(new Event("visibilitychange")); });
   } finally { visibility.mockRestore(); }
-  expect(documents.writeEditorCameras).toHaveBeenCalledTimes(2);
+  expect(documents.writeEditorCameras).not.toHaveBeenCalled();
 });
 
 it.each([["playing"], ["preparing"]] as const)("starts no write while Play is %s", (state) => {
@@ -66,7 +66,6 @@ it.each([["playing"], ["preparing"]] as const)("starts no write while Play is %s
   report("moved");
   act(() => vi.advanceTimersByTime(EDITOR_CAMERA_WRITE_DELAY_MS));
   report("released");
-  act(() => { window.dispatchEvent(new Event("pagehide")); });
   expect(documents.writeEditorCameras).not.toHaveBeenCalled();
 });
 
@@ -75,7 +74,6 @@ it("stops listening when unmounted", () => {
   report("moved");
   unmount();
   act(() => vi.advanceTimersByTime(EDITOR_CAMERA_WRITE_DELAY_MS));
-  act(() => { window.dispatchEvent(new Event("pagehide")); });
   expect(documents.writeEditorCameras).not.toHaveBeenCalled();
   expect(documents.listeners.size).toBe(0);
 });
