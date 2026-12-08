@@ -158,6 +158,7 @@ const TEXT2D_VARIABLES: readonly EngineScriptVariable[] = [
   { name: "Underline", typeId: "bool", propertyKey: "underline" },
   { name: "Wrap Width", typeId: "float", propertyKey: "wrapWidth" },
   { name: "Wrap Height", typeId: "float", propertyKey: "wrapHeight" },
+  { name: "Auto Wrap Text", typeId: "bool", propertyKey: "autoWrap" },
 ];
 
 /** Runs on a Rich Text 2D Appear Mode for each letter whenever the reveal moves. */

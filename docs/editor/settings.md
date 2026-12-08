@@ -141,6 +141,7 @@ What the project decides and what the device decides:
 | Project | Source Control | Mode (Off, Integrated or Manual), repository, branch (the Default Branch in Integrated mode), Publish Project, whether Haptic syncs this desktop folder (Git App) and Git LFS file locking (Lock On Edit, Release Locks After Push). Desktop and mobile apps only. |
 | Project | Export | What a game package includes, its App Identity (with the project version and build number) and App Icon, and Export Project |
 | Gameplay | Game | Startup Scene, Game Instance, 2D pixels per unit and sorting layers |
+| Gameplay | Color Palettes | The palettes color pickers offer, their colors, and palette export and load. See [Color Palettes](color-palettes.md#edit-palettes-in-project-settings). |
 | Gameplay | Save Games | Default save definition, slot and profile; preview saves |
 | Gameplay | Physics | **Simulation**: **Physics Rate** (30 to 240 Hz, default 60) and **Max Physics Steps Per Frame** (1 to 8, default 4; see [Physics steps and frames](../physics/index.md#physics-steps-and-frames)); collision layers and presets |
 | Gameplay | Focus Navigation | Keyboard and gamepad focus for Scene Layers |

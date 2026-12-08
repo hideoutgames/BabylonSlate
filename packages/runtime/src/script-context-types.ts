@@ -325,6 +325,10 @@ export interface ScriptContext {
   /** Set Visibility: the component's `visible` (and its attached components' with `propagate`), re-sent to the renderer. */
   setComponentVisible(component: unknown, visible: unknown, propagate: unknown): void;
   isComponentVisible(component: unknown): boolean;
+  /** Get Element Visibility: a Scene Layer actor's or 2D component's Visibility (`overlay-visibility.ts`), "visible" for anything else. */
+  getElementVisibility(target: unknown): string;
+  /** Set Element Visibility: one of the five Visibility states; anything else, or a target that is no Scene Layer element, changes nothing. */
+  setElementVisibility(target: unknown, value: unknown): void;
   /** A component's transform relative to its parent component (or actor), or in the world; null when not live. */
   componentTransform(component: unknown, space: "relative" | "world"): Transform | null;
   /** Set a component's location (vec3), rotation (rotator), scale (vec3) or whole transform, relative or in the world. */
@@ -581,6 +585,16 @@ export interface ScriptContext {
   /** Quit Game: ends the session after the current step, as the `quit` console command does. */
   quitGame(): void;
   getPlatform(): DevicePlatform;
+  /** Get Palette Color: the swatch's color, opaque white when the value is unset or its swatch was deleted. */
+  paletteColor(value: unknown): ScriptColor;
+  /** Get Palette Color's Is Valid: whether the value names a swatch of the project's palettes. */
+  isPaletteColorValid(value: unknown): boolean;
+  /** Make Palette Color: a palette and one of its colors by name (without case); unset when not found. */
+  makePaletteColor(paletteName: unknown, colorName: unknown): { paletteId: string; swatchId: string };
+  /** Get Palette Color Names: the palette's color names in order; empty when there is no such palette. */
+  paletteColorNames(paletteName: unknown): string[];
+  /** Get Palette Names: the project's palette names in order. */
+  paletteNames(): string[];
   isTouchDevice(): boolean;
   isInEditor(): boolean;
   isDevelopmentBuild(): boolean;
@@ -938,7 +952,7 @@ export type HostContextKey =
   | "lookAtRotator" | "lookAtRotatorScalar" | "multiplyQuats" | "multiplyQuatsScalar" | "inverseQuat" | "inverseQuatScalar"
   | "slerpQuats" | "slerpQuatsScalar" | "quatRotateVector" | "quatRotateVecScalar" | "normalizeQuat" | "normalizeQuatScalar"
   | "randomInRange" | "randomDraw" | "seededRandomDraw" | "getGlobalRandomSeed" | "setGlobalRandomSeed"
-  | "randomSeedStep" | "setActorHidden" | "isActorHidden" | "setComponentVisible" | "isComponentVisible" | "componentTransform"
+  | "randomSeedStep" | "setActorHidden" | "isActorHidden" | "setComponentVisible" | "isComponentVisible" | "getElementVisibility" | "setElementVisibility" | "componentTransform"
   | "setComponentTransform" | "actorDistance" | "getRenderTransform" | "setRenderTransform" | "setRenderTransformValue"
   | "addActorLocalOffset" | "addActorLocalOffsetXYZ" | "addActorLocalRotation" | "addActorLocalRotationPYR"
   | "addActorWorldRotation" | "addActorWorldRotationPYR"
@@ -957,7 +971,8 @@ export type HostContextKey =
   | "unloadSceneAsync" | "isSceneLoaded" | "getSceneLoadProgress" | "getSceneState" | "getProjectName"
   | "getProjectVersion" | "getBuildNumber" | "getDeltaSeconds" | "getFrameCount" | "getTimeNow" | "getDateNow" | "getTimeMs"
   | "getTimeDilation" | "setTimeDilation" | "getGameTimeSeconds" | "getRealTimeSeconds" | "getLocalTimeNow"
-  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "getPlatform" | "isTouchDevice" | "isInEditor" | "isDevelopmentBuild"
+  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "getPlatform" | "paletteColor" | "isPaletteColorValid"
+  | "makePaletteColor" | "paletteColorNames" | "paletteNames" | "isTouchDevice" | "isInEditor" | "isDevelopmentBuild"
   | "getViewportSize" | "getLocale" | "copyToClipboard" | "openUrl" | "newGuid" | "getSubsystem" | "getGameInstance" | "isA" | "getAnimGraphVariable"
   | "setAnimGraphVariable" | "getAnimGraphCurrentState" | "jumpAnimGraphState" | "getAnimGraphTickMode"
   | "playSlotAnimation" | "stopSlotAnimation" | "isSlotActive"

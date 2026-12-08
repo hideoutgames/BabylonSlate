@@ -36,10 +36,12 @@ import {
 } from "@haptic/vfs";
 import { automaticBlobSweepAllowed, scheduleAutomaticBlobSweep } from "../lib/automatic-blob-sweep";
 import type { ProjectStorage } from "@haptic/core";
+import type { EditorCameraSessionState } from "@haptic/render/editor-camera-state";
 import {
   DocumentService,
   documentKindsRevision,
   type DocumentIdentityListener,
+  type EditorCameraActivity,
 } from "../services/document-service";
 import { DocumentEditingService } from "../services/document-editing-service";
 import { createPlayContentService, GRAPH_SIGNATURE_KINDS } from "../services/play-content-service";
@@ -498,6 +500,29 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     [documentService],
   );
 
+  /** The asset guid of an open document, which remembered editor cameras are keyed by. */
+  const editorCameraGuid = useCallback((id: string) => {
+    const path = documentService.getDocument(id)?.ref.path;
+    return path ? projectService.guidForPath(path) : null;
+  }, [documentService, projectService]);
+  const rememberedEditorCamera = useCallback((id: string) => {
+    const guid = editorCameraGuid(id);
+    return guid ? documentService.rememberedEditorCamera(guid) : null;
+  }, [documentService, editorCameraGuid]);
+  const rememberEditorCamera = useCallback((id: string, pose: EditorCameraSessionState) => {
+    const guid = editorCameraGuid(id);
+    if (guid) documentService.rememberEditorCamera(guid, pose);
+  }, [documentService, editorCameraGuid]);
+  const registerEditorCameraSource = useCallback(
+    (id: string, read: () => EditorCameraSessionState | null) => documentService.registerEditorCameraSource(id, read),
+    [documentService],
+  );
+  const noteEditorCameraMoved = useCallback(() => documentService.noteEditorCameraActivity("moved"), [documentService]);
+  const subscribeEditorCameraActivity = useCallback(
+    (listener: (activity: EditorCameraActivity) => void) => documentService.onEditorCameraActivity(listener),
+    [documentService],
+  );
+
   useEffect(() => {
     void ensureEnginePluginStorage();
   }, []);
@@ -892,6 +917,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         applyGraphChange,
         applySceneChange,
         applyAssetDocumentChange,
+        updateProjectSettings,
       });
     });
     return () => {
@@ -905,6 +931,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     reparentClassDocument,
     applySceneChange,
     applyAssetDocumentChange,
+    updateProjectSettings,
     bump,
     documentService,
     ensureDerived,
@@ -956,6 +983,11 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       noteAssetsCreated,
       repathProjectFolder,
       subscribeDocumentIdentity,
+      rememberedEditorCamera,
+      rememberEditorCamera,
+      registerEditorCameraSource,
+      noteEditorCameraMoved,
+      subscribeEditorCameraActivity,
       collectPlayAreaEmissions,
       getOpenDocuments,
       applyGraphChange,
@@ -1024,6 +1056,11 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       noteAssetsCreated,
       repathProjectFolder,
       subscribeDocumentIdentity,
+      rememberedEditorCamera,
+      rememberEditorCamera,
+      registerEditorCameraSource,
+      noteEditorCameraMoved,
+      subscribeEditorCameraActivity,
       collectPlayAreaEmissions,
       getOpenDocuments,
       applyGraphChange,

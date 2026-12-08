@@ -5,6 +5,7 @@ import {
   EXEC,
   FLOAT,
   INT,
+  PALETTE_COLOR,
   QUAT,
   ROTATOR,
   STRING,
@@ -71,7 +72,7 @@ export function parseDelegateSignatureSource(
 /** Picker ids `pinTypeForMember` maps; it reads any other id as Float. */
 const MEMBER_TYPE_IDS = new Set([
   "exec", "bool", "int", "tag", "float", "string", "vec2", "vec3", "vec4",
-  "rotator", "quat", "color", "transform", "object", "class",
+  "rotator", "quat", "color", "paletteColor", "transform", "object", "class",
   "asset", "struct", "enum", "wildcard", "delegate",
 ]);
 
@@ -114,6 +115,8 @@ export function pinTypeForMember(
       return QUAT;
     case "color":
       return COLOR;
+    case "paletteColor":
+      return PALETTE_COLOR;
     case "transform":
       return TRANSFORM;
     case "object":
@@ -187,6 +190,7 @@ export function typeIdFromPinType(type: PinType): string {
     case "rotator":
     case "quat":
     case "color":
+    case "paletteColor":
     case "transform":
       return type.kind;
     case "objectRef":

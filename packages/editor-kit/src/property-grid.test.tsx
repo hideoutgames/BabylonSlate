@@ -437,9 +437,7 @@ describe("PropertyGrid", () => {
     expect(
       (screen.getByTestId("property-name") as HTMLInputElement).value,
     ).toBe("Cube");
-    expect(
-      (screen.getByTestId("property-tint") as HTMLInputElement).value,
-    ).toBe("#ff0000");
+    expect(screen.getByTestId("property-tint").getAttribute("title")).toBe("#ff0000");
     expect(
       (screen.getByTestId("property-tint-hex") as HTMLInputElement).value,
     ).toBe("#ff0000");
@@ -826,9 +824,20 @@ describe("PropertyGrid", () => {
             value: 2,
             onChange: () => {},
           },
+          {
+            kind: "margin",
+            id: "padding",
+            label: "Padding",
+            unit: "px",
+            value: [30, 30, 30, 30],
+            onChange: () => {},
+          },
         ]}
       />,
     );
+    // A four-sided field leaves its width to its four values: its label names the unit.
+    expect(screen.getByTestId("property-row-padding").querySelector("label")?.textContent).toBe("Padding (px)");
+    expect((screen.getByTestId("property-padding") as HTMLInputElement).value).toBe("30, 30, 30, 30");
 
     expect((screen.getByRole("textbox", { name: "Lifetime" }) as HTMLInputElement).value).toBe("1 s");
     expect((screen.getByRole("textbox", { name: "Duration" }) as HTMLInputElement).value).toBe("250 ms");

@@ -117,6 +117,11 @@ function useSessionReportLabels(
     : EMPTY_SESSION_REPORT_LABELS;
 }
 
+/** A row's **Copy Details**: severity and code, message, location, then the stack it was thrown from. */
+function sessionReportEntryDetails(entry: SessionReportEntry, location: string): string {
+  return [`${entry.severity}: ${entry.code}`, entry.message, location, entry.stack].filter(Boolean).join("\n");
+}
+
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
@@ -175,7 +180,7 @@ function SessionReportGroupSection({
           {group.entries.map((entry, index) => (
             <li
               key={`${index}-${entry.code}-${entry.nodeId}-${entry.btNodeId}`}
-              className="h-11"
+              className="min-h-11"
             >
               <DiagnosticResultRow
                 severity={entry.severity}
@@ -189,6 +194,10 @@ function SessionReportGroupSection({
                     : NO_SOURCE_LABEL
                 }
                 nodeId={sessionReportNodeId(entry) ?? ""}
+                wrapMessage
+                details={sessionReportEntryDetails(entry, hasSource(entry)
+                  ? sessionReportLocationLabel(labels, entry)
+                  : NO_SOURCE_LABEL)}
                 testId="session-report-row"
                 onSelect={() => onNavigate(entry)}
                 onOpen={() => onNavigate(entry)}

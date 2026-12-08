@@ -29,6 +29,8 @@ export type ViewportTestHost = {
     actorCanvasFraction: (actorId: string) => { x: number; y: number } | null;
     /** The XY world bounds of what the actors draw (`EditorTools.visualBounds2D`), for a test to check a drawn size. */
     visualBounds2D: (actorIds: readonly string[]) => { minX: number; minY: number; maxX: number; maxY: number } | null;
+    /** A 2D Text actor's drawn lines' widest width, pixels (its mesh's `text2dLayoutWidth`): what its line breaks made. */
+    text2DLayoutWidth: (actorId: string) => number | null;
     /** The nested preview content the viewport draws (Switcher entries, list items): each generated actor, its texts and whether it has a mesh. */
     nestedPreviewActors: () => Array<{ id: string; classId: string; parentId: string | null; texts: string[]; drawn: boolean }>;
     sceneTexturePixels: () => Promise<unknown>;
@@ -42,6 +44,8 @@ export type ViewportTestHost = {
     hardwareScalingLevel: () => number | null;
     /** The editor camera's zoom: 3D orbit radius and 2D orthographic half height (both shrink as it zooms in). */
     editorCameraZoom: () => { mode: "2d" | "3d"; radius: number; orthoHalfHeight: number } | null;
+    /** The editor camera's whole pose, both mode slots as a remount or `layout.json` keeps them, and the shown mode. */
+    editorCameraPose: () => ({ mode: "2d" | "3d" } & import("@haptic/render").EditorCameraSessionState) | null;
     /**
      * What the viewport shows against its box, read-only: the view canvas's CSS box, the Engine canvas's drawing buffer
      * (sized on `setSize`), the presented frame (the view canvas bitmap, sized only by a coherent frame) and the aspect
@@ -400,6 +404,14 @@ export function installViewportTestHost({
       return { x: (ndc.x + 1) / 2, y: (1 - ndc.y) / 2 };
     },
     visualBounds2D: (actorIds) => engineRef.current?.editor?.visualBounds2D(actorIds) ?? null,
+    text2DLayoutWidth: (actorId) => {
+      const sync = engineRef.current?.editor?.sync;
+      for (const mesh of [sync?.meshForActor(actorId), ...(sync?.visualMeshesForActor(actorId) ?? [])]) {
+        const width = (mesh?.metadata as { text2dLayoutWidth?: unknown } | null | undefined)?.text2dLayoutWidth;
+        if (typeof width === "number") return width;
+      }
+      return null;
+    },
     nestedPreviewActors: () => {
       const sync = engineRef.current?.editor?.sync;
       return (sync?.serializedScene()?.actors ?? []).filter((actor) => isSceneLayerPreviewActorId(actor.id)).map((actor) => ({
@@ -434,6 +446,10 @@ export function installViewportTestHost({
     editorCameraZoom: () => {
       const camera = engineRef.current?.editor?.camera;
       return camera ? { mode: camera.mode, radius: camera.camera.radius, orthoHalfHeight: camera.orthoHalfHeight() } : null;
+    },
+    editorCameraPose: () => {
+      const camera = engineRef.current?.editor?.camera;
+      return camera ? { mode: camera.mode, ...camera.exportSessionState() } : null;
     },
     postProcessPassCount: () =>
       engineRef.current?.postProcessPassCount() ?? null,

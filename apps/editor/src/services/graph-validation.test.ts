@@ -4488,3 +4488,41 @@ describe("Pure functions", () => {
     expect(hydrated.nodes[0]?.data.__latent).toBe(false);
   });
 });
+
+describe("Palette Color defaults", () => {
+  const palettes = [{ id: "brand", name: "Brand", swatches: [{ id: "primary", name: "Primary", color: [1, 0, 0, 1] as [number, number, number, number] }] }];
+  const reference = (paletteId: string, swatchId: string) => ({ paletteId, swatchId });
+  const graph = (literal: unknown, wired = false): SerializedGraph => ({
+    nodes: [
+      { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+      { id: "get", type: "colorPalettes.getColor", position: { x: 300, y: 0 }, data: { "default:value": literal } },
+      { id: "make", type: "colorPalettes.make", position: { x: 0, y: 200 }, data: {} },
+    ],
+    edges: wired ? [{ id: "wire", source: "make", sourceHandle: "out", target: "get", targetHandle: "value" }] : [],
+    members: [
+      { id: "tint", kind: "variable", name: "Tint", typeId: "paletteColor", defaultValue: reference("brand", "primary") },
+      { id: "accents", kind: "variable", name: "Accents", typeId: "paletteColor", container: "array",
+        defaultValue: [reference("brand", "primary"), reference("brand", "gone")] },
+      { id: "unset", kind: "variable", name: "Unset", typeId: "paletteColor", defaultValue: reference("", "") },
+      { id: "palette-only", kind: "variable", name: "Palette Only", typeId: "paletteColor", defaultValue: reference("brand", "") },
+    ],
+  });
+  const missing = (content: SerializedGraph, colorPalettes?: typeof palettes) =>
+    validateSerializedGraph(content, { assetGuid: "hero", graphId: "main", classId: "Hero", ...(colorPalettes ? { colorPalettes } : {}) })
+      .filter((entry) => entry.code === "paletteColor.missing")
+      .map((entry) => ({ severity: entry.severity, nodeId: entry.nodeId, pinId: entry.pinId, message: entry.message }));
+
+  it("warn about a variable default or unwired pin naming a deleted palette or color, never an unset or resolving one", () => {
+    expect(missing(graph(reference("gone", "primary")), palettes)).toEqual([
+      { severity: "warning", nodeId: undefined, pinId: undefined,
+        message: "The default of 'Accents' names a color that is no longer in its palette. It resolves to white until you pick another color" },
+      { severity: "warning", nodeId: "get", pinId: "value",
+        message: "'Palette Color' names a palette that is no longer in Project Settings. It resolves to white until you pick another color" },
+    ]);
+  });
+
+  it("ignore a wired pin's stored literal, and check nothing without the project's palettes", () => {
+    expect(missing(graph(reference("gone", "primary"), true), palettes).map((entry) => entry.nodeId)).toEqual([undefined]);
+    expect(missing(graph(reference("gone", "primary")))).toEqual([]);
+  });
+});

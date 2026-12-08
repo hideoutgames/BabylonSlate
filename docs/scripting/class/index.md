@@ -371,6 +371,18 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Make Color](make-color.md) | Builds a colour from red, green, blue and alpha values. |
 | [Multiply Color](multiply-color.md) | Multiplies two colours channel by channel. |
 
+## Color Palettes
+
+| Node | Description |
+| --- | --- |
+| [Equal Palette Color](equal-palette-color.md) | Returns true when two Palette Colors pick the same colour of the same palette. |
+| [Get Palette Color](get-palette-color.md) | Returns the colour a Palette Color picks from a project palette, and whether that colour still exists. |
+| [Get Palette Color By Name](get-palette-color-by-name.md) | Returns a project palette colour by its palette's name and its own name. |
+| [Get Palette Color Names](get-palette-color-names.md) | Returns the names of the colours in a project palette, in palette order. |
+| [Get Palette Names](get-palette-names.md) | Returns the names of the project's color palettes, in Project Settings order. |
+| [Make Palette Color](make-palette-color.md) | Returns the Palette Color that names a palette and one of its colours. |
+| [Not Equal Palette Color](not-equal-palette-color.md) | Returns true when two Palette Colors pick different colours. |
+
 ## String
 
 | Node | Description |
@@ -860,6 +872,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Remove Scene Layer](remove-scene-layer.md) | Removes a Scene Layer and all of its actors. |
 | [Set Actor Z-Order](set-actor-z-order.md) | Sets an actor's draw order in a 2D view: higher draws in front. |
 | [Set Clipping](set-clipping.md) | Sets whether a Scene Layer container draws its children outside its rectangle. |
+| [Get Element Visibility](get-element-visibility.md) | Returns the Visibility of a Scene Layer actor or 2D component. |
+| [Set Element Visibility](set-element-visibility.md) | Sets the Visibility of a Scene Layer actor or 2D component: whether it draws, keeps its place in the layout and takes input. |
 | [Set Container Padding](set-container-padding.md) | Sets the space a Scene Layer actor or 2D component keeps between its edges and its children. |
 | [Set Render Transform](set-render-transform.md) | Sets every value of the render transform of a Scene Layer actor or component. |
 | [Set Render Transform Pivot](set-render-transform-pivot.md) | Sets the render pivot of a Scene Layer actor or component, keeping its other render transform values. |
@@ -873,7 +887,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Slot Alignment](set-slot-alignment.md) | Sets where a Scene Layer actor or 2D component sits in the cell its parent gives it. |
 | [Set Slot Cell](set-slot-cell.md) | Sets the grid cell a Scene Layer actor or 2D component takes, and how many rows and columns it covers. |
 | [Set Slot Fill Empty Space](set-slot-fill-empty-space.md) | Sets whether a Scene Layer actor or 2D component in a Wrap Box takes a share of the space left on its line. |
-| [Set Slot Margin](set-slot-margin.md) | Sets the space a Scene Layer actor or 2D component keeps from the edges of its cell. |
+| [Set Slot Padding](set-slot-padding.md) | Sets the space a Scene Layer actor or 2D component keeps around itself inside its cell. |
 | [Set Slot Size](set-slot-size.md) | Sets whether a Scene Layer actor or 2D component in a stack takes its own size or a share of the space left. |
 | [Unregister Scene Layer Post-Processing](unregister-scene-layer-post-processing.md) | Removes a post-process Material from the passes every Scene Layer shares. |
 

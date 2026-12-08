@@ -17,6 +17,7 @@ import type { MarginValue, PropertyRow } from "@haptic/editor-kit";
 import {
   assetRow,
   genericRows,
+  LAYOUT_PIXEL_ROW,
   marginRow,
   rowId,
   sliderRow,
@@ -44,7 +45,13 @@ export function anchor2DPropertyRows(
       })),
       onChange: (next) => update("anchor", next),
     },
-    ...genericRows(actorId, component, update, new Set(["anchor"])),
+    // Offsets are stored in pixels.
+    ...(["offsetX", "offsetY"] as const).map((key): PropertyRow => ({
+      kind: "number", id: rowId(actorId, component.id, key), label: key === "offsetX" ? "Offset X" : "Offset Y",
+      value: typeof component.properties[key] === "number" ? component.properties[key] : 0, defaultValue: 0, ...LAYOUT_PIXEL_ROW,
+      onChange: (next) => update(key, next),
+    })),
+    ...genericRows(actorId, component, update, new Set(["anchor", "offsetX", "offsetY"])),
   ];
 }
 
@@ -57,6 +64,8 @@ export function joystick2DPropertyRows(
   const joystick = parseJoystick2DProperties(component.properties);
   const numeric = (property: "radius" | "joystickRadius" | "deadZone", label: string, min: number, max?: number): PropertyRow => ({
     kind: "number", id: rowId(actorId, component.id, property), label, value: joystick[property], min, max,
+    // The radii are stored in pixels.
+    ...(property === "deadZone" ? {} : LAYOUT_PIXEL_ROW),
     onChange: value => update(property, value),
   });
   const axis = (property: "horizontalControl" | "verticalControl", label: string): PropertyRow => ({
@@ -72,8 +81,8 @@ export function joystick2DPropertyRows(
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled", value: joystick.enabled, onChange: value => update("enabled", value) },
     assetRow(actorId, component, "backgroundMaterialGuid", "Background Material", ["Material", "MaterialInstance"], update, context, "Pick Background Material", "None", "ui"),
     assetRow(actorId, component, "joystickMaterialGuid", "Joystick Material", ["Material", "MaterialInstance"], update, context, "Pick Joystick Material", "None", "ui"),
-    numeric("radius", "Background Radius", 0.01),
-    numeric("joystickRadius", "Joystick Radius", 0.01, joystick.radius * 0.95),
+    numeric("radius", "Background Radius", 1),
+    numeric("joystickRadius", "Joystick Radius", 1, joystick.radius * 0.95),
     ...overlayVisualStylePropertyRows(actorId, component, update),
     numeric("deadZone", "Dead Zone", 0, 0.99),
     axis("horizontalControl", "Horizontal Axis"), axis("verticalControl", "Vertical Axis"),

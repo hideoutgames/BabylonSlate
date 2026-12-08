@@ -181,6 +181,24 @@ describe("component script API", () => {
       expect(commands.filter((command) => command.type === "setActorOutlines" && command.actorId === "b").at(-1)).toBe(sibling);
     } finally { runtime.stop(); }
   });
+  it("stores a graph Set Color on a 2D Text as its native RGB, so the text takes the colour instead of the white fallback", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+      playScene: sceneOf([createActor("hero", "Hero", { classId: "Hero", components: [
+        { id: "label", classId: "2DTextComponent", properties: { text: "Go", color: [0.66, 0.41, 0] } },
+      ] })]), onCommand: (command) => commands.push(command),
+    });
+    try {
+      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "label"); ctx.setVariableOn(c, "color", { x: 1, y: 0.5, z: 0, w: 1 }); }',
+        { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
+      runtime.realizePlayWorld();
+      const actor = runtime.getWorld().findActor("hero")!;
+      runtime.invokeScriptEvent("Hero", "Update", actor);
+      expect(actor.components.find((component) => component.classId === "2DTextComponent")?.getVariable("color")).toEqual([1, 0.5, 0]);
+      const sent = JSON.stringify(commands.filter((command) => command.type === "assignMesh").at(-1));
+      expect(sent).toContain('"color":[1,0.5,0]');
+    } finally { runtime.stop(); }
+  });
   it("emits a spring arm with its attached camera beside a mesh and re-emits script lag writes", async () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
@@ -642,7 +660,7 @@ describe("component script API", () => {
             {
               id: "anchor",
               classId: "2DAnchorComponent",
-              properties: { anchor: "topLeft", offsetX: 1, offsetY: -0.5 },
+              properties: { anchor: "topLeft", offsetX: 100, offsetY: -50 },
             },
           ],
         }),
@@ -659,7 +677,7 @@ describe("component script API", () => {
         [
           "export function onBeginPlay(ctx) {",
           '  const c = ctx.getComponentById(ctx.self, "anchor");',
-          '  ctx.setVariableOn(c, "offsetX", 3);',
+          '  ctx.setVariableOn(c, "offsetX", 300);',
           '  ctx.setActorLocation(ctx.self, { x: 20, y: 30, z: 40 });',
           '  ctx.addActorWorldOffset(ctx.self, { x: 1, y: 2, z: 3 });',
           '  ctx.setActorRotation(ctx.self, { pitch: 10, yaw: 20, roll: 30 });',

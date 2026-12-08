@@ -1,4 +1,5 @@
 import { parseOverlayVisualStyle, type OverlayVisualStyle } from "./overlay-visual-style";
+import { overlayLayoutUnits } from "./overlay-units";
 
 export { UI_CONTROL_2D_CLASS_IDS, isUIControl2DClass, isInteractiveUIControl2DClass, type UIControl2DClassId } from "./ui-controls2d-classes";
 
@@ -112,6 +113,15 @@ export function uiControl2DDisplayText(text: string, inputType: UITextInputType)
   return inputType === "password" ? "\u2022".repeat(Array.from(text).length) : text;
 }
 
+/**
+ * A control's Width, Height and Font Size, stored in pixels, in layer units at the layer's Pixels Per Unit: the units its
+ * surfaces are drawn and picked in.
+ */
+export function uiControl2DLayerProperties(properties: UIControl2DProperties, pixelsPerUnit: number | undefined): UIControl2DProperties {
+  return { ...properties, width: overlayLayoutUnits(properties.width, pixelsPerUnit), height: overlayLayoutUnits(properties.height, pixelsPerUnit),
+    fontSize: overlayLayoutUnits(properties.fontSize, pixelsPerUnit) };
+}
+
 export function parseUIControl2DProperties(classId: string, source: Partial<UIControl2DProperties> | Record<string, unknown> = {}): UIControl2DProperties {
   const authoredMin = finite(source.min, 0);
   const authoredMax = finite(source.max, classId === "2DNumericInputComponent" ? 100 : 1);
@@ -133,8 +143,8 @@ export function parseUIControl2DProperties(classId: string, source: Partial<UICo
   return {
     ...parseOverlayVisualStyle(source), ...assets,
     enabled: source.enabled !== false,
-    width: positive(source.width, compact ? 0.6 : classId === "2DToggleComponent" ? 1.2 : 4),
-    height: positive(source.height, 0.6),
+    width: positive(source.width, compact ? 60 : classId === "2DToggleComponent" ? 120 : 400),
+    height: positive(source.height, 60),
     ...range,
     value: clampUIControl2DValue(finite(source.value, min), range),
     lowerValue: Math.min(lower, upper), upperValue: Math.max(lower, upper),
@@ -148,7 +158,7 @@ export function parseUIControl2DProperties(classId: string, source: Partial<UICo
     readOnly: source.readOnly === true,
     options,
     selectedIndex: Math.max(-1, Math.min(options.length - 1, Math.floor(finite(source.selectedIndex, options.length ? 0 : -1)))),
-    fontSize: positive(source.fontSize, 0.32),
+    fontSize: positive(source.fontSize, 32),
     textColor: typeof source.textColor === "string" && /^#[\da-f]{6}$/i.test(source.textColor) ? source.textColor : "#ffffff",
   };
 }

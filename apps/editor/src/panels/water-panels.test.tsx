@@ -123,11 +123,12 @@ describe("WaterDetailsPanel", () => {
     expect(screen.queryByTestId("water-edit-as-material")).toBeNull();
   });
 
-  it("records a color picker drag as one undo step", () => {
+  it("records a color typed into the hex field as one undo step", () => {
     const history = renderWithHistory();
-    const swatch = screen.getByTestId("property-water-shallowColor");
+    // The color picker commits once on Done; the hex field applies each complete color as it is typed.
+    const hex = screen.getByTestId("property-water-shallowColor-hex");
     for (const color of ["#102030", "#204060", "#306090"]) {
-      fireEvent.change(swatch, { target: { value: color } });
+      fireEvent.change(hex, { target: { value: color } });
     }
     expect(history.stack.undoDepth).toBe(1);
     history.undo();

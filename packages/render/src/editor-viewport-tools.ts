@@ -3,6 +3,8 @@ import { renderLayoutWorldBounds } from "./render-transform";
 import { deformerBindings, sceneDefaultCameraActor } from "@haptic/core";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { SceneOutlineHost } from "./scene-outline-host";
+import { createSelectionBoundsOutlines, outlinesActorBounds } from "./selection-bounds-outline";
+import { isEditorGuideFrame } from "./helper-mesh";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Scene } from "@babylonjs/core/scene";
@@ -30,7 +32,7 @@ import {
   ViewportShadingOverlay,
   type ViewportShadingMode,
 } from "./viewport-shading-mode";
-import { isText2DOverlayMesh } from "./overlay-transform-box";
+import { isText2DOverlayMesh, overlayMinOutlineWorldSize } from "./overlay-transform-box";
 import { OverlaySlotDrag, overlaySlotGestures } from "./overlay-slot-edit";
 import { createGizmoHost, type GizmoHost } from "./gizmo-host";
 import { createWaterHandles } from "./water-handles";
@@ -333,6 +335,30 @@ export function createEditorViewportTools({
   });
   gizmosRef.host = gizmos;
   onRollback(() => gizmos.dispose());
+  // Show Outlines: 3D actors keep their silhouette (the shared outline's selection group); 2D elements are outlined by
+  // their bounds rectangle instead, on the gizmos' layer. Off draws neither, so no selection outline pass runs.
+  const boundsOutlines = createSelectionBoundsOutlines(gizmos.layer, {
+    scheduler,
+    minOutlineWorld: () => overlayMinOutlineWorldSize(scene, pointerCanvas().height),
+  });
+  onRollback(() => boundsOutlines.dispose());
+  let showOutlines = true;
+  let silhouetteActorIds: readonly string[] = [];
+  const outlinedByBounds = (id: string) => outlinesActorBounds(editorSync.lastSceneActor(id), options.overlayTransformBox === true);
+  /** `force` publishes the silhouettes even when unchanged (a new selection or rebuilt meshes). */
+  const syncSelectionOutlines = (force: boolean) => {
+    const ids = showOutlines ? lastSelectedActorIds : [];
+    const silhouettes = ids.filter((id) => !outlinedByBounds(id));
+    if (force || silhouettes.length !== silhouetteActorIds.length || silhouettes.some((id, index) => id !== silhouetteActorIds[index])) {
+      silhouetteActorIds = silhouettes;
+      outlineHost.setSelection(silhouettes);
+    }
+    boundsOutlines.set(ids.filter(outlinedByBounds).flatMap((id) => {
+      const origin = editorSync.meshForActor(id);
+      // A placed Scene Layer element is outlined at least at the minimum it is tapped on.
+      return origin ? [{ origin, visuals: editorSync.visualMeshesForActor(id), minimum: slotted(id) }] : [];
+    }));
+  };
   const waterHandles = createWaterHandles(gizmos.layer, scene, {
     scheduler,
     viewportCssHeight: () => pointerCanvas().height,
@@ -357,7 +383,7 @@ export function createEditorViewportTools({
   // tap outside the handles or a new selection returns it to the actor.
   /** A slotted Scene Layer actor: its slot places and sizes it, so the 2D box only outlines it. */
   const slotGestures = (id: string | null) => id && options.overlayTransformBox
-    ? overlaySlotGestures(editorSync.lastSceneActor(id), (actorId) => editorSync.lastSceneActor(actorId)) : "edit";
+    ? overlaySlotGestures(editorSync.lastSceneActor(id), (actorId) => editorSync.lastSceneActor(actorId), (actorId) => editorSync.overlayContentSized(actorId)) : "edit";
   const slotted = (id: string) => slotGestures(id) === "outline";
   // The 2D transform box frames every selected root it acts on, not just the
   // one it attaches to: the others follow its drags through the multi-select
@@ -406,8 +432,23 @@ export function createEditorViewportTools({
   // An async visual (a texture, a model) replaces an actor's root mesh after the
   // scene applied: reattach so the gizmo moves and frames the live mesh, not the
   // disposed one. Mid-drag or on a selected point, the attachment stays.
+  /**
+   * Show Outlines also hides the yellow guide frames around 2D areas: the grid's camera frame (`setFrameVisible`) and
+   * Screen space Layer Component outlines, which a scene apply can rebuild, so they are swept after each one too.
+   */
+  let guideFramesHidden = false;
+  const syncGuideFrames = () => {
+    grid.setFrameVisible(showOutlines);
+    if (showOutlines && !guideFramesHidden) return;
+    for (const mesh of scene.meshes) if (isEditorGuideFrame(mesh)) mesh.isVisible = showOutlines;
+    guideFramesHidden = !showOutlines;
+  };
   const refreshSelectionGizmo = () => {
-    if (lastSelectedActorIds.length === 0 || gizmos.isDragging()) return;
+    if (!showOutlines) syncGuideFrames();
+    if (lastSelectedActorIds.length === 0) return;
+    // Components added or removed change how an actor is outlined; a rebuilt visual changes what its bounds read.
+    syncSelectionOutlines(false);
+    if (gizmos.isDragging()) return;
     if (splineHandles.selectedNode() ?? deformerHandles.selectedNode()) return;
     const attachId = selectionAttachId();
     const mesh = attachId ? editorSync.meshForActor(attachId) : null;
@@ -606,6 +647,14 @@ export function createEditorViewportTools({
       syncEditorOutlines();
       scheduler.invalidate("asset");
     },
+    setShowOutlines: (visible: boolean) => {
+      if (visible === showOutlines) return;
+      showOutlines = visible;
+      gizmos.setOverlayFrameVisible(visible);
+      syncGuideFrames();
+      syncSelectionOutlines(true);
+      scheduler.invalidate("selection");
+    },
     setDrawMeshCollision: (enabled: boolean) => {
       editorSync.setDrawMeshCollision(enabled);
       scheduler.invalidate("asset");
@@ -644,7 +693,7 @@ export function createEditorViewportTools({
     setSelectedActors: (actorIds: string[]) => {
       if (actorIds.length !== lastSelectedActorIds.length || actorIds.some((id, index) => id !== lastSelectedActorIds[index])) lastSelectedComponentIds = [];
       lastSelectedActorIds = [...actorIds];
-      outlineHost.setSelection(actorIds);
+      syncSelectionOutlines(true);
       syncShapeHandles(actorIds);
       syncLinkedScale();
       attachSelectionGizmo();
@@ -677,7 +726,8 @@ export function createEditorViewportTools({
       let bounds: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
       for (const actorId of actorIds) {
         for (const mesh of editorSync.visualMeshesForActor(actorId)) {
-          if (!mesh.isEnabled() || mesh.getTotalVertices() === 0) continue;
+          // What is not drawn (a Hidden or Collapsed Scene Layer element) is not measured, as Play's content bounds.
+          if (!mesh.isEnabled() || !mesh.isVisible || mesh.getTotalVertices() === 0) continue;
           mesh.computeWorldMatrix(true);
           // Desired measures the laid-out content: render transforms move only what is drawn.
           const laidOut = renderLayoutWorldBounds(mesh);

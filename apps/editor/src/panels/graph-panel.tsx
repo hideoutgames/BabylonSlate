@@ -13,7 +13,7 @@ import {
   type GraphPinDrop,
   type PaletteNode,
 } from "@haptic/graph-ui";
-import { formatEventMemberName, PanelFrame, useEditorReadOnly, walkAncestry, type NestedMenuItem } from "@haptic/editor-kit";
+import { formatEventMemberName, PanelFrame, useColorPalettes, useEditorReadOnly, walkAncestry, type NestedMenuItem } from "@haptic/editor-kit";
 import { isEditorGraphHost, type GraphClassMemberPin, type SerializedGraph, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
 import { variableTypeFromPinType, type PinType } from "@haptic/scripting";
 import { parseAnimGraphDocument } from "@haptic/anim-graph";
@@ -487,6 +487,7 @@ export function GraphPanel(
 
   // Without saved content the default graph is validated; with it, the position-free content.
   const validationGraph = positionFreeContent ?? graph;
+  const colorPalettes = useColorPalettes()?.palettes;
   const transformScriptBody = useTypeScriptStripper(validationGraph);
   // Edit-time validation is debounced so typing in a node does not re-run the
   // whole pass on every keystroke; save and pre-Preview sweeps are immediate.
@@ -536,6 +537,7 @@ export function GraphPanel(
           subsystemClasses,
           globalEvents,
           transformScriptBody,
+          colorPalettes,
         }),
         ...(ownedActors
           ? ownedGetDiagnostics(graphPayload, ownedActors, { assetGuid, graphId: documentId },
@@ -590,6 +592,7 @@ export function GraphPanel(
     ownedTimelineClips,
     timelineAssets,
     globalEvents,
+    colorPalettes,
   ]);
 
   // An Animation Object offers an event node for each Animation Event its graph can fire.

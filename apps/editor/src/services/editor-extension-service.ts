@@ -18,6 +18,7 @@ import {
 import { extensionAssetTypeDiagnostics, extensionAssetTypes, type ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { extensionGraphTypes, type ExtensionGraphTypeDescriptor } from "../lib/extension-graph-types";
 import { extensionLibraryClasses } from "../lib/extension-generated-assets";
+import { createExtensionPalettesApi, type ExtensionPaletteStore } from "../lib/extension-palettes-api";
 import { isEngineClassId } from "../lib/class-asset-lookup";
 import { linkExtensionModules } from "../lib/extension-modules";
 import { resolvedExtensionSettings, type ExtensionSettingValues } from "../lib/extension-settings-ui";
@@ -190,6 +191,7 @@ export class EditorExtensionService {
   private started = new Set<string>();
   private mutation: Promise<unknown> = Promise.resolve();
   private writeGuard: (path: string) => void = () => {};
+  private paletteStore: ExtensionPaletteStore | null = null;
   private readonly services: EditorExtensionServices;
   private cleanupDiagnostics: string[] = [];
   private packageDiagnostics: string[] = [];
@@ -225,6 +227,7 @@ export class EditorExtensionService {
         ...services.code,
         write: (path, source) => this.runAuthoringWrite(() => services.code.write(path, source)),
       },
+      palettes: services.palettes ?? createExtensionPalettesApi(() => this.paletteStore),
     };
     this.host = this.createHost();
   }
@@ -236,6 +239,8 @@ export class EditorExtensionService {
   getSnapshot = (): ExtensionSnapshot => this.state;
   setEngineStorage(storage: ProjectStorage): void { this.engineStorage = storage; }
   setAssetWriteGuard(guard: (path: string) => void): void { this.writeGuard = guard; }
+  /** The open project's palettes for `api.palettes` (`EditorExtensionsRuntime`); null while no project is open. */
+  setPaletteStore(store: ExtensionPaletteStore | null): void { this.paletteStore = store; }
 
   private publish(next: Partial<ExtensionSnapshot>): void {
     this.state = { ...this.state, ...next };

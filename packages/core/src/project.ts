@@ -1,4 +1,5 @@
 import { normalizeAppIdentity, type AppIdentity } from "./app-identity";
+import { normalizeColorPalettes, type ColorPalette } from "./color-palettes";
 import { sceneLayerDesignResolution } from "./scene-layer-canvas";
 import { normalizeCollisionPresets, type CollisionPreset } from "./collision-presets";
 import { lookAtRotation } from "./euler";
@@ -282,6 +283,8 @@ export interface ProjectSettings {
    * platform secret store (engineplan §12).
    */
   sourceControl: SourceControlProjectSettings;
+  /** Project color palettes: the swatches color pickers offer and Palette Color values name. */
+  colorPalettes: ColorPalette[];
 }
 
 export interface SaveGameProjectSettings {
@@ -981,6 +984,7 @@ export function normalizeProjectSettings(
   const twoD = settings?.twoD;
   return {
     saveGame: normalizeSaveGameSettings(settings?.saveGame),
+    colorPalettes: normalizeColorPalettes(settings?.colorPalettes),
     tags: normalizeTagRegistry(settings?.tags),
     touchMinTargetPx: settings?.touchMinTargetPx ?? 44,
     playFrameCap: normalizePlayFrameCap(settings?.playFrameCap),
@@ -1164,16 +1168,18 @@ export function createEmptyProject(
 
 const DEFAULT_SCENE_CAMERA_ACTOR_ID = "actor-camera";
 const DEFAULT_SCENE_CAMERA_COMPONENT_ID = "component-camera";
-/** Matches the editor ArcRotate radius in `@haptic/render` (no render import). */
-const DEFAULT_SCENE_CAMERA_RADIUS = 12;
+/**
+ * The editor camera's default orbit about the origin (radians, world units): the pose a new viewport opens with and
+ * Reset Editor Camera returns to (`@haptic/render` `createEditorCamera`), and where a new Scene's Camera actor stands.
+ */
+export const DEFAULT_EDITOR_CAMERA_ORBIT = { alpha: -Math.PI / 2, beta: Math.PI / 2.5, radius: 12 } as const;
+const DEFAULT_SCENE_CAMERA_RADIUS = DEFAULT_EDITOR_CAMERA_ORBIT.radius;
 
 export const DEFAULT_CAMERA_FIELD_OF_VIEW = 60;
 export const DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE = 5;
 
 function defaultEditorOrbitPosition(): [number, number, number] {
-  const alpha = -Math.PI / 2;
-  const beta = Math.PI / 2.5;
-  const radius = DEFAULT_SCENE_CAMERA_RADIUS;
+  const { alpha, beta, radius } = DEFAULT_EDITOR_CAMERA_ORBIT;
   return [
     radius * Math.cos(alpha) * Math.sin(beta),
     radius * Math.cos(beta),

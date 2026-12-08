@@ -650,6 +650,12 @@ export interface EditorTools {
   setViewportMode: (mode: ViewportMode) => void;
   /** Session overlay: PBR / Unlit / Wireframe. */
   setViewportShadingMode: (mode: ViewportShadingMode) => void;
+  /**
+   * Show Outlines (default on): the selection's outlines, 3D silhouettes and 2D bounds rectangles, the 2D box's frame
+   * and the yellow guide frames (the grid's camera frame, Screen space Layer Component outlines). Off draws none of
+   * them and runs no selection outline pass; gizmos, handles, the grid and picking are unchanged.
+   */
+  setShowOutlines: (visible: boolean) => void;
   /** Session MeshComponent collision dashes (default off). */
   setDrawMeshCollision: (enabled: boolean) => void;
   /** The Layer Component sources the document shows, as their previews' content (`EditorLayerPreviews.set`). */

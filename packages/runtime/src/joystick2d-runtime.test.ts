@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, createDefaultSceneLayer, joystick2DValue, parseJoystick2DProperties } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, joystick2DLayerProperties, joystick2DValue, parseJoystick2DProperties } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
@@ -9,7 +9,7 @@ it("realizes a joystick with its component transform, independent materials, and
   hud.actors = [createActor("controls", "Controls", { classId: "SceneLayerActor", components: [{
     id: "stick", classId: "2DJoystickComponent", parentId: null,
     transform: { position: [2, -3, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 1] },
-    properties: { backgroundMaterialGuid: "base", joystickMaterialGuid: "thumb", horizontalControl: "dpad-x", radius: 3 },
+    properties: { backgroundMaterialGuid: "base", joystickMaterialGuid: "thumb", horizontalControl: "dpad-x", radius: 300 },
   }] })];
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
@@ -20,7 +20,7 @@ it("realizes a joystick with its component transform, independent materials, and
     const assignment = commands.find(command => command.type === "assignMesh" && command.actorGuid === `${layer?.guid}:controls`);
     expect(assignment).toMatchObject({ type: "assignMesh", sceneLayerId: layer?.guid, hitTest: "block", parts: [{
       componentId: "stick", meshKind: "2djoystick", position: [2, -3, 0], scale: [2, 2, 1],
-      joystick: { backgroundMaterialGuid: "base", joystickMaterialGuid: "thumb", radius: 3, horizontalControl: "dpad-x", verticalControl: "joystick-y" },
+      joystick: { backgroundMaterialGuid: "base", joystickMaterialGuid: "thumb", radius: 300, horizontalControl: "dpad-x", verticalControl: "joystick-y" },
     }] });
   } finally { runtime.stop(); }
 });
@@ -72,14 +72,14 @@ describe("Movement Vector 2D", () => {
     const { runtime, push, vector, seen } = await joystickRuntime();
     try {
       // The renderer's value for a push up and to the right, past the Dead Zone: layer units are y-up.
-      const pushed = joystick2DValue(0.45, 0.6, parseJoystick2DProperties({}));
+      const pushed = joystick2DValue(0.45, 0.6, joystick2DLayerProperties(parseJoystick2DProperties({}), 100));
       expect(pushed.y).toBeGreaterThan(0);
       push(pushed.x, pushed.y);
       expect(vector()).toEqual({ x: pushed.x, y: pushed.y });
       expect(runtime.getResolvedInput().axes2D.Move).toEqual({ x: pushed.x, y: pushed.y });
       expect(seen()).toEqual([pushed.x, pushed.y]);
       // Inside the Dead Zone the renderer sends zero.
-      const resting = joystick2DValue(0.05, 0, parseJoystick2DProperties({}));
+      const resting = joystick2DValue(0.05, 0, joystick2DLayerProperties(parseJoystick2DProperties({}), 100));
       push(resting.x, resting.y);
       expect(vector()).toEqual({ x: 0, y: 0 });
       expect(seen()).toEqual([0, 0]);
@@ -115,7 +115,8 @@ describe("Movement Vector 2D", () => {
       stick.setVariable("enabled", true);
       runtime.tick();
       expect(vector()).toEqual({ x: 0.8, y: -0.2 });
-      actor.setVariable("visible", false);
+      // A Collapsed actor (its Visibility) draws nothing and takes no input.
+      actor.setVariable("visibility", "collapsed");
       runtime.tick();
       expect(vector()).toEqual({ x: 0, y: 0 });
     } finally { runtime.stop(); }

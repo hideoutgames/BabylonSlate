@@ -176,7 +176,19 @@
  * control (lists, tables) under its label. A visually hidden (`sr-only`)
  * description takes no row.
  */
+/*
+ * A row's `:has()` tests stay on the row itself and reach its children through
+ * the custom properties below: a `:has()` followed by `>` restyles the whole
+ * document whenever anything is added or removed anywhere
+ * (`scripts/css-has-policy.mjs`). Every row sets them, so a nested row never
+ * inherits its parent's.
+ */
 .settings-dialog .settings-field {
+  --settings-control-column: 2;
+  --settings-error-column: 2;
+  --settings-control-row: 1 / -1;
+  --settings-label-order: 0;
+  --settings-description-order: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(8rem, 40%);
   align-items: center;
@@ -189,24 +201,30 @@
 .settings-dialog .settings-field > :first-child {
   grid-column: 1;
   grid-row: 1;
+  order: var(--settings-label-order);
 }
 
 .settings-dialog .settings-field > [data-slot="field-description"] {
   grid-column: 1;
+  order: var(--settings-description-order);
 }
 
+/*
+ * The control spans every explicit row: just the first, or both when a visible
+ * description gives the row two (with no explicit rows, `1 / -1` is row 1).
+ */
 .settings-dialog .settings-field > :not(:first-child, [data-slot="field-description"], [data-slot="field-error"]) {
-  grid-column: 2;
-  grid-row: 1;
+  grid-column: var(--settings-control-column);
+  grid-row: var(--settings-control-row);
 }
 
-.settings-dialog .settings-field:has(> [data-slot="field-description"]:not(.sr-only)) > :not(:first-child, [data-slot="field-description"], [data-slot="field-error"]) {
-  grid-row: 1 / span 2;
+.settings-dialog .settings-field:has(> [data-slot="field-description"]:not(.sr-only)) {
+  grid-template-rows: auto auto;
 }
 
 /* An error sits under its control. */
 .settings-dialog .settings-field > [data-slot="field-error"] {
-  grid-column: 2;
+  grid-column: var(--settings-error-column);
 }
 
 .settings-dialog .settings-field > :first-child:is([data-slot="field-label"]),
@@ -291,24 +309,12 @@
 
 @media (max-width: 480px) {
   .settings-dialog .settings-field:not(:has(> [role="switch"])) {
+    --settings-control-column: 1;
+    --settings-error-column: 1;
+    --settings-control-row: auto;
+    --settings-label-order: -2;
+    --settings-description-order: -1;
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .settings-dialog .settings-field:not(:has(> [role="switch"])) > :not(:first-child, [data-slot="field-description"], [data-slot="field-error"]) {
-    grid-column: 1;
-    grid-row: auto;
-  }
-
-  .settings-dialog .settings-field:not(:has(> [role="switch"])) > [data-slot="field-error"] {
-    grid-column: 1;
-  }
-
-  .settings-dialog .settings-field:not(:has(> [role="switch"])) > :first-child {
-    order: -2;
-  }
-
-  .settings-dialog .settings-field:not(:has(> [role="switch"])) > [data-slot="field-description"] {
-    order: -1;
   }
 }
 

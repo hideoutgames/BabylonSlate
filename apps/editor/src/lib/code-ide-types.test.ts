@@ -80,6 +80,8 @@ describe("haptic.d.ts", () => {
       "interface Rotator { pitch: number; yaw: number; roll: number }",
       "/** RGBA, 0 to 1. */",
       "interface Color { x: number; y: number; z: number; w: number }",
+      "/** A swatch of a Project Settings color palette, by id; Engine.ColorPalettes reads its color. */",
+      "interface PaletteColor { paletteId: string; swatchId: string }",
       "interface Transform { location: Vector3; rotation: Rotator; scale: Vector3 }",
       "",
       "// Script context",

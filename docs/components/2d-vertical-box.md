@@ -17,16 +17,16 @@ The box arranges its actor's child actors and any components attached beneath it
 | Setting | Description |
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
-| Width, Height | Size of the box in layer units. Shown when the mode is Fixed. Default 4. |
-| Gap | Space between children, in layer units. |
-| Padding | Space between the box edge and its children, in layer units. |
+| Width, Height | Size of the box in pixels. Shown when the mode is Fixed. Default 400. |
+| Gap | Space between children, in pixels. |
+| Padding | Space between the box edge and its children, in pixels. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Clip cuts them off at the box's rectangle. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
 | Opacity | Fades the box and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 
 - Scene Layers only.
-- The box sets its children's positions; reorder them in the Outliner. Each child has a **Size** (Auto or Fill), a **Fill Weight**, alignments and margins in its Slot rows ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)). By default children fill the box's width and take the height they ask for.
+- The box sets its children's positions; reorder them in the Outliner. Each child has a **Size** (Auto or Fill), a **Fill Weight**, alignments and Padding in its Slot rows ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)). By default children fill the box's width and take the height they ask for.
 - A child whose Size is **Fill** shares the height the other children leave, divided by Fill Weight. In a box sized to its content, Fill children take the size they ask for.
 - Hidden children take no space.
 - Boxes can be nested. Animate the size with [Tween Layout Size](../scripting/class/tween-layout-size.md) when the mode is Fixed.

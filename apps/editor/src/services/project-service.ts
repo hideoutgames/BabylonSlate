@@ -2,7 +2,7 @@ import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isS
 import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
-import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, MemoryStorageAdapter, PendingWriteStorage, pickImportFiles, type PendingFlushResult } from "@haptic/vfs";
+import { createReadOnlyProjectStorage, getHostPlatform, isAppOwnedFolder, MemoryStorageAdapter, PendingWriteStorage, pickImportFiles, saveFile, type PendingFlushResult } from "@haptic/vfs";
 import { staticAudioGeometryFingerprint } from "../lib/audio-reverb-bake";
 import { clearDownsampledTextureCache } from "../lib/texture-downsample-client";
 import { convertGlslToMaterial, normalizeMaterialDocument, normalizeMaterialFunctionDocument, validateMaterialParameterNames } from "@haptic/shader-graph";
@@ -352,6 +352,11 @@ export class ProjectService {
         },
       },
       materials: { convertGlsl: convertGlslToMaterial },
+      // The pickers every import and export uses, so each host (web, desktop, iPad) behaves as it does elsewhere.
+      files: {
+        open: (options = {}) => pickImportFiles({ multiple: options.multiple === true, accept: options.extensions?.join(",") || undefined }),
+        save: (name, data, type) => saveFile(name, new Blob([data as BlobPart], { type: type ?? "application/octet-stream" })),
+      },
       // Kept with the session's other diagnostics, under the same cap.
       log: (id, message) => this.pushDiagnostic(`[Extension ${id}] ${message}`),
     }, {
@@ -2454,13 +2459,22 @@ export class ProjectService {
 
   /** Write only `layout.json` (tabs, dock layouts and panel placements), which holds no project content. */
   async saveLayouts(layouts: ProjectLayouts): Promise<void> {
+    // Remembered editor cameras of deleted assets are dropped, so the file stays bounded by the project.
+    const registry = this.assetRegistry;
+    const editorCameras = layouts.editorCameras && registry
+      ? Object.fromEntries(Object.entries(layouts.editorCameras).filter(([guid]) => registry.getByGuid(guid)))
+      : layouts.editorCameras;
     await this.storage.writeText(
       LAYOUT_FILE,
-      JSON.stringify({ ...layouts, assetGuids: Object.fromEntries(layouts.tabOrder.flatMap((id) => {
-        const ref = parseDocumentId(id);
-        const guid = ref ? this.guidForPath(ref.path) : null;
-        return guid ? [[id, guid]] : [];
-      })) }, null, 2),
+      JSON.stringify({
+        ...layouts,
+        assetGuids: Object.fromEntries(layouts.tabOrder.flatMap((id) => {
+          const ref = parseDocumentId(id);
+          const guid = ref ? this.guidForPath(ref.path) : null;
+          return guid ? [[id, guid]] : [];
+        })),
+        ...(editorCameras && Object.keys(editorCameras).length > 0 ? { editorCameras } : { editorCameras: undefined }),
+      }, null, 2),
     );
   }
 
@@ -2474,9 +2488,13 @@ export class ProjectService {
       return createEmptyLayouts();
     }
 
-    const parsed = JSON.parse(
-      await this.storage.readText(LAYOUT_FILE),
-    ) as Record<string, unknown>;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(await this.storage.readText(LAYOUT_FILE)) as Record<string, unknown>;
+    } catch {
+      // A write cut short (a crash, a closed tab) leaves text that is not JSON; the project still opens.
+      return createEmptyLayouts();
+    }
 
     if (
       typeof parsed === "object" &&

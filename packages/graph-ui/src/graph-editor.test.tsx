@@ -2,7 +2,7 @@ import { act, fireEvent, render, cleanup, screen, waitFor } from "@testing-libra
 import { useReactFlow, useStore } from "@xyflow/react";
 import { StrictMode, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DRAG_ARM_MS, EditorReadOnlyContext, TagProvider, setGestureTiming } from "@haptic/editor-kit";
+import { ColorPaletteProvider, DRAG_ARM_MS, EditorReadOnlyContext, TagProvider, setGestureTiming } from "@haptic/editor-kit";
 import {
   GRAPH_DEFAULT_ZOOM,
   GRAPH_MIN_ZOOM,
@@ -963,6 +963,157 @@ describe("GraphEditor", () => {
     } finally {
       restore();
     }
+  });
+
+  describe("a wire dragged to the canvas edge", () => {
+    // A 500 x 400 canvas at the window origin: the 40px edge band starts at x 460.
+    const graph = (): GraphDocument => ({
+      nodes: [
+        { id: "n0", type: "debug.log", position: { x: 0, y: 0 }, data: { message: "a", __pins: debugLogPins } },
+        { id: "n1", type: "debug.log", position: { x: 4000, y: 0 }, data: { message: "b", __pins: debugLogPins } },
+      ],
+      edges: [],
+    });
+
+    function setup(props: Partial<Parameters<typeof GraphEditor>[0]> = {}) {
+      // Every element measures (so pins have handle bounds and a wire can start), and the graph host is 500 x 400.
+      const restoreLayout = stubMeasuredGraphLayout();
+      const hostSize = (size: number) => ({
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.getAttribute("data-testid") === "graph-editor" ? size : 0;
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", hostSize(500));
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", hostSize(400));
+      const restoreSize = () => {
+        delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+        delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+        restoreLayout();
+      };
+      const frames = new Map<number, FrameRequestCallback>();
+      let nextFrame = 0;
+      const request = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+        nextFrame += 1;
+        frames.set(nextFrame, callback);
+        return nextFrame;
+      });
+      const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+        frames.delete(id);
+      });
+      const original = HTMLElement.prototype.getBoundingClientRect;
+      const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("react-flow")
+          ? ({ x: 0, y: 0, left: 0, top: 0, right: 500, bottom: 400, width: 500, height: 400, toJSON: () => ({}) } as DOMRect)
+          : original.call(this);
+      });
+      const view = render(<GraphEditor initialGraph={graph()} {...props} />);
+      const transform = () =>
+        view.container.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform;
+      const runFrames = (count: number) => {
+        for (let index = 0; index < count; index += 1) {
+          const pending = [...frames.values()];
+          frames.clear();
+          act(() => {
+            for (const callback of pending) callback(performance.now());
+          });
+        }
+      };
+      const move = (x: number, y: number) => {
+        // A held primary button, as a browser reports during a drag.
+        fireEvent.mouseMove(document, { clientX: x, clientY: y, buttons: 1 });
+      };
+      const startWire = () => {
+        const handle = view.container.querySelector('[data-id="n0"] [data-handleid="execOut"]')!;
+        fireEvent.mouseDown(handle, { clientX: 60, clientY: 20, button: 0, buttons: 1 });
+        move(200, 200);
+        move(495, 200);
+      };
+      return {
+        view,
+        transform,
+        runFrames,
+        move,
+        startWire,
+        restore: () => {
+          view.unmount();
+          rect.mockRestore();
+          request.mockRestore();
+          cancel.mockRestore();
+          restoreSize();
+        },
+      };
+    }
+
+    it("pans while the pointer is in the edge band, keeps the wire's node mounted, and stops when the pointer comes back", { timeout: 15_000 }, () => {
+      const { view, transform, runFrames, move, startWire, restore } = setup();
+      try {
+        expect(view.getByTestId("graph-editor").getAttribute("data-virtualize")).toBe("true");
+        expect(view.container.querySelector('[data-id="n1"]')).toBeNull();
+        const before = transform();
+        startWire();
+        // 100 frames at 15px each carry n0 far past the culling margin.
+        runFrames(100);
+        const panned = transform();
+        expect(panned).not.toBe(before);
+        // The wire still starts on n0, so its node and pin stay mounted for the drag's moves and release.
+        expect(view.container.querySelector('[data-id="n0"] [data-handleid="execOut"]')).not.toBeNull();
+        move(250, 200);
+        runFrames(1);
+        const settled = transform();
+        runFrames(10);
+        expect(transform()).toBe(settled);
+        fireEvent.mouseUp(document, { clientX: 250, clientY: 200 });
+        // Once the wire ends, n0 is culled like any node out of view.
+        expect(view.container.querySelector('[data-id="n0"]')).toBeNull();
+      } finally {
+        restore();
+      }
+    });
+
+    it("stops panning when a second pointer cancels the wire while the first rests at the edge", { timeout: 15_000 }, () => {
+      // In Add Node mode a second pointer always cancels the wire.
+      const { view, transform, runFrames, startWire, restore } = setup({ connectEndMode: "add-node" });
+      try {
+        const still = transform();
+        startWire();
+        runFrames(3);
+        expect(transform()).not.toBe(still);
+        const wireStart = view.container.querySelector('[data-id="n0"] [data-handleid="execOut"]')!;
+        expect(wireStart.classList.contains("connectingfrom")).toBe(true);
+        act(() => {
+          dispatchPointerEvent(view.container.querySelector(".react-flow__pane")!, "pointerdown", {
+            clientX: 250,
+            clientY: 200,
+            pointerId: 2,
+          });
+        });
+        expect(wireStart.classList.contains("connectingfrom")).toBe(false);
+        const cancelled = transform();
+        runFrames(10);
+        expect(transform()).toBe(cancelled);
+      } finally {
+        restore();
+      }
+    });
+
+    it("stops panning when the window loses focus mid-drag", { timeout: 15_000 }, () => {
+      const { transform, runFrames, startWire, restore } = setup();
+      try {
+        const still = transform();
+        startWire();
+        runFrames(3);
+        expect(transform()).not.toBe(still);
+        act(() => {
+          window.dispatchEvent(new FocusEvent("blur"));
+        });
+        const blurred = transform();
+        runFrames(10);
+        expect(transform()).toBe(blurred);
+      } finally {
+        restore();
+      }
+    });
   });
 
   it("keeps virtualizing after a later 0×0 host size (hidden tab)", { timeout: 15_000 }, () => {
@@ -6669,6 +6820,32 @@ it("edits a Tag pin through its hierarchy and serializes the numeric default", (
   expect(screen.getByTestId("pin-tag-tag-node-value").hasAttribute("disabled")).toBe(true);
 });
 
+it("edits a Palette Color pin with its palette's swatches and stores the reference, read only while the graph is", () => {
+  const onChange = vi.fn();
+  const palettes = [{ id: "brand", name: "Brand", swatches: [
+    { id: "primary", name: "Primary", color: [1, 0, 0, 1] as [number, number, number, number] },
+    { id: "accent", name: "Accent", color: [0, 1, 0, 1] as [number, number, number, number] },
+  ] }];
+  const graph: GraphDocument = { nodes: [{ id: "get", type: "colorPalettes.getColor", position: { x: 0, y: 0 }, data: {
+    __nodeType: "colorPalettes.getColor", title: "Get Palette Color", "default:value": { paletteId: "brand", swatchId: "primary" },
+    __pins: [{ id: "value", name: "Palette Color", kind: "data", direction: "in", type: { kind: "paletteColor" } }],
+  } }], edges: [] };
+  const editor = (readOnly: boolean) => <EditorReadOnlyContext.Provider value={readOnly}>
+    <ColorPaletteProvider value={{ palettes, activePaletteId: "brand", setActivePaletteId: () => {} }}>
+      <GraphEditor initialGraph={graph} onChange={onChange} />
+    </ColorPaletteProvider>
+  </EditorReadOnlyContext.Provider>;
+  const { rerender } = render(editor(false));
+  const swatch = screen.getByTestId("pin-default-get-value-color");
+  expect(swatch.textContent).toContain("Primary");
+  fireEvent.click(swatch);
+  screen.getByTestId("search-item-accent").click();
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ nodes: [expect.objectContaining({
+    data: expect.objectContaining({ "default:value": { paletteId: "brand", swatchId: "accent" } }),
+  })] }), expect.anything());
+  rerender(editor(true));
+  expect(screen.getByTestId("pin-default-get-value-color").hasAttribute("disabled")).toBe(true);
+});
 
 it.each([
   [{ kind: "tag" }, "pin-tag-select-option:8", 8],

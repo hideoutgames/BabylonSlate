@@ -11,8 +11,9 @@ import {
 } from "react";
 import { ClipboardPasteIcon, CopyIcon, Link2Icon, Link2OffIcon } from "lucide-react";
 import { useEditorReadOnly } from "./editor-read-only";
-import type { CustomEasingCurveRef, Tag, TagContainer } from "@haptic/core";
+import type { CustomEasingCurveRef, PaletteColorValue, Tag, TagContainer } from "@haptic/core";
 import { TagPicker } from "./tag-picker";
+import { PaletteColorField } from "./palette-color-field";
 import { Button } from "@haptic/ui/components/button";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { Toggle } from "@haptic/ui/components/toggle";
@@ -44,7 +45,8 @@ import { cn } from "@haptic/ui/lib/utils";
 import { NumericDragField } from "./numeric-drag-field";
 import { isInlineNumberUnit } from "./number-units";
 import { humanizePropertyLabel } from "./humanize-property-label";
-import { ColorField, type ColorValue } from "./color-field";
+import { ColorField } from "./color-field";
+import type { ColorValue } from "./color-hex";
 import { FlagsField } from "./flags-field";
 import { CollisionResponsesField, type CollisionResponsesValue } from "./collision-responses-field";
 import { PickerIdentity } from "./picker-identity";
@@ -125,6 +127,13 @@ export type PropertyRow =
       value: TagContainer;
       defaultValue?: TagContainer;
       onChange: (value: TagContainer) => void;
+    })
+  | (PropertyRowBase & {
+      /** A swatch of a project color palette (`PaletteColorField`), by reference. */
+      kind: "palette-color";
+      value: PaletteColorValue;
+      defaultValue?: PaletteColorValue;
+      onChange: (value: PaletteColorValue) => void;
     })
   | (PropertyRowBase & {
       kind: "number";
@@ -444,8 +453,16 @@ function isAtDefault(row: PropertyRow): boolean {
 
 /** A numeric row's short unit, which its fields show after the value instead of the label. */
 function inlineUnit(row: PropertyRow): string | undefined {
-  const numeric = row.kind === "number" || row.kind === "vector3" || row.kind === "slider";
+  const numeric = row.kind === "number" || row.kind === "vector3" || row.kind === "slider" || row.kind === "margin";
   return numeric && isInlineNumberUnit(row.unit) ? row.unit : undefined;
+}
+
+/**
+ * The unit a row's label names after it (`Padding (px)`): a long one its field cannot show, and a four-sided (margin)
+ * row's, whose combined field has no room for it beside four values (its side fields still show it).
+ */
+function labelUnit(row: PropertyRow): string | undefined {
+  return row.unit && (!inlineUnit(row) || row.kind === "margin") ? row.unit : undefined;
 }
 
 function resetRow(row: PropertyRow): void {
@@ -463,6 +480,9 @@ function resetRow(row: PropertyRow): void {
       row.onChange(row.defaultValue!);
       break;
     case "tag-container":
+      row.onChange(row.defaultValue!);
+      break;
+    case "palette-color":
       row.onChange(row.defaultValue!);
       break;
     case "boolean":
@@ -765,6 +785,9 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
     case "tag-container":
       return <TagPicker mode="multiple" id={`property-${row.id}`} value={row.value} onChange={row.onChange}
         disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
+    case "palette-color":
+      return <PaletteColorField id={`property-${row.id}`} value={row.value} onChange={row.onChange}
+        disabled={row.disabled} mixed={row.mixed} aria-label={name} data-testid={`property-${row.id}`} />;
     case "number":
       return (
         <NumericDragField
@@ -901,6 +924,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           max={row.max}
           sensitivity={row.sensitivity}
           precision={row.precision}
+          unit={inlineUnit(row)}
           disabled={row.disabled}
           onChange={row.onChange}
           onCommit={row.onCommit}
@@ -1100,6 +1124,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
           disabled={row.disabled}
           onChange={([nextR, nextG, nextB]) => row.onChange([nextR, nextG, nextB, a])}
           onAlphaChange={(alpha) => row.onChange([r, g, b, alpha])}
+          onRgbaChange={row.onChange}
           data-testid={`property-${row.id}`}
         />
       );
@@ -1296,14 +1321,14 @@ export function PropertyGrid({
                   : cn(
                       "w-auto min-w-0 truncate",
                       !onLinkedChange && "flex-1",
-                      row.unit && !inlineUnit(row) && "gap-1",
+                      labelUnit(row) && "gap-1",
                     )
               }
             >
               {name}
-              {row.unit && !inlineUnit(row) ? (
+              {labelUnit(row) ? (
                 <span className="font-normal text-muted-foreground">
-                  {` (${row.unit})`}
+                  {` (${labelUnit(row)})`}
                 </span>
               ) : null}
             </FieldLabel>

@@ -78,6 +78,7 @@ import { useGraphEditing } from "../context/graph-editing-context";
 import { useAnimStateMachineRunTrace } from "../context/graph-debug-context";
 import { useOptionalAnimGraphPreview } from "../context/anim-graph-preview-context";
 import { commitAnimGraphVariables } from "../lib/anim-graph-variables";
+import { inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 import { animGraphPlaysAsset, animSyncGroupRow } from "../lib/anim-pose-inspector";
 import { GraphPanel } from "../panels/graph-panel";
 import {
@@ -1210,7 +1211,7 @@ function transitionPropertyRows(
 }
 
 export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
-  const { doc, commit, assetRegistry, catalogByGuid, graphGuid, assetName, dimension, machine } = useAnimGraphDocument();
+  const { doc, commit, documentId, assetRegistry, catalogByGuid, graphGuid, assetName, dimension, machine } = useAnimGraphDocument();
   const { registryEpoch } = useRegistryState();
   const breakpointStore = useBreakpointStore();
   const {
@@ -1455,7 +1456,7 @@ export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
   );
 
   return (
-    <PanelFrame>
+    <PanelFrame scrollMemory={inspectorScrollMemory(documentId, "anim-graph-details")(`states:${sortedIdsKey(selectedIds)}:${selectedTransitionId ?? ""}`)}>
       {multi ? (
         <div data-testid="anim-graph-details">
           <PropertyGrid title={`${selectedStates.length} States`} rows={sharedRows} />

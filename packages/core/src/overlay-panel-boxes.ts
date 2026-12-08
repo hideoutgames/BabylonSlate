@@ -1,7 +1,10 @@
 /**
  * The Scene Layer layout boxes modelled on Unreal's Size Box, Scale Box, Wrap Box, Uniform Grid Panel and Grid Panel:
- * their properties and the pure track and line math `resolveOverlayLayout` arranges them with. Sizes are layer units.
+ * their properties and the pure track and line math `resolveOverlayLayout` arranges them with. Their lengths are stored
+ * in pixels; parsed with the layer's Pixels Per Unit they come back in layer units (`overlayLayoutUnits`), the unit the
+ * math takes.
  */
+import { overlayLayoutUnits } from "./overlay-units";
 export const OVERLAY_SIZE_BOX_CLASS_ID = "2DSizeBoxComponent";
 export const OVERLAY_SCALE_BOX_CLASS_ID = "2DScaleBoxComponent";
 export const OVERLAY_WRAP_BOX_CLASS_ID = "2DWrapBoxComponent";
@@ -43,11 +46,14 @@ const member = <T extends string>(options: readonly T[], value: unknown, fallbac
 
 export const isOverlayPanelBoxClass = (classId: string): boolean => (OVERLAY_PANEL_BOX_CLASSES as readonly string[]).includes(classId);
 
-export function parseOverlaySizeBoxProperties(value: Readonly<Record<string, unknown>> = {}): OverlaySizeBoxProperties {
+/** A stored length (pixels) as parsed: unchanged, or in layer units given the layer's Pixels Per Unit. */
+const lengthIn = (pixels: number, pixelsPerUnit: number | undefined) => pixelsPerUnit === undefined ? pixels : overlayLayoutUnits(pixels, pixelsPerUnit);
+
+export function parseOverlaySizeBoxProperties(value: Readonly<Record<string, unknown>> = {}, pixelsPerUnit?: number): OverlaySizeBoxProperties {
   const result: OverlaySizeBoxProperties = {};
   for (const key of OVERLAY_SIZE_BOX_KEYS) {
     const size = optional(value[key]);
-    if (size !== undefined) result[key] = size;
+    if (size !== undefined) result[key] = lengthIn(size, pixelsPerUnit);
   }
   return result;
 }
@@ -60,16 +66,20 @@ export function parseOverlayScaleBoxProperties(value: Readonly<Record<string, un
   };
 }
 
-export function parseOverlayWrapBoxProperties(value: Readonly<Record<string, unknown>> = {}): OverlayWrapBoxProperties {
+export function parseOverlayWrapBoxProperties(value: Readonly<Record<string, unknown>> = {}, pixelsPerUnit?: number): OverlayWrapBoxProperties {
   const wrapSize = optional(value.wrapSize);
-  return { orientation: member(OVERLAY_WRAP_BOX_ORIENTATIONS, value.orientation, "horizontal"), lineGap: length(value.lineGap, 0), ...(wrapSize !== undefined ? { wrapSize } : {}) };
+  return {
+    orientation: member(OVERLAY_WRAP_BOX_ORIENTATIONS, value.orientation, "horizontal"), lineGap: lengthIn(length(value.lineGap, 0), pixelsPerUnit),
+    ...(wrapSize !== undefined ? { wrapSize: lengthIn(wrapSize, pixelsPerUnit) } : {}),
+  };
 }
 
-export function parseOverlayUniformGridProperties(value: Readonly<Record<string, unknown>> = {}): OverlayUniformGridProperties {
+export function parseOverlayUniformGridProperties(value: Readonly<Record<string, unknown>> = {}, pixelsPerUnit?: number): OverlayUniformGridProperties {
+  const side = (key: string) => lengthIn(length(value[key], 0), pixelsPerUnit);
   return {
-    minDesiredSlotWidth: length(value.minDesiredSlotWidth, 0), minDesiredSlotHeight: length(value.minDesiredSlotHeight, 0),
-    slotPaddingLeft: length(value.slotPaddingLeft, 0), slotPaddingTop: length(value.slotPaddingTop, 0),
-    slotPaddingRight: length(value.slotPaddingRight, 0), slotPaddingBottom: length(value.slotPaddingBottom, 0),
+    minDesiredSlotWidth: side("minDesiredSlotWidth"), minDesiredSlotHeight: side("minDesiredSlotHeight"),
+    slotPaddingLeft: side("slotPaddingLeft"), slotPaddingTop: side("slotPaddingTop"),
+    slotPaddingRight: side("slotPaddingRight"), slotPaddingBottom: side("slotPaddingBottom"),
   };
 }
 

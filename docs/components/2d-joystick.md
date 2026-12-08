@@ -17,8 +17,8 @@ Select an actor in a Scene Layer, then choose **Add Component > Input > 2D Joyst
 | Enabled | Turns input on or off. Default on. |
 | Background Material | Material for the fixed base: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Empty draws a plain circle. |
 | Joystick Material | Material for the moving stick: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Empty draws a plain circle. |
-| Background Radius | Radius of the base in layer units. Default 1.5. |
-| Joystick Radius | Radius of the stick in layer units. Default 0.6. It cannot exceed 95% of the Background Radius. |
+| Background Radius | Radius of the base in pixels. Default 150. |
+| Joystick Radius | Radius of the stick in pixels. Default 60. It cannot exceed 95% of the Background Radius. |
 | Dead Zone | Fraction of the travel, from 0 to 0.99, that is ignored. Past it, the value rises smoothly to 1. Default 0.1. |
 | Horizontal Axis | Which Touch binding the left and right movement drives: Joystick X, Joystick Y, D-Pad X or D-Pad Y. Default Joystick X. |
 | Vertical Axis | Which Touch binding the up and down movement drives. Default Joystick Y. |

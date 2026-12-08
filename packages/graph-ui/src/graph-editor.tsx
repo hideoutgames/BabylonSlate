@@ -113,6 +113,7 @@ import {
 import { GraphConnectionLine } from "./connection-line";
 import { PendingConnectionWire } from "./pending-connection-wire";
 import { GraphRunOverlay } from "./graph-run-overlay";
+import { GraphPinHint, type PinHintContent } from "./graph-pin-hint";
 import type { GraphRunTrace } from "./run-trace";
 import {
   collectDisplayConnectPins,
@@ -183,6 +184,7 @@ import {
   nodesIntersectingMarquee,
 } from "./graph-marquee";
 import { attachGraphPanDrag } from "./graph-pan-drag";
+import { startConnectAutoPan, type ConnectAutoPanHandle } from "./graph-connect-auto-pan";
 import { attachGraphTouchPinch } from "./graph-touch-pinch";
 import {
   createGraphCanvasDropApi,
@@ -862,6 +864,21 @@ function estimatedOutPinCenterY(paletteNode: PaletteNode, outPinId: string): num
   return graphPinRowCenterY(row);
 }
 
+/**
+ * A pin's shown type in words: the header of its menu and the first line of its tooltip, read from the
+ * same nodes and display types (a resolved wildcard's) so the two never disagree.
+ */
+function pinTypeText(
+  nodes: CanvasNode[],
+  displayTypes: PinDisplayLookup,
+  nodeId: string,
+  pinId: string,
+  names: PinTypeNames | undefined,
+): string | undefined {
+  const pin = pinOnNode(nodes, nodeId, pinId);
+  return pin ? describePin(pin, displayTypes.get(pinTypeKey(nodeId, pinId)), names) : undefined;
+}
+
 function pinOnNode(
   nodes: CanvasNode[],
   nodeId: string,
@@ -1380,6 +1397,14 @@ function GraphEditorCanvas({
     connectEndHandled: boolean;
     connectCommitted: boolean;
   } | null>(null);
+  // Pans the canvas while the dragged wire's pointer is at its edge (`startConnectAutoPan`), for one wire drag.
+  const connectAutoPanRef = useRef<ConnectAutoPanHandle | null>(null);
+  // The last pointer, mouse or touch move on the document, in client px.
+  const lastMovePointRef = useRef<{ x: number; y: number } | null>(null);
+  const stopConnectAutoPan = useCallback(() => {
+    connectAutoPanRef.current?.stop();
+    connectAutoPanRef.current = null;
+  }, []);
   // A node drag from its start to its stop: where the dragged nodes began, and whether a pinch
   // (`attachGraphTouchPinch`) cancelled it, with the auto-pan setting it turned off meanwhile.
   const nodeDragRef = useRef<{
@@ -1491,6 +1516,16 @@ function GraphEditorCanvas({
     pinDisplayTypesRef.current = pinDisplayTypes;
     pinDisplaySourceRef.current = { nodes, edges, types: pinDisplayTypes };
   });
+  // A pin's tooltip: its menu header's type text from the nodes and display types this render draws,
+  // then its documentation page's description, if any.
+  const describePinHint = useCallback((nodeId: string, pinId: string): PinHintContent | null => {
+    const type = pinTypeText(nodes, pinDisplayTypes, nodeId, pinId, pinTypeNames);
+    if (type === undefined) return null;
+    const pin = pinOnNode(nodes, nodeId, pinId);
+    const data = nodes.find((candidate) => candidate.id === nodeId)?.data as Record<string, unknown> | undefined;
+    const description = pin && data ? describePinDocs?.(String(data.__nodeType ?? ""), data, pin) : undefined;
+    return description ? { type, description } : { type };
+  }, [describePinDocs, nodes, pinDisplayTypes, pinTypeNames]);
 
   const errorDiagnostics = useMemo(
     () =>
@@ -2890,11 +2925,12 @@ function GraphEditorCanvas({
   const endConnectSession = useCallback(
     (session: NonNullable<typeof connectDragRef.current>) => {
       session.connectEndHandled = true;
+      stopConnectAutoPan();
       pendingPinRef.current = null;
       setPendingPin(null);
       storeApi.getState().cancelConnection();
     },
-    [storeApi],
+    [stopConnectAutoPan, storeApi],
   );
 
   const handleConnectStart = useCallback(
@@ -2912,9 +2948,22 @@ function GraphEditorCanvas({
       };
       connectDragRef.current = session;
       // The press already opened this pin's menu (`claimPinMenuGesture`): no wire.
-      if (pinMenuGestureRef.current) endConnectSession(session);
+      if (pinMenuGestureRef.current) {
+        endConnectSession(session);
+        return;
+      }
+      stopConnectAutoPan();
+      const touch = "changedTouches" in event ? event.changedTouches[0] : undefined;
+      connectAutoPanRef.current = startConnectAutoPan({
+        input: touch ? { kind: "touch", identifier: touch.identifier } : { kind: "mouse" },
+        // The move that started the wire (XYFlow passes the press), which these listeners will not see.
+        pointer: lastMovePointRef.current ?? session.pointer,
+        bounds: () => storeApi.getState().domNode?.getBoundingClientRect() ?? null,
+        panBy: (delta) => void storeApi.getState().panBy(delta),
+        target: ((event.target as Node | null)?.ownerDocument?.defaultView as (Window & typeof globalThis) | null) ?? window,
+      });
     },
-    [endConnectSession, readOnly],
+    [endConnectSession, readOnly, stopConnectAutoPan, storeApi],
   );
 
   const handleConnectEnd = useCallback(
@@ -2924,6 +2973,7 @@ function GraphEditorCanvas({
       const connectCommitted =
         connectDragRef.current?.connectCommitted === true;
       connectDragRef.current = null;
+      stopConnectAutoPan();
       const finishGesture = () => {
         storeApi.getState().cancelConnection();
         pendingPinRef.current = null;
@@ -3121,9 +3171,12 @@ function GraphEditorCanvas({
       pinDrop,
       readOnly,
       screenToFlowPosition,
+      stopConnectAutoPan,
       storeApi,
     ],
   );
+  // A canvas that unmounts mid-drag leaves no pan loop behind.
+  useEffect(() => stopConnectAutoPan, [stopConnectAutoPan]);
 
   const historyEnabled = Boolean(
     addNodeHistoryScope && interactions.addNodeHistoryEnabled,
@@ -4207,14 +4260,8 @@ function GraphEditorCanvas({
   // Links (when it has wires and the graph is editable), then the host's items. It leaves the selection alone.
   const resolvePinMenu = useCallback(
     (nodeId: string, pinId: string): NestedMenuItem[] => {
-      const pin = pinOnNode(graphStateRef.current.nodes, nodeId, pinId);
-      const header: NestedMenuItem[] = pin
-        ? [{
-          type: "label",
-          id: "pin-type",
-          label: describePin(pin, pinDisplayTypesRef.current.get(pinTypeKey(nodeId, pinId)), pinTypeNames),
-        }]
-        : [];
+      const type = pinTypeText(graphStateRef.current.nodes, pinDisplayTypesRef.current, nodeId, pinId, pinTypeNames);
+      const header: NestedMenuItem[] = type !== undefined ? [{ type: "label", id: "pin-type", label: type }] : [];
       const builtIn: NestedMenuItem[] = [];
       if (!readOnly && !hiddenToolbar.has("breakLinks") && pinLinkIds(nodeId, pinId).size > 0) {
         builtIn.push({
@@ -4564,6 +4611,9 @@ function GraphEditorCanvas({
 
   useEffect(() => {
     const onMove = (event: Event) => {
+      // XYFlow starts a wire from inside a move this capture listener has already seen.
+      const moved = clientPoint(event as MouseEvent | TouchEvent);
+      if (moved) lastMovePointRef.current = moved;
       const session = connectDragRef.current;
       if (!session) return;
       if (
@@ -4733,8 +4783,14 @@ function GraphEditorCanvas({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  // The node a wire is dragged from stays mounted while the wire pans it out of view: a touch's moves and
+  // release go to the pin it started on, and never reach XYFlow's document listeners once that pin is unmounted.
+  const connectingNodeId = useStore((state) =>
+    state.connection.inProgress ? state.connection.fromNode.id : null,
+  );
   const keepIds = useMemo(() => {
     const ids = new Set<string>();
+    if (connectingNodeId) ids.add(connectingNodeId);
     if (focusedNodeId) ids.add(focusedNodeId);
     if (selectedNodeId) ids.add(selectedNodeId);
     // The node being renamed keeps its field, and its focus, while it is scrolled away.
@@ -4743,7 +4799,7 @@ function GraphEditorCanvas({
       for (const id of selectionKey.split("\0")) ids.add(id);
     }
     return [...ids];
-  }, [focusedNodeId, renamingNodeId, selectedNodeId, selectionKey]);
+  }, [connectingNodeId, focusedNodeId, renamingNodeId, selectedNodeId, selectionKey]);
   // The mounted nodes and edges follow the pan/zoom transform, but the editor renders
   // again only when that set changes, not on every pan or zoom frame.
   const visibleInputs = useRef<VisibleGraphInputs | null>(null);
@@ -4901,7 +4957,6 @@ function GraphEditorCanvas({
       runTrace,
       breakpoints,
       describeNode,
-      describePinDocs,
       nodeIcon,
       onNodeRenameCommit,
       onNodeRenameCancel,
@@ -4942,7 +4997,6 @@ function GraphEditorCanvas({
       runTrace,
       breakpoints,
       describeNode,
-      describePinDocs,
       nodeIcon,
       onNodeRenameCommit,
       onNodeRenameCancel,
@@ -5086,6 +5140,8 @@ function GraphEditorCanvas({
           onConnect={handleConnect}
           onConnectStart={handleConnectStart}
           onConnectEnd={handleConnectEnd}
+          // `startConnectAutoPan` pans for a dragged wire instead: XYFlow's loop outlived the pointer moves it read.
+          autoPanOnConnect={false}
           onNodeDoubleClick={handleNodeDoubleClick}
           onEdgeClick={handleEdgeClick}
           onEdgeDoubleClick={handleEdgeDoubleClick}
@@ -5162,6 +5218,7 @@ function GraphEditorCanvas({
         </ReactFlow>
         <GraphViewportControls onFitGraph={fitGraph} inactive={fullMenuOpen} />
         {runTrace ? <GraphRunOverlay root={wrapperRef} trace={runTrace} graph={runGraph} /> : null}
+        <GraphPinHint root={wrapperRef} describe={describePinHint} side={runTrace ? "bottom" : "top"} />
         {notice === null ? null : (
           // Clear of the zoom island in the bottom-left corner, and centred.
           <div className="pointer-events-none absolute inset-x-14 bottom-2.5 z-20 flex justify-center">

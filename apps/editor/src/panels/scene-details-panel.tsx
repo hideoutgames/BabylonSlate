@@ -34,6 +34,8 @@ import {
   isFocusTargetClass,
   isSceneLayer3DActor,
   isSceneLayerAnchorActor,
+  overlayActorVisibility,
+  withOverlayActorVisibility,
   patchComponentProperties,
   setSceneStreamingTarget,
   type SerializedActor,
@@ -61,6 +63,7 @@ import {
   useDocumentSceneMode,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
+import { inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 import { useOptionalSceneTools } from "../context/scene-tools-context";
 import { TimelineInspector } from "./timeline-inspector";
 import {
@@ -98,7 +101,8 @@ import {
 import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-asset-filters";
 import { spatialTransformPropertyRows, type TransformRowsMode } from "../lib/transform-property-rows";
 import { selectionTransformPropertyRows } from "../lib/selection-transform-property-rows";
-import { componentLayoutAxes, keepSlottedPosition, overlayContainerPropertyRows, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
+import { overlayVisibilityRow } from "../lib/overlay-visibility-rows";
+import { componentLayoutAxes, keepSlottedPosition, overlayContainerPropertyRows, overlayElementSizeToContent, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
 import { useOverlayLaidOut } from "../lib/overlay-laid-out";
 import { useSceneLayerNestedPreview } from "../lib/use-scene-layer-nested-preview";
 import { actorRenderTransformPropertyRows, componentRenderTransformPropertyRows } from "../lib/render-transform-property-rows";
@@ -148,12 +152,15 @@ export function SceneDetailsPanel(props: IDockviewPanelProps) {
   const doc = useOpenDocument(documentId);
   const sceneMode = useDocumentSceneMode(documentId);
   const sceneTools = useOptionalSceneTools();
-  if (store && simulationDocumentId === documentId) return <SimulationInspector store={store} panel={props} />;
+  const view = inspectorScrollMemory(documentId, "scene-details");
+  if (store && simulationDocumentId === documentId) return <SimulationInspector store={store} panel={props} scrollView={view} />;
   // Timeline mode edits the selected clip's keys, tracks and settings here.
   const timelineClip = sceneMode === "timeline" && sceneTools?.timelineClipId
     ? (doc?.content as SerializedScene | undefined)?.timelineClips?.some((clip) => clip.id === sceneTools.timelineClipId)
     : false;
-  return timelineClip ? <TimelineInspector /> : <AuthoringSceneDetailsPanel {...props} />;
+  return timelineClip && sceneTools
+    ? <TimelineInspector scrollMemory={view(`timeline:${sceneTools.timelineClipId}:${sceneTools.timelineRowId ?? ""}:${sortedIdsKey([...sceneTools.timelineKeySelection])}`)} />
+    : <AuthoringSceneDetailsPanel {...props} />;
 }
 
 function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
@@ -647,6 +654,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           }
         : undefined,
       componentClipping: laidOut ? (targetId, component) => laidOut.clipping(targetId, component.id) : undefined,
+      elementSizeToContent: (targetId, component) => {
+        const target = sceneRef.current?.actors.find((candidate) => candidate.id === targetId);
+        return target ? overlayElementSizeToContent(target, component, (update) => updateActorById(targetId, update), (id) => sceneRef.current?.actors.find((candidate) => candidate.id === id)) : undefined;
+      },
       actorComponents: (targetId) =>
         ownersById.get(targetId)?.components
           ?? cableTargetComponents.get(targetId)
@@ -878,9 +889,11 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     );
   }
 
+  // The Scene's settings and each actor selection remember their own scroll offset in this document's Inspector.
+  const view = inspectorScrollMemory(documentId, "scene-details");
   if (!actor) {
     return (
-      <PanelFrame data-testid="scene-details-panel">
+      <PanelFrame data-testid="scene-details-panel" scrollMemory={view("scene")}>
         {propertySearch}
         <SceneDetailsSettings
           scene={scene}
@@ -1007,7 +1020,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       onChange: (name) => updateSelectedActors((entry) => ({ ...entry, name })),
     },
     ...layoutTransform.transform,
-    ...(spatialActors.length === 0 ? [] : [{
+    // A Scene Layer actor's Visibility replaces Visible (`overlay-visibility.ts`); anchors draw nothing.
+    ...(spatialActors.length === 0 || !overlay ? [] : [overlayVisibilityRow("actor-visibility", spatialActors.map(overlayActorVisibility),
+      (state) => updateSelectedActors((entry) => isSceneLayerAnchorActor(entry) ? entry : withOverlayActorVisibility(entry, state)))]),
+    ...(spatialActors.length === 0 || overlay ? [] : [{
       kind: "boolean",
       id: "actor-visible",
       label: "Visible",
@@ -1040,7 +1056,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const visibleSizeRows = overlay ? filterRows(layoutTransform.size, "Layout Size") : [];
   const visibleSizeLimitRows = overlay ? filterRows(overlaySizeLimitPropertyRows(spatialActors, sceneActorById, updateSelectedActors), "Layout Size Limits") : [];
   const visibleZOrderRows = overlay ? filterRows(layoutTransform.zOrder, "Order") : [];
-  const visibleContainerRows = overlay ? filterRows(overlayContainerPropertyRows(spatialActors, updateSelectedActors, laidOut ? (id) => laidOut.clipping(id) : undefined), "Layout Container") : [];
+  const visibleContainerRows = overlay ? filterRows(overlayContainerPropertyRows(spatialActors, updateSelectedActors, laidOut ? (id) => laidOut.clipping(id) : undefined, sceneActorById), "Layout Container") : [];
   // Render Transform: drawn only, never laid out or hit (`render-transform-property-rows.ts`).
   const visibleRenderTransformRows = overlay && spatialActors.length > 0 ? filterRows(actorRenderTransformPropertyRows(spatialActors, updateSelectedActors,
     { scaleLink: linkedScale.link(`${scaleLinkKey.actor(actor.id)}/renderScale`) }), "Render Transform") : [];
@@ -1068,7 +1084,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     pickedComponents.every(({ component }) => component.classId === "MeshComponent" && Boolean(component.properties.assetGuid));
 
   return (
-    <PanelFrame data-testid="scene-details-panel">
+    <PanelFrame data-testid="scene-details-panel" scrollMemory={view(`actors:${sortedIdsKey(selectedActors.map((entry) => entry.id))}`)}>
       {propertySearch}
       <div className="flex flex-col gap-3 pb-4">
         {visibleTransformRows.length > 0 ? (

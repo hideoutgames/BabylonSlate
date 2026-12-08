@@ -44,6 +44,8 @@ export type NestedMenuItem =
       onSelect: () => void;
       disabled?: boolean;
       variant?: "default" | "destructive";
+      /** Greyed like a disabled item but still chosen: the action is already done and picking it goes there. */
+      muted?: boolean;
       /** Keyboard chord shown right-aligned, e.g. `Mod+D` or `Delete`. */
       shortcut?: KeyChord;
       /** Leading 16px glyph, usually a Lucide icon. */
@@ -265,7 +267,8 @@ function NestedMenuItems({
             key={item.id}
             disabled={item.disabled}
             variant={item.variant}
-            className={itemClass}
+            className={cn(itemClass, item.muted && "text-muted-foreground")}
+            data-muted={item.muted ? "" : undefined}
             data-testid={itemTestId(item)}
             aria-keyshortcuts={
               item.shortcut ? ariaKeyShortcuts(item.shortcut) : undefined
@@ -458,6 +461,7 @@ function OverlayMenuItems({
             disabled={item.disabled}
             className="context-menu-item"
             data-variant={item.variant === "destructive" ? "destructive" : undefined}
+            data-muted={item.muted ? "" : undefined}
             data-testid={itemTestId(item)}
             aria-keyshortcuts={
               item.shortcut ? ariaKeyShortcuts(item.shortcut) : undefined

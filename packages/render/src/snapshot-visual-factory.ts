@@ -336,7 +336,7 @@ export function createPlayMesh(
   if (meshKind === "2djoystick") return createJoystick2DMesh(scene, name, illuminationPart?.joystick, binding);
   if (meshKind === "2dpainter") {
     const properties = painter ?? binding?.meshParts.get(slotId)?.find((part) => part.meshKind === "2dpainter" && (!meshName || playComponentMeshName(slotId, part.componentId) === meshName))?.painter;
-    return createPainter2DMesh(scene, name, properties);
+    return createPainter2DMesh(scene, name, properties, binding?.pixelsPerUnit);
   }
   if (meshKind === "cable" && cable) {
     const mesh = createCableMesh(scene, name, cable, cable.simulationId, (id) => binding?.meshes.get(id));

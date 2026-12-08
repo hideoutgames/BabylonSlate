@@ -46,6 +46,19 @@ describe("MarginField", () => {
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
+  it("shows a unit after each side's value but leaves the combined field all four values' width, and takes entries typed with it", () => {
+    const onCommit = vi.fn();
+    render(<Stateful initial={[12, 0, 0, 4]} unit="px" onCommit={onCommit} defaultExpanded />);
+    expect(combined().value).toBe("12, 0, 0, 4");
+    // No suffix overlays the combined field (its row names the unit after its label), so nothing narrows its text.
+    expect(combined().parentElement!.textContent).not.toContain("px");
+    expect(combined().className).not.toContain("pr-7");
+    expect((screen.getByRole("textbox", { name: "Margin Left" }) as HTMLInputElement).value).toBe("12 px");
+    typeCombined("8, 2 px", "Enter");
+    expect(onCommit).toHaveBeenLastCalledWith([8, 2, 8, 2]);
+    expect(combined().value).toBe("8, 2, 8, 2");
+  });
+
   it("rejects a count FMargin does not take: marked invalid while typed, the value kept", () => {
     const onChange = vi.fn();
     render(<Stateful initial={[1, 2, 3, 4]} onChange={onChange} />);

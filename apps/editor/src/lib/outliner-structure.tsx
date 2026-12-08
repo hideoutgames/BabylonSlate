@@ -1,9 +1,13 @@
+import { overlayActorVisibility, overlayVisibilityDrawn } from "@haptic/core";
 import type { SerializedActor, SerializedComponent, SerializedOutlinerFolder, SerializedScene } from "@haptic/core";
 import { engineParentOf, type TreeViewNode } from "@haptic/editor-kit";
 import { FolderIcon } from "lucide-react";
 import { OutlinerActorIcon } from "./outliner-actor-icon";
 import { actorRowId, folderRowId } from "./outliner-drop";
 import { componentAssetGuid } from "../panels/add-component-catalog";
+
+/** Whether the Outliner shows an actor hidden: a 3D actor not Visible, a Scene Layer actor Collapsed or Hidden. */
+const actorMuted = (actor: SerializedActor) => !actor.visible || !overlayVisibilityDrawn(overlayActorVisibility(actor));
 import { sceneActorLabels, type ActorLabelNames } from "./scene-actor-labels";
 
 const defaultParentOf = (id: string): string | null => engineParentOf(id) ?? null;
@@ -138,7 +142,7 @@ export function flattenOutliner(
         depth: 0,
         hasChildren: false,
         expanded: false,
-        muted: !actor.visible,
+        muted: actorMuted(actor),
         icon: actorIcon(actor),
       });
     }
@@ -158,7 +162,7 @@ export function flattenOutliner(
         depth,
         hasChildren: children.length > 0,
         expanded,
-        muted: !actor.visible,
+        muted: actorMuted(actor),
         icon: actorIcon(actor),
       });
       if (expanded) walkActors(actor.id, depth + 1);
@@ -209,7 +213,7 @@ export function flattenOutliner(
           depth: depth + 1,
           hasChildren: children.length > 0,
           expanded: actorExpanded,
-          muted: !actor.visible,
+          muted: actorMuted(actor),
           icon: actorIcon(actor),
         });
         if (actorExpanded) walkActors(actor.id, depth + 2);
@@ -228,7 +232,7 @@ export function flattenOutliner(
       depth: 0,
       hasChildren: children.length > 0,
       expanded,
-      muted: !actor.visible,
+      muted: actorMuted(actor),
       icon: actorIcon(actor),
     });
     if (expanded) walkActors(actor.id, 1);
@@ -262,6 +266,7 @@ export function sameOutlinerStructure(a: SerializedScene, b: SerializedScene): b
       actor.parentId === other.parentId &&
       actor.folderId === other.folderId &&
       actor.visible === other.visible &&
+      actor.visibility === other.visibility &&
       actor.locked === other.locked &&
       actor.classId === other.classId &&
       actor.prefabGuid === other.prefabGuid &&

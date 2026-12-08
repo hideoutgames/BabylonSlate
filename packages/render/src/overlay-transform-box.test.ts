@@ -513,7 +513,7 @@ describe("createOverlayTransformBox", () => {
     layer.dispose();
   });
 
-  it("draws only the frame as an outline: nothing to pick, and no gesture starts, until it is attached to edit again", () => {
+  it("draws and takes nothing as an outline (its bounds outline shows it), until it is attached to edit again", () => {
     const { scene } = createHandle();
     const layer = new UtilityLayerRenderer(scene);
     const mesh = MeshBuilder.CreatePlane("actor", { size: 1 }, scene);
@@ -524,7 +524,7 @@ describe("createOverlayTransformBox", () => {
     const parts = ["interior", "rotate", "rotate-stem", ...["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((id) => `handle-${id}`)];
     // Babylon picks only enabled meshes, so the viewport's hit test misses the outline and its own tap, pan and marquee run.
     const enabled = () => parts.map((part) => util.getMeshByName(`overlay-box-${part}`)!.isEnabled());
-    expect(util.getMeshByName("overlay-box-frame")!.isEnabled()).toBe(true);
+    expect(util.getMeshByName("overlay-box-frame")!.isEnabled()).toBe(false);
     expect(enabled()).toEqual(parts.map(() => false));
     for (const part of ["interior", "rotate", "handle-ne"]) {
       const drag = dragOf(util.getMeshByName(`overlay-box-${part}`));
@@ -539,6 +539,69 @@ describe("createOverlayTransformBox", () => {
     expect(onDragEnd).not.toHaveBeenCalled();
     box.attachTo(mesh);
     expect(enabled()).toEqual(parts.map(() => true));
+    expect(util.getMeshByName("overlay-box-frame")!.isEnabled()).toBe(true);
+    box.dispose();
+    layer.dispose();
+  });
+
+  it("hides only its frame while Show Outlines is off: the handles still show and drag", () => {
+    const { scene } = createHandle();
+    const layer = new UtilityLayerRenderer(scene);
+    const mesh = MeshBuilder.CreatePlane("actor", { size: 1 }, scene);
+    const box = createOverlayTransformBox(layer, scene);
+    box.attachTo(mesh);
+    const util = layer.utilityLayerScene;
+    const frame = util.getMeshByName("overlay-box-frame")!;
+    box.setFrameVisible(false);
+    expect(frame.isEnabled()).toBe(false);
+    // A later attach keeps it hidden.
+    box.attachTo(mesh, [], "move");
+    box.attachTo(mesh);
+    expect(frame.isEnabled()).toBe(false);
+    expect(util.getMeshByName("overlay-box-handle-e")!.isEnabled()).toBe(true);
+    const drag = dragOf(util.getMeshByName("overlay-box-interior"));
+    drag.onDragStartObservable.notifyObservers(dragAt(0, 0));
+    drag.onDragObservable.notifyObservers(dragAt(2, 1));
+    drag.onDragEndObservable.notifyObservers(dragAt(2, 1));
+    expect([mesh.position.x, mesh.position.y]).toEqual([2, 1]);
+    box.setFrameVisible(true);
+    expect(frame.isEnabled()).toBe(true);
+    box.dispose();
+    layer.dispose();
+  });
+
+  it("frames a placed element smaller than 24 px, a 0 × 0 one included, with a 24 px outline centred on it", () => {
+    const { scene, engine } = createHandle();
+    const camera = new FreeCamera("cam", new Vector3(0, 0, -10), scene);
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoTop = 4.5;
+    camera.orthoBottom = -4.5;
+    scene.activeCamera = camera;
+    vi.spyOn(engine, "getRenderingCanvas").mockReturnValue({ clientHeight: 900 } as HTMLCanvasElement);
+    const layer = new UtilityLayerRenderer(scene);
+    const box = createOverlayTransformBox(layer, scene);
+    const frame = layer.utilityLayerScene.getMeshByName("overlay-box-frame")!;
+    const frameRect = () => {
+      frame.computeWorldMatrix(true);
+      frame.refreshBoundingInfo(false, false);
+      const { minimumWorld: min, maximumWorld: max } = frame.getBoundingInfo().boundingBox;
+      return [(min.x + max.x) / 2, (min.y + max.y) / 2, max.x - min.x, max.y - min.y].map((value) => Math.round(value * 1000) / 1000);
+    };
+    // 900 CSS px show 9 units: 24 px is 0.24 units.
+    const empty = MeshBuilder.CreatePlane("empty", { size: 1 }, scene);
+    empty.position.set(1, 2, 0);
+    empty.scaling.set(0, 0, 1);
+    box.attachTo(empty, [], "outline");
+    expect(frameRect()).toEqual([1, 2, 0.24, 0.24]);
+    // A zero-height line keeps its width.
+    empty.scaling.set(3, 0, 1);
+    box.attachTo(empty, [], "outline");
+    expect(frameRect()).toEqual([1, 2, 3, 0.24]);
+    // Free, the frame is the element's own rectangle.
+    const small = MeshBuilder.CreatePlane("small", { size: 1 }, scene);
+    small.scaling.set(0.1, 0.1, 1);
+    box.attachTo(small);
+    expect(frameRect()).toEqual([0, 0, 0.1, 0.1]);
     box.dispose();
     layer.dispose();
   });

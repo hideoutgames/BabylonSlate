@@ -29,6 +29,11 @@ export interface OverlayLaidOut {
    * `clipping`. Allow Overflow for an element that holds nothing laid out, as a container without slotted children is.
    */
   clipping(actorId: string, componentId?: string): OverlayEffectiveClipping;
+  /**
+   * Whether Size To Content sizes an element (`resolveOverlayLayout`'s `contentSized`): it asks to and holds content.
+   * An actor and its root visual are one element, keyed by the actor.
+   */
+  contentSized(actorId: string, componentId?: string): boolean;
   /** Layer units to pixels, for rows that store pixels (2D Text Wrap Width and Wrap Height). */
   pixelsPerUnit: number;
 }
@@ -52,6 +57,7 @@ export function overlayLaidOut(actors: readonly SerializedActor[], options: Over
       return transform ? [transform.scale[0], transform.scale[1]] : undefined;
     },
     clipping: (actorId, componentId) => result.entries.get(overlayLayoutKey(actorId, componentId))?.clipping ?? "overflow",
+    contentSized: (actorId, componentId) => result.contentSized.has(overlayLayoutKey(actorId, componentId)),
     pixelsPerUnit: ppu,
   };
 }

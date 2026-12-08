@@ -1,9 +1,10 @@
+import { overlayVisibilityRow } from "./overlay-visibility-rows";
 import { componentPaddingPropertyRows, componentSizeLimitPropertyRows, componentSlotPropertyRows, withComponentLayoutAxes } from "./overlay-slot-property-rows";
 import { saveGamePropertyRows } from "./save-game-property-rows";
 import { isClassAssetType, isUIControl2DClass } from "@haptic/core";
 import { uiControlPropertyRows } from "./ui-control-property-rows";
 import { waterKindForClass } from "@haptic/core";
-import { isOverlayLayoutClass, overlaySlotParentClassUsesPadding } from "@haptic/core";
+import { isOverlayLayoutClass, isOverlayVisibilityComponentClass, overlayComponentVisibility, overlaySlotParentClassUsesPadding, storedOverlayVisibility } from "@haptic/core";
 import { overlayLayoutPropertyRows } from "./overlay-layout-property-rows";
 import type { MarginValue, PropertyRow } from "@haptic/editor-kit";
 import {
@@ -203,7 +204,7 @@ export function componentPropertySections(
 ): ComponentPropertySections {
   const siblings = context.actorComponents?.(actorId) ?? [component];
   const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
-  const container = componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component));
+  const container = componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component), context.elementSizeToContent?.(actorId, component), family);
   const boxContainer = !overlaySlotParentClassUsesPadding(component.classId);
   return {
     layout: [
@@ -215,6 +216,9 @@ export function componentPropertySections(
       // An axis a slot sizes shows its laid-out size, disabled (a Fill text's wraps, a Fill control's Width and Height).
       ...withComponentLayoutAxes(builderFor(component.classId)(actorId, component, update, context), actorId, component, context.componentLayoutAxes?.(actorId, component)),
       ...(boxContainer ? container : []),
+      // A 2D component's Visibility (`overlay-visibility.ts`) ends its own rows.
+      ...(isOverlayVisibilityComponentClass(component.classId) ? [overlayVisibilityRow(`${actorId}-${component.id}-visibility`, [overlayComponentVisibility(component)],
+        (state) => update("visibility", storedOverlayVisibility(state)))] : []),
     ],
   };
 }
@@ -313,8 +317,8 @@ export function applyPrefabPropertyDefaults(
   if (prefab.classId === "SaveGameComponent") return rows;
   return rows.map((row) => {
     if (row.kind === "margin") {
-      // A Margin row edits four properties; slot margins and component padding live in one object property instead.
-      const suffix = row.id.endsWith("-slot-margin") ? null : row.id.slice(row.id.lastIndexOf("-") + 1);
+      // A four-sided row edits four properties; slot and container padding live in one object property instead.
+      const suffix = row.id.endsWith("-slot-padding") ? null : row.id.slice(row.id.lastIndexOf("-") + 1);
       const keys = suffix ? MARGIN_ROW_PROPERTY_KEYS[suffix] : undefined;
       if (!keys || !keys.some((key) => key in prefab.properties)) return row;
       const side = (key: string, index: number) => {

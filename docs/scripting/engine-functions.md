@@ -184,6 +184,18 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`multiplyColor`](class/multiply-color.md)`(a: Color, b: Color)` | `Color` | Multiplies two colours channel by channel. |
 | [`nearlyEqualColor`](class/nearly-equal-color.md)`(a: Color, b: Color, tolerance?: Float)` | `Bool` | Returns true when two colours are equal within a small tolerance. |
 
+## ColorPalettes
+
+| Function | Returns | Description |
+| --- | --- | --- |
+| [`getPaletteColor`](class/get-palette-color.md)`(paletteColor?: PaletteColor)` | `{ color: Color, isValid: Bool }` | Returns the colour a Palette Color picks from a project palette, and whether that colour still exists. |
+| [`getPaletteColorByName`](class/get-palette-color-by-name.md)`(paletteName?: String, colorName?: String)` | `{ color: Color, isValid: Bool }` | Returns a project palette colour by its palette's name and its own name. |
+| [`makePaletteColor`](class/make-palette-color.md)`(paletteName?: String, colorName?: String)` | `PaletteColor` | Returns the Palette Color that names a palette and one of its colours. |
+| [`getPaletteColorNames`](class/get-palette-color-names.md)`(paletteName?: String)` | `String[]` | Returns the names of the colours in a project palette, in palette order. |
+| [`getPaletteNames`](class/get-palette-names.md)`()` | `String[]` | Returns the names of the project's color palettes, in Project Settings order. |
+| [`equalPaletteColor`](class/equal-palette-color.md)`(a?: PaletteColor, b?: PaletteColor)` | `Bool` | Returns true when two Palette Colors pick the same colour of the same palette. |
+| [`notEqualPaletteColor`](class/not-equal-palette-color.md)`(a?: PaletteColor, b?: PaletteColor)` | `Bool` | Returns true when two Palette Colors pick different colours. |
+
 ## Component
 
 | Function | Returns | Description |
@@ -690,9 +702,9 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`setActorZOrder`](class/set-actor-z-order.md)`(actor?: Actor, zOrder: Int)` | `void` | Sets an actor's draw order in a 2D view: higher draws in front. Also `this.setActorZOrder()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor. |
 | [`getSceneLayerZOrder`](class/get-scene-layer-z-order.md)`(layer: SceneLayer)` | `Int` | Returns a Scene Layer's order among the layers on screen: higher draws on top. |
 | [`setSceneLayerZOrder`](class/set-scene-layer-z-order.md)`(layer: SceneLayer, zOrder: Int)` | `void` | Moves a Scene Layer above or below the other layers on screen. |
-| [`getLayoutSlot`](class/get-layout-slot.md)`(target?: Object)` | `{ horizontalAlignment: String, verticalAlignment: String, margin: Vector4, size: String, fillWeight: Float, fillEmptySpace: Bool, row: Int, column: Int, rowSpan: Int, columnSpan: Int }` | Returns the slot that places a Scene Layer actor or 2D component in its parent. Also `this.getLayoutSlot()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
+| [`getLayoutSlot`](class/get-layout-slot.md)`(target?: Object)` | `{ horizontalAlignment: String, verticalAlignment: String, padding: Vector4, size: String, fillWeight: Float, fillEmptySpace: Bool, row: Int, column: Int, rowSpan: Int, columnSpan: Int }` | Returns the slot that places a Scene Layer actor or 2D component in its parent. Also `this.getLayoutSlot()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSlotAlignment`](class/set-slot-alignment.md)`(target?: Object, horizontalAlignment: String, verticalAlignment: String)` | `void` | Sets where a Scene Layer actor or 2D component sits in the cell its parent gives it. Also `this.setSlotAlignment()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
-| [`setSlotMargin`](class/set-slot-margin.md)`(target?: Object, margin: Vector4)` | `void` | Sets the space a Scene Layer actor or 2D component keeps from the edges of its cell. Also `this.setSlotMargin()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
+| [`setSlotPadding`](class/set-slot-padding.md)`(target?: Object, padding: Vector4)` | `void` | Sets the space a Scene Layer actor or 2D component keeps around itself inside its cell. Also `this.setSlotPadding()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSlotSize`](class/set-slot-size.md)`(target?: Object, size: String, fillWeight: Float)` | `void` | Sets whether a Scene Layer actor or 2D component in a stack takes its own size or a share of the space left. Also `this.setSlotSize()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSlotFillEmptySpace`](class/set-slot-fill-empty-space.md)`(target?: Object, fillEmptySpace: Bool)` | `void` | Sets whether a Scene Layer actor or 2D component in a Wrap Box takes a share of the space left on its line. Also `this.setSlotFillEmptySpace()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSlotCell`](class/set-slot-cell.md)`(target?: Object, row: Int, column: Int, rowSpan: Int, columnSpan: Int)` | `void` | Sets the grid cell a Scene Layer actor or 2D component takes, and how many rows and columns it covers. Also `this.setSlotCell()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
@@ -700,6 +712,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`setContainerPadding`](class/set-container-padding.md)`(target?: Object, padding: Vector4)` | `void` | Sets the space a Scene Layer actor or 2D component keeps between its edges and its children. Also `this.setContainerPadding()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSizeToContent`](class/set-size-to-content.md)`(target?: Object, sizeToContent: Bool)` | `void` | Turns Size To Content on or off for a Scene Layer panel, button, texture or material. Also `this.setSizeToContent()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setClipping`](class/set-clipping.md)`(target?: Object, clipping: String)` | `void` | Sets whether a Scene Layer container draws its children outside its rectangle. Also `this.setClipping()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
+| [`getElementVisibility`](class/get-element-visibility.md)`(target?: Object)` | `String` | Returns the Visibility of a Scene Layer actor or 2D component. Also `this.getElementVisibility()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
+| [`setElementVisibility`](class/set-element-visibility.md)`(target?: Object, visibility: String)` | `void` | Sets the Visibility of a Scene Layer actor or 2D component: whether it draws, keeps its place in the layout and takes input. Also `this.setElementVisibility()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`getSizeLimits`](class/get-size-limits.md)`(target?: Object)` | `{ minWidth: Float, maxWidth: Float, minHeight: Float, maxHeight: Float }` | Returns the smallest and largest size a Scene Layer actor or 2D component may take. Also `this.getSizeLimits()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSizeLimits`](class/set-size-limits.md)`(target?: Object, minWidth: Float, maxWidth: Float, minHeight: Float, maxHeight: Float)` | `void` | Sets the smallest and largest size a Scene Layer actor or 2D component may take. Also `this.setSizeLimits()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 

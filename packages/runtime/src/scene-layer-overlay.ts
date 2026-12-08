@@ -14,6 +14,7 @@ import {
   sceneLayerAnchorView,
   sceneLayerPlayCanvas,
   sceneLayerRelativeAnchorWorldPosition,
+  overlayLayoutUnits,
   sceneLayerView,
   SCENE_LAYER_SPAWN_DEPTH_LIMIT,
   type FocusNavigationSettings,
@@ -682,8 +683,9 @@ export class SceneLayerOverlay {
       anchor: parseSceneLayerAnchor(anchorComp.getVariable("anchor")),
       authoredX: authored.x,
       authoredY: authored.y,
-      offsetX: Number(anchorComp.getVariable("offsetX")) || 0,
-      offsetY: Number(anchorComp.getVariable("offsetY")) || 0,
+      // Offsets are stored in pixels: layer units at the layer's Pixels Per Unit.
+      offsetX: overlayLayoutUnits(Number(anchorComp.getVariable("offsetX")) || 0, this.host.pixelsPerUnit()),
+      offsetY: overlayLayoutUnits(Number(anchorComp.getVariable("offsetY")) || 0, this.host.pixelsPerUnit()),
       canvas,
       view,
     });

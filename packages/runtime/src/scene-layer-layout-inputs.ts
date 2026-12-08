@@ -1,6 +1,7 @@
 import {
   normalizeOverlayLayoutContainer, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot, OVERLAY_LAYOUT_REVEALED_KEY, OVERLAY_PANEL_BOX_LAYOUT_KEYS,
-  OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS, OVERLAY_GRID_TRACK_LIMIT, parseOverlayGridFill, type OverlayLayoutBlocks, type VirtualizedItem,
+  OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS, OVERLAY_GRID_TRACK_LIMIT, normalizeOverlayVisibility, parseOverlayGridFill, type OverlayLayoutBlocks, type OverlayVisibility,
+  type VirtualizedItem,
 } from "@haptic/core";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 
@@ -11,8 +12,8 @@ import type { Actor, ActorComponent } from "@haptic/object-model";
  * lays the layer out again and any other does not.
  */
 const LAYOUT_PROPERTY_KEYS = ["width", "height", "widthMode", "heightMode", "gap", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
-  "scrollX", "scrollY", "scrollAxis", "visible", "enabled", "size", "pixelScale", "fontAssetGuid", "renderer", "bold", "italic", "outline", "text",
-  "wrapWidth", "wrapHeight", "radius", "textureGuid", "itemClassId", "itemCount", "itemWidth", "itemHeight", "columns", "overscan", "useSafeArea",
+  "scrollX", "scrollY", "scrollAxis", "visibility", "enabled", "size", "pixelScale", "fontAssetGuid", "renderer", "bold", "italic", "outline", "text",
+  "wrapWidth", "wrapHeight", "autoWrap", "radius", "textureGuid", "itemClassId", "itemCount", "itemWidth", "itemHeight", "columns", "overscan", "useSafeArea",
   "safeLeft", "safeRight", "safeTop", "safeBottom", "insetLeft", "insetRight", "insetTop", "insetBottom", ...OVERLAY_PANEL_BOX_LAYOUT_KEYS] as const;
 
 /** A component value the layout reads; any other value counts as unset. */
@@ -127,8 +128,12 @@ export function sameLayoutBlock(a: object | undefined, b: object | undefined): b
   return keys.length === Object.keys(right).length && keys.every((key) => left[key] === right[key]);
 }
 
-export const actorLayoutVisible = (actor: Actor): boolean =>
-  actor.getVariable("visible") !== false && actor.getVariable("enabled") !== false;
+/**
+ * An actor's Visibility as the layout reads it (`overlay-visibility.ts`; a disabled actor counts as Collapsed). Its
+ * `visible` variable is not read: the layout writes it (what draws).
+ */
+export const actorLayoutVisibility = (actor: Actor): OverlayVisibility =>
+  actor.getVariable("enabled") === false ? "collapsed" : normalizeOverlayVisibility(actor.getVariable("visibility"));
 
 /** The virtualized container and item index an actor stands for, when it is a container's item. */
 export function actorVirtualItem(actor: Actor): VirtualizedItem | undefined {

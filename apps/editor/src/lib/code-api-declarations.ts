@@ -17,6 +17,7 @@ const PRIMITIVES: Readonly<Record<string, string>> = {
   Vector3: "HapticVector3",
   Vector4: "HapticVector4",
   Color: "HapticVector4",
+  PaletteColor: "HapticPaletteColor",
   Quaternion: "HapticVector4",
   Rotator: "HapticRotator",
   Vector: "HapticVector2 | HapticVector3 | HapticVector4",
@@ -130,6 +131,8 @@ export function engineApiDeclarations(api: NodeApi, mathFunctions: ReadonlyMap<s
     "interface HapticVector3 { x: number; y: number; z: number }",
     "interface HapticVector4 { x: number; y: number; z: number; w: number }",
     "interface HapticRotator { pitch: number; yaw: number; roll: number }",
+    "/** A swatch of a Project Settings color palette, by id. */",
+    "interface HapticPaletteColor { paletteId: string; swatchId: string }",
     "/** What Engine.Assets.loadAsset gives for an asset of one type, as asset and class pins take it. */",
     "interface HapticAssetOf<Type extends string> { readonly __hapticAsset: Type }",
     ...[...types].sort().map((type) => `type ${type} = string & HapticAssetOf<${JSON.stringify(type)}>;`),
@@ -154,6 +157,7 @@ export function engineApiDeclarations(api: NodeApi, mathFunctions: ReadonlyMap<s
 const CATALOG_TYPES: Readonly<Record<string, string>> = {
   float: "Float", int: "Int", bool: "Bool", string: "String", name: "String", text: "String", tag: "Tag",
   vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", rotator: "Rotator", quat: "Quaternion", color: "Color",
+  paletteColor: "PaletteColor",
 };
 
 /** The members one engine base gives `this`, as `engineMemberDeclarations` writes them. */

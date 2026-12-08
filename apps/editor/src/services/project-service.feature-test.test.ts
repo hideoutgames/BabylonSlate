@@ -11,6 +11,7 @@ import {
   serializedOverlayOpacityActor,
   overlayContainerClipping,
   overlayLayoutKey,
+  overlayTextSize,
   resolveOverlayLayout,
   resolvedOverlayActorSlot,
   overlaySlotParent,
@@ -80,6 +81,7 @@ import { loadOptionalEngineContent } from "../lib/engine-content";
 import { FEATURE_TEST_OPTIONAL_SLOTS } from "../lib/feature-test/engine-content-files";
 import { FEATURE_TEST_CODE_CLASSES } from "../lib/feature-test/code";
 import { FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME, FEATURE_TEST_PHYSICS_RATE } from "../lib/feature-test/physics";
+import { FEATURE_TEST_COLOR_PALETTE } from "../lib/feature-test/settings";
 import { JournalBuffer } from "../lib/journal-buffer";
 import { modelSimpleColliderCounter } from "../lib/physics-pairing-diagnostics";
 import { DocumentEditingService } from "./document-editing-service";
@@ -378,7 +380,27 @@ describe("FeatureTest starter", () => {
         (blur.properties.tint as number[] | undefined)?.slice(0, 3).some((channel) => channel !== 1) &&
         actors.some((child) => child.parentId === actor.id && child.components.some((component) => component.classId === "2DTextComponent"));
     });
-    expect(shown?.layoutContainer?.sizeToContent).toBe(true);
+    // Placed in the widget row, it is its label and Padding (8 px a side across): a placed blur has no size of its own.
+    const layer = layers.find((entry) => entry.actors.includes(shown!))!;
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const label = actors.find((child) => child.parentId === shown!.id)!;
+    const blur = shown!.components.find((component) => component.classId === "2DBackgroundBlurComponent")!;
+    const [width, height] = overlayTextSize(label.components[0]!.properties, label.components[0]!.classId, { pixelsPerUnit: 100 });
+    expect(layout.sizes.get(overlayLayoutKey(shown!.id, blur.id))).toEqual([expect.closeTo(width + 0.16), expect.closeTo(height + 0.12)]);
+  });
+
+  it("shows every Visibility in FT_HUD: a Hidden element keeps its place, a Collapsed one frees it, a Not Hit-Testable one draws", async () => {
+    const layer = (await sceneDocuments()).find((document): document is SerializedSceneLayer => !("viewportMode" in document) && document.name === "FT_HUD")!;
+    const byId = new Map(layer.actors.map((actor) => [actor.id, actor]));
+    const placed = (state: string) => layer.actors.filter((actor) => actor.visibility === state && overlaySlotParent(actor, (id) => byId.get(id)));
+    for (const state of ["hidden", "collapsed", "hitTestInvisible"]) expect(placed(state).length).toBeGreaterThan(0);
+    const layout = resolveOverlayLayout(layer.actors, { pixelsPerUnit: 100 });
+    const hidden = placed("hidden")[0]!, collapsed = placed("collapsed")[0]!, ghost = placed("hitTestInvisible")[0]!;
+    expect(layout.entries.get(hidden.id)).toMatchObject({ drawn: false, hitTestable: false });
+    expect(layout.sizes.get(hidden.id)![0]).toBeGreaterThan(0);
+    expect(layout.entries.get(collapsed.id)).toMatchObject({ drawn: false });
+    expect(layout.entries.get(ghost.id)).toMatchObject({ interactive: true, hitTestable: false });
+    expect(layout.entries.get(ghost.id)!.drawn).toBeUndefined();
   });
 
   it("draws a 2D Text in a built-in Font from read-only Engine Content, which the project holds no copy of", async () => {
@@ -432,11 +454,11 @@ describe("FeatureTest starter", () => {
         if (actor.components.some((component) => component.properties.appearSizeToRevealed === true)) shown.revealed = true;
         const parent = overlaySlotParent(actor, (id) => byId.get(id));
         if (!parent) continue;
-        const { horizontalAlignment, verticalAlignment, marginRight, marginBottom, size, fillWeight } = resolvedOverlayActorSlot(actor, parent);
+        const { horizontalAlignment, verticalAlignment, paddingRight, paddingBottom, size, fillWeight } = resolvedOverlayActorSlot(actor, parent);
         const container = parent.layoutContainer;
         if (container && (container.paddingLeft || container.paddingTop) && !parent.components.some((component) => isOverlaySlotBoxClass(component.classId))) shown.padded = true;
         if (horizontalAlignment === "fill" || verticalAlignment === "fill") shown.fill = true;
-        if (horizontalAlignment === "right" && verticalAlignment === "bottom" && marginRight > 0 && marginBottom > 0) shown.aligned = true;
+        if (horizontalAlignment === "right" && verticalAlignment === "bottom" && paddingRight > 0 && paddingBottom > 0) shown.aligned = true;
         if (overlaySlotParent(parent, (id) => byId.get(id))) shown.nested = true;
         if (size === "fill" && fillWeight !== 1) shown.weighted = true;
         if (actor.layoutSize) shown.limited = true;
@@ -755,6 +777,14 @@ describe("FeatureTest starter", () => {
     // Play follows the display; the Feature Test Check sets its own cap for measurements.
     expect(document.settings.playFrameCap).toBe(PLAY_FRAME_CAP_DISPLAY);
     expect(document.settings.garbageCollectionIntervalSeconds).toBe(0.5);
+  });
+
+  it("authors a color palette with stable ids for pickers and Palette Color values", () => {
+    // The Scripting module appends its own palette for the Palette Color probe.
+    expect(document.settings.colorPalettes[0]).toEqual(FEATURE_TEST_COLOR_PALETTE);
+    expect(document.settings.colorPalettes.map((palette) => palette.name)).toEqual(["FT_Palette", "FT_ScriptPalette"]);
+    // Pickers show opaque and translucent swatches.
+    expect(FEATURE_TEST_COLOR_PALETTE.swatches.some((swatch) => swatch.color[3] < 1)).toBe(true);
   });
 
   it("authors the project-owned rendering choices, and overrides each from an ft_ command", async () => {

@@ -199,7 +199,7 @@ describe("2D Painter retained drawing", () => {
         { kind: "draw", fill: false, path: [{ kind: "move", point: [0, 0] }, { kind: "line", point: [1, 1] }] },
       ] } });
       expect(commands.filter((command) => command.type === "assignMesh")).toHaveLength(assignmentCount);
-      expect(commands.find((command) => command.type === "assignMesh" && command.actorGuid === `${canvas.guid}:canvas`)).toMatchObject({ meshKind: "2dpainter", parts: [{ componentId: "ink", painter: { width: 10, height: 10, revision: expect.any(Number) } }] });
+      expect(commands.find((command) => command.type === "assignMesh" && command.actorGuid === `${canvas.guid}:canvas`)).toMatchObject({ meshKind: "2dpainter", parts: [{ componentId: "ink", painter: { width: 1000, height: 1000, revision: expect.any(Number) } }] });
     } finally { runtime.stop(); }
   });
 });

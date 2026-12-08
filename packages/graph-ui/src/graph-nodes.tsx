@@ -13,7 +13,6 @@ import {
   useRef,
   useState,
   type MouseEvent,
-  type ReactElement,
   type ReactNode,
 } from "react";
 import { CircleAlertIcon, EyeIcon, OctagonPauseIcon } from "lucide-react";
@@ -54,6 +53,7 @@ import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
 import { pinDefaultPreview, readPinDefaultValue } from "./pin-default-preview";
 import { PinDefaultEditor } from "./pin-default-editor";
 import { NodeAddPinButton } from "./node-add-pin-button";
+import { GRAPH_HINT_DELAY_MS } from "./graph-pin-hint";
 
 export type CanvasNode = Node<Record<string, unknown>>;
 
@@ -423,15 +423,13 @@ const PinRow = memo(function PinRow({
               disabled={disabled || !onPinDefaultChange} onChange={(value) => onPinDefaultChange?.(nodeId, incoming.id, value)}
               renderer={renderPinDefaultEditor}
             /> : null}
-            <PinHint pin={incoming} data={data}>
-              <span
-                data-pin-label={incoming.name}
-                className="shrink-0 whitespace-nowrap text-base leading-snug text-foreground"
-              >
-                {incomingName}
-                {incoming.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{incoming.typeLabel}</span> : null}
-              </span>
-            </PinHint>
+            <span
+              data-pin-label={incoming.name}
+              className="shrink-0 whitespace-nowrap text-base leading-snug text-foreground"
+            >
+              {incomingName}
+              {incoming.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{incoming.typeLabel}</span> : null}
+            </span>
           </>
         ) : (
           <span className="size-[var(--graph-pin-hit,44px)] shrink-0" />
@@ -445,15 +443,13 @@ const PinRow = memo(function PinRow({
       >
         {outgoing ? (
           <>
-            <PinHint pin={outgoing} data={data}>
-              <span
-                data-pin-label={outgoing.name}
-                className="shrink-0 whitespace-nowrap text-right text-base leading-snug text-foreground"
-              >
-                {outgoingLabel}
-                {outgoing.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{outgoing.typeLabel}</span> : null}
-              </span>
-            </PinHint>
+            <span
+              data-pin-label={outgoing.name}
+              className="shrink-0 whitespace-nowrap text-right text-base leading-snug text-foreground"
+            >
+              {outgoingLabel}
+              {outgoing.typeLabel ? <span className="ml-1 text-xs text-muted-foreground">{outgoing.typeLabel}</span> : null}
+            </span>
             <PinHandle
               nodeId={nodeId}
               pin={outgoing}
@@ -544,7 +540,7 @@ export type NodeBreakpointPlacement = "titleBar" | "cardTop" | "inset";
 const BREAKPOINT_TAB_PLACEMENT: Record<NodeBreakpointPlacement, string> = {
   // Outside the title bar's left end, as tall as the bar (42px below the shell's 1px border).
   titleBar:
-    "right-full top-px h-[2.625rem] w-9 rounded-l-md [&_svg]:size-[1.375rem] group-has-[[data-node-title]:hover]/node:opacity-40",
+    "right-full top-px h-[2.625rem] w-9 rounded-l-md [&_svg]:size-[1.375rem]",
   // On a card's top edge at its left: siblings sit only 24px apart, so a tab beside the card would overlap one.
   cardTop: "bottom-full left-3 h-7 w-9 rounded-t-md [&_svg]:size-[1.125rem] group-hover/title:opacity-40",
   // Inside a node's top-left corner, for nodes whose sides carry handles (states).
@@ -575,7 +571,10 @@ export function NodeBreakpointTab({ nodeId, data, placement }: {
       className={cn(
         "graph-breakpoint-tab nodrag absolute z-10 flex items-center justify-center pointer-coarse:pointer-events-none",
         BREAKPOINT_TAB_PLACEMENT[placement],
-        !state && "opacity-0 hover:opacity-40 pointer-coarse:hidden",
+        // Faint while the title bar is hovered: the node sets `--node-title-hover-tab-opacity` from its own
+        // `:has()`, since a `:has()` that styles a descendant restyles the whole document on every DOM change.
+        placement === "titleBar" && (state ? "opacity-[var(--node-title-hover-tab-opacity,1)]" : "opacity-[var(--node-title-hover-tab-opacity,0)]"),
+        !state && cn(placement !== "titleBar" && "opacity-0", "hover:opacity-40 pointer-coarse:hidden"),
       )}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
@@ -642,19 +641,6 @@ function headerPinsOf(data: Record<string, unknown> | undefined): SerializedPin[
   return hasSerializedPins(data) ? data.__pins.filter((pin) => pin.placement === "header") : [];
 }
 
-/**
- * A canvas waits a second before a node or pin description, so passing over nodes or working on them does not
- * open one. The debugger's value tips (`GraphRunOverlay`) open at once.
- */
-const GRAPH_HINT_DELAY_MS = 1000;
-
-/** A pin name its node page describes explains it as a tooltip (`LabelHint`). */
-function PinHint({ pin, data, children }: { pin: SerializedPin; data: Record<string, unknown>; children: ReactElement }) {
-  const { describePinDocs } = useGraphEditorContext();
-  const hint = describePinDocs?.(String(data.__nodeType ?? ""), data, pin);
-  return hint ? <LabelHint hint={hint} delay={GRAPH_HINT_DELAY_MS}>{children}</LabelHint> : children;
-}
-
 export function BlueprintNodeShell({
   nodeId,
   title,
@@ -695,7 +681,7 @@ export function BlueprintNodeShell({
   const headerPins = card ? [] : headerPinsOf(data);
 
   return (
-    <div className={cn("group/node relative", card && "group/title")}>
+    <div className={cn("group/node relative has-[[data-node-title]:hover]:[--node-title-hover-tab-opacity:0.4]", card && "group/title")}>
       <NodeErrorBadge nodeId={nodeId} count={errorCount} leading={headerPins.length > 0} />
       {previewed ? <NodePreviewTag label={previewed.label} /> : null}
       {/* Outside the shell, which clips its body to the rounded corners. */}
@@ -902,6 +888,7 @@ const VariableGetNode = memo(function VariableGetNode({
           <>
             <span
               data-pin-label={outgoing.name}
+              data-pin-for={outgoing.id}
               className="shrink-0 px-3 whitespace-nowrap text-base leading-snug text-foreground"
             >
               {pinLabel(outgoing)}
