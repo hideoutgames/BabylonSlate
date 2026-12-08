@@ -242,7 +242,7 @@ export function mannequinShadowPixels(geometry: MannequinGeometry, state: Shadow
  * pixel lost plus the light a shadowed pixel kept (against the same view with
  * shadows off), summed over the figure and divided by the length of its shadow
  * edges. That is the mean width of the wrong band along an edge, in world
- * metres at the surface. Pixels with no direct light to lose (authored black
+ * units (centimetres) at the surface. Pixels with no direct light to lose (authored black
  * texture) take no part. Editor guides drawn over the figure read as lit in both
  * views, a small constant no shadow fix removes.
  */
