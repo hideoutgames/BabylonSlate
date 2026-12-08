@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { createActor, identitySerializedTransform, packFoliageTransforms, type FoliageGroup, type SerializedScene } from "@haptic/core";
+import { createActor, identitySerializedTransform, packFoliageTransforms, parseLandscapeProperties, type FoliageGroup, type SerializedScene } from "@haptic/core";
 import { FoliageGroupsPanel, LandscapeOutlinerPanel } from "./scene-environment-panels";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
@@ -59,6 +59,14 @@ describe("Landscape Outliner", () => {
     await waitFor(() => expect(harness.selectActor).toHaveBeenCalledWith(actor.id));
     expect(harness.tools.setLandscapeSelection).toHaveBeenCalledWith(`${actor.id}/${actor.components[0]!.id}`);
     expect(harness.frameActor).not.toHaveBeenCalled();
+  });
+
+  it("creates a landscape 64 m (6400 cm) across in 64 cells", () => {
+    setTools({});
+    render(<LandscapeOutlinerPanel {...panel} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create Landscape" }));
+    const landscape = parseLandscapeProperties(harness.applySceneChange.mock.calls.at(-1)![1].actors[0]!.components[0]!.properties);
+    expect({ width: landscape.width, depth: landscape.depth, subdivisions: landscape.subdivisions }).toEqual({ width: 6400, depth: 6400, subdivisions: 64 });
   });
 });
 

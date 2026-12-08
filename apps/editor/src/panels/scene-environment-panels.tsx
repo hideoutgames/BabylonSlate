@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { createActor, DEFAULT_FOLIAGE_CULL_DISTANCE, DEFAULT_FOLIAGE_FADE_RANGE, DEFAULT_FOLIAGE_SHADOW_DISTANCE, MAX_FOLIAGE_DISTANCE, MAX_FOLIAGE_FADE_RANGE, applyFoliageModelEdit, foliageInstanceCount, identitySerializedTransform, normalizeSerializedLandscapeProperties, parseFoliageProperties, parseLandscapeProperties, resizeLandscape, serializeLandscapeProperties, type SerializedScene, type FoliageGroup, type SerializedComponent } from "@haptic/core";
+import { createActor, LANDSCAPE_DEFAULT_SIZE, DEFAULT_FOLIAGE_CULL_DISTANCE, DEFAULT_FOLIAGE_FADE_RANGE, DEFAULT_FOLIAGE_SHADOW_DISTANCE, MAX_FOLIAGE_DISTANCE, MAX_FOLIAGE_FADE_RANGE, applyFoliageModelEdit, foliageInstanceCount, identitySerializedTransform, normalizeSerializedLandscapeProperties, parseFoliageProperties, parseLandscapeProperties, resizeLandscape, serializeLandscapeProperties, type SerializedScene, type FoliageGroup, type SerializedComponent } from "@haptic/core";
 import { AssetPicker, PanelFrame, PropertyGrid, PropertySectionTitle, ToolbarStrip, TreeView, TypeVisualIcon, resolveTypeVisual, useTouchUi } from "@haptic/editor-kit";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Badge } from "@haptic/ui/components/badge";
@@ -27,7 +27,6 @@ import { isMaterialAssetType, materialDomainsFromAssets } from "../lib/content-b
 import { materialDomainMatches, materialSlotRowState } from "../lib/material-asset-filters";
 import { landscapeCellSizeDescription, landscapeSize } from "../lib/landscape-property-rows";
 
-const NEW_LANDSCAPE_SIZE = 64;
 const NEW_LANDSCAPE_CELLS = 64;
 const MODEL_VISUAL = resolveTypeVisual({ assetType: "Model" });
 
@@ -87,7 +86,7 @@ function EnvironmentOutliner({ classId }: { classId: string }) {
   };
   const createLandscape = () => {
     if (!scene) return;
-    const actor = createActor(crypto.randomUUID(), `Landscape ${entries.length + 1}`, { components: [{ id: crypto.randomUUID(), classId: "LandscapeComponent", transform: identitySerializedTransform(), properties: { ...normalizeSerializedLandscapeProperties({ width: NEW_LANDSCAPE_SIZE, depth: NEW_LANDSCAPE_SIZE, subdivisions: NEW_LANDSCAPE_CELLS }) } }] });
+    const actor = createActor(crypto.randomUUID(), `Landscape ${entries.length + 1}`, { components: [{ id: crypto.randomUUID(), classId: "LandscapeComponent", transform: identitySerializedTransform(), properties: { ...normalizeSerializedLandscapeProperties({ width: LANDSCAPE_DEFAULT_SIZE, depth: LANDSCAPE_DEFAULT_SIZE, subdivisions: NEW_LANDSCAPE_CELLS }) } }] });
     void commit({ ...scene, actors: [...scene.actors, actor] }).then((ok) => { if (ok) { selectActor(actor.id); setLandscapeSelection(`${actor.id}/${actor.components[0]!.id}`); } });
   };
   const deleteSelection = () => {
