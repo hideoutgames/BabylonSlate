@@ -740,6 +740,11 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       if (guid) services.setSceneLayerZOrder?.(guid, Number(zOrder));
     },
     getLayoutBlock: (target, block) => scriptLayoutBlock(services.getWorld?.(), target, layoutBlockName(block)),
+    getCanvasPosition: (target) => {
+      const rect = services.sceneLayerLayoutRect?.(target);
+      return rect ? { position: { x: rect.x, y: rect.y }, size: { x: rect.width, y: rect.height } }
+        : { position: { x: 0, y: 0 }, size: { x: 0, y: 0 } };
+    },
     setLayoutBlock: (target, block, fields) => setScriptLayoutBlock(target, layoutBlockName(block), fields ?? {}, (owner, name, value) => {
       if (owner instanceof ActorComponent) host.writeComponentVariable(owner, name, value);
       else owner.setVariable(name, value);

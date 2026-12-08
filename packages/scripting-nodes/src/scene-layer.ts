@@ -300,6 +300,13 @@ function layoutNodes(): NodeDefinition[] {
       pins: () => [canvasActorPin(), pin("anchorMin", "Anchor Min", "out", VEC2), pin("anchorMax", "Anchor Max", "out", VEC2), pin("alignment", "Alignment", "out", VEC2)],
       codegen: (ctx) => ({ anchorMin: `${block(ctx, "canvas")}.anchorMin`, anchorMax: `${block(ctx, "canvas")}.anchorMax`, alignment: `${block(ctx, "canvas")}.alignment` }),
     },
+    // Where layout placed a Scene Layer actor for the current view (anchors applied), in layer units: Get Actor Location
+    // reads a top-level actor's design pose instead.
+    {
+      id: "scene-layer.getCanvasPosition", title: "Get Canvas Position", category: "scene-layer", pure: true, targetClasses: CANVAS_CLASSES,
+      pins: () => [canvasActorPin(), pin("position", "Position", "out", VEC2), pin("size", "Size", "out", VEC2)],
+      codegen: (ctx) => ({ position: `ctx.getCanvasPosition(${ctx.input("target")}).position`, size: `ctx.getCanvasPosition(${ctx.input("target")}).size` }),
+    },
     canvasSetter("setCanvasAnchors", "Set Canvas Anchors", [["anchorMin", "Anchor Min"], ["anchorMax", "Anchor Max"]]),
     canvasSetter("setCanvasAlignment", "Set Canvas Alignment", [["alignment", "Alignment"]]),
   ];

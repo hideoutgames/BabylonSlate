@@ -862,6 +862,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Clear Scene Layer](clear-scene-layer.md) | Removes every Scene Layer and all of their actors. |
 | [Create Scene Layer](create-scene-layer.md) | Creates a Scene Layer from an asset and waits until it is ready. |
 | [Get Actor Z-Order](get-actor-z-order.md) | Returns an actor's draw order in a 2D view: higher draws in front. |
+| [Get Canvas Position](get-canvas-position.md) | Returns where layout placed a Scene Layer actor for the current screen, after its anchors: the centre and size of its rectangle. |
 | [Get Canvas Slot](get-canvas-slot.md) | Returns the anchors and Alignment of a Scene Layer actor that sits directly on its layer. |
 | [Get Layout Container](get-layout-container.md) | Returns the padding a Scene Layer actor or 2D component keeps around its children, whether it sizes itself to them and how it clips them. |
 | [Get Layout Slot](get-layout-slot.md) | Returns the slot that places a Scene Layer actor or 2D component in its parent. |
