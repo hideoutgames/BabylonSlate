@@ -69,28 +69,28 @@ async function lakeHost(size: number, boxes = 0) {
   scene.clearColor = new Color4(0.55, 0.7, 0.9, 1);
   configureEditorRenderingGroups(scene);
   updateSceneRenderingSettings(scene, { quality: normalizeRenderingQuality({ water: { profile: "high" } }) });
-  const position = new Vector3(0, 3, -7);
+  const position = new Vector3(0, 300, -700);
   const rotation = Quaternion.FromEulerAngles(0.42, 0, 0);
   const camera = new FreeCamera("Main Camera", position.clone(), scene);
   camera.rotationQuaternion = rotation.clone();
   camera.fov = 50 * Math.PI / 180;
-  camera.minZ = 0.1;
-  camera.maxZ = 100;
+  camera.minZ = 10;
+  camera.maxZ = 10_000;
   scene.activeCamera = camera;
   new HemisphericLight("Sky", new Vector3(0.3, 1, -0.2), scene);
-  const bed = MeshBuilder.CreateBox("Bed", { width: 10, height: 0.2, depth: 10 }, scene);
+  const bed = MeshBuilder.CreateBox("Bed", { width: 1000, height: 20, depth: 1000 }, scene);
   bed.material = await matte(scene, "Red Bed", new Color3(0.9, 0.12, 0.08));
-  bed.position.y = -1.2;
-  const pier = MeshBuilder.CreateBox("Pier", { width: 1, height: 3, depth: 1 }, scene);
+  bed.position.y = -120;
+  const pier = MeshBuilder.CreateBox("Pier", { width: 100, height: 300, depth: 100 }, scene);
   const grey = await matte(scene, "Grey Pier", new Color3(0.7, 0.7, 0.7));
   pier.material = grey;
-  pier.position.set(1.5, 0, 1);
+  pier.position.set(150, 0, 100);
   for (let index = 0; index < boxes; index++) {
-    const box = MeshBuilder.CreateBox(`Load ${index}`, { size: 0.4 }, scene);
+    const box = MeshBuilder.CreateBox(`Load ${index}`, { size: 40 }, scene);
     box.material = grey;
-    box.position.set((index % 20) * 0.5 - 5, 0.6 + Math.floor(index / 20) * 0.5, 4 + (index % 3));
+    box.position.set((index % 20) * 50 - 500, 60 + Math.floor(index / 20) * 50, 400 + (index % 3) * 100);
   }
-  createWaterMesh(scene, "Lake", normalizeWaterBody({ width: 10, length: 10, resolution: 32 }),
+  createWaterMesh(scene, "Lake", normalizeWaterBody({ width: 1000, length: 1000, resolution: 32 }),
     { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0, detailWaves: 0, refraction: 0.35 }, builtInWaterMaterial(scene));
   // A still surface: both views shade the same water.
   setSceneWaterTime(scene, 0);
@@ -105,7 +105,7 @@ async function lakeHost(size: number, boxes = 0) {
   lens.rotationQuaternion = rotation.clone();
   const configure = (quality: RenderTargetCaptureQuality, enabled: boolean) => captures.configure(quality, {
     ...createDefaultRenderTargetCaptureProperties(), renderTargetGuid: quality, quality, enabled,
-    fieldOfView: 50, nearClip: 0.1, farClip: 100,
+    fieldOfView: 50, nearClip: 10, farClip: 10_000,
   }, () => lens);
   const outputs = {} as Record<RenderTargetCaptureQuality, BaseTexture>;
   for (const quality of QUALITIES) outputs[quality] = captures.acquireTexture(`${quality}Texture`)!.resource;
@@ -227,19 +227,19 @@ export async function runRenderTargetMonitorProof() {
     mode: "pbr",
     effects: { ...DEFAULT_RENDER_EFFECTS, colorPipeline: { mode: "sceneLinear" }, toneMapping: "neutral", exposure: 1.5 },
   });
-  const camera = new FreeCamera("Main Camera", new Vector3(0, 0, -5), scene);
+  const camera = new FreeCamera("Main Camera", new Vector3(0, 0, -500), scene);
   camera.rotationQuaternion = Quaternion.Identity();
   camera.fov = 50 * Math.PI / 180;
-  camera.minZ = 0.1;
-  camera.maxZ = 100;
+  camera.minZ = 10;
+  camera.maxZ = 10_000;
   scene.activeCamera = camera;
   const subjectDoc = createDefaultMaterialDocument("Unlit Subject");
   subjectDoc.shadingModel = "unlit";
   subjectDoc.nodes.find((node) => node.id === "baseColor")!.properties.value = [MONITOR_SUBJECT.r, MONITOR_SUBJECT.g, MONITOR_SUBJECT.b];
   // A thin slab on the left; its front face fills each capture's frame.
-  const subject = MeshBuilder.CreateBox("Subject", { width: 2, height: 2, depth: 0.2 }, scene);
+  const subject = MeshBuilder.CreateBox("Subject", { width: 200, height: 200, depth: 20 }, scene);
   subject.material = await compileDocument(scene, subjectDoc);
-  subject.position.set(-1.2, 0, 0);
+  subject.position.set(-120, 0, 0);
   const view = new SceneRenderCoordinator(scene);
   const captures = new RenderTargetCaptures(scene);
   captures.setAssets(
@@ -247,11 +247,11 @@ export async function runRenderTargetMonitorProof() {
     new Map(QUALITIES.map((quality) => [`${quality}Texture`, { renderTargetGuid: quality }])),
   );
   const lens = new Mesh("Lens", scene);
-  lens.position.set(-1.2, 0, -1.1);
+  lens.position.set(-120, 0, -110);
   lens.rotationQuaternion = Quaternion.Identity();
   const configure = (quality: RenderTargetCaptureQuality, enabled: boolean) => captures.configure(quality, {
     ...createDefaultRenderTargetCaptureProperties(), renderTargetGuid: quality, quality, enabled,
-    fieldOfView: 40, nearClip: 0.1, farClip: 20,
+    fieldOfView: 40, nearClip: 10, farClip: 2000,
   }, () => lens);
   const monitors: Partial<Record<RenderTargetCaptureQuality, Material>> = {};
   for (const quality of QUALITIES) {
@@ -260,8 +260,8 @@ export async function runRenderTargetMonitorProof() {
     monitors[quality] = await compileDocument(scene, doc, { [`${quality}Texture`]: texture });
   }
   // The plane's front faces -Z, toward the scene camera.
-  const monitor = MeshBuilder.CreatePlane("Monitor", { size: 2 }, scene);
-  monitor.position.set(1.2, 0, 0);
+  const monitor = MeshBuilder.CreatePlane("Monitor", { size: 200 }, scene);
+  monitor.position.set(120, 0, 0);
   const frame = () => {
     engine.beginFrame();
     try { return view.render(); } finally { engine.endFrame(); }
@@ -282,8 +282,8 @@ export async function runRenderTargetMonitorProof() {
       values.push(...pixels.slice((row * size + x - 4) * 4, (row * size + x + 4) * 4));
     return values;
   };
-  // Projected centres of the subject and the monitor (x = ∓1.2 at 5 m, 50° lens).
-  const offset = Math.round(1.2 / (5 * Math.tan(25 * Math.PI / 180)) * size / 2);
+  // Projected centres of the subject and the monitor (x = ∓120 at 500, 50° lens).
+  const offset = Math.round(120 / (500 * Math.tan(25 * Math.PI / 180)) * size / 2);
   const dispose = async () => {
     captures.dispose();
     view.dispose();
@@ -326,13 +326,13 @@ export async function runRenderTargetMonitorProof() {
 }
 
 /** The capture's pose: over a pillar yard, far from where the scene camera starts. */
-const SHADOW_LENS = { position: new Vector3(0, 7, -14), rotation: Quaternion.FromEulerAngles(0.45, 0.1, 0) };
+const SHADOW_LENS = { position: new Vector3(0, 700, -1400), rotation: Quaternion.FromEulerAngles(0.45, 0.1, 0) };
 /**
  * Where the scene camera starts: the same heading 200 m south of the lens, so
  * neither its cascades nor its single sun map (Low: 80 m around the camera)
  * reach the yard.
  */
-const SHADOW_FAR_VIEW = new Vector3(0, 7, -214);
+const SHADOW_FAR_VIEW = new Vector3(0, 700, -21_400);
 
 /**
  * A pillar yard on a pale ground under a shadowed sun, rendered by the
@@ -352,19 +352,19 @@ async function shadowHost(size: number) {
   const camera = new FreeCamera("Main Camera", SHADOW_FAR_VIEW.clone(), scene);
   camera.rotationQuaternion = SHADOW_LENS.rotation.clone();
   camera.fov = 50 * Math.PI / 180;
-  camera.minZ = 0.1;
-  camera.maxZ = 100;
+  camera.minZ = 10;
+  camera.maxZ = 10_000;
   scene.activeCamera = camera;
   new HemisphericLight("Sky", new Vector3(0, 1, 0), scene).intensity = 0.35;
   // Low and behind the yard, so long shadows fall toward the lens. The light block's diffuse divides by π.
   const sun = new DirectionalLight("Sun", new Vector3(0.35, -0.75, -0.8), scene);
   const sunIntensity = 1.4 * Math.PI;
   applyAuthoredLightProperties(sun, { intensity: sunIntensity, color: [1, 1, 1], castShadows: true });
-  const ground = MeshBuilder.CreateGround("Ground", { width: 600, height: 600 }, scene);
+  const ground = MeshBuilder.CreateGround("Ground", { width: 60_000, height: 60_000 }, scene);
   ground.material = await matte(scene, "Pale Ground", new Color3(0.85, 0.85, 0.8));
   const grey = await matte(scene, "Grey Pillar", new Color3(0.6, 0.6, 0.65));
-  for (const [x, z, height] of [[-5, 4, 5], [-2, 7, 6], [1, 3, 4], [4, 6, 6], [7, 2, 5], [-7, 9, 6], [2, 10, 7]] as const) {
-    const pillar = MeshBuilder.CreateBox(`Pillar ${x} ${z}`, { width: 1.2, height, depth: 1.2 }, scene);
+  for (const [x, z, height] of [[-500, 400, 500], [-200, 700, 600], [100, 300, 400], [400, 600, 600], [700, 200, 500], [-700, 900, 600], [200, 1000, 700]] as const) {
+    const pillar = MeshBuilder.CreateBox(`Pillar ${x} ${z}`, { width: 120, height, depth: 120 }, scene);
     pillar.material = grey;
     pillar.position.set(x, height / 2, z);
   }
@@ -377,7 +377,7 @@ async function shadowHost(size: number) {
   lens.rotationQuaternion = SHADOW_LENS.rotation.clone();
   const configure = (enabled: boolean) => captures.configure("yard", {
     ...createDefaultRenderTargetCaptureProperties(), renderTargetGuid: "yard", quality: "fullQuality", enabled,
-    fieldOfView: 50, nearClip: 0.1, farClip: 100,
+    fieldOfView: 50, nearClip: 10, farClip: 10_000,
   }, () => lens);
   const output = captures.acquireTexture("yardTexture")!.resource;
   const frame = () => {
@@ -429,7 +429,7 @@ export async function runRenderTargetShadowProof() {
   const size = 96;
   const cases: Record<string, { fullQuality: number; shadowContrast: number }> = {};
   const shadowSettings = [
-    ["cascaded", normalizeShadowSettings({ cascades: 2, distance: 50, mapSize: 1024 })],
+    ["cascaded", normalizeShadowSettings({ cascades: 2, distance: 5000, mapSize: 1024 })],
     ["low", normalizeShadowSettings({ profile: "low" })],
   ] as const;
   const host = await shadowHost(size);

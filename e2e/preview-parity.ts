@@ -34,13 +34,13 @@ export async function expectSpheresRollDownhill(root: Locator) {
             host.__hapticPlayTest ?? host.__hapticPlayerTest;
           const visuals = api?.visuals() ?? [];
           // Each sphere has its own lane; sky, light, and ramp stay at z=0.
-          return [-10.5, -7.5, -4.5, -1.5, 1.5, 4.5, 7.5, 10.5].filter((z) =>
+          return [-1050, -750, -450, -150, 150, 450, 750, 1050].filter((z) =>
             visuals.some(
               (visual) =>
                 visual.visible &&
-                Math.abs(visual.position[2]! - z) < 0.25 &&
-                visual.position[0]! > -3 &&
-                visual.position[1]! > -10,
+                Math.abs(visual.position[2]! - z) < 25 &&
+                visual.position[0]! > -300 &&
+                visual.position[1]! > -1000,
             ),
           ).length;
         }),

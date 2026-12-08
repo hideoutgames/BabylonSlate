@@ -204,7 +204,7 @@ test("a Simulation lights up what a Class graph runs for the chosen instance and
   expect(alpha.wiresStartHighlighted).toBe(true);
 
   // Pin values: the last value, rounded; and nothing for a pin that has not run.
-  expect(await hoverPinTip(page, "printB", "value")).toBe("{x: -5, y: 0, z: 0}");
+  expect(await hoverPinTip(page, "printB", "value")).toBe("{x: -500, y: 0, z: 0}");
   expect(await hoverPinTip(page, "printA", "value")).toBe("No value yet");
   await page.mouse.move(0, 0);
   await expect(page.getByTestId("graph-pin-value-tip")).toHaveCount(0);
