@@ -13,14 +13,20 @@ import {
   createDefaultScene,
   createDefaultSceneLayer,
   createText2DComponent,
-  eulerDegreesToQuaternion,
   normalizeSceneLayer,
+  resolveOverlayLayout,
+  sceneLayerLayoutCanvas,
+  sceneLayerOutputDesignSize,
+  sceneLayerPlayCanvas,
+  type SerializedActor,
   type SerializedScene,
   type SerializedSceneLayer,
 } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
 import { createPlayBootCoordinator } from "./play-boot";
+import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
 
 // Counts the passes over Scene Layer documents; the real normalization still runs.
 vi.mock("@haptic/core", async (importOriginal) => {
@@ -505,7 +511,7 @@ describe("SceneLayer runtime compositor", () => {
     ).toBe(true);
   });
 
-  it("emits the Fullscreen canvas on create and carries its anchors to the screen edges in design pixels", () => {
+  it("emits the Fullscreen canvas on create and carries Canvas anchors to the screen edges in design pixels", () => {
     const commands: CommandMessage[] = [];
     const hud: SerializedSceneLayer = {
       ...createDefaultSceneLayer(),
@@ -518,14 +524,8 @@ describe("SceneLayer runtime compositor", () => {
             rotation: [0, 0, 0, 1],
             scale: [1, 1, 1],
           },
-          components: [
-            { id: "texture", classId: "2DTextureComponent", properties: {} },
-            {
-              id: "anchor",
-              classId: "2DAnchorComponent",
-              properties: { anchor: "topLeft", offsetX: 0, offsetY: 0 },
-            },
-          ],
+          components: [{ id: "texture", classId: "2DTextureComponent", properties: {} }],
+          canvasSlot: { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 0, anchorMaxY: 0 },
         }),
       ],
     };
@@ -560,9 +560,9 @@ describe("SceneLayer runtime compositor", () => {
   });
 
   it.each([
-    ["a True Pixel Size Custom canvas", { sizeMode: "custom", scaling: "truePixelSize" }],
-    ["a Desired canvas", { sizeMode: "desired", scaling: "fitToScreen" }],
-  ] as const)("leaves anchored content where it was authored on %s", (_name, mode) => {
+    ["a True Pixel Size Custom canvas", { sizeMode: "custom", scaling: "truePixelSize" }, [-12.6, 5.4]],
+    ["a Desired canvas", { sizeMode: "desired", scaling: "fitToScreen" }, [-2, 1.5]],
+  ] as const)("lays anchored content out for the screen on %s", (_name, mode, expected) => {
     const hud: SerializedSceneLayer = {
       ...createDefaultSceneLayer(),
       name: "Panel",
@@ -570,19 +570,230 @@ describe("SceneLayer runtime compositor", () => {
       actors: [createActor("badge", "Badge", {
         classId: "SceneLayerActor",
         transform: { position: [-2, 1.5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-        components: [
-          { id: "texture", classId: "2DTextureComponent", properties: {} },
-          { id: "anchor", classId: "2DAnchorComponent", properties: { anchor: "topLeft", offsetX: 0, offsetY: 0 } },
-        ],
+        components: [{ id: "texture", classId: "2DTextureComponent", properties: {} }],
+        canvasSlot: { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 0, anchorMaxY: 0 },
       })],
     };
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud } });
     runtime.realizePlayWorld();
     const layer = runtime.createSceneLayer("hud", 0);
+    // At True Pixel Size the view is the 25.2 × 10.8 unit screen: the canvas's top-left corner moves to its corner. A
+    // Desired canvas is measured from its content, so nothing moves.
     runtime.applySceneLayerResize(2520, 1080);
     const badge = runtime.getWorld().findActor(inLayer(layer, "badge"));
-    expect(badge?.transform.position.x).toBeCloseTo(-2);
-    expect(badge?.transform.position.y).toBeCloseTo(1.5);
+    expect(badge?.transform.position.x).toBeCloseTo(expected[0]);
+    expect(badge?.transform.position.y).toBeCloseTo(expected[1]);
+  });
+
+  it("lays Canvas slots out in Play as the core resolver does for the same view, and again when the window changes", () => {
+    const panel = (id: string, position: [number, number], scale: [number, number], canvasSlot?: SerializedActor["canvasSlot"]) => createActor(id, id, {
+      classId: "SceneLayerActor", transform: { position: [...position, 0], rotation: [0, 0, 0, 1], scale: [...scale, 1] },
+      components: [{ id: `${id}-panel`, classId: "2DPanelComponent", properties: {} }], ...(canvasSlot ? { canvasSlot } : {}),
+    });
+    const point = (x: number, y: number) => ({ anchorMinX: x, anchorMinY: y, anchorMaxX: x, anchorMaxY: y });
+    const hud: SerializedSceneLayer = {
+      ...createDefaultSceneLayer(),
+      name: "HUD",
+      settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(8, 6) },
+      actors: [
+        panel("button", [3, -2.5], [1.6, 0.6], point(1, 1)),
+        panel("label", [-3.2, 2.6], [1.2, 0.4], point(0, 0)),
+        panel("bar", [0, 2.6], [7.6, 0.4], { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 }),
+        panel("centre", [0, 0], [2, 2]),
+        createActor("caption", "Caption", { classId: "SceneLayerActor", transform: { position: [0, -1.5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          components: [{ id: "caption-text", classId: "2DTextComponent", properties: { text: "Score", size: 32, wrapWidth: 400, wrapHeight: 0 } }],
+          canvasSlot: { anchorMinX: 0.25, anchorMinY: 0.5, anchorMaxX: 0.75, anchorMaxY: 0.5 } }),
+      ],
+    };
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud } });
+    try {
+      runtime.realizePlayWorld();
+      const layer = runtime.createSceneLayer("hud", 0)!;
+      const design = sceneLayerPlayCanvas(hud.settings.canvas, { resolution: { width: 1920, height: 1080 }, pixelsPerUnit: 100 }, null);
+      for (const [width, height] of [[1920, 1080], [1080, 1920], [800, 600]] as const) {
+        runtime.applySceneLayerResize(width, height);
+        const output = sceneLayerOutputDesignSize({ width: 1920, height: 1080 }, { width, height }, false);
+        const canvas = sceneLayerLayoutCanvas(design, hud.settings.canvas, { width: output.width / 100, height: output.height / 100 });
+        const expected = resolveOverlayLayout(hud.actors, { pixelsPerUnit: 100, canvas, includeUnmanagedBounds: true });
+        for (const id of ["button", "label", "bar", "centre"]) {
+          const live = runtime.getWorld().findActor(inLayer(layer, id))!.transform;
+          const want = expected.actors.find((actor) => actor.id === id)!.transform;
+          expect([live.position.x, live.position.y, live.scale.x, live.scale.y].map((value) => Math.round(value * 1e6) / 1e6), `${id} at ${width} × ${height}`)
+            .toEqual([want.position[0], want.position[1], want.scale[0], want.scale[1]].map((value) => Math.round(value * 1e6) / 1e6));
+        }
+        // A stretched text takes the width its anchors give it as its Wrap Width, in pixels.
+        const caption = runtime.getWorld().findActor(inLayer(layer, "caption"))!.components[0]!;
+        const wantWrap = expected.actors.find((actor) => actor.id === "caption")!.components[0]!.properties.wrapWidth as number;
+        expect(caption.getVariable("wrapWidth")).toBeCloseTo(wantWrap);
+      }
+      // 16:9 widens the 8 × 6 canvas to 10.67 × 6: the bar spans the view; the button keeps its distance from the corner.
+      runtime.applySceneLayerResize(1920, 1080);
+      const bar = runtime.getWorld().findActor(inLayer(layer, "bar"))!.transform;
+      expect(bar.scale.x).toBeCloseTo(7.6 + 32 / 3 - 8);
+      expect(runtime.getWorld().findActor(inLayer(layer, "button"))!.transform.position.x).toBeCloseTo(3 + 4 / 3);
+      expect(runtime.getWorld().findActor(inLayer(layer, "caption"))!.components[0]!.getVariable("wrapWidth")).toBeCloseTo(400 + 100 * (32 / 3 - 8) / 2);
+      // Back at the canvas's own shape, the authored sizes return.
+      runtime.applySceneLayerResize(800, 600);
+      expect(runtime.getWorld().findActor(inLayer(layer, "caption"))!.components[0]!.getVariable("wrapWidth")).toBe(400);
+      expect(runtime.getWorld().findActor(inLayer(layer, "bar"))!.transform.scale.x).toBeCloseTo(7.6);
+    } finally { runtime.stop(); }
+  });
+
+  describe("script reads of anchored top-level actors", () => {
+    const registry = createDefaultNodeRegistry();
+    const own = (name: string, typeId: string) => ({ variableName: name, typeId, implicitSelf: true });
+    /**
+     * Read stores Get Actor Location, Get Actor Scale, Get Canvas Position and its texture's Get Component World Location;
+     * Nudge sets Get Actor Location + (0.5, 0.25, 0); Turn sets a rotation; Slide tweens from Get Actor Location to 1 unit right.
+     */
+    const probe = compileClassScript({
+      registry, classId: "AnchorProbe", parentClassId: "SceneLayerActor",
+      variables: [
+        { name: "Location", type: "vec3", defaultValue: { x: 0, y: 0, z: 0 } }, { name: "Scale", type: "vec3", defaultValue: { x: 0, y: 0, z: 0 } },
+        { name: "CanvasPosition", type: "vec2", defaultValue: { x: 0, y: 0 } }, { name: "CanvasSize", type: "vec2", defaultValue: { x: 0, y: 0 } },
+        { name: "WorldLocation", type: "vec3", defaultValue: { x: 0, y: 0, z: 0 } },
+      ],
+      graph: {
+        id: "event-graph", kind: "event",
+        nodes: [
+          graphNode(registry, "read", "flow.event.custom", { name: "Read" }),
+          graphNode(registry, "location", "transform.getLocation"),
+          graphNode(registry, "scale", "transform.getScale"),
+          graphNode(registry, "canvas", "scene-layer.getCanvasPosition"),
+          graphNode(registry, "texture", "component.get", { "default:classId": "2DTextureComponent" }),
+          graphNode(registry, "world", "transform.getComponentWorldLocation"),
+          graphNode(registry, "setLocation", "variables.set", own("Location", "vec3")),
+          graphNode(registry, "setScale", "variables.set", own("Scale", "vec3")),
+          graphNode(registry, "setPosition", "variables.set", own("CanvasPosition", "vec2")),
+          graphNode(registry, "setSize", "variables.set", own("CanvasSize", "vec2")),
+          graphNode(registry, "setWorld", "variables.set", own("WorldLocation", "vec3")),
+          graphNode(registry, "nudge", "flow.event.custom", { name: "Nudge" }),
+          graphNode(registry, "nudgeFrom", "transform.getLocation"),
+          graphNode(registry, "plus", "math.add", { aType: "vec3", bType: "vec3", "default:b": { x: 0.5, y: 0.25, z: 0 } }),
+          graphNode(registry, "move", "transform.setLocation"),
+          graphNode(registry, "turn", "flow.event.custom", { name: "Turn" }),
+          graphNode(registry, "rotate", "transform.setRotation", { "default:rotation": { pitch: 0, yaw: 0, roll: 30 } }),
+          graphNode(registry, "slide", "flow.event.custom", { name: "Slide" }),
+          graphNode(registry, "slideFrom", "transform.getLocation"),
+          graphNode(registry, "slideTo", "math.add", { aType: "vec3", bType: "vec3", "default:b": { x: 1, y: 0, z: 0 } }),
+          graphNode(registry, "tween", "tween.actorPosition", { "default:duration": 0.1 }),
+        ],
+        edges: [
+          wire("read", "execOut", "setLocation", "execIn"), wire("setLocation", "execOut", "setScale", "execIn"),
+          wire("setScale", "execOut", "setPosition", "execIn"), wire("setPosition", "execOut", "setSize", "execIn"),
+          wire("setSize", "execOut", "setWorld", "execIn"),
+          wire("location", "out", "setLocation", "value"), wire("scale", "out", "setScale", "value"),
+          wire("canvas", "position", "setPosition", "value"), wire("canvas", "size", "setSize", "value"),
+          wire("texture", "out", "world", "target"), wire("world", "out", "setWorld", "value"),
+          wire("nudge", "execOut", "move", "execIn"), wire("nudgeFrom", "out", "plus", "a"), wire("plus", "out", "move", "location"),
+          wire("turn", "execOut", "rotate", "execIn"),
+          wire("slide", "execOut", "tween", "execIn"), wire("slideFrom", "out", "tween", "a"), wire("slideFrom", "out", "slideTo", "a"),
+          wire("slideTo", "out", "tween", "b"),
+        ],
+      },
+    });
+    const panel = (id: string, position: [number, number], scale: [number, number], canvasSlot: SerializedActor["canvasSlot"]) => createActor(id, id, {
+      classId: "AnchorProbe", transform: { position: [...position, 0], rotation: [0, 0, 0, 1], scale: [...scale, 1] },
+      components: [{ id: `${id}-panel`, classId: "2DPanelComponent", properties: {} }], canvasSlot,
+    });
+    const point = (x: number, y: number) => ({ anchorMinX: x, anchorMinY: y, anchorMaxX: x, anchorMaxY: y });
+
+    /** An 8 × 6 canvas shown on a 16:9 screen, 10.67 × 6 units: the right edge is 4/3 units further right. */
+    async function anchoredLayer() {
+      const hud: SerializedSceneLayer = {
+        ...createDefaultSceneLayer(),
+        name: "HUD",
+        settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(8, 6) },
+        actors: [
+          panel("badge", [3, -2.5], [1.6, 0.6], point(1, 1)),
+          panel("bar", [0, 2.6], [7.6, 0.4], { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 }),
+          createActor("group", "Group", { classId: "AnchorProbe", transform: { position: [2, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, canvasSlot: point(1, 0.5) }),
+          createActor("dot", "Dot", { classId: "AnchorProbe", parentId: "group", transform: { position: [0.5, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+            components: [{ id: "dot-texture", classId: "2DTextureComponent", properties: {} }] }),
+        ],
+      };
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud } });
+      await runtime.loadScripts([probe]);
+      runtime.realizePlayWorld();
+      const layer = runtime.createSceneLayer("hud", 0)!;
+      runtime.start();
+      runtime.applySceneLayerResize(1920, 1080);
+      runtime.tick();
+      const actor = (id: string) => runtime.getWorld().findActor(inLayer(layer, id))!;
+      const read = (id: string) => {
+        runtime.invokeScriptEvent("AnchorProbe", "Read", actor(id));
+        const vector = (name: string) => Object.values(actor(id).getVariable(name) as Record<string, number>);
+        return { location: vector("Location"), scale: vector("Scale"), canvasPosition: vector("CanvasPosition"), canvasSize: vector("CanvasSize"), world: vector("WorldLocation") };
+      };
+      const run = (id: string, event: string) => { runtime.invokeScriptEvent("AnchorProbe", event, actor(id)); runtime.tick(); };
+      return { runtime, actor, read, run };
+    }
+    const close = (actual: number[], expected: number[]) => expect(actual.map((value) => Math.round(value * 1e6) / 1e6)).toEqual(expected.map((value) => Math.round(value * 1e6) / 1e6));
+
+    it("reads the design position and size where anchors move or stretch the actor, and its laid-out rectangle from Get Canvas Position", async () => {
+      const { runtime, actor, read } = await anchoredLayer();
+      try {
+        // Drawn: the badge follows the right edge, the bar stretches across the view.
+        expect(actor("badge").transform.position.x).toBeCloseTo(3 + 4 / 3);
+        expect(actor("bar").transform.scale.x).toBeCloseTo(7.6 + 8 / 3);
+        const badge = read("badge");
+        close(badge.location, [3, -2.5, 0]);
+        close(badge.canvasPosition, [3 + 4 / 3, -2.5]);
+        close(badge.canvasSize, [1.6, 0.6]);
+        const bar = read("bar");
+        close(bar.scale, [7.6, 0.4, 1]);
+        close(bar.canvasSize, [7.6 + 8 / 3, 0.4]);
+      } finally { runtime.stop(); }
+    });
+
+    it("moves an anchored actor by exactly the delta a script adds to Get Actor Location, at any view shape", async () => {
+      const { runtime, actor, read, run } = await anchoredLayer();
+      try {
+        for (const [width, height] of [[1920, 1080], [1080, 1920], [800, 600]] as const) {
+          runtime.applySceneLayerResize(width, height);
+          runtime.tick();
+          const before = read("badge").location, drawn = actor("badge").transform.position;
+          const drawnBefore = [drawn.x, drawn.y];
+          run("badge", "Nudge");
+          close(read("badge").location, [before[0]! + 0.5, before[1]! + 0.25, 0]);
+          close([drawn.x, drawn.y], [drawnBefore[0]! + 0.5, drawnBefore[1]! + 0.25]);
+        }
+        close(read("badge").location, [4.5, -1.75, 0]);
+      } finally { runtime.stop(); }
+    });
+
+    it("keeps an anchored actor's design position when a script sets only its rotation", async () => {
+      const { runtime, actor, read, run } = await anchoredLayer();
+      try {
+        run("badge", "Turn");
+        run("badge", "Turn");
+        close(read("badge").location, [3, -2.5, 0]);
+        expect(actor("badge").transform.position.x).toBeCloseTo(3 + 4 / 3);
+      } finally { runtime.stop(); }
+    });
+
+    it("tweens an anchored actor from its design position", async () => {
+      const { runtime, actor, read, run } = await anchoredLayer();
+      try {
+        run("badge", "Slide");
+        // One 1/60 s step of the 0.1 s tween: a sixth of the way from the design position.
+        expect(read("badge").location[0]).toBeCloseTo(3 + 1 / 6);
+        for (let tick = 0; tick < 10; tick++) runtime.tick();
+        close(read("badge").location, [4, -2.5, 0]);
+        expect(actor("badge").transform.position.x).toBeCloseTo(4 + 4 / 3);
+      } finally { runtime.stop(); }
+    });
+
+    it("reads a child's own location unchanged and its world location where it is drawn, with its anchored parent's move", async () => {
+      const { runtime, read } = await anchoredLayer();
+      try {
+        close(read("group").location, [2, 1, 0]);
+        const dot = read("dot");
+        close(dot.location, [0.5, 0, 0]);
+        close(dot.world, [2 + 4 / 3 + 0.5, 1, 0]);
+        close(dot.canvasPosition, [2 + 4 / 3 + 0.5, 1]);
+      } finally { runtime.stop(); }
+    });
   });
 
   it("keeps graph-created overlays across scene travel until remove or clear", () => {
@@ -1092,280 +1303,6 @@ describe("SceneLayer runtime compositor", () => {
     } finally {
       runtime.stop();
     }
-  });
-
-  it("leaves a root 2DAnchor inert on spawn and resize", () => {
-    const hud: SerializedSceneLayer = {
-      ...createDefaultSceneLayer(),
-      name: "HUD",
-      settings: {
-        ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
-      },
-      actors: [
-        createActor("badge", "Badge", {
-          classId: "SceneLayerActor",
-          components: [
-            {
-              id: "anchor",
-              classId: "2DAnchorComponent",
-              properties: { anchor: "topLeft", offsetX: 100, offsetY: -50 },
-            },
-          ],
-        }),
-      ],
-    };
-    const runtime = createInProcessRuntime({
-      seed: 1,
-      preferSoftwarePhysics: true,
-      playScene: worldScene("A"),
-      sceneLayerLibrary: { hud },
-    });
-    runtime.realizePlayWorld();
-    const layer = runtime.createSceneLayer("hud", 0);
-    const actor = runtime.getWorld().findActor(inLayer(layer, "badge"));
-    expect(actor).toBeDefined();
-    expect(actor?.transform.position).toEqual({ x: 0, y: 0, z: 0 });
-    runtime.applySceneLayerResize(32, 18);
-    expect(actor?.transform.position).toEqual({ x: 0, y: 0, z: 0 });
-    runtime.stop();
-  });
-
-  it("maps a 2DAnchor at the orange bottom-right with Bottom Left onto the screen bottom-right", () => {
-    const hud: SerializedSceneLayer = {
-      ...createDefaultSceneLayer(),
-      name: "HUD",
-      settings: {
-        ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
-      },
-      actors: [
-        createActor("badge", "Badge", {
-          classId: "SceneLayerActor",
-          transform: {
-            position: [8, -4.5, 0],
-            rotation: [0, 0, 0, 1],
-            scale: [1, 1, 1],
-          },
-          components: [
-            { id: "texture", classId: "2DTextureComponent", properties: {} },
-            {
-              id: "anchor",
-              classId: "2DAnchorComponent",
-              properties: { anchor: "bottomLeft", offsetX: 0, offsetY: 0 },
-            },
-          ],
-        }),
-      ],
-    };
-    const runtime = createInProcessRuntime({
-      seed: 1,
-      preferSoftwarePhysics: true,
-      playScene: worldScene("A"),
-      sceneLayerLibrary: { hud },
-    });
-    runtime.realizePlayWorld();
-    const layer = runtime.createSceneLayer("hud", 0);
-    const badge = () => runtime.getWorld().findActor(inLayer(layer, "badge"));
-    expect(badge()?.transform.position.x).toBe(8);
-    expect(badge()?.transform.position.y).toBe(-4.5);
-    runtime.applySceneLayerResize(32, 18);
-    expect(badge()?.transform.position.x).toBe(8);
-    expect(badge()?.transform.position.y).toBe(-4.5);
-  });
-
-  it("pins a parent actor when a child 2DAnchor is nested under it", () => {
-    const hud: SerializedSceneLayer = {
-      ...createDefaultSceneLayer(),
-      name: "HUD",
-      settings: {
-        ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
-      },
-      actors: [
-        createActor("banner", "Banner", {
-          classId: "SceneLayerActor",
-          transform: {
-            position: [8, -4.5, 0],
-            rotation: [0, 0, 0, 1],
-            scale: [1, 1, 1],
-          },
-          components: [
-            {
-              id: "tex",
-              classId: "2DTextureComponent",
-              properties: { textureGuid: "tex-1" },
-            },
-          ],
-        }),
-        createActor("pin", "Pin", {
-          classId: "SceneLayerActor",
-          parentId: "banner",
-          components: [
-            {
-              id: "anchor",
-              classId: "2DAnchorComponent",
-              properties: { anchor: "bottomLeft", offsetX: 100, offsetY: 50 },
-            },
-          ],
-        }),
-      ],
-    };
-    const runtime = createInProcessRuntime({
-      seed: 1,
-      preferSoftwarePhysics: true,
-      playScene: worldScene("A"),
-      sceneLayerLibrary: { hud },
-    });
-    runtime.realizePlayWorld();
-    const layer = runtime.createSceneLayer("hud", 0);
-    const actor = (id: string) => runtime.getWorld().findActor(inLayer(layer, id));
-    runtime.applySceneLayerResize(32, 18);
-    expect(actor("banner")?.transform.position.x).toBe(9);
-    expect(actor("banner")?.transform.position.y).toBe(-4);
-    runtime.applySceneLayerResize(16, 9);
-    expect(actor("banner")?.transform.position.x).toBe(9);
-    expect(actor("banner")?.transform.position.y).toBe(-4);
-    expect(actor("pin")?.transform.position.x).toBe(0);
-    expect(actor("pin")?.transform.position.y).toBe(0);
-  });
-
-  it("keeps a child 2DAnchor helper at local origin when the parent already has 2DAnchor", () => {
-    const hud: SerializedSceneLayer = {
-      ...createDefaultSceneLayer(),
-      name: "HUD",
-      settings: {
-        ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
-      },
-      actors: [
-        createActor("banner", "Banner", {
-          classId: "SceneLayerActor",
-          transform: {
-            position: [8, -4.5, 0],
-            rotation: [0, 0, 0, 1],
-            scale: [1, 1, 1],
-          },
-          components: [
-            {
-              id: "tex",
-              classId: "2DTextureComponent",
-              properties: { textureGuid: "tex-1" },
-            },
-            {
-              id: "anchor",
-              classId: "2DAnchorComponent",
-              properties: { anchor: "bottomLeft" },
-            },
-          ],
-        }),
-        createActor("pin", "Pin", {
-          classId: "SceneLayerActor",
-          parentId: "banner",
-          transform: {
-            position: [2, 3, 0],
-            rotation: [0, 0, 0, 1],
-            scale: [1, 1, 1],
-          },
-          components: [
-            {
-              id: "anchor",
-              classId: "2DAnchorComponent",
-              properties: { anchor: "topLeft" },
-            },
-          ],
-        }),
-      ],
-    };
-    const runtime = createInProcessRuntime({
-      seed: 1,
-      preferSoftwarePhysics: true,
-      playScene: worldScene("A"),
-      sceneLayerLibrary: { hud },
-    });
-    runtime.realizePlayWorld();
-    const layer = runtime.createSceneLayer("hud", 0);
-    const actor = (id: string) => runtime.getWorld().findActor(inLayer(layer, id));
-    runtime.applySceneLayerResize(32, 18);
-    expect(actor("banner")?.transform.position.x).toBe(8);
-    expect(actor("banner")?.transform.position.y).toBe(-4.5);
-    expect(actor("pin")?.transform.position.x).toBe(0);
-    expect(actor("pin")?.transform.position.y).toBe(0);
-  });
-
-  it.each([false, true])("inherits the upper anchor once through a transformed hierarchy (reversed actors: %s)", (reverse) => {
-    const visual = (id: string, parentId: string | null, position: [number, number, number]) => createActor(id, id, {
-      classId: "SceneLayerActor", parentId,
-      transform: { position, rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-      // Text draws no slot rectangle, so its children keep the free, transformed hierarchy this test is about.
-      components: [{ id: `${id}-text`, classId: "2DTextComponent", properties: {} }],
-    });
-    const anchor = (id: string, parentId: string, offsetX: number, offsetY: number) => createActor(id, id, {
-      classId: "SceneLayerActor", parentId,
-      components: [{ id: `${id}-anchor`, classId: "2DAnchorComponent", properties: { anchor: "topLeft", offsetX, offsetY } }],
-    });
-    const a = visual("a", null, [10, 20, 0]);
-    a.transform.rotation = eulerDegreesToQuaternion([0, 0, 90]);
-    a.transform.scale = [2, 3, 1];
-    const actors = [anchor("nested", "upper", 8000, 9000), a, visual("b", "a", [2, 4, 0]), visual("c", "b", [1, 1, 0]),
-      anchor("upper", "a", 100, 200), anchor("lower", "b", 5000, 6000)];
-    const commands: CommandMessage[] = [];
-    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, maxActors: 16, playScene: worldScene("A"),
-      sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: reverse ? actors.reverse() : actors } },
-      onCommand: (command) => commands.push(command),
-    });
-    try {
-      runtime.realizePlayWorld();
-      const layer = runtime.createSceneLayer("hud", 0);
-      const guid = (id: string) => inLayer(layer, id);
-      runtime.start();
-      for (let pass = 0; pass < 2; pass++) {
-        runtime.applySceneLayerResize(1920, 1080);
-        runtime.tick();
-        const snapshot = new Float32Array(snapshotFloatCount(16));
-        expect(runtime.copySnapshot(snapshot)).toBe(true);
-        const slots = Array.from({ length: readSnapshotHeader(snapshot).actorCount }, (_, index) => readActorSlot(snapshot, index));
-        const anchorSlots = commands.flatMap((command) => command.type === "spawn" && ["upper", "lower", "nested"].map(guid).includes(command.actorGuid)
-          ? [command.slotId] : []);
-        expect(slots.some((slot) => anchorSlots.includes(slot.slotId))).toBe(false);
-        for (const [id, x, y] of [["a", 11, 22], ["b", -1, 26], ["c", -4, 28]] as const) {
-          const spawn = commands.find((command) => command.type === "spawn" && command.actorGuid === guid(id));
-          if (spawn?.type !== "spawn") throw new Error(`Missing spawn for ${id}`);
-          const pose = slots.find((slot) => slot.slotId === spawn.slotId)!.position;
-          expect(pose.x).toBeCloseTo(x);
-          expect(pose.y).toBeCloseTo(y);
-        }
-      }
-      expect(runtime.getWorld().findActor(guid("b"))?.transform.position).toEqual({ x: 2, y: 4, z: 0 });
-      expect(commands.some((command) => command.type === "assignMesh" && ["upper", "lower"].map(guid).includes(command.actorGuid ?? ""))).toBe(false);
-    } finally { runtime.stop(); }
-  });
-
-  it("clears a lower anchor's applied offset when reparenting beneath an upper anchor", () => {
-    const actors = ["upper", "lower"].map((id, index) => createActor(id, id, {
-      classId: "SceneLayerActor",
-      transform: { position: [index + 1, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-      components: [
-        // Text draws no slot rectangle: a reparented actor stays free and keeps its own position.
-        { id: `${id}-text`, classId: "2DTextComponent", properties: {} },
-        { id: `${id}-anchor`, classId: "2DAnchorComponent", properties: { anchor: "center", offsetX: 1000 * (index + 1) } },
-      ],
-    }));
-    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"),
-      sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors } },
-    });
-    try {
-      runtime.realizePlayWorld();
-      const layer = runtime.createSceneLayer("hud", 0);
-      const lower = runtime.getWorld().findActor(inLayer(layer, "lower"))!;
-      expect(lower.transform.position.x).toBe(22);
-      lower.setVariable("parentId", inLayer(layer, "upper"));
-      runtime.applySceneLayerResize(32, 18);
-      expect(lower.transform.position.x).toBe(2);
-      lower.setVariable("parentId", null);
-      runtime.applySceneLayerResize(32, 18);
-      expect(lower.transform.position.x).toBe(22);
-    } finally { runtime.stop(); }
   });
 
   it("invokes overlay button events on the actor class and ignores missing buttons", async () => {

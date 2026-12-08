@@ -1,7 +1,7 @@
 import {
   normalizeOverlayLayoutContainer, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot, OVERLAY_LAYOUT_REVEALED_KEY, OVERLAY_PANEL_BOX_LAYOUT_KEYS,
   OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS, OVERLAY_GRID_TRACK_LIMIT, TEXT2D_LINE_WRAP_KEY, normalizeOverlayVisibility, parseOverlayGridFill, type OverlayLayoutBlocks, type OverlayVisibility,
-  type VirtualizedItem,
+  type VirtualizedItem, normalizeOverlayCanvasSlot, type OverlayCanvasSlot,
 } from "@haptic/core";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 
@@ -14,7 +14,7 @@ import type { Actor, ActorComponent } from "@haptic/object-model";
 const LAYOUT_PROPERTY_KEYS = ["width", "height", "widthMode", "heightMode", "gap", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
   "scrollX", "scrollY", "scrollAxis", "visibility", "enabled", "size", "pixelScale", "fontAssetGuid", "renderer", "bold", "italic", "outline", "text",
   "wrapWidth", "wrapHeight", "autoWrap", "overflowPolicy", "minDesiredWidth", TEXT2D_LINE_WRAP_KEY, "radius", "textureGuid", "itemClassId", "itemCount", "itemWidth", "itemHeight", "columns", "overscan", "useSafeArea",
-  "safeLeft", "safeRight", "safeTop", "safeBottom", "insetLeft", "insetRight", "insetTop", "insetBottom", ...OVERLAY_PANEL_BOX_LAYOUT_KEYS] as const;
+  "safeLeft", "safeRight", "safeTop", "safeBottom", "insetLeft", "insetRight", "insetTop", "insetBottom", "slotName", ...OVERLAY_PANEL_BOX_LAYOUT_KEYS] as const;
 
 /** A component value the layout reads; any other value counts as unset. */
 const isLayoutValue = (value: unknown): boolean =>
@@ -105,19 +105,23 @@ export function actorLayoutParentId(actor: Actor): string | null {
   return typeof parentId === "string" ? parentId : null;
 }
 
-/** An actor's layout blocks (`layoutSlot`, `layoutContainer`, `layoutSize`) as the layout reads them, defaulted blocks left out. */
-export function actorLayoutBlocks(actor: Actor): OverlayLayoutBlocks {
+/** An actor's layout blocks: a component's three, and a top-level actor's Canvas slot. */
+export type ActorLayoutBlocks = OverlayLayoutBlocks & { canvasSlot?: OverlayCanvasSlot };
+
+/** An actor's layout blocks (`layoutSlot`, `layoutContainer`, `layoutSize`, `canvasSlot`) as the layout reads them, defaulted blocks left out. */
+export function actorLayoutBlocks(actor: Actor): ActorLayoutBlocks {
   const layoutSlot = normalizeOverlayLayoutSlot(actor.getVariable("layoutSlot"));
   const layoutContainer = normalizeOverlayLayoutContainer(actor.getVariable("layoutContainer"));
   const layoutSize = normalizeOverlayLayoutSize(actor.getVariable("layoutSize"));
-  return { ...(layoutSlot ? { layoutSlot } : {}), ...(layoutContainer ? { layoutContainer } : {}), ...(layoutSize ? { layoutSize } : {}) };
+  const canvasSlot = normalizeOverlayCanvasSlot(actor.getVariable("canvasSlot"));
+  return { ...(layoutSlot ? { layoutSlot } : {}), ...(layoutContainer ? { layoutContainer } : {}), ...(layoutSize ? { layoutSize } : {}), ...(canvasSlot ? { canvasSlot } : {}) };
 }
 
 /** Whether an actor's layout blocks equal recorded ones. */
-export function sameActorLayoutBlocks(actor: Actor, recorded: OverlayLayoutBlocks | undefined): boolean {
+export function sameActorLayoutBlocks(actor: Actor, recorded: ActorLayoutBlocks | undefined): boolean {
   const blocks = actorLayoutBlocks(actor);
   return sameLayoutBlock(blocks.layoutSlot, recorded?.layoutSlot) && sameLayoutBlock(blocks.layoutContainer, recorded?.layoutContainer) &&
-    sameLayoutBlock(blocks.layoutSize, recorded?.layoutSize);
+    sameLayoutBlock(blocks.layoutSize, recorded?.layoutSize) && sameLayoutBlock(blocks.canvasSlot, recorded?.canvasSlot);
 }
 
 /** Whether two read layout blocks hold the same values. */

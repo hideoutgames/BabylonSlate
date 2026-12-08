@@ -1295,14 +1295,6 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
     functions: FOCUS_FUNCTIONS,
   },
   {
-    classId: "2DAnchorComponent",
-    variables: [
-      { name: "Anchor", typeId: "string", propertyKey: "anchor" },
-      { name: "Offset X", typeId: "float", propertyKey: "offsetX" },
-      { name: "Offset Y", typeId: "float", propertyKey: "offsetY" },
-    ],
-  },
-  {
     classId: "2DTextureComponent",
     variables: [
       { name: "Opacity", typeId: "float", propertyKey: "opacity" },

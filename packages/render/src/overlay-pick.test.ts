@@ -127,11 +127,10 @@ describe("overlay viewport picking", () => {
     expect(tap(2.8, 0, null)).toBeNull();
   });
 
-  it("skips locked, hidden and 2D Anchor actors", () => {
+  it("skips locked and hidden actors", () => {
     show([
       layerActor("locked", [0, 0, 0], [panel()], { locked: true }),
       layerActor("hidden", [0, 0, 0], [panel()], { visible: false }),
-      layerActor("anchor", [0, 0, 0], [{ id: "a", classId: "2DAnchorComponent", properties: {} }]),
     ]);
     expect(tap(0, 0, null)).toBeNull();
   });

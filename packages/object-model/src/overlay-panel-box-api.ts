@@ -11,11 +11,13 @@ const PADDING = ["paddingLeft", "paddingRight", "paddingTop", "paddingBottom"] a
 const SIZE = [...floats(["width", "height"]), ...strings(["widthMode", "heightMode"])];
 
 /**
- * The script variables of the Size Box, Scale Box, Wrap Box, Uniform Grid and Grid Panel: the box fields each has and its
+ * The script variables of the Named Slot, Size Box, Scale Box, Wrap Box, Uniform Grid and Grid Panel: the box fields each has and its
  * own (a negative write clears a Size Box size or Wrap Size, and one of 0 or less a Size Box aspect ratio, which layout then treats as unset); undefined for other classes.
  */
 export function overlayPanelBoxScriptVariables(classId: string): EngineScriptVariable[] | undefined {
   switch (classId) {
+    // A Named Slot's Slot Name is set in its Class only: scripts read it.
+    case "2DNamedSlotComponent": return [...floats(PADDING), { name: "Slot Name", typeId: "string", propertyKey: "slotName", getOnly: true }];
     case OVERLAY_SIZE_BOX_CLASS_ID: return [...floats(PADDING), ...floats(OVERLAY_SIZE_BOX_KEYS), ...floats(OVERLAY_SIZE_BOX_RATIO_KEYS)];
     case OVERLAY_SCALE_BOX_CLASS_ID: return [...SIZE, ...floats(PADDING), ...strings(["stretch", "stretchDirection"]), ...floats(["userSpecifiedScale"])];
     case OVERLAY_WRAP_BOX_CLASS_ID: return [...SIZE, ...floats(["gap", ...PADDING]), ...strings(["orientation"]), ...floats(["lineGap", "wrapSize"])];

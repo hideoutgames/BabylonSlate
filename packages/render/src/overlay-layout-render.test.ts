@@ -23,6 +23,29 @@ const cleanup: Array<() => void> = [];
 afterEach(() => { while (cleanup.length) cleanup.pop()!(); vi.restoreAllMocks(); });
 
 describe("SceneLayer layout rendering", () => {
+  it("lays top-level elements out for a Preview Size's view by their Canvas slots, and back on the canvas", () => {
+    const { engine, scene } = createTestEngine();
+    const sync = new EditorSceneSync(scene);
+    cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
+    const document = { ...createDefaultScene("2d"), overlayEditor: true };
+    const badge = createActor("badge", "Badge", { components: [{ id: "panel", classId: "2DPanelComponent", properties: {}, transform: identitySerializedTransform() }] });
+    badge.transform.position = [1.5, -1, 0];
+    badge.canvasSlot = { anchorMinX: 1, anchorMinY: 1, anchorMaxX: 1, anchorMaxY: 1 };
+    document.actors = [badge];
+    sync.apply(document);
+    const x = () => sync.meshForActor("badge")!.position.x;
+    expect(x()).toBeCloseTo(1.5);
+    const design = { width: 4, height: 3, center: [0, 0] as const };
+    sync.setOverlayCanvas({ design, view: { width: 16 / 3, height: 3, center: [0, 0] } });
+    expect(sync.overlayCanvasPreviewing()).toBe(true);
+    // The canvas's right edge moved 2/3 right: so does the bottom-right anchored badge, while the document keeps its design pose.
+    expect(x()).toBeCloseTo(1.5 + 2 / 3);
+    expect(sync.serializedScene()!.actors[0]!.transform.position[0]).toBe(1.5);
+    sync.setOverlayCanvas(null);
+    expect(sync.overlayCanvasPreviewing()).toBe(false);
+    expect(x()).toBeCloseTo(1.5);
+  });
+
   it.each(["editor", "runtime"] as const)("retires offscreen authored virtual items from %s drawing and restores them on scroll", (mode) => {
     const { engine, scene } = createTestEngine();
     const renderer = new OverlayLayoutRenderer(() => scene);
@@ -267,7 +290,7 @@ describe("SceneLayer layout rendering", () => {
     expect(overlayClipAllowsPoint(scene.getMeshByName(editorComponentMeshName("panel", "content"))!, 1.5, 0)).toBe(false);
   });
 
-  it.each(["full", "incremental"] as const)("matches arranged bounds through Anchor carriers and transformed boxes during %s apply", (mode) => {
+  it.each(["full", "incremental"] as const)("matches arranged bounds through transformed boxes during %s apply", (mode) => {
     const { engine, scene } = createTestEngine();
     const sync = new EditorSceneSync(scene);
     cleanup.push(() => { sync.dispose(); scene.dispose(); engine.dispose(); });
@@ -279,10 +302,8 @@ describe("SceneLayer layout rendering", () => {
     parent.transform.position = [5, 3, 0];
     parent.transform.scale = [2, 2, 1];
     parent.transform.rotation = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
-    const anchor = createActor("anchor", "Anchor", { parentId: "panel", components: [{ id: "pin", classId: "2DAnchorComponent", properties: {} }] });
-    const nested = createActor("nested", "Nested Anchor", { parentId: "anchor", components: [{ id: "pin", classId: "2DAnchorComponent", properties: {} }] });
-    const content = createActor("content", "Content", { parentId: "nested", layoutSlot: { horizontalAlignment: "left" }, components: [{ id: "visual", classId: "2DMaterialComponent", properties: {} }] });
-    document.actors = [parent, anchor, nested, content];
+    const content = createActor("content", "Content", { parentId: "panel", layoutSlot: { horizontalAlignment: "left" }, components: [{ id: "visual", classId: "2DMaterialComponent", properties: {} }] });
+    document.actors = [parent, content];
     const authored = structuredClone(document.actors);
     const apply = () => mode === "full" ? applySceneToBabylonScene(scene, document) : sync.apply(document);
     // The content is slotted in the turned, scaled column: it keeps its own 1 × 1 size at the column's top left.
@@ -302,8 +323,6 @@ describe("SceneLayer layout rendering", () => {
       mesh.getWorldMatrix().decompose(scale);
       expect(Math.abs(scale.x)).toBeCloseTo(1);
       expect(Math.abs(scale.y)).toBeCloseTo(1);
-      expect(scene.getMeshByName(editorMeshName("anchor"))).toBeNull();
-      expect(scene.getMeshByName(editorMeshName("nested"))).toBeNull();
     };
     apply();
     expectPosition(-2.5);
@@ -311,7 +330,7 @@ describe("SceneLayer layout rendering", () => {
     box.transform.position[0] = 2;
     apply();
     expectPosition(-0.5);
-    expect(content.parentId).toBe("nested");
+    expect(content.parentId).toBe("panel");
     expect(content.transform.position).toEqual([0, 0, 0]);
   });
 });

@@ -14,6 +14,8 @@ import {
   findPaletteSwatch,
   isPaletteColorSet,
   normalizePaletteColorValue,
+  overlayNamedSlotName,
+  overlayNamedSlots,
   parseMapDefaultEntries,
   type ColorPalette,
   type ScriptBodyTransform,
@@ -457,6 +459,29 @@ function bodyParseDiagnostics(diagnostics: Diagnostic[], options: ValidateSerial
   return options.transformScriptBody === "loading" ? diagnostics.filter((entry) => entry.code !== "ts.parse") : diagnostics;
 }
 
+/**
+ * A Class whose 2D Named Slots share a Slot Name: a placed instance's child asking for that name goes into the first one
+ * in component order (`overlayNamedSlotComponent`), so the others never receive content. A warning per repeated name.
+ */
+function namedSlotDiagnostics(content: SerializedGraph, options: ValidateSerializedGraphOptions): Diagnostic[] {
+  const seen = new Set<string>(), reported = new Set<string>();
+  const out: Diagnostic[] = [];
+  for (const component of overlayNamedSlots(content.components ?? [])) {
+    const name = overlayNamedSlotName(component);
+    if (!seen.has(name)) { seen.add(name); continue; }
+    if (reported.has(name)) continue;
+    reported.add(name);
+    out.push(diagnostic({
+      code: "namedSlot.duplicate",
+      message: `Several 2D Named Slots are named '${name}'. Content for it goes into the first one`,
+      severity: "warning",
+      assetGuid: options.assetGuid,
+      graphId: options.graphId,
+    }));
+  }
+  return out;
+}
+
 export function validateSerializedGraph(
   content: SerializedGraph | LogicGraph,
   options: ValidateSerializedGraphOptions,
@@ -553,6 +578,7 @@ export function validateSerializedGraph(
     ...dataGraphDiagnostics(collapsed, options),
     ...globalEventDiagnostics(collapsed, options),
     ...paletteColorDiagnostics(content, collapsed, options),
+    ...namedSlotDiagnostics(content, options),
     ...warnDebugTierConsoleCommands(collapsed, { assetGuid: options.assetGuid }),
     ...warnReservedConsoleCommandNames(collapsed, { assetGuid: options.assetGuid }),
   ];

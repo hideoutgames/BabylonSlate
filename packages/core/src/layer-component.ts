@@ -149,8 +149,8 @@ export function layerComponentSource(properties: Pick<LayerComponentProperties, 
 }
 
 /**
- * The hosted layer's canvas design: Draw Size as a Custom canvas at its pixel size, so 2D Anchors stay on the canvas
- * and one design pixel is one pixel of the target (World) or of the layer output (Screen). A Scene Layer asset keeps its
+ * The hosted layer's canvas design: Draw Size as a Custom canvas at its pixel size, its view is the canvas itself, so Canvas slots
+ * move nothing and one design pixel is one pixel of the target (World) or of the layer output (Screen). A Scene Layer asset keeps its
  * Root (where its origin sits on the canvas); a Class's root actor sits at the canvas centre, as its Prefab frame's
  * default Root does.
  */

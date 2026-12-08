@@ -64,7 +64,7 @@ describe("Render Transform rows", () => {
     expect(boxWrites).toEqual([["renderTransform", renderTransformOf({ rotation: 30 })]]);
     expect(componentPropertyRows("actor", box, () => {}, context).map((entry) => entry.id).filter((id) => /render/i.test(id))).toEqual([]);
     // Parts that hold nothing and helpers have none.
-    for (const classId of ["2DSpacerComponent", "2DMaskComponent", "2DAnchorComponent"]) {
+    for (const classId of ["2DSpacerComponent", "2DMaskComponent", "2DFocusTargetComponent"]) {
       expect(componentRenderTransformPropertyRows("actor", { id: "part", classId, properties: {} }, () => {})).toEqual([]);
     }
   });

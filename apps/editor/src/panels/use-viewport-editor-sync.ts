@@ -1,9 +1,10 @@
 import { useEffect, useState, type RefObject } from "react";
 import {
-  isSceneLayerAnchorActor,
+  normalizeSceneLayerCanvasDesign,
   pixelMatchedCameras,
   sceneLayerCameraFrame,
   sceneLayerDesignResolution,
+  sceneLayerPlayCanvas,
   type SceneLayerContentBounds,
   type SerializedScene,
 } from "@haptic/core";
@@ -11,6 +12,8 @@ import type { EngineHandle } from "@haptic/render";
 import { useAppSettings } from "../context/app-settings-context";
 import { useProjectState, useRegistryState } from "../context/document-context";
 import { useSceneEditing } from "../context/scene-editing-context";
+import { useLayerPreviewSize } from "../context/editor-session-state-context";
+import { sceneLayerAnchorTicks, sceneLayerPreviewCanvas } from "../lib/scene-layer-preview-size";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import type { PlayAudioLibrary } from "../lib/play-audio";
 import {
@@ -26,6 +29,8 @@ export interface ViewportEditorSyncDeps {
   sceneMode: SceneMode;
   /** From the panel's `useEditorAudioDebug`, whose effect stays in the panel. */
   audioLibrary: PlayAudioLibrary | undefined;
+  /** The document the viewport shows: a Scene Layer tab's Preview Size is kept per document. */
+  documentId?: string;
 }
 
 /**
@@ -42,6 +47,7 @@ export function useViewportEditorSync({
   scene,
   sceneMode,
   audioLibrary,
+  documentId,
 }: ViewportEditorSyncDeps): void {
   const { projectDocument } = useProjectState();
   const { assetRegistry, registryEpoch } = useRegistryState();
@@ -64,11 +70,10 @@ export function useViewportEditorSync({
   const occlusionCulling = useAppSettings().settings.viewportOcclusionCulling;
   const linkedScale = useLinkedScale();
   // The gizmo keeps each linked actor's proportions, and the whole selection's
-  // when every actor is linked. Scene Layer anchors take no Scale row, so they
-  // count as linked only then and never unlink the group.
+  // when every actor is linked.
   const selected = new Set(selectedActorIds);
   const selectedActors = (scene?.actors ?? []).filter((actor) => selected.has(actor.id));
-  const spatial = selectedActors.filter((actor) => !isSceneLayerAnchorActor(actor));
+  const spatial = selectedActors;
   const linkedIds = spatial
     .filter((actor) => linkedScale.isLinked(scaleLinkKey.actor(actor.id)))
     .map((actor) => actor.id);
@@ -207,6 +212,39 @@ export function useViewportEditorSync({
   useEffect(() => {
     engineRef.current?.editor?.grid.setVisible(gridVisible);
   }, [gridVisible, engineEpoch, engineRef]);
+
+  // A Scene Layer tab's Preview Size: the view its layer is laid out for, framed beside the orange canvas, and the
+  // selected top-level elements' anchor ticks on it.
+  const previewSize = useLayerPreviewSize(scene?.overlayEditor ? documentId : null);
+  const canvasContext = {
+    resolution: sceneLayerDesignResolution(projectDocument?.settings.render),
+    pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit ?? 100,
+  };
+  const previewCanvas = scene?.overlayEditor ? sceneLayerPreviewCanvas(scene, canvasContext, previewSize) : null;
+  const previewCanvasKey = JSON.stringify(previewCanvas);
+  useEffect(() => {
+    engineRef.current?.editor?.setOverlayCanvas(JSON.parse(previewCanvasKey));
+  }, [previewCanvasKey, engineEpoch, engineRef]);
+  const guidesKey = (() => {
+    if (!scene?.overlayEditor) return JSON.stringify({ frames: [], ticks: [] });
+    const [cx, cy] = scene.settings.cameraLocation2D;
+    const layerCanvas = normalizeSceneLayerCanvasDesign(scene.settings.layerCanvas);
+    const view = previewCanvas?.view ?? sceneLayerPlayCanvas(layerCanvas, canvasContext, null);
+    const byId = new Map(scene.actors.map((actor) => [actor.id, actor]));
+    const topLevel = selectedActorIds.flatMap((id) => {
+      const actor = byId.get(id);
+      return actor && (!actor.parentId || !byId.has(actor.parentId)) ? [actor] : [];
+    });
+    const moved = { ...view, center: [view.center[0] + cx, view.center[1] + cy] as [number, number] };
+    return JSON.stringify({
+      frames: previewCanvas ? [{ width: moved.width, height: moved.height, center: moved.center }] : [],
+      // Anchors place content on the view at Camera Location 0, 0; the camera then frames it from its location.
+      ticks: layerCanvas.sizeMode === "desired" ? [] : sceneLayerAnchorTicks(topLevel, layerCanvas.rootAnchor, view, Math.min(view.width, view.height) * 0.03),
+    });
+  })();
+  useEffect(() => {
+    engineRef.current?.editor?.setCanvasGuides(JSON.parse(guidesKey));
+  }, [guidesKey, engineEpoch, engineRef]);
 
   useEffect(() => {
     const twoD = projectDocument?.settings.twoD;

@@ -1,19 +1,20 @@
 import {
   isOverlayContentSizedClass, isOverlayLayoutClass, normalizeOverlayLayoutContainer, overlayActorContentSized, overlaySlotParent, overlaySlotParentComponent, overlayContainerClipping, OVERLAY_CLIPPING_MODES, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot,
   overlayActorRootVisual, overlaySlotSchema, overlaySlotSchemaForComponent, resolveOverlaySlot, OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
-  OVERLAY_SLOT_VERTICAL_ALIGNMENTS, type OverlaySlotSchema,
+  OVERLAY_SLOT_VERTICAL_ALIGNMENTS, type OverlaySlotSchema, normalizeOverlayCanvasSlot, resolveOverlayCanvasSlot,
 } from "@haptic/core";
 import { Actor, ActorComponent, type World } from "@haptic/object-model";
 import { actorLayoutParentId } from "./scene-layer-layout-inputs";
 
 /**
  * Scene Layer layout from scripts (the Get / Set Layout Slot, Container and Size Limits nodes), on a Scene Layer actor
- * or a 2D component alike. Values are the stored blocks (`layoutSlot`, `layoutContainer`, `layoutSize`); a slot reads
+ * or a 2D component alike, and a top-level layer actor's Canvas slot (Get Canvas Slot, Set Canvas Anchors and Set Canvas
+ * Alignment: anchors and alignment as Vector 2s of 0–1 fractions, X from the left, Y from the top). Values are the stored blocks (`layoutSlot`, `layoutContainer`, `layoutSize`); a slot reads
  * with its parent's defaults for what it does not store. Margins and padding are a Vector 4 in the order Left (x),
  * Top (y), Right (z), Bottom (w), in layer units. A write stores the block variable, so the layout gate lays the layer
  * out again on its next pass; a layout box's padding is its own Padding properties.
  */
-export type LayoutBlockName = "slot" | "container" | "size";
+export type LayoutBlockName = "slot" | "container" | "size" | "canvas";
 type Vec4 = { x: number; y: number; z: number; w: number };
 
 const finite = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) ? value : undefined;
@@ -22,6 +23,21 @@ const vec4Of = (value: unknown): Vec4 | undefined => {
   const x = finite(source?.x), y = finite(source?.y), z = finite(source?.z), w = finite(source?.w);
   return x === undefined || y === undefined || z === undefined || w === undefined ? undefined : { x, y, z, w };
 };
+const vec2Of = (value: unknown): { x: number; y: number } | undefined => {
+  const source = value && typeof value === "object" ? value as Record<string, unknown> : undefined;
+  const x = finite(source?.x), y = finite(source?.y);
+  return x === undefined || y === undefined ? undefined : { x, y };
+};
+/**
+ * Whether `target` is a top-level Scene Layer actor: one with no live parent actor in its layer. Only it has a Canvas
+ * slot; a child follows its parent.
+ */
+function topLevelLayerActor(world: World | undefined, target: unknown): target is Actor {
+  if (!(target instanceof Actor) || !target.sceneLayerId || target.destroyed) return false;
+  const parentId = actorLayoutParentId(target);
+  const parent = parentId ? world?.findActor(parentId) : undefined;
+  return !parent || parent.destroyed || parent.sceneLayerId !== target.sceneLayerId;
+}
 const plain = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? { ...value as Record<string, unknown> } : {};
 
 /** The schema `target`'s parent gives it: its parent actor's or component's, or one cell for a free element. */
@@ -33,9 +49,11 @@ function schemaOf(world: World | undefined, target: Actor | ActorComponent): Ove
   }
   const parentId = target.getVariable("parentId");
   const parent = typeof parentId === "string" ? world?.findActor(parentId) : undefined;
+  // A child naming one of its parent's Named Slots is placed by that slot.
   return overlaySlotSchema({ components: parent ? parent.components.filter((component) => !component.destroyed).map((component) => ({
-    classId: component.classId, parentId: component.parentId, properties: { scrollAxis: component.getVariable("scrollAxis"), orientation: component.getVariable("orientation") },
-  })) : [] });
+    classId: component.classId, parentId: component.parentId,
+    properties: { scrollAxis: component.getVariable("scrollAxis"), orientation: component.getVariable("orientation"), slotName: component.getVariable("slotName") },
+  })) : [] }, normalizeOverlayLayoutSlot(target.getVariable("layoutSlot"))?.slotName);
 }
 
 const isBox = (target: Actor | ActorComponent): target is ActorComponent => target instanceof ActorComponent && isOverlayLayoutClass(target.classId);
@@ -70,12 +88,23 @@ function slottedContentSized(world: World | undefined, target: Actor | ActorComp
 /** `target`'s layout block as scripts read it. */
 export function scriptLayoutBlock(world: World | undefined, target: unknown, block: LayoutBlockName): Record<string, unknown> {
   if (!(target instanceof Actor) && !(target instanceof ActorComponent)) return {};
+  if (block === "canvas") {
+    // Anything but a top-level layer actor reads the canvas's centre and a centred Alignment.
+    const rootAnchor = target instanceof Actor && target.sceneLayerId ? world?.findSceneLayer(target.sceneLayerId)?.canvas.rootAnchor : undefined;
+    const slot = resolveOverlayCanvasSlot(topLevelLayerActor(world, target) ? target.getVariable("canvasSlot") : undefined, rootAnchor);
+    return {
+      anchorMin: { x: slot.anchorMin[0], y: slot.anchorMin[1] }, anchorMax: { x: slot.anchorMax[0], y: slot.anchorMax[1] },
+      alignment: { x: slot.alignment[0], y: slot.alignment[1] },
+    };
+  }
   if (block === "slot") {
     const slot = resolveOverlaySlot(target.getVariable("layoutSlot"), schemaOf(world, target));
     return {
       horizontalAlignment: slot.horizontalAlignment, verticalAlignment: slot.verticalAlignment,
       padding: { x: slot.paddingLeft, y: slot.paddingTop, z: slot.paddingRight, w: slot.paddingBottom }, size: slot.size, fillWeight: slot.fillWeight,
       fillEmptySpace: slot.fillEmptySpace, row: slot.row, column: slot.column, rowSpan: slot.rowSpan, columnSpan: slot.columnSpan,
+      // The Named Slot it asks for, "" for none (Default).
+      slotName: target instanceof Actor ? normalizeOverlayLayoutSlot(target.getVariable("layoutSlot"))?.slotName ?? "" : "",
     };
   }
   if (block === "container") {
@@ -95,13 +124,28 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
 
 /**
  * Write `fields` of `target`'s layout block (lengths in pixels, as stored): for a slot `horizontalAlignment`, `verticalAlignment`, `padding`, `size`,
- * `fillWeight`, `fillEmptySpace`, `row`, `column`, `rowSpan`, `columnSpan`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
+ * `fillWeight`, `fillEmptySpace`, `slotName` (an actor's; "" clears it), `row`, `column`, `rowSpan`, `columnSpan`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
+ * for a top-level layer actor's Canvas slot `anchorMin` and `anchorMax` (both, or neither), `alignment`, each a Vector 2
+ * (clamped to 0–1, Max at least Min); on any other object it warns (`warn`) and writes nothing.
  * Invalid values leave their field as it was, and a placed content-sized element's Size To Content is not written
  * (`slottedContentSized`). `write` stores a variable.
  */
 export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fields: Readonly<Record<string, unknown>>,
-  write: (owner: Actor | ActorComponent, name: string, value: unknown) => void, world?: World): void {
+  write: (owner: Actor | ActorComponent, name: string, value: unknown) => void, world?: World, warn?: (message: string) => void): void {
   if (!(target instanceof Actor) && !(target instanceof ActorComponent) || target.destroyed) return;
+  if (block === "canvas") {
+    if (!topLevelLayerActor(world, target)) {
+      warn?.("Set Canvas Anchors and Set Canvas Alignment apply only to a Scene Layer actor with no parent; a child follows its parent.");
+      return;
+    }
+    const slot = plain(target.getVariable("canvasSlot"));
+    const min = vec2Of(fields.anchorMin), max = vec2Of(fields.anchorMax), alignment = vec2Of(fields.alignment);
+    if (min && max) Object.assign(slot, { anchorMinX: min.x, anchorMinY: min.y, anchorMaxX: max.x, anchorMaxY: max.y });
+    if (alignment) Object.assign(slot, { alignmentX: alignment.x, alignmentY: alignment.y });
+    if (!(min && max) && !alignment) return;
+    write(target, "canvasSlot", normalizeOverlayCanvasSlot(slot));
+    return;
+  }
   if (block === "slot") {
     const slot = plain(target.getVariable("layoutSlot"));
     if ((OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS as readonly unknown[]).includes(fields.horizontalAlignment)) slot.horizontalAlignment = fields.horizontalAlignment;
@@ -111,6 +155,10 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
     if (fields.size === "auto" || fields.size === "fill") slot.size = fields.size;
     if (finite(fields.fillWeight) !== undefined) slot.fillWeight = fields.fillWeight;
     if (typeof fields.fillEmptySpace === "boolean") slot.fillEmptySpace = fields.fillEmptySpace;
+    // A Slot Name routes an actor into its parent's Named Slot of that name; "" goes back to Default. Components have none.
+    if (typeof fields.slotName === "string" && target instanceof Actor) {
+      if (fields.slotName === "") delete slot.slotName; else slot.slotName = fields.slotName;
+    }
     // Row and Column from 0, spans from 1; anything else leaves the field as it was.
     for (const [key, min] of [["row", 0], ["column", 0], ["rowSpan", 1], ["columnSpan", 1]] as const) {
       const value = finite(fields[key]);

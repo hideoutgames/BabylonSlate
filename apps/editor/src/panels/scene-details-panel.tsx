@@ -33,8 +33,10 @@ import {
   identitySerializedTransform,
   isFocusTargetClass,
   isSceneLayer3DActor,
-  isSceneLayerAnchorActor,
+  normalizeSceneLayerCanvasDesign,
   overlayActorVisibility,
+  sceneLayerDesignResolution,
+  sceneLayerPlayCanvas,
   withOverlayActorVisibility,
   patchComponentProperties,
   setSceneStreamingTarget,
@@ -104,6 +106,7 @@ import { selectionTransformPropertyRows } from "../lib/selection-transform-prope
 import { overlayVisibilityRow } from "../lib/overlay-visibility-rows";
 import { componentLayoutAxes, keepSlottedPosition, overlayContainerPropertyRows, overlayElementSizeToContent, overlaySizeLimitPropertyRows, overlaySlotPropertyRows, overlayTransformGroups } from "../lib/overlay-slot-property-rows";
 import { useOverlayLaidOut } from "../lib/overlay-laid-out";
+import { overlayCanvasPropertyRows } from "../lib/overlay-canvas-property-rows";
 import { useSceneLayerNestedPreview } from "../lib/use-scene-layer-nested-preview";
 import { actorRenderTransformPropertyRows, componentRenderTransformPropertyRows } from "../lib/render-transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
@@ -929,7 +932,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
 
   const multiSelection = selectedActors.length > 1;
   const sceneActorById = (id: string) => actorsById.get(id);
-  const spatialActors = selectedActors.filter((entry) => !isSceneLayerAnchorActor(entry));
+  const spatialActors = selectedActors;
   // Layer 3D geometry rotates and scales in 3D but keeps 2D placement; the viewport keeps the 2D box.
   const transformMode: TransformRowsMode = overlay && spatialActors.length > 0 && spatialActors.every(isSceneLayer3DActor)
     ? "layer3d"
@@ -961,9 +964,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     if (!properties) delete next.properties;
     return next;
   };
-  // Outliner anchors have no Tags, so a selection holding one shows none.
   const tagsRow = ((): PropertyRow | null => {
-    if (selectedActors.some(isSceneLayerAnchorActor)) return null;
     if (!multiSelection) {
       return {
         kind: "tag-container",
@@ -1000,7 +1001,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     ? selectionTransformPropertyRows(
         spatialActors,
         transformMode,
-        (update) => updateSelectedActors((entry) => isSceneLayerAnchorActor(entry) ? entry : keepSlottedPosition(entry, update(entry), sceneActorById)),
+        (update) => updateSelectedActors((entry) => keepSlottedPosition(entry, update(entry), sceneActorById)),
         linkedScale,
       )
     : spatialTransformPropertyRows(
@@ -1020,9 +1021,9 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       onChange: (name) => updateSelectedActors((entry) => ({ ...entry, name })),
     },
     ...layoutTransform.transform,
-    // A Scene Layer actor's Visibility replaces Visible (`overlay-visibility.ts`); anchors draw nothing.
+    // A Scene Layer actor's Visibility replaces Visible (`overlay-visibility.ts`).
     ...(spatialActors.length === 0 || !overlay ? [] : [overlayVisibilityRow("actor-visibility", spatialActors.map(overlayActorVisibility),
-      (state) => updateSelectedActors((entry) => isSceneLayerAnchorActor(entry) ? entry : withOverlayActorVisibility(entry, state)))]),
+      (state) => updateSelectedActors((entry) => withOverlayActorVisibility(entry, state)))]),
     ...(spatialActors.length === 0 || overlay ? [] : [{
       kind: "boolean",
       id: "actor-visible",
@@ -1031,7 +1032,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       mixed: spatialActors.some((entry) => entry.visible !== spatialActors[0]?.visible),
       defaultValue: true,
       onChange: (visible) =>
-        updateSelectedActors((entry) => isSceneLayerAnchorActor(entry) ? entry : ({ ...entry, visible })),
+        updateSelectedActors((entry) => ({ ...entry, visible })),
     } satisfies PropertyRow]),
     {
       kind: "boolean",
@@ -1053,6 +1054,16 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
 
   const visibleTransformRows = filterRows(transformRows, "Actor Transform");
   const visibleSlotRows = overlay ? filterRows(overlaySlotPropertyRows(spatialActors, sceneActorById, updateSelectedActors), "Layout Slot") : [];
+  // A top-level element's Canvas slot: how it follows the screen when the screen is not the canvas's shape.
+  const layerCanvas = normalizeSceneLayerCanvasDesign(scene.settings.layerCanvas);
+  const visibleCanvasRows = overlay ? filterRows(overlayCanvasPropertyRows(spatialActors, sceneActorById, {
+    design: sceneLayerPlayCanvas(layerCanvas, {
+      resolution: sceneLayerDesignResolution(projectDocument?.settings.render),
+      pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit ?? 100,
+    }, null),
+    rootAnchor: layerCanvas.rootAnchor,
+    laidOut,
+  }, updateSelectedActors), "Layout Canvas") : [];
   const visibleSizeRows = overlay ? filterRows(layoutTransform.size, "Layout Size") : [];
   const visibleSizeLimitRows = overlay ? filterRows(overlaySizeLimitPropertyRows(spatialActors, sceneActorById, updateSelectedActors), "Layout Size Limits") : [];
   const visibleZOrderRows = overlay ? filterRows(layoutTransform.zOrder, "Order") : [];
@@ -1099,10 +1110,11 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           </DocumentationOwnerContext.Provider>
         ) : null}
         {/* Layout: how the actor's parent places it (Slot, Size, Size Limits) and how it holds its children (Container). */}
-        {visibleSlotRows.length + visibleSizeRows.length + visibleSizeLimitRows.length + visibleContainerRows.length > 0 ? (
+        {visibleSlotRows.length + visibleCanvasRows.length + visibleSizeRows.length + visibleSizeLimitRows.length + visibleContainerRows.length > 0 ? (
           <div className="flex flex-col" data-testid="actor-layout-section">
             <PropertySectionTitle>Layout</PropertySectionTitle>
             {visibleSlotRows.length > 0 ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerSlot}><PropertyGrid rows={visibleSlotRows} data-testid="actor-slot-grid" /></DocumentationOwnerContext.Provider> : null}
+            {visibleCanvasRows.length > 0 ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerCanvas}><PropertyGrid title="Canvas" rows={visibleCanvasRows} data-testid="actor-canvas-grid" /></DocumentationOwnerContext.Provider> : null}
             {visibleSizeRows.length > 0 ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerSize}><PropertyGrid rows={visibleSizeRows} data-testid="actor-size-grid" /></DocumentationOwnerContext.Provider> : null}
             {visibleSizeLimitRows.length > 0 ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerSize}><PropertyGrid rows={visibleSizeLimitRows} data-testid="actor-size-limits-grid" /></DocumentationOwnerContext.Provider> : null}
             {visibleContainerRows.length > 0 ? <DocumentationOwnerContext.Provider value={GUIDE_OWNERS.sceneLayerContainer}><PropertyGrid rows={visibleContainerRows} data-testid="actor-container-grid" /></DocumentationOwnerContext.Provider> : null}

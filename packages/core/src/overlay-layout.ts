@@ -1,10 +1,13 @@
 import {
   clampOverlaySize, isOverlayContentSizedClass, isOverlayScaleSizedClass, overlayActorContentSized, overlayLayoutPixels, overlayLayoutSizeUnits, overlayLayoutUnits, overlaySlotUnits, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayContainerPadding, overlaySlotParent,
-  overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer,
+  overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer, normalizeOverlayLayoutSlot, overlayNamedSlotComponent, OVERLAY_NAMED_SLOT_CLASS_ID,
   normalizeOverlayLayoutSize, resolveOverlaySlot, type OverlayLayoutContainer, type OverlayLayoutInsets, type OverlayLayoutSize, type OverlaySlotSchema,
   type ResolvedOverlaySlot,
 } from "./overlay-slot";
-import { identitySerializedTransform, isSceneLayerAnchorActor, type SerializedActor, type SerializedComponent, type SerializedTransform } from "./scene";
+import { identitySerializedTransform, type SerializedActor, type SerializedComponent, type SerializedTransform } from "./scene";
+import {
+  normalizeOverlayCanvasSlot, overlayCanvasAlignmentOffset, overlayCanvasPlace, resolveOverlayCanvasSlot, sameSceneLayerRect, type OverlayLayoutCanvas,
+} from "./overlay-canvas-slot";
 import {
   isOverlayVisibilityComponentClass, overlayActorVisibility, overlayComponentVisibility, overlayVisibilityChildrenHitTestable, overlayVisibilityDrawn,
   overlayVisibilityLaidOut, overlayVisibilitySelfHitTestable, type OverlayVisibility,
@@ -21,7 +24,7 @@ import {
   parseOverlayScaleBoxProperties, parseOverlaySizeBoxProperties, parseOverlayUniformGridProperties, parseOverlayWrapBoxProperties,
 } from "./overlay-panel-boxes";
 
-export const OVERLAY_LAYOUT_CLASSES = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent", "2DSpacerComponent", ...OVERLAY_CONTAINER_CLASSES,
+export const OVERLAY_LAYOUT_CLASSES = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent", "2DSpacerComponent", OVERLAY_NAMED_SLOT_CLASS_ID, ...OVERLAY_CONTAINER_CLASSES,
   ...OVERLAY_PANEL_BOX_CLASSES] as const;
 export function isOverlayLayoutClass(classId: string): boolean { return (OVERLAY_LAYOUT_CLASSES as readonly string[]).includes(classId); }
 export type OverlayLayoutRect = { x: number; y: number; width: number; height: number };
@@ -46,8 +49,9 @@ const mode = (v: unknown, fallback: OverlayLayoutMode): OverlayLayoutMode => v =
 export function parseOverlayLayoutProperties(value: Record<string, unknown> = {}, classId = "2DOverlayBoxComponent", pixelsPerUnit?: number): OverlayLayoutProperties {
   const spacer = classId === "2DSpacerComponent";
   const box = isOverlayLayoutClass(classId) && !spacer;
-  // A Size Box has no Width or Height of its own: it is always its overrides or its content, clamped.
-  const sizeBox = classId === OVERLAY_SIZE_BOX_CLASS_ID;
+  // A Size Box has no Width or Height of its own: it is always its overrides or its content, clamped. A Named Slot is
+  // always its content.
+  const sizeBox = classId === OVERLAY_SIZE_BOX_CLASS_ID || classId === OVERLAY_NAMED_SLOT_CLASS_ID;
   const px = (pixels: number) => pixelsPerUnit === undefined ? pixels : overlayLayoutUnits(pixels, pixelsPerUnit);
   return {
     width: px(positive(value.width, box ? 400 : 100)), height: px(positive(value.height, box ? 400 : 100)),
@@ -134,6 +138,11 @@ export type OverlayLayoutOptions = {
   text?: OverlayLayoutText;
   /** Measure authored bounds even without layout components. */
   includeUnmanagedBounds?: boolean;
+  /**
+   * The layer's design canvas and the view it is laid out for (layer units): top-level elements follow the view by
+   * their Canvas slots (`overlay-canvas-slot.ts`). Without it, or with equal rectangles, nothing moves for the view.
+   */
+  canvas?: OverlayLayoutCanvas;
 };
 /**
  * A Rich Text's revealed portion while a Size To Revealed reveal plays: the count of its started reveal characters. The
@@ -186,6 +195,8 @@ type Node = {
   size: Size;
   /** Whether arrange rewrote its local pose: `all` for slotted nodes, `scale` for free Size To Content ones. */
   managed?: "all" | "scale";
+  /** A top-level node its Canvas slot placed away from its stored position: the layout writes its position. */
+  moved?: boolean;
 };
 
 const TEXT_CLASSES: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichTextComponent"]);
@@ -276,6 +287,16 @@ function overlayTextLinesSize(properties: Record<string, unknown>, classId: stri
 export function overlayActorLayoutProxy<C extends { id: string; classId: string; parentId?: string | null }>(components: readonly C[]): C | undefined {
   return components.find(c => !c.parentId && isOverlayLayoutClass(c.classId) && c.classId !== "2DMaskComponent");
 }
+/**
+ * Whether a top-level actor is a sized UI element for its Canvas slot: one whose size layout can set, as a Fill slot
+ * sizes it (a root layout box, a scale-sized visual, a text, a UI control, a Painter or a Joystick). Only such an
+ * element stretches between its anchors, and only its Alignment counts; anything else (a Sprite, a Tilemap, a Particle,
+ * a mesh, an empty or group actor) is placed by its transform's origin and follows a stretch's middle as a point.
+ */
+export function isOverlayCanvasSizedActor(actor: { components: readonly { classId: string; parentId?: string | null }[] }): boolean {
+  return actor.components.some((c) => !c.parentId && (isOverlayLayoutClass(c.classId) && c.classId !== "2DMaskComponent" || isOverlayScaleSizedClass(c.classId)
+    || TEXT_CLASSES.has(c.classId) || isUIControl2DClass(c.classId) || c.classId === "2DPainterComponent" || c.classId === "2DJoystickComponent"));
+}
 /** The editor's generated items by actor id (`serializedVirtualizedItem`); undefined when no actor is one. */
 function serializedVirtualItems(source: readonly SerializedActor[]): Record<string, VirtualizedItem> | undefined {
   let items: Record<string, VirtualizedItem> | undefined;
@@ -311,9 +332,13 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     || isOverlayVisibilityComponentClass(c.classId) && c.properties.visible === false));
   // A text that clips itself (Overflow Policy Clip) bounds its own drawing: its layout entry carries the clip.
   const textClips = source.some(a => a.components.some(c => TEXT_CLASSES.has(c.classId) && c.properties.overflowPolicy === "clip"));
-  if (!hasLayout && !visibilityStates && !textClips && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), contentSized: new Set() };
-  const anchorActors = new Set(source.filter(isSceneLayerAnchorActor).map(actor => actor.id));
-  const actors = source.map(a => ({ ...a, transform: anchorActors.has(a.id) ? identitySerializedTransform() : copyTransform(a.transform), components: a.components.map(c => ({ ...c, properties: { ...c.properties }, transform: c.transform ? copyTransform(c.transform) : identitySerializedTransform() })) }));
+  // Top-level elements follow the view by their Canvas slots, and a sized one is placed by its Alignment point.
+  const canvas = options.canvas && !sameSceneLayerRect(options.canvas.design, options.canvas.view) ? options.canvas : undefined;
+  const topLevel = (a: SerializedActor) => !a.parentId || a.parentId === a.id || !sourceById.has(a.parentId);
+  const canvasPlaced = source.some(a => topLevel(a) && (canvas !== undefined || (normalizeOverlayCanvasSlot(a.canvasSlot)?.alignmentX ?? 0.5) !== 0.5
+    || (normalizeOverlayCanvasSlot(a.canvasSlot)?.alignmentY ?? 0.5) !== 0.5));
+  if (!hasLayout && !visibilityStates && !textClips && !canvasPlaced && !options.includeUnmanagedBounds) return { actors: source as SerializedActor[], entries: new Map(), sizes: new Map(), naturalSizes: new Map(), inheritedScales: new Map(), contentSized: new Set() };
+  const actors = source.map(a => ({ ...a, transform: copyTransform(a.transform), components: a.components.map(c => ({ ...c, properties: { ...c.properties }, transform: c.transform ? copyTransform(c.transform) : identitySerializedTransform() })) }));
   const nodes = new Map<string, Node>(), actorNodes = new Map<string, Node>();
   for (const actor of actors) {
     const node: Node = { key: actor.id, actor, classId: "actor", props: parseOverlayLayoutProperties({}, "actor", ppu), local: actor.transform, parent: null, actualParent: null, children: [], size: [1, 1], slotted: slotted.has(actor.id),
@@ -325,20 +350,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
         limits: overlayLayoutSizeUnits(normalizeOverlayLayoutSize(component.properties.layoutSize), ppu), container: normalizeOverlayLayoutContainer(component.properties.layoutContainer) });
     }
   }
-  // Anchor carriers are Outliner-only. Their descendants use the nearest
-  // spatial actor's coordinates, matching editor renderer parenting.
-  const spatialParent = (actor: SerializedActor): Node | null => {
-    const seen = new Set([actor.id]);
-    let parentId = actor.parentId;
-    while (parentId && !seen.has(parentId)) {
-      seen.add(parentId);
-      const parent = actorNodes.get(parentId);
-      if (!parent) return null;
-      if (!anchorActors.has(parentId)) return parent;
-      parentId = parent.actor.parentId;
-    }
-    return null;
-  };
+  const spatialParent = (actor: SerializedActor): Node | null => actor.parentId && actor.parentId !== actor.id ? actorNodes.get(actor.parentId) ?? null : null;
   for (const node of nodes.values()) {
     if (node.component) {
       const parent = node.component.parentId ? nodes.get(overlayLayoutKey(node.actor.id, node.component.parentId)) : undefined;
@@ -355,8 +367,13 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   for (const node of actorNodes.values()) {
     const virtual = virtualItems?.[node.actor.id];
     const virtualParent = virtual && node.parent ? nodes.get(overlayLayoutKey(node.parent.actor.id, virtual.containerId)) : undefined;
+    // A child naming one of its parent actor's Named Slots goes into the first with that name (`overlayNamedSlotComponent`).
+    const named = !virtualParent && node.parent
+      ? overlayNamedSlotComponent(node.parent.actor.components, normalizeOverlayLayoutSlot(node.actor.layoutSlot)?.slotName) : undefined;
+    const namedParent = named ? nodes.get(overlayLayoutKey(node.parent!.actor.id, named.id)) : undefined;
     if (virtualParent) node.parent = virtualParent;
-    else if (!anchorActors.has(node.actor.id) && node.parent?.proxy) node.parent = node.parent.proxy;
+    else if (namedParent) node.parent = namedParent;
+    else if (node.parent?.proxy) node.parent = node.parent.proxy;
   }
   for (const node of nodes.values()) {
     const seen = new Set([node.key]); let parent = node.parent;
@@ -370,10 +387,10 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     if (!node.slotted || !node.parent) continue;
     node.slot = overlaySlotUnits(resolveOverlaySlot(node.component ? node.component.properties.layoutSlot : node.actor.layoutSlot, schemaOf(node.parent)), ppu);
   }
-  const interactionOnly = (n: Node) => n.classId === "2DMaskComponent" || n.classId === "2DAnchorComponent" || n.classId === "2DFocusTargetComponent" || n.classId === "2DButtonComponent" && (
+  const interactionOnly = (n: Node) => n.classId === "2DMaskComponent" || n.classId === "2DFocusTargetComponent" || n.classId === "2DButtonComponent" && (
     n.actor.components.some(c => SURFACE_CLASSES.has(c.classId)) || (n.actor.parentId ? sourceById.get(n.actor.parentId)?.components.some(c => SURFACE_CLASSES.has(c.classId)) : false)
   );
-  // Helper actors (only masks, anchors, focus targets or an interaction-only button) decorate their parent and occupy no slot.
+  // Helper actors (only masks, focus targets or an interaction-only button) decorate their parent and occupy no slot.
   const helperOnly = (n: Node) => n.classId === "actor" && n.children.length > 0 && n.children.every(interactionOnly);
   /** A node's own stored Visibility (`overlay-visibility.ts`). */
   const stored = (n: Node): OverlayVisibility => n.component ? overlayComponentVisibility(n.component) : overlayActorVisibility(n.actor);
@@ -388,7 +405,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     if (known !== undefined) return known;
     participation.set(n, false);
     let result: boolean;
-    if (!visible(n) || helperOnly(n) || interactionOnly(n) || !n.component && anchorActors.has(n.actor.id)) result = false;
+    if (!visible(n) || helperOnly(n) || interactionOnly(n)) result = false;
     else if (n.classId === "actor") result = n.children.some(participates);
     else result = isOverlayLayoutClass(n.classId) || SURFACE_CLASSES.has(n.classId) || n.classId === "2DButtonComponent";
     participation.set(n, result);
@@ -1069,6 +1086,11 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     else if (isOverlayScaleSizedClass(n.classId)) local = surfaceNative(n);
     else if (n.classId === "2DButtonComponent" || !resizable(n) && !TEXT_CLASSES.has(n.classId)) local = [1, 1];
     else local = measure(n);
+    if (!n.parent && n.classId === "actor" && canvasPlaced) {
+      const placed = placeOnCanvas(n, world, local, clip, scrollAncestors, realized, mode, layoutScale);
+      if (!placed) return;
+      world = placed;
+    }
     // A Content axis of a box is its content whatever its scale; Size To Content ignores its scale.
     const box = n.classId === "actor" ? n.proxy : isBox(n) ? n : undefined;
     const natural: Size = n.managed === "scale" ? [0, 0]
@@ -1077,6 +1099,30 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     naturalSizes.set(n.key, natural);
     inheritedScales.set(n.key, [Math.abs(parentWorld.sx), Math.abs(parentWorld.sy)]);
     arrange(n, world, local, clip, scrollAncestors, realized, mode, layoutScale);
+  }
+  /**
+   * A top-level actor on the canvas (`overlay-canvas-slot.ts`): a sized element's stored position is its Alignment
+   * point, the rest its origin; on the design canvas that pose is where it sits, and its Canvas slot moves it (or, for
+   * a sized element on a stretched axis, resizes it as a Fill slot would) for the view. Returns the world pose to
+   * arrange it at, or undefined when it was laid out here (stretched).
+   */
+  function placeOnCanvas(n: Node, world: Pose, local: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size): Pose | undefined {
+    const slot = resolveOverlayCanvasSlot(n.actor.canvasSlot, options.canvas?.rootAnchor);
+    const sized = isOverlayCanvasSizedActor(n.actor);
+    const size: Size = [local[0] * Math.abs(world.sx), local[1] * Math.abs(world.sy)];
+    const offset = sized ? overlayCanvasAlignmentOffset(size, slot.alignment, world.angle) : [0, 0];
+    const design: [number, number] = [world.x + offset[0], world.y + offset[1]];
+    const placed = canvas ? overlayCanvasPlace({ center: design, size }, slot, canvas, sized) : { center: design, size };
+    if (Math.abs(placed.size[0] - size[0]) > SAME || Math.abs(placed.size[1] - size[1]) > SAME) {
+      // A stretch sizes it as its anchors give it, about its new centre, as a slot would.
+      n.moved = true;
+      naturalSizes.set(n.key, [0, 0]);
+      arrangeSlotted(n, { ...origin, x: placed.center[0], y: placed.center[1], angle: world.angle }, [0, 0], [placed.size[0], placed.size[1]], clip, scrollAncestors, realized, mode, layoutScale);
+      return undefined;
+    }
+    if (Math.abs(placed.center[0] - world.x) <= SAME && Math.abs(placed.center[1] - world.y) <= SAME) return world;
+    n.moved = true;
+    return { ...world, x: placed.center[0], y: placed.center[1] };
   }
   /** A free box's local size: its Width and Height, or its content (layout units) over its own scale (`absX`, `absY`: its world scale less the layout scale). */
   function freeBoxSize(n: Node, absX: number, absY: number): Size {
@@ -1124,6 +1170,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       if (!drawn) node.component.properties.visible = false;
       else if (isOverlayVisibilityComponentClass(node.classId)) delete node.component.properties.visible;
     } else if (!drawn) node.actor.visible = false;
+    if (node.moved && node.world && node.managed !== "all") { node.local.position[0] = node.world.x; node.local.position[1] = node.world.y; }
     if (!node.world || !node.managed) continue;
     const parentWorld = node.actualParent?.world ?? origin;
     if (node.managed === "scale") {
@@ -1137,5 +1184,5 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     node.local.scale[0] = local.sx; node.local.scale[1] = local.sy;
     node.local.rotation = [0, 0, Math.sin(local.angle / 2), Math.cos(local.angle / 2)];
   }
-  return { actors: hasLayout || visibilityStates ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales, contentSized };
+  return { actors: hasLayout || visibilityStates || canvasPlaced ? actors : source as SerializedActor[], entries, sizes: drawnSizes, naturalSizes, inheritedScales, contentSized };
 }

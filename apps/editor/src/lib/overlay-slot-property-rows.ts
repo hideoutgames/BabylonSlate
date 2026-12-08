@@ -19,6 +19,8 @@ import {
   overlaySlotParentUsesPadding,
   overlaySlotSchema,
   overlaySlotSchemaForComponent,
+  overlayNamedSlotName,
+  overlayNamedSlots,
   resolveOverlaySlot,
   OVERLAY_LAYOUT_SIZE_KEYS,
   OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
@@ -258,14 +260,35 @@ function sizeLimitRows(idPrefix: string, limits: ReadonlyArray<OverlayLayoutSize
 export function overlaySlotPropertyRows(actors: readonly SerializedActor[], lookup: ActorLookup, update: UpdateActors): PropertyRow[] {
   const parents = actors.map((actor) => overlaySlotParent(actor, lookup));
   if (actors.length === 0 || parents.some((parent) => !parent)) return [];
-  const schemas = parents.map((parent) => overlaySlotSchema(parent!));
+  const schemas = parents.map((parent, index) => overlaySlotSchema(parent!, storedSlotName(actors[index]!)));
   const slots = actors.map((actor, index) => resolveOverlaySlot(actor.layoutSlot, schemas[index]!));
   const apply = (actor: SerializedActor, fields: Partial<OverlayLayoutSlot>) =>
     overlaySlotParent(actor, lookup) ? withOverlayLayoutSlot(actor, { ...normalizeOverlayLayoutSlot(actor.layoutSlot), ...fields }) : actor;
   const ids = new Map(actors.map((actor, index) => [actor.id, index]));
-  return slotRows("actor", slots, schemas,
+  const named = namedSlotRow(actors, parents as SerializedActor[], (slotName) => update((actor) => ids.has(actor.id) ? apply(actor, { slotName }) : actor));
+  return [...named, ...slotRows("actor", slots, schemas,
     (index, fields) => update((actor) => ids.get(actor.id) === index ? apply(actor, typeof fields === "function" ? fields(slots[index]!) : fields) : actor),
-    (fields) => update((actor) => { const index = ids.get(actor.id); return index === undefined ? actor : apply(actor, fields(slots[index]!, index)); }));
+    (fields) => update((actor) => { const index = ids.get(actor.id); return index === undefined ? actor : apply(actor, fields(slots[index]!, index)); }))];
+}
+
+const storedSlotName = (actor: SerializedActor): string | undefined => normalizeOverlayLayoutSlot(actor.layoutSlot)?.slotName;
+
+/**
+ * The Slot row of children of one parent actor that has Named Slots: Default plus each Slot Name in component order; a
+ * stored name the parent no longer has shows as `Missing: <name>` (and lays out as Default). None otherwise.
+ */
+function namedSlotRow(actors: readonly SerializedActor[], parents: readonly SerializedActor[], write: (slotName: string | undefined) => void): PropertyRow[] {
+  const parent = parents[0]!;
+  if (parents.some((entry) => entry.id !== parent.id)) return [];
+  const names = [...new Set(overlayNamedSlots(parent.components).map((component) => overlayNamedSlotName(component)))];
+  if (names.length === 0) return [];
+  const values = actors.map((actor) => storedSlotName(actor) ?? "");
+  const missing = [...new Set(values.filter((value) => value !== "" && !names.includes(value)))];
+  return [{
+    kind: "enum", id: "actor-slot-name", label: "Slot", value: values[0]!, mixed: values.some((value) => value !== values[0]), defaultValue: "",
+    options: [{ value: "", label: "Default" }, ...names.map((name) => ({ value: name, label: name })), ...missing.map((name) => ({ value: name, label: `Missing: ${name}` }))],
+    onChange: (value: string) => write(value || undefined),
+  }];
 }
 
 /**
@@ -396,7 +419,7 @@ export function overlayTransformGroups(rows: readonly PropertyRow[], actors: rea
   let size: PropertyRow[] = [];
   if (visuals && scale) {
     const fills = actors.map((actor) => {
-      const schema = overlaySlotSchema(overlaySlotParent(actor, lookup)!);
+      const schema = overlaySlotSchema(overlaySlotParent(actor, lookup)!, storedSlotName(actor));
       return slotFills(resolveOverlaySlot(actor.layoutSlot, schema), schema);
     });
     // An axis layout sets for any selected element is shown, not edited: an edit would write a scale that does not draw.
@@ -549,7 +572,7 @@ export function componentLayoutAxes(actor: SerializedActor, component: Serialize
     const rootBox = actor.components.some((entry) => !entry.parentId && isOverlayLayoutClass(entry.classId) && entry.classId !== "2DMaskComponent");
     const scaleSized = actor.components.some((entry) => isOverlayScaleSizedClass(entry.classId));
     if (slotParent && !rootBox && !scaleSized) {
-      const schema = overlaySlotSchema(slotParent);
+      const schema = overlaySlotSchema(slotParent, storedSlotName(actor));
       fills = slotFills(resolveOverlaySlot(actor.layoutSlot, schema), schema);
     }
   }

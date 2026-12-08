@@ -47,6 +47,11 @@ export interface OverlayLayoutSlot {
   /** Grid Panel parents only: how many rows and columns the child's cell spans, at least 1. */
   rowSpan?: number;
   columnSpan?: number;
+  /**
+   * Actor slots only: the Slot Name of the 2D Named Slot on the parent actor this child goes into (`overlayNamedSlotComponent`).
+   * Absent, or naming no Named Slot there, the child goes where it would without it (the parent's root box or rectangle).
+   */
+  slotName?: string;
 }
 
 /** A slot with every field its parent's schema gives it. */
@@ -134,6 +139,7 @@ export function normalizeOverlayLayoutSlot(value: unknown): OverlayLayoutSlot | 
   const weight = length(source.fillWeight);
   if (weight !== undefined && weight !== 1) slot.fillWeight = weight;
   if (source.fillEmptySpace === true) slot.fillEmptySpace = true;
+  if (typeof source.slotName === "string" && source.slotName !== "") slot.slotName = source.slotName;
   for (const key of ["row", "column"] as const) {
     const cell = index(source[key], 0);
     if (cell) slot[key] = cell;
@@ -226,9 +232,33 @@ export function clampOverlaySize(size: number, axis: 0 | 1, limits: OverlayLayou
 /** Components whose rectangle is the actor's unit square (a Texture's pixel size) times their scale: their Size is that scale. */
 export const OVERLAY_SCALE_SIZED_CLASS_IDS = ["2DPanelComponent", "2DButtonComponent", "2DTextureComponent", "2DMaterialComponent", "2DPostProcessingPanelComponent",
   "2DBackgroundBlurComponent"] as const;
-/** Layout boxes whose resolved rectangle holds slotted children (Spacer, Mask and Anchor are not boxes). */
+/**
+ * 2D Named Slot (UMG's Named Slot): a box in a SceneLayerActor Class where each placed instance puts its own content. It
+ * arranges what it holds as an Overlay Box does and is always sized by that content. A child actor of an instance goes
+ * into it when its slot's `slotName` is the Named Slot's Slot Name (`slotName` property, default "Content", compared
+ * exactly; an empty name is no target).
+ */
+export const OVERLAY_NAMED_SLOT_CLASS_ID = "2DNamedSlotComponent";
+export const OVERLAY_NAMED_SLOT_DEFAULT_NAME = "Content";
+/** Layout boxes whose resolved rectangle holds slotted children (Spacer and Mask are not boxes). */
 export const OVERLAY_SLOT_BOX_CLASS_IDS = ["2DScrollBoxComponent", "2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DOverlayBoxComponent",
-  "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DMaskPanelComponent", "2DSafeAreaComponent", ...OVERLAY_PANEL_BOX_CLASSES] as const;
+  "2DVirtualizedListComponent", "2DVirtualizedGridComponent", "2DMaskPanelComponent", "2DSafeAreaComponent", OVERLAY_NAMED_SLOT_CLASS_ID, ...OVERLAY_PANEL_BOX_CLASSES] as const;
+
+type NamedSlotCandidate = { classId: string; destroyed?: boolean; properties?: Readonly<Record<string, unknown>> };
+/** A Named Slot component's Slot Name: its `slotName`, "Content" when it stores none; "" (no target) when empty. */
+export function overlayNamedSlotName(component: NamedSlotCandidate): string {
+  const name = component.properties?.slotName;
+  return typeof name === "string" ? name : OVERLAY_NAMED_SLOT_DEFAULT_NAME;
+}
+/** An actor's live Named Slots with a name, in component order (duplicates included: the first one is the target). */
+export function overlayNamedSlots<C extends NamedSlotCandidate>(components: readonly C[]): C[] {
+  return components.filter((component) => !component.destroyed && component.classId === OVERLAY_NAMED_SLOT_CLASS_ID && overlayNamedSlotName(component) !== "");
+}
+/** The Named Slot of `components` a child with slot name `slotName` goes into: the first with that name, else undefined. */
+export function overlayNamedSlotComponent<C extends NamedSlotCandidate>(components: readonly C[], slotName: unknown): C | undefined {
+  if (typeof slotName !== "string" || slotName === "") return undefined;
+  return overlayNamedSlots(components).find((component) => overlayNamedSlotName(component) === slotName);
+}
 const SLOT_PARENT_CLASSES: ReadonlySet<string> = new Set<string>([...OVERLAY_SCALE_SIZED_CLASS_IDS, ...UI_CONTROL_2D_CLASS_IDS, ...OVERLAY_SLOT_BOX_CLASS_IDS]);
 const SCALE_SIZED_CLASSES: ReadonlySet<string> = new Set<string>(OVERLAY_SCALE_SIZED_CLASS_IDS);
 const SLOT_BOX_CLASSES: ReadonlySet<string> = new Set<string>(OVERLAY_SLOT_BOX_CLASS_IDS);
@@ -334,7 +364,7 @@ export function overlaySlotSchemaForComponent(parent: SchemaComponent, siblings?
   if (parent.classId === OVERLAY_WRAP_BOX_CLASS_ID) return { kind: "wrap", axis: parent.properties?.orientation === "vertical" ? "vertical" : "horizontal", defaults: FILL_DEFAULTS };
   if (parent.classId === OVERLAY_UNIFORM_GRID_CLASS_ID) return { kind: "uniformGrid", defaults: LEFT_TOP_DEFAULTS };
   if (parent.classId === OVERLAY_GRID_PANEL_CLASS_ID) return { kind: "grid", defaults: FILL_DEFAULTS };
-  if (parent.classId === "2DOverlayBoxComponent") return { kind: "cell", defaults: LEFT_TOP_DEFAULTS };
+  if (parent.classId === "2DOverlayBoxComponent" || parent.classId === OVERLAY_NAMED_SLOT_CLASS_ID) return { kind: "cell", defaults: LEFT_TOP_DEFAULTS };
   if (FILL_BOX_CLASSES.has(parent.classId)) return { kind: "cell", defaults: FILL_DEFAULTS };
   if (PANEL_LIKE_CLASSES.has(parent.classId) && !(siblings && hasButton(siblings))) return { kind: "cell", defaults: FILL_DEFAULTS };
   return { kind: "cell", defaults: CENTER_DEFAULTS };
@@ -346,10 +376,14 @@ export function overlayActorRootBox<C extends { classId: string; destroyed?: boo
 }
 
 /**
- * The schema a slot-parent actor gives its slotted child actors: its root box's; else one cell, centred for an actor
+ * The schema a slot-parent actor gives its slotted child actors: the Named Slot's its `slotName` names; else its root box's; else one cell, centred for an actor
  * with a 2D Button (a panel and a button make a button), filled for a panel-like visual, centred otherwise.
  */
-export function overlaySlotSchema(parent: { components: readonly { classId: string; destroyed?: boolean; parentId?: string | null; properties?: Readonly<Record<string, unknown>> }[] }): OverlaySlotSchema {
+export function overlaySlotSchema(parent: { components: readonly { classId: string; destroyed?: boolean; parentId?: string | null; properties?: Readonly<Record<string, unknown>> }[] },
+  slotName?: unknown): OverlaySlotSchema {
+  // A child naming one of the parent's Named Slots is placed by it (an Overlay Box's schema).
+  const named = overlayNamedSlotComponent(parent.components, slotName);
+  if (named) return overlaySlotSchemaForComponent(named);
   const box = overlayActorRootBox(parent);
   if (box) return overlaySlotSchemaForComponent(box);
   if (hasButton(parent.components)) return { kind: "cell", defaults: CENTER_DEFAULTS };
@@ -398,14 +432,25 @@ export function resolveOverlaySlot(stored: unknown, schema: OverlaySlotSchema): 
   };
 }
 
-const isAnchorCarrier = (actor: SlotActor): boolean => {
-  const components = live(actor);
-  return components.length > 0 && components.every((component) => component.classId === "2DAnchorComponent");
-};
-
-const HELPER_CLASSES: ReadonlySet<string> = new Set(["2DButtonComponent", "2DFocusTargetComponent", "2DMaskComponent", "2DAnchorComponent"]);
 /**
- * A helper actor that decorates its parent and occupies no slot: only Masks, Anchors, Focus Targets, and a 2D Button
+ * A stored slot with only the fields `schema` has, as an element whose parent changes kind keeps it: alignments and
+ * padding always; Size and Fill Weight in a stack, Fill Empty Space in a Wrap Box, Row and Column in either grid, the
+ * spans in a Grid Panel; nothing for generated items. Undefined when nothing is left.
+ */
+export function overlaySlotForSchema(stored: unknown, schema: OverlaySlotSchema): OverlayLayoutSlot | undefined {
+  const slot = normalizeOverlayLayoutSlot(stored);
+  if (!slot || schema.kind === "generated") return undefined;
+  const kept: OverlayLayoutSlot = { ...slot };
+  if (schema.kind !== "stack") { delete kept.size; delete kept.fillWeight; }
+  if (schema.kind !== "wrap") delete kept.fillEmptySpace;
+  if (schema.kind !== "uniformGrid" && schema.kind !== "grid") { delete kept.row; delete kept.column; }
+  if (schema.kind !== "grid") { delete kept.rowSpan; delete kept.columnSpan; }
+  return normalizeOverlayLayoutSlot(kept);
+}
+
+const HELPER_CLASSES: ReadonlySet<string> = new Set(["2DButtonComponent", "2DFocusTargetComponent", "2DMaskComponent"]);
+/**
+ * A helper actor that decorates its parent and occupies no slot: only Masks, Focus Targets, and a 2D Button
  * that is interaction-only because its parent draws a surface.
  */
 function isHelper(actor: SlotActor, parent: SlotActor | undefined): boolean {
@@ -416,20 +461,14 @@ function isHelper(actor: SlotActor, parent: SlotActor | undefined): boolean {
 }
 
 /**
- * The slot parent that places `actor`, looking through 2D Anchor carriers as parenting does, or null when the actor is
- * free: its spatial parent draws no rectangle, or it is a helper (an anchor carrier, the interaction-only button).
+ * The slot parent that places `actor`, or null when the actor is free: it has no parent, its parent draws no
+ * rectangle, or it is a helper (the interaction-only button).
  */
 export function overlaySlotParent<A extends SlotActor>(actor: A, actorById: (id: string) => A | undefined): A | null {
-  if (isAnchorCarrier(actor) || !actor.parentId) return null;
-  const direct = actorById(actor.parentId);
-  if (isHelper(actor, direct)) return null;
-  const seen = new Set([actor.id]);
-  for (let parent = direct; parent && !seen.has(parent.id); parent = parent.parentId ? actorById(parent.parentId) : undefined) {
-    seen.add(parent.id);
-    if (isAnchorCarrier(parent)) continue;
-    return isOverlaySlotParent(parent) ? parent : null;
-  }
-  return null;
+  if (!actor.parentId || actor.parentId === actor.id) return null;
+  const parent = actorById(actor.parentId);
+  if (!parent || isHelper(actor, parent)) return null;
+  return isOverlaySlotParent(parent) ? parent : null;
 }
 
 type ComponentLike = { id: string; classId: string; parentId?: string | null; destroyed?: boolean; properties?: Readonly<Record<string, unknown>> };
@@ -442,7 +481,7 @@ export const overlaySlotParentClassUsesPadding = (classId: string): boolean => S
 
 /**
  * The parent component that places `component` inside one actor, as `overlaySlotParent` does for actors, or null:
- * a root component, a parent that draws no rectangle, or a helper (Focus Target, Mask, Anchor, and a 2D Button that
+ * a root component, a parent that draws no rectangle, or a helper (Focus Target, Mask, and a 2D Button that
  * is interaction-only because a sibling draws a surface; without `siblings`, every Button). Its layout blocks are the
  * component properties `layoutSlot`, `layoutContainer` and `layoutSize`.
  */
@@ -456,7 +495,7 @@ export function overlaySlotParentComponent<C extends ComponentLike>(component: C
 
 /** A slotted actor's slot as layout applies it, from its parent's schema. */
 export function resolvedOverlayActorSlot(actor: { layoutSlot?: unknown }, parent: Parameters<typeof overlaySlotSchema>[0]): ResolvedOverlaySlot {
-  return resolveOverlaySlot(actor.layoutSlot, overlaySlotSchema(parent));
+  return resolveOverlaySlot(actor.layoutSlot, overlaySlotSchema(parent, normalizeOverlayLayoutSlot(actor.layoutSlot)?.slotName));
 }
 
 /** A slotted component's slot as layout applies it, from its parent component's schema. */

@@ -38,6 +38,9 @@ import { unchangedComponentWrite } from "./runtime-property-writes";
 import { applyTweenTransform } from "./tween-transforms";
 import { hasLayerVisibility } from "./scene-layer-visibility";
 
+/** The pose a track keys from: a top-level Scene Layer actor's design pose, as scripts read it. */
+const scriptPose = (object: Actor | ActorComponent) => object instanceof Actor ? object.scriptTransform : object.transform;
+
 /** What Timeline playback needs from the running game. */
 export interface TimelineRuntimeHost {
   /** The clips an owner's document authored (the main Scene's or a Scene Layer's), and that document's guid. */
@@ -211,7 +214,7 @@ export class TimelineRuntime {
   bind(instance: TimelineClipInstance, proxyId: string, object: unknown, absolute: boolean): boolean {
     const proxy = instance.proxies.get(proxyId);
     if (instance.destroyed || !proxy || !timelineProxyAccepts(proxy.represents, object) || object.destroyed) return false;
-    const binding = { target: object, absolute, base: copyTransform(object.transform) };
+    const binding = { target: object, absolute, base: copyTransform(scriptPose(object)) };
     const bound = instance.bindings.get(proxyId);
     const index = bound?.findIndex((entry) => entry.target === object) ?? -1;
     if (!bound) instance.bindings.set(proxyId, [binding]);
@@ -525,7 +528,7 @@ export class TimelineRuntime {
       return applyTweenTransform(object, channel, value, binding && object instanceof Actor ? "world" : "local", findActor);
     }
     const base = binding.base;
-    const next = copyTransform(object.transform);
+    const next = copyTransform(scriptPose(object));
     const offset = value as Record<string, unknown>;
     if (channel === "position") {
       const turned = quatRotateVector(base.rotation, offset as { x: number; y: number; z: number });
@@ -560,9 +563,10 @@ export class TimelineRuntime {
       if (target.kind === "transform") {
         const channel = CHANNEL[target.property as keyof typeof CHANNEL];
         if (!channel) continue;
-        const saved = structuredClone(owner.transform[channel]);
+        const saved = structuredClone(scriptPose(owner)[channel]);
         restore.set(key, () => {
           if (owner.destroyed) return;
+          if (owner instanceof Actor) owner.restoreLayoutDesign();
           if (channel === "position") {
             const v = saved as { x: number; y: number; z: number };
             writeObservedPosition(owner.transform, v.x, v.y, v.z);

@@ -1,4 +1,4 @@
-import { parseOverlayContainerProperties, parseOverlayLayoutProperties, type SerializedComponent } from "@haptic/core";
+import { OVERLAY_NAMED_SLOT_CLASS_ID, overlayNamedSlotName, parseOverlayContainerProperties, parseOverlayLayoutProperties, type SerializedComponent } from "@haptic/core";
 import { humanizePropertyLabel, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import { LAYOUT_PIXEL_ROW, marginRow, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 import { CONTAINER_PADDING_DESCRIPTION } from "./overlay-slot-property-rows";
@@ -30,6 +30,11 @@ function boxRows(actorId: string, component: SerializedComponent, update: Compon
     marginRow(actorId, component.id, name, label, INSETS[name], INSETS[name].map(key => Number(props[key])) as MarginValue, update,
       { min: 0, ...LAYOUT_PIXEL_ROW, ...(name === "padding" ? { description: CONTAINER_PADDING_DESCRIPTION } : {}) });
   if (component.classId === "2DMaskComponent" || component.classId === "2DSpacerComponent") return [pixels("width"), pixels("height")];
+  // A Named Slot is always its content: no Width or Height of its own.
+  if (component.classId === OVERLAY_NAMED_SLOT_CLASS_ID) {
+    const name = overlayNamedSlotName(component);
+    return [{ kind: "text", id: id("slotName"), label: "Slot Name", value: name, onChange: value => update("slotName", value) }, inset("padding", "Padding")];
+  }
   const panelBox = overlayPanelBoxPropertyRows(actorId, component, update);
   if (panelBox) return panelBox;
   // A box's own size: its Width and Height, or its children's (Content). Fill is its slot's, like any element's.

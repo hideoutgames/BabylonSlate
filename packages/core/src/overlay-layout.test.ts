@@ -77,7 +77,7 @@ describe("nested SceneLayer layout", () => {
     const source = [
       actor("root", [component("column", "2DVerticalBoxComponent", { width: 400, height: 800, gap: 100 }), component("focus", "2DFocusTargetComponent", {}, "column")]),
       actor("first", [component("surface", "2DMaterialComponent"), component("button", "2DButtonComponent"), component("focus", "2DFocusTargetComponent")], "root"),
-      actor("helper", [component("focus", "2DFocusTargetComponent"), component("anchor", "2DAnchorComponent")], "root"),
+      actor("helper", [component("focus", "2DFocusTargetComponent"), component("mask", "2DMaskComponent")], "root"),
       actor("second", [component("surface", "2DMaterialComponent")], "root"),
     ];
     const result = resolveOverlayLayout(source);
@@ -86,23 +86,6 @@ describe("nested SceneLayer layout", () => {
     expect(result.entries.get("second")!.rect).toEqual({ x: 0, y: 1.5, width: 4, height: 1 });
   });
 
-  it("arranges descendants through chained Anchor carriers without giving the carriers a spatial pose or a flow slot", () => {
-    const source = [
-      actor("root", [component("column", "2DVerticalBoxComponent", { width: 400, height: 400 })]),
-      actor("anchor", [component("pin", "2DAnchorComponent")], "root"),
-      actor("nested-anchor", [component("pin", "2DAnchorComponent")], "anchor"),
-      actor("content", [component("visual", "2DMaterialComponent")], "nested-anchor"),
-      actor("sibling", [component("visual", "2DMaterialComponent")], "root"),
-    ];
-    const before = structuredClone(source);
-    const result = resolveOverlayLayout(source);
-    expect(laid(result, "anchor").transform).toEqual(identitySerializedTransform());
-    expect(laid(result, "nested-anchor").transform).toEqual(identitySerializedTransform());
-    expect(laid(result, "content")).toMatchObject({ parentId: "nested-anchor", transform: { position: [0, 1.5, 0] } });
-    expect(result.entries.get("content/visual")!.rect).toEqual({ x: 0, y: 1.5, width: 4, height: 1 });
-    expect(result.entries.get("sibling/visual")!.rect).toEqual({ x: 0, y: 0.5, width: 4, height: 1 });
-    expect(source).toEqual(before);
-  });
 
   it("stacks a Scroll Box's content from its start, reports the viewport and clamps scroll to the content", () => {
     const root = actor("root", [
@@ -508,11 +491,11 @@ describe("slotted children", () => {
     expect(rect(result, "rest/text")).toEqual({ x: 0, y: -0.58, width: 4, height: 2.84 });
   });
 
-  it("leaves the interaction-only button helper covering its parent and looks through anchor carriers", () => {
+  it("leaves the interaction-only button helper covering its parent", () => {
     const helper = actor("hit", [component("button", "2DButtonComponent")], "button");
     helper.transform.position = [0.2, 0.1, 0];
-    const source = [panel("button", [4, 2]), helper, actor("pin", [component("anchor", "2DAnchorComponent")], "button"),
-      text("label", "pin", { layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } })];
+    const source = [panel("button", [4, 2]), helper,
+      text("label", "button", { layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } })];
     const result = resolveOverlayLayout(source, measured);
     expect(laid(result, "hit").transform.position).toEqual([0.2, 0.1, 0]);
     expect(rect(result, "label/text")).toEqual({ x: 10, y: 0, width: 1, height: 0.33 });

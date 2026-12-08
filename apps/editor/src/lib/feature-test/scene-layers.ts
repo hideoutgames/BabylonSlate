@@ -76,6 +76,8 @@ const FEATURE_TEST_SCENE_LAYER_NAMES = {
   richTextDecorator: "FT_RichTextHintTag",
   /** The HUD's rich text: notes when its reveal finishes (Event On Appear Finished). */
   richTextLabel: "FT_UIRichText",
+  /** A framed card with a header and a 2D Named Slot "Content", placed twice in FT_HUD with different content in the slot. */
+  slotCard: "FT_UISlotCard",
 } as const;
 
 /**
@@ -109,7 +111,7 @@ const FOLDER = FEATURE_TEST_SCENE_LAYERS_FOLDER;
  * 1920 × 1080 Custom Resolution at 100 Pixels Per Unit: 19.2 × 10.8 units
  * (x −9.6..9.6, y −5.4..5.4). Positions and scales are layer units; 2D Text
  * sizes and wraps and every layout value (box sizes, gaps, padding, size
- * limits, control, Joystick and Painter sizes, Anchor offsets) are pixels
+ * limits, control, Joystick and Painter sizes) are pixels
  * (`px`, 100 per layer unit).
  * Everything sits at Z-Order 0: a background draws beneath what comes after it
  * in the Outliner and beneath its own children and later components.
@@ -146,7 +148,7 @@ interface LayerRefs {
   /** Class ids of the custom Appear Mode and Letter Effect the rich text uses, and the rich text's own Class. */
   richText: { mode: string; effect: string; label: PlacedClass };
   icons: Record<"camera" | "audio" | "particles" | "point_light" | "spot_light" | "navmesh" | "default", string>;
-  classes: Record<"listItem" | "gridItem" | "cardA" | "cardB" | "switcher" | "clickButton" | "pitCounter" | "cameraRig" | "frameMeter" | "fader", PlacedClass>;
+  classes: Record<"listItem" | "gridItem" | "cardA" | "cardB" | "switcher" | "clickButton" | "pitCounter" | "cameraRig" | "frameMeter" | "fader" | "slotCard", PlacedClass>;
   /** FT_Timeline and its FT_HudPulse clip asset, which FT_HUD's script plays. */
   timeline: { timeline: string; hudPulse: string };
 }
@@ -227,6 +229,7 @@ export async function buildFeatureTestSceneLayers(ctx: FeatureTestContext): Prom
       cameraRig: await saveCameraRig(ctx),
       frameMeter: await saveFrameMeter(ctx, base),
       fader: await saveFader(ctx),
+      slotCard: await saveSlotCard(ctx, base),
     },
     timeline: { timeline: requireRef(ctx.assets.timeline, "FT_Timeline"), hudPulse: requireRef(ctx.assets.hudPulse, "FT_HudPulse") },
     richText: await saveRichTextClasses(ctx, base),
@@ -336,6 +339,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
     { id: "ft-ui-folder-clipping", name: "Clipping", parentFolderId: null },
     { id: "ft-ui-folder-layout-boxes", name: "Layout Boxes", parentFolderId: null },
     { id: "ft-ui-folder-opacity", name: "Inherited Opacity", parentFolderId: null },
+    { id: "ft-ui-folder-named-slots", name: "Named Slots", parentFolderId: null },
   ];
   const add = (actor: SerializedActor) => addLayerActor(layer, actor);
   addHeader(refs, add);
@@ -350,6 +354,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
   addSlots(refs, add);
   addClipping(refs, add);
   addLayoutBoxes(refs, add);
+  addNamedSlots(refs, add);
   addInheritedOpacity(refs, add);
   // The SceneLayerScript of every FT_HUD instance probes its own title.
   const title = layer.actors.find((actor) => actor.id === "ft-ui-title");
@@ -489,7 +494,10 @@ function layerGradeLayer(refs: LayerRefs): SerializedSceneLayer {
   return layer;
 }
 
-/** Title (Text Material + top-center Anchor), Rich Text, material 9-slice Panel and the Safe Area. */
+/**
+ * Title bar (stretched across the top of the layer), Title (Text Material, anchored top-center), Rich Text, material
+ * 9-slice Panel and the Safe Area.
+ */
 function addHeader(refs: LayerRefs, add: AddActor): void {
   const folderId = "ft-ui-folder-header";
   add(layerActor("ft-ui-title-bar", "Title Bar", [
@@ -499,7 +507,7 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
       ...margins(0.08),
       tint: [0.4, 0.3, 0.8, 0.55],
     }),
-  ], { position: [0, 4.77], scale: [9.6, 1.02], folderId }));
+  ], { position: [0, 4.77], scale: [9.6, 1.02], folderId, canvas: anchors([0, 0], [1, 0]) }));
   add(layerActor("ft-ui-title", "Title", [
     ui("ft-ui-title-text", "2DTextComponent", text(refs, "Haptic Feature Test", 26.4, [540, 36], {
       bold: true,
@@ -509,8 +517,7 @@ function addHeader(refs: LayerRefs, add: AddActor): void {
       materialGuid: refs.textMaterial,
       materialUv: "text",
     })),
-    ui("ft-ui-title-anchor", "2DAnchorComponent", { anchor: "topCenter", offsetX: 0, offsetY: -6 }),
-  ], { position: [0, 5.01], folderId }));
+  ], { position: [0, 4.95], folderId, canvas: anchors([0.5, 0]) }));
   add(classInstance(refs.richText.label, "ft-ui-rich-text", "Rich Text", { position: [0, 4.53], folderId }));
   // Root Safe Area over the whole canvas: its label lands top-left inside the insets.
   add(layerActor("ft-ui-safe-area", "Safe Area", [
@@ -1291,6 +1298,41 @@ function addInheritedOpacity(refs: LayerRefs, add: AddActor): void {
   ], { parentId: fader, slot: { horizontalAlignment: "center", verticalAlignment: "bottom", paddingBottom: 10 } }));
 }
 
+/**
+ * `FT_UISlotCard`: a Size To Content 9-slice panel holding a Vertical Box with a header and a 2D Named Slot "Content".
+ * Each instance's child actor asks for that slot (`layoutSlot.slotName`), so one card frames a label and the other a
+ * swatch row, laid out in the slot below the header.
+ */
+async function saveSlotCard(ctx: FeatureTestContext, refs: ClassBase): Promise<PlacedClass> {
+  const components = [
+    ui("prefab-panel", "2DPanelComponent", {
+      source: "texture", textureGuid: refs.panelTexture, ...margins(0.0625), tint: [0.12, 0.16, 0.24, 0.9], layoutContainer: { ...padding4(8), sizeToContent: true },
+    }),
+    ui("prefab-column", "2DVerticalBoxComponent", { widthMode: "content", heightMode: "content", gap: 4 }, undefined, "prefab-panel"),
+    ui("prefab-header", "2DTextComponent", text(refs, "Named Slot", 14.4, [0, 0], { bold: true, color: [1, 0.86, 0.42], layoutSlot: { horizontalAlignment: "left" } }),
+      undefined, "prefab-column"),
+    ui("prefab-content", "2DNamedSlotComponent", { slotName: "Content", layoutSlot: { horizontalAlignment: "left" } }, undefined, "prefab-column"),
+  ];
+  return saveOverlayClass(ctx, NAMES.slotCard, "SceneLayerActor", components, classGraph({ nodes: [], edges: [], actorDefaults: { eventTick: "disabled" } }));
+}
+
+/** Two `FT_UISlotCard` instances beside the faded card, each with its own content in its Named Slot "Content". */
+function addNamedSlots(refs: LayerRefs, add: AddActor): void {
+  const folderId = "ft-ui-folder-named-slots";
+  const card = "ft-ui-slot-card";
+  add(classInstance(refs.classes.slotCard, `${card}-text`, "Slot Card With Text", { position: [-2.9, FADER_POSITION[1]], folderId }));
+  add(layerActor(`${card}-text-label`, "Slot Card Label", [
+    ui(`${card}-text-label-text`, "2DTextComponent", text(refs, "Text in the slot", 13.2, [0, 0], { color: [1, 1, 1] })),
+  ], { parentId: `${card}-text`, slot: { slotName: "Content" } }));
+  add(classInstance(refs.classes.slotCard, `${card}-swatches`, "Slot Card With Swatches", { position: [2.9, FADER_POSITION[1]], folderId }));
+  add(layerActor(`${card}-swatches-row`, "Slot Card Swatches", [
+    ui(`${card}-swatches-row-box`, "2DHorizontalBoxComponent", { widthMode: "content", heightMode: "content", gap: 4 }),
+    ...[0, 1, 2].map((index) => ui(`${card}-swatches-row-${index}`, "2DMaterialComponent", {
+      materialGuid: refs.overlayMaterial, tint: [0.3 + index * 0.25, 0.6, 0.9 - index * 0.25, 0.95],
+    }, at(0, 0, 0, 0.3, 0.2), `${card}-swatches-row-box`)),
+  ], { parentId: `${card}-swatches`, slot: { slotName: "Content" } }));
+}
+
 function padding4(value: number): Record<string, number> {
   return { paddingLeft: value, paddingTop: value, paddingRight: value, paddingBottom: value };
 }
@@ -1305,8 +1347,7 @@ function addJoystickAndPainter(add: AddActor): void {
       horizontalControl: "joystick-x",
       verticalControl: "joystick-y",
     }),
-    ui("ft-ui-joystick-anchor", "2DAnchorComponent", { anchor: "bottomLeft", offsetX: 3, offsetY: 3 }),
-  ], { position: [-8.52, -4.41], folderId }));
+  ], { position: [-8.49, -4.38], folderId, canvas: anchors([0, 1]) }));
   add(layerActor("ft-ui-painter", "Painter", [
     ui("ft-ui-painter-canvas", "2DPainterComponent", {
       width: 192,
@@ -1316,10 +1357,7 @@ function addJoystickAndPainter(add: AddActor): void {
       clearEachFrame: false,
       commands: painterCommands(),
     }),
-  ], { position: [8.4, -4.41], folderId }));
-  add(layerActor("ft-ui-painter-anchor", "Painter Anchor", [
-    ui("ft-ui-painter-anchor-pin", "2DAnchorComponent", { anchor: "bottomRight", offsetX: -3, offsetY: 3 }),
-  ], { parentId: "ft-ui-painter" }));
+  ], { position: [8.37, -4.38], folderId, canvas: anchors([1, 1]) }));
 }
 
 /** Painter coordinates are centered layer units (x ±0.96, y ±0.6, +Y up). */
@@ -2044,6 +2082,13 @@ interface LayerActorOptions {
   properties?: Record<string, unknown>;
   /** Its slot in its parent (`layoutSlot`). */
   slot?: SerializedActor["layoutSlot"];
+  /** A top-level actor's Canvas slot: its anchors and Alignment on the layer. */
+  canvas?: SerializedActor["canvasSlot"];
+}
+
+/** Canvas anchors at one point of the layer (fractions, Y from the top), or stretched from `min` to `max`. */
+function anchors(min: readonly [number, number], max: readonly [number, number] = min): NonNullable<SerializedActor["canvasSlot"]> {
+  return { anchorMinX: min[0], anchorMinY: min[1], anchorMaxX: max[0], anchorMaxY: max[1] };
 }
 
 function layerActor(
@@ -2065,6 +2110,7 @@ function layerActor(
     components,
     ...(options.properties ? { properties: options.properties } : {}),
     ...(options.slot ? { layoutSlot: options.slot } : {}),
+    ...(options.canvas ? { canvasSlot: options.canvas } : {}),
   });
 }
 

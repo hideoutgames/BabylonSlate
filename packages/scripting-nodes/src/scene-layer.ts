@@ -22,6 +22,16 @@ const MATERIAL_ASSET = assetRef("Material");
 const ELEMENT = objectRef("Object");
 /** The element a layout node reads or writes: a Scene Layer actor or a 2D component, Self when unwired. */
 const elementPin = () => selfPin("target", "Target", ELEMENT);
+/** A Canvas slot node's subject: a Scene Layer actor. */
+const CANVAS_CLASSES: readonly string[] = ["SceneLayerActor"];
+const canvasActorPin = () => selfPin("target", "Target", objectRef("Actor"));
+const canvasSetter = (id: string, title: string, inputs: Array<[string, string]>): NodeDefinition => ({
+  id: `scene-layer.${id}`, title, category: "scene-layer", targetClasses: CANVAS_CLASSES,
+  pins: () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC), canvasActorPin(), ...inputs.map(([pinId, name]) => pin(pinId, name, "in", VEC2))],
+  codegen: (ctx) => {
+    ctx.emit(`ctx.setLayoutBlock(${ctx.input("target")}, "canvas", { ${inputs.map(([pinId]) => `${pinId}: ${ctx.input(pinId)}`).join(", ")} });`);
+  },
+});
 const block = (ctx: { input(id: string): string }, name: string) => `ctx.getLayoutBlock(${ctx.input("target")}, "${name}")`;
 /** A Scene Layer actor or one of its components; unwired, the object running the graph. */
 const renderTarget = (): GraphPin => selfPin("target", "Target", objectRef("Object"));
@@ -239,18 +249,19 @@ function layoutNodes(): NodeDefinition[] {
       pins: () => [elementPin(), pin("horizontalAlignment", "Horizontal Alignment", "out", STRING), pin("verticalAlignment", "Vertical Alignment", "out", STRING),
         pin("padding", "Padding", "out", VEC4), pin("size", "Size", "out", STRING), pin("fillWeight", "Fill Weight", "out", FLOAT),
         pin("fillEmptySpace", "Fill Empty Space", "out", BOOL), pin("row", "Row", "out", INT), pin("column", "Column", "out", INT),
-        pin("rowSpan", "Row Span", "out", INT), pin("columnSpan", "Column Span", "out", INT)],
+        pin("rowSpan", "Row Span", "out", INT), pin("columnSpan", "Column Span", "out", INT), pin("slotName", "Slot Name", "out", STRING)],
       codegen: (ctx) => ({
         horizontalAlignment: `${block(ctx, "slot")}.horizontalAlignment`, verticalAlignment: `${block(ctx, "slot")}.verticalAlignment`,
         padding: `${block(ctx, "slot")}.padding`, size: `${block(ctx, "slot")}.size`, fillWeight: `${block(ctx, "slot")}.fillWeight`,
         fillEmptySpace: `${block(ctx, "slot")}.fillEmptySpace`, row: `${block(ctx, "slot")}.row`, column: `${block(ctx, "slot")}.column`,
-        rowSpan: `${block(ctx, "slot")}.rowSpan`, columnSpan: `${block(ctx, "slot")}.columnSpan`,
+        rowSpan: `${block(ctx, "slot")}.rowSpan`, columnSpan: `${block(ctx, "slot")}.columnSpan`, slotName: `${block(ctx, "slot")}.slotName`,
       }),
     },
     setter("setSlotAlignment", "Set Slot Alignment", "slot", [["horizontalAlignment", "Horizontal Alignment", STRING], ["verticalAlignment", "Vertical Alignment", STRING]], ["horizontalAlignment", "verticalAlignment"]),
     setter("setSlotPadding", "Set Slot Padding", "slot", [["padding", "Padding", VEC4]], ["padding"]),
     setter("setSlotSize", "Set Slot Size", "slot", [["size", "Size", STRING], ["fillWeight", "Fill Weight", FLOAT]], ["size", "fillWeight"]),
     setter("setSlotFillEmptySpace", "Set Slot Fill Empty Space", "slot", [["fillEmptySpace", "Fill Empty Space", BOOL]], ["fillEmptySpace"]),
+    setter("setSlotName", "Set Slot Name", "slot", [["slotName", "Slot Name", STRING]], ["slotName"]),
     setter("setSlotCell", "Set Slot Cell", "slot", [["row", "Row", INT], ["column", "Column", INT], ["rowSpan", "Row Span", INT], ["columnSpan", "Column Span", INT]],
       ["row", "column", "rowSpan", "columnSpan"]),
     {
@@ -283,6 +294,21 @@ function layoutNodes(): NodeDefinition[] {
     },
     setter("setSizeLimits", "Set Size Limits", "size", [["minWidth", "Min Width", FLOAT], ["maxWidth", "Max Width", FLOAT], ["minHeight", "Min Height", FLOAT], ["maxHeight", "Max Height", FLOAT]],
       ["minWidth", "maxWidth", "minHeight", "maxHeight"]),
+    // A top-level Scene Layer actor's Canvas slot: anchors and Alignment as 0–1 fractions, X from the left, Y from the top.
+    {
+      id: "scene-layer.getCanvasSlot", title: "Get Canvas Slot", category: "scene-layer", pure: true, targetClasses: CANVAS_CLASSES,
+      pins: () => [canvasActorPin(), pin("anchorMin", "Anchor Min", "out", VEC2), pin("anchorMax", "Anchor Max", "out", VEC2), pin("alignment", "Alignment", "out", VEC2)],
+      codegen: (ctx) => ({ anchorMin: `${block(ctx, "canvas")}.anchorMin`, anchorMax: `${block(ctx, "canvas")}.anchorMax`, alignment: `${block(ctx, "canvas")}.alignment` }),
+    },
+    // Where layout placed a Scene Layer actor for the current view (anchors applied), in layer units: Get Actor Location
+    // reads a top-level actor's design pose instead.
+    {
+      id: "scene-layer.getCanvasPosition", title: "Get Canvas Position", category: "scene-layer", pure: true, targetClasses: CANVAS_CLASSES,
+      pins: () => [canvasActorPin(), pin("position", "Position", "out", VEC2), pin("size", "Size", "out", VEC2)],
+      codegen: (ctx) => ({ position: `ctx.getCanvasPosition(${ctx.input("target")}).position`, size: `ctx.getCanvasPosition(${ctx.input("target")}).size` }),
+    },
+    canvasSetter("setCanvasAnchors", "Set Canvas Anchors", [["anchorMin", "Anchor Min"], ["anchorMax", "Anchor Max"]]),
+    canvasSetter("setCanvasAlignment", "Set Canvas Alignment", [["alignment", "Alignment"]]),
   ];
 }
 
