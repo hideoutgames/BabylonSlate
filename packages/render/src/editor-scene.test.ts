@@ -596,12 +596,12 @@ describe("editor camera controller", () => {
 
     expect(controller.camera.alpha).toBeCloseTo(-Math.PI / 2, 6);
     expect(controller.camera.beta).toBeCloseTo(Math.PI / 2.5, 6);
-    expect(controller.camera.radius).toBe(12);
+    expect(controller.camera.radius).toBe(1200);
     expect(controller.camera.target.asArray()).toEqual([0, 0, 0]);
     // The 2D slot is reset too, so switching shows the default 2D view rather than the old pan and zoom.
     controller.setMode("2d");
     expect(controller.camera.target.asArray()).toEqual([0, 0, 0]);
-    expect(controller.orthoHalfHeight()).toBe(6);
+    expect(controller.orthoHalfHeight()).toBe(600);
   });
 
   it("resets a panned and zoomed 2D camera to the origin at 100% zoom", () => {
@@ -617,7 +617,7 @@ describe("editor camera controller", () => {
 
     expect(controller.camera.target.x).toBe(0);
     expect(controller.camera.target.y).toBe(0);
-    expect(controller.orthoHalfHeight()).toBe(6);
+    expect(controller.orthoHalfHeight()).toBe(600);
     expect(controller.pixelZoom()).toBe(1);
     expect(controller.camera.alpha).toBeCloseTo(TWO_D_ALPHA, 6);
   });
@@ -626,20 +626,20 @@ describe("editor camera controller", () => {
     const { scene } = createHandle();
     const controller = createEditorCamera(scene, { mode: "3d" });
     controller.look(0.2, 0.1);
-    controller.frame(new Vector3(2, 3, 4), 20);
+    controller.frame(new Vector3(2, 3, 4), 2000);
     const stored = JSON.parse(JSON.stringify(controller.exportSessionState())) as unknown;
 
     const remounted = createEditorCamera(scene, { mode: "3d" });
     remounted.importSessionState(readEditorCameraSessionState(stored));
 
-    expect(remounted.camera.radius).toBeCloseTo(20, 6);
+    expect(remounted.camera.radius).toBeCloseTo(2000, 6);
     expect(remounted.camera.target.asArray()).toEqual([2, 3, 4]);
     expect(remounted.camera.alpha).toBeCloseTo(controller.camera.alpha, 6);
   });
 });
 
 describe("readEditorCameraSessionState", () => {
-  const pose3d = { target: { x: 1, y: 2, z: 3 }, alpha: 0.5, beta: 1, radius: 20 };
+  const pose3d = { target: { x: 1, y: 2, z: 3 }, alpha: 0.5, beta: 1, radius: 2000 };
   const pose2d = { target: { x: -4, y: 5, z: 0 }, orthoHalfHeight: 3, pixelZoom: 2 };
 
   it("keeps complete poses of finite numbers", () => {
@@ -660,7 +660,7 @@ describe("readEditorCameraSessionState", () => {
 
   it("drops only the invalid slot and clamps limits", () => {
     expect(readEditorCameraSessionState({
-      pose3d: { ...pose3d, beta: 4, radius: 10_000 },
+      pose3d: { ...pose3d, beta: 4, radius: 1_000_000 },
       pose2d: { ...pose2d, pixelZoom: -1 },
     })).toEqual({ pose3d: { ...pose3d, beta: Math.PI - 0.01, radius: MAX_CAMERA_RADIUS }, pose2d: null });
   });

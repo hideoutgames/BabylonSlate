@@ -4,7 +4,7 @@ import { EditorCameraMemory, MAX_REMEMBERED_EDITOR_CAMERAS } from "./editor-came
 
 function pose(x: number): EditorCameraSessionState {
   return {
-    pose3d: { target: { x, y: 1, z: 2 }, alpha: 0.5, beta: 1.2, radius: 30 },
+    pose3d: { target: { x, y: 1, z: 2 }, alpha: 0.5, beta: 1.2, radius: 3000 },
     pose2d: { target: { x: -x, y: 4, z: 0 }, orthoHalfHeight: 3, pixelZoom: 2 },
   };
 }

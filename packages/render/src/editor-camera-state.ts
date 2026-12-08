@@ -3,10 +3,18 @@
  * remembered cameras without loading the renderer.
  */
 
-export const MIN_CAMERA_RADIUS = 0.5;
-export const MAX_CAMERA_RADIUS = 400;
+import { UNITS_PER_METRE } from "@haptic/core";
+
+export const MIN_CAMERA_RADIUS = 0.5 * UNITS_PER_METRE;
+export const MAX_CAMERA_RADIUS = 400 * UNITS_PER_METRE;
+/**
+ * The editor camera's near and far planes in 3D: 1 m and 10 km, Babylon's default 1 : 10,000 depth ratio at the
+ * engine's centimetre scale.
+ */
+export const EDITOR_CAMERA_NEAR_CLIP = UNITS_PER_METRE;
+export const EDITOR_CAMERA_FAR_CLIP = 10_000 * UNITS_PER_METRE;
 /** Smallest 2D orthographic half-height: the free 2D zoom-in limit. */
-export const MIN_ORTHO_HALF_HEIGHT = 0.01;
+export const MIN_ORTHO_HALF_HEIGHT = 0.01 * UNITS_PER_METRE;
 /** Smallest pixel-perfect zoom: the pixel-perfect zoom-out limit. */
 export const MIN_PIXEL_ZOOM = 0.01;
 
