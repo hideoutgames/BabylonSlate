@@ -11,7 +11,7 @@ Moves, rotates and scales a component from Transform A to Transform B together.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target | ActorComponent Reference | Component to move. It must have a transform; 2D Anchor and Movement components are not supported. If it is empty or destroyed, the tween is cancelled. |
+| Target | ActorComponent Reference | Component to move. It must have a transform; Movement components are not supported. If it is empty or destroyed, the tween is cancelled. |
 | A | Transform |  |
 | B | Transform |  |
 | Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |

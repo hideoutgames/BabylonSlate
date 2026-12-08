@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { SCENE_LAYER_ANCHOR_LABELS, SCENE_LAYER_ANCHORS } from "@haptic/core";
+import { OVERLAY_CANVAS_ANCHOR_PRESETS, SCENE_LAYER_ANCHOR_LABELS, SCENE_LAYER_ANCHORS } from "@haptic/core";
 import { PanelFrame, PropertyGrid, type AlignmentOption, type AnchorGridOption, type MarginValue } from "@haptic/editor-kit";
 
 const HORIZONTAL: AlignmentOption[] = [
@@ -22,12 +22,14 @@ const TEXT: AlignmentOption[] = [
 ];
 
 const ANCHORS: AnchorGridOption[] = SCENE_LAYER_ANCHORS.map((anchor) => ({ value: anchor, label: SCENE_LAYER_ANCHOR_LABELS[anchor] }));
+const CANVAS_PRESETS: AnchorGridOption[] = OVERLAY_CANVAS_ANCHOR_PRESETS.map((preset) => ({ value: preset.id, label: preset.label, mark: { min: preset.min, max: preset.max } }));
 
 /** Gallery: Alignment, Anchor and Margin rows, with the unset (inherited), mixed and disabled states. */
 export function GalleryAlignmentAndMargin() {
   const [horizontal, setHorizontal] = useState<string | null>(null);
   const [vertical, setVertical] = useState<string | null>("top");
   const [text, setText] = useState<string | null>("left");
+  const [canvasPreset, setCanvasPreset] = useState("topStretch");
   const [margin, setMargin] = useState<MarginValue>([0.15, 0, 0, 0.13]);
   const [border, setBorder] = useState<MarginValue>([0.25, 0.25, 0.25, 0.25]);
   const [anchor, setAnchor] = useState("topLeft");
@@ -62,6 +64,7 @@ export function GalleryAlignmentAndMargin() {
             { kind: "anchor-grid", id: "gallery-anchor", label: "Anchor", options: ANCHORS, value: anchor, defaultValue: "center", onChange: setAnchor },
             { kind: "anchor-grid", id: "gallery-anchor-mixed", label: "Mixed Anchor", options: ANCHORS, value: "center", mixed: true, onChange: () => {} },
             { kind: "anchor-grid", id: "gallery-anchor-disabled", label: "Disabled Anchor", options: ANCHORS, value: "bottomRight", disabled: true, onChange: () => {} },
+            { kind: "anchor-grid", id: "gallery-canvas-anchors", label: "Anchors", columns: 4, options: CANVAS_PRESETS, value: canvasPreset, onChange: setCanvasPreset },
             { kind: "margin", id: "gallery-margin", label: "Margin", value: margin, defaultValue: [0, 0, 0, 0], min: 0, onChange: setMargin },
             { kind: "margin", id: "gallery-margin-border", label: "Nine-Slice Margin", value: border, min: 0, max: 1, onChange: setBorder },
             {
