@@ -1,7 +1,6 @@
 import { parseDeformerProperties, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import type { ComponentPropertyContext } from "./component-property-rows";
-import { worldLengthUnit } from "./component-property-row-helpers";
 
 /** Bounded control cage editing through the shared Scene/Class PropertyGrid. */
 export function deformerPropertyRows(actorId: string, component: SerializedComponent,
@@ -27,7 +26,7 @@ export function deformerPropertyRows(actorId: string, component: SerializedCompo
       description: "Fit the cage to the target's undeformed bounds. Disable to author a target-local cage.", onChange: (value) => update("fitToMesh", value) },
     ...(!properties.fitToMesh ? (["boundsMin", "boundsMax"] as const).map((key): PropertyRow => ({
       kind: "vector3", id: id(key), label: key === "boundsMin" ? "Bounds Min" : "Bounds Max", value: properties[key],
-      defaultValue: defaults[key], ...worldLengthUnit(context),
+      defaultValue: defaults[key],
       description: "Target-local cage bounds. Max must be greater than Min on every axis.", onChange: (value) => update(key, value.slice(0, 3)),
     })) : []),
     ...Array.from({ length: properties.offsets.length / 3 }, (_, index): PropertyRow => {

@@ -23,7 +23,6 @@ import {
   guidValue,
   rowId,
   sliderRow,
-  worldLengthUnit,
   type ComponentPropertyContext,
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
@@ -86,7 +85,6 @@ function colliderShapeRows(
 ): PropertyRow[] {
   const parsed = parseColliderProperties(component.properties, physicsWorld, { validation: "authoring" });
   const shape = parsed.shape;
-  const lengthUnit = worldLengthUnit({ physicsWorld });
   const kinds: string[] =
     physicsWorld === "2d" ? [...SHAPE_KINDS_2D] : [...SHAPE_KINDS_3D];
   if (!kinds.includes(shape.kind)) {
@@ -138,7 +136,6 @@ function colliderShapeRows(
       kind: "vector3",
       id: rowId(actorId, component.id, "shape-half-extents"),
       label: "Half Extents",
-      ...lengthUnit,
       value: [shape.halfExtents.x, shape.halfExtents.y, shape.halfExtents.z],
       onChange: (value) =>
         update("shape", {
@@ -168,7 +165,6 @@ function colliderShapeRows(
       kind: "number",
       id: rowId(actorId, component.id, "shape-radius"),
       label: "Radius",
-      ...lengthUnit,
       value: shape.radius,
       min: MIN_COLLIDER_EXTENT,
       onChange: (radius) => update("shape", { ...shape, radius }),
@@ -179,7 +175,6 @@ function colliderShapeRows(
         kind: "number",
         id: rowId(actorId, component.id, "shape-radius"),
         label: "Radius",
-        ...lengthUnit,
         value: shape.radius,
         min: MIN_COLLIDER_EXTENT,
         onChange: (radius) => update("shape", { ...shape, radius }),
@@ -188,7 +183,6 @@ function colliderShapeRows(
         kind: "number",
         id: rowId(actorId, component.id, "shape-half-height"),
         label: "Half Height",
-        ...lengthUnit,
         value: shape.halfHeight,
         min: 0,
         onChange: (halfHeight) => update("shape", { ...shape, halfHeight }),
@@ -200,7 +194,6 @@ function colliderShapeRows(
         kind: "number",
         id: rowId(actorId, component.id, "shape-radius"),
         label: "Radius",
-        ...lengthUnit,
         value: shape.radius,
         min: MIN_COLLIDER_EXTENT,
         onChange: (radius) => update("shape", { ...shape, radius }),
@@ -209,7 +202,6 @@ function colliderShapeRows(
         kind: "number",
         id: rowId(actorId, component.id, "shape-height"),
         label: "Height",
-        ...lengthUnit,
         value: shape.height,
         min: MIN_COLLIDER_EXTENT,
         onChange: (height) => update("shape", { ...shape, height }),
@@ -253,7 +245,7 @@ export function ragdollPropertyRows(
       onChange: (value) => update("enabled", value),
     },
     number("totalMass", "Total Mass", 0.001, "Mass shared across the selected bones, in kilograms."),
-    { ...number("radius", "Bone Radius", 0.001, "Collision radius of each bone."), ...worldLengthUnit(context) },
+    { ...number("radius", "Bone Radius", 0.001, "Collision radius of each bone.") },
     { ...number("angularLimit", "Angular Limit", 0, "Maximum rotation from the captured pose.", 180), unit: "deg" },
     number("linearDamping", "Linear Damping", 0),
     number("angularDamping", "Angular Damping", 0),

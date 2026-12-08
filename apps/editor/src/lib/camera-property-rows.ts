@@ -24,7 +24,6 @@ import {
   genericRows,
   rowId,
   sliderRow,
-  worldLengthUnit,
   type ComponentPropertyContext,
   type ComponentPropertyUpdate,
 } from "./component-property-row-helpers";
@@ -41,7 +40,6 @@ export function cameraPropertyRows(
   const nearClip = asNumber(component.properties.nearClip, DEFAULT_CAMERA_NEAR_CLIP);
   const farClip = asNumber(component.properties.farClip, DEFAULT_CAMERA_FAR_CLIP);
   // 3D lengths are centimetres; a 2D world's follow its Pixels Per Unit.
-  const lengthUnit = worldLengthUnit(context);
   const projectionMode =
     component.properties.projectionMode === "orthographic"
       ? "orthographic"
@@ -80,12 +78,11 @@ export function cameraPropertyRows(
       update,
       1,
       DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
-    ), ...lengthUnit, ...(pixelMatched ? { description: PIXEL_MATCHED_SIZE_HINT, status: pixelMatchedSizeStatus(2 * orthographicSize, pixelMatched) } : {}) }]),
+    ), ...(pixelMatched ? { description: PIXEL_MATCHED_SIZE_HINT, status: pixelMatchedSizeStatus(2 * orthographicSize, pixelMatched) } : {}) }]),
     {
       kind: "number",
       id: rowId(actorId, component.id, "nearClip"),
       label: "Near Clip",
-      ...lengthUnit,
       value: nearClip,
       min: 0.001 * UNITS_PER_METRE,
       validate: (next) => next >= farClip ? "Near Clip must be less than Far Clip." : undefined,
@@ -97,7 +94,6 @@ export function cameraPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "farClip"),
       label: "Far Clip",
-      ...lengthUnit,
       value: farClip,
       min: 0.01 * UNITS_PER_METRE,
       validate: (next) => next <= nearClip ? "Far Clip must be greater than Near Clip." : undefined,
@@ -136,19 +132,18 @@ export function springArmPropertyRows(
   context?: ComponentPropertyContext,
 ): PropertyRow[] {
   const properties = parseSpringArmProperties(component.properties);
-  const lengthUnit = worldLengthUnit(context);
   const lagSpeedRow = (key: "locationLagSpeed" | "rotationLagSpeed", label: string, enabled: boolean): PropertyRow => ({
     kind: "number", id: rowId(actorId, component.id, key), label, value: properties[key],
     min: SPRING_ARM_LAG_SPEED_LIMITS[0], max: SPRING_ARM_LAG_SPEED_LIMITS[1], sensitivity: 0.1, disabled: !enabled,
     description: "Higher values catch up faster. The lag is frame-rate independent.", onChange: (next) => update(key, next) });
   return [
-    { kind: "number", id: rowId(actorId, component.id, "armLength"), label: "Arm Length", ...lengthUnit, value: properties.armLength,
+    { kind: "number", id: rowId(actorId, component.id, "armLength"), label: "Arm Length", value: properties.armLength,
       min: SPRING_ARM_LENGTH_LIMITS[0], max: SPRING_ARM_LENGTH_LIMITS[1], sensitivity: 5,
       description: "Distance behind the arm's origin, along its local -Z axis, where child components attach.", onChange: (next) => update("armLength", next) },
     { kind: "boolean", id: rowId(actorId, component.id, "enableLocationLag"), label: "Enable Location Lag", value: properties.enableLocationLag,
       description: "During Play, the arm trails behind its target position and children move smoothly.", onChange: (next) => update("enableLocationLag", next) },
     lagSpeedRow("locationLagSpeed", "Location Lag Speed", properties.enableLocationLag),
-    { kind: "number", id: rowId(actorId, component.id, "maxLocationLagDistance"), label: "Max Location Lag Distance", ...lengthUnit, value: properties.maxLocationLagDistance,
+    { kind: "number", id: rowId(actorId, component.id, "maxLocationLagDistance"), label: "Max Location Lag Distance", value: properties.maxLocationLagDistance,
       min: 0, sensitivity: 5, disabled: !properties.enableLocationLag,
       description: "Furthest the arm may trail its target. 0 means unlimited.", onChange: (next) => update("maxLocationLagDistance", next) },
     { kind: "boolean", id: rowId(actorId, component.id, "enableRotationLag"), label: "Enable Rotation Lag", value: properties.enableRotationLag,
@@ -158,7 +153,7 @@ export function springArmPropertyRows(
       description: "During Play, draw the target arm (yellow), the lagged arm (green), the lag offset (red), and recent socket trails.", onChange: (next) => update("drawDebugLag", next) },
     { kind: "boolean", id: rowId(actorId, component.id, "cameraProbe"), label: "Camera Probe", value: properties.cameraProbe,
       description: "During Play, pulls the arm in front of anything that blocks it, so a child camera never ends up inside a wall.", onChange: (next) => update("cameraProbe", next) },
-    { kind: "number", id: rowId(actorId, component.id, "probeSize"), label: "Probe Size", ...lengthUnit, value: properties.probeSize,
+    { kind: "number", id: rowId(actorId, component.id, "probeSize"), label: "Probe Size", value: properties.probeSize,
       min: SPRING_ARM_PROBE_SIZE_LIMITS[0], max: SPRING_ARM_PROBE_SIZE_LIMITS[1], sensitivity: 1, disabled: !properties.cameraProbe,
       description: "Radius of the probe sphere: how far the camera stays from what blocks it.", onChange: (next) => update("probeSize", next) },
     { kind: "enum", id: rowId(actorId, component.id, "probeChannel"), label: "Probe Channel", value: properties.probeChannel,

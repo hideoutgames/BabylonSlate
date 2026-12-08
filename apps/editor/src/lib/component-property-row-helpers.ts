@@ -32,13 +32,6 @@ export function pickRequestTakes(request: AssetPickRequest | null | undefined, g
   return !guid || !request?.accepts || request.accepts(guid);
 }
 
-/**
- * The unit a world length row shows: centimetres in a 3D world, none in a 2D world (its pixels follow the project's
- * Pixels Per Unit) or without a context.
- */
-export function worldLengthUnit(context: Pick<ComponentPropertyContext, "physicsWorld"> | undefined, suffix = ""): { unit?: string } {
-  return context?.physicsWorld === "3d" ? { unit: `cm${suffix}` } : {};
-}
 
 export type ComponentPropertyContext = {
   sortingLayers: readonly string[];

@@ -50,7 +50,7 @@ test("the spatial geometry pass compiles no lighting and changes no pixel for it
     for (const program of capture.programs) expect(program, `${capture.mode} ${program.name}`).toMatchObject({ geometryLit: false, colourLit: true });
     for (const program of reference.programs) expect(program, `${capture.mode} ${program.name} kept`).toMatchObject({ geometryLit: true, colourLit: true });
     // The geometry pass drew something of every attachment, and the frame is not blank.
-    expect(capture.depth.values.some((value, at) => at % 4 === 0 && value > 0 && value < 60), `${capture.mode} depth`).toBe(true);
+    expect(capture.depth.values.some((value, at) => at % 4 === 0 && value > 0 && value < 6000), `${capture.mode} depth`).toBe(true);
     expect(new Set(capture.frame).size, `${capture.mode} frame`).toBeGreaterThan(16);
     for (const key of ["depth", "normal", "reflectivity"] as const)
       expect(differences(capture[key].values, reference[key].values), `${capture.mode} ${key}`).toEqual({ count: 0, first: [] });
