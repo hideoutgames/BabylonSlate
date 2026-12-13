@@ -14,8 +14,11 @@ import { sceneOutputNearest } from "./scene-output-scale";
  * is `FrameGraphCopyToBackbufferColorTask` exactly.
  */
 export class SceneOutputCopyTask extends FrameGraphCopyToBackbufferColorTask {
-  constructor(name: string, frameGraph: FrameGraph, private readonly scene: Scene) {
+  private readonly scene: Scene;
+
+  constructor(name: string, frameGraph: FrameGraph, scene: Scene) {
     super(name, frameGraph);
+    this.scene = scene;
   }
 
   override record(): void {

@@ -1049,12 +1049,13 @@ describe("SettingsModal project authoring", () => {
     openResolution();
     const smooth = screen.getByTestId("setting-render-native-layers");
     expect(smooth.getAttribute("aria-checked")).toBe("false");
-    expect(smooth.hasAttribute("disabled")).toBe(true);
+    expect(smooth.hasAttribute("data-disabled")).toBe(true);
+    expect(smooth.closest('[data-slot="field"]')?.getAttribute("data-disabled")).toBe("true");
     lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, upscaling: "pixelated" };
     view.rerender(<SettingsModal open onOpenChange={() => {}} scope="project" key="pixelated" />);
     openResolution();
     const toggle = screen.getByTestId("setting-render-native-layers");
-    expect(toggle.hasAttribute("disabled")).toBe(false);
+    expect(toggle.hasAttribute("data-disabled")).toBe(false);
     fireEvent.click(toggle);
     expect(updateProjectSettings).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));

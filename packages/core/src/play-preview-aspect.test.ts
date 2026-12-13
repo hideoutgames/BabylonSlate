@@ -182,7 +182,7 @@ describe("Native Resolution Scene Layers", () => {
     // The canvas's CSS size is the same as with the setting off, and covers the backbuffer one to one.
     const style = presentedFramebufferStyle(render, framebuffer, container);
     expect(style).toEqual(presentedFramebufferStyle({ ...render, nativeResolutionSceneLayers: false }, framebuffer, container));
-    const ratio = container.devicePixelRatio ?? 1;
+    const ratio = (container as { devicePixelRatio?: number }).devicePixelRatio ?? 1;
     expect({ width: style.width * ratio, height: style.height * ratio }).toEqual({ width, height });
   });
 
