@@ -209,24 +209,24 @@ export async function runAntiAliasingHaloProof() {
     scene.clearColor = new Color4(0.55, 0.7, 0.9, 1);
     configureEditorRenderingGroups(scene);
     allowSceneScreenShadows(scene, () => false);
-    const camera = new FreeCamera("Halo Camera", new Vector3(0, 3, -7), scene);
+    const camera = new FreeCamera("Halo Camera", new Vector3(0, 300, -700), scene);
     camera.rotationQuaternion = Quaternion.FromEulerAngles(0.42, 0, 0);
-    camera.minZ = 0.1;
-    camera.maxZ = 100;
+    camera.minZ = 10;
+    camera.maxZ = 10_000;
     scene.activeCamera = camera;
     new HemisphericLight("Halo Sky", new Vector3(0.3, 1, -0.2), scene);
-    const floor = MeshBuilder.CreateBox("Halo Floor", { width: 10, height: 0.2, depth: 10 }, scene);
+    const floor = MeshBuilder.CreateBox("Halo Floor", { width: 1000, height: 20, depth: 1000 }, scene);
     floor.material = await matte(scene, "Halo Floor", new Color3(0.9, 0.12, 0.08), 0.2);
-    floor.position.y = -1.2;
+    floor.position.y = -120;
     const grey = await matte(scene, "Halo Grey", new Color3(0.8, 0.8, 0.8));
-    const pier = MeshBuilder.CreateBox("Halo Pier", { width: 1, height: 3, depth: 1 }, scene);
+    const pier = MeshBuilder.CreateBox("Halo Pier", { width: 100, height: 300, depth: 100 }, scene);
     pier.material = grey;
-    pier.position.set(1.5, 0, 1);
-    const crate = MeshBuilder.CreateBox("Halo Crate", { size: 0.8 }, scene);
+    pier.position.set(150, 0, 100);
+    const crate = MeshBuilder.CreateBox("Halo Crate", { size: 80 }, scene);
     crate.material = grey;
     crate.rotation.y = 0.5;
-    crate.position.set(-1.8, -0.7, -1);
-    createWaterMesh(scene, "Halo Lake", normalizeWaterBody({ width: 4, length: 4, resolution: 16 }),
+    crate.position.set(-180, -70, -100);
+    createWaterMesh(scene, "Halo Lake", normalizeWaterBody({ width: 400, length: 400, resolution: 16 }),
       { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0, detailWaves: 0, refraction: 0.35 }, builtInWaterMaterial(scene));
     setSceneWaterTime(scene, 0);
     const effects = normalizeRenderEffectsSettings({ ambientOcclusion: { enabled: true }, reflections: { enabled: true } });

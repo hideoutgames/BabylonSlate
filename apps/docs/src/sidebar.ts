@@ -104,7 +104,7 @@ function guideSidebar(): SidebarItem[] {
       text: "Get Started",
       items: [
         page("/start/", "Overview"),
-        ...["install", "first-project", "editor-tour", "gestures", "shortcuts"].map((name) =>
+        ...["install", "first-project", "units", "editor-tour", "gestures", "shortcuts"].map((name) =>
           page(`/start/${name}`),
         ),
       ],

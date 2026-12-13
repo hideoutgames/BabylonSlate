@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   overlayGridTracks, overlayNextGridCell, overlayScaleBoxFactor, overlaySizeBoxExtent, overlayWrapLines, parseOverlayGridPanelProperties,
-  parseOverlayScaleBoxProperties, parseOverlaySizeBoxProperties, parseOverlayUniformGridProperties, parseOverlayWrapBoxProperties,
+  parseOverlayScaleBoxProperties, parseOverlaySizeBoxProperties, parseOverlayWrapBoxProperties,
 } from "./overlay-panel-boxes";
 import { overlaySlotInNextGridCell } from "./overlay-slot";
 
@@ -68,12 +68,6 @@ describe("Wrap Box lines", () => {
   it("defaults to horizontal lines with no Line Gap and no Wrap Size", () => {
     expect(parseOverlayWrapBoxProperties({})).toEqual({ orientation: "horizontal", lineGap: 0 });
     expect(parseOverlayWrapBoxProperties({ orientation: "vertical", lineGap: 20, wrapSize: 300 })).toEqual({ orientation: "vertical", lineGap: 20, wrapSize: 300 });
-  });
-
-  it("reads its stored pixels in layer units at the layer's Pixels Per Unit", () => {
-    expect(parseOverlayWrapBoxProperties({ lineGap: 20, wrapSize: 300 }, 50)).toEqual({ orientation: "horizontal", lineGap: 0.4, wrapSize: 6 });
-    expect(parseOverlaySizeBoxProperties({ widthOverride: 250, maxDesiredHeight: 50 }, 100)).toEqual({ widthOverride: 2.5, maxDesiredHeight: 0.5 });
-    expect(parseOverlayUniformGridProperties({ minDesiredSlotWidth: 80, slotPaddingTop: 10 }, 50)).toMatchObject({ minDesiredSlotWidth: 1.6, slotPaddingTop: 0.2, slotPaddingLeft: 0 });
   });
 });
 

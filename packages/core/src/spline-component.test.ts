@@ -12,13 +12,13 @@ import {
 describe("SplineComponent", () => {
   it("normalizes authored scene points and bounds malformed inputs before sampling", () => {
     const scene = normalizeScene({ actors: [{ id: "path", components: [{ id: "spline", classId: "SplineComponent", properties: {
-      points: [[-200000, 2, 3], [4, 5, 200000], [NaN, 0, 0], [1, 2]], curvature: 8, closed: true,
+      points: [[-20_000_000, 2, 3], [4, 5, 20_000_000], [NaN, 0, 0], [1, 2]], curvature: 8, closed: true,
     } }] }] });
     expect(scene.actors[0]!.components[0]!.properties).toEqual({
-      points: [[-100000, 2, 3], [4, 5, 100000]], curvature: 1, closed: false,
+      points: [[-10_000_000, 2, 3], [4, 5, 10_000_000]], curvature: 1, closed: false,
     });
     const fallback = parseSplineProperties({ points: [[0, Infinity, 0]], curvature: NaN, closed: true });
-    expect(splineCentreline(fallback)).toEqual([[0, 0, -5], [0, 0, 5]]);
+    expect(splineCentreline(fallback)).toEqual([[0, 0, -500], [0, 0, 500]]);
     expect(fallback.closed).toBe(false);
     const bounded = parseSplineProperties({ points: Array.from({ length: 200 }, (_, index) => [index, 0, 0]), curvature: -1, closed: true });
     expect(bounded.points).toHaveLength(128);

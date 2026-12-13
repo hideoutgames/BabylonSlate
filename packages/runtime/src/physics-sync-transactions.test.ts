@@ -4,6 +4,10 @@ import { ClassRegistry, World, type Actor } from "@haptic/object-model";
 import { createPhysicsBackend, createSoftwarePhysicsBackend } from "@haptic/physics";
 import { PhysicsWorldSync } from "./physics-sync";
 
+import { UNITS_PER_METRE as M_UNITS } from "@haptic/core";
+/** Worlds measure in centimetres; lengths below are written in metres and scaled. */
+const M = M_UNITS;
+
 afterEach(() => vi.restoreAllMocks());
 
 function fixture() {
@@ -22,8 +26,8 @@ function fixture() {
 function collider(world: World, actor: Actor, guid: string, x: number) {
   const component = world.createComponent({
     classId: "ColliderComponent", guid,
-    transform: { ...identityTransform(), position: { x, y: 0, z: 0 } },
-    variables: { shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } },
+    transform: { ...identityTransform(), position: { x: x * M, y: 0, z: 0 } },
+    variables: { shape: { kind: "box", halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M } } },
   });
   actor.attachComponent(component);
   return component;
@@ -34,23 +38,23 @@ describe("atomic runtime collider publication", () => {
     const { world, actor, backend, sync } = fixture();
     actor.attachComponent(world.createComponent({
       classId: "MeshComponent", guid: "scaled-model",
-      transform: { ...identityTransform(), position: { x: 3, y: 0, z: 0 }, scale: { x: 2, y: 1, z: 1 } },
+      transform: { ...identityTransform(), position: { x: 3 * M, y: 0, z: 0 }, scale: { x: 2, y: 1, z: 1 } },
       variables: { assetGuid: "model", collisionMode: "simple" },
     }));
     const install = (angle: number) => sync.setModelContent({ models: {
       model: { materialSlots: [], skeletonGuid: null, importScale: 1, simpleColliders: [{
-        id: "box", name: "box", kind: "box", position: [1, 0, 0], rotation: [0, 0, Math.sin(angle / 2), Math.cos(angle / 2)], scale: [1, 1, 1],
-        halfExtents: { x: 1, y: 2, z: 0.5 },
+        id: "box", name: "box", kind: "box", position: [M, 0, 0], rotation: [0, 0, Math.sin(angle / 2), Math.cos(angle / 2)], scale: [1, 1, 1],
+        halfExtents: { x: M, y: 2 * M, z: 0.5 * M },
       }], autoLod: true },
     } });
     try {
       install(Math.PI / 2);
       sync.syncFromWorld(world);
-      expect(backend.lineTrace({ x: 8, y: 3, z: 0 }, { x: 8, y: -3, z: 0 }).hit).toBe(true);
-      expect(backend.lineTrace({ x: 10, y: 3, z: 0 }, { x: 10, y: -3, z: 0 }).hit).toBe(false);
+      expect(backend.lineTrace({ x: 8 * M, y: 3 * M, z: 0 }, { x: 8 * M, y: -3 * M, z: 0 }).hit).toBe(true);
+      expect(backend.lineTrace({ x: 10 * M, y: 3 * M, z: 0 }, { x: 10 * M, y: -3 * M, z: 0 }).hit).toBe(false);
       install(Math.PI / 4);
       expect(() => sync.syncFromWorld(world)).toThrow("shear");
-      expect(backend.lineTrace({ x: 8, y: 3, z: 0 }, { x: 8, y: -3, z: 0 }).hit).toBe(true);
+      expect(backend.lineTrace({ x: 8 * M, y: 3 * M, z: 0 }, { x: 8 * M, y: -3 * M, z: 0 }).hit).toBe(true);
     } finally { sync.dispose(); }
   });
   it("coalesces ordinary and mesh edits, retries a failed batch, and removes only current membership", () => {
@@ -59,7 +63,7 @@ describe("atomic runtime collider publication", () => {
     const middle = collider(world, actor, "middle", 0);
     const mesh = world.createComponent({
       classId: "MeshComponent", guid: "mesh",
-      transform: { ...identityTransform(), position: { x: 4, y: 0, z: 0 } },
+      transform: { ...identityTransform(), position: { x: 4 * M, y: 0, z: 0 } },
       variables: { meshKind: "box", collisionMode: "simple" },
     });
     actor.attachComponent(mesh);
@@ -73,15 +77,15 @@ describe("atomic runtime collider publication", () => {
       sync.syncFromWorld(world);
       expect(commit).not.toHaveBeenCalled();
 
-      first.transform.position.x = -8;
+      first.transform.position.x = -8 * M;
       middle.destroyed = true;
-      mesh.transform.position.x = 8;
+      mesh.transform.position.x = 8 * M;
       commit.mockImplementationOnce(() => { throw new Error("injected attachment failure"); });
       expect(() => sync.syncFromWorld(world)).toThrow("injected attachment failure");
-      expect(backend.sphereOverlap({ x: -4, y: 0, z: 0 }, 0.1).actorIds).toEqual([actor.guid]);
-      expect(backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.1).actorIds).toEqual([actor.guid]);
-      expect(backend.sphereOverlap({ x: 4, y: 0, z: 0 }, 0.1).actorIds).toEqual([actor.guid]);
-      expect(backend.sphereOverlap({ x: 8, y: 0, z: 0 }, 0.1).actorIds).toEqual([]);
+      expect(backend.sphereOverlap({ x: -4 * M, y: 0, z: 0 }, 0.1 * M).actorIds).toEqual([actor.guid]);
+      expect(backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.1 * M).actorIds).toEqual([actor.guid]);
+      expect(backend.sphereOverlap({ x: 4 * M, y: 0, z: 0 }, 0.1 * M).actorIds).toEqual([actor.guid]);
+      expect(backend.sphereOverlap({ x: 8 * M, y: 0, z: 0 }, 0.1 * M).actorIds).toEqual([]);
 
       commit.mockClear();
       sync.syncFromWorld(world);
@@ -89,9 +93,9 @@ describe("atomic runtime collider publication", () => {
       expect(commit.mock.calls[0]![1].upsert).toHaveLength(2);
       expect(commit.mock.calls[0]![1].remove).toHaveLength(1);
       expect(backend.listDebugColliders()).toHaveLength(2);
-      expect(backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.1).actorIds).toEqual([]);
-      expect(backend.sphereOverlap({ x: -8, y: 0, z: 0 }, 0.1).actorIds).toEqual([actor.guid]);
-      expect(backend.sphereOverlap({ x: 8, y: 0, z: 0 }, 0.1).actorIds).toEqual([actor.guid]);
+      expect(backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.1 * M).actorIds).toEqual([]);
+      expect(backend.sphereOverlap({ x: -8 * M, y: 0, z: 0 }, 0.1 * M).actorIds).toEqual([actor.guid]);
+      expect(backend.sphereOverlap({ x: 8 * M, y: 0, z: 0 }, 0.1 * M).actorIds).toEqual([actor.guid]);
 
       first.destroyed = true;
       mesh.setVariable("collisionMode", "none");
@@ -101,7 +105,7 @@ describe("atomic runtime collider publication", () => {
       first.destroyed = false;
       sync.syncFromWorld(world);
       expect(backend.listDebugColliders()).toHaveLength(1);
-      expect(backend.sphereOverlap({ x: -8, y: 0, z: 0 }, 0.1).actorIds).toEqual([actor.guid]);
+      expect(backend.sphereOverlap({ x: -8 * M, y: 0, z: 0 }, 0.1 * M).actorIds).toEqual([actor.guid]);
     } finally { sync.dispose(); }
   });
 
@@ -113,8 +117,8 @@ describe("atomic runtime collider publication", () => {
     }));
     const install = (id: string, x: number) => sync.setModelContent({ models: {
       model: { materialSlots: [], skeletonGuid: null, importScale: 1, simpleColliders: [{
-        id, name: id, kind: "box", position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
-        halfExtents: { x: 0.5, y: 0.5, z: 0.5 },
+        id, name: id, kind: "box", position: [x * M, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
+        halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M },
       }], autoLod: true },
     } });
     try {
@@ -123,8 +127,8 @@ describe("atomic runtime collider publication", () => {
       install("new", 3);
       sync.syncFromWorld(world);
       expect(backend.listDebugColliders()).toHaveLength(1);
-      expect(backend.sphereOverlap({ x: -3, y: 0, z: 0 }, 0.1).actorIds).toEqual([]);
-      expect(backend.sphereOverlap({ x: 3, y: 0, z: 0 }, 0.1).actorIds).toEqual([actor.guid]);
+      expect(backend.sphereOverlap({ x: -3 * M, y: 0, z: 0 }, 0.1 * M).actorIds).toEqual([]);
+      expect(backend.sphereOverlap({ x: 3 * M, y: 0, z: 0 }, 0.1 * M).actorIds).toEqual([actor.guid]);
     } finally { sync.dispose(); }
   });
 
@@ -137,7 +141,7 @@ describe("atomic runtime collider publication", () => {
       expect(backend.getBodyTransform("body:compound")).toBeNull();
       sync.syncFromWorld(world);
       expect(backend.listDebugColliders()).toHaveLength(1);
-      expect(backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.1).actorIds).toEqual([actor.guid]);
+      expect(backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.1 * M).actorIds).toEqual([actor.guid]);
     } finally { sync.dispose(); }
   });
 
@@ -145,7 +149,7 @@ describe("atomic runtime collider publication", () => {
     const { world, actor, backend, sync } = fixture();
     collider(world, actor, "collider", 0);
     const parent = world.createActor({ classId: "Actor", guid: "parent", transform: {
-      ...identityTransform(), position: { x: 10, y: 0, z: 0 },
+      ...identityTransform(), position: { x: 10 * M, y: 0, z: 0 },
     } });
     world.spawnActorNow(parent);
     actor.setVariable("parentId", parent.guid);
@@ -153,16 +157,16 @@ describe("atomic runtime collider publication", () => {
     const target = vi.spyOn(backend, "setBodyTargetTransform");
     try {
       sync.syncFromWorld(world);
-      sync.addImpulse(actor.guid, { x: 6, y: 0, z: 0 });
+      sync.addImpulse(actor.guid, { x: 6 * M, y: 0, z: 0 });
       sync.step(1 / 60, world);
       expect(teleport).not.toHaveBeenCalled();
       expect(target).not.toHaveBeenCalled();
-      actor.transform.position.x = 4;
-      parent.transform.position.x = 20;
+      actor.transform.position.x = 4 * M;
+      parent.transform.position.x = 20 * M;
       sync.teleportActor(actor, world);
-      expect(backend.lineTrace({ x: 24, y: 2, z: 0 }, { x: 24, y: -2, z: 0 }).actorId).toBe(actor.guid);
+      expect(backend.lineTrace({ x: 24 * M, y: 2 * M, z: 0 }, { x: 24 * M, y: -2 * M, z: 0 }).actorId).toBe(actor.guid);
       sync.step(1 / 60, world);
-      expect(actor.transform.position.x).toBeCloseTo(4.1);
+      expect(actor.transform.position.x / M).toBeCloseTo(4.1);
       sync.teleportActor(actor, world, { velocity: "reset" });
       const stoppedX = actor.transform.position.x;
       sync.step(1 / 60, world);
@@ -172,11 +176,11 @@ describe("atomic runtime collider publication", () => {
       rigid.setVariable("motionType", "kinematic");
       sync.applyComponent(rigid);
       teleport.mockClear();
-      actor.transform.position.x = 6;
+      actor.transform.position.x = 6 * M;
       sync.step(1 / 60, world);
       expect(target).toHaveBeenCalledTimes(1);
       expect(teleport).not.toHaveBeenCalled();
-      expect(actor.transform.position.x).toBeCloseTo(6);
+      expect(actor.transform.position.x / M).toBeCloseTo(6);
     } finally { sync.dispose(); }
   });
 
@@ -198,14 +202,14 @@ describe("atomic runtime collider publication", () => {
     const target = vi.spyOn(backend, "setBodyTargetTransform");
     try {
       sync.syncFromWorld(world);
-      lift.transform.position.x = 2;
-      door.transform.position.z = -3;
+      lift.transform.position.x = 2 * M;
+      door.transform.position.z = -3 * M;
       target.mockClear();
       sync.syncFromWorld(world);
       expect(target.mock.calls.map(([bodyId]) => bodyId)).toEqual(["body:lift", "body:door"]);
       expect(target.mock.calls[1]![1]).toBe(target.mock.calls[0]![1]);
-      expect(backend.getBodyTransform("body:lift")!.position).toEqual({ x: 2, y: 0, z: 0 });
-      expect(backend.getBodyTransform("body:door")!.position).toEqual({ x: 0, y: 0, z: -3 });
+      expect(backend.getBodyTransform("body:lift")!.position).toEqual({ x: 2 * M, y: 0, z: 0 });
+      expect(backend.getBodyTransform("body:door")!.position).toEqual({ x: 0, y: 0, z: -3 * M });
     } finally { sync.dispose(); }
   });
 
@@ -217,8 +221,8 @@ describe("atomic runtime collider publication", () => {
     }));
     actor.attachComponent(world.createComponent({
       classId: "ColliderComponent",
-      variables: { shape: kind === "3d" ? { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } }
-        : { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } } },
+      variables: { shape: kind === "3d" ? { kind: "box", halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M } }
+        : { kind: "box2d", halfExtents: { x: 0.5 * M, y: 0.5 * M } } },
     }));
     world.spawnActorNow(actor);
     const sync = new PhysicsWorldSync(await createPhysicsBackend({
@@ -229,11 +233,11 @@ describe("atomic runtime collider publication", () => {
       // The step hook runs after the pre-step pass captured the target at x = 0,
       // as a Movement transition event's script does.
       sync.step(1 / 60, world, undefined, undefined, () => {
-        actor.transform.position.x = 5;
+        actor.transform.position.x = 5 * M;
         sync.teleportActor(actor, world);
       });
-      expect(actor.transform.position.x).toBeCloseTo(5, 4);
-      expect(sync.getBackend().getBodyTransform(`body:${actor.guid}`)!.position.x).toBeCloseTo(5, 4);
+      expect(actor.transform.position.x / M).toBeCloseTo(5, 4);
+      expect(sync.getBackend().getBodyTransform(`body:${actor.guid}`)!.position.x / M).toBeCloseTo(5, 4);
     } finally { sync.dispose(); }
   });
 
@@ -253,7 +257,7 @@ describe("atomic runtime collider publication", () => {
         world.flushPending();
         replacement = world.createActor({
           classId: "Actor", guid: actor.guid,
-          transform: { ...identityTransform(), position: { x: 50, y: 7, z: 0 } },
+          transform: { ...identityTransform(), position: { x: 50 * M, y: 7 * M, z: 0 } },
         });
         world.spawnActorNow(replacement);
         return hookResult;
@@ -261,11 +265,11 @@ describe("atomic runtime collider publication", () => {
       expect(world.findActor(actor.guid)).toBe(replacement);
       // The old body did move, and the replacement kept its own pose.
       expect(backend.getBodyTransform(`body:${actor.guid}`)!.position.x).toBeGreaterThan(0);
-      expect(replacement!.transform.position).toEqual({ x: 50, y: 7, z: 0 });
+      expect(replacement!.transform.position).toEqual({ x: 50 * M, y: 7 * M, z: 0 });
       // The next pass retires the destroyed actor's body, since the replacement has no physics components.
       sync.step(1 / 60, world);
       expect(backend.getBodyTransform(`body:${actor.guid}`)).toBeNull();
-      expect(replacement!.transform.position).toEqual({ x: 50, y: 7, z: 0 });
+      expect(replacement!.transform.position).toEqual({ x: 50 * M, y: 7 * M, z: 0 });
     } finally { sync.dispose(); }
   });
 });

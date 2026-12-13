@@ -27,9 +27,9 @@ const HUD_FILE = "assets/Hud.scenelayer.hasset";
 /** The Badge's exposed variable, and so the Spawn Actor input's pin id. */
 const OFFSET_ID = "var-offset";
 /** Where the Hud's Spawn Actor puts the Badge, through its Offset input: the spawn Transform itself is the origin. */
-const OFFSET = { x: 8, y: 4, z: 0 };
+const OFFSET = { x: 800, y: 400, z: 0 };
 /** Where the Plain layer's quad sits. */
-const PLAIN_AT: [number, number] = [-8, -4];
+const PLAIN_AT: [number, number] = [-800, -400];
 
 const node = (id: string, type: string, data: Record<string, unknown> = {}, x = 0, y = 0) => ({ id, type, data, position: { x, y } });
 const edge = (source: string, sourceHandle: string, target: string, targetHandle: string) =>
@@ -37,9 +37,9 @@ const edge = (source: string, sourceHandle: string, target: string, targetHandle
 
 /**
  * The minimal project plus:
- * - Badge, a SceneLayerActor Class with a red 2 × 2 quad and an Offset variable marked Expose On Spawn, whose Begin Play
+ * - Badge, a SceneLayerActor Class with a red 200 × 200 px quad and an Offset variable marked Expose On Spawn, whose Begin Play
  *   moves it to Offset;
- * - Hud, a Scene Layer the Scene lists, whose script's Begin Play spawns a Badge with Offset (8, 4);
+ * - Hud, a Scene Layer the Scene lists, whose script's Begin Play spawns a Badge with Offset (800, 400) px;
  * - Plain, a Scene Layer with no script and a blue quad, which Main's Begin Play (a world Class) adds with Create Scene Layer.
  */
 async function spawnProject() {
@@ -122,13 +122,13 @@ async function spawnProject() {
   return files;
 }
 
-/** The RGB of the Play canvas at a point of its layer units (the 32 × 18 canvas, x right, y up, fitted to the screen). */
+/** The RGB of the Play canvas at a point of its layer pixels (the 3200 × 1800 canvas, x right, y up, fitted to the screen). */
 const colourAt = (page: Page, x: number, y: number) => page.getByTestId("play-canvas").evaluate((canvas: HTMLCanvasElement, [u, v]) => {
   const copy = document.createElement("canvas");
   copy.width = canvas.width; copy.height = canvas.height;
   const context = copy.getContext("2d", { willReadFrequently: true })!;
   context.drawImage(canvas, 0, 0);
-  const pixel = context.getImageData(Math.floor((u! + 16) / 32 * copy.width), Math.floor((9 - v!) / 18 * copy.height), 1, 1).data;
+  const pixel = context.getImageData(Math.floor((u! + 1600) / 3200 * copy.width), Math.floor((900 - v!) / 1800 * copy.height), 1, 1).data;
   return [pixel[0]!, pixel[1]!, pixel[2]!];
 }, [x, y] as const);
 const isColour = (rgb: number[], channel: 0 | 1 | 2) => rgb[channel]! > 200 && rgb.every((value, index) => index === channel || value < 60);
@@ -192,7 +192,7 @@ test.describe("Spawn Actor in a Scene Layer", () => {
     await openMainScene(page);
     await noDiagnostics(page);
     await clickPlayAndWaitForOverlay(page);
-    // The Badge stands at its Offset (8, 4), set on the node, not at the spawn Transform's origin.
+    // The Badge stands at its Offset (800, 400), set on the node, not at the spawn Transform's origin.
     await expect.poll(async () => isColour(await colourAt(page, OFFSET.x, OFFSET.y), 0), { timeout: 60_000 }).toBe(true);
     expect(isColour(await colourAt(page, 0, 0), 0), "nothing red at the origin").toBe(false);
     // The Plain layer, which has no script, came in through Main's Create Scene Layer.

@@ -13,7 +13,7 @@ import {
   type TilemapPayload,
   type TilesetPayload,
 } from "@haptic/assets";
-import { collision2DBlocksLight, type CollisionFilter } from "@haptic/core";
+import { collision2DBlocksLight, DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit, type CollisionFilter } from "@haptic/core";
 import {
   bakeColliderLocal,
   colliderShapeOutline2D,
@@ -49,6 +49,8 @@ export type TileContent = {
     | ReadonlyMap<string, TilesetPayload>
     | Readonly<Record<string, TilesetPayload>>;
   pixelsPerUnit?: number;
+  /** A Scene Layer's world: one layer unit (design pixel) per tile or sprite pixel, whatever any Pixels Per Unit. */
+  layerSpace?: boolean;
 };
 
 /** The installed sprites and Sprite Animations (`PhysicsWorldSync.setSpriteContent`). */
@@ -60,6 +62,8 @@ export type SpriteContent = {
     | ReadonlyMap<string, SpriteAnimationPayload>
     | Readonly<Record<string, SpriteAnimationPayload>>;
   pixelsPerUnit?: number;
+  /** A Scene Layer's world: one layer unit (design pixel) per tile or sprite pixel, whatever any Pixels Per Unit. */
+  layerSpace?: boolean;
 };
 
 /** The sprite clip an actor plays, whose current frame gives its Sprite Collision shapes. */
@@ -97,7 +101,9 @@ export class SpriteTileColliders {
     ActorComponent,
     { assetGuid: string | null; colliders: readonly ColliderDesc[] }
   >();
-  private pixelsPerUnit = 100;
+  private pixelsPerUnit = DEFAULT_PIXELS_PER_UNIT;
+  /** A Scene Layer's world (`TileContent.layerSpace`): every pixel is one unit. */
+  private layerSpace = false;
 
   constructor(host: SpriteTileCollidersHost) {
     this.host = host;
@@ -111,9 +117,16 @@ export class SpriteTileColliders {
     this.tilesets = tilesets;
     this.tilemapCollidersByComponent = new WeakMap();
     this.tilemapLightByComponent = new WeakMap();
+    this.layerSpace = options.layerSpace === true;
     if (options.pixelsPerUnit && options.pixelsPerUnit > 0) {
       this.pixelsPerUnit = options.pixelsPerUnit;
     }
+  }
+
+  /** Units per tile or sprite pixel: 1 in a Scene Layer's world, else the Sprite's own or the installation's. */
+  private unitPixels(own?: number): number {
+    if (this.layerSpace) return 1;
+    return resolvePixelsPerUnit(own && own > 0 ? own : this.pixelsPerUnit);
   }
 
   setSpriteContent(options: SpriteContent): void {
@@ -122,6 +135,7 @@ export class SpriteTileColliders {
     this.spriteInstallation++;
     this.sprites = sprites;
     this.spriteAnimations = spriteAnimations;
+    this.layerSpace = options.layerSpace === true;
     if (options.pixelsPerUnit && options.pixelsPerUnit > 0) {
       if (this.pixelsPerUnit !== options.pixelsPerUnit) {
         this.tileInstallation++;
@@ -171,7 +185,7 @@ export class SpriteTileColliders {
   pushSpriteDescriptor(descriptor: DescriptorScratch, actor: Actor, component: ActorComponent): void {
     const shown = this.shownSpriteSource(actor, component);
     descriptor.push(this.spriteInstallation);
-    descriptor.push(this.pixelsPerUnit);
+    descriptor.push(this.unitPixels());
     descriptor.push(shown?.source);
     descriptor.push(shown?.flipX === true);
     descriptor.push(shown?.flipY === true);
@@ -314,7 +328,7 @@ export class SpriteTileColliders {
     const tilemap = assetGuid ? this.tilemaps.get(assetGuid) : undefined;
     let outlines: Occluder2DShape[] = [];
     if (tilemap && tilemapTilesetGuids(tilemap).length > 0) {
-      const ppu = this.pixelsPerUnit > 0 ? this.pixelsPerUnit : 100;
+      const ppu = this.unitPixels();
       outlines = tilemapLightOutlines(tilemap, this.tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu, { lightOnly: !collisionOn });
     }
     prepared[key] = outlines;
@@ -339,7 +353,7 @@ export class SpriteTileColliders {
     if (!shown) return null;
     const source = shown.source as { collision: Collision2D; pivot: { x: number; y: number }; width?: number; height?: number };
     const spritePayload = this.sprites.get(componentAssetGuid(sprite) ?? "");
-    const ppu = (spritePayload?.pixelsPerUnit && spritePayload.pixelsPerUnit > 0 ? spritePayload.pixelsPerUnit : this.pixelsPerUnit) || 100;
+    const ppu = this.unitPixels(spritePayload?.pixelsPerUnit);
     const pivot = {
       x: shown.flipX ? 1 - source.pivot.x : source.pivot.x,
       y: shown.flipY ? 1 - source.pivot.y : source.pivot.y,
@@ -364,7 +378,7 @@ export class SpriteTileColliders {
     if (!guid) return;
     const tilemap = this.tilemaps.get(guid);
     if (!tilemap || tilemapTilesetGuids(tilemap).length === 0) return;
-    const ppu = this.pixelsPerUnit > 0 ? this.pixelsPerUnit : 100;
+    const ppu = this.unitPixels();
     // One outline per layer: solid tiles merge across chunk borders, so no
     // chain edge sits at a border for a body to catch on.
     // In Tilemap-local space with the map's pivot at the origin, as the chunk meshes draw it.

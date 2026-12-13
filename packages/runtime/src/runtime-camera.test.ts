@@ -333,7 +333,7 @@ describe("RuntimeCamera cursor projection through the Layer Camera", () => {
     f.world.createScene({ assetGuid: "scene", sceneName: "Main", cameraLocation: [10, 2] });
     // The cursor sits on the canvas's top-left corner: half the 16 × 9 view left of and above the camera at (10, 2).
     const result = f.camera.projectCursorToScene();
-    expect(f.traces).toEqual([{ start: { x: 2, y: 6.5, z: -500 }, end: { x: 2, y: 6.5, z: 500 } }]);
+    expect(f.traces).toEqual([{ start: { x: 2, y: 6.5, z: -50000 }, end: { x: 2, y: 6.5, z: 50000 } }]);
     expect(result.worldDirection).toEqual({ x: 0, y: 0, z: 1 });
   });
 
@@ -390,9 +390,9 @@ describe("RuntimeCamera Layer Component projection", () => {
     const camera = f.spawn("eye");
     f.camera.possess(camera);
     const sign = f.spawn("sign", { camera: false });
-    sign.transform.position.z = 5;
+    sign.transform.position.z = 500;
     const component = f.world.createComponent({ guid: "sign-layer", classId: "LayerComponent" });
-    for (const [key, value] of Object.entries({ space, drawSize: [400, 200], pixelsPerUnit: 100, layerActorClassId: "Badge" })) component.setVariable(key, value);
+    for (const [key, value] of Object.entries({ space, drawSize: [400, 200], pixelsPerUnit: 1, layerActorClassId: "Badge" })) component.setVariable(key, value);
     sign.attachComponent(component);
     const layer = f.world.createSceneLayer({ assetGuid: "", zOrder: 0, ownerComponent: component });
     return { ...f, component, layer, traceHit };
@@ -406,8 +406,8 @@ describe("RuntimeCamera Layer Component projection", () => {
     expect(hit.hit).toBe(true);
     expect(hit.layerLocation).toEqual({ x: 0, y: 0 });
     expect(hit.canvasPosition).toEqual({ x: 200, y: 100 });
-    // From the ray's start on the near clip plane (0.1).
-    expect(hit.distance).toBeCloseTo(4.9);
+    // From the ray's start on the near clip plane (10 cm).
+    expect(hit.distance).toBeCloseTo(490);
     // Off the quad, and without a hosted layer.
     f.cursor.x = 5;
     expect(f.camera.projectCursorToLayerComponent(f.component, f.layer).hit).toBe(false);

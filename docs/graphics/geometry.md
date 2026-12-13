@@ -81,7 +81,7 @@ Outlines do not work in Scene Layers. For outlines on everything in a CEL projec
 3D Text draws flat, unlit text in the world. Lights and shadows do not affect it.
 
 - Type in **Text**. Each new line goes above the previous one, and the actor's origin stays at the bottom of the block.
-- **Size** (default 1), **Color** (default white) and **Alignment** (**Left**, **Center**, **Right**) set the look.
+- **Size** (default 100, in centimetres), **Color** (default white) and **Alignment** (**Left**, **Center**, **Right**) set the look.
 - **Font** takes a Font asset. Without one, or if the Font has no 3D typeface data, the text uses a built-in ASCII typeface; the Inspector then shows **Typeface**.
 
 Scripts can change the text with the component's **Set Text** function. For text in HUDs and menus, use [2D Text](../components/2d-text.md) in a [Scene Layer](../scenes/scene-layers.md).

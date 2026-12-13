@@ -68,7 +68,8 @@ describe("createGameCameraPilot", () => {
     pilot.zoom(1.5);
     pilot.restoreFraming(framing);
     pilot.zoom(2);
-    expect(mesh.position.z).toBeCloseTo(Math.log(2) * 4);
+    // 4 m per e-fold of zoom.
+    expect(mesh.position.z).toBeCloseTo(Math.log(2) * 400);
   });
 
   it("leaves everything alone without a camera actor to steer", () => {

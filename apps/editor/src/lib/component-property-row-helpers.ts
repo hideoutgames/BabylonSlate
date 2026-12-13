@@ -32,6 +32,7 @@ export function pickRequestTakes(request: AssetPickRequest | null | undefined, g
   return !guid || !request?.accepts || request.accepts(guid);
 }
 
+
 export type ComponentPropertyContext = {
   sortingLayers: readonly string[];
   collisionLayers: readonly string[];

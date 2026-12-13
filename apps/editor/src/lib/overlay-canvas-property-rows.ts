@@ -75,7 +75,7 @@ const angleOf = (actor: SerializedActor) => {
 function withPose(actor: SerializedActor, laidOut: OverlayLaidOut, position: readonly [number, number], sizePx: readonly [number, number]): SerializedActor {
   const moved = { ...actor, transform: { ...actor.transform, position: [position[0], position[1], actor.transform.position[2]] as [number, number, number] } };
   const item = overlaySizeItem(laidOut, actor.transform.scale, { actorId: actor.id }, overlaySizeText(actor));
-  return item ? withOverlaySizeEdit(moved, overlaySizeEdit(item, sizePx, laidOut.pixelsPerUnit)) : moved;
+  return item ? withOverlaySizeEdit(moved, overlaySizeEdit(item, sizePx)) : moved;
 }
 
 /**
@@ -170,7 +170,7 @@ function offsetRows(actors: readonly SerializedActor[], slots: readonly Resolved
   if (poses.some((pose) => !pose)) return [];
   const kinds = ([0, 1] as const).map((axis) => slots.map((slot) => overlayCanvasStretches(slot, axis)));
   if (kinds.some((axis) => axis.some((stretch) => stretch !== axis[0]))) return [];
-  const offsets = actors.map((_, index) => overlayCanvasOffsets(poses[index]!, slots[index]!, context.design, laidOut.pixelsPerUnit));
+  const offsets = actors.map((_, index) => overlayCanvasOffsets(poses[index]!, slots[index]!, context.design));
   const rows: PropertyRow[] = [];
   for (const axis of [0, 1] as const) {
     const fields: Array<"offset" | "start" | "end"> = kinds[axis]![0] ? ["start", "end"] : ["offset"];
@@ -184,10 +184,10 @@ function offsetRows(actors: readonly SerializedActor[], slots: readonly Resolved
         const target = own[axis];
         if (target.kind === "point") target.offset = next(index);
         else target[field as "start" | "end"] = next(index);
-        const pose = overlayCanvasPoseFromOffsets(own, slots[index]!, context.design, laidOut.pixelsPerUnit);
+        const pose = overlayCanvasPoseFromOffsets(own, slots[index]!, context.design);
         // An inset moves an edge: the size changes on that axis; an Offset moves it at its own size.
-        const sizePx: [number, number] = [poses[index]!.size[0] * laidOut.pixelsPerUnit, poses[index]!.size[1] * laidOut.pixelsPerUnit];
-        if (target.kind === "stretch") sizePx[axis] = pose.size[axis] * laidOut.pixelsPerUnit;
+        const sizePx: [number, number] = [poses[index]!.size[0], poses[index]!.size[1]];
+        if (target.kind === "stretch") sizePx[axis] = pose.size[axis];
         return withPose(actor, laidOut, pose.position, sizePx);
       });
       const labels = OFFSET_LABELS[axis];

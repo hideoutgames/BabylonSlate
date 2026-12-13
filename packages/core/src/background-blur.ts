@@ -7,11 +7,11 @@ export const DEFAULT_BACKGROUND_BLUR_STRENGTH = 10;
 
 export type BackgroundBlurProperties = {
   /**
-   * How far the blur spreads: the Gaussian's standard deviation in design pixels (layer units × Pixels Per Unit), 0 to
+   * How far the blur spreads: the Gaussian's standard deviation in design pixels (layer units), 0 to
    * `BACKGROUND_BLUR_MAX_STRENGTH`. 0 blurs nothing.
    */
   blurStrength: number;
-  /** The rounding of the rectangle's corners, in layer units; 0 keeps them square. */
+  /** The rounding of the rectangle's corners, in layer units (design pixels); 0 keeps them square. */
   cornerRadius: number;
 };
 
@@ -25,7 +25,7 @@ export function parseBackgroundBlurProperties(value: unknown): BackgroundBlurPro
   };
 }
 
-/** The blur's standard deviation in layer units: Blur Strength in design pixels over the layer's Pixels Per Unit. */
-export function backgroundBlurSigma(properties: BackgroundBlurProperties, pixelsPerUnit: number): number {
-  return properties.blurStrength / (pixelsPerUnit > 0 ? pixelsPerUnit : 100);
+/** The blur's standard deviation in layer units: Blur Strength, in design pixels. */
+export function backgroundBlurSigma(properties: BackgroundBlurProperties): number {
+  return properties.blurStrength;
 }

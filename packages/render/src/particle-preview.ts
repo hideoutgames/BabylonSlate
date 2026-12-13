@@ -3,6 +3,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { UNITS_PER_METRE } from "@haptic/core";
 import type { Scene } from "@babylonjs/core/scene";
 import type {
   MaterialDocument,
@@ -36,9 +37,9 @@ export function createParticlePreviewScene(
   host.mesh.isPickable = false;
   // Effects rise and spread from the emitter, unlike a material swatch: frame
   // above the origin and allow pulling back far enough for large effects.
-  host.camera.setTarget(new Vector3(0, 1, 0));
-  host.camera.radius = 7;
-  host.camera.upperRadiusLimit = 40;
+  host.camera.setTarget(new Vector3(0, UNITS_PER_METRE, 0));
+  host.camera.radius = 7 * UNITS_PER_METRE;
+  host.camera.upperRadiusLimit = 40 * UNITS_PER_METRE;
   if (options?.skybox) {
     installPreviewEnvironment(host.scene);
   }

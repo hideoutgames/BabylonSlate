@@ -71,6 +71,8 @@ export async function createProjectAsset(options: {
   classComponents?: import("@haptic/core").SerializedComponent[];
   /** A new Scene's camera framing (`projectSceneCameraFraming`). */
   sceneCameraFraming?: import("@haptic/core").SceneCameraFraming | null;
+  /** A new Sprite's Pixels Per Unit: the project's. */
+  pixelsPerUnit?: number;
 }): Promise<IndexedAsset> {
   const { type, name } = options;
   const defaultDefinitionGuid = options.dataTree ? options.dataTree.defaultDefinitionGuid : options.defaultDefinitionGuid ?? null;
@@ -131,6 +133,7 @@ export async function createProjectAsset(options: {
     skeletonGuid: options.skeletonGuid,
     classComponents: type === "Class" ? options.classComponents : undefined,
     sceneCameraFraming: type === "Scene" ? options.sceneCameraFraming : undefined,
+    pixelsPerUnit: type === "Sprite" ? options.pixelsPerUnit : undefined,
   });
   if (type === "DataDefinition" || type === "DataTree" || linkedDefinition) {
     Object.assign(result, assetHeaderDependencyMetadata(type, result.payload, options.registry.list?.() ?? [], result.parentClass));

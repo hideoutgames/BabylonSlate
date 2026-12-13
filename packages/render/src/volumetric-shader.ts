@@ -1,4 +1,8 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { VOLUME_SHADOW_CODE } from "./volumetric-lights";
+
+/** Inverse-square light falloff measures in metres (0.25 m² floor), as the surface lighting does. */
+const SQUARE_METRES_PER_SQUARE_UNIT = (1 / (UNITS_PER_METRE * UNITS_PER_METRE)).toFixed(6);
 import { MAX_FOG_VOLUMES } from "./fog-volumes";
 import { HAPTIC_SHADOW_ATLAS, hapticShadowGlsl } from "./haptic-lighting-shader";
 import { HAPTIC_LIGHTS_GLSL } from "./haptic-lights";
@@ -145,7 +149,7 @@ if (${u(`volumePosition${i}`)}.w >= 0.5) {
   ${decl(f, "invRange", `1.0 / max(${u(`volumeColor${i}`)}.w, 0.001)`)}
   ${decl(f, "ratio2", "d2 * (invRange * invRange)")}
   ${decl(f, "falloff", "max(0.0, 1.0 - ratio2 * ratio2)")}
-  attenuation = (falloff * falloff) / max(d2, 0.25);
+  attenuation = (falloff * falloff) / max(d2 * ${SQUARE_METRES_PER_SQUARE_UNIT}, 0.25);
   if (attenuation > 0.0) {
     lightDirection = toLight * inversesqrt(max(d2, 0.000001));
     if (${u(`volumePosition${i}`)}.w > 1.5) {

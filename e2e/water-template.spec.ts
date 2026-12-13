@@ -57,7 +57,7 @@ test("Built-in water's graph Material draws the lake's look", async ({ page }, t
     // Two metres inside its edge (where the water fades out over the bank) and within 25 m (beyond, the far water
     // fades toward what lies behind it) the water changes every pixel, in the scenarios whose water does not resemble
     // its background: fog, the sky cube's reflection and the glare toward the sun come close to it in places.
-    const open = lake.filter((pixel) => result.insets[scenario][pixel]! >= 2 && result.distances[scenario][pixel]! <= 25);
+    const open = lake.filter((pixel) => result.insets[scenario][pixel]! >= 200 && result.distances[scenario][pixel]! <= 2500);
     report[scenario] = { lake: lake.length, open: open.length, dryOpen: open.filter((pixel) => !wet(pixel)).length, dry: dry.length, wetDry: dry.filter(wet).length };
     expect(lake.length, scenario).toBeGreaterThan(width * height / 4);
     if (["sun", "deep", "grazing"].includes(scenario)) expect(open.filter((pixel) => !wet(pixel)), `${scenario}: the lake draws`).toEqual([]);

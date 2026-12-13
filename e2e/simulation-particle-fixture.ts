@@ -24,8 +24,8 @@ export async function simulationParticleProject() {
     spawn: { rate: { mode: "constant", value: 30 } },
     shape: { kind: "point", direction1: [1, 0, 0], direction2: [1, 0, 0] },
     initialize: {
-      lifetime: { mode: "constant", value: 1.5 }, speed: { mode: "constant", value: 2 },
-      size: { mode: "constant", value: 0.2 }, color: { mode: "constant", color: [1, 0, 0, 1] },
+      lifetime: { mode: "constant", value: 1.5 }, speed: { mode: "constant", value: 200 },
+      size: { mode: "constant", value: 20 }, color: { mode: "constant", color: [1, 0, 0, 1] },
     },
     render: { materialGuid: particleMaterialGuid, blendMode: "additive" },
   });
@@ -38,14 +38,14 @@ export async function simulationParticleProject() {
   cube.properties.materialGuid = blueMaterialGuid;
   scene.actors = [
     createActor(cameraId, "Camera", {
-      transform: { ...identitySerializedTransform(), position: [0, 0, -10] },
-      components: [{ id: "lens", classId: "CameraComponent", properties: { nearClip: 0.1, farClip: 100, fieldOfView: 60 } }],
+      transform: { ...identitySerializedTransform(), position: [0, 0, -1000] },
+      components: [{ id: "lens", classId: "CameraComponent", properties: { nearClip: 10, farClip: 10000, fieldOfView: 60 } }],
     }),
     createActor("particles", "Moving Particles", {
       components: [{ id: "emitter", classId: "ParticleComponent", properties: { particleSystemGuid: systemGuid, playOnStart: true } }],
     }),
     createActor("control", "Redraw Control", {
-      transform: { ...identitySerializedTransform(), position: [-3, -2.5, 0] }, components: [cube],
+      transform: { ...identitySerializedTransform(), position: [-300, -250, 0] }, components: [cube],
     }),
   ];
   const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!));

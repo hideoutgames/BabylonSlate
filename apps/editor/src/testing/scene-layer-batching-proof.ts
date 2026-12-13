@@ -23,7 +23,7 @@ import { readEngineDrawCalls } from "@haptic/render/editor-proofs";
 import { compileMaterialPlan } from "@haptic/render/editor-proofs";
 import { sceneImagePages, setSceneDrawBatching, setSceneImagePages } from "@haptic/render/editor-proofs";
 import { SceneLayerCompositor } from "@haptic/render/editor-proofs";
-import { buildSceneLayerHud } from "@haptic/render/editor-proofs";
+import { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "@haptic/render/editor-proofs";
 import { createSpriteQuad, setSpriteQuadUvs } from "@haptic/render/editor-proofs";
 import { setUnlitMaterial } from "@haptic/render/editor-proofs";
 
@@ -33,8 +33,8 @@ const BACKGROUND = new Color4(0.05, 0.07, 0.11, 1);
 
 const CAMERAS: Array<{ name: string; camera: LayerCameraState }> = [
   { name: "default", camera: { x: 0, y: 0, rotation: 0, zoom: 1 } },
-  { name: "panned and zoomed", camera: { x: 1.37, y: -0.61, rotation: 0, zoom: 1.15 } },
-  { name: "turned", camera: { x: -0.4, y: 0.25, rotation: 4, zoom: 0.9 } },
+  { name: "panned and zoomed", camera: { x: 137, y: -61, rotation: 0, zoom: 1.15 } },
+  { name: "turned", camera: { x: -40, y: 25, rotation: 4, zoom: 0.9 } },
 ];
 
 /** A 64 px icon of numeric content: quadrants of opaque colour, an alpha ramp and a transparent corner. */
@@ -75,11 +75,12 @@ function pastTheirImages(scene: Scene): void {
     ["whole", repeated, { u0: 0, v0: 0, u1: 1, v1: 1 }, 0.75],
   ];
   sprites.forEach(([name, texture, uvs, scale], index) => {
-    const mesh = createSpriteQuad(scene, `past:${name}`, { pivot: { x: 0.5, y: 0.5 }, width: 64, height: 64 }, 100);
+    // In a layer a Sprite draws one design pixel per texel.
+    const mesh = createSpriteQuad(scene, `past:${name}`, { pivot: { x: 0.5, y: 0.5 }, width: 64, height: 64 }, 1);
     setUnlitMaterial(mesh, { textured: true, backFaceCulling: true, fog: true, role: "world" },
       { texture, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true, twoSided: false });
     setSpriteQuadUvs(mesh, uvs);
-    mesh.position.set(-5 + index * 2.5, 1.5, -0.3);
+    mesh.position.set(-500 + index * 250, 150, -0.3);
     mesh.scaling.setAll(scale);
   });
 }
@@ -94,11 +95,11 @@ export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" 
   const compositor = new SceneLayerCompositor({ engine });
   const PRESENTING: ReadonlySet<string> = new Set(["hud"]);
   try {
-    // A 32 × 18 unit Custom canvas fitted to the output, as the proof's layout expects.
+    // The fixture's 3200 × 1800 pixel Custom canvas fitted to the output, as the proof's layout expects.
     const layer = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null,
       canvas: {
-        design: { sizeMode: "custom", customSizePx: { width: 3200, height: 1800 }, rootAnchor: "center", scaling: "fitToScreen" },
-        rect: { width: 32, height: 18, center: [0, 0] },
+        design: { sizeMode: "custom", customSizePx: { ...SCENE_LAYER_HUD_CANVAS }, rootAnchor: "center", scaling: "fitToScreen" },
+        rect: { ...SCENE_LAYER_HUD_CANVAS, center: [0, 0] },
       } });
     const textures = new Map<string, RawTexture>();
     // An authored User Interface Material, the only domain 2D components draw, for every second tinted background:

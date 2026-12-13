@@ -153,8 +153,8 @@ describe("app settings", () => {
     }
   });
 
-  it("loads a legacy Drop distance default and rejects invalid limits", () => {
-    expect(engineSettingsSchema.parse({}).viewportDropDistance).toBe(10_000);
+  it("defaults the Drop distance to 10 km and rejects invalid limits", () => {
+    expect(engineSettingsSchema.parse({}).viewportDropDistance).toBe(1_000_000);
     for (const viewportDropDistance of [0, -1, Infinity, NaN]) {
       expect(engineSettingsSchema.safeParse({ viewportDropDistance }).success).toBe(false);
     }
@@ -270,8 +270,9 @@ describe("app settings", () => {
   });
 
   it("persists independent grid and movement snap values", () => {
-    const settings = engineSettingsSchema.parse({ viewportGridSize: 4 });
-    expect(settings.viewportSnapTranslate).toBe(1);
+    const settings = engineSettingsSchema.parse({ viewportGridSize: 400 });
+    // Unset, the move snap is a metre (100 units), like a Scene's.
+    expect(settings.viewportSnapTranslate).toBe(100);
     const reopened = engineSettingsSchema.parse(JSON.parse(JSON.stringify({
       ...settings, viewportGridSize: 8, viewportSnapTranslate: 0.5,
     })));

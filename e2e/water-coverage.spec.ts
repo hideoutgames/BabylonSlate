@@ -8,7 +8,7 @@ test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 const DENSITIES = [0.75, 1, 1.5] as const;
 const background = (pixels: number[], index: number) => pixels[index]! > 200 && pixels[index + 1]! < 60 && pixels[index + 2]! > 200;
 
-/** Every view's holes (background below the water 800 m ahead, which water must fill), with the frames attached. */
+/** Every view's holes (background below the water 800 m (80,000 units) ahead, which water must fill), with the frames attached. */
 async function coverage(page: Page, testInfo: TestInfo, density: number) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

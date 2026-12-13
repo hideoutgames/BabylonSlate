@@ -1,11 +1,12 @@
-import { evaluateCurve, normalizeCurveAssetPayload, type Curve, type CurveKey } from "@haptic/core";
+import { evaluateCurve, normalizeCurveAssetPayload, UNITS_PER_METRE, type Curve, type CurveKey } from "@haptic/core";
 import { concatBytes, readU32LE, writeU32LE } from "./bytes";
 
 /** A16-oriented audio budgets (engineplan §2.6). */
 export const AUDIO_OCCUPANCY_GRID_MAX_X = 24;
 export const AUDIO_OCCUPANCY_GRID_MAX_Y = 24;
 export const AUDIO_OCCUPANCY_GRID_MAX_Z = 16;
-export const AUDIO_VOXEL_SIZE = 2;
+/** The reverb bake's voxel edge (2 m). */
+export const AUDIO_VOXEL_SIZE = 2 * UNITS_PER_METRE;
 export const AUDIO_MAX_PROBES = 32;
 export const AUDIO_BAKE_WORKER_TIMEOUT_MS = 8_000;
 export const AUDIO_GEOMETRY_COLLECT_SLICE = 8;
@@ -13,7 +14,8 @@ export const AUDIO_BAKE_DEBOUNCE_MS = 1_500;
 export const AUDIO_SHARED_REVERB_BUSES = 1;
 export const AUDIO_REVERB_COMB_COUNT = 4;
 export const AUDIO_REVERB_ALLPASS_COUNT = 2;
-export const AUDIO_SPEED_OF_SOUND = 343;
+/** The speed of sound (343 m/s) in world units per second, for doppler. */
+export const AUDIO_SPEED_OF_SOUND = 343 * UNITS_PER_METRE;
 export const AUDIO_PRE_UNLOCK_QUEUE_CAP = 32;
 export const AUDIO_DECODED_PCM_LRU_BYTES = 256 * 1024 * 1024;
 export const AUDIO_STREAMED_VOICE_ESTIMATE_BYTES = 256 * 1024;
@@ -270,8 +272,8 @@ export function createDefaultAudioMixerPayload(): AudioMixerPayload {
 
 export function createDefaultSoundAttenuationPayload(): SoundAttenuationPayload {
   return {
-    innerRadius: 10,
-    maxRadius: 250,
+    innerRadius: 10 * UNITS_PER_METRE,
+    maxRadius: 250 * UNITS_PER_METRE,
     falloff: DEFAULT_SOUND_ATTENUATION_FALLOFF,
     falloffCurveGuid: null,
     spatialisation: "equalPower",
@@ -923,9 +925,9 @@ export function attenuationPlotPoints(
   return points;
 }
 
-/** The distance the Sound Attenuation plot ends at: a tenth past Max Radius, so a cut there shows; at least 1. */
+/** The distance the Sound Attenuation plot ends at: a tenth past Max Radius, so a cut there shows; at least 1 m. */
 export function attenuationPlotEnd(attenuation: Pick<SoundAttenuationPayload, "maxRadius">): number {
-  return Math.max(attenuation.maxRadius * 1.1, 1);
+  return Math.max((attenuation.maxRadius * 11) / 10, UNITS_PER_METRE);
 }
 
 /**

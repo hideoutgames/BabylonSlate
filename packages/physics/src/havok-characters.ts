@@ -6,7 +6,11 @@ import type {
   HP_ShapeId,
   HP_WorldId,
 } from "@babylonjs/havok";
-import type { CharacterControllerDesc, CharacterMovementResult, PhysicsTransform, Vec3 } from "./types";
+import { UNITS_PER_METRE } from "@haptic/core";
+import {
+  DEFAULT_CHARACTER_GROUND_SNAP, DEFAULT_CHARACTER_HEIGHT, DEFAULT_CHARACTER_RADIUS,
+  type CharacterControllerDesc, type CharacterMovementResult, type PhysicsTransform, type Vec3,
+} from "./types";
 import { normalizedPhysicsPose } from "./collider-validation";
 import { rotateQuatVec } from "./collider-bake";
 import {
@@ -36,13 +40,22 @@ type CharacterRecord = {
 
 /** Max slide iterations per `moveCharacter` call. */
 const MAX_SLIDE_ITERATIONS = 6;
-const MOVE_EPS = 1e-6;
-const SUPPORT_PROBE_EXTRA = 0.005;
+/** Lengths below this are no motion (a micrometre). */
+const MOVE_EPS = 1e-6 * UNITS_PER_METRE;
+/** How far below its skin the support cast looks for ground (5 mm). */
+const SUPPORT_PROBE_EXTRA = 0.005 * UNITS_PER_METRE;
+/** Depenetration pushes shorter than this stop the push loop (10 µm). */
+const MIN_PUSH = 1e-5 * UNITS_PER_METRE;
 /** Character solves shorter than this push bodies as if they took the fixed physics step (a discrete move with dt 0). */
 const MIN_CHARACTER_SOLVE_DT = 1e-3;
 /** Share of the relative approach speed a push removes, and the penetration recovery rate (Babylon's controller). */
 const PUSH_DAMP_FACTOR = 0.9;
 const PUSH_RECOVERY_TAU = 0.4;
+/**
+ * Babylon's angular push term multiplies inertia (mass · length²) by the squared contact arm, so it is tuned for
+ * metres; dividing by this keeps a push the same at centimetre scale.
+ */
+const PUSH_ANGULAR_SCALE = UNITS_PER_METRE ** 4;
 
 /** A dynamic body the character touched during one solve, pushed once the solve ends. */
 type CharacterContact = {
@@ -141,8 +154,8 @@ export class HavokCharacters {
     const record = this.host.bodies.get(desc.bodyId);
     if (!record) return;
     if (this.characters.has(desc.id)) this.destroyCharacterController(desc.id);
-    const radius = desc.radius ?? 0.4;
-    const height = Math.max(desc.height ?? 1.8, radius * 2);
+    const radius = desc.radius ?? DEFAULT_CHARACTER_RADIUS;
+    const height = Math.max(desc.height ?? DEFAULT_CHARACTER_HEIGHT, radius * 2);
     const halfSegment = height / 2 - radius;
     const shape = checkedValue(
       this.host.havok,
@@ -306,7 +319,7 @@ export class HavokCharacters {
           }
         }
         const push = keepDistance - deepestDist;
-        if (push <= 1e-5) break;
+        if (push <= MIN_PUSH) break;
         posX += pushNx * push;
         posY += pushNy * push;
         posZ += pushNz * push;
@@ -460,7 +473,7 @@ export class HavokCharacters {
       // 3 & 4. Combined support check + ground snap down short ledges when moving down/level.
       // When the final slide iteration stopped directly on walkable ground with no horizontal leftover,
       // the capsule is already resting at `keepDistance` above the floor so both casts can be skipped.
-      const snap = character.desc.groundSnapDistance ?? 0.1;
+      const snap = character.desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
       const wantsSnap = character.grounded && translation.y <= 0 && snap > 0;
       if (translation.y <= 0) {
         if (touchedWalkable) grounded = true;
@@ -509,7 +522,7 @@ export class HavokCharacters {
           }
           if (bestFrac <= 1 && bestNy >= character.maxSlopeCosine) {
             const hitDist = bestFrac * castDist;
-            if (needsSupportCast && hitDist <= supportDist + 1e-6) {
+            if (needsSupportCast && hitDist <= supportDist + MOVE_EPS) {
               grounded = true;
             }
             if (needsSnapCast) {
@@ -589,7 +602,7 @@ export class HavokCharacters {
    * (unlimited `characterStrength`, `characterMass` 0): an impulse along the contact normal at the contact point removes
    * 90% of the speed at which the character approaches that point, plus a share of any penetration. The character is
    * infinitely strong, so it pushes a body of any mass to the same speed; mass only scales the impulse. As in Babylon,
-   * the angular term weights the contact arm by Havok's unit-mass inertia in the inertia frame.
+   * the angular term weights the contact arm by Havok's unit-mass inertia in the inertia frame, measured in metres.
    */
   private pushDynamicBodies(touched: readonly CharacterContact[], vx: number, vy: number, vz: number, dt: number): void {
     const havok = this.host.havok;
@@ -620,7 +633,8 @@ export class HavokCharacters {
         conjugateQuat({ x: inertiaOrientation[0], y: inertiaOrientation[1], z: inertiaOrientation[2], w: inertiaOrientation[3] }),
         vec3Cross({ x: rx, y: ry, z: rz }, n),
       );
-      const inverseMass = 1 / mass + inertia[0] * arm.x * arm.x + inertia[1] * arm.y * arm.y + inertia[2] * arm.z * arm.z;
+      const inverseMass = 1 / mass +
+        (inertia[0] * arm.x * arm.x + inertia[1] * arm.y * arm.y + inertia[2] * arm.z * arm.z) / PUSH_ANGULAR_SCALE;
       const impulse = deltaVelocity / inverseMass;
       checked(
         havok,

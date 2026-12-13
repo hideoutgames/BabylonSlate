@@ -649,14 +649,14 @@ describe("shared shadow lifecycle", () => {
     updateSceneRenderingSettings(scene, { shadows: normalizeShadowSettings({ ...qualityPresetPatch("high").shadows, mapSize: 8192 }) });
     const camera = scene.activeCamera!;
     const sun = new DirectionalLight("sun", Vector3.Down(), scene);
-    const spot = new SpotLight("spot", new Vector3(0, 4, 0), Vector3.Down(), 1, 2, scene);
-    spot.range = 10;
+    const spot = new SpotLight("spot", new Vector3(0, 400, 0), Vector3.Down(), 1, 2, scene);
+    spot.range = 1000;
     controller.register(sun, true);
     controller.register(spot, true);
     controller.sync();
     // The 8192 sun grows the atlas to 16384; the spot light's map stands by there once the camera leaves its reach.
     expect(atlasTextureEdge(scene)).toBe(16384);
-    camera.position.x = 1000;
+    camera.position.x = 100_000;
     endFrame(scene);
     controller.sync();
     expect(controller.diagnostics([spot])[0]!.status).toBe("outside-relevant-area");
@@ -999,7 +999,7 @@ describe("shared shadow lifecycle", () => {
     expect(controller.effectiveBias(light)[0].worldTexelSize).toBeCloseTo(near, 7);
     expect(generator.bias).toBeGreaterThan(authored.depthBias);
     expect(generator.bias).toBeCloseTo(cascadeDepthBias(generator, 0, 256, authored.depthBias), 8);
-    expect(generator.normalBias).toBe(0.005);
+    expect(generator.normalBias).toBe(0.5);
     expect(sceneRenderingSettings(scene).shadows.mapSize).toBe(1024);
 
     // A longer shadow distance refits the same tile over more of the world in the next draw.
@@ -1415,8 +1415,8 @@ describe("shared shadow lifecycle", () => {
     controller.setParticipation(receiver, { castShadows: true, receiveShadows: true });
     // An observed caster cannot be cached, so admitted local maps redraw every frame.
     receiver.onBeforeRenderObservable.add(() => {});
-    const first = new PointLight("first", new Vector3(5, 0, 0), scene);
-    first.range = 10;
+    const first = new PointLight("first", new Vector3(500, 0, 0), scene);
+    first.range = 1000;
     controller.register(first, true);
     controller.sync();
     const generator = controller.generator(first)!;
@@ -1426,7 +1426,7 @@ describe("shared shadow lifecycle", () => {
     const bytes = controller.metrics().bytes;
     const dispose = vi.spyOn(generator, "dispose");
     const dirty = vi.spyOn(receiver, "_markSubMeshesAsLightDirty");
-    scene.activeCamera!.position.x = 1000;
+    scene.activeCamera!.position.x = 100_000;
     controller.sync();
     expect(controller.diagnostics([first])[0]!.status).toBe("outside-relevant-area");
     expect(controller.generator(first)).toBeNull();
@@ -1442,8 +1442,8 @@ describe("shared shadow lifecycle", () => {
     expect(clears).toBeLessThanOrEqual(6);
     // A new map would place atlas tiles.
     const allocate = vi.spyOn(ShadowAtlasAllocator.prototype, "allocate");
-    const next = new PointLight("next", new Vector3(1005, 0, 0), scene);
-    next.range = 10;
+    const next = new PointLight("next", new Vector3(100_500, 0, 0), scene);
+    next.range = 1000;
     controller.register(next, true);
     controller.sync();
     expect(controller.generator(next)).toBe(generator);
@@ -1557,11 +1557,11 @@ describe("shared shadow lifecycle", () => {
     });
     const camera = scene.activeCamera!;
     camera.position.set(0, 0, 0);
-    const near = new PointLight("near", new Vector3(1, 0, 0), scene);
-    const dropped = new PointLight("dropped", new Vector3(6, 0, 0), scene);
-    const rejected = new PointLight("rejected", new Vector3(5, 0, 0), scene);
+    const near = new PointLight("near", new Vector3(100, 0, 0), scene);
+    const dropped = new PointLight("dropped", new Vector3(600, 0, 0), scene);
+    const rejected = new PointLight("rejected", new Vector3(500, 0, 0), scene);
     for (const light of [dropped, rejected]) {
-      light.range = 10;
+      light.range = 1000;
       controller.register(light, true);
     }
     controller.sync();
@@ -1570,9 +1570,9 @@ describe("shared shadow lifecycle", () => {
     // The camera leaves: only `dropped` loses its Forward slot, and `rejected`
     // leaves the relevant area. Both keep their maps, but `dropped` is now the
     // farther one, though it was the nearest light with a stale measurement.
-    camera.position.set(-1000, 0, 0);
-    const winner = new PointLight("winner", new Vector3(-1001, 0, 0), scene);
-    winner.range = 10;
+    camera.position.set(-100_000, 0, 0);
+    const winner = new PointLight("winner", new Vector3(-100_100, 0, 0), scene);
+    winner.range = 1000;
     controller.register(winner, true);
     syncForwardLightPolicy(scene, 3, selectHapticLights);
     controller.sync();
@@ -1593,13 +1593,13 @@ describe("shared shadow lifecycle", () => {
       shadows: normalizeShadowSettings({ profile: "low", cascades: 3, mapSize: 1024, maxLocalLights: 1, localMapSize: 512 }),
     });
     scene.activeCamera!.position.set(0, 0, 0);
-    const point = new PointLight("point", new Vector3(5, 0, 0), scene);
-    point.range = 10;
+    const point = new PointLight("point", new Vector3(500, 0, 0), scene);
+    point.range = 1000;
     controller.register(point, true);
     controller.sync();
     const standby = controller.generator(point)!;
     expect(tileSizes(standby)).toEqual(Array(6).fill(512));
-    scene.activeCamera!.position.x = 1000;
+    scene.activeCamera!.position.x = 100_000;
     controller.sync();
     expect(controller.generator(point)).toBeNull();
     expect(point.getShadowGenerator()).toBe(standby);
@@ -1621,12 +1621,12 @@ describe("shared shadow lifecycle", () => {
   it("releases a standby map when its light no longer requests shadows", () => {
     const { scene, controller } = fixture();
     scene.activeCamera!.position.set(0, 0, 0);
-    const light = new PointLight("light", new Vector3(5, 0, 0), scene);
-    light.range = 10;
+    const light = new PointLight("light", new Vector3(500, 0, 0), scene);
+    light.range = 1000;
     controller.register(light, true);
     controller.sync();
     const map = controller.generator(light)!.getShadowMap()!;
-    scene.activeCamera!.position.x = 1000;
+    scene.activeCamera!.position.x = 100_000;
     controller.sync();
     expect(light.getShadowGenerator()).not.toBeNull();
     controller.register(light, false);

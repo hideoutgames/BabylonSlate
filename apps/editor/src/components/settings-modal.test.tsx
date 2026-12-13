@@ -733,10 +733,10 @@ describe("SettingsModal project authoring", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
     const field = screen.getByLabelText("Water Blend Distance") as HTMLInputElement;
-    expect(field.value).toBe("8");
-    fireEvent.change(field, { target: { value: "500" } });
+    expect(field.value).toBe("800");
+    fireEvent.change(field, { target: { value: "50000" } });
     fireEvent.blur(field);
-    expect(field.value).toBe("64");
+    expect(field.value).toBe("6400");
     fireEvent.change(field, { target: { value: "0" } });
     fireEvent.blur(field);
     expect(lastProjectRender.current).toBeNull();
@@ -758,7 +758,7 @@ describe("SettingsModal project authoring", () => {
     fireEvent.click(screen.getByTestId("project-effects-reflections"));
     expect(screen.queryByLabelText("Occlusion Radius")).toBeNull();
     fireEvent.click(screen.getByTestId("project-effects-ambient-occlusion"));
-    fireEvent.change(screen.getByLabelText("Occlusion Radius"), { target: { value: "1.5" } });
+    fireEvent.change(screen.getByLabelText("Occlusion Radius"), { target: { value: "150" } });
     fireEvent.blur(screen.getByLabelText("Occlusion Radius"));
     expect(screen.queryByTestId("project-effects-lut")).toBeNull();
     fireEvent.click(screen.getByTestId("project-effects-color-grading"));
@@ -771,7 +771,7 @@ describe("SettingsModal project authoring", () => {
     expect(screen.getByLabelText("Volumetric Steps")).toHaveProperty("value", "32");
     expect(lastProjectRender.current).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(lastProjectRender.current).toMatchObject({ effects: { upscaling: { enabled: true, renderScale: 0.5, sharpness: 0.2 }, colorGrading: { enabled: true, lutTextureGuid: null }, ambientOcclusion: { enabled: true, radius: 1.5 }, reflections: { enabled: true }, volumetricLighting: { enabled: false, density: 0.0085, steps: 32 } } });
+    expect(lastProjectRender.current).toMatchObject({ effects: { upscaling: { enabled: true, renderScale: 0.5, sharpness: 0.2 }, colorGrading: { enabled: true, lutTextureGuid: null }, ambientOcclusion: { enabled: true, radius: 150 }, reflections: { enabled: true }, volumetricLighting: { enabled: false, density: 0.0085, steps: 32 } } });
   });
 
   it("picks the default font from Font assets instead of a guid field", async () => {
@@ -1037,6 +1037,31 @@ describe("SettingsModal project authoring", () => {
     expect(lastProjectRender.current).toMatchObject({ customResolution: true, blackBars: true, upscaling: "pixelated" });
   });
 
+  it("offers Native Resolution Scene Layers with Custom Resolution, enabled only under Pixelated, and stages it until Done", () => {
+    showRenderingSections("resolution");
+    const openResolution = () => fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
+    lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: false };
+    const view = render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+    openResolution();
+    expect(screen.queryByTestId("setting-render-native-layers")).toBeNull();
+    lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, upscaling: "smooth" };
+    view.rerender(<SettingsModal open onOpenChange={() => {}} scope="project" key="smooth" />);
+    openResolution();
+    const smooth = screen.getByTestId("setting-render-native-layers");
+    expect(smooth.getAttribute("aria-checked")).toBe("false");
+    expect(smooth.hasAttribute("data-disabled")).toBe(true);
+    expect(smooth.closest('[data-slot="field"]')?.getAttribute("data-disabled")).toBe("true");
+    lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, upscaling: "pixelated" };
+    view.rerender(<SettingsModal open onOpenChange={() => {}} scope="project" key="pixelated" />);
+    openResolution();
+    const toggle = screen.getByTestId("setting-render-native-layers");
+    expect(toggle.hasAttribute("data-disabled")).toBe(false);
+    fireEvent.click(toggle);
+    expect(updateProjectSettings).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(lastProjectRender.current).toMatchObject({ customResolution: true, upscaling: "pixelated", nativeResolutionSceneLayers: true });
+  });
+
   it("says FSR Upscaling and Anti-Aliasing stay off while Upscaling is Pixelated", async () => {
     showRenderingSections("pipeline", "postProcessing");
     lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, upscaling: "smooth" };
@@ -1146,6 +1171,7 @@ describe("SettingsModal project authoring", () => {
     ["rendering", "setting-render-custom", /Sets the design size/, "hint"],
     ["rendering", "setting-render-black-bars", /Adds bars to preserve/, "hint"],
     ["rendering", "setting-render-large-world", /kilometres from the origin/, "hint"],
+    ["rendering", "setting-render-native-layers", /Scene Layers draw at the screen's full resolution/, "hint"],
     ["rendering", "setting-play-follow-system", /Off uses a fixed aspect ratio/, "hint"],
   ])("keeps the %s %s description %s inside its setting before the separator", (category, controlId, descriptionText, kind) => {
     showRenderingSections("pipeline", "resolution", "playPreview");

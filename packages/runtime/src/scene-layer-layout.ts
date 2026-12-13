@@ -143,10 +143,10 @@ export class SceneLayerLayout {
    * Lay a layer out (null when nothing it reads changed). `canvas` is its design canvas and the view it shows: top-level
    * elements follow the view by their Canvas slots from their design poses, which a script's transform write replaces.
    */
-  update(layerId: string, actors: readonly Actor[], pixelsPerUnit: number, texturePixelSizes: Readonly<Record<string, { width: number; height: number }>> = {}, safeAreaInsets: Partial<OverlaySafeAreaInsets> = {}, text?: SceneLayerLayoutText, canvas?: OverlayLayoutCanvas): OverlayLayoutResult | null {
+  update(layerId: string, actors: readonly Actor[], texturePixelSizes: Readonly<Record<string, { width: number; height: number }>> = {}, safeAreaInsets: Partial<OverlaySafeAreaInsets> = {}, text?: SceneLayerLayoutText, canvas?: OverlayLayoutCanvas): OverlayLayoutResult | null {
     const textInputs = text?.inputs;
     // Nothing the layout reads has changed since it last ran: skip building its inputs.
-    if (this.gate.unchanged(layerId, actors, this.owners.get(layerId), pixelsPerUnit, texturePixelSizes, safeAreaInsets, textInputs, canvas)) return null;
+    if (this.gate.unchanged(layerId, actors, this.owners.get(layerId), texturePixelSizes, safeAreaInsets, textInputs, canvas)) return null;
     const owners = actors.filter(actor => actor.sceneLayerId === layerId && !actor.destroyed).flatMap(actor => [actor, ...actor.components.filter(component => !component.destroyed)]);
     const source: SerializedActor[] = actors.filter(a => a.sceneLayerId === layerId && !a.destroyed).map(a => ({
       id: a.guid, classId: a.classId, name: actorLayoutName(a), parentId: actorLayoutParentId(a),
@@ -165,7 +165,7 @@ export class SceneLayerLayout {
       const size = texturePixelSizes[guid];
       return [[guid, size?.width, size?.height]];
     }));
-    const inputs = [source, pixelsPerUnit, sizes, { ...safeAreaInsets }, virtualItems, textInputs?.revision, canvas ? JSON.stringify(canvas) : ""];
+    const inputs = [source, sizes, { ...safeAreaInsets }, virtualItems, textInputs?.revision, canvas ? JSON.stringify(canvas) : ""];
     const previousInputs = this.inputs.get(layerId);
     const previousOwners = this.owners.get(layerId);
     if (previousInputs && previousOwners && samePlainData(previousInputs, inputs) && previousOwners.length === owners.length && owners.every((owner, index) => previousOwners[index] === owner)) {
@@ -173,10 +173,10 @@ export class SceneLayerLayout {
       // script's restores the design pose first) gets the laid-out one again.
       const previous = this.results.get(layerId);
       if (previous) this.place(previous, source, new Map(actors.map(a => [a.guid, a])));
-      this.gate.record(layerId, actors, previousOwners, pixelsPerUnit, texturePixelSizes, safeAreaInsets, this.recordable(source, previousOwners, textInputs), virtualItems, textInputs, canvas);
+      this.gate.record(layerId, actors, previousOwners, texturePixelSizes, safeAreaInsets, this.recordable(source, previousOwners, textInputs), virtualItems, textInputs, canvas);
       return null;
     }
-    const result = resolveOverlayLayout(source, { pixelsPerUnit, safeAreaInsets, virtualItems, textureSize: (guid) => texturePixelSizes[guid], text: text?.layout, includeUnmanagedBounds: true, canvas });
+    const result = resolveOverlayLayout(source, { safeAreaInsets, virtualItems, textureSize: (guid) => texturePixelSizes[guid], text: text?.layout, includeUnmanagedBounds: true, canvas });
     const byId = new Map(actors.map(a => [a.guid, a]));
     this.place(result, source, byId);
     const authoredProperties = new Map(source.flatMap(actor => actor.components.map(c => [c.id, c.properties] as const)));
@@ -218,7 +218,7 @@ export class SceneLayerLayout {
     this.results.set(layerId, result);
     this.inputs.set(layerId, inputs);
     this.owners.set(layerId, owners);
-    this.gate.record(layerId, actors, owners, pixelsPerUnit, texturePixelSizes, safeAreaInsets, this.recordable(source, owners, textInputs), virtualItems, textInputs, canvas);
+    this.gate.record(layerId, actors, owners, texturePixelSizes, safeAreaInsets, this.recordable(source, owners, textInputs), virtualItems, textInputs, canvas);
     return result;
   }
   remove(layerId: string): void {
