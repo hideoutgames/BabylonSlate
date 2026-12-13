@@ -153,7 +153,7 @@
             "direction": "out"
           }
         ],
-        "title": "Call Start Dialogue",
+        "title": "Start Dialogue",
         "__nodeType": "functions.call"
       }
     },
@@ -217,7 +217,7 @@
             "direction": "out"
           }
         ],
-        "title": "Call Advance",
+        "title": "Advance",
         "__nodeType": "functions.call"
       }
     },

@@ -717,8 +717,8 @@ describe("NodePalette Class member categories", () => {
     dragConnectPinIds: ["event"],
   };
   const heroHealth = member("variables.get:Hero:Health", "Get Health", "variables", "Hero");
-  const heroJump = member("functions.call:Hero:Jump", "Call Jump", "functions", "Hero");
-  const actorHide = member("functions.call:Actor:Hide", "Call Hide", "functions", "Actor");
+  const heroJump = member("functions.call:Hero:Jump", "Jump", "functions", "Hero");
+  const actorHide = member("functions.call:Actor:Hide", "Hide", "functions", "Actor");
   const heroDied = member("dispatchers.bind:Hero:Died", "Bind Died", "eventDispatchers", "Hero");
   const cableLength = member("variables.get:Cable:Length", "Get Length", "variables", "Cable");
   // The graph's own variable: no Target.

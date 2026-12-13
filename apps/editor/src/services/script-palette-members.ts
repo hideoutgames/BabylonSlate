@@ -423,9 +423,10 @@ export function callFunctionPaletteNodes(
       id: `functions.call:${classId}:${fn.name}`,
       nodeType: "functions.call",
       memberOfClassId: classId,
-      title: `Call ${fn.name}`,
+      // Named as the function is; `Call <Name>` stays a search term.
+      title: fn.name,
       description: fn.description,
-      searchAliases: fn.searchAliases,
+      searchAliases: [...(fn.searchAliases ?? []), `Call ${fn.name}`],
       category: def.category,
       pins: def.pins(defaultData),
       pure: fn.pure === true,

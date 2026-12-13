@@ -45,7 +45,7 @@ import { discardsSamples, setDiscardSamples } from "./sample-discard";
 import { RuntimeScalability } from "./runtime-scalability";
 import { RagdollPoseController } from "./ragdoll-pose";
 import { updateBoneAttachments } from "./bone-attachment";
-import { normalizeRenderProjectSettings, normalizeRenderSettings, normalizePlayFrameCap, pixelatedExtend, pixelatedLensExtent, pixelatedUpscaling, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
+import { normalizeRenderProjectSettings, normalizeRenderSettings, normalizePlayFrameCap, pixelatedExtend, pixelatedLensExtent, playFramebufferFollowsContainer, pixelatedUpscaling, playFramebufferSize, fogVolumeBindings, decalBindings, outlineBindings, deformerBindings, reflectionProbeStaticActors, type RenderProjectSettings, type ResolutionQuality, type ScalabilityAcknowledgement } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { PostProcessParameterState } from "./post-process-parameter-state";
 import { applyPostProcessParameterCommand } from "./post-process-parameter-command";
@@ -768,15 +768,27 @@ function initializeEngine(
   const deformerHost = new SceneDeformerHost(scene);
   onRollback(() => deformerHost.dispose());
   let lockedViewSize: { width: number; height: number } | null = null;
+  /**
+   * Native Resolution Scene Layers: device pixels per locked pixel the host passed with the locked size
+   * (`nativeSceneLayerScale`), 1 otherwise. While Scene Layers composite, the backbuffer is the locked size times it
+   * and the world draws at the locked size (`nativeScale`).
+   */
+  let lockedNativeScale = 1;
   /** Play's output settings (resolution, Black Bars, Upscaling) as the runtime last applied them. */
   let playOutput: RenderProjectSettings | null = options.playMode ? normalizeRenderProjectSettings(options.renderSettings) : null;
   /** Upscaling Pixelated draws the world at the full design size: Resolution Scale does not apply. */
   const effectiveResolution = (resolution: ResolutionQuality): ResolutionQuality =>
     pixelatedUpscaling(playOutput) ? { ...resolution, scale: 1 } : resolution;
-  const scaledLockedViewSize = () => lockedViewSize ? {
-    width: Math.max(1, Math.floor(lockedViewSize.width / engine.getHardwareScalingLevel())),
-    height: Math.max(1, Math.floor(lockedViewSize.height / engine.getHardwareScalingLevel())),
-  } : null;
+  const scaledLockedViewSize = () => {
+    if (!lockedViewSize) return null;
+    const native = nativeScale();
+    // Exact whole multiples: the world's output scale divides them back to the locked size.
+    if (native > 1) return { width: lockedViewSize.width * native, height: lockedViewSize.height * native };
+    return {
+      width: Math.max(1, Math.floor(lockedViewSize.width / engine.getHardwareScalingLevel())),
+      height: Math.max(1, Math.floor(lockedViewSize.height / engine.getHardwareScalingLevel())),
+    };
+  };
   /**
    * Play's world scale: the `HardwareScalingController` level (Resolution
    * Scale or Engine Settings). Without Scene Layers it is the
@@ -788,6 +800,12 @@ function initializeEngine(
    */
   let worldLevel = options.hardwareScalingLevel ?? 1;
   let composited = false;
+  /**
+   * Native Resolution Scene Layers in effect: the backbuffer's device pixels per locked pixel while Scene Layers
+   * composite over a locked size, else 1. Without layers nothing needs the device pixels, so the backbuffer stays the
+   * locked size as it is with the setting off.
+   */
+  const nativeScale = () => composited && lockedViewSize ? lockedNativeScale : 1;
   /**
    * Debug (`scenelayers off`): Play composites no Scene Layer, so the backbuffer is the world's size again and every
    * pass that ran at the device's resolution for the layers (their draws, the upscale to the output) is gone.
@@ -829,7 +847,10 @@ function initializeEngine(
     // The Engine level maps CSS pixels onto the backbuffer, which picking reads.
     const level = composited ? 1 / ratio : worldLevel;
     if (engine.getHardwareScalingLevel() !== level) engine.setHardwareScalingLevel(level);
-    setSceneOutputScale(scene, composited ? 1 / (worldLevel * ratio) : 1);
+    // Native Resolution Scene Layers: the world draws at the locked size and its output pass enlarges it to the
+    // device-pixel backbuffer by a whole multiple, nearest-neighbour, as CSS `image-rendering: pixelated` did.
+    const native = nativeScale();
+    setSceneOutputScale(scene, composited ? 1 / (worldLevel * ratio * native) : 1, { nearest: native > 1 });
   };
   const syncLockedViewSize = () => {
     const size = scaledLockedViewSize();
@@ -1523,6 +1544,8 @@ function initializeEngine(
         worldCamera: () => scene.frameGraph?.findMainCamera() ?? scene.activeCamera,
         hostNode: (slotId, componentId) => isSceneStreamSlotPending(scene, slotId) ? null : meshForPlayComponent(binding, slotId, componentId),
         postProcessingEnabled: () => postProcessingEnabled,
+        // Native Resolution Scene Layers: Screen Layer Components stay on the enlarged world's pixel grid.
+        worldPixelGrid: () => nativeScale(),
         isLayerReady: (layerId) => layerLoads.get(layerId)?.ready !== false,
         // The Scene Layer post-processing passes' Scene follows the world's settings and keeps full quality, as layer Scenes do.
         preparePostProcessScene: (layerScene) => {
@@ -1671,6 +1694,17 @@ function initializeEngine(
   ) => {
     if (scene.activeCamera === previous) return;
     rebuildPostProcessStack();
+  };
+
+  /**
+   * After the free camera turned on or off (the console's `setFreeCam` or Simulation): the post-process stack follows
+   * the camera that now draws, the next snapshot applies again and a frame is drawn, even while game time is paused.
+   */
+  const afterPlayFreeCamToggle = (previous: typeof scene.activeCamera) => {
+    appliedSnapshotIdentity = null;
+    rebuildIfActiveCameraChanged(previous);
+    if (gameTimePaused) scheduler.requestPausedFrame();
+    else scheduler.invalidate("camera");
   };
 
   /**
@@ -2172,6 +2206,7 @@ function initializeEngine(
     if ((registeredView || presentRtt) && !viewCanvasHasLayoutBox(canvas)) return;
     scheduler.noteActivity();
     lockedViewSize = null;
+    lockedNativeScale = 1;
     syncPlayOutput();
     if (presentRtt) {
       // Resize owned GPU targets while keeping the last completed canvas copy.
@@ -2222,8 +2257,9 @@ function initializeEngine(
     if (!registeredView) resize();
   };
 
-  const setSize = (width: number, height: number) => {
+  const setSize = (width: number, height: number, nativeLayerScale = 1) => {
       lockedViewSize = { width: Math.max(1, Math.floor(width)), height: Math.max(1, Math.floor(height)) };
+      lockedNativeScale = Number.isFinite(nativeLayerScale) && nativeLayerScale > 1 ? Math.floor(nativeLayerScale) : 1;
       syncPlayOutput();
       const { width: nextWidth, height: nextHeight } = scaledLockedViewSize()!;
       if (registeredView) {
@@ -2692,15 +2728,17 @@ function initializeEngine(
         outlineHost.refreshSettings();
         applyRenderingQuality();
         scheduler.setFrameCap(transaction.settings.frameCap);
-        if (["width", "height", "customResolution", "blackBars", "upscaling"].some((key) => output[key as keyof RenderProjectSettings] !== appliedOutput[key as keyof RenderProjectSettings])) {
+        if (["width", "height", "customResolution", "blackBars", "upscaling", "nativeResolutionSceneLayers"].some((key) => output[key as keyof RenderProjectSettings] !== appliedOutput[key as keyof RenderProjectSettings])) {
           const wasPixelated = pixelatedUpscaling(playOutput);
           playOutput = output;
           if (appliedQuality && wasPixelated !== pixelatedUpscaling(output)) scaling.configureQuality(effectiveResolution(appliedQuality.resolution));
           options.onRuntimeOutputChanged?.(output);
-          const framebuffer = playFramebufferSize(output);
+          // The host sizes a framebuffer that follows its box (it alone measures the box): one extended to fill it, and
+          // a Native Resolution Scene Layers backbuffer, whose multiple the box decides.
+          const followsHost = playFramebufferFollowsContainer(output);
+          const framebuffer = followsHost ? null : playFramebufferSize(output);
           if (framebuffer) setSize(framebuffer.width, framebuffer.height);
-          // The host sizes a framebuffer extended to fill its box (it alone measures the box).
-          else if (!pixelatedExtend(output)) resize();
+          else if (!followsHost) resize();
           appliedOutput = output;
         }
         scheduler.invalidate("asset");
@@ -3531,8 +3569,10 @@ function initializeEngine(
         scheduler.invalidate("asset");
         return;
       }
-      if (!simulationEditMode || (command.type !== "possessCamera" && command.type !== "setFreeCam"))
-        applyPlayFreeCamCommand(playFreeCam, command);
+      if (!simulationEditMode || (command.type !== "possessCamera" && command.type !== "setFreeCam")) {
+        const previous = scene.activeCamera;
+        if (applyPlayFreeCamCommand(playFreeCam, command)) afterPlayFreeCamToggle(previous);
+      }
       playViz?.applyCommand(command);
       playDebugDraw?.applyCommand(command);
       if (command.type === "setPainter2D") {
@@ -4083,10 +4123,7 @@ function initializeEngine(
       runtimeTransformTools?.setEnabled(enabled && runtimeTransformToolsEnabled);
       const previous = scene.activeCamera;
       playFreeCam.setEnabled(enabled);
-      appliedSnapshotIdentity = null;
-      rebuildIfActiveCameraChanged(previous);
-      if (gameTimePaused) scheduler.requestPausedFrame();
-      else scheduler.invalidate("camera");
+      afterPlayFreeCamToggle(previous);
     },
     requestPausedRedraw: () => {
       if (disposed) return { accepted: false, reason: "The view has been disposed." };

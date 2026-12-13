@@ -123,14 +123,14 @@ function healBody(): { nodes: Node[]; edges: SerializedGraph["edges"] } {
       variableNode("set-mana", "variables.set", MANA),
       variableNode("get-temp", "variables.get", TEMP),
       node("call-helper", "functions.call", {
-        title: "Call Helper",
+        title: "Helper",
         functionName: "Helper",
         classId: "Hero",
         implicitSelf: true,
         pins: FUNCTION_PINS,
       }),
       node("call-self", "functions.call", {
-        title: "Call Heal",
+        title: "Heal",
         functionName: "Heal",
         classId: "Hero",
         implicitSelf: true,
@@ -791,8 +791,8 @@ describe("pasteClassMembers functions", () => {
         title: "Get Health_1",
         classId: "Hero",
       });
-      expect(body.callHelper).toMatchObject({ functionName: "Helper_1", title: "Call Helper_1", classId: "Hero" });
-      expect(body.callSelf).toMatchObject({ functionName: "Heal_1", title: "Call Heal_1" });
+      expect(body.callHelper).toMatchObject({ functionName: "Helper_1", title: "Helper_1", classId: "Hero" });
+      expect(body.callSelf).toMatchObject({ functionName: "Heal_1", title: "Heal_1" });
       expect(body.callEvent).toMatchObject({ name: "On Healed_1", title: "Call On Healed_1" });
       // Mana was not copied, and the same Class still has it with the same type.
       expect(body.setMana).toMatchObject({ variableId: "var-mana", variableName: "Mana", classId: "Hero" });

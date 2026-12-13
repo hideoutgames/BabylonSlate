@@ -148,6 +148,13 @@ export interface RenderProjectSettings {
    */
   upscaling: RenderUpscaling;
   /**
+   * Native Resolution Scene Layers: under Upscaling Pixelated, Play's backbuffer is the window's device pixels (the
+   * locked size times the whole multiple it shows at) and only the world draws at the locked size, enlarged
+   * nearest-neighbour, so Scene Layers draw sharp (`nativeResolutionSceneLayers` in `play-preview-aspect.ts`). Layer
+   * units stay design pixels. Off when missing; no effect with Smooth.
+   */
+  nativeResolutionSceneLayers?: boolean;
+  /**
    * Large World Rendering: Babylon's floating origin (`useLargeWorldRendering`), which draws every placement relative
    * to the camera's eye in 64 bits so geometry kilometres from the origin does not jitter. It is an Engine construction
    * option, so the project's Engine (editor, Play, Preview Build, exported player) is built with it. Off when missing.
@@ -188,6 +195,7 @@ export const DEFAULT_RENDER_PROJECT_SETTINGS: RenderProjectSettings = {
   height: DEFAULT_RENDER_HEIGHT,
   blackBars: false,
   upscaling: "smooth",
+  nativeResolutionSceneLayers: false,
   largeWorldRendering: false,
   antiAliasing: { method: DEFAULT_ANTI_ALIASING_METHOD },
   shadows: normalizeShadowProjectSettings(undefined),
@@ -852,6 +860,7 @@ export function normalizeRenderProjectSettings(input: unknown): RenderProjectSet
     height: normalizePositiveInt(value?.height, DEFAULT_RENDER_HEIGHT),
     blackBars: value?.blackBars === true,
     upscaling: value?.upscaling === "pixelated" ? "pixelated" : "smooth",
+    nativeResolutionSceneLayers: value?.nativeResolutionSceneLayers === true,
     largeWorldRendering: value?.largeWorldRendering === true,
     antiAliasing: {
       method: isAntiAliasingMethod(value?.antiAliasing?.method) ? value.antiAliasing.method : DEFAULT_ANTI_ALIASING_METHOD,

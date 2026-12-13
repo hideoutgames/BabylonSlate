@@ -447,7 +447,7 @@ function remapReferences(node: GraphNode, fn: FunctionPaste, refs: ReferenceTarg
       const pasted = isOwn ? refs.pastedFunctionsByName.get(nameKey(sourceClassId, name)) : undefined;
       if (pasted) {
         return withClassId(
-          { ...node, data: { ...data, functionName: pasted.name, title: `Call ${pasted.name}` } },
+          { ...node, data: { ...data, functionName: pasted.name, title: pasted.name } },
           refs.classId,
         );
       }

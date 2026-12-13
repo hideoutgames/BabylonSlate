@@ -63,6 +63,7 @@ import {
   LOGIC_GRAPH_LOCATION,
   type GraphLocation,
 } from "../lib/graph-location";
+import { logicGraphOrDefault } from "../lib/logic-graph-or-default";
 import { hydrateSerializedGraphForEditor } from "../services/graph-validation";
 import { isDataGraphNode } from "../lib/data-graph";
 import { isNumericOperatorNode } from "@haptic/scripting-nodes";
@@ -207,9 +208,19 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
         : LOGIC_GRAPH_LOCATION,
     [poseStateId, ruleTransitionId],
   );
+  // A script never edited has no saved graph; its seeded default events can be inspected and edited all the same.
+  const hostParentClass = graphHost.parentClass;
+  const hostAssetType = indexed?.header.type;
+  const docKind = doc?.ref.kind;
+  const docContent = doc?.content;
   const graph = useMemo(
-    () => graphAtLocation(doc?.ref.kind ?? "", doc?.content, graphLocation),
-    [doc?.content, doc?.ref.kind, graphLocation],
+    () => graphLocation.graph === "logic"
+      ? logicGraphOrDefault(
+          docKind === undefined ? null : { ref: { kind: docKind }, content: docContent },
+          { parentClass: hostParentClass, parentOf, assetType: hostAssetType },
+        )
+      : graphAtLocation(docKind ?? "", docContent, graphLocation),
+    [docContent, docKind, graphLocation, hostAssetType, hostParentClass, parentOf],
   );
   const persistGraph = (next: SerializedGraph) => {
     if (!doc) return;

@@ -613,6 +613,35 @@ it("renders a scaled view at its scale into own targets whose single output copy
   graph.dispose();
 });
 
+it("renders a whole-multiple world at exactly the output's size over the multiple, enlarged nearest-neighbour only when asked", async () => {
+  // Native Resolution Scene Layers: a 22 x 12 world enlarged x3 to a 66 x 36 device-pixel backbuffer.
+  const options = new NullEngineOptions();
+  options.renderWidth = 66;
+  options.renderHeight = 36;
+  const { engine, scene, camera } = host(new NullEngine(options));
+  const graph = new ForwardSceneFrameGraph(scene);
+  const owned = graph as unknown as { graph?: FrameGraph; ownScene?: { color: FrameGraphTextureHandle } };
+  const ownTexture = () => owned.graph!.textureManager.getTextureFromHandle(owned.ownScene!.color)!;
+  const sampling = vi.spyOn(engine, "updateTextureSamplingMode");
+  const copySampling = () => sampling.mock.calls.filter(([, texture]) => texture === ownTexture()).map(([mode]) => mode);
+  setSceneOutputScale(scene, 1 / 3, { nearest: true });
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  expect([ownTexture().width, ownTexture().height]).toEqual([22, 12]);
+  // Graph textures start nearest, but a pooled one keeps the filtering an earlier reader of its memory set.
+  engine.updateTextureSamplingMode(Constants.TEXTURE_BILINEAR_SAMPLINGMODE, ownTexture());
+  sampling.mockClear();
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  // Nearest for the copy, then the texture's own mode again for any other reader.
+  expect(copySampling()).toEqual([Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE]);
+  expect(ownTexture().samplingMode).toBe(Constants.TEXTURE_BILINEAR_SAMPLINGMODE);
+  // The same scale without `nearest` (a Resolution Scale below the output) keeps Babylon's filtered copy.
+  sampling.mockClear();
+  setSceneOutputScale(scene, 1 / 3);
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect(copySampling()).toEqual([]);
+  graph.dispose();
+});
+
 it("ends a scaled view's upscale at the view's size, one copy filling the output, and at the output under `fsrdebug output device`", async () => {
   const options = new NullEngineOptions();
   options.renderWidth = 80;

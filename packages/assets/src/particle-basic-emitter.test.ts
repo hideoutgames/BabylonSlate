@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { UNITS_PER_METRE as M } from "@haptic/core";
 import {
   createDefaultParticleEmitterPayload,
   normalizeParticleEmitterPayload,
   particleEmitterChangeTier,
   resolveBasicEmitterPlan,
+  type BasicPlanFactorKey,
   type ParticleEmitterPayload,
 } from "./particle-basic-emitter";
+import { sampleScalarCurve, type ParticleScalarKey } from "./particle-values";
 
 type Edit = (payload: ParticleEmitterPayload) => void;
 
@@ -174,6 +177,102 @@ describe("Basic emitter plan", () => {
     );
     expect(once.preWarmCycles).toBe(0);
     expect(once.preWarmStepOffset).toBe(1);
+  });
+
+  describe("Speed curve", () => {
+    const speedCurve: ParticleScalarKey[] = [
+      { t: 0, value: 2 * M },
+      { t: 0.3, value: 8 * M },
+      { t: 1, value: 0 },
+    ];
+    const factorAt = (keys: BasicPlanFactorKey[], t: number) =>
+      sampleScalarCurve(keys.map((key) => ({ t: key.t, value: key.factor })), t);
+
+    it("emits at the first key and carries the curve in the velocity gradient", () => {
+      const plan = resolveBasicEmitterPlan(
+        emitter((p) => (p.initialize.speed = { mode: "curve", keys: speedCurve })),
+        gpu,
+      );
+      expect(plan.emitPower).toEqual({ min: 2 * M, max: 2 * M });
+      expect(plan.gradients.velocity).toEqual([
+        { t: 0, factor: 1 },
+        { t: 0.3, factor: 4 },
+        { t: 1, factor: 0 },
+      ]);
+    });
+
+    it("emits at the largest key when the curve starts at rest", () => {
+      const plan = resolveBasicEmitterPlan(
+        emitter((p) => (p.initialize.speed = { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 4 * M }] })),
+        gpu,
+      );
+      expect(plan.emitPower).toEqual({ min: 4 * M, max: 4 * M });
+      expect(plan.gradients.velocity).toEqual([{ t: 0, factor: 0 }, { t: 1, factor: 1 }]);
+    });
+
+    it("gives a flat Speed curve the native setup of the same Constant Speed", () => {
+      const constant = resolveBasicEmitterPlan(emitter((p) => (p.initialize.speed = { mode: "constant", value: 3 * M })), gpu);
+      const flat = resolveBasicEmitterPlan(
+        emitter((p) => (p.initialize.speed = { mode: "curve", keys: [{ t: 0, value: 3 * M }, { t: 1, value: 3 * M }] })),
+        gpu,
+      );
+      expect(flat.emitPower).toEqual(constant.emitPower);
+      expect(flat.gradients.velocity?.every((key) => key.factor === 1)).toBe(true);
+    });
+
+    it("multiplies the Speed curve by Speed Over Life within 1% at every age, exactly at the keys", () => {
+      const multiplier: ParticleScalarKey[] = [
+        { t: 0, value: 0 },
+        { t: 0.6, value: 3 },
+        { t: 1, value: 0.5 },
+      ];
+      const plan = resolveBasicEmitterPlan(
+        emitter((p) => {
+          p.initialize.speed = { mode: "curve", keys: speedCurve };
+          p.overLife.velocity = { enabled: true, multiplier: { mode: "curve", keys: multiplier } };
+        }),
+        gpu,
+      );
+      const keys = plan.gradients.velocity!;
+      const truth = (t: number) => sampleScalarCurve(speedCurve, t) * sampleScalarCurve(multiplier, t);
+      let peak = 0;
+      for (let i = 0; i <= 1000; i += 1) peak = Math.max(peak, truth(i / 1000));
+      for (let i = 0; i <= 1000; i += 1) {
+        const t = i / 1000;
+        expect(Math.abs(plan.emitPower.max * factorAt(keys, t) - truth(t))).toBeLessThanOrEqual(0.01 * peak);
+      }
+      for (const t of [0, 0.3, 0.6, 1]) {
+        expect(keys.some((key) => key.t === t)).toBe(true);
+        expect(plan.emitPower.max * factorAt(keys, t)).toBeCloseTo(truth(t), 9);
+      }
+    });
+
+    it("scales a constant Speed Over Life into the Speed curve", () => {
+      const plan = resolveBasicEmitterPlan(
+        emitter((p) => {
+          p.initialize.speed = { mode: "curve", keys: speedCurve };
+          p.overLife.velocity = { enabled: true, multiplier: { mode: "constant", value: 0.5 } };
+        }),
+        gpu,
+      );
+      for (const t of [0, 0.15, 0.3, 0.8, 1]) {
+        expect(plan.emitPower.max * factorAt(plan.gradients.velocity!, t)).toBeCloseTo(sampleScalarCurve(speedCurve, t) * 0.5, 9);
+      }
+    });
+
+    it("keeps the product's key count when only key values change, so edits stay live", () => {
+      const withValues = (top: number) => (p: ParticleEmitterPayload) => {
+        p.initialize.speed = { mode: "curve", keys: [{ t: 0, value: M }, { t: 0.5, value: top * M }, { t: 1, value: M }] };
+        p.overLife.velocity = { enabled: true, multiplier: { mode: "curve", keys: [{ t: 0, value: 1 }, { t: 1, value: 0 }] } };
+      };
+      expect(particleEmitterChangeTier(emitter(withValues(2)), emitter(withValues(9)))).toBe("live");
+    });
+
+    it("rebuilds when Speed enters or leaves Curve without Speed Over Life", () => {
+      const curve = (p: ParticleEmitterPayload) => (p.initialize.speed = { mode: "curve", keys: speedCurve });
+      expect(particleEmitterChangeTier(emitter(), emitter(curve))).toBe("rebuild");
+      expect(particleEmitterChangeTier(emitter(curve), emitter())).toBe("rebuild");
+    });
   });
 
   it("divides hemisphere speed by the radius only on WebGL2 transform feedback", () => {

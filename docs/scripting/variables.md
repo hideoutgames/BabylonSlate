@@ -46,6 +46,18 @@ To read or write a variable on another object, drag from a pin that holds that o
 
 Use [Is Valid](class/is-valid.md) or **Validated Get** before using an Object or Actor variable that may be empty.
 
+## Promote a pin to a variable
+
+Right-click a data pin on the graph (hold it on touch) and choose **Promote to Variable** to store or supply its value with a new variable of the pin's type.
+
+- On an output, the new variable gets a **Set** node to the right of the pin's node, wired to the pin. When that node has one execution output with no wire yet, the Set is wired to it too, so it runs next.
+- On an input with no wire, the new variable gets a **Get** node to the left of the pin's node, wired into the pin. A value typed into the input becomes the variable's default when the variable can store it as it is, such as a number, text or a vector; otherwise the variable starts from its type's default.
+- The variable is named after the pin, such as **Return Value**, with `_1`, `_2`, … added when the name is taken. It keeps the pin's full type: an Array stays an Array, and an Object Reference keeps its class. The new variable is selected, so you can rename it in the **Class** window or change it in the **Inspector**.
+- In a function, **Promote to Local Variable** makes a [local variable](#local-variables) of that function instead. A function library has no class variables, so its functions offer only this one.
+- The items are missing on execution pins, inputs that already have a wire, pins whose type no variable can hold (such as a wildcard pin without a type yet), in read-only graphs and in Animation Graphs.
+
+One undo removes the variable, its node and its wires together.
+
 ## Soft and Hard assets
 
 An asset the object loads with it is ready the moment a script uses it. Assets placed on its components, and those in **Hard (Load With Owner)** variables, load with the object. A **Soft (Load On Demand)** variable, an asset picked on a node's pin, and an asset taken from a structure, array or map only name the asset; it is in the game, but it loads when something needs it.

@@ -224,6 +224,26 @@ describe("collectClassGraphsForPalette", () => {
     ]);
   });
 
+  it("keeps a Pass-By-Reference input through a closed Class header, so its Calls still pass the variable", () => {
+    const header = classHeaderMeta({
+      members: [
+        { id: "fn-1", kind: "function", name: "Reroll", pins: [
+          { name: "Seed", typeId: "int", direction: "in", byReference: true },
+          { name: "Roll", typeId: "int", direction: "out", byReference: true },
+        ] },
+      ],
+    });
+    expect(
+      classGraphFromHeaderPayload(JSON.parse(JSON.stringify(header))).members,
+    ).toEqual([
+      { id: "fn-1", kind: "function", name: "Reroll", pins: [
+        { name: "Seed", typeId: "int", direction: "in", byReference: true },
+        // Only inputs pass by reference.
+        { name: "Roll", typeId: "int", direction: "out" },
+      ] },
+    ]);
+  });
+
   it("keeps variable and input units through a closed Class header, only on number and vector types", () => {
     const header = classHeaderMeta({
       members: [

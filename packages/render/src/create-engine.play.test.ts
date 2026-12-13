@@ -66,7 +66,7 @@ import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { COMPILE_HOLD_PAUSE_DELAY_MS, syncEditorPlayState } from "./create-engine";
 import { createEngine } from "./editor-engine";
 import { AUTHORED_CAMERA_PREFIX } from "./scene-illumination";
-import { sceneOutputScale } from "./scene-output-scale";
+import { sceneOutputNearest, sceneOutputScale } from "./scene-output-scale";
 import type { RenderPerformanceSample } from "./render-performance";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission, createDefaultParticleSystemPayload, createDefaultTilemapPayload, encodeGlbJsonBin, normalizeParticleEmitterPayload, normalizeTilesetPayload, setTile, type ParticleLibraryEmitter } from "@haptic/assets";
@@ -6662,6 +6662,52 @@ describe("Play createEngine view", () => {
     expect(setSize).toHaveBeenLastCalledWith(160, 120);
     expect(hardwareScaling).toBe(2.5);
     expect(sceneOutputScale(handle.scene)).toBe(1);
+  });
+
+  it.each([
+    // Native Resolution Scene Layers: the host passes x4 for 320 x 180 in a 1280 x 720 box.
+    ["on", 4, [1280, 720], 0.25, true],
+    // Off (the host passes no scale): exactly as before, the backbuffer and the world are the locked size.
+    ["off", undefined, [320, 180], 1, false],
+  ] as const)("locks Play's pixelated output with Scene Layers at device pixels only with Native Resolution Scene Layers %s", (_name, scale, backbuffer, outputScale, nearest) => {
+    const engine = sharedEngine();
+    let hardwareScaling = 1;
+    vi.spyOn(engine, "getHardwareScalingLevel").mockImplementation(() => hardwareScaling);
+    vi.spyOn(engine, "setHardwareScalingLevel").mockImplementation((level) => { hardwareScaling = level; });
+    const canvas = new FakeCanvas() as unknown as HTMLCanvasElement;
+    Object.assign(canvas, { clientWidth: 1280, clientHeight: 720, ownerDocument: { defaultView: { devicePixelRatio: 1 } } });
+    let width = 256, height = 256;
+    vi.spyOn(engine, "getRenderWidth").mockImplementation(() => width);
+    vi.spyOn(engine, "getRenderHeight").mockImplementation(() => height);
+    const setSize = vi.spyOn(engine, "setSize").mockImplementation((nextWidth, nextHeight) => {
+      const changed = nextWidth !== width || nextHeight !== height;
+      width = nextWidth; height = nextHeight;
+      return changed;
+    });
+    const handle = createEngine(canvas, {
+      sharedEngine: engine, playMode: true,
+      renderSettings: normalizeRenderSettings({ customResolution: true, width: 320, height: 180, blackBars: true, upscaling: "pixelated", nativeResolutionSceneLayers: scale !== undefined }),
+    });
+    handles.push(handle);
+    const world = () => { const { width, height } = handle.renderDiagnostics(); return [width, height]; };
+    handle.setSize(320, 180, scale);
+    // No layer: nothing needs device pixels, so the backbuffer is the locked size either way.
+    expect(setSize).toHaveBeenLastCalledWith(320, 180);
+    expect(sceneOutputScale(handle.scene)).toBe(1);
+    handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+    handle.setSize(320, 180, scale);
+    expect(setSize).toHaveBeenLastCalledWith(...backbuffer);
+    expect(hardwareScaling).toBe(1);
+    // The world keeps the locked size exactly, enlarged nearest-neighbour only with the setting.
+    expect(sceneOutputScale(handle.scene)).toBe(outputScale);
+    expect(world()).toEqual([320, 180]);
+    expect(sceneOutputNearest(handle.scene)).toBe(nearest);
+    // Its last layer gone, the backbuffer is the locked size again.
+    handle.applyCommand({ type: "sceneLayerRemove", layerId: "hud" });
+    handle.setSize(320, 180, scale);
+    expect(setSize).toHaveBeenLastCalledWith(320, 180);
+    expect(sceneOutputScale(handle.scene)).toBe(1);
+    expect(sceneOutputNearest(handle.scene)).toBe(false);
   });
 
   it("draws a Scene Layer's editor view at device pixels and full quality whatever the tier and the Engine's scaling", () => {
