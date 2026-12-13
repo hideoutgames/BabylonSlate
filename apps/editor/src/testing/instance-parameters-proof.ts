@@ -36,8 +36,8 @@ export async function runInstanceParametersProof() {
   try {
     scene.clearColor = new Color4(0, 0, 0, 1);
     setSceneInstancing(scene, true);
-    const camera = new FreeCamera("camera", new Vector3(0, 1, -7), scene);
-    camera.setTarget(new Vector3(0, 0.75, 0));
+    const camera = new FreeCamera("camera", new Vector3(0, 100, -700), scene);
+    camera.setTarget(new Vector3(0, 75, 0));
     scene.activeCamera = camera;
     setSceneRenderSettings(scene, { quality: normalizeRenderingQuality({}), shadows: normalizeShadowSettings({ enabled: false }) });
     const doc = createDefaultMaterialDocument("tinted");
@@ -54,10 +54,10 @@ export async function runInstanceParametersProof() {
     const attribute = instanceParameterOf(material, "Tint")!.attribute;
     const tints: Array<[number, number, number]> = [[0.9, 0.1, 0.1], [0.1, 0.9, 0.1], [0.1, 0.1, 0.9]];
     const leaves: AbstractMesh[] = [];
-    for (const [index, x] of [-3, -1, 1].entries()) {
+    for (const [index, x] of [-300, -100, 100].entries()) {
       // A crate is a mesh of its own only where the Engine does not instance in hardware.
       const root = createPooledPrimitiveVisual(scene, `crate-${index}`, "box") ?? createPrimitiveMesh(scene, `crate-${index}`, "box");
-      root.position.set(x, 0.75, 0);
+      root.position.set(x, 75, 0);
       applyWorldVisualGroup(root, { components: [] });
       setActorMeshMaterial(root, material);
       const drawn = pooledLeafOf(root) ?? root;
@@ -67,7 +67,7 @@ export async function runInstanceParametersProof() {
       leaves.push(drawn);
     }
     const plain = createPrimitiveMesh(scene, "plain", "box");
-    plain.position.set(3, 0.75, 0);
+    plain.position.set(300, 75, 0);
     plain.renderingGroupId = RENDERING_GROUP.world;
     plain.material = material;
     const sun = new DirectionalLight("sun", new Vector3(0.2, -1, 0.6).normalize(), scene);

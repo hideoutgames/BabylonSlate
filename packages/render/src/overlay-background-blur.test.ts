@@ -27,10 +27,9 @@ function view() {
 }
 
 describe("backgroundBlurSettingsOf", () => {
-  it("turns Blur Strength design pixels into layer units by the layer's Pixels Per Unit", () => {
-    expect(backgroundBlurSettingsOf({ blurStrength: 30, cornerRadius: 0.25 }, 100)).toEqual({ sigma: 0.3, cornerRadius: 0.25 });
-    expect(backgroundBlurSettingsOf({ blurStrength: 30 }, 50).sigma).toBeCloseTo(0.6);
-    expect(backgroundBlurSettingsOf(undefined, undefined)).toEqual({ sigma: 0.1, cornerRadius: 0 });
+  it("keeps Blur Strength and Corner Radius in design pixels, which are layer units", () => {
+    expect(backgroundBlurSettingsOf({ blurStrength: 30, cornerRadius: 25 })).toEqual({ sigma: 30, cornerRadius: 25 });
+    expect(backgroundBlurSettingsOf(undefined)).toEqual({ sigma: 10, cornerRadius: 0 });
   });
 });
 

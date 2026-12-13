@@ -76,12 +76,12 @@ const pixel = (page: Page, name: string, u: number, v: number) => page.evaluate(
   return [image.data[offset]!, image.data[offset + 1]!, image.data[offset + 2]!];
 }, [name, u, v] as const);
 
-// Layer units: a Custom 32 × 18 canvas fitted to the screen, so x -16..16 spans its width (fraction (x + 16) / 32) and
-// y 9..-9 its height (fraction (9 - y) / 18). The lower layer draws white stripes 0.5 wide every unit over black. The
-// upper layer blurs x -14..-2, y -4..4 (fractions 0.0625..0.4375, 0.28..0.72) with a green child of 2 × 2 at its
-// centre (x -8); then draws its own red stripes in the black gaps over x 2..14, and after them a second blur over
-// x 4..12 (fractions 0.625..0.875), y -4..4. Blur Strength 60 at 100 Pixels Per Unit spreads 0.6 units, enough to
-// flatten a stripe period of 1 unit.
+// Layer pixels: a Custom 3200 × 1800 canvas fitted to the screen, so x -1600..1600 spans its width (fraction (x + 1600) / 3200)
+// and y 900..-900 its height (fraction (900 - y) / 1800). Panels draw 100 px squares at scale 1. The lower layer draws
+// white stripes 50 px wide every 100 px over black. The upper layer blurs x -1400..-200, y -400..400 (fractions
+// 0.0625..0.4375, 0.28..0.72) with a green 200 × 200 px child at its centre (x -800); then draws its own red stripes in
+// the black gaps over x 200..1400, and after them a second blur over x 400..1200 (fractions 0.625..0.875), y -400..400.
+// Blur Strength 60 spreads 60 px, enough to flatten a 100 px stripe period.
 const MIDDLE = 0.5, ABOVE = 0.15;
 
 test("A 2D Background Blur blurs the lower layer and its layer's earlier visuals inside its rectangle, and draws its child sharp", async ({ page }, testInfo) => {
@@ -115,7 +115,7 @@ test("A 2D Background Blur blurs the lower layer and its layer's earlier visuals
   const stripes = (prefix: string, from: number, to: number, offset: number, materialGuid: string): SerializedActor[] => {
     const actors: SerializedActor[] = [];
     for (let x = from; x < to; x += 1)
-      actors.push(createActor(`${prefix}-${x}`, `Stripe ${x}`, { classId: "SceneLayerActor", transform: placed([x + offset, 0], [0.5, 18]), components: [quad(`${prefix}-q${x}`, materialGuid)] }));
+      actors.push(createActor(`${prefix}-${x}`, `Stripe ${x}`, { classId: "SceneLayerActor", transform: placed([(x + offset) * 100, 0], [0.5, 18]), components: [quad(`${prefix}-q${x}`, materialGuid)] }));
     return actors;
   };
   const layer = async (guid: string, name: string, actors: SerializedActor[]) => {
@@ -131,15 +131,15 @@ test("A 2D Background Blur blurs the lower layer and its layer's earlier visuals
     ...stripes("lower", -16, 16, 0.25, WHITE_GUID),
   ]);
   await layer(BLUR_LAYER_GUID, "Blur", [
-    createActor("glass", "Glass", { classId: "SceneLayerActor", transform: placed([-8, 0], [12, 8]), components: [blur("glass-blur")] }),
+    createActor("glass", "Glass", { classId: "SceneLayerActor", transform: placed([-800, 0], [12, 8]), components: [blur("glass-blur")] }),
     createActor("badge", "Badge", { classId: "SceneLayerActor", parentId: "glass", transform: placed([0, 0], [2, 2]),
       layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" }, components: [quad("badge-green", GREEN_GUID)] }),
     ...stripes("upper", 2, 14, 0.75, RED_GUID),
-    createActor("frost", "Frost", { classId: "SceneLayerActor", transform: placed([8, 0], [8, 8]), components: [blur("frost-blur")] }),
+    createActor("frost", "Frost", { classId: "SceneLayerActor", transform: placed([800, 0], [8, 8]), components: [blur("frost-blur")] }),
     // Turned 20°, rounded, tinted blue and partly transparent, below the first; and one over the second's top edge.
-    createActor("tilt", "Tilt", { classId: "SceneLayerActor", transform: placed([-8, -6.5], [8, 2.4], 20),
-      components: [blur("tilt-blur", { cornerRadius: 0.6, tint: [0.5, 0.7, 1, 1], opacity: 0.85 })] }),
-    createActor("overlap", "Overlap", { classId: "SceneLayerActor", transform: placed([8, 5], [6, 3]), components: [blur("overlap-blur", { blurStrength: 30 })] }),
+    createActor("tilt", "Tilt", { classId: "SceneLayerActor", transform: placed([-800, -650], [8, 2.4], 20),
+      components: [blur("tilt-blur", { cornerRadius: 60, tint: [0.5, 0.7, 1, 1], opacity: 0.85 })] }),
+    createActor("overlap", "Overlap", { classId: "SceneLayerActor", transform: placed([800, 500], [6, 3]), components: [blur("overlap-blur", { blurStrength: 30 })] }),
   ]);
   const document = createDefaultScene();
   document.actors = document.actors.filter((actor) => actor.id === document.settings.defaultCameraActorId);

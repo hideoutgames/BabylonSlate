@@ -305,13 +305,16 @@ describe("draw passes of a Forward graph frame", () => {
 
   it("splits a frame's draws between the shadow map, a Fast capture and the objects pass, and they add up to the frame's", async () => {
     const { engine, scene, camera } = host();
+    // Centimetres: the camera 7 m back.
+    camera.position.set(0, 200, -700);
+    camera.setTarget(Vector3.Zero());
     const material = new StandardMaterial("opaque", scene);
-    const caster = MeshBuilder.CreateBox("caster", {}, scene);
+    const caster = MeshBuilder.CreateBox("caster", { size: 100 }, scene);
     caster.material = material;
-    const floor = MeshBuilder.CreateGround("floor", { width: 6, height: 6 }, scene);
-    floor.position.y = -0.5;
+    const floor = MeshBuilder.CreateGround("floor", { width: 600, height: 600 }, scene);
+    floor.position.y = -50;
     floor.material = material;
-    const light = new SpotLight("spot", new Vector3(0, 3, -2), new Vector3(0, -1, 0.5), Math.PI / 2, 1, scene);
+    const light = new SpotLight("spot", new Vector3(0, 300, -200), new Vector3(0, -1, 0.5), Math.PI / 2, 1, scene);
     const shadows = sceneShadowController(scene);
     shadows.register(light, true);
     shadows.sync();
@@ -324,7 +327,7 @@ describe("draw passes of a Forward graph frame", () => {
     const captures = new RenderTargetCaptures(scene);
     captures.setAssets(new Map([["target", { mode: "SceneColor", width: 16, height: 8 }]]), new Map([["texture", { renderTargetGuid: "target" }]]));
     const root = new Mesh("Capture Root", scene);
-    root.position.set(0, 1, -4);
+    root.position.set(0, 100, -400);
     captures.configure("capture", { ...createDefaultRenderTargetCaptureProperties(), renderTargetGuid: "target" }, () => root);
     captures.acquireTexture("texture");
     // The pass that stores the capture's image compiles in a browser: here it is ready, and its one draw is counted.
@@ -347,7 +350,7 @@ describe("draw passes of a Forward graph frame", () => {
     expect(render()).toEqual({ passes: { ...emptyDrawPasses(), shadows: 1, captures: 3, objects: 2 }, total: 6 });
     // A map draws only when what it holds changes: a static frame draws the capture and the objects again.
     expect(render()).toEqual({ passes: { ...emptyDrawPasses(), captures: 3, objects: 2 }, total: 5 });
-    caster.position.x = 0.25;
+    caster.position.x = 25;
     expect(render().passes).toEqual({ ...emptyDrawPasses(), shadows: 1, captures: 3, objects: 2 });
     graph.dispose();
     captures.dispose();

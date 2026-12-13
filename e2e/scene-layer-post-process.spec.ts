@@ -83,8 +83,8 @@ const worldPixelChanges = (page: Page, direct: string, world: string, frame: str
   return { world, changed, total: worldOnly.length / 4 };
 }, [direct, world, frame] as const);
 
-// Layer units: the canvas is a Custom 32 × 18 units fitted to the screen. Back (blue) covers x -8..0, front (green)
-// x -2..6, both y -3..3: these fractions of the width lie inside the blue-only, overlapping and green-only spans for
+// Layer pixels: the canvas is a Custom 3200 × 1800 px fitted to the screen. Back (blue) covers x -800..0, front (green)
+// x -200..600, both y -300..300 (800 × 600 px panels: scale 8 × 6 of the 100 px quad): these fractions of the width lie inside the blue-only, overlapping and green-only spans for
 // any screen at least 16:9 wide (a narrower one adds space above and below, leaving them in place).
 const BLUE_ONLY = 0.36, OVERLAP = 0.475, GREEN_ONLY = 0.59, MIDDLE = 0.5;
 
@@ -129,7 +129,7 @@ test("Scene Layer post-processing draws every layer into one target its passes g
   const panel = (id: string, materialGuid: string, x: number): SerializedComponent =>
     ({ id, classId: "2DMaterialComponent", properties: { materialGuid }, transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [8, 6, 1] } });
   // A scene or layer actor carries its own components; its Class's are what a new instance copies.
-  const backPanel = panel("blue", BLUE_GUID, -4);
+  const backPanel = panel("blue", BLUE_GUID, -400);
   files.set(MAIN_CLASS_FILE, await encodeAssetDocument({
     guid: CLASS_GUID, type: "Class", name: "Main", version: versions.currentVersion("Class"),
     payload: { ...STEPS_GRAPH, components: [backPanel] } as unknown as Record<string, unknown>,
@@ -143,7 +143,7 @@ test("Scene Layer post-processing draws every layer into one target its passes g
     }, { dependencies }));
   };
   await layer(BACK_LAYER_GUID, "Back", createActor("back", "Back", { classId: "main", components: placedInstanceRows([backPanel]) }), [CLASS_GUID, BLUE_GUID]);
-  await layer(FRONT_LAYER_GUID, "Front", createActor("front", "Front", { classId: "SceneLayerActor", components: [panel("green", GREEN_GUID, 2)] }), [GREEN_GUID]);
+  await layer(FRONT_LAYER_GUID, "Front", createActor("front", "Front", { classId: "SceneLayerActor", components: [panel("green", GREEN_GUID, 200)] }), [GREEN_GUID]);
   const scene = createDefaultScene();
   scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
   // A grey world, so a blend that darkens or tints it shows.

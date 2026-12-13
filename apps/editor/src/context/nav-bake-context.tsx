@@ -1,3 +1,4 @@
+import { resolvePixelsPerUnit } from "@haptic/core";
 import {
   createContext,
   useCallback,
@@ -120,7 +121,7 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
                   scene,
                   tilemaps,
                   tilesets,
-                  projectDocument?.settings.twoD.pixelsPerUnit ?? 100,
+                  resolvePixelsPerUnit(projectDocument?.settings.twoD.pixelsPerUnit),
                 );
               }
               if (parsed.bakeBoundsEnabled) {

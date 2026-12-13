@@ -7,10 +7,10 @@ import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
-import { FOLIAGE_FLOATS_PER_INSTANCE, foliageBatchInfos, foliageInstancesFingerprint, parseFoliageProperties, type FoliageBatch, type FoliageBatchInfo, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { FOLIAGE_FLOATS_PER_INSTANCE, UNITS_PER_METRE, foliageBatchInfos, foliageInstancesFingerprint, parseFoliageProperties, type FoliageBatch, type FoliageBatchInfo, type SerializedActor, type SerializedScene } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
 import { acquireGlbContainer, prepareInstanceMaterials } from "./glb-anim";
-import { installAssetBytes } from "@haptic/assets";
+import { DEFAULT_MODEL_IMPORT_SCALE, installAssetBytes, normalizeModelImportScale } from "@haptic/assets";
 import { applyModelMaterialSlots } from "./model-preview";
 import { RENDERING_GROUP } from "./sorting";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
@@ -38,6 +38,9 @@ type FoliageCellLod = {
 };
 
 /** A batch's authored distances, shared by its cells and rewritten in place by `applyFoliageDistances`. */
+/** Side of a foliage cell, the unit that culls, fades and swaps level of detail together (32 m). */
+const FOLIAGE_CELL_SIZE = 32 * UNITS_PER_METRE;
+
 type FoliageDistances = { cullDistance: number; fadeRange: number; shadowDistance: number };
 
 type FoliageCellRecord = {
@@ -60,7 +63,8 @@ type FoliageDistanceState = {
 };
 
 const foliageDistancesByScene = new WeakMap<Scene, FoliageDistanceState>();
-const CAMERA_MOVE_THRESHOLD_SQ = 0.25; // 0.5 m
+/** The squared camera move (0.5 m) below which cells are not reconsidered. */
+const CAMERA_MOVE_THRESHOLD_SQ = (0.5 * UNITS_PER_METRE) ** 2;
 const LOD_HYSTERESIS = 0.05;
 
 function snapshotSubMeshes(mesh: Mesh): SubMeshSpec[] {
@@ -206,7 +210,7 @@ export function showEveryFoliageCell(scene: Scene): void {
 
 /**
  * Evaluate distance culling, readiness-safe shadow distance culling, Bayer dither fade bands,
- * and per-cell LOD geometry swaps for all `32x32` foliage cells in `scene`, from `camera`: the main camera of the
+ * and per-cell LOD geometry swaps for all 32 m × 32 m foliage cells in `scene`, from `camera`: the main camera of the
  * frame. Mirrors, probes and Render Target Captures draw what it chose.
  */
 export function updateFoliageDistances(
@@ -407,7 +411,7 @@ export function isFoliageDistanceOnlySceneEdit(previous: SerializedScene | null,
 export function foliageSourceFingerprint(properties: unknown, assets?: MeshAssetContext): string {
   return foliageSummary(properties).models.map((guid) => {
     const source = assets?.modelSources?.get(guid) ?? assets?.modelBytes?.get(guid);
-    return `${guid}:${source ? assetByteFingerprint(source) : "missing"}:${assets?.modelPayloads?.get(guid)?.importScale ?? 1}`;
+    return `${guid}:${source ? assetByteFingerprint(source) : "missing"}:${assets?.modelPayloads?.get(guid)?.importScale ?? DEFAULT_MODEL_IMPORT_SCALE}`;
   }).join("|");
 }
 
@@ -481,14 +485,14 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
       batchRoot.setEnabled(false);
       batchRoot.isPickable = false;
       batches.push({ root: batchRoot, batch });
-      const scale = assets?.modelPayloads?.get(batch.modelGuid)?.importScale ?? 1;
+      const scale = normalizeModelImportScale(assets?.modelPayloads?.get(batch.modelGuid)?.importScale);
       // Instance indices by 32 m spatial cell, read straight from the batch's floats.
       const transforms = batch.transforms;
       // Found by column and row, so an instance names nothing; a cell is named once, in the order cells first appear.
       const cells = new Map<string, number[]>();
       const columns = new Map<number, Map<number, number[]>>();
       for (let instance = 0, at = 0; at < transforms.length; instance++, at += FOLIAGE_FLOATS_PER_INSTANCE) {
-        const cellX = Math.floor(transforms[at]! / 32), cellZ = Math.floor(transforms[at + 2]! / 32);
+        const cellX = Math.floor(transforms[at]! / FOLIAGE_CELL_SIZE), cellZ = Math.floor(transforms[at + 2]! / FOLIAGE_CELL_SIZE);
         let column = columns.get(cellX);
         if (!column) columns.set(cellX, (column = new Map()));
         const cell = column.get(cellZ);

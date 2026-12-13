@@ -122,7 +122,7 @@ export interface SceneLayerCompositorOptions {
   /** The passes' Scene, as it is built: it follows the world's settings and keeps full quality, as layer Scenes do. */
   preparePostProcessScene?: (scene: Scene) => void;
   /**
-   * The output in design pixels over Pixels Per Unit, in layer units (`sceneLayerOutputDesignSize`): what Fullscreen
+   * The output in design pixels, which are layer units (`sceneLayerOutputDesignSize`): what Fullscreen
    * and True Pixel Size frame. Without it a layer frames its canvas widened to the output's aspect.
    */
   screen?: () => { width: number; height: number } | null;
@@ -136,6 +136,11 @@ export interface SceneLayerCompositorOptions {
   worldCamera?: () => Camera | null;
   /** A Layer Component's node in the world Scene: its owner slot's visual for that component, which carries its pose. */
   hostNode?: (slotId: number, componentId: string) => AbstractMesh | null | undefined;
+  /**
+   * Output pixels per world pixel (Native Resolution Scene Layers: the world enlarged by a whole multiple): Screen Layer
+   * Components snap to that grid, so they stay on the world's pixel grid. 1 when missing.
+   */
+  worldPixelGrid?: () => number;
 }
 
 const scratchTarget = new Vector3();
@@ -244,6 +249,7 @@ export class SceneLayerCompositor {
   private readonly attachLayerPostProcess?: SceneLayerCompositorOptions["attachLayerPostProcess"];
   private readonly preparePostProcessScene?: SceneLayerCompositorOptions["preparePostProcessScene"];
   private readonly screen: () => { width: number; height: number } | null;
+  private readonly worldPixelGrid: () => number;
   private readonly onLayerView?: SceneLayerCompositorOptions["onLayerView"];
   private readonly slotRoot: (slotId: number) => AbstractMesh | null | undefined;
   private readonly worldScene: Scene | null;
@@ -292,6 +298,7 @@ export class SceneLayerCompositor {
     this.attachLayerPostProcess = options.attachLayerPostProcess;
     this.preparePostProcessScene = options.preparePostProcessScene;
     this.screen = options.screen ?? (() => null);
+    this.worldPixelGrid = options.worldPixelGrid ?? (() => 1);
     this.onLayerView = options.onLayerView;
     this.slotRoot = options.slotRoot ?? (() => null);
     this.worldScene = options.worldScene ?? null;
@@ -533,7 +540,10 @@ export class SceneLayerCompositor {
     this.rebuildStack();
   }
 
-  /** Shake a layer's view (`setCameraShake`); picks keep the unshaken camera. */
+  /**
+   * Shake a layer's view (`setCameraShake`); picks keep the unshaken camera. A shake's location is world units, which
+   * are design pixels on a layer.
+   */
   setShake(layerId: string, offset: CameraShakeViewOffset | null): void {
     const layer = this.byId.get(layerId);
     if (!layer || (!offset && !layer.shake)) return;
@@ -971,7 +981,7 @@ export class SceneLayerCompositor {
       const node = props.ownerSlotId === null ? null : this.hostNode(props.ownerSlotId, props.componentId) ?? null;
       const placed = !view || !node || node.isDisposed() || !node.isEnabled() || !props.visible
         ? null
-        : layerHostScreenView(this.layerView(record), record.canvas, props, nodeWorldPose(node).position, view, output);
+        : layerHostScreenView(this.layerView(record), record.canvas, props, nodeWorldPose(node).position, view, output, this.worldPixelGrid());
       if (!placed) {
         if (!presentingLayers.has(record.layerId)) continue;
         const home = this.layerView(record);
@@ -1293,7 +1303,10 @@ export class SceneLayerCompositor {
       // Touch targets widen by the same screen fraction of the canvas as the HUD's do of the output.
       const minWorld = overlayMinTargetWorldSize(options?.minTargetPx ?? 0, options?.canvasCssHeight ?? 0,
         layer.viewBounds.height / layer.cameraState.zoom);
-      this.pickLayer(layer, new Ray(new Vector3(point.x, point.y, -10), Vector3.Forward(), 1000), point,
+      // Along +Z through the whole depth the layer's content spans (its depth fit's range, in layer pixels).
+      this.fitDepth(layer);
+      const { lo, hi } = layer.depth.range;
+      this.pickLayer(layer, new Ray(new Vector3(point.x, point.y, lo - 1), Vector3.Forward(), hi - lo + 2), point,
         target ? { x: world.u * target.width, y: world.v * target.height, height: target.height } : null, minWorld, pushHit);
     }
     return hits;

@@ -24,7 +24,7 @@ import { createActor } from "@haptic/core";
 import { isUnlitMaterial } from "./unlit-material";
 
 function groundPrism(): { positions: number[]; indices: number[] } {
-  const half = 10;
+  const half = 1000;
   return {
     positions: [
       -half, 0, -half,
@@ -87,10 +87,10 @@ describe("NavMeshDebugOverlay", () => {
     for (let index = 0; index < positions.length; index += 3) {
       xs.push(positions[index]!);
       ys.push(positions[index + 1]!);
-      expect(positions[index + 2]).toBeCloseTo(-0.04);
+      expect(positions[index + 2]).toBeCloseTo(-4);
     }
-    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(10);
-    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(10);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(1000);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(1000);
     overlay.dispose();
   });
 
@@ -123,14 +123,14 @@ describe("NavMeshDebugOverlay", () => {
     const handle = createTestEngine();
     handles.push(handle);
     const overlay = new NavMeshDebugOverlay(handle.scene);
-    const world = Matrix.Compose(new Vector3(2, 3, 4), Quaternion.Identity(), new Vector3(1, 0, 2));
+    const world = Matrix.Compose(new Vector3(2, 3, 4), Quaternion.Identity(), new Vector3(100, 0, 200));
     await overlay.sync(null, [{ id: "door", kind: "box", world: world.asArray() }]);
     expect(overlay.mesh).toBeNull();
     expect(overlay.blockerMeshes).toHaveLength(1);
     expect(overlay.blockerMeshes[0]!.renderingGroupId).toBe(1);
     const box = worldBox(overlay.blockerMeshes[0]!);
-    expectClose(box.min, [0, -1.5, 0]);
-    expectClose(box.max, [2, 1.5, 4]);
+    expectClose(box.min, [0, -150, 0]);
+    expectClose(box.max, [200, 150, 400]);
     overlay.clear();
     expect(overlay.blockerMeshes).toHaveLength(0);
   });
@@ -141,7 +141,7 @@ describe("NavMeshDebugOverlay", () => {
     handles.push(handle);
     const overlay = new NavMeshDebugOverlay(handle.scene);
     const door = (x: number) => ({ id: "door", kind: "box" as const, world: Matrix.Translation(x, 0, 0).asArray() });
-    await overlay.sync(bytes, [door(1)]);
+    await overlay.sync(bytes, [door(100)]);
     const fill = overlay.mesh!;
     const blocker = overlay.blockerMeshes[0]!;
     const added = vi.fn();
@@ -149,7 +149,7 @@ describe("NavMeshDebugOverlay", () => {
     handle.scene.onNewMeshAddedObservable.add(added);
     handle.scene.onMeshRemovedObservable.add(removed);
     // A scene edit hands over equal blockers in a fresh array.
-    await overlay.sync(bytes, [door(1)]);
+    await overlay.sync(bytes, [door(100)]);
     expect(overlay.mesh).toBe(fill);
     expect(overlay.blockerMeshes[0]).toBe(blocker);
     expect(fill.isDisposed()).toBe(false);
@@ -158,23 +158,23 @@ describe("NavMeshDebugOverlay", () => {
     expect(removed).not.toHaveBeenCalled();
 
     // Reading the stored chunk again after a save hands over equal bytes in a new array.
-    await overlay.sync(new Uint8Array(bytes), [door(1)]);
+    await overlay.sync(new Uint8Array(bytes), [door(100)]);
     expect(overlay.mesh).toBe(fill);
     expect(overlay.blockerMeshes[0]).toBe(blocker);
     expect(removed).not.toHaveBeenCalled();
 
     // A moved blocker, another bake or world, or a mesh the scene dropped, is a new request.
-    await overlay.sync(bytes, [door(5)]);
+    await overlay.sync(bytes, [door(500)]);
     expect(blocker.isDisposed()).toBe(true);
     expect(overlay.blockerMeshes[0]).not.toBe(blocker);
     const moved = overlay.blockerMeshes[0]!;
-    expect(worldBox(moved).min[0]).toBeCloseTo(4.5, 5);
-    const other = await generateNavMesh({ positions: [-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5], indices: [0, 3, 2, 0, 2, 1] });
-    await overlay.sync(other, [door(5)]);
+    expect(worldBox(moved).min[0]).toBeCloseTo(450, 5);
+    const other = await generateNavMesh({ positions: [-500, 0, -500, 500, 0, -500, 500, 0, 500, -500, 0, 500], indices: [0, 3, 2, 0, 2, 1] });
+    await overlay.sync(other, [door(500)]);
     expect(moved.isDisposed()).toBe(true);
     const rebuilt = overlay.blockerMeshes[0]!;
     rebuilt.dispose();
-    await overlay.sync(other, [door(5)]);
+    await overlay.sync(other, [door(500)]);
     expect(overlay.blockerMeshes[0]!.isDisposed()).toBe(false);
     expect(overlay.blockerMeshes[0]).not.toBe(rebuilt);
     overlay.dispose();
@@ -191,7 +191,7 @@ describe("navmesh overlay helpers", () => {
       createActor("pillar", "Pillar", { components: blocker("cylinder") }),
       createActor("rig", "Rig", {
         transform: {
-          position: [10, 0, 0],
+          position: [1000, 0, 0],
           rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2],
           scale: [1, 2, 1],
         },
@@ -199,7 +199,7 @@ describe("navmesh overlay helpers", () => {
       createActor("door", "Door", {
         parentId: "rig",
         transform: {
-          position: [1, 0.5, 0],
+          position: [100, 50, 0],
           rotation: [0, 0, 0, 1],
           scale: [2, 1, 4],
         },
@@ -218,9 +218,9 @@ describe("navmesh overlay helpers", () => {
     const carved = staticBlockerBakeParts(actors, "3d").map(boundsOf)[1]!;
     expectClose(drawn.min, carved.min);
     expectClose(drawn.max, carved.max);
-    // The rig at x = 10 turns the door a quarter turn and doubles its height.
-    expectClose(drawn.min, [8, 0, -2]);
-    expectClose(drawn.max, [12, 2, 0]);
+    // The rig at x = 10 m turns the door a quarter turn and doubles its height.
+    expectClose(drawn.min, [800, 0, -200]);
+    expectClose(drawn.max, [1200, 200, 0]);
     overlay.dispose();
     scene.dispose();
     engine.dispose();

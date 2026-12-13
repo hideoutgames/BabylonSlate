@@ -23,7 +23,7 @@ import { OverlayLayoutRenderer } from "./overlay-layout-render";
 import { applyOverlayUnlitMaterial } from "./overlay-texture-quad";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
-import { buildSceneLayerHud } from "./scene-layer-hud-fixture";
+import { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "./scene-layer-hud-fixture";
 import { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "./sprite-quad";
 import { compileMaterialPlan } from "./material-compiler";
 import { RENDERING_GROUP } from "./sorting";
@@ -44,7 +44,7 @@ afterEach(() => {
  * A Play compositor with one Scene Layer, on a NullEngine whose draws count as WebGL2's do (one per draw call). With
  * `webgl2` it also reads texels by index as WebGL2 does, which the layer's shared page of small images needs.
  */
-function host(options: { webgl2?: boolean } = {}) {
+function host(options: { webgl2?: boolean; canvas?: { width: number; height: number } } = {}) {
   const engine = adaptNullEngineFrameGraph(new NullEngine({
     renderWidth: 1280, renderHeight: 720, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 1,
   }));
@@ -53,7 +53,7 @@ function host(options: { webgl2?: boolean } = {}) {
   engine.drawElementsType = function (this: NullEngine) { this._reportDrawCall(); };
   engine.drawArraysType = function (this: NullEngine) { this._reportDrawCall(); };
   const compositor = new SceneLayerCompositor({ engine });
-  const layer = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+  const layer = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(options.canvas?.width ?? 32, options.canvas?.height ?? 18) });
   return { engine, compositor, layer, scene: layer.scene };
 }
 
@@ -680,7 +680,7 @@ describe("Scene Layer draw batching", () => {
   });
 
   it("draws the Feature Test HUD in far fewer draws", async () => {
-    const { engine, compositor, scene } = host();
+    const { engine, compositor, scene } = host({ canvas: SCENE_LAYER_HUD_CANVAS });
     const textures = new Map<string, RawTexture>();
     const texture = (guid: string) => {
       let found = textures.get(guid);
@@ -1103,7 +1103,7 @@ describe("Scene Layer draw batching", () => {
     });
 
     it("draws the Feature Test HUD as the full path would while a text fades and widgets turn", async () => {
-      const { engine, compositor, scene } = host({ webgl2: true });
+      const { engine, compositor, scene } = host({ webgl2: true, canvas: SCENE_LAYER_HUD_CANVAS });
       const textures = new Map<string, RawTexture>();
       buildSceneLayerHud(scene, {
         texture: (guid) => {
@@ -1231,7 +1231,7 @@ describe("Scene Layer draw batching", () => {
   });
 
   it("draws the Feature Test HUD in fewer draws when its icons share a page", async () => {
-    const { engine, compositor, scene } = host({ webgl2: true });
+    const { engine, compositor, scene } = host({ webgl2: true, canvas: SCENE_LAYER_HUD_CANVAS });
     const textures = new Map<string, RawTexture>();
     buildSceneLayerHud(scene, {
       texture: (guid) => {

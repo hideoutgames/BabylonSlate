@@ -1,6 +1,7 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 /**
  * The sun's cascade split. Babylon splits [near + minDistance · (far − near), shadowMaxZ] by mixing a logarithmic and a
- * uniform split with `lambda`; with a 0.1 m near plane its log split puts almost nothing in the first cascade, so a
+ * uniform split with `lambda`; with a 10 cm near plane its log split puts almost nothing in the first cascade, so a
  * mix that stays usable is close to uniform and spends the near cascade's texels on tens of metres. Haptic anchors a
  * pure log split at `anchor` instead: cascade i ends at anchor · (D / anchor)^((i + 1) / N), which keeps the far end
  * where it was and concentrates texels near the camera.
@@ -12,8 +13,8 @@
  * near plane.
  */
 
-/** The near distance the log split starts from, in metres. */
-export const CASCADE_LOG_ANCHOR = 4;
+/** The near distance the log split starts from (4 m). */
+export const CASCADE_LOG_ANCHOR = 4 * UNITS_PER_METRE;
 /** The mix Babylon's split keeps where the log split does not apply. */
 export const CASCADE_UNIFORM_LAMBDA = 0.7;
 /** k² · q above which cascade 0's sphere contains the eye with room to spare (1 is the boundary). */
@@ -42,7 +43,7 @@ interface CascadeSplit {
   lambda: number;
   /** Per cascade, its far end in view depth (Babylon's `viewFrustumZ`). */
   ends: number[];
-  /** Per cascade, map texels per world metre of a stabilized cascade. */
+  /** Per cascade, map texels per metre of a stabilized cascade. */
   texelsPerMetre: number[];
 }
 
@@ -74,12 +75,12 @@ export function cascadeSplit(input: CascadeSplitInput): CascadeSplit {
     const z = lambda * (log - uniform) + uniform;
     const from = index === 0 ? start : ends[index - 1]!;
     ends.push(z);
-    texelsPerMetre.push(tile / (2 * stabilizedRadius(from, z, k)));
+    texelsPerMetre.push(tile / (2 * stabilizedRadius(from, z, k)) * UNITS_PER_METRE);
   }
   return { minDistance, lambda, ends, texelsPerMetre };
 }
 
-/** Babylon's stabilized cascade radius: the bounding sphere of the slice [from, to] about its corners' centroid, up to 1/16 m. */
+/** Babylon's stabilized cascade radius: the bounding sphere of the slice [from, to] about its corners' centroid, up to 1/16 unit. */
 function stabilizedRadius(from: number, to: number, k: number): number {
   return Math.ceil(Math.hypot((to - from) / 2, k * to) * 16) / 16;
 }

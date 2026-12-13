@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { CascadedShadowGenerator } from "@babylonjs/core/Lights/Shadows/cascadedShadowGenerator";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
@@ -265,7 +266,7 @@ export function captureShadowDiagnostics(
                     // A cascade's far end in view depth and its tile's texels per world metre, as last drawn.
                     cascadeEnd: generator instanceof AtlasCascadedShadowGenerator ? finite(generator.cascadeEnds[layer]) : null,
                     texelsPerMetre: generator instanceof CascadedShadowGenerator && extents?.width
-                      ? finite(shadowTileSize(generator, layer) / extents.width)
+                      ? finite(shadowTileSize(generator, layer) / extents.width * UNITS_PER_METRE)
                       : null,
                   };
                 },

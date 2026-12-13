@@ -14,15 +14,15 @@ Open the actor's Class or Prefab. In **Components**, choose **Add Component > Ca
 
 | Setting | Description |
 | --- | --- |
-| Arm Length | Distance behind the arm's origin, along its local -Z axis, where children attach. 0 to 1000. Default 4. |
+| Arm Length | Distance behind the arm's origin, along its local -Z axis, where children attach, in centimetres. 0 to 100,000. Default 400. |
 | Enable Location Lag | In Play, the arm trails behind its target position. Default off. |
 | Location Lag Speed | How fast the arm catches up, 0.1 to 100. Default 10. |
-| Max Location Lag Distance | Furthest the arm may trail. 0 means unlimited. Default 0. |
+| Max Location Lag Distance | Furthest the arm may trail, in centimetres. 0 means unlimited. Default 0. |
 | Enable Rotation Lag | In Play, the arm eases toward its target rotation. Default off. |
 | Rotation Lag Speed | How fast the rotation catches up, 0.1 to 100. Default 10. |
 | Draw Debug Lag | In Play, draws the target arm (yellow), the lagged arm (green) and the lag offset (red). Default off. |
 | Camera Probe | In Play, shortens the arm in front of anything that blocks it, so the camera never ends up inside a wall. Default off. |
-| Probe Size | Radius of the probe sphere: how far the camera stays from what blocks it. 0.01 to 5. Default 0.15. |
+| Probe Size | Radius of the probe sphere: how far the camera stays from what blocks it, in centimetres. 1 to 500. Default 15. |
 | Probe Channel | What blocks the probe: **Static** (walls, floors, Mesh collision and Blocking Volumes), **Dynamic**, **Character** or **Solid** (everything). See [Collision channels](../physics/collision.md#collision-channels). Default **Static**. |
 | Probe Return Speed | How fast the arm grows back once the way clears, 0 to 100. 0 returns at once. Default 10. |
 

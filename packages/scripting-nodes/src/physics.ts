@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import {
   pin,
   type NodeDefinition,
@@ -42,9 +43,9 @@ const execPins = () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then"
 const channelPin = () => pin("channel", "Channel", "in", COLLISION_CHANNEL, "data", true);
 const ignorePin = () => pin("actorsToIgnore", "Actors To Ignore", "in", ACTOR_ARRAY, "data", true, []);
 const orientationPin = () => pin("orientation", "Orientation", "in", ROTATOR, "data", true);
-const halfSizePin = () => pin("halfSize", "Half Size", "in", VEC3, "data", true, { x: 0.5, y: 0.5, z: 0.5 });
+const halfSizePin = () => pin("halfSize", "Half Size", "in", VEC3, "data", true, { x: 0.5 * UNITS_PER_METRE, y: 0.5 * UNITS_PER_METRE, z: 0.5 * UNITS_PER_METRE });
 const radiusPin = (value: number) => pin("radius", "Radius", "in", FLOAT, "data", true, value);
-const halfHeightPin = () => pin("halfHeight", "Half Height", "in", FLOAT, "data", true, 0.5);
+const halfHeightPin = () => pin("halfHeight", "Half Height", "in", FLOAT, "data", true, 0.5 * UNITS_PER_METRE);
 const hitPins = () => [
   pin("hitResult", "Hit Result", "out", HIT_RESULT),
   pin("hit", "Hit", "out", BOOL),
@@ -307,7 +308,7 @@ export const physicsNodes: NodeDefinition[] = [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       pin("center", "Center", "in", VEC3),
-      radiusPin(0.5),
+      radiusPin(0.5 * UNITS_PER_METRE),
       pin("channel", "Channel", "in", COLLISION_CHANNEL, "data", true),
       pin("actors", "Actors", "out", ACTOR_ARRAY),
       pin("count", "Count", "out", INT),
@@ -329,7 +330,7 @@ export const physicsNodes: NodeDefinition[] = [
       pin("execOut", "then", "out", EXEC),
       pin("start", "Start", "in", VEC3),
       pin("end", "End", "in", VEC3),
-      radiusPin(0.5),
+      radiusPin(0.5 * UNITS_PER_METRE),
       pin("channel", "Channel", "in", COLLISION_CHANNEL, "data", true),
       pin("hitResult", "Hit Result", "out", HIT_RESULT),
       pin("hit", "Hit", "out", BOOL),
@@ -430,12 +431,12 @@ export const physicsNodes: NodeDefinition[] = [
     codegen: (ctx) => ({ enabled: `ctx.isActorCollisionEnabled(${ctx.input("target")})` }),
   },
   shapeTraceNode("physics.boxTrace", "Box Trace", () => [halfSizePin()], boxShape),
-  shapeTraceNode("physics.capsuleTrace", "Capsule Trace", () => [radiusPin(0.5), halfHeightPin()], capsuleShape),
+  shapeTraceNode("physics.capsuleTrace", "Capsule Trace", () => [radiusPin(0.5 * UNITS_PER_METRE), halfHeightPin()], capsuleShape),
   multiTraceNode("physics.multiLineTrace", "Multi Line Trace", () => [], () => "null"),
-  multiTraceNode("physics.multiSphereTrace", "Multi Sphere Trace", () => [radiusPin(0.5)],
+  multiTraceNode("physics.multiSphereTrace", "Multi Sphere Trace", () => [radiusPin(0.5 * UNITS_PER_METRE)],
     (ctx) => `{ kind: "sphere", radius: ${ctx.input("radius")} }`),
   shapeOverlapNode("physics.boxOverlap", "Box Overlap Actors", () => [halfSizePin()], boxShape),
-  shapeOverlapNode("physics.capsuleOverlap", "Capsule Overlap Actors", () => [radiusPin(0.5), halfHeightPin()], capsuleShape),
+  shapeOverlapNode("physics.capsuleOverlap", "Capsule Overlap Actors", () => [radiusPin(0.5 * UNITS_PER_METRE), halfHeightPin()], capsuleShape),
   {
     id: "physics.moveCharacter",
     title: "Move Character",

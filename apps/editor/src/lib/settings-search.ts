@@ -174,6 +174,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Render Height", "setting-render-height"],
       ["Black Bars", "setting-render-black-bars"],
       ["Upscaling", "setting-render-upscaling"],
+      ["Native Resolution Scene Layers Sharp UI Text", "setting-render-native-layers"],
     ]],
     ["water", "Water", [
       ["Water Blend Distance River Lake Ocean Merge", "setting-water-blend-distance"],

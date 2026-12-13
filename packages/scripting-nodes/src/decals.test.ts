@@ -44,7 +44,7 @@ describe("decal nodes", () => {
     expect(calls).toHaveLength(1);
     expect([calls[0]![0], calls[0]![3], calls[0]![4], calls[0]![5], calls[0]![6], calls[0]![7]]).toEqual([
       "scorch-material",
-      { x: 1, y: 1, z: 1 },
+      { x: 100, y: 100, z: 100 },
       10,
       1,
       { x: 1, y: 1, z: 1, w: 1 },

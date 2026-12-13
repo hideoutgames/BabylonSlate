@@ -22,6 +22,7 @@ import {
   normalizeShadowSettings,
   type RenderMode,
   type ScreenShadowsQuality,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import { applyAuthoredLightProperties, compileMaterialPlan, setSceneRenderSettings } from "@haptic/render";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
@@ -34,6 +35,9 @@ type Capture = { name: string; pixels: number[]; screenShadows: boolean };
 /** Per pixel: the surface hit (floor, ramp, other, glass-covered floor) and whether a caster blocks its sun within reach. */
 type Mask = { surface: ("floor" | "ramp" | "glass" | "other")[]; contact: boolean[]; open: boolean[]; distance: number[] };
 
+
+/** One metre in world units (centimetres): the scene is laid out in metres. */
+const M = UNITS_PER_METRE;
 export async function runHapticScreenShadowsProof() {
   const canvas = document.createElement("canvas");
   canvas.width = 160;
@@ -48,17 +52,17 @@ export async function runHapticScreenShadowsProof() {
   const scene = new Scene(engine);
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
-    const camera = new FreeCamera("camera", new Vector3(0, 2.4, -5), scene);
-    camera.setTarget(new Vector3(0, 0.2, 1.5));
-    camera.minZ = 0.1;
-    camera.maxZ = 200;
+    const camera = new FreeCamera("camera", new Vector3(0, 2.4 * M, -5 * M), scene);
+    camera.setTarget(new Vector3(0, 0.2 * M, 1.5 * M));
+    camera.minZ = 0.1 * M;
+    camera.maxZ = 200 * M;
     scene.activeCamera = camera;
     setSceneBindsPreviousEffects(scene);
     allowSceneScreenShadows(scene, () => true);
     const settings = (mode: RenderMode, screenShadows: ScreenShadowsQuality) => setSceneRenderSettings(scene, {
       mode, quality: normalizeRenderingQuality({}),
       // One coarse cascade: about 4 texels per metre, which misses the plank's and the contacts' shadows.
-      shadows: normalizeShadowSettings({ cascades: 1, mapSize: 256, distance: 60, filterQuality: "medium", depthBias: 0.001, screenShadows }),
+      shadows: normalizeShadowSettings({ cascades: 1, mapSize: 256, distance: 60 * M, filterQuality: "medium", depthBias: 0.001, screenShadows }),
       cel: normalizeCelShadingSettings({ outlinesEnabled: false }),
     });
     settings("pbr", "off");
@@ -75,25 +79,25 @@ export async function runHapticScreenShadowsProof() {
     if (!compiled.ok) throw new Error("The surface did not compile");
     await compiled.ready;
 
-    const floor = MeshBuilder.CreateGround("floor", { width: 12, height: 80 }, scene);
-    floor.position.z = 36;
-    const box = MeshBuilder.CreateBox("box", { size: 0.6 }, scene);
-    box.position.set(-1.4, 0.3, 0.8);
+    const floor = MeshBuilder.CreateGround("floor", { width: 12 * M, height: 80 * M }, scene);
+    floor.position.z = 36 * M;
+    const box = MeshBuilder.CreateBox("box", { size: 0.6 * M }, scene);
+    box.position.set(-1.4 * M, 0.3 * M, 0.8 * M);
     box.rotation.y = 0.4;
-    const plank = MeshBuilder.CreateBox("plank", { width: 1.2, height: 0.01, depth: 0.25 }, scene);
-    plank.position.set(0.1, 0.005, 0.2);
-    const sphere = MeshBuilder.CreateSphere("sphere", { diameter: 0.5, segments: 24 }, scene);
-    sphere.position.set(1.3, 0.25, 0.6);
-    const pole = MeshBuilder.CreateCylinder("pole", { diameter: 0.06, height: 1.4, tessellation: 12 }, scene);
-    pole.position.set(0.4, 0.7, 1.6);
-    const ramp = MeshBuilder.CreateBox("ramp", { width: 1.4, height: 0.02, depth: 1.2 }, scene);
-    ramp.position.set(2.6, 0.3, 2.4);
+    const plank = MeshBuilder.CreateBox("plank", { width: 1.2 * M, height: 0.01 * M, depth: 0.25 * M }, scene);
+    plank.position.set(0.1 * M, 0.005 * M, 0.2 * M);
+    const sphere = MeshBuilder.CreateSphere("sphere", { diameter: 0.5 * M, segments: 24 }, scene);
+    sphere.position.set(1.3 * M, 0.25 * M, 0.6 * M);
+    const pole = MeshBuilder.CreateCylinder("pole", { diameter: 0.06 * M, height: 1.4 * M, tessellation: 12 }, scene);
+    pole.position.set(0.4 * M, 0.7 * M, 1.6 * M);
+    const ramp = MeshBuilder.CreateBox("ramp", { width: 1.4 * M, height: 0.02 * M, depth: 1.2 * M }, scene);
+    ramp.position.set(2.6 * M, 0.3 * M, 2.4 * M);
     ramp.rotation.x = -Math.PI / 6;
     const casters: AbstractMesh[] = [box, plank, sphere, pole, ramp];
     for (const mesh of [floor, ...casters]) mesh.material = compiled.material;
     // A glass pane in front of floor the box's contact shadow lies on: blended, drawn over that floor.
-    const glass = MeshBuilder.CreatePlane("glass", { width: 0.9, height: 0.6 }, scene);
-    glass.position.set(-1.4, 0.3, -0.2);
+    const glass = MeshBuilder.CreatePlane("glass", { width: 0.9 * M, height: 0.6 * M }, scene);
+    glass.position.set(-1.4 * M, 0.3 * M, -0.2 * M);
     const glassDoc = createDefaultMaterialDocument("glass");
     glassDoc.blendMode = "translucent";
     glassDoc.nodes.find((node) => node.id === "baseColor")!.properties.value = [0.6, 0.8, 1];
@@ -108,7 +112,7 @@ export async function runHapticScreenShadowsProof() {
 
     // A grazing sun from behind the casters, toward the camera's left.
     const sun = new DirectionalLight("sun", new Vector3(0.45, -0.32, -0.83).normalize(), scene);
-    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 40, outerAngle: 70, innerAngle: 40 });
+    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 40 * M, outerAngle: 70, innerAngle: 40 });
 
     const graph = new ForwardSceneFrameGraph(scene);
     const draw = async () => {
@@ -146,10 +150,10 @@ export async function runHapticScreenShadowsProof() {
     const before = effects();
     sun.direction = new Vector3(0.47, -0.3, -0.83).normalize();
     await draw();
-    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: false, range: 40, outerAngle: 70, innerAngle: 40 });
+    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: false, range: 40 * M, outerAngle: 70, innerAngle: 40 });
     await draw();
     await capture("high, sun unshadowed");
-    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 40, outerAngle: 70, innerAngle: 40 });
+    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 40 * M, outerAngle: 70, innerAngle: 40 });
     sun.direction = new Vector3(0.45, -0.32, -0.83).normalize();
     await settle();
     const lightCompiles = Object.keys((engine as unknown as { _compiledEffects: Record<string, unknown> })._compiledEffects).slice(before)
@@ -202,12 +206,12 @@ function surfaceMask(
         mask.open.push(false);
         continue;
       }
-      const start = point.add(toSun.scale(0.002));
+      const start = point.add(toSun.scale(0.002 * M));
       // The glass is in the geometry pass's depth, so the march finds it as it finds any caster.
       const blocker = (length: number) => scene.pickWithRay(new Ray(start, toSun, length),
         (mesh) => (casters.includes(mesh) || mesh === glass) && mesh !== hit!.pickedMesh)?.hit === true;
       mask.contact.push(blocker(reach));
-      mask.open.push(!blocker(100));
+      mask.open.push(!blocker(100 * M));
     }
   }
   return mask;
