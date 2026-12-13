@@ -95,6 +95,7 @@ const FEATURE_TEST_TWO_D_NAMES = {
   torchGraph: "FT_2DTorchGraph",
   cameraProbe: "FT_2DCameraProbe",
   orbitLight: "FT_2DOrbitLight",
+  textureSprite: "FT_2DTextureSprite",
   tiles: "FT_2DTiles",
   decorTiles: "FT_2DDecorTiles",
   worldMap: "FT_2DWorldMap",
@@ -237,7 +238,8 @@ export async function buildFeatureTestTwoD(ctx: FeatureTestContext): Promise<voi
   const { tilemap, skyIsland } = await buildTilemap(ctx);
   const cameraProbe = (await saveCameraProbe(ctx)).classId;
   const orbitLight = await saveOrbitLight(ctx);
-  const scene = buildScene(ctx, { sprites, graph, slotAnimation, torchGraph, tilemap, skyIsland, cameraProbe, orbitLight });
+  const textureSprite = await saveTextureSprite(ctx, sprites);
+  const scene = buildScene(ctx, { sprites, graph, slotAnimation, torchGraph, tilemap, skyIsland, cameraProbe, orbitLight, textureSprite });
   placeThreeDShadedSprite(ctx, sprites);
   await ctx.addSceneDocument({
     kind: "scene",
@@ -1117,6 +1119,54 @@ async function saveOrbitLight(ctx: FeatureTestContext): Promise<{ classId: strin
   return { classId, components };
 }
 
+/** The robot pose no Sprite asset shows (only Sprite Animation frames do), which Convert To Sprite shows whole. */
+const TEXTURE_SPRITE_FRAME: RobotFrame = "walk3";
+
+/**
+ * A robot placed with the Idle Sprite whose Begin Play shows the Walk 3 robot Texture instead: Convert To Sprite turns
+ * the Texture into a Sprite value and Set Sprite sets it on its own Sprite component (no Sprite asset is made), then
+ * Get Sprite reads it back. The Texture literal loads with the Class, so the switch applies at once.
+ */
+async function saveTextureSprite(ctx: FeatureTestContext, sprites: SpriteGuids): Promise<{ classId: string; components: SerializedComponent[] }> {
+  const texture = robotTexture(ctx, TEXTURE_SPRITE_FRAME);
+  const spriteVariable = engineScriptApiFor("SpriteComponent")?.variables?.find((entry) => entry.propertyKey === "assetGuid");
+  if (!spriteVariable) throw new Error("SpriteComponent has no Sprite variable.");
+  const spriteNode = (id: string, access: "get" | "set", x: number, y: number) =>
+    gNode(id, access === "get" ? "variables.get" : "variables.set", x, y, {
+      variableName: spriteVariable.name, variableId: `engine:SpriteComponent:var:${spriteVariable.propertyKey}`, scope: "member",
+      typeId: spriteVariable.typeId, typeClassId: spriteVariable.typeClassId, classId: "SpriteComponent", propertyKey: spriteVariable.propertyKey,
+    });
+  const components = [sprite("prefab-texture-sprite", sprites.robotIdle, CHARACTERS, 200)];
+  const graph = classGraph({
+    members: [],
+    components,
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("own-sprite", "component.getNamed", 0, 200, { componentClassId: "SpriteComponent", implicitSelf: true }),
+      gNode("convert", "render.convertToSprite", 0, 340, { "default:texture": texture }),
+      spriteNode("set-sprite", "set", 320, 0),
+      spriteNode("get-sprite", "get", 320, 240),
+      gNode("convert-expected", "render.convertToSprite", 320, 400, { "default:texture": texture }),
+      gNode("check-sprite", "debug.assertEqual", 640, 0, {
+        "default:message": "Get Sprite did not read back the Texture Convert To Sprite gave Set Sprite",
+      }),
+      printString("report", 960, 0, `FT_2D Texture Sprite shows the robot ${TEXTURE_SPRITE_FRAME} Texture through Convert To Sprite`),
+    ],
+    edges: [
+      gWire("begin", "execOut", "set-sprite", "execIn"),
+      gWire("set-sprite", "execOut", "check-sprite", "execIn"),
+      gWire("check-sprite", "execOut", "report", "execIn"),
+      gWire("own-sprite", "out", "set-sprite", "target"),
+      gWire("own-sprite", "out", "get-sprite", "target"),
+      gWire("convert", "sprite", "set-sprite", "value"),
+      gWire("get-sprite", "value", "check-sprite", "actual"),
+      gWire("convert-expected", "sprite", "check-sprite", "expected"),
+    ],
+  });
+  const { classId } = await ctx.saveClass({ folder: FOLDER, name: NAMES.textureSprite, parentClass: "Actor", graph });
+  return { classId, components };
+}
+
 /**
  * `FT_2D`: its Layer Camera framing the whole map over a sky clear color (no camera actor),
  * the Tilemap (Background), falling robot bodies (Characters) of every 2D
@@ -1129,6 +1179,7 @@ function buildScene(
   refs: {
     sprites: SpriteGuids; graph: string; slotAnimation: string; torchGraph: string; tilemap: string; skyIsland: string; cameraProbe: string;
     orbitLight: { classId: string; components: SerializedComponent[] };
+    textureSprite: { classId: string; components: SerializedComponent[] };
   },
 ): SerializedScene {
   const scene = createDefaultScene("2d");
@@ -1229,6 +1280,11 @@ function buildScene(
     rigidBody("ft-2d-anim-body-body", "dynamic", { mass: 1 }),
     collider("ft-2d-anim-body-collider", BODY_KINDS[0]!.shape),
   ]);
+  // Placed showing the Idle Sprite; its Begin Play shows a robot Texture through Convert To Sprite and Set Sprite.
+  ctx.addActor(actor("ft-2d-texture-sprite", "Texture Sprite Robot", tf([tileCenterX(1), tileBottomY(4) + robotHalfHeight, 0]),
+    instanceComponents("ft-2d-texture-sprite", refs.textureSprite.components), {
+      folderId: FOLDERS.animation.id, classId: refs.textureSprite.classId,
+    }), { scene });
   // The torch graph's Sheet animation replaces the placeholder robot pose with a tilesheet cell on its first tick.
   add("animation", "ft-2d-anim-torch", "Sheet Torch", [tileCenterX(2), tileBottomY(4) + TILE / 2, 0], [
     sprite("ft-2d-anim-torch-sprite", refs.sprites.robotIdle, "UI", 1),
