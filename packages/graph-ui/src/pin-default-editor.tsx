@@ -148,8 +148,13 @@ export function PinDefaultEditor(request: EditorProps) {
         onChange={(next) => onChange(vec4TupleToObject(next))} aria-label={`Edit ${label}`} data-testid={testId}
         className="graph-pin-default-button h-8 w-16" />;
       break;
-    case "enumRef": case "classRef": case "assetRef": case "structRef":
+    case "enumRef": case "classRef": case "assetRef":
       control = renderer?.(request) ?? <PinDefaultPreviewWidget preview={preview} />;
+      break;
+    case "structRef":
+      // A host picker (Input assets) edits it; otherwise it stays the read-only name, which drags its node.
+      control = renderer?.(request);
+      if (!control) return <PinDefaultPreviewWidget preview={preview} />;
       break;
     default:
       return <PinDefaultPreviewWidget preview={preview} />;

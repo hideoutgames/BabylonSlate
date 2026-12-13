@@ -165,8 +165,11 @@ describe("inline default editing sessions", () => {
     const renderer = vi.fn((request: PinDefaultEditorRequest) => <span data-testid="host">{request.pin.id}</span>);
     const { rerender } = render(<PinDefaultEditor {...base} renderer={renderer} />);
     expect(screen.getByTestId("host").textContent).toBe("binding");
+    expect(screen.getByTestId("host").closest(".nodrag")).not.toBeNull();
     expect(renderer).toHaveBeenCalledWith(expect.objectContaining({ nodeType: "input.actionEvent", pin }));
     rerender(<PinDefaultEditor {...base} renderer={() => null} />);
     expect(document.querySelector("[data-pin-default-field]")?.textContent).toBe("None");
+    // The read-only name is no control: pressing it still drags the node.
+    expect(document.querySelector("[data-pin-default-field]")?.closest(".nodrag")).toBeNull();
   });
 });
