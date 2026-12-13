@@ -9,13 +9,12 @@ import { Badge } from "@haptic/ui/components/badge";
 import {
   collectDisplayConnectPins,
   connectEndAction,
-  containerPointerToClient,
-  graphNodeIdAtClientPoint,
-  isClientPointOverGraphNode,
-  screenPinsForSafeRefs,
   type ConnectEndMode,
   type PinCompatibilityRule,
+  type SnapConnectPin,
 } from "./graph-connect";
+import { measureConnectGeometry, type ConnectGeometry } from "./graph-connect-geometry";
+import { connectEndCancelPx, connectEndSnapPx } from "./graph-distance-scale";
 import { useGraphEditorContext } from "./graph-editor-context";
 import { hasSerializedPins, type GraphPinDragSource } from "./graph-types";
 import { edgeStyleForPin, type PinTypeRef } from "./node-theme";
@@ -37,8 +36,12 @@ export type GraphConnectionLineViewProps = {
   /** Resolved wildcard types, so the hint matches what a release connects. */
   pinDisplayType?: (nodeId: string, pinId: string) => PinTypeRef | undefined;
   root?: ParentNode;
+  /** Where `root` sits on screen now (client px); pins and nodes measured earlier follow it. */
+  origin?: { x: number; y: number };
   /** The canvas zoom; the hint's distances scale with it as the release's do. */
   zoom: number;
+  /** The canvas pan and zoom; pins and nodes are measured again when it changes, as when `nodes` does. */
+  transform?: readonly [number, number, number];
   connectEndMode?: ConnectEndMode;
   pinCompatibility?: PinCompatibilityRule;
   connectionLineKind?: "default" | "animTransition";
@@ -59,6 +62,7 @@ function pinOnDraggedNode(
 }
 
 const declaredType = () => undefined;
+const NO_ORIGIN = { x: 0, y: 0 };
 
 function hintOffset(
   fromX: number,
@@ -78,7 +82,7 @@ function hintOffset(
 function connectEndHintAction(
   pointer: { x: number; y: number },
   fromNodeId: string,
-  pins: ReturnType<typeof screenPinsForSafeRefs>,
+  pins: readonly SnapConnectPin[],
   mode: ConnectEndMode,
   zoom: number,
 ) {
@@ -99,6 +103,17 @@ function connectEndHintAction(
   }, mode);
 }
 
+type PlacedGeometry = { geometry: ConnectGeometry; shift: { x: number; y: number } };
+
+function nodeIdAt({ geometry, shift }: PlacedGeometry, pointer: { x: number; y: number }) {
+  return geometry.nodeIdAt(pointer, shift);
+}
+
+/** The pins near enough to the pointer to decide the hint: the release only asks whether one is within these radii. */
+function pinsInReach({ geometry, shift }: PlacedGeometry, pointer: { x: number; y: number }, zoom: number) {
+  return geometry.pinsNear(pointer, Math.max(connectEndCancelPx(zoom), connectEndSnapPx(zoom)), shift);
+}
+
 export function GraphConnectionLineView({
   fromX,
   fromY,
@@ -114,7 +129,9 @@ export function GraphConnectionLineView({
   nodes,
   pinDisplayType = declaredType,
   root = document,
+  origin = NO_ORIGIN,
   zoom,
+  transform,
   connectEndMode = "default",
   pinCompatibility,
   connectionLineKind = "default",
@@ -136,6 +153,17 @@ export function GraphConnectionLineView({
         : [],
     [declaredPin, fromNode.id, nodes, pinCompatibility, pinDisplayType],
   );
+  // The mounted pins and nodes, measured from the DOM on the first move that needs them and again only after the
+  // nodes, pan or zoom change: a move then reads a few grid cells instead of every mounted node and handle.
+  const geometry = useMemo(() => {
+    let measured: { geometry: ConnectGeometry; origin: { x: number; y: number } } | null = null;
+    return (now: { x: number; y: number }) => {
+      measured ??= { geometry: measureConnectGeometry(root, safeRefs), origin: now };
+      return { geometry: measured.geometry, shift: { x: now.x - measured.origin.x, y: now.y - measured.origin.y } };
+    };
+    // `nodes`, `transform` and `zoom` only invalidate: the measurement reads the DOM they produced.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [root, safeRefs, nodes, transform, zoom]);
   const path =
     connectionLineKind === "animTransition"
       ? animTransitionPath({
@@ -157,7 +185,7 @@ export function GraphConnectionLineView({
   // Over a node body that takes the wire as a new pin, a release adds one there.
   const pinDropNodeId =
     declaredPin && !toHandle && acceptsPinDrop
-      ? graphNodeIdAtClientPoint(pointer, root)
+      ? nodeIdAt(geometry(origin), pointer)
       : null;
   const showAddPin =
     !conversion &&
@@ -174,8 +202,8 @@ export function GraphConnectionLineView({
   const showHint = !declaredPin || toHandle || showAddPin || conversion
     ? false
     : connectEndMode === "add-node" ||
-      (!isClientPointOverGraphNode(pointer, root) &&
-        connectEndHintAction(pointer, fromNode.id, screenPinsForSafeRefs(root, safeRefs), connectEndMode, zoom) === "add-node");
+      (nodeIdAt(geometry(origin), pointer) === null &&
+        connectEndHintAction(pointer, fromNode.id, pinsInReach(geometry(origin), pointer, zoom), connectEndMode, zoom) === "add-node");
   const badge = hintOffset(fromX, fromY, toX, toY);
   const shownRefusal = conversion ? null : refusal;
   // A hidden refusal keeps its last reason, so the next pin refusing for the same reason changes no text.
@@ -241,20 +269,33 @@ export function GraphConnectionLineView({
   );
 }
 
-/** The pin cell (else the handle) of a node's pin, under the canvas root. */
-function refusedPinElement(root: ParentNode, nodeId: string, pinId: string): Element | null {
-  for (const handle of root.querySelectorAll(".react-flow__handle")) {
-    if (handle.getAttribute("data-nodeid") === nodeId && handle.getAttribute("data-handleid") === pinId) {
-      return handle.closest("[data-pin-cell]") ?? handle;
+/**
+ * Finds the pin cell (else the handle) of a node's pin under the canvas root. The handles are indexed on the first
+ * lookup and again only after the mounted nodes change, so a wire crossing pins does not scan every handle per pin.
+ */
+function refusedPinLookup(root: ParentNode): (nodeId: string, pinId: string) => Element | null {
+  let handles: Map<string, Element> | null = null;
+  const index = () => {
+    handles = new Map();
+    for (const handle of root.querySelectorAll(".react-flow__handle")) {
+      const key = `${handle.getAttribute("data-nodeid")}\u0000${handle.getAttribute("data-handleid")}`;
+      if (!handles.has(key)) handles.set(key, handle);
     }
-  }
-  return null;
+    return handles;
+  };
+  return (nodeId, pinId) => {
+    const key = `${nodeId}\u0000${pinId}`;
+    let handle = (handles ?? index()).get(key);
+    // A pin remounted since the index was built: index again once.
+    if (handle && !handle.isConnected) handle = index().get(key);
+    return handle ? (handle.closest("[data-pin-cell]") ?? handle) : null;
+  };
 }
 
 export function GraphConnectionLine(props: ConnectionLineComponentProps) {
   const nodes = useStore((state) => state.nodes);
   const flow = useStore((state) => state.domNode);
-  const zoom = useStore((state) => state.transform[2]);
+  const transform = useStore((state) => state.transform);
   const { acceptsPinDrop, connectEndMode, connectionLineKind, connectionRefusal, pinCompatibility, pinConversionLabel, pinDisplayType } = useGraphEditorContext();
   const fromNodeId = props.fromNode.id;
   const fromPinId = props.fromHandle.id;
@@ -285,14 +326,18 @@ export function GraphConnectionLine(props: ConnectionLineComponentProps) {
   );
   // The pin under the wire that refuses it loses its hover highlight (graph-editor.css), marked once per pin.
   const refusedNodeId = props.connectionStatus === "invalid" ? toNodeId : undefined;
+  // `nodes` only invalidates: a mounted or unmounted node changes the handles under the root.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const refusedPinElement = useMemo(() => (flow ? refusedPinLookup(flow) : null), [flow, nodes]);
   useLayoutEffect(() => {
-    if (!flow || !refusedNodeId || !toPinId) return;
-    const marked = refusedPinElement(flow, refusedNodeId, toPinId);
+    if (!refusedPinElement || !refusedNodeId || !toPinId) return;
+    const marked = refusedPinElement(refusedNodeId, toPinId);
     marked?.setAttribute("data-wire-refused", "");
     return () => marked?.removeAttribute("data-wire-refused");
-  }, [flow, refusedNodeId, toPinId]);
-  const pointer = flow
-    ? containerPointerToClient(props.pointer, flow)
+  }, [refusedPinElement, refusedNodeId, toPinId]);
+  const origin = flow ? flow.getBoundingClientRect() : null;
+  const pointer = origin
+    ? { x: origin.left + props.pointer.x, y: origin.top + props.pointer.y }
     : props.pointer;
   return (
     <GraphConnectionLineView
@@ -310,7 +355,9 @@ export function GraphConnectionLine(props: ConnectionLineComponentProps) {
       nodes={nodes}
       pinDisplayType={pinDisplayType}
       root={flow ?? document}
-      zoom={zoom}
+      origin={origin ? { x: origin.left, y: origin.top } : undefined}
+      zoom={transform[2]}
+      transform={transform}
       connectEndMode={connectEndMode}
       pinCompatibility={pinCompatibility}
       connectionLineKind={connectionLineKind}
