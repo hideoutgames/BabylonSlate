@@ -11,6 +11,16 @@ import {
 import type { SerializedPin } from "./graph-types";
 import { literalPinType } from "./pin-default-preview";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** An Input asset reference is a plain name and guid, never a live object. */
+function inputTypeLiteral(value: unknown): { Name: string; Asset: string } | undefined {
+  if (!isRecord(value)) return undefined;
+  return { Name: pinDefaultAsString(value.Name ?? ""), Asset: pinDefaultAsString(value.Asset ?? "") };
+}
+
 /** Shared controls use scalar/object values; numeric graph hosts persist arrays. */
 export function inlinePinDefaultStorageValue(pin: SerializedPin, nodeData: Record<string, unknown>, value: unknown): unknown {
   const type = literalPinType(pin);
@@ -47,6 +57,12 @@ export function inlinePinDefaultStorageValue(pin: SerializedPin, nodeData: Recor
     }
     case "structRef":
       if (type.guid === "engine:TagContainer") return normalizeTagContainer(value);
+      if (type.guid === "engine:InputType") return inputTypeLiteral(value);
+      // An Input Binding's picker sets its Input and keeps the binding's other fields.
+      if (type.guid === "engine:InputBinding") {
+        const input = isRecord(value) ? inputTypeLiteral(value.Input) : undefined;
+        return input ? { ...value as Record<string, unknown>, Input: input } : undefined;
+      }
       return undefined;
     default:
       return undefined;

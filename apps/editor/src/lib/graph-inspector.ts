@@ -173,11 +173,26 @@ type PinDefaultMapping = NonNullable<
   Parameters<typeof pinDefaultPropertyRows>[2]
 >;
 
-function inputTypeRow(value: unknown, onChange: (value: Record<string, unknown>) => void, assets: PinDefaultMapping["assetEntries"], label: string): PropertyRow {
+const INPUT_ASSET_TYPES = ["InputAction", "InputAxis"] as const;
+
+/** The Input asset types an `engine:InputType` pin of this node takes: the typed binding nodes take only their own. */
+export function inputTypeAssetTypes(nodeType: string | undefined): readonly string[] {
+  if (nodeType === "input.addActionBinding" || nodeType === "input.removeActionBinding") return ["InputAction"];
+  if (nodeType === "input.addAxisBinding" || nodeType === "input.removeAxisBinding") return ["InputAxis"];
+  return INPUT_ASSET_TYPES;
+}
+
+function inputTypeRow(
+  value: unknown,
+  onChange: (value: Record<string, unknown>) => void,
+  assets: PinDefaultMapping["assetEntries"],
+  label: string,
+  assetTypes: readonly string[] = INPUT_ASSET_TYPES,
+): PropertyRow {
   const input = value && typeof value === "object" ? value as { Asset?: string } : {};
-  const available = (assets ?? []).filter((asset) => asset.type === "InputAction" || asset.type === "InputAxis");
+  const available = (assets ?? []).filter((asset) => assetTypes.includes(asset.type));
   const current = input.Asset ?? "";
-  return { id: `${label}:input`, kind: "enum", label: label || "Input", value: current,
+  return { id: `${label}:input`, kind: "enum", label: label || "Input", value: current, placeholder: "None",
     options: [...available.map((asset) => ({ value: asset.id, label: `${asset.name} - ${asset.type === "InputAction" ? "Action" : "Axis"}` })), ...(current && !available.some((asset) => asset.id === current) ? [{ value: current, label: "Missing Input Asset" }] : [])],
     onChange: (guid) => onChange({ Name: available.find((asset) => asset.id === guid)?.name ?? "", Asset: guid }),
   };
@@ -238,7 +253,7 @@ function flattenStructFieldRows(
       : humanizePropertyLabel(field.name);
     const fieldValue = instance[field.name];
     if (type.kind === "structRef" && type.guid === "engine:InputType") {
-      rows.push(inputTypeRow(fieldValue, (next) => onChange({ ...instance, [field.name]: next }), mapping?.assetEntries, label));
+      rows.push(inputTypeRow(fieldValue, (next) => onChange({ ...instance, [field.name]: next }), mapping?.assetEntries, label, mapping?.inputAssetTypes));
       continue;
     }
     const range = type.kind === "structRef"
@@ -332,6 +347,8 @@ export function pinDefaultPropertyRows(
     assetEntries?: ReadonlyArray<{ id: string; name: string; type: string }>;
     onPickAsset?: (pinId: string, assetType: string) => void;
     schemas?: TypeSchemas;
+    /** The Input asset types an Input pin lists ({@link inputTypeAssetTypes}); both by default. */
+    inputAssetTypes?: readonly string[];
   },
 ): PropertyRow[] {
   const rows: PropertyRow[] = [];
@@ -576,7 +593,7 @@ function pushPinDefaultRows(
           break;
         }
         if (entry.type.guid === "engine:InputType") {
-          rows.push(inputTypeRow(entry.value, (next) => onPatch({ [pinDefaultPropertyKey(entry.pinId)]: next }), mappingNames?.assetEntries, entry.name));
+          rows.push(inputTypeRow(entry.value, (next) => onPatch({ [pinDefaultPropertyKey(entry.pinId)]: next }), mappingNames?.assetEntries, entry.name, mappingNames?.inputAssetTypes));
           break;
         }
         const schema = entry.type.guid
@@ -859,6 +876,28 @@ export function dataNodePropertyRows(
   return rows;
 }
 
+/**
+ * The Input Action or Input Axis dropdown of an Event Input node's unwired Input Binding pin, shared by the
+ * Inspector and the pin's inline editor. It edits only the binding's `Input`, keeping its other fields.
+ */
+export function inputEventBindingRow(
+  typeId: string,
+  binding: unknown,
+  onChange: (binding: Record<string, unknown>) => void,
+  assets: PinDefaultMapping["assetEntries"],
+): PropertyRow | undefined {
+  if (typeId !== "input.actionEvent" && typeId !== "input.axisEvent") return undefined;
+  const action = typeId === "input.actionEvent";
+  const current = binding && typeof binding === "object" ? binding as { Input?: unknown } : undefined;
+  return inputTypeRow(
+    current?.Input,
+    (Input) => onChange({ ...current, Input }),
+    assets,
+    action ? "Input Action" : "Input Axis",
+    [action ? "InputAction" : "InputAxis"],
+  );
+}
+
 export function inputEventPropertyRows(
   typeId: string,
   data: Record<string, unknown>,
@@ -869,13 +908,9 @@ export function inputEventPropertyRows(
   if (typeId !== "input.actionEvent" && typeId !== "input.axisEvent") return [];
   const action = typeId === "input.actionEvent";
   const binding = data["default:binding"] as { Input?: { Asset?: string } } | undefined;
+  const bindingRow = wired ? undefined : inputEventBindingRow(typeId, binding, (next) => onPatch({ "default:binding": next }), assets);
+  const rows: PropertyRow[] = bindingRow ? [bindingRow] : [];
   const available = (assets ?? []).filter((asset) => asset.type === (action ? "InputAction" : "InputAxis"));
-  const rows: PropertyRow[] = wired ? [] : [inputTypeRow(
-    binding?.Input,
-    (Input) => onPatch({ "default:binding": { ...binding, Input } }),
-    available,
-    action ? "Input Action" : "Input Axis",
-  )];
   if (!action && (wired || !available.some((asset) => asset.id === binding?.Input?.Asset))) {
     rows.push({
       kind: "enum", id: "valueType", label: "Axis Dimensions",

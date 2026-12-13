@@ -7,6 +7,8 @@ import type { SerializedGraph } from "@haptic/core";
 import { GraphPinDefaultEditor, GraphPinDefaultsProvider, type GraphPinDefaultCatalogs } from "./graph-pin-defaults-provider";
 import { classParentLookup } from "../lib/content-browser-helpers";
 import { subclassClassEntries } from "../lib/component-property-rows";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { hydrateSerializedGraphForEditor } from "../services/graph-validation";
 
 afterEach(cleanup);
 
@@ -185,4 +187,63 @@ describe("project-backed inline pin defaults", () => {
     expect(input.onChange).not.toHaveBeenCalled();
   });
 
+  it("picks an Event Input Axis's Input Axis on its pin, keeping the binding's other fields, and retitles the node", async () => {
+    const registry = createDefaultNodeRegistry();
+    const inputAssets = [
+      { guid: "jump", name: "Jump", type: "InputAction", valueType: "button" },
+      { guid: "move", name: "Move", type: "InputAxis", valueType: "2d" },
+    ];
+    const added = inputAssets.map((asset) => ({ path: `assets/${asset.name}.hasset`, header: { guid: asset.guid, type: asset.type, name: asset.name } }));
+    assets.push(...added);
+    try {
+      const onChange = vi.fn();
+      const graph: SerializedGraph = { nodes: [{ id: "event", type: "input.axisEvent", position: { x: 0, y: 0 }, data: {
+        __nodeType: "input.axisEvent", valueType: "1d", "default:binding": { Key: "KeyW" },
+        __pins: registry.get("input.axisEvent")!.pins({}),
+      } }], edges: [] };
+      render(<GraphPinDefaultsProvider><GraphEditor initialGraph={graph} onChange={onChange} /></GraphPinDefaultsProvider>);
+      // The canvas hides its nodes from the accessibility tree until React Flow measures them.
+      const dropdown = screen.getByTestId("property-event:binding:Input Axis:input");
+      expect(dropdown.textContent).toMatch(/^None/);
+      fireEvent.click(dropdown);
+      const listbox = await screen.findByRole("listbox");
+      expect(within(listbox).getAllByRole("option").map((option) => option.textContent)).toEqual(["Move Axis"]);
+      const option = within(listbox).getByRole("option", { name: "Move Axis" });
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+      await waitFor(() => expect(onChange).toHaveBeenCalledOnce());
+      const edited = onChange.mock.lastCall![0] as SerializedGraph;
+      expect(edited.nodes[0]!.data["default:binding"]).toEqual({ Key: "KeyW", Input: { Name: "Move", Asset: "move" } });
+      // The host's hydration of that one change retitles the node and makes its Value a Vector 2D.
+      const hydrated = hydrateSerializedGraphForEditor(edited, registry, { inputAssets }).nodes[0]!.data;
+      expect(hydrated.title).toBe("Event Move");
+      expect(hydrated.valueType).toBe("2d");
+      expect((hydrated.__pins as Array<{ id: string; type: PinType }>).find((pin) => pin.id === "value")?.type.kind).toBe("vec2");
+    } finally {
+      assets.splice(assets.length - added.length, added.length);
+    }
+  });
+
+  it("lists only the Input assets an Input pin's node takes, and marks a missing one", async () => {
+    const inputCatalogs: GraphPinDefaultCatalogs = { ...catalogs, assetEntries: [
+      { id: "jump", name: "Jump", type: "InputAction" },
+      { id: "move", name: "Move", type: "InputAxis" },
+    ] };
+    const type: PinType = { kind: "structRef", guid: "engine:InputType" };
+    const optionsFor = async (nodeType: string, value: unknown) => {
+      const input = request(type, value, { nodeType, pin: { id: "input", name: "Input", direction: "in", kind: "data", type } });
+      const view = render(<GraphPinDefaultEditor request={input} catalogs={inputCatalogs} />);
+      const trigger = screen.getByRole("combobox", { name: "Input" }).textContent;
+      fireEvent.click(screen.getByRole("combobox", { name: "Input" }));
+      const labels = within(await screen.findByRole("listbox")).getAllByRole("option").map((option) => option.textContent);
+      view.unmount();
+      return { labels, input, trigger };
+    };
+    const unset = await optionsFor("input.addActionBinding", {});
+    expect(unset.trigger).toMatch(/^None/);
+    expect(unset.labels).toEqual(["Jump Action"]);
+    expect((await optionsFor("input.removeAxisBinding", {})).labels).toEqual(["Move Axis"]);
+    expect((await optionsFor("input.resetInput", { Name: "Gone", Asset: "gone" })).labels)
+      .toEqual(["Jump Action", "Move Axis", "Missing Input Asset"]);
+  });
 });

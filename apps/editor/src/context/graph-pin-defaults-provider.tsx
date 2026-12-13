@@ -14,7 +14,9 @@ import { useRegistryState } from "./document-context";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { classParentLookup, filterInspectorPinPickerAssets } from "../lib/content-browser-helpers";
 import { graphPinMaterialDomain, materialDomainsFromAssets, materialSlotRowState } from "../lib/material-asset-filters";
-import { assetPickerAllowedTypes, collectEnumMemberNames, dataNodePathOptions, pinDefaultPropertyRows } from "../lib/graph-inspector";
+import {
+  assetPickerAllowedTypes, collectEnumMemberNames, dataNodePathOptions, inputEventBindingRow, inputTypeAssetTypes, pinDefaultPropertyRows,
+} from "../lib/graph-inspector";
 import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { DataTreeEntryField } from "../components/data-tree-entry-picker";
 import { ParticleParameterNamePin } from "../components/particle-parameter-name-pin";
@@ -57,6 +59,15 @@ function entryPathOptions(request: PinDefaultEditorRequest, dataTrees: readonly 
     : undefined;
 }
 
+/** An Input pin (`engine:InputType`) or an Event Input node's Input Binding pin: an Input asset dropdown. */
+function isInputAssetPin(request: Pick<PinDefaultEditorRequest, "nodeType" | "pin">): boolean {
+  const type = request.pin.type as PinType;
+  if (type.kind !== "structRef") return false;
+  if (type.guid === "engine:InputType") return true;
+  return type.guid === "engine:InputBinding" && request.pin.id === "binding" &&
+    (request.nodeType === "input.actionEvent" || request.nodeType === "input.axisEvent");
+}
+
 /** Project-backed pin controls share the same rows and pickers as Inspector. */
 export function GraphPinDefaultEditor({ request, catalogs, editorGraph: hostEditorGraph = false }: {
   request: PinDefaultEditorRequest;
@@ -84,14 +95,19 @@ export function GraphPinDefaultEditor({ request, catalogs, editorGraph: hostEdit
       assetEntries: catalogs.assetEntries,
       onPickClass: (rowId, classId) => { if (!disabled) setPick({ kind: "class", rowId, classId, source: valueSignature }); },
       onPickAsset: (rowId, assetType) => { if (!disabled) setPick({ kind: "asset", rowId, assetType, source: valueSignature }); },
+      inputAssetTypes: inputTypeAssetTypes(request.nodeType),
     },
   );
+  // The event's pin holds a whole Input Binding; its dropdown is the Inspector's, which sets only its Input.
+  const bindingRow = isInputAssetPin(request) && type.kind === "structRef" && type.guid === "engine:InputBinding"
+    ? inputEventBindingRow(request.nodeType ?? "", value, (next) => { if (!disabled) onChange(next); }, catalogs.assetEntries)
+    : undefined;
   const pathOptions = entryPathOptions(request, catalogs.dataTrees);
   const slotDomain = graphPinMaterialDomain(request.nodeType ?? "");
   // A Material pin of one domain refuses a pasted Material of another, as its picker never lists one.
   const slotDomains = slotDomain ? materialDomainsFromAssets(catalogs.assets, catalogs.materialDocuments) : null;
   const domainOf = slotDomains ? (guid: string) => slotDomains[guid] : undefined;
-  const controls = rows.map((row) => ({
+  const controls = (bindingRow ? [bindingRow] : rows).map((row) => ({
     ...row,
     id: `${rootId}:${row.id}`,
     ...(row.kind === "asset" && slotDomain && domainOf ? materialSlotRowState(slotDomain, row.value, domainOf) : {}),
@@ -118,7 +134,7 @@ export function GraphPinDefaultEditor({ request, catalogs, editorGraph: hostEdit
     <DataTreeEntryField {...pathOptions} value={typeof value === "string" ? value : ""} onChange={onChange}
       disabled={disabled} hideLabel label={pin.name} testId={`property-${rootId}`} />
   </div>;
-  if (type.kind !== "enumRef" && type.kind !== "classRef" && type.kind !== "assetRef") return null;
+  if (type.kind !== "enumRef" && type.kind !== "classRef" && type.kind !== "assetRef" && !isInputAssetPin(request)) return null;
   return (
     <div className="min-w-24 max-w-(--graph-pin-default-max-width)" data-pin-default={type.kind}>
       <PropertyGrid rows={controls} hideLabels density="compact" orientation="horizontal" readOnly={disabled} />
@@ -179,7 +195,8 @@ export function GraphPinDefaultsProvider({ children }: { children: ReactNode }) 
     if (request.pin.id === "name" && particleParameterNameTypes(request.nodeType, request.nodeData) !== undefined) {
       return <ParticleParameterNamePin key={`${request.nodeId}:${request.pin.id}`} request={request} />;
     }
-    if (kind !== "enumRef" && kind !== "classRef" && kind !== "assetRef" && entryPathOptions(request, dataTrees) === undefined) return null;
+    if (kind !== "enumRef" && kind !== "classRef" && kind !== "assetRef" && !isInputAssetPin(request) &&
+      entryPathOptions(request, dataTrees) === undefined) return null;
     return <ProjectPinEditor key={`${request.nodeId}:${request.pin.id}`} request={request} />;
   }, [dataTrees]);
   return <CatalogContext.Provider value={catalogs}>

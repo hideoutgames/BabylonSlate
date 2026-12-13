@@ -44,8 +44,18 @@ describe("inline numeric default storage", () => {
   it("never stores live object or actor constraint labels as literal values", () => {
     expect(inlinePinDefaultStorageValue(pin({ kind: "objectRef", classId: "Component" }), {}, "Component")).toBeUndefined();
     expect(inlinePinDefaultStorageValue(pin({ kind: "objectRef", classId: "Actor" }), {}, "Actor")).toBeUndefined();
-    expect(inlinePinDefaultStorageValue(pin({ kind: "structRef", guid: "engine:InputBinding" }), {}, { Input: { Name: "Space" } })).toBeUndefined();
+    expect(inlinePinDefaultStorageValue(pin({ kind: "structRef", guid: "engine:InputBinding" }), {}, "Input Binding")).toBeUndefined();
     expect(inlinePinDefaultStorageValue(pin({ kind: "structRef", guid: "user:Stats" }), {}, { Health: 100 })).toBeUndefined();
     expect(inlinePinDefaultStorageValue(pin({ kind: "structRef", guid: "engine:TagContainer" }), {}, { Tags: [2, 7] })).toEqual({ Tags: [2, 7] });
+  });
+
+  it("stores an Input pick as a plain name and guid, keeping the binding's other fields", () => {
+    expect(inlinePinDefaultStorageValue(pin({ kind: "structRef", guid: "engine:InputType" }), {}, { Name: "Jump", Asset: "jump", Live: 1 }))
+      .toEqual({ Name: "Jump", Asset: "jump" });
+    expect(inlinePinDefaultStorageValue(pin({ kind: "structRef", guid: "engine:InputType" }), {}, "Jump")).toBeUndefined();
+    expect(inlinePinDefaultStorageValue(pin({ kind: "structRef", guid: "engine:InputBinding" }), {},
+      { Key: "Space", Input: { Name: "Jump", Asset: "jump" } }))
+      .toEqual({ Key: "Space", Input: { Name: "Jump", Asset: "jump" } });
+    expect(inlinePinDefaultStorageValue(pin({ kind: "structRef", guid: "engine:InputBinding" }), {}, { Key: "Space" })).toBeUndefined();
   });
 });

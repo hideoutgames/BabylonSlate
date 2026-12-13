@@ -4,7 +4,7 @@ import { createText3DComponent } from "@haptic/core";
 import { arrayOf, objectRef } from "@haptic/scripting";
 import { createDefaultNodeRegistry, formatArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
 import { engineParentOf } from "@haptic/editor-kit";
-import { filterPaletteForPin, paletteClassMemberCategory, paletteConnectPin, type SerializedPin } from "@haptic/graph-ui";
+import { filterPaletteForPin, paletteClassMemberCategory, paletteConnectPin, searchPaletteNodes, type SerializedPin } from "@haptic/graph-ui";
 import { ownedTimelineClipDispatcherSymbols } from "../lib/owned-actor-gets";
 import { loadTypeScriptStripper } from "../lib/typescript-strip";
 import { withEngineClassGraphs } from "../lib/logic-graph-document";
@@ -3163,6 +3163,16 @@ describe("Add Node from a dragged pin", () => {
     });
   const suggested = (nodes: ReturnType<typeof myDoor>, pin: SerializedPin) =>
     filterPaletteForPin(nodes, pin, rule).map((node) => node.id);
+
+  it("offers Get 2D Joystick Movement Vector from a placed actor's pin and by name", () => {
+    const nodes = myDoor();
+    const id = "input.get2DJoystickMovementVector";
+    expect(suggested(nodes, output({ kind: "objectRef", classId: "SceneLayerActor" }))).toContain(id);
+    expect(suggested(nodes, output({ kind: "objectRef", classId: "2DJoystickComponent" }))).not.toContain(id);
+    for (const query of ["joystick", "movement vector"]) {
+      expect(searchPaletteNodes(nodes, query).map((node) => node.id)).toContain(id);
+    }
+  });
 
   it.each([
     ["another object's component", []],

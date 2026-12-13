@@ -29,7 +29,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Input > 2D Joyst
 | --- | --- |
 | Movement Vector 2D | Read-only Vector2: where the stick is pushed, after the Dead Zone, from length 0 at rest to 1 at the edge of the base. Right and up are positive, as in an Input Axis with the **WASD** preset. Updated every tick before Event Tick runs. It is zero while the stick is released, the joystick is disabled or hidden, or its finger is lost. |
 
-The Settings above are also variables with the same names, which scripts can get and set.
+The Settings above are also variables with the same names, which scripts can get and set. To read **Movement Vector 2D** from the joystick's actor without getting the component first, use [Get 2D Joystick Movement Vector](../scripting/class/get-2d-joystick-movement-vector.md).
 
 ## Combine touch and keyboard
 
@@ -37,7 +37,7 @@ The Settings above are also variables with the same names, which scripts can get
 
 1. Make a 2D [Input Axis](../assets/input-axis.md), such as Move, and choose **Add Preset > WASD**.
 2. In the script that moves your character, add a Vector2 variable, such as Keys. Add the Move axis's [Event Input Axis](../scripting/class/event-input-axis.md): its **Held** sets Keys to **Value**, and its **Released** sets Keys to zero.
-3. In **Event Tick**, get the joystick component (in a Scene Layer Script, **Add Node > Scene Actors** has its Get node, such as **Get 2D Joystick (Move Stick)**), wire it into **Get Movement Vector 2D**, and [Add](../scripting/class/add.md) Keys to it.
+3. In **Event Tick**, get the joystick's actor (in a Scene Layer Script, **Add Node > Scene Actors** has its Get node, such as **Get Move Stick**), wire it into [Get 2D Joystick Movement Vector](../scripting/class/get-2d-joystick-movement-vector.md), and [Add](../scripting/class/add.md) Keys to it. Getting the joystick component, such as **Get 2D Joystick (Move Stick)**, and its **Get Movement Vector 2D** gives the same value.
 4. A WASD diagonal is (1, 1), because each key gives a full axis. To keep the total no faster than straight ahead, **Normalize Vector2** it when **Length Vector2** is above 1. Use the result to move your character.
 
 To read the stick only through the Input Axis, add **Joystick X** and **Joystick Y** Touch controls to it instead, as described below.
