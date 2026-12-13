@@ -11,7 +11,7 @@ import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
 import {
   DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
-  overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, sameSceneLayerRect, type OverlayLayoutCanvas, type OverlayLayoutOptions,
+  overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, type OverlayLayoutCanvas, type OverlayLayoutOptions,
   overlayButtonCurrentMaterial,
 } from "@haptic/core";
 import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
@@ -422,11 +422,6 @@ export class EditorSceneSync {
     if (JSON.stringify(canvas) === JSON.stringify(this.overlayCanvas)) return;
     this.overlayCanvas = canvas;
     if (this.lastScene) this.apply(this.lastScene);
-  }
-
-  /** Whether a Preview Size lays the layer out for a view other than its canvas (top-level elements may move). */
-  overlayCanvasPreviewing(): boolean {
-    return !!this.overlayCanvas && !sameSceneLayerRect(this.overlayCanvas.design, this.overlayCanvas.view);
   }
 
   setGameCameraPreview(enabled: boolean, restoreCamera?: Camera | null): void {

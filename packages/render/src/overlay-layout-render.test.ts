@@ -37,12 +37,12 @@ describe("SceneLayer layout rendering", () => {
     expect(x()).toBeCloseTo(1.5);
     const design = { width: 4, height: 3, center: [0, 0] as const };
     sync.setOverlayCanvas({ design, view: { width: 16 / 3, height: 3, center: [0, 0] } });
-    expect(sync.overlayCanvasPreviewing()).toBe(true);
+    expect(sync.overlayLayoutOptions().canvas?.view.width).toBeCloseTo(16 / 3);
     // The canvas's right edge moved 2/3 right: so does the bottom-right anchored badge, while the document keeps its design pose.
     expect(x()).toBeCloseTo(1.5 + 2 / 3);
     expect(sync.serializedScene()!.actors[0]!.transform.position[0]).toBe(1.5);
     sync.setOverlayCanvas(null);
-    expect(sync.overlayCanvasPreviewing()).toBe(false);
+    expect(sync.overlayLayoutOptions().canvas).toBeUndefined();
     expect(x()).toBeCloseTo(1.5);
   });
 
