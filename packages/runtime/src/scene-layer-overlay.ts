@@ -195,6 +195,7 @@ export class SceneLayerOverlay {
         if (visual?.getVariable("visible") === false || visual?.getVariable("enabled") === false) return null;
         return entry?.rect;
       },
+      activation: (component, held) => this.buttons.activation(component, held),
       onFocusChange: (actor, component) => revealFocusedElement(this.layout, world, actor, component,
         (layerId, actorId, componentId, x, y) => this.applyScroll(layerId, actorId, componentId, x, y)),
     });

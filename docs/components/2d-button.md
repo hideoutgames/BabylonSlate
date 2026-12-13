@@ -33,7 +33,7 @@ With no Materials, a button draws nothing itself and uses the actor's visual as 
 A button is always in one state, and draws that state's Material:
 
 1. **Disabled** while Is Enabled is off.
-2. **Pressed** while a mouse button or finger holds it down.
+2. **Pressed** while a mouse button or finger holds it down, or while the focus Activate input (<kbd>Enter</kbd>, <kbd>Space</kbd>, the bottom face button or the project's Activate Input) holds it down while it has focus.
 3. **Hovered** while the pointer is over it. On a touch screen that is only while a finger presses it.
 4. **Focused** while it has keyboard or gamepad focus.
 5. **Normal** otherwise.
@@ -44,7 +44,7 @@ The first that applies wins: a button that is hovered and focused draws its Hove
 - A button whose actor only makes its parent clickable never draws a Material.
 - A button placed inside another element is the size of its label plus its Content Padding, so a button with a Normal Material and a text child shows a coloured rectangle hugging the text.
 - The editor shows the Normal Material, or the Disabled Material while Is Enabled is off. The other states show only in Play.
-- A press ends when the pointer is released or cancelled, when the button is turned off or hidden, and when Play stops. A press ended by turning the button off or hiding it runs On Press End but no On Click.
+- A press ends when the pointer or the Activate input is released or cancelled, when the button is turned off or hidden, when focus moves away from a button the Activate input holds, and when Play stops. A press ended any way but a release over the button (or, for the Activate input, a release while it still has focus) runs On Press End but no On Click.
 
 ### Is Enabled
 
@@ -61,11 +61,11 @@ A script that turns it off while it is held ends the press without On Click.
 ## Notes
 
 - Scene Layers only.
-- In a Scene Layer Actor class, the button adds [Event On Click](../scripting/class/event-on-click.md), [Event On Press Start](../scripting/class/event-on-press-start.md), [Event On Press End](../scripting/class/event-on-press-end.md), [Event On Mouse Enter](../scripting/class/event-on-mouse-enter.md) and [Event On Mouse Leave](../scripting/class/event-on-mouse-leave.md). They fire for mouse and touch.
+- In a Scene Layer Actor class, the button adds [Event On Click](../scripting/class/event-on-click.md), [Event On Press Start](../scripting/class/event-on-press-start.md), [Event On Press End](../scripting/class/event-on-press-end.md), [Event On Mouse Enter](../scripting/class/event-on-mouse-enter.md) and [Event On Mouse Leave](../scripting/class/event-on-mouse-leave.md). They fire for mouse and touch, and On Press Start, On Press End and On Click also for the Activate input on a focused button.
 - Releasing always runs On Press End. On Click runs only when the pointer is still over the button at release.
 - Pressing a button also gives it focus.
 - Focus adds [Event On Focus Enter](../scripting/class/event-on-focus-enter.md), [Event On Focus Leave](../scripting/class/event-on-focus-leave.md) and [Event On Focus Activate](../scripting/class/event-on-focus-activate.md), the read-only **Focused** variable, and the **Set Focus** and **Clear Focus** functions.
-- The read-only **Hovered** and **Pressed** variables say whether the pointer is over the button and whether it is held down. **Is Enabled** and each state's Material are variables too, so a graph can turn the button off or change how it looks.
+- The read-only **Hovered** and **Pressed** variables say whether the pointer is over the button and whether it is held down, by the pointer or the Activate input. **Is Enabled** and each state's Material are variables too, so a graph can turn the button off or change how it looks.
 - The Hit Test value is also a variable, so a graph can change it. An actor with several buttons gets one set of events per button.
 - Navigation keys and inputs are set in **Project Settings > Focus Navigation**.
 - A label added as a child actor is centred in the button by default, its alignment and slot Padding placing it, and keeps its letters' size however the button is resized.

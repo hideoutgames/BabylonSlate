@@ -1430,10 +1430,13 @@ describe("SceneLayer runtime compositor", () => {
   describe("2D Button states", () => {
     const STATE_MATERIALS = { normalMaterialGuid: "mat-normal", hoveredMaterialGuid: "mat-hovered", pressedMaterialGuid: "mat-pressed", disabledMaterialGuid: "mat-disabled", focusedMaterialGuid: "mat-focused" };
     /** A layer holding one button actor (`properties` on its button) whose Class logs every pointer event, and a way to send them. */
-    async function buttonSession(properties: Record<string, unknown>) {
+    async function buttonSession(properties: Record<string, unknown>, neighbour = false) {
       const commands: CommandMessage[] = [];
       const hud = overlayLayer();
       hud.actors[0] = createActor("banner", "Banner", { classId: "SceneLayerActor", components: [{ id: "btn", classId: "2DButtonComponent", properties }] });
+      // A second focusable button to the right, for focus to move to.
+      if (neighbour) hud.actors.push(createActor("next", "Next", { classId: "SceneLayerActor", transform: { position: [3, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        components: [{ id: "next-btn", classId: "2DButtonComponent", properties: {} }] }));
       const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command) });
       const events = ["onMouseEnter", "onMouseLeave", "onPressStart", "onPressEnd", "onClick"] as const;
       await runtime.loadScripts([{
@@ -1452,7 +1455,12 @@ describe("SceneLayer runtime compositor", () => {
         const last = commands.filter((command) => command.type === "assignMaterial" || command.type === "assignMesh" && command.actorGuid === inLayer(layer, "banner")).at(-1)!;
         return last.type === "assignMaterial" ? last.materialAssetGuid : (last as Extract<CommandMessage, { type: "assignMesh" }>).meshAssetGuid;
       };
-      return { runtime, button, send, heard, material, commands };
+      /** One tick with these keys going down or up (the Activate key is Enter; arrows navigate). */
+      const keys = (...presses: Array<[code: string, phase: "down" | "up"]>) => {
+        runtime.pushInput(presses.map(([code, phase]) => ({ kind: "key" as const, tick: 0, code, phase })));
+        runtime.tick();
+      };
+      return { runtime, button, send, heard, material, commands, keys };
     }
 
     it("tracks Hovered and Pressed from the pointer, runs each event once, and draws each state's Material by priority", async () => {
@@ -1478,6 +1486,57 @@ describe("SceneLayer runtime compositor", () => {
         send("onPressStart"); send("onPressEnd");
         expect(heard().filter((event) => event === "onClick")).toHaveLength(1);
       } finally { runtime.stop(); }
+    });
+
+    it("shows Pressed while the focus Activate key is held, from down to up, then clicks", async () => {
+      const { runtime, button, heard, material, keys } = await buttonSession(STATE_MATERIALS);
+      try {
+        keys(["Enter", "down"]);
+        // Pressed wins over the Focused the activation gave it.
+        expect(button.getVariable("focused")).toBe(true);
+        expect(button.getVariable("pressed")).toBe(true);
+        expect(material()).toBe("mat-pressed");
+        expect(heard()).toEqual(["onPressStart"]);
+        // Still held on later ticks.
+        runtime.tick();
+        expect(button.getVariable("pressed")).toBe(true);
+        keys(["Enter", "up"]);
+        expect(button.getVariable("pressed")).toBe(false);
+        expect(material()).toBe("mat-focused");
+        expect(heard()).toEqual(["onPressStart", "onPressEnd", "onClick"]);
+        // A tap within one tick runs the same events and ends Pressed in that tick.
+        keys(["Enter", "down"], ["Enter", "up"]);
+        expect(button.getVariable("pressed")).toBe(false);
+        expect(heard()).toEqual(["onPressStart", "onPressEnd", "onClick", "onPressStart", "onPressEnd", "onClick"]);
+      } finally { runtime.stop(); }
+    });
+
+    it("ends a held activation without a Click when the button is disabled or the focus moves away", async () => {
+      const disabled = await buttonSession(STATE_MATERIALS);
+      try {
+        disabled.keys(["Enter", "down"]);
+        disabled.button.setVariable("enabled", false);
+        disabled.runtime.tick();
+        expect(disabled.button.getVariable("pressed")).toBe(false);
+        expect(disabled.material()).toBe("mat-disabled");
+        disabled.keys(["Enter", "up"]);
+        expect(disabled.heard()).toEqual(["onPressStart", "onPressEnd"]);
+        // Enabled again, it does not come back Pressed.
+        disabled.button.setVariable("enabled", true);
+        disabled.runtime.tick();
+        expect(disabled.button.getVariable("pressed")).toBe(false);
+      } finally { disabled.runtime.stop(); }
+      const moved = await buttonSession(STATE_MATERIALS, true);
+      try {
+        moved.keys(["Enter", "down"]);
+        expect(moved.button.getVariable("pressed")).toBe(true);
+        moved.keys(["ArrowRight", "down"], ["ArrowRight", "up"]);
+        expect(moved.button.getVariable("focused")).toBe(false);
+        expect(moved.button.getVariable("pressed")).toBe(false);
+        expect(moved.material()).toBe("mat-normal");
+        moved.keys(["Enter", "up"]);
+        expect(moved.heard()).toEqual(["onPressStart", "onPressEnd"]);
+      } finally { moved.runtime.stop(); }
     });
 
     it("falls back to the Normal Material for a state without one, and draws nothing with none", async () => {
