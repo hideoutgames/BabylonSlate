@@ -148,8 +148,8 @@ describe("Spawn Particles", () => {
       const request = commands.find((command): command is Extract<CommandMessage, { type: "assetPreload" }> => command.type === "assetPreload")!;
       expect(request).toMatchObject({ assetGuids: ["sparks"], ownerId: guid });
       expect(logged(commands, "Assets")).toEqual([
-        'Particle System "Sparks" was not loaded with this Class; it applies to Particle System on Particle of actor "' + guid +
-        '" when loaded. Set the variable to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.',
+        'Particle System "Sparks" is Soft (Load On Demand) and was not loaded with this Class; it applies to Particle System on Particle of actor "' + guid +
+        '" when loaded. Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.',
       ]);
       runtime.setAssetLoadStates([{ guid: "sparks", state: "ready" }]);
       runtime.notifyAssetPreloadResult({ preloadId: request.preloadId, success: true });

@@ -5,6 +5,7 @@ import type { DataAssetCatalogEntry } from "@haptic/core";
 import { CODE_ASSET_TYPE, GLOBAL_EVENT_ASSET_TYPE, normalizeGlobalEventPayload, areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
 import {
   collectExportReachability,
+  exportAssetForm,
   exportGame,
   zipExport,
   NAVMESH_EXPORT_TYPE,
@@ -495,6 +496,9 @@ export async function collectAndExportGame(
     // entry: the player resolves every required Font by its catalog entry and
     // reads its family and sidecars from there.
     if (!bytes && asset.type === "Font") bytes = new Uint8Array();
+    // A catalog-form asset (`EXPORT_ASSET_FORMS`, such as a Timeline) ships as an entry with no file, so a Hard
+    // reference to one resolves even though the export has no document for it.
+    if (!bytes && exportAssetForm(asset.type) === "catalog") bytes = new Uint8Array();
     if (bytes) {
       const payload = params.payloadByGuid?.(guid);
       const textureSize = texturePixelSizeFromPayload(payload);
