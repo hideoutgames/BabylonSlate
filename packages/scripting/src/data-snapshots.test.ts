@@ -77,22 +77,22 @@ describe("authored data snapshots", () => {
     });
   });
 
-  it("copies a Hard Loading policy from catalog Definitions into new entry snapshots, nested fields included", () => {
+  it("copies a Soft Loading policy from catalog Definitions into new entry snapshots, nested fields included", () => {
     const schemas = dataTypeSchemas([
       { guid: "kit", name: "Kit", type: "DataDefinition", payload: { kind: "dataDefinition", fields: [
-        { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio", loading: "hard" },
+        { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio", loading: "soft" },
         { id: "skin", name: "Skin", typeId: "asset", typeClassId: "Texture" },
       ] } },
       { guid: "weapon", name: "Weapon", type: "DataDefinition", payload: { kind: "dataDefinition", fields: [
-        { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "hard" },
+        { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "soft" },
         { id: "kit", name: "Kit", typeId: "struct", typeClassId: "kit" },
       ] } },
     ]);
     const entry = createDataEntryForDefinition("weapon", schemas.dataDefinitions!.weapon!.fields, schemas);
     expect(entry.schema).toEqual([
-      { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "hard" },
+      { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "soft" },
       { id: "kit", name: "Kit", typeId: "struct", typeClassId: "kit", fields: [
-        { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio", loading: "hard" },
+        { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio", loading: "soft" },
         { id: "skin", name: "Skin", typeId: "asset", typeClassId: "Texture" },
       ] },
     ]);

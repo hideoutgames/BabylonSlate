@@ -1,4 +1,4 @@
-import { hardLoadingProperty, type DataAssetCatalogEntry, type DataFieldSnapshot } from "@haptic/core";
+import { softLoadingProperty, type DataAssetCatalogEntry, type DataFieldSnapshot } from "@haptic/core";
 import { mergeEngineTypeSchemas, type EnumSchema, type StructSchema, type TypeSchemas } from "./type-defaults";
 import { clampEnumValue } from "./type-assets";
 
@@ -29,7 +29,7 @@ export function dataTypeSchemas(entries: readonly DataAssetCatalogEntry[]): Type
           ...(field.container ? { container: field.container as "single" | "array" | "map" } : {}),
           ...(typeof field.keyTypeId === "string" ? { keyTypeId: field.keyTypeId } : {}),
           ...(typeof field.keyTypeClassId === "string" ? { keyTypeClassId: field.keyTypeClassId } : {}),
-          ...hardLoadingProperty(field),
+          ...softLoadingProperty(field),
           ...(field.defaultValue !== undefined ? { defaultValue: field.defaultValue } : {}),
           ...(Array.isArray(field.fields) ? { fields: structuredClone(field.fields) as DataFieldSnapshot[] } : {}),
           ...(Array.isArray(field.keyFields) ? { keyFields: structuredClone(field.keyFields) as DataFieldSnapshot[] } : {}),

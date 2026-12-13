@@ -1244,12 +1244,19 @@ async function saveLocomotor(
     ],
   });
   if (slotAttack) {
-    // After Begin Play, and again after each one ends: Throw on the graph's UpperBody slot.
+    // After Begin Play, and again after each one ends: Throw on the graph's UpperBody slot. Throw comes from a Soft
+    // variable, so it ships but loads on demand: an Animation picked on the node's pin would load with the Class.
+    const throwClip = varMember("ft-anim-var-throw", "Throw", "asset", slotAttack.animationGuid, {
+      typeClassId: "Animation",
+      loading: "soft",
+      category: "Attack",
+    });
+    graph.members!.push(throwClip);
     graph.nodes.push(
+      getVar("get-throw", throwClip, 720, -480),
       gNode("attack-wait", "timers.delay", 720, -320, { "default:duration": ADVENTURER_THROW_INTERVAL }),
       gNode("attack-graph", "component.getNamed", 720, -160, { componentClassId: "AnimationGraphComponent", implicitSelf: true }),
       gNode("attack", "anim.actor.playSlotAnimation", 960, -320, {
-        "default:animation": slotAttack.animationGuid,
         "default:slotName": ADVENTURER_SLOT,
         "default:blendInTime": 0.15,
         "default:blendOutTime": 0.2,
@@ -1260,6 +1267,7 @@ async function saveLocomotor(
       gExec("set-tick-mode", "attack-wait"),
       gExec("attack-wait", "attack"),
       gWire("attack-graph", "out", "attack", "target"),
+      gWire("get-throw", "value", "attack", "animation"),
       gExec("attack", "attack-done", "onCompleted"),
       gExec("attack-done", "attack-wait"),
     );

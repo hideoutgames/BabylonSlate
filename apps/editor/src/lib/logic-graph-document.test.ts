@@ -306,7 +306,7 @@ describe("collectClassGraphsForPalette", () => {
       { id: "var-1", kind: "variable" as const, name: "Waypoints", typeId: "vec3", container: "array" as const },
       {
         id: "var-2", kind: "variable" as const, name: "Loot", typeId: "asset", typeClassId: "Audio",
-        container: "map" as const, keyTypeId: "class", keyTypeClassId: "Actor", loading: "hard" as const,
+        container: "map" as const, keyTypeId: "class", keyTypeClassId: "Actor", loading: "soft" as const,
       },
     ];
     const header = classHeaderMeta({ members });

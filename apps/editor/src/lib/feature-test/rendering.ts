@@ -531,9 +531,10 @@ async function saveDynamicMesh(ctx: FeatureTestContext): Promise<PlacedClass> {
 /**
  * Spawns a pooled runtime decal of a Decal Material Instance at its own location on Begin Play via the Spawn Decal
  * node, beside a Decal component of its own on a plate of its own (a decal in a Prefab, which its Prefab Preview shows).
- * Both Materials are Soft literals, so neither loads with the Class: Load Assets (Async) loads them first, and then the
- * decal spawns and the component's Set Variable switch to the Multiply stain applies at once, without an on-demand load
- * warning; Get Variable reads the new value back.
+ * Both Materials come from the Soft Array variable Decal Materials (an asset picked on a pin would load with the Class),
+ * so neither loads with the Class: Load Assets (Async) loads them first, and then the decal spawns and the component's
+ * Set Variable switch to the Multiply stain applies at once, without an on-demand load warning; Get Variable reads the
+ * new value back.
  */
 async function saveDecalSpawner(ctx: FeatureTestContext): Promise<PlacedClass> {
   const decalMaterial = requireRef(ctx.assets.materials.decalLitInstance, "the decal Material Instance");
@@ -550,15 +551,22 @@ async function saveDecalSpawner(ctx: FeatureTestContext): Promise<PlacedClass> {
       ...parseDecalProperties({ materialGuid: requireRef(ctx.assets.materials.decalGlow, "the Additive decal Material"), size: metrePoint([1.2, 1, 1.2]), tint: [1, 0.6, 0.3] }),
     }, tfm([1.6, 0, 0])),
   ];
+  const materials = varMember("ft-render-var-decal-materials", "Decal Materials", "asset", [decalMaterial, stain], {
+    typeClassId: "Material",
+    container: "array",
+    loading: "soft",
+  });
   const graph = classGraph({
-    members: [],
+    members: [materials],
     components,
     nodes: [
       gNode("begin", "flow.event.beginPlay", 0, 0),
-      gNode("load-materials", "assets.asyncLoadMany", 160, 0, { "default:assets": [decalMaterial, stain] }),
+      getVar("get-materials", materials, 0, -160),
+      gNode("spawned-material", "array.get", 160, -160, { "default:index": 0 }),
+      gNode("stain-material", "array.get", 400, -160, { "default:index": 1 }),
+      gNode("load-materials", "assets.asyncLoadMany", 160, 0),
       gNode("self-loc", "transform.getActorLocation", 0, 140),
       gNode("spawn", "decals.spawn", 320, 0, {
-        "default:material": decalMaterial,
         "default:size": { x: m(1.5), y: m(1), z: m(1.5) },
         "default:tint": { x: 1, y: 0.9, z: 0.8, w: 1 },
         "default:opacity": 0.9,
@@ -566,13 +574,19 @@ async function saveDecalSpawner(ctx: FeatureTestContext): Promise<PlacedClass> {
         "default:fadeOutDuration": 0,
       }),
       gNode("decal", "component.getNamed", 320, 300, { componentClassId: "DecalComponent", implicitSelf: true }),
-      decalMaterialVariable("set-decal-material", "set", 640, 0, { "default:value": stain }),
+      decalMaterialVariable("set-decal-material", "set", 640, 0),
       decalMaterialVariable("get-decal-material", "get", 640, 300),
       gNode("check-decal-material", "debug.assertEqual", 960, 0, {
-        "default:expected": stain, "default:message": "Get Variable did not read back the Decal Material Set Variable wrote",
+        "default:message": "Get Variable did not read back the Decal Material Set Variable wrote",
       }),
     ],
     edges: [
+      gWire("get-materials", "value", "load-materials", "assets"),
+      gWire("get-materials", "value", "spawned-material", "array"),
+      gWire("get-materials", "value", "stain-material", "array"),
+      gWire("spawned-material", "out", "spawn", "material"),
+      gWire("stain-material", "out", "set-decal-material", "value"),
+      gWire("stain-material", "out", "check-decal-material", "expected"),
       gWire("begin", "execOut", "load-materials", "execIn"),
       gWire("load-materials", "completed", "spawn", "execIn"),
       gWire("self-loc", "location", "spawn", "location"),

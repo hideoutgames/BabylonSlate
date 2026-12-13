@@ -148,6 +148,31 @@ describe("graph pin tooltips", () => {
     expect(pinTipLines()).toEqual(["String"]);
   });
 
+  it("draws a Soft pin as a dashed circle, says Soft (Load On Demand) under its type, and leaves Hard pins as they are", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const assetPins: SerializedPin[] = [
+      { id: "soft", name: "Soft Cue", kind: "data", direction: "out", type: { kind: "assetRef", assetType: "Audio" }, soft: true },
+      { id: "hard", name: "Hard Cue", kind: "data", direction: "out", type: { kind: "assetRef", assetType: "Audio" } },
+    ];
+    const { container } = renderGraph({ initialGraph: { nodes: [
+      { id: "get", type: "demo.cues", position: { x: 0, y: 0 }, data: { title: "Cues", __nodeType: "demo.cues", __pins: assetPins } },
+    ], edges: [] } }, false);
+    const glyph = (pinId: string) => handle(container, "get", pinId).querySelector("[data-pin-shape]")!;
+    expect(glyph("soft").getAttribute("data-pin-soft")).toBe("true");
+    expect(glyph("soft").className).toContain("border-dashed");
+    expect(glyph("hard").hasAttribute("data-pin-soft")).toBe(false);
+    expect(glyph("hard").className).not.toContain("border-dashed");
+
+    hover(label(container, "get", "Soft Cue"));
+    const [type, loading, ...rest] = pinTipLines()!;
+    expect(type).toBeTruthy();
+    expect(loading).toBe("Soft (Load On Demand)");
+    expect(rest).toEqual([]);
+    fireEvent.pointerOut(label(container, "get", "Soft Cue"), { pointerType: "mouse", relatedTarget: container });
+    hover(label(container, "get", "Hard Cue"));
+    expect(pinTipLines()).toHaveLength(1);
+  });
+
   it("draws no underline under any pin name", () => {
     const { container } = renderGraph({ initialGraph: graph() });
     const labels = [...container.querySelectorAll("[data-pin-label]")];

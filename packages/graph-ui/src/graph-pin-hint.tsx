@@ -7,8 +7,11 @@ import { Tooltip, TooltipContent } from "@haptic/ui/components/tooltip";
  */
 export const GRAPH_HINT_DELAY_MS = 1000;
 
-/** What a pin's tooltip says: its type, as its menu's header words it, then its documentation, if any. */
-export type PinHintContent = { type: string; description?: string };
+/**
+ * What a pin's tooltip says: its type, as its menu's header words it, its loading policy when it is Soft
+ * (`Soft (Load On Demand)`), then its documentation, if any.
+ */
+export type PinHintContent = { type: string; loading?: string; description?: string };
 
 /** The pin a hover is on, and the element its tooltip points at. */
 type HintTarget = { nodeId: string; pinId: string; anchor: Element };
@@ -190,6 +193,7 @@ export function GraphPinHint({
         >
           {/* The header style of menus (`DropdownMenuLabel`, the pin menu's type header). */}
           <span data-pin-hint-type="" className="font-medium text-muted-foreground">{content.type}</span>
+          {content.loading ? <span data-pin-hint-loading="" className="text-muted-foreground">{content.loading}</span> : null}
           {content.description ? <span data-pin-hint-description="">{content.description}</span> : null}
         </TooltipContent>
       ) : null}

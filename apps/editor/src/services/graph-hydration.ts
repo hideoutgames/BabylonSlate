@@ -49,6 +49,7 @@ import {
   retypeNumericOperatorNodes,
   followsWireTypes,
   shouldRegeneratePins,
+  withSoftVariablePins,
   type HydrateGraphOptions,
 } from "./graph-node-refresh";
 
@@ -351,9 +352,13 @@ export function hydrateSerializedGraphForEditor(
       }
 
       const def = nodeRegistry.get(typeId);
-      const pins: GraphPin[] = def
-        ? def.pins(selectorPinProperties(typeId, properties, graph, node.id, nodeRegistry))
-        : [];
+      const pins: GraphPin[] = withSoftVariablePins(
+        typeId,
+        properties,
+        def ? def.pins(selectorPinProperties(typeId, properties, graph, node.id, nodeRegistry)) : [],
+        graph.members,
+        { classId: options?.classId, otherClassGraphs: options?.otherClassGraphs, parentOf },
+      );
 
       return {
         ...node,

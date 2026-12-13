@@ -28,6 +28,6 @@ Loads several assets and their required dependencies as one request while gamepl
 ## Notes
 
 - Runs **Completed** when every asset is ready; if any cannot load, it runs **Failed** with an **Error** and none stay loaded.
-- **Soft (Load On Demand)** references need this; **Hard (Load With Owner)** references already load with their owner.
+- **Soft (Load On Demand)** references need this. **Hard (Load With Owner)** references, the default, already load with their owner, and so does every asset picked on a node's pin, this node's **Assets** included: wire a Soft variable to it to load on demand.
 - The load belongs to the calling object until you release it, that object is destroyed or Play stops.
 - Latent: the node finishes later without pausing the rest of the game.

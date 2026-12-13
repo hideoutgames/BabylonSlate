@@ -1,4 +1,4 @@
-import { hardLoadingProperty, type DataFieldSnapshot } from "@haptic/core";
+import { softLoadingProperty, type DataFieldSnapshot } from "@haptic/core";
 import type { StructField } from "./type-assets";
 import type { TypeSchemas } from "./type-defaults";
 
@@ -13,7 +13,7 @@ export function defaultFieldSnapshot(field: StructField): DataFieldSnapshot {
     ...(field.container ? { container: field.container } : {}),
     ...(field.keyTypeId ? { keyTypeId: field.keyTypeId } : {}),
     ...(field.keyTypeClassId ? { keyTypeClassId: field.keyTypeClassId } : {}),
-    ...hardLoadingProperty(field),
+    ...softLoadingProperty(field),
   };
 }
 

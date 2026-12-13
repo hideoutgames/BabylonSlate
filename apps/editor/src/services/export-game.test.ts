@@ -719,6 +719,33 @@ describe("collectAndExportGame", () => {
     );
   });
 
+  it("ships a catalog entry for a Hard reference to an asset that has no document to pack, such as a Timeline", async () => {
+    const scene = { ...createDefaultScene() };
+    const result = await collectAndExportGame({
+      platform: "web",
+      startupSceneGuid: "scene-1",
+      assets: [
+        asset({ guid: "scene-1", type: "Scene", name: "Main", dependencies: ["story"], requiredDependencies: ["story"] }),
+        asset({ guid: "story", type: "Timeline", name: "Story" }),
+      ],
+      plugins: [],
+      projectPluginOverrides: {},
+      parentOf: () => null,
+      sceneByGuid: (guid) => (guid === "scene-1" ? scene : null),
+      graphByGuid: () => null,
+      payloadByGuid: () => null,
+      bytesByGuid: (guid) => (guid === "scene-1" ? new TextEncoder().encode(JSON.stringify(scene)) : null),
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
+      playFrameCap: 60,
+      physicsWorld: "3d",
+      playerFiles,
+    });
+    if (isErr(result)) throw new Error(result.error);
+    const story = result.value.manifest.assets.find((entry) => entry.guid === "story");
+    expect(story).toMatchObject({ type: "Timeline" });
+    expect(story?.path).toBeUndefined();
+  });
+
   it("fails instead of omitting a reachable asset that could not be read", async () => {
     const mesh = createMeshComponent("mesh-1", "box");
     mesh.properties.materialGuid = "mat-rock";

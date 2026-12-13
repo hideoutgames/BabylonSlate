@@ -1,4 +1,4 @@
-import { hardLoadingProperty, normalizeValueUnit } from "@haptic/core";
+import { softLoadingProperty, normalizeValueUnit } from "@haptic/core";
 import {
   clampEnumValue,
   type EnumAsset,
@@ -60,7 +60,7 @@ export function asStructureAsset(
         ...(row.defaultValue !== undefined
           ? { defaultValue: row.defaultValue }
           : {}),
-        ...hardLoadingProperty(row),
+        ...softLoadingProperty(row),
         ...(normalizeValueUnit(row.unit) ? { unit: normalizeValueUnit(row.unit) } : {}),
       }];
     }),

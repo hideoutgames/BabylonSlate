@@ -65,14 +65,14 @@ describe("asStructureAsset", () => {
     ]);
   });
 
-  it("keeps a Hard Loading policy across reopening and drops any other value", () => {
+  it("keeps a Soft Loading policy across reopening and drops any other value", () => {
     const fields = asStructureAsset({ fields: [
-      { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "hard" },
-      { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "soft" },
+      { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "soft" },
+      { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "hard" },
       { id: "boss", name: "Boss", typeId: "class", loading: 1 },
     ] }).fields;
     expect(fields).toEqual([
-      { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "hard" },
+      { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "soft" },
       { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" },
       { id: "boss", name: "Boss", typeId: "class" },
     ]);

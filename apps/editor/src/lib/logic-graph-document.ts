@@ -434,7 +434,7 @@ export function classGraphFromHeaderPayload(
       if (typeof keyTypeClassId === "string" && keyTypeClassId.trim()) {
         member.keyTypeClassId = keyTypeClassId.trim();
       }
-      if (loading === "hard") member.loading = "hard";
+      if (loading === "soft") member.loading = "soft";
       // A closed Class's spawn nodes show its Expose On Spawn inputs, with their defaults.
       if (exposeOnSpawn === true) {
         member.exposeOnSpawn = true;

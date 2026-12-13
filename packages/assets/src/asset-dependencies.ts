@@ -6,15 +6,15 @@ import {
   assetVariableGuidsFromGraph,
   buildDataTreeIndex,
   carriesLoadingPolicy,
-  hardLoadingProperty,
   isDataTreeAsset,
-  isHardLoading,
+  isSoftLoading,
   materialParameterTextureGuidsFromGraph,
   normalizeMaterialInstanceOverrides,
   parseMapDefaultEntries,
   renderTargetAssetGuidsFromGraph,
   richTextCustomEffectNames,
   richTextImageGuids,
+  softLoadingProperty,
   text2DCustomAppearModeClassId,
   type GraphClassMember,
   type SerializedGraph,
@@ -107,11 +107,6 @@ const values = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const POST_PROCESS_REGISTER_NODES: ReadonlySet<string> = new Set(["scene.registerPostProcess", "scene-layer.registerPostProcess"]);
 /** Nodes that read a Render Target or Render Target Texture asset synchronously, so it loads with their owner. */
 const RENDER_TARGET_READ_NODES: ReadonlySet<string> = new Set(["render-target.getMode", "render-target.getTextureTarget"]);
-/**
- * Nodes whose literal asset loads with their owner while a wired input keeps its own loading policy: Convert To
- * Sprite's Texture, so a Set Sprite it feeds shows the image at once.
- */
-const LITERAL_LOADS_WITH_OWNER_NODES: ReadonlySet<string> = new Set(["render.convertToSprite"]);
 
 // Asset pin ids of built-in nodes, for a graph read without pin snapshots.
 // Dynamic pins use host schemas.
@@ -196,7 +191,7 @@ function declaredLoading(stored: Row[], declared: readonly unknown[] | undefined
     if (!live) return field;
     const next: Row = { ...field };
     delete next.loading;
-    return { ...next, ...hardLoadingProperty(live) };
+    return { ...next, ...softLoadingProperty(live) };
   });
 }
 
@@ -271,9 +266,10 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
 
   const typeValue = (type: unknown, value: unknown, needed = false, seen = new Set<string>(), schemaNeeded = true): void => {
     const spec = row(type);
-    // The declaring slot may require its own reference on top of what the consumer inherits.
-    if (spec.kind === "assetRef") add(value, needed || isHardLoading(spec));
-    else if (spec.kind === "classRef") { addClass(spec.classId, false); addClass(value, needed || isHardLoading(spec)); }
+    // A declaring slot (`memberType`) may require its own reference on top of what the consumer asks for; a pin's
+    // type declares nothing, so a pin's value follows `needed` alone.
+    if (spec.kind === "assetRef") add(value, needed || spec.loading === "hard");
+    else if (spec.kind === "classRef") { addClass(spec.classId, false); addClass(value, needed || spec.loading === "hard"); }
     else if (spec.kind === "objectRef") addClass(spec.classId, false);
     else if (spec.kind === "enumRef" || spec.kind === "structRef") {
       add(spec.guid, schemaNeeded);
@@ -301,8 +297,9 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
   const memberType = (member: Row, key = false): Row => {
     const type = member[key ? "keyTypeId" : "typeId"];
     const id = member[key ? "keyTypeClassId" : "typeClassId"];
-    // Loading policy belongs to the asset/Class slot, never to a record nested inside it.
-    const loading = hardLoadingProperty(member);
+    // Loading policy belongs to the asset/Class slot, never to a record nested inside it: Hard unless declared Soft.
+    // An extension asset type's assets ship inside its library, never as files, so its slot loads nothing with the owner.
+    const loading = { loading: (type === "asset" && isExtensionAssetType(String(id ?? ""))) || isSoftLoading(member) ? "soft" : "hard" };
     return type === "asset" ? { kind: "assetRef", assetType: id, ...loading }
       : type === "class" ? { kind: "classRef", classId: id, ...loading }
         : type === "object" ? { kind: "objectRef", classId: id }
@@ -414,7 +411,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     for (const member of rows(source.members)) {
       memberValue(member, member.defaultValue);
       // Overrides of a Hard property on placed actors and prefab components stay required.
-      if (member.kind === "variable" && !member.functionId && isHardLoading(member) && carriesLoadingPolicy(member)
+      if (member.kind === "variable" && !member.functionId && !isSoftLoading(member) && carriesLoadingPolicy(member)
         && !referencesExtensionAssets(member)) {
         requiredVariableNames.add(String(member.propertyKey ?? member.name));
       }
@@ -469,21 +466,31 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         // the Material's document, which nothing else loads when no Scene or Project Setting names it.
         POST_PROCESS_REGISTER_NODES.has(entry.nodeType)) requireInputs(String(entry.node.id));
       for (const { node, properties, nodeType, pins } of nodes) {
-        const needed = requiredNodes.has(String(node.id)) || LITERAL_LOADS_WITH_OWNER_NODES.has(nodeType);
+        const needed = requiredNodes.has(String(node.id));
         const schemaNeeded = nodeType !== "data.readEntryAsync";
+        // An asset or Class picked on an input pin, at any depth of its literal, always loads with the owner (any
+        // node type): only a wired pin, whose literal is ignored, and Spawn Actor's Class with Preload Class off
+        // leave it soft.
+        const wired = new Set(incomingEdges(String(node.id)).map(edge => String(edge.targetHandle ?? edge.targetPinId ?? "")));
+        const literalNeeded = (pinId: string): boolean => needed || (!wired.has(pinId)
+          && !(nodeType === "actor.spawn" && pinId === "classId" && !spawnActorPreloadsClass(properties)));
         for (const pin of pins) {
+          if (pin.direction === "out") {
+            typeValue(pin.type, undefined, needed, undefined, schemaNeeded);
+            continue;
+          }
           // Authored literals live only under `default:<pinId>`, where compile reads them.
           const explicit = properties[`default:${pin.id}`];
           const value = explicit === undefined ? pin.defaultValue : explicit;
-          typeValue(pin.type, pin.direction === "out" ? undefined : value, needed, undefined, schemaNeeded);
+          typeValue(pin.type, value, literalNeeded(pin.id), undefined, schemaNeeded);
         }
         if (!pins.length) {
           const pinId = BUILTIN_ASSET_PINS[nodeType];
-          if (pinId) add(properties[`default:${pinId}`], needed);
-          if (nodeType === "literal.makeClass") addClass(properties["default:in"], needed);
+          if (pinId) add(properties[`default:${pinId}`], literalNeeded(pinId));
+          if (nodeType === "literal.makeClass") addClass(properties["default:in"], literalNeeded("in"));
         }
         if (nodeType.startsWith("data.")) {
-          add(properties["default:tree"], needed);
+          add(properties["default:tree"], literalNeeded("tree"));
           add(properties.definitionGuid, schemaNeeded);
           add(properties["default:definition"], schemaNeeded);
           for (const field of rows(properties.dataSchema)) memberValue(field, undefined, false, undefined, schemaNeeded);
@@ -499,20 +506,19 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
           if (member) memberValue(member, member.defaultValue, true);
         }
         // Native input structures remain typed even when old graphs lack pin snapshots.
-        for (const value of Object.values(properties)) {
+        for (const [key, value] of Object.entries(properties)) {
           const input = row(value);
-          if (typeof input.Name === "string" && typeof input.Asset === "string") add(input.Asset, needed);
-          if (typeof row(input.Input).Asset === "string") add(row(input.Input).Asset, needed);
+          const inputNeeded = key.startsWith("default:") ? literalNeeded(key.slice("default:".length)) : needed;
+          if (typeof input.Name === "string" && typeof input.Asset === "string") add(input.Asset, inputNeeded);
+          if (typeof row(input.Input).Asset === "string") add(row(input.Input).Asset, inputNeeded);
         }
-        for (const key of ["classId", "classRef", "actorClass", "componentClass"]) addClass(properties[`default:${key}`] ?? properties[key], nodeType === "functions.call");
-        // Create Object (`object.create`) runs at once, so the Class picked on it loads with the owner.
+        for (const key of ["classId", "classRef", "actorClass", "componentClass"]) {
+          const literal = properties[`default:${key}`];
+          if (literal !== undefined) addClass(literal, literalNeeded(key));
+          else addClass(properties[key], nodeType === "functions.call");
+        }
+        // Create Object (`object.create`) runs at once, so the Class picked on it loads with the owner even when wired.
         if (nodeType === "object.create") addClass(properties["default:class"], true);
-        // Spawn Actor with Preload Class on loads the Class picked on it with the owner, so its first spawn holds
-        // nothing. A wired Class pin ignores the picked one, and Spawn Actor Deferred always leaves it soft.
-        if (nodeType === "actor.spawn" && spawnActorPreloadsClass(properties)
-          && !incomingEdges(String(node.id)).some(edge => String(edge.targetHandle ?? edge.targetPinId ?? "") === "classId")) {
-          addClass(properties["default:classId"], true);
-        }
         // Create <Name> Timeline Clip answers at once, so its clip asset loads with the owner.
         if (nodeType === "timeline.createClip") add(properties.timelineClipDocument, true);
         // A Global Event's nodes name it by guid; they compile to that guid, so it never loads with the owner.

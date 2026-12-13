@@ -216,7 +216,7 @@ describe("type asset member table", () => {
   it("edits the Loading of an asset field and offers none for other field types", () => {
     harness.kind = "structure";
     harness.content = { kind: "structure", guid: "s1", name: "Kit", fields: [
-      { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", defaultValue: "", loading: "hard" },
+      { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", defaultValue: "", loading: "soft" },
       { id: "health", name: "Health", typeId: "float" },
     ] };
     render(<TypeAssetEditingProvider>
@@ -227,11 +227,11 @@ describe("type asset member table", () => {
     expect(screen.queryByTestId("structure-field-loading")).toBeNull();
     selectRow("member:0");
     const loading = screen.getByTestId("structure-field-loading");
-    expect(loading.textContent).toContain("Hard (Load With Owner)");
+    expect(loading.textContent).toContain("Soft (Load On Demand)");
     fireEvent.click(loading);
-    const soft = screen.getByRole("option", { name: "Soft (Load On Demand)" });
-    fireEvent.pointerDown(soft);
-    fireEvent.click(soft);
+    const hard = screen.getByRole("option", { name: "Hard (Load With Owner)" });
+    fireEvent.pointerDown(hard);
+    fireEvent.click(hard);
     const saved = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, { fields: object[] }];
     expect(saved[1].fields).toEqual([
       { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", defaultValue: "" },
