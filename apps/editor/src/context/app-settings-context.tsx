@@ -252,6 +252,11 @@ export function useViewportZoomButtons(): boolean {
   return useSettingSelector((settings) => settings.viewportZoomButtons);
 }
 
+/** Particle previews' **Loop Preview** toggle, shared by every particle preview; re-renders only when it changes. */
+export function useParticlePreviewLoop(): boolean {
+  return useSettingSelector((settings) => settings.particlePreviewLoop);
+}
+
 /** Viewport **Joystick** (Engine Settings and every viewport's Viewport Settings menu); re-renders only when it changes. */
 export function useViewportJoystickEnabled(): boolean {
   return useSettingSelector((settings) => settings.viewportJoystickEnabled);

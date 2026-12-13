@@ -420,6 +420,8 @@ export const engineSettingsSchema = z.object({
   graphPinTypeLetters: z.boolean().default(false),
   /** Accessibility: Zoom In and Zoom Out buttons in viewports and asset previews. */
   viewportZoomButtons: z.boolean().default(false),
+  /** Particle previews' **Loop Preview** toolbar toggle: a finished Once run replays after a short pause. */
+  particlePreviewLoop: z.boolean().default(true),
   /** Accessibility (Snapped Nodes): a released graph node drag lands on the `graphSnapGridSize` grid. */
   graphSnapNodes: z.boolean().default(false),
   graphSnapGridSize: steppedNumber(MIN_GRAPH_SNAP_GRID_SIZE, MAX_GRAPH_SNAP_GRID_SIZE, 1, DEFAULT_GRAPH_SNAP_GRID_SIZE),

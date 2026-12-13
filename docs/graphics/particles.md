@@ -70,7 +70,7 @@ A Particle Graph opens with **Graph**, **Preview**, **Inspector** and **Compiler
 | **Preview Skybox** | Shows the default sky behind the System's preview. Editor only. |
 | **Emitters** | Up to 8 emitters, in order. The same emitter can appear more than once. |
 
-The Preview has **Restart** and **Play / Pause**, plus badges showing where it runs (**GPU**, **CPU** or both) and how many particles are alive.
+The Preview has **Restart**, **Loop Preview** and **Play / Pause**, plus badges showing where it runs (**GPU**, **CPU** or both) and how many particles are alive. With **Loop Preview** on (the default), a run that ends, because every emitter is **Once**, replays about half a second later; a paused preview waits. The choice applies to every particle preview.
 
 ## Parameters
 
