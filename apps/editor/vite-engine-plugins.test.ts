@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +29,11 @@ describe("enginePluginsVitePlugin", () => {
       }
       for (const file of index.files) {
         expect(file.parts.length).toBeGreaterThan(0);
-        for (const part of file.parts) expect(readFileSync(join(dest, part.file)).byteLength).toBeGreaterThan(0);
+        for (const part of file.parts) {
+          // Capacitor's iOS handler serves index.html for any path without an extension.
+          expect(part.file).toMatch(/^content\/[a-f0-9]{64}\.bin$/);
+          expect(readFileSync(join(dest, part.file)).byteLength).toBeGreaterThan(0);
+        }
       }
     } finally {
       rmSync(dest, { recursive: true, force: true });
@@ -52,6 +56,27 @@ describe("enginePluginsVitePlugin", () => {
       expect(index.files.some((file) => file.path.startsWith("engine-content/assets/.blobs/"))).toBe(true);
     } finally {
       rmSync(dest, { recursive: true, force: true });
+    }
+  });
+
+  it("removes part objects a rebuilt catalog no longer lists", async () => {
+    const root = mkdtempSync(join(tmpdir(), "engine-plugins-stale-"));
+    try {
+      const publicDir = join(root, "public");
+      mkdirSync(join(publicDir, "content"), { recursive: true });
+      const stale = "a".repeat(64);
+      writeFileSync(join(publicDir, "content", stale), "old part without an extension");
+      const plugin = enginePluginsVitePlugin({ sourceDir: join(REPO_ROOT, "engine-plugins"), publicDir });
+      await (plugin.configResolved as () => Promise<void>)();
+      const index = JSON.parse(readFileSync(join(publicDir, "index.json"), "utf8")) as {
+        files: Array<{ parts: Array<{ file: string }> }>;
+      };
+      const listed = new Set(index.files.flatMap((file) => file.parts.map((part) => part.file)));
+      const present = readdirSync(join(publicDir, "content")).map((name) => `content/${name}`);
+      expect(present).not.toContain(`content/${stale}`);
+      expect(new Set(present)).toEqual(listed);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
