@@ -16,6 +16,11 @@ export interface FocusNavigationHost {
   event(actor: Actor, component: ActorComponent, name: string): void;
   bounds?(actor: Actor, component: ActorComponent): FocusBounds | null | undefined;
   onFocusChange?(actor: Actor, component: ActorComponent): void;
+  /**
+   * The Activate input started (`held` true) or stopped (false) holding `component` down, whether or not its owner may
+   * run events: a 2D Button shows Pressed for that span. Every start is followed by one stop.
+   */
+  activation?(component: ActorComponent, held: boolean): void;
 }
 interface Candidate {
   actor: Actor;
@@ -251,6 +256,7 @@ export class SceneLayerFocusNavigation {
     this.focused = null;
     const pressed = this.pressed;
     this.pressed = null;
+    if (pressed) this.host.activation?.(pressed.component, false);
     if (pressed?.component.classId === "2DButtonComponent") this.emit(pressed, "onPressEnd");
     if (previous) {
       previous.component.setVariable("focused", false);
@@ -394,6 +400,7 @@ export class SceneLayerFocusNavigation {
       this.refresh();
       if (!this.focused) this.transition(this.initial(this.candidates()) ?? null);
       this.pressed = this.focused;
+      if (this.pressed) this.host.activation?.(this.pressed.component, true);
       if (this.pressed?.component.classId === "2DButtonComponent") this.emit(this.pressed, "onPressStart");
     }
     if (activate?.released && (!releaseBeforeStart || !activate.held)) this.releaseActivation();
@@ -440,6 +447,7 @@ export class SceneLayerFocusNavigation {
     const pressed = this.pressed;
     this.pressed = null;
     if (!pressed) return;
+    this.host.activation?.(pressed.component, false);
     if (pressed.component.classId === "2DButtonComponent") this.emit(pressed, "onPressEnd");
     this.refresh();
     if (pressed.component !== this.focused?.component) return;

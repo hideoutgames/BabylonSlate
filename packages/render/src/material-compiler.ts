@@ -13,6 +13,7 @@ import { VertexOutputBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/
 import { AddBlock } from "@babylonjs/core/Materials/Node/Blocks/addBlock";
 import { ColorSplitterBlock } from "@babylonjs/core/Materials/Node/Blocks/colorSplitterBlock";
 import { MultiplyBlock } from "@babylonjs/core/Materials/Node/Blocks/multiplyBlock";
+import { OneMinusBlock } from "@babylonjs/core/Materials/Node/Blocks/oneMinusBlock";
 import { RemapBlock } from "@babylonjs/core/Materials/Node/Blocks/remapBlock";
 import { VectorMergerBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorMergerBlock";
 import { VectorSplitterBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorSplitterBlock";
@@ -569,13 +570,15 @@ export function compileMaterialPlan(
         const merge = new VectorMergerBlock(blockName);
         created.push(merge);
         point.connectTo(conversion.from === "float" ? merge.x : conversion.from === "vec2" ? merge.xyIn : merge.xyzIn);
-        // A Float fills every channel; a vector pads its missing channels with 1.
-        const padding = conversion.from === "float"
-          ? point
-          : constantPoint("float", [1], `${blockName}_padding`, false);
+        // The widening rule (`fitVectorComponents`): a Float fills every channel; a vector's added z is 0 and its
+        // added w is 1, so Vector2 → Vector4 is (x, y, 0, 1).
+        const from = point;
+        const padding = (channel: number) => conversion.from === "float"
+          ? from
+          : constantPoint("float", [channel === 3 ? 1 : 0], `${blockName}_padding${channel === 3 ? "W" : "Z"}`, false);
         const channels = [merge.x, merge.y, merge.z, merge.w];
-        for (const channel of channels.slice(componentCount(conversion.from), componentCount(conversion.to))) {
-          padding.connectTo(channel);
+        for (let channel = componentCount(conversion.from); channel < componentCount(conversion.to); channel += 1) {
+          padding(channel).connectTo(channels[channel]!);
         }
         point = conversion.to === "vec2" ? merge.xyOut : conversion.to === "vec3" ? merge.xyzOut : merge.xyzw;
       } else {
@@ -1860,11 +1863,19 @@ function createPostProcessPlumbing(
   const vertexOutput = new VertexOutputBlock(`${name}_vertexOutput`);
   merger.xyzw.connectTo(vertexOutput.vector);
 
-  const screenUv = new RemapBlock(`${name}_screenUv`);
-  position.output.connectTo(screenUv.input);
+  // The pass's screen UV runs 0 to 1 from the top left, as every engine UV: (x + 1) / 2 and (1 − y) / 2.
+  const fromBottom = new RemapBlock(`${name}_screenUvFromBottom`);
+  position.output.connectTo(fromBottom.input);
+  const rows = new VectorSplitterBlock(`${name}_screenRow`);
+  fromBottom.output.connectTo(rows.xyIn);
+  const fromTop = new OneMinusBlock(`${name}_screenRowTurned`);
+  rows.y.connectTo(fromTop.input);
+  const screenUv = new VectorMergerBlock(`${name}_screenUv`);
+  rows.x.connectTo(screenUv.x);
+  fromTop.output.connectTo(screenUv.y);
 
-  created.push(position, one, merger, vertexOutput, screenUv);
-  plumbing.screenUv = screenUv.output;
+  created.push(position, one, merger, vertexOutput, fromBottom, rows, fromTop, screenUv);
+  plumbing.screenUv = screenUv.xyOut;
   return [vertexOutput];
 }
 

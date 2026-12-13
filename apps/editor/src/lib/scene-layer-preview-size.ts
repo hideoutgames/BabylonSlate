@@ -53,15 +53,14 @@ export function sceneLayerPreviewCanvas(scene: Pick<SerializedScene, "settings">
 }
 
 /**
- * The anchor ticks of the selected top-level actors on `rect` (the view a Preview Size shows, else the canvas), as line
- * segments: a small cross at each distinct corner of each element's anchors (one for a point anchor, two for a stretch
- * on one axis, four for both), `size` layer units (design pixels) across.
+ * The anchor points of the selected top-level actors on `rect` (the view a Preview Size shows, else the canvas), each
+ * distinct corner of each element's anchors once (one for a point anchor, two for a stretch on one axis, four for
+ * both). The viewport marks each with a cross of a fixed on-screen size.
  */
-export function sceneLayerAnchorTicks(actors: readonly SerializedActor[], rootAnchor: Parameters<typeof resolveOverlayCanvasSlot>[1], rect: SceneLayerRect,
-  size: number): Array<[number, number, number, number]> {
-  const ticks: Array<[number, number, number, number]> = [];
+export function sceneLayerAnchorPoints(actors: readonly SerializedActor[], rootAnchor: Parameters<typeof resolveOverlayCanvasSlot>[1],
+  rect: SceneLayerRect): Array<[number, number]> {
+  const points: Array<[number, number]> = [];
   const seen = new Set<string>();
-  const half = size / 2;
   for (const actor of actors) {
     const slot = resolveOverlayCanvasSlot(actor.canvasSlot, rootAnchor);
     for (const fx of new Set([slot.anchorMin[0], slot.anchorMax[0]])) {
@@ -69,9 +68,9 @@ export function sceneLayerAnchorTicks(actors: readonly SerializedActor[], rootAn
         const x = overlayCanvasLine(rect, 0, fx), y = overlayCanvasLine(rect, 1, fy), key = `${x},${y}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        ticks.push([x - half, y, x + half, y], [x, y - half, x, y + half]);
+        points.push([x, y]);
       }
     }
   }
-  return ticks;
+  return points;
 }

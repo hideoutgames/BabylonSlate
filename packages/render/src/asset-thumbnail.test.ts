@@ -102,10 +102,10 @@ describe("asset thumbnail capture", () => {
       captured = {
         sphere: preview.getMeshByName(MATERIAL_PREVIEW_MESH_NAME)!.isEnabled(),
         quad: (quad.material?.metadata as { materialDomain?: string } | null)?.materialDomain,
-        // Each vertex on the frame's edge its UV names.
+        // Each vertex on the frame's edge its UV names (V = 0 at the top).
         corners: Array.from({ length: uvs.length / 2 }, (_, index) => {
           const clip = Vector3.TransformCoordinates(Vector3.FromArray(positions, index * 3), transform);
-          return Math.abs(clip.x - (uvs[index * 2]! * 2 - 1)) < 1e-5 && Math.abs(clip.y - (uvs[index * 2 + 1]! * 2 - 1)) < 1e-5;
+          return Math.abs(clip.x - (uvs[index * 2]! * 2 - 1)) < 1e-5 && Math.abs(clip.y - (1 - uvs[index * 2 + 1]! * 2)) < 1e-5;
         }).every(Boolean),
       };
       return Promise.resolve(new Uint8Array(32 * 32 * 4));

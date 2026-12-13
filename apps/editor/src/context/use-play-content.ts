@@ -50,6 +50,8 @@ export interface PlayContent {
   /** The Global Parameter Collections in the Play closure, by guid. */
   globalParameterCatalog: import("@haptic/core").GlobalParameterCatalog;
   assetCatalog: RuntimeAssetCatalogEntry[];
+  /** Project assets the packaged set leaves out, so Asset Registry queries that miss them warn. */
+  unpackagedAssetCatalog: RuntimeAssetCatalogEntry[];
   spritePayloads: Map<string, SpritePayload>;
   spriteAnimationPayloads: Map<string, SpriteAnimationPayload>;
   renderTargets: Map<string, RenderTargetPayload>;
@@ -121,6 +123,7 @@ function emptyPlayContent(fontCssStack = "sans-serif"): PlayContent {
     dataAssets: [],
     globalParameterCatalog: {},
     assetCatalog: [],
+    unpackagedAssetCatalog: [],
     spritePayloads: new Map(),
     spriteAnimationPayloads: new Map(),
     renderTargets: new Map(),
@@ -181,7 +184,7 @@ export function preparedPlayContent(
     sceneLayers: [...game.sceneLayers].map(([guid, layer]) => ({ guid, layer })),
     dataAssets: content.dataAssets,
     globalParameterCatalog: content.globalParameterCatalog,
-    assetCatalog: playAssetCatalog(catalog),
+    ...playAssetCatalog(catalog),
     animGraphs: content.animGraphs,
     animClipCatalog: playAnimClipCatalog(catalog.registry.list(), content.animClipCatalog),
     behaviourTrees: content.behaviourTrees,

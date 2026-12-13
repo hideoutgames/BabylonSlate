@@ -333,6 +333,10 @@ export async function placeFeatureTestParticles(ctx: FeatureTestContext): Promis
   sparkBursts.components[0]!.properties.parameterOverrides = { "Spark Intensity": [2] };
   ctx.addActor(sparkBursts, { zone: "particles" });
   ctx.addActor(emitterActor("smoke", "Rising Smoke", system(NAMES.smoke), zone.at(7, 0.1, -2)), { zone: "particles" });
+  // Actor scale scales the effect: the same smoke as an exact enlargement, twice as large (size, shape, speed, Gravity).
+  ctx.addActor(actor("ft-fx-smoke-large", "Rising Smoke (Scale 2)", tf(zone.at(10, 0.1, -8), { scale: [2, 2, 2] }), [
+    comp("ft-fx-smoke-large-particles", "ParticleComponent", { particleSystemGuid: system(NAMES.smoke), playOnStart: true }),
+  ]), { zone: "particles" });
   ctx.addActor(emitterActor("sheet", "Sprite Sheet Flipbook", system(NAMES.sheet), zone.at(-7, 1.2, 4)), { zone: "particles" });
   // Mesh Shape (Owner Mesh) spawns on this actor's own sphere.
   const surface = emitterActor("surface", "Mesh Surface Sparks", system(NAMES.surface), zone.at(-3.5, 1, -2));

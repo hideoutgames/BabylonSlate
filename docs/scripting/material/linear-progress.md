@@ -12,7 +12,7 @@ Returns a mask that fills the element in a straight line, for progress bars and 
 | --- | --- | --- | --- |
 | UV | Vector2 |  | Where the pixel sits, from 0 to 1 on each axis. When unconnected, uses the Element UV from [**User Interface Input**](user-interface-input.md). |
 | Progress | Float | 0.5 | How much is filled, from 0 (empty) to 1 (full). |
-| Direction | Vector2 | (1, 0) | The direction the fill grows in. (1, 0) fills from left to right and (0, 1) from the bottom up. Negative values reverse it: (-1, 0) fills from right to left. |
+| Direction | Vector2 | (1, 0) | The direction the fill grows in. (1, 0) fills from left to right and (0, 1) from the top down, as UV's V grows downward. Negative values reverse it: (-1, 0) fills from right to left. |
 
 ## Outputs
 

@@ -42,6 +42,7 @@ export function runtimeOptionsFromLoadControl(
   | "cameraShakeAssets"
   | "timelineClipAssets"
   | "assetCatalog"
+  | "unpackagedAssetCatalog"
   | "extensionLibraries"
   | "physicsWorld"
   | "gravity"
@@ -125,6 +126,7 @@ export function runtimeOptionsFromLoadControl(
     ...(msg.cameraShakeAssets ? { cameraShakeAssets: msg.cameraShakeAssets } : {}),
     ...(msg.timelineClipAssets ? { timelineClipAssets: msg.timelineClipAssets } : {}),
     ...(msg.assetCatalog ? { assetCatalog: msg.assetCatalog } : {}),
+    ...(msg.unpackagedAssetCatalog ? { unpackagedAssetCatalog: msg.unpackagedAssetCatalog } : {}),
     ...(msg.extensionLibraries?.length ? { extensionLibraries: msg.extensionLibraries } : {}),
     focusNavigation: msg.focusNavigation,
     ...(msg.sceneLayerPostProcessStack ? { sceneLayerPostProcessStack: msg.sceneLayerPostProcessStack } : {}),

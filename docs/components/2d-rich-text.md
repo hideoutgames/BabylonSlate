@@ -165,6 +165,7 @@ A Decorator can also be written as a [Code](../scripting/code.md#what-each-paren
 - **Refresh Text** runs the [custom tags](#custom-tags) of the text again.
 - Letter effects pause while the game is paused.
 - **Set Text** and [Event On Text Changed](../scripting/class/event-on-text-changed.md) work as on 2D Text.
+- Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Wrap Width** and **Wrap Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.
 
 ## Related
 

@@ -3,15 +3,18 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
-import { spriteWorldSize, type SpritePayload, type TileUv } from "@haptic/assets";
+import { spriteWorldSize, WHOLE_TEXTURE_UV, type SpritePayload, type TileUv } from "@haptic/assets";
 import { DEFAULT_PIXELS_PER_UNIT } from "@haptic/core";
 import { markOwnerNotifiedGeometry } from "./geometry-revision";
 
 const spriteQuads = new WeakSet<Mesh>();
 export function isSpriteQuad(mesh: unknown): boolean { return mesh instanceof Mesh && spriteQuads.has(mesh); }
 
-/** The whole texture, corner by corner in the quad's vertex order (bottom-left first). */
-const FULL_TEXTURE_UVS = [0, 0, 1, 0, 1, 1, 0, 1];
+/**
+ * The whole texture, corner by corner in the quad's vertex order (bottom-left first). V = 0 is the image's top (2D
+ * textures load unflipped), so the bottom corners read V = 1.
+ */
+const FULL_TEXTURE_UVS = [0, 1, 1, 1, 1, 0, 0, 0];
 const SPRITE_QUAD_NORMALS = [0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1];
 const SPRITE_QUAD_INDICES = [0, 1, 2, 0, 2, 3];
 
@@ -84,9 +87,9 @@ function quadState(mesh: Mesh): SpriteQuadState {
       uvs: new Float32Array(FULL_TEXTURE_UVS),
       hasUv: false,
       u0: 0,
-      v0: 0,
+      v0: WHOLE_TEXTURE_UV.v0,
       u1: 1,
-      v1: 1,
+      v1: WHOLE_TEXTURE_UV.v1,
     };
     appliedQuads.set(mesh, state);
   }
@@ -113,16 +116,14 @@ export function setSpriteQuadSize(mesh: Mesh, width: number, height: number, piv
   state.width = width; state.height = height; state.pivotX = pivot.x; state.pivotY = pivot.y;
 }
 
-/** Show one region of the texture (a sheet cell, GL v up), or the whole texture when `uv` is absent. */
+/** Show one region of the texture (a sheet cell, `TileUv`: V = 0 at the image's top), or the whole texture when `uv` is absent. */
 export function setSpriteQuadUvs(mesh: Mesh, uv?: TileUv | null): void {
   const state = quadState(mesh);
   if (!uv) {
     if (!state.hasUv) return;
-    const uvs = state.uvs;
-    uvs[0] = 0; uvs[1] = 0; uvs[2] = 1; uvs[3] = 0;
-    uvs[4] = 1; uvs[5] = 1; uvs[6] = 0; uvs[7] = 1;
+    state.uvs.set(FULL_TEXTURE_UVS);
     state.hasUv = false;
-    state.u0 = 0; state.v0 = 0; state.u1 = 1; state.v1 = 1;
+    ({ u0: state.u0, v0: state.v0, u1: state.u1, v1: state.v1 } = WHOLE_TEXTURE_UV);
   } else {
     const { u0, v0, u1, v1 } = uv;
     if (state.hasUv && state.u0 === u0 && state.v0 === v0 && state.u1 === u1 && state.v1 === v1) return;

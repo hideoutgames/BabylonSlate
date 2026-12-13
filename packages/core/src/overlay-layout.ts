@@ -86,6 +86,7 @@ export type OverlayLayoutEntry = {
   virtual?: VirtualizedOverlayWindow;
   /** A slot container's effective Clipping (`resolveOverlayClipping`); absent on elements that hold no slots. */
   clipping?: OverlayEffectiveClipping;
+  /** A scrolling box's clamped offset and its limits, in layer units (design pixels, the unit Scroll X / Y are stored in). */
   scrollAncestors: string[]; scroll?: { x: number; y: number; maxX: number; maxY: number; axis: OverlayLayoutProperties["scrollAxis"]; viewport: OverlayLayoutRect; scaleX: number; scaleY: number };
 };
 export type OverlayLayoutResult = {

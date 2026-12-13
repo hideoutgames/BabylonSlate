@@ -10,7 +10,7 @@ Returns masks for a rectangle with rounded corners, and the distance to its edge
 
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
-| Position (Pixels) | Vector2 |  | The point to test, measured from the rectangle's bottom-left corner. When unconnected, uses the pixel's Element Position from [**User Interface Input**](user-interface-input.md). |
+| Position (Pixels) | Vector2 |  | The point to test, measured from the rectangle's top-left corner. When unconnected, uses the pixel's Element Position from [**User Interface Input**](user-interface-input.md). |
 | Size (Pixels) | Vector2 |  | The width and height of the rectangle. When unconnected, uses the Element Size, so the rectangle fills the element. |
 | Corner Radius (Pixels) | Vector4 | (8, 8, 8, 8) | The radius of each corner, in the order top left, top right, bottom right, bottom left. |
 | Border Width (Pixels) | Float | 0 | How wide the border is, measured inward from the edge. |

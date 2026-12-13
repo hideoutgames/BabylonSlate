@@ -85,6 +85,7 @@ export * from "./asset-variable-references";
 export * from "./asset-loading";
 export * from "./asset-catalog";
 export * from "./asset-folders";
+export * from "./asset-queries";
 export * from "./material-parameter-assets";
 export * from "./material-parameter-value";
 export * from "./play-preview-aspect";
@@ -102,6 +103,7 @@ export * from "./scene-layer-focus";
 
 export * from "./sorting";
 export * from "./particle-settings";
+export * from "./vector-widening";
 
 export * from "./render-quality";
 export * from "./scalability";
@@ -148,6 +150,7 @@ export * from "./overlay-opacity";
 export * from "./overlay-paint-order";
 export * from "./overlay-slot";
 export * from "./overlay-canvas-slot";
+export * from "./overlay-canvas-edit";
 export * from "./overlay-visibility";
 export * from "./overlay-panel-boxes";
 export * from "./overlay-button";

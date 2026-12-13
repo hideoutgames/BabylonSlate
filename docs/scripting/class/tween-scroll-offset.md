@@ -26,6 +26,6 @@ Scrolls a 2D Scroll Box from offset A to offset B over Duration seconds.
 ## Notes
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
-- Offsets are in scene layer units and are clamped to the measured content bounds.
+- Offsets are in pixels, as the **Scroll X** and **Scroll Y** settings, and are clamped to the measured content bounds.
 - A new tween on the same property cancels the running one, which then never runs **Completed**.
 - Latent: the node finishes later without pausing the rest of the game.

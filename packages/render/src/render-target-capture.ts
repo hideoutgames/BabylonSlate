@@ -142,6 +142,10 @@ class CaptureTexture extends Texture {
     this.name = name;
     this.gammaSpace = false;
     this.wrapU = this.wrapV = Texture.CLAMP_ADDRESSMODE;
+    // A capture's first row is its image's bottom; an engine UV puts V = 0 at an image's top, so a Material sampling
+    // the capture with plain UVs reads it through V turned over (the texture matrix), upright like any Texture.
+    this.vScale = -1;
+    this.vOffset = 1;
   }
   // Gamma belongs to this asset, not its InternalTexture: color and data
   // aliases share the transparent fallback before their first capture.

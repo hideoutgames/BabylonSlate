@@ -81,6 +81,11 @@ export interface RuntimeDriverOptions {
   timelineClipAssets?: import("@haptic/core").TimelineClipAssetCatalogEntry[];
   /** Packaged authored assets the Asset Registry nodes query; omitted means an empty catalog. */
   assetCatalog?: readonly import("@haptic/core").RuntimeAssetCatalogEntry[];
+  /**
+   * Editor Play only: project assets that are not packaged. Queries still exclude them; a query
+   * that would have matched one warns once per folder (`runtime.assetRegistryUnpackaged`).
+   */
+  unpackagedAssetCatalog?: readonly import("@haptic/core").RuntimeAssetCatalogEntry[];
   /** The project's rendering settings with the Scalability the session starts from (`RenderSettings`). */
   renderSettings?: RenderSettings;
   /** Initial render cap for console readback; does not change the simulation step. */

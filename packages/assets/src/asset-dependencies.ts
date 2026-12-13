@@ -1,4 +1,5 @@
 import { codeAssetReferences } from "./code-asset-references";
+import { assetRegistryPackageQuery, type QueryGraphNode } from "./asset-registry-queries";
 import {
   areaEmissionTextureGuids,
   consoleCommandMetadataFromGraph,
@@ -24,6 +25,8 @@ import {
   isExtensionAssetType,
   normalizeCameraShakePayload,
   CODE_ASSET_TYPE,
+  normalizeAssetPackageQueries,
+  type AssetPackageQuery,
 } from "@haptic/core";
 import {
   materialDependencies,
@@ -70,6 +73,11 @@ export interface AssetDependencyMetadata {
   consoleCommand?: ConsoleCommandMetadata;
   /** Class property keys required by synchronous graph consumers. */
   requiredVariableNames?: string[];
+  /**
+   * What the asset's Asset Registry nodes ask with literal arguments (`normalizeAssetPackageQueries`):
+   * the export closure and Editor Play's catalog package every asset each one matches.
+   */
+  packageQueries?: AssetPackageQuery[];
 }
 
 export interface AssetDependencyClass {
@@ -226,6 +234,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
   const requiredVariableNames = new Set<string>();
   const classReferences = new Set<string>();
   const requiredClassReferences = new Set<string>();
+  const packageQueries: AssetPackageQuery[] = [];
   const add = (value: unknown, needed = true): void => {
     if (typeof value !== "string" || !value.trim() || value.startsWith("engine:")) return;
     const guid = value.trim();
@@ -439,6 +448,23 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         }
         return incomingByTarget.get(id) ?? [];
       };
+      const queryNode = (id: string): QueryGraphNode | undefined => {
+        const entry = byId.get(id);
+        return entry ? { id, nodeType: entry.nodeType, properties: entry.properties } : undefined;
+      };
+      const edgeInto = (id: string, pinId: string): Row | undefined =>
+        incomingEdges(id).find(edge => String(edge.targetHandle ?? edge.targetPinId ?? "") === pinId);
+      const querySlice = {
+        wired: (id: string, pinId: string) => edgeInto(id, pinId) !== undefined,
+        source: (id: string, pinId: string) => {
+          const edge = edgeInto(id, pinId);
+          return edge ? queryNode(String(edge.source ?? edge.sourceNodeId)) : undefined;
+        },
+      };
+      for (const entry of nodes) if (entry.nodeType.startsWith("assetRegistry.")) {
+        const query = assetRegistryPackageQuery(querySlice, queryNode(String(entry.node.id))!);
+        if (query) packageQueries.push(query);
+      }
       const requireInputs = (id: string): void => {
         if (requiredNodes.has(id)) return;
         requiredNodes.add(id);
@@ -657,5 +683,6 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
   else if (assetType === "PluginSettings") for (const dependency of rows(payload.pluginDependencies)) add(dependency.guid);
   return { dependencyMetadataVersion: ASSET_DEPENDENCY_METADATA_VERSION, dependencies: [...all].sort(), requiredDependencies: [...required].sort(),
     classReferences: [...classReferences].sort(), requiredClassReferences: [...requiredClassReferences].sort(),
+    ...(packageQueries.length > 0 ? { packageQueries: normalizeAssetPackageQueries(packageQueries) } : {}),
     ...(assetType === "Class" ? { consoleCommand: consoleCommandMetadataFromGraph(payload), requiredVariableNames: [...requiredVariableNames].sort() } : {}) };
 }

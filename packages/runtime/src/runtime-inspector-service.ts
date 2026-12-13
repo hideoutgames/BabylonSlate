@@ -210,6 +210,9 @@ export class RuntimeInspectorService {
       },
       applyTransform: (target, transform, space) => {
         const world = this.host.world();
+        // A top-level Scene Layer actor is edited in its design pose, as a script writes it: put that back first, so the
+        // next layout places the actor from the edit rather than adopting it as a drawn pose.
+        if (target instanceof Actor) target.restoreLayoutDesign();
         // A copy: `transform` is the live object and assigning to it copies in place.
         const prior = copyTransform(target.transform);
         const actor = target instanceof Actor ? target : target.owner!;

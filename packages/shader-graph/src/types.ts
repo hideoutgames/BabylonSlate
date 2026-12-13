@@ -6,6 +6,8 @@
  * Vector3 / Vector4 when it lowers a build plan. Booleans are floats so the
  * catalog stays inside the portable Babylon block set.
  */
+import { fitVectorComponents } from "@haptic/core";
+
 export type MaterialValueType =
   | "float"
   | "vec2"
@@ -50,18 +52,14 @@ export interface MaterialConversion {
 }
 
 /**
- * A Float fills every channel. A vector preserves leading channels, discards
- * excess channels, and fills missing channels with 1.
+ * The engine's widening rule (`fitVectorComponents`): a Float fills every channel; a vector keeps its leading
+ * channels, drops excess ones, and fills a missing x, y or z with 0 and a missing fourth channel with 1.
  */
 export function convertMaterialValue(
   value: readonly number[],
   conversion: MaterialConversion,
 ): number[] {
-  const sourceWidth = componentCount(conversion.from);
-  return Array.from({ length: componentCount(conversion.to) }, (_, index) => {
-    if (conversion.from === "float") return value[0] ?? 1;
-    return index < sourceWidth ? (value[index] ?? 1) : 1;
-  });
+  return fitVectorComponents(value.slice(0, componentCount(conversion.from)), componentCount(conversion.to));
 }
 
 /**

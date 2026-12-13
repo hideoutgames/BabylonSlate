@@ -31,4 +31,4 @@ Extracts chosen channels from a Vector4 and outputs them as a Float or a smaller
 
 - Choose the components with the X, Y, Z and W toggles in the **Inspector**. At least one must stay on.
 - The output is a Float for one component, or a Vector2, 3 or 4 for more, in X, Y, Z, W order. [**Swizzle**](swizzle.md) reorders or repeats components.
-- A Float input fills every channel. A narrower vector fills the missing channels with 1.
+- A Float input fills every channel. A narrower vector fills a missing X, Y or Z with 0 and a missing W with 1 ([pin types](../../assets/material.md#pin-types)).

@@ -43,7 +43,8 @@ describe("createOverlayPanelMesh", () => {
     expect(uvs.length).toBeGreaterThan(8);
     for (let vertex = 0; vertex < uvs.length / 2; vertex += 1) {
       expect(uvs[vertex * 2]!).toBeCloseTo(positions[vertex * 3]! / 100 + 0.5, 6);
-      expect(uvs[vertex * 2 + 1]!).toBeCloseTo(positions[vertex * 3 + 1]! / 100 + 0.5, 6);
+      // V = 0 at the top: it falls as the position rises.
+      expect(uvs[vertex * 2 + 1]!).toBeCloseTo(0.5 - positions[vertex * 3 + 1]! / 100, 6);
     }
   });
 

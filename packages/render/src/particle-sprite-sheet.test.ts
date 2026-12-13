@@ -26,12 +26,12 @@ describe("animatedSpriteCell", () => {
 });
 
 describe("patched particle vertex shader", () => {
-  // Babylon maps a sheet as if its texture were not flipped on upload; Haptic's Textures are
-  // (invertY), so the patch flips V after the sheet maths: cell 0 at the top left, cells upright.
-  it("flips V after the animation sheet maths", () => {
+  // A particle's UV has V = 0 at the quad's top, as every engine surface, and Material textures load unflipped:
+  // Babylon's own sheet maths then put cell 0 at the image's top left, each cell upright; without a sheet the patch
+  // turns the quad's corner offset over to match. The test reads the shader text, which is the contract here.
+  it("puts V = 0 at the top of the particle with and without a sheet", () => {
     const glsl = ShaderStore.ShadersStore.particlesVertexShader!;
-    expect(glsl).toContain("vUV=(uvOffset+vec2(columnOffset,rowOffset))*uvScale;vUV.y=1.0-vUV.y;");
-    // Without a sheet the particle UV is untouched.
-    expect(glsl).toContain("#else\nvUV=offset;");
+    expect(glsl).toContain("vec2 uvOffset=vec2(offset.x ,1.0-offset.y);vUV=(uvOffset+vec2(columnOffset,rowOffset))*uvScale;\n#else");
+    expect(glsl).toContain("#else\nvUV=vec2(offset.x,1.0-offset.y);");
   });
 });

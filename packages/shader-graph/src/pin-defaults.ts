@@ -7,6 +7,7 @@ import type {
   MaterialGraphEdge,
   MaterialGraphNode,
 } from "./document";
+import { fitVectorComponents } from "@haptic/core";
 import { componentCount, isNumericType, type MaterialNumericType, type MaterialValueType } from "./types";
 import { customGlslDefinition } from "./custom-glsl";
 import { createTypeResolver } from "./resolve";
@@ -33,19 +34,16 @@ export function readMaterialPinDefault(
 }
 
 /**
- * An unwired value at `type`'s width: a scalar fills every channel; a vector
- * keeps its leading channels, drops extra ones and fills missing ones with 1,
- * like every widening conversion. Lowering and Details both read this, so the
- * shader and the inspector show the same value.
+ * An unwired value at `type`'s width, by the widening rule every conversion uses (`fitVectorComponents`): a scalar
+ * fills every channel; a vector keeps its leading channels, drops extra ones and fills a missing x, y or z with 0
+ * and a missing fourth channel with 1. No value is 0. Lowering and Details both read this, so the shader and the
+ * inspector show the same value.
  */
 export function materialDefaultComponents(
   type: MaterialValueType,
   value: readonly number[] | undefined,
 ): number[] {
-  const width = Math.max(1, componentCount(type));
-  const source = value && value.length > 0 ? value : [0];
-  if (source.length === 1) return Array<number>(width).fill(source[0]!);
-  return Array.from({ length: width }, (_, index) => source[index] ?? 1);
+  return fitVectorComponents(value && value.length > 0 ? value : [0], Math.max(1, componentCount(type)));
 }
 
 function zeroComponents(type: MaterialValueType): number[] {

@@ -19,7 +19,7 @@ Returns where the current pixel sits on the element being drawn and on the scree
 
 ## Notes
 
-- Coordinates start at the bottom left: (0, 0) is the element's bottom-left corner, and Element UV (1, 1) its top-right corner.
+- Coordinates start at the top left and Y grows downward: (0, 0) is the element's top-left corner, and Element UV (1, 1) its bottom-right corner. Screen UV and Screen Position start at the screen's top left the same way ([UV coordinates](../../start/units.md#uv-coordinates)).
 - Pixels are pixels of what the element is drawn into: the screen in Play, and the **Preview** window in the Material editor.
 - Element Size follows the element's size on screen, so it changes with the screen's resolution and the layer's scaling. Shapes built on it in pixels, such as a corner radius, keep their size in pixels.
 - In a 2D control, each part (such as a slider's track, fill and thumb) is its own element with its own Element UV and Element Size. A 2D Panel's Material spans the whole panel.

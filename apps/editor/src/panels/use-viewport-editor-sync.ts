@@ -15,7 +15,7 @@ import { useAppSettings } from "../context/app-settings-context";
 import { useProjectState, useRegistryState } from "../context/document-context";
 import { useSceneEditing } from "../context/scene-editing-context";
 import { useLayerPreviewSize } from "../context/editor-session-state-context";
-import { sceneLayerAnchorTicks, sceneLayerPreviewCanvas } from "../lib/scene-layer-preview-size";
+import { sceneLayerAnchorPoints, sceneLayerPreviewCanvas } from "../lib/scene-layer-preview-size";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import type { PlayAudioLibrary } from "../lib/play-audio";
 import {
@@ -224,7 +224,7 @@ export function useViewportEditorSync({
     engineRef.current?.editor?.setOverlayCanvas(JSON.parse(previewCanvasKey));
   }, [previewCanvasKey, engineEpoch, engineRef]);
   const guidesKey = (() => {
-    if (!scene?.overlayEditor) return JSON.stringify({ frames: [], ticks: [] });
+    if (!scene?.overlayEditor) return JSON.stringify({ frames: [], anchors: [] });
     const [cx, cy] = scene.settings.cameraLocation2D;
     const layerCanvas = normalizeSceneLayerCanvasDesign(scene.settings.layerCanvas);
     const view = previewCanvas?.view ?? sceneLayerPlayCanvas(layerCanvas, canvasContext, null);
@@ -237,7 +237,7 @@ export function useViewportEditorSync({
     return JSON.stringify({
       frames: previewCanvas ? [{ width: moved.width, height: moved.height, center: moved.center }] : [],
       // Anchors place content on the view at Camera Location 0, 0; the camera then frames it from its location.
-      ticks: layerCanvas.sizeMode === "desired" ? [] : sceneLayerAnchorTicks(topLevel, layerCanvas.rootAnchor, view, Math.min(view.width, view.height) * 0.03),
+      anchors: layerCanvas.sizeMode === "desired" ? [] : sceneLayerAnchorPoints(topLevel, layerCanvas.rootAnchor, view),
     });
   })();
   useEffect(() => {

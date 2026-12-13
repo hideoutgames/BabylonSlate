@@ -123,7 +123,9 @@ export function propertyTweenReference(
       // A step that leaves every key as it is (a held end value) sends nothing.
       let changed = false;
       const store = (key: string, stored: unknown) => {
-        if (unchangedComponentWrite(target, key, target.getVariable(key), stored)) return;
+        // Over a size layout gave it (a text's wraps), a step writes the authored value.
+        const sized = target.releaseLayoutSize(key);
+        if (!sized && unchangedComponentWrite(target, key, target.getVariable(key), stored)) return;
         target.setVariable(key, stored);
         changed = true;
       };

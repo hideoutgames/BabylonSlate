@@ -36,15 +36,16 @@ describe("tilemapChunkVertexData", () => {
     expect(data.positions).toEqual([
       0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0,
     ]);
+    // V = 0 at the image's top: the quad's bottom corners (first) read near 1, its top corners near 0.
     expect(data.uvs).toEqual([
       inset,
-      inset,
+      1 - inset,
+      1 - inset,
+      1 - inset,
       1 - inset,
       inset,
-      1 - inset,
-      1 - inset,
       inset,
-      1 - inset,
+      inset,
     ]);
     expect(data.indices).toEqual([0, 1, 2, 0, 2, 3]);
   });

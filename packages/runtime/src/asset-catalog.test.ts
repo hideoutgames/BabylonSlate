@@ -251,6 +251,52 @@ describe("RuntimeAssetCatalog", () => {
   });
 });
 
+describe("RuntimeAssetCatalog in Editor Play, beside the project's unpackaged assets", () => {
+  const unpackaged = [
+    entry("assets/Loot/Coin.texture.hasset", "Texture"),
+    entry("assets/Loot/Gems/Ruby.texture.hasset", "Texture"),
+    entry("assets/Unlisted/Note.texture.hasset", "Texture"),
+  ];
+  const watched = () => {
+    const folders: string[] = [];
+    return { folders, catalog: new RuntimeAssetCatalog(all, { unpackaged, onQueryMiss: (folder, reason) => folders.push(`${reason} ${folder}`) }) };
+  };
+
+  it("never returns unpackaged assets, so Play answers as an exported game does", () => {
+    const { catalog } = watched();
+    expect(paths(catalog.getAssetsByPath("assets/Loot", true))).toEqual([]);
+    expect(catalog.findAssets({ Types: ["Texture"] })).toHaveLength(2);
+    expect(catalog.hasAssetPath("assets/Loot/Coin.texture.hasset")).toBe(false);
+  });
+
+  it("reports the folder of each query that would have matched an unpackaged asset, and nothing for one that would not", () => {
+    const { catalog, folders } = watched();
+    catalog.getAssetsByPath("assets/Loot", false);
+    catalog.getAssetsByPath("assets/Loot/", true);
+    catalog.getAssetsByPath("assets/Weapons", true);
+    catalog.getAssetsByType("Class", "assets/Loot", true);
+    catalog.findAssets({ Folders: ["assets/Weapons", "assets/Unlisted"] });
+    catalog.getAssetByPath("assets/Loot/Gems/Ruby.texture.hasset");
+    catalog.getSubFolders("assets", false);
+    catalog.folderHasAssets("assets/Unlisted", true);
+    expect(folders).toEqual([
+      "unpackaged assets/Loot", "unpackaged assets/Loot", "unpackaged assets/Unlisted", "unpackaged assets/Loot/Gems", "unpackaged assets", "unpackaged assets/Unlisted",
+    ]);
+  });
+
+  it("reports a folder no project asset lies in, as a path built at runtime without its root would be", () => {
+    const { catalog, folders } = watched();
+    catalog.getAssetsByPath("Loot", true);
+    catalog.findAssets({ Folders: ["assets/loot"] });
+    catalog.getAssetByPath("Weapons/Rifle.class.hasset");
+    catalog.getSubFolders("Nowhere", false);
+    // The empty folder is every root, and an existing folder with no match is not missing.
+    catalog.getAssetsByType("Material", "", true);
+    catalog.getAssetsByType("Material", "assets/Weapons", true);
+    expect(folders).toEqual(["missing Loot", "missing assets/loot", "missing Weapons", "missing Nowhere"]);
+  });
+});
+
 function host(catalog?: RuntimeAssetCatalog, logs: string[] = []): ScriptHost {
   const services: ScriptHostServices = {
     ...(catalog ? { getAssetCatalog: () => catalog } : {}),
@@ -290,6 +336,73 @@ describe("Asset Registry nodes at runtime", () => {
     expect(logs).toEqual(["[Rifle, Sniper, Weapon, Gem]", "[assets/Weapons/Rifles, assets/Weapons/Textures]", "true", "false", "true"]);
   });
 
+  it("answers Find Assets fed by the editor's Make Structure as Get Assets By Path answers the same folder", async () => {
+    const schemas = mergeEngineTypeSchemas();
+    const logs: string[] = [];
+    const context = host(new RuntimeAssetCatalog(all), logs).createContext(null, 0, 0);
+    const graph: LogicGraph = {
+      id: "find", kind: "event",
+      nodes: [
+        node("start", "flow.entry"),
+        node("filter", "struct.make", { structGuid: "engine:AssetFilter", fields: schemas.structs["engine:AssetFilter"]!.fields }),
+        node("folders", "array.make", { count: 1, "default:item0": "assets/Weapons" }),
+        node("find", "assetRegistry.findAssets"),
+        node("log", "debug.log"),
+      ],
+      edges: [
+        { id: "flow", sourceNodeId: "start", sourcePinId: "execOut", targetNodeId: "log", targetPinId: "execIn" },
+        { id: "folders", sourceNodeId: "folders", sourcePinId: "out", targetNodeId: "filter", targetPinId: "Folders" },
+        { id: "filter", sourceNodeId: "filter", sourcePinId: "out", targetNodeId: "find", targetPinId: "filter" },
+        { id: "value", sourceNodeId: "find", sourcePinId: "assets", targetNodeId: "log", targetPinId: "message" },
+      ],
+    };
+    await (await loadCompiledModule(compileGraph(graph, { registry, assetGuid: "a" }), "find")).run!(context);
+    await runLogging(context, "assetRegistry.getAssetsByPath", { "default:folder": "assets/Weapons", "default:recursive": true }, "assets");
+    expect(logs).toHaveLength(2);
+    expect(logs[0]).toContain("assets/Weapons/Rifles/Sniper.class.hasset");
+    expect(logs[0]).toBe(logs[1]);
+  });
+
+  it("runs a For Each body once per queried asset, a latent Load Asset (Async) in it included", async () => {
+    const folder = Array.from({ length: 8 }, (_, index) => entry(`assets/Loot/Item${index}.texture.hasset`, "Texture"));
+    const assetData = mergeEngineTypeSchemas().structs["engine:AssetData"]!.fields;
+    const edge = (from: string, fromPin: string, to: string, toPin: string) =>
+      ({ id: `${from}.${fromPin}-${to}.${toPin}`, sourceNodeId: from, sourcePinId: fromPin, targetNodeId: to, targetPinId: toPin });
+    const graph: LogicGraph = {
+      id: "loot", kind: "event",
+      nodes: [
+        node("start", "flow.entry"),
+        node("query", "assetRegistry.getAssetsByPath", { "default:folder": "assets/Loot" }),
+        node("length", "array.length"),
+        node("count", "debug.log"),
+        node("each", "flow.forEach"),
+        node("data", "struct.break", { structGuid: "engine:AssetData", fields: assetData }),
+        node("load", "assets.asyncLoad"),
+        node("name", "debug.log"),
+      ],
+      edges: [
+        edge("start", "execOut", "count", "execIn"), edge("query", "assets", "length", "array"), edge("length", "out", "count", "message"),
+        edge("count", "execOut", "each", "execIn"), edge("query", "assets", "each", "array"), edge("each", "element", "data", "in"),
+        edge("each", "loopBody", "load", "execIn"), edge("data", "Asset", "load", "asset"),
+        edge("load", "completed", "name", "execIn"), edge("data", "Name", "name", "message"),
+      ],
+    };
+    const logs: string[] = [];
+    const loads: string[][] = [];
+    const services = {
+      getAssetCatalog: () => new RuntimeAssetCatalog(folder),
+      log: (_severity: unknown, _category: unknown, message: string) => { logs.push(message); },
+      print: () => {}, destroyActor: () => {}, executeConsoleCommand: () => ({ success: true, output: "" }),
+      delay: async () => {}, reportError: () => {},
+      requestAssetLoad: (assets: string[]) => { loads.push(assets); return `handle-${loads.length}`; },
+      // Each load settles on a later task, as a real one does.
+      waitForAssetLoad: () => new Promise((resolve) => setTimeout(() => resolve({ success: true, errorMessage: "" }), 0)),
+    } as unknown as ScriptHostServices;
+    await (await loadCompiledModule(compileGraph(graph, { registry, assetGuid: "a" }), "loot")).run!(new ScriptHost(services).createContext(null, 0, 0));
+    expect(logs).toEqual(["8", "Item0", "Item1", "Item2", "Item3", "Item4", "Item5", "Item6", "Item7"]);
+    expect(loads).toEqual(folder.map((asset) => [asset.guid]));
+  });
+
   it("answers empty results, never an error, when the host has no catalog", async () => {
     const logs: string[] = [];
     const context = host(undefined, logs).createContext(null, 0, 0);
@@ -322,6 +435,31 @@ describe("Asset Registry nodes at runtime", () => {
   it("installs the load control's catalog into the actual runtime driver's authored graph context", async () => {
     expect(await tickAssetReader(all, 'ctx.assetRegistry.getAssetsByClass("Weapon", true, "", true).map((asset) => asset.Class).join(",")'))
       .toEqual(["Rifle,Sniper,Weapon,Gem"]);
+  });
+
+  it("warns once per folder in Editor Play when a query misses project assets the session does not package", async () => {
+    const logs: string[] = [];
+    const runtime = createInProcessRuntime({
+      ...runtimeOptionsFromLoadControl({ type: "load", sceneAssetGuid: "scene", assetCatalog: all,
+        unpackagedAssetCatalog: [entry("assets/Loot/Coin.texture.hasset", "Texture")] }),
+      preferSoftwarePhysics: true,
+      onCommand: (command) => { if (command.type === "log" && command.category === "Assets") logs.push(command.message); },
+    });
+    try {
+      await runtime.loadScripts([{
+        assetGuid: "reader", classId: "AssetReader", anchors: [],
+        source: "export function onTick(ctx) { ctx.assetRegistry.getAssetsByPath(\"assets/\" + \"Loot\", true); ctx.assetRegistry.getAssetsByPath(\"assets/UI\", true); }",
+        entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
+      }]);
+      runtime.spawnScriptedActor({ classId: "AssetReader" });
+      runtime.start();
+      runtime.tick();
+      runtime.tick();
+    } finally { runtime.stop(); }
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain('"assets/Loot"');
+    expect(logs[0]).toContain("not packaged");
+    expect(logs[0]).toContain("Always Package Folders");
   });
 
   it("gives a runtime loaded without a catalog an empty one", async () => {

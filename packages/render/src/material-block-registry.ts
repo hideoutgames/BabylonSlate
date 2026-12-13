@@ -233,6 +233,34 @@ function attributeVector(
   return block;
 }
 
+/**
+ * (u, 1 − v): from the engine's screen UV (V = 0 at the top, as every engine UV) to a render target's texture
+ * coordinates (V = 0 at its first, bottom, row), or back.
+ */
+function turnedOverV(name: string): { blocks: NodeMaterialBlock[]; input: NodeMaterialConnectionPoint; output: NodeMaterialConnectionPoint } {
+  const split = new VectorSplitterBlock(`${name}_screenRow`);
+  const fromTop = new OneMinusBlock(`${name}_screenRowTurned`);
+  const merge = new VectorMergerBlock(`${name}_screenUv`);
+  split.x.connectTo(merge.x);
+  split.y.connectTo(fromTop.input);
+  fromTop.output.connectTo(merge.y);
+  return { blocks: [split, fromTop, merge], input: split.xyIn, output: merge.xyOut };
+}
+
+/**
+ * A Scene Color, Scene Depth or Scene Normal sample: its UV pin takes a screen UV (V = 0 at the top), which reads the
+ * pixel at that place on screen, so the buffer is sampled at its V turned over and its image is never flipped.
+ */
+function sceneBufferSample(
+  name: string,
+  block: NodeMaterialBlock & { uv: NodeMaterialConnectionPoint },
+  outputs: Record<string, NodeMaterialConnectionPoint>,
+): BlockRealization {
+  const screen = turnedOverV(`${name}_buffer`);
+  screen.output.connectTo(block.uv);
+  return { blocks: [...screen.blocks, block], inputs: { uv: screen.input }, outputs };
+}
+
 function single(
   block: NodeMaterialBlock,
   inputs: Record<string, NodeMaterialConnectionPoint>,
@@ -407,7 +435,8 @@ function colorOutputs(name: string, color: NodeMaterialConnectionPoint, blocks: 
 
 /**
  * The cell of a sprite sheet as UVs. Frame 0 is the top left cell, frames run left to right and then down, and a
- * Frame past the last cell starts over. Textures load with V up, so the top row holds the highest V.
+ * Frame past the last cell starts over. V = 0 is the image's top (Material textures load unflipped, engine surfaces put
+ * V = 0 at their top), so row r spans V from r / rows to (r + 1) / rows.
  */
 const flipbookAdapter: BlockAdapter = ({ name }) => {
   const total = new MultiplyBlock(`${name}_total`);
@@ -439,24 +468,18 @@ const flipbookAdapter: BlockAdapter = ({ name }) => {
   link(column.output, u.right);
   const cellU = new DivideBlock(`${name}_cellU`);
   u.output.connectTo(cellU.left);
-  const one = createConstantBlock(`${name}_one`, "float", [1]);
-  const lastRow = new SubtractBlock(`${name}_lastRow`);
-  one.output.connectTo(lastRow.right);
-  const fromBottom = new SubtractBlock(`${name}_fromBottom`);
-  link(lastRow.output, fromBottom.left);
-  link(row.output, fromBottom.right);
   const v = new AddBlock(`${name}_v`);
   uv.y.connectTo(v.left);
-  link(fromBottom.output, v.right);
+  link(row.output, v.right);
   const cellV = new DivideBlock(`${name}_cellV`);
   v.output.connectTo(cellV.left);
   const result = new VectorMergerBlock(name);
   link(cellU.output, result.x);
   link(cellV.output, result.y);
   return {
-    blocks: [total, frame, laps, wholeLaps, lapped, index, rowRatio, row, rowStart, column, uv, u, cellU, one, lastRow, fromBottom, v, cellV, result],
+    blocks: [total, frame, laps, wholeLaps, lapped, index, rowRatio, row, rowStart, column, uv, u, cellU, v, cellV, result],
     inputs: { uv: uv.xyIn, columns: total.left, rows: total.right, frame: frame.input },
-    fanIn: { columns: [rowRatio.right, rowStart.left, cellU.right], rows: [lastRow.left, cellV.right] },
+    fanIn: { columns: [rowRatio.right, rowStart.left, cellU.right], rows: [cellV.right] },
     outputs: { out: result.xyOut },
   };
 };
@@ -601,9 +624,9 @@ function noiseCoordinates(
   outputs: Record<string, NodeMaterialConnectionPoint>,
 ): BlockRealization {
   if (!unwired) return single(block, { coordinates: seed, ...inputs }, outputs);
-  // (u, v, 1): what wiring the UV node into Coordinates gives, by the vector widening rule.
+  // (u, v, 0): what wiring the UV node into Coordinates gives, by the vector widening rule.
   const flat = new VectorMergerBlock(`${name}_uv`);
-  const depth = createConstantBlock(`${name}_uvDepth`, "float", [1]);
+  const depth = createConstantBlock(`${name}_uvDepth`, "float", [0]);
   depth.output.connectTo(flat.z);
   flat.xyzOut.connectTo(seed);
   return { blocks: [flat, depth, block], inputs: { uv: flat.xyIn, ...inputs }, outputs };
@@ -1010,18 +1033,21 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   },
   "input.screenUv": ({ name, plumbing }) => {
     // A post-process reads the fullscreen pass position the compiler derives; any other material divides the
-    // pixel's coordinate by the screen size. Both run 0 to 1 from the bottom left.
+    // pixel's coordinate by the screen size. Both run 0 to 1 from the top left, as every engine UV does: the pixel's
+    // coordinate counts from the bottom row, so its V is turned over.
     if (plumbing.screenUv) return { blocks: [], inputs: {}, outputs: { uv: plumbing.screenUv } };
     const pixel = new FragCoordBlock(`${name}_pixel`);
     const size = new ScreenSizeBlock(`${name}_size`);
-    const uv = new DivideBlock(name);
+    const uv = new DivideBlock(`${name}_fromBottom`);
     pixel.xy.connectTo(uv.left);
     size.xy.connectTo(uv.right);
-    return { blocks: [pixel, size, uv], inputs: {}, outputs: { uv: uv.output } };
+    const top = turnedOverV(name);
+    uv.output.connectTo(top.input);
+    return { blocks: [pixel, size, uv, ...top.blocks], inputs: {}, outputs: { uv: top.output } };
   },
   "input.sceneColor": ({ name }) => {
     const block = new CurrentScreenBlock(name);
-    return single(block, { uv: block.uv }, { color: block.rgba, rgb: block.rgb, a: block.a });
+    return sceneBufferSample(name, block, { color: block.rgba, rgb: block.rgb, a: block.a });
   },
   "input.mirrorReflection": ({ name, plumbing }) => {
     // A Mirror surface's reflection at its own screen position; black on any other mesh.
@@ -1278,7 +1304,7 @@ function textureSampleAdapter(lod: boolean): BlockAdapter {
 }
 
 /**
- * A User Interface element's UV (the mesh's, 0 to 1 across its quad from the bottom left), its size in pixels,
+ * A User Interface element's UV (the mesh's, 0 to 1 across its quad from the top left, V down), its size in pixels,
  * 1 / sqrt(dFdx(uv)² + dFdy(uv)²) per component (exact for any affine quad, turned ones included, with no per-mesh
  * value, so a draw batch's members keep their own), and the position in pixels, UV × size. Made once per Material;
  * the blocks are returned only to the node that made them.
@@ -1321,13 +1347,20 @@ ADAPTERS["input.ui"] = (context) => {
   const element = userInterfaceElement(name, plumbing);
   const screenUv = ADAPTERS["input.screenUv"]!({ ...context, name: `${name}_screenUv` });
   const screenSize = new ScreenSizeBlock(`${name}_screenSize`);
-  const screenPosition = new FragCoordBlock(`${name}_screenPosition`);
+  // Screen Position counts from the top left, as Screen UV: (x, height − y) of the pixel's coordinate.
+  const pixel = new FragCoordBlock(`${name}_screenPixel`);
+  const fromTop = new SubtractBlock(`${name}_screenPixelRow`);
+  screenSize.y.connectTo(fromTop.left);
+  pixel.y.connectTo(fromTop.right);
+  const screenPosition = new VectorMergerBlock(`${name}_screenPosition`);
+  pixel.x.connectTo(screenPosition.x);
+  fromTop.output.connectTo(screenPosition.y);
   return {
-    blocks: [...element.blocks, ...screenUv.blocks, screenSize, screenPosition],
+    blocks: [...element.blocks, ...screenUv.blocks, screenSize, pixel, fromTop, screenPosition],
     inputs: {},
     outputs: {
       elementUv: element.uv, elementSize: element.size, elementPosition: element.position,
-      screenUv: screenUv.outputs.uv!, screenSize: screenSize.xy, screenPosition: screenPosition.xy,
+      screenUv: screenUv.outputs.uv!, screenSize: screenSize.xy, screenPosition: screenPosition.xyOut,
     },
   };
 };
@@ -1430,15 +1463,18 @@ ADAPTERS["input.objectPosition"] = ({ name, plumbing }) => {
   return { blocks: [origin, world, absolute], inputs: {}, outputs: { position: absolute.output } };
 };
 
+// World X and −Z: seen from above with +Z (north) up, U grows right and V down, as the landscape's own UVs.
 ADAPTERS["landscape.uv"] = (context) => {
   const position = ADAPTERS["input.worldPosition"]!(context);
   const split = new VectorSplitterBlock(`${context.name}_split`);
   position.outputs.position!.connectTo(split.xyzIn);
+  const south = new NegateBlock(`${context.name}_south`);
+  split.z.connectTo(south.value);
   const merge = new VectorMergerBlock(`${context.name}_xz`);
-  split.x.connectTo(merge.x); split.z.connectTo(merge.y);
+  split.x.connectTo(merge.x); south.output.connectTo(merge.y);
   const scale = new ScaleBlock(context.name);
   merge.xyOut.connectTo(scale.input);
-  return { blocks: [...position.blocks, split, merge, scale], inputs: { scale: scale.factor }, outputs: { uv: scale.output } };
+  return { blocks: [...position.blocks, split, south, merge, scale], inputs: { scale: scale.factor }, outputs: { uv: scale.output } };
 };
 ADAPTERS["landscape.height"] = (context) => {
   const position = ADAPTERS["input.worldPosition"]!(context);
@@ -1501,27 +1537,24 @@ ADAPTERS["input.viewDirection"] = ({ plumbing }) => {
 ADAPTERS["input.sceneDepth"] = ({ name, plumbing }) => {
   if (plumbing.logicalSceneBuffers) {
     const block = new LogicalSceneTextureBlock(name, "sceneDepth");
-    return single(block, { uv: block.uv }, { depth: block.r });
+    return sceneBufferSample(name, block, { depth: block.r });
   }
   const block = new SceneDepthBlock(name);
   block.useNonLinearDepth = false;
   block.storeCameraSpaceZ = false;
-  return single(block, { uv: block.uv }, { depth: block.depth });
+  return sceneBufferSample(name, block, { depth: block.depth });
 };
 
 ADAPTERS["input.sceneNormal"] = ({ name, plumbing }) => {
   if (plumbing.logicalSceneBuffers) {
     const block = new LogicalSceneTextureBlock(name, "sceneNormal");
-    return single(block, { uv: block.uv }, { normal: block.rgb });
+    return sceneBufferSample(name, block, { normal: block.rgb });
   }
   const prepass = new PrePassTextureBlock(name);
   const sample = new TextureBlock(`${name}_sample`, true);
   prepass.worldNormal.connectTo(sample.source);
-  return {
-    blocks: [prepass, sample],
-    inputs: { uv: sample.uv },
-    outputs: { normal: sample.rgb },
-  };
+  const sampled = sceneBufferSample(name, sample, { normal: sample.rgb });
+  return { ...sampled, blocks: [prepass, ...sampled.blocks] };
 };
 
 ADAPTERS["custom.glsl"] = ({ name, operation }) => {

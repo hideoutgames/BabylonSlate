@@ -27,14 +27,14 @@ Each placed instance fills its slots with its own children, so one Class can fra
 | Setting | Description |
 | --- | --- |
 | Slot Name | The name a child chooses in its **Slot** row. Names are compared exactly, capitals and spaces included. An empty name takes no children. Default `Content`. |
-| Padding | Space between the slot's edge and what it holds, in pixels. |
+| Content Padding | Space between the slot's edge and what it holds, in pixels. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether what runs past the slot is drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
 | Opacity | Fades the slot and everything it holds, from 0 (invisible) to 1 (default) ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 
 - Scene Layers only.
-- A Named Slot is always the size of what it holds plus its Padding; it has no Width or Height. Empty, it is 0 × 0 and takes no room in its box. Selected in the editor, an empty one still shows a 24-pixel outline. Nothing of it draws in the game.
+- A Named Slot is always the size of what it holds plus its Content Padding; it has no Width or Height. Empty, it is 0 × 0 and takes no room in its box. Selected in the editor, an empty one still shows a 24-pixel outline. Nothing of it draws in the game.
 - What it holds overlaps in one area, each child at the slot's top-left unless its Slot rows say otherwise ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 - Components you attach beneath the slot in the Class are its default content: an instance's children join them rather than replace them.
 - If two Named Slots in a Class share a name, content for that name goes into the first one, and the Class shows a warning.

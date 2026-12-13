@@ -1458,6 +1458,56 @@ describe("Always Package Folders", () => {
   });
 });
 
+describe("Asset Registry package queries", () => {
+  const withPath = (path: string, partial: Partial<ExportIndexedAsset> & Pick<ExportIndexedAsset, "guid" | "type" | "name">) =>
+    asset({ path, ...partial });
+  const loot = [
+    withPath("assets/Loot/Coin.texture.hasset", { guid: "coin", name: "Coin", type: "Texture" }),
+    withPath("assets/Loot/Gems/Ruby.texture.hasset", { guid: "ruby", name: "Ruby", type: "Texture" }),
+    withPath("assets/Loot/Chest.model.hasset", { guid: "chest", name: "Chest", type: "Model", dependencies: ["wood"] }),
+    withPath("assets/Wood.texture.hasset", { guid: "wood", name: "Wood", type: "Texture" }),
+    withPath("assets/Weapons/Sword.class.hasset", { guid: "sword", name: "Sword", type: "Class", parentClass: "Weapon" }),
+    withPath("assets/Weapons/Weapon.class.hasset", { guid: "weapon", name: "Weapon", type: "Class", parentClass: "Actor" }),
+    withPath("assets/Props/Barrel.class.hasset", { guid: "barrel", name: "Barrel", type: "Class", parentClass: "Actor" }),
+    withPath("assets/Tools/Tool.class.hasset", { guid: "tool", name: "Tool", type: "Class", parentClass: "EditorUtilityObject" }),
+    withPath("plugins/Off/assets/Loot/Off.texture.hasset", { guid: "off", name: "Off", type: "Texture", rootId: "plugin:off" }),
+  ];
+  const parentOf = (id: string) => ({ Sword: "Weapon", Weapon: "Actor", Barrel: "Actor", Tool: "EditorUtilityObject" }[id] ?? null);
+  /** Both closures from a startup Scene whose script holds `queries`; they must agree. */
+  const reached = (queries: ExportIndexedAsset["packageQueries"], extra: ExportIndexedAsset[] = []) => {
+    const scene = withPath("assets/Levels/Main.scene.hasset", { guid: "scene", name: "Main", type: "Scene", packageQueries: queries });
+    const input = { startupSceneGuid: "scene", pluginEnabledGuids: new Set<string>(), parentOf, assets: [scene, ...loot, ...extra] };
+    const full = collectExportReachability({ ...input, sceneByGuid: () => null, graphByGuid: () => null });
+    const header = collectHeaderReachability(input);
+    if (!full.ok || !header.ok) throw new Error("closure failed");
+    expect(header.value.guids).toEqual(full.value.guids);
+    return full.value.guids;
+  };
+
+  it("packages what a literal folder query matches, and what those assets reference", () => {
+    expect(reached(undefined)).toEqual(["scene"]);
+    expect(reached([{ folders: ["assets/Loot"], recursive: false }])).toEqual(["chest", "coin", "scene", "wood"]);
+    expect(reached([{ folders: ["assets/Loot"], recursive: true }])).toEqual(["chest", "coin", "ruby", "scene", "wood"]);
+    expect(reached([{ folders: ["assets/loot"], recursive: true }])).toEqual(["scene"]);
+    expect(reached([{ path: "assets/Loot/Gems/Ruby.texture.hasset" }])).toEqual(["ruby", "scene"]);
+  });
+
+  it("matches by type and by Class through the project's Classes from an empty folder, never editor-only or disabled plugin assets", () => {
+    expect(reached([{ folders: [""], recursive: true, types: ["Texture"] }])).toEqual(["coin", "ruby", "scene", "wood"]);
+    expect(reached([{ folders: [""], recursive: true, classes: ["Weapon"] }])).toEqual(["scene", "sword", "weapon"]);
+    expect(reached([{ folders: [""], recursive: true, classes: ["Weapon"], includeSubclasses: false }])).toEqual(["scene", "weapon"]);
+    // Actor is an engine base: the walk reaches it through each Class's header parent.
+    expect(reached([{ folders: [""], recursive: true, classes: ["Actor"] }])).toEqual(["barrel", "scene", "sword", "weapon"]);
+    expect(reached([{ folders: ["assets/Loot"], recursive: true, nameContains: "RU" }])).toEqual(["ruby", "scene"]);
+  });
+
+  it("follows the queries of every asset it reaches, to a fixpoint", () => {
+    const shelf = withPath("assets/Shelf/Shelf.class.hasset", { guid: "shelf", name: "Shelf", type: "Class", parentClass: "Actor",
+      packageQueries: [{ folders: ["assets/Weapons"], recursive: false }] });
+    expect(reached([{ folders: ["assets/Shelf"], recursive: false }], [shelf])).toEqual(["scene", "shelf", "sword", "weapon"]);
+  });
+});
+
 describe("collectHeaderReachability", () => {
   const withPath = (path: string, partial: Partial<ExportIndexedAsset> & Pick<ExportIndexedAsset, "guid" | "type" | "name">) =>
     asset({ path, ...partial });

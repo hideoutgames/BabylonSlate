@@ -54,7 +54,7 @@ import { useEditorViewportPrefs } from "../lib/viewport-engine-prefs";
 import { useEditorAudioDebug } from "../lib/use-editor-audio-debug";
 import {
   applyLiveGizmoToActor,
-  withCanvasAlignmentPositions,
+  withGizmoDesignPoses,
   takeGizmoDragScene,
 } from "../lib/gizmo-drag-commit";
 import { sceneStreamingEditorScene } from "../lib/scene-streaming-editor-labels";
@@ -394,17 +394,11 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
       if (edit.scene !== current) void applySceneChange(documentId, edit.scene);
       return;
     }
-    const byId = new Map(lives.map((live) => [live.actorId, live]));
-    const moved = current.actors.map((entry) => {
-      const live = byId.get(entry.id);
-      if (!live) return entry;
-      return applyLiveGizmoToActor(entry, live);
-    });
-    // A top-level Scene Layer element's Position is its Canvas Alignment point, not the centre the gizmo moved.
-    const next: SerializedScene = {
-      ...current,
-      actors: current.overlayEditor && overlayLayoutOptions ? withCanvasAlignmentPositions(moved, new Set(byId.keys()), overlayLayoutOptions) : moved,
-    };
+    // A top-level Scene Layer element's mesh is where layout drew it for the Preview Size's view, at its centre; its
+    // stored pose is its design pose (Position at its Canvas Alignment point), so the drag is stored as the design pose
+    // layout draws exactly there. The layout options are the viewport's own, its Preview Size included.
+    const layoutOptions = current.overlayEditor ? handle.editor?.overlayLayoutOptions?.() ?? overlayLayoutOptions : null;
+    const next: SerializedScene = { ...current, actors: withGizmoDesignPoses(current.actors, lives, layoutOptions) };
     void applySceneChange(documentId, next);
   }, [applySceneChange, documentId, overlayLayoutOptions]);
   /** A paused Game Camera pilot gesture becomes one undoable move of the camera actor. */

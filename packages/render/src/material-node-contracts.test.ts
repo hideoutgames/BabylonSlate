@@ -640,9 +640,10 @@ describe("material node contracts", () => {
         node(doc, "element", "input.ui");
         replaceInto(doc, "element", pin, "color");
         const shaders = (await compile(doc)).material.compiledShaders;
-        // Element Size and Position derive from the UV's screen derivatives; the screen's size is a bound uniform.
+        // Element Size and Position derive from the UV's screen derivatives; the screen's size is a bound uniform, which
+        // Screen Position reads too, to count its rows from the top.
         expect(shaders.includes("dFdx(")).toBe(pin === "elementSize" || pin === "elementPosition");
-        expect(/uniform vec2 \w*screenSize/.test(shaders)).toBe(pin === "screenSize" || pin === "screenUv");
+        expect(/uniform vec2 \w*screenSize/.test(shaders)).toBe(pin === "screenSize" || pin === "screenUv" || pin === "screenPosition");
         expect(shaders.includes("gl_FragCoord")).toBe(pin === "screenUv" || pin === "screenPosition");
       },
     );

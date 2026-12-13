@@ -992,10 +992,10 @@ describe("KTX2 orientation", () => {
     const cache = new ResourceCache();
     const pngTexture = cache.acquireTexture("png", engine, png, PIXEL_ART_SITE).resource as Texture;
     const ktx2Texture = cache.acquireTexture("ktx2", engine, bytes(), PIXEL_ART_SITE).resource as Texture;
-    // Pixel-art UVs grow upward: the lower half of a quad shows the bottom row.
-    expect(lowerAndUpper.map((v) => sampledImageRow(pngTexture, v, 2, "rgba"))).toEqual([1, 0]);
+    // Pixel-art sites load unflipped, as Material ones: v = 0 is the image's top row, and the KTX2 agrees with its PNG.
+    expect(lowerAndUpper.map((v) => sampledImageRow(pngTexture, v, 2, "rgba"))).toEqual([0, 1]);
     for (const upload of ["rgba", "block-compressed"] as const)
-      expect(lowerAndUpper.map((v) => sampledImageRow(ktx2Texture, v, 2, upload)), upload).toEqual([1, 0]);
+      expect(lowerAndUpper.map((v) => sampledImageRow(ktx2Texture, v, 2, upload)), upload).toEqual([0, 1]);
     cache.dispose();
     engine.dispose();
   });
@@ -1025,8 +1025,9 @@ describe("KTX2 orientation", () => {
     expect(new Set([first, variant, sibling]).size).toBe(3);
     expect(variant.getInternalTexture()).toBe(first.getInternalTexture());
     expect(sibling.getInternalTexture()).toBe(first.getInternalTexture());
-    for (const texture of [variant, sibling])
-      expect(lowerAndUpper.map((v) => sampledImageRow(texture, v, 2, "block-compressed"))).toEqual([1, 0]);
+    // Each reads as its PNG does at the site: v = 0 the image's top row.
+    for (const texture of [first, variant, sibling])
+      expect(lowerAndUpper.map((v) => sampledImageRow(texture, v, 2, "block-compressed"))).toEqual([0, 1]);
     cache.dispose();
     engine.dispose();
   });

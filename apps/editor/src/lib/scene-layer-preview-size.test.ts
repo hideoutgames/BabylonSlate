@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultScene, type SerializedScene } from "@haptic/core";
-import { sceneLayerAnchorTicks, sceneLayerPreviewCanvas, sceneLayerPreviewScreenPx } from "./scene-layer-preview-size";
+import { sceneLayerAnchorPoints, sceneLayerPreviewCanvas, sceneLayerPreviewScreenPx } from "./scene-layer-preview-size";
 
 const context = { resolution: { width: 1920, height: 1080 } };
 const layer = (layerCanvas: NonNullable<SerializedScene["settings"]["layerCanvas"]>): SerializedScene => {
@@ -27,14 +27,13 @@ describe("Preview Size", () => {
     expect(sceneLayerPreviewCanvas(layer({ ...custom.settings.layerCanvas!, sizeMode: "desired" }), context, { preset: "16:9", custom: custom800 })).toBeNull();
   });
 
-  it("marks one cross for a point anchor and one per corner of a stretch", () => {
+  it("marks one point for a point anchor and one per corner of a stretch", () => {
     const rect = { width: 800, height: 600, center: [0, 0] as const };
-    const actor = (canvasSlot?: Record<string, number>) => ({ ...custom.actors[0], id: "a", canvasSlot }) as unknown as Parameters<typeof sceneLayerAnchorTicks>[0][number];
-    const point = sceneLayerAnchorTicks([actor({ anchorMinX: 1, anchorMinY: 1, anchorMaxX: 1, anchorMaxY: 1 })], "center", rect, 20);
-    expect(point).toEqual([[390, -300, 410, -300], [400, -310, 400, -290]]);
-    expect(sceneLayerAnchorTicks([actor({ anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 })], "center", rect, 20)).toHaveLength(4);
-    expect(sceneLayerAnchorTicks([actor({ anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 1 })], "center", rect, 20)).toHaveLength(8);
+    const actor = (canvasSlot?: Record<string, number>) => ({ ...custom.actors[0], id: "a", canvasSlot }) as unknown as Parameters<typeof sceneLayerAnchorPoints>[0][number];
+    expect(sceneLayerAnchorPoints([actor({ anchorMinX: 1, anchorMinY: 1, anchorMaxX: 1, anchorMaxY: 1 })], "center", rect)).toEqual([[400, -300]]);
+    expect(sceneLayerAnchorPoints([actor({ anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 })], "center", rect)).toEqual([[-400, 300], [400, 300]]);
+    expect(sceneLayerAnchorPoints([actor({ anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 1 })], "center", rect)).toHaveLength(4);
     // Without anchors: the Root Anchor point.
-    expect(sceneLayerAnchorTicks([actor()], "topLeft", rect, 20)[0]).toEqual([-410, 300, -390, 300]);
+    expect(sceneLayerAnchorPoints([actor()], "topLeft", rect)).toEqual([[-400, 300]]);
   });
 });
