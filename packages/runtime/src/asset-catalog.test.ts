@@ -322,6 +322,33 @@ describe("Asset Registry nodes at runtime", () => {
     expect(logs).toEqual(["[Rifle, Sniper, Weapon, Gem]", "[assets/Weapons/Rifles, assets/Weapons/Textures]", "true", "false", "true"]);
   });
 
+  it("answers Find Assets fed by the editor's Make Structure as Get Assets By Path answers the same folder", async () => {
+    const schemas = mergeEngineTypeSchemas();
+    const logs: string[] = [];
+    const context = host(new RuntimeAssetCatalog(all), logs).createContext(null, 0, 0);
+    const graph: LogicGraph = {
+      id: "find", kind: "event",
+      nodes: [
+        node("start", "flow.entry"),
+        node("filter", "struct.make", { structGuid: "engine:AssetFilter", fields: schemas.structs["engine:AssetFilter"]!.fields }),
+        node("folders", "array.make", { count: 1, "default:item0": "assets/Weapons" }),
+        node("find", "assetRegistry.findAssets"),
+        node("log", "debug.log"),
+      ],
+      edges: [
+        { id: "flow", sourceNodeId: "start", sourcePinId: "execOut", targetNodeId: "log", targetPinId: "execIn" },
+        { id: "folders", sourceNodeId: "folders", sourcePinId: "out", targetNodeId: "filter", targetPinId: "Folders" },
+        { id: "filter", sourceNodeId: "filter", sourcePinId: "out", targetNodeId: "find", targetPinId: "filter" },
+        { id: "value", sourceNodeId: "find", sourcePinId: "assets", targetNodeId: "log", targetPinId: "message" },
+      ],
+    };
+    await (await loadCompiledModule(compileGraph(graph, { registry, assetGuid: "a" }), "find")).run!(context);
+    await runLogging(context, "assetRegistry.getAssetsByPath", { "default:folder": "assets/Weapons", "default:recursive": true }, "assets");
+    expect(logs).toHaveLength(2);
+    expect(logs[0]).toContain("assets/Weapons/Rifles/Sniper.class.hasset");
+    expect(logs[0]).toBe(logs[1]);
+  });
+
   it("runs a For Each body once per queried asset, a latent Load Asset (Async) in it included", async () => {
     const folder = Array.from({ length: 8 }, (_, index) => entry(`assets/Loot/Item${index}.texture.hasset`, "Texture"));
     const assetData = mergeEngineTypeSchemas().structs["engine:AssetData"]!.fields;
