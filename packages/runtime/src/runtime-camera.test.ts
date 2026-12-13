@@ -327,14 +327,18 @@ describe("RuntimeCamera cursor projection through a possessed camera", () => {
 });
 
 describe("RuntimeCamera cursor projection through the Layer Camera", () => {
-  it("casts along +Z from the Layer Camera's depth under the cursor in a 3D world", () => {
+  it("casts along +Z through every Z-Order the 2D depth fit keeps apart, under the cursor in a 3D world", () => {
     const f = fixture({ canvas: { width: 160, height: 90 } });
     f.scene.settings.cameraBounds2D = { width: 16, height: 9 };
     f.world.createScene({ assetGuid: "scene", sceneName: "Main", cameraLocation: [10, 2] });
     // The cursor sits on the canvas's top-left corner: half the 16 × 9 view left of and above the camera at (10, 2).
+    // The camera sits at Z-Order 50,000; the ray reaches Z-Order 1,000,000 behind it and -1,000,000 ahead.
     const result = f.camera.projectCursorToScene();
-    expect(f.traces).toEqual([{ start: { x: 2, y: 6.5, z: -50000 }, end: { x: 2, y: 6.5, z: 50000 } }]);
+    expect(f.traces).toEqual([{ start: { x: 2, y: 6.5, z: -1_000_000 }, end: { x: 2, y: 6.5, z: 1_000_000 } }]);
     expect(result.worldDirection).toEqual({ x: 0, y: 0, z: 1 });
+    // The view Project Cursor To Scene casts through spans the same depths.
+    const ray = f.camera.viewRay({ x: 0, y: 0 });
+    expect([ray.origin.z, ray.end.z]).toEqual([-1_000_000, 1_000_000]);
   });
 
   it("projects through the pixel-matched view the renderer draws, over the extended output", () => {
@@ -369,6 +373,44 @@ describe("RuntimeCamera cursor projection through the Layer Camera", () => {
     expect(f.overlaps).toEqual([{ x: -8, y: 4.5, z: 0 }]);
     expect(f.traces).toEqual([]);
     expect(result).toMatchObject({ hit: true, actorId: "box", bodyId: 7, location: { x: -8, y: 4.5, z: 0 } });
+  });
+});
+
+describe("RuntimeCamera cursor projection through an orthographic camera in a 2D Scene", () => {
+  function orthographic(viewportMode: "2d" | "3d") {
+    const f = fixture({ canvas: { width: 200, height: 100 } });
+    f.scene.viewportMode = viewportMode;
+    const actor = f.world.createActor({ guid: "cam", classId: "Actor" });
+    actor.transform.position = { x: 0, y: 0, z: -1200 };
+    actor.attachComponent(f.world.createComponent({
+      guid: "cam-camera", classId: "CameraComponent", variables: { projectionMode: "orthographic", orthographicSize: 500, nearClip: 50, farClip: 60 },
+    }));
+    f.world.spawnActorNow(actor);
+    f.slots.allocate(actor);
+    f.camera.possess(actor);
+    f.cursor.x = 100;
+    f.cursor.y = 50;
+    return { ...f, slotId: f.slots.actorSlot(actor)! };
+  }
+  const traced = (f: ReturnType<typeof orthographic>) =>
+    (f.traces as Array<{ start: { z: number }; end: { z: number } }>).map(({ start, end }) => [start.z, end.z]);
+
+  it("reaches every Z-Order the depth fit keeps apart, whatever its clip planes or the planes Play drew with", () => {
+    const f = orthographic("2d");
+    f.camera.projectCursorToScene();
+    // A view Play drew with fitted planes: its near plane lies behind the camera.
+    f.camera.setDrawnView({
+      slotId: f.slotId, position: { x: 0, y: 0, z: -1200 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+      projection: "orthographic", scaleX: 0.001, scaleY: 0.002, offsetX: 0, offsetY: 0, near: -9000, far: 3000,
+    });
+    f.camera.projectCursorToScene();
+    expect(traced(f)).toEqual([[-1_000_000, 1_000_000], [-1_000_000, 1_000_000]]);
+  });
+
+  it("keeps its clip planes in a 3D Scene", () => {
+    const f = orthographic("3d");
+    f.camera.projectCursorToScene();
+    expect(traced(f)).toEqual([[-1150, -1140]]);
   });
 });
 
