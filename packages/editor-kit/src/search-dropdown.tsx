@@ -120,9 +120,13 @@ export function SearchDropdown({
         anchor={virtualAnchor}
         // The popup does not scroll: a fixed header over its own results
         // scroller, so no row can slide behind or above the search field.
+        // Its height is the smaller of 24rem and the room the positioner
+        // reports, so near a window edge the results scroller shrinks instead
+        // of the popup running off screen with its last rows out of reach. (A
+        // plain `max-h-96` would replace the menu's own available-height clamp.)
         className={cn(
           "flex flex-col overflow-hidden p-0",
-          "max-h-96 w-max min-w-52 max-w-sm",
+          "max-h-[min(24rem,var(--available-height))] w-max min-w-52 max-w-sm",
         )}
         data-testid={testId}
       >

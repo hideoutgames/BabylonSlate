@@ -158,6 +158,12 @@ import { graphConnectionRadius, graphDistanceScale } from "./graph-distance-scal
 import type { GraphFormatLayout } from "./format-layout";
 import { freeColumnPosition, freeNodePosition } from "./graph-placement";
 import {
+  clampPointToRect,
+  nonOverlappingOffset,
+  pasteCascadeStep,
+  pasteTranslation,
+} from "./graph-paste-placement";
+import {
   VALUE_DRAG_NODE_ID,
   createValueDropPreviewStore,
   nearestValueDropTarget,
@@ -510,7 +516,6 @@ export interface GraphEditorProps {
 export type GraphPasteElements = { nodes: CanvasNode[]; edges: Edge[] };
 export type GraphPasteResult = { nodes: CanvasNode[]; notice?: string };
 
-const PASTE_OFFSET = 40;
 /** Long enough to read; the hint never blocks editing meanwhile. */
 const NOTICE_MS = 4000;
 /** A stable default, so the menu and key handlers do not rebuild every render. */
@@ -536,27 +541,6 @@ function uniqueNodeId(base: string, taken: ReadonlySet<string>): string {
     const id = `${base}-${suffix}`;
     if (!taken.has(id)) return id;
   }
-}
-
-/**
- * Nudge a placement by `PASTE_OFFSET` steps until none of `positions` lands
- * on an existing node, so repeated pastes cascade.
- */
-function nonOverlappingOffset(
-  positions: ReadonlyArray<{ x: number; y: number }>,
-  existing: ReadonlyArray<{ position: { x: number; y: number } }>,
-): number {
-  const overlaps = (offset: number) =>
-    positions.some((position) =>
-      existing.some(
-        (node) =>
-          Math.abs(node.position.x - (position.x + offset)) < PASTE_OFFSET &&
-          Math.abs(node.position.y - (position.y + offset)) < PASTE_OFFSET,
-      ),
-    );
-  let offset = PASTE_OFFSET;
-  while (overlaps(offset)) offset += PASTE_OFFSET;
-  return offset;
 }
 
 /** The canvas node an Add Node row adds (also the knot a wire's double-click inserts). */
@@ -1011,6 +995,8 @@ function ghostWirePath(source: { x: number; y: number }, target: { x: number; y:
 }
 
 type GraphClip = { nodes: CanvasNode[]; edges: Edge[] };
+/** A pointer's client point and `pointerType`. */
+type GraphPointer = { x: number; y: number; type: string };
 
 type VisibleGraph = { nodes: CanvasNode[]; edges: Edge[] };
 type VisibleGraphInputs = {
@@ -1481,6 +1467,24 @@ function GraphEditorCanvas({
   }, [notice]);
   const lastPaneTapRef = useRef(0);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  // The last pointer the page saw (client point and type), for Paste: a mouse
+  // pastes where it is, touch and pen at the centre of the view. Document-wide,
+  // so a mouse that left the canvas still pastes at the closest point inside it.
+  const lastPointerRef = useRef<GraphPointer | null>(null);
+  useEffect(() => {
+    const record = (event: PointerEvent) => {
+      // jsdom's synthetic pointer events carry no type or point.
+      if (typeof event.pointerType !== "string" || event.pointerType === "") return;
+      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
+      lastPointerRef.current = { x: event.clientX, y: event.clientY, type: event.pointerType };
+    };
+    document.addEventListener("pointerdown", record, true);
+    document.addEventListener("pointermove", record, true);
+    return () => {
+      document.removeEventListener("pointerdown", record, true);
+      document.removeEventListener("pointermove", record, true);
+    };
+  }, []);
   const skipPaneClickRef = useRef(false);
   const membersRef = useRef(initialGraph.members);
   const componentsRef = useRef(initialGraph.components);
@@ -3574,17 +3578,43 @@ function GraphEditorCanvas({
     return true;
   }, [clipFromSelection]);
 
-  // One graph change, so one undo entry however many nodes arrive.
+  // The flow point a paste lands on: a mouse's point, moved inside the canvas when the
+  // mouse is outside it; for touch, pen, no pointer or no pointer given, the centre of the
+  // view. Null for a canvas with no size yet (a hidden tab), which pastes beside the originals.
+  const pasteTargetFor = useCallback(
+    (pointer: GraphPointer | null): { x: number; y: number } | null => {
+      const bounds = wrapperRef.current?.getBoundingClientRect();
+      if (!bounds || bounds.width <= 0 || bounds.height <= 0) return null;
+      const client = pointer?.type === "mouse"
+        ? clampPointToRect(pointer, bounds)
+        : { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+      return screenToFlowPosition(client);
+    },
+    [screenToFlowPosition],
+  );
+
+  // One graph change, so one undo entry however many nodes arrive. With a
+  // `target` the group's box is centred on it; without one (Duplicate) each copy
+  // lands beside its original.
   const pasteClip = useCallback(
-    (clip: GraphClip | null): boolean => {
+    (clip: GraphClip | null, target: { x: number; y: number } | null): boolean => {
       if (!clip) return false;
       const pasteable = clip.nodes.filter((node) => !isProtectedNode(node));
       if (pasteable.length === 0) return false;
       const current = graphStateRef.current.nodes;
-      // Each paste lands one step past the copies already on the canvas.
+      const shift = target
+        ? pasteTranslation(
+          pasteable.map((node) => ({ ...node.position, ...graphNodeSize(node) })),
+          target,
+          nodeSnapGrid,
+        )
+        : { x: 0, y: 0 };
+      // Each paste lands one step past the copies already on the canvas; one aimed at a
+      // free spot lands right there.
       const offset = nonOverlappingOffset(
-        pasteable.map((node) => node.position),
+        pasteable.map((node) => ({ x: node.position.x + shift.x, y: node.position.y + shift.y })),
         current,
+        target ? { start: 0, step: pasteCascadeStep(nodeSnapGrid) } : undefined,
       );
       const taken = new Set(current.map((node) => node.id));
       const idMap = new Map<string, string>();
@@ -3599,8 +3629,8 @@ function GraphEditorCanvas({
             id,
             selected: true,
             position: {
-              x: node.position.x + offset,
-              y: node.position.y + offset,
+              x: node.position.x + shift.x + offset,
+              y: node.position.y + shift.y + offset,
             },
             // Pin defaults and `__pins` nest, so each copy owns its own.
             data: structuredClone(node.data),
@@ -3651,17 +3681,18 @@ function GraphEditorCanvas({
       );
       return true;
     },
-    [commitGraph, nodeDragHandle, showNotice],
+    [commitGraph, nodeDragHandle, nodeSnapGrid, showNotice],
   );
 
+  // Pastes at `pointer` when it is a mouse, else at the centre of the view.
   const pasteClipboard = useCallback(
-    (): boolean => pasteClip(clipboardRef.current),
-    [pasteClip],
+    (pointer: GraphPointer | null): boolean => pasteClip(clipboardRef.current, pasteTargetFor(pointer)),
+    [pasteClip, pasteTargetFor],
   );
 
   // Copy and paste in one step; the clipboard keeps what it held.
   const duplicateSelection = useCallback(
-    (): boolean => pasteClip(clipFromSelection()),
+    (): boolean => pasteClip(clipFromSelection(), null),
     [clipFromSelection, pasteClip],
   );
 
@@ -4096,7 +4127,8 @@ function GraphEditorCanvas({
         case "copy":
           return !hiddenToolbar.has("copy") && copySelection();
         case "paste":
-          return !hiddenToolbar.has("paste") && pasteClipboard();
+          // A key chord pastes where the last pointer is (a mouse), or at the view centre.
+          return !hiddenToolbar.has("paste") && pasteClipboard(lastPointerRef.current);
         case "duplicate":
           if (hiddenToolbar.has("copy") || hiddenToolbar.has("paste")) return false;
           // The graph owns this chord while it is engaged, even with nothing
@@ -4219,6 +4251,8 @@ function GraphEditorCanvas({
       const editable = currentNodes.some(
         (node) => node.selected && !isProtectedNode(node),
       );
+      // The menu resolves when it opens, so this is the pointer that opened it.
+      const openedBy = lastPointerRef.current;
       const canPaste = (clipboardRef.current?.nodes ?? []).some(
         (node) => !isProtectedNode(node),
       );
@@ -4241,7 +4275,8 @@ function GraphEditorCanvas({
           label: "Paste",
           shortcut: commandBindings.paste[0],
           disabled: !canPaste,
-          onSelect: () => { pasteClipboard(); },
+          // Where a mouse opened the menu; a touch or pen hold pastes at the view centre.
+          onSelect: () => { pasteClipboard(openedBy); },
         });
       }
       if (!hiddenToolbar.has("copy") && !hiddenToolbar.has("paste")) {
@@ -5120,7 +5155,8 @@ function GraphEditorCanvas({
       label: "Paste",
       icon: <ClipboardPasteIcon />,
       disabled: !hasClipboard,
-      onClick: pasteClipboard,
+      // The pointer is on the button, not on a place in the graph.
+      onClick: () => pasteClipboard(null),
       testId: "graph-paste",
     },
     {
