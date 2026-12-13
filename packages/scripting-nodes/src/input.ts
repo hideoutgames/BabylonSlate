@@ -18,6 +18,9 @@ import {
 import { hoistedCall } from "./hoisted-helper";
 import { inputBindingNodes } from "./input-bindings";
 
+/** Get 2D Joystick Movement Vector: a placed 2D Joystick actor's stick, without first getting its component. */
+export const JOYSTICK_2D_MOVEMENT_VECTOR_NODE_ID = "input.get2DJoystickMovementVector";
+
 const HIT_RESULT = structRef(ENGINE_HIT_RESULT_STRUCT_ID);
 const COLLISION_CHANNEL = enumRef(ENGINE_COLLISION_CHANNEL_ENUM_ID);
 const TOUCH = structRef(ENGINE_TOUCH_STRUCT_ID);
@@ -114,6 +117,21 @@ export const inputNodes: NodeDefinition[] = [
     codegen: () => {},
   },
   ...inputBindingNodes,
+  {
+    // A placed 2D Joystick is a Scene Layer Actor holding the component: read the stick straight from it.
+    id: JOYSTICK_2D_MOVEMENT_VECTOR_NODE_ID,
+    title: "Get 2D Joystick Movement Vector",
+    category: "input",
+    pure: true,
+    pins: () => [
+      pin("target", "Target", "in", objectRef("Actor")),
+      pin("out", "Movement Vector 2D", "out", VEC2),
+    ],
+    // The first 2D Joystick's own Movement Vector 2D (zero before its first tick); no actor or none reads zero.
+    codegen: (ctx) => ({
+      out: `(ctx.getVariableFrom(ctx.getComponent(${ctx.input("target")}, "2DJoystickComponent"), "movementVector2D") ?? { x: 0, y: 0 })`,
+    }),
+  },
   {
     id: "input.onAnyKeyPressed",
     title: "Event On Any Key Pressed",

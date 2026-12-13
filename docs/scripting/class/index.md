@@ -748,6 +748,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event Input Axis](event-input-axis.md) | Runs when a chosen Input Axis moves away from zero, stays active or returns to zero. |
 | [Export Input Bindings](export-input-bindings.md) | Returns the player's binding changes as text that can be saved. |
 | [Find Touch](find-touch.md) | Returns the touch with a given finger number this tick. |
+| [Get 2D Joystick Movement Vector](get-2d-joystick-movement-vector.md) | Returns where a placed 2D Joystick's stick is pushed, read straight from its actor. |
 | [Get Cursor Position](get-cursor-position.md) | Returns the pointer position over the game view. |
 | [Get Device Motion](get-device-motion.md) | Returns how the phone or tablet is tilted, moving and turning. |
 | [Get Input Bindings](get-input-bindings.md) | Returns the current bindings of an Input Action or Input Axis. |
