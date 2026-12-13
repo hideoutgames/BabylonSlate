@@ -24,17 +24,17 @@ function localLightRoom(kind: "point" | "spot", count: number) {
       transform: { position, scale, rotation: [0, 0, 0, 1] },
       components: [createMeshComponent(`${id}-mesh`, "box")],
     });
-  scene.actors.push(box("Floor", [0, -1.5, 0], [20, 0.5, 20]));
-  scene.actors.push(box("Back Wall", [0, 2, 8], [20, 7, 0.5]));
-  scene.actors.push(box("Side Wall", [-8, 2, 0], [0.5, 7, 16]));
+  scene.actors.push(box("Floor", [0, -150, 0], [20, 0.5, 20]));
+  scene.actors.push(box("Back Wall", [0, 200, 800], [20, 7, 0.5]));
+  scene.actors.push(box("Side Wall", [-800, 200, 0], [0.5, 7, 16]));
   for (let i = 0; i < count; i += 1) {
-    const x = (i % 4) * 3 - 4.5;
-    const z = Math.floor(i / 4) * 3 - 4.5;
+    const x = (i % 4) * 300 - 450;
+    const z = Math.floor(i / 4) * 300 - 450;
     scene.actors.push(box(`Caster ${i}`, [x, 0, z], [0.7, 2, 0.7]));
     scene.actors.push(
       createActor(`light-${i}`, `Light ${i}`, {
         transform: {
-          position: [x, 3, z],
+          position: [x, 300, z],
           scale: [1, 1, 1],
           rotation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2],
         },
@@ -46,7 +46,7 @@ function localLightRoom(kind: "point" | "spot", count: number) {
               lightKind: kind,
               color: [1, 1, 1],
               intensity: 2,
-              range: 12,
+              range: 1200,
               innerAngle: 45,
               outerAngle: 90,
               enabled: true,
@@ -344,7 +344,7 @@ test("scene viewport light-edit performance measurement", async ({ page }, testI
   const edits: Array<{ startedMs: number; durationMs: number }> = [];
   for (let i = 0; Date.now() - editingStarted < 30_000; i++) {
     const start = Date.now();
-    await page.getByTestId("property-actor-position-x").fill(String((i % 5) - 2));
+    await page.getByTestId("property-actor-position-x").fill(String(((i % 5) - 2) * 100));
     await page.getByTestId("property-actor-position-x").press("Tab");
     edits.push({ startedMs: start - editingStarted, durationMs: Date.now() - start });
     // Keep editing throughout the timing window even when inputs become faster.

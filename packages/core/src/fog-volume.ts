@@ -1,6 +1,11 @@
 import { identitySerializedTransform, type SerializedComponent, type SerializedTransform } from "./scene";
+import { UNITS_PER_METRE } from "./world-units";
 
 export const FOG_VOLUME_CLASS_ID = "FogVolumeComponent";
+/** A Fog Volume's default extent on each axis (10 m). */
+const DEFAULT_FOG_VOLUME_SIZE = 10 * UNITS_PER_METRE;
+/** Default extinction per world unit (0.1 per metre). */
+const DEFAULT_FOG_VOLUME_DENSITY = 0.1 / UNITS_PER_METRE;
 
 export type FogVolumeProperties = {
   enabled: boolean;
@@ -18,14 +23,14 @@ export function parseFogVolumeProperties(value: unknown): FogVolumeProperties {
     typeof entry === "number" && Number.isFinite(entry) ? entry : fallback;
   const size = Array.isArray(source.size) ? source.size : [];
   const dimension = (entry: unknown): number => {
-    const value = finite(entry, 10);
-    return value > 0 ? value : 10;
+    const value = finite(entry, DEFAULT_FOG_VOLUME_SIZE);
+    return value > 0 ? value : DEFAULT_FOG_VOLUME_SIZE;
   };
   return {
     enabled: source.enabled !== false,
     shape: source.shape === "sphere" ? "sphere" : "box",
     size: [dimension(size[0]), dimension(size[1]), dimension(size[2])],
-    density: Math.max(0, finite(source.density, 0.1)),
+    density: Math.max(0, finite(source.density, DEFAULT_FOG_VOLUME_DENSITY)),
     edgeFalloff: Math.min(1, Math.max(0, finite(source.edgeFalloff, 0.2))),
   };
 }

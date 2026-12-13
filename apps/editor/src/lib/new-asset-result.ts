@@ -118,6 +118,8 @@ export function buildNewAssetResult(options: {
   classComponents?: import("@haptic/core").SerializedComponent[];
   /** A new Scene's camera framing (`projectSceneCameraFraming`): a Pixel Art Optimized project's design resolution. */
   sceneCameraFraming?: import("@haptic/core").SceneCameraFraming | null;
+  /** A new Sprite's Pixels Per Unit: the project's. */
+  pixelsPerUnit?: number;
 }): ImportResult {
   const { type, name, guid, parentClass } = options;
   if (type === "DataDefinition" || type === "DataTree") {
@@ -248,7 +250,7 @@ export function buildNewAssetResult(options: {
       type,
       name,
       guid,
-      createDefaultSpritePayload() as unknown as Record<string, unknown>,
+      createDefaultSpritePayload(options.pixelsPerUnit) as unknown as Record<string, unknown>,
     );
   }
 

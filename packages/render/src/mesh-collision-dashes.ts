@@ -5,7 +5,7 @@
 import { Quaternion } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SerializedComponent } from "@haptic/core";
-import { extractGltfCollisionMesh, parseMeshCollisionMode, resolveMeshCollisions } from "@haptic/assets";
+import { extractGltfCollisionMesh, normalizeModelImportScale, parseMeshCollisionMode, resolveMeshCollisions } from "@haptic/assets";
 import type { ColliderShape } from "@haptic/physics";
 import { createColliderVisualMesh } from "./collider-visual";
 import type { MeshAssetContext } from "./mesh-assets";
@@ -33,7 +33,7 @@ export function attachMeshCollisionDashes(
     if (bytes) {
       complexMesh = extractGltfCollisionMesh(
         bytes,
-        modelPayload?.importScale ?? 1,
+        normalizeModelImportScale(modelPayload?.importScale),
       );
     }
   }

@@ -8,10 +8,10 @@ import {
   isOverlayScrollClass,
   isUIControl2DClass,
   overlayLayoutKey,
-  overlayLayoutPixels,
   sceneLayerLayoutCanvas,
   sceneLayerPlayCanvas,
   sceneLayerView,
+  resolvePixelsPerUnit,
   SCENE_LAYER_SPAWN_DEPTH_LIMIT,
   type FocusNavigationSettings,
   type OverlayLayoutCanvas,
@@ -81,6 +81,7 @@ interface SceneLayerOverlayHost {
   saveBoundaryActive(): boolean;
   /** The driver is already removing this actor instance. */
   removing(actor: Actor): boolean;
+  /** The world's Pixels Per Unit: pixel-matched world cameras frame with it. Layers are in design pixels. */
   pixelsPerUnit(): number;
   scripts(): ScriptHost;
   slot(actor: Actor): number | undefined;
@@ -214,24 +215,22 @@ export class SceneLayerOverlay {
 
   /** A layer's design canvas in layer units (`sceneLayerPlayCanvas`); a Desired layer's is the Fullscreen canvas, its content being measured by the compositor. */
   canvasRect(layer: Pick<SceneLayer, "canvas">): SceneLayerRect {
-    return sceneLayerPlayCanvas(layer.canvas, { resolution: this.deps.designResolution, pixelsPerUnit: this.host.pixelsPerUnit() }, null);
+    return sceneLayerPlayCanvas(layer.canvas, { resolution: this.deps.designResolution }, null);
   }
 
-  /** The output in design pixels over Pixels Per Unit, in layer units; null before the host reported a size. */
   /**
    * What a pixel-matched camera frames from (`pixelMatchedView`): the design resolution, the output in design pixels
-   * (the design size until the host first reports one) and Pixels Per Unit, as the renderer frames it.
+   * (the design size until the host first reports one) and the world's Pixels Per Unit, as the renderer frames it.
    */
   pixelMatchContext(): PixelMatchedContext {
     const design = this.deps.designResolution;
     return { design: { ...design }, output: this.outputDesignSize ? { ...this.outputDesignSize } : { ...design },
-      pixelsPerUnit: this.host.pixelsPerUnit() > 0 ? this.host.pixelsPerUnit() : 100 };
+      pixelsPerUnit: resolvePixelsPerUnit(this.host.pixelsPerUnit()) };
   }
 
+  /** The output in design pixels, which are layer units; null before the host reported a size. */
   private screen(): { width: number; height: number } | null {
-    if (!this.outputDesignSize) return null;
-    const ppu = this.host.pixelsPerUnit() > 0 ? this.host.pixelsPerUnit() : 100;
-    return { width: this.outputDesignSize.width / ppu, height: this.outputDesignSize.height / ppu };
+    return this.outputDesignSize ? { ...this.outputDesignSize } : null;
   }
 
   /**
@@ -241,7 +240,7 @@ export class SceneLayerOverlay {
   viewBounds(layer: SceneLayer | undefined): SceneLayerRect {
     if (!layer) {
       const canvas = sceneLayerPlayCanvas({ sizeMode: "fullscreen", rootAnchor: "center", customSizePx: { width: 1, height: 1 } },
-        { resolution: this.deps.designResolution, pixelsPerUnit: this.host.pixelsPerUnit() }, null);
+        { resolution: this.deps.designResolution }, null);
       return sceneLayerView(canvas, { sizeMode: "fullscreen", rootAnchor: "center", scaling: "fitToScreen" }, this.screen());
     }
     // A Layer Component's hosted layer frames its canvas: its target is the canvas (World), or the canvas moves to
@@ -345,13 +344,13 @@ export class SceneLayerOverlay {
         };
         const text = this.textLayout.layout();
         const canvas = this.layoutCanvas(layer);
-        let result = this.layout.update(layer.guid, this.layerActors(layer.guid), this.host.pixelsPerUnit(), texturePixelSizes, safeAreaInsets, text, canvas);
+        let result = this.layout.update(layer.guid, this.layerActors(layer.guid), texturePixelSizes, safeAreaInsets, text, canvas);
         // Only this layer's actors own its virtual items; the index holds them without scanning the World.
         if (this.virtualization.sync(layer.guid, this.layerActors(layer.guid), result?.entries ?? this.layout.entries(layer.guid),
           (owner, classId, defaults) => this.spawnActor(owner, classId, defaults),
           (actor) => this.removeActorSubtree(actor), () => this.actorGuidIndex())) {
           // Syncing spawned or retired actors; layerActors re-reads the index they invalidated.
-          result = this.layout.update(layer.guid, this.layerActors(layer.guid), this.host.pixelsPerUnit(), texturePixelSizes, safeAreaInsets, text, canvas) ?? result;
+          result = this.layout.update(layer.guid, this.layerActors(layer.guid), texturePixelSizes, safeAreaInsets, text, canvas) ?? result;
         }
         if (!result || layer.destroyed) continue;
         // Box sizes and poses are what box render transforms turn about.
@@ -417,10 +416,8 @@ export class SceneLayerOverlay {
     const component = actor.components.find(c => c.guid === componentId && isOverlayScrollClass(c.classId) && !c.destroyed);
     const state = this.layout.entries(layerId).get(overlayLayoutKey(actorId, componentId))?.scroll;
     if (!component || !state) return;
-    // Drags, wheel steps and focus reveals move in layer units (the view's space); Scroll X / Y are stored in pixels.
-    const ppu = this.host.pixelsPerUnit();
-    component.setVariable("scrollX", overlayLayoutPixels(Math.max(0, Math.min(state.maxX, state.x + (Number.isFinite(deltaX) ? deltaX : 0))), ppu));
-    component.setVariable("scrollY", overlayLayoutPixels(Math.max(0, Math.min(state.maxY, state.y + (Number.isFinite(deltaY) ? deltaY : 0))), ppu));
+    component.setVariable("scrollX", Math.max(0, Math.min(state.maxX, state.x + (Number.isFinite(deltaX) ? deltaX : 0))));
+    component.setVariable("scrollY", Math.max(0, Math.min(state.maxY, state.y + (Number.isFinite(deltaY) ? deltaY : 0))));
     this.applyLayouts();
     this.host.publishSnapshot();
   }
@@ -526,16 +523,7 @@ export class SceneLayerOverlay {
     if (isOverlayScrollClass(component.classId) &&
       (propertyName === "scroll.offset" || propertyName === "scrollX" || propertyName === "scrollY")) {
       const scroll = this.layout.entries(owner.sceneLayerId).get(overlayLayoutKey(owner.guid, component.guid))?.scroll;
-      if (scroll) {
-        // Clamped in pixels, as stored: an offset inside the limits is written back exactly as it was given.
-        const ppu = this.host.pixelsPerUnit();
-        const clamp = (key: "scrollX" | "scrollY", max: number) => {
-          const stored = Number(component.getVariable(key));
-          component.setVariable(key, Math.max(0, Math.min(Number.isFinite(stored) ? stored : 0, overlayLayoutPixels(max, ppu))));
-        };
-        clamp("scrollX", scroll.maxX);
-        clamp("scrollY", scroll.maxY);
-      }
+      if (scroll) { component.setVariable("scrollX", scroll.x); component.setVariable("scrollY", scroll.y); }
     }
     return isOverlayLayoutClass(component.classId);
   }

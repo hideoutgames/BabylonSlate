@@ -14,12 +14,12 @@ Select an actor in a Scene Layer, then choose **Add Component > Helpers > 2D Pai
 
 | Setting | Description |
 | --- | --- |
-| Width, Height | Size of the drawing area in pixels, centred on the component. Default 1000. |
-| Pixels Per Unit | Raster quality. Default 100. The surface is limited to 4096 pixels per side and four million pixels in total. |
+| Width, Height | Size of the drawing area in layer units, centred on the component. Default 1000. |
+| Pixels Per Unit | Raster quality: canvas texels per layer unit (pixel). Default 1; raise it to paint sharper on a high-density screen. The surface is limited to 4096 pixels per side and four million pixels in total. |
 | Clear Each Frame | Clears the drawing before each frame. Turn it off to keep drawing until you call Clear. Default on. |
 | Fill, Stroke | Whether shapes are filled, outlined or both. Default on. |
 | Fill Color, Stroke Color | Colours with alpha. Default white. |
-| Stroke Width | Line width in layer units. Default 0.02. |
+| Stroke Width | Line width in layer units. Default 2. |
 | Line Cap | Butt, Round or Square. Default Butt. |
 | Line Join | Miter, Round or Bevel. Default Miter. |
 | Fill Rule | Nonzero or Even Odd. Decides which areas count as inside a path. Default Nonzero. |
@@ -33,7 +33,7 @@ Draw from a graph with the component's functions. Each returns a Success pin tha
 - Paths: Begin Path, Move To, Line To, Quadratic Curve To, Bezier Curve To, Arc, Close Path, Fill Path, Stroke Path.
 - Masks and clearing: Push Mask, Pop Mask, Cut Out Path, Clear.
 
-Positions are in layer units (pixels divided by **Pixels Per Unit**) with positive Y pointing up, centred on the drawing area: a 1000 × 1000 px area at 100 Pixels Per Unit spans −5 to 5 on each axis. The current Fill, Stroke, colour, width, cap and join settings are applied when a shape or path is drawn.
+Positions are in pixels with positive Y pointing up, centred on the drawing area: a 1000 × 1000 px area spans −500 to 500 on each axis. The current Fill, Stroke, colour, width, cap and join settings are applied when a shape or path is drawn.
 
 ## Notes
 

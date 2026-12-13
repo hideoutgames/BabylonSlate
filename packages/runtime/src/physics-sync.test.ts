@@ -523,7 +523,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     );
     world.spawnActorNow(actor);
 
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.pixelsPerUnit = 100;
     sprite.width = 100;
     sprite.height = 100;
@@ -594,7 +594,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     );
     world.spawnActorNow(actor);
 
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     const animation = createDefaultSpriteAnimationPayload();
     animation.frames[0]!.collision = [{ kind: "box", x: 0.5, y: 0, width: 0.5, height: 1, blocks: "physicsAndLight" }];
     animation.frames[0]!.width = 100;
@@ -655,7 +655,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     );
     world.spawnActorNow(actor);
 
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.pixelsPerUnit = 100;
     const animation = createDefaultSpriteAnimationPayload();
     animation.frames[0] = {
@@ -725,7 +725,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     );
     world.spawnActorNow(actor);
 
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.pixelsPerUnit = 100;
     sprite.width = 100;
     sprite.height = 100;
@@ -772,7 +772,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" } } }));
     actor.attachComponent(world.createComponent({ classId: "SpriteComponent", guid: "spr", assetGuid: "hero-sprite", variables: { assetGuid: "hero-sprite" } }));
     world.spawnActorNow(actor);
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.width = 100;
     sprite.height = 100;
     // Left and right quarters block physics; the middle half blocks light only. The image spans -0.5..0.5.
@@ -805,7 +805,7 @@ describe("PhysicsWorldSync 2D light casters", () => {
     actor.attachComponent(world.createComponent({ classId: "SpriteComponent", guid: "spr", assetGuid: "hero-sprite", variables: { assetGuid: "hero-sprite" } }));
     extra(world, actor);
     world.spawnActorNow(actor);
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.width = 200;
     sprite.height = 100;
     sprite.collision = spriteCollision;
@@ -849,7 +849,7 @@ describe("PhysicsWorldSync 2D light casters", () => {
     // Sprite Collision makes the Physics And Light half collide, so it also casts; no body is needed for light.
     actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" } } }));
     world.spawnActorNow(actor);
-    const sprite = createDefaultSpritePayload();
+    const sprite = createDefaultSpritePayload(100);
     sprite.width = 200;
     sprite.height = 100;
     sprite.collision = [box("physicsAndLight", 0, 0.5), box("light", 0.5, 0.5)];
@@ -897,9 +897,9 @@ describe("PhysicsWorldSync 2D light casters", () => {
     const capsule = sync.bodyLightOutlines(world.findActor("mover")!);
     expect(capsule).toHaveLength(1);
     const ys = capsule[0]!.points.filter((_, index) => index % 2 === 1);
-    // The default capsule is 1.8 tall.
-    expect(Math.round((Math.max(...ys) - Math.min(...ys)) * 1000) / 1000).toBe(1.8);
-    expect(sync.bodyLightOutlines(world.findActor("wall")!)).toEqual([{ closed: true, points: [-2, -1, 2, -1, 2, 1, -2, 1] }]);
+    // The default capsule is 1.8 m (180 cm) tall; the volume is 1 m at scale 1, so 4 m × 2 m here.
+    expect(Math.round((Math.max(...ys) - Math.min(...ys)) * 1000) / 1000).toBe(180);
+    expect(sync.bodyLightOutlines(world.findActor("wall")!)).toEqual([{ closed: true, points: [-200, -100, 200, -100, 200, 100, -200, 100] }]);
     sync.setActorCollisionEnabled(world.findActor("wall")!, false);
     expect(sync.bodyLightOutlines(world.findActor("wall")!)).toEqual([]);
     sync.dispose();
@@ -912,7 +912,7 @@ describe("PhysicsWorldSync 2D light casters", () => {
       { textureGuid: "a", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [box("light", 0, 0.5)], width: 200, height: 100 },
       { textureGuid: "b", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [], width: 200, height: 100 },
     ];
-    sync.setSpriteContent({ sprites: new Map([["hero-sprite", (() => { const s = createDefaultSpritePayload(); s.collision = []; return s; })()]]), spriteAnimations: new Map([["walk", animation]]), pixelsPerUnit: 100 });
+    sync.setSpriteContent({ sprites: new Map([["hero-sprite", (() => { const s = createDefaultSpritePayload(100); s.collision = []; return s; })()]]), spriteAnimations: new Map([["walk", animation]]), pixelsPerUnit: 100 });
     void world;
     sync.setActorSpriteClip(hero, { assetGuid: "walk", clipName: "", normalisedTime: 0.1 });
     const first = sync.spriteLightKey(hero);
@@ -937,7 +937,7 @@ describe("PhysicsWorldSync blocking volume", () => {
       guid: "wall",
       transform: {
         ...identityTransform(),
-        position: { x: 2, y: 0, z: 0 },
+        position: { x: 200, y: 0, z: 0 },
         scale: { x: 4, y: 2, z: 2 },
       },
     });
@@ -954,10 +954,11 @@ describe("PhysicsWorldSync blocking volume", () => {
     const sync = new PhysicsWorldSync(backend);
     sync.syncFromWorld(world);
 
-    expect(backend.sphereOverlap({ x: 2, y: 0, z: 0 }, 0.2).actorIds).toContain(
+    // A metre (100 units) across at scale 1: 400 units wide here.
+    expect(backend.sphereOverlap({ x: 200, y: 0, z: 0 }, 20).actorIds).toContain(
       "wall",
     );
-    expect(backend.sphereOverlap({ x: 5, y: 0, z: 0 }, 0.2).actorIds).toEqual([]);
+    expect(backend.sphereOverlap({ x: 500, y: 0, z: 0 }, 20).actorIds).toEqual([]);
     sync.dispose();
   });
 
@@ -1091,15 +1092,15 @@ describe("PhysicsWorldSync MeshComponent collision", () => {
     const sync = new PhysicsWorldSync(backend);
     sync.syncFromWorld(world);
     expect(
-      backend.sphereOverlap({ x: 0.7, y: 0, z: 0 }, 0.01).actorIds,
+      backend.sphereOverlap({ x: 70, y: 0, z: 0 }, 1).actorIds,
     ).toContain("crate");
     actor.transform.scale = { x: 0.1, y: 0.1, z: 0.1 };
     sync.syncFromWorld(world);
-    expect(backend.sphereOverlap({ x: 0.7, y: 0, z: 0 }, 0.01).actorIds).toEqual(
+    expect(backend.sphereOverlap({ x: 70, y: 0, z: 0 }, 1).actorIds).toEqual(
       [],
     );
     expect(
-      backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 0.01).actorIds,
+      backend.sphereOverlap({ x: 0, y: 0, z: 0 }, 1).actorIds,
     ).toContain("crate");
     sync.dispose();
   });

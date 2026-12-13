@@ -3,7 +3,10 @@
  * "Basic Particle Emitter"). `PARTICLE_VALUE_SPECS` is the single table of allowed modes, ranges,
  * units and curve axes that the normalizer, the plan and the editor all read.
  */
-import { PARTICLE_CURVE_MAX_KEYS, PARTICLE_CURVE_MIN_KEYS } from "@haptic/core";
+import { PARTICLE_CURVE_MAX_KEYS, PARTICLE_CURVE_MIN_KEYS, UNITS_PER_METRE } from "@haptic/core";
+
+/** Lengths and speeds are world units: written in metres here. */
+const M = UNITS_PER_METRE;
 
 /** Minimum key spacing. Babylon divides by the key gap and bakes GPU gradients at x/256. */
 export const PARTICLE_CURVE_MIN_KEY_GAP = 1 / 256;
@@ -20,8 +23,10 @@ export type ParticleCurveDomain = "particleAge" | "emitterTime";
 export type ParticleValueUnit =
   | "particlesPerSecond"
   | "seconds"
-  | "meters"
-  | "metersPerSecond"
+  /** World units (centimetres). */
+  | "units"
+  /** World units per second. */
+  | "unitsPerSecond"
   | "multiplier"
   | "radians"
   | "radiansPerSecond"
@@ -113,20 +118,20 @@ export const PARTICLE_VALUE_SPECS: Readonly<
   "initialize.speed": scalarSpec(
     ["range", "constant"],
     0,
-    1000,
-    "metersPerSecond",
+    1000 * M,
+    "unitsPerSecond",
     null,
-    { mode: "range", min: 1, max: 2 },
-    flat(1.5),
+    { mode: "range", min: M, max: 2 * M },
+    flat(1.5 * M),
   ),
   "initialize.size": scalarSpec(
     ["range", "constant", "curve"],
     0,
-    100,
-    "meters",
+    100 * M,
+    "units",
     "particleAge",
-    { mode: "range", min: 0.2, max: 0.4 },
-    flat(0.3),
+    { mode: "range", min: 0.2 * M, max: 0.4 * M },
+    flat(0.3 * M),
   ),
   "initialize.scale.x": scalarSpec(
     ["constant", "range"],
@@ -179,11 +184,11 @@ export const PARTICLE_VALUE_SPECS: Readonly<
   "overLife.speedLimit.limit": scalarSpec(
     ["constant", "curve"],
     0,
-    1000,
-    "metersPerSecond",
+    1000 * M,
+    "unitsPerSecond",
     "particleAge",
-    { mode: "constant", value: 5 },
-    flat(5),
+    { mode: "constant", value: 5 * M },
+    flat(5 * M),
   ),
   "overLife.drag.amount": scalarSpec(
     ["constant", "curve"],

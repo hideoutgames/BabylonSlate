@@ -179,7 +179,7 @@ describe("unchanged component property writes", () => {
     expect(viewport.getVariable("scrollY")).toBe(9900);
     menu.setVariable("writes", true);
     runtime.tick();
-    // Clamped to the 300 px the 700 px of content runs past its 400 px viewport, in pixels as stored.
+    // Two 300 px Painters 100 px apart in a 400 px window: 300 px of scroll.
     expect(viewport.getVariable("scrollY")).toBe(300);
   });
 

@@ -14,7 +14,7 @@ async function colorAt(canvas: Locator, x: number, y: number) {
     copy.width = node.width; copy.height = node.height;
     const context = copy.getContext("2d")!;
     context.drawImage(node, 0, 0);
-    const [r, g, b] = context.getImageData(Math.round((0.5 + point.x / 32) * copy.width), Math.round((0.5 - point.y / 18) * copy.height), 1, 1).data;
+    const [r, g, b] = context.getImageData(Math.round((0.5 + point.x / 3200) * copy.width), Math.round((0.5 - point.y / 1800) * copy.height), 1, 1).data;
     return r! > 220 && g! < 30 && b! < 30 ? "red" : b! > 220 && r! < 30 && g! < 30 ? "blue" : "other";
   }, { x, y });
 }
@@ -34,10 +34,10 @@ for (const mode of ["Play"] as const) {
         version: versions.currentVersion("Material"), payload: material as unknown as Record<string, unknown> }));
     }
     const layer = createDefaultSceneLayer();
-    // A Custom 3200 x 1800 px canvas keeps the 32 x 18 layer units this test is laid out in.
+    // A Custom 3200 x 1800 px canvas: positions and sizes below are its pixels.
     layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
     layer.actors = [
-      createActor("slider", "Slider", { classId: "SceneLayerActor", transform: { position: [0, 3, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{
+      createActor("slider", "Slider", { classId: "SceneLayerActor", transform: { position: [0, 300, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{
         id: "slider-control", classId: "2DSliderComponent", properties: { width: 800, height: 100, value: 0.5,
           backgroundMaterialGuid: redGuid, trackMaterialGuid: redGuid, fillMaterialGuid: redGuid, thumbMaterialGuid: blueGuid },
       }] }),
@@ -45,7 +45,7 @@ for (const mode of ["Play"] as const) {
         id: "checkbox-control", classId: "2DCheckboxComponent", properties: { width: 100, height: 100, checked: false,
           backgroundMaterialGuid: redGuid, indicatorMaterialGuid: blueGuid },
       }] }),
-      createActor("text-input", "Text Input", { classId: "SceneLayerActor", transform: { position: [0, -3, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{
+      createActor("text-input", "Text Input", { classId: "SceneLayerActor", transform: { position: [0, -300, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{
         id: "text-control", classId: "2DTextInputComponent", properties: { width: 800, height: 100, text: "Initial", maxLength: 12 },
       }] }),
     ];
@@ -61,15 +61,15 @@ for (const mode of ["Play"] as const) {
     await openMainScene(page);
     await clickPlayAndWaitForOverlay(page);
     const canvas = page.getByTestId("play-canvas");
-    await expect.poll(() => colorAt(canvas, 0, 3), { timeout: 30000 }).toBe("blue");
-    await expect.poll(() => colorAt(canvas, 2, 3)).toBe("red");
+    await expect.poll(() => colorAt(canvas, 0, 300), { timeout: 30000 }).toBe("blue");
+    await expect.poll(() => colorAt(canvas, 200, 300)).toBe("red");
     const box = (await canvas.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.5625, box.y + box.height / 3);
     await page.mouse.up();
-    await expect.poll(() => colorAt(canvas, 2, 3)).toBe("blue");
-    await expect.poll(() => colorAt(canvas, 0, 3)).toBe("red");
+    await expect.poll(() => colorAt(canvas, 200, 300)).toBe("blue");
+    await expect.poll(() => colorAt(canvas, 0, 300)).toBe("red");
     await expect.poll(() => colorAt(canvas, 0, 0)).toBe("red");
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect.poll(() => colorAt(canvas, 0, 0)).toBe("blue");

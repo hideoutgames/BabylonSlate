@@ -27,9 +27,11 @@ afterEach(() => { while (engines.length) engines.pop()!.dispose(); });
 type ViewLog = { slotId: number; camera: TargetCamera; objects: FrameGraphObjectList; stack: ScenePostProcessEntry[]; parameters: Array<[string, MaterialParameterValue]> };
 
 /**
- * A 200 × 100 layer output whose orthographic camera frames x -10..10 and y -5..5 (10 pixels a unit), with actor roots
- * by slot and views that record what they are asked to draw.
+ * A 200 × 100 layer output whose orthographic camera frames x -1000..1000 and y -500..500 layer units (a tenth of an
+ * output pixel each), with actor roots by slot and views that record what they are asked to draw. Positions and
+ * translations below are written in steps of `STEP` layer units; scales multiply the 100-unit panel square.
  */
+const STEP = 100;
 function layer() {
   const engine = new NullEngine({ renderWidth: 200, renderHeight: 100, textureSize: 256, deterministicLockstep: false, lockstepMaxSteps: 1 });
   engines.push(engine);
@@ -37,7 +39,7 @@ function layer() {
   const camera = new UniversalCamera("layerCamera", new Vector3(0, 0, -10), scene);
   camera.setTarget(Vector3.Zero());
   camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
-  camera.orthoLeft = -10; camera.orthoRight = 10; camera.orthoBottom = -5; camera.orthoTop = 5;
+  camera.orthoLeft = -10 * STEP; camera.orthoRight = 10 * STEP; camera.orthoBottom = -5 * STEP; camera.orthoTop = 5 * STEP;
   scene.activeCamera = camera;
   const roots = new Map<number, AbstractMesh>();
   const views: ViewLog[] = [];
@@ -56,13 +58,13 @@ function layer() {
       };
     },
   });
-  /** An actor root with a unit quad visual under it. */
+  /** An actor root with the panel's 100-unit square visual under it, as a scale-sized visual draws. */
   const actor = (slotId: number, position: [number, number], scale: [number, number], parent?: AbstractMesh) => {
     const root = new Mesh(`actor-${slotId}`, scene);
-    root.position.set(position[0], position[1], 0);
+    root.position.set(position[0] * STEP, position[1] * STEP, 0);
     root.scaling.set(scale[0], scale[1], 1);
     if (parent) root.parent = parent;
-    const visual = MeshBuilder.CreatePlane(`actor-${slotId}-visual`, { size: 1 }, scene);
+    const visual = MeshBuilder.CreatePlane(`actor-${slotId}-visual`, { size: STEP }, scene);
     visual.parent = root;
     roots.set(slotId, root);
     return { root, visual };
@@ -105,7 +107,7 @@ describe("ScenePostProcessPanels", () => {
     expect(view.stack).toEqual([{ id: "panel", materialGuid: "blur", enabled: true, parameters: {} }]);
     expect(view.camera.outputRenderTarget?.getSize()).toEqual({ width: 40, height: 20 });
     expect([view.camera.orthoLeft, view.camera.orthoRight, view.camera.orthoBottom, view.camera.orthoTop].map((v) => Number(v!.toFixed(6))))
-      .toEqual([-1, 3, -0.5, 1.5]);
+      .toEqual([-100, 300, -50, 150]);
     expect(view.camera.getViewMatrix(true).asArray()).toEqual(camera.getViewMatrix(true).asArray());
     // Until its first drawn frame the content still draws in the layer.
     expect(draws).toEqual([1]);
@@ -117,7 +119,7 @@ describe("ScenePostProcessPanels", () => {
     // The result covers the same pixels at the panel's depth.
     const quad = view.camera.getScene().meshes.find((mesh) => mesh.name === "postProcessPanelResult:1")!;
     expect(quad.isEnabled()).toBe(true);
-    expect([quad.position.x, quad.position.y, quad.scaling.x, quad.scaling.y].map((v) => Number(v.toFixed(6)))).toEqual([1, 0.5, 4, 2]);
+    expect([quad.position.x, quad.position.y, quad.scaling.x, quad.scaling.y].map((v) => Number(v.toFixed(6)))).toEqual([100, 50, 400, 200]);
     expect(quad.isPickable).toBe(false);
   });
 
@@ -128,7 +130,7 @@ describe("ScenePostProcessPanels", () => {
     frame();
     // x 7..11 clamps to 7..10: pixels 170..200.
     expect(panels.views().map((view) => [view.width, view.height])).toEqual([[30, 20]]);
-    root.position.x = 30;
+    root.position.x = 30 * STEP;
     frame();
     expect(views).toHaveLength(1);
     expect(panels.views()[0]!.rect).toBeNull();
@@ -213,10 +215,10 @@ describe("ScenePostProcessPanels", () => {
 });
 
 describe("Post Processing Panels under a render transform", () => {
-  /** The same points, to float error. */
+  /** The same points, to float error (32-bit world matrices at pixel scale). */
   const near = (actual: number[], expected: number[]) => {
     expect(actual).toHaveLength(expected.length);
-    expected.forEach((value, index) => expect(actual[index]).toBeCloseTo(value, 5));
+    expected.forEach((value, index) => expect(actual[index]).toBeCloseTo(value, 3));
   };
   /** Where a world point lands in a camera's view, as NDC x, y. */
   const ndc = (camera: TargetCamera, x: number, y: number) => {
@@ -235,12 +237,13 @@ describe("Post Processing Panels under a render transform", () => {
     return [point.x, point.y];
   };
   const resultQuad = (scene: Scene, slotId: number) => scene.meshes.find((mesh) => mesh.name === `postProcessPanelResult:${slotId}`)!;
-  const square = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as const;
+  /** The corners of a panel's 100-unit square visual; its result quad is a unit plane, so its corners are these over `STEP`. */
+  const square = [[-50, -50], [50, -50], [50, 50], [-50, 50]] as const;
 
   it("draws its content untransformed into its target and its result quad with the transform, once, for a translation", () => {
     const { scene, panels, actor, views, frame } = layer();
     const { root, visual } = actor(1, [1, 0.5], [4, 2]);
-    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [2, 0] }) });
+    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [2 * STEP, 0] }) });
     panels.set([panel(1, [1])]);
     frame();
     frame();
@@ -249,17 +252,17 @@ describe("Post Processing Panels under a render transform", () => {
     const camera = views[0]!.camera;
     for (const [x, y] of square) {
       // The content draws 2 right, and the view sees it where it is laid out.
-      near(world(visual, x, y), [laidOut(visual, x, y)[0]! + 2, laidOut(visual, x, y)[1]!]);
+      near(world(visual, x, y), [laidOut(visual, x, y)[0]! + 2 * STEP, laidOut(visual, x, y)[1]!]);
       near(ndc(camera, ...world(visual, x, y) as [number, number]), windowNdc(camera, ...laidOut(visual, x, y) as [number, number]));
       // The processed picture is drawn moved with it.
-      near(world(resultQuad(scene, 1), x, y), world(visual, x, y));
+      near(world(resultQuad(scene, 1), x / STEP, y / STEP), world(visual, x, y));
     }
     // Without it, the view and the quad are as they are without render transforms.
     setNodeRenderTransform(root, null);
     frame();
     expect(views[0]!.camera.getProjectionMatrix().asArray()).toEqual(views[0]!.camera.getProjectionMatrix(true).asArray());
     expect(resultQuad(scene, 1).getPivotMatrix().isIdentity()).toBe(true);
-    near(world(resultQuad(scene, 1), 0.5, 0.5), [3, 1.5]);
+    near(world(resultQuad(scene, 1), 0.5, 0.5), [300, 150]);
   });
 
   it("turns and slants the processed picture exactly, and takes an ancestor's transform out and back the same way", () => {
@@ -273,12 +276,12 @@ describe("Post Processing Panels under a render transform", () => {
     frame();
     expect(panels.views()[0]!.rect).toEqual({ x: 90, y: 45, width: 40, height: 20 });
     const camera = views[0]!.camera;
-    for (const [x, y] of [...square, [0.1, 0.3]] as const) {
+    for (const [x, y] of [...square, [10, 30]] as const) {
       near(ndc(camera, ...world(visual, x, y) as [number, number]), windowNdc(camera, ...laidOut(visual, x, y) as [number, number]));
       // The result's corners are the content's drawn corners: a turned, slanted quad, not an upright re-capture.
-      near(world(resultQuad(scene, 1), x, y), world(visual, x, y));
+      near(world(resultQuad(scene, 1), x / STEP, y / STEP), world(visual, x, y));
     }
-    expect(world(visual, 0.5, 0.5)).not.toEqual(laidOut(visual, 0.5, 0.5));
+    expect(world(visual, 50, 50)).not.toEqual(laidOut(visual, 50, 50));
   });
 
   it("draws an inner panel's result in the outer view with only the inner panel's own transform", () => {
@@ -287,7 +290,7 @@ describe("Post Processing Panels under a render transform", () => {
     // A flat root following its parent's, as Play's are.
     const inner = actor(2, [1, 1], [2, 2]);
     setNodeRenderTransform(outer.root, { actor: renderTransformOf({ rotation: 45 }) });
-    setNodeRenderTransform(inner.root, { actor: renderTransformOf({ translation: [1, 0] }), inherit: outer.root });
+    setNodeRenderTransform(inner.root, { actor: renderTransformOf({ translation: [STEP, 0] }), inherit: outer.root });
     panels.set([panel(2, [2], 1), panel(1, [1], null)]);
     frame();
     frame();
@@ -298,7 +301,7 @@ describe("Post Processing Panels under a render transform", () => {
       near(ndc(innerCamera, ...world(inner.visual, x, y) as [number, number]), windowNdc(innerCamera, ...laidOut(inner.visual, x, y) as [number, number]));
       // The outer view sees the inner result moved by the inner panel's own transform alone.
       const [lx, ly] = laidOut(inner.visual, x, y);
-      near(ndc(outerCamera, ...world(innerQuad, x, y) as [number, number]), windowNdc(outerCamera, lx! + 1, ly!));
+      near(ndc(outerCamera, ...world(innerQuad, x / STEP, y / STEP) as [number, number]), windowNdc(outerCamera, lx! + STEP, ly!));
     }
   });
 
@@ -306,7 +309,7 @@ describe("Post Processing Panels under a render transform", () => {
     const { panels, actor, frame } = layer();
     // Laid out at x 7..11, past the right edge (x 10); drawn 4 left at x 3..7, wholly on screen.
     const { root, visual } = actor(1, [9, 0], [4, 2]);
-    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [-4, 0] }) });
+    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [-4 * STEP, 0] }) });
     panels.set([panel(1, [1])]);
     frame();
     frame();
@@ -314,13 +317,13 @@ describe("Post Processing Panels under a render transform", () => {
     expect(visual.layerMask).toBe(POST_PROCESS_PANEL_CONTENT_MASK);
     // Laid out on screen, drawn wholly off it: nothing of it shows.
     root.position.x = 0;
-    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [30, 0] }) });
+    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [30 * STEP, 0] }) });
     frame();
     expect(panels.views()[0]!.rect).toBeNull();
     expect(visual.layerMask).toBe(POST_PROCESS_PANEL_HIDDEN_MASK);
     // Laid out wholly off screen, drawn on it.
-    root.position.x = 30;
-    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [-30, 0] }) });
+    root.position.x = 30 * STEP;
+    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [-30 * STEP, 0] }) });
     frame();
     expect(panels.views()[0]!.rect).toEqual({ x: 380, y: 40, width: 40, height: 20 });
     expect(visual.layerMask).toBe(POST_PROCESS_PANEL_CONTENT_MASK);
@@ -342,7 +345,7 @@ describe("Post Processing Panels under a render transform", () => {
     expect([view.width, view.height]).toEqual([400, 200]);
     const camera = views[0]!.camera;
     expect(camera.outputRenderTarget?.getSize()).toEqual({ width: 400, height: 200 });
-    expect([camera.orthoLeft, camera.orthoRight, camera.orthoBottom, camera.orthoTop].map((value) => Number(value!.toFixed(6)))).toEqual([-30, 30, -15, 15]);
+    expect([camera.orthoLeft, camera.orthoRight, camera.orthoBottom, camera.orthoTop].map((value) => Number(value!.toFixed(6)))).toEqual([-3000, 3000, -1500, 1500]);
   });
 });
 

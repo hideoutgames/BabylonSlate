@@ -490,7 +490,7 @@ describe("BehaviourTreeEditor", () => {
     await waitFor(() => {
       expect(lastCommit().nodes.find((node) => node.id === added.id)?.properties).toEqual({
         key: "position",
-        acceptRadius: 0.5,
+        acceptRadius: 50,
       });
     });
   });

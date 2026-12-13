@@ -3,7 +3,7 @@ import { isOverlayCanvasSizedActor, resolveOverlayLayout, type OverlayLayoutOpti
 import type { SerializedActor, SerializedTransform } from "./scene";
 import { TEXT2D_COMPONENT_CLASS_IDS } from "./text2d";
 
-/** A pose a viewport gesture left an actor's mesh at (its laid-out frame), and a 2D Text's resized wraps in pixels. */
+/** A pose a viewport gesture left an actor's mesh at (its laid-out frame), and a 2D Text's resized wraps (design pixels). */
 export type OverlayCanvasLivePose = SerializedTransform & { text2dWrap?: { wrapWidth: number; wrapHeight: number } };
 
 const zAngle = ([x, y, z, w]: readonly number[]) => Math.atan2(2 * (w! * z! + x! * y!), 1 - 2 * (y! * y! + z! * z!));
@@ -33,7 +33,6 @@ export function overlayCanvasDesignPoses(actors: readonly SerializedActor[], liv
     return isOverlayCanvasSizedActor(actor) && (alignment[0] !== 0.5 || alignment[1] !== 0.5);
   };
   if (moved.length === 0 || !canvas && !moved.some(aligned)) return designs;
-  const ppu = options.pixelsPerUnit !== undefined && options.pixelsPerUnit > 0 ? options.pixelsPerUnit : 100;
   // Where layout drew each actor when the gesture began, and the size it has on the design canvas.
   const laid = resolveOverlayLayout(actors, { ...options, canvas, includeUnmanagedBounds: true });
   const design = canvas ? resolveOverlayLayout(actors, { ...options, canvas: undefined, includeUnmanagedBounds: true }) : laid;
@@ -59,14 +58,14 @@ export function overlayCanvasDesignPoses(actors: readonly SerializedActor[], liv
     });
     const wraps = pose.text2dWrap ? [pose.text2dWrap.wrapWidth, pose.text2dWrap.wrapHeight] : undefined;
     const drawn: [number, number] = [0, 1].map((axis) =>
-      wraps && wraps[axis]! > 0 ? wraps[axis]! / ppu : viewSize[axis]! * factor[axis]!) as [number, number];
+      wraps && wraps[axis]! > 0 ? wraps[axis]! : viewSize[axis]! * factor[axis]!) as [number, number];
     const box = canvas ? overlayCanvasUnplace({ center, size: drawn }, slot, canvas, true) : { center, size: drawn };
     const offset = overlayCanvasAlignmentOffset(box.size, slot.alignment, zAngle(pose.rotation));
     const position: [number, number, number] = [box.center[0] - offset[0], box.center[1] - offset[1], pose.position[2]];
     if (text) {
       designs.set(actor.id, {
         position, rotation: pose.rotation, scale: [...actor.transform.scale],
-        ...(wraps ? { text2dWrap: { wrapWidth: wraps[0]! > 0 ? box.size[0] * ppu : 0, wrapHeight: wraps[1]! > 0 ? box.size[1] * ppu : 0 } } : {}),
+        ...(wraps ? { text2dWrap: { wrapWidth: wraps[0]! > 0 ? box.size[0] : 0, wrapHeight: wraps[1]! > 0 ? box.size[1] : 0 } } : {}),
       });
       continue;
     }

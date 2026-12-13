@@ -90,9 +90,9 @@ describe("runtime Inspector on a Scene Layer actor", () => {
 describe("runtime Inspector on an anchored top-level Scene Layer actor", () => {
   it("shows and edits its design pose, as scripts and the editor Inspector do, at a view other than its canvas", async () => {
     const layer = createDefaultSceneLayer();
-    // An 800 × 600 canvas shown on a 16:9 screen: a bottom-right anchored badge is drawn 4/3 units right of its design pose.
+    // An 800 × 600 canvas shown on a 16:9 screen: a bottom-right anchored badge is drawn 400/3 px right of its design pose.
     layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 800, height: 600 } };
-    layer.actors = [{ ...createActor("badge", "Badge", { classId: "SceneLayerActor", transform: { position: [3, -2.5, 0], rotation: [0, 0, 0, 1], scale: [1.6, 0.6, 1] },
+    layer.actors = [{ ...createActor("badge", "Badge", { classId: "SceneLayerActor", transform: { position: [300, -250, 0], rotation: [0, 0, 0, 1], scale: [1.6, 0.6, 1] },
       components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }), canvasSlot: { anchorMinX: 1, anchorMinY: 1, anchorMaxX: 1, anchorMaxY: 1 } }];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 4, sessionMode: "simulate",
       playSceneGuid: "root", playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer } });
@@ -100,21 +100,21 @@ describe("runtime Inspector on an anchored top-level Scene Layer actor", () => {
       runtime.realizePlayWorld(); const live = runtime.createSceneLayer("hud", 0)!; runtime.start();
       runtime.applySceneLayerResize(1920, 1080); runtime.tick();
       const badge = runtime.getWorld().findActor(`${live.guid}:badge`)!;
-      expect(badge.transform.position.x).toBeCloseTo(3 + 4 / 3);
+      expect(badge.transform.position.x).toBeCloseTo(300 + 400 / 3);
       let requestId = 0;
       const request = (action: RuntimeInspectorAction) => runtime.requestRuntimeInspector({ sessionGeneration: 4, requestId: ++requestId, action });
       const tree = await request({ kind: "identities" });
       const target = (tree.payload?.kind === "identities" ? tree.payload.rows : []).find(row => row.kind === "actor" && row.name === "Badge")!.identity;
       const shown = async () => { const selection = await request({ kind: "selection", target }); return selection.payload?.kind === "selection" ? selection.payload.transform : null; };
       const before = (await shown())!;
-      expect(before.position.map(value => Math.round(value * 1e6) / 1e6)).toEqual([3, -2.5, 0]);
+      expect(before.position.map(value => Math.round(value * 1e6) / 1e6)).toEqual([300, -250, 0]);
       expect(before.scale.map(value => Math.round(value * 1e6) / 1e6)).toEqual([1.6, 0.6, 1]);
       // Editing Y alone sends the shown X back: the badge keeps its distance from the right edge.
-      const edited = { ...before, position: [before.position[0]!, -2, 0] as [number, number, number] };
+      const edited = { ...before, position: [before.position[0]!, -200, 0] as [number, number, number] };
       expect(await request({ kind: "setTransform", target, sequence: 1, transform: edited })).toMatchObject({ success: true });
       runtime.tick();
-      expect([badge.transform.position.x, badge.transform.position.y]).toEqual([expect.closeTo(3 + 4 / 3), expect.closeTo(-2)]);
-      expect((await shown())!.position.map(value => Math.round(value * 1e6) / 1e6)).toEqual([3, -2, 0]);
+      expect([badge.transform.position.x, badge.transform.position.y]).toEqual([expect.closeTo(300 + 400 / 3), expect.closeTo(-200)]);
+      expect((await shown())!.position.map(value => Math.round(value * 1e6) / 1e6)).toEqual([300, -200, 0]);
     } finally { runtime.stop(); }
   });
 });

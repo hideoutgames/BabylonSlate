@@ -19,6 +19,7 @@ import {
   isFolderTreeRoot,
 } from "../lib/content-browser-helpers";
 import { codeExternalEditorHost } from "../lib/code-external-editor";
+import { msdfAtlasWriteBlocker } from "../lib/font-msdf-atlas";
 import { isNewClassParentAllowed } from "../lib/create-project-asset";
 import { contentBrowserTileMenuItems, type ContentBrowserTileMenuDeps } from "./content-browser-tile-menu";
 import { useExtensionMenuItems } from "./use-extension-menu-items";
@@ -332,6 +333,12 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
           continue;
         }
         if (!actionIds.has(item.id)) continue;
+        // A Font in a read-only root (Engine Content) keeps its atlas: as creation in a read-only folder, disabled.
+        if ((item.id === "generate-msdf-atlas" || item.id === "import-msdf-atlas") && assetRegistry
+          && msdfAtlasWriteBlocker(assetRegistry, guids[0]!) !== null) {
+          items.push({ ...item, disabled: true });
+          continue;
+        }
         if (item.id === "generate-thumbnail") items.push({ ...item, label: guids.length === 1 ? "Generate Thumbnail" : "Generate Thumbnails" });
         else items.push(item);
       }

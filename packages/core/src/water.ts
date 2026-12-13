@@ -1,4 +1,5 @@
 import type { Transform, Vec3 } from "./math-rng";
+import { UNITS_PER_METRE } from "./world-units";
 import { identityTransform } from "./math-rng";
 import { inverseQuat, quatRotateVector, type QuatObject } from "./euler";
 import { sampleSplinePath, SPLINE_SUBDIVISIONS } from "./spline-component";
@@ -9,7 +10,7 @@ export type WaterKind = "global" | "ocean" | "lake" | "river" | "puddle";
 export type WaterColor = [number, number, number];
 
 /**
- * Version 1 Water asset. Distances are metres and time is simulation seconds. Every water's waves are one FFT ocean
+ * Version 1 Water asset. Distances are world units (centimetres) and time is simulation seconds. Every water's waves are one FFT ocean
  * spectrum (`waterSpectrum`): a wind sea and an optional swell, shared by rendering, physics and queries. Built-in
  * shading is Realistic; a stylized look is a Custom Material (`materialGuid`). Assets saved with the removed Style
  * (Stylized, Painted or Toon) keep their colours and waves and draw Realistic.
@@ -24,13 +25,13 @@ export interface WaterDefinition {
   depthColorDistance: number;
   /** Wind sea: about the height of a crest above the mean (spectrum significant height 2 × this). */
   waveHeight: number;
-  /** Wind sea: peak wavelength (metres). */
+  /** Wind sea: peak wavelength (world units). */
   waveLength: number;
   waveSpeed: number;
   waveDirection: number;
-  /** The long swell's crest height (metres; 0 is no swell). */
+  /** The long swell's crest height (world units; 0 is no swell). */
   swellHeight: number;
-  /** The swell's peak wavelength (metres). */
+  /** The swell's peak wavelength (world units). */
   swellLength: number;
   /** The swell's heading (degrees). */
   swellDirection: number;
@@ -40,7 +41,7 @@ export interface WaterDefinition {
   foamWidth: number;
   /** Whitecaps on steep crests. */
   crestFoam: number;
-  /** Metres of foam around objects and terrain that intersect the surface. */
+  /** World units of foam around objects and terrain that intersect the surface. */
   contactFoamWidth: number;
   /** Thin foam left lingering behind breaking crests. */
   surfaceFoam: number;
@@ -85,7 +86,7 @@ export interface WaterBodyProperties {
 
 export interface WaterBuoyancyProperties {
   enabled: boolean;
-  /** Zero selects twice the body's mass divided by water density. */
+  /** Displaced volume in cubic metres (water density is kg/m³); zero selects twice the body's mass divided by it. */
   volume: number;
   width: number;
   length: number;
@@ -110,14 +111,16 @@ const tuple = (value: unknown, fallback: WaterColor, min: number, max: number): 
     : [...fallback];
 };
 
+const M = UNITS_PER_METRE;
+
 /** Defaults of a new Water asset: a wind sea with a longer swell across it. */
 export function createDefaultWaterDefinition(): WaterDefinition {
   return {
     shallowColor: [0.43, 0.95, 1], deepColor: [0.1, 0.26, 0.35], foamColor: [1, 1, 1],
-    opacity: 0.97, roughness: 0.08, reflectionStrength: 1, depthColorDistance: 6.5,
-    waveHeight: 0.35, waveLength: 12, waveSpeed: 1, waveDirection: 25,
-    swellHeight: 0.1, swellLength: 35, swellDirection: 70, waveSpread: 0.5,
-    foamAmount: 0.6, foamWidth: 0.8, crestFoam: 0.2, contactFoamWidth: 1.2, surfaceFoam: 0.15, subsurface: 1,
+    opacity: 0.97, roughness: 0.08, reflectionStrength: 1, depthColorDistance: 6.5 * M,
+    waveHeight: 0.35 * M, waveLength: 12 * M, waveSpeed: 1, waveDirection: 25,
+    swellHeight: 0.1 * M, swellLength: 35 * M, swellDirection: 70, waveSpread: 0.5,
+    foamAmount: 0.6, foamWidth: 0.8 * M, crestFoam: 0.2, contactFoamWidth: 1.2 * M, surfaceFoam: 0.15, subsurface: 1,
     density: 1000, materialGuid: null, steepness: 0.5, peakSharpness: 3.3, waveSeed: 0,
     detailWaves: 1, refraction: 0.35, objectReflections: true, colorVariation: 0.5,
   };
@@ -134,19 +137,19 @@ export function normalizeWaterDefinition(value: unknown): WaterDefinition {
     opacity: number(v.opacity, d.opacity, 0, 1),
     roughness: number(v.roughness, d.roughness, 0.02, 1),
     reflectionStrength: number(v.reflectionStrength, d.reflectionStrength, 0, 2),
-    depthColorDistance: number(v.depthColorDistance, d.depthColorDistance, 0.01, 1000),
-    waveHeight: number(v.waveHeight, d.waveHeight, 0, 20),
-    waveLength: number(v.waveLength, d.waveLength, 0.1, 2000),
+    depthColorDistance: number(v.depthColorDistance, d.depthColorDistance, 0.01 * M, 1000 * M),
+    waveHeight: number(v.waveHeight, d.waveHeight, 0, 20 * M),
+    waveLength: number(v.waveLength, d.waveLength, 0.1 * M, 2000 * M),
     waveSpeed: number(v.waveSpeed, d.waveSpeed, 0, 20),
     waveDirection: number(v.waveDirection, d.waveDirection, -360, 360),
-    swellHeight: number(v.swellHeight, d.swellHeight, 0, 20),
-    swellLength: number(v.swellLength, d.swellLength, 0.5, 2000),
+    swellHeight: number(v.swellHeight, d.swellHeight, 0, 20 * M),
+    swellLength: number(v.swellLength, d.swellLength, 0.5 * M, 2000 * M),
     swellDirection: number(v.swellDirection, d.swellDirection, -360, 360),
     waveSpread: number(v.waveSpread, d.waveSpread, 0, 1),
     foamAmount: number(v.foamAmount, d.foamAmount, 0, 1),
-    foamWidth: number(v.foamWidth, d.foamWidth, 0, 20),
+    foamWidth: number(v.foamWidth, d.foamWidth, 0, 20 * M),
     crestFoam: number(v.crestFoam, d.crestFoam, 0, 1),
-    contactFoamWidth: number(v.contactFoamWidth, d.contactFoamWidth, 0, 8),
+    contactFoamWidth: number(v.contactFoamWidth, d.contactFoamWidth, 0, 8 * M),
     surfaceFoam: number(v.surfaceFoam, d.surfaceFoam, 0, 1),
     subsurface: number(v.subsurface, d.subsurface, 0, 2),
     density: number(v.density, d.density, 1, 20000),
@@ -177,16 +180,16 @@ export function normalizeWaterBody(value: unknown, kind: WaterKind = "lake"): Wa
   const openWater = kind === "ocean" || kind === "global";
   const points = Array.isArray(v.points) ? v.points.slice(0, 128).filter((p) =>
     Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === "number" && Number.isFinite(n)),
-  ).map((p) => tuple(p, [0, 0, 0], -100000, 100000)) : [];
-  const riverPoints: [number, number, number][] = points.length >= 2 ? points : [[0, 0, -15], [0, 0, 15]];
+  ).map((p) => tuple(p, [0, 0, 0], -100000 * M, 100000 * M)) : [];
+  const riverPoints: [number, number, number][] = points.length >= 2 ? points : [[0, 0, -15 * M], [0, 0, 15 * M]];
   const scales = Array.isArray(v.widthScales) ? v.widthScales : [];
   return {
     kind, assetGuid: guid(v.assetGuid), enabled: v.enabled !== false,
-    width: number(v.width, openWater ? 256 : kind === "river" ? 6 : kind === "puddle" ? 3 : 30, 0.1, 10000),
-    length: number(v.length, openWater ? 256 : kind === "puddle" ? 2 : 30, 0.1, 10000),
-    depth: number(v.depth, kind === "puddle" ? 0.1 : openWater ? 1000 : 5, 0.01, 10000),
+    width: number(v.width, (openWater ? 256 : kind === "river" ? 6 : kind === "puddle" ? 3 : 30) * M, 0.1 * M, 10000 * M),
+    length: number(v.length, (openWater ? 256 : kind === "puddle" ? 2 : 30) * M, 0.1 * M, 10000 * M),
+    depth: number(v.depth, (kind === "puddle" ? 0.1 : openWater ? 1000 : 5) * M, 0.01 * M, 10000 * M),
     waveScale: number(v.waveScale, kind === "puddle" ? 0.03 : kind === "lake" ? 0.35 : kind === "river" ? 0.15 : 1, 0, 10),
-    flowSpeed: number(v.flowSpeed, kind === "river" ? 1.5 : 0, -100, 100),
+    flowSpeed: number(v.flowSpeed, kind === "river" ? 1.5 * M : 0, -100 * M, 100 * M),
     flowDirection: number(v.flowDirection, 0, -360, 360),
     points: riverPoints,
     widthScales: riverPoints.map((_, i) => number(scales[i], 1, 0.05, 20)),
@@ -200,10 +203,10 @@ export function normalizeWaterBuoyancy(value: unknown): WaterBuoyancyProperties 
   return {
     enabled: v.enabled !== false,
     volume: number(v.volume, 0, 0, 100000),
-    width: number(v.width, 1, 0.01, 10000),
-    length: number(v.length, 1, 0.01, 10000),
-    height: number(v.height, 1, 0.01, 10000),
-    offset: tuple(v.offset, [0, 0, 0], -10000, 10000),
+    width: number(v.width, M, 0.01 * M, 10000 * M),
+    length: number(v.length, M, 0.01 * M, 10000 * M),
+    height: number(v.height, M, 0.01 * M, 10000 * M),
+    offset: tuple(v.offset, [0, 0, 0], -10000 * M, 10000 * M),
     drag: number(v.drag, 2.5, 0, 50),
     angularDrag: number(v.angularDrag, 1, 0, 50),
     waterActorId: guid(v.waterActorId),
@@ -226,8 +229,8 @@ export const emptyWaterSample = (): WaterSample => ({
 
 /** Newton steps after the Picard start when a query inverts world X/Z to its rest point. Fixed, so every host agrees. */
 const WATER_WAVE_NEWTON_STEPS = 4;
-/** Inversion stops once the displaced rest point lands within this distance (metres) of the queried X/Z. */
-export const WATER_WAVE_INVERT_TOLERANCE = 1e-6;
+/** Inversion stops once the displaced rest point lands within this distance (1 µm) of the queried X/Z. */
+export const WATER_WAVE_INVERT_TOLERANCE = 1e-6 * M;
 /**
  * Finite bodies fade the Gerstner horizontal offset to zero at their banks over this many horizontal envelopes
  * (`waterBankFadeLength`), so the rendered edge stays on the rest edge against walls and docks and the surface
@@ -296,7 +299,7 @@ export function invertWaterWaves(
 }
 
 /**
- * Bank fade length (world metres) of a finite body's Gerstner offset: `WATER_BANK_FADE_ENVELOPES` horizontal
+ * Bank fade length (world units) of a finite body's Gerstner offset: `WATER_BANK_FADE_ENVELOPES` horizontal
  * envelopes, so the offset stays well inside every bank. Zero without sideways motion.
  */
 export function waterBankFadeLength(water: WaterDefinition, scale = 1): number {
@@ -309,7 +312,7 @@ function waterBankFadeLengthOf(spectrum: WaterSpectrum, scale: number): number {
 }
 
 /**
- * Gain of the horizontal offset at a rest point `bank` world metres inside a finite body's edge: a smoothstep from 0
+ * Gain of the horizontal offset at a rest point `bank` world units inside a finite body's edge: a smoothstep from 0
  * at the bank to 1 at `fadeLength`, written to out[0], and its derivative along the bank distance, written to out[1].
  * The mesh, queries and the built-in shader share it, so they agree on the faded surface. `fadeLength` 0 (no
  * sideways motion) gives 1.
@@ -324,7 +327,7 @@ const vertexGain = new Float64Array(2);
 
 /**
  * CPU reference for one water vertex, allocation-free: `evaluateWaterSpectrum` at the vertex's world rest point (x0, z0)
- * with a finite body's bank fade (`waterBankGain` of `bank`, the world metres inside the edge, over `fadeLength`; 0 for
+ * with a finite body's bank fade (`waterBankGain` of `bank`, the world units inside the edge, over `fadeLength`; 0 for
  * open water). (gradX, gradZ) is the unit rest-space direction in which the bank distance grows; it only shapes the
  * Jacobian, never the displacement. Custom Material water without a Water Waves node displaces its mesh with this.
  */
@@ -336,12 +339,12 @@ export function evaluateWaterVertex(
   evaluateWaterSpectrum(spectrum, x0, z0, time, out, scale, vertexGain[0]!, vertexGain[1]! * gradX, vertexGain[1]! * gradZ);
 }
 
-/** Bound on |H| for a body (metres): four standard deviations of the sea's height. */
+/** Bound on |H| for a body (world units): four standard deviations of the sea's height. */
 export function waterWaveEnvelope(water: WaterDefinition, scale = 1): number {
   return waterWaveEnvelopeOf(waterSpectrum(water), scale);
 }
 
-/** Bound on the Gerstner horizontal offset |D| for a body (metres): λ times the height envelope. Zero at Steepness 0. */
+/** Bound on the Gerstner horizontal offset |D| for a body (world units): λ times the height envelope. Zero at Steepness 0. */
 export function waterHorizontalEnvelope(water: WaterDefinition, scale = 1): number {
   return waterHorizontalEnvelopeOf(waterSpectrum(water), scale);
 }
@@ -358,7 +361,7 @@ export function waterEulerianGradient(wave: Float64Array, gx: number, gz: number
 const waveScratch = createWaterWaveOutput(), gradientScratch = new Float64Array(2);
 
 /**
- * Surface waves under world (x, z) in world metres, independent of the volume's transform. The world point is inverted
+ * Surface waves under world (x, z) in world units, independent of the volume's transform. The world point is inverted
  * to its rest point first, so height, normal (J⁻ᵀ∇H) and `velocity` (∂η/∂t at this fixed X/Z) describe the rendered
  * surface; `orbital` is the water's horizontal particle velocity. Not a runtime path (queries use `sampleWaterSurface`):
  * it is the transform-free reference surface the core water tests and the render mesh parity tests check against.
@@ -438,7 +441,7 @@ export type WaterFootprint = ReturnType<typeof waterFootprint>;
 /**
  * The volume's rest base under world (x, z) along world vertical, starting from height y: Newton iteration preserves
  * actor/component pitch, roll and signed scales. `inverse` is the inverse of the volume's rotation and `ray` world up in
- * scaled local coordinates. `distance` is world metres from y up to the base (its world rest height is y + distance).
+ * scaled local coordinates. `distance` is world units from y up to the base (its world rest height is y + distance).
  * Null when the base is vertical there or the iteration fails. Points outside the footprint still find the base's
  * plane (rivers: their nearest reach), with a negative `footprint.edge`.
  */
@@ -457,18 +460,18 @@ export function waterRestBase(
   for (let i = 0; i < 12; i++) {
     const footprint = waterFootprint(body, origin.x + ray.x * distance, origin.z + ray.z * distance);
     const residual = origin.y + ray.y * distance - footprint.height;
-    if (Math.abs(residual) < 1e-5) break;
+    if (Math.abs(residual) < 1e-5 * M) break;
     const derivative = ray.y - footprint.slopeX * ray.x - footprint.slopeZ * ray.z;
     if (Math.abs(derivative) < 1e-6) return null;
     distance -= residual / derivative;
   }
   const footprint = waterFootprint(body, origin.x + ray.x * distance, origin.z + ray.z * distance);
-  if (!Number.isFinite(distance) || Math.abs(origin.y + ray.y * distance - footprint.height) > 0.001) return null;
+  if (!Number.isFinite(distance) || Math.abs(origin.y + ray.y * distance - footprint.height) > 0.001 * M) return null;
   return { distance, footprint };
 }
 
 /**
- * World-metre bank distance of a local footprint (as the mesh and `edgeDistance` measure it; negative outside) and, in
+ * World-unit bank distance of a local footprint (as the mesh and `edgeDistance` measure it; negative outside) and, in
  * `gradient`, the world X/Z direction in which it grows (inward).
  */
 export function waterBankDistance(footprint: WaterFootprint, transform: Transform, gradient: Float64Array): number {

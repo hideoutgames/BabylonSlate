@@ -32,11 +32,11 @@ type ViewportHost = { __hapticViewportTest: { visualBounds2D(ids: readonly strin
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
 const layerActors = (page: Page) => page.evaluate((path) =>
   ((globalThis as unknown as Host).__hapticTest.openDocumentContent(path) as SerializedScene | null)?.actors ?? [], LAYER);
-/** What an actor draws, in layer units. */
+/** What an actor draws, in layer units (design pixels). */
 const bounds = (page: Page, id: string) => page.evaluate((actorId) =>
   (globalThis as unknown as ViewportHost).__hapticViewportTest.visualBounds2D([actorId]), id);
 /** Whether two ranges share more than a rounding error (elements laid out edge to edge touch). */
-const overlaps = (a: readonly [number, number], b: readonly [number, number]) => a[0] < b[1] - 1e-3 && b[0] < a[1] - 1e-3;
+const overlaps = (a: readonly [number, number], b: readonly [number, number]) => a[0] < b[1] - 0.1 && b[0] < a[1] - 0.1;
 /** How two drawn elements sit: one above the other (`stacked`), side by side (`row`), or neither. */
 async function arrangement(page: Page, a: string, b: string): Promise<"stacked" | "row" | "other"> {
   const first = await bounds(page, a), second = await bounds(page, b);
@@ -67,7 +67,7 @@ const label = (id: string, text: string, x: number, y: number): SerializedActor 
 
 test("Wrap With puts two Outliner siblings in a Vertical Box in one Undo step, and Replace With makes it a Horizontal Box", async ({ page }) => {
   test.setTimeout(180_000);
-  await openLayer(page, [label("score", "Score", -1, 0.5), label("lives", "Lives", 1, -0.5)]);
+  await openLayer(page, [label("score", "Score", -100, 50), label("lives", "Lives", 100, -50)]);
   const workspace = page.getByTestId("document-workspace-scene-layer");
   const viewport = workspace.getByTestId("viewport-panel");
   const outliner = workspace.getByTestId("scene-outliner-panel");
@@ -87,7 +87,7 @@ test("Wrap With puts two Outliner siblings in a Vertical Box in one Undo step, a
     ["actor-1", null], ["score", "actor-1"], ["lives", "actor-1"],
   ]);
   const wrapped = (await layerActors(page))[0]!;
-  expect(wrapped.transform.position.slice(0, 2)).toEqual([-1, 0.5]);
+  expect(wrapped.transform.position.slice(0, 2)).toEqual([-100, 50]);
   await expect.poll(() => arrangement(page, "score", "lives")).toBe("stacked");
   await expect(outliner.getByTestId("tree-row-actor:actor-1")).toHaveAttribute("aria-selected", "true");
   await save("after-wrap-viewport", viewport);
@@ -151,7 +151,7 @@ test("a child actor set to a Class's 2D Named Slot in the Inspector is drawn ins
   await expect.poll(() => bounds(page, "routed")).not.toBeNull();
   const header = (await bounds(page, "card"))!;
   const before = (await bounds(page, "routed"))!;
-  expect(before.minX).toBeCloseTo(header.minX, 2);
+  expect(before.minX).toBeCloseTo(header.minX, 0);
 
   await workspace.getByTestId("scene-outliner-panel").getByTestId("tree-row-actor:routed").click();
   const slotRow = inspector.getByTestId("property-actor-slot-name");
@@ -162,14 +162,14 @@ test("a child actor set to a Class's 2D Named Slot in the Inspector is drawn ins
   await page.getByRole("option", { name: "Content", exact: true }).click();
   await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === "routed")?.layoutSlot).toEqual({ slotName: "Content" });
 
-  // In the slot: 60 px (0.6 units) in from the box's left edge, below the header.
-  await expect.poll(async () => (await bounds(page, "routed"))!.minX - before.minX).toBeCloseTo(0.6, 2);
+  // In the slot: 60 px in from the box's left edge, below the header.
+  await expect.poll(async () => (await bounds(page, "routed"))!.minX - before.minX).toBeCloseTo(60, 0);
   const routed = (await bounds(page, "routed"))!;
   expect(routed.maxY).toBeLessThan(header.maxY);
   await save("routed-child-viewport", viewport);
   await save("routed-child-inspector", inspector);
 
-  // Play routes it the same: in the card's frame, the routed text sits the slot's 0.6 units right of the header text.
+  // Play routes it the same: in the card's frame, the routed text sits the slot's 60 px right of the header text.
   await clickPlayAndWaitForOverlay(page);
   await expect.poll(async () => page.evaluate(async () => {
     const snapshot = await (globalThis as unknown as PlayHost).__hapticPlayTest!.inspectWorld();
@@ -177,6 +177,6 @@ test("a child actor set to a Class's 2D Named Slot in the Inspector is drawn ins
     const child = snapshot.nodes.find((node) => node.kind === "actor" && node.label === "routed");
     const head = snapshot.nodes.find((node) => node.classId === "2DTextComponent" && node.parentId === card?.id);
     if (!child?.transform || !head?.transform) return null;
-    return Math.round((child.transform.position[0]! - head.transform.position[0]!) * 100) / 100;
-  }), { timeout: 30_000 }).toBe(0.6);
+    return Math.round(child.transform.position[0]! - head.transform.position[0]!);
+  }), { timeout: 30_000 }).toBe(60);
 });

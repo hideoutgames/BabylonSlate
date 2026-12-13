@@ -10,8 +10,9 @@ describe("deformer component authoring", () => {
     expect(properties.resolution).toEqual([4, 3, 2]);
     expect(properties.offsets).toHaveLength(72);
     expect(properties.offsets.slice(0, 6)).toEqual([1, 0, 0, -2, 0, 0]);
-    expect(properties.boundsMin).toEqual([-0.5, 0, 0]);
-    expect(properties.boundsMax).toEqual([0.5, 3, 4]);
+    // An inverted axis falls back to the default metre box, in centimetres.
+    expect(properties.boundsMin).toEqual([-50, 0, 0]);
+    expect(properties.boundsMax).toEqual([50, 3, 4]);
     expect(properties.strength).toBe(1);
     expect(parseDeformerProperties({}).enabled).toBe(false);
     expect(parseDeformerProperties({ resolution: [4, 4, 4], offsets: Array(300).fill(1) }).offsets).toHaveLength(192);

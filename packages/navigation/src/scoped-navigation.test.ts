@@ -4,7 +4,8 @@ import { generateNavMesh } from "./bake";
 import { createNavigationBackend, initNavigation, navigationLoaded, withNavigation } from "./recast-backend";
 
 const ground = {
-  positions: [-10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10],
+  // A 20 m square floor, in centimetres.
+  positions: [-1000, 0, -1000, 1000, 0, -1000, 1000, 0, 1000, -1000, 0, 1000],
   indices: [0, 3, 2, 0, 2, 1],
 };
 

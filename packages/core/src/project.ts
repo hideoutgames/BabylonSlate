@@ -1,6 +1,7 @@
 import { normalizeAppIdentity, type AppIdentity } from "./app-identity";
 import { normalizeColorPalettes, type ColorPalette } from "./color-palettes";
 import { sceneLayerDesignResolution } from "./scene-layer-canvas";
+import { DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit, UNITS_PER_METRE } from "./world-units";
 import { normalizeCollisionPresets, type CollisionPreset } from "./collision-presets";
 import { lookAtRotation } from "./euler";
 import { normalizeCelShadingSettings, type CelShadingSettings, type RenderMode } from "./cel-shading";
@@ -731,7 +732,7 @@ export function maxFrameDeltaSeconds(physicsRate: number, maxPhysicsStepsPerFram
 }
 
 export const DEFAULT_TWO_D_PROJECT_SETTINGS: TwoDProjectSettings = {
-  pixelsPerUnit: 100,
+  pixelsPerUnit: DEFAULT_PIXELS_PER_UNIT,
   pixelPerfect: false,
   nearestTextures: false,
   sortingLayers: [...DEFAULT_SORTING_LAYERS],
@@ -999,10 +1000,7 @@ export function normalizeProjectSettings(
     garbageCollectionIntervalSeconds: normalizeGarbageCollectionIntervalSeconds(settings?.garbageCollectionIntervalSeconds),
     playPreview: normalizePlayPreview(settings?.playPreview),
     twoD: {
-      pixelsPerUnit:
-        typeof twoD?.pixelsPerUnit === "number" && twoD.pixelsPerUnit > 0
-          ? twoD.pixelsPerUnit
-          : DEFAULT_TWO_D_PROJECT_SETTINGS.pixelsPerUnit,
+      pixelsPerUnit: resolvePixelsPerUnit(twoD?.pixelsPerUnit),
       pixelPerfect: twoD?.pixelPerfect === true,
       nearestTextures: twoD?.nearestTextures === true,
       sortingLayers: normalizeSortingLayers(twoD?.sortingLayers),
@@ -1123,7 +1121,7 @@ export interface SceneCameraFraming {
 export function projectSceneCameraFraming(settings: Pick<ProjectSettings, "twoD" | "render">): SceneCameraFraming | null {
   if (!pixelMatchedCameras(settings.twoD)) return null;
   const design = sceneLayerDesignResolution(settings.render);
-  const ppu = settings.twoD.pixelsPerUnit > 0 ? settings.twoD.pixelsPerUnit : 100;
+  const ppu = resolvePixelsPerUnit(settings.twoD.pixelsPerUnit);
   return { orthographicSize: design.height / ppu / 2, cameraBounds2D: { width: design.width / ppu, height: design.height / ppu } };
 }
 
@@ -1172,11 +1170,14 @@ const DEFAULT_SCENE_CAMERA_COMPONENT_ID = "component-camera";
  * The editor camera's default orbit about the origin (radians, world units): the pose a new viewport opens with and
  * Reset Editor Camera returns to (`@haptic/render` `createEditorCamera`), and where a new Scene's Camera actor stands.
  */
-export const DEFAULT_EDITOR_CAMERA_ORBIT = { alpha: -Math.PI / 2, beta: Math.PI / 2.5, radius: 12 } as const;
+export const DEFAULT_EDITOR_CAMERA_ORBIT = { alpha: -Math.PI / 2, beta: Math.PI / 2.5, radius: 12 * UNITS_PER_METRE } as const;
 const DEFAULT_SCENE_CAMERA_RADIUS = DEFAULT_EDITOR_CAMERA_ORBIT.radius;
 
 export const DEFAULT_CAMERA_FIELD_OF_VIEW = 60;
-export const DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE = 5;
+export const DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE = 5 * UNITS_PER_METRE;
+/** A camera's default near and far clip planes (10 cm and 1 km, the same 1:10,000 depth ratio as any scale). */
+export const DEFAULT_CAMERA_NEAR_CLIP = 0.1 * UNITS_PER_METRE;
+export const DEFAULT_CAMERA_FAR_CLIP = 1000 * UNITS_PER_METRE;
 
 function defaultEditorOrbitPosition(): [number, number, number] {
   const { alpha, beta, radius } = DEFAULT_EDITOR_CAMERA_ORBIT;
@@ -1206,8 +1207,8 @@ function createDefaultCameraActor(viewportMode: ViewportMode, orthographicSize =
           fieldOfView: DEFAULT_CAMERA_FIELD_OF_VIEW,
           orthographicSize,
           projectionMode: viewportMode === "2d" ? "orthographic" : "perspective",
-          nearClip: 0.1,
-          farClip: 1000,
+          nearClip: DEFAULT_CAMERA_NEAR_CLIP,
+          farClip: DEFAULT_CAMERA_FAR_CLIP,
           attemptPossessViewTarget: true,
         },
         parentId: null,

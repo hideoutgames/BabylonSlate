@@ -16,8 +16,8 @@ A **Basic 3D** or **Basic 2D** project's scene already contains a **Camera** act
 | --- | --- | --- |
 | **Projection Mode** | Perspective | **Perspective** or **Orthographic**. Cameras in 2D scenes start orthographic. |
 | **Field Of View** | 60 | Perspective only. Vertical angle in degrees, 1 to 179. |
-| **Orthographic Size** | 5 | Orthographic only. Half the view height, in world units. |
-| **Near Clip**, **Far Clip** | 0.1, 1000 | Nothing closer than Near Clip or farther than Far Clip is drawn. Near must be less than Far. |
+| **Orthographic Size** | 500 | Orthographic only. Half the view height, in world units. |
+| **Near Clip**, **Far Clip** | 10, 100,000 | Nothing closer than Near Clip or farther than Far Clip is drawn, in centimetres (10 cm and 1 km). Near must be less than Far. |
 | **Attempt Possess View Target** | Off | Use this camera when Play starts if the scene has no Default Camera. |
 
 The view's width follows the screen's aspect ratio. To fix the aspect for Play, see [Resolution and frame rate](index.md#resolution-and-frame-rate).
@@ -45,10 +45,10 @@ The Layer Camera is an orthographic camera that looks along +Z at the scene's XY
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Layer Camera Location** | 0, 0 | The point at the centre of the view when the scene starts. |
-| **Layer Camera Width**, **Layer Camera Height** | 16, 9 | The area the view frames, in world units. With [pixel-matched cameras](#pixel-matched-cameras), they pick the nearest whole pixel scale instead. |
+| **Layer Camera Width**, **Layer Camera Height** | 1600, 900 | The area the view frames, in world units. With [pixel-matched cameras](#pixel-matched-cameras), they pick the nearest whole pixel scale instead. |
 
 - The view keeps the whole Width × Height in view: on a wider or taller screen it shows more around it, never stretching it.
-- It draws content up to 500 units in front of and behind the XY plane.
+- It draws content up to 50,000 units (500 m) in front of and behind the XY plane.
 - In the 2D viewport, an orange outline shows the Layer Camera's view, centred on **Layer Camera Location**. It is hidden while the scene starts on a Default Camera actor, and while **Show Outlines** is off.
 - Scripts can move, turn and zoom it. Each time the scene loads it starts again at **Layer Camera Location**, unturned, at zoom 1.
 
@@ -56,7 +56,7 @@ The Layer Camera is an orthographic camera that looks along +Z at the scene's XY
 
 With **Pixel-Perfect Mode** and **Nearest Texture Filtering** both on (**Project Settings > Game > 2D**), as in a **Pixel Art Optimized** project, every orthographic camera in Play is pixel-matched: one texture pixel always covers a whole number of design pixels, so pixel art never shows uneven texels. Perspective cameras, and projects without both settings, are unchanged.
 
-- **Pixels Per Unit** sets the scale. At one design pixel per texel, a 640 × 360 design at 100 Pixels Per Unit shows 6.4 × 3.6 units.
+- **Pixels Per Unit** sets the scale. At one design pixel per texel, a 640 × 360 design at the default 1 Pixels Per Unit shows 640 × 360 units.
 - **Orthographic Size**, or the Layer Camera's **Width × Height** and zoom, only pick the whole step nearest to what they would frame over the design resolution: 2, 3 or more design pixels per texel zoomed in, or 2, 3 or more texels per design pixel zoomed out. Scripts that change the size or zoom move in these steps.
 - The view is never stretched. With **Black Bars** it shows exactly the design resolution. Without them, on a wider window (such as 21:9) the view is wider than the design resolution, and on a taller one (such as 4:3) it is taller: the design area stays centred at the same scale and you see more of the scene on the extra sides, as [Scene Layers](../scenes/scene-layers.md) do. **Pixelated** upscaling extends by whole game pixels; **Smooth** keeps the design height or width and widens the other side to the window's shape.
 - The **Inspector** shows what **Orthographic Size** and **Layer Camera Height** resolve to. The 2D viewport's orange outline, camera previews and [Get Orthographic Size](../scripting/class/get-orthographic-size.md) use the same framing, and so do Project Cursor To Scene and Project Touch To Scene.

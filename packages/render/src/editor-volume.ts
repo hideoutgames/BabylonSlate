@@ -1,3 +1,4 @@
+import { VOLUME_UNIT_SIZE } from "@haptic/core";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -39,8 +40,8 @@ export function createEditorVolumeMesh(
 ): Mesh {
   const fill =
     kind === "cylinder"
-      ? MeshBuilder.CreateCylinder(name, { height: 1, diameter: 1 }, scene)
-      : MeshBuilder.CreateBox(name, { size: 1 }, scene);
+      ? MeshBuilder.CreateCylinder(name, { height: VOLUME_UNIT_SIZE, diameter: VOLUME_UNIT_SIZE }, scene)
+      : MeshBuilder.CreateBox(name, { size: VOLUME_UNIT_SIZE }, scene);
   fill.metadata = { ...(fill.metadata ?? {}), editorVolume: true };
   fill.isPickable = true;
   fill.visibility = 1;
@@ -48,11 +49,11 @@ export function createEditorVolumeMesh(
   applyVolumeFillMaterial(fill);
   const outline =
     kind === "cylinder"
-      ? createDashedEdgesMesh(scene, `${name}:outline`, cylinderEdges(0.5, 1), color)
+      ? createDashedEdgesMesh(scene, `${name}:outline`, cylinderEdges(VOLUME_UNIT_SIZE / 2, VOLUME_UNIT_SIZE), color)
       : createColliderVisualMesh(
           scene,
           `${name}:outline`,
-          { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } },
+          { kind: "box", halfExtents: { x: VOLUME_UNIT_SIZE / 2, y: VOLUME_UNIT_SIZE / 2, z: VOLUME_UNIT_SIZE / 2 } },
           color,
         );
   outline.parent = fill;
@@ -78,8 +79,8 @@ const SHAPE_LIGHT = new Vector3(0.35, 0.85, -0.4).normalize();
  */
 export function createTimelineProxyShapeMesh(scene: Scene, name: string, options: { color: string; twoD: boolean }): Mesh {
   const shape = options.twoD
-    ? MeshBuilder.CreatePlane(name, { size: 1 }, scene)
-    : MeshBuilder.CreateBox(name, { size: 1 }, scene);
+    ? MeshBuilder.CreatePlane(name, { size: VOLUME_UNIT_SIZE }, scene)
+    : MeshBuilder.CreateBox(name, { size: VOLUME_UNIT_SIZE }, scene);
   shape.metadata = { ...(shape.metadata ?? {}), editorVolume: true };
   shape.isPickable = true;
   shape.renderingGroupId = RENDERING_GROUP.world;

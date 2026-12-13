@@ -61,7 +61,7 @@ async function project(classRows: SerializedComponent[]) {
   const layer = createDefaultSceneLayer();
   layer.actors = [createActor("hud-bar", "Health Bar", {
     classId: "main",
-    components: placedInstanceRows([label("title", "Before", 2)]),
+    components: placedInstanceRows([label("title", "Before", 200)]),
   })];
   files.set(LAYER_FILE, await encodeAssetDocument({
     guid: LAYER_GUID, type: "SceneLayer", name: "Hud", version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
@@ -106,7 +106,7 @@ async function writeMainClassOnDisk(page: Page, rows: SerializedComponent[]) {
 
 test("an open Scene Layer's instance follows a Class reparent, a discarded Class edit and the Class file changing on disk", async ({ page }) => {
   test.setTimeout(240_000);
-  await openMinimalTestProject(page, await project([label("title", "Before", 2)]));
+  await openMinimalTestProject(page, await project([label("title", "Before", 200)]));
   await openAssetFromBrowser(page, LAYER_FILE);
   await expect(page.getByTestId("document-workspace-scene-layer")).toBeVisible();
   await waitForSceneViewportReady(page);
@@ -121,7 +121,7 @@ test("an open Scene Layer's instance follows a Class reparent, a discarded Class
 
   // An unsaved Class edit reaches the layer; closing the Class tab with Discard returns it to the saved Class.
   expect(await page.evaluate((rows) => (globalThis as TestHost).__hapticTest.setMainGraphComponents(rows),
-    [label("title", "Edited", 2), label("subtitle", "Added", -2)])).toBe(true);
+    [label("title", "Edited", 200), label("subtitle", "Added", -200)])).toBe(true);
   await expect.poll(() => layerRows(page)).toEqual([["title", "Edited"], ["subtitle", "Added"]]);
   await classTab(page).getByTestId("document-tab-close").click();
   await page.getByTestId("dirty-discard").click();
@@ -129,24 +129,24 @@ test("an open Scene Layer's instance follows a Class reparent, a discarded Class
   await expect.poll(() => layerRows(page)).toEqual([["title", "Before"]]);
 
   // The closed Class's file changes outside the editor: the rescan finds it and the layer follows with no prompt.
-  await writeMainClassOnDisk(page, [label("title", "On Disk", 2), label("subtitle", "Also On Disk", -2)]);
+  await writeMainClassOnDisk(page, [label("title", "On Disk", 200), label("subtitle", "Also On Disk", -200)]);
   await expect.poll(() => layerRows(page)).toEqual([["title", "On Disk"], ["subtitle", "Also On Disk"]]);
   await expect(page.getByTestId("external-change-reload-clean")).toHaveCount(0);
 
   // An open, unchanged Class tab asks first; reloading it brings the layer along.
   await openMainClass(page);
-  await writeMainClassOnDisk(page, [label("title", "Reloaded", 2)]);
+  await writeMainClassOnDisk(page, [label("title", "Reloaded", 200)]);
   await page.getByTestId("external-change-reload-clean-confirm").click();
   await expect.poll(() => layerRows(page)).toEqual([["title", "Reloaded"]]);
 });
 
 test("Play and Preview Build show a never-opened Scene Layer's instance as the saved Class is now", async ({ page }) => {
   test.setTimeout(240_000);
-  await openMinimalTestProject(page, await project([label("title", "Before", 2)]));
+  await openMinimalTestProject(page, await project([label("title", "Before", 200)]));
   await openMainClass(page);
   // The Class gains a second 2D Text and is saved; the layer file still holds the one-row instance.
   expect(await page.evaluate((rows) => (globalThis as TestHost).__hapticTest.setMainGraphComponents(rows),
-    [label("title", "After", 2), label("subtitle", "Added", -2)])).toBe(true);
+    [label("title", "After", 200), label("subtitle", "Added", -200)])).toBe(true);
   await saveAllIfEnabled(page);
   expect(await page.evaluate((path) => (globalThis as TestHost).__hapticTest.openDocumentContent(path), LAYER_FILE)).toBeNull();
 
@@ -174,8 +174,8 @@ test("a click in a SceneLayerActor Prefab viewport selects a 2D Joystick and a f
   // Without Materials the Joystick's background is faint and the Panel is drawn at 0.2 opacity: the GPU id pass sees
   // neither, so the overlay pick on their rectangles must.
   await openMinimalTestProject(page, await project([
-    { id: "stick", classId: "2DJoystickComponent", parentId: null, properties: { radius: 150 }, transform: at(-5) },
-    { id: "faded", classId: "2DPanelComponent", parentId: null, properties: { opacity: 0.2 }, transform: at(5) },
+    { id: "stick", classId: "2DJoystickComponent", parentId: null, properties: { radius: 150 }, transform: at(-500) },
+    { id: "faded", classId: "2DPanelComponent", parentId: null, properties: { opacity: 0.2 }, transform: at(500) },
   ]));
   await openMainClass(page);
   await page.locator(".dv-tab").filter({ hasText: /^Prefab$/ }).click();

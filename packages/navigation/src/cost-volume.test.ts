@@ -7,9 +7,12 @@ import {
   createNavigationBackend,
   initNavigation,
 } from "./recast-backend";
-import type { NavPoint } from "./types";
+import { NAV_UNITS_PER_METRE, type NavPoint } from "./types";
 
-function groundPrism(half = 12): { positions: number[]; indices: number[] } {
+/** Lengths below are written in metres and scaled to world units (centimetres). */
+const M = NAV_UNITS_PER_METRE;
+
+function groundPrism(half = 12 * M): { positions: number[]; indices: number[] } {
   return {
     positions: [
       -half, 0, -half,
@@ -27,20 +30,20 @@ function corridorMesh(): { positions: number[]; indices: number[] } {
     groundPrism(),
     solidBlockerMesh({
       kind: "box",
-      pose: { x: 0, y: 1, z: -6 },
-      size: { x: 2, y: 2, z: 8 },
+      pose: { x: 0, y: M, z: -6 * M },
+      size: { x: 2 * M, y: 2 * M, z: 8 * M },
     }),
     solidBlockerMesh({
       kind: "box",
-      pose: { x: 0, y: 1, z: 6 },
-      size: { x: 2, y: 2, z: 8 },
+      pose: { x: 0, y: M, z: 6 * M },
+      size: { x: 2 * M, y: 2 * M, z: 8 * M },
     }),
   ]);
 }
 
 const recastFine = {
-  cellSize: 0.25,
-  cellHeight: 0.25,
+  cellSize: 0.25 * M,
+  cellHeight: 0.25 * M,
   maxEdgeLen: 2,
   maxSimplificationError: 0.3,
   minRegionArea: 2,
@@ -69,19 +72,19 @@ function pathLength(path: NavPoint[]): number {
 }
 
 function staysOnShortCorridor(path: NavPoint[]): boolean {
-  return path.every((point) => Math.abs(point.z) < 2.5);
+  return path.every((point) => Math.abs(point.z) < 2.5 * M);
 }
 
 function goesAroundWalls(path: NavPoint[]): boolean {
-  return path.some((point) => Math.abs(point.z) > 6);
+  return path.some((point) => Math.abs(point.z) > 6 * M);
 }
 
-const from = { x: -8, y: 0, z: 0 };
-const to = { x: 8, y: 0, z: 0 };
+const from = { x: -8 * M, y: 0, z: 0 };
+const to = { x: 8 * M, y: 0, z: 0 };
 const corridorBox = {
   kind: "box" as const,
-  pose: { x: 0, y: 1, z: 0 },
-  size: { x: 4, y: 2, z: 3 },
+  pose: { x: 0, y: M, z: 0 },
+  size: { x: 4 * M, y: 2 * M, z: 3 * M },
   cost: 10,
 };
 
@@ -97,7 +100,7 @@ describe("navmesh cost volumes vs unwalkable carve", () => {
     const path = nav.findPath(from, to);
     expect(path.length).toBeGreaterThan(1);
     expect(staysOnShortCorridor(path)).toBe(true);
-    expect(pathLength(path)).toBeLessThan(20);
+    expect(pathLength(path)).toBeLessThan(20 * M);
   });
 
   it("detours around a cost volume but still allows a path through the box", async () => {
@@ -115,7 +118,7 @@ describe("navmesh cost volumes vs unwalkable carve", () => {
     expect(goesAroundWalls(detour)).toBe(true);
 
     expect(nav.closestPoint({ x: 0, y: 0, z: 0 })).not.toBeNull();
-    const through = nav.findPath({ x: -1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+    const through = nav.findPath({ x: -M, y: 0, z: 0 }, { x: M, y: 0, z: 0 });
     expect(through.length).toBeGreaterThan(1);
   });
 
@@ -130,7 +133,7 @@ describe("navmesh cost volumes vs unwalkable carve", () => {
       nav.removeCostVolume("mud");
       expect(goesAroundWalls(nav.findPath(from, to))).toBe(true);
       nav.removeCostVolume("overlap");
-      expect(pathLength(nav.findPath(from, to))).toBeCloseTo(openLength, 5);
+      expect(pathLength(nav.findPath(from, to))).toBeCloseTo(openLength, 3);
     } finally { nav.dispose(); }
   });
 
@@ -139,7 +142,7 @@ describe("navmesh cost volumes vs unwalkable carve", () => {
     nav.importNavMesh(await generateNavMesh(corridorGenerateInput()));
     try {
       // A volume spanning 3..5 above the corridor floor prices nothing on it.
-      nav.applyCostVolume({ ...corridorBox, pose: { x: 0, y: 4, z: 0 }, cost: 100 });
+      nav.applyCostVolume({ ...corridorBox, pose: { x: 0, y: 4 * M, z: 0 }, cost: 100 });
       expect(staysOnShortCorridor(nav.findPath(from, to))).toBe(true);
     } finally { nav.dispose(); }
   });
@@ -151,10 +154,10 @@ describe("navmesh cost volumes vs unwalkable carve", () => {
     expect(staysOnShortCorridor(nav.findPath(from, to))).toBe(true);
 
     // The cost box is 3 deep; a carve must also cover the 4-wide gap's edges.
-    nav.addObstacle("box", corridorBox.pose, { ...corridorBox.size, z: 4.4 });
+    nav.addObstacle("box", corridorBox.pose, { ...corridorBox.size, z: 4.4 * M });
     nav.stepCrowd(0);
     const carved = nav.findPath(from, to);
-    expect(carved.at(-1)?.x).toBeCloseTo(to.x, 1);
+    expect(carved.at(-1)?.x).toBeCloseTo(to.x, -1);
     expect(goesAroundWalls(carved)).toBe(true);
   });
 
@@ -165,14 +168,14 @@ describe("navmesh cost volumes vs unwalkable carve", () => {
     try {
       const openLength = pathLength(nav.findPath(from, to));
       const expensive = { ...corridorBox, id: "corridor", cost: 100 };
-      const remote = { ...corridorBox, id: "remote", cost: 2, pose: { x: 100, y: 1, z: 100 } };
+      const remote = { ...corridorBox, id: "remote", cost: 2, pose: { x: 100 * M, y: M, z: 100 * M } };
       for (const volume of reverse ? [remote, expensive] : [expensive, remote]) nav.applyCostVolume(volume);
       expect(goesAroundWalls(nav.findPath(from, to))).toBe(true);
       // Changing an unrelated volume must not change this corridor's price.
       nav.applyCostVolume({ ...remote, cost: 1.01 });
       expect(goesAroundWalls(nav.findPath(from, to))).toBe(true);
       nav.applyCostVolume({ ...expensive, cost: 1.01 });
-      expect(pathLength(nav.findPath(from, to))).toBeCloseTo(openLength, 5);
+      expect(pathLength(nav.findPath(from, to))).toBeCloseTo(openLength, 3);
       // A cheaper overlapping volume cannot erase the expensive one.
       nav.applyCostVolume(expensive);
       nav.applyCostVolume({ ...corridorBox, id: "overlap", cost: 1.01 });
@@ -186,7 +189,7 @@ describe("navmesh cost volumes vs unwalkable carve", () => {
     try {
       nav.applyCostVolume({ ...corridorBox, id: "corridor", cost: 100 });
       for (let index = 0; index < 61; index++) nav.applyCostVolume({ ...corridorBox, id: `remote-${index}`,
-        cost: index + 2, pose: { x: 100, y: 1, z: 100 } });
+        cost: index + 2, pose: { x: 100 * M, y: M, z: 100 * M } });
       expect(() => nav.applyCostVolume({ ...corridorBox, id: "overflow", cost: 200 })).toThrow(RangeError);
       expect(goesAroundWalls(nav.findPath(from, to))).toBe(true);
       // Reusing an existing price does not consume another Detour area.
@@ -213,8 +216,8 @@ describe("navmesh cost volumes vs unwalkable carve", () => {
         nav.stepCrowd(1 / 60);
       }
       expect(query).not.toHaveBeenCalled();
-      for (const volume of volumes) nav.applyCostVolume({ ...volume, pose: { x: 100, y: 1, z: 100 } });
-      expect(pathLength(nav.findPath(from, to))).toBeCloseTo(openLength, 5);
+      for (const volume of volumes) nav.applyCostVolume({ ...volume, pose: { x: 100 * M, y: M, z: 100 * M } });
+      expect(pathLength(nav.findPath(from, to))).toBeCloseTo(openLength, 3);
       expect(query.mock.calls.length).toBeLessThanOrEqual(volumes.length);
     } finally { query.mockRestore(); nav.dispose(); }
   });

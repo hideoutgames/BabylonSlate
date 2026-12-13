@@ -132,7 +132,7 @@ export class UIControls2DInput {
       if (!this.usable(target)) return true;
       const local = this.local(target, x, y);
       if (!local) return true;
-      const p = visual.drawn;
+      const p = visual.properties;
       const sampled = uiControl2DValueAt(local.x, local.y, p);
       // Coincident handles have no nearest thumb. Leave an exact hit undecided
       // until movement establishes which side of the interval should expand.
@@ -166,7 +166,7 @@ export class UIControls2DInput {
     capture.x = x; capture.y = y;
     const local = this.local(capture, x, y);
     if (!local) { this.release(pointerId, true); return true; }
-    const p = capture.visual.drawn;
+    const p = capture.visual.properties;
     if (this.editor && this.focused?.visual === capture.visual && capture.selectionAnchor !== undefined) {
       const offset = capture.visual.textOffsetAt(local.x, local.y);
       this.editor.setSelectionRange(Math.min(offset, capture.selectionAnchor), Math.max(offset, capture.selectionAnchor), offset < capture.selectionAnchor ? "backward" : "forward");
@@ -193,7 +193,7 @@ export class UIControls2DInput {
     this.captures.delete(pointerId);
     if (cancelled || !this.usable(capture)) return true;
     const { visual } = capture;
-    const p = visual.drawn;
+    const p = visual.properties;
     const local = this.local(capture, x ?? capture.x, y ?? capture.y);
     if (!local) return true;
     if (visual.classId === "2DSliderComponent" || visual.classId === "2DRangeSliderComponent") { this.commit(capture); return true; }

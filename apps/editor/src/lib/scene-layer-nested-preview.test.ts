@@ -59,11 +59,12 @@ describe("Scene Layer nested preview in the editor", () => {
     // Initial Index 1: the Row.
     expect(preview.generated.map((actor) => [actor.id, actor.classId, actor.parentId])).toEqual([["menu:preview:entry@1", "Row", "menu"]]);
     const laidOut = overlayLaidOut(preview.actors, {});
-    expect(laidOut.size("menu")).toEqual([4, 0.5]);
+    // The Row's 400 × 50 px background (scale 4 × 0.5 of the 100 px surface).
+    expect(laidOut.size("menu")).toEqual([400, 50]);
     // A Preview Entry choice draws Card instead, and the frame takes Card's size.
     const card = expandSceneLayerNestedPreview([menu()], { classOf: sceneLayerPreviewClasses(graphs, parentOf), previewEntry: (id) => id === "menu" ? 0 : undefined });
     expect(card.generated.map((actor) => actor.classId)).toEqual(["Card"]);
-    expect(overlayLaidOut(card.actors, {}).size("menu")).toEqual([2, 1]);
+    expect(overlayLaidOut(card.actors, {}).size("menu")).toEqual([200, 100]);
   });
 
   it("selects a nested element's authored owner and leaves preview content out of a marquee", () => {

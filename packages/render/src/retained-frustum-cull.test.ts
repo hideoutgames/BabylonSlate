@@ -53,7 +53,8 @@ async function world({ occlusion = false } = {}) {
   const scene = new Scene(engine);
   const camera = new UniversalCamera("camera", Vector3.Zero(), scene);
   camera.minZ = 0.1;
-  camera.maxZ = 500;
+  // Far enough for the scenes of engine primitives laid out in centimetres.
+  camera.maxZ = 50_000;
   camera.setTarget(new Vector3(0, 0, 1));
   scene.activeCamera = camera;
   cullSceneByWhatShows(scene);
@@ -286,11 +287,11 @@ describe("the retained frustum cull", () => {
     const material = new StandardMaterial("pooled", scene);
     const member = joinPooledPrimitiveGroup(scene, "box", material, "member")!;
     const other = joinPooledPrimitiveGroup(scene, "box", material, "other")!;
-    member.position.set(0, 0, 10);
-    other.position.set(30, 0, 10);
+    member.position.set(0, 0, 1000);
+    other.position.set(3000, 0, 1000);
     const only = (names: string[]) => names.filter((name) => name === "member" || name === "other");
     expect(only(await settle())).toEqual(["member"]);
-    other.position.x = 1;
+    other.position.x = 100;
     setMeshRenderingGroup(member, 2);
     expect(only(await frame())).toEqual(["member", "other"]);
     member.dispose();
@@ -377,14 +378,14 @@ describe("its occlusion boxes", () => {
       mesh.position.set(x, 0, z);
       return mesh;
     };
-    // A wall 6 wide 5 ahead hides what stands behind it out to x = ±7.2 at z = 12.
-    place("wall", 0, 5).scaling.set(6, 4, 0.2);
-    const hidden = place("hidden", 0, 12), beside = place("beside", 8.3, 12);
+    // A wall 9 m wide 5 m ahead hides what stands behind it out to x = ±7.2 m at z = 12 m.
+    place("wall", 0, 500).scaling.set(6, 4, 0.2);
+    const hidden = place("hidden", 0, 1200), beside = place("beside", 830, 1200);
     const occluded = () => [...graph.occludedMeshes()].map((mesh) => mesh.name);
     await settle();
     expect(occluded()).toEqual(["hidden"]);
-    hidden.position.x = -8.3;
-    beside.position.x = 2;
+    hidden.position.x = -830;
+    beside.position.x = 200;
     // While verifying, each box the filter reads from the copies is compared with the mesh's (`checkBoundsCopy`).
     expect(await frame()).toEqual(["wall", "hidden"]);
     expect(occluded()).toEqual(["beside"]);
@@ -405,10 +406,10 @@ describe("its occlusion boxes", () => {
       mesh.position.set(x, 0, z);
       return mesh;
     };
-    place("wall", 0, 5).scaling.set(6, 4, 0.2);
-    const pending = place("pending", -6, 10);
-    place("behind", 0, 12);
-    place("beside", 8.3, 12);
+    place("wall", 0, 500).scaling.set(6, 4, 0.2);
+    const pending = place("pending", -600, 1000);
+    place("behind", 0, 1200);
+    place("beside", 830, 1200);
     const occluded = () => [...graph.occludedMeshes()].map((mesh) => mesh.name);
     expect(await settle()).toEqual(["wall", "pending", "beside"]);
     expect(work().retainedFrames).toBeGreaterThan(0);

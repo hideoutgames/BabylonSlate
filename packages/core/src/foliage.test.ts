@@ -5,6 +5,7 @@ import {
   type FoliageModel, type FoliageProperties,
 } from "./foliage";
 import { createActor, identitySerializedTransform, normalizeScene } from "./scene";
+import { UNITS_PER_METRE } from "./world-units";
 
 it("batches mixed Models by Model and Material while retaining one component payload", () => {
   const group = normalizeFoliageGroups([{ id: "forest", name: "Forest", models: [{ modelGuid: "tree" }, { modelGuid: "grass", materialGuid: "leaves" }] }])[0]!;
@@ -34,11 +35,11 @@ it("defaults, clamps, and propagates foliage cull, fade, and shadow distances", 
     id: "meadow",
     models: [
       { modelGuid: "grass", cullDistance: 60, fadeRange: 10, shadowDistance: 20 },
-      { modelGuid: "shrub", cullDistance: -5, fadeRange: 5000, shadowDistance: Number.NaN },
+      { modelGuid: "shrub", cullDistance: -5, fadeRange: 5000 * UNITS_PER_METRE, shadowDistance: Number.NaN },
     ],
   }])[0]!;
   expect(group.models[0]).toMatchObject({ cullDistance: 60, fadeRange: 10, shadowDistance: 20 });
-  expect(group.models[1]).toMatchObject({ cullDistance: 0, fadeRange: 1000, shadowDistance: 45 });
+  expect(group.models[1]).toMatchObject({ cullDistance: 0, fadeRange: 1000 * UNITS_PER_METRE, shadowDistance: 45 * UNITS_PER_METRE });
 
   const properties = appendFoliageInstance({ groupId: "meadow", batches: [] }, group.models[0]!, identitySerializedTransform());
   expect(properties.batches[0]).toMatchObject({ cullDistance: 60, fadeRange: 10, shadowDistance: 20 });

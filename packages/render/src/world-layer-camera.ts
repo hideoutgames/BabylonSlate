@@ -3,6 +3,7 @@ import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import {
+  DEFAULT_CAMERA_BOUNDS_2D,
   DEFAULT_LAYER_CAMERA_STATE,
   pixelMatchedView,
   sceneLayerViewBounds,
@@ -14,9 +15,6 @@ import {
 } from "@haptic/core";
 
 const WORLD_LAYER_CAMERA_NAME = "playLayerCamera";
-
-/** The default Layer Camera Width × Height of a Scene (`createDefaultSceneSettings().cameraBounds2D`). */
-const DEFAULT_BOUNDS = { width: 16, height: 9 };
 
 /**
  * The main Scene's Layer Camera in Play: a detached orthographic
@@ -74,8 +72,8 @@ export function createWorldLayerCamera(scene: Scene): WorldLayerCamera {
   camera.minZ = WORLD_LAYER_CAMERA_NEAR_CLIP;
   camera.maxZ = WORLD_LAYER_CAMERA_FAR_CLIP;
   let state: LayerCameraState = { ...DEFAULT_LAYER_CAMERA_STATE };
-  let bounds = { ...DEFAULT_BOUNDS };
-  let aspect = DEFAULT_BOUNDS.width / DEFAULT_BOUNDS.height;
+  let bounds = { ...DEFAULT_CAMERA_BOUNDS_2D };
+  let aspect = DEFAULT_CAMERA_BOUNDS_2D.width / DEFAULT_CAMERA_BOUNDS_2D.height;
   let extent = 1;
   let matched: PixelMatchedContext | null = null;
   const apply = (pose: Readonly<LayerCameraState> = state) => {

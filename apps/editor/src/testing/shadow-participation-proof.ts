@@ -63,10 +63,10 @@ async function drawCases(engine: AbstractEngine, host: ShadowParticipationHost, 
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
     setSceneInstancing(scene, pooled);
-    const camera = new FreeCamera("camera", new Vector3(0, 2.6, -4.2), scene);
-    camera.setTarget(new Vector3(0, 0.6, 0.3));
-    camera.minZ = 0.1;
-    camera.maxZ = 100;
+    const camera = new FreeCamera("camera", new Vector3(0, 260, -420), scene);
+    camera.setTarget(new Vector3(0, 60, 30));
+    camera.minZ = 10;
+    camera.maxZ = 10_000;
     scene.activeCamera = camera;
     setSceneBindsPreviousEffects(scene);
     allowSceneScreenShadows(scene, () => true);
@@ -92,13 +92,13 @@ async function drawCases(engine: AbstractEngine, host: ShadowParticipationHost, 
     // The cube first: the plane draws after it, so with a frozen Material the plane's draw is the one that may skip its
     // bindings, as in the editor.
     const cube = visual("cube", "box");
-    cube.position.set(0, 1, 0);
+    cube.position.set(0, 100, 0);
     const plane = visual("plane", "box");
-    plane.position.set(0, -0.05, 0);
+    plane.position.set(0, -5, 0);
     plane.scaling.set(8, 0.1, 8);
     const sun = new DirectionalLight("sun", new Vector3(0.40274806222011805, -0.7048091088852064, 0.583984690219171).normalize(), scene);
     const sunShadows = (castShadows: boolean) =>
-      applyAuthoredLightProperties(sun, { color: [1, 1, 1], intensity: 3, castShadows, range: 40, outerAngle: 70, innerAngle: 40 });
+      applyAuthoredLightProperties(sun, { color: [1, 1, 1], intensity: 3, castShadows, range: 4000, outerAngle: 70, innerAngle: 40 });
     sunShadows(true);
     const controller = sceneShadowController(scene);
 
@@ -134,7 +134,7 @@ async function drawCases(engine: AbstractEngine, host: ShadowParticipationHost, 
         const point = hit?.pickedPoint;
         const seen = !!point && !!hit.pickedMesh && partOf(hit.pickedMesh, plane);
         onPlane.push(seen);
-        umbra.push(seen && scene.pickWithRay(new Ray(point!.add(toSun.scale(0.002)), toSun, 100), (mesh) => partOf(mesh, cube))?.hit === true);
+        umbra.push(seen && scene.pickWithRay(new Ray(point!.add(toSun.scale(0.2)), toSun, 10_000), (mesh) => partOf(mesh, cube))?.hit === true);
       }
     }
     // Away from the umbra's edge, where filtering blends: a pixel two or more pixels from any umbra pixel.

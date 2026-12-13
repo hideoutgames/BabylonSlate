@@ -15,7 +15,7 @@ Select an actor, then choose **Add Component > Rendering > Reflection Probe**. Y
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns the probe on or off. Default on. |
-| Size | Full width, height and depth of the probe's box, in scene units. Default 10, 10, 10. |
+| Size | Full width, height and depth of the probe's box, in centimetres. Default 1000, 1000, 1000. |
 | Resolution | Size of each captured face: 64, 128 or 256 pixels. Larger is sharper and takes longer to capture. Default 128. |
 
 ## How it works

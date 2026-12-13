@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Constants } from "@babylonjs/core/Engines/constants";
@@ -16,6 +17,9 @@ import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import {
   DEFAULT_CAMERA_FIELD_OF_VIEW,
+  DEFAULT_CAMERA_FAR_CLIP,
+  DEFAULT_CAMERA_NEAR_CLIP,
+  DEFAULT_LIGHT_RANGE,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
   normalizeRenderTargetCaptureProperties,
   normalizeRenderTargetPayload,
@@ -93,7 +97,9 @@ type LensDebug = {
   capture?: RenderTargetCaptureProperties;
 };
 
-const DEBUG_FAR_MIN = 8;
+const DEBUG_FAR_MIN = 8 * UNITS_PER_METRE;
+/** Smallest near plane, and gap from it to the far plane, a Camera's preview takes (1 cm). */
+const MIN_CLIP = 0.01 * UNITS_PER_METRE;
 const DEBUG_FAR_NEAR_SCALE = 40;
 
 function debugFarDistance(nearClip: number, farClip: number): number {
@@ -196,8 +202,8 @@ class DashedGuide {
 }
 
 function buildFrustumCornersLocal(lens: AuthoredCameraProperties, aspect: number, scene: Scene): Vector3[] {
-  const near = asNumber(lens.nearClip, 0.1);
-  const far = debugFarDistance(near, asNumber(lens.farClip, 1000));
+  const near = asNumber(lens.nearClip, DEFAULT_CAMERA_NEAR_CLIP);
+  const far = debugFarDistance(near, asNumber(lens.farClip, DEFAULT_CAMERA_FAR_CLIP));
   let nearH: number;
   let nearW: number;
   let farH: number;
@@ -275,13 +281,14 @@ function spotLightPaths(range: number, outerAngleDegrees: number): Vector3[][] {
 /** A directional light's shaft and arrow head along local +Z. */
 function directionalLightPaths(): Vector3[][] {
   const forward = Vector3.Forward();
-  const tip = forward.scale(2);
+  const tip = forward.scale(2 * UNITS_PER_METRE);
   const right = Vector3.Cross(forward, Vector3.Up());
   if (right.lengthSquared() < 1e-6) right.copyFrom(Vector3.Right());
   right.normalize();
+  const barb = 0.25 * UNITS_PER_METRE, back = -0.4 * UNITS_PER_METRE;
   return [
     [Vector3.Zero(), tip],
-    [tip.add(right.scale(-0.25)).add(forward.scale(-0.4)), tip, tip.add(right.scale(0.25)).add(forward.scale(-0.4))],
+    [tip.add(right.scale(-barb)).add(forward.scale(back)), tip, tip.add(right.scale(barb)).add(forward.scale(back))],
   ];
 }
 
@@ -292,7 +299,7 @@ function directionalLightPaths(): Vector3[][] {
 function areaLightPaths(width: number, height: number): Vector3[][] {
   const w = width / 2, h = height / 2;
   const corners = [new Vector3(-w, -h, 0), new Vector3(w, -h, 0), new Vector3(w, h, 0), new Vector3(-w, h, 0)];
-  const distance = Math.min(2, Math.max(0.4, Math.min(width, height)));
+  const distance = Math.min(2 * UNITS_PER_METRE, Math.max(0.4 * UNITS_PER_METRE, Math.min(width, height)));
   const tip = new Vector3(0, 0, -distance);
   return [
     [...corners, corners[0]!],
@@ -699,7 +706,7 @@ export class EditorDebugOverlay {
 
   /** Camera lenses keep the fixed 16:9 PIP aspect and preview every scene mesh but editor helpers and debug guides. */
   private cameraLens(component: SerializedComponent): LensDebug {
-    const nearClip = Math.max(0.01, asNumber(component.properties.nearClip, 0.1));
+    const nearClip = Math.max(MIN_CLIP, asNumber(component.properties.nearClip, DEFAULT_CAMERA_NEAR_CLIP));
     return {
       lens: {
         projectionMode:
@@ -712,7 +719,7 @@ export class EditorDebugOverlay {
           DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
         ),
         nearClip,
-        farClip: Math.max(nearClip + 0.01, asNumber(component.properties.farClip, 1000)),
+        farClip: Math.max(nearClip + MIN_CLIP, asNumber(component.properties.farClip, DEFAULT_CAMERA_FAR_CLIP)),
       },
       aspect: CAMERA_PREVIEW_ASPECT,
       renderList: this.cameraRenderList(),
@@ -901,7 +908,7 @@ export class EditorDebugOverlay {
       if (this.areaLightName === null) return;
     } else {
       const kind = String(component.properties.lightKind ?? "point");
-      const range = Math.max(0.1, asNumber(component.properties.range, 10));
+      const range = Math.max(0.1 * UNITS_PER_METRE, asNumber(component.properties.range, DEFAULT_LIGHT_RANGE));
       const lightKind: LightDebugKind = kind === "spot" || kind === "directional" ? kind : "point";
       // Match the authored light: parent-resolved actor pose × component transform.
       const composed = composeAuthoredComponentTransform(actor, component, actors);

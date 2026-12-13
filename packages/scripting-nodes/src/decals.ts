@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import {
   pin,
   type NodeDefinition,
@@ -22,7 +23,7 @@ export const decalNodes: NodeDefinition[] = [
       pin("material", "Material", "in", assetRef("Material")),
       pin("location", "Location", "in", VEC3),
       pin("rotation", "Rotation", "in", ROTATOR),
-      pin("size", "Size", "in", VEC3, "data", true, { x: 1, y: 1, z: 1 }),
+      pin("size", "Size", "in", VEC3, "data", true, { x: UNITS_PER_METRE, y: UNITS_PER_METRE, z: UNITS_PER_METRE }),
       pin("tint", "Tint", "in", COLOR, "data", true, { x: 1, y: 1, z: 1, w: 1 }),
       pin("opacity", "Opacity", "in", FLOAT, "data", true, 1),
       pin("lifetime", "Lifetime", "in", FLOAT, "data", true, 10),

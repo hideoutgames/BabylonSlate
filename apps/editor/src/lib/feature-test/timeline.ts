@@ -32,9 +32,10 @@ import {
   timelineProxyNodeTitle,
   timelineProxyPinId,
 } from "@haptic/scripting-nodes";
-import { actor, comp, instanceComponents, meshComp, requireRef, tf, type FeatureTestContext, type Vec3 } from "./context";
+import { actor, comp, instanceComponents, meshComp, requireRef, tf, tfm, type FeatureTestContext, type Vec3 } from "./context";
 import { classGraph, gChain, gNode, gWire, getVar, printString, setVar, varMember } from "./graph";
 import { FEATURE_TEST_EASING_CURVE_CLASS } from "./scripting";
+import { m } from "./layout";
 
 /**
  * Timeline showcase. `FT_Timeline` (created before any scene binds a clip to
@@ -49,8 +50,9 @@ const FOLDER = "Timeline";
 const FEATURE_TEST_TIMELINE_ASSET = "FT_Timeline";
 const FEATURE_TEST_TIMELINE_LISTENER = "FT_TimelineListener";
 
-/** Landscape-local pavilion origin (x, z), on the south slope in front of the world camera. */
+/** Landscape-local pavilion origin (x, z) and radius in metres, on the south slope in front of the world camera. */
 export const TIMELINE_PAVILION = { x: -4, z: -24, radius: 5 } as const;
+/** Door and lamp sizes in metres. */
 const DOOR = { width: 1.2, height: 2.2, depth: 0.12, openYaw: -100 } as const;
 const LAMP = { height: 3, intensity: 0.5, bright: 4 } as const;
 const WARM = { x: 1, y: 0.55, z: 0.25, w: 1 };
@@ -100,7 +102,7 @@ export async function buildFeatureTestTimeline(ctx: FeatureTestContext): Promise
     eventTracks: [{ id: "ft-door-swing-event", name: SWING_OPEN_EVENT, inputs: [], keys: [{ id: "ft-door-swing-event-key", time: 1, values: {} }] }],
     editorPreview: { proxies: {
       "ft-door-swing-door": { ...defaultTimelineProxyPreview(0), scale: [2, 2, 2] },
-      "ft-door-swing-glow": { ...defaultTimelineProxyPreview(1), location: [1, 1.2, 0] },
+      "ft-door-swing-glow": { ...defaultTimelineProxyPreview(1), location: [100, 120, 0] },
     } },
   });
   const [badge] = HUD_PULSE_PROXIES;
@@ -129,14 +131,14 @@ const key = (id: string, Time: number, Value: unknown): TimelineKey => ({
   id, Time, Value, Interpolation: "cubicInOut", ArriveTangent: 0, LeaveTangent: 0,
 });
 
-/** Box of `size` metres centered at `center`. */
+/** Box of `size` metres centered at `center` (metres). */
 function box(id: string, center: Vec3, size: Vec3): SerializedComponent {
-  return { ...meshComp(id, "box", { collision: "simple" }), transform: tf(center, { scale: [size[0] / 1.5, size[1] / 1.5, size[2] / 1.5] }) };
+  return { ...meshComp(id, "box", { collision: "simple" }), transform: tfm(center, { scale: [size[0] / 1.5, size[1] / 1.5, size[2] / 1.5] }) };
 }
 
 /**
  * The pavilion's frame, door (hinged at its left edge) and lamp at `origin`
- * (scene space, on the ground), and Door Loop: a 4 s Auto Play loop that swings
+ * (scene space in world units, on the ground), and Door Loop: a 4 s Auto Play loop that swings
  * the door open and shut, brightens and cools the lamp while it is open, and
  * keys On Door Open (Angle) as it opens.
  */
@@ -150,14 +152,14 @@ export function placeTimelinePavilion(ctx: FeatureTestContext, scene: Serialized
     box("ft-world-timeline-frame-top", [0, DOOR.height + 0.1, 0], [DOOR.width + 0.4, 0.2, 0.2]),
   ]));
   // The actor sits on the hinge, so the Rotation track swings the panel around it.
-  const door = add(actor("ft-world-timeline-door", "Timeline Door", tf([x - half, y, z]), [
+  const door = add(actor("ft-world-timeline-door", "Timeline Door", tf([x - m(half), y, z]), [
     box("ft-world-timeline-door-panel", [half, DOOR.height / 2, 0], [DOOR.width, DOOR.height, DOOR.depth]),
   ]));
-  const lamp = add(actor("ft-world-timeline-lamp", "Timeline Lamp", tf([x + half + 1.2, y, z]), [
-    { ...meshComp("ft-world-timeline-lamp-post", "cylinder", { collision: "simple" }), transform: tf([0, LAMP.height / 2, 0], { scale: [0.15, LAMP.height / 1.5, 0.15] }) },
+  const lamp = add(actor("ft-world-timeline-lamp", "Timeline Lamp", tf([x + m(half + 1.2), y, z]), [
+    { ...meshComp("ft-world-timeline-lamp-post", "cylinder", { collision: "simple" }), transform: tfm([0, LAMP.height / 2, 0], { scale: [0.15, LAMP.height / 1.5, 0.15] }) },
     comp("ft-world-timeline-lamp-light", "LightComponent", {
-      enabled: true, lightKind: "point", color: [WARM.x, WARM.y, WARM.z], intensity: LAMP.intensity, range: 8, castShadows: false, shadowPriority: 0,
-    }, tf([0, LAMP.height + 0.2, 0])),
+      enabled: true, lightKind: "point", color: [WARM.x, WARM.y, WARM.z], intensity: LAMP.intensity, range: 800, castShadows: false, shadowPriority: 0,
+    }, tfm([0, LAMP.height + 0.2, 0])),
   ]));
   const closed = { pitch: 0, yaw: 0, roll: 0 };
   const open = { pitch: 0, yaw: DOOR.openYaw, roll: 0 };
@@ -260,14 +262,14 @@ export async function placeTimelineSwingDoors(ctx: FeatureTestContext, scene: Se
   const swing = varMember("ft-swing-door-swing", "Swing", "object", undefined, { typeClassId: clipClassId });
   const opened: GraphClassMember = { id: "ft-swing-door-opened", kind: "event", name: "Swing Opened", pins: [] };
   const half = DOOR.width / 2;
-  const handleLight = { enabled: true, lightKind: "point", color: [WARM.x, WARM.y, WARM.z], intensity: LAMP.intensity, range: 4, castShadows: false, shadowPriority: 0 };
+  const handleLight = { enabled: true, lightKind: "point", color: [WARM.x, WARM.y, WARM.z], intensity: LAMP.intensity, range: 400, castShadows: false, shadowPriority: 0 };
   const lights = [{ id: "ft-swing-door-glow", name: "Front Glow", z: 0.2 }, { id: "ft-swing-door-glow-back", name: "Back Glow", z: -0.2 }];
   const glowProxy = proxyNodeData(TIMELINE_PROXY_BIND_COMPONENT_NODE_ID, create, DOOR_SWING_PROXIES[1]!);
   const graph = classGraph({
     members: [swing, opened],
     components: [
       box("ft-swing-door-panel", [half, DOOR.height / 2, 0], [DOOR.width, DOOR.height, DOOR.depth]),
-      ...lights.map((light) => comp(light.id, "LightComponent", handleLight, tf([DOOR.width - 0.15, DOOR.height / 2, light.z]), { name: light.name })),
+      ...lights.map((light) => comp(light.id, "LightComponent", handleLight, tfm([DOOR.width - 0.15, DOOR.height / 2, light.z]), { name: light.name })),
     ],
     nodes: [
       gNode("begin", "flow.event.beginPlay", 0, 0),

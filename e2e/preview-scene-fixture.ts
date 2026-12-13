@@ -29,7 +29,7 @@ export function previewPlacementScene(
       createActor("material-actor", "Material Actor", {
         transform: {
           ...identitySerializedTransform(),
-          position: [-3, 1, 0],
+          position: [-300, 100, 0],
         },
         components: [parentMesh],
       }),
@@ -37,14 +37,14 @@ export function previewPlacementScene(
         parentId: "material-actor",
         transform: {
           ...identitySerializedTransform(),
-          position: [2, 0, 0],
+          position: [200, 0, 0],
         },
         components: [childMesh],
       }),
       createActor("far-actor", "Far Actor", {
         transform: {
           ...identitySerializedTransform(),
-          position: [4, -1, 0],
+          position: [400, -100, 0],
         },
         components: [createMeshComponent("far-mesh", "cylinder")],
       }),
@@ -53,9 +53,9 @@ export function previewPlacementScene(
 }
 
 export const EXPECTED_PREVIEW_ACTOR_POSITIONS = [
-  [-3, 1, 0],
-  [-1, 1, 0],
-  [4, -1, 0],
+  [-300, 100, 0],
+  [-100, 100, 0],
+  [400, -100, 0],
 ] as const;
 
 /** Legacy duplicated components must still give all eight spheres colliders. */
@@ -75,7 +75,7 @@ export function previewPhysicsScene(): SerializedScene {
       createActor(`sphere-${index}`, `Sphere ${index + 1}`, {
         transform: {
           ...identitySerializedTransform(),
-          position: [-5, 8, -10.5 + index * 3],
+          position: [-500, 800, -1050 + index * 300],
         },
         // Older editor duplication copied these ids verbatim between actors.
         components: [
@@ -110,7 +110,7 @@ export function previewManyLightsScene(): SerializedScene {
   for (let index = 0; index < 6; index += 1) {
     scene.actors.push(
       createActor(`light-${index}`, `Light ${index + 1}`, {
-        transform: { ...identitySerializedTransform(), position: [0, 4, -6] },
+        transform: { ...identitySerializedTransform(), position: [0, 400, -600] },
         components: [
           {
             id: `point-${index}`,
@@ -121,7 +121,7 @@ export function previewManyLightsScene(): SerializedScene {
               castShadows: false,
               color: index < 4 ? [1, 0, 0] : [0, 1, 0],
               intensity: index < 4 ? 0.01 : 16,
-              range: 40,
+              range: 4000,
             },
           },
         ],

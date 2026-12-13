@@ -2,11 +2,12 @@
  * GLSL-shaped source chunks of the water nodes' fragment and vertex shading: helpers, refraction, object reflections
  * (screen-space march, planar), the spectrum's surface and its removal cut. `water-shader-source.ts` assembles them.
  */
-import { WATER_FFT_CASCADES_MAX } from "@haptic/core";
+import { UNITS_PER_METRE, WATER_FFT_CASCADES_MAX } from "@haptic/core";
+import { WATER_SCENE_COPY_SKY_DEPTH } from "./water-scene-copy";
 import { WATER_FFT_CASCADE_TURNS } from "./water-fft-spectrum";
 import { WATER_FIELD_SHORE_RANGE as SHORE } from "./water-field";
 import {
-  f, FFT_CASCADE_UNIFORMS, OPEN_EDGE_FADE,
+  f, fm, UPM, FFT_CASCADE_UNIFORMS, OPEN_EDGE_FADE,
   OPEN_EDGE_FADE_TERRAIN, PIXEL_SLOPE_CAP, PIXEL_SLOPE_FILTER, SOFT_SHORE_DEPTH, SPECTRUM_FOAM_SCALE, SSR_REFINE_STEPS,
   SSR_STEPS, SSR_THICKNESS, TURBIDITY, WATER_BLEND_DEFINE, WATER_DETAIL_DEFINE, WATER_FFT_DEFINE, WATER_FFT_SAMPLER,
   WATER_FOAM_SAMPLER,
@@ -19,20 +20,23 @@ import {
  * `<prefix>EdgeFoamCover(p, amount, crest, foot)` is foam as the open sea draws it, only denser: `crest` is how far the
  * body's turbulence lies past its Crest Foam threshold (the whitecaps are where it is positive), and `amount` (0 none,
  * 1 all) lowers that threshold, most only at the waterline, so edge foam grows out of the whitecaps' soft streaky
- * shapes and follows the waves. Smooth noise at three scales in flowed world metres (`p`) breaks it into wisps where the
- * waves are calm, each faded where `foot` (metres per pixel) would alias it, and thin foam is partly clear (below High
+ * shapes and follows the waves. Smooth noise at three scales in flowed world positions (`p`, read in metres) breaks it
+ * into wisps where the waves are calm, each faded where `foot` (world units per pixel) would alias it, and thin foam is partly clear (below High
  * Water Shading Detail, `HAPTIC_WATER_DETAIL` under 2, only the broadest scale). No cells, so no holes or rows.
  *
  * `<prefix>ShoreFoamAmount(p, t, depth, width)` is the shore's amount: thick at the waterline, thinning to nothing where the
  * water is about 1.6 `width` deep (between 1 and 2.4 along the shore), with bands that wash in toward the shore, out of
  * step along it. `<prefix>ContactFoamAmount(p, t, dist, width)` is an object's: a tight band at its waterline, thinning
  * out within 0.3 to 1.2 `width`, varying along the object, so no even ring surrounds it. Every pattern moves only with
- * `p`, which the caller flows with the current and the waves' downwind drift.
+ * `p`, which the caller flows with the current and the waves' downwind drift. Every length is in world units; the
+ * patterns are tuned in metres, so each function reads its lengths in metres first.
  */
 export function edgeFoamHelpers(prefix: string): string {
   return `
-float ${prefix}EdgeFoamCover(vec2 p, float amount, float crest, float foot) {
+float ${prefix}EdgeFoamCover(vec2 pw, float amount, float crest, float footW) {
   if (amount <= 0.0) { return 0.0; }
+  vec2 p = pw / ${UPM};
+  float foot = footW / ${UPM};
   float a = clamp(amount, 0.0, 1.0);
   float detail = 1.0 - smoothstep(0.15, 0.6, foot * 3.0);
   float wisp = 1.0 - smoothstep(0.15, 0.6, foot * 8.0);
@@ -43,14 +47,18 @@ float ${prefix}EdgeFoamCover(vec2 p, float amount, float crest, float foot) {
   float cover = clamp((crest + soft + mix(-0.35, 0.85, a * sqrt(a))) * ${f(SPECTRUM_FOAM_SCALE)}, 0.0, 1.0);
   return cover * (0.55 + 0.45 * a) * smoothstep(0.0, 0.08, a);
 }
-float ${prefix}ShoreFoamAmount(vec2 p, float t, float depth, float width) {
-  float s = max(depth, 0.0) / max(width * mix(0.6, 1.5, ${prefix}Noise(p * 0.2 + vec2(1.7, 9.2))), 0.001);
+float ${prefix}ShoreFoamAmount(vec2 pw, float t, float depth, float width) {
+  vec2 p = pw / ${UPM};
+  float s = max(depth, 0.0) / max(width * mix(0.6, 1.5, ${prefix}Noise(p * 0.2 + vec2(1.7, 9.2))), ${fm(0.001)});
   float phase = fract(t * 0.08 + ${prefix}Noise(p * 0.06) * 2.0);
   float wash = (1.0 - smoothstep(0.0, 0.16, abs(s - 1.2 * (1.0 - phase)))) * sin(phase * 3.14159) * 0.55;
   float close = 1.0 - smoothstep(0.0, 1.6, s);
   return max(close * close, wash);
 }
-float ${prefix}ContactFoamAmount(vec2 p, float t, float dist, float width) {
+float ${prefix}ContactFoamAmount(vec2 pw, float t, float distW, float widthW) {
+  vec2 p = pw / ${UPM};
+  float dist = distW / ${UPM};
+  float width = widthW / ${UPM};
   float band = 1.0 - smoothstep(0.03, 0.05 + width * 0.05, dist);
   float close = 1.0 - smoothstep(0.0, width * mix(0.3, 1.2, ${prefix}Noise(p * 0.25 + vec2(0.0, 4.4))), dist);
   return max(close * close * 0.7, band * 0.82);
@@ -124,8 +132,8 @@ if (${o.cond}) {
   vec4 swTapW = ${o.tap}(${o.uv} - vec2(swFieldStep.x, 0.0));
   vec4 swTapN = ${o.tap}(${o.uv} + vec2(0.0, swFieldStep.y));
   vec4 swTapS = ${o.tap}(${o.uv} - vec2(0.0, swFieldStep.y));
-  vec2 swCellMetres = max(swFieldStep / U.hapticWaterFieldBounds.zw, vec2(0.000001));
-  vec2 swTerrainSlope = vec2(swTapE.b - swTapW.b, swTapN.b - swTapS.b) * (U.hapticWaterFieldStep.z * 0.5) / swCellMetres;
+  vec2 swCellSize = max(swFieldStep / U.hapticWaterFieldBounds.zw, vec2(0.000001));
+  vec2 swTerrainSlope = vec2(swTapE.b - swTapW.b, swTapN.b - swTapS.b) * (U.hapticWaterFieldStep.z * 0.5) / swCellSize;
   float swFineClamped = max(smoothstep(0.93, 0.99, max(max(swTapE.b, swTapW.b), max(swTapN.b, swTapS.b))),
     1.0 - smoothstep(0.01, 0.07, min(min(swTapE.b, swTapW.b), min(swTapN.b, swTapS.b))));
   ${o.shore} = mix(clamp(${o.depth} / max(length(swTerrainSlope), 0.001), ${f(SHORE[0])}, ${f(SHORE[1])}), ${o.shore}, swFineClamped);
@@ -148,15 +156,15 @@ export function waterEdgeSource(o: { known: string; on: string; shore: string; t
 float swFieldShore = mix(${f(SHORE[1])}, ${o.shore}, ${o.on});
 float swKnown = ${o.known};
 float swOpenEdge = U.hapticWaterFieldInfo.x * (1.0 - smoothstep(0.0, 0.1, swKnown));
-float swOpenAny = max(swOpenEdge, swKnown * smoothstep(0.5, 2.5, swFieldShore - max(0.0, ${o.bank})));
+float swOpenAny = max(swOpenEdge, swKnown * smoothstep(${fm(0.5)}, ${fm(2.5)}, swFieldShore - max(0.0, ${o.bank})));
 float swOpenW = mix(${f(OPEN_EDGE_FADE_TERRAIN)}, ${f(OPEN_EDGE_FADE)}, swOpenEdge);
 float swBankV = mix(${o.bank}, max(${o.bank}, ${f(SHORE[1])}), swOpenAny);
 float swOpenFade = mix(1.0, smoothstep(0.0, swOpenW, ${o.bank}), swOpenAny);
-float swShoreSoft = mix(1.0, smoothstep(0.0, mix(${f(SOFT_SHORE_DEPTH)}, 0.06, smoothstep(0.35, 1.0, ${o.slope})), ${o.terrainDepth}), swKnown);
+float swShoreSoft = mix(1.0, smoothstep(0.0, mix(${f(SOFT_SHORE_DEPTH)}, ${fm(0.06)}, smoothstep(0.35, 1.0, ${o.slope})), ${o.terrainDepth}), swKnown);
 float swBank = min(min(max(0.0, swBankV), max(0.0, swFieldShore)), ${f(SHORE[1])});
-float swBodyDepth = max(0.01, ${o.body});
+float swBodyDepth = max(${fm(0.01)}, ${o.body});
 float swDepth = mix(swBodyDepth * (1.0 - exp(-swBank * 0.35 / swBodyDepth)), max(0.0, ${o.terrainDepth}), swKnown);
-float swEdgeFade = smoothstep(0.0, 0.2, swBank + 0.02) * swShoreSoft;`;
+float swEdgeFade = smoothstep(0.0, ${fm(0.2)}, swBank + ${fm(0.02)}) * swShoreSoft;`;
 }
 
 /**
@@ -171,7 +179,7 @@ export function planarLookupSource(position: string, eye: string, ray: string, o
   // Beside an object standing in the water (within the contact range), what this point mirrors is mostly that object, a
   // short way along the ray: the lookup follows the ray only about as far as the object is, so the object's reflection
   // meets it at the waterline instead of swinging with the full tilt.
-  swPlanarReach = mix(min(swPlanarReach, ${object} * 2.0), swPlanarReach, smoothstep(0.5, 1.0, ${object} / max(${range}, 0.001)));
+  swPlanarReach = mix(min(swPlanarReach, ${object} * 2.0), swPlanarReach, smoothstep(0.5, 1.0, ${object} / max(${range}, ${fm(0.001)})));
   vec4 swPlanarClip = ${matrix} * vec4(${position} + ${ray} * swPlanarReach, 1.0);
   vec2 swPlanarUv = swPlanarClip.xy / max(swPlanarClip.w, 0.000001) * 0.5 + vec2(0.5);
   // The tilt can carry the lookup past the mirrored view's edge, where the clamped target would smear its border texels
@@ -264,7 +272,7 @@ vec4 swMarch(vec3 swOrigin, vec3 swRay) {
   float swD1 = (view * vec4(swOrigin + swRay * swLength, 1.0)).z * swForward;
   float swPrevU = 0.0;
   float swPrevZ = swD0;
-  float swPrevScene = 65000.0;
+  float swPrevScene = ${f(WATER_SCENE_COPY_SKY_DEPTH * UNITS_PER_METRE)};
   float swA = 0.0;
   float swB = -1.0;
   // Depth gaps (ray minus scene) at A, in front of the surface, and B, behind it.
@@ -323,7 +331,7 @@ vec4 swMarch(vec3 swOrigin, vec3 swRay) {
   vec3 swPoint = swOrigin + swRay * (swLength * swS);
   float swSceneY = swEye.y + (swPoint.y - swEye.y) * swHit.a / max(swRayZ, 0.000001);
   vec2 swEdge = min(swUv, vec2(1.0) - swUv);
-  float swFade = smoothstep(0.0, 0.06, min(swEdge.x, swEdge.y)) * (1.0 - smoothstep(0.7, 1.0, swS)) * smoothstep(swOrigin.y - 0.05, swOrigin.y + 0.25, swSceneY)
+  float swFade = smoothstep(0.0, 0.06, min(swEdge.x, swEdge.y)) * (1.0 - smoothstep(0.7, 1.0, swS)) * smoothstep(swOrigin.y - ${fm(0.05)}, swOrigin.y + ${fm(0.25)}, swSceneY)
     * (1.0 - smoothstep(swThickHit * 0.5, swThickHit, abs(swRayZ - swHit.a)));
   return vec4(swHit.rgb, swFade);
 }`;
@@ -345,7 +353,7 @@ vec4 swFoamTap(vec2 uv, float layer) { return texture(${WATER_FOAM_SAMPLER}, vec
 }
 
 /**
- * What shallow water lets through, declared as `out` (a vec3): the light from what lies `depth` metres below, seen at
+ * What shallow water lets through, declared as `out` (a vec3): the light from what lies `depth` world units below, seen at
  * `nDotV` across the surface, down and back through the water by Snell's law, per channel absorbed by `absorb`
  * (`waterAbsorption`, its path capped at `pathCap`) and evenly by turbidity, over Depth Color Distance `distance`; none
  * beyond 0.85 of it.
@@ -360,8 +368,8 @@ vec3 ${out} = exp(-min(${out}Path, ${pathCap}) * ${absorb} - vec3(${out}Path * $
 
 /** FFT-Ocean's far roughness: normal detail its mips average away. */
 export const WATER_FAR_ROUGHNESS = 0.31;
-/** FFT-Ocean's distance gloss: roughness reaches halfway to `WATER_FAR_ROUGHNESS` at 1 / this many metres. */
-export const WATER_GLOSS_FALLOFF = 0.0044;
+/** FFT-Ocean's distance gloss: roughness reaches halfway to `WATER_FAR_ROUGHNESS` at 1 / this many world units (227 m). */
+export const WATER_GLOSS_FALLOFF = 0.0044 / UNITS_PER_METRE;
 
 /**
  * FFT-Ocean's reflectance, declared as `out`: the environment BRDF of a facet at `roughness` seen at `nDotV` (Karis's fit
@@ -413,7 +421,7 @@ ${ray}.y = mix(${ray}.y, ${ray}.y + (max(${ray}LiftA, 0.0) + log(1.0 + exp(-abs(
 
 /**
  * FFT-Ocean's subsurface light, declared as `out` (a float): light scattered through the crests of the small waves
- * (`crest`, their height in metres over the swell) toward a viewer (`view`, toward the eye) facing the sun (`sun`, toward
+ * (`crest`, their height in world units over the swell, read in metres) toward a viewer (`view`, toward the eye) facing the sun (`sun`, toward
  * it) across the wave (`normal`), times Subsurface (`strength`) and the spectrum's readiness (`ready`). Only crests lit
  * from behind glow: looking down or away from the sun, the light leaves the water toward the sun instead.
  */
@@ -423,7 +431,7 @@ vec3 ${out}V = ${view};
 float ${out}H = clamp(dot(${out}V, normalize(${normal} + ${sun})), 0.0, 1.0);
 float ${out}Back = clamp(0.5 - 0.5 * dot(${out}V, ${sun}), 0.0, 1.0);
 float ${out} = ${out}H * ${out}H * ${out}H * ${out}H * ${out}H * 4.5 * ${out}Back * ${out}Back * ${strength}
-  * max(${crest} + 0.261, 0.0) / 4.7 * clamp(${ready}, 0.0, 1.0);`;
+  * max(${crest} / ${UPM} + 0.261, 0.0) / 4.7 * clamp(${ready}, 0.0, 1.0);`;
 }
 
 /** FFT-Ocean's distance LOD: cascade c > 0 fades by `SPECTRUM_LOD_SCALE` · its patch over the eye distance. */
@@ -463,7 +471,7 @@ swvJ += ${fftTurnTensor(c, `vec3(swvSb${c}.z, swvSa${c}.w, swvSb${c}.w)`)} * swv
   }).join("");
   return `
 vec4 swvSp = U.hapticWaterFft;
-float swvDist = max(${distance}, 0.001);${normal ? `
+float swvDist = max(${distance}, ${fm(0.001)});${normal ? `
 vec2 swvG = vec2(0.0);
 vec3 swvJ = vec3(0.0);` : ""}${cascades}
 swvH = swvH * swvSp.x;

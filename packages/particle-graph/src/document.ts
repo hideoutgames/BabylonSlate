@@ -11,6 +11,7 @@ import {
   type ParticleBillboardMode,
   type ParticleBlendMode,
   type ParticleLoopMode,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import {
   PARTICLE_CONDITION_TESTS,
@@ -449,9 +450,10 @@ export function createDefaultParticleGraphDocument(
     nodes: [
       node("create", "particle.create", 0, 0, {
         "default:lifetime": [1.5],
-        "default:size": [0.3],
+        // 30 cm particles from a 50 cm sphere.
+        "default:size": [0.3 * UNITS_PER_METRE],
       }),
-      node("shape", "shape.sphere", 450, 0, { "default:radius": [0.5] }),
+      node("shape", "shape.sphere", 450, 0, { "default:radius": [0.5 * UNITS_PER_METRE] }),
       node("velocity", "update.basicPosition", 870, 0),
       node("initialColor", "input.contextual.initialColor", 450, 400),
       node("normalizedAge", "input.contextual.normalizedAge", 0, 580),

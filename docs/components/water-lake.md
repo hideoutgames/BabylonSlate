@@ -16,11 +16,11 @@ Select an actor, then choose **Add Component > Water > Water Lake**. You can als
 | --- | --- |
 | Water | The [Water](../assets/water.md) asset that sets the look and waves. Empty uses the Realistic defaults. |
 | Enabled | Draws the water and includes it in water queries and buoyancy. Default on. |
-| Width | Size along local X, 0.1 to 10,000. Default 30. |
-| Length | Size along local Z, 0.1 to 10,000. Default 30. |
-| Depth | Depth of the water below the surface, 0.01 to 10,000. Default 5. |
+| Width | Size along local X, in centimetres, 10 to 1,000,000. Default 3,000. |
+| Length | Size along local Z, 10 to 1,000,000. Default 3,000. |
+| Depth | Depth of the water below the surface, in centimetres, 1 to 1,000,000. Default 500. |
 | Wave Scale | Multiplies the asset's waves, 0 to 10. Default 0.35. |
-| Flow Speed | Speed of the current, -100 to 100. Default 0. |
+| Flow Speed | Speed of the current, in centimetres per second, -10,000 to 10,000. Default 0. |
 | Flow Direction | Direction of the current, in degrees. Default 0. |
 | Surface Resolution | Mesh detail, 8 to 128. Default 48. |
 
