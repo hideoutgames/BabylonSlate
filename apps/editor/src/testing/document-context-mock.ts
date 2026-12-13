@@ -157,6 +157,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     deleteProjectPlugin: resolved,
     exportPlugin: unavailable("exportPlugin"),
     importPlugin: unavailable("importPlugin"),
+    repairBundledPlugins: unavailable("repairBundledPlugins"),
     repathDocument: noop,
     repathProjectFolder: noop,
     renameAsset: unavailable("renameAsset"),
