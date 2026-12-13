@@ -1082,8 +1082,10 @@ const SHADING_NODES: MaterialNodeDefinition[] = [
     domains: ["surface", "decal"],
     cost: 6,
     inputs: [
-      { id: "bias", name: "Bias", type: FLOAT, defaultValue: [0] },
-      { id: "power", name: "Power", type: FLOAT, defaultValue: [1] },
+      { id: "exponent", name: "Exponent", type: FLOAT, defaultValue: [5] },
+      { id: "baseReflectFraction", name: "Base Reflect Fraction", type: FLOAT, defaultValue: [0.04] },
+      // No default: unwired, the compiler feeds it the surface's world normal.
+      { id: "normal", name: "Normal", type: VEC3 },
     ],
     outputs: [{ id: "out", name: "Out", type: FLOAT }],
   },
