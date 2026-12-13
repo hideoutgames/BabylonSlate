@@ -6,11 +6,17 @@ const GRAPH_PATH = "assets/Mannequin.class.hasset";
 /** Where review screenshots go besides the test's own output, when the run names a folder. */
 const SHOT_DIR = process.env.HAPTIC_E2E_SHOT_DIR;
 
-/** Begin Play wired to a Print, whose Key and Duration show inline value fields. */
+/**
+ * Begin Play wired to a Print, whose Key and Duration show inline value fields. The unwired Prints far below make the
+ * graph large enough for compact drawing (40 nodes), without entering the view.
+ */
 const GRAPH: SerializedGraph = {
   nodes: [
     { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
     { id: "print", type: "debug.print", position: { x: 520, y: 0 }, data: { "default:key": "Score" } },
+    ...Array.from({ length: 38 }, (_, index) => ({
+      id: `filler-${index}`, type: "debug.print", position: { x: (index % 8) * 520, y: 20_000 + Math.floor(index / 8) * 400 }, data: {},
+    })),
   ],
   edges: [{ id: "wire", source: "begin", sourceHandle: "execOut", target: "print", targetHandle: "execIn" }],
 };
