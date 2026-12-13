@@ -11,7 +11,7 @@ import {
   installAssetBytes, installTextureSource,
   normalizeAudioPayload, normalizeFontPayload, normalizeModelPayload, normalizeSkeletonPayload, withSkeletonSockets,
   readCodeSource, registryAssetRepresentation, selectTextureChunk, type AssetLoadPriority, type AssetLoadScope, type AssetRegistry, type AssetSourceLocator,
-  type IndexedAsset, type ModelPayload, type RegistryLoadedAsset, sceneLayerPostProcessAssetGuids,
+  type AssetDependencyMetadata, type IndexedAsset, type ModelPayload, type RegistryLoadedAsset, sceneLayerPostProcessAssetGuids,
 } from "@haptic/assets";
 import { componentChunkKey, NAMED_BY_STRING_CLASS_BASES, packedContentFromGame, packedPlayControls, packedSourceControls, type GameSourceContent, type PackedGameContent } from "@haptic/exporter";
 import { editorBuildPlatform } from "@haptic/vfs";
@@ -38,6 +38,8 @@ export interface PlayDocumentOverride {
   readonly payload: Record<string, unknown>;
   readonly cacheKey: string;
   readonly requiredDependencies: readonly string[];
+  /** The working document's whole dependency metadata (references and Asset Registry package queries). */
+  readonly metadata: AssetDependencyMetadata;
 }
 
 const documentIdentities = new WeakMap<object, number>();
@@ -79,13 +81,12 @@ export function playDocumentOverrides(registry: AssetRegistry, documents: readon
     const { kind } = document.ref;
     const { type, parentClass } = asset.header;
     let payload: Record<string, unknown> | undefined;
-    let requiredDependencies: readonly string[] | undefined;
+    let metadata: AssetDependencyMetadata | undefined;
     overrides.set(asset.header.guid, {
       get payload() { return payload ??= persistableDocumentContent(kind, content) as Record<string, unknown>; },
       cacheKey: `working-document:${identity}`,
-      get requiredDependencies() {
-        return requiredDependencies ??= assetHeaderDependencyMetadata(type, this.payload, schemaCatalog(), parentClass).requiredDependencies;
-      },
+      get metadata() { return metadata ??= assetHeaderDependencyMetadata(type, this.payload, schemaCatalog(), parentClass); },
+      get requiredDependencies() { return this.metadata.requiredDependencies; },
     });
   }
   return overrides;

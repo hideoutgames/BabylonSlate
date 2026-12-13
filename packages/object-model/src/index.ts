@@ -74,6 +74,7 @@ export {
   type ReparentResult,
   type VariableDef,
 } from "./class-registry";
+export { assetClassLineage } from "./asset-class-lineage";
 export {
   InterfaceRegistry,
   dispatchInterface,

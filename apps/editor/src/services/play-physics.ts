@@ -205,6 +205,8 @@ export function playLoadControl(options: {
   globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
   /** Packaged authored assets the Asset Registry nodes query. */
   assetCatalog?: import("@haptic/core").RuntimeAssetCatalogEntry[];
+  /** Project assets the packaged set leaves out, so a query that misses them warns (Editor Play only). */
+  unpackagedAssetCatalog?: import("@haptic/core").RuntimeAssetCatalogEntry[];
   focusNavigation?: import("@haptic/core").FocusNavigationSettings;
   /** Project Scene Layer post-processing: the passes the session's shared layer stack starts with. */
   sceneLayerPostProcessStack?: import("@haptic/core").SceneLayerPostProcessEntry[];
@@ -274,6 +276,7 @@ export function playLoadControl(options: {
     ...(options.globalParameterCatalog ? { globalParameterCatalog: options.globalParameterCatalog } : {}),
     ...(options.timelineClipAssets ? { timelineClipAssets: options.timelineClipAssets } : {}),
     assetCatalog: options.assetCatalog,
+    ...(options.unpackagedAssetCatalog ? { unpackagedAssetCatalog: options.unpackagedAssetCatalog } : {}),
     focusNavigation: options.focusNavigation,
     ...(options.sceneLayerPostProcessStack ? { sceneLayerPostProcessStack: options.sceneLayerPostProcessStack } : {}),
     pixelsPerUnit: options.pixelsPerUnit,

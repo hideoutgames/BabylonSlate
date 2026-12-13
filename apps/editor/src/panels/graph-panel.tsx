@@ -1,3 +1,4 @@
+import { assetLocations } from "../lib/asset-locations";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPositionFreeGraphSelector } from "../lib/position-free-graph";
 import { useTypeScriptStripper } from "../lib/use-typescript-stripper";
@@ -547,6 +548,7 @@ export function GraphPanel(
           globalEvents,
           transformScriptBody,
           colorPalettes,
+          assetLocations: assetRegistry ? assetLocations(assetRegistry) : undefined,
         }),
         ...(ownedActors
           ? ownedGetDiagnostics(graphPayload, ownedActors, { assetGuid, graphId: documentId },
