@@ -1436,6 +1436,7 @@ export class ProjectService {
       renderHeight?: number;
       blackBars?: boolean;
       pixelArt?: boolean;
+      nativeResolutionSceneLayers?: boolean;
       appearance?: ProjectAppearance;
     },
     progress?: StepProgress,
@@ -1447,6 +1448,7 @@ export class ProjectService {
           width: renderOptions.renderWidth,
           height: renderOptions.renderHeight,
           blackBars: renderOptions.blackBars,
+          nativeResolutionSceneLayers: renderOptions.nativeResolutionSceneLayers === true,
         }
       : undefined;
     const document = createEmptyProject(name, {

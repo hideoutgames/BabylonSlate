@@ -1,6 +1,8 @@
 import type { Scene } from "@babylonjs/core/scene";
 
-const scales = new WeakMap<Scene, number>();
+type SceneOutput = { scale: number; nearest: boolean };
+
+const outputs = new WeakMap<Scene, SceneOutput>();
 
 /**
  * The world's render size relative to its view's output, for a scene view that
@@ -8,19 +10,33 @@ const scales = new WeakMap<Scene, number>();
  * backbuffer keeps the view's device pixels for the layers while the world
  * renders at its render scale, and the world graph's output pass fills the
  * backbuffer (`ForwardSceneFrameGraph`). A view with an output target ignores it.
+ * `nearest` has that output pass sample the world nearest-neighbour (Native
+ * Resolution Scene Layers: a pixelated world enlarged by a whole multiple).
  */
-export function setSceneOutputScale(scene: Scene, scale: number): void {
+export function setSceneOutputScale(scene: Scene, scale: number, options?: { nearest?: boolean }): void {
   const next = Number.isFinite(scale) && scale > 0 ? Math.min(1, scale) : 1;
-  if (next === 1) scales.delete(scene);
-  else scales.set(scene, next);
+  if (next === 1) outputs.delete(scene);
+  else outputs.set(scene, { scale: next, nearest: options?.nearest === true });
 }
 
 export function sceneOutputScale(scene: Scene): number {
-  return scales.get(scene) ?? 1;
+  return outputs.get(scene)?.scale ?? 1;
 }
 
-/** `width` × `height` at `scale`, never below one pixel. */
+/** Whether the world's output pass enlarges it nearest-neighbour (only below an output scale of 1). */
+export function sceneOutputNearest(scene: Scene): boolean {
+  return outputs.get(scene)?.nearest === true;
+}
+
+/**
+ * `width` × `height` at `scale`, never below one pixel. A scale of one over a whole number divides exactly, so an
+ * output that is a whole multiple of the world's size gives that size back whatever the scale's rounding.
+ */
 export function scaledOutputSize(width: number, height: number, scale: number): { width: number; height: number } {
+  const divisor = scale > 0 && scale < 1 ? Math.round(1 / scale) : 0;
+  if (divisor > 1 && Math.abs(1 / scale - divisor) < 1e-9) {
+    return { width: Math.max(1, Math.floor(width / divisor)), height: Math.max(1, Math.floor(height / divisor)) };
+  }
   return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
 }
 

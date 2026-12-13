@@ -35,6 +35,7 @@ Installed templates appear under **Installed**. To add one, choose **Add Templat
 | Resolution | The game's design size for Play and exported games. Default 1920 × 1080. |
 | Black Bars | Adds bars to keep the design size. Off, the game fills the window without stretching. |
 | Pixel Art Optimized | Off by default. Sets the project up for pixel art: **Pixel-Perfect Mode** with **Nearest Texture Filtering**, **Upscaling** set to **Pixelated**, full resolution, and no anti-aliasing. It also makes the built-in [Ark Pixel](../assets/font.md#ark-pixel) 12px Proportional font the **Default Font**, so text is pixel perfect; other new projects use the built-in Onest. **Pixel Art Size** picks a design size of 640 × 360 or 320 × 180. The starter scene's camera and Layer Camera frame that design size at one design pixel per texture pixel (at the default 1 Pixels Per Unit, 640 × 360 units for 640 × 360, 320 × 180 for 320 × 180), and so do scenes you create later. With **Black Bars** off, the view extends to fill the screen instead of showing bars. You can change every one of these settings later. |
+| Native Resolution Scene Layers | Shown with Pixel Art Optimized. Off by default. Draws [Scene Layers](../scenes/scene-layers.md) at the screen's full resolution, so menus and text stay sharp while the world keeps its game pixels ([Sharp Scene Layers over pixel art](../graphics/index.md#sharp-scene-layers-over-pixel-art)). |
 
 Change the resolution later in **Project Settings > Rendering**. See [Where Projects Live](../projects/storage.md) for more on storage.
 

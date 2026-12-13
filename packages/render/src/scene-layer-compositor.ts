@@ -136,6 +136,11 @@ export interface SceneLayerCompositorOptions {
   worldCamera?: () => Camera | null;
   /** A Layer Component's node in the world Scene: its owner slot's visual for that component, which carries its pose. */
   hostNode?: (slotId: number, componentId: string) => AbstractMesh | null | undefined;
+  /**
+   * Output pixels per world pixel (Native Resolution Scene Layers: the world enlarged by a whole multiple): Screen Layer
+   * Components snap to that grid, so they stay on the world's pixel grid. 1 when missing.
+   */
+  worldPixelGrid?: () => number;
 }
 
 const scratchTarget = new Vector3();
@@ -244,6 +249,7 @@ export class SceneLayerCompositor {
   private readonly attachLayerPostProcess?: SceneLayerCompositorOptions["attachLayerPostProcess"];
   private readonly preparePostProcessScene?: SceneLayerCompositorOptions["preparePostProcessScene"];
   private readonly screen: () => { width: number; height: number } | null;
+  private readonly worldPixelGrid: () => number;
   private readonly onLayerView?: SceneLayerCompositorOptions["onLayerView"];
   private readonly slotRoot: (slotId: number) => AbstractMesh | null | undefined;
   private readonly worldScene: Scene | null;
@@ -292,6 +298,7 @@ export class SceneLayerCompositor {
     this.attachLayerPostProcess = options.attachLayerPostProcess;
     this.preparePostProcessScene = options.preparePostProcessScene;
     this.screen = options.screen ?? (() => null);
+    this.worldPixelGrid = options.worldPixelGrid ?? (() => 1);
     this.onLayerView = options.onLayerView;
     this.slotRoot = options.slotRoot ?? (() => null);
     this.worldScene = options.worldScene ?? null;
@@ -974,7 +981,7 @@ export class SceneLayerCompositor {
       const node = props.ownerSlotId === null ? null : this.hostNode(props.ownerSlotId, props.componentId) ?? null;
       const placed = !view || !node || node.isDisposed() || !node.isEnabled() || !props.visible
         ? null
-        : layerHostScreenView(this.layerView(record), record.canvas, props, nodeWorldPose(node).position, view, output);
+        : layerHostScreenView(this.layerView(record), record.canvas, props, nodeWorldPose(node).position, view, output, this.worldPixelGrid());
       if (!placed) {
         if (!presentingLayers.has(record.layerId)) continue;
         const home = this.layerView(record);

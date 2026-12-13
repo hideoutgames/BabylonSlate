@@ -204,8 +204,9 @@ export function layerHostPoint(canvas: SceneLayerRect, u: number, v: number): { 
 
 /**
  * A Screen component's view this frame: its usual view (`base`, the output in layer units) moved so its pivot shows at
- * the output pixel its node projects to, rounded so the canvas's top left sits on a whole output pixel; null when the
- * node is behind the camera, past Max Draw Distance or the canvas is wholly off the output.
+ * the output pixel its node projects to, rounded so the canvas's top left sits on a whole output pixel, or on a whole
+ * `grid` of them (output pixels per world pixel, under Native Resolution Scene Layers); null when the node is behind
+ * the camera, past Max Draw Distance or the canvas is wholly off the output.
  */
 export function layerHostScreenView(
   base: SceneLayerRect,
@@ -214,7 +215,9 @@ export function layerHostScreenView(
   nodePosition: { x: number; y: number; z: number },
   view: CameraView,
   output: { width: number; height: number },
+  grid = 1,
 ): { view: SceneLayerRect; distance: number } | null {
+  const step = Number.isFinite(grid) && grid > 1 ? grid : 1;
   const anchor = layerComponentScreenPoint(nodePosition, output, view, host.maxDrawDistance);
   if (!anchor) return null;
   // Output pixels per layer unit: the view spans the output.
@@ -222,8 +225,8 @@ export function layerHostScreenView(
   const pixelsPerUnitY = output.height / base.height;
   const width = canvas.width * pixelsPerUnitX;
   const height = canvas.height * pixelsPerUnitY;
-  const left = Math.round(anchor.x - host.pivot[0] * width);
-  const top = Math.round(anchor.y - host.pivot[1] * height);
+  const left = Math.round((anchor.x - host.pivot[0] * width) / step) * step;
+  const top = Math.round((anchor.y - host.pivot[1] * height) / step) * step;
   if (left >= output.width || top >= output.height || left + width <= 0 || top + height <= 0) return null;
   // The canvas's top left (layer units) shows at (left, top): the view's centre follows from there.
   const corner = layerComponentCanvasToLayer(canvas, 0, 0);
