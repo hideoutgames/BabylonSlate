@@ -1,4 +1,4 @@
-import { createDefaultSpritePayload, createDefaultTilemapPayload, normalizeTilesetPayload, setTile, type SpritePayload } from "@haptic/assets";
+import { createDefaultSpritePayload, createDefaultTilemapPayload, normalizeTilesetPayload, setTile, textureSpriteId, type SpritePayload } from "@haptic/assets";
 import { createActor, createDefaultSceneSettings, identitySerializedTransform, type SerializedActor } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
 import { describe, expect, it } from "vitest";
@@ -40,6 +40,15 @@ describe("authoredOccluders2D", () => {
     expect(authoredOccluders2D(actor, assets, true).shapes).toEqual([left, right]);
     actor.components[1]!.properties.isTrigger = true;
     expect(authoredOccluders2D(actor, assets, true).shapes).toEqual([left]);
+  });
+
+  it("casts a texture-backed Sprite's full-image box through Sprite Collision, sized from its Texture", () => {
+    const assets = { spritePayloads: new Map(), texturePixelSizes: new Map([["wide", { width: 200, height: 100 }]]), pixelsPerUnit: 100 };
+    const actor = createActor("hero", "Hero", { components: [
+      { id: "sprite", classId: "SpriteComponent", properties: { assetGuid: textureSpriteId("wide") } },
+      { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "sprite" } } },
+    ] });
+    expect(authoredOccluders2D(actor, assets, true).shapes).toEqual([{ closed: true, points: [-1, -0.5, 1, -0.5, 1, 0.5, -1, 0.5] }]);
   });
 
   it("builds the casters Play sends for the same actor", () => {
