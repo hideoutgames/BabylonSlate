@@ -336,8 +336,9 @@ describe("realizeParticleGraph", () => {
   });
 
   it("pulls particles toward the Attractor by Strength over metres squared plus one, in metres per second", () => {
-    // 10 m away along X: a Strength of 101 pulls at 101 / (10² + 1) = 1 m/s², 100 cm/s² in world units.
-    const doc = withSpine([node("pull", "force.attractor", { "default:position": [1000, 0, 0], "default:strength": [101] })]);
+    // 1 km away along X, far enough that where a particle spawns in the emitter's 50 cm sphere does not change the
+    // pull: a Strength of 1,000,001 pulls at 1,000,001 / (1000² + 1) = 1 m/s², 100 cm/s² in world units.
+    const doc = withSpine([node("pull", "force.attractor", { "default:position": [100_000, 0, 0], "default:strength": [1_000_001] })]);
     const { system } = built(realize(planOf(doc)).result);
     system.start(0);
     step(system, 5);
