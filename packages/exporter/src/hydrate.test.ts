@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_COLLISION_PRESETS, DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderSettings, type Text2DLayoutFonts } from "@haptic/core";
-import { createDefaultSpriteAnimationPayload, getTile, TERRAIN_E, TERRAIN_W } from "@haptic/assets";
+import { createDefaultSpriteAnimationPayload, createDefaultSpritePayload, getTile, resolveSpritePayload, TERRAIN_E, TERRAIN_W, textureSpriteId } from "@haptic/assets";
 import { createDefaultMaterialDocument, createDefaultMaterialInstanceDocument } from "@haptic/shader-graph";
 import { packedContentFromGame, packedSourceControls } from "./hydrate";
 import { gameSourceSubset, type GameSourceContent } from "./source-content";
@@ -76,6 +76,23 @@ describe("packedContentFromGame", () => {
       width: 48,
       height: 96,
     });
+  });
+
+  it("resolves a texture-backed Sprite (Convert To Sprite) exactly as the Sprite Create Sprite makes from the same Texture", () => {
+    const game = sources([
+      { guid: "hero-tex", type: "Texture", encoding: "bytes", width: 48, height: 96 },
+      // A Texture no Sprite names: only a script's Convert To Sprite shows it.
+      { guid: "lone-tex", type: "Texture", encoding: "bytes", width: 48, height: 96 },
+      { guid: "hero", type: "Sprite", encoding: "json" },
+    ], { hero: { ...createDefaultSpritePayload(100), textureGuid: "hero-tex" } });
+    const content = packedContentFromGame(game);
+    const resolved = resolveSpritePayload(textureSpriteId("lone-tex"), {
+      spritePayloads: content.spritePayloads,
+      textureSize: (guid) => content.texturePixelSizes.get(guid),
+      pixelsPerUnit: content.pixelsPerUnit,
+    });
+    expect(resolved).toEqual({ ...content.spritePayloads.get("hero"), textureGuid: "lone-tex" });
+    expect(resolved).toMatchObject({ width: 48, height: 96, pixelsPerUnit: 100 });
   });
 
   it("packs each Tilemap with its autotile cells as its current Tileset resolves them", () => {
