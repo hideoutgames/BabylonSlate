@@ -383,14 +383,11 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredDependencies).toEqual(["swing"]);
   });
 
-  it("loads the Class picked on Create Object with its owner, and no Class a Cast names", () => {
+  it("loads the Class picked on Create Object with its owner even with no pin snapshot", () => {
     const metadata = collectAssetDependencyMetadata("Class", {
-      nodes: [
-        { id: "make", type: "object.create", data: { "default:class": "Counter" } },
-        { id: "cast", type: "casting.cast", data: { "default:class": "Hero" } },
-      ],
+      nodes: [{ id: "make", type: "object.create", data: { "default:class": "Counter" } }],
       edges: [],
-    }, { classes: [{ guid: "counter-class", classId: "Counter" }, { guid: "hero-class", classId: "Hero" }] });
+    }, { classes: [{ guid: "counter-class", classId: "Counter" }] });
     expect(metadata.requiredDependencies).toEqual(["counter-class"]);
     expect(metadata.requiredClassReferences).toEqual(["Counter"]);
   });

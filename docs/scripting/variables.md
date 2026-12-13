@@ -22,7 +22,7 @@ Variables store values on each object of a class, such as health, a score or a t
 | Asset Type | Asset variables: the kind of asset, such as Audio or Material. |
 | Enum Type, Record Type | Enum and structure variables: the [Enum, Structure](structures-and-enums.md) or [Data Definition](data.md) to use. |
 | Unit | Integer, Float and Vector variables: shows a unit after the value in number fields, such as 90° for **Degrees** or 16 px for **Pixels**. The value itself is unchanged. The default value, array and map items, and the value input of Set nodes show it. |
-| Loading | Asset and Class variables: **Soft (Load On Demand)** loads on first use or through the load nodes; **Hard (Load With Owner)** loads with the object. See [Soft and Hard assets](#soft-and-hard-assets). |
+| Loading | Asset and Class variables: **Hard (Load With Owner)**, the default, loads with the object; **Soft (Load On Demand)** loads on first use or through the load nodes. See [Soft and Hard assets](#soft-and-hard-assets). |
 | Default | The starting value. Arrays use **Add Item** and maps use **Add Entry**. Object variables start empty. A Palette Color picks a palette, then one of its colours (see [Palette colors](pin-types.md#palette-colors)). |
 
 Changing the type or container resets the default.
@@ -48,7 +48,15 @@ Use [Is Valid](class/is-valid.md) or **Validated Get** before using an Object or
 
 ## Soft and Hard assets
 
-An asset the object loads with it is ready the moment a script uses it. Assets placed on its components, and those in **Hard (Load With Owner)** variables, load with the object. A **Soft (Load On Demand)** variable, an asset picked on a node's pin, and an asset taken from a structure, array or map only name the asset; it is in the game, but it loads when something needs it.
+An asset the object loads with it is ready the moment a script uses it. Asset and Class references are **Hard (Load With Owner)** unless you choose otherwise, so they load with the object:
+
+- Assets placed on its components.
+- Asset and Class variables, structure fields and Data Definition fields, unless set to **Soft (Load On Demand)**. A value inside a structure, array or map follows the field or variable that declares it.
+- Every asset and Class picked on a node's pin, including those inside a structure, array or map value on the pin. A pin with a wire uses the wire's value instead, so its picked value does not load. [Spawn Actor](class/spawn-actor.md) with **Preload Class** off leaves its picked Class to load when it spawns.
+
+Choose **Soft (Load On Demand)** for an asset or Class that the object rarely needs, or that is large and used only sometimes, such as a boss's Class or a cutscene's audio. A Soft reference is in the game, but it loads when something needs it or when you load it with [Load Asset (Async)](class/load-asset-async.md). To keep a picked asset Soft, put it in a Soft variable and wire the variable to the pin.
+
+On the graph, a Soft variable's pins, and the pins of a Soft structure field on [Make](class/make-structure.md) and [Break](class/break-structure.md), are drawn as a dashed circle, and their tooltip says **Soft (Load On Demand)** under the type. A Soft variable in the **Class** window has the same dashed mark. Array and Map pins keep their usual icon and say it in the tooltip only.
 
 When a script gives a component an asset that has not loaded, such as a Material on a [Post Processing Panel](../components/post-processing-panel.md) or a Mesh, Sprite or Texture on any component:
 
@@ -56,7 +64,7 @@ When a script gives a component an asset that has not loaded, such as a Material
 - Reading the variable back returns the asset you set at once, as for any other Set Variable.
 - If you set it again before the load finishes, the latest value wins.
 - If the actor is destroyed first, nothing changes. If the asset fails to load, or the game does not include it, the component keeps its current asset and an error names the asset.
-- The first time a node does this for an asset, a warning in the **Output Log** names the asset and the component. Set the variable to **Hard (Load With Owner)**, or load the asset first with [Load Asset (Async)](class/load-asset-async.md), to have it ready at once.
+- The first time a node does this for a Soft asset, a warning in the **Output Log** names the asset and the component. Set the variable or field to **Hard (Load With Owner)**, or load the asset first with [Load Asset (Async)](class/load-asset-async.md), to have it ready at once.
 
 [Spawn Decal](class/spawn-decal.md) and [Spawn Particles At Location](class/spawn-particles-at-location.md) wait the same way, and [Play Slot Animation](class/play-slot-animation.md) starts its play once its Animation has loaded. A Save Game saves the asset the component shows.
 

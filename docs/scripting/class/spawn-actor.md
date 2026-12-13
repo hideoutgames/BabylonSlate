@@ -25,7 +25,7 @@ Creates a new actor from a Class, runs its **Event Begin Play** and returns a re
 
 | Setting | Description |
 | --- | --- |
-| Preload Class | On by default. The Class picked on **Class ID** loads together with the Scene, Scene Layer or Class whose graph holds the node, so the first spawn does not pause the game. Turn it off to load the Class only when the node first runs. |
+| Preload Class | On by default. The Class picked on **Class ID** loads together with the Scene, Scene Layer or Class whose graph holds the node, as every pin's picked value does, so the first spawn does not pause the game. Turn it off to load the Class only when the node first runs: the one pin whose picked value can stay Soft. |
 
 ## Notes
 
