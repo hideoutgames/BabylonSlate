@@ -85,6 +85,7 @@ export function assetsFromIndexed(
     classReferences: asset.header.classReferences,
     requiredClassReferences: asset.header.requiredClassReferences,
     consoleCommand: asset.header.consoleCommand,
+    packageQueries: asset.header.packageQueries,
     rootId: asset.rootId,
   }));
 }

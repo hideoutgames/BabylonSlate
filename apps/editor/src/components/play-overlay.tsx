@@ -162,6 +162,8 @@ export interface PlayOverlayProps {
   dataAssets?: import("@haptic/core").DataAssetCatalogEntry[];
   globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
   assetCatalog?: import("@haptic/core").RuntimeAssetCatalogEntry[];
+  /** Project assets the packaged set leaves out; Asset Registry queries that miss them warn. */
+  unpackagedAssetCatalog?: import("@haptic/core").RuntimeAssetCatalogEntry[];
   focusNavigation?: import("@haptic/core").FocusNavigationSettings;
   /** Project Scene Layer post-processing; snapshotted when the session starts. */
   sceneLayerPostProcessStack?: import("@haptic/core").SceneLayerPostProcessEntry[];
@@ -443,6 +445,7 @@ function PlayOverlayView({
   dataAssets,
   globalParameterCatalog,
   assetCatalog,
+  unpackagedAssetCatalog,
   focusNavigation,
   sceneLayerPostProcessStack,
   playPreview = DEFAULT_PLAY_PREVIEW_PROJECT_SETTINGS,
@@ -981,7 +984,7 @@ function PlayOverlayView({
   const initialInputAssetsRef = useRef(inputAssets);
   const initialDataAssetsRef = useRef(dataAssets);
   const initialGlobalParameterCatalogRef = useRef(globalParameterCatalog);
-  const initialAssetCatalogRef = useRef(assetCatalog);
+  const initialAssetCatalogRef = useRef({ assetCatalog, unpackagedAssetCatalog });
   const initialFocusNavigationRef = useRef(focusNavigation);
   const initialSceneLayerPostProcessRef = useRef(sceneLayerPostProcessStack);
   const initialPlayPreviewRef = useRef(playPreview);
@@ -1114,7 +1117,8 @@ function PlayOverlayView({
           inputAssets: initialInputAssetsRef.current,
           dataAssets: initialDataAssetsRef.current,
           globalParameterCatalog: initialGlobalParameterCatalogRef.current,
-          assetCatalog: initialAssetCatalogRef.current,
+          assetCatalog: initialAssetCatalogRef.current.assetCatalog,
+          unpackagedAssetCatalog: initialAssetCatalogRef.current.unpackagedAssetCatalog,
           focusNavigation: initialFocusNavigationRef.current,
           sceneLayerPostProcessStack: initialSceneLayerPostProcessRef.current,
           animGraphs: animGraphsRef.current,

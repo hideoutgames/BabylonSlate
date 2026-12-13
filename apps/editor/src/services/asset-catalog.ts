@@ -1,10 +1,11 @@
 import type { AssetRegistry } from "@haptic/assets";
-import type { ProjectSettings, RuntimeAssetCatalogEntry } from "@haptic/core";
+import { isEditorOnlyAsset, type ProjectSettings, type RuntimeAssetCatalogEntry } from "@haptic/core";
 import { collectHeaderReachability, runtimeAssetCatalogFromIndexed } from "@haptic/exporter";
 import { RuntimeAssetCatalog } from "@haptic/runtime";
 import { classParentLookup } from "../lib/content-browser-helpers";
 import { folderTreePaths } from "../lib/content-browser-tree";
 import { assetsFromIndexed, exportRootSettings } from "./export-game";
+import type { PlayDocumentOverride } from "./play-asset-sources";
 
 type CatalogRegistry = Pick<AssetRegistry, "list" | "listRoots">;
 
@@ -13,20 +14,37 @@ function authoredAssets(registry: CatalogRegistry) {
   return registry.list().filter((asset) => !asset.placeholder);
 }
 
+/** What Editor Play gives the Asset Registry nodes. */
+export interface PlayAssetCatalog {
+  /** The packaged set: what a game exported from the same settings would ship, plus the Scene Play starts from. */
+  assetCatalog: RuntimeAssetCatalogEntry[];
+  /** Every other authored project asset, so a query that misses them because its folder was built at runtime warns. */
+  unpackagedAssetCatalog: RuntimeAssetCatalogEntry[];
+}
+
 /**
- * The assets Editor Play lists to Asset Registry nodes: what a game exported
- * from the same settings would ship, plus the Scene Play starts from. Computed
- * from headers when Play starts, so it is a snapshot of that moment.
+ * The assets Editor Play lists to Asset Registry nodes, computed from headers when Play
+ * starts. An open document's working copy stands in for its saved header
+ * (`documentOverrides`), so references and Asset Registry queries added since the last
+ * save count, as they do in the Play closure.
  */
 export function playAssetCatalog(options: {
   registry: CatalogRegistry;
   settings: ProjectSettings;
   /** The Scene Play starts from. */
   sceneGuid: string;
-}): RuntimeAssetCatalogEntry[] {
-  const { registry, settings } = options;
-  const assets = authoredAssets(registry);
+  /** Open documents' working copies by guid (`playDocumentOverrides`). */
+  documentOverrides?: ReadonlyMap<string, Pick<PlayDocumentOverride, "metadata">>;
+}): PlayAssetCatalog {
+  const { registry, settings, documentOverrides } = options;
+  const assets = authoredAssets(registry).map((asset) => {
+    const override = documentOverrides?.get(asset.header.guid);
+    if (!override) return asset;
+    const { dependencies, requiredDependencies, classReferences, requiredClassReferences, packageQueries } = override.metadata;
+    return { ...asset, header: { ...asset.header, dependencies, requiredDependencies, classReferences, requiredClassReferences, packageQueries } };
+  });
   const indexed = assetsFromIndexed(assets);
+  const parentOf = classParentLookup(assets);
   const packaged = collectHeaderReachability({
     startupSceneGuid: settings.startupSceneGuid,
     extraSceneGuids: [options.sceneGuid],
@@ -44,9 +62,16 @@ export function playAssetCatalog(options: {
     pluginEnabledGuids: new Set(
       registry.listRoots().flatMap((root) => (root.id.startsWith("plugin:") ? [root.id.slice("plugin:".length)] : [])),
     ),
-    parentOf: classParentLookup(assets),
+    parentOf,
   });
-  return packaged.ok ? runtimeAssetCatalogFromIndexed(indexed, new Set(packaged.value.guids)) : [];
+  if (!packaged.ok) return { assetCatalog: [], unpackagedAssetCatalog: [] };
+  const included = new Set(packaged.value.guids);
+  return {
+    assetCatalog: runtimeAssetCatalogFromIndexed(indexed, included),
+    // Editor-only assets never ship, so a query missing them is no surprise.
+    unpackagedAssetCatalog: runtimeAssetCatalogFromIndexed(indexed.filter((asset) =>
+      !included.has(asset.guid) && !isEditorOnlyAsset({ type: asset.type, parentClass: asset.parentClass ?? null }, parentOf))),
+  };
 }
 
 /**

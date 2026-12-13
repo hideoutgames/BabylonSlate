@@ -1060,6 +1060,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           registry: assetRegistry,
           settings: projectDocument.settings,
           sceneGuid: effectiveGuid,
+          // Working documents count as the Play closure counts them: a query added since the last save ships too.
+          documentOverrides: sourceHost.documentOverrides,
         }));
         setPlayInputAssets(nextInputAssets);
         playContentActions.setAudioAndNavigation(playAudioAndNavigation(prepared, effectiveGuid));

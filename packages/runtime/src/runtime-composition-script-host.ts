@@ -2,7 +2,7 @@ import { timelineClipControl, timelineProxyControl } from "./timeline-runtime";
 import type { CommandMessage } from "@haptic/bridge";
 import { createDefaultSceneSettings, DEFAULT_GAME_ENVIRONMENT } from "@haptic/core";
 import type { Actor, ClassRegistry, EngineObject } from "@haptic/object-model";
-import { RuntimeAssetCatalog } from "./asset-catalog";
+import { RuntimeAssetCatalog, unpackagedAssetQueryMessage } from "./asset-catalog";
 import { createAudioHostBindings } from "./audio-particle-emitter";
 import type { RuntimeDriverOptions } from "./driver-types";
 import { setWorldGravity, type RuntimeComposition } from "./runtime-composition";
@@ -54,7 +54,15 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
   const slot = (actor: Actor): number | undefined => rt.actorSlot(actor);
   const canRun = (owner: EngineObject): boolean => rt.admission.canRun(owner);
   const continueSimulation = (owner: EngineObject | null): Promise<void> | undefined => rt.waits.continueSimulation(owner);
-  const assetCatalog = new RuntimeAssetCatalog(options.assetCatalog);
+  const warnedUnpackagedFolders = new Set<string>();
+  const assetCatalog = new RuntimeAssetCatalog(options.assetCatalog, {
+    unpackaged: options.unpackagedAssetCatalog,
+    onUnpackagedMatch: (folder) => {
+      if (warnedUnpackagedFolders.has(folder)) return;
+      warnedUnpackagedFolders.add(folder);
+      rt.reportLog(unpackagedAssetQueryMessage(folder), "warning", "Assets");
+    },
+  });
   return new ScriptHost({
     data: rt.dataCatalog,
     curves: rt.curveCatalog,

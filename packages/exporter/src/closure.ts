@@ -1,6 +1,7 @@
 import {
   actorPropertyReferences,
   assetFolderOfPath,
+  assetQueryMatches,
   classIdForAssetPath,
   isClassAssetType,
   classIdsFromVariableMembers,
@@ -17,6 +18,7 @@ import {
   renderTargetAssetGuidsFromGraph,
   ok,
   text2dImageGuidsFromScene,
+  type AssetPackageQuery,
   type Result,
   type SerializedGraph,
   type SerializedScene,
@@ -26,6 +28,7 @@ import {
   RICH_TEXT_2D_APPEAR_MODE_CLASS_ID,
   RICH_TEXT_2D_DECORATOR_CLASS_ID,
   RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,
+  assetClassLineage,
   subsystemBaseClassIdOf,
   type SubsystemClassHierarchy,
 } from "@haptic/object-model";
@@ -145,7 +148,44 @@ type ClosureIndex = {
   byGuid: Map<string, ExportIndexedAsset>;
   /** Class assets by compile class id, in guid order. */
   byClassId: Map<string, ExportIndexedAsset[]>;
+  /** Included assets each Asset Registry package query matches, by guid, computed once per query. */
+  queryMatches: (query: AssetPackageQuery) => readonly string[];
 };
+
+/**
+ * Which assets a package query matches, as `RuntimeAssetCatalog` answers it: Class and Code
+ * assets by their compile class id (`classIdForAssetPath`), Include Subclasses through the
+ * project's class headers and the engine bases. Headers without a storage path are not assets.
+ */
+function packageQueryMatcher(sortedAssets: readonly ExportIndexedAsset[]): (query: AssetPackageQuery) => readonly string[] {
+  const candidates = sortedAssets.flatMap((asset) => asset.path ? [{
+    guid: asset.guid,
+    path: asset.path,
+    type: asset.type,
+    name: asset.name,
+    ...(isClassAssetType(asset.type) ? { classId: classIdForAssetPath(asset.path) } : {}),
+  }] : []);
+  const parents = new Map<string, string | undefined>();
+  for (const asset of sortedAssets) {
+    if (asset.path && isClassAssetType(asset.type)) parents.set(classIdForAssetPath(asset.path), asset.parentClass?.trim() || undefined);
+  }
+  const lineages = new Map<string, readonly string[]>();
+  const lineage = (classId: string) => {
+    let chain = lineages.get(classId);
+    if (!chain) lineages.set(classId, chain = assetClassLineage(classId, parents));
+    return chain;
+  };
+  const cache = new Map<string, readonly string[]>();
+  return (query) => {
+    const key = JSON.stringify(query);
+    let matches = cache.get(key);
+    if (!matches) {
+      matches = candidates.filter((candidate) => assetQueryMatches(candidate, query, lineage)).map((candidate) => candidate.guid);
+      cache.set(key, matches);
+    }
+    return matches;
+  };
+}
 
 function indexAssets(assets: readonly ExportIndexedAsset[]): ClosureIndex {
   const sortedAssets = [...assets].sort((a, b) => a.guid.localeCompare(b.guid));
@@ -158,7 +198,7 @@ function indexAssets(assets: readonly ExportIndexedAsset[]): ClosureIndex {
     list.push(asset);
     byClassId.set(classId, list);
   }
-  return { sortedAssets, byGuid, byClassId };
+  return { sortedAssets, byGuid, byClassId, queryMatches: packageQueryMatcher(sortedAssets) };
 }
 
 /**
@@ -303,6 +343,8 @@ function walkClosure(
       const parentClass = isClassAssetType(asset.type) ? asset.parentClass?.trim() : "";
       if (parentClass) refs.add(parentClass);
       expand(asset, refs);
+      // An Asset Registry query with literal arguments ships what it matches, and what that reaches in turn.
+      for (const query of asset.packageQueries ?? []) for (const guid of index.queryMatches(query)) refs.add(guid);
       reached.add(asset.guid);
       for (const next of [...refs].sort()) enqueue(next);
     }
