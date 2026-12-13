@@ -59,7 +59,7 @@ import {
 } from "../lib/pixel-font-preview";
 import { PixelFontText } from "./pixel-font-text";
 import { useMsdfAtlasGeneration } from "./use-msdf-atlas-generation";
-import { msdfGenerationBlocker } from "../lib/font-msdf-atlas";
+import { msdfAtlasWriteBlocker, msdfGenerationBlocker } from "../lib/font-msdf-atlas";
 
 const TOOL_ITEM = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
 const WATERFALL_SIZES = [12, 16, 24, 36, 48] as const;
@@ -413,6 +413,8 @@ export function FontInspector({
   };
 
   const hasAtlas = font.representations.msdfJson || font.representations.msdfPng;
+  // A Font in a read-only root (Engine Content) cannot take an atlas write: offer no action that can only fail.
+  const atlasWriteBlocker = assetRegistry && indexedFont ? msdfAtlasWriteBlocker(assetRegistry, indexedFont.header.guid) : null;
   const representations = [
     ["font-rep-source", "Source Font", font.representations.source],
     ["font-rep-typeface", "Typeface", font.representations.facetype],
@@ -502,7 +504,7 @@ export function FontInspector({
             variant="outline"
             size="xs"
             className={TOOL_ITEM}
-            disabled={generation.running || msdfGenerationBlocker(font) !== null}
+            disabled={generation.running || atlasWriteBlocker !== null || msdfGenerationBlocker(font) !== null}
             data-testid="font-generate-msdf"
             onClick={() => {
               if (!indexedFont) return;
@@ -513,7 +515,15 @@ export function FontInspector({
             {hasAtlas ? "Regenerate MSDF Atlas" : "Generate MSDF Atlas"}
           </Button>
         ) : null}
-        <Button type="button" variant="ghost" size="xs" className={TOOL_ITEM} data-testid="font-import-msdf" onClick={importMsdf}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className={TOOL_ITEM}
+          disabled={atlasWriteBlocker !== null}
+          data-testid="font-import-msdf"
+          onClick={importMsdf}
+        >
           <UploadIcon data-icon="inline-start" />
           Import MSDF Atlas
         </Button>
@@ -523,7 +533,7 @@ export function FontInspector({
             variant="ghost"
             size="xs"
             className={TOOL_ITEM}
-            disabled={generation.running}
+            disabled={generation.running || atlasWriteBlocker !== null}
             data-testid="font-remove-msdf"
             onClick={() => setRemoveConfirm(true)}
           >
@@ -532,7 +542,11 @@ export function FontInspector({
           </Button>
         ) : null}
       </div>
-      {!font.representations.msdf && font.pixelSize === 0 ? (
+      {atlasWriteBlocker ? (
+        <p role="status" className="px-2 pb-2 text-xs text-muted-foreground" data-testid="font-msdf-read-only">
+          {atlasWriteBlocker}
+        </p>
+      ) : !font.representations.msdf && font.pixelSize === 0 ? (
         <p className="px-2 pb-2 text-xs text-muted-foreground">
           MSDF text needs an atlas: generate one, or import an msdf-bmfont JSON and its PNG together.
         </p>

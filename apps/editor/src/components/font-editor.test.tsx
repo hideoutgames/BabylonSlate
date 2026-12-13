@@ -22,6 +22,8 @@ const fontHarness = vi.hoisted(() => ({
   removeFontMsdfAtlas: vi.fn<(guid: string) => Promise<void>>(async () => {}),
   /** The worker generation (`generateMsdfAtlasInWorker`). */
   generate: vi.fn(),
+  /** The content root the Font lives in. */
+  root: { id: "project", kind: "project", label: "Content", pathPrefix: "assets" } as { id: string; kind: string; label: string; pathPrefix: string; readOnly?: boolean },
 }));
 
 // The real worker cannot run in jsdom: the client is the external boundary.
@@ -111,7 +113,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     importFile: fontHarness.importFile,
     readChunk: fontHarness.readChunk,
     removeFontMsdfAtlas: fontHarness.removeFontMsdfAtlas,
-    getRoot: () => ({ id: "project", kind: "project", pathPrefix: "assets" }),
+    getRoot: () => fontHarness.root,
   },
   readAssetChunk,
 })));
@@ -126,6 +128,7 @@ afterEach(() => {
   fontHarness.readChunk.mockClear();
   fontHarness.removeFontMsdfAtlas.mockClear();
   fontHarness.generate.mockReset();
+  fontHarness.root = { id: "project", kind: "project", label: "Content", pathPrefix: "assets" };
 });
 
 const REPORT: MsdfAtlasReport = { glyphCount: 3, missing: [], kerningPairs: 0, width: 64, height: 32, instance: { wght: 650 } };
@@ -261,13 +264,13 @@ describe("Font editor", () => {
   it("shows why an atlas could not attach, and OK dismisses the notice", async () => {
     fontHarness.content = createFontPayload("Display", { representations: { source: true } }) as unknown as Record<string, unknown>;
     fontHarness.generate.mockResolvedValueOnce(generated());
-    // A Font in Engine Content: the registry refuses to write to its read-only root.
-    fontHarness.importFile.mockRejectedValueOnce(new Error('Content root "plugin:engine" is read-only'));
+    // A write that can still fail in a writable root.
+    fontHarness.importFile.mockRejectedValueOnce(new Error("The disk is full."));
     render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
     fireEvent.click(screen.getByTestId("font-generate-msdf"));
     fireEvent.click(within(await screen.findByTestId("msdf-atlas-dialog")).getByTestId("msdf-atlas-generate"));
     const outcome = within(await screen.findByRole("alertdialog", { name: "MSDF Atlas Not Generated" }));
-    expect(outcome.getByText('Content root "plugin:engine" is read-only')).toBeTruthy();
+    expect(outcome.getByText("The disk is full.")).toBeTruthy();
     fireEvent.click(outcome.getByRole("button", { name: "OK" }));
     await vi.waitFor(() => expect(screen.queryByTestId("msdf-atlas-outcome")).toBeNull());
     expect(applyAssetDocumentChange).not.toHaveBeenCalled();
@@ -298,6 +301,17 @@ describe("Font editor", () => {
       expect.objectContaining({ representations: expect.objectContaining({ source: true, msdfJson: false, msdfPng: false, msdf: false }) }),
       undefined,
     );
+  });
+  it("disables every MSDF atlas action for a Font in a read-only root and says why", () => {
+    fontHarness.content = createFontPayload("Display", { representations: { source: true, msdfJson: true, msdfPng: true } }) as unknown as Record<string, unknown>;
+    fontHarness.root = { id: "plugin:c0ffee00-0002-4000-8000-000000000001", kind: "plugin", label: "Engine Content", pathPrefix: "engine-content/assets", readOnly: true };
+    render(<FontInspector path={PATH} payload={payload()} onChange={commit} />);
+    for (const id of ["font-generate-msdf", "font-import-msdf", "font-remove-msdf"]) {
+      expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(screen.getByRole("status").textContent).toBe("Engine Content is read-only, so this Font's MSDF atlas cannot change.");
+    fireEvent.click(screen.getByTestId("font-generate-msdf"));
+    expect(screen.queryByTestId("msdf-atlas-dialog")).toBeNull();
   });
   it("never offers a generated atlas for a pixel font or a Font without a source", () => {
     fontHarness.content = createFontPayload("Display", { pixelSize: 12, representations: { source: true } }) as unknown as Record<string, unknown>;
