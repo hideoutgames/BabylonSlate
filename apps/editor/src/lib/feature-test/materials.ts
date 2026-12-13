@@ -262,6 +262,10 @@ export async function placeFeatureTestMaterials(ctx: FeatureTestContext): Promis
   place("emissive", "Emissive Material", "cylinder", zone.at(3.2, 0.75, -1), emissive);
   place("translucent", "Translucent Material", "sphere", zone.at(6.4, 0.9, -1), translucent);
   place("masked", "Masked Material", "plane", zone.at(9.6, 1, -1), masked, { scale: [1.3, 1.3, 1.3] });
+  // The translucent Material's Fresnel rim on flat faces too: one normal per face, so a box face takes one tone and the
+  // plane a gentle gradient, as in Unreal.
+  place("translucent-box", "Translucent Material Box", "box", zone.at(4.8, 0.75, -4), translucent);
+  place("translucent-plane", "Translucent Material Plane", "plane", zone.at(8, 1, -4), translucent);
 
   // Per-instance row: crates of one Material, each overriding only its Per Instance Tint, so they keep sharing it and
   // draw in one batch.
@@ -579,7 +583,7 @@ function glassMaterial(name: string): MaterialDocument {
   node(doc, "opacity", "param.float", 0, 4, { name: "Opacity", value: [0.45] });
   node(doc, "roughness", "param.float", 0, 5, { name: "Roughness", value: [0.08] });
   node(doc, "rimColor", "param.color", 0, 6, { name: "Rim Color", value: [0.2, 0.8, 1, 1] });
-  node(doc, "rim", "shading.fresnel", 0, 7, { "default:power": [3] });
+  node(doc, "rim", "shading.fresnel", 0, 7, { "default:exponent": [3] });
   node(doc, "split", "vector.split", 1, 0);
   node(doc, "rate", "math.multiply", 1, 1, { "default:b": [2] });
   // World X in metres, so the ripple keeps its 2π m wavelength.
