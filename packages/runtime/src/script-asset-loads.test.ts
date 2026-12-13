@@ -247,8 +247,8 @@ describe("Set Sprite with a Texture converted by Convert To Sprite", () => {
       expect(sprite.getVariable("assetGuid")).toBe("idle");
       expect(preloads()).toEqual([["hero-art"]]);
       expect(logs("warning")).toEqual([
-        'Texture "Hero Art" was not loaded with this Class; it applies to Sprite on Sprite of actor "Hero" when loaded. ' +
-        "Set the variable to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.",
+        'Texture "Hero Art" is Soft (Load On Demand) and was not loaded with this Class; it applies to Sprite on Sprite of actor "Hero" when loaded. ' +
+        "Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.",
       ]);
       load("hero-art");
       await flush();

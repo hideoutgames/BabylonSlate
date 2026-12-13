@@ -299,7 +299,9 @@ describe("Make Array of assets into Get Array Item at a random index", () => {
     for (const guid of guids) expect(compiled!.source).toContain(JSON.stringify(guid));
 
     const hydrated = hydrateSerializedGraphForEditor(graph);
-    expect(assetHeaderDependencyMetadata("Class", hydrated as unknown as Record<string, unknown>).dependencies)
-      .toEqual(expect.arrayContaining(guids));
+    // Picked on pins, the four assets load with the Class: nothing is left to an on-demand load at Get Array Item.
+    const metadata = assetHeaderDependencyMetadata("Class", hydrated as unknown as Record<string, unknown>);
+    expect(metadata.dependencies).toEqual(expect.arrayContaining(guids));
+    expect(metadata.requiredDependencies).toEqual(expect.arrayContaining(guids));
   });
 });
