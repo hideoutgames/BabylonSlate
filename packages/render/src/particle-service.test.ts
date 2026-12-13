@@ -1340,6 +1340,32 @@ describe("ParticleService", () => {
       }
     });
 
+    it("draws a rebuilt and a restarted Particle Graph slot at the actor's scale", async () => {
+      const { scene, service, emitterMesh, assign } = host();
+      emitterMesh.scaling.setAll(2);
+      service.setLibrary(library({ graph: graph() }));
+      assign();
+      const drawnScale = async () => {
+        const system = scene.particleSystems[scene.particleSystems.length - 1] as ParticleSystem;
+        await vi.waitFor(() => expect(system.isStarted()).toBe(true));
+        for (let i = 0; i < 30 && !system.particles.length; i += 1) system.animate(true);
+        const particle = system.particles[0]!;
+        const internals = system as unknown as { _appendParticleVertex: (index: number, particle: unknown, x: number, y: number) => void; _vertexData: Float32Array };
+        internals._appendParticleVertex(0, particle, 0, 0);
+        return internals._vertexData[8]! / (particle.scale.x * particle.size);
+      };
+      expect(await drawnScale()).toBeCloseTo(2, 5);
+      // A compile-key change rebuilds only the graph slot on a new system.
+      const before = scene.particleSystems[0];
+      expect(service.updateLibrary(library({ graph: graph("mat", (document) => { document.settings.capacity = 300; }) })).tier).toBe("rebuild");
+      expect(scene.particleSystems).not.toContain(before);
+      expect(await drawnScale()).toBeCloseTo(2, 5);
+      const rebuilt = scene.particleSystems[0];
+      service.handleCommand({ type: "setParticlePlaying", actorGuid: "fx", componentId: "particle-1", playing: true, restart: true });
+      expect(scene.particleSystems).not.toContain(rebuilt);
+      expect(await drawnScale()).toBeCloseTo(2, 5);
+    });
+
     it("keeps a Retrigger Overlap ghost's Basic values at the scale it was played at", async () => {
       const { scene, service, emitterMesh, assign, frame } = host();
       const once = basic({ emitter: { loop: "once", duration: 1 } });
