@@ -1578,6 +1578,10 @@ function GraphEditorCanvas({
   // The graph the memo above resolved; commitGraph can advance graphStateRef
   // before the next commit, so reuse requires both to match by identity.
   const pinDisplaySourceRef = useRef({ nodes, edges, types: pinDisplayTypes });
+  // The Node Connection Assistant's resolved proposals, by the proposed wire ids, for one set of pins and wires.
+  const proposalTypesRef = useRef<{ pinNodes: unknown; edges: Edge[]; types: Map<string, ReturnType<typeof displayPinTypesForGraph>> }>(
+    { pinNodes: null, edges: [], types: new Map() },
+  );
   useLayoutEffect(() => {
     pinDisplayTypesRef.current = pinDisplayTypes;
     pinDisplaySourceRef.current = { nodes, edges, types: pinDisplayTypes };
@@ -2572,13 +2576,29 @@ function GraphEditorCanvas({
       let proposedEdges = currentEdges;
       // Wildcards are resolved again only after the proposed edges change.
       let resolvedEdges: Edge[] | null = null;
+      // A drag proposes the same wires frame after frame: their resolution is kept while the pins and the graph's
+      // own wires stay the same (positions do not matter), instead of resolving the whole graph on every move.
+      const pinNodesNow = selectPinDisplayNodes(currentNodes);
+      let proposals = proposalTypesRef.current;
+      if (proposals.pinNodes !== pinNodesNow || proposals.edges !== currentEdges) {
+        proposals = { pinNodes: pinNodesNow, edges: currentEdges, types: new Map() };
+        proposalTypesRef.current = proposals;
+      }
       const resolveProposed = () => {
         if (resolvedEdges === proposedEdges) return;
         const rendered = pinDisplaySourceRef.current;
-        pinDisplayTypesRef.current =
-          rendered.nodes === currentNodes && rendered.edges === proposedEdges
-            ? rendered.types
-            : displayPinTypesForGraph(currentNodes, proposedEdges);
+        if (rendered.nodes === currentNodes && rendered.edges === proposedEdges) {
+          pinDisplayTypesRef.current = rendered.types;
+        } else {
+          const key = proposedEdges.map((edge) => edge.id).join("\n");
+          let types = proposals.types.get(key);
+          if (!types) {
+            types = displayPinTypesForGraph(currentNodes, proposedEdges);
+            if (proposals.types.size >= 16) proposals.types.clear();
+            proposals.types.set(key, types);
+          }
+          pinDisplayTypesRef.current = types;
+        }
         resolvedEdges = proposedEdges;
       };
       const accepted: OrientedConnection[] = [];
@@ -2631,6 +2651,7 @@ function GraphEditorCanvas({
       nodesDraggable,
       normalizeConnection,
       readOnly,
+      selectPinDisplayNodes,
       storeApi,
       uniqueDirectedPairOnConnect,
     ],

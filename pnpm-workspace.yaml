@@ -4,7 +4,8 @@ packages:
 
 patchedDependencies:
   "@babylonjs/core@9.29.0": "patches/@babylonjs__core@9.29.0.patch"
-  # XYFlow marks every edge `nopan`, so a drag or pinch starting on a wire never moves the canvas.
+  # XYFlow marks every edge `nopan`, so a drag or pinch starting on a wire never moves the canvas; and every pan, zoom
+  # or wire move runs every node's, edge's and handle's selector (see the GraphEditor row in .agents/reference/components.md).
   "@xyflow/react@12.11.2": "patches/@xyflow__react@12.11.2.patch"
   # Closing a docked window gives its space to the neighbour that shared its sash instead of equalising every sibling.
   "dockview-core@8.5.1": "patches/dockview-core@8.5.1.patch"
