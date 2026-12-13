@@ -966,6 +966,49 @@ describe("GraphEditor", () => {
     }
   });
 
+  it("keeps the nodes a pan or zoom gesture leaves mounted until the gesture ends", async () => {
+    const restore = installImmediateGraphHostSize();
+    const nodes = [{ id: "near", type: "debug.log", position: { x: 0, y: 0 }, data: { message: "near", __pins: debugLogPins } }];
+    let store!: ReturnType<typeof useStoreApi>;
+    let flow!: ReturnType<typeof useReactFlow>;
+    function Probe() {
+      store = useStoreApi();
+      flow = useReactFlow();
+      return null;
+    }
+    try {
+      const { container } = render(
+        <GraphEditor initialGraph={{ nodes, edges: [] }} sessionViewport={{ x: 0, y: 0, zoom: 1 }} toolbarExtra={<Probe />} />,
+      );
+      const mounted = () => container.querySelector('[data-id="near"]') !== null;
+      expect(mounted()).toBe(true);
+      // A drag on the pane starts a gesture (XYFlow passes its event) and pans 3000 px: past the usual 800 px keep margin.
+      act(() => {
+        store.getState().onMoveStart?.(new MouseEvent("mousedown"), { x: 0, y: 0, zoom: 1 });
+      });
+      act(() => {
+        void flow.setViewport({ x: -3000, y: 0, zoom: 1 });
+      });
+      expect(mounted()).toBe(true);
+      act(() => {
+        store.getState().onMoveEnd?.(new MouseEvent("mouseup"), { x: -3000, y: 0, zoom: 1 });
+      });
+      await waitFor(() => expect(mounted()).toBe(false));
+      // A programmatic move (no event) is no gesture: the same pan unmounts at once.
+      act(() => {
+        void flow.setViewport({ x: 0, y: 0, zoom: 1 });
+      });
+      await waitFor(() => expect(mounted()).toBe(true));
+      act(() => {
+        store.getState().onMoveStart?.(null, { x: 0, y: 0, zoom: 1 });
+        void flow.setViewport({ x: -3000, y: 0, zoom: 1 });
+      });
+      await waitFor(() => expect(mounted()).toBe(false));
+    } finally {
+      restore();
+    }
+  });
+
   it("mounts the nodes a pan brings into range and drops the ones it leaves", { timeout: 15_000 }, async () => {
     const restore = installImmediateGraphHostSize();
     const nodes = [

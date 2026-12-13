@@ -6,6 +6,8 @@ export const GRAPH_VIRTUALIZE_OVERSCAN_PX = 400;
  * zoom that moves back and forth does not unmount and mount the same nodes again.
  */
 export const GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX = 800;
+/** The keep margin while the user pans or zooms; the nodes past the usual one unmount when the gesture ends. */
+export const GRAPH_VIRTUALIZE_GESTURE_KEEP_PX = 3200;
 /**
  * The most either margin reaches in flow units. Screen-px margins cover ten times as much graph at the 10% minimum
  * zoom as at 100%, so far out they would mount most of a large graph that is nowhere near the view.

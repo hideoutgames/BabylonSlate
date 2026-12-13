@@ -169,6 +169,8 @@ import { findProximityConnections, pinBox, pinBoxWithinReach, type PinBox, type 
 import { findWireInsertion, type InsertionWire, type WireInsertion } from "./graph-wire-insert";
 import { connectReplacesEnds } from "./graph-connect";
 import {
+  GRAPH_VIRTUALIZE_GESTURE_KEEP_PX,
+  GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX,
   GRAPH_VIRTUALIZE_OVERSCAN_PX,
   estimateGraphNodeSize,
   graphNodeSize,
@@ -1024,6 +1026,8 @@ type VisibleGraphInputs = {
   hold: GraphCullHold | undefined;
   /** The nodes mounted for being near the view, which the next cull keeps until they are farther out. */
   near: ReadonlySet<string> | undefined;
+  /** Whether the user was panning or zooming, which keeps mounted nodes farther out. */
+  gesture: boolean;
   result: VisibleGraph;
 };
 
@@ -2904,7 +2908,16 @@ function GraphEditorCanvas({
   useLayoutEffect(() => {
     onSessionViewportChangeRef.current = onSessionViewportChange;
   });
-  const handleMoveEnd = useCallback((_event: unknown, viewport: { x: number; y: number; zoom: number }) => {
+  // True from the start of a pan or zoom the user makes (drag, wheel, pinch) to its end: meanwhile the cull keeps the
+  // nodes it mounted much farther out (`GRAPH_VIRTUALIZE_GESTURE_KEEP_PX`), so moving back and forth mounts nothing
+  // again, and unmounts the rest once, when the gesture ends. A programmatic move (fit, frame a node) has no event.
+  const [viewportGesture, setViewportGesture] = useState(false);
+  const handleMoveStart = useCallback((event: unknown) => {
+    if (event) setViewportGesture(true);
+  }, []);
+  const handleMoveEnd = useCallback((event: unknown, viewport: { x: number; y: number; zoom: number }) => {
+    // A programmatic move inside a gesture also ends (without an event); only the gesture's own end settles.
+    if (event) setViewportGesture(false);
     onSessionViewportChangeRef.current?.(viewport);
   }, []);
 
@@ -4877,6 +4890,7 @@ function GraphEditorCanvas({
       last.nodes === nodes &&
       last.edges === styledEdges &&
       last.keepIds === keepIds &&
+      last.gesture === viewportGesture &&
       cullStillHolds(last, { x, y, zoom, width: hostSize.width, height: hostSize.height }, last.hold)
     ) {
       // No node can have crossed the culling box's edge since the last cull: the same set.
@@ -4889,6 +4903,7 @@ function GraphEditorCanvas({
       GRAPH_VIRTUALIZE_OVERSCAN_PX,
       keepIds,
       last?.near ?? new Set(),
+      viewportGesture ? GRAPH_VIRTUALIZE_GESTURE_KEEP_PX : GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX,
     );
     // A list whose entries did not change keeps its array: ReactFlow rebuilds its wire lookup and runs every
     // mounted element's selector for each new `edges` (or `nodes`) array, as on every frame of a node drag.
@@ -4905,6 +4920,7 @@ function GraphEditorCanvas({
       zoom,
       hold,
       near,
+      gesture: viewportGesture,
       result,
     };
     return result;
@@ -5238,7 +5254,8 @@ function GraphEditorCanvas({
           fitView={mountViewport.fitView}
           fitViewOptions={graphViewport.fitViewOptions}
           defaultViewport={mountViewport.defaultViewport}
-          onMoveEnd={onSessionViewportChange ? handleMoveEnd : undefined}
+          onMoveStart={handleMoveStart}
+          onMoveEnd={handleMoveEnd}
           minZoom={graphViewport.minZoom}
           maxZoom={graphViewport.maxZoom}
           zoomOnDoubleClick={graphViewport.zoomOnDoubleClick}
