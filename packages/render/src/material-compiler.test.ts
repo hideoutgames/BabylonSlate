@@ -2201,6 +2201,40 @@ describe("material compiler", () => {
     expect([source({}), source({ channel: 1 })]).toEqual([["MorphTargetsBlock", "uv"], ["MorphTargetsBlock", "uv2"]]);
   });
 
+  // Particle quads, glyphs and User Interface elements have one UV set: a mesh's second set would read zeros there,
+  // sampling one texel over the whole draw, while Play's particles (`particle_uv`) and decals already read their only set.
+  it.each([
+    ["a Particle Material in the Material preview", "particle", { particlePreview: true }],
+    ["a Particle Material on an emitter", "particle", {}],
+    ["a Text Material", "text", {}],
+    ["a User Interface Material", "ui", {}],
+  ] as const)("reads the one UV set of %s from a UV node on channel 1", (_kind, domain, options) => {
+    const scene = host();
+    const resolved = new Texture(null, scene, true, false);
+    disposers.push(() => resolved.dispose());
+    const uvSource = (properties: Record<string, unknown>) => {
+      const doc = setMaterialDomain(createDefaultMaterialDocument(), domain);
+      const output = doc.nodes.find((node) => node.type.startsWith("output."))!;
+      doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== output.id);
+      doc.nodes.push(
+        { id: "sample", type: "texture.sample", position: { x: 0, y: 0 }, properties: { textureGuid: "tex-inline" } },
+        { id: "uv", type: "input.uv", position: { x: 0, y: 0 }, properties },
+      );
+      doc.edges.push(
+        { id: "e-uv", sourceNodeId: "uv", sourcePinId: "uv", targetNodeId: "sample", targetPinId: "uv" },
+        { id: "e-sample", sourceNodeId: "sample", sourcePinId: domain === "ui" ? "rgb" : "rgba", targetNodeId: output.id, targetPinId: "color" },
+      );
+      const result = compileMaterialPlan(planFor(doc), { scene, name: "test", resolveTexture: () => resolved, ...options });
+      if (!result.ok) throw new Error(result.diagnostics.map((row) => row.message).join(", "));
+      disposers.push(() => result.dispose());
+      return (result.material.attachedBlocks.find((block) => block instanceof TextureBlock) as TextureBlock).uv.connectedPoint;
+    };
+    const first = uvSource({});
+    expect(first).toBeTruthy();
+    expect(uvSource({ channel: 1 })?.name).toBe(first!.name);
+    expect(uvSource({ channel: 1 })?.ownerBlock.getClassName()).toBe(first!.ownerBlock.getClassName());
+  });
+
   // Wiring UV (or a Texture Parameter) gives a Texture Sample LOD a non-literal input, so its LOD default is hoisted into
   // a `float` local of the record. Babylon wrote the LOD after the sample call as well, which then declared a second
   // variable of that name: a program that does not compile, so the texture vanished from the Preview.
