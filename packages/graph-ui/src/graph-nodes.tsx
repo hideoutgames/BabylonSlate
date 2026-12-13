@@ -57,6 +57,18 @@ import { GRAPH_HINT_DELAY_MS } from "./graph-pin-hint";
 
 export type CanvasNode = Node<Record<string, unknown>>;
 
+/**
+ * How a node's plain box is filled while the user pans or zooms a compact canvas (`GestureBoxes`): its title-bar role,
+ * or the host's own header colour. A Reroute knot has neither and takes the node body colour.
+ */
+export function canvasNodeBox(type: string | undefined, data: Record<string, unknown>): { role?: NodeVisualRole; color?: string } {
+  if (type === "reroute" || isRerouteNodeData(data)) return {};
+  if (type === "variableGet") return { role: "variable" };
+  if (type === "mathExpression") return { role: "pure" };
+  const color = typeof data.__headerColor === "string" && data.__headerColor ? data.__headerColor : undefined;
+  return { role: visualFromData(data, type).role, color };
+}
+
 /** The title a node shows, as hosts name it outside the canvas (the Breakpoints window). */
 export function canvasNodeTitle(data: Record<string, unknown>, type: string | undefined): string {
   return visualFromData(data, type).title;
