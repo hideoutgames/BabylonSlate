@@ -566,13 +566,15 @@ export function compileMaterialPlan(
         const merge = new VectorMergerBlock(blockName);
         created.push(merge);
         point.connectTo(conversion.from === "float" ? merge.x : conversion.from === "vec2" ? merge.xyIn : merge.xyzIn);
-        // A Float fills every channel; a vector pads its missing channels with 1.
-        const padding = conversion.from === "float"
-          ? point
-          : constantPoint("float", [1], `${blockName}_padding`, false);
+        // The widening rule (`fitVectorComponents`): a Float fills every channel; a vector's added z is 0 and its
+        // added w is 1, so Vector2 → Vector4 is (x, y, 0, 1).
+        const from = point;
+        const padding = (channel: number) => conversion.from === "float"
+          ? from
+          : constantPoint("float", [channel === 3 ? 1 : 0], `${blockName}_padding${channel === 3 ? "W" : "Z"}`, false);
         const channels = [merge.x, merge.y, merge.z, merge.w];
-        for (const channel of channels.slice(componentCount(conversion.from), componentCount(conversion.to))) {
-          padding.connectTo(channel);
+        for (let channel = componentCount(conversion.from); channel < componentCount(conversion.to); channel += 1) {
+          padding(channel).connectTo(channels[channel]!);
         }
         point = conversion.to === "vec2" ? merge.xyOut : conversion.to === "vec3" ? merge.xyzOut : merge.xyzw;
       } else {

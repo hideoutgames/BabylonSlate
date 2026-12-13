@@ -126,8 +126,8 @@ export class GlobalParameterSession implements GlobalParameterValueSource {
 }
 
 /**
- * The value a Global Parameter node of `valueType` draws: the source's, fitted to the type
- * (an unknown parameter reads 0, or opaque black for a Color).
+ * The value a Global Parameter node of `valueType` draws: the source's, fitted to the type by the widening rule.
+ * An unknown parameter reads as no components: 0, with a fourth component (Vector4 w, Color alpha) of 1.
  */
 export function globalParameterComponents(
   source: GlobalParameterValueSource,
@@ -136,5 +136,5 @@ export function globalParameterComponents(
   valueType: GlobalParameterType,
 ): number[] {
   const value = source.value(collectionGuid, parameterId);
-  return resizeGlobalParameterValue(value ? [...value] : valueType === "color" ? [0, 0, 0, 1] : [0], valueType);
+  return resizeGlobalParameterValue(value ? [...value] : [], valueType);
 }

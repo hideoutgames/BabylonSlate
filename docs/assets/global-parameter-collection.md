@@ -17,7 +17,7 @@ Double-tap a collection to open it. The **Parameters** window lists its paramete
 | Setting | Description |
 | --- | --- |
 | Name | The name Class graphs set and read it by, up to 64 characters. Names are unique in the collection: a name that is already taken gets **_1**, **_2** and so on. |
-| Type | **Float**, **Vector2**, **Vector3**, **Vector4** or **Color**. Changing it resizes the default. A Color is converted from display colour to linear where a Material reads it; a Vector4 is four numbers passed as they are. |
+| Type | **Float**, **Vector2**, **Vector3**, **Vector4** or **Color**. Changing it resizes the default: a Float fills every component, and a shorter value fills a missing X, Y or Z with 0 and a missing W or alpha with 1. A Color is converted from display colour to linear where a Material reads it; a Vector4 is four numbers passed as they are. |
 | Default | The value the parameter has when Play starts. |
 
 Reorder or delete a parameter with the buttons on its row. Reopen a closed window from the **Windows** menu.

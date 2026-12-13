@@ -53,7 +53,6 @@ export function materialNodePreviewDocument(
   const source = document.nodes.find((node) => node.id === target.nodeId);
   if (!terminal || !source) return null;
   if (!materialNodePreviewOutputs(document, source.id, options).some((output) => output.pinId === target.pinId)) return null;
-  const vector2 = createTypeResolver(document, { functions: options.functions }).outputType(source.id, target.pinId) === "vec2";
   const split = freeNodeId(document.nodes, "__previewSplit");
   const combine = freeNodeId(document.nodes, "__previewCombine");
   const edge = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
@@ -75,8 +74,8 @@ export function materialNodePreviewDocument(
       edge(source.id, target.pinId, split, "value"),
       edge(split, "x", combine, "x"),
       edge(split, "y", combine, "y"),
-      // A Vector2 widens to (X, Y, 1, 1); Combine's own Z default (0) keeps blue out of it.
-      ...(vector2 ? [] : [edge(split, "z", combine, "z")]),
+      // Split widens a Vector2 as every wire does, to (X, Y, 0, 1), so its blue is 0.
+      edge(split, "z", combine, "z"),
       edge(combine, "xyz", terminal.id, surface ? "baseColor" : "color"),
     ],
   };

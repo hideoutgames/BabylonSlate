@@ -601,9 +601,9 @@ function noiseCoordinates(
   outputs: Record<string, NodeMaterialConnectionPoint>,
 ): BlockRealization {
   if (!unwired) return single(block, { coordinates: seed, ...inputs }, outputs);
-  // (u, v, 1): what wiring the UV node into Coordinates gives, by the vector widening rule.
+  // (u, v, 0): what wiring the UV node into Coordinates gives, by the vector widening rule.
   const flat = new VectorMergerBlock(`${name}_uv`);
-  const depth = createConstantBlock(`${name}_uvDepth`, "float", [1]);
+  const depth = createConstantBlock(`${name}_uvDepth`, "float", [0]);
   depth.output.connectTo(flat.z);
   flat.xyzOut.connectTo(seed);
   return { blocks: [flat, depth, block], inputs: { uv: flat.xyIn, ...inputs }, outputs };

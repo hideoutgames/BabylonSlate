@@ -102,6 +102,7 @@ export * from "./scene-layer-focus";
 
 export * from "./sorting";
 export * from "./particle-settings";
+export * from "./vector-widening";
 
 export * from "./render-quality";
 export * from "./scalability";

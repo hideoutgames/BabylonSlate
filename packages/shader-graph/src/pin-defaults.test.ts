@@ -154,13 +154,13 @@ describe("material pin defaults", () => {
     const output = doc.nodes.find((node) => node.id === "output")!;
     output.properties = { "default:worldPositionOffset": [1, 2] };
     const listed = listUnconnectedMaterialPinDefaults(doc, "output");
-    expect(listed.find((row) => row.pinId === "worldPositionOffset")?.value).toEqual([1, 2, 1]);
+    expect(listed.find((row) => row.pinId === "worldPositionOffset")?.value).toEqual([1, 2, 0]);
     const lowered = lowerMaterialDocument(doc);
     // (A Material Output literal is also marked hoisted, for programs that read the Material record.)
     expect(lowered.ok && lowered.plan.outputs.worldPositionOffset).toMatchObject({
       kind: "constant",
       type: "vec3",
-      value: [1, 2, 1],
+      value: [1, 2, 0],
     });
   });
 

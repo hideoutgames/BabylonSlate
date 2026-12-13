@@ -18,6 +18,7 @@ import { FragmentOutputBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragm
 import type { ClampBlock } from "@babylonjs/core/Materials/Node/Blocks/clampBlock";
 import { Effect } from "@babylonjs/core/Materials/effect";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
+import { VectorMergerBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorMergerBlock";
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
 import type { MorphTargetsBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/morphTargetsBlock";
 import type { Rotate2dBlock } from "@babylonjs/core/Materials/Node/Blocks/rotate2dBlock";
@@ -200,6 +201,30 @@ it("rebinds the caster mark of a pool member drawn on its own when sharing a fro
   const marks = setFloat.mock.calls.filter(([name]) => /^hapticGeometryCaster/.test(name)).map(([, value]) => value);
   expect(marks.at(-1)).toBe(0);
   expect(marks).toContain(1);
+});
+
+it("widens a Vector2 wire by the engine's rule: an added z is 0 and an added w is 1", () => {
+  const scene = host();
+  const doc = createDefaultMaterialDocument();
+  doc.shadingModel = "unlit";
+  doc.blendMode = "translucent";
+  doc.nodes.push(
+    { id: "uv", type: "input.uv", position: { x: -600, y: 0 }, properties: {} },
+    { id: "split", type: "vector.split", position: { x: -300, y: 0 }, properties: {} },
+  );
+  // UV into Base Color (Vector3) and into Split's Value (Vector4), whose W drives Opacity.
+  doc.edges = [
+    { id: "e-uv-color", sourceNodeId: "uv", sourcePinId: "uv", targetNodeId: "output", targetPinId: "baseColor" },
+    { id: "e-uv-split", sourceNodeId: "uv", sourcePinId: "uv", targetNodeId: "split", targetPinId: "value" },
+    { id: "e-w-opacity", sourceNodeId: "split", sourcePinId: "w", targetNodeId: "output", targetPinId: "opacity" },
+  ];
+  const result = compileMaterialPlan(planFor(doc), { scene, name: "widening" });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  const mergers = result.material.attachedBlocks.filter((block): block is VectorMergerBlock =>
+    block instanceof VectorMergerBlock && /_resize$/.test(block.name));
+  const padding = (point: NodeMaterialConnectionPoint) => (point.connectedPoint?.ownerBlock as InputBlock | undefined)?.value as number | undefined;
+  const widths = mergers.map((merger) => [merger.xyzOut.hasEndpoints ? 3 : 4, padding(merger.z), padding(merger.w)]).sort();
+  expect(widths).toEqual([[3, 0, undefined], [4, 0, 1]]);
 });
 
 function planFor(doc: MaterialDocument, functions = {}) {

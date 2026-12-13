@@ -90,6 +90,11 @@ describe("Material Global Parameter uniform", () => {
     session.set("fx", "rect", [1, 2, 3, 4]);
     expect(uniform.valueCallback!()).toBe(value);
     expect(value.asArray()).toEqual([1, 2, 3, 4]);
+    // By the widening rule a narrower value's added z is 0 and its added w 1, and an unknown parameter is (0, 0, 0, 1).
+    session.set("fx", "rect", [1, 2]);
+    expect(value.asArray()).toEqual([1, 2, 0, 1]);
+    const unknown = compile(globalMaterial({ collectionGuid: "fx", parameterId: "gone", valueType: "vec4" }, "out"), session);
+    expect((unknown.valueCallback!() as Vector4).asArray()).toEqual([0, 0, 0, 1]);
   });
 });
 

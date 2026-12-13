@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultMaterialDocument, type MaterialDocument } from "./document";
-import { lowerMaterialDocument } from "./lower";
+import { lowerMaterialDocument, type MaterialBuildPlan, type MaterialOperand } from "./lower";
+import { convertMaterialValue } from "./types";
 import { materialNodePreviewDocument, materialNodePreviewOutputs } from "./node-preview";
 
 const at = { x: 0, y: 0 };
@@ -17,6 +18,19 @@ function surface(): MaterialDocument {
   );
   doc.edges.push({ id: "e-noise-roughness", sourceNodeId: "noise", sourcePinId: "out", targetNodeId: "output", targetPinId: "roughness" });
   return doc;
+}
+
+/** The value of an operand built only from constants, Split and Combine, converting as the plan says. */
+function evaluate(plan: MaterialBuildPlan, operand: MaterialOperand): number[] {
+  if (operand.kind === "constant") return operand.value;
+  const operation = plan.operations.find((entry) => entry.id === operand.operationId)!;
+  const input = (pin: string) => evaluate(plan, operation.inputs[pin]!);
+  let value: number[];
+  if (operation.nodeType.startsWith("const.")) value = operation.properties.value as number[];
+  else if (operation.nodeType === "vector.split") value = [input("value")["xyzw".indexOf(operand.pinId)]!];
+  else if (operation.nodeType === "vector.combine") value = ["x", "y", "z", "w"].map((pin) => input(pin)[0]!).slice(0, operand.pinId.length);
+  else throw new Error(`cannot evaluate ${operation.nodeType}`);
+  return (operand.conversions ?? []).reduce<number[]>(convertMaterialValue, value);
 }
 
 /** Each wire into a node as `source.pin -> pin`, sorted. */
@@ -59,10 +73,19 @@ describe("materialNodePreviewDocument", () => {
     expect(doc).toEqual(before);
   });
 
-  it("leaves blue at 0 for a Vector2 output", () => {
-    const preview = materialNodePreviewDocument(surface(), { nodeId: "uv", pinId: "uv" })!;
-    expect(wiresInto(preview, "__previewCombine")).toEqual(["__previewSplit.x -> x", "__previewSplit.y -> y"]);
-    expect(lowerMaterialDocument(preview).ok).toBe(true);
+  it("shows a Vector2 as the same colour its wire into Base Color draws, blue 0", () => {
+    const doc = surface();
+    doc.nodes.push({ id: "pair", type: "const.vec2", position: at, properties: { value: [0.25, 0.5] } });
+    // The Material itself, with the Vector2 wired straight into Base Color.
+    const wired = structuredClone(doc);
+    wired.edges = wired.edges.filter((edge) => edge.targetPinId !== "baseColor");
+    wired.edges.push({ id: "e-pair", sourceNodeId: "pair", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" });
+    const direct = lowerMaterialDocument(wired);
+    const preview = lowerMaterialDocument(materialNodePreviewDocument(doc, { nodeId: "pair", pinId: "out" })!);
+    expect(direct.ok && preview.ok).toBe(true);
+    if (!direct.ok || !preview.ok) return;
+    expect(evaluate(direct.plan, direct.plan.outputs.baseColor!)).toEqual([0.25, 0.5, 0]);
+    expect(evaluate(preview.plan, preview.plan.outputs.baseColor!)).toEqual([0.25, 0.5, 0]);
   });
 
   it("wires a Post Process Material's preview into the output's Color", () => {
