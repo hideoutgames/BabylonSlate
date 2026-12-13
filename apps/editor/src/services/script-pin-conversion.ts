@@ -1,7 +1,7 @@
 /**
  * Script graph conversions: a wire from an Actor or component reference into a Vector3, Rotator, Transform or
- * String input inserts the getter that reads that value, and a Palette Color into a Color input inserts Get Palette
- * Color (`GraphEditor.pinConversion`). The inserted node is an ordinary catalog node; the type system never
+ * String input inserts the getter that reads that value, a Palette Color into a Color input inserts Get Palette
+ * Color, and a Texture into a Sprite input inserts Convert To Sprite (`GraphEditor.pinConversion`). The inserted node is an ordinary catalog node; the type system never
  * converts implicitly.
  */
 import { TRANSFORMLESS_COMPONENT_CLASS_IDS } from "@haptic/core";
@@ -27,6 +27,9 @@ const COMPONENT_CONVERTERS: Record<ConvertedKind, Converter> = {
 
 /** A Palette Color resolves to its swatch's color. */
 const PALETTE_COLOR_CONVERTER: Converter = { nodeType: "colorPalettes.getColor", inPinId: "value", outPinId: "color" };
+
+/** A Texture shows whole as a texture-backed Sprite. */
+const TEXTURE_TO_SPRITE_CONVERTER: Converter = { nodeType: "render.convertToSprite", inPinId: "texture", outPinId: "sprite" };
 
 const TRANSFORMLESS_BASES = [...TRANSFORMLESS_COMPONENT_CLASS_IDS];
 
@@ -59,6 +62,12 @@ export function scriptPinConversion({
       const paletteNode = rowFor(PALETTE_COLOR_CONVERTER.nodeType);
       if (!paletteNode) return null;
       return { label: "Convert to Color", paletteNode, inPinId: PALETTE_COLOR_CONVERTER.inPinId, outPinId: PALETTE_COLOR_CONVERTER.outPinId };
+    }
+    // Only a Texture: a Render Target Texture is no image a Sprite can show.
+    if (source.type.kind === "assetRef" && source.type.assetType === "Texture" && targetKind === "assetRef" && target.type.assetType === "Sprite") {
+      const paletteNode = rowFor(TEXTURE_TO_SPRITE_CONVERTER.nodeType);
+      if (!paletteNode) return null;
+      return { label: "Convert to Sprite", paletteNode, inPinId: TEXTURE_TO_SPRITE_CONVERTER.inPinId, outPinId: TEXTURE_TO_SPRITE_CONVERTER.outPinId };
     }
     if (source.type.kind !== "objectRef" || !isConvertedKind(targetKind)) return null;
     const classId = typeof source.type.classId === "string" ? source.type.classId : "";
