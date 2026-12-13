@@ -1143,15 +1143,15 @@ async function saveTextureSprite(ctx: FeatureTestContext, sprites: SpriteGuids):
     components,
     nodes: [
       gNode("begin", "flow.event.beginPlay", 0, 0),
-      gNode("own-sprite", "component.getNamed", 0, 200, { componentClassId: "SpriteComponent", implicitSelf: true }),
-      gNode("convert", "render.convertToSprite", 0, 340, { "default:texture": texture }),
-      spriteNode("set-sprite", "set", 320, 0),
-      spriteNode("get-sprite", "get", 320, 240),
-      gNode("convert-expected", "render.convertToSprite", 320, 400, { "default:texture": texture }),
-      gNode("check-sprite", "debug.assertEqual", 640, 0, {
+      gNode("own-sprite", "component.getNamed", 0, 320, { componentClassId: "SpriteComponent", implicitSelf: true }),
+      gNode("convert", "render.convertToSprite", 0, 480, { "default:texture": texture }),
+      spriteNode("set-sprite", "set", 440, 0),
+      spriteNode("get-sprite", "get", 440, 340),
+      gNode("convert-expected", "render.convertToSprite", 440, 480, { "default:texture": texture }),
+      gNode("check-sprite", "debug.assertEqual", 880, 0, {
         "default:message": "Get Sprite did not read back the Texture Convert To Sprite gave Set Sprite",
       }),
-      printString("report", 960, 0, `FT_2D Texture Sprite shows the robot ${TEXTURE_SPRITE_FRAME} Texture through Convert To Sprite`),
+      printString("report", 1320, 0, `FT_2D Texture Sprite shows the robot ${TEXTURE_SPRITE_FRAME} Texture through Convert To Sprite`),
     ],
     edges: [
       gWire("begin", "execOut", "set-sprite", "execIn"),

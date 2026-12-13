@@ -588,7 +588,8 @@ function glassMaterial(name: string): MaterialDocument {
   node(doc, "rate", "math.multiply", 1, 1, { "default:b": [2] });
   // World X in metres, so the ripple keeps its 2π m wavelength.
   node(doc, "metresX", "math.multiply", 1, 2, { "default:b": [1 / UNITS_PER_METRE] });
-  const rimPin = splat(doc, "rimGain", "rim", "out", 1, 7, 3);
+  // Two columns right: Fresnel, with its Base Reflect Fraction and Normal inputs, is wider than one column.
+  const rimPin = splat(doc, "rimGain", "rim", "out", 2, 7, 3);
   node(doc, "phase", "math.add", 2, 0);
   node(doc, "wave", "math.sin", 3, 0);
   node(doc, "amplitude", "math.multiply", 4, 0, { "default:b": [m(0.12)] });
