@@ -47,6 +47,7 @@ import { Light2DBlock, UnlitLinearColorBlock } from "./unlit-lighting-blocks";
 import { registerAlphaToCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
 import { drawBatchWorld } from "./draw-batch-world-block";
 import { SpriteBatchVertexBlock } from "./sprite-batch-block";
+import { ViewVectorBlock } from "./view-vector-block";
 
 export type { UnlitBinding } from "./unlit-material-blocks";
 
@@ -256,6 +257,14 @@ function litColor(
   worldPosition.connectTo(lightingBlock.worldPosition);
   plumbing.worldNormal4!.connectTo(lightingBlock.worldNormal);
   camera.output.connectTo(lightingBlock.cameraPosition);
+  // The lighting's view vector, parallel under an orthographic camera as every lit Material's (`view-vector-block.ts`).
+  const viewVector = new ViewVectorBlock(`${NAME}_viewDirection`);
+  worldPosition.connectTo(viewVector.worldPosition);
+  camera.output.connectTo(viewVector.cameraPosition);
+  matrixInput(`${NAME}_lightingView`, NodeMaterialSystemValues.View, blocks).output.connectTo(viewVector.view);
+  matrixInput(`${NAME}_lightingProjection`, NodeMaterialSystemValues.Projection, blocks).output.connectTo(viewVector.projection);
+  viewVector.output.connectTo(lightingBlock.viewDirection);
+  blocks.push(viewVector);
   linear.output.connectTo(lightingBlock.baseColor);
   metallic.output.connectTo(lightingBlock.metallic);
   roughness.output.connectTo(lightingBlock.roughness);

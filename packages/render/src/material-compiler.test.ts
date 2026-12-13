@@ -42,6 +42,7 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { blockAdapterFor } from "./material-block-registry";
 import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
 import { HapticLightingBlock } from "./haptic-lighting-block";
+import { HAPTIC_VIEW_VECTOR_GLSL } from "./view-vector-block";
 import { sceneInstancePool, setMeshShadowFlags } from "./instance-pool";
 import { isDisposedGpuTexture, isDisposedNodeMaterial } from "./gpu-resource-live";
 import { OwnedPostProcess } from "./owned-post-process";
@@ -1521,11 +1522,13 @@ describe("material compiler", () => {
     expect(fresnelDot, "Fresnel's N·V in the fragment stage").not.toBeNull();
     const [, normal, view] = fresnelDot!;
     expect(main).toMatch(new RegExp(`vec3 ${normal} = normalize\\(\\w+\\);`));
-    // The view vector Fresnel and View Direction read is made at each pixel from the interpolated world position, never
-    // an interpolated direction: across a four-vertex face that would shorten toward the middle and follow the triangles.
-    const viewSource = new RegExp(`vec3 (\\w+) = u_material_cameraPosition - (\\w+); vec3 ${view} = normalize\\(\\1\\);`);
-    expect(main).toMatch(viewSource);
-    expect(vertex).not.toMatch(/normalize\(u_material_cameraPosition/);
+    // The view vector Fresnel, View Direction and the lighting read is one, made at each pixel from the interpolated
+    // world position (never an interpolated direction, which across a four-vertex face would shorten toward the middle
+    // and follow the triangles) and the camera's view and projection: parallel under an orthographic camera, by uniform.
+    expect(main).toMatch(new RegExp(`vec3 ${view} = hapticViewVector\\(u_material_cameraPosition, v_\\w+\\.xyz, u_View_\\w+, u_Projection_\\w+\\);`));
+    expect(main).toContain(`vec3 hapticV = normalize(${view});`);
+    expect(vertex).not.toContain("hapticViewVector(");
+    expect(fragment).toContain(HAPTIC_VIEW_VECTOR_GLSL.replace(/\s+/g, " ").trim());
     const blocks = result.material.attachedBlocks;
     const lighting = blocks.find((block) => block instanceof HapticLightingBlock) as HapticLightingBlock;
     const viewInput = lighting.baseColor.connectedPoint!;
@@ -1535,6 +1538,20 @@ describe("material compiler", () => {
       point.ownerBlock.inputs.some((input) => normalised(input.connectedPoint)));
     expect(lighting.normal.isConnected).toBe(true);
     expect(normalised(lighting.normal.connectedPoint)).toBe(true);
+  });
+
+  it("builds the view vector in the vertex stage for World Position Offset, from the camera's view and projection", async () => {
+    const scene = host();
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "view", type: "input.viewDirection", position: { x: 0, y: 0 }, properties: {} });
+    doc.edges.push({ id: "view-offset", sourceNodeId: "view", sourcePinId: "direction", targetNodeId: "output", targetPinId: "worldPositionOffset" });
+    const result = compileMaterialPlan(planFor(doc), { scene, name: "offsetView" });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    disposers.push(() => result.material.dispose());
+    expect(await result.ready).toEqual([]);
+    const vertex = result.material.compiledShaders.split("// Fragment shader")[0]!.replace(/\s+/g, " ");
+    expect(vertex).toContain(HAPTIC_VIEW_VECTOR_GLSL.replace(/\s+/g, " ").trim());
+    expect(vertex).toMatch(/= hapticViewVector\(u_material_cameraPosition, \w+\.xyz, u_View_\w+, u_Projection_\w+\);/);
   });
 
   it("computes Fresnel as Unreal's node: Base Reflect Fraction facing the camera, 1 at the silhouette, shaped by Exponent", () => {

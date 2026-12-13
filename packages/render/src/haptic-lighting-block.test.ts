@@ -6,7 +6,7 @@ import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Scene } from "@babylonjs/core/scene";
 import { isGeometryPassWithoutColor } from "./geometry-surface-output-block";
 import { HapticLightingBlock } from "./haptic-lighting-block";
-import { HAPTIC_ENVIRONMENT_GLSL, HAPTIC_LIGHTING_FUNCTIONS_GLSL } from "./haptic-lighting-shader";
+import { HAPTIC_ENVIRONMENT_GLSL, HAPTIC_LIGHTING_FUNCTIONS_GLSL, hapticLightingGlsl } from "./haptic-lighting-shader";
 
 const disposers: Array<() => void> = [];
 afterEach(() => {
@@ -86,6 +86,16 @@ describe("HapticLightingBlock bindings", () => {
     colour.calls.length = 0;
     block.bindReceiver(colour.effect, mesh);
     expect(colour.calls).toEqual(expect.arrayContaining(["block HapticEnvironment", "float hapticShadowReceiver"]));
+  });
+
+  it("lights with the view vector it is given, never one of its own from the camera position", () => {
+    const glsl = hapticLightingGlsl({
+      worldPosition: "P4", worldNormal: "N4", normal: "N", cameraPosition: "EYE", viewDirection: "VIEW",
+      baseColor: "C", metallic: "M", specular: "S", roughness: "R", environmentInfluence: "E",
+    }, { diffuseDirect: "dd", specularDirect: "sd", diffuseIndirect: "di", specularIndirect: "si" });
+    // The graph's View Direction and Fresnel read the same vector: parallel under an orthographic camera.
+    expect(glsl).toContain("vec3 hapticV = normalize(VIEW);");
+    expect(glsl).not.toMatch(/hapticV\s*=\s*normalize\(EYE/);
   });
 
   it("declares HapticEnvironment UBO members with names distinct from lighting GLSL functions", () => {
