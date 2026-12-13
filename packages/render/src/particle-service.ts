@@ -51,6 +51,13 @@ import { describeParticleThrow, realizeParticleGraph, type ParticleGraphCompileC
 import { setParticleInputBlockValue } from "./particle-graph-blocks";
 import type { ParticleSpawnSink } from "./particle-spawn";
 import {
+  installParticleGraphEffectScale,
+  particleEffectScale,
+  particleEffectScaleChanged,
+  scaleBasicEmitterPlan,
+  type ParticleGraphEffectScale,
+} from "./particle-effect-scale";
+import {
   applyBasicEmitterPlan,
   applyBasicParameterPlan,
   bindParticleMaterial,
@@ -152,6 +159,8 @@ type SlotBase = {
   stopped: boolean;
   /** The emitter runs Once (a one-shot run that Overlap retriggers while it plays). */
   once: boolean;
+  /** The effect scale (`particleEffectScale`) the slot's values were last written for; fixed for spawned emitters and ghosts. */
+  effectScale: number;
   cancel: Array<() => void>;
 };
 /** One native system per prepared slot. */
@@ -161,7 +170,7 @@ type BasicSlot = SlotBase & {
   backend: ParticleSimBackend;
   /** Source payload, diffed by `updateLibrary`. */
   payload: ParticleEmitterPayload;
-  /** The payload's plan without parameters, and the plan last written with them (`applyBasicParameters`). */
+  /** The payload's plan without parameters, and the plan last written with them and the effect scale. */
   basePlan: BasicEmitterPlan;
   appliedPlan: BasicEmitterPlan;
   driver: BasicEmissionDriver;
@@ -195,6 +204,8 @@ type GraphSlot = SlotBase & {
   document: ParticleGraphDocument;
   /** Each parameter's input blocks by parameter id. */
   parameterBlocks: Map<string, ParticleInputBlock[]>;
+  /** The effect scale particles are born with (`installParticleGraphEffectScale`). */
+  bornScale: ParticleGraphEffectScale;
 };
 type SlotRecord = BasicSlot | GraphSlot;
 /** A new native slot and, for graphs, Babylon's build promises. */
@@ -300,6 +311,12 @@ const emptyLibrary = (): ParticleLibrary => ({ emitters: new Map(), systems: new
  * Calls `visit` on every record of an entry, without collecting them: its bundle's, then its ghosts', then its spawned
  * emitters'. `visit` must not add or remove records.
  */
+/** A new slot's effect scale: its emitter node was just made or parented, so its world matrix is computed first. */
+function createdEffectScale(node: Mesh): number {
+  node.computeWorldMatrix(true);
+  return particleEffectScale(node);
+}
+
 function visitRecords<T>(entry: LiveComponent, state: T, visit: (record: SlotRecord, state: T) => void): void {
   for (const record of entry.systems) visit(record, state);
   for (const ghost of entry.ghosts) for (const record of ghost.records) visit(record, state);
@@ -955,6 +972,9 @@ export class ParticleService {
     const node = new Mesh(`particleSpawn:${entry.key}:${trigger.emitterGuid}`, host);
     node.isPickable = false; drawWhateverTheView(node);
     node.position.copyFrom(request.position);
+    // The spawning slot's world scale: Babylon scales the shape and Speed through it, and the effect scale follows.
+    const scaling = trigger.context.node.absoluteScaling;
+    node.scaling.copyFromFloats(Math.abs(scaling.x), Math.abs(scaling.y), Math.abs(scaling.z));
     const emitter = trigger.emitter;
     const run = emitter.kind === "graph" ? emitter.document.settings.duration : emitter.payload.emitter.duration;
     const spawned: Spawned = { trigger, host, records: [], node, velocity: request.velocity, elapsed: 0, run, stopped: false, pending: 0, cancel: [], disposed: false };
@@ -1171,6 +1191,10 @@ export class ParticleService {
       const disposing = host.onDisposeObservable.addOnce(() => this.retire(entry));
       const before = host.onBeforeRenderObservable.add(() => {
         if (!this.current(entry, generation)) return;
+        const effectScale = particleEffectScale(node);
+        for (const record of entry.systems) {
+          if (particleEffectScaleChanged(record.effectScale, effectScale)) this.applyEffectScale(entry, record, effectScale);
+        }
         if (entry.parametersDirty) {
           entry.parametersDirty = false;
           for (const record of entry.systems) this.applySlotParameters(entry, record);
@@ -1331,7 +1355,8 @@ export class ParticleService {
   private createBasicSlot(entry: LiveComponent, context: SlotContext, slot: { index: number; guid: string },
     payload: ParticleEmitterPayload, lease: ResourceLease<NodeMaterial>): CreatedSlot {
     const basePlan = resolveBasicEmitterPlan(payload, { backend: context.backend, space: context.space });
-    const plan = this.basicParameterPlan(entry, slot.index, payload, basePlan);
+    const effectScale = createdEffectScale(context.node);
+    const plan = scaleBasicEmitterPlan(this.basicParameterPlan(entry, slot.index, payload, basePlan), effectScale);
     const gpu = context.backend !== "cpu";
     const system = createBabylonParticleSystem(`particle:${entry.key}:${slot.index}`, context.host, plan.capacity, gpu);
     try {
@@ -1339,7 +1364,7 @@ export class ParticleService {
       applyBasicEmitterPlan(system, plan, "create");
       return { record: { kind: "basic", index: slot.index, emitterGuid: slot.guid, system, lease, gpu, backend: context.backend,
         payload, basePlan, appliedPlan: plan, driver: createBasicEmissionDriver(system, plan.schedule), prewarmPending: gpu && plan.preWarmCycles > 0,
-        pending: 0, updateSpeed: plan.updateSpeed, started: false, stopped: false, once: payload.emitter.loop === "once",
+        pending: 0, updateSpeed: plan.updateSpeed, started: false, stopped: false, once: payload.emitter.loop === "once", effectScale,
         lifetime: plan.lifetimeBound, lifetimeSeen: -1, drainedTime: 0, lastFrame: -1, cancel: [] } };
     } catch (error) {
       system.dispose();
@@ -1370,12 +1395,14 @@ export class ParticleService {
       return null;
     }
     const system = realized.system;
+    const effectScale = createdEffectScale(context.node);
+    const bornScale = installParticleGraphEffectScale(system, effectScale);
     // Node-built systems compute their rate from the Emit Rate input each frame.
     const rate = (system as unknown as { _calculateEmitRate?: () => number })._calculateEmitRate;
     return {
       record: { kind: "graph", gpu: false, index: slot.index, emitterGuid: slot.guid, system, lease,
         set: realized.set, compileKey: plan.hash, materialGuid, document, parameterBlocks: realized.parameterBlocks,
-        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", cancel: [closeTriggers],
+        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, cancel: [closeTriggers],
         manual: createManualEmission(system, () => rate ? rate.call(system) : system.emitRate), requestedBurst: 0 },
       buildReady: realized.buildReady,
     };
@@ -1682,7 +1709,7 @@ export class ParticleService {
       }
       try {
         const basePlan = resolveBasicEmitterPlan(next.payload, { backend: record.backend, space });
-        const plan = this.basicParameterPlan(entry, record.index, next.payload, basePlan);
+        const plan = scaleBasicEmitterPlan(this.basicParameterPlan(entry, record.index, next.payload, basePlan), record.effectScale);
         record.lifetimeSeen = -1;
         applyBasicEmitterPlan(record.system, plan, tier === "respawn" ? "respawn" : "live");
         record.driver.setSchedule(plan.schedule);
@@ -1749,15 +1776,38 @@ export class ParticleService {
         return;
       }
       if (!record.payload.bindings.length) return;
-      const plan = this.basicParameterPlan(entry, record.index, record.payload, record.basePlan);
-      record.lifetimeSeen = -1;
-      applyBasicParameterPlan(record.system, plan, record.appliedPlan);
-      record.driver.setSchedule(plan.schedule);
-      record.lifetime = Math.max(record.lifetime, plan.lifetimeBound);
-      record.appliedPlan = plan;
+      this.writeBasicPlan(entry, record);
     } catch (error) {
       this.failSlot(entry, record, entry.generation, error);
     }
+  }
+
+  /**
+   * The emitter node's world scale moved: particles born from now on use `scale`. Basic slots write their
+   * scaled values (uniforms; a GPU gradient texture only when Speed Limit's keys changed); graph slots stamp
+   * new particles. Live particles keep the scale they were born with.
+   */
+  private applyEffectScale(entry: LiveComponent, record: SlotRecord, scale: number): void {
+    record.effectScale = scale;
+    if (record.kind === "graph") {
+      record.bornScale.scale = scale;
+      return;
+    }
+    try {
+      this.writeBasicPlan(entry, record);
+    } catch (error) {
+      this.failSlot(entry, record, entry.generation, error);
+    }
+  }
+
+  /** Writes a Basic slot's plan with its current parameter values and effect scale. */
+  private writeBasicPlan(entry: LiveComponent, record: BasicSlot): void {
+    const plan = scaleBasicEmitterPlan(this.basicParameterPlan(entry, record.index, record.payload, record.basePlan), record.effectScale);
+    record.lifetimeSeen = -1;
+    applyBasicParameterPlan(record.system, plan, record.appliedPlan);
+    record.driver.setSchedule(plan.schedule);
+    record.lifetime = Math.max(record.lifetime, plan.lifetimeBound);
+    record.appliedPlan = plan;
   }
 
   /** Replaces one graph slot inside its bundle; the other slots keep their particles. */

@@ -333,9 +333,9 @@ export function applyBasicEmitterPlan(system: IParticleSystem, plan: BasicEmitte
 }
 
 /**
- * Writes what Basic parameter bindings change (`applyBasicParameters`) onto a running system.
- * Gradient keys are edited in place only when they changed from `previous`, so an unchanged tint
- * never rebuilds a GPU gradient texture.
+ * Writes what Basic parameter bindings (`applyBasicParameters`) and the effect scale (`scaleBasicEmitterPlan`)
+ * change onto a running system. Gradient keys are edited in place only when they changed from `previous`, so an
+ * unchanged tint or Speed Limit never rebuilds a GPU gradient texture.
  */
 export function applyBasicParameterPlan(system: IParticleSystem, plan: BasicEmitterPlan, previous: BasicEmitterPlan): void {
   system.emitRate = plan.emitRate;
@@ -345,6 +345,10 @@ export function applyBasicParameterPlan(system: IParticleSystem, plan: BasicEmit
   system.maxEmitPower = plan.emitPower.max;
   system.minSize = plan.size.min;
   system.maxSize = plan.size.max;
+  system.minScaleX = plan.scaleX.min;
+  system.maxScaleX = plan.scaleX.max;
+  system.minScaleY = plan.scaleY.min;
+  system.maxScaleY = plan.scaleY.max;
   system.gravity.copyFromFloats(plan.gravity[0], plan.gravity[1], plan.gravity[2]);
   if (JSON.stringify(plan.gradients) === JSON.stringify(previous.gradients)) return;
   if (editGradientsInPlace(system, plan.gradients) && system instanceof OwnedGPUParticleSystem) system.refreshGradientTextures();
