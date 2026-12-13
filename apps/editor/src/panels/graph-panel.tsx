@@ -49,6 +49,8 @@ import { applyDataGraphAssetPicks } from "../lib/data-graph";
 import { prepareClassGraphPaste } from "../lib/graph-paste";
 import { acceptsFunctionPinDrop, addFunctionPinFromDrop } from "../lib/function-pin-drop";
 import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
+import { normalizeMakeContainerTypes } from "../lib/make-container-types";
+import { useMakeContainerRetype } from "../components/use-make-container-retype";
 import {
   DEFAULT_FUNCTION_PINS,
   addClassMember,
@@ -1074,7 +1076,8 @@ export function GraphPanel(
   // A canvas edit (or a pin action's whole next graph) into the open slice: Event Graph or function.
   const commitCanvasGraph = useCallback((next: SerializedGraph) => {
     if (!doc) return;
-    const edited = applyDataGraphAssetPicks(graph, next, dataAssets);
+    // Make Array and Make Map store the type of the values they hold in the same change.
+    const edited = normalizeMakeContainerTypes(applyDataGraphAssetPicks(graph, next, dataAssets));
     const current = graphContent ?? { nodes: [], edges: [] };
     const merged: SerializedGraph = activeFunctionId
       ? {
@@ -1098,6 +1101,8 @@ export function GraphPanel(
   commitConversionRef.current = commitCanvasGraph;
   // Add Pin, Convert to <Type> wires and the pin menu, each one change through the canvas's commit.
   const pinActions = useScriptGraphPinActions({ graph, commit: commitCanvasGraph, hierarchy, refreshNodes });
+  // A wire of another type onto a Make Array or Make Map holding values asks before retyping it.
+  const containerRetype = useMakeContainerRetype({ graph, commit: commitCanvasGraph, hierarchy, pinTypeNames });
   // A pin's menu: the pin actions (none on a read-only canvas), then Watch Pin for a pin the node
   // menu's submenu lists, under the same conditions, so it stays while a Simulation locks the graph.
   const pinActionItems = pinActions.contextMenuItemsForPin;
@@ -1156,6 +1161,8 @@ export function GraphPanel(
             pinCompatibility={pinCompatibility}
             classesRelated={classesRelated}
             pinConversion={pinActions.pinConversion}
+            canResolveConnection={containerRetype.canResolveConnection}
+            onResolveConnection={containerRetype.onResolveConnection}
             pinDrop={pinDrop}
             onAddPin={pinActions.onAddPin}
             reroute={reroute}
@@ -1185,6 +1192,7 @@ export function GraphPanel(
         </ClassParticleSystemsContext.Provider>
       )}
       {breakpointSettingsDialog}
+      {containerRetype.dialog}
     </PanelFrame>
   );
 }

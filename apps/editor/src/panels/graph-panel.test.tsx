@@ -33,6 +33,7 @@ import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/docum
 import { WatchStoreContext } from "../context/watch-store-context";
 import { WatchStore } from "../services/watch-store";
 import { EditorReadOnlyContext } from "@haptic/editor-kit";
+import { GraphInteractionSettingsContext } from "@haptic/graph-ui";
 import { KeybindProvider } from "../context/keybind-context";
 import { GraphPanel } from "./graph-panel";
 import { applyLogicGraphCommit, commitLogicGraph } from "../lib/logic-graph-document";
@@ -1080,5 +1081,71 @@ describe("Graph panel run tips", () => {
     act(() => debug!.setTarget({ kind: "class", classId: classIdForGraphPath(MAIN_CLASS_FILE) }));
     fireEvent.pointerOver(pin);
     expect(screen.getByTestId("graph-pin-value-tip").textContent).toBe("No value yet");
+  });
+});
+
+describe("Graph panel Make Array retype", () => {
+  /** The Class graph with Tap To Connect on, as the Accessibility setting turns it on. */
+  const mount = async (name: string) => {
+    render(
+      <DocumentProvider>
+        <GraphInteractionSettingsContext.Provider
+          value={{ assistantEnabled: true, assistantDistance: 48, shakeEnabled: true, tapToConnectEnabled: true }}
+        >
+          <MainClassGraph />
+        </GraphInteractionSettingsContext.Provider>
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject(name, { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    return actions;
+  };
+  const handle = (nodeId: string, pinId: string, side: "left" | "right") =>
+    document.querySelector(`.react-flow__handle[data-nodeid="${nodeId}"][data-handleid="${pinId}"][data-handlepos="${side}"]`);
+  const make = () => openContent<SerializedGraph>(MAIN_CLASS_ID).nodes.find((node) => node.id === "make")!.data;
+  const edges = () => openContent<SerializedGraph>(MAIN_CLASS_ID).edges.map((edge) => `${edge.source}.${edge.sourceHandle}->${edge.target}.${edge.targetHandle}`);
+  const connectText = async () => {
+    await waitFor(() => expect(handle("make", "item1", "left")).toBeTruthy());
+    fireEvent.click(handle("text", "out", "right")!);
+    fireEvent.click(handle("make", "item1", "left")!);
+    return screen.findByTestId("make-container-retype-dialog");
+  };
+
+  it("asks before a String wire retypes an Int Make Array: Cancel keeps it, Change Type is one undoable change", async () => {
+    const actions = await mount("Retype");
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [
+        { id: "text", type: "literal.makeString", position: { x: 0, y: 0 }, data: { "default:in": "hello" } },
+        { id: "make", type: "array.make", position: { x: 400, y: 0 }, data: { count: 2, itemType: { kind: "int" }, "default:item0": 1, "default:item1": 2 } },
+      ],
+      edges: [],
+    }));
+    const change = vi.spyOn(actions, "applyGraphChange");
+
+    const dialog = await connectText();
+    expect(within(dialog).getByText("Change Item Type?")).toBeTruthy();
+    expect(within(dialog).getByText(
+      "Make Array holds Int values. Changing it to String removes 2 values that cannot be converted.",
+    )).toBeTruthy();
+    fireEvent.click(within(dialog).getByTestId("make-container-retype-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("make-container-retype-dialog")).toBeNull());
+    expect(change).not.toHaveBeenCalled();
+    expect(make()).toMatchObject({ itemType: { kind: "int" }, "default:item0": 1, "default:item1": 2 });
+    expect(edges()).toEqual([]);
+
+    fireEvent.click(within(await connectText()).getByTestId("make-container-retype-confirm"));
+    await waitFor(() => expect(make().itemType).toEqual({ kind: "string" }));
+    expect(make()).not.toHaveProperty("default:item0");
+    expect(make()).not.toHaveProperty("default:item1");
+    expect(edges()).toEqual(["text.out->make.item1"]);
+    expect(change).toHaveBeenCalledTimes(1);
+
+    act(() => actions.undoActiveDocument());
+    await waitFor(() => expect(make().itemType).toEqual({ kind: "int" }));
+    expect(make()).toMatchObject({ "default:item0": 1, "default:item1": 2 });
+    expect(edges()).toEqual([]);
   });
 });
