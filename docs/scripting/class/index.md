@@ -908,6 +908,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Capture Render Target](capture-render-target.md) | Requests one capture from a Render Target Capture actor. |
 | [Recapture Reflection Probes](recapture-reflection-probes.md) | Recaptures every Reflection Probe in the play world. |
+| [Convert To Sprite](convert-to-sprite.md) | Turns a Texture into a Sprite value, so Set Sprite can show the whole image without a Sprite asset. |
 | [Get Capture Actors](get-capture-actors.md) | Returns the list of actors that a capture is limited to. |
 | [Get Capture Enabled](get-capture-enabled.md) | Returns whether a Render Target Capture actor is allowed to capture. |
 | [Get Capture Every Frame](get-capture-every-frame.md) | Returns whether a Render Target Capture actor updates every frame. |

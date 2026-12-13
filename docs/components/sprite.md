@@ -4,7 +4,7 @@ component: SpriteComponent
 
 # Sprite
 
-Draws a 2D image from a Sprite asset on a flat quad.
+Draws a 2D image from a Sprite asset, or a Texture a script converted, on a flat quad.
 
 ## Add it
 
@@ -27,6 +27,7 @@ Select an actor, then choose **Add Component > Rendering > Sprite**. You can als
 - On a [Scene Layer](../scenes/scene-layers.md#draw-order), a sprite on the **Background** Sorting Layer draws among the layer's 2D elements by **Z-Order** and then the **Outliner**, and its Order In Layer does not move it past them. A sprite on **Default** or a later Sorting Layer draws above every 2D element of the layer, ordered by Sorting Layer and Order In Layer as in a scene. The editor and the game draw them the same way.
 - Sorting Layers are listed back to front in **Project Settings > Game > Sorting Layers**. Layers further down the list draw in front.
 - Sprites use cut-out transparency, so semi-transparent pixels do not blend.
+- To show a Texture without making a Sprite asset, set **Asset** from a script with Set Sprite and [Convert To Sprite](../scripting/class/convert-to-sprite.md). It shows the whole image as a new Sprite would: centred pivot, one collision box over the image.
 - To animate a sprite, add an [Animation Graph](animation-graph.md) that plays a [Sprite Animation](../assets/sprite-animation.md).
 - To make it solid, add a [Collider](collider.md) and a [Rigid Body](rigid-body.md).
 
