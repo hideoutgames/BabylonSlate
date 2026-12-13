@@ -245,6 +245,7 @@ export async function mountExtensionContentRoots(
     // Remounting rescans, so files an import or another editor changed are indexed.
     await registry.mountRoot(extensionContentRoot({
       extensionGuid: extension.extensionGuid,
+      label: extension.settings.displayName,
       pathPrefix: extension.contentPath,
       readOnly: extension.readOnly,
       storage: options.storageFor?.(extension),
@@ -252,7 +253,7 @@ export async function mountExtensionContentRoots(
     const generatedId = extensionGeneratedContentRootId(extension.extensionGuid);
     const storage = await options.generated?.(extension) ?? null;
     if (storage) {
-      await registry.mountRoot(extensionGeneratedContentRoot(extension.extensionGuid, storage));
+      await registry.mountRoot(extensionGeneratedContentRoot(extension.extensionGuid, storage, extension.settings.displayName));
     } else if (registry.getRoot(generatedId)) {
       registry.unmountRoot(generatedId);
     }

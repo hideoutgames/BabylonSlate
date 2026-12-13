@@ -7,7 +7,7 @@ import { AssetRegistry } from "./registry";
 import { AccountedPayloadLoader, readAssetCatalog } from "./payload-loader";
 import { createVfsBlobStore } from "./blob-store";
 import { bytesEqual } from "./test-support/bytes";
-import { discoverEnginePlugins } from "./plugin-host";
+import { discoverEnginePlugins, mountEnabledPlugins } from "./plugin-host";
 import { normalizeFontPayload } from "./font-payload";
 import { buildEngineContentFiles } from "./test-support/engine-content";
 import { engineContentStorage } from "./test-support/engine-content-node";
@@ -41,12 +41,16 @@ describe("buildEngineContentFiles", () => {
     expect(isBuiltInPlugin(plugin!)).toBe(true);
 
     const registry = new AssetRegistry(storage);
-    await registry.mountRoot({ id: `plugin:${plugin!.pluginGuid}`, kind: "plugin", pathPrefix: plugin!.contentPath, readOnly: true, storage });
+    await mountEnabledPlugins(registry, [plugin!], { enabledGuids: new Set([plugin!.pluginGuid]), storageFor: () => storage });
     const fonts = registry.list({ type: "Font" }).map((asset) => {
       const payload = normalizeFontPayload(asset.header.payload, "");
       return { guid: asset.header.guid, name: asset.header.name, family: payload.family, pixelSize: payload.pixelSize, msdf: payload.representations.msdf, source: payload.representations.source };
     }).sort((a, b) => a.guid.localeCompare(b.guid));
     expect(fonts).toEqual(EXPECTED.map(({ guid, name, pixelSize, msdf }) => ({ guid, name, family: name, pixelSize, msdf, source: true })));
+    // Attaching an atlas (what Generate MSDF Atlas does) is refused, naming the root as the Content Browser does.
+    await expect(registry.importFile(`plugin:${plugin!.pluginGuid}`, "Fonts", "Onest-msdf.json", new TextEncoder().encode("{}"), {
+      attachToGuid: EXPECTED[0]!.guid,
+    })).rejects.toThrow(/^Engine Content is read-only\.$/);
   });
 
   it("keeps each Font's chunks as blobs holding the engine-content files' own bytes", async () => {
