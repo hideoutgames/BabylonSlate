@@ -803,7 +803,7 @@ describe("Mesh Shapes", () => {
     const diagnostics: Array<{ code: string; assetGuid?: string }> = [];
     // The owning actor: a 20 m box, so particles born on it are far from the emitter.
     const owner = typeof options.owner === "function" ? options.owner(host.scene)
-      : options.owner ? MeshBuilder.CreateBox("owner", { size: 20 }, host.scene) : null;
+      : options.owner ? MeshBuilder.CreateBox("owner", { size: 2000 }, host.scene) : null;
     const service = new ParticleService({ scene: host.scene, gpuSupported: false,
       acquireMaterial: (_guid, lease) => {
         const resource = new NodeMaterial("mesh shape test material", lease.scene);
@@ -840,18 +840,19 @@ describe("Mesh Shapes", () => {
       expect.objectContaining({ assetGuid: "model-2" }),
     ]);
     expect(distances.length).toBeGreaterThan(0);
-    for (const distance of distances) expect(distance).toBeLessThan(2);
+    // The youngest particles have moved less than 2 m from the emitter.
+    for (const distance of distances) expect(distance).toBeLessThan(200);
   });
 
   it("loads a Model's triangles once and spawns on them", async () => {
     // One triangle 10 m above the emitter.
-    const acquire = vi.fn(async () => ({ positions: [0, 10, 0, 1, 10, 0, 0, 10, 1], indices: [0, 1, 2] }));
+    const acquire = vi.fn(async () => ({ positions: [0, 1000, 0, 100, 1000, 0, 0, 1000, 100], indices: [0, 1, 2] }));
     const { scene, diagnostics } = meshService({ source: "model", modelGuid: "model-1" }, { acquireModelGeometry: acquire });
     const distances = await spawnDistances(scene);
     expect(acquire).toHaveBeenCalledTimes(1);
     expect(acquire).toHaveBeenCalledWith("model-1");
     expect(distances.length).toBeGreaterThan(0);
-    for (const distance of distances) expect(distance).toBeGreaterThan(8);
+    for (const distance of distances) expect(distance).toBeGreaterThan(800);
     expect(diagnostics.filter((entry) => entry.code === "particle.mesh_missing")).toEqual([]);
   });
 
@@ -860,7 +861,7 @@ describe("Mesh Shapes", () => {
     const distances = await spawnDistances(scene);
     expect(distances.length).toBeGreaterThan(0);
     // On the box's faces, 10 m from its centre or more.
-    for (const distance of distances) expect(distance).toBeGreaterThan(8);
+    for (const distance of distances) expect(distance).toBeGreaterThan(800);
   });
 
   it("spawns on a pooled mesh of the actor, past its origin and helpers", async () => {
@@ -868,16 +869,16 @@ describe("Mesh Shapes", () => {
       // A multi-component actor: a geometry-less origin, a collider outline, and its 20 m box drawn as a pool instance.
       const origin = new Mesh("actor-1", ownerScene);
       origin.metadata = { playActorOrigin: true };
-      const outline = MeshBuilder.CreateBox("actor-1|collider", { size: 1 }, ownerScene);
+      const outline = MeshBuilder.CreateBox("actor-1|collider", { size: 100 }, ownerScene);
       outline.metadata = { editorColliderVisual: true };
       outline.parent = origin;
-      const leaf = MeshBuilder.CreateBox("instanceSource:box", { size: 20 }, ownerScene).createInstance("actor-1|box:pooled");
+      const leaf = MeshBuilder.CreateBox("instanceSource:box", { size: 2000 }, ownerScene).createInstance("actor-1|box:pooled");
       leaf.parent = origin;
       return origin;
     } });
     const distances = await spawnDistances(scene);
     expect(distances.length).toBeGreaterThan(0);
-    for (const distance of distances) expect(distance).toBeGreaterThan(8);
+    for (const distance of distances) expect(distance).toBeGreaterThan(800);
     expect(diagnostics.filter((entry) => entry.code === "particle.mesh_missing")).toEqual([]);
   });
 });

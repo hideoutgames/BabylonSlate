@@ -55,7 +55,7 @@ Nodes for Particle Graph emitters, grouped as in **Add Node**.
 | [Angle (Degrees)](angle-degrees.md) | Returns the current rotation of the particle in degrees. |
 | [Angle (Radians)](angle.md) | Returns the current rotation of the particle in radians. |
 | [Dead Color](dead-color.md) | Returns the dead colour that the particle was created with. |
-| [Direction](direction.md) | Returns the current velocity of the particle in metres per second. |
+| [Direction](direction.md) | Returns the current velocity of the particle in centimetres per second. |
 | [Initial Color](initial-color.md) | Returns the colour the particle was created with. |
 | [Lifetime](lifetime.md) | Returns the total lifetime of the particle in seconds. |
 | [Normalized Age](normalized-age.md) | Returns how far through its life the particle is, from 0 at birth to 1 at death. |

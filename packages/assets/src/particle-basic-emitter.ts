@@ -18,6 +18,8 @@ import {
   type ParticleBlendMode,
   type ParticleLoopMode,
   type ParticleSpace,
+  DEFAULT_GRAVITY,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import { normalizeParticleBasicBindings } from "./particle-parameters";
 import { stableStringify } from "./bytes";
@@ -39,6 +41,9 @@ import {
 export const PARTICLE_BURST_MAX_ENTRIES = 8;
 
 /** Authoring bounds shared by the normalizer and the Details panel. */
+/** Emitter lengths are world units: written in metres here. */
+const M = UNITS_PER_METRE;
+
 export const PARTICLE_EMITTER_LIMITS = {
   duration: { min: 0.05, max: 600 },
   prewarm: { min: 0, max: PARTICLE_PREWARM_MAX_SECONDS },
@@ -48,14 +53,14 @@ export const PARTICLE_EMITTER_LIMITS = {
   burstCycles: { min: 0, max: 64 },
   burstInterval: { min: 0.01, max: 600 },
   /** Zero radius with zero randomizer normalizes a zero vector on the GPU (NaN). */
-  radius: { min: 0.001, max: 100 },
+  radius: { min: 0.001 * M, max: 100 * M },
   /** Full cone opening angle in radians. */
   coneAngle: { min: 0.0175, max: Math.PI },
-  height: { min: 0, max: 100 },
-  boxExtent: { min: -100, max: 100 },
+  height: { min: 0, max: 100 * M },
+  boxExtent: { min: -100 * M, max: 100 * M },
   /** Directions are not normalized: their length multiplies Speed. */
   direction: { min: -1000, max: 1000 },
-  gravity: { min: -1000, max: 1000 },
+  gravity: { min: -1000 * M, max: 1000 * M },
 } as const;
 
 export type ParticleShapeDirection =
@@ -244,21 +249,21 @@ export function createDefaultParticleShape(
     case "box":
       return {
         kind,
-        min: [-0.5, -0.5, -0.5],
-        max: [0.5, 0.5, 0.5],
+        min: [-0.5 * M, -0.5 * M, -0.5 * M],
+        max: [0.5 * M, 0.5 * M, 0.5 * M],
         direction1: [...UP],
         direction2: [...UP],
       };
     case "sphere":
-      return { kind, radius: 0.5, radiusRange: 1, direction: radial() };
+      return { kind, radius: 0.5 * M, radiusRange: 1, direction: radial() };
     case "hemisphere":
-      return { kind, radius: 0.5, radiusRange: 1, randomizer: 0 };
+      return { kind, radius: 0.5 * M, radiusRange: 1, randomizer: 0 };
     case "cylinder":
-      return { kind, radius: 0.5, height: 1, radiusRange: 1, direction: radial() };
+      return { kind, radius: 0.5 * M, height: M, radiusRange: 1, direction: radial() };
     case "cone":
       return {
         kind,
-        radius: 0.1,
+        radius: 0.1 * M,
         angle: Math.PI / 6,
         radiusRange: 1,
         heightRange: 1,
@@ -456,7 +461,7 @@ export function normalizeParticleEmitterPayload(
         enabled: gravity.enabled === true,
         acceleration: vec3(
           gravity.acceleration,
-          [0, -9.81, 0],
+          [DEFAULT_GRAVITY[0], DEFAULT_GRAVITY[1], DEFAULT_GRAVITY[2]],
           PARTICLE_EMITTER_LIMITS.gravity,
         ),
       },

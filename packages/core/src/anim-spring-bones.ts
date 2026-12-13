@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 /**
  * Spring Bones settings, as a Spring Bones node stores them and render simulates them (Kawaii-style): every bone below
  * the Root Bone follows its animated position through a damped spring, collides, keeps its length and is limited,
@@ -93,10 +94,10 @@ export const ANIM_SPRING_DEFAULTS: Readonly<Omit<AnimSpringBoneSettings, "exclud
   windDirection: [1, 0, 0],
   windStrength: 0,
   windSeed: 0,
-  radius: 0.03,
+  radius: 0.03 * UNITS_PER_METRE,
   limitDegrees: 0,
   planarConstraint: "none",
-  teleportDistance: 3,
+  teleportDistance: 3 * UNITS_PER_METRE,
   teleportDegrees: 30,
   tipLength: 0,
 };
@@ -162,15 +163,15 @@ function collider(value: unknown): AnimSpringCollider | null {
     kind,
     bone: typeof row.bone === "string" ? row.bone : "",
     offset: vector(row.offset, [0, 0, 0]),
-    radius: nonNegative(row.radius, 0.1),
-    length: nonNegative(row.length, 0.2),
+    radius: nonNegative(row.radius, 0.1 * UNITS_PER_METRE),
+    length: nonNegative(row.length, 0.2 * UNITS_PER_METRE),
     axis: ANIM_BONE_AXES.find((entry) => entry === row.axis) ?? "y",
   };
 }
 
 /** A new collider's settings: a sphere on `bone`. */
 export function defaultAnimSpringCollider(bone: string): AnimSpringCollider {
-  return { kind: "sphere", bone, offset: [0, 0, 0], radius: 0.1, length: 0.2, axis: "y" };
+  return { kind: "sphere", bone, offset: [0, 0, 0], radius: 0.1 * UNITS_PER_METRE, length: 0.2 * UNITS_PER_METRE, axis: "y" };
 }
 
 /** A Spring Bones node's settings as stored on it, cleaned and with defaults filled. */

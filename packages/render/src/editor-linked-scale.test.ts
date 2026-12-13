@@ -111,7 +111,7 @@ describe("2D transform box with a partly linked selection", () => {
     handle.loadScene({
       ...createDefaultScene(),
       viewportMode: "2d",
-      actors: [box("a", [0, 0, 0], [1, 2, 1]), box("b", [2, 0, 0], [1, 2, 1])],
+      actors: [box("a", [0, 0, 0], [1, 2, 1]), box("b", [200, 0, 0], [1, 2, 1])],
     });
     editor.setLinkedScaleActors(["a"]);
     editor.setSelectedActors(["a", "b"]);
@@ -125,10 +125,10 @@ describe("2D transform box with a partly linked selection", () => {
       dragPlaneNormal: Vector3.Forward(),
       dragDistance: 0,
     });
-    // The box frames both boxes; drag its east edge one unit right.
-    drag.onDragStartObservable.notifyObservers(at(2.5));
-    drag.onDragObservable.notifyObservers(at(3.5));
-    drag.onDragEndObservable.notifyObservers(at(3.5));
+    // The box frames both boxes; drag its east edge one metre right.
+    drag.onDragStartObservable.notifyObservers(at(250));
+    drag.onDragObservable.notifyObservers(at(350));
+    drag.onDragEndObservable.notifyObservers(at(350));
     const scale = (id: string) => editor.sync.meshForActor(id)!.scaling.asArray();
     const factor = scale("a")[0];
     expect(factor).toBeGreaterThan(1.05);

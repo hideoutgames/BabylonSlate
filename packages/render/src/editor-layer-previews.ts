@@ -45,9 +45,6 @@ type Preview = {
 /** The viewport's Material resolution, which each preview asks for its own Scene. */
 export type EditorLayerPreviewMaterials = Pick<EditorSceneSyncOptions, "resolveMaterial" | "releaseMaterialInstance" | "validateMaterialParameter">;
 
-/** The project 2D Pixels Per Unit when the viewport has not loaded its assets yet. */
-const DEFAULT_PIXELS_PER_UNIT = 100;
-
 /**
  * The Scene and Prefab editors' Layer Component previews: per source and Draw Size, an offscreen 2D Scene on the
  * project Engine holding the content as the Scene Layer or Prefab editor shows it, drawn once into a target whenever
@@ -154,13 +151,13 @@ export class EditorLayerPreviews {
     preview.applied = entry;
     preview.drawn = false;
     const assets = this.assets();
-    // The content's layer units: the project's 2D Pixels Per Unit, as Play lays the hosted layer out.
-    const canvas = layerComponentCanvasRect(layerComponentCanvasDesign(entry.drawSize, entry.rootAnchor), assets?.pixelsPerUnit ?? DEFAULT_PIXELS_PER_UNIT);
+    // The content's layer units are design pixels, as Play lays the hosted layer out.
+    const canvas = layerComponentCanvasRect(layerComponentCanvasDesign(entry.drawSize, entry.rootAnchor));
     frameCanvas(preview.camera, canvas);
     preview.controller?.abort();
     const controller = new AbortController();
     preview.controller = controller;
-    const applying = preview.sync.applyAsync(entry.scene, { signal: controller.signal, assets: assets ?? {} })
+    const applying = preview.sync.applyAsync(entry.scene, { signal: controller.signal, assets: { ...assets, layerSpace: true } })
       .catch(() => {})
       .then(() => {
         if (preview.applying !== applying) return;

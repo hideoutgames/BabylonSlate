@@ -400,7 +400,7 @@ test.describe("P10 tilemaps", () => {
     // Place Actors spawns at the view center, so put the hero over the painted
     // tiles explicitly before dropping it.
     await page.getByTestId("property-actor-position-x").fill("0");
-    await page.getByTestId("property-actor-position-y").fill("3");
+    await page.getByTestId("property-actor-position-y").fill("300");
 
     await clickPlayAndWaitForOverlay(page);
     await page.getByTestId("play-stats-toggle").click();
@@ -424,7 +424,7 @@ test.describe("P10 tilemaps", () => {
         return ys
           .split(",")
           .map((value) => Number(value))
-          .some((y) => Number.isFinite(y) && y > 0.2 && y < 2.5);
+          .some((y) => Number.isFinite(y) && y > 20 && y < 250);
       }, { timeout: 15_000 })
       .toBe(true);
     await page.getByTestId("play-overlay-close").click();

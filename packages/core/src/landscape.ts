@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 /** Binary `HPLD` chunk prefix inside Scene/Prefab/Class `.hasset` files. */
 export const LANDSCAPE_CHUNK_PREFIX = "landscape:";
 
@@ -62,6 +63,10 @@ const HPLD_MAGIC_1 = 0x50; // 'P'
 const HPLD_MAGIC_2 = 0x4c; // 'L'
 const HPLD_MAGIC_3 = 0x44; // 'D'
 const HPLD_FORMAT = 1;
+/** A new landscape's width and depth (64 m), their limits (1 m to 4 km) and the highest a height reaches (10 km). */
+export const LANDSCAPE_DEFAULT_SIZE = 64 * UNITS_PER_METRE;
+export const LANDSCAPE_SIZE_LIMITS = [UNITS_PER_METRE, 4096 * UNITS_PER_METRE] as const;
+export const LANDSCAPE_MAX_HEIGHT = 10000 * UNITS_PER_METRE;
 const HPLD_HEADER_BYTES = 16;
 const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
@@ -171,11 +176,11 @@ export function encodeLandscapeChunk(
   if (LITTLE_ENDIAN) {
     const outHeights = new Float32Array(buffer, HPLD_HEADER_BYTES, vertexCount);
     for (let i = 0; i < vertexCount; i++) {
-      outHeights[i] = finite(data.heights[i], 0, -10000, 10000);
+      outHeights[i] = finite(data.heights[i], 0, -LANDSCAPE_MAX_HEIGHT, LANDSCAPE_MAX_HEIGHT);
     }
   } else {
     for (let i = 0; i < vertexCount; i++) {
-      view.setFloat32(HPLD_HEADER_BYTES + i * 4, finite(data.heights[i], 0, -10000, 10000), true);
+      view.setFloat32(HPLD_HEADER_BYTES + i * 4, finite(data.heights[i], 0, -LANDSCAPE_MAX_HEIGHT, LANDSCAPE_MAX_HEIGHT), true);
     }
   }
   const outWeights = new Uint8Array(buffer, HPLD_HEADER_BYTES + heightBytes, weightBytes);
@@ -314,8 +319,8 @@ export function decodeLandscapeField(
 ): LandscapeProperties | null {
   const p = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
   const subdivisions = Math.round(finite(p.subdivisions, 64, 4, 256));
-  const width = finite(p.width, 64, 1, 4096);
-  const depth = finite(p.depth, 64, 1, 4096);
+  const width = finite(p.width, LANDSCAPE_DEFAULT_SIZE, LANDSCAPE_SIZE_LIMITS[0], LANDSCAPE_SIZE_LIMITS[1]);
+  const depth = finite(p.depth, LANDSCAPE_DEFAULT_SIZE, LANDSCAPE_SIZE_LIMITS[0], LANDSCAPE_SIZE_LIMITS[1]);
   const materialGuid = typeof p.materialGuid === "string" && p.materialGuid ? p.materialGuid : null;
   const collisionsEnabled = p.collisionsEnabled === true;
   const count = (subdivisions + 1) ** 2;
@@ -363,8 +368,8 @@ export function serializeLandscapeProperties(
 ): SerializedLandscapeProperties {
   const flat = isFlatDefaultLandscape(data);
   return {
-    width: finite(data.width, 64, 1, 4096),
-    depth: finite(data.depth, 64, 1, 4096),
+    width: finite(data.width, LANDSCAPE_DEFAULT_SIZE, LANDSCAPE_SIZE_LIMITS[0], LANDSCAPE_SIZE_LIMITS[1]),
+    depth: finite(data.depth, LANDSCAPE_DEFAULT_SIZE, LANDSCAPE_SIZE_LIMITS[0], LANDSCAPE_SIZE_LIMITS[1]),
     subdivisions: Math.round(finite(data.subdivisions, 64, 4, 256)),
     data: flat ? null : encodeLandscapeBase64(data),
     materialGuid: data.materialGuid || null,
@@ -386,8 +391,8 @@ export function normalizeSerializedLandscapeProperties(
   const data = typeof p.data === "string" && p.data.length > 0 ? p.data : null;
   const chunkId = typeof p.chunkId === "string" && isLandscapeChunkId(p.chunkId) ? p.chunkId : null;
   return {
-    width: finite(p.width, 64, 1, 4096),
-    depth: finite(p.depth, 64, 1, 4096),
+    width: finite(p.width, LANDSCAPE_DEFAULT_SIZE, LANDSCAPE_SIZE_LIMITS[0], LANDSCAPE_SIZE_LIMITS[1]),
+    depth: finite(p.depth, LANDSCAPE_DEFAULT_SIZE, LANDSCAPE_SIZE_LIMITS[0], LANDSCAPE_SIZE_LIMITS[1]),
     subdivisions: Math.round(finite(p.subdivisions, 64, 4, 256)),
     ...(data ? { data } : chunkId ? { chunkId } : { data: null }),
     materialGuid: typeof p.materialGuid === "string" && p.materialGuid ? p.materialGuid : null,
@@ -484,10 +489,12 @@ function sculptPatch(
         }
         patch.heights.push(current + (sum / count - current) * Math.min(1, amount));
       } else if (brush.tool === "flatten") {
-        patch.heights.push(current + (finite(brush.height, 0, -10000, 10000) - current) * Math.min(1, amount));
+        patch.heights.push(current + (finite(brush.height, 0, -LANDSCAPE_MAX_HEIGHT, LANDSCAPE_MAX_HEIGHT) - current) * Math.min(1, amount));
       } else {
+        // Strength is metres per dab, so a brush raises the same in any project.
+        const step = amount * UNITS_PER_METRE;
         patch.heights.push(
-          Math.max(-10000, Math.min(10000, current + (brush.tool === "lower" ? -amount : amount))),
+          Math.max(-LANDSCAPE_MAX_HEIGHT, Math.min(LANDSCAPE_MAX_HEIGHT, current + (brush.tool === "lower" ? -step : step))),
         );
       }
     }

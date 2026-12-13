@@ -174,7 +174,6 @@ describe("pixel font 2D Text", () => {
     let mesh: ReturnType<typeof createText2DMesh> | undefined;
     withPixelCanvas(block, () => {
       mesh = createText2DMesh(scene, "pixel", { wrapWidth: 0, wrapHeight: 0, ...properties }, {
-        pixelsPerUnit: 100,
         fontCssStack: '"Ark", sans-serif',
         fontPixelSize: PIXEL_SIZE,
       }, { rich });
@@ -192,17 +191,17 @@ describe("pixel font 2D Text", () => {
     const glyphs = text2DMeshLayout(mesh)!.items.filter((item) => item.kind === "glyph");
     expect(glyphs).toHaveLength(2);
     // An 8×14 native cell at Scale 3, pens 6 native pixels apart.
-    expect(glyphs[0]!.width * 100).toBeCloseTo(24);
-    expect(glyphs[0]!.height * 100).toBeCloseTo(42);
-    expect((glyphs[1]!.x - glyphs[0]!.x) * 100).toBeCloseTo(18);
+    expect(glyphs[0]!.width).toBeCloseTo(24);
+    expect(glyphs[0]!.height).toBeCloseTo(42);
+    expect(glyphs[1]!.x - glyphs[0]!.x).toBeCloseTo(18);
   });
 
   it("puts every quad edge on a whole pixel, even centered on an odd width", () => {
     const { mesh } = build({ text: "ABC", pixelScale: 1, alignment: "center", verticalAlignment: "center" });
     for (const item of text2DMeshLayout(mesh)!.items) {
       if (item.kind !== "glyph") continue;
-      const left = (item.x - item.width / 2) * 100;
-      const bottom = (item.y - item.height / 2) * 100;
+      const left = item.x - item.width / 2;
+      const bottom = item.y - item.height / 2;
       expect(Math.abs(left - Math.round(left))).toBeLessThan(1e-6);
       expect(Math.abs(bottom - Math.round(bottom))).toBeLessThan(1e-6);
     }
@@ -211,6 +210,6 @@ describe("pixel font 2D Text", () => {
   it("rounds a Rich Text size tag to a whole Scale", () => {
     const { mesh } = build({ text: "A[size=30]B[/size]", pixelScale: 1 }, true);
     const glyphs = text2DMeshLayout(mesh)!.items.filter((item) => item.kind === "glyph");
-    expect(glyphs.map((glyph) => Math.round(glyph.height * 100))).toEqual([14, 42]);
+    expect(glyphs.map((glyph) => Math.round(glyph.height))).toEqual([14, 42]);
   });
 });

@@ -187,7 +187,8 @@ function spawnOverlayButton(
   handle: ReturnType<typeof createEngine>,
   renderFrame: () => void,
   layerId = "hud",
-  canvas: ReturnType<typeof layerCanvas> = layerCanvas(32, 18),
+  canvas: ReturnType<typeof layerCanvas> = layerCanvas(3200, 1800),
+  pose: { x: number; y: number; scale: number } = { x: 0, y: 0, scale: 1 },
 ): void {
   handle.applyCommand({
     type: "sceneLayerCreate",
@@ -224,9 +225,9 @@ function spawnOverlayButton(
   });
   writeActorSlot(snapshot, 0, {
     slotId: 1,
-    position: { x: 0, y: 0, z: 0 },
+    position: { x: pose.x, y: pose.y, z: 0 },
     rotation: { x: 0, y: 0, z: 0, w: 1 },
-    scale: { x: 1, y: 1, z: 1 },
+    scale: { x: pose.scale, y: pose.scale, z: 1 },
     flags: SNAPSHOT_FLAG_VISIBLE | SNAPSHOT_FLAG_OVERLAY,
   });
   handle.pushSnapshot(snapshot);
@@ -2437,20 +2438,20 @@ describe("Play createEngine view", () => {
       const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true, editorViewportId });
       handles.push(handle);
       handle.loadScene({ ...createDefaultScene(), actors: [
-        createActor("selected", "Selected", { transform: { position: [0, 10, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [createMeshComponent("mesh", "box")] }),
+        createActor("selected", "Selected", { transform: { position: [0, 1000, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [createMeshComponent("mesh", "box")] }),
         createActor("floor", "Floor", { transform: { position: [0, floorY, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [createMeshComponent("floor-mesh", "box", "simple")] }),
       ] });
       return handle;
     };
     const scene = make("scene-viewport", 0);
-    const prefab = make("prefab-viewport", 3);
-    expect(requestEditorDrop("scene-viewport", ["selected"])[0]?.position).toEqual([0, 1.5, 0]);
-    expect(requestEditorDrop("prefab-viewport", ["selected"])[0]?.position).toEqual([0, 4.5, 0]);
-    expect(requestEditorDrop("scene-viewport", ["selected"], 8.5)).toEqual([]);
-    expect(requestEditorDrop("scene-viewport", ["selected"], 8.6)[0]?.position).toEqual([0, 1.5, 0]);
-    expect(requestEditorDrop("prefab-viewport", ["selected"], 5.5)).toEqual([]);
-    expect(requestEditorDrop("prefab-viewport", ["selected"], 5.6)[0]?.position).toEqual([0, 4.5, 0]);
-    expect(scene.editor!.sync.meshForActor("selected")!.position.y).toBe(10);
+    const prefab = make("prefab-viewport", 300);
+    expect(requestEditorDrop("scene-viewport", ["selected"])[0]?.position).toEqual([0, 150, 0]);
+    expect(requestEditorDrop("prefab-viewport", ["selected"])[0]?.position).toEqual([0, 450, 0]);
+    expect(requestEditorDrop("scene-viewport", ["selected"], 850)).toEqual([]);
+    expect(requestEditorDrop("scene-viewport", ["selected"], 860)[0]?.position).toEqual([0, 150, 0]);
+    expect(requestEditorDrop("prefab-viewport", ["selected"], 550)).toEqual([]);
+    expect(requestEditorDrop("prefab-viewport", ["selected"], 560)[0]?.position).toEqual([0, 450, 0]);
+    expect(scene.editor!.sync.meshForActor("selected")!.position.y).toBe(1000);
     prefab.dispose(); handles.pop();
     expect(requestEditorDrop("prefab-viewport", ["selected"])).toEqual([]);
   });
@@ -5381,17 +5382,17 @@ describe("Play createEngine view", () => {
     handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null,
       canvas: {
         design: { sizeMode: "fullscreen", customSizePx: { width: 400, height: 300 }, rootAnchor: "center", scaling: "fitToScreen" },
-        rect: { width: 6.4, height: 3.6, center: [0, 0] },
+        rect: { width: 640, height: 360, center: [0, 0] },
       } });
     const camera = () => handle.sceneLayerScenes().find((layer) => layer.layerId === "hud")!.scene.activeCamera!;
-    // 3.6 units over 360 framebuffer rows: a 12 px (0.12 unit) font is 12 rows tall.
-    expect(camera().orthoTop).toBeCloseTo(1.8);
-    expect(camera().orthoRight).toBeCloseTo(3.2);
+    // 360 layer units (design pixels) over 360 framebuffer rows, whatever the world's Pixels Per Unit: a 12 px font is 12 rows tall.
+    expect(camera().orthoTop).toBeCloseTo(180);
+    expect(camera().orthoRight).toBeCloseTo(320);
     expect(sizes.at(-1)).toMatchObject({ outputWidth: 640, outputHeight: 360 });
     // Pixelated without Black Bars extends a 1300 x 800 window's framebuffer to 650 x 400 design pixels.
     handle.setSize(650, 400);
-    expect(camera().orthoTop).toBeCloseTo(2);
-    expect(camera().orthoRight).toBeCloseTo(3.25);
+    expect(camera().orthoTop).toBeCloseTo(200);
+    expect(camera().orthoRight).toBeCloseTo(325);
     expect(sizes.at(-1)).toMatchObject({ outputWidth: 650, outputHeight: 400 });
   });
 
@@ -5453,7 +5454,7 @@ describe("Play createEngine view", () => {
     const layerCamera = handle.scene.getCameraByName("playLayerCamera");
     expect(handle.scene.activeCamera).toBe(layerCamera);
     handle.applyCommand({ type: "sceneCamera", camera: { x: 3, y: -1, rotation: 0, zoom: 2 }, bounds: { width: 20, height: 10 }, poseTimeMs: 0 });
-    expect(layerCamera?.position.asArray()).toEqual([3, -1, -500]);
+    expect(layerCamera?.position.asArray()).toEqual([3, -1, -50_000]);
     expect(layerCamera?.orthoTop).toBeCloseTo(2.5);
     handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "cam", classId: "Actor" });
     handle.applyCommand({ type: "assignMesh", slotId: 1, meshKind: "camera", meshAssetGuid: null, camera: { projectionMode: "perspective" } });
@@ -5612,7 +5613,7 @@ describe("Play createEngine view", () => {
     const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true,
       onSceneLayerPointer: event => events.push(event.event) });
     handles.push(handle);
-    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(900, 900));
     handle.applyCommand({ type: "setFreeCam", enabled: true });
     const camera = handle.scene.activeCamera as UniversalCamera;
     const rotation = () => JSON.stringify([camera.rotation.asArray(), camera.rotationQuaternion?.asArray() ?? null]);
@@ -6991,6 +6992,33 @@ describe("Play createEngine view", () => {
     expect(canvas.prevented).toBe(beforeTouch + 2);
   });
 
+  it("hits a 2D Button authored in layer pixels at those canvas pixels, and nothing past its edge", () => {
+    const engine = sharedEngine();
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(256);
+    const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
+    const canvas = new FakeCanvas();
+    const events: string[] = [];
+    const handle = createEngine(canvas as unknown as HTMLCanvasElement, {
+      sharedEngine: engine, playMode: true, onSceneLayerPointer: (event) => events.push(`${event.event}:${event.actorGuid}`),
+    });
+    handles.push(handle);
+    // A 256 × 256 px canvas on a 256 × 256 output: one layer unit is one output pixel. The button is 60 px square (scale
+    // 0.6 of the 100 px surface, wider than the 44 px touch minimum) centred at layer (64, 32): output pixel (192, 96).
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(256, 256), { x: 64, y: 32, scale: 0.6 });
+    const press = (x: number, y: number, pointerId: number) => {
+      canvas.emit("pointerdown", pointerAt(x, y, { pointerId }));
+      canvas.emit("pointerup", pointerAt(x, y, { pointerId }));
+    };
+    press(192 + 25, 96 - 25, 1);
+    expect(events).toEqual(expect.arrayContaining(["onPressStart:btn", "onClick:btn"]));
+    events.length = 0;
+    press(192 + 36, 96, 2);
+    press(192, 96 + 36, 3);
+    press(192 - 36, 96 - 36, 4);
+    expect(events.filter((event) => event.startsWith("onPressStart") || event.startsWith("onClick"))).toEqual([]);
+  });
+
   it("cancels held SceneLayer input on Edit and requires a fresh game gesture after return", () => {
     const engine = sharedEngine();
     vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
@@ -7001,10 +7029,10 @@ describe("Play createEngine view", () => {
     const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true,
       onSceneLayerPointer: event => events.push(event.event), onSceneLayerScroll: event => scrolls.push(event) });
     handles.push(handle);
-    spawnOverlayButton(handle, () => renderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
+    spawnOverlayButton(handle, () => renderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(900, 900));
     handle.applyCommand({ type: "sceneLayerLayout", layerId: "hud", entries: [{ actorId: "scroll", componentId: "viewport", slotId: 2,
-      rect: { x: 0, y: 0, width: 9, height: 9 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 0, maxY: 20,
-        axis: "vertical", viewport: { x: 0, y: 0, width: 9, height: 9 }, scaleX: 1, scaleY: 1 } }] });
+      rect: { x: 0, y: 0, width: 900, height: 900 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 0, maxY: 2000,
+        axis: "vertical", viewport: { x: 0, y: 0, width: 900, height: 900 }, scaleX: 1, scaleY: 1 } }] });
     canvas.emit("pointerdown", pointerAt(128, 128));
     expect(events).toContain("onPressStart");
     handle.setSimulationEditMode(true);
@@ -7043,13 +7071,13 @@ describe("Play createEngine view", () => {
     const scrolls: Array<{ deltaX: number }> = [];
     const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true, onSceneLayerScroll: event => scrolls.push(event) });
     handles.push(handle);
-    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
-    handle.applyCommand({ type: "sceneLayerLayout", layerId: "hud", entries: [{ actorId: "strip", componentId: "viewport", slotId: 2, rect: { x: 0, y: 0, width: 9, height: 9 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 20, maxY: 0, axis: "horizontal", viewport: { x: 0, y: 0, width: 9, height: 9 }, scaleX: 2, scaleY: 2 } }] });
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(900, 900));
+    handle.applyCommand({ type: "sceneLayerLayout", layerId: "hud", entries: [{ actorId: "strip", componentId: "viewport", slotId: 2, rect: { x: 0, y: 0, width: 900, height: 900 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 2000, maxY: 0, axis: "horizontal", viewport: { x: 0, y: 0, width: 900, height: 900 }, scaleX: 2, scaleY: 2 } }] });
     canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 32, deltaY: 0, deltaMode: 0 });
     canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
     // A mostly vertical wheel with horizontal jitter scrolls by its dominant axis.
     canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 1, deltaY: 32, deltaMode: 0 });
-    expect(scrolls.map(scroll => scroll.deltaX)).toEqual([expect.closeTo(0.5625), expect.closeTo(0.5625), expect.closeTo(0.5625)]);
+    expect(scrolls.map(scroll => scroll.deltaX)).toEqual([expect.closeTo(56.25), expect.closeTo(56.25), expect.closeTo(56.25)]);
   });
 
   it("scrolls nested overlay content with wheel and cancels button activation after touch dragging", () => {
@@ -7061,20 +7089,20 @@ describe("Play createEngine view", () => {
     const events: string[] = [], scrolls: Array<{ deltaY: number }> = [];
     const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true, onSceneLayerPointer: event => events.push(event.event), onSceneLayerScroll: event => scrolls.push(event) });
     handles.push(handle);
-    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
-    handle.applyCommand({ type: "sceneLayerLayout", layerId: "hud", entries: [{ actorId: "scroll", componentId: "viewport", slotId: 2, rect: { x: 0, y: 0, width: 9, height: 9 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 0, maxY: 20, axis: "vertical", viewport: { x: 0, y: 0, width: 9, height: 9 }, scaleX: 2, scaleY: 2 } }] });
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(900, 900));
+    handle.applyCommand({ type: "sceneLayerLayout", layerId: "hud", entries: [{ actorId: "scroll", componentId: "viewport", slotId: 2, rect: { x: 0, y: 0, width: 900, height: 900 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 0, maxY: 2000, axis: "vertical", viewport: { x: 0, y: 0, width: 900, height: 900 }, scaleX: 2, scaleY: 2 } }] });
     canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
-    expect(scrolls[0]?.deltaY).toBeCloseTo(0.5625);
+    expect(scrolls[0]?.deltaY).toBeCloseTo(56.25);
     canvas.emit("pointerdown", pointerAt(128, 128));
     canvas.emit("pointermove", pointerAt(128, 100));
     canvas.emit("pointerup", pointerAt(128, 128));
     expect(events).toContain("onPressStart");
     expect(events).toContain("onPressEnd");
     expect(events).not.toContain("onClick");
-    expect(scrolls.at(-1)?.deltaY).toBeCloseTo(0.4921875);
-    handle.applyCommand({ type: "sceneLayerCreate", layerId: "modal", assetGuid: "modal-asset", zOrder: 10, ownerSceneGuid: null, canvas: layerCanvas(9, 9) });
+    expect(scrolls.at(-1)?.deltaY).toBeCloseTo(49.21875);
+    handle.applyCommand({ type: "sceneLayerCreate", layerId: "modal", assetGuid: "modal-asset", zOrder: 10, ownerSceneGuid: null, canvas: layerCanvas(900, 900) });
     const modalScene = handle.sceneLayerScenes().find(layer => layer.layerId === "modal")!.scene;
-    const blocker = MeshBuilder.CreatePlane("modal-blocker", { size: 4 }, modalScene);
+    const blocker = MeshBuilder.CreatePlane("modal-blocker", { size: 400 }, modalScene);
     blocker.metadata = { overlayActorGuid: "modal", overlayHitTest: "block" };
     blocker.computeWorldMatrix(true);
     const count = scrolls.length;
@@ -7105,18 +7133,18 @@ describe("Play createEngine view", () => {
     const scrolls: Array<{ deltaX: number; deltaY: number }> = [];
     const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true, onSceneLayerScroll: event => scrolls.push(event) });
     handles.push(handle);
-    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
-    handle.applyCommand({ type: "sceneLayerLayout", layerId: "hud", entries: [{ actorId: "scroll", componentId: "viewport", slotId: 2, rect: { x: 0, y: 0, width: 9, height: 9 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 0, maxY: 20, axis: "vertical", viewport: { x: 0, y: 0, width: 9, height: 9 }, scaleX: 2, scaleY: 2 } }] });
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(900, 900));
+    handle.applyCommand({ type: "sceneLayerLayout", layerId: "hud", entries: [{ actorId: "scroll", componentId: "viewport", slotId: 2, rect: { x: 0, y: 0, width: 900, height: 900 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 0, maxY: 2000, axis: "vertical", viewport: { x: 0, y: 0, width: 900, height: 900 }, scaleX: 2, scaleY: 2 } }] });
     handle.applyCommand({ type: "sceneLayerCamera", layerId: "hud", camera: { x: 0, y: 0, rotation: 90, zoom: 2 } });
     // Zoom 2 halves the layer units per pixel; the wheel scrolls along the box's own axis.
     canvas.emit("wheel", { clientX: 128, clientY: 128, deltaX: 0, deltaY: 32, deltaMode: 0 });
-    expect(scrolls[0]?.deltaY).toBeCloseTo(0.28125);
+    expect(scrolls[0]?.deltaY).toBeCloseTo(28.125);
     // Turned 90° counter-clockwise, a drag to the left of the screen moves the finger down the layer.
     canvas.emit("pointerdown", pointerAt(128, 128));
     canvas.emit("pointermove", pointerAt(100, 128));
     canvas.emit("pointerup", pointerAt(100, 128));
     expect(scrolls.at(-1)?.deltaX).toBeCloseTo(0);
-    expect(scrolls.at(-1)?.deltaY).toBeCloseTo(-0.24609375);
+    expect(scrolls.at(-1)?.deltaY).toBeCloseTo(-24.609375);
   });
 
   it.each([
@@ -7135,14 +7163,14 @@ describe("Play createEngine view", () => {
     const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true,
       onSceneLayerControl: event => controls.push(event), onSceneLayerScroll: event => scrolls.push(event) });
     handles.push(handle);
-    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(900, 900));
     handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "btn", sceneLayerId: "hud", meshKind: "2dcontrol", meshAssetGuid: null, hitTest: "block",
       parts: [{ componentId: "control", meshKind: "2dcontrol", meshAssetGuid: null, parentId: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
         uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 400, height: 200, options: ["First", "Second"] }) } }] });
     runRenderLoop.mock.calls[0]?.[0]?.();
     handle.applyCommand({ type: "sceneLayerLayout", layerId: "hud", entries: [{ actorId: "scroll", componentId: "viewport", slotId: 2,
-      rect: { x: 0, y: 0, width: 9, height: 9 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 0, maxY: 20, axis: "vertical",
-        viewport: { x: 0, y: 0, width: 9, height: 9 }, scaleX: 2, scaleY: 2 } }] });
+      rect: { x: 0, y: 0, width: 900, height: 900 }, clip: null, scrollAncestors: [], scroll: { x: 0, y: 0, maxX: 0, maxY: 2000, axis: "vertical",
+        viewport: { x: 0, y: 0, width: 900, height: 900 }, scaleX: 2, scaleY: 2 } }] });
     const x = classId === "2DNumericInputComponent" ? 175 : 128;
     const y = 120;
     canvas.emit("pointerdown", pointerAt(x, y, { pointerType }));
@@ -7155,7 +7183,7 @@ describe("Play createEngine view", () => {
     canvas.emit("pointerup", pointerAt(x, y, { pointerType }));
     expect(handle.ownsGamePointer(1)).toBe(false);
     expect(scrolls).toHaveLength(1);
-    expect(scrolls[0]?.deltaY).toBeCloseTo(0.4921875);
+    expect(scrolls[0]?.deltaY).toBeCloseTo(49.21875);
     expect(controls.filter(event => event.action === "change" || event.action === "commit")).toEqual([]);
     const controlScene = handle.sceneLayerScenes().find(layer => layer.layerId === "hud")!.scene;
     const visual = uiControl2DMesh(controlScene.getMeshByName("actor-1|control")!)!;
@@ -7178,7 +7206,7 @@ describe("Play createEngine view", () => {
     const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true,
       onTouchAxis: (controlId, value) => axes.set(controlId, value) });
     handles.push(handle);
-    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(900, 900));
     handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "btn", sceneLayerId: "hud", meshKind: "2djoystick", meshAssetGuid: null, hitTest: "block",
       parts: [{ componentId: "stick", meshKind: "2djoystick", meshAssetGuid: null, parentId: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
         joystick: parseJoystick2DProperties({ radius: 200, joystickRadius: 100, deadZone: 0 }) }] });
@@ -7203,7 +7231,7 @@ describe("Play createEngine view", () => {
     const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true,
       onSceneLayerControl: event => controls.push(event), onSceneLayerScroll: event => scrolls.push(event) });
     handles.push(handle);
-    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(900, 900));
     handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "btn", sceneLayerId: "hud", meshKind: "2dcontrol", meshAssetGuid: null, hitTest: "block",
       parts: [{ componentId: "control", meshKind: "2dcontrol", meshAssetGuid: null, parentId: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
         uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 400, height: 200 }) } }] });
@@ -7234,13 +7262,14 @@ describe("Play createEngine view", () => {
       },
     });
     handles.push(handle);
-    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(9, 9));
+    spawnOverlayButton(handle, () => runRenderLoop.mock.calls[0]?.[0]?.(), "hud", layerCanvas(900, 900));
     const mesh = handle.sceneLayerScenes()[0]?.scene.getMeshByName("actor-1");
     mesh?.refreshBoundingInfo(false, false);
     const extent = mesh?.getBoundingInfo().boundingBox.extendSize;
-    expect(extent?.x).toBeCloseTo(0.5);
+    // A 2D Button at scale 1 is the 100-pixel square.
+    expect(extent?.x).toBeCloseTo(50);
 
-    // 1×1 plane is ~14 CSS px from center; 16 px misses the visual but sits
+    // The 100 px plane in a 900 px canvas is ~14 CSS px from center; 16 px misses the visual but sits
     // inside the 44 px screen-space floor.
     canvas.emit("pointerdown", pointerAt(128 + 16, 128));
     canvas.emit("pointerup", pointerAt(128 + 16, 128));

@@ -1,8 +1,11 @@
+import { UNITS_PER_METRE } from "./world-units";
 import type { SerializedComponent } from "./scene";
 
 export const DEFORMER_COMPONENT_CLASS_ID = "DeformerComponent";
 /** Match dynamic geometry's finite world-coordinate envelope before Float32 upload. */
 export const DEFORMER_MAX_COORDINATE = 1e10;
+/** Half the default lattice box (unused while Fit To Mesh is on): a metre cube about the mesh origin, in centimetres. */
+const DEFORMER_HALF_EXTENT = 0.5 * UNITS_PER_METRE;
 export const DEFORMER_PROPERTY_KEYS = ["targetMeshComponentId", "enabled", "strength", "resolution", "offsets", "fitToMesh", "boundsMin", "boundsMax"] as const;
 
 export interface DeformerProperties {
@@ -32,12 +35,12 @@ export function parseDeformerProperties(value: unknown): DeformerProperties {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const resolution = tuple(source.resolution, [2, 2, 2]).map((axis) => Math.max(2, Math.min(4, Math.round(axis)))) as [number, number, number];
   const offsets = Array.isArray(source.offsets) ? source.offsets : [];
-  const boundsMin = tuple(source.boundsMin, [-0.5, -0.5, -0.5]);
-  const boundsMax = tuple(source.boundsMax, [0.5, 0.5, 0.5]);
+  const boundsMin = tuple(source.boundsMin, [-DEFORMER_HALF_EXTENT, -DEFORMER_HALF_EXTENT, -DEFORMER_HALF_EXTENT]);
+  const boundsMax = tuple(source.boundsMax, [DEFORMER_HALF_EXTENT, DEFORMER_HALF_EXTENT, DEFORMER_HALF_EXTENT]);
   for (const axis of [0, 1, 2] as const) {
     if (boundsMax[axis] - boundsMin[axis] < 0.0001) {
-      boundsMin[axis] = -0.5;
-      boundsMax[axis] = 0.5;
+      boundsMin[axis] = -DEFORMER_HALF_EXTENT;
+      boundsMax[axis] = DEFORMER_HALF_EXTENT;
     }
   }
   return {

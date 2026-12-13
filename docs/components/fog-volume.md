@@ -16,8 +16,8 @@ Select an actor, then choose **Add Component > Rendering > Fog Volume**. You can
 | --- | --- |
 | Enabled | Turns the fog on or off. Default on. |
 | Shape | **Box** or **Sphere**. Default Box. |
-| Size | Full width, height and depth along local X, Y and Z, in scene units. A sphere with unequal values stretches. Default 10, 10, 10. |
-| Density | Fog added inside the volume. 0 adds none. Default 0.1. |
+| Size | Full width, height and depth along local X, Y and Z, in centimetres. A sphere with unequal values stretches. Default 1000, 1000, 1000. |
+| Density | Fog added inside the volume, per centimetre. 0 adds none. Default 0.001. |
 | Edge Falloff | Soft edge as a fraction of the half-size. 0 is a hard edge and 1 fades from the centre. Default 0.2. |
 
 ## Notes

@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 
 /**
@@ -13,7 +14,7 @@ export const CLUSTER_TILES_Y = 8;
 export const CLUSTER_SLICES = 15;
 export const CLUSTER_COUNT = CLUSTER_TILES_X * CLUSTER_TILES_Y * CLUSTER_SLICES;
 /** The far end of the last finite slice; the last slice extends past it. */
-const CLUSTER_FAR_LIMIT = 500;
+const CLUSTER_FAR_LIMIT = 500 * UNITS_PER_METRE;
 /**
  * The block's words: a header of six vec4s (the clusters' view-projection, the view depth row, then near, log scale and
  * an enabled flag), then two mask words per cluster. 15456 bytes: within WebGL2's 16 KiB uniform block minimum.
@@ -99,7 +100,7 @@ function clusterReaches(tx: number, ty: number, s: number, x: number, y: number,
 /** How far past a spot light's cone sphere its clusters reach, per unit of range: far wider than float32 rounding. */
 const CONE_TOLERANCE = 1e-4;
 /** Ranges beyond this keep the apex sphere: a cone sphere's centre would sit so far out that a cluster test loses it. */
-const CONE_RANGE_LIMIT = 1e5;
+const CONE_RANGE_LIMIT = 1e5 * UNITS_PER_METRE;
 
 /**
  * The smallest sphere holding what a spot light lights (`out`: centre and radius): the points within `range` of its

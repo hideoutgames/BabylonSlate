@@ -15,9 +15,9 @@ import {
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
 
-/** A Custom canvas of `width` × `height` layer units at 100 Pixels Per Unit, Root Center, fitted to the screen. */
+/** A Custom canvas of `width` × `height` design pixels, Root Center, fitted to the screen. */
 function customCanvas(width: number, height: number): SceneLayerCanvasDesign {
-  return { sizeMode: "custom", customSizePx: { width: width * 100, height: height * 100 }, rootAnchor: "center", scaling: "fitToScreen" };
+  return { sizeMode: "custom", customSizePx: { width, height }, rootAnchor: "center", scaling: "fitToScreen" };
 }
 
 
@@ -73,11 +73,11 @@ describe("component script API", () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
       waters: { water: { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0 } },
       playScene: sceneOf([createActor("lake", "Lake", { classId: "Hero", components: [
-        { id: "surface", classId, properties: { assetGuid: "water", width: 20 } },
+        { id: "surface", classId, properties: { assetGuid: "water", width: 2000 } },
       ] })]), onCommand: (command) => commands.push(command),
     });
     try {
-      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "surface"); ctx.setVariable("before", ctx.sampleWater({x:5,y:0,z:0}).found); ctx.setVariableOn(c, "width", 2); ctx.setVariable("after", ctx.sampleWater({x:5,y:0,z:0}).found); }',
+      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "surface"); ctx.setVariable("before", ctx.sampleWater({x:500,y:0,z:0}).found); ctx.setVariableOn(c, "width", 200); ctx.setVariable("after", ctx.sampleWater({x:500,y:0,z:0}).found); }',
         { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
       runtime.realizePlayWorld();
       const actor = runtime.getWorld().findActor("lake")!;
@@ -85,7 +85,7 @@ describe("component script API", () => {
       expect(actor.getVariable("before")).toBe(true);
       expect(actor.getVariable("after")).toBe(false);
       expect(commands.filter((command) => command.type === "assignMesh").at(-1)).toMatchObject({
-        parts: [{ componentId: "surface", meshKind: "water", water: { width: 2, assetGuid: "water" } }],
+        parts: [{ componentId: "surface", meshKind: "water", water: { width: 200, assetGuid: "water" } }],
       });
     } finally { runtime.stop(); }
   });
@@ -287,8 +287,8 @@ describe("component script API", () => {
       const sent = commands.filter((command): command is Extract<CommandMessage, { type: "setOccluders2D" }> => command.type === "setOccluders2D");
       expect(sent.filter((command) => command.shapes.length)).toHaveLength(1);
       expect(sent.find((command) => command.shapes.length)!.shapes).toEqual([{ closed: true, points: [-1, -0.5, 1, -0.5, 1, 0.5, -1, 0.5] }]);
-      // A Blocking Volume casts its published box in its body's frame once physics has built it.
-      expect(sent.find((command) => command.bodyShapes?.length)!.bodyShapes).toEqual([{ closed: true, points: [-0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5] }]);
+      // A Blocking Volume casts its published box (1 m, 100 units, at scale 1) in its body's frame once physics has built it.
+      expect(sent.find((command) => command.bodyShapes?.length)!.bodyShapes).toEqual([{ closed: true, points: [-50, -50, 50, -50, 50, 50, -50, 50] }]);
     } finally { runtime.stop(); }
   });
   it("sends a Sprite's Light Only shapes with no body, and none for a Physics Only Collider or Sprite shape", () => {
@@ -646,11 +646,11 @@ describe("component script API", () => {
     const hud: SerializedSceneLayer = {
       ...createDefaultSceneLayer(),
       name: "HUD",
-      settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(16, 9) },
+      settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(1600, 900) },
       actors: [
         createActor("badge", "Badge", {
           classId: "Hero",
-          transform: { position: [-7, 4, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          transform: { position: [-700, 400, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
           components: [{ id: "texture", classId: "2DTextureComponent", properties: {} }],
           canvasSlot: { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 0, anchorMaxY: 0 },
         }),
@@ -673,7 +673,7 @@ describe("component script API", () => {
           "    return;",
           "  }",
           "  ctx.setLayoutBlock(ctx.self, \"canvas\", { anchorMin: { x: 1, y: 0 }, anchorMax: { x: 1, y: 0 } });",
-          "  ctx.setActorLocation(ctx.self, { x: 6, y: 3.5, z: 0 });",
+          "  ctx.setActorLocation(ctx.self, { x: 600, y: 350, z: 0 });",
           "}",
         ].join("\n"),
       ),
@@ -682,11 +682,11 @@ describe("component script API", () => {
     const layer = runtime.createSceneLayer("hud", 0)!;
     const badge = runtime.getWorld().findActor(`${layer.guid}:badge`)!;
     expect(badge.getVariable("canvasSlot")).toEqual({ anchorMinX: 1, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 });
-    // A 3200 × 900 window shows the 16 × 9 canvas widened to 32 × 9: the top-right corner moves 8 units right, and the
-    // design position the script wrote moves with it.
+    // A 3200 × 900 window shows the 1600 × 900 canvas widened to 3200 × 900: the top-right corner moves 800 pixels right,
+    // and the design position the script wrote moves with it.
     runtime.applySceneLayerResize(3200, 900);
-    expect(badge.transform.position.x).toBeCloseTo(14);
-    expect(badge.transform.position.y).toBeCloseTo(3.5);
+    expect(badge.transform.position.x).toBeCloseTo(1400);
+    expect(badge.transform.position.y).toBeCloseTo(350);
     // A child has no Canvas slot: the write warns and stores nothing.
     expect(runtime.getWorld().findActor(`${layer.guid}:pin`)?.getVariable("canvasSlot")).toBeUndefined();
     expect(commands.some((command) => command.type === "log" && command.severity === "warning" && /no parent/.test(String(command.message)))).toBe(true);

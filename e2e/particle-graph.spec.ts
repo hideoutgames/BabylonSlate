@@ -323,8 +323,8 @@ test.describe("Particle Graph", () => {
     await hex.press("Tab");
     await expect(hex).toHaveValue(/00ff00/i);
     await setNumberRow(emitterDetails, "rate", "60", "/s");
-    await setNumberRow(emitterDetails, "size-max", "0.8");
-    await setNumberRow(emitterDetails, "size-min", "0.6");
+    await setNumberRow(emitterDetails, "size-max", "80");
+    await setNumberRow(emitterDetails, "size-min", "60");
     // Each slot keeps its own backend: a GPU Basic emitter next to a graph reads GPU + CPU.
     const systemBackend = (await basicBackend.textContent()) === "GPU" ? "GPU + CPU" : "CPU";
     await saveAllIfEnabled(page);
@@ -356,7 +356,7 @@ test.describe("Particle Graph", () => {
     // Place On Surfaces rests the emitter on the surface at the view centre, the
     // Mannequin's feet. The frame check expects it in clear view in front of the
     // Mannequin, where view-centre placement put it before.
-    for (const [axis, value] of [["y", "1"], ["z", "-3"]] as const) {
+    for (const [axis, value] of [["y", "100"], ["z", "-300"]] as const) {
       const field = page.getByTestId(`property-actor-position-${axis}`);
       await field.fill(value);
       await field.press("Enter");

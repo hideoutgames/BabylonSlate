@@ -47,16 +47,15 @@ export function sceneLayerPreviewCanvas(scene: Pick<SerializedScene, "settings">
   const design = normalizeSceneLayerCanvasDesign(scene.settings.layerCanvas);
   if (design.sizeMode === "desired") return null;
   const canvas = sceneLayerPlayCanvas(design, context, null);
-  const ppu = context.pixelsPerUnit > 0 ? context.pixelsPerUnit : 100;
-  const screen = sceneLayerPreviewScreenPx(size, { width: canvas.width * ppu, height: canvas.height * ppu });
+  const screen = sceneLayerPreviewScreenPx(size, { width: canvas.width, height: canvas.height });
   if (!screen) return null;
-  return sceneLayerLayoutCanvas(canvas, design, { width: screen.width / ppu, height: screen.height / ppu });
+  return sceneLayerLayoutCanvas(canvas, design, screen);
 }
 
 /**
  * The anchor ticks of the selected top-level actors on `rect` (the view a Preview Size shows, else the canvas), as line
  * segments: a small cross at each distinct corner of each element's anchors (one for a point anchor, two for a stretch
- * on one axis, four for both), `size` layer units across.
+ * on one axis, four for both), `size` layer units (design pixels) across.
  */
 export function sceneLayerAnchorTicks(actors: readonly SerializedActor[], rootAnchor: Parameters<typeof resolveOverlayCanvasSlot>[1], rect: SceneLayerRect,
   size: number): Array<[number, number, number, number]> {

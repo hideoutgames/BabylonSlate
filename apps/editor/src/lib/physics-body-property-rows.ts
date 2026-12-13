@@ -3,6 +3,7 @@ import {
   COLLISION_2D_BLOCKS_LABELS,
   parseCollision2DBlocks,
   parseRagdollProperties,
+  UNITS_PER_METRE,
   type SerializedComponent,
 } from "@haptic/core";
 import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
@@ -38,6 +39,10 @@ const MIN_COLLIDER_EXTENT = 0.001;
 const colliderExtent = (value: number) =>
   Math.max(MIN_COLLIDER_EXTENT, Math.abs(value));
 
+/** Half a metre in world units: a fallback shape's size when no sibling to fit it to. */
+const HALF = 0.5 * UNITS_PER_METRE;
+const QUARTER = 0.25 * UNITS_PER_METRE;
+
 /** Authored rows keep object-per-vertex mesh data; physics packs it when parsing. */
 function defaultShape(kind: string):
   | Exclude<AuthoredColliderShape, { kind: "mesh" }>
@@ -46,17 +51,17 @@ function defaultShape(kind: string):
     case "sprite":
       return { kind: "sprite" };
     case "sphere":
-      return { kind: "sphere", radius: 0.5 };
+      return { kind: "sphere", radius: HALF };
     case "capsule":
-      return { kind: "capsule", radius: 0.25, halfHeight: 0.5 };
+      return { kind: "capsule", radius: QUARTER, halfHeight: HALF };
     case "cylinder":
-      return { kind: "cylinder", radius: 0.5, height: 1 };
+      return { kind: "cylinder", radius: HALF, height: 2 * HALF };
     case "box2d":
-      return { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } };
+      return { kind: "box2d", halfExtents: { x: HALF, y: HALF } };
     case "circle":
-      return { kind: "circle", radius: 0.5 };
+      return { kind: "circle", radius: HALF };
     case "capsule2d":
-      return { kind: "capsule2d", radius: 0.25, halfHeight: 0.5 };
+      return { kind: "capsule2d", radius: QUARTER, halfHeight: HALF };
     case "convex":
       return { kind: "convex", points: [] };
     case "mesh":
@@ -67,7 +72,7 @@ function defaultShape(kind: string):
       return { kind: "chain", points: [] };
     case "box":
     default:
-      return { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } };
+      return { kind: "box", halfExtents: { x: HALF, y: HALF, z: HALF } };
   }
 }
 
@@ -240,7 +245,7 @@ export function ragdollPropertyRows(
       onChange: (value) => update("enabled", value),
     },
     number("totalMass", "Total Mass", 0.001, "Mass shared across the selected bones, in kilograms."),
-    number("radius", "Bone Radius", 0.001, "Collision radius of each bone, in scene units."),
+    { ...number("radius", "Bone Radius", 0.001, "Collision radius of each bone.") },
     { ...number("angularLimit", "Angular Limit", 0, "Maximum rotation from the captured pose.", 180), unit: "deg" },
     number("linearDamping", "Linear Damping", 0),
     number("angularDamping", "Angular Damping", 0),

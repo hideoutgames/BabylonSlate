@@ -20,7 +20,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Camera Position](camera-position.md) | Returns the position of the camera in world space. |
 | [Environment Sample](environment-sample.md) | Returns the colour of the scene's environment lighting in a direction, blurred by roughness. |
 | [Mirror Reflection](mirror-reflection.md) | Returns the reflection a Mirror component shows at the current point of its surface. |
-| [Object Position](object-position.md) | Returns the position of the mesh's origin in world space, in metres. |
+| [Object Position](object-position.md) | Returns the position of the mesh's origin in world space, in world units (centimetres). |
 | [Particle Color](particle-color.md) | Returns the colour and alpha the emitter gives to the particle being drawn. |
 | [Scene Color](scene-color.md) | Returns the colour of the rendered scene at a position on the screen. |
 | [Scene Depth](scene-depth.md) | Returns the linear depth of the rendered scene at a position on the screen. |
@@ -41,7 +41,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Water Scene Color](water-scene-color.md) | Returns the scene behind the water at this point, bent by the waves as built-in Refraction bends it. |
 | [Water Waves](water-waves.md) | Returns the water asset's simulated ocean at this point: the wave offset, height, normal, breaking-crest foam and the sunlight glowing through the crests. |
 | [World Normal](world-normal.md) | Returns the surface normal in world space, scaled to a length of 1. |
-| [World Position](world-position.md) | Returns the position of the surface point in world space, in metres. |
+| [World Position](world-position.md) | Returns the position of the surface point in world space, in world units (centimetres). |
 | [World Tangent](world-tangent.md) | Returns the surface tangent direction in world space, scaled to a length of 1. |
 
 ## Constants
@@ -204,7 +204,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | Node | Description |
 | --- | --- |
 | [Landscape Coordinates](landscape-coordinates.md) | Returns texture coordinates from the world X and Z position, for tiling textures across a landscape. |
-| [Landscape Height](landscape-height.md) | Returns the height of the ground at each point, as its world Y position in metres. |
+| [Landscape Height](landscape-height.md) | Returns the height of the ground at each point, as its world Y position in world units (centimetres). |
 | [Landscape Paint Layers](landscape-paint-layers.md) | Returns the paint weight of each of the four landscape paint layers at each point. |
 | [Landscape Slope](landscape-slope.md) | Returns how steep the ground is, from 0 on flat ground to 1 on a vertical face. |
 

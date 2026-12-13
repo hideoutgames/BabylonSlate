@@ -11,7 +11,7 @@ A sculptable terrain: a grid of height points you raise, lower, smooth, flatten 
 A Landscape is created in Landscape mode, not through **Add Component** or **Place Actors**.
 
 1. Open a world scene and set **Scene Mode** to **Landscape**.
-2. In **Landscape Outliner**, choose **Create Landscape**. A new Landscape is 64 by 64 units with 64 cells.
+2. In **Landscape Outliner**, choose **Create Landscape**. A new Landscape is 64 by 64 m (6400 by 6400 units) with 64 cells.
 3. Pick a tool in the viewport toolbar and drag across the terrain.
 
 ## Tools and brush
@@ -32,7 +32,7 @@ Select a Landscape in **Landscape Outliner**, then use **Landscape Settings**.
 | Setting | Description |
 | --- | --- |
 | Name | The actor's name. |
-| Size | Width and depth in units, 1 to 4096. |
+| Size | Width and depth in centimetres, 100 to 409,600 (1 m to 4,096 m). Default 6400. |
 | Cells | Cells along each side, 4 to 256. Changing it resamples the height and paint data. |
 | Landscape Collisions | Makes the terrain solid in Play. Off by default. 3D physics only. |
 | Landscape Material | A Material with the Landscape domain. Empty uses the default. |
