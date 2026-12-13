@@ -534,7 +534,7 @@ function renameFunctionCalls(
     isOwnFunctionCall(node, previousName, classId)
       ? {
           ...node,
-          data: { ...node.data, functionName: nextName, title: `Call ${nextName}` },
+          data: { ...node.data, functionName: nextName, title: nextName },
         }
       : node,
   );

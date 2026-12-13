@@ -94,6 +94,8 @@ export type ClassHeaderPin = {
   unit?: string;
   /** Delegate pins: the signature's input types. */
   signature?: DelegateSignatureType[];
+  /** Function inputs passed by reference (`GraphClassMemberPin.byReference`), so a closed Class's Calls keep it. */
+  byReference?: boolean;
 };
 
 export type ClassHeaderFunction = {
@@ -265,6 +267,7 @@ function headerPinsFromMember(
     const unit = declaredValueUnit(pin.typeId, pin.unit);
     if (unit) next.unit = unit;
     if (pin.typeId === "delegate") next.signature = copySignature(pin.signature);
+    if (pin.byReference === true && pin.direction === "in") next.byReference = true;
     return next;
   });
 }

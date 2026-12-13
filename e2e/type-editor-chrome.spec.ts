@@ -201,7 +201,7 @@ test.describe("Type-asset editors and hierarchy chrome", () => {
     expect(baseline).toBeGreaterThan(0);
     await dragClassMemberOntoGraph(page, "Jump");
     await expect(nodes).toHaveCount(baseline + 1);
-    await expect(graph.getByText("Call Jump")).toBeVisible();
+    await expect(nodes.getByText("Jump", { exact: true })).toBeVisible();
   });
 
   test("Outliner immediate drag parents an actor; row menu deletes", async ({

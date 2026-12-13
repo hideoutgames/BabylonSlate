@@ -44,7 +44,7 @@ export function addPinToNode(graph: SerializedGraph, nodeId: string): Serialized
 }
 
 /** The type a wire end carries, with a wildcard resolved by the wires around it. */
-function wireEndType(graph: SerializedGraph, end: WireEnd): PinType | undefined {
+export function wireEndType(graph: SerializedGraph, end: WireEnd): PinType | undefined {
   const pinsOf = (node: GraphNode | undefined): WildcardPin[] =>
     hasSerializedPins(node?.data) ? (node.data.__pins as WildcardPin[]) : [];
   const type = pinsOf(graph.nodes.find((node) => node.id === end.nodeId)).find((pin) => pin.id === end.pinId)?.type;

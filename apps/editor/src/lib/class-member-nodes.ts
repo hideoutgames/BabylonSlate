@@ -398,7 +398,7 @@ export function addCallFunctionNode(
 ): SerializedGraph {
   const type = "functions.call";
   const data: Record<string, unknown> = {
-    title: `Call ${member.name}`,
+    title: member.name,
     functionName: member.name,
     implicitSelf: options?.implicitSelf ?? true,
     pins: member.pins ?? [],

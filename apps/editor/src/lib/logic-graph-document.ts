@@ -159,6 +159,7 @@ function normalizeHeaderPins(value: unknown): GraphClassMemberPin[] {
     const unit = declaredValueUnit(pin.typeId, (row as { unit?: unknown }).unit);
     if (unit) pin.unit = unit;
     if (pin.typeId === "delegate") pin.signature = normalizeHeaderSignature((row as { signature?: unknown }).signature);
+    if ((row as { byReference?: unknown }).byReference === true && pin.direction === "in") pin.byReference = true;
     pins.push(pin);
   }
   return pins;

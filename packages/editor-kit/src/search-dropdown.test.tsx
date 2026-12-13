@@ -162,6 +162,21 @@ describe("SearchDropdown", () => {
     expect(screen.getByText("No matches")).toBeTruthy();
   });
 
+  it("caps the popup at the room the menu positioner reports, not at a fixed height alone", () => {
+    render(
+      <SearchDropdown open title="Types" items={items} onSelect={() => {}} data-testid="palette">
+        <button type="button">Types</button>
+      </SearchDropdown>,
+    );
+    // jsdom lays nothing out, so the class is the contract: a plain `max-h-*` replaces the
+    // menu's `max-h-(--available-height)` and lets a popup near the window edge run off
+    // screen with its last rows out of reach.
+    const popup = screen.getByTestId("palette");
+    const heights = popup.className.split(/\s+/).filter((name) => name.startsWith("max-h-"));
+    expect(heights).toHaveLength(1);
+    expect(heights[0]).toMatch(/^max-h-\[min\(.*var\(--available-height\)\)\]$/);
+  });
+
   it("fades the results edges while rows continue past them, and stops at each end", () => {
     render(
       <SearchDropdown open title="Types" items={items} onSelect={() => {}} data-testid="palette">

@@ -140,7 +140,7 @@ function narratorGraph(service: ProjectService, dialogue: string | null) {
   const log = (id: string, message?: string) => add(id, "Log", { category: "Dialogue", ...(message === undefined ? {} : { "default:message": message }) });
   const concat = (id: string, prefix: string) => add(id, "Concat", { "default:a": prefix });
   const player = (id: string) => add(id, "Get Player");
-  const call = (id: string, name: string) => add(id, `Call ${name}`, {}, "DialoguePlayer");
+  const call = (id: string, name: string) => add(id, name, {}, "DialoguePlayer");
 
   add("begin", "Event Begin Play");
   add("create", "Create Object");
@@ -329,7 +329,7 @@ describe("Dialogue Player in Play", () => {
       add("choose", "Set Dialogue", { "default:value": welcome });
       add("bind line", "Bind Event To On Line", {}, "DialoguePlayer");
       add("bind finished", "Bind Event To On Dialogue Finished", {}, "DialoguePlayer");
-      add("start", "Call Start Dialogue", {}, "DialoguePlayer");
+      add("start", "Start Dialogue", {}, "DialoguePlayer");
       wire("init", "execOut", "choose", "execIn");
       wire("choose", "execOut", "bind line", "execIn");
       wire(handler("Spoke", "On Line", "Spoke"), "OutputDelegate", "bind line", "event");
@@ -337,7 +337,7 @@ describe("Dialogue Player in Play", () => {
       wire(handler("Done", "On Dialogue Finished", "Done"), "OutputDelegate", "bind finished", "event");
       wire("bind finished", "execOut", "start", "exec");
       add("said", "Log", { category: "Dialogue" });
-      add("advance", "Call Advance", {}, "DialoguePlayer");
+      add("advance", "Advance", {}, "DialoguePlayer");
       wire("Spoke", "execOut", "said", "execIn");
       wire("Spoke", "Text", "said", "message");
       wire("said", "execOut", "advance", "exec");

@@ -731,7 +731,7 @@ describe("Class tree drag to the graph", () => {
     fireEvent.click(within(chooser).getByTestId("member-access-set"));
 
     expect(applyGraphChange).toHaveBeenCalledTimes(1);
-    expect(addedTitles(applyGraphChange.mock.calls[0]![1])).toEqual(["Call Jump", "Set Health", "Set Mana"]);
+    expect(addedTitles(applyGraphChange.mock.calls[0]![1])).toEqual(["Jump", "Set Health", "Set Mana"]);
   });
 
   it("drops only the dragged entry when it is not part of the selection", () => {
