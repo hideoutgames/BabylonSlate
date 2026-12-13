@@ -24,3 +24,4 @@ Lists the assets of one type, sorted by path.
 
 - **Folder** limits the search; empty searches every folder.
 - **Recursive** is on by default, so subfolders are included.
+- In Play and in an exported game, only packaged assets are listed. A folder typed on the node is packaged automatically; a folder built while the game runs is not, so add it to **Always Package Folders** ([what the game contains](../../publishing/index.md#what-the-game-contains)).
