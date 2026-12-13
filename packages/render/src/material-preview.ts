@@ -229,19 +229,25 @@ export function createMaterialPreviewScene(
   aimPreviewCameraAtMesh(camera, mesh);
   let postProcess: AttachedPostProcessStack | null = null;
   let currentMaterial: Material | null = mesh.material;
+  // Stand-ins that draw instead of the preview mesh: a particle plane, a Text's glyphs, a Decal's stage or the flat quad.
   let particlePlane: Mesh | null = null;
   let textPreview: Mesh | null = null;
-  const disposeTextPreview = () => { textPreview?.dispose(); textPreview = null; mesh.setEnabled(true); };
   let decalStage: ReturnType<typeof createDecalPreviewStage> | null = null;
   let decalMaterial: Material | null = null;
-  setDecalMaterialSource(scene, { resolve: () => decalMaterial });
-  const disposeDecalStage = () => { decalStage?.dispose(); decalStage = null; decalMaterial = null; mesh.setEnabled(true); };
-  const disposeParticles = () => { particlePlane?.dispose(); particlePlane = null; mesh.setEnabled(true); };
-  // The flat state (a User Interface Material, or the 2D mesh): its quad, and the orbit camera it replaced.
   let flatQuad: Mesh | null = null;
+  // The only writer of the mesh's enabled state, called whenever a stand-in or the mesh itself changes, so no
+  // sequence of calls can leave the mesh drawing over a stand-in or hidden without one.
+  const hasStandIn = () => particlePlane !== null || textPreview !== null || decalStage !== null || flatQuad !== null;
+  const syncMeshEnabled = () => {
+    mesh.setEnabled(!hasStandIn());
+  };
+  const disposeTextPreview = () => { textPreview?.dispose(); textPreview = null; syncMeshEnabled(); };
+  setDecalMaterialSource(scene, { resolve: () => decalMaterial });
+  const disposeDecalStage = () => { decalStage?.dispose(); decalStage = null; decalMaterial = null; syncMeshEnabled(); };
+  const disposeParticles = () => { particlePlane?.dispose(); particlePlane = null; syncMeshEnabled(); };
+  // The flat state (a User Interface Material, or the 2D mesh): its quad, and the orbit camera it replaced.
   let orbit: { alpha: number; beta: number; radius: number; target: Vector3 } | null = null;
   const showFlat = (material: Material | null) => {
-    mesh.setEnabled(false);
     if (!flatQuad) {
       orbit = { alpha: camera.alpha, beta: camera.beta, radius: camera.radius, target: camera.target.clone() };
       // A unit quad under a unit orthographic window fills the view at any aspect: the projection stretches the
@@ -259,6 +265,7 @@ export function createMaterialPreviewScene(
       camera.radius = 4;
     }
     flatQuad.material = material;
+    syncMeshEnabled();
   };
   const disposeFlat = () => {
     if (!flatQuad) return;
@@ -273,7 +280,7 @@ export function createMaterialPreviewScene(
       camera.radius = orbit.radius;
       orbit = null;
     }
-    mesh.setEnabled(true);
+    syncMeshEnabled();
   };
   let customContainer: AssetContainer | null = null;
   let meshGeneration = 0;
@@ -345,8 +352,8 @@ export function createMaterialPreviewScene(
       applyMaterialToVisualMeshes(mesh, decalStage ? null : currentMaterial);
       if (flatByMesh()) showFlat(currentMaterial);
       else if (currentMaterial?.metadata?.materialDomain !== "ui") disposeFlat();
-      if (particlePlane || textPreview || flatQuad || decalStage) mesh.setEnabled(false);
-      else aimPreviewCameraAtMesh(camera, mesh);
+      syncMeshEnabled();
+      if (!hasStandIn()) aimPreviewCameraAtMesh(camera, mesh);
       return mesh;
     },
     applyMaterial: (material) => {
@@ -361,9 +368,9 @@ export function createMaterialPreviewScene(
       }
       disposeFlat();
       if (isDecalDomainMaterial(material)) {
-        mesh.setEnabled(false);
         if (!decalStage) {
           decalStage = createDecalPreviewStage(scene);
+          syncMeshEnabled();
           camera.alpha = -Math.PI / 3;
           camera.beta = 0.95;
           camera.radius = 4.2;
@@ -375,10 +382,10 @@ export function createMaterialPreviewScene(
       }
       if (decalStage) disposeDecalStage();
       if (material?.metadata?.materialDomain === "text") {
-        mesh.setEnabled(false);
         textPreview = createText2DMesh(scene, "materialPreviewText", {
           text: "Text", size: 80, wrapWidth: 240, wrapHeight: 100, alignment: "center", materialGuid: "preview",
         }, { resolveMaterial: () => material });
+        syncMeshEnabled();
         camera.alpha = -Math.PI / 2;
         camera.beta = Math.PI / 2;
         aimPreviewCameraAtMesh(camera, textPreview);
@@ -414,9 +421,9 @@ export function createMaterialPreviewScene(
       disposeTextPreview();
       disposeFlat();
       disposeDecalStage();
-      mesh.setEnabled(false);
       particlePlane = MeshBuilder.CreatePlane("materialPreviewParticlePlane", { size: 1.6 }, scene);
       particlePlane.material = material;
+      syncMeshEnabled();
       camera.alpha = -Math.PI / 2;
       camera.beta = Math.PI / 2;
       camera.setTarget(Vector3.Zero());
