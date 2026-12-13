@@ -2,7 +2,7 @@ import type { CodeGraphCompileClass } from "./script-compiler";
 import type { SaveGameConfiguration } from "@haptic/core";
 import { dataTypeSchemas } from "@haptic/scripting";
 import type { DataAssetCatalogEntry } from "@haptic/core";
-import { CODE_ASSET_TYPE, GLOBAL_EVENT_ASSET_TYPE, normalizeGlobalEventPayload, areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
+import { CODE_ASSET_TYPE, GLOBAL_EVENT_ASSET_TYPE, isExtensionAssetType, normalizeGlobalEventPayload, areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
 import {
   collectExportReachability,
   exportAssetForm,
@@ -368,7 +368,8 @@ function unpackedRequiredDependency(
       const plugin = dependency.rootId.startsWith("plugin:") ? dependency.rootId.slice("plugin:".length) : null;
       const reason = plugin && !pluginEnabledGuids.has(plugin)
         ? "its plugin is disabled in the export preset"
-        : reached.has(guid) ? "it has no data to pack" : "it is Editor Only";
+        : isExtensionAssetType(dependency.type) ? "its extension's game library does not ship it (the extension is disabled, Editor Only, or does not declare the type for games)"
+          : reached.has(guid) ? "it has no data to pack" : "it is Editor Only";
       return `${requiredBy} requires ${named}, which the export could not pack: ${reason}.`;
     }
   }
@@ -428,6 +429,9 @@ export async function collectAndExportGame(
   /** SceneScripts and SceneLayerScripts, compiled as their owner's `Scene:` / `SceneLayer:` class. */
   const embeddedDocs: Array<{ guid: string; content: SerializedGraph; classId: string; className: string; parentClassId: string }> = [];
   const exportAssets: ExportAssetBytes[] = [];
+  // An extension's gameplay assets ship as values inside its game library, which the player links before any asset
+  // loads, so a Hard reference to one is already satisfied and the player has no file to load for it.
+  const libraryAssetGuids = new Set((params.extensionLibraries ?? []).flatMap((library) => library.assets.map((entry) => entry.guid)));
   const requiredEmissions = new Set<string>();
   for (const guid of closure.value.guids) {
     const asset = params.assets.find((entry) => entry.guid === guid);
@@ -509,7 +513,7 @@ export async function collectAndExportGame(
         assetPath: asset.path,
         parentClass: asset.parentClass,
         dependencies: asset.dependencies,
-        requiredDependencies: asset.requiredDependencies,
+        requiredDependencies: asset.requiredDependencies?.filter((dependency) => !libraryAssetGuids.has(dependency)),
         requiredVariableNames: asset.requiredVariableNames,
         classReferences: asset.classReferences,
         requiredClassReferences: asset.requiredClassReferences,

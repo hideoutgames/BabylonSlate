@@ -180,7 +180,7 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredDependencies).toEqual(["boss-model", "rock", "tree", "ui-font"]);
   });
 
-  it("requires assets and Classes nested in a pin literal whatever the field declares, and leaves a wired pin's stale literal soft", () => {
+  it("requires assets and Classes nested in a pin literal whatever the field declares, and a wired pin's literal too", () => {
     const metadata = collectAssetDependencyMetadata("Class", {
       nodes: [
         { id: "use", type: "game.useLoadout", data: {
@@ -203,7 +203,7 @@ describe("typed asset dependencies", () => {
       ] : [],
     });
     expect(metadata.dependencies).toEqual(["loadout", "loadout-mesh", "pet-class", "skin-a", "stale-model"]);
-    expect(metadata.requiredDependencies).toEqual(["loadout", "loadout-mesh", "pet-class", "skin-a"]);
+    expect(metadata.requiredDependencies).toEqual(["loadout", "loadout-mesh", "pet-class", "skin-a", "stale-model"]);
     expect(metadata.requiredClassReferences).toEqual(["Pet"]);
   });
 
@@ -409,7 +409,7 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredClassReferences).toEqual(["Counter"]);
   });
 
-  it("loads the Class picked on Spawn Actor (Deferred) with its owner, unless Preload Class is off or the pin is wired", () => {
+  it("loads the Class picked on Spawn Actor (Deferred) with its owner, wired or not, unless Preload Class is off", () => {
     const classes = ["Guard", "Boss", "Drone", "Ghost"].map((classId) => ({ guid: `${classId.toLowerCase()}-class`, classId }));
     const metadata = (assetType: string, payload: Record<string, unknown>) => collectAssetDependencyMetadata(assetType, payload, { classes });
     const graph = {
@@ -417,7 +417,7 @@ describe("typed asset dependencies", () => {
         // Preload Class stored nowhere is on.
         { id: "guard", type: "actor.spawn", data: { "default:classId": "Guard" } },
         { id: "boss", type: "actor.spawn", data: { "default:classId": "Boss", preloadClass: false } },
-        // A wired Class pin spawns what the wire gives; the stale pick stays a reference.
+        // A wired Class pin spawns what the wire gives, but its picked Class still loads with the owner.
         { id: "pick", type: "literal.makeClass", data: {} },
         { id: "drone", type: "actor.spawn", data: { "default:classId": "Drone" } },
         { id: "ghost", type: "actor.deferredSpawn", data: { "default:classId": "Ghost" } },
@@ -431,8 +431,8 @@ describe("typed asset dependencies", () => {
     ] as const) {
       const result = metadata(assetType, payload);
       expect(result.dependencies).toEqual(["boss-class", "drone-class", "ghost-class", "guard-class"]);
-      expect(result.requiredDependencies).toEqual(["ghost-class", "guard-class"]);
-      expect(result.requiredClassReferences).toEqual(["Ghost", "Guard"]);
+      expect(result.requiredDependencies).toEqual(["drone-class", "ghost-class", "guard-class"]);
+      expect(result.requiredClassReferences).toEqual(["Drone", "Ghost", "Guard"]);
     }
   });
 
@@ -555,15 +555,15 @@ describe("typed asset dependencies", () => {
       expect(collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [local] }).requiredVariableNames).toEqual([]);
     });
 
-    it("never requires a variable of an extension asset type, whose assets ship inside the extension's library", () => {
+    it("requires a variable of an extension asset type like any other Hard declaration", () => {
       const metadata = collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [
         { kind: "variable", name: "Dialogue", typeId: "asset", typeClassId: "extension.talk.dialogue.graph", defaultValue: "intro" },
         { kind: "variable", name: "Speakers", typeId: "asset", container: "map", keyTypeId: "asset", keyTypeClassId: "extension.talk.speaker" },
         { kind: "variable", name: "Voice", typeId: "asset", typeClassId: "Audio", defaultValue: "voice" },
       ] });
-      expect(metadata.requiredVariableNames).toEqual(["Voice"]);
+      expect(metadata.requiredVariableNames).toEqual(["Dialogue", "Speakers", "Voice"]);
       expect(metadata.dependencies).toEqual(["intro", "voice"]);
-      expect(metadata.requiredDependencies).toEqual(["voice"]);
+      expect(metadata.requiredDependencies).toEqual(["intro", "voice"]);
     });
 
     it("requires the default Class of a Hard Class variable but never its base Class constraint", () => {

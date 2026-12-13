@@ -1014,7 +1014,7 @@ export function spawnActorPropertyRows(
     label: "Preload Class",
     value: spawnActorPreloadsClass(data),
     defaultValue: true,
-    description: "Loads the picked Class with the Scene, Scene Layer or Class that owns this graph, so the first spawn does not stall the game.",
+    description: "On, the picked Class loads with the graph's owner (Hard). Off, it is Soft (Load On Demand) and loads when it first spawns.",
     onChange: (value) => onPatch({ [SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY]: value }),
   }];
 }
