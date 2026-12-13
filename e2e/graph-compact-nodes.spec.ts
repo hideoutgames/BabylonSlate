@@ -121,10 +121,10 @@ test.describe("zoomed far out", () => {
     await page.mouse.move(pin.x + 200, pin.y + 120, { steps: 8 });
     await expect(editor).toHaveAttribute("data-wire-drag", "");
     expect(await display()).toBe("none");
-    // Released back on the pin it started from: the wire ends without connecting or opening Add Node.
-    await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2, { steps: 8 });
+    // Released on empty canvas the wire ends and Add Node opens for it; Escape closes that too.
     await page.mouse.up();
     await expect(editor).not.toHaveAttribute("data-wire-drag");
+    await page.keyboard.press("Escape");
     await expect(editor.locator(".react-flow__connection-path")).toHaveCount(0);
     expect(await display()).not.toBe("none");
   });
