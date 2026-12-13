@@ -447,6 +447,9 @@ int hapticBitCount(uint bits) {
 #endif
 #ifndef HAPTIC_CEL
 float hapticSaturateEps(float x) { return clamp(x, HAPTIC_EPSILON, 1.0); }
+// A direct light's cosine at the surface: exactly zero behind it, so a light there adds nothing (its shadow then cannot
+// change a pixel, which lets the light loop skip it); at least the epsilon in front, so the visibility term stays finite.
+float hapticNdotL(float x) { return x > 0.0 ? clamp(x, HAPTIC_EPSILON, 1.0) : 0.0; }
 float hapticPow5(float x) { float x2 = x * x; return x2 * x2 * x; }
 // GGX alpha from perceptual roughness, floored so a smooth surface keeps a highlight.
 float hapticAlpha(float roughness) { return roughness * roughness + 0.0005; }
@@ -673,7 +676,7 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
       for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
         if (d >= int(hapticCounts.x)) break;
         vec3 L = normalize(-hapticDirectional[d * 2].xyz);
-        float NdotL = hapticSaturateEps(dot(N, L));
+        float NdotL = hapticNdotL(dot(N, L));
         vec4 record = hapticDirectional[d * 2 + 1];
 #ifdef HAPTIC_SCREEN_SHADOWS
         // The cascades and the screen shadows each block the sun; the darker wins, so neither doubles the other.
@@ -686,7 +689,7 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
       }
       continue;
     }
-    float NdotL = hapticSaturateEps(dot(N, L));
+    float NdotL = hapticNdotL(dot(N, L));
     vec3 radiance = color.rgb * hapticRangeFalloff(distanceSquared, color.w);
     if (spot) radiance = radiance * cone;
     radiance = radiance * lit;

@@ -119,10 +119,10 @@ const REFERENCE_GLSL: readonly (readonly [string, string])[] = [
     "",
   ],
   [
-    "    float NdotL = hapticSaturateEps(dot(N, L));\n    vec3 radiance = color.rgb * hapticRangeFalloff(distanceSquared, color.w);\n" +
+    "    float NdotL = hapticNdotL(dot(N, L));\n    vec3 radiance = color.rgb * hapticRangeFalloff(distanceSquared, color.w);\n" +
       "    if (spot) radiance = radiance * cone;\n",
     "    lightDistance = sqrt(distanceSquared);\n    L = offset / max(lightDistance, HAPTIC_EPSILON);\n" +
-      "    float NdotL = hapticSaturateEps(dot(N, L));\n    vec3 radiance = color.rgb * hapticRangeFalloff(distanceSquared, color.w);\n" +
+      "    float NdotL = hapticNdotL(dot(N, L));\n    vec3 radiance = color.rgb * hapticRangeFalloff(distanceSquared, color.w);\n" +
       "    if (spot) radiance = radiance * hapticConeFalloff(hapticSpot[i * 4 + 1].xyz, L, hapticSpot[i * 4 + 1].w, hapticSpot[i * 4 + 3].y);\n",
   ],
   // Every rect light, in record order, the LTC tables fetched for each.
