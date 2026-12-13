@@ -114,8 +114,6 @@ import {
 } from "../lib/overridable-functions";
 import { componentGraphMembersForClass } from "../lib/component-graph-members";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
-import { inputAssetCatalog } from "../lib/input-asset-catalog";
-import { refreshInputEvent, type InputPaletteAsset } from "../services/graph-node-refresh";
 import { useClassGraphsWithEngineBases } from "../lib/use-class-graphs";
 import { engineScriptInterfaceAssets } from "../lib/engine-script-interfaces";
 import {
@@ -124,7 +122,6 @@ import {
 } from "../shell/function-graph-panels";
 
 const INTERFACE_KINDS = ["script-interface"] as const;
-const INPUT_KINDS = ["input-action", "input-axis"] as const;
 
 export type MyClassMember = {
   kind: "variable" | "function" | "event" | "interface" | "dispatcher";
@@ -220,8 +217,6 @@ export type MembersForGraphOptions = {
       pins?: import("@haptic/core").GraphClassMemberPin[];
     }>;
   }>;
-  /** The project's Input assets: an Event Input row is named after its Input, as the canvas names the node. */
-  inputAssets?: readonly InputPaletteAsset[];
 };
 
 /** Body name for a custom/native event node (no leading "Event "). */
@@ -248,15 +243,11 @@ function isFlowEventCallNode(type: string): boolean {
 }
 
 /** Display label for Class Events tree (native stubs keep Event … titles). */
-function eventDisplayName(node: SerializedGraph["nodes"][number], graph: SerializedGraph, options?: MembersForGraphOptions): string {
+function eventDisplayName(node: SerializedGraph["nodes"][number]): string {
   if (node.type === "flow.event.custom") {
     return eventMemberBodyName(node);
   }
-  // The stored title of an Event Input node lags a fresh Input pick until the canvas commits again;
-  // the canvas's own refresh names it from its binding now.
-  const data = { ...node.data };
-  refreshInputEvent(node.type, data, { inputAssets: options?.inputAssets }, graph, node.id);
-  const title = data.title;
+  const title = node.data.title;
   if (typeof title === "string" && title.trim()) {
     return formatEventTitle(title);
   }
@@ -417,7 +408,7 @@ export function membersForGraph(
     if (!isClassTreeEventNode(node.type)) continue;
     events.push({
       kind: "event",
-      name: eventDisplayName(node, graph, options),
+      name: eventDisplayName(node),
       detail: node.id,
       eventType: node.type,
       ...(Array.isArray(node.data.pins)
@@ -1575,7 +1566,6 @@ export function MyClassPanel(props: MyClassPanelProps) {
   const { assetRegistry, registryEpoch } = useRegistryState();
   const classGraphs = useClassGraphsWithEngineBases();
   const interfaceDocuments = useOpenDocumentsOfKinds(INTERFACE_KINDS);
-  const inputDocuments = useOpenDocumentsOfKinds(INPUT_KINDS);
   const { setFocusDiagnostic } = useValidation();
   const {
     selectedMemberId,
@@ -1635,9 +1625,8 @@ export function MyClassPanel(props: MyClassPanelProps) {
         assets,
         openDocuments: interfaceDocuments,
       }),
-      inputAssets: inputAssetCatalog(assets, inputDocuments),
     };
-  }, [assetRegistry, className, classGraphs, host.parentClass, indexed, inputDocuments, interfaceDocuments, parentOf, registryEpoch]);
+  }, [assetRegistry, className, classGraphs, host.parentClass, indexed, interfaceDocuments, parentOf, registryEpoch]);
 
   // A Scene or Scene Layer Script lists the actors its open (possibly unsaved) document places.
   const ownerActors = doc?.ref.kind === "scene" || doc?.ref.kind === "scene-layer"
