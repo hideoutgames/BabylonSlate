@@ -70,14 +70,14 @@ describe("virtualized SceneLayer actor ownership", () => {
     const kept = f.items().find(actor => actor.getVariable("itemIndex") === 2)!;
     const retired = f.items()[0]!, retiredComponent = retired.components[0]!;
     expect(f.update()).toBe(false);
-    f.list.setVariable("scrollY", 2);
+    f.list.setVariable("scrollY", 200);
     f.update();
     expect(f.items().map(actor => actor.getVariable("itemIndex"))).toEqual([1, 2, 3, 4, 5]);
     expect(f.items().find(actor => actor.getVariable("itemIndex") === 2)).toBe(kept);
     expect(retired.destroyed).toBe(true);
     expect(retiredComponent.destroyed).toBe(true);
     expect(f.layout.entries("layer").get(kept.guid)?.rect.y).toBe(1);
-    f.list.setVariable("scrollY", 99999);
+    f.list.setVariable("scrollY", 9_999_900);
     f.update();
     expect(f.items().map(actor => actor.getVariable("itemIndex"))).toEqual([9996, 9997, 9998, 9999]);
     expect(f.items()).toHaveLength(4);

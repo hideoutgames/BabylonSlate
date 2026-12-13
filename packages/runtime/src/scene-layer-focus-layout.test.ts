@@ -32,15 +32,16 @@ it("keeps an offscreen focus target reachable and reveals nested scroll viewport
       scrollOrder.push(componentId);
       const scroll = actor.components.find((entry) => entry.guid === componentId)!;
       const state = layout.entries(layerId).get(overlayLayoutKey(actorId, componentId))!.scroll!;
-      scroll.setVariable("scrollX", Math.max(0, Math.min(state.maxX, state.x + x)));
-      scroll.setVariable("scrollY", Math.max(0, Math.min(state.maxY, state.y + y)));
+      // Reveals move in layer units; Scroll X / Y store pixels (100 per unit here).
+      scroll.setVariable("scrollX", Math.max(0, Math.min(state.maxX, state.x + x)) * 100);
+      scroll.setVariable("scrollY", Math.max(0, Math.min(state.maxY, state.y + y)) * 100);
       layout.update(layerId, world.getActors(), 100);
     }),
   });
   expect(navigation.setFocus(target)).toBe(true);
   expect(scrollOrder).toEqual(["inner", "outer"]);
-  expect(inner.getVariable("scrollY")).toBe(4);
-  expect(outer.getVariable("scrollY")).toBe(4);
+  expect(inner.getVariable("scrollY")).toBe(400);
+  expect(outer.getVariable("scrollY")).toBe(400);
   const after = focusLayoutEntry(layout, world, actor, target)!;
   expect(after.rect.y - after.rect.height / 2).toBeGreaterThanOrEqual(-2);
   expect(after.rect.y + after.rect.height / 2).toBeLessThanOrEqual(2);

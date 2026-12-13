@@ -142,7 +142,7 @@ describe("Scene Layer nested preview in the editor", () => {
     // The same frame again is the same scene object, so the viewport loads nothing again.
     expect(sceneWithNestedPreview(scene, expand).scene).toBe(first.scene);
     // A track scrolls the list by one row: the frame shows rows 1 to 3, two of them the same objects as before.
-    const scrolled = { actors: [{ ...scene.actors[0]!, components: scene.actors[0]!.components.map((component) => ({ ...component, properties: { ...component.properties, scrollY: 0.5 } })) }] };
+    const scrolled = { actors: [{ ...scene.actors[0]!, components: scene.actors[0]!.components.map((component) => ({ ...component, properties: { ...component.properties, scrollY: 50 } })) }] };
     const second = sceneWithNestedPreview(scrolled, expand);
     expect(items(second.preview)).toEqual([1, 2, 3]);
     expect(second.preview.generated[0]).toBe(first.preview.generated[1]);

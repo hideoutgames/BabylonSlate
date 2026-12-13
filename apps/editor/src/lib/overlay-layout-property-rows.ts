@@ -22,7 +22,7 @@ function boxRows(actorId: string, component: SerializedComponent, update: Compon
   const props = { ...parseOverlayLayoutProperties(component.properties, component.classId), ...parseOverlayContainerProperties(component.properties) };
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
   const number = (key: keyof typeof props, min = 0): PropertyRow => ({ kind: "number", id: id(key), label: humanizePropertyLabel(key), value: Number(props[key]), min, onChange: value => update(key, value) });
-  // Sizes, gaps and insets are stored in pixels; scroll offsets are layer units.
+  // Sizes, gaps, insets and scroll offsets are stored in pixels.
   const pixels = (key: keyof typeof props, min = 0): PropertyRow => ({ ...number(key, min), ...LAYOUT_PIXEL_ROW });
   const select = (key: keyof typeof props, values: string[], label?: string): PropertyRow => ({ kind: "enum", id: id(key), label: label ?? humanizePropertyLabel(key), value: String(props[key]), options: values.map(value => ({ value, label: humanizePropertyLabel(value) })), onChange: value => update(key, value) });
   const bool = (key: keyof typeof props): PropertyRow => ({ kind: "boolean", id: id(key), label: humanizePropertyLabel(key), value: Boolean(props[key]), onChange: value => update(key, value) });
@@ -42,7 +42,7 @@ function boxRows(actorId: string, component: SerializedComponent, update: Compon
   const stack = component.classId === "2DVerticalBoxComponent" || component.classId === "2DHorizontalBoxComponent" || component.classId === "2DScrollBoxComponent";
   rows.push(...(stack || component.classId.startsWith("2DVirtualized") ? [pixels("gap")] : []), inset("padding", CONTAINER_PADDING_LABEL));
   const virtual = component.classId === "2DVirtualizedListComponent" || component.classId === "2DVirtualizedGridComponent";
-  if (component.classId === "2DScrollBoxComponent" || virtual) rows.push(select("scrollAxis", component.classId === "2DVirtualizedGridComponent" ? ["vertical"] : virtual ? ["vertical", "horizontal"] : ["vertical", "horizontal", "both"]), number("scrollX"), number("scrollY"));
+  if (component.classId === "2DScrollBoxComponent" || virtual) rows.push(select("scrollAxis", component.classId === "2DVirtualizedGridComponent" ? ["vertical"] : virtual ? ["vertical", "horizontal"] : ["vertical", "horizontal", "both"]), pixels("scrollX"), pixels("scrollY"));
   if (virtual) {
     rows.push({ kind: "enum", id: id("itemClassId"), label: "Item Class", value: props.itemClassId ?? "", openGuid: props.itemClassId ? classAssetGuid?.(props.itemClassId) ?? null : null, options: [{ value: "", label: "None" }, ...classes.map(entry => ({ value: entry.id, label: humanizePropertyLabel(entry.name) }))], onChange: value => update("itemClassId", value || null) }, number("itemCount"), pixels("itemWidth", 0.1), pixels("itemHeight", 0.1), number("overscan"));
     if (component.classId === "2DVirtualizedGridComponent") rows.push(number("columns"));

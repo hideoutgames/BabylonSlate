@@ -8,6 +8,7 @@ import {
   isOverlayScrollClass,
   isUIControl2DClass,
   overlayLayoutKey,
+  overlayLayoutPixels,
   sceneLayerLayoutCanvas,
   sceneLayerPlayCanvas,
   sceneLayerView,
@@ -416,8 +417,10 @@ export class SceneLayerOverlay {
     const component = actor.components.find(c => c.guid === componentId && isOverlayScrollClass(c.classId) && !c.destroyed);
     const state = this.layout.entries(layerId).get(overlayLayoutKey(actorId, componentId))?.scroll;
     if (!component || !state) return;
-    component.setVariable("scrollX", Math.max(0, Math.min(state.maxX, state.x + (Number.isFinite(deltaX) ? deltaX : 0))));
-    component.setVariable("scrollY", Math.max(0, Math.min(state.maxY, state.y + (Number.isFinite(deltaY) ? deltaY : 0))));
+    // Drags, wheel steps and focus reveals move in layer units (the view's space); Scroll X / Y are stored in pixels.
+    const ppu = this.host.pixelsPerUnit();
+    component.setVariable("scrollX", overlayLayoutPixels(Math.max(0, Math.min(state.maxX, state.x + (Number.isFinite(deltaX) ? deltaX : 0))), ppu));
+    component.setVariable("scrollY", overlayLayoutPixels(Math.max(0, Math.min(state.maxY, state.y + (Number.isFinite(deltaY) ? deltaY : 0))), ppu));
     this.applyLayouts();
     this.host.publishSnapshot();
   }
@@ -523,7 +526,16 @@ export class SceneLayerOverlay {
     if (isOverlayScrollClass(component.classId) &&
       (propertyName === "scroll.offset" || propertyName === "scrollX" || propertyName === "scrollY")) {
       const scroll = this.layout.entries(owner.sceneLayerId).get(overlayLayoutKey(owner.guid, component.guid))?.scroll;
-      if (scroll) { component.setVariable("scrollX", scroll.x); component.setVariable("scrollY", scroll.y); }
+      if (scroll) {
+        // Clamped in pixels, as stored: an offset inside the limits is written back exactly as it was given.
+        const ppu = this.host.pixelsPerUnit();
+        const clamp = (key: "scrollX" | "scrollY", max: number) => {
+          const stored = Number(component.getVariable(key));
+          component.setVariable(key, Math.max(0, Math.min(Number.isFinite(stored) ? stored : 0, overlayLayoutPixels(max, ppu))));
+        };
+        clamp("scrollX", scroll.maxX);
+        clamp("scrollY", scroll.maxY);
+      }
     }
     return isOverlayLayoutClass(component.classId);
   }

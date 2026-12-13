@@ -89,7 +89,7 @@ describe("nested SceneLayer layout", () => {
 
   it("stacks a Scroll Box's content from its start, reports the viewport and clamps scroll to the content", () => {
     const root = actor("root", [
-      component("scroll", "2DScrollBoxComponent", { width: 400, height: 400, paddingTop: 100, scrollY: 99 }),
+      component("scroll", "2DScrollBoxComponent", { width: 400, height: 400, paddingTop: 100, scrollY: 9900 }),
       component("one", "2DMaterialComponent", { layoutSlot: { horizontalAlignment: "left" } }, "scroll"),
       component("two", "2DMaterialComponent", {}, "scroll"),
     ]);
@@ -102,6 +102,20 @@ describe("nested SceneLayer layout", () => {
     expect(rect(result, "root/two")).toEqual({ x: 0, y: -0.5, width: 4, height: 3 });
     expect(result.entries.get("root/one")!.clip).toEqual({ x: 0, y: -0.5, width: 4, height: 3 });
     expect(result.entries.get("root/two")!.scrollAncestors).toEqual([overlayLayoutKey("root", "scroll")]);
+  });
+
+  it.each([[100, 3], [50, 1]])("reads Scroll Y in pixels at %i Pixels Per Unit and clamps it in layer units", (pixelsPerUnit, offset) => {
+    // A 400 px box with 100 px top padding holding 6 units of content: at 100 Pixels Per Unit a 3-unit viewport scrolled
+    // 300 px (3 units, its most); at 50, a 6-unit viewport over 10 units of content scrolled 50 px (1 unit).
+    const root = actor("root", [
+      component("scroll", "2DScrollBoxComponent", { width: 400, height: 400, paddingTop: 100, scrollY: pixelsPerUnit === 100 ? 300 : 50 }),
+      component("one", "2DMaterialComponent", {}, "scroll"),
+      component("two", "2DMaterialComponent", {}, "scroll"),
+    ]);
+    root.components[1]!.transform!.scale = [2, pixelsPerUnit === 100 ? 3 : 5, 1];
+    root.components[2]!.transform!.scale = [2, pixelsPerUnit === 100 ? 3 : 5, 1];
+    const scroll = resolveOverlayLayout([root], { pixelsPerUnit }).entries.get("root/scroll")!.scroll!;
+    expect(scroll).toMatchObject({ y: offset, maxY: pixelsPerUnit === 100 ? 3 : 4 });
   });
 
   it("measures content boxes in child order and reflows when children become hidden", () => {

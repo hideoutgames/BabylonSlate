@@ -64,7 +64,8 @@ export type VirtualizedOverlayWindow = {
 };
 /**
  * Half-open range; touching a viewport edge does not allocate another item. `width`, `height`, the content size and
- * the scroll offsets are layer units; the stored item size and Gap (pixels) convert at `pixelsPerUnit`.
+ * the returned scroll offsets are layer units; the stored item size, Gap and Scroll X / Y (pixels) convert at
+ * `pixelsPerUnit`.
  */
 export function virtualizedOverlayWindow(classId: string, properties: Record<string, unknown>, width: number, height: number, fallbackCount = 0, pixelsPerUnit = 100): VirtualizedOverlayWindow {
   const p = parseOverlayContainerProperties(properties, pixelsPerUnit), gap = overlayLayoutUnits(Math.min(100_000_000, positive(properties.gap, 0)), pixelsPerUnit);
@@ -74,8 +75,8 @@ export function virtualizedOverlayWindow(classId: string, properties: Record<str
   const rows = Math.ceil(count / columns);
   const contentWidth = count ? Math.min(columns, count) * (p.itemWidth + gap) - gap : 0;
   const contentHeight = rows ? rows * (p.itemHeight + gap) - gap : 0;
-  const scrollX = horizontal ? Math.min(positive(properties.scrollX, 0), Math.max(0, contentWidth - width)) : 0;
-  const scrollY = horizontal ? 0 : Math.min(positive(properties.scrollY, 0), Math.max(0, contentHeight - height));
+  const scrollX = horizontal ? Math.min(overlayLayoutUnits(positive(properties.scrollX, 0), pixelsPerUnit), Math.max(0, contentWidth - width)) : 0;
+  const scrollY = horizontal ? 0 : Math.min(overlayLayoutUnits(positive(properties.scrollY, 0), pixelsPerUnit), Math.max(0, contentHeight - height));
   const step = horizontal ? p.itemWidth + gap : p.itemHeight + gap;
   const offset = horizontal ? scrollX : scrollY, extent = horizontal ? width : height;
   const startRow = Math.max(0, Math.floor(offset / step) - p.overscan);

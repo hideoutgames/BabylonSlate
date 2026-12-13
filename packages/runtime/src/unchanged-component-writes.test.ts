@@ -168,7 +168,7 @@ describe("unchanged component property writes", () => {
 
   it("still takes the clamped scroll back on an equal Scroll Y write", async () => {
     const layer: SerializedSceneLayer = { ...createDefaultSceneLayer(), name: "HUD", actors: [createActor("menu", "Menu", { classId: "Hud", components: [
-      { id: "viewport", classId: "2DScrollBoxComponent", properties: { width: 400, height: 400, scrollY: 99 } },
+      { id: "viewport", classId: "2DScrollBoxComponent", properties: { width: 400, height: 400, scrollY: 9900 } },
       { id: "column", classId: "2DVerticalBoxComponent", parentId: "viewport", properties: { width: 400, heightMode: "content", gap: 100 } },
       { id: "a", classId: "2DPainterComponent", parentId: "column", properties: { width: 400, height: 300 } },
       { id: "b", classId: "2DPainterComponent", parentId: "column", properties: { width: 400, height: 300 } },
@@ -176,10 +176,11 @@ describe("unchanged component property writes", () => {
     const { runtime, layer: live } = await start({ actors: [], layer, scripts: [tickScript("Hud", rewrite("viewport", ["scrollY"]))] });
     const menu = runtime.getWorld().findActor(`${live!.guid}:menu`)!;
     const viewport = menu.components.find((component) => component.guid === "viewport")!;
-    expect(viewport.getVariable("scrollY")).toBe(99);
+    expect(viewport.getVariable("scrollY")).toBe(9900);
     menu.setVariable("writes", true);
     runtime.tick();
-    expect(viewport.getVariable("scrollY")).toBe(3);
+    // Clamped to the 300 px the 700 px of content runs past its 400 px viewport, in pixels as stored.
+    expect(viewport.getVariable("scrollY")).toBe(300);
   });
 
   it("still sends an equal post-process parameter write", async () => {

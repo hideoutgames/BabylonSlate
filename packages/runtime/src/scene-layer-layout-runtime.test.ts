@@ -274,7 +274,7 @@ describe("SceneLayer layout runtime", () => {
     } finally { runtime.stop(); }
   });
 
-  it("updates nested component transforms and clips after scrolling, retaining design size across ticks", () => {
+  it.each([[100, 1.5, 4], [50, 3, 8]])("updates nested component transforms and clips after scrolling at %i Pixels Per Unit, retaining design size across ticks", (pixelsPerUnit, top, side) => {
     const layer = createDefaultSceneLayer();
     layer.actors = [createActor("menu", "Menu", { classId: "SceneLayerActor", components: [
       { id: "viewport", classId: "2DScrollBoxComponent", properties: { width: 400, height: 400 } },
@@ -283,7 +283,7 @@ describe("SceneLayer layout runtime", () => {
       { id: "b", classId: "2DPainterComponent", parentId: "column", properties: { width: 400, height: 300 } },
     ] })];
     const commands: CommandMessage[] = [];
-    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { menu: layer }, onCommand: command => commands.push(command) });
+    const runtime = createInProcessRuntime({ seed: 1, pixelsPerUnit, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { menu: layer }, onCommand: command => commands.push(command) });
     try {
       runtime.realizePlayWorld();
       const liveLayer = runtime.createSceneLayer("menu")!;
@@ -291,14 +291,20 @@ describe("SceneLayer layout runtime", () => {
       // Scene Layer actor guids are scoped to their layer instance.
       const menu = runtime.getWorld().findActor(liveLayer.guid + ":menu")!;
       const column = menu.components.find(c => c.guid === "column")!;
-      expect(column.transform.position.y).toBe(-1.5);
+      const viewport = menu.components.find(c => c.guid === "viewport")!;
+      expect(column.transform.position.y).toBe(-top);
+      // A drag or wheel moves in layer units, clamped to the content; Scroll Y stores pixels: 700 px of content in 400.
       runtime.applySceneLayerScroll(liveLayer.guid, menu.guid, "viewport", 0, 99);
-      expect(column.transform.position.y).toBe(1.5);
+      expect(column.transform.position.y).toBe(top);
+      expect(viewport.getVariable("scrollY")).toBe(300);
+      runtime.applySceneLayerScroll(liveLayer.guid, menu.guid, "viewport", 0, -1);
+      expect(viewport.getVariable("scrollY")).toBe(300 - pixelsPerUnit);
+      runtime.applySceneLayerScroll(liveLayer.guid, menu.guid, "viewport", 0, 1);
       for (let i = 0; i < 3; i++) runtime.tick();
-      expect(column.transform.position.y).toBe(1.5);
+      expect(column.transform.position.y).toBe(top);
       expect(menu.components.find(c => c.guid === "b")!.transform.scale).toEqual({ x: 1, y: 1, z: 1 });
       const layouts = commands.filter((c): c is Extract<CommandMessage, { type: "sceneLayerLayout" }> => c.type === "sceneLayerLayout");
-      expect(layouts.at(-1)?.entries.find(e => e.componentId === "b")?.clip).toEqual({ x: 0, y: 0, width: 4, height: 4 });
+      expect(layouts.at(-1)?.entries.find(e => e.componentId === "b")?.clip).toEqual({ x: 0, y: 0, width: side, height: side });
       runtime.removeSceneLayer(liveLayer.guid);
       expect(runtime.getWorld().findActor(menu.guid)).toBeUndefined();
     } finally { runtime.stop(); }

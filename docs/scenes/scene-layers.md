@@ -285,7 +285,7 @@ The values apply in this order around the pivot: Scale, then Shear, then Rotatio
 
 ## Canvas size and scaling
 
-Layer units are pixels divided by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100). Position, Rotation, Scale and a render transform's Translation are in layer units. Every layout setting is in pixels, as [2D Text](../components/2d-text.md) sizes are: slot Padding and Content Padding, box sizes and gaps, Size Limits, form control, painter and joystick sizes, and the **Canvas** offsets. Haptic divides them by Pixels Per Unit when it lays the layer out, so they keep their pixel size whatever Pixels Per Unit is. The canvas size sets how many layer units the layer is designed for:
+Layer units are pixels divided by **Pixels Per Unit** (**Project Settings > Game > 2D**, default 100). Position, Rotation, Scale and a render transform's Translation are in layer units. Every layout setting is in pixels, as [2D Text](../components/2d-text.md) sizes are: slot Padding and Content Padding, box sizes and gaps, Size Limits, form control, painter and joystick sizes, scroll offsets (**Scroll X** and **Scroll Y**), and the **Canvas** offsets. Haptic divides them by Pixels Per Unit when it lays the layer out, so they keep their pixel size whatever Pixels Per Unit is. The canvas size sets how many layer units the layer is designed for:
 
 | Canvas Size | The canvas |
 | --- | --- |

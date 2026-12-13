@@ -31,8 +31,8 @@ export type OverlayLayoutRect = { x: number; y: number; width: number; height: n
 /** A box's own size on one axis: its Width or Height, or its children's desired size. Fill is a slot's, never a box's. */
 export type OverlayLayoutMode = "fixed" | "content";
 /**
- * A layout box's (or Spacer's) own properties. Width, Height, Gap and Padding are stored in pixels; parsed with the
- * layer's Pixels Per Unit they come back in layer units. Scroll X and Scroll Y are layer units.
+ * A layout box's (or Spacer's) own properties. Width, Height, Gap, Padding and Scroll X / Y are stored in pixels; parsed
+ * with the layer's Pixels Per Unit they come back in layer units.
  */
 export type OverlayLayoutProperties = {
   width: number; height: number; widthMode: OverlayLayoutMode; heightMode: OverlayLayoutMode;
@@ -59,7 +59,7 @@ export function parseOverlayLayoutProperties(value: Record<string, unknown> = {}
     heightMode: spacer ? "fixed" : sizeBox ? "content" : mode(value.heightMode, box ? "fixed" : "content"),
     gap: px(positive(value.gap)),
     paddingLeft: px(positive(value.paddingLeft)), paddingRight: px(positive(value.paddingRight)), paddingTop: px(positive(value.paddingTop)), paddingBottom: px(positive(value.paddingBottom)),
-    scrollX: positive(value.scrollX), scrollY: positive(value.scrollY), scrollAxis: value.scrollAxis === "horizontal" || value.scrollAxis === "both" ? value.scrollAxis : "vertical",
+    scrollX: px(positive(value.scrollX)), scrollY: px(positive(value.scrollY)), scrollAxis: value.scrollAxis === "horizontal" || value.scrollAxis === "both" ? value.scrollAxis : "vertical",
   };
 }
 /**
@@ -93,6 +93,7 @@ export type OverlayLayoutEntry = {
   virtual?: VirtualizedOverlayWindow;
   /** A slot container's effective Clipping (`resolveOverlayClipping`); absent on elements that hold no slots. */
   clipping?: OverlayEffectiveClipping;
+  /** A scrolling box's clamped offset and its limits, layer units (the stored Scroll X / Y are pixels). */
   scrollAncestors: string[]; scroll?: { x: number; y: number; maxX: number; maxY: number; axis: OverlayLayoutProperties["scrollAxis"]; viewport: OverlayLayoutRect; scaleX: number; scaleY: number };
 };
 export type OverlayLayoutResult = {

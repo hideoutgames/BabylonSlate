@@ -162,7 +162,7 @@ describe("Scene Layer nested content preview", () => {
   it("previews only the visible items, without the overscan, up to the item limit", () => {
     const list = createActor("list", "List", { classId: "SceneLayerActor", components: [
       { id: "items", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 10000, itemClassId: "Row", itemCount: 500, itemHeight: 100, overscan: 8 } },
-      { id: "few", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 300, itemClassId: "Row", itemCount: 500, itemHeight: 100, overscan: 8, scrollY: 10 } },
+      { id: "few", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 300, itemClassId: "Row", itemCount: 500, itemHeight: 100, overscan: 8, scrollY: 1000 } },
     ] });
     const preview = expandSceneLayerNestedPreview([list], {
       classOf: (classId) => classId === "Row" ? { components: [material("background", [1, 1])], properties: {}, switcher: false, name: "Row" } : null,

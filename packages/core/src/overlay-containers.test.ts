@@ -7,7 +7,7 @@ const component = (id: string, classId: string, properties: Record<string, unkno
 describe("SceneLayer containers", () => {
   it("keeps virtualized grid item positions stable when only a middle window exists", () => {
     const root = createActor("root", "Root", { components: [component("grid", "2DVirtualizedGridComponent", {
-      width: 600, height: 200, itemClassId: "Tile", itemCount: 10_000, itemWidth: 200, itemHeight: 100, scrollY: 500, overscan: 1,
+      width: 600, height: 200, itemClassId: "Tile", itemCount: 10_000, itemWidth: 200, itemHeight: 100, scrollY: 50_000, overscan: 1,
     })] });
     const tile = createActor("tile", "Tile", { parentId: "root", components: [component("visual", "2DMaterialComponent")] });
     const result = resolveOverlayLayout([root, tile], { virtualItems: { tile: { containerId: "grid", index: 1503 } } });
@@ -18,7 +18,7 @@ describe("SceneLayer containers", () => {
   });
 
   it("virtualizes authored list children and all of their descendants at viewport boundaries", () => {
-    const root = createActor("root", "Root", { components: [component("list", "2DVirtualizedListComponent", { width: 400, height: 200, scrollY: 2, overscan: 0 })] });
+    const root = createActor("root", "Root", { components: [component("list", "2DVirtualizedListComponent", { width: 400, height: 200, scrollY: 200, overscan: 0 })] });
     const items = Array.from({ length: 6 }, (_, index) => createActor(`item${index}`, "Item", { parentId: "root", components: [component("visual", "2DMaterialComponent")] }));
     const result = resolveOverlayLayout([root, ...items]);
     expect(items.filter(item => result.entries.get(item.id)?.realized).map(item => item.id)).toEqual(["item2", "item3"]);
@@ -27,8 +27,11 @@ describe("SceneLayer containers", () => {
   });
 
   it("keeps horizontal windows and hostile dimensions finite and bounds their resource demand", () => {
-    expect(virtualizedOverlayWindow("2DVirtualizedListComponent", { itemClassId: "Item", itemCount: 20, itemWidth: 200, scrollAxis: "horizontal", scrollX: 100, overscan: 0 }, 4, 2))
+    expect(virtualizedOverlayWindow("2DVirtualizedListComponent", { itemClassId: "Item", itemCount: 20, itemWidth: 200, scrollAxis: "horizontal", scrollX: 10_000, overscan: 0 }, 4, 2))
       .toMatchObject({ first: 18, end: 20, scrollX: 36, scrollY: 0 });
+    // Scroll X is stored in pixels: at 50 Pixels Per Unit, 100 px is 2 layer units, the third 4-unit item (200 px) on.
+    expect(virtualizedOverlayWindow("2DVirtualizedListComponent", { itemClassId: "Item", itemCount: 20, itemWidth: 200, scrollAxis: "horizontal", scrollX: 100, overscan: 0 }, 4, 2, 0, 50))
+      .toMatchObject({ visibleFirst: 0, visibleEnd: 2, scrollX: 2 });
     const range = virtualizedOverlayWindow("2DVirtualizedGridComponent", { itemClassId: "Item", itemCount: 1e308, columns: 1e308, overscan: 1e308, itemHeight: 0.00000001 }, 1e6, 1e6);
     expect(range.end - range.first).toBeLessThanOrEqual(2048);
     expect(Number.isFinite(range.contentHeight)).toBe(true);

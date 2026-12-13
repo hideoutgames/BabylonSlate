@@ -21,7 +21,7 @@ Make a Class whose parent is **SceneLayerActor** for one item, then pick it as t
 | Gap | Space between items, across and down, in pixels. |
 | Content Padding | Space between the window edge and the items, in pixels. |
 | Scroll Axis | Vertical. A grid scrolls only up and down. |
-| Scroll X, Scroll Y | Current scroll offset, in layer units. Limited to the scrollable range. |
+| Scroll X, Scroll Y | Current scroll offset, in pixels. Limited to the scrollable range. |
 | Item Class | The **SceneLayerActor** Class to create for each item. None by default. |
 | Item Count | How many items the grid holds. Default 0. |
 | Item Width, Item Height | Size of every cell in pixels. Default 100. |
