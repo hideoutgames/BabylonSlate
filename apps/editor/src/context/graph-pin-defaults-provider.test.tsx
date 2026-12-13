@@ -207,7 +207,7 @@ describe("project-backed inline pin defaults", () => {
       expect(dropdown.textContent).toMatch(/^None/);
       fireEvent.click(dropdown);
       const listbox = await screen.findByRole("listbox");
-      expect(within(listbox).getAllByRole("option").map((option) => option.textContent)).toEqual(["Move Axis"]);
+      expect(within(listbox).getAllByRole("option").map((option) => option.textContent)).toEqual(["None", "Move Axis"]);
       const option = within(listbox).getByRole("option", { name: "Move Axis" });
       fireEvent.pointerDown(option, { pointerType: "mouse" });
       fireEvent.click(option);
@@ -241,9 +241,9 @@ describe("project-backed inline pin defaults", () => {
     };
     const unset = await optionsFor("input.addActionBinding", {});
     expect(unset.trigger).toMatch(/^None/);
-    expect(unset.labels).toEqual(["Jump Action"]);
-    expect((await optionsFor("input.removeAxisBinding", {})).labels).toEqual(["Move Axis"]);
+    expect(unset.labels).toEqual(["None", "Jump Action"]);
+    expect((await optionsFor("input.removeAxisBinding", {})).labels).toEqual(["None", "Move Axis"]);
     expect((await optionsFor("input.resetInput", { Name: "Gone", Asset: "gone" })).labels)
-      .toEqual(["Jump Action", "Move Axis", "Missing Input Asset"]);
+      .toEqual(["None", "Jump Action", "Move Axis", "Missing Input Asset"]);
   });
 });

@@ -1,3 +1,4 @@
+import { cn } from "@haptic/ui/lib/utils";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AttachPointPin, isAttachPointPin } from "../components/attach-point-pin";
 import { isEditorGraphClass } from "@haptic/core";
@@ -136,7 +137,8 @@ export function GraphPinDefaultEditor({ request, catalogs, editorGraph: hostEdit
   </div>;
   if (type.kind !== "enumRef" && type.kind !== "classRef" && type.kind !== "assetRef" && !isInputAssetPin(request)) return null;
   return (
-    <div className="min-w-24 max-w-(--graph-pin-default-max-width)" data-pin-default={type.kind}>
+    // The grid's container query gives it no content width: an Input picker takes a fixed one that fits typical names.
+    <div className={cn("min-w-24 max-w-(--graph-pin-default-max-width)", isInputAssetPin(request) && "w-44")} data-pin-default={type.kind}>
       <PropertyGrid rows={controls} hideLabels density="compact" orientation="horizontal" readOnly={disabled} />
       <ClassPicker open={activePick?.kind === "class"} onOpenChange={(open) => { if (!open) setPick(null); }}
         classes={classes} createBaseClass={classConstraint} allowNone={false} onPick={commitPick}

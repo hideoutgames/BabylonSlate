@@ -10,7 +10,7 @@ Runs when a chosen Input Action starts, stays held or is released.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Input Binding | InputBinding | Selects the Input Action to listen to. Pick it from the pin's dropdown or the Inspector, or wire an Input Binding to use its Input field. |
+| Input Binding | InputBinding | Selects the Input Action to listen to. Pick it from the pin's dropdown or the Inspector (**None** clears it), or wire an Input Binding to use its Input field. |
 
 ## Outputs
 

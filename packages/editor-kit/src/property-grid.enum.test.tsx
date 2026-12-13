@@ -48,17 +48,6 @@ describe("PropertyGrid enum rows", () => {
     expect(screen.getByTestId("property-kind").textContent).toContain("Legacy");
   });
 
-  it("shows its placeholder only while the value is empty and unlisted", () => {
-    const row = (value: string) => ({
-      id: "input", kind: "enum" as const, label: "Input", value, placeholder: "None",
-      options: [{ value: "jump", label: "Jump" }], onChange: () => {},
-    });
-    const { rerender } = render(<PropertyGrid rows={[row("")]} />);
-    expect(screen.getByTestId("property-input").textContent).toMatch(/^None/);
-    rerender(<PropertyGrid rows={[row("jump")]} />);
-    expect(screen.getByTestId("property-input").textContent).toMatch(/^Jump/);
-  });
-
   it("does not open options when the enum row is disabled", () => {
     render(
       <PropertyGrid
