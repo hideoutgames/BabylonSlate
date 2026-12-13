@@ -579,6 +579,7 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
   }),
   rendering("blackBars", "Black Bars", onOff),
   rendering("upscaling", "Upscaling", choice(UPSCALING)),
+  rendering("nativeResolutionSceneLayers", "Native Resolution Scene Layers", onOff),
   // Water
   rendering("water.blendDistance", "Water Blend Distance", number),
   // Play Preview

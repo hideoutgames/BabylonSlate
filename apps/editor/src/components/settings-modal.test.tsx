@@ -1037,6 +1037,30 @@ describe("SettingsModal project authoring", () => {
     expect(lastProjectRender.current).toMatchObject({ customResolution: true, blackBars: true, upscaling: "pixelated" });
   });
 
+  it("offers Native Resolution Scene Layers with Custom Resolution, enabled only under Pixelated, and stages it until Done", () => {
+    showRenderingSections("resolution");
+    const openResolution = () => fireEvent.click(screen.getByTestId("settings-modal-category-rendering"));
+    lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: false };
+    const view = render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+    openResolution();
+    expect(screen.queryByTestId("setting-render-native-layers")).toBeNull();
+    lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, upscaling: "smooth" };
+    view.rerender(<SettingsModal open onOpenChange={() => {}} scope="project" key="smooth" />);
+    openResolution();
+    const smooth = screen.getByTestId("setting-render-native-layers");
+    expect(smooth.getAttribute("aria-checked")).toBe("false");
+    expect(smooth.hasAttribute("disabled")).toBe(true);
+    lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, upscaling: "pixelated" };
+    view.rerender(<SettingsModal open onOpenChange={() => {}} scope="project" key="pixelated" />);
+    openResolution();
+    const toggle = screen.getByTestId("setting-render-native-layers");
+    expect(toggle.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(toggle);
+    expect(updateProjectSettings).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(lastProjectRender.current).toMatchObject({ customResolution: true, upscaling: "pixelated", nativeResolutionSceneLayers: true });
+  });
+
   it("says FSR Upscaling and Anti-Aliasing stay off while Upscaling is Pixelated", async () => {
     showRenderingSections("pipeline", "postProcessing");
     lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, customResolution: true, upscaling: "smooth" };
@@ -1146,6 +1170,7 @@ describe("SettingsModal project authoring", () => {
     ["rendering", "setting-render-custom", /Sets the design size/, "hint"],
     ["rendering", "setting-render-black-bars", /Adds bars to preserve/, "hint"],
     ["rendering", "setting-render-large-world", /kilometres from the origin/, "hint"],
+    ["rendering", "setting-render-native-layers", /Scene Layers draw at the screen's full resolution/, "hint"],
     ["rendering", "setting-play-follow-system", /Off uses a fixed aspect ratio/, "hint"],
   ])("keeps the %s %s description %s inside its setting before the separator", (category, controlId, descriptionText, kind) => {
     showRenderingSections("pipeline", "resolution", "playPreview");

@@ -655,6 +655,17 @@ describe("project schema", () => {
     expect(normalizeRenderProjectSettings(JSON.parse(JSON.stringify(on))).largeWorldRendering).toBe(true);
   });
 
+  it("keeps Native Resolution Scene Layers off unless a project saved it on, Pixel Art Optimized included", () => {
+    expect(normalizeProjectSettings(undefined).render.nativeResolutionSceneLayers).toBe(false);
+    expect(createEmptyProject("Demo", { pixelArt: true }).settings.render.nativeResolutionSceneLayers).toBe(false);
+    for (const saved of ["true", 1, null, {}])
+      expect(normalizeRenderProjectSettings({ nativeResolutionSceneLayers: saved }).nativeResolutionSceneLayers, String(saved)).toBe(false);
+    const on = normalizeRenderProjectSettings({ customResolution: true, upscaling: "pixelated", nativeResolutionSceneLayers: true });
+    expect(normalizeRenderProjectSettings(JSON.parse(JSON.stringify(on))).nativeResolutionSceneLayers).toBe(true);
+    expect(createEmptyProject("Sharp", { pixelArt: true, render: { nativeResolutionSceneLayers: true } }).settings.render)
+      .toMatchObject({ upscaling: "pixelated", nativeResolutionSceneLayers: true });
+  });
+
   it("keeps no Scalability in a project: a saved project's quality and the device's Shadows fields are dropped on load", () => {
     const created = createEmptyProject("Demo").settings;
     expect(created.render).not.toHaveProperty("quality");

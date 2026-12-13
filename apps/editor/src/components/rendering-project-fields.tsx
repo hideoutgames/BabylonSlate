@@ -33,6 +33,7 @@ import type { RenderingProjectContext } from "./rendering-settings-sections";
 const CUSTOM_RESOLUTION_HINT = "Sets the design size for Play and exported games. Overrides Follow System.";
 const BLACK_BARS_HINT = "Adds bars to preserve the design size. Off fills the window without stretching.";
 const LARGE_WORLD_HINT = "Keeps worlds that reach kilometres from the origin steady, at a small cost every frame; changing it restarts rendering.";
+const NATIVE_LAYERS_HINT = "With Pixelated Upscaling, Scene Layers draw at the screen's full resolution so text and menus stay sharp, while the world keeps its game pixels.";
 const UPSCALING_HINT = "Pixelated enlarges the design size by the largest whole multiple that fits, with sharp square pixels, at full resolution. Without Black Bars the view extends to fill the window.";
 
 const PLAY_FRAME_CAP_HINT = "Runs the game once per display refresh, or at most this often: a cap paces at the fastest even division of the display's refresh rate at or below it.";
@@ -251,6 +252,22 @@ export function ResolutionFields({ render, setRender }: RenderingProjectContext)
             </SelectGroup></SelectContent>
           </Select>
           <FieldDescription id="setting-render-upscaling-description" className="sr-only">{UPSCALING_HINT}</FieldDescription>
+        </Field>
+      ) : null}
+      {render.customResolution ? (
+        <Field orientation="horizontal" className="settings-field settings-field-dependent" data-disabled={!pixelatedUpscaling(render)}>
+          <LabelHint hint={NATIVE_LAYERS_HINT}>
+            <FieldLabel htmlFor="setting-render-native-layers">Native Resolution Scene Layers</FieldLabel>
+          </LabelHint>
+          <Switch
+            id="setting-render-native-layers"
+            aria-describedby="setting-render-native-layers-description"
+            checked={render.nativeResolutionSceneLayers === true}
+            disabled={!pixelatedUpscaling(render)}
+            onCheckedChange={(checked) => setRender({ ...render, nativeResolutionSceneLayers: checked === true })}
+            data-testid="setting-render-native-layers"
+          />
+          <FieldDescription id="setting-render-native-layers-description" className="sr-only">{NATIVE_LAYERS_HINT}</FieldDescription>
         </Field>
       ) : null}
     </FieldGroup>

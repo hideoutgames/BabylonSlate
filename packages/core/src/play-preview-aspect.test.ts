@@ -3,9 +3,12 @@ import {
   clampRenderResolution,
   fitContainedRect,
   fitWholeMultipleRect,
+  nativeResolutionSceneLayers,
+  nativeSceneLayerScale,
   pixelatedExtend,
   pixelatedLensExtent,
   pixelatedUpscaling,
+  playFramebufferFollowsContainer,
   playFramebufferSize,
   presentedFramebufferStyle,
 } from "./play-preview-aspect";
@@ -141,5 +144,79 @@ describe("pixelated upscaling", () => {
     expect(playFramebufferSize(extend, null, { width: 200, height: 100 })).toEqual({ width: 320, height: 180 });
     // A live Set Render Resolution still locks.
     expect(playFramebufferSize(extend, { width: 400, height: 300 }, container)).toEqual({ width: 400, height: 300 });
+  });
+});
+
+describe("Native Resolution Scene Layers", () => {
+  const bars = { customResolution: true, width: 320, height: 180, blackBars: true, upscaling: "pixelated" as const };
+  const extend = { ...bars, blackBars: false };
+  const nativeBars = { ...bars, nativeResolutionSceneLayers: true };
+  const nativeExtend = { ...extend, nativeResolutionSceneLayers: true };
+  /** The backbuffer the host asks for: the locked framebuffer times the scale. */
+  const backbuffer = (render: typeof bars & { nativeResolutionSceneLayers?: boolean }, container: { width: number; height: number; devicePixelRatio?: number }) => {
+    const framebuffer = playFramebufferSize(render, null, container)!;
+    const scale = nativeSceneLayerScale(render, framebuffer, container);
+    return { framebuffer, scale, width: framebuffer.width * scale, height: framebuffer.height * scale };
+  };
+
+  it("applies only with Upscaling Pixelated", () => {
+    expect([
+      nativeResolutionSceneLayers(nativeBars),
+      nativeResolutionSceneLayers(nativeExtend),
+      nativeResolutionSceneLayers(bars),
+      nativeResolutionSceneLayers({ ...nativeBars, upscaling: "smooth" }),
+      nativeResolutionSceneLayers({ ...nativeBars, customResolution: false }),
+    ]).toEqual([true, true, false, false, false]);
+  });
+
+  it.each([
+    // Black Bars: the design size at its whole multiple, in device pixels.
+    ["Black Bars, 1366 x 768 at 1x", nativeBars, { width: 1366, height: 768 }, { width: 320, height: 180 }, 4, 1280, 720],
+    ["Black Bars, 1920 x 1080 at 1x", nativeBars, { width: 1920, height: 1080 }, { width: 320, height: 180 }, 6, 1920, 1080],
+    ["Black Bars, 1180 x 820 at 2x", nativeBars, { width: 1180, height: 820, devicePixelRatio: 2 }, { width: 320, height: 180 }, 7, 2240, 1260],
+    // Extended: the framebuffer past the design size, at the design size's multiple.
+    ["extended, 1366 x 768 at 1x", nativeExtend, { width: 1366, height: 768 }, { width: 342, height: 192 }, 4, 1368, 768],
+    ["extended, 1180 x 820 at 2x", nativeExtend, { width: 1180, height: 820, devicePixelRatio: 2 }, { width: 338, height: 235 }, 7, 2366, 1645],
+  ])("sizes the backbuffer to the device pixels Pixelated shows the locked size at (%s)", (_name, render, container, framebuffer, scale, width, height) => {
+    expect(backbuffer(render, container)).toEqual({ framebuffer, scale, width, height });
+    // The canvas's CSS size is the same as with the setting off, and covers the backbuffer one to one.
+    const style = presentedFramebufferStyle(render, framebuffer, container);
+    expect(style).toEqual(presentedFramebufferStyle({ ...render, nativeResolutionSceneLayers: false }, framebuffer, container));
+    const ratio = container.devicePixelRatio ?? 1;
+    expect({ width: style.width * ratio, height: style.height * ratio }).toEqual({ width, height });
+  });
+
+  it("keeps the backbuffer at the locked size when off, under Smooth, without a container or in a window smaller than the frame", () => {
+    const container = { width: 1920, height: 1080, devicePixelRatio: 2 };
+    for (const render of [bars, extend]) {
+      expect(backbuffer(render, container).scale).toBe(1);
+      // The locked size itself does not change with the setting.
+      expect(playFramebufferSize({ ...render, nativeResolutionSceneLayers: true }, null, container)).toEqual(playFramebufferSize(render, null, container));
+    }
+    expect(nativeSceneLayerScale({ ...nativeBars, upscaling: "smooth" }, { width: 320, height: 180 }, container)).toBe(1);
+    expect(nativeSceneLayerScale(nativeBars, { width: 320, height: 180 }, null)).toBe(1);
+    expect(nativeSceneLayerScale(nativeBars, null, container)).toBe(1);
+    expect(backbuffer(nativeBars, { width: 200, height: 100 }).scale).toBe(1);
+    // One whole multiple fits: the locked size is already the device pixels.
+    expect(backbuffer(nativeBars, { width: 500, height: 300 }).scale).toBe(1);
+  });
+
+  it("follows a live Set Render Resolution size with Black Bars", () => {
+    const container = { width: 1366, height: 768 };
+    const live = playFramebufferSize(nativeBars, { width: 400, height: 300 }, container)!;
+    // x2 of 400 x 300 fits 1366 x 768.
+    expect(nativeSceneLayerScale(nativeBars, live, container)).toBe(2);
+  });
+
+  it("has the host lock the framebuffer again when its box changes", () => {
+    const live = { width: 400, height: 300 };
+    expect([
+      playFramebufferFollowsContainer(bars),
+      playFramebufferFollowsContainer(extend),
+      playFramebufferFollowsContainer(extend, live),
+      playFramebufferFollowsContainer(nativeBars),
+      playFramebufferFollowsContainer(nativeBars, live),
+      playFramebufferFollowsContainer({ ...nativeBars, upscaling: "smooth" }),
+    ]).toEqual([false, true, false, true, true, false]);
   });
 });
