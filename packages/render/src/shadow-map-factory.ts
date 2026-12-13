@@ -12,7 +12,7 @@ import type { BoundingBox } from "@babylonjs/core/Culling/boundingBox";
 import { Plane } from "@babylonjs/core/Maths/math.plane";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
-import { SHADOW_FAR_CASTER_MIN_TEXELS, SHADOW_HALF_TILE_CASCADES, type ShadowSettings } from "@haptic/core";
+import { SHADOW_FAR_CASTER_MIN_TEXELS, SHADOW_HALF_TILE_CASCADES, UNITS_PER_METRE, type ShadowSettings } from "@haptic/core";
 import { AtlasCascadedShadowGenerator, AtlasShadowGenerator, createAtlasCascadedShadowGenerator, createAtlasShadowGenerator, shadowAtlasRenderTarget, shadowTileSize } from "./shadow-atlas";
 import { readinessProbeListScope } from "./readiness-scope";
 import { shadowDebugOff } from "./shadow-debug";
@@ -30,6 +30,7 @@ import { beginShadowAllocationValidation } from "./shadow-allocation-validation"
 import { beginEngineAllocationCheckpoint } from "./allocation-checkpoint";
 import { awaitsFirstDraw, setAwaitingFirstDraw } from "./shadow-first-draw";
 import { isRevealPending } from "./reveal-pending";
+import { unfittedCameraPlanes } from "./ortho-depth-fit";
 import { type EffectiveShadowBias, type LocalShadowLight, type ShadowEntry as Entry } from "./shadow-entry";
 import { CASCADE_LOG_ANCHOR, CASCADE_UNIFORM_LAMBDA, cascadeSplit } from "./cascade-split";
 
@@ -77,11 +78,13 @@ export interface ShadowMapContext {
  */
 export function fitLocalShadowDepth(light: Light, camera: Camera | null): void {
   if (!(light instanceof PointLight || light instanceof SpotLight)) return;
-  const far = camera?.maxZ || 10000;
+  // A fitted 2D view's planes hold its content's depth, not a view distance: its unfitted ones stand in for them.
+  const planes = camera ? unfittedCameraPlanes(camera) : null;
+  const far = planes?.far || 10000;
   const ranged = Number.isFinite(light.range) && light.range > 0 && light.range < far;
   // Babylon 9.29's camera defaults, the same values the unset fields resolve to.
   const maxZ = ranged ? light.range : camera ? far : undefined;
-  const minZ = camera ? camera.minZ || 0 : undefined;
+  const minZ = planes ? planes.near || 0 : undefined;
   const depth = light as { shadowMinZ: number | undefined; shadowMaxZ: number | undefined };
   if (depth.shadowMaxZ !== maxZ) depth.shadowMaxZ = maxZ;
   if (depth.shadowMinZ !== minZ) depth.shadowMinZ = minZ;
@@ -135,12 +138,17 @@ function applyCascadeSplit(generator: CascadedShadowGenerator, settings: ShadowS
   // The projection Babylon slices: its frustum corners come from the camera's transformation matrix.
   const m = camera.getProjectionMatrix().m;
   const fov = camera.mode === Camera.PERSPECTIVE_CAMERA ? 2 * Math.atan(1 / Math.abs(m[5]!)) : null;
+  const near = camera.minZ, far = camera.maxZ;
+  // A fitted 2D view's near plane may lie behind the eye (`ortho-depth-fit.ts`), where Babylon's log split has no
+  // value: its cascades start in front of the eye instead (what lies behind it takes no sun shadow).
+  if (near <= 0 && far <= 0) return;
+  const start = near > 0 ? near : Math.min(UNITS_PER_METRE, far / 2);
   const split = cascadeSplit({
-    fov, aspect: Math.abs(m[5]! / m[0]!), near: camera.minZ, far: camera.maxZ, distance: generator.shadowMaxZ, cascades: generator.numCascades,
+    fov, aspect: Math.abs(m[5]! / m[0]!), near: start, far, distance: generator.shadowMaxZ, cascades: generator.numCascades,
     tile: generator.mapSize, anchor: settings.profile === "low" ? null : CASCADE_LOG_ANCHOR,
   });
   generator.lambda = split.lambda;
-  generator.setMinMaxDistance(split.minDistance, 1);
+  generator.setMinMaxDistance(start === near ? split.minDistance : (start + split.minDistance * (far - start) - near) / (far - near), 1);
 }
 
 /**
