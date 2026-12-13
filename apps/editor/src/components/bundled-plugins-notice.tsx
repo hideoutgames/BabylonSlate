@@ -12,13 +12,13 @@ function useBundledPluginsProblem(): string | null {
 }
 
 /**
- * Shown while the plugins bundled with Haptic cannot be loaded: why, and **Retry**. A retry that loads them copies
- * the ones the open project has not been given into it, then calls `onLoaded`.
+ * Shown while the plugins bundled with Haptic cannot be loaded: why, and **Retry**. A retry that loads them reattaches
+ * them to the open project (its plugin list shows them again) and calls `onLoaded`; it copies nothing into a project.
  */
 export function BundledPluginsNotice({ onLoaded }: { onLoaded?: () => void }) {
   const problem = useBundledPluginsProblem();
   const { projectDocument } = useProjectState();
-  const { repairBundledPlugins, updateProjectSettings } = useDocumentActions();
+  const { reloadEnginePlugins } = useDocumentActions();
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
   if (!problem && !retryError) return null;
@@ -28,10 +28,7 @@ export function BundledPluginsNotice({ onLoaded }: { onLoaded?: () => void }) {
     setRetryError(null);
     try {
       if (await retryBundledEnginePlugins()) return;
-      if (projectDocument) {
-        const record = await repairBundledPlugins(projectDocument.settings.bundledPlugins);
-        if (record) updateProjectSettings({ bundledPlugins: record });
-      }
+      if (projectDocument) await reloadEnginePlugins();
       onLoaded?.();
     } catch (error) {
       setRetryError(error instanceof Error ? error.message : String(error));
