@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { enginePluginsVitePlugin } from "./vite-engine-plugins";
@@ -54,6 +54,22 @@ describe("enginePluginsVitePlugin", () => {
       expect(index.plugins.map((entry) => entry.id)).toContain("starter-content");
       expect(index.files.map((file) => file.path)).toContain("engine-content/assets/Fonts/Onest.hasset");
       expect(index.files.some((file) => file.path.startsWith("engine-content/assets/.blobs/"))).toBe(true);
+    } finally {
+      rmSync(dest, { recursive: true, force: true });
+    }
+  });
+
+  it("gives every emitted file an extension", async () => {
+    // Capacitor's iOS scheme handler (CapacitorRouter.route in @capacitor/ios) answers any path whose last segment has
+    // no extension with the app's index.html, so an extension-less file is unreadable in the iOS app.
+    const dest = mkdtempSync(join(tmpdir(), "engine-plugins-extensions-"));
+    try {
+      await (enginePluginsVitePlugin({ sourceDir: join(REPO_ROOT, "engine-plugins"), publicDir: dest }).configResolved as () => Promise<void>)();
+      const files = readdirSync(dest, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative(dest, join(entry.parentPath, entry.name)).replaceAll("\\", "/"));
+      expect(files.length).toBeGreaterThan(2);
+      expect(files.filter((file) => !/\.[A-Za-z0-9]+$/.test(file.slice(file.lastIndexOf("/") + 1)))).toEqual([]);
     } finally {
       rmSync(dest, { recursive: true, force: true });
     }
