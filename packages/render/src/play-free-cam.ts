@@ -13,6 +13,7 @@ import {
   refreshPlayActiveCamera,
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
+import { captureView } from "./view-blend";
 
 export { PLAY_FREE_CAM_NAME };
 
@@ -28,25 +29,48 @@ export type PlayFreeCamController = {
 /** Just short of straight up or down. */
 const MAX_FREE_CAM_PITCH = Math.PI / 2 - 0.01;
 
+/**
+ * Starts `dest` at the view `source` shows now: its world pose from a freshly computed world matrix (never
+ * `globalPosition`, which Babylon refreshes only when the view matrix is recomputed, so it holds the last drawn pose,
+ * camera shake included, or the origin for a camera not drawn since it was posed) and its whole lens. In 3D the look
+ * direction is kept and roll dropped, as `look` keeps it; in 2D the free camera faces +Z.
+ */
 function copyPose(source: Camera, dest: UniversalCamera, mode: ViewportMode): void {
-  dest.position.copyFrom(source.globalPosition);
+  const view = captureView(source);
+  dest.position.copyFrom(view.position);
+  dest.mode = mode === "2d" ? Camera.ORTHOGRAPHIC_CAMERA : source.mode;
+  dest.fov = source.fov;
+  dest.fovMode = source.fovMode;
   dest.minZ = source.minZ;
   dest.maxZ = source.maxZ;
-  dest.fov = source.fov;
+  // A window the source leaves unset is the one Babylon derives for it; a 2D free camera always needs one.
+  const fallback = mode === "2d" ? 5 : null;
+  dest.orthoTop = source.orthoTop ?? fallback;
+  dest.orthoBottom = source.orthoBottom ?? (fallback === null ? null : -fallback);
+  dest.orthoLeft = source.orthoLeft ?? (fallback === null ? null : -fallback * (16 / 9));
+  dest.orthoRight = source.orthoRight ?? (fallback === null ? null : fallback * (16 / 9));
+  dest.rotation.set(0, 0, 0);
   if (mode === "2d") {
-    dest.mode = Camera.ORTHOGRAPHIC_CAMERA;
-    dest.orthoTop = source.orthoTop ?? 5;
-    dest.orthoBottom = source.orthoBottom ?? -5;
-    dest.orthoLeft = source.orthoLeft ?? -5 * (16 / 9);
-    dest.orthoRight = source.orthoRight ?? 5 * (16 / 9);
     dest.rotationQuaternion = Quaternion.Identity();
-    dest.setTarget(dest.position.add(new Vector3(0, 0, 1)));
-    dest.rotation.set(0, 0, 0);
     return;
   }
-  dest.mode = source.mode;
-  const forward = source.getForwardRay().direction;
-  dest.setTarget(dest.position.add(forward));
+  dest.rotationQuaternion = levelRotation(view.rotation);
+}
+
+/** `rotation` without roll: the same look direction under a level horizon (yaw about world Y, then pitch). */
+function levelRotation(rotation: Quaternion): Quaternion {
+  const forward = Vector3.Forward().applyRotationQuaternion(rotation);
+  const pitch = Math.asin(Math.min(1, Math.max(-1, -forward.y)));
+  let yaw: number;
+  if (Math.hypot(forward.x, forward.z) > 1e-6) {
+    yaw = Math.atan2(forward.x, forward.z);
+  } else {
+    // Straight up or down: the screen's top edge points along the yaw (away from it when looking up).
+    const up = Vector3.Up().applyRotationQuaternion(rotation);
+    const sign = forward.y < 0 ? 1 : -1;
+    yaw = Math.atan2(sign * up.x, sign * up.z);
+  }
+  return Quaternion.FromEulerAngles(pitch, yaw, 0);
 }
 
 export function createPlayFreeCamController(
@@ -78,11 +102,7 @@ export function createPlayFreeCamController(
   const attach = () => {
     if (enabled && camera) return;
     const source = scene.activeCamera;
-    const next = new UniversalCamera(
-      PLAY_FREE_CAM_NAME,
-      source?.globalPosition.clone() ?? new Vector3(0, 0, -10),
-      scene,
-    );
+    const next = new UniversalCamera(PLAY_FREE_CAM_NAME, new Vector3(0, 0, -10), scene);
     next.detachControl();
     next.inputs.clear();
     next.rotationQuaternion = Quaternion.Identity();
