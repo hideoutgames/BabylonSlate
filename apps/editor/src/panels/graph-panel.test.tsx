@@ -671,6 +671,43 @@ describe("Graph panel", () => {
     expect(change).toHaveBeenCalledTimes(1);
   });
 
+  it("promotes an output pin to a Class variable from its pin menu as one change, selects it and shows its wired Set", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Promote", { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [{ id: "concat", type: "string.concat", position: { x: 0, y: 0 }, data: {} }],
+      edges: [],
+    }));
+    const handle = (nodeId: string, pinId: string) =>
+      document.querySelector(`.react-flow__handle[data-nodeid="${nodeId}"][data-handleid="${pinId}"]`);
+    await waitFor(() => expect(handle("concat", "out")).toBeTruthy());
+
+    const change = vi.spyOn(actions, "applyGraphChange");
+    fireEvent.contextMenu(handle("concat", "out")!);
+    // An Event Graph has no Local Variables.
+    expect(screen.queryByTestId("graph-pin-promote-local-variable")).toBeNull();
+    fireEvent.click(await screen.findByTestId("graph-pin-promote-variable"));
+    await waitFor(() => expect(change).toHaveBeenCalledTimes(1));
+    const stored = openContent<SerializedGraph>(MAIN_CLASS_ID);
+    const variable = stored.members?.find((member) => member.kind === "variable");
+    expect(variable).toMatchObject({ name: "Out", typeId: "string", defaultValue: "" });
+    const set = stored.nodes.find((entry) => entry.type === "variables.set");
+    expect(set?.data).toMatchObject({ variableId: variable?.id, title: "Set Out" });
+    expect(stored.edges.map((edge) => [edge.source, edge.sourceHandle, edge.target, edge.targetHandle]))
+      .toEqual([["concat", "out", set?.id, "value"]]);
+    expect(seen.selection?.memberId).toBe(variable?.id);
+    // The canvas hydrates the new node at once: its value input is there, wired.
+    await waitFor(() => expect(handle(set!.id, "value")).toBeTruthy());
+  });
+
   it.each([false, true])("offers Watch Pin in the menu of a pin the node menu can watch, in step with it (read-only: %s)", async (readOnly) => {
     const watches = new WatchStore();
     render(
@@ -706,11 +743,11 @@ describe("Graph panel", () => {
       return screen.queryByTestId("graph-pin-watch");
     };
 
-    // A wired output: last, after the pin's other items.
+    // A wired output: last, after the pin's other items (Promote to Variable only where the graph is editable).
     expect(pinWatchItem("concat", "out")?.getAttribute("aria-checked")).toBe("false");
     expect(rows()).toEqual(readOnly
       ? ["context-menu-item-pin-type", "|", "graph-pin-watch"]
-      : ["context-menu-item-pin-type", "|", "context-menu-item-break-pin-links", "|", "graph-pin-watch"]);
+      : ["context-menu-item-pin-type", "|", "context-menu-item-break-pin-links", "|", "graph-pin-promote-variable", "|", "graph-pin-watch"]);
     fireEvent.click(screen.getByTestId("graph-pin-watch"));
     expect(watches.list().map((entry) => entry.kind === "pin" && [entry.nodeId, entry.pinId, entry.direction])).toEqual([["concat", "out", "out"]]);
 

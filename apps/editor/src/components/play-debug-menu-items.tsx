@@ -79,7 +79,7 @@ function RecentTracesSubmenu({ list, onOpen, limit }: {
         <HistoryIcon />
         Recent Traces
       </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent className="max-h-80 w-max min-w-48 overflow-y-auto whitespace-nowrap">
+      <DropdownMenuSubContent className="max-h-[min(20rem,var(--available-height))] w-max min-w-48 overflow-y-auto whitespace-nowrap">
         {traces === null ? <DropdownMenuItem disabled>Loading…</DropdownMenuItem>
           : traces.length === 0 ? <DropdownMenuItem disabled>No Recorded Traces</DropdownMenuItem>
             : traces.map((trace) => (

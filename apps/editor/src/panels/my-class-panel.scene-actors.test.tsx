@@ -206,6 +206,54 @@ describe("Scene Actors in a Scene Script's Variables", () => {
     expect(rowLabels()).not.toContain("section-scene-actors");
   });
 
+  // A never-edited script has no saved graph; the Event Graph shows its seeded events, auto-disabled. A Class panel
+  // write must start from that graph, or the events vanish once the script is saved.
+  describe("on a Scene Layer whose script was never edited", () => {
+    const unscripted = () => {
+      const { script: _script, ...rest } = level();
+      void _script;
+      return rest;
+    };
+    const seededEvents = (script: SerializedGraph) =>
+      script.nodes
+        .filter((node) => node.type.startsWith("flow.event."))
+        .map((node) => [node.id, node.type, node.data.autoDisabled]);
+
+    beforeEach(() => {
+      harness.kind = "scene-layer";
+      harness.path = "assets/Hud.scenelayer.hasset";
+    });
+
+    it("keeps the default events when an actor row is dropped on the graph", () => {
+      renderPanel(unscripted());
+      expandSceneActors();
+      const row = screen.getByTestId("tree-row-scene-actor:lamp");
+      dispatchPointer(row, "pointerdown");
+      dispatchPointer(row, "pointermove", 300, 120);
+      dispatchPointer(row, "pointerup", 300, 120);
+      const script = lastScript();
+      expect(seededEvents(script)).toEqual([
+        ["event-begin-play", "flow.event.beginPlay", true],
+        ["event-tick", "flow.event.tick", true],
+      ]);
+      expect(script.nodes.filter((node) => node.type === OWNED_ACTOR_GET_NODE_ID).map((node) => node.data.sceneActorId))
+        .toEqual(["lamp"]);
+    });
+
+    it("keeps the default events when a variable is added", async () => {
+      renderPanel(unscripted());
+      fireEvent.click(screen.getByTestId("class-add-variables"));
+      fireEvent.click(await screen.findByTestId("search-item-int"));
+      const script = lastScript();
+      expect(seededEvents(script)).toEqual([
+        ["event-begin-play", "flow.event.beginPlay", true],
+        ["event-tick", "flow.event.tick", true],
+      ]);
+      expect(script.members?.filter((member) => member.kind === "variable").map((member) => member.name))
+        .toEqual(["NewVariable"]);
+    });
+  });
+
   it("lists a Scene Layer's actors in its Scene Layer Script", () => {
     harness.kind = "scene-layer";
     harness.path = "assets/Hud.scenelayer.hasset";
