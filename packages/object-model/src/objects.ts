@@ -722,6 +722,45 @@ export class ActorComponent extends EngineObject {
     this._transform = createObservedTransform(options.transform, this);
   }
 
+  /**
+   * Variables Scene Layer layout resized (a Fill slot, the cell clamp or a stretch anchor: a text's wraps, a control's
+   * or Painter's Width and Height, a Joystick's Radius): the authored value, and the value layout wrote in its place.
+   */
+  private layoutSizes: Map<string, { authored: unknown; applied: unknown }> | null = null;
+
+  /** Whether layout holds an authored value for any variable (some may be stale; `layoutAuthored` checks each). */
+  get hasLayoutSizes(): boolean {
+    return (this.layoutSizes?.size ?? 0) > 0;
+  }
+
+  /** Layout wrote `applied` to `name` in place of `authored`. */
+  setLayoutSize(name: string, authored: unknown, applied: unknown): void {
+    (this.layoutSizes ??= new Map()).set(name, { authored, applied });
+  }
+
+  /** The authored value of `name` while layout's value is still in place; `found` false once anything else wrote it. */
+  layoutAuthored(name: string): { found: boolean; authored: unknown } {
+    const entry = this.layoutSizes?.get(name);
+    if (!entry) return { found: false, authored: undefined };
+    if (Object.is(this.getVariable(name), entry.applied)) return { found: true, authored: entry.authored };
+    this.layoutSizes!.delete(name);
+    return { found: false, authored: undefined };
+  }
+
+  /**
+   * Forget layout's value for `name` (true when it held one): what is written next is the authored value, even the
+   * laid-out value itself. Script, tween and Timeline writes call it first.
+   */
+  releaseLayoutSize(name: string): boolean {
+    return this.layoutSizes?.delete(name) ?? false;
+  }
+
+  /** The value scripts read: the authored one for a variable layout resized, else the variable (`getVariable`). */
+  scriptVariable(name: string): unknown {
+    const sized = this.layoutSizes?.get(name);
+    return sized && Object.is(this.getVariable(name), sized.applied) ? sized.authored : this.getVariable(name);
+  }
+
   override getVariable(name: string): unknown {
     if (this.overlayOpacityDefault && !this.variables.has(name)) {
       if (name === "opacity") return 1;

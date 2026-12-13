@@ -6,8 +6,6 @@ import { SceneLayerLayoutGate } from "./scene-layer-layout-gate";
 import { actorLayoutBlocks, actorLayoutName, actorLayoutParentId, actorLayoutVisibility, actorVirtualItem, layoutProperties, type SceneLayerTextInputs } from "./scene-layer-layout-inputs";
 
 type CachedPose = { authored: SerializedTransform; applied: SerializedTransform };
-/** The sizes a slot wrote to a component's variables, and the values it replaced. */
-type CachedSize = { authored: Record<string, unknown>; applied: Record<string, unknown> };
 /**
  * The variables a slot resizes: a text box's wrap (and, for an unwrapped text its Overflow Policy boxes, where its lines
  * break), a UI control's or Painter's width and height, a Joystick's radius.
@@ -35,7 +33,6 @@ const visibilityField = (state: OverlayVisibility) => { const stored = storedOve
 /** Retains design poses while arranging; script transform edits replace the design pose. */
 export class SceneLayerLayout {
   private poses = new WeakMap<Actor | ActorComponent, CachedPose>();
-  private sizes = new WeakMap<ActorComponent, CachedSize>();
   /** Each element's last laid-out `drawn` and `hitTestable`: a change re-sends its actor's visuals (hidden parts, Hit Test). */
   private inputStates = new WeakMap<Actor | ActorComponent, string>();
   /** Actors whose drawn size a layout changed since `takeResized`: their visuals need sending again. */
@@ -64,37 +61,38 @@ export class SceneLayerLayout {
     this.poses.set(target, { authored: current, applied: current });
     return current;
   }
-  /** The authored values of what Fill wrote to a component, so the layout always reads the authored size. */
+  /**
+   * The authored values of what Fill wrote to a component (`ActorComponent.layoutAuthored`, which forgets a value
+   * anything else wrote since), so the layout always reads the authored size.
+   */
   private sized(component: ActorComponent, text: SceneLayerTextInputs | undefined): Record<string, unknown> {
-    const properties = layoutProperties(component, text), cached = this.sizes.get(component);
-    if (!cached) return properties;
-    for (const key of Object.keys(cached.applied)) {
-      // A value written since (a script) replaces the authored one.
-      if (properties[key] !== cached.applied[key]) { delete cached.applied[key]; delete cached.authored[key]; continue; }
-      if (cached.authored[key] === undefined) delete properties[key]; else properties[key] = cached.authored[key];
+    const properties = layoutProperties(component, text);
+    if (!component.hasLayoutSizes) return properties;
+    for (const key of FILL_KEYS) {
+      const held = component.layoutAuthored(key);
+      if (!held.found) continue;
+      if (held.authored === undefined) delete properties[key]; else properties[key] = held.authored;
     }
     return properties;
   }
-  /** Write the sizes Fill gave a component to its variables (or restore the authored ones); true when one changed. */
+  /**
+   * Write the sizes Fill gave a component to its variables (or restore the authored ones); true when one changed. The
+   * component keeps each authored value beside the one written (`setLayoutSize`), so script reads return it.
+   */
   private applySize(component: ActorComponent, authored: Readonly<Record<string, unknown>>, laidOut: Readonly<Record<string, unknown>>): boolean {
     let changed = false;
     for (const key of FILL_KEYS) {
-      const cached = this.sizes.get(component);
       const want = laidOut[key];
       if (want === authored[key]) {
-        if (!cached || !(key in cached.applied)) continue;
-        delete cached.applied[key];
-        const restore = cached.authored[key];
-        delete cached.authored[key];
-        component.setVariable(key, restore);
+        const held = component.layoutAuthored(key);
+        if (!held.found) continue;
+        component.releaseLayoutSize(key);
+        component.setVariable(key, held.authored);
         changed = true;
         continue;
       }
       if (typeof want !== "number") continue;
-      const entry = cached ?? { authored: {}, applied: {} };
-      if (!cached) this.sizes.set(component, entry);
-      if (!(key in entry.applied)) entry.authored[key] = authored[key];
-      entry.applied[key] = want;
+      component.setLayoutSize(key, authored[key], want);
       if (component.getVariable(key) === want) continue;
       component.setVariable(key, want);
       changed = true;
@@ -104,7 +102,7 @@ export class SceneLayerLayout {
   /** `source` as the gate compares it: live variables, which hold the sizes Fill wrote, not the authored ones. */
   private recordable(source: SerializedActor[], owners: ReadonlyArray<Actor | ActorComponent>, text: SceneLayerTextInputs | undefined): SerializedActor[] {
     const filled = new Map<string, ActorComponent>();
-    for (const owner of owners) if (owner instanceof ActorComponent && Object.keys(this.sizes.get(owner)?.applied ?? {}).length) filled.set(owner.guid, owner);
+    for (const owner of owners) if (owner instanceof ActorComponent && owner.hasLayoutSizes) filled.set(owner.guid, owner);
     if (filled.size === 0) return source;
     return source.map(actor => actor.components.some(c => filled.has(c.id))
       ? { ...actor, components: actor.components.map(c => { const live = filled.get(c.id); return live ? { ...c, properties: layoutProperties(live, text) } : c; }) }
@@ -225,7 +223,7 @@ export class SceneLayerLayout {
     this.results.delete(layerId); this.inputs.delete(layerId); this.owners.delete(layerId); this.gate.remove(layerId);
   }
   clear(): void {
-    this.results.clear(); this.inputs.clear(); this.owners.clear(); this.gate.clear(); this.poses = new WeakMap(); this.sizes = new WeakMap(); this.inputStates = new WeakMap();
+    this.results.clear(); this.inputs.clear(); this.owners.clear(); this.gate.clear(); this.poses = new WeakMap(); this.inputStates = new WeakMap();
     this.resized.clear();
   }
 }

@@ -1427,6 +1427,77 @@ describe("SceneLayer runtime compositor", () => {
     ).toHaveLength(0);
   });
 
+  describe("script reads of a size layout gave a component", () => {
+    /**
+     * A 400 px Vertical Box holding a Slider authored 100 px wide, which the stack's Fill cross alignment widens to 400,
+     * and a Fill text authored with no Wrap Width. Read logs the Slider's Width and the text's Wrap Width; Bump adds 50
+     * to the Width it reads; Laid sets the Width to the laid-out 400.
+     */
+    async function sizedSession() {
+      const commands: CommandMessage[] = [];
+      const hud = overlayLayer();
+      hud.actors[0] = createActor("menu", "Menu", { classId: "SizeProbe", components: [
+        { id: "column", classId: "2DVerticalBoxComponent", properties: { width: 400, height: 400 } },
+        { id: "slider", classId: "2DSliderComponent", parentId: "column", properties: { width: 100, height: 60 } },
+        { id: "label", classId: "2DTextComponent", parentId: "column", properties: { text: "Hi", layoutSlot: { size: "fill" } } },
+      ] });
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud }, onCommand: (command) => commands.push(command) });
+      const slider = 'ctx.getComponentById(ctx.self, "slider")', label = 'ctx.getComponentById(ctx.self, "label")';
+      await runtime.loadScripts([{
+        assetGuid: "size-probe", classId: "SizeProbe", parentClassId: "SceneLayerActor", anchors: [],
+        source: [
+          `export function read(ctx) { ctx.log("log", "Size", String(ctx.getVariableFrom(${slider}, "width")) + " " + String(ctx.getVariableFrom(${label}, "wrapWidth") ?? 0)); }`,
+          `export function bump(ctx) { ctx.setVariableOn(${slider}, "width", ctx.getVariableFrom(${slider}, "width") + 50); }`,
+          `export function laid(ctx) { ctx.setVariableOn(${slider}, "width", 400); }`,
+          // Tween Text Wrap Size with no duration: writes B (the actor's Wrap variable) at once.
+          `export function wrap(ctx) { const b = { x: ctx.getVariable("Wrap"), y: 0 }; ctx.tweenProperty(${label}, "text.wrapSize", "vec2", b, b, 0, null); }`,
+        ].join("\n"),
+        entryPoints: [{ name: "read", event: "Read", isAsync: false }, { name: "bump", event: "Bump", isAsync: false }, { name: "laid", event: "Laid", isAsync: false },
+          { name: "wrap", event: "Wrap", isAsync: false }],
+      }]);
+      runtime.realizePlayWorld();
+      const layer = runtime.createSceneLayer("hud", 0)!;
+      runtime.start(); runtime.tick();
+      const menu = runtime.getWorld().findActor(inLayer(layer, "menu"))!;
+      const component = (id: string) => menu.components.find((entry) => entry.guid === id)!;
+      const read = () => {
+        runtime.invokeScriptEvent("SizeProbe", "Read", menu);
+        return commands.flatMap((command) => command.type === "log" && command.category === "Size" ? [command.message] : []).at(-1);
+      };
+      const run = (event: string) => { runtime.invokeScriptEvent("SizeProbe", event, menu); runtime.tick(); };
+      return { runtime, component, read, run };
+    }
+
+    it("reads the authored size where a Fill slot sets the drawn one, so Get then Set round-trips", async () => {
+      const { runtime, component, read, run } = await sizedSession();
+      try {
+        // Drawn at the stack's width; read as authored (no Wrap Width on the text).
+        expect(component("slider").getVariable("width")).toBe(400);
+        expect(component("label").getVariable("wrapWidth")).toBeGreaterThan(0);
+        expect(read()).toBe("100 0");
+        run("Bump");
+        expect(read()).toBe("150 0");
+        expect(component("slider").getVariable("width")).toBe(400);
+        // Writing the laid-out value itself makes it the authored one.
+        run("Laid");
+        expect(read()).toBe("400 0");
+        run("Bump");
+        expect(read()).toBe("450 0");
+      } finally { runtime.stop(); }
+    });
+
+    it("lets a tween that writes the laid-out size make it the authored one", async () => {
+      const { runtime, component, read, run } = await sizedSession();
+      try {
+        // Tween Text Wrap Size writing exactly the wrap the Fill gave the text: the text keeps it as its own.
+        const laidOut = component("label").getVariable("wrapWidth") as number;
+        component("label").owner!.setVariable("Wrap", laidOut);
+        run("Wrap");
+        expect(read()).toBe(`100 ${laidOut}`);
+      } finally { runtime.stop(); }
+    });
+  });
+
   describe("2D Button states", () => {
     const STATE_MATERIALS = { normalMaterialGuid: "mat-normal", hoveredMaterialGuid: "mat-hovered", pressedMaterialGuid: "mat-pressed", disabledMaterialGuid: "mat-disabled", focusedMaterialGuid: "mat-focused" };
     /** A layer holding one button actor (`properties` on its button) whose Class logs every pointer event, and a way to send them. */

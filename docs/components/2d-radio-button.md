@@ -34,6 +34,7 @@ Add one radio button per choice and give them the same Group.
 - Tapping a checked button leaves it checked. To clear it, check another button, or call **Set Checked** with false.
 - If several buttons in a group start checked, only the first stays checked.
 - With focus, <kbd>Space</kbd> or <kbd>Enter</kbd> checks it.
+- Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Width** and **Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.
 
 ## Related
 
