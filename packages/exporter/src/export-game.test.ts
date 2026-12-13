@@ -358,6 +358,7 @@ describe("exportGame", () => {
       height: 720,
       blackBars: true,
       upscaling: "pixelated",
+      nativeResolutionSceneLayers: false,
       effects: DEFAULT_RENDER_EFFECTS,
       water: { blendDistance: 24 },
     });
