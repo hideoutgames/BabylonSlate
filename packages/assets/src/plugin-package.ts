@@ -483,9 +483,14 @@ export async function applyPluginImport(
   }
 }
 
+/**
+ * Copies `engineStorage`'s plugins into the project's `plugins/` folder, except built-in ones, any whose guid the
+ * project already has, and any `include` rejects.
+ */
 export async function installEnginePluginDefaults(
   projectStorage: ProjectStorage,
   engineStorage: ProjectStorage,
+  options: { include?: (plugin: PluginDescriptor) => boolean } = {},
 ): Promise<PluginDescriptor[]> {
   const existing = await discoverProjectPlugins(projectStorage);
   const existingGuids = new Set(existing.map((plugin) => plugin.pluginGuid));
@@ -494,6 +499,7 @@ export async function installEnginePluginDefaults(
   for (const plugin of await discoverEnginePlugins(engineStorage)) {
     // Built-in plugins are mounted from the app's bundle in every project and never copied into one.
     if (isBuiltInPlugin(plugin) || existingGuids.has(plugin.pluginGuid)) continue;
+    if (options.include && !options.include(plugin)) continue;
     const folderName = uniquePluginFolderName(plugin.folderName, folderNames);
     folderNames.push(folderName);
     const files = await readProjectTree(engineStorage, plugin.folderPath);

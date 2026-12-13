@@ -28,6 +28,7 @@ import {
 } from "@haptic/assets";
 import type { ExecuteScriptAsset } from "@haptic/core";
 import { pluginRootId } from "../lib/plugin-ui";
+import { bundledPluginsUnavailableMessage, getEnginePluginCatalogProblem } from "../lib/engine-plugins";
 
 export type PluginImportResult =
   | { status: "imported"; descriptor: PluginDescriptor }
@@ -72,6 +73,9 @@ export class ProjectPlugins {
   private pluginDiagnostics: PluginDiagnostic[] = [];
   private pluginOverrides: Record<string, PluginEnableOverride> = {};
   private engineContentWarned = false;
+  private bundledProblemWarned = false;
+  /** The bundled plugins, with this computer's defaults, that a project is repaired from. */
+  private bundledPluginSource: ProjectStorage | null = null;
 
   private readonly host: ProjectPluginsHost;
 
@@ -97,6 +101,7 @@ export class ProjectPlugins {
     this.pluginDescriptorsCurrent = false;
     this.pluginDiagnostics = [];
     this.pluginOverrides = {};
+    this.bundledProblemWarned = false;
   }
 
   /** Export presets scan their selected plugin roots without changing editor mounts. */
@@ -138,6 +143,35 @@ export class ProjectPlugins {
     await installEnginePluginDefaults(this.host.storage, this.enginePluginStorage);
   }
 
+  setBundledPluginSource(storage: ProjectStorage | null): void {
+    this.bundledPluginSource = storage;
+  }
+
+  /**
+   * Copies in each plugin bundled with Haptic that `given` (the project's `bundledPlugins`) does not list, unless the
+   * project already has its guid, the same way creation does. Resolves the record with every bundled plugin that
+   * could be read added, or null when nothing changed. A plugin that cannot be read now stays unlisted, so a later
+   * open copies it; a failure is reported to the Output Log and never stops the project from opening.
+   */
+  async copyMissingBundledPlugins(given: readonly string[]): Promise<string[] | null> {
+    const source = this.bundledPluginSource;
+    if (!source) return null;
+    try {
+      const listed = new Set(given);
+      const missing = (await discoverEnginePlugins(source))
+        .filter((plugin) => !isBuiltInPlugin(plugin) && !listed.has(plugin.pluginGuid))
+        .map((plugin) => plugin.pluginGuid);
+      if (missing.length === 0) return null;
+      const copy = new Set(missing);
+      await installEnginePluginDefaults(this.host.storage, source, { include: (plugin) => copy.has(plugin.pluginGuid) });
+      this.pluginDescriptorsCurrent = false;
+      return [...given, ...missing];
+    } catch (error) {
+      this.host.pushDiagnostic(`Bundled plugins could not be copied into the project: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+  }
+
   setOverrides(
     overrides: Record<string, PluginEnableOverride>,
   ): void {
@@ -161,6 +195,11 @@ export class ProjectPlugins {
       if (this.enginePluginStorage && !this.engineContentWarned && !enginePlugins.some(isBuiltInPlugin)) {
         this.engineContentWarned = true;
         this.host.pushDiagnostic(ENGINE_CONTENT_UNAVAILABLE_MESSAGE);
+      }
+      const problem = getEnginePluginCatalogProblem();
+      if (this.enginePluginStorage && problem && !this.bundledProblemWarned) {
+        this.bundledProblemWarned = true;
+        this.host.pushDiagnostic(bundledPluginsUnavailableMessage(problem));
       }
     }
     const enabledGuids = new Set(

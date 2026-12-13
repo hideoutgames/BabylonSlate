@@ -614,6 +614,7 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
  */
 export const HIDDEN_PROJECT_SETTINGS: Readonly<Record<string, string>> = {
   "tags.nextId": "The next free Tag id, advanced as Tags are added.",
+  bundledPlugins: "Which plugins bundled with Haptic the project has been given, recorded as Haptic copies them in.",
 };
 
 /** Each extension's settings either version stores, as its Project Settings category shows them (absent fields at their defaults). */

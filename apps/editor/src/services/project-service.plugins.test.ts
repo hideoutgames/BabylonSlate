@@ -22,6 +22,7 @@ import { createEmptyProjectFiles } from "@haptic/assets/test-support/project-fil
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ProjectService } from "./project-service";
 import { EnginePluginLibrary } from "../lib/engine-plugin-library";
+import { bundledPluginsUnavailableMessage, ensureEnginePluginStorage } from "../lib/engine-plugins";
 
 async function scaffolded() {
   const storage = new MemoryStorageAdapter("documents");
@@ -558,6 +559,65 @@ describe("ProjectService plugin roots", () => {
         (plugin) => plugin.pluginGuid === STARTER_CONTENT_PLUGIN_GUID,
       )?.source,
     ).toBe("engine");
+  });
+
+  it("copies a bundled plugin the project was never given when it opens, and never brings back a deleted copy", async () => {
+    const { storage, service } = await scaffolded();
+    const bundled = await engineStarterStorage();
+    service.setEnginePluginStorage(bundled);
+    service.setBundledPluginSource(bundled);
+    const opened = await service.loadCurrentProject();
+    expect(opened.document.settings.bundledPlugins).toEqual([STARTER_CONTENT_PLUGIN_GUID]);
+    expect(JSON.parse(await storage.readText(PROJECT_FILE)).settings.bundledPlugins).toEqual([STARTER_CONTENT_PLUGIN_GUID]);
+    expect(await storage.exists("plugins/starter-content/assets/StarterActor.class.hasset")).toBe(true);
+    expect(service.plugins.find((plugin) => plugin.pluginGuid === STARTER_CONTENT_PLUGIN_GUID)?.source).toBe("project");
+
+    await service.deleteProjectPlugin(STARTER_CONTENT_PLUGIN_GUID);
+    const reopened = await service.loadCurrentProject();
+    expect(reopened.document.settings.bundledPlugins).toEqual([STARTER_CONTENT_PLUGIN_GUID]);
+    expect(await storage.exists("plugins/starter-content")).toBe(false);
+    // The bundled read-only original stays available as before.
+    expect(service.plugins.find((plugin) => plugin.pluginGuid === STARTER_CONTENT_PLUGIN_GUID)?.source).toBe("engine");
+  });
+
+  it("creates a project while the bundled plugins cannot be read, reports it, and gives them on the next open", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      // The catalog fails the way an app shell answering with its page does: a missing index here.
+      const unavailable = await ensureEnginePluginStorage({ fetch: async () => new Response("missing", { status: 404 }), baseUrl: "/" });
+      const storage = new MemoryStorageAdapter("documents");
+      const service = new ProjectService(storage);
+      service.setEnginePluginStorage(unavailable);
+      service.setBundledPluginSource(unavailable);
+      const created = await service.createEmptyProject("Offline.hproject");
+      expect(created.document.settings.bundledPlugins).toEqual([]);
+      expect(await storage.exists("plugins/starter-content")).toBe(false);
+      expect(service.sessionDiagnostics).toContain(bundledPluginsUnavailableMessage("index 404"));
+
+      const bundled = await engineStarterStorage();
+      service.setEnginePluginStorage(bundled);
+      service.setBundledPluginSource(bundled);
+      const reopened = await service.loadCurrentProject();
+      expect(reopened.document.settings.bundledPlugins).toEqual([STARTER_CONTENT_PLUGIN_GUID]);
+      expect(service.plugins.find((plugin) => plugin.pluginGuid === STARTER_CONTENT_PLUGIN_GUID)).toMatchObject({
+        source: "project", folderPath: "plugins/starter-content",
+      });
+    } finally {
+      // Leaves the module-wide catalog state loaded for the tests after this one.
+      await ensureEnginePluginStorage({ fetch: async () => new Response(JSON.stringify({ version: 1, files: [], plugins: [] })), baseUrl: "/" });
+      consoleError.mockRestore();
+    }
+  });
+
+  it("copies the bundled plugins an open project is missing once they load again", async () => {
+    const { storage, service } = await scaffolded();
+    const bundled = await engineStarterStorage();
+    service.setEnginePluginStorage(bundled);
+    service.setBundledPluginSource(bundled);
+    expect(await service.repairBundledPlugins([])).toEqual([STARTER_CONTENT_PLUGIN_GUID]);
+    expect(await storage.exists("plugins/starter-content/assets/StarterActor.class.hasset")).toBe(true);
+    expect(service.plugins.find((plugin) => plugin.pluginGuid === STARTER_CONTENT_PLUGIN_GUID)?.source).toBe("project");
+    expect(await service.repairBundledPlugins([STARTER_CONTENT_PLUGIN_GUID])).toBeNull();
   });
 
   it("does not overwrite a template plugin that already has the engine guid", async () => {

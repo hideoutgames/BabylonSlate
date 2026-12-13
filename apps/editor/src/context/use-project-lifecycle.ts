@@ -270,13 +270,16 @@ export function useProjectLifecycle({
    * with Haptic that hold Execute Script are included only when `reviewExecuteScript` confirms them.
    */
   const attachEnginePlugins = useCallback(async (newProject?: Pick<CreateProjectOptions, "reviewExecuteScript">) => {
+    const library = await ensureEnginePluginLibrary();
     const storage = newProject
-      ? await (await ensureEnginePluginLibrary()).createStorageSnapshot({
+      ? await library.createStorageSnapshot({
         forNewProject: true,
         ...(newProject.reviewExecuteScript ? { reviewExecuteScript: newProject.reviewExecuteScript } : {}),
       })
       : await ensureEnginePluginStorage();
     projectService.setEnginePluginStorage(storage);
+    // What creating or opening copies missing bundled plugins from; a library that cannot be read repairs nothing.
+    projectService.setBundledPluginSource(await library.createStorageSnapshot({ bundledOnly: true }).catch(() => null));
     projectService.setEngineExtensionStorage(newProject
       ? await (await ensureEngineExtensionLibrary()).createStorageSnapshot()
       : await ensureEngineExtensionStorage());

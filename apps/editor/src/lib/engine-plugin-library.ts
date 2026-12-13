@@ -24,7 +24,7 @@ import {
   resolveLibraryImport, restoreLibraryFiles, sameLibraryIdentity, writeLibraryDefaults,
   type LibraryQueue,
 } from "./engine-library";
-import { ensureEnginePluginStorage, isCachedEnginePluginStorage } from "./engine-plugins";
+import { ensureEnginePluginStorage, getEnginePluginCatalogProblem, isCachedEnginePluginStorage } from "./engine-plugins";
 
 export const ENGINE_PLUGIN_LIBRARY_ROOT = ENGINE_PLUGIN_LIBRARY_FOLDER;
 const CATALOG_FILE = "catalog.json";
@@ -187,7 +187,15 @@ export class EnginePluginLibrary {
   async createStorageSnapshot(options: {
     forNewProject?: boolean;
     reviewExecuteScript?: NewProjectExecuteScriptReview;
+    /** Only the plugins bundled with Haptic, with this computer's defaults: what repairs a project copy from. */
+    bundledOnly?: boolean;
   } = {}): Promise<ProjectStorage> {
+    if (options.bundledOnly) {
+      return this.serialize(async () => {
+        const state = await this.readState();
+        return this.captureStorage({ ...state, entries: state.entries.filter((entry) => entry.bundled) });
+      });
+    }
     if (!options.forNewProject) return this.serialize(async () => this.captureStorage(await this.readState()));
     const { state, scripted, unreadable } = await this.serialize(async () => {
       const state = await this.readState();
@@ -291,21 +299,41 @@ export class EnginePluginLibrary {
 }
 
 let cachedLibrary: Promise<EnginePluginLibrary> | null = null;
+/** The bundled storage the cached library reads; once it is no longer the kept catalog, the library is rebuilt. */
+let cachedLibraryBundled: ProjectStorage | null = null;
 // One queue for the app-owned folder, so uncached fallback instances stay ordered too.
 const libraryQueue = createLibraryQueue();
 
 export function ensureEnginePluginLibrary(): Promise<EnginePluginLibrary> {
+  // A content read failed after the library was built: its catalog was dropped, so load it again.
+  if (cachedLibrary && cachedLibraryBundled && !isCachedEnginePluginStorage(cachedLibraryBundled)) {
+    cachedLibrary = null;
+    cachedLibraryBundled = null;
+  }
   if (!cachedLibrary) {
-    cachedLibrary = Promise.all([
+    const pending = Promise.all([
       ensureEnginePluginStorage(),
       createTemplateStorage(ENGINE_PLUGIN_LIBRARY_ROOT),
     ]).then(([bundled, library]) => {
       // Never pin the session to the empty fallback: New Project would copy no
       // bundled plugins until reload. The next call retries the bundled index.
-      if (!isCachedEnginePluginStorage(bundled)) cachedLibrary = null;
+      if (cachedLibrary === pending) {
+        if (isCachedEnginePluginStorage(bundled)) cachedLibraryBundled = bundled;
+        else cachedLibrary = null;
+      }
       return new EnginePluginLibrary(bundled, library, libraryQueue);
     });
-    void cachedLibrary.catch(() => { cachedLibrary = null; });
+    cachedLibrary = pending;
+    void pending.catch(() => { if (cachedLibrary === pending) cachedLibrary = null; });
   }
   return cachedLibrary;
+}
+
+/**
+ * Loads the bundled plugins again (a failed catalog is never kept) and lists them, so any read failure is reported.
+ * Resolves the problem that remains, or null once they load.
+ */
+export async function retryBundledEnginePlugins(): Promise<string | null> {
+  await (await ensureEnginePluginLibrary()).list();
+  return getEnginePluginCatalogProblem();
 }

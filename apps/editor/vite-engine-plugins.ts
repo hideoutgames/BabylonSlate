@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { zipSync } from "fflate";
@@ -59,6 +59,9 @@ function readHassetHeader(bytes: Uint8Array): {
   }
 }
 
+/** Part objects end in an extension every host serves as bytes; see `emitAddressableFile`. */
+export const CONTENT_PART_EXTENSION = ".bin";
+
 /** Preserve the file address space while making every ordinary catalog/chunk read a whole HTTP object. */
 function emitAddressableFile(file: TreeFile, publicDir: string) {
   const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -86,7 +89,8 @@ function emitAddressableFile(file: TreeFile, publicDir: string) {
     const offset = points[index]!;
     const bytes = file.data.subarray(offset, end);
     const sha256 = hash(bytes);
-    const output = `content/${sha256}`;
+    // The extension is required: Capacitor's iOS scheme handler answers any path without one with index.html.
+    const output = `content/${sha256}${CONTENT_PART_EXTENSION}`;
     writeFileSync(path.join(publicDir, output), bytes);
     return { offset, length: bytes.byteLength, file: output, sha256 };
   });
@@ -164,6 +168,11 @@ export function enginePluginsVitePlugin(options: {
       path.join(options.publicDir, "index.json"),
       `${JSON.stringify({ version: 1, plugins: index, files: catalogFiles })}\n`,
     );
+    // Parts are immutable and content-addressed: drop only those the new index no longer lists, after it is written.
+    const listed = new Set(catalogFiles.flatMap((file) => file.parts.map((part) => path.basename(part.file))));
+    for (const name of readdirSync(path.join(options.publicDir, "content"))) {
+      if (!listed.has(name)) rmSync(path.join(options.publicDir, "content", name), { recursive: true, force: true });
+    }
   }
 
   return {

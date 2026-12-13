@@ -776,6 +776,38 @@ export class ProjectService {
     this.projectPlugins.setEnginePluginStorage(storage);
   }
 
+  /** The bundled plugins, with this computer's defaults, that opening or creating a project copies missing ones from. */
+  setBundledPluginSource(storage: ProjectStorage | null): void {
+    this.projectPlugins.setBundledPluginSource(storage);
+  }
+
+  /**
+   * Copies in the bundled plugins `given` (the open project's `bundledPlugins`) does not list and rescans plugins,
+   * which also picks up a newly set engine plugin storage. Resolves the record for the project's settings, or null
+   * when it is unchanged.
+   */
+  async repairBundledPlugins(given: readonly string[]): Promise<string[] | null> {
+    const record = await this.projectPlugins.copyMissingBundledPlugins(given);
+    await this.projectPlugins.sync();
+    this.emitRegistryChange();
+    return record;
+  }
+
+  /** At creation and open: copy in missing bundled plugins and store the record in project.json straight away. */
+  private async storeBundledPlugins(document: ProjectDocument): Promise<void> {
+    const record = await this.projectPlugins.copyMissingBundledPlugins(document.settings.bundledPlugins);
+    if (!record) return;
+    document.settings.bundledPlugins = record;
+    try {
+      const stored = JSON.parse(await this.storage.readText(PROJECT_FILE)) as { settings?: Record<string, unknown> };
+      stored.settings = { ...stored.settings, bundledPlugins: record };
+      await this.storage.writeText(PROJECT_FILE, JSON.stringify(stored, null, 2));
+    } catch (error) {
+      // The copies stay; the next save writes the record with the rest of the settings.
+      this.pushDiagnostic(`The list of bundled plugins could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   setEngineExtensionStorage(storage: ProjectStorage): void {
     this.engineExtensionStorage = storage;
     this.projectPlugins.setEngineExtensionStorage(storage);
@@ -1121,6 +1153,7 @@ export class ProjectService {
     this.loadedTextureSettings = document.settings.textures;
     this.textures.setSourceControlEnabled((document.settings.sourceControl?.mode ?? "off") !== "off");
     this.projectPlugins.setOverrides(document.settings.pluginOverrides ?? {});
+    await this.storeBundledPlugins(document);
 
     const withDocuments = await this.ensureDocuments(document);
     const layouts = await this.loadLayouts();
@@ -1488,6 +1521,8 @@ export class ProjectService {
     await this.storage.writeText(PROJECT_FILE, JSON.stringify(stored, null, 2));
     progress?.advance();
     await this.projectPlugins.installEnginePluginDefaultsIfNeeded();
+    // Records the bundled plugins it was given; any that could not be read now are copied in on a later open.
+    await this.storeBundledPlugins(document);
     progress?.advance();
     await this.mountAssetRegistry();
     progress?.advance();

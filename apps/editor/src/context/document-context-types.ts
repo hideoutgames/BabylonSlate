@@ -182,6 +182,11 @@ export interface DocumentContextValue {
     options?: PluginImportOptions,
   ) => Promise<PluginImportResult>;
   /**
+   * After the bundled plugins load again: reattaches them and copies into the open project the ones `given` (its
+   * `bundledPlugins`) does not list. Resolves the record to store in its settings, or null when it is unchanged.
+   */
+  repairBundledPlugins: (given: readonly string[]) => Promise<string[] | null>;
+  /**
    * Retarget open tabs after a file move or rename. Undo history, dock Focus
    * state, Anim mode and session view state follow the document to its new id.
    */

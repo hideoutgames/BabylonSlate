@@ -18,6 +18,8 @@ import {
 import type { DocumentService } from "../services/document-service";
 import type { ExportGameArtifactOptions } from "../services/export-game-artifact";
 import { deviceScalability } from "../lib/device-render-settings";
+import { ensureEnginePluginLibrary } from "../lib/engine-plugin-library";
+import { ensureEnginePluginStorage } from "../lib/engine-plugins";
 import type { PluginImportOptions, ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
 import type { DocumentActions } from "./document-context-types";
@@ -79,6 +81,15 @@ export function useProjectAssetActions({
     },
     [bump, projectService],
   );
+
+  const repairBundledPlugins = useCallback(async (given: readonly string[]) => {
+    const library = await ensureEnginePluginLibrary();
+    projectService.setEnginePluginStorage(await ensureEnginePluginStorage());
+    projectService.setBundledPluginSource(await library.createStorageSnapshot({ bundledOnly: true }));
+    const record = await projectService.repairBundledPlugins(given);
+    bump();
+    return record;
+  }, [bump, projectService]);
 
   const readProjectDerivedText = useCallback(async (projectGuid: string, name: string) => {
     const storage = await ensureDerived();
@@ -325,6 +336,7 @@ export function useProjectAssetActions({
       | "deleteProjectPlugin"
       | "exportPlugin"
       | "importPlugin"
+      | "repairBundledPlugins"
       | "readProjectDerivedText"
       | "writeProjectDerivedText"
       | "retryFailedTextureEncoding"
@@ -353,6 +365,7 @@ export function useProjectAssetActions({
       deleteProjectPlugin,
       exportPlugin,
       importPlugin,
+      repairBundledPlugins,
       readProjectDerivedText,
       writeProjectDerivedText,
       retryFailedTextureEncoding,
@@ -382,6 +395,7 @@ export function useProjectAssetActions({
       deleteProjectPlugin,
       exportPlugin,
       importPlugin,
+      repairBundledPlugins,
       readProjectDerivedText,
       writeProjectDerivedText,
       retryFailedTextureEncoding,
