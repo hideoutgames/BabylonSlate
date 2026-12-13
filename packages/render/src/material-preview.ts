@@ -803,8 +803,17 @@ export function createMaterialPreviewPresenter(
   let settledSize = { width: 0, height: 0 };
   // Global Parameter nodes read the defaults when they draw, so an edit redraws a settled preview.
   let settledGlobalParameters = globalParameterDefaults.revision;
+  // The presenter's failure is the draw's, else the readback's. It is reported when it changes, so a failure that
+  // repeats every frame is reported (and logged by the host) once, and its clearing only once a frame reached the canvas.
   let renderError: string | null = null;
   let readbackError: string | null = null;
+  let reportedError: string | null = null;
+  const reportFailure = () => {
+    const message = renderError ?? readbackError;
+    if (message === reportedError) return;
+    reportedError = message;
+    options.onError?.(message);
+  };
   const blitter = createRttCanvasBlitter();
   // A flat preview draws at the canvas's device pixels (up to MATERIAL_PREVIEW_FLAT_MAX_SIZE), any other at CSS pixels.
   const bufferSize = () => host.flat === true
@@ -819,8 +828,8 @@ export function createMaterialPreviewPresenter(
   };
 
   const reportReadback = (message: string) => {
-    if (message !== readbackError) options.onError?.(message);
     readbackError = message;
+    reportFailure();
   };
 
   const ensureRtt = (width: number, height: number): RenderTargetTexture => {
@@ -875,17 +884,15 @@ export function createMaterialPreviewPresenter(
         const { width, height } = texture.getSize();
         if (!buffer || buffer.byteLength < width * height * 4) {
           // NullEngine has no GPU readback; its null result is expected.
-          if (host.scene.getEngine() instanceof NullEngine) settle(size);
+          if (host.scene.getEngine() instanceof NullEngine) { reportFailure(); settle(size); }
           else reportReadback("The material preview readback returned no pixels.");
           return;
         }
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
         blitter.put(ctx, buffer, width, height);
-        if (readbackError) {
-          readbackError = null;
-          options.onError?.(null);
-        }
+        readbackError = null;
+        reportFailure();
         settle(size);
       } catch (error) {
         reportReadback(
@@ -929,12 +936,12 @@ export function createMaterialPreviewPresenter(
         }
         pendingForce = false;
         lastPresentMs = at;
+        // The draw succeeded; the failure line clears once its pixels reach the canvas (the blit reports).
+        renderError = null;
         blit(texture, size);
-        if (renderError) { renderError = null; options.onError?.(null); }
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (message !== renderError) options.onError?.(message);
-        renderError = message;
+        renderError = error instanceof Error ? error.message : String(error);
+        reportFailure();
       }
     },
     setFrozen: (value) => {

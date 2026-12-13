@@ -98,6 +98,7 @@ import {
   type MaterialPreviewMesh,
   type MaterialNodePreviewTarget,
   type MaterialPreviewSettings,
+  materialPreviewError,
 } from "@haptic/shader-graph";
 import {
   BoxIcon,
@@ -785,6 +786,7 @@ export function MaterialPreviewSurface({
   }, [assetRegistry, registryEpoch, meshPickOpen]);
 
   const status = editing.previewState.status;
+  const previewError = materialPreviewError(editing.previewState);
   // Dismissing the picker keeps the current mesh; only a pick changes it.
   const openCustomMeshPicker = () => setMeshPickOpen(true);
 
@@ -873,12 +875,12 @@ export function MaterialPreviewSurface({
               <ViewportZoomControls drive={editing.previewZoomDrive} testId="material-preview-zoom-controls" />
             </div>
           ) : null}
-          {editing.previewState.lastError ? (
+          {previewError ? (
             <p
               className="pointer-events-auto w-full px-3 py-1 text-xs text-destructive"
               data-testid="material-preview-error"
             >
-              <SelectableText>{editing.previewState.lastError}</SelectableText>
+              <SelectableText>{previewError}</SelectableText>
             </p>
           ) : null}
         </div>

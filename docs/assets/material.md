@@ -23,6 +23,8 @@ Double-tap a Material to open it.
 
 Simple graphs refresh the Preview as you edit. For expensive graphs, Custom GLSL and post-process Materials, choose **Render** in the toolbar. With no node selected, the Inspector also shows the graph's cost: operations and texture samples.
 
+When the Preview cannot draw, a red line at its bottom says why, for example when the device lacks a graphics feature the Preview needs. The line stays until the Preview draws again: the Material compiling successfully does not clear it, since the graph may be fine while the Preview still cannot show it.
+
 ## Preview a node
 
 To see what one node outputs, right-click or hold it in the graph and choose **Preview Node**. For a node with several outputs, such as a **Texture Sample**, pick the output from the **Preview Node** submenu. With a keyboard, select one node and press <kbd>P</kbd>: it previews the node's first output, and pressing it again stops. The key does nothing while several nodes are selected ([Keyboard Shortcuts](../start/shortcuts.md#material)).
