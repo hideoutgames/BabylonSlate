@@ -61,6 +61,7 @@ const HOSTING_OPTIONS: ReadonlyArray<{ value: NewProjectHosting; label: string; 
   { value: "remote", label: "Remote", icon: FolderGit2Icon },
 ];
 
+const NATIVE_LAYERS_HINT = "Scene Layers draw at the screen's full resolution so text and menus stay sharp, while the world keeps its game pixels.";
 const PIXEL_ART_HINT = "Sharp textures and whole-multiple pixel upscaling at full resolution, without anti-aliasing. Without Black Bars the view extends to fill the screen.";
 
 /** Space kept between a revealed field and the edges of the form's scrollport. */
@@ -116,6 +117,8 @@ export function HomepageCreateDialog({
   onBlackBarsChange,
   pixelArt,
   onPixelArtChange,
+  nativeResolutionSceneLayers = false,
+  onNativeResolutionSceneLayersChange,
   hosting = null,
   onHostingChange,
   rememberedOrigin = "",
@@ -152,6 +155,9 @@ export function HomepageCreateDialog({
   /** Pixel Art Optimized: project settings for pixel art (`pixelArtProjectSettings`). */
   pixelArt: boolean;
   onPixelArtChange: (value: boolean) => void;
+  /** Native Resolution Scene Layers, offered with Pixel Art Optimized (the only Pixelated Upscaling it creates). */
+  nativeResolutionSceneLayers?: boolean;
+  onNativeResolutionSceneLayersChange?: (value: boolean) => void;
   /** Local or Remote; null hides the choice (editing, or no source control on this host). */
   hosting?: NewProjectHosting | null;
   onHostingChange?: (hosting: NewProjectHosting) => void;
@@ -731,6 +737,30 @@ export function HomepageCreateDialog({
                                 </ToggleGroupItem>
                               ))}
                             </ToggleGroup>
+                          </Field>
+                        ) : null}
+                        {pixelArt && onNativeResolutionSceneLayersChange ? (
+                          <Field orientation="horizontal">
+                            <Checkbox
+                              disabled={busy}
+                              id="create-project-native-layers"
+                              checked={nativeResolutionSceneLayers}
+                              onCheckedChange={(checked) =>
+                                onNativeResolutionSceneLayersChange(checked === true)
+                              }
+                              data-testid="create-project-native-layers"
+                              aria-describedby="create-project-native-layers-description"
+                            />
+                            <FieldContent>
+                              <LabelHint hint={NATIVE_LAYERS_HINT}>
+                                <FieldLabel htmlFor="create-project-native-layers">
+                                  Native Resolution Scene Layers
+                                </FieldLabel>
+                              </LabelHint>
+                              <FieldDescription id="create-project-native-layers-description" className="sr-only">
+                                {NATIVE_LAYERS_HINT}
+                              </FieldDescription>
+                            </FieldContent>
                           </Field>
                         ) : null}
                       </FieldGroup>

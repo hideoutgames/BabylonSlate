@@ -144,6 +144,8 @@ export type CreateProjectOptions = {
   blackBars?: boolean;
   /** Pixel Art Optimized (`pixelArtProjectSettings`). */
   pixelArt?: boolean;
+  /** Native Resolution Scene Layers (`RenderProjectSettings.nativeResolutionSceneLayers`); off when missing. */
+  nativeResolutionSceneLayers?: boolean;
   /**
    * Asks whether the project includes the Engine Plugins library's plugins (not bundled with Haptic)
    * that hold Execute Script; omitted (no UI to ask with), they are left out.

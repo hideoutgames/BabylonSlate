@@ -521,6 +521,9 @@ export function compileMaterialPlan(
     }
     // A User Interface Material draws the mesh where it is, from its UV (Element UV), unlit and unfogged.
     if (plan.domain === "ui") plumbing.worldPosition?.connectTo(plumbing.clipPosition!);
+    // Only Surface and Landscape meshes have a second UV set. A particle quad (the Material preview's plane too), a
+    // glyph and a User Interface element have one, which a UV node on channel 1 reads, as decals and Play's particles do.
+    if (plan.domain !== "surface" && plan.domain !== "landscape") plumbing.uv2 = undefined;
   } catch (error) {
     diagnostics.push({
       code: "material.compile.plumbingFailed",

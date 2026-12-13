@@ -434,6 +434,23 @@ describe("hydrateSerializedGraphForEditor", () => {
     );
   });
 
+  it("titles a Call Function node with its function's name, whatever title it was saved with", () => {
+    const call = (id: string, data: Record<string, unknown>) => ({
+      id, type: "functions.call", position: { x: 0, y: 0 }, data: { classId: "Hero", implicitSelf: true, pins: [], ...data },
+    });
+    const graph: SerializedGraph = {
+      nodes: [
+        call("stale", { functionName: "Jump", title: "Call Jump" }),
+        call("renamed", { functionName: "Leap", title: "Jump" }),
+        call("unnamed", { title: "Call Jump" }),
+      ],
+      edges: [],
+    };
+    const titles = hydrateSerializedGraphForEditor(graph, registry).nodes.map((node) => node.data.title);
+    expect(titles).toEqual(["Jump", "Leap", "Call Jump"]);
+    expect(materializeLogicGraph(graph, "g").nodes.map((node) => node.properties.title)).toEqual(["Jump", "Leap", "Call Jump"]);
+  });
+
   it("hydrates Call Interface pins from the live ScriptInterface method", () => {
     const graph: SerializedGraph = {
       nodes: [
@@ -2000,7 +2017,7 @@ describe("scriptPaletteNodes", () => {
       },
     });
     const local = nodes.find((node) => node.id === "functions.call:Hero:Jump");
-    expect(local?.title).toBe("Call Jump");
+    expect(local?.title).toBe("Jump");
     expect(local?.nodeType).toBe("functions.call");
     expect(local?.defaultData).toMatchObject({
       functionName: "Jump",
@@ -2014,7 +2031,7 @@ describe("scriptPaletteNodes", () => {
     const other = nodes.find(
       (node) => node.id === "functions.call:Guard:Alert",
     );
-    expect(other?.title).toBe("Call Alert");
+    expect(other?.title).toBe("Alert");
     expect(other?.defaultData).toMatchObject({
       functionName: "Alert",
       classId: "Guard",
@@ -2270,9 +2287,9 @@ describe("scriptPaletteNodes", () => {
     const callSetText = nodes.find(
       (node) => node.id === "functions.call:Text3DComponent:Set Text",
     );
-    expect(callSetText?.title).toBe("Call Set Text");
+    expect(callSetText?.title).toBe("Set Text");
     expect(callSetText?.description?.trim()).toBeTruthy();
-    expect(callSetText?.searchAliases).toEqual(expect.arrayContaining(["label", "caption"]));
+    expect(callSetText?.searchAliases).toEqual(expect.arrayContaining(["label", "caption", "Call Set Text"]));
     expect(callSetText?.defaultData).toMatchObject({
       functionName: "Set Text",
       runtime: "setText",
@@ -2824,7 +2841,7 @@ describe("scriptPaletteNodes", () => {
       ],
     });
     const call = nodes.find((node) => node.id === "functions.call:MathLib:Add");
-    expect(call?.title).toBe("Call Add");
+    expect(call?.title).toBe("Add");
     expect(call?.defaultData).toMatchObject({
       functionName: "Add",
       classId: "MathLib",

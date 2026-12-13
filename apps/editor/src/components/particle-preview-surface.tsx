@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { PauseIcon, PlayIcon, RotateCcwIcon } from "lucide-react";
+import { PauseIcon, PlayIcon, RepeatIcon, RotateCcwIcon } from "lucide-react";
 import type { ParticlePreviewStats } from "@haptic/render";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -50,6 +50,9 @@ export interface ParticlePreviewSurfaceProps {
   paused: boolean;
   onPausedChange: (paused: boolean) => void;
   onRestart: () => void;
+  /** Loop Preview: a finished Once run replays after a short pause. */
+  loop: boolean;
+  onLoopChange: (loop: boolean) => void;
   /** Null hides the backend and count badges (no running systems). */
   stats: ParticlePreviewStats | null;
   /**
@@ -114,7 +117,7 @@ function BadgeHint({ hint, children }: { hint?: string; children: ReactNode }) {
 
 /**
  * Particle Preview chrome shared by the Basic Particle Emitter, Particle Graph and
- * Particle System previews: Restart, Play/Pause, backend and active-count badges,
+ * Particle System previews: Restart, Loop Preview, Play/Pause, backend and active-count badges,
  * and the standard empty, loading and failure states over the canvas.
  */
 export function ParticlePreviewSurface({
@@ -122,6 +125,8 @@ export function ParticlePreviewSurface({
   paused,
   onPausedChange,
   onRestart,
+  loop,
+  onLoopChange,
   stats,
   backendHint,
   children,
@@ -159,6 +164,15 @@ export function ParticlePreviewSurface({
               data-testid="particle-preview-restart"
             >
               <RotateCcwIcon />
+            </IconActionButton>
+            <IconActionButton
+              label="Loop Preview"
+              variant="ghost"
+              aria-pressed={loop}
+              onClick={() => onLoopChange(!loop)}
+              data-testid="particle-preview-loop"
+            >
+              <RepeatIcon />
             </IconActionButton>
             <IconActionButton
               label={paused ? "Play" : "Pause"}

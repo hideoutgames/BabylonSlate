@@ -37,7 +37,7 @@ import {
   type SceneLoadProgress,
 } from "@haptic/render";
 import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
-import { pixelatedExtend, playFramebufferSize, type SerializedScene } from "@haptic/core";
+import { nativeSceneLayerScale, playFramebufferFollowsContainer, playFramebufferSize, type SerializedScene } from "@haptic/core";
 import { gameSourceSubset, packedBootControls, packedContentFromGame, packedSourceControls, requiredGameAssets, runtimeAssetCatalogFromManifest, type GameSourceContent, type GameManifest, type PackedGameContent } from "@haptic/exporter";
 import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
@@ -499,12 +499,13 @@ function initializePlayer(
    * or sizes the backing store to the CSS-sized canvas.
    */
   const syncFramebuffer = (output: RenderProjectSettings) => {
-    const framebuffer = playFramebufferSize(output, null, playerContainer(canvas.parentElement ?? canvas));
-    if (framebuffer) handle.setSize(framebuffer.width, framebuffer.height);
+    const container = playerContainer(canvas.parentElement ?? canvas);
+    const framebuffer = playFramebufferSize(output, null, container);
+    if (framebuffer) handle.setSize(framebuffer.width, framebuffer.height, nativeSceneLayerScale(output, framebuffer, container));
     else if (canvas.clientWidth > 0 && canvas.clientHeight > 0) handle.resize();
   };
   syncFramebuffer(manifest.render);
-  outputChanged = (output) => { if (pixelatedExtend(output)) syncFramebuffer(output); };
+  outputChanged = (output) => { if (playFramebufferFollowsContainer(output)) syncFramebuffer(output); };
 
   // Without a locked framebuffer the canvas is CSS-sized, so the backing store
   // has to follow the element or the first frames draw at the wrong size.
@@ -512,7 +513,7 @@ function initializePlayer(
     typeof ResizeObserver === "undefined"
       ? null
       : new ResizeObserver(() => {
-          if (!playFramebufferSize(runtimeOutput) || pixelatedExtend(runtimeOutput)) syncFramebuffer(runtimeOutput);
+          if (!playFramebufferSize(runtimeOutput) || playFramebufferFollowsContainer(runtimeOutput)) syncFramebuffer(runtimeOutput);
         });
   own(() => resizeObserver?.disconnect());
   resizeObserver?.observe(canvas.parentElement ?? canvas);

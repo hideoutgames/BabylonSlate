@@ -545,6 +545,9 @@ export function validateSerializedGraph(
     // A Cast's Result kind follows the project Class hierarchy, as on the canvas.
     parentOf: options.parentOf,
     globalEvents: options.globalEvents,
+    // Calls check against the functions and Custom Events they name, as the canvas shows them.
+    classId: options.classId,
+    otherClassGraphs: options.otherClassGraphs,
     // Spawn nodes check the inputs of the picked Class's Expose On Spawn variables, function graphs included.
     spawnVariables: spawnVariableLookup({
       classId: options.classId,

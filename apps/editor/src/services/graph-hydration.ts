@@ -39,9 +39,11 @@ import { applySpawnVariables, spawnVariableLookup } from "./spawn-variables";
 import {
   applyInterfaceCallPins,
   applyGlobalEventPins,
+  applyMemberCallSignature,
   applyStructEnumSchema,
   selectorPinProperties,
   castPinProperties,
+  callFunctionTitle,
   catalogTypeId,
   hydratedNodeTitle,
   refreshInputEvent,
@@ -230,6 +232,8 @@ export function hydrateSerializedGraphForEditor(
       typeof data.functionName === "string" ? data.functionName : "fn";
     return isLatentFunctionKey(classId, functionName, latentFunctions, parentOf);
   };
+  // Calls follow the functions and Custom Events they name, whichever Class declares them.
+  const memberOptions = { ...options, parentOf };
   const spawnVariables = options?.spawnVariables ?? spawnVariableLookup({
     classId: options?.classId,
     members: graph.members,
@@ -303,6 +307,7 @@ export function hydrateSerializedGraphForEditor(
         applyInterfaceCallPins(properties, options);
       }
       if (isGlobalEventNodeType(typeId)) applyGlobalEventPins(properties, options);
+      applyMemberCallSignature(typeId, properties, graph, memberOptions);
       applySpawnVariables(typeId, properties, graph, node.id, spawnVariables);
 
       if (typeId === "flow.event.call") {
@@ -496,7 +501,13 @@ export function materializeLogicGraph(
       applyInterfaceCallPins(properties, options);
     }
     if (isGlobalEventNodeType(typeId)) applyGlobalEventPins(properties, options);
+    applyMemberCallSignature(typeId, properties, content, options);
     applySpawnVariables(typeId, properties, content, logic.nodes[i]!.id, spawnVariables);
+    // Diagnostics and null-access messages name a Call by the function it calls, as the canvas does.
+    if (typeId === "functions.call") {
+      const title = callFunctionTitle(properties);
+      if (title) properties.title = title;
+    }
     if (typeId === "flow.switchInt") {
       properties.cases = normalizeIntSwitchCases(properties.cases).cases;
     }

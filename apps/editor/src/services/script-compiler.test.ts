@@ -1400,6 +1400,49 @@ describe("graphsNeedCompile", () => {
 });
 
 describe("GraphScriptCompileCache", () => {
+  it("compiles a library Call with the function's current inputs, again when only the library changes", () => {
+    const EXEC = [
+      { name: "exec", typeId: "exec", direction: "in" as const },
+      { name: "then", typeId: "exec", direction: "out" as const },
+    ];
+    const library = (input: string): SerializedGraph => ({
+      nodes: [],
+      edges: [],
+      members: [{ id: "clamp", kind: "function", name: "Clamp Score", pins: [...EXEC, { name: input, typeId: "int", direction: "in" }] }],
+    });
+    // Placed while the input was Score; the library has since renamed it.
+    const hero: SerializedGraph = {
+      nodes: [
+        { id: "tick", type: "flow.event.tick", position: { x: 0, y: 0 }, data: {} },
+        {
+          id: "call",
+          type: "functions.call",
+          position: { x: 200, y: 0 },
+          data: {
+            functionName: "Clamp Score",
+            classId: "ScoreLib",
+            implicitSelf: true,
+            static: true,
+            pins: [...EXEC, { name: "Score", typeId: "int", direction: "in" }],
+          },
+        },
+      ],
+      edges: [{ id: "e1", source: "tick", sourceHandle: "execOut", target: "call", targetHandle: "exec" }],
+    };
+    const cache = new GraphScriptCompileCache();
+    const compileHero = (input: string) => compileGraphDocuments([
+      { path: "assets/ScoreLib.class.hasset", classId: "ScoreLib", parentClassId: "FunctionLibrary", content: library(input) },
+      { path: "assets/Hero.class.hasset", classId: "Hero", parentClassId: "Actor", content: hero },
+    ], { cache }).find((script) => script.classId === "Hero")!;
+    const points = compileHero("Points");
+    expect(points.source).toContain("Points:");
+    expect(points.source).not.toContain("Score:");
+    // Hero's document is the same object; its Call still compiles with the library's new signature.
+    const bonus = compileHero("Bonus");
+    expect(bonus.source).toContain("Bonus:");
+    expect(bonus.source).not.toContain("Points:");
+  });
+
   it("evicts the least recently used editor compile without invalidating borrowed bundles", () => {
     const cache = new GraphScriptCompileCache({ maxEntries: 2 });
     const document = (name: string) => ({ path: `assets/${name}.class.hasset`, content: tickToLog });

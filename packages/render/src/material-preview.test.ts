@@ -287,6 +287,26 @@ describe("material preview scene", () => {
     expect(host.scene.getMeshByName("materialPreviewParticlePlane")).toBeNull();
     expect(host.scene.particleSystems).toHaveLength(0);
   });
+  it("keeps the preview mesh hidden behind the particle plane through the editor's compile sequence", async () => {
+    const host = createMaterialPreviewScene(engine() as never);
+    disposers.push(host.dispose);
+    const material = new NodeMaterial("particle-preview", host.scene);
+    // The editor's particle-domain compile: the plane first, then no mesh Material.
+    host.applyParticleMaterial(material);
+    host.applyMaterial(null);
+    expect(host.scene.getMeshByName("materialPreviewParticlePlane")).not.toBeNull();
+    expect(host.mesh.isEnabled()).toBe(false);
+    // A new preview mesh starts hidden while the plane is up, and stays hidden through the next compile.
+    await host.setMesh("sphere");
+    expect(host.mesh.isEnabled()).toBe(false);
+    host.applyParticleMaterial(material);
+    host.applyMaterial(null);
+    expect(host.mesh.isEnabled()).toBe(false);
+    // Leaving the domain removes the plane and shows the mesh again.
+    host.applyParticleMaterial(null);
+    expect(host.scene.getMeshByName("materialPreviewParticlePlane")).toBeNull();
+    expect(host.mesh.isEnabled()).toBe(true);
+  });
   it("builds a mesh for every preview primitive", () => {
     const scene = new Scene(engine());
     disposers.push(() => scene.dispose());
