@@ -62,6 +62,26 @@ describe("Asset Registry literal paths", () => {
     ], [{ id: "w", source: "join", sourceHandle: "out", target: "wired", targetHandle: "folder" }])).toEqual([]);
   });
 
+  it("checks a folder typed on a Make String wired into a Make Array or a folder pin", () => {
+    const fields = mergeEngineTypeSchemas().structs["engine:AssetFilter"]!.fields;
+    expect(warnings([
+      node("find", "assetRegistry.findAssets"),
+      node("filter", "struct.make", { structGuid: "engine:AssetFilter", fields }),
+      node("folders", "array.make", { count: 1 }),
+      node("loot", "literal.makeString", { "default:in": "Loot" }),
+      node("byPath", "assetRegistry.getAssetsByPath"),
+      node("gems", "literal.makeString", { "default:in": "assets/loot/gems" }),
+    ], [
+      { id: "a", source: "filter", sourceHandle: "out", target: "find", targetHandle: "filter" },
+      { id: "b", source: "folders", sourceHandle: "out", target: "filter", targetHandle: "Folders" },
+      { id: "c", source: "loot", sourceHandle: "out", target: "folders", targetHandle: "item0" },
+      { id: "d", source: "gems", sourceHandle: "out", target: "byPath", targetHandle: "folder" },
+    ])).toEqual([
+      ["loot", "in", 'Folder "Loot" does not exist. Did you mean "assets/Loot"?'],
+      ["gems", "in", 'Folder "assets/loot/gems" does not exist. Did you mean "assets/Loot/Gems"?'],
+    ]);
+  });
+
   it("checks Find Assets' folders on its own filter and on a Make Asset Filter's Make Array", () => {
     const fields = mergeEngineTypeSchemas().structs["engine:AssetFilter"]!.fields;
     expect(warnings([

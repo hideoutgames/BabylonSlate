@@ -38,10 +38,20 @@ function flag(slice: QueryGraphSlice, node: QueryGraphNode, pinId: string, fallb
   return typeof value === "boolean" ? value : fallback;
 }
 
-/** The literal folder on `pinId`, or null when it is wired (built at runtime). */
+/**
+ * The text typed for a string pin: its own literal, or a wired Make String's typed In (how a user feeds a
+ * typed path into a pin that takes none, such as Make Array's items). Null when anything else feeds it.
+ */
+function literalText(slice: QueryGraphSlice, node: QueryGraphNode, pinId: string): string | null {
+  const source = slice.source(node.id, pinId);
+  if (!source) return slice.wired(node.id, pinId) ? null : text(literal(node, pinId, ""));
+  return source.nodeType === "literal.makeString" ? literalText(slice, source, "in") : null;
+}
+
+/** The literal folder on `pinId`, or null when it is built at runtime. */
 function literalFolder(slice: QueryGraphSlice, node: QueryGraphNode, pinId = "folder"): string | null {
-  if (slice.wired(node.id, pinId)) return null;
-  return normalizeAssetFolderPath(text(literal(node, pinId, "")));
+  const folder = literalText(slice, node, pinId);
+  return folder === null ? null : normalizeAssetFolderPath(folder);
 }
 
 /**
@@ -58,8 +68,9 @@ function literalList(slice: QueryGraphSlice, node: QueryGraphNode, pinId: string
   const raw = Number(source.properties.count ?? MAKE_ARRAY_DEFAULT_ITEMS);
   const count = Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
   for (let index = 0; index < count; index++) {
-    if (slice.wired(source.id, `item${index}`)) return null;
-    items.push(text(source.properties[`default:item${index}`]));
+    const item = literalText(slice, source, `item${index}`);
+    if (item === null) return null;
+    items.push(item);
   }
   return items;
 }
@@ -121,8 +132,7 @@ function filterQuery(filter: Row): AssetFolderQuery {
 export function assetRegistryPackageQuery(slice: QueryGraphSlice, node: QueryGraphNode): AssetPackageQuery | null {
   switch (node.nodeType) {
     case "assetRegistry.getAssetByPath": {
-      if (slice.wired(node.id, "path")) return null;
-      const path = normalizeAssetFolderPath(text(literal(node, "path", "")));
+      const path = normalizeAssetFolderPath(literalText(slice, node, "path") ?? "");
       return path ? { path } : null;
     }
     case "assetRegistry.getAssetsByPath":

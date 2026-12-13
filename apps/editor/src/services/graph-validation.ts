@@ -234,6 +234,12 @@ function assetRegistryPathDiagnostics(
       const edge = graph.edges.find((entry) => entry.targetNodeId === nodeId && entry.targetPinId === pinId);
       return edge ? byId.get(edge.sourceNodeId) ?? null : undefined;
     };
+    /** Checks a string pin's typed text: its own literal, or a wired Make String's typed In. */
+    const checkText = (nodeId: string, pinId: string, asset = false): void => {
+      const from = source(nodeId, pinId);
+      if (from === undefined) check(nodeId, pinId, readPinDefault(byId.get(nodeId)!.properties, pinId), asset);
+      else if (from?.typeId === "literal.makeString") checkText(from.id, "in", asset);
+    };
     const check = (nodeId: string, pinId: string, value: unknown, asset = false) => {
       if (typeof value !== "string") return;
       const message = missingAssetLocation(locations, value, asset);
@@ -250,18 +256,11 @@ function assetRegistryPathDiagnostics(
         return;
       }
       if (from?.typeId !== "array.make") return;
-      for (const pin of from.pins) {
-        if (pin.direction === "in" && pin.kind === "data" && source(from.id, pin.id) === undefined) {
-          check(from.id, pin.id, readPinDefault(from.properties, pin.id));
-        }
-      }
+      for (const pin of from.pins) if (pin.direction === "in" && pin.kind === "data") checkText(from.id, pin.id);
     };
     for (const node of graph.nodes) {
-      if (ASSET_REGISTRY_FOLDER_NODES.has(node.typeId)) {
-        if (source(node.id, "folder") === undefined) check(node.id, "folder", readPinDefault(node.properties, "folder"));
-      } else if (node.typeId === "assetRegistry.getAssetByPath") {
-        if (source(node.id, "path") === undefined) check(node.id, "path", readPinDefault(node.properties, "path"), true);
-      } else if (node.typeId === "assetRegistry.findAssets") {
+      if (ASSET_REGISTRY_FOLDER_NODES.has(node.typeId)) checkText(node.id, "folder");
+      else if (node.typeId === "assetRegistry.getAssetByPath") checkText(node.id, "path", true); else if (node.typeId === "assetRegistry.findAssets") {
         const filter = source(node.id, "filter");
         if (filter === undefined) {
           const literal = readPinDefault(node.properties, "filter");

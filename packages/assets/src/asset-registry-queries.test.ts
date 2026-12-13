@@ -84,6 +84,25 @@ describe("Asset Registry package queries", () => {
     ]);
   });
 
+  it("reads a folder typed on a Make String wired in, as a user builds Find Assets' Folders (Make Array items take no typed value)", () => {
+    expect(queriesOf([
+      { id: "find", type: "assetRegistry.findAssets", data: {} },
+      makeFilter("filter"),
+      { id: "folders", type: "array.make", data: { count: 1 } },
+      { id: "loot", type: "literal.makeString", data: { "default:in": "assets/Loot" } },
+      { id: "byPath", type: "assetRegistry.getAssetsByPath", data: {} },
+      { id: "gems", type: "literal.makeString", data: { "default:in": "assets/Gems" } },
+    ], [
+      { source: "filter", target: "find", targetHandle: "filter" },
+      { source: "folders", target: "filter", targetHandle: "Folders" },
+      { source: "loot", target: "folders", targetHandle: "item0" },
+      { source: "gems", target: "byPath", targetHandle: "folder" },
+    ])).toEqual([
+      { folders: ["assets/Gems"], recursive: false },
+      { folders: ["assets/Loot"], recursive: true },
+    ]);
+  });
+
   it("records nothing for Find Assets when its Folders are computed, or a constraint is computed over every root", () => {
     expect(queriesOf([
       { id: "name", type: "string.literal", data: {} },
