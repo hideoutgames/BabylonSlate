@@ -5,6 +5,7 @@ import { GRAPH_NODE_FALLBACK_HEIGHT, GRAPH_NODE_FALLBACK_WIDTH, type GraphVirtua
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
+type Rect = Point & Size;
 
 /**
  * A value dragged onto the canvas from outside it (a Class variable's Get): `move` snaps it to the nearest input its
@@ -52,16 +53,29 @@ export function freeCanvasViewPosition(
   const bounds = element?.getBoundingClientRect();
   if (!element || !bounds || bounds.width <= 0 || bounds.height <= 0) return null;
   const center = clientToFlow({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
-  // Canvas overlays (the toolbar) cover part of the view: a node placed under one cannot be
-  // seen or pressed, so those areas count as taken.
+  return freeNodePosition(center, size, nodes, canvasViewInFlow(element, clientToFlow)?.covered ?? []);
+}
+
+/**
+ * The visible canvas `element` in flow units, and the chrome drawn over it (`data-graph-overlay`: the toolbar and the
+ * navigation island), where a node placed cannot be seen or pressed. Null when the element has no size.
+ */
+export function canvasViewInFlow(
+  element: HTMLElement | null,
+  clientToFlow: (point: Point) => Point,
+): { rect: Rect; covered: Rect[] } | null {
+  const bounds = element?.getBoundingClientRect();
+  if (!element || !bounds || bounds.width <= 0 || bounds.height <= 0) return null;
+  const toFlow = (client: { left: number; top: number; right: number; bottom: number }): Rect => {
+    const from = clientToFlow({ x: client.left, y: client.top });
+    const to = clientToFlow({ x: client.right, y: client.bottom });
+    return { x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y };
+  };
   const covered = [...element.querySelectorAll<HTMLElement>("[data-graph-overlay]")].flatMap((overlay) => {
     const rect = overlay.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return [];
-    const from = clientToFlow({ x: rect.left, y: rect.top });
-    const to = clientToFlow({ x: rect.right, y: rect.bottom });
-    return [{ x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y }];
+    return rect.width <= 0 || rect.height <= 0 ? [] : [toFlow(rect)];
   });
-  return freeNodePosition(center, size, nodes, covered);
+  return { rect: toFlow(bounds), covered };
 }
 
 function pointInRect(

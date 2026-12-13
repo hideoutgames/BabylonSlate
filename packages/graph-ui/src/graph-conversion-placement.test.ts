@@ -204,4 +204,35 @@ describe("placeConversion", () => {
     const placed = place([box("source", 0, 0), box("target", 1000, 0)], [], { snapGrid: 16 });
     expect(placed.position).toEqual({ x: 448, y: 0 });
   });
+
+  describe("with the visible canvas", () => {
+    // The target at 1000..1200 and the source right of it: the ideal slot is 1000 - 120 - 320 = 560, level at y 0.
+    const view = { rect: { x: 0, y: -200, width: 2000, height: 1000 }, covered: [] };
+
+    it("moves a converter that would slide out of view to the nearest clear spot in view", () => {
+      // A wall over the ideal column (600..1300, -200..900) pushes today's slot down to 924, below the view's 800.
+      const nodes = [box("target", 1000, 0), box("source", 1400, 0), box("wall", 600, -200, false, 700, 1100)];
+      expect(place(nodes).position).toEqual({ x: 560, y: 924 });
+      // Left of the wall is free: 600 - 24 - 320 = 256, level with the pin.
+      expect(place(nodes, [], { view })).toEqual({ position: { x: 256, y: 0 }, moves: [] });
+    });
+
+    it("rejects a spot in view under the canvas controls", () => {
+      // A block over the slot pushes it down to 500, where the zoom controls (500..700, 450..800) cover it.
+      const nodes = [box("target", 1000, 0), box("source", 1400, 0), box("block", 600, -100, false, 200, 576)];
+      const controls = { x: 500, y: 450, width: 200, height: 350 };
+      expect(place(nodes).position).toEqual({ x: 560, y: 500 });
+      const placed = place(nodes, [], { view: { ...view, covered: [controls] } });
+      // Nearest clear: right of the block (800 + 24 = 824, on the 16 lattice 832) and below the target (100 + 24 = 124,
+      // lattice 128), sqrt(272² + 128²) ≈ 300.6 from the slot, nearer than left of the block (256, 0) at 304.
+      expect(placed).toEqual({ position: { x: 832, y: 128 }, moves: [] });
+    });
+
+    it("keeps today's placement when it is already in view, or when nothing in view fits", () => {
+      const nodes = [box("target", 1000, 0), box("source", 1400, 0), box("wall", 600, -200, false, 700, 1100)];
+      expect(place([box("target", 1000, 0), box("source", 1400, 0)], [], { view })).toEqual({ position: { x: 560, y: 0 }, moves: [] });
+      const tooSmall = { rect: { x: 0, y: 0, width: 300, height: 100 }, covered: [] };
+      expect(place(nodes, [], { view: tooSmall })).toEqual(place(nodes));
+    });
+  });
 });
