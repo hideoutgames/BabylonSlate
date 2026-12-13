@@ -3,11 +3,15 @@
  * materialization. `graph-validation.ts` re-exports the public types.
  */
 import {
+  carriesLoadingPolicy,
+  isSoftLoading,
   normalizeDataTreeEntry,
   passThroughSources,
+  type GraphClassMember,
   type GraphClassMemberPin,
   type SerializedGraph,
 } from "@haptic/core";
+import { walkAncestry } from "@haptic/editor-kit";
 import {
   isCustomEasingCurveEnumValue,
   snapshotDataFields,
@@ -433,6 +437,37 @@ export function selectorPinProperties(
 }
 
 const VARIABLE_GET_NODE_IDS = new Set(["variables.get", "variables.getValidated"]);
+const VARIABLE_ACCESS_NODE_IDS = new Set(["variables.get", "variables.getValidated", "variables.set"]);
+/** The pins of a Get or Set Variable node that carry the variable's value. */
+const VARIABLE_VALUE_PIN_IDS = new Set(["value", "out"]);
+
+/**
+ * A Get or Set Variable node's value pins, flagged `soft` when the variable they read or write is a Soft (Load On
+ * Demand) asset or Class reference: this Class's own or inherited variable, or another Class's (`classId`) found in
+ * `otherClassGraphs`. A variable not found here (an engine Class's, a function local) leaves the pins as they are.
+ */
+export function withSoftVariablePins<T extends { id: string; kind: string; soft?: boolean }>(
+  typeId: string,
+  properties: Record<string, unknown>,
+  pins: T[],
+  members: readonly GraphClassMember[] | undefined,
+  options: Pick<HydrateGraphOptions, "classId" | "otherClassGraphs"> & { parentOf: (id: string) => string | null | undefined },
+): T[] {
+  if (!VARIABLE_ACCESS_NODE_IDS.has(typeId)) return pins;
+  const variableId = typeof properties.variableId === "string" ? properties.variableId : "";
+  const matches = (member: GraphClassMember) => member.kind === "variable" && !member.functionId &&
+    (variableId ? member.id === variableId : member.name === properties.variableName);
+  const target = typeof properties.classId === "string" && properties.classId.trim() ? properties.classId.trim() : options.classId;
+  let declaration = !target || target === options.classId ? members?.find(matches) : undefined;
+  if (!declaration && target) {
+    for (const ancestor of walkAncestry(target, options.parentOf)) {
+      declaration = (ancestor === options.classId ? members : options.otherClassGraphs?.[ancestor]?.members)?.find(matches);
+      if (declaration) break;
+    }
+  }
+  if (!declaration || !isSoftLoading(declaration) || !carriesLoadingPolicy(declaration)) return pins;
+  return pins.map((pin) => (pin.kind === "data" && VARIABLE_VALUE_PIN_IDS.has(pin.id) ? { ...pin, soft: true } : pin));
+}
 
 /**
  * Get Timeline Object Reference From Timeline Asset types its Timeline from

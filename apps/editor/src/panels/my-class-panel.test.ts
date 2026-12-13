@@ -226,6 +226,28 @@ describe("My Class members", () => {
     expect(health?.trailing).toBeTruthy();
   });
 
+  it("marks Soft asset and Class variables, own and inherited, with the dashed pin mark", () => {
+    const members = membersForGraph(
+      { nodes: [], edges: [], members: [
+        { id: "var-soft", kind: "variable", name: "Soft Cue", typeId: "asset", typeClassId: "Audio", loading: "soft" },
+        { id: "var-hard", kind: "variable", name: "Hard Cue", typeId: "asset", typeClassId: "Audio" },
+        // Loading means nothing on a value that is not a reference.
+        { id: "var-count", kind: "variable", name: "Count", typeId: "int", loading: "soft" },
+      ] },
+      { parentClass: "HeroBase", parentGraphs: { HeroBase: { nodes: [], edges: [], members: [
+        { id: "var-boss", kind: "variable", name: "Boss", typeId: "class", typeClassId: "Enemy", loading: "soft" },
+      ] } } },
+    );
+    const soft = (name: string) => members.find((row) => row.name === name)?.soft === true;
+    expect(["Soft Cue", "Hard Cue", "Count", "Boss"].map(soft)).toEqual([true, false, false, true]);
+    const tree = blueprintTreeNodes(members, new Set(), { parentClass: "HeroBase" });
+    // The row's icon is the pin glyph drawn Soft, as the variable's pins are.
+    const softMark = (label: string) =>
+      (tree.find((entry) => entry.label === label)?.icon as { props?: { soft?: boolean } } | undefined)?.props?.soft === true;
+    expect(softMark("Soft Cue")).toBe(true);
+    expect(softMark("Hard Cue")).toBe(false);
+  });
+
   it("lists an overridden parent custom event from the child canvas node", () => {
     const members = membersForGraph(
       {

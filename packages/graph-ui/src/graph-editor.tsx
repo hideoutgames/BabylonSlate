@@ -1524,7 +1524,11 @@ function GraphEditorCanvas({
     const pin = pinOnNode(nodes, nodeId, pinId);
     const data = nodes.find((candidate) => candidate.id === nodeId)?.data as Record<string, unknown> | undefined;
     const description = pin && data ? describePinDocs?.(String(data.__nodeType ?? ""), data, pin) : undefined;
-    return description ? { type, description } : { type };
+    return {
+      type,
+      ...(pin?.soft === true ? { loading: "Soft (Load On Demand)" } : {}),
+      ...(description ? { description } : {}),
+    };
   }, [describePinDocs, nodes, pinDisplayTypes, pinTypeNames]);
 
   const errorDiagnostics = useMemo(

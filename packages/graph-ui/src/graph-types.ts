@@ -25,6 +25,11 @@ export type SerializedPin = {
   reference?: "required" | "writable";
   /** A Pass-By-Reference function input on its Input node: drawn as a reference diamond. */
   byReference?: boolean;
+  /**
+   * The value comes from a Soft (Load On Demand) asset or Class declaration (a variable or field): a circle pin
+   * draws a dashed outline and its tooltip says so. Never part of the pin's type, so connections ignore it.
+   */
+  soft?: boolean;
   /** An unwired reference input reads the actor running the graph and shows Self. */
   selfWhenUnwired?: boolean;
   /** The name is the user's own text (an extension graph's Choice option), shown exactly as written, not Title Cased. */

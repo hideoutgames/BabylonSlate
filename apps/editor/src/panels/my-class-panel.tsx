@@ -22,7 +22,9 @@ import {
   type TreeViewNode,
 } from "@haptic/editor-kit";
 import {
+  carriesLoadingPolicy,
   classMemberCategoryPath,
+  isSoftLoading,
   type GraphClassMember,
   type GraphClassMemberKind,
   type SerializedGraph,
@@ -146,6 +148,8 @@ export type MyClassMember = {
   category?: string;
   /** A read-only Scene Actors row of a Scene or Scene Layer Script: not a member, drops as Get <Actor>. */
   sceneActor?: OwnedActorGetTarget;
+  /** Variables: a Soft (Load On Demand) asset or Class reference, drawn with a dashed mark like its pins. */
+  soft?: boolean;
 };
 
 export type MyClassPanelProps = IDockviewPanelProps;
@@ -268,6 +272,9 @@ function memberIcon(member: MyClassMember) {
     const shape = pinShapeForContainer(member.container);
     const color = pinPickerColorVar(variablePickerType(member));
     const testId = `class-var-type-${member.detail ?? member.name}`;
+    if (shape === "circle" && member.soft) {
+      return <PinShapeGlyph shape="circle" soft connected color={color} size={12} data-testid={testId} />;
+    }
     return shape === "circle" ? (
       <TypeColorMark colorVar={color} shape={pinPickerShape(variablePickerType(member))} data-testid={testId} />
     ) : (
@@ -337,12 +344,18 @@ function inheritedMembers(
           ...(member.assetGuid ? { assetGuid: member.assetGuid } : {}),
           ...(member.pins ? { pins: member.pins } : {}),
           ...functionFlags(member),
+          ...softFlag(member),
           ...(member.category ? { category: member.category } : {}),
         });
       }
     }
   }
   return rows;
+}
+
+/** A Soft asset or Class variable's row mark is dashed, as its pins are. */
+function softFlag(member: GraphClassMember): Pick<MyClassMember, "soft"> {
+  return member.kind === "variable" && isSoftLoading(member) && carriesLoadingPolicy(member) ? { soft: true } : {};
 }
 
 /** The function flags a Class tree row shows with its kind icon. */
@@ -384,6 +397,7 @@ export function membersForGraph(
       ...(member.assetGuid ? { assetGuid: member.assetGuid } : {}),
       ...(member.pins ? { pins: member.pins } : {}),
       ...functionFlags(member),
+      ...softFlag(member),
       ...(member.category ? { category: member.category } : {}),
     }));
   const declaredKeys = new Set(

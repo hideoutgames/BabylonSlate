@@ -10,6 +10,7 @@ import {
   TRANSFORM,
   VEC3,
 } from "@haptic/scripting";
+import { carriesLoadingPolicy, isSoftLoading } from "@haptic/core";
 import { outputPinType, shareIfContainerType } from "./cow-helpers";
 import { memberArgPinId, objectLiteralKey } from "./member-pins";
 import { titleCaseEnumMember } from "./enum";
@@ -22,8 +23,8 @@ function structGuidOf(properties: Record<string, unknown>): string {
     : "";
 }
 
-/** A Make or Break Structure node's pins: the fields' shapes, without their identities. */
-type StructPinField = Omit<StructField, "id">;
+/** A Make or Break Structure node's pins: the fields' shapes, without their identities, and whether each is Soft. */
+type StructPinField = Omit<StructField, "id" | "loading"> & { soft?: boolean };
 
 function structFieldsOf(
   properties: Record<string, unknown>,
@@ -46,6 +47,7 @@ function structFieldsOf(
         ...(field.container ? { container: field.container } : {}),
         ...(field.keyTypeId ? { keyTypeId: field.keyTypeId } : {}),
         ...(field.keyTypeClassId ? { keyTypeClassId: field.keyTypeClassId } : {}),
+        ...(isSoftLoading(field) && carriesLoadingPolicy(field) ? { soft: true } : {}),
       },
     ];
   });
@@ -57,8 +59,8 @@ const BREAK_PIN_IDS: ReadonlySet<string> = new Set(["in"]);
 
 function fieldPins(fields: readonly StructPinField[], direction: "in" | "out") {
   const fixedIds = direction === "in" ? MAKE_PIN_IDS : BREAK_PIN_IDS;
-  return fields.map((field) =>
-    pin(
+  return fields.map((field) => {
+    const fieldPin = pin(
       memberArgPinId(field.name, fixedIds),
       titleCaseEnumMember(field.name),
       direction,
@@ -66,8 +68,9 @@ function fieldPins(fields: readonly StructPinField[], direction: "in" | "out") {
       "data",
       direction === "in" && field.defaultValue !== undefined,
       direction === "in" ? field.defaultValue : undefined,
-    ),
-  );
+    );
+    return field.soft ? { ...fieldPin, soft: true } : fieldPin;
+  });
 }
 
 function makeStructLiteral(
