@@ -416,6 +416,16 @@ export class Actor extends EngineObject {
    */
   private _layoutDesign: Transform | null = null;
   private _layoutDesignRevision = -1;
+  /** `transformRevision` of the last pose physics wrote (readback, a Movement motor, display interpolation). */
+  private _physicsPoseRevision = -1;
+
+  /**
+   * Whether physics wrote the current `transform` (nothing wrote it since): a body simulates where layout drew the
+   * actor, so a Scene Layer layout moves the design pose by as much rather than adopting the drawn one.
+   */
+  get poseWrittenByPhysics(): boolean {
+    return this._physicsPoseRevision === this._transformRevision;
+  }
   readonly suppressedComponentSourceIds: readonly string[];
 
   get transform(): Transform {
@@ -537,6 +547,7 @@ export class Actor extends EngineObject {
   ): boolean {
     if (!writeObservedPoseSilent(this._transform, position, rotation)) return false;
     this._transformRevision++;
+    this._physicsPoseRevision = this._transformRevision;
     this.world?.noteActorTransformChanged?.(this, "physics");
     return true;
   }

@@ -1,5 +1,5 @@
 import { overlayLayoutKey, resolveOverlayLayout, storedOverlayVisibility, TEXT2D_LINE_WRAP_KEY, UI_CONTROL_2D_CLASS_IDS, type OverlayVisibility, type OverlayLayoutText, type OverlaySafeAreaInsets, type VirtualizedItem, type OverlayLayoutEntry, type OverlayLayoutResult, type OverlayLayoutCanvas, type SerializedActor, type SerializedTransform, type Transform } from "@haptic/core";
-import { ActorComponent, type Actor } from "@haptic/object-model";
+import { Actor, ActorComponent } from "@haptic/object-model";
 import { samePlainData } from "./plain-data";
 import { hasLayerVisibility } from "./scene-layer-visibility";
 import { SceneLayerLayoutGate } from "./scene-layer-layout-gate";
@@ -57,6 +57,14 @@ export class SceneLayerLayout {
         return cached.authored;
       }
       cached.applied.position[2] = appliedZ;
+    }
+    if (cached && target instanceof Actor && target.poseWrittenByPhysics) {
+      // Physics moved the pose layout placed (a body simulates where its actor draws, and only moves and turns it): the
+      // design pose moves by as much and keeps its size, so the next layout draws the actor where the body is.
+      const a = cached.applied.position, c = current.position, d = cached.authored.position;
+      cached.authored = { position: [d[0] + c[0] - a[0], d[1] + c[1] - a[1], d[2] + c[2] - a[2]], rotation: current.rotation, scale: cached.authored.scale };
+      cached.applied = current;
+      return cached.authored;
     }
     this.poses.set(target, { authored: current, applied: current });
     return current;

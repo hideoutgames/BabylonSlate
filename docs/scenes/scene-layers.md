@@ -336,6 +336,8 @@ A **Desired** canvas is measured from its content, so its anchors move nothing. 
 
 Scripts work with an element's place on the canvas, whatever the screen's shape. [Get Actor Location](../scripting/class/get-actor-location.md), [Get Actor Scale](../scripting/class/get-actor-scale.md) and [Get Actor Transform](../scripting/class/get-actor-transform.md) read it, and [Set Actor Location](../scripting/class/set-actor-location.md), tweens and Timelines write it; the anchors then move or stretch the element for the screen. So setting the location you read plus an offset moves the element by exactly that offset, and a stretched element's scale reads its size on the canvas. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where the element is on the screen: the centre and size of its laid-out rectangle.
 
+The **Simulation Inspector** shows and edits the same place on the canvas while the game runs, as the editor's **Inspector** does, and a physics body moves the element from wherever the anchors put it.
+
 Actors inside such an element keep their own location relative to it. World positions of what it holds, its child actors and its components (such as [Get Component World Location](../scripting/class/get-component-world-location.md) reads), are where they are drawn, the anchors' move included.
 
 ## Show a layer in the game
