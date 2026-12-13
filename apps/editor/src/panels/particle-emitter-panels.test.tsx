@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DocumentEditStack, SetAssetDocumentCommand } from "@haptic/edit";
+import { UNITS_PER_METRE } from "@haptic/core";
 import {
   createDefaultParticleEmitterPayload,
   normalizeParticleEmitterPayload,
@@ -103,6 +104,25 @@ describe("ParticleEmitterEditor", () => {
     expect((screen.getByTestId("property-lifetime") as HTMLInputElement).value).toBe("1 s");
     expect(screen.queryByTestId("property-lifetime-min")).toBeNull();
     expect(history.stack.undoDepth).toBe(1);
+  });
+
+  it("offers Curve on Speed, plotted from Birth to Death, and not on Scale or Start Rotation", () => {
+    const payload = createDefaultParticleEmitterPayload();
+    payload.initialize.scale.enabled = true;
+    payload.initialize.rotation.enabled = true;
+    const history = renderWithHistory(payload);
+    fireEvent.click(screen.getByRole("button", { name: "Speed Value Mode, Random Range" }));
+    fireEvent.click(screen.getByTestId("value-mode-speed-curve"));
+    expect(history.read().initialize.speed).toEqual({ mode: "curve", keys: [{ t: 0, value: UNITS_PER_METRE }, { t: 1, value: 2 * UNITS_PER_METRE }] });
+    fireEvent.click(screen.getByTestId("property-speed-toggle"));
+    expect(screen.getByText("Birth")).toBeTruthy();
+    expect(screen.getByText("Death")).toBeTruthy();
+    for (const [label, id] of [["Scale X", "scaleX"], ["Scale Y", "scaleY"], ["Start Rotation", "startRotation"]] as const) {
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${label} Value Mode`) }));
+      expect(screen.getByTestId(`value-mode-${id}-range`)).toBeTruthy();
+      expect(screen.queryByTestId(`value-mode-${id}-curve`)).toBeNull();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    }
   });
 
   it("keeps burst entries while the Bursts module is off", () => {

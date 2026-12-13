@@ -3,6 +3,7 @@ import type {
   SerializedGraph,
   SerializedScene,
   ConsoleCommandMetadata,
+  AssetPackageQuery,
 } from "@haptic/core";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 
@@ -19,6 +20,8 @@ export type ExportIndexedAsset = {
   classReferences?: string[];
   requiredClassReferences?: string[];
   consoleCommand?: ConsoleCommandMetadata;
+  /** Asset Registry queries with literal arguments: every included asset each matches ships with this one. */
+  packageQueries?: readonly AssetPackageQuery[];
   rootId: string;
 };
 

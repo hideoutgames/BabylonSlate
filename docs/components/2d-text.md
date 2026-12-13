@@ -82,6 +82,7 @@ What differs, and why:
 - Change the text from a graph with **Set Text**. [Event On Text Changed](../scripting/class/event-on-text-changed.md) runs when it changes.
 - Scripts read and change every setting above through its variable of the same name, **Overflow Policy** as the text `overflow`, `clip` or `ellipsis`.
 - The component also has **Opacity** and **Tint** variables. Animate them with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md), or use [Tween Text Color](../scripting/class/tween-text-color.md), [Tween Text Font Size](../scripting/class/tween-text-font-size.md), [Tween Text Outline](../scripting/class/tween-text-outline.md), [Tween Text Outline Color](../scripting/class/tween-text-outline-color.md) and [Tween Text Wrap Size](../scripting/class/tween-text-wrap-size.md).
+- Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Wrap Width** and **Wrap Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.
 
 ## Related
 

@@ -116,7 +116,7 @@ describe("Slot rows", () => {
     expect(margin).toMatchObject({ kind: "margin", label: "Padding", unit: "px", mixed: true, mixedSides: [true, false, false, false], itemValues: [[0, 0, 0, 0], [25, 0, 0, 0]] });
     // The slot's Padding (around the element) and the container's (around its children) explain themselves apart.
     const container = row(overlayContainerPropertyRows([doc.get("panel")], doc.update([])), "actor-padding");
-    expect(container).toMatchObject({ label: "Padding", unit: "px" });
+    expect(container).toMatchObject({ label: "Content Padding", unit: "px" });
     expect(margin.description).toBeTruthy();
     expect(container.description).toBeTruthy();
     expect(margin.description).not.toBe(container.description);
@@ -217,7 +217,7 @@ describe("Container and Size Limits rows", () => {
     expect(overlayContainerPropertyRows([doc.get("column")], doc.update(["column"]))).toEqual([]);
     expect(overlayContainerPropertyRows([doc.get("a")], doc.update(["a"]))).toEqual([]);
     const rows = overlayContainerPropertyRows([doc.get("panel")], doc.update(["panel"]));
-    expect(rows.map((entry) => entry.label)).toEqual(["Padding", "Size To Content", "Clipping"]);
+    expect(rows.map((entry) => entry.label)).toEqual(["Content Padding", "Size To Content", "Clipping"]);
     const padding = row(rows, "actor-padding"), sized = row(rows, "actor-size-to-content");
     if (padding.kind !== "margin" || sized.kind !== "boolean") throw new Error("unexpected row kinds");
     padding.onChange([50, 10, 20, 30]);
@@ -253,7 +253,7 @@ describe("Container and Size Limits rows", () => {
     const box = createActor("box", "Box", { classId: "SceneLayerActor", components: [{ id: "overlay", classId: "2DOverlayBoxComponent", properties: {} }] });
     const placed = { ...actor, parentId: "box" };
     const lookup = (id: string) => [box, placed].find((entry) => entry.id === id);
-    expect(overlayContainerPropertyRows([placed], update, undefined, lookup).map((entry) => entry.label)).toEqual(["Padding", "Clipping"]);
+    expect(overlayContainerPropertyRows([placed], update, undefined, lookup).map((entry) => entry.label)).toEqual(["Content Padding", "Clipping"]);
     const placedCard = componentPropertyRows("panel", placed.components[0]!, () => {}, {
       ...context, actorComponents: () => placed.components, elementSizeToContent: (_id, component) => overlayElementSizeToContent(placed, component, update, lookup),
     });
@@ -331,7 +331,7 @@ describe("component rows", () => {
   it("give a slot-parent component Container rows and a slotted one only its Z-Order and Size", () => {
     const writes: Array<[string, unknown]> = [];
     const rows = componentPaddingPropertyRows("button", hit, (key, value) => writes.push([key, value]));
-    expect(rows.map((entry) => entry.label)).toEqual(["Padding", "Size To Content", "Clipping"]);
+    expect(rows.map((entry) => entry.label)).toEqual(["Content Padding", "Size To Content", "Clipping"]);
     const padding = rows[0]!;
     if (padding.kind !== "margin") throw new Error("expected a Padding row");
     padding.onChange([0, 25, 0, 0]);
@@ -417,8 +417,8 @@ describe("laid-out sizes", () => {
     expect(size(doc, ["slotted"])).toMatchObject([{ kind: "vector3", value: [300, 200, 0], disabled: true, status: "Size To Content sets the size; Fill sets the height" }]);
     // A placed panel is its content and Padding with no Size To Content, and has no row for it.
     expect(size(doc, ["hugging"])).toMatchObject([{ kind: "vector3", value: [300, 200, 0], disabled: true, status: "Content sets the size; Fill sets the height" }]);
-    expect(overlayContainerPropertyRows([doc.get("hugging")], () => {}, undefined, doc.lookup).map((entry) => entry.label)).toEqual(["Padding", "Clipping"]);
-    expect(overlayContainerPropertyRows([doc.get("free")], () => {}, undefined, doc.lookup).map((entry) => entry.label)).toEqual(["Padding", "Size To Content", "Clipping"]);
+    expect(overlayContainerPropertyRows([doc.get("hugging")], () => {}, undefined, doc.lookup).map((entry) => entry.label)).toEqual(["Content Padding", "Clipping"]);
+    expect(overlayContainerPropertyRows([doc.get("free")], () => {}, undefined, doc.lookup).map((entry) => entry.label)).toEqual(["Content Padding", "Size To Content", "Clipping"]);
     const free = row(overlayTransformGroups(transform(doc.get("free")), [doc.get("free")], doc.lookup, doc.laidOut).transform, "actor-size");
     // Its child's 150 x 50 (scale 1.5 x 0.5) plus Padding; the stored 8, 8 is not what draws.
     expect(free).toMatchObject({ kind: "vector3", value: [250, 50, 0], disabled: true, status: "Size To Content sets the size" });

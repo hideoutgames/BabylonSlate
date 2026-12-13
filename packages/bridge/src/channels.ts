@@ -254,6 +254,8 @@ export type ControlMessage =
       timelineClipAssets?: import("@haptic/core").TimelineClipAssetCatalogEntry[];
       /** Packaged authored assets for the Asset Registry nodes, snapshotted when the session starts. */
       assetCatalog?: import("@haptic/core").RuntimeAssetCatalogEntry[];
+      /** Editor Play only: project assets the packaged set leaves out, so a query that misses them warns. */
+      unpackagedAssetCatalog?: import("@haptic/core").RuntimeAssetCatalogEntry[];
       /** Game libraries of enabled gameplay Extensions, dependencies first; evaluated before any script. */
       extensionLibraries?: import("@haptic/core").ExtensionGameLibrary[];
       /** Initial session frame cap, shared with the renderer for console readback; 0 follows the display. */

@@ -1921,7 +1921,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(layout.textContent).toContain("Max Height");
     expect(layout.textContent).not.toContain("Wrap Width");
     const panelLayout = screen.getByTestId("layout-grid-panel").textContent;
-    expect(panelLayout).toContain("Padding");
+    expect(panelLayout).toContain("Content Padding");
     expect(panelLayout).toContain("Clipping");
     // The extras sit beside their rows: Appear Modes right above Appear Start, the nine-slice preview after its margin.
     const follows = (first: Element, second: Element) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);

@@ -9,6 +9,8 @@ type ButtonState = {
   /** The pointer is over it (the host's hover, Is Enabled aside): Hovered while it takes input. */
   over: boolean;
   pressed: boolean;
+  /** Focus navigation's Activate input holds it down (keyboard or gamepad): Pressed too while it takes input. */
+  activated: boolean;
   /** The press was refused or ended by the button (it stopped taking input): the release runs no On Click. */
   cancelled: boolean;
 };
@@ -25,7 +27,8 @@ export interface SceneLayerButtonStatesHost {
 
 /**
  * The 2D Buttons' Hovered and Pressed, kept in the game worker from the pointer events the host sends (the same ones
- * that run On Mouse Enter / Leave / Press Start / Press End / Click), with Focused from focus navigation and Is
+ * that run On Mouse Enter / Leave / Press Start / Press End / Click) and from focus navigation's Activate input held
+ * down on a focused button (`activation`), with Focused from focus navigation and Is
  * Enabled: the button's `hovered` and `pressed` variables, and the state Material it draws, sent like any other
  * property change when it changes. The worker is the one owner of the state, so editor Play and the exported player
  * agree and a Material never lags the events that changed it.
@@ -50,7 +53,7 @@ export class SceneLayerButtonStates {
 
   private stateOf(button: ActorComponent): ButtonState {
     let state = this.states.get(button);
-    if (!state) { state = { over: false, pressed: false, cancelled: false }; this.states.set(button, state); }
+    if (!state) { state = { over: false, pressed: false, activated: false, cancelled: false }; this.states.set(button, state); }
     return state;
   }
 
@@ -90,6 +93,18 @@ export class SceneLayerButtonStates {
     this.sync(button);
   }
 
+  /**
+   * Focus navigation's Activate input went down (`held`) or up on `button`. It shows Pressed from down to up while it
+   * takes input, as a pointer press does; the events (Press Start, Press End, Focus Activate, Click) stay focus
+   * navigation's, which ends the press without a Click when the focus moves or the button stops taking it.
+   */
+  activation(button: ActorComponent, held: boolean): void {
+    if (button.classId !== "2DButtonComponent") return;
+    const state = this.stateOf(button);
+    state.activated = held && this.takesInput(button);
+    this.sync(button);
+  }
+
   /** Note that `button`'s Focused changed: settle it now and send the Material it draws. */
   note(button: ActorComponent): void {
     if (button.classId !== "2DButtonComponent") return;
@@ -118,11 +133,13 @@ export class SceneLayerButtonStates {
       state.cancelled = true;
       if (this.host.canRun(button)) this.host.event(button, "onPressEnd");
     }
-    const hovered = state.over && takes, pressed = state.pressed && takes;
+    // An activation that stops taking input ends with the button's focus, which navigation drops then (no Click).
+    if (state.activated && !takes) state.activated = false;
+    const hovered = state.over && takes, pressed = (state.pressed || state.activated) && takes;
     if (button.getVariable("hovered") !== hovered) { button.setVariable("hovered", hovered); changed = true; }
     if (button.getVariable("pressed") !== pressed) { button.setVariable("pressed", pressed); changed = true; }
     // The state Material follows the state (`overlayButtonCurrentMaterial` of the variables just written).
     if (changed && overlayButtonHasMaterial(Object.fromEntries(button.variables))) this.host.material(button);
-    if (!state.over && !state.pressed && !state.cancelled) this.states.delete(button);
+    if (!state.over && !state.pressed && !state.activated && !state.cancelled) this.states.delete(button);
   }
 }

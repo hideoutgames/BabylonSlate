@@ -1,3 +1,4 @@
+import { assetLocations } from "../lib/asset-locations";
 import {
   CODE_ASSET_TYPE,
   documentId,
@@ -668,6 +669,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...timelineScriptClassIds(timelineAssets),
     ]);
     const colorPalettes = (sourceProject ?? options.projectDocument())?.settings.colorPalettes ?? [];
+    const locations = projectService.registry ? assetLocations(projectService.registry) : undefined;
     const validationCatalogKey = fnv1a64(JSON.stringify({
       members: memberSymbols,
       knownClassIds: [...knownClassIds].sort(),
@@ -675,6 +677,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       globalEvents,
       dataAssets,
       colorPalettes,
+      // The folders and paths the Asset Registry checks read; a save that moves none keeps the cache.
+      assetLocations: locations?.key,
       enums: typeSchemas.enums,
       structs: typeSchemas.structs,
       dataDefinitions: typeSchemas.dataDefinitions,
@@ -711,6 +715,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         subsystemClasses,
         transformScriptBody,
         colorPalettes,
+        assetLocations: locations,
       });
       validationCache.set(doc.content, { key: cacheKey, diagnostics: computed });
       return [...computed];

@@ -79,6 +79,8 @@ export type RealizeParticleGraphResult =
       buildReady: Promise<void>;
       /** Each declared parameter's input blocks by parameter id; writing their value updates the running system. */
       parameterBlocks: Map<string, ParticleInputBlock[]>;
+      /** Vector3 inputs to set to the slot's effect scale (`installParticleGraphEffectScale`). */
+      effectScaleBlocks: ParticleInputBlock[];
     }
   | { ok: false; diagnostics: ParticleGraphCompileDiagnostic[] };
 
@@ -131,6 +133,7 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
   let systemBlock: HapticSystemBlock | undefined;
   const parameters = new Map((plan.parameters ?? []).map((parameter) => [parameter.id, parameter]));
   const parameterBlocks = new Map<string, ParticleInputBlock[]>();
+  const effectScaleBlocks: ParticleInputBlock[] = [];
   const track = (operation: ParticleOperation, blocks: readonly NodeParticleBlock[]) => {
     for (const block of blocks) {
       owner.set(block, operation);
@@ -158,6 +161,7 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
     }
     track(operation, realization.blocks);
     if (realization.system) systemBlock = realization.system;
+    if (realization.effectScale) effectScaleBlocks.push(...realization.effectScale);
     if (operation.nodeType === "input.parameter") {
       const block = realization.outputs.out?.ownerBlock;
       const id = String(operation.properties.parameterId ?? "");
@@ -256,7 +260,7 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
     // Created only after a successful build, so a failed build never leaks it; the
     // system's default dispose (through the SystemBlock hook) releases it.
     system.particleTexture = createParticleReadinessTexture(scene);
-    return { ok: true, set, system, buildReady: state.waitForBuildPromisesAsync(), parameterBlocks };
+    return { ok: true, set, system, buildReady: state.waitForBuildPromisesAsync(), parameterBlocks, effectScaleBlocks };
   } catch (thrown) {
     const failed = trace.building ?? state.notConnectedNonOptionalInputs[0]?.ownerBlock ?? null;
     const anchor = failed ? owner.get(failed) : undefined;

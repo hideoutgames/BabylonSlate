@@ -75,7 +75,7 @@ import { MaterialPluginManager } from "@babylonjs/core/Materials/materialPluginM
 import { PushMaterial } from "@babylonjs/core/Materials/pushMaterial";
 import { ShadowDepthWrapper } from "@babylonjs/core/Materials/shadowDepthWrapper";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { Geometry } from "@babylonjs/core/Meshes/geometry";
@@ -100,6 +100,7 @@ import { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
 import { Node } from "@babylonjs/core/node";
 import { Scene } from "@babylonjs/core/scene";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
+import { PARTICLE_BILLBOARD_MODES } from "./particle-render-modes";
 
 type ValueType = "number" | "boolean" | "string" | "function" | "object" | "array" | "map" | "null";
 type Row =
@@ -451,6 +452,14 @@ const INVENTORY: Record<string, Row[]> = {
     patched("DrawWrapper", "dispose", "a deferred dispose keeps an Effect whose program still links until it settles", ["DisposeOnceLinked"]),
   ],
   "owned-post-process.ts": [method("Effect", "_isReadyInternal", 0), method("Effect", "_checkIsReady"), referenced("Effect", "_refCount"), referenced("PostProcess", "_effectWrapper")],
+  "particle-effect-scale.ts": [
+    // `installParticleGraphEffectScale`: a creation-queue item after `_sizeCreation`, the recycle swap, the vertex writer.
+    field("ThinParticleSystem", "_sizeCreation", "object"), field("ThinParticleSystem", "_particles", "array"),
+    field("ThinParticleSystem", "recycleParticle", "function"), method("ThinParticleSystem", "_appendParticleVertex", 4),
+    method("ThinParticleSystem", "_appendParticleVertices", 2), field("ThinParticleSystem", "_vertexData", "object"),
+    field("ThinParticleSystem", "_vertexBufferSize", "number"), method("ThinParticleSystem", "_createNewOnes", 1),
+    referenced("ThinParticleSystem", "_createQueueStart"), method("Particle", "copyTo", 1),
+  ],
   "particle-graph-blocks.ts": [
     referenced("NodeParticleBlock", "_buildId"), method("ThinParticleSystem", "_fetchR", 5), referenced("Particle", "_properties"),
     field("NodeParticleConnectionPoint", "_storedFunction"), referenced("ThinParticleSystem", "_tempScaledUpdateSpeed"),
@@ -750,5 +759,50 @@ describe("Babylon 9.29 internals the renderer depends on", () => {
       if (reason) failures.push(`${file} depends on Babylon ${row.owner}.${row.member} (${row.kind}), which ${reason}`);
     }
     expect(failures).toEqual([]);
+  });
+});
+
+/**
+ * `PARTICLE_VERTEX_SIZE_OFFSET` (particle-effect-scale.ts) scales the drawn size where Babylon writes it: size X and Y
+ * at floats 8 and 9 of every vertex copy, in each configuration a Particle Graph slot can have.
+ */
+describe("Babylon 9.29 CPU particle vertex layout", () => {
+  let engine: NullEngine;
+  let scene: Scene;
+  beforeAll(() => {
+    engine = new NullEngine();
+    scene = new Scene(engine);
+  });
+  afterAll(() => engine.dispose());
+
+  type Layout = { _useInstancing: boolean; _vertexData: Float32Array; _vertexBufferSize: number;
+    _createVertexBuffers: () => void; _appendParticleVertices: (offset: number, particle: Particle) => void };
+  it.each([
+    { name: "Camera Facing", billboardMode: PARTICLE_BILLBOARD_MODES.all },
+    { name: "Y Axis", billboardMode: PARTICLE_BILLBOARD_MODES.y },
+    { name: "Stretched (adds a direction)", billboardMode: PARTICLE_BILLBOARD_MODES.stretched },
+    { name: "Sprite Sheet (adds a cell index)", billboardMode: PARTICLE_BILLBOARD_MODES.all, sheet: true },
+    { name: "ramp gradients (adds remap data)", billboardMode: PARTICLE_BILLBOARD_MODES.stretched, ramp: true, sheet: true },
+  ].flatMap((config) => [true, false].map((instancing) => ({ ...config, instancing }))))("$name, instancing $instancing", (config) => {
+    const system = new ParticleSystem("layout", 4, scene, null, config.sheet === true);
+    const layout = system as unknown as Layout;
+    system.isBillboardBased = true;
+    system.billboardMode = config.billboardMode;
+    if (config.ramp) system.useRampGradients = true;
+    layout._useInstancing = config.instancing;
+    layout._createVertexBuffers();
+    const particle = new Particle(system);
+    particle.position.set(1, 2, 3);
+    particle.size = 2;
+    particle.scale.set(3, 5);
+    particle.remapData = new Vector4(0.1, 0.2, 0.3, 0.4);
+    layout._appendParticleVertices(0, particle);
+    const copies = config.instancing ? 1 : 4;
+    for (let copy = 0; copy < copies; copy += 1) {
+      const base = copy * layout._vertexBufferSize;
+      expect([...layout._vertexData.subarray(base, base + 3)]).toEqual([1, 2, 3]);
+      expect([layout._vertexData[base + 8], layout._vertexData[base + 9]]).toEqual([6, 10]);
+    }
+    system.dispose();
   });
 });

@@ -973,6 +973,23 @@ describe("Spawn Emitter", () => {
     expect(spawnedNodes(scene)).toHaveLength(2);
   });
 
+  it("plays a spawned Emitter at the scale of the slot that spawned it", async () => {
+    const { scene, frame } = spawnService(firing({ limit: 1 }));
+    const parent = scene.particleSystems[0] as ParticleSystem;
+    await vi.waitFor(() => expect(parent.isStarted()).toBe(true));
+    const emitterNode = scene.meshes.find((mesh) => mesh.name.startsWith("particleEmitter:"))!;
+    emitterNode.scaling.set(2, -2, 2);
+    // A new render id, as each rendered frame has: the slot's node recomputes its world matrix in the frame's pass.
+    scene.incrementRenderId();
+    simulate([parent], 5);
+    frame();
+    const [node] = spawnedNodes(scene);
+    expect(node!.scaling.asArray()).toEqual([2, 2, 2]);
+    const spawned = scene.particleSystems[1] as ParticleSystem;
+    // The spark's Scale X and Y (1) double with it.
+    expect([spawned.minScaleX, spawned.maxScaleX, spawned.minScaleY, spawned.maxScaleY]).toEqual([2, 2, 2, 2]);
+  });
+
   it("binds each spawn's Material at once once the trigger has warmed it: no readiness check joins the Scene for a spawn", async () => {
     const { scene, frame } = spawnService(firing({ limit: 2 }), { spark }, true);
     const parent = scene.particleSystems[0] as ParticleSystem;

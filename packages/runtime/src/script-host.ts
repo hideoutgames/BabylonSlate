@@ -1388,8 +1388,10 @@ export class ScriptHost {
    * every tick costs nothing while the value holds.
    */
   private writeComponentVariable(component: ActorComponent, name: string, value: unknown): void {
+    // A write over a size layout gave the component sets the authored value, even when it equals the laid-out one.
+    const sized = component.releaseLayoutSize(name);
     const previous = component.getVariable(name);
-    if (unchangedComponentWrite(component, name, previous, value)) return;
+    if (!sized && unchangedComponentWrite(component, name, previous, value)) return;
     component.setVariable(name, value);
     this.applyComponentVariable(component, name, value, previous);
   }

@@ -208,6 +208,7 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     dataAssets: options.dataAssets,
     globalParameterCatalog: options.globalParameterCatalog,
     assetCatalog: options.assetCatalog,
+    unpackagedAssetCatalog: options.unpackagedAssetCatalog,
     focusNavigation: options.focusNavigation,
     sceneLayerPostProcessStack: options.sceneLayerPostProcessStack,
     pixelsPerUnit: options.pixelsPerUnit,

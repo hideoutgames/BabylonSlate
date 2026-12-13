@@ -333,6 +333,10 @@ export async function placeFeatureTestParticles(ctx: FeatureTestContext): Promis
   sparkBursts.components[0]!.properties.parameterOverrides = { "Spark Intensity": [2] };
   ctx.addActor(sparkBursts, { zone: "particles" });
   ctx.addActor(emitterActor("smoke", "Rising Smoke", system(NAMES.smoke), zone.at(7, 0.1, -2)), { zone: "particles" });
+  // Actor scale scales the effect: the same smoke as an exact enlargement, twice as large (size, shape, speed, Gravity).
+  ctx.addActor(actor("ft-fx-smoke-large", "Rising Smoke (Scale 2)", tf(zone.at(10, 0.1, -8), { scale: [2, 2, 2] }), [
+    comp("ft-fx-smoke-large-particles", "ParticleComponent", { particleSystemGuid: system(NAMES.smoke), playOnStart: true }),
+  ]), { zone: "particles" });
   ctx.addActor(emitterActor("sheet", "Sprite Sheet Flipbook", system(NAMES.sheet), zone.at(-7, 1.2, 4)), { zone: "particles" });
   // Mesh Shape (Owner Mesh) spawns on this actor's own sphere.
   const surface = emitterActor("surface", "Mesh Surface Sparks", system(NAMES.surface), zone.at(-3.5, 1, -2));
@@ -451,7 +455,7 @@ function flashEmitter(materialGuid: string): ParticleEmitterPayload {
   });
 }
 
-/** Additive stretched sparks: two repeating bursts, a rate curve, velocity curve and speed limit. */
+/** Additive stretched sparks: two repeating bursts, a rate curve, a Speed curve times Speed Over Life, and a speed limit. */
 function sparksEmitter(materialGuid: string): ParticleEmitterPayload {
   return normalizeParticleEmitterPayload({
     emitter: { loop: "infinite", duration: 2, prewarm: 0, capacity: 512 },
@@ -468,7 +472,7 @@ function sparksEmitter(materialGuid: string): ParticleEmitterPayload {
     shape: { kind: "sphere", radius: m(0.2), radiusRange: 0.5, direction: { mode: "radial", randomizer: 0.3 } },
     initialize: {
       lifetime: { mode: "range", min: 0.6, max: 1.2 },
-      speed: { mode: "range", min: m(4), max: m(8) },
+      speed: { mode: "curve", keys: [{ t: 0, value: m(8) }, { t: 0.3, value: m(5) }, { t: 1, value: m(4) }] },
       size: { mode: "range", min: m(0.08), max: m(0.16) },
       color: {
         mode: "curve",

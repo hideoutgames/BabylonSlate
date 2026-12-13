@@ -22,6 +22,7 @@ import type { GameFrameSource } from "@haptic/bridge";
 import type {
   AudioProjectSettings,
   OverlayLayoutCanvas,
+  OverlayLayoutOptions,
   PhysicsWorldKind,
   SerializedScene,
   ViewportMode,
@@ -686,15 +687,18 @@ export interface EditorTools {
   }) => void;
   /**
    * A Scene Layer tab's Preview Size: the design canvas and the view its layer is laid out for (layer units), or null for
-   * the canvas itself. Top-level elements follow the view by their Canvas slots, and while the view differs from the
-   * canvas the 2D box only outlines them (the preview is view-only for their moves and resizes).
+   * the canvas itself. Top-level elements follow the view by their Canvas slots and stay editable in it: a gesture's
+   * commit turns where it left them back into design poses (`overlayCanvasDesignPoses` with `overlayLayoutOptions`).
    */
   setOverlayCanvas: (canvas: OverlayLayoutCanvas | null) => void;
+  /** The layout options the viewport lays its Scene Layer out with: its fonts and Sprite sizes, and its Preview Size's canvas. */
+  overlayLayoutOptions: () => OverlayLayoutOptions;
   /**
    * Non-interactive Canvas guides drawn over a Scene Layer (layer units): `frames` (a Preview Size's view frame) and
-   * `ticks`, the selected elements' anchor marks as line segments `[x1, y1, x2, y2]`, in the selection colour.
+   * `anchors`, the selected elements' anchor points `[x, y]`, each marked by a cross in the selection colour that keeps
+   * `CANVAS_ANCHOR_TICK_PX` on screen at every zoom.
    */
-  setCanvasGuides: (guides: { frames: readonly EditorCameraBounds2D[]; ticks: ReadonlyArray<readonly [number, number, number, number]> }) => void;
+  setCanvasGuides: (guides: { frames: readonly EditorCameraBounds2D[]; anchors: ReadonlyArray<readonly [number, number]> }) => void;
   /** Select actors by id; passing an empty list clears the selection. */
   setSelectedActors: (actorIds: string[]) => void;
   /**

@@ -1,11 +1,13 @@
 import {
   assetFolderOfPath,
+  assetQueryMatches,
   isFolderWithin,
   isClassAssetType,
   normalizeAssetFolderPath,
+  type AssetFolderQuery,
   type RuntimeAssetCatalogEntry,
 } from "@haptic/core";
-import { ClassRegistry } from "@haptic/object-model";
+import { assetClassLineage } from "@haptic/object-model";
 
 /**
  * Runtime value of the `engine:AssetData` struct. Break/Make Structure read
@@ -55,6 +57,34 @@ export interface ScriptAssetRegistry {
 export interface RuntimeAssetCatalogOptions {
   /** Known folders that hold no asset (the editor registry's empty folders). */
   folders?: readonly string[];
+  /**
+   * Editor Play only: the project assets that are not packaged. Queries never return
+   * them (Play answers as an exported game would).
+   */
+  unpackaged?: readonly RuntimeAssetCatalogEntry[];
+  /**
+   * Editor Play only. Called with the folder a query asked for (the asset's folder for Get
+   * Asset By Path) when it would have matched an `unpackaged` asset (`"unpackaged"`), or
+   * when no packaged or unpackaged asset, nor a known folder, lies in it (`"missing"`).
+   */
+  onQueryMiss?: (folder: string, reason: AssetQueryMiss) => void;
+}
+
+/** Why an Editor Play query missed project assets (`RuntimeAssetCatalogOptions.onQueryMiss`). */
+export type AssetQueryMiss = "unpackaged" | "missing";
+
+/**
+ * The Play warning for a query that matches project assets the game does not package:
+ * its folder came from a value built at runtime, not a literal on the node.
+ */
+export function unpackagedAssetQueryMessage(folder: string, reason: AssetQueryMiss = "unpackaged"): string {
+  if (reason === "missing") {
+    return `An Asset Registry query asks for the folder "${folder}", which does not exist in the project or holds no assets, so it finds nothing. `
+      + `Folders are full storage paths that start with their root, such as "assets/Weapons".`;
+  }
+  const where = folder ? `"${folder}"` : "the project's root folders";
+  return `An Asset Registry query in ${where} matches project assets that are not packaged, so it does not return them in Play or in an exported game. `
+    + `Its folder is not a literal on the node. Add ${folder ? "the folder" : "their folders"} to Always Package Folders in Project Settings to include them.`;
 }
 
 /** What `Get Asset Data` reports for an asset the catalog does not hold. */
@@ -80,8 +110,6 @@ function isClassAsset(entry: RuntimeAssetCatalogEntry): boolean {
   return isClassAssetType(entry.type);
 }
 
-let engineClasses: ClassRegistry | undefined;
-
 /**
  * Pure query surface over the packaged asset list that the Asset Registry
  * nodes read. Results are sorted by Path and freshly allocated per call.
@@ -94,6 +122,10 @@ export class RuntimeAssetCatalog implements ScriptAssetRegistry {
   private readonly parentByClass = new Map<string, string | undefined>();
   private readonly ancestryByClass = new Map<string, readonly string[]>();
   private readonly allFolders: readonly string[];
+  private readonly unpackaged: readonly RuntimeAssetCatalogEntry[];
+  private readonly onQueryMiss: ((folder: string, reason: AssetQueryMiss) => void) | undefined;
+  /** Editor Play only: every folder that holds a packaged or unpackaged asset, or that the host named. */
+  private readonly projectFolders: ReadonlySet<string>;
   private referencersAll: Map<string, RuntimeAssetCatalogEntry[]> | undefined;
   private referencersHard: Map<string, RuntimeAssetCatalogEntry[]> | undefined;
 
@@ -116,6 +148,10 @@ export class RuntimeAssetCatalog implements ScriptAssetRegistry {
     }
     for (const folder of options.folders ?? []) addFolder(normalizeAssetFolderPath(folder));
     this.allFolders = [...folders].sort();
+    this.onQueryMiss = options.onQueryMiss;
+    this.unpackaged = options.onQueryMiss ? options.unpackaged ?? [] : [];
+    for (const entry of this.unpackaged) addFolder(normalizeAssetFolderPath(assetFolderOfPath(entry.path)));
+    this.projectFolders = folders;
   }
 
   getAssetData(asset: string): AssetDataValue {
@@ -133,12 +169,23 @@ export class RuntimeAssetCatalog implements ScriptAssetRegistry {
   }
 
   getAssetByPath(path: string): AssetDataValue {
-    const entry = this.byAssetPath.get(normalizeAssetFolderPath(text(path)));
+    const entry = this.entryAtPath(path);
     return entry ? this.dataOf(entry) : emptyAssetData();
   }
 
   hasAssetPath(path: string): boolean {
-    return this.byAssetPath.has(normalizeAssetFolderPath(text(path)));
+    return this.entryAtPath(path) !== undefined;
+  }
+
+  private entryAtPath(path: unknown): RuntimeAssetCatalogEntry | undefined {
+    const normalized = normalizeAssetFolderPath(text(path));
+    const entry = this.byAssetPath.get(normalized);
+    if (!entry && normalized && this.onQueryMiss) {
+      const folder = assetFolderOfPath(normalized);
+      if (this.unpackaged.some((candidate) => normalizeAssetFolderPath(candidate.path) === normalized)) this.onQueryMiss(folder, "unpackaged");
+      else if (folder && !this.projectFolders.has(folder)) this.onQueryMiss(folder, "missing");
+    }
+    return entry;
   }
 
   getAssetsByPath(folder: string, recursive: boolean): AssetDataValue[] {
@@ -178,6 +225,10 @@ export class RuntimeAssetCatalog implements ScriptAssetRegistry {
 
   getSubFolders(folder: string, recursive: boolean): string[] {
     const parent = normalizeAssetFolderPath(text(folder));
+    // Sub-folders come from the assets below `parent`, at any depth.
+    if (this.unpackaged.some((entry) => isFolderWithin(normalizeAssetFolderPath(assetFolderOfPath(entry.path)), parent))) {
+      this.onQueryMiss?.(parent, "unpackaged");
+    } else if (parent && this.onQueryMiss && !this.projectFolders.has(parent)) this.onQueryMiss(parent, "missing");
     return this.allFolders.filter((candidate) =>
       recursive
         ? candidate !== parent && isFolderWithin(candidate, parent)
@@ -237,55 +288,25 @@ export class RuntimeAssetCatalog implements ScriptAssetRegistry {
 
   /** Class ids from `classId` up through project Classes and into the engine bases. */
   private ancestry(classId: string): readonly string[] {
-    const cached = this.ancestryByClass.get(classId);
-    if (cached) return cached;
-    const chain: string[] = [];
-    const seen = new Set<string>();
-    let current: string | undefined = classId;
-    while (current && !seen.has(current)) {
-      seen.add(current);
-      chain.push(current);
-      if (this.parentByClass.has(current)) {
-        current = this.parentByClass.get(current) ?? "Object";
-        continue;
-      }
-      engineClasses ??= new ClassRegistry();
-      for (const id of engineClasses.ancestry(current).slice(1)) {
-        if (seen.has(id)) break;
-        seen.add(id);
-        chain.push(id);
-      }
-      break;
+    let chain = this.ancestryByClass.get(classId);
+    if (!chain) {
+      chain = assetClassLineage(classId, this.parentByClass);
+      this.ancestryByClass.set(classId, chain);
     }
-    this.ancestryByClass.set(classId, chain);
     return chain;
   }
 
-  private select(query: {
-    folders: readonly string[];
-    recursive: boolean;
-    types?: readonly string[];
-    classes?: readonly string[];
-    includeSubclasses?: boolean;
-    nameContains?: string;
-  }): AssetDataValue[] {
-    const folders = query.folders.map((folder) => normalizeAssetFolderPath(text(folder)));
-    const needle = query.nameContains?.toLowerCase() ?? "";
-    const classes = query.classes ?? [];
-    const types = query.types ?? [];
+  private select(query: AssetFolderQuery): AssetDataValue[] {
+    const normalized: AssetFolderQuery = { ...query, folders: query.folders.map((folder) => normalizeAssetFolderPath(text(folder))) };
+    const lineage = (classId: string) => this.ancestry(classId);
     const matches: AssetDataValue[] = [];
     for (const entry of this.entries) {
-      const folder = this.folderOf.get(entry) ?? "";
-      if (!folders.some((root) => (query.recursive ? isFolderWithin(folder, root) : folder === root))) continue;
-      if (types.length > 0 && !types.includes(entry.type)) continue;
-      if (classes.length > 0) {
-        if (!isClassAsset(entry) || !entry.classId) continue;
-        const own = entry.classId;
-        const lineage = query.includeSubclasses === false ? [own] : this.ancestry(own);
-        if (!classes.some((classId) => classId !== "" && lineage.includes(classId))) continue;
-      }
-      if (needle && !entry.name.toLowerCase().includes(needle)) continue;
-      matches.push(this.dataOf(entry));
+      if (assetQueryMatches(entry, normalized, lineage)) matches.push(this.dataOf(entry));
+    }
+    for (const folder of this.onQueryMiss ? normalized.folders : []) {
+      const one = { ...normalized, folders: [folder] };
+      if (this.unpackaged.some((entry) => assetQueryMatches(entry, one, lineage))) this.onQueryMiss!(folder, "unpackaged");
+      else if (folder && !this.projectFolders.has(folder)) this.onQueryMiss!(folder, "missing");
     }
     return matches;
   }

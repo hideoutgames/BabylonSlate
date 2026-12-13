@@ -6,6 +6,7 @@ import {
   writeU32LE,
 } from "./bytes";
 import { AssetFormatVersionError } from "./migration";
+import { normalizeAssetPackageQueries, type AssetPackageQuery } from "@haptic/core";
 import { ASSET_DEPENDENCY_METADATA_VERSION } from "./asset-dependencies";
 
 export const HASSET_MAGIC = new TextEncoder().encode("HAPT");
@@ -54,6 +55,8 @@ export interface HassetHeader {
   classReferences?: string[];
   requiredClassReferences?: string[];
   consoleCommand?: HassetConsoleCommandMetadata;
+  /** Asset Registry queries with literal arguments; the export closure packages what they match. */
+  packageQueries?: AssetPackageQuery[];
   /** Always {@link ASSET_DEPENDENCY_METADATA_VERSION}; other values are refused. */
   dependencyMetadataVersion: number;
   engineVersion: string;
@@ -201,6 +204,10 @@ export function validateHassetHeader(raw: unknown): HassetHeader {
   }
   if (raw.consoleCommand !== undefined) {
     header.consoleCommand = validateConsoleCommand(raw.consoleCommand);
+  }
+  if (raw.packageQueries !== undefined) {
+    if (!Array.isArray(raw.packageQueries)) throw new Error("Invalid .hasset header: packageQueries must be an array");
+    header.packageQueries = normalizeAssetPackageQueries(raw.packageQueries);
   }
   if (raw.parentClass !== undefined) {
     header.parentClass = raw.parentClass;

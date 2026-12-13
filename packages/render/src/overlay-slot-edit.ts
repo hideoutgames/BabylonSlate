@@ -5,6 +5,7 @@ import {
   OVERLAY_NAMED_SLOT_CLASS_ID,
   overlaySlotParent,
   overlaySlotParentComponent,
+  overlayCanvasDesignPoses,
   resolveOverlayLayout,
   type OverlayLayoutOptions,
   type SerializedActor,
@@ -72,6 +73,11 @@ export class OverlaySlotDrag {
       if (mesh) live.set(id, this.authoredTransform(id, readLive(mesh)));
     }
     if (live.size === 0) return;
+    // A top-level root is drawn where its Canvas slot puts it for the view (a Preview Size) and at its centre: lay it out
+    // from the design pose that draws it there, as the drag's commit stores it.
+    for (const [id, design] of overlayCanvasDesignPoses(actors, live, options)) {
+      live.set(id, { position: design.position, rotation: design.rotation, scale: design.scale });
+    }
     const source = actors.map((actor) => {
       const transform = live.get(actor.id);
       return transform ? { ...actor, transform } : actor;

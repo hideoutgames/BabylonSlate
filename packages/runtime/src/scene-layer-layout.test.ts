@@ -244,4 +244,25 @@ describe("unchanged layer detection", () => {
     expect(f.update()).not.toBeNull();
     expect(f.update()).toBeNull();
   });
+
+  it("moves an anchored actor's design pose by what physics moved its drawn pose, keeping its size", () => {
+    const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
+    const layout = new SceneLayerLayout();
+    // An 800 × 600 canvas on a 1000 × 600 view: a bottom-right anchored badge is drawn 100 px right of its design pose.
+    const canvas = { design: { width: 800, height: 600, center: [0, 0] as [number, number] }, view: { width: 1000, height: 600, center: [0, 0] as [number, number] }, rootAnchor: "center" as const };
+    const badge = world.createActor({ guid: "badge", classId: "SceneLayerActor", sceneLayerId: "layer", variables: { canvasSlot: { anchorMinX: 1, anchorMinY: 1, anchorMaxX: 1, anchorMaxY: 1 } } });
+    badge.transform = { position: { x: 300, y: -200, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 2, y: 1, z: 1 } };
+    badge.attachComponent(world.createComponent({ guid: "panel", classId: "2DPanelComponent" }));
+    world.spawnActorNow(badge);
+    layout.update("layer", world.getActors(), {}, {}, undefined, canvas);
+    expect(badge.transform.position.x).toBeCloseTo(400);
+    // A body read back 50 px left and up of where it was drawn, turned.
+    const turned = { x: 0, y: 0, z: Math.sin(Math.PI / 8), w: Math.cos(Math.PI / 8) };
+    badge.writeTransformPoseFromPhysics({ x: 350, y: -150, z: 0 }, turned);
+    layout.update("layer", world.getActors(), {}, {}, undefined, canvas);
+    expect([badge.transform.position.x, badge.transform.position.y]).toEqual([expect.closeTo(350), expect.closeTo(-150)]);
+    expect(badge.transform.rotation.z).toBeCloseTo(turned.z);
+    expect([badge.scriptTransform.position.x, badge.scriptTransform.position.y]).toEqual([expect.closeTo(250), expect.closeTo(-150)]);
+    expect(badge.scriptTransform.scale).toEqual({ x: 2, y: 1, z: 1 });
+  });
 });
