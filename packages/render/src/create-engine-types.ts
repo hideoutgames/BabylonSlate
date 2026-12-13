@@ -687,9 +687,10 @@ export interface EditorTools {
   setOverlayCanvas: (canvas: OverlayLayoutCanvas | null) => void;
   /**
    * Non-interactive Canvas guides drawn over a Scene Layer (layer units): `frames` (a Preview Size's view frame) and
-   * `ticks`, the selected elements' anchor marks as line segments `[x1, y1, x2, y2]`, in the selection colour.
+   * `anchors`, the selected elements' anchor points `[x, y]`, each marked by a cross in the selection colour that keeps
+   * `CANVAS_ANCHOR_TICK_PX` on screen at every zoom.
    */
-  setCanvasGuides: (guides: { frames: readonly EditorCameraBounds2D[]; ticks: ReadonlyArray<readonly [number, number, number, number]> }) => void;
+  setCanvasGuides: (guides: { frames: readonly EditorCameraBounds2D[]; anchors: ReadonlyArray<readonly [number, number]> }) => void;
   /** Select actors by id; passing an empty list clears the selection. */
   setSelectedActors: (actorIds: string[]) => void;
   /**
