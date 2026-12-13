@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { ExecuteScriptAsset } from "@haptic/core";
 import { resolveDescriptorEnabled } from "@haptic/assets";
 import {
@@ -12,6 +12,7 @@ import {
 } from "../lib/engine-plugin-library";
 import { savePluginArchive } from "../lib/plugin-download";
 import { inboundRefsFromOtherRoots, pluginRootId } from "../lib/plugin-ui";
+import { BundledPluginsNotice } from "./bundled-plugins-notice";
 import { EngineLibrarySettings, type EngineLibraryProject } from "./engine-library-settings";
 import { ExecuteScriptImportDialog, useExecuteScriptReview } from "./execute-script-import-dialog";
 
@@ -75,9 +76,13 @@ function usePluginProject(
 export function EnginePluginsSettings() {
   const { assets, review, answer } = useExecuteScriptReview();
   const project = usePluginProject(review);
+  // Lists the library again once a retry loads the bundled plugins.
+  const [listing, setListing] = useState(0);
   return (
     <>
       <EngineLibrarySettings
+        key={listing}
+        notice={<BundledPluginsNotice onLoaded={() => setListing((value) => value + 1)} />}
         kind="Plugin"
         ensureLibrary={ensureEnginePluginLibrary}
         guidOf={pluginGuidOf}

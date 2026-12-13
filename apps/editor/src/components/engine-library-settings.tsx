@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { OctagonAlertIcon } from "lucide-react";
 import type { SaveFileResult } from "@haptic/vfs";
 import { Button } from "@haptic/ui/components/button";
@@ -75,6 +75,7 @@ export function EngineLibrarySettings<Entry extends EngineLibrarySettingsEntry>(
   guidOf,
   save,
   project,
+  notice,
 }: {
   kind: "Plugin" | "Extension";
   ensureLibrary: () => Promise<EngineLibrary<Entry>>;
@@ -82,6 +83,8 @@ export function EngineLibrarySettings<Entry extends EngineLibrarySettingsEntry>(
   save: (bytes: Uint8Array, displayName: string) => Promise<SaveFileResult>;
   /** Absent while no project is open: the switch then changes only the default. */
   project?: EngineLibraryProject<Entry>;
+  /** Shown above the entries, such as why the bundled ones could not be loaded. */
+  notice?: ReactNode;
 }) {
   const id = kind.toLowerCase();
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -164,6 +167,7 @@ export function EngineLibrarySettings<Entry extends EngineLibrarySettingsEntry>(
       <FieldDescription>
         Copied into new projects. Existing projects keep their own copies.
       </FieldDescription>
+      {notice}
       {loading ? <p role="status">Loading Engine {kind}s…</p> : null}
       {error ? (
         <Alert variant="destructive">
