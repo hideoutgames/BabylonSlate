@@ -10,7 +10,7 @@ import type { Particle } from "@babylonjs/core/Particles/particle";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PARTICLE_UPDATE_SPEED, type ParticleSpace } from "@haptic/core";
+import { PARTICLE_UPDATE_SPEED, UNITS_PER_METRE, type ParticleSpace } from "@haptic/core";
 import {
   PARTICLE_CATALOG,
   createDefaultParticleGraphDocument,
@@ -90,7 +90,8 @@ function step(system: ParticleSystem, frames = 1): void {
 
 describe("realizeParticleGraph", () => {
   it.each(["world", "local"] as const)("plays a Gravity graph under an actor scaled 2 as an exact enlargement in %s Space", (space) => {
-    const plan = planOf(withSpine([node("gravity", "force.gravity", { "default:acceleration": [0, -9.81, 0] })]));
+    const M = UNITS_PER_METRE;
+    const plan = planOf(withSpine([node("gravity", "force.gravity", { "default:acceleration": [0, -9.81 * M, 0] })]));
     /** Positions about the emitter after 10, 30 and 60 seeded steps at emitter scale `scale`. */
     const run = (scale: number) => {
       const { emitter, result } = realize(plan, space);
@@ -119,7 +120,8 @@ describe("realizeParticleGraph", () => {
     expect(unit.map((positions) => positions.length)).toEqual(doubled.map((positions) => positions.length));
     expect(unit[2]!.length).toBeGreaterThan(5);
     unit.forEach((positions, checkpoint) => positions.forEach((position, index) => {
-      expect(doubled[checkpoint]![index]!.map((value, axis) => value / 2 - position[axis]!).every((delta) => Math.abs(delta) < 1e-4)).toBe(true);
+      // Relative to the value's size: positions are in engine units (centimetres).
+      expect(doubled[checkpoint]![index]!.every((value, axis) => Math.abs(value - 2 * position[axis]!) <= 1e-9 * Math.max(M, Math.abs(2 * position[axis]!)))).toBe(true);
     }));
   });
 
