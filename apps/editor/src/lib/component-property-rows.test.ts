@@ -75,7 +75,7 @@ it("authors a Post Processing Panel with Enabled and a post-process Material pic
   // A Post Processing Panel draws a rectangle, so its children get its Container rows (its Layout section, first); it is
   // scale-sized, so it may size to them.
   // Like every 2D component it ends with its Visibility.
-  expect(rows.map((row) => row.label)).toEqual(["Padding", "Size To Content", "Clipping", "Enabled", "Material", "Opacity", "Visibility"]);
+  expect(rows.map((row) => row.label)).toEqual(["Content Padding", "Size To Content", "Clipping", "Enabled", "Material", "Opacity", "Visibility"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
   if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");
@@ -1892,7 +1892,7 @@ describe("2D visual Tint and Opacity rows", () => {
   it("leads a 2D Background Blur with a Blur Strength slider, then its style, Corner Radius and Hit Test, ignoring by default", () => {
     const { rows: all, update } = rowsFor({ id: "c", classId: "2DBackgroundBlurComponent", properties: defaultPropertiesFor("2DBackgroundBlurComponent") });
     // After its Layout section: a blur holds children, so it has a slot parent's Container rows.
-    expect(all.slice(0, 3).map((row) => row.label)).toEqual(["Padding", "Size To Content", "Clipping"]);
+    expect(all.slice(0, 3).map((row) => row.label)).toEqual(["Content Padding", "Size To Content", "Clipping"]);
     const rows = all.slice(3);
     expect(rows.slice(0, 5).map((row) => row.label)).toEqual(["Blur Strength", "Tint", "Opacity", "Corner Radius", "Hit Test"]);
     expect(rows[0]).toMatchObject({ kind: "slider", value: 10, defaultValue: 10, min: 0, max: 100 });
@@ -1955,7 +1955,7 @@ describe("componentPropertySections", () => {
     const { layout, own } = sections(panel, [grid, panel]);
     // A placed panel is always its content: it has no Size To Content row. A placed Texture keeps its own size and the row.
     expect(layout).toEqual(["Row", "Column", "Row Span", "Column Span", "Horizontal Alignment", "Vertical Alignment", "Padding",
-      "Min Width", "Max Width", "Min Height", "Max Height", "Padding", "Clipping"]);
+      "Min Width", "Max Width", "Min Height", "Max Height", "Content Padding", "Clipping"]);
     const texture = component("texture", "2DTextureComponent", "grid");
     expect(sections(texture, [grid, texture]).layout).toContain("Size To Content");
     expect(own[0]).toBe("Source");
@@ -1965,11 +1965,11 @@ describe("componentPropertySections", () => {
 
   it("leaves a free element no Layout section but a slot parent's Container rows, and keeps a layout box's Clipping its own", () => {
     // A new 2D Panel sizes itself to its content, so it has Size Limits too.
-    expect(sections(component("panel", "2DPanelComponent"), []).layout).toEqual(["Min Width", "Max Width", "Min Height", "Max Height", "Padding", "Size To Content", "Clipping"]);
+    expect(sections(component("panel", "2DPanelComponent"), []).layout).toEqual(["Min Width", "Max Width", "Min Height", "Max Height", "Content Padding", "Size To Content", "Clipping"]);
     expect(sections(component("label", "2DTextComponent"), []).layout).toEqual([]);
     // A 2D Background Blur is a slot parent like a Panel: its Container rows are Layout, its own rows lead with Blur Strength.
     const blur = sections(component("blur", "2DBackgroundBlurComponent"), []);
-    expect(blur.layout).toEqual(["Padding", "Size To Content", "Clipping"]);
+    expect(blur.layout).toEqual(["Content Padding", "Size To Content", "Clipping"]);
     expect(blur.own[0]).toBe("Blur Strength");
     const box = sections(component("box", "2DHorizontalBoxComponent"), []);
     expect(box.layout).toEqual([]);

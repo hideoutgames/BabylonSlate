@@ -21,14 +21,14 @@ The box arranges its actor's child actors and any components attached beneath it
 | Max Desired Width, Max Desired Height | The largest width or height the box asks for, in pixels. Empty for none. |
 | Min Aspect Ratio | The narrowest shape, as width ÷ height, its content may take: in a box narrower than this, the content's area is shortened to it. Empty for none, the default. |
 | Max Aspect Ratio | The widest shape, as width ÷ height, its content may take: in a box wider than this, the content's area is narrowed to it. Empty for none, the default. |
-| Padding | Space between the box edge and its children, in pixels. |
+| Content Padding | Space between the box edge and its children, in pixels. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
 | Opacity | Fades the box and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## Notes
 
 - Scene Layers only.
-- Without an override, the box asks for its content's size plus Padding, held between its Min and Max. When Min is above Max, Min wins.
+- Without an override, the box asks for its content's size plus Content Padding, held between its Min and Max. When Min is above Max, Min wins.
 - An override wins over Min and Max. Leave a field empty to turn it off.
 - The box has no Width or Height of its own. To make it fill its parent, set **Fill** in its own Slot rows; the overrides and limits only change the size it asks for.
 - Use Max Desired Width to make a caption wrap: a text with **Auto Wrap Text** on wraps at the box's width.

@@ -1,7 +1,7 @@
 import { OVERLAY_NAMED_SLOT_CLASS_ID, overlayNamedSlotName, parseOverlayContainerProperties, parseOverlayLayoutProperties, type SerializedComponent } from "@haptic/core";
 import { humanizePropertyLabel, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import { LAYOUT_PIXEL_ROW, marginRow, type ComponentPropertyUpdate } from "./component-property-row-helpers";
-import { CONTAINER_PADDING_DESCRIPTION } from "./overlay-slot-property-rows";
+import { CONTAINER_PADDING_DESCRIPTION, CONTAINER_PADDING_LABEL } from "./overlay-slot-property-rows";
 import { overlayPanelBoxPropertyRows } from "./overlay-panel-box-property-rows";
 import { overlayVisualStylePropertyRows } from "./overlay-visual-style-property-rows";
 
@@ -33,14 +33,14 @@ function boxRows(actorId: string, component: SerializedComponent, update: Compon
   // A Named Slot is always its content: no Width or Height of its own.
   if (component.classId === OVERLAY_NAMED_SLOT_CLASS_ID) {
     const name = overlayNamedSlotName(component);
-    return [{ kind: "text", id: id("slotName"), label: "Slot Name", value: name, onChange: value => update("slotName", value) }, inset("padding", "Padding")];
+    return [{ kind: "text", id: id("slotName"), label: "Slot Name", value: name, onChange: value => update("slotName", value) }, inset("padding", CONTAINER_PADDING_LABEL)];
   }
   const panelBox = overlayPanelBoxPropertyRows(actorId, component, update);
   if (panelBox) return panelBox;
   // A box's own size: its Width and Height, or its children's (Content). Fill is its slot's, like any element's.
   const rows: PropertyRow[] = [select("widthMode", ["fixed", "content"]), ...(props.widthMode === "fixed" ? [pixels("width")] : []), select("heightMode", ["fixed", "content"]), ...(props.heightMode === "fixed" ? [pixels("height")] : [])];
   const stack = component.classId === "2DVerticalBoxComponent" || component.classId === "2DHorizontalBoxComponent" || component.classId === "2DScrollBoxComponent";
-  rows.push(...(stack || component.classId.startsWith("2DVirtualized") ? [pixels("gap")] : []), inset("padding", "Padding"));
+  rows.push(...(stack || component.classId.startsWith("2DVirtualized") ? [pixels("gap")] : []), inset("padding", CONTAINER_PADDING_LABEL));
   const virtual = component.classId === "2DVirtualizedListComponent" || component.classId === "2DVirtualizedGridComponent";
   if (component.classId === "2DScrollBoxComponent" || virtual) rows.push(select("scrollAxis", component.classId === "2DVirtualizedGridComponent" ? ["vertical"] : virtual ? ["vertical", "horizontal"] : ["vertical", "horizontal", "both"]), number("scrollX"), number("scrollY"));
   if (virtual) {

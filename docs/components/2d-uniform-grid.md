@@ -18,7 +18,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the cells to the largest child. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
 | Width, Height | Size of the grid in pixels. Shown when the mode is Fixed. Default 400. |
-| Padding | Space between the grid edge and its cells, in pixels. |
+| Content Padding | Space between the grid edge and its cells, in pixels. |
 | Min Desired Slot Width, Min Desired Slot Height | The smallest size a cell asks for, in pixels. Default 0. |
 | Slot Padding | Space kept inside every cell, in pixels: Left, Top, Right, Bottom. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the grid are drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |

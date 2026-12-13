@@ -36,12 +36,12 @@ it("sizes a box by its own Width and Height or its content, never Fill, and edit
   const writes: Array<[string, unknown, Readonly<Record<string, unknown>> | undefined]> = [];
   const rows = overlayLayoutPropertyRows("actor", box, (key, value, alsoSet) => { writes.push([key, value, alsoSet]); });
   // Fill, Fill Weight and the children's alignment are each child's slot's, not the box's.
-  expect(rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Gap", "Padding", "Opacity"]);
+  expect(rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Gap", "Content Padding", "Opacity"]);
   const mode = rows.find(row => row.id === "actor-box-widthMode");
   if (mode?.kind !== "enum") throw new Error("Missing mode row");
   expect(mode.options.map(option => option.value)).toEqual(["fixed", "content"]);
   const padding = rows.find(row => row.id === "actor-box-padding");
-  expect(rows.filter(row => row.label.startsWith("Padding")).map(row => row.label)).toEqual(["Padding"]);
+  expect(rows.filter(row => row.label.endsWith("Padding")).map(row => row.label)).toEqual(["Content Padding"]);
   if (padding?.kind !== "margin") throw new Error("Missing padding row");
   expect(padding.value).toEqual([10, 0, 0, 0]);
   // Box sizes, Gap and Padding are pixels; the box's defaults are 400 × 400.
@@ -63,16 +63,16 @@ describe("panel box rows", () => {
   };
 
   it("gives each box its own rows and no Gap unless it wraps", () => {
-    expect(rowsOf("2DSizeBoxComponent").rows.map(row => row.label)).toEqual(["Width Override", "Height Override", "Min Desired Width", "Min Desired Height", "Max Desired Width", "Max Desired Height", "Min Aspect Ratio", "Max Aspect Ratio", "Padding", "Opacity"]);
-    expect(rowsOf("2DScaleBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Stretch", "Stretch Direction", "User Specified Scale", "Opacity"]);
-    expect(rowsOf("2DWrapBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Orientation", "Gap", "Line Gap", "Wrap Size", "Padding", "Opacity"]);
-    expect(rowsOf("2DUniformGridComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Min Desired Slot Width", "Min Desired Slot Height", "Slot Padding", "Opacity"]);
-    expect(rowsOf("2DGridPanelComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Opacity"]);
+    expect(rowsOf("2DSizeBoxComponent").rows.map(row => row.label)).toEqual(["Width Override", "Height Override", "Min Desired Width", "Min Desired Height", "Max Desired Width", "Max Desired Height", "Min Aspect Ratio", "Max Aspect Ratio", "Content Padding", "Opacity"]);
+    expect(rowsOf("2DScaleBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Content Padding", "Stretch", "Stretch Direction", "User Specified Scale", "Opacity"]);
+    expect(rowsOf("2DWrapBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Orientation", "Gap", "Line Gap", "Wrap Size", "Content Padding", "Opacity"]);
+    expect(rowsOf("2DUniformGridComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Content Padding", "Min Desired Slot Width", "Min Desired Slot Height", "Slot Padding", "Opacity"]);
+    expect(rowsOf("2DGridPanelComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Content Padding", "Opacity"]);
   });
 
   it("gives a Named Slot its Slot Name, Padding and Opacity only, and writes the name as typed", () => {
     const { box, rows } = rowsOf("2DNamedSlotComponent");
-    expect(rows.map(row => [row.label, row.kind === "text" ? row.value : undefined])).toEqual([["Slot Name", "Content"], ["Padding", undefined], ["Opacity", undefined]]);
+    expect(rows.map(row => [row.label, row.kind === "text" ? row.value : undefined])).toEqual([["Slot Name", "Content"], ["Content Padding", undefined], ["Opacity", undefined]]);
     const name = rows[0]!;
     if (name.kind !== "text") throw new Error("Slot Name is a text row");
     name.onChange("Footer ");

@@ -85,6 +85,8 @@ const NO_PADDING: MarginValue = [0, 0, 0, 0];
 /** Tooltips that tell the slot's Padding (around the element) from the container's (around its children). */
 export const SLOT_PADDING_DESCRIPTION = "Space kept around this element inside its cell.";
 export const CONTAINER_PADDING_DESCRIPTION = "Space kept between this element's edges and its children.";
+/** The container's padding row label, so an element that is both a slot and a container never shows two rows named Padding. */
+export const CONTAINER_PADDING_LABEL = "Content Padding";
 const slotPaddingValue = (slot: ResolvedOverlaySlot): MarginValue => [slot.paddingLeft, slot.paddingTop, slot.paddingRight, slot.paddingBottom];
 const slotPaddingFields = ([paddingLeft, paddingTop, paddingRight, paddingBottom]: MarginValue) => ({ paddingLeft, paddingTop, paddingRight, paddingBottom });
 const containerPadding = (container: OverlayLayoutContainer | undefined): MarginValue =>
@@ -309,7 +311,7 @@ export function overlayContainerPropertyRows(actors: readonly SerializedActor[],
   const sized = actors.map(asksSizeToContent);
   return [
     {
-      kind: "margin", id: "actor-padding", label: "Padding", value: paddings[0]!, defaultValue: NO_PADDING, min: 0, ...LAYOUT_PIXEL_ROW, description: CONTAINER_PADDING_DESCRIPTION,
+      kind: "margin", id: "actor-padding", label: CONTAINER_PADDING_LABEL, value: paddings[0]!, defaultValue: NO_PADDING, min: 0, ...LAYOUT_PIXEL_ROW, description: CONTAINER_PADDING_DESCRIPTION,
       mixed: sides.some(Boolean), mixedSides: sides, itemValues: paddings,
       onChange: (value) => update((actor) => apply(actor, paddingFields(value))),
       onItemValuesChange: (values) => {
@@ -472,7 +474,7 @@ export function componentPaddingPropertyRows(actorId: string, component: Seriali
   if (!overlaySlotParentClassUsesPadding(component.classId)) return [clipping];
   return [
     {
-      kind: "margin", id: `${actorId}-${component.id}-padding`, label: "Padding", value: containerPadding(container), defaultValue: NO_PADDING, min: 0, ...LAYOUT_PIXEL_ROW, description: CONTAINER_PADDING_DESCRIPTION,
+      kind: "margin", id: `${actorId}-${component.id}-padding`, label: CONTAINER_PADDING_LABEL, value: containerPadding(container), defaultValue: NO_PADDING, min: 0, ...LAYOUT_PIXEL_ROW, description: CONTAINER_PADDING_DESCRIPTION,
       onChange: (value) => write(paddingFields(value)),
     },
     ...(overlayClassSizesToContent(component.classId) && !element?.placed && !(isOverlayContentSizedClass(component.classId) && siblings && parentComponentOf(component, siblings)) ? [{
