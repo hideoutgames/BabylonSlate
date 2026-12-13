@@ -70,9 +70,21 @@ With **Occlusion Culling** on (**Project Settings > Rendering > Pipeline**, on b
 | **Custom Resolution** | Sets a design size for Play and exported games. On for new projects. A Scene Layer's Fullscreen canvas is this size ([Canvas size and scaling](../scenes/scene-layers.md#canvas-size-and-scaling)). |
 | **Render Size** | The design width and height. Default 1920 × 1080. |
 | **Black Bars** | Adds bars to keep the design size. Off fills the window without stretching. |
-| **Upscaling** | Shown with Custom Resolution. **Smooth** fits the design size to the window. **Pixelated** enlarges it by the largest whole multiple that fits, so every game pixel is the same sharp square: a 320 × 180 game shows at × 4 in a 1366 × 768 window. With **Black Bars**, bars fill the rest. Without them, the view extends past the design size to fill the window, and cameras show more of the scene there instead of stretching it. Pixelated always draws at full resolution: **Resolution Scale** does not apply, and neither do **FSR Upscaling** or **Anti-Aliasing**, which would soften the pixels. Menus and text from Scene Layers enlarge with the game. |
+| **Upscaling** | Shown with Custom Resolution. **Smooth** fits the design size to the window. **Pixelated** enlarges it by the largest whole multiple that fits, so every game pixel is the same sharp square: a 320 × 180 game shows at × 4 in a 1366 × 768 window. With **Black Bars**, bars fill the rest. Without them, the view extends past the design size to fill the window, and cameras show more of the scene there instead of stretching it. Pixelated always draws at full resolution: **Resolution Scale** does not apply, and neither do **FSR Upscaling** or **Anti-Aliasing**, which would soften the pixels. Menus and text from Scene Layers enlarge with the game, unless **Native Resolution Scene Layers** is on. |
+| **Native Resolution Scene Layers** | Shown with Custom Resolution; it takes effect only with **Pixelated** upscaling. Off by default. When on, the world still draws at the design size and enlarges by the same whole multiple, pixel for pixel as before, but [Scene Layers](../scenes/scene-layers.md) draw at the screen's full resolution, so menus, shapes and text stay sharp instead of enlarging into blocks. See [Sharp Scene Layers over pixel art](#sharp-scene-layers-over-pixel-art). |
 | **Play Frame Cap** | How often Play, Preview Build and exported games run and draw a frame. **Display Refresh Rate**, the default, runs once per refresh of the display: 60 frames a second on a 60 Hz screen, 120 on a 120 Hz one. **Frames Per Second** sets a cap instead; see [Frame cap](#frame-cap). |
 | **Follow System**, **Aspect Ratio** | Play Preview aspect. Turn off Follow System to use a fixed ratio. |
+
+### Sharp Scene Layers over pixel art
+
+With **Native Resolution Scene Layers** on, a 320 × 180 game in a 1920 × 1080 window draws its world at 320 × 180 and enlarges it × 6 with sharp square pixels, while its Scene Layers draw on all 1920 × 1080 screen pixels.
+
+- Layouts do not change: positions, sizes and anchors stay in pixels of the design resolution, and a 100 × 20 button still covers 100 × 20 game pixels. Each game pixel simply shows more detail. Pointer and touch input map as before.
+- Layer Components shown on the screen stay on the world's pixel grid, so they line up with the world's pixels.
+- Pixel fonts, such as the built-in Ark Pixel, still draw their own pixels. Fonts drawn with **MSDF** are fully sharp. Other bitmap text is drawn with at most 3 texture pixels per game pixel, as on a high-density screen, so at large multiples it can look slightly soft: use MSDF for the sharpest text.
+- Scene Layer post-processing and Background Blur run at the screen's full resolution, which costs more on large screens.
+- Screenshots of the game are the screen's full size.
+- It applies while a Scene Layer is shown; without one, the game draws as it does with the setting off. With **Smooth** upscaling it has no effect.
 
 On iPhone and iPad, the editor and packaged games draw at up to 60 frames per second, also on 120 Hz ProMotion displays, and at up to 30 in Low Power Mode: the system's web view sets that limit, whatever the frame cap.
 

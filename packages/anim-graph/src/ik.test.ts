@@ -98,7 +98,8 @@ describe("Spring Bones", () => {
       curves: { stiffness: [{ t: 0, value: 1 }, { t: 1, value: 0.5 }], damping: [] },
     });
     // A collider with no bone is dropped.
-    expect(change.settings.colliders).toEqual([{ kind: "capsule", bone: "Hips", offset: [0, 0, 0], radius: 0.1, length: 0.5, axis: "y" }]);
+    // An unset radius takes the 10 cm default, in centimetres.
+    expect(change.settings.colliders).toEqual([{ kind: "capsule", bone: "Hips", offset: [0, 0, 0], radius: 10, length: 0.5, axis: "y" }]);
   });
 
   it("reports a Spring Bones with no Root Bone", () => {
@@ -113,7 +114,7 @@ describe("Foot Placement", () => {
       feet: ["foot.l", "foot.r", "foot.l", ""], pelvisBone: "hips", traceDown: 0.8,
     }), null, 0, {});
     expect(state.boneModifiers).toEqual([{
-      kind: "footPlacement", bone: "foot.l", alpha: 1, feet: ["foot.l", "foot.r"], pelvisBone: "hips", traceUp: 0.5, traceDown: 0.8, alignToGround: true,
+      kind: "footPlacement", bone: "foot.l", alpha: 1, feet: ["foot.l", "foot.r"], pelvisBone: "hips", traceUp: 50, traceDown: 0.8, alignToGround: true,
     }]);
   });
 

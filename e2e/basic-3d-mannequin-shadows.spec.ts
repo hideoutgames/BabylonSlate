@@ -50,7 +50,7 @@ test(`Basic 3D mannequin ${variant.mode} ${variant.profile} keeps shadows with c
     environmentLighting: normalizeEnvironmentLightingSettings({ enabled: false }),
   };
   // The template Mannequin faces the default camera (-Z); frame its front, which the sun lights at a wide angle.
-  await page.evaluate(() => window.__hapticViewportTest.setShadowCaptureView([0, 1.9, -5.5], [0, 1.35, 0], 0.7));
+  await page.evaluate(() => window.__hapticViewportTest.setShadowCaptureView([0, 190, -550], [0, 135, 0], 0.7));
   const beforeSettings = await page.evaluate(() => window.__hapticViewportTest.renderingBaseline());
   await page.evaluate(settings => window.__hapticViewportTest.setRenderSettings(settings), settings);
   try {
@@ -89,7 +89,7 @@ test(`Basic 3D mannequin ${variant.mode} ${variant.profile} keeps shadows with c
       const camera = window.__hapticViewportTest.shadowDiagnostics()!.camera!;
       const p = camera.position!, m = camera.view!;
       return Math.max(...[0, 1, 2].map(i => Math.abs(p[0]! * m[i]! + p[1]! * m[i + 4]! + p[2]! * m[i + 8]! + m[i + 12]!)));
-    })).toBeLessThan(1e-5);
+    })).toBeLessThan(1e-3);
   };
   await frames();
   const state = (await page.evaluate(() => window.__hapticViewportTest.shadowDiagnostics()))!;
@@ -136,9 +136,9 @@ test(`Basic 3D mannequin ${variant.mode} ${variant.profile} keeps shadows with c
   expect(contact.coverage, "total contact coverage").toBeGreaterThan(0.8);
   expect(Object.values(regions).reduce((sum, region) => sum + region.edges, 0)).toBeGreaterThan(20);
   // The sample classes above forgive a band of two shadow-map texels stretched by the sun's incidence,
-  // which on a grazed face spans most of a limb. This one holds the drawn edge to the ray-cast one in metres.
+  // which on a grazed face spans most of a limb. This one holds the drawn edge to the ray-cast one in world units.
   expect(edgeError.edge, "shadow edge pixels measured").toBeGreaterThan(100);
-  expect(edgeError.widthMetres, "mean width of the wrong band along the shadow edges").toBeLessThan(0.02);
+  expect(edgeError.widthUnits, "mean width of the wrong band along the shadow edges (2 cm)").toBeLessThan(2);
   await page.evaluate(() => window.__hapticViewportTest.mannequinShadowProbe(false));
   await page.evaluate(settings => window.__hapticViewportTest.setRenderSettings(settings), settings);
   await frames();

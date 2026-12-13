@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { UNITS_PER_METRE as M } from "@haptic/core";
 import { createDefaultParticleGraphDocument, type ParticleGraphDocument } from "@haptic/particle-graph";
 import { normalizeParticleEmitterPayload, resolveBasicEmitterPlan } from "./particle-basic-emitter";
 import type { ParticleLibrary, ParticleLibraryEmitter } from "./particle-library";
@@ -147,12 +148,12 @@ describe("applyBasicParameters", () => {
 
   it("scales a Speed curve at every age through its emit power", () => {
     const curved = basic([{ target: "init.speedScale", parameterName: "Speed" }], {
-      initialize: { speed: { mode: "curve", keys: [{ t: 0, value: 2 }, { t: 0.5, value: 6 }, { t: 1, value: 1 }] } },
+      initialize: { speed: { mode: "curve", keys: [{ t: 0, value: 2 * M }, { t: 0.5, value: 6 * M }, { t: 1, value: M }] } },
       overLife: { velocity: { enabled: true, multiplier: { mode: "curve", keys: [{ t: 0, value: 1 }, { t: 1, value: 0.5 }] } } },
     });
     const unscaled = resolveBasicEmitterPlan(curved.payload, { backend: "compute", space: "world" });
     const plan = applyBasicParameters(unscaled, curved.payload.bindings, new Map([["Speed", [1.5]]]), { gravityEnabled: false });
-    expect(plan.emitPower).toEqual({ min: 3, max: 3 });
+    expect(plan.emitPower).toEqual({ min: 3 * M, max: 3 * M });
     // The gradient holds the curve relative to its emit power, so scaling the power scales the speed at every age.
     expect(plan.gradients.velocity).toEqual(unscaled.gradients.velocity);
   });

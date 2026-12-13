@@ -16,6 +16,7 @@ import {
 } from "@recast-navigation/core";
 import { DEFAULT_NAV_AGENT_PARAMS } from "./settings";
 import {
+  NAV_UNITS_PER_METRE,
   type NavAgentParams,
   type NavAgentDebugState,
   type NavCostVolume,
@@ -24,7 +25,7 @@ import {
   type NavigationBackend,
 } from "./types";
 
-const QUERY_EXTENTS = { x: 4, y: 4, z: 4 };
+const QUERY_EXTENTS = { x: 4 * NAV_UNITS_PER_METRE, y: 4 * NAV_UNITS_PER_METRE, z: 4 * NAV_UNITS_PER_METRE };
 const TILE_CACHE_MAGIC = new Uint8Array([0x48, 0x50, 0x4e, 0x54]); // HPNT
 const WALKABLE_AREA = 63;
 // Detour supports 64 area IDs; 0 and 63 are reserved for walkable polygons.
@@ -41,12 +42,16 @@ const DEFAULT_COST_AREA_COST = 10;
 const TILE_CACHE_MAX_PENDING_REQUESTS = 8;
 /** Crowd capacity; Detour places a new agent within (2, 1.5, 2) x the max agent radius. */
 const CROWD_MAX_AGENTS = 128;
-const CROWD_MAX_AGENT_RADIUS = 2;
+const CROWD_MAX_AGENT_RADIUS = 2 * NAV_UNITS_PER_METRE;
 const MAX_PATH_POLYS = 1024;
-const MIN_OBSTACLE_EXTENT = 0.05;
+const MIN_OBSTACLE_EXTENT = 0.05 * NAV_UNITS_PER_METRE;
 /** Recast surfaces sit up to a few cells off the authored floor, so cost volumes reach this far past their box vertically. */
-const COST_VOLUME_SURFACE_MARGIN = 0.5;
+const COST_VOLUME_SURFACE_MARGIN = 0.5 * NAV_UNITS_PER_METRE;
 const COST_VOLUME_QUERY_POLYS = 512;
+/** Recast's crowd defaults that are lengths assume metres: its 2.5 collision query range, here in centimetres. */
+const CROWD_AGENT_LENGTH_DEFAULTS = { collisionQueryRange: 2.5 * NAV_UNITS_PER_METRE } as const;
+/** An agent at its target slower than this (5 cm/s) has arrived. */
+const ARRIVED_SPEED = 0.05 * NAV_UNITS_PER_METRE;
 
 let recastReady: Promise<void> | null = null;
 
@@ -189,7 +194,7 @@ function writeAgentParams(target: InstanceType<typeof Raw.Module.dtCrowdAgentPar
 function addCrowdAgent(crowd: Crowd, position: NavPoint, params: Partial<CrowdAgentParams>): CrowdAgent | null {
   const record = new Raw.Module.dtCrowdAgentParams();
   try {
-    writeAgentParams(record, { ...crowdAgentParamsDefaults, ...params });
+    writeAgentParams(record, { ...crowdAgentParamsDefaults, ...CROWD_AGENT_LENGTH_DEFAULTS, ...params });
     const index = crowd.raw.addAgent([position.x, position.y, position.z], record);
     if (index < 0) return null;
     const agent = new CrowdAgent(crowd, index);
@@ -535,7 +540,7 @@ class RecastNavigationBackend implements NavigationBackend {
     const target = hasTarget ? agent.target() : null;
     const corners = hasTarget ? agent.corners() : [];
     const arrived = target !== null && Math.hypot(target.x - position.x, target.z - position.z) <= agent.radius &&
-      Math.hypot(velocity.x, velocity.y, velocity.z) < 0.05;
+      Math.hypot(velocity.x, velocity.y, velocity.z) < ARRIVED_SPEED;
     const state = agent.state() === Detour.DT_CROWDAGENT_STATE_INVALID ? "invalid" :
       agent.state() === Detour.DT_CROWDAGENT_STATE_OFFMESH ? "off mesh" :
       request === Detour.DT_CROWDAGENT_TARGET_FAILED ? "failed" :

@@ -2,7 +2,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
-import { joystick2DLayerProperties, parseJoystick2DProperties, type Joystick2DProperties } from "@haptic/core";
+import { parseJoystick2DProperties, type Joystick2DProperties } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
@@ -12,7 +12,6 @@ import { applyOverlayVisualStyle } from "./overlay-visual-style";
 export interface Joystick2DMesh {
   mesh: Mesh;
   thumb: Mesh;
-  /** As drawn and read: Radius and Joystick Radius in layer units (`joystick2DLayerProperties`). */
   properties: Joystick2DProperties;
   fallbacks: { background: OverlayUnlitFallback; joystick: OverlayUnlitFallback };
 }
@@ -40,7 +39,7 @@ export function refreshJoystick2DMaterials(root: Mesh, assets?: MeshAssetContext
 export function createJoystick2DMesh(
   scene: Scene, name: string, source: Partial<Joystick2DProperties> | Record<string, unknown> = {}, assets?: MeshAssetContext,
 ): Mesh {
-  const properties = joystick2DLayerProperties(parseJoystick2DProperties(source), assets?.pixelsPerUnit);
+  const properties = parseJoystick2DProperties(source);
   const bundle = new VisualBundle();
   const surface = (suffix: string, radius: number, guid: string | null, alpha: number) => {
     const mesh = guid

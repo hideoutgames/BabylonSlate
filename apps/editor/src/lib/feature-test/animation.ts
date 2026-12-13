@@ -33,6 +33,7 @@ import {
   requireRef,
   SCENE_SAVE_ORDER,
   tf,
+  tfm,
   instanceComponents,
   type FeatureTestClassRef,
   type FeatureTestContext,
@@ -40,7 +41,7 @@ import {
 } from "./context";
 import { classGraph, gChain, gExec, getVar, gNode, gWire, printString, setVar, varMember } from "./graph";
 import { animationObjectHearing, playerNode, playerState, poseGraph, stateMachineGraph, type FeatureTestClip } from "./anim-pose-graphs";
-import { stressPoint } from "./layout";
+import { m, metrePoint, stressPoint } from "./layout";
 
 /**
  * Animation area: a four-state Mannequin locomotion AnimationGraph driven by
@@ -96,7 +97,7 @@ const FEATURE_TEST_ANIMATION_NAMES = {
 /** The skinned characters' scene. */
 const ANIMATION_SCENE = "FT_Animation";
 const SCENES_FOLDER = "Scenes";
-const ANIMATION_SCENE_CAMERA = { position: [0, 2.2, -7] as Vec3, target: [0, 1, 0] as Vec3 };
+const ANIMATION_SCENE_CAMERA = { position: metrePoint([0, 2.2, -7]), target: metrePoint([0, 1, 0]) };
 
 /** KayKit clip names (Rig_Medium General and Movement Basic, Rig_Large Movement Basic). */
 const KAYKIT_CLIPS = { idle: "Idle_A", walk: "Walking_A", run: "Running_A", interact: "Interact", pickUp: "PickUp", hit: "Hit_A", flinch: "Hit_B", throw: "Throw", fall: "Death_A" } as const;
@@ -150,8 +151,8 @@ const CHEER: AnimGraphVariable = { id: "ft-anim-var-cheer", name: "Cheer", typeI
 /** The adventurers' head turn while they move, a Rotator variable on Transform Bone's Rotation. */
 const HEAD_TURN: AnimGraphVariable = { id: "ft-anim-var-head-turn", name: "HeadTurn", typeId: "rotator", defaultValue: { pitch: 0, yaw: 25, roll: 0 } };
 /** The reacher's world-space targets, which FT_Animation's scene script sets: the Look Marker and the Reach Target. */
-const LOOK_TARGET: AnimGraphVariable = { id: "ft-anim-var-look-target", name: "LookTarget", typeId: "vec3", defaultValue: { x: 0, y: 1.3, z: -1 } };
-const REACH_TARGET: AnimGraphVariable = { id: "ft-anim-var-reach-target", name: "ReachTarget", typeId: "vec3", defaultValue: { x: 0, y: 1, z: -0.4 } };
+const LOOK_TARGET: AnimGraphVariable = { id: "ft-anim-var-look-target", name: "LookTarget", typeId: "vec3", defaultValue: { x: 0, y: m(1.3), z: m(-1) } };
+const REACH_TARGET: AnimGraphVariable = { id: "ft-anim-var-reach-target", name: "ReachTarget", typeId: "vec3", defaultValue: { x: 0, y: m(1), z: m(-0.4) } };
 
 /** A Class plus the prefab components its scene instances copy. */
 interface PlacedClass {
@@ -293,14 +294,14 @@ async function placeAnimationScene(ctx: FeatureTestContext, refs: AnimationRefs,
     });
   }
   const add = (entry: SerializedActor) => ctx.addActor(entry, { scene });
-  // Box primitives are 1.5 m; the floor is 12 × 8 m.
-  add(actor("ft-animscene-floor", "Floor", tf([0, -0.1, 1], { scale: [12 / 1.5, 0.2 / 1.5, 8 / 1.5] }), [
+  // Box primitives are 1.5 m; the floor is 12 × 8 m. Positions in this scene are written in metres.
+  add(actor("ft-animscene-floor", "Floor", tfm([0, -0.1, 1], { scale: [12 / 1.5, 0.2 / 1.5, 8 / 1.5] }), [
     meshComp("ft-animscene-floor-mesh", "box", { collision: "simple" }),
   ]));
   // Facing the camera: a half turn about Y.
   const facing = { rotationDeg: [0, 180, 0] as Vec3 };
   const place = (placed: PlacedClass, id: string, name: string, x: number, phase: number) => {
-    const placedActor = actor(id, name, tf([x, 0, 0], facing), instanceComponents(id, placed.components), {
+    const placedActor = actor(id, name, tfm([x, 0, 0], facing), instanceComponents(id, placed.components), {
       classId: placed.ref.classId,
       properties: { Phase: phase },
     });
@@ -310,51 +311,51 @@ async function placeAnimationScene(ctx: FeatureTestContext, refs: AnimationRefs,
   const knight = place(refs.characters.knight, "ft-animscene-knight", "Knight", -3.6, 0);
   place(refs.characters.rogue, "ft-animscene-rogue", "Rogue Hooded", -1.2, roundTo(CYCLE_SECONDS / 2, 100));
   place(refs.characters.largeMannequin, "ft-animscene-large", "Mannequin Large", 1.2, roundTo(CYCLE_SECONDS / 4, 100));
-  const reacher = actor(REACHER.id, "IK Reacher", tf([REACHER.x, 0, 0], facing), instanceComponents(REACHER.id, refs.characters.reacher.components), {
+  const reacher = actor(REACHER.id, "IK Reacher", tfm([REACHER.x, 0, 0], facing), instanceComponents(REACHER.id, refs.characters.reacher.components), {
     classId: refs.characters.reacher.ref.classId,
   });
   add(reacher);
   // Held in the Knight's hand: the scene script attaches it to the Rig_Medium Skeleton's FT_Grip socket.
-  const prop = actor("ft-animscene-socket-prop", "Socket Prop", tf([-3.6, 1, 0], { scale: [0.1, 0.1, 0.1] }), [
+  const prop = actor("ft-animscene-socket-prop", "Socket Prop", tfm([-3.6, 1, 0], { scale: [0.1, 0.1, 0.1] }), [
     meshComp("ft-animscene-socket-prop-mesh", "box"),
   ]);
   add(prop);
   // The reacher's head follows the Look Marker, which the scene script sweeps in front of it; its right hand reaches
   // the Reach Target.
-  const marker = actor("ft-animscene-look-marker", "Look Marker", tf(lookMarkerAt(0), { scale: [0.08, 0.08, 0.08] }), [
+  const marker = actor("ft-animscene-look-marker", "Look Marker", tfm(lookMarkerAt(0), { scale: [0.08, 0.08, 0.08] }), [
     meshComp("ft-animscene-look-marker-mesh", "sphere"),
   ]);
   add(marker);
-  const reachTarget = actor("ft-animscene-reach-target", "Reach Target", tf(REACHER.reach, { scale: [0.06, 0.06, 0.06] }), [
+  const reachTarget = actor("ft-animscene-reach-target", "Reach Target", tfm(REACHER.reach, { scale: [0.06, 0.06, 0.06] }), [
     meshComp("ft-animscene-reach-target-mesh", "box"),
   ]);
   add(reachTarget);
   scene.script = animationSceneScript({ knight, prop, reacher, marker, reachTarget });
   // Runs round its place behind the others; its tail's Spring Bones trail the turn.
-  add(actor("ft-animscene-velociraptor", "Velociraptor", tf(VELOCIRAPTOR_RUN.center), instanceComponents("ft-animscene-velociraptor", refs.characters.velociraptor.components), {
+  add(actor("ft-animscene-velociraptor", "Velociraptor", tfm(VELOCIRAPTOR_RUN.center), instanceComponents("ft-animscene-velociraptor", refs.characters.velociraptor.components), {
     classId: refs.characters.velociraptor.ref.classId,
   }));
-  add(caption("ft-animscene-caption-springs", "Spring Bones Caption", [VELOCIRAPTOR_RUN.center[0], 0.05, 1.1], "Spring Bones", font, 0.35));
+  add(caption("ft-animscene-caption-springs", "Spring Bones Caption", metrePoint([VELOCIRAPTOR_RUN.center[0], 0.05, 1.1]), "Spring Bones", font, 0.35));
   // Falls back by root motion, again and again, until its Class returns it.
-  add(actor("ft-animscene-root-motion", "Root Motion Rogue", tf(ROOT_MOTION_START, facing),
+  add(actor("ft-animscene-root-motion", "Root Motion Rogue", tfm(ROOT_MOTION_START, facing),
     instanceComponents("ft-animscene-root-motion", refs.characters.rootMotion.components), { classId: refs.characters.rootMotion.ref.classId }));
-  add(caption("ft-animscene-caption-root-motion", "Root Motion Caption", [ROOT_MOTION_START[0], 0.05, -1.6], "Root Motion", font, 0.35));
+  add(caption("ft-animscene-caption-root-motion", "Root Motion Caption", metrePoint([ROOT_MOTION_START[0], 0.05, -1.6]), "Root Motion", font, 0.35));
   // Stands with its left foot on a step: Foot Placement lifts that foot onto it.
   const [stepX, , stepZ] = FOOT_PLACEMENT.at;
-  add(actor("ft-animscene-foot-placement", "Foot Placement Knight", tf(FOOT_PLACEMENT.at, facing),
+  add(actor("ft-animscene-foot-placement", "Foot Placement Knight", tfm(FOOT_PLACEMENT.at, facing),
     instanceComponents("ft-animscene-foot-placement", refs.characters.footPlacement.components), { classId: refs.characters.footPlacement.ref.classId }));
   // Box primitives are 1.5 m; the step is 0.5 × 0.6 m and its top is Step Height up, under the Knight's left foot.
-  add(actor("ft-animscene-step", "Step", tf([stepX + 0.32, FOOT_PLACEMENT.stepHeight / 2, stepZ], {
+  add(actor("ft-animscene-step", "Step", tfm([stepX + 0.32, FOOT_PLACEMENT.stepHeight / 2, stepZ], {
     scale: [0.4 / 1.5, FOOT_PLACEMENT.stepHeight / 1.5, 0.6 / 1.5],
   }), [meshComp("ft-animscene-step-mesh", "box", { collision: "simple" })]));
-  add(caption("ft-animscene-caption-feet", "Foot Placement Caption", [stepX, 0.05, 1.1], "Foot Placement", font, 0.35));
-  add(caption("ft-animscene-caption-shared", "Shared Skeleton Caption", [-2.4, 0.05, -1.6], "Shared Skeleton", font, 0.35));
-  add(caption("ft-animscene-caption-large", "Rig_Large Caption", [1.2, 0.05, -1.6], "Rig_Large", font, 0.35));
-  add(caption("ft-animscene-caption-ik", "IK Caption", [REACHER.x, 0.05, -1.6], "Look At and IK", font, 0.35));
+  add(caption("ft-animscene-caption-feet", "Foot Placement Caption", metrePoint([stepX, 0.05, 1.1]), "Foot Placement", font, 0.35));
+  add(caption("ft-animscene-caption-shared", "Shared Skeleton Caption", metrePoint([-2.4, 0.05, -1.6]), "Shared Skeleton", font, 0.35));
+  add(caption("ft-animscene-caption-large", "Rig_Large Caption", metrePoint([1.2, 0.05, -1.6]), "Rig_Large", font, 0.35));
+  add(caption("ft-animscene-caption-ik", "IK Caption", metrePoint([REACHER.x, 0.05, -1.6]), "Look At and IK", font, 0.35));
   await ctx.addSceneDocument({ kind: "scene", folder: SCENES_FOLDER, name: ANIMATION_SCENE, content: scene, order: SCENE_SAVE_ORDER.scene });
 }
 
-/** The IK Reacher: where it stands, facing the camera, and its Reach Target in front of its right hand. */
+/** The IK Reacher (metres): where it stands, facing the camera, and its Reach Target in front of its right hand. */
 const REACHER = { id: "ft-animscene-reacher", x: 3.6, reach: [3.25, 0.95, -0.35] as Vec3 };
 /** The Look Marker sweeps side to side in front of the reacher's head. */
 const LOOK_MARKER = { amplitude: 0.9, rate: 1.1, height: 1.3, depth: -1.1 };
@@ -402,9 +403,9 @@ function animationSceneScript(actors: {
       gNode("time", "time.getGameTimeSeconds", 0, 800),
       gNode("phase", "math.mul", 240, 800, { "default:b": LOOK_MARKER.rate }),
       gNode("sine", "math.sin", 480, 800),
-      gNode("swing", "math.mul", 720, 800, { "default:b": LOOK_MARKER.amplitude }),
-      gNode("marker-x", "math.add", 960, 800, { "default:b": REACHER.x }),
-      gNode("marker-at", "vector.make3", 1200, 800, { "default:y": LOOK_MARKER.height, "default:z": LOOK_MARKER.depth }),
+      gNode("swing", "math.mul", 720, 800, { "default:b": m(LOOK_MARKER.amplitude) }),
+      gNode("marker-x", "math.add", 960, 800, { "default:b": m(REACHER.x) }),
+      gNode("marker-at", "vector.make3", 1200, 800, { "default:y": m(LOOK_MARKER.height), "default:z": m(LOOK_MARKER.depth) }),
       gNode("get-marker", OWNED_ACTOR_GET_NODE_ID, 1200, 960, owned(marker)),
       gNode("move-marker", "transform.setLocation", 1440, 640),
       gNode("set-look", "anim.actor.setVariable", 1740, 640, { "default:name": LOOK_TARGET.name }),
@@ -886,7 +887,7 @@ function reacherGraphDocument(ctx: FeatureTestContext): AnimGraphDocument {
   });
 }
 
-/** Where the Foot Placement Knight stands, and how high the step under its left foot is. */
+/** Where the Foot Placement Knight stands, and how high the step under its left foot is (metres). */
 const FOOT_PLACEMENT = { at: [5, 0, 2.6] as Vec3, stepHeight: 0.15 };
 
 /**
@@ -904,7 +905,7 @@ function footPlacementGraphDocument(ctx: FeatureTestContext): AnimGraphDocument 
       position: { x: 80, y: 80 },
       stateGraph: poseGraph("3d", "feet", [
         playerNode("3d", "idle", -200, 0, kaykitClip(ctx, ctx.assets.kaykit.mediumAnimations, KAYKIT_CLIPS.idle)),
-        gNode("feet", "anim.control.footPlacement", 160, 0, { feet: ["foot.l", "foot.r"], pelvisBone: "hips", traceUp: 0.5, traceDown: 0.5 }),
+        gNode("feet", "anim.control.footPlacement", 160, 0, { feet: ["foot.l", "foot.r"], pelvisBone: "hips", traceUp: m(0.5), traceDown: m(0.5) }),
       ], [gWire("idle", "pose", "feet", "sourcePose")]),
     }],
     transitions: [],
@@ -912,7 +913,7 @@ function footPlacementGraphDocument(ctx: FeatureTestContext): AnimGraphDocument 
   });
 }
 
-/** Where the Root Motion Rogue starts, and how far it drifts before its Class returns it. */
+/** Where the Root Motion Rogue starts, and how far it drifts before its Class returns it (metres). */
 const ROOT_MOTION_START: Vec3 = [-5, 0, 2.6];
 const ROOT_MOTION_RANGE = 1.2;
 
@@ -949,7 +950,7 @@ async function saveRootMotionActor(ctx: FeatureTestContext, modelGuid: string, g
       gNode("here", "transform.getLocation", 0, 240),
       getVar("get-origin", origin, 0, 360),
       gNode("away", "vector.distance3", 240, 280),
-      gNode("far", "math.greater", 440, 280, { "default:b": ROOT_MOTION_RANGE }),
+      gNode("far", "math.greater", 440, 280, { "default:b": m(ROOT_MOTION_RANGE) }),
       gNode("check", "flow.branch", 640, 80),
       printString("report", 880, 80, `${NAMES.rootMotion} moved back ${ROOT_MOTION_RANGE} m by root motion`),
       gNode("return", "transform.setLocation", 1160, 80),
@@ -998,15 +999,15 @@ function velociraptorGraphDocument(ctx: FeatureTestContext): AnimGraphDocument {
           damping: 0.05,
           worldDampingLocation: 0.3,
           worldDampingRotation: 0.2,
-          gravity: [0, -4, 0],
+          gravity: [0, m(-4), 0],
           windDirection: [1, 0, 0],
-          windStrength: 1.5,
+          windStrength: m(1.5),
           windSeed: 7,
-          radius: 0.04,
+          radius: m(0.04),
           limitDegrees: 50,
-          tipLength: 0.1,
+          tipLength: m(0.1),
           stiffnessCurve: [{ t: 0, value: 1 }, { t: 1, value: 0.4 }],
-          colliders: [{ kind: "sphere", bone: "Hips", offset: [0, 0, 0], radius: 0.15 }],
+          colliders: [{ kind: "sphere", bone: "Hips", offset: [0, 0, 0], radius: m(0.15) }],
         }),
       ], [gWire("run", "pose", "tail-springs", "sourcePose")]),
     }],
@@ -1038,8 +1039,8 @@ async function saveVelociraptor(ctx: FeatureTestContext, graphGuid: string): Pro
       gNode("angle", "math.mul", 200, 240, { "default:b": rate }),
       gNode("sine", "math.sin", 400, 200),
       gNode("cosine", "math.cos", 400, 320),
-      gNode("x", "math.mul", 600, 200, { "default:b": radius }),
-      gNode("z", "math.mul", 600, 320, { "default:b": radius }),
+      gNode("x", "math.mul", 600, 200, { "default:b": m(radius) }),
+      gNode("z", "math.mul", 600, 320, { "default:b": m(radius) }),
       gNode("offset", "vector.make3", 800, 240, { "default:y": 0 }),
       getVar("get-origin", origin, 800, 400),
       gNode("at", "math.add", 1000, 240, { aType: "vec3", bType: "vec3" }),
@@ -1285,11 +1286,12 @@ function locomotorActor(
   });
 }
 
+/** 3D Text at `position` (world units), `size` metres tall. */
 function caption(id: string, name: string, position: Vec3, text: string, fontAssetGuid: string | null, size = 0.5): SerializedActor {
   return actor(id, name, tf(position), [
     comp(`${id}-text`, "Text3DComponent", {
       text,
-      size,
+      size: m(size),
       color: [0.9, 0.9, 0.95],
       alignment: "center",
       fontAssetGuid,

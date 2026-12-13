@@ -25,8 +25,8 @@ Previewing in the Audio asset editor is never spatial.
 
 | Setting | Description |
 | --- | --- |
-| Inner Radius | Within this distance the sound plays at full volume. Default 10. |
-| Max Radius | Beyond this distance the sound is silent. Default 250. |
+| Inner Radius | Within this distance, in world units, the sound plays at full volume. Default 1000 (10 m). |
+| Max Radius | Beyond this distance the sound is silent. Default 25,000 (250 m). |
 | Falloff | How volume falls between the two radii: **Natural** (default), **Linear**, **Inverse**, **Exponential**, or **Custom** to follow a [Float Curve](../assets/curve.md) you pick as **Falloff Curve**. See [Falloff](../assets/sound-attenuation.md#falloff). |
 | Spatialisation | **Equal Power** (default) pans between left and right. **HRTF** models how sound reaches each ear, which works best on headphones. |
 | Cone | Makes the sound directional, aimed by the actor's rotation. |

@@ -36,10 +36,10 @@ export async function runOcclusionCullingProof() {
   const scene = new Scene(engine);
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
-    const camera = new FreeCamera("camera", new Vector3(0, 1.7, -8), scene);
-    camera.setTarget(new Vector3(0, 1.2, 10));
-    camera.minZ = 0.1;
-    camera.maxZ = 300;
+    const camera = new FreeCamera("camera", new Vector3(0, 170, -800), scene);
+    camera.setTarget(new Vector3(0, 120, 1000));
+    camera.minZ = 10;
+    camera.maxZ = 30_000;
     scene.activeCamera = camera;
     setSceneBindsPreviousEffects(scene);
     /** The project's Occlusion Culling setting; a Play world view (allowed below) follows it. */
@@ -67,28 +67,28 @@ export async function runOcclusionCullingProof() {
       meshes.push(mesh);
       return mesh;
     };
-    add(MeshBuilder.CreateGround("floor", { width: 40, height: 60 }, scene)).position.z = 20;
+    add(MeshBuilder.CreateGround("floor", { width: 4000, height: 6000 }, scene)).position.z = 2000;
     // A 9 m wall, 4.5 m high, 6 m ahead of the camera (a box primitive: an occluder).
     const wall = add(createPrimitiveMesh(scene, "wall", "box"));
-    wall.position.set(0, 2.25, 6);
+    wall.position.set(0, 225, 600);
     wall.scaling.set(6, 3, 0.2);
     const crate = (name: string, x: number, z: number) => {
       const mesh = add(createPrimitiveMesh(scene, name, "box"));
-      mesh.position.set(x, 0.75, z);
+      mesh.position.set(x, 75, z);
       return mesh;
     };
     const hidden: AbstractMesh[] = [];
-    for (let row = 0; row < 5; row++) for (let column = 0; column < 6; column++) hidden.push(crate(`street-${row}-${column}`, -3 + column * 1.2, 10 + row * 2.5));
+    for (let row = 0; row < 5; row++) for (let column = 0; column < 6; column++) hidden.push(crate(`street-${row}-${column}`, -300 + column * 120, 1000 + row * 250));
     // A 3 m post, hidden too; with the sun from the left its shadow reaches floor seen past the wall's end.
-    const caster = crate("caster", 2.5, 12);
+    const caster = crate("caster", 250, 1200);
     caster.scaling.y = 2;
-    caster.position.y = 1.5;
+    caster.position.y = 150;
     hidden.push(caster);
-    for (const [index, x] of [-2, 0, 2].entries()) crate(`front-${index}`, x, 2);
-    crate("beside", 8, 12);
+    for (const [index, x] of [-200, 0, 200].entries()) crate(`front-${index}`, x, 200);
+    crate("beside", 800, 1200);
 
     const sun = new DirectionalLight("sun", new Vector3(1, -0.5, 0.2).normalize(), scene);
-    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 40, outerAngle: 70, innerAngle: 40 });
+    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
 
     const graph = new ForwardSceneFrameGraph(scene, { occlusion: true });
     const drawCalls = () => readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]);

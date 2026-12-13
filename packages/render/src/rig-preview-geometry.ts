@@ -21,7 +21,7 @@ const DIFFUSE = 0.62;
 /** Where along a bone its ring sits, and its half-width against its length. */
 const RING_AT = 0.15;
 const WIDTH_PER_LENGTH = 0.1;
-/** Bone half-width and joint radius limits against the rig's size (its bounds' diagonal). */
+/** Bone half-width limits as fractions of the rig's size (its bounds' diagonal), so they hold at any scale. */
 const MIN_WIDTH = 0.0035;
 const MAX_WIDTH = 0.03;
 const JOINT_PER_WIDTH = 0.8;

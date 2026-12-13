@@ -10,7 +10,7 @@ Returns texture coordinates from the world X and Z position, for tiling textures
 
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
-| Tiling | Float | 0.1 | Texture repeats per metre: 0.1 repeats a texture every 10 metres. |
+| Tiling | Float | 0.001 | Texture repeats per world unit (centimetre): 0.001 repeats a texture every 10 metres. See [Units and Scale](../../start/units.md). |
 
 ## Outputs
 

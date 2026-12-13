@@ -166,8 +166,8 @@ describe("material preview scene", () => {
     disposers.push(() => library.dispose());
     host.camera.alpha = 1.2;
     host.camera.beta = 0.8;
-    host.camera.radius = 5;
-    const orbit = { alpha: 1.2, beta: 0.8, radius: 5, target: host.camera.target.asArray() };
+    host.camera.radius = 500;
+    const orbit = { alpha: 1.2, beta: 0.8, radius: 500, target: host.camera.target.asArray() };
     const material = library.resolve(host.scene, "widget", createDefaultMaterialDocument("Widget", "ui"))!;
     host.applyMaterial(material);
     expect(host.flat).toBe(true);
@@ -215,7 +215,7 @@ describe("material preview scene", () => {
     disposers.push(host.dispose);
     host.camera.alpha = 1.2;
     host.camera.beta = 0.8;
-    host.camera.radius = 5;
+    host.camera.radius = 500;
     const surface = new StandardMaterial("surface", host.scene);
     const flatOn = (material: StandardMaterial) => {
       expect(host.flat).toBe(true);
@@ -230,7 +230,7 @@ describe("material preview scene", () => {
       expect(host.mesh.isEnabled()).toBe(true);
       expect(host.camera.mode).toBe(Camera.PERSPECTIVE_CAMERA);
       expect([host.camera.orthoLeft, host.camera.orthoRight, host.camera.orthoBottom, host.camera.orthoTop]).toEqual([null, null, null, null]);
-      expect([host.camera.alpha, host.camera.beta, host.camera.radius]).toEqual([1.2, 0.8, 5]);
+      expect([host.camera.alpha, host.camera.beta, host.camera.radius]).toEqual([1.2, 0.8, 500]);
     };
     // The mesh chosen before the Material arrives.
     await host.setMesh("flat");
@@ -364,6 +364,11 @@ describe("material preview scene", () => {
     expect(host.mesh.name).toBe(MATERIAL_PREVIEW_MESH_NAME);
     expect(host.mesh.getTotalVertices()).toBe(24);
     expect(isEngineDefaultMaterial(host.scene.defaultMaterial)).toBe(true);
+    // A metre-scale studio in centimetres, so a Material that tiles by world position previews as it draws in a scene:
+    // a 1.4 m cube seen from 4 m.
+    host.mesh.refreshBoundingInfo();
+    expect(host.mesh.getBoundingInfo().boundingBox.extendSize.x * 2).toBeCloseTo(140, 6);
+    expect(host.camera.radius).toBeCloseTo(400, 6);
   });
 
   it("binds the same CEL uniforms as world scenes", async () => {
@@ -1452,9 +1457,9 @@ describe("material preview zoom buttons", () => {
 
   it("zooms the preview camera in by one 1.2 step on a Reduce Motion tap and redraws", () => {
     const { host, handle, onChange, lease, frames } = zoomPreview({ zoomInstant: () => true });
-    host.camera.radius = 6;
+    host.camera.radius = 600;
     handle.zoomDrive.step(1);
-    expect(host.camera.radius).toBeCloseTo(5, 10);
+    expect(host.camera.radius).toBeCloseTo(500, 10);
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(frames.size).toBe(0);
     expect(lease).toEqual({ acquired: 1, released: 1 });

@@ -4,11 +4,15 @@ import { ClassRegistry, World } from "@haptic/object-model";
 import { createPhysicsBackend, createSoftwarePhysicsBackend } from "@haptic/physics";
 import { PhysicsWorldSync } from "./physics-sync";
 
+import { UNITS_PER_METRE as M_UNITS } from "@haptic/core";
+/** Worlds measure in centimetres; lengths below are written in metres and scaled. */
+const M = M_UNITS;
+
 function worldWithLandscape() {
   const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
   const actor = world.createActor({ classId: "Actor", guid: "terrain", transform: identityTransform() });
   const component = world.createComponent({ classId: "LandscapeComponent", guid: "landscape",
-    variables: { width: 4, depth: 4, subdivisions: 4, heights: new Float32Array(25) } });
+    variables: { width: 4 * M, depth: 4 * M, subdivisions: 4, heights: new Float32Array(25) } });
   actor.attachComponent(component);
   world.spawnActorNow(actor);
   return { world, actor, component };
@@ -19,45 +23,45 @@ it("creates opt-in Havok terrain that follows sculpting and transforms, reuses g
   const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: 0, z: 0 } });
   const sync = new PhysicsWorldSync(backend);
   const publish = vi.spyOn(backend, "applyColliderChanges");
-  const trace = (x = 14.25, z = 0.25) => backend.lineTrace({ x, y: 20, z }, { x, y: -20, z });
+  const trace = (x = 14.25, z = 0.25) => backend.lineTrace({ x: x * M, y: 20 * M, z: z * M }, { x: x * M, y: -20 * M, z: z * M });
   const update = () => { sync.syncFromWorld(world); backend.step(1 / 60); };
   try {
     const parent = world.createActor({ classId: "Actor", guid: "parent", transform: {
-      ...identityTransform(), position: { x: 10, y: 1, z: 0 }, scale: { x: 2, y: 2, z: 2 },
+      ...identityTransform(), position: { x: 10 * M, y: M, z: 0 }, scale: { x: 2, y: 2, z: 2 },
     } });
     world.spawnActorNow(parent);
     actor.setVariable("parentId", parent.guid);
-    actor.transform.position.x = 1;
-    component.transform.position.x = 1;
-    const heights = new Float32Array(25); heights[12] = 2;
+    actor.transform.position.x = M;
+    component.transform.position.x = M;
+    const heights = new Float32Array(25); heights[12] = 2 * M;
     component.setVariable("heights", heights);
     update();
     expect(trace().hit).toBe(false);
     component.setVariable("collisionsEnabled", true);
     update();
     expect(trace().actorId).toBe("terrain");
-    expect(trace().location!.y).toBeCloseTo(4, 3);
-    expect(trace(10.5, -3.5).location!.y).toBeCloseTo(1, 3);
+    expect(trace().location!.y).toBeCloseTo(4 * M, 1);
+    expect(trace(10.5, -3.5).location!.y).toBeCloseTo(1 * M, 1);
 
     publish.mockClear();
     component.setVariable("materialGuid", "different-material");
     component.setVariable("weights", new Uint8Array(100).fill(64));
     update();
-    expect(trace().location!.y).toBeCloseTo(4, 3);
+    expect(trace().location!.y).toBeCloseTo(4 * M, 1);
     expect(publish).not.toHaveBeenCalled();
 
     component.setVariable("heights", heights.map((height) => height * 2));
     update();
-    expect(trace().location!.y).toBeCloseTo(7, 3);
-    parent.transform.position.y += 2;
+    expect(trace().location!.y).toBeCloseTo(7 * M, 1);
+    parent.transform.position.y += 2 * M;
     update();
-    expect(trace().location!.y).toBeCloseTo(9, 3);
+    expect(trace().location!.y).toBeCloseTo(9 * M, 1);
     component.setVariable("collisionsEnabled", false);
     update();
     expect(trace().hit).toBe(false);
     component.setVariable("collisionsEnabled", true);
     update();
-    expect(trace().location!.y).toBeCloseTo(9, 3);
+    expect(trace().location!.y).toBeCloseTo(9 * M, 1);
     component.destroyed = true;
     update();
     expect(trace().hit).toBe(false);
@@ -67,19 +71,19 @@ it("creates opt-in Havok terrain that follows sculpting and transforms, reuses g
 it.each([false, true])("a falling Havok body lands only when Landscape Collisions is enabled (%s)", async (enabled) => {
   const { world, component } = worldWithLandscape();
   component.setVariable("collisionsEnabled", enabled);
-  component.setVariable("heights", new Float32Array(25).fill(2));
+  component.setVariable("heights", new Float32Array(25).fill(2 * M));
   const ball = world.createActor({ classId: "Actor", guid: "ball", transform: {
-    ...identityTransform(), position: { x: 0.2, y: 6, z: 0.2 },
+    ...identityTransform(), position: { x: 0.2 * M, y: 6 * M, z: 0.2 * M },
   } });
   ball.attachComponent(world.createComponent({ classId: "RigidBodyComponent", variables: { motionType: "dynamic", mass: 1 } }));
-  ball.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: { shape: { kind: "sphere", radius: 0.5 } } }));
+  ball.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: { shape: { kind: "sphere", radius: 0.5 * M } } }));
   world.spawnActorNow(ball);
-  const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: -9.81, z: 0 } });
+  const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: -9.81 * M, z: 0 } });
   const sync = new PhysicsWorldSync(backend);
   try {
     for (let i = 0; i < 180; i++) sync.step(1 / 60, world);
-    if (enabled) expect(ball.transform.position.y).toBeCloseTo(2.5, 1);
-    else expect(ball.transform.position.y).toBeLessThan(-10);
+    if (enabled) expect(ball.transform.position.y).toBeCloseTo(2.5 * M, -1);
+    else expect(ball.transform.position.y).toBeLessThan(-10 * M);
   } finally { sync.dispose(); }
 });
 

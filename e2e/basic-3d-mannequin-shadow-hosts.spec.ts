@@ -57,8 +57,8 @@ test("Basic 3D mannequin preserves real materials, contacts and animation in Pla
   const scene = await page.evaluate(() => (window as unknown as { __hapticTest: { activeSceneContent(): SerializedScene } }).__hapticTest.activeSceneContent());
   const camera = scene.actors.find(actor => actor.id === scene.settings.defaultCameraActorId)!;
   // The template Mannequin faces the default camera (-Z); frame its front, which the sun lights at a wide angle.
-  camera.transform.position = [0, 1.9, -5.5];
-  camera.transform.rotation = lookAtRotation([0, 1.9, -5.5], [0, 1.35, 0]);
+  camera.transform.position = [0, 190, -550];
+  camera.transform.rotation = lookAtRotation([0, 190, -550], [0, 135, 0]);
   Object.assign(camera.components.find(component => component.classId === "CameraComponent")!.properties, { fieldOfView: 0.7 * 180 / Math.PI });
   // Contact coverage reads a shadowed pixel's remaining light as missing shadow; the template's Skybox
   // lighting fills shadows, so measure the sun's shadows alone.

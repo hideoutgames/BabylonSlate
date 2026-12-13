@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { UNITS_PER_METRE as M } from "@haptic/core";
 import {
   PARTICLE_COLOR_SPEC,
   PARTICLE_CURVE_MIN_KEY_GAP,
@@ -114,23 +115,23 @@ describe("Speed curve", () => {
     expect(speed.modes[0]).toBe("range");
     expect(
       normalizeScalarValue(
-        { mode: "curve", keys: [{ t: 0, value: -3 }, { t: 0.4, value: 2 }, { t: 1, value: 5000 }] },
+        { mode: "curve", keys: [{ t: 0, value: -3 * M }, { t: 0.4, value: 2 * M }, { t: 1, value: 5000 * M }] },
         speed,
       ),
-    ).toEqual({ mode: "curve", keys: [{ t: 0, value: 0 }, { t: 0.4, value: 2 }, { t: 1, value: 1000 }] });
+    ).toEqual({ mode: "curve", keys: [{ t: 0, value: 0 }, { t: 0.4, value: 2 * M }, { t: 1, value: 1000 * M }] });
   });
 
   it("keeps the look when Speed switches into and out of Curve", () => {
-    const flat = convertScalarValueMode({ mode: "constant", value: 3 }, "curve", speed);
-    expect(flat).toEqual({ mode: "curve", keys: [{ t: 0, value: 3 }, { t: 1, value: 3 }] });
-    expect(convertScalarValueMode(flat, "constant", speed)).toEqual({ mode: "constant", value: 3 });
-    expect(convertScalarValueMode({ mode: "range", min: 1, max: 2 }, "curve", speed)).toEqual({
+    const flat = convertScalarValueMode({ mode: "constant", value: 3 * M }, "curve", speed);
+    expect(flat).toEqual({ mode: "curve", keys: [{ t: 0, value: 3 * M }, { t: 1, value: 3 * M }] });
+    expect(convertScalarValueMode(flat, "constant", speed)).toEqual({ mode: "constant", value: 3 * M });
+    expect(convertScalarValueMode({ mode: "range", min: M, max: 2 * M }, "curve", speed)).toEqual({
       mode: "curve",
-      keys: [{ t: 0, value: 1 }, { t: 1, value: 2 }],
+      keys: [{ t: 0, value: M }, { t: 1, value: 2 * M }],
     });
     expect(
-      convertScalarValueMode({ mode: "curve", keys: [{ t: 0, value: 4 }, { t: 1, value: 1 }] }, "range", speed),
-    ).toEqual({ mode: "range", min: 1, max: 4 });
+      convertScalarValueMode({ mode: "curve", keys: [{ t: 0, value: 4 * M }, { t: 1, value: M }] }, "range", speed),
+    ).toEqual({ mode: "range", min: M, max: 4 * M });
   });
 
   it("offers no Curve on Scale or Start Rotation", () => {

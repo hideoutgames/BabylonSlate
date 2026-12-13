@@ -172,36 +172,37 @@ describe("audio reverb bake", () => {
       return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), Math.min(...zs), Math.max(...zs)];
     };
     const room = createActor("room", "room", {
-      transform: { ...identitySerializedTransform(), position: [10, 0, 0] },
+      transform: { ...identitySerializedTransform(), position: [1000, 0, 0] },
       components: [],
     });
     const floor = createActor("floor", "floor", {
       parentId: "room",
-      transform: { ...identitySerializedTransform(), position: [0, -1, 0] },
+      transform: { ...identitySerializedTransform(), position: [0, -100, 0] },
       components: [
-        { id: "pivot", classId: "SceneComponent", properties: {}, parentId: null, transform: { ...identitySerializedTransform(), position: [0, 0, 2] } },
+        { id: "pivot", classId: "SceneComponent", properties: {}, parentId: null, transform: { ...identitySerializedTransform(), position: [0, 0, 200] } },
         { ...createMeshComponent("floor-mesh", "ground"), parentId: "pivot" },
       ],
     });
     const geometry = await collectStaticAudioGeometry({ actors: [room, floor] });
     const [minX, maxX, minY, maxY, minZ, maxZ] = bounds(geometry.triangles);
-    expect([minX, maxX]).toEqual([5, 15]);
-    expect(minY).toBeCloseTo(-1.01);
-    expect(maxY).toBeCloseTo(-0.99);
-    expect([minZ, maxZ]).toEqual([-3, 7]);
+    // The 10 m ground, 2 cm thick, in centimetres.
+    expect([minX, maxX]).toEqual([500, 1500]);
+    expect(minY).toBeCloseTo(-101);
+    expect(maxY).toBeCloseTo(-99);
+    expect([minZ, maxZ]).toEqual([-300, 700]);
 
     const sphere = await collectStaticAudioGeometry({
       actors: [createActor("ball", "ball", { components: [createMeshComponent("ball-mesh", "sphere")] })],
     });
-    expect(Math.max(...bounds(sphere.triangles).map(Math.abs))).toBeCloseTo(0.75);
+    expect(Math.max(...bounds(sphere.triangles).map(Math.abs))).toBeCloseTo(75);
   });
 
   it("marks only the voxels a slanted wall touches, not its bounding box", () => {
-    // A 4-high wall along the diagonal x = z from (0, 0, 0) to (20, 0, 20).
+    // A 4 m high wall along the diagonal x = z from (0, 0, 0) to (20, 0, 20) m, in centimetres.
     const wall = {
       triangles: [
-        { ax: 0, ay: 0, az: 0, bx: 20, by: 0, bz: 20, cx: 20, cy: 4, cz: 20 },
-        { ax: 0, ay: 0, az: 0, bx: 20, by: 4, bz: 20, cx: 0, cy: 4, cz: 0 },
+        { ax: 0, ay: 0, az: 0, bx: 2000, by: 0, bz: 2000, cx: 2000, cy: 400, cz: 2000 },
+        { ax: 0, ay: 0, az: 0, bx: 2000, by: 400, bz: 2000, cx: 0, cy: 400, cz: 0 },
       ],
     };
     const field = decodeAudioReverbChunk(bakeAudioReverb(wall));

@@ -1,13 +1,14 @@
-import type { SerializedComponent } from "@haptic/core";
+import { PRIMITIVE_MESH_DIMENSIONS as P, type SerializedComponent } from "@haptic/core";
 import type { ColliderShape } from "@haptic/physics";
 
 type HalfSize = { x: number; y: number; z: number };
 
 /** Thin axis for flat primitives, so a box collider still has volume. */
-const FLAT_HALF_THICKNESS = 0.01;
+const FLAT_HALF_THICKNESS = P.flatHalfThickness;
+const HALF = P.size / 2;
 
 /**
- * Local half size of the built-in primitive meshes (`createPrimitiveMesh`).
+ * Local half size of the built-in primitive meshes (`createPrimitiveMesh`, `PRIMITIVE_MESH_DIMENSIONS`).
  * Model, sprite and tilemap visuals have no synchronous size here.
  */
 function primitiveHalfSize(meshKind: unknown): HalfSize | null {
@@ -16,14 +17,14 @@ function primitiveHalfSize(meshKind: unknown): HalfSize | null {
     case "box":
     case undefined:
     case null:
-      return { x: 0.75, y: 0.75, z: 0.75 };
+      return { x: HALF, y: HALF, z: HALF };
     case "cylinder":
-      return { x: 0.5, y: 0.75, z: 0.5 };
+      return { x: P.cylinderDiameter / 2, y: HALF, z: P.cylinderDiameter / 2 };
     case "plane":
     case "quad":
-      return { x: 0.75, y: 0.75, z: FLAT_HALF_THICKNESS };
+      return { x: HALF, y: HALF, z: FLAT_HALF_THICKNESS };
     case "ground":
-      return { x: 5, y: FLAT_HALF_THICKNESS, z: 5 };
+      return { x: P.groundSize / 2, y: FLAT_HALF_THICKNESS, z: P.groundSize / 2 };
     default:
       return null;
   }

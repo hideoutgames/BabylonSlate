@@ -70,16 +70,15 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
   const compositor = new SceneLayerCompositor({ engine });
   const PRESENTING: ReadonlySet<string> = new Set(["hud"]);
   try {
-    // One text pixel (1 / 100 unit) per screen pixel at zoom 1.
+    // One text pixel (one layer unit) per screen pixel at zoom 1.
     const layer = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null,
       canvas: {
         design: { sizeMode: "custom", customSizePx: { width: WIDTH, height: HEIGHT }, rootAnchor: "center", scaling: "fitToScreen" },
-        rect: { width: WIDTH / 100, height: HEIGHT / 100, center: [0, 0] },
+        rect: { width: WIDTH, height: HEIGHT, center: [0, 0] },
       } });
     const root = createText2DMesh(layer.scene, "label", {
       text, size, bold, alignment: "center", wrapWidth: 162, wrapHeight: 19.2, fontAssetGuid: FONT_GUID, color: [1, 1, 1], renderer,
     }, {
-      pixelsPerUnit: 100,
       fontCssStackByGuid: new Map([[FONT_GUID, `"${FAMILY}"`]]),
       ...(msdf && resourceCache ? { resourceCache, fontMsdfJson: new Map([[FONT_GUID, msdf.json]]), fontMsdfPng: new Map([[FONT_GUID, msdf.png]]) } : {}),
     });

@@ -24,7 +24,7 @@ import { convertStlImportBatch } from "@haptic/render/convert-stl-to-glb";
 import { convertFbxImportBatch } from "@haptic/render/fbx-import";
 import { createAppSettingsStore, isMobilePlatform, pickImportFiles } from "@haptic/vfs";
 import { DEFAULT_MSDF_ATLAS_OPTIONS } from "@haptic/assets/msdf-atlas-options";
-import { generateAndAttachMsdfAtlas, msdfGenerationBlocker, msdfProgressFraction } from "../lib/font-msdf-atlas";
+import { generateAndAttachMsdfAtlas, msdfAtlasWriteBlocker, msdfGenerationBlocker, msdfProgressFraction } from "../lib/font-msdf-atlas";
 import type { useDocumentActions } from "../context/document-context";
 import type { useOptionalPlay } from "../context/play-context";
 import { enqueueModelThumbnailJobs } from "../lib/model-thumbnail-queue";
@@ -198,7 +198,7 @@ async function addZipImportGroups(
 
 /**
  * Generates an MSDF atlas for each Font the batch created that has none, after every file imported. A Font whose
- * family an MSDF JSON of the batch names gets none: the imported pair wins. A Font whose generation fails stays
+ * family an MSDF JSON of the batch names gets none: the imported pair wins, and a Font in a read-only root none either. A Font whose generation fails stays
  * imported, with the failure in `errors`; a cancel throws.
  */
 async function generateImportedFontAtlases(
@@ -212,6 +212,8 @@ async function generateImportedFontAtlases(
     if (!asset) return [];
     const font = normalizeFontPayload(asset.header.payload, asset.header.name);
     if (importedMsdfFamilies.has(font.family.toLowerCase()) || importedMsdfFamilies.has(asset.header.name.toLowerCase())) return [];
+    // A read-only root (Engine Content) is skipped silently: its Fonts keep the atlas they ship.
+    if (msdfAtlasWriteBlocker(assetRegistry, guid) !== null) return [];
     return msdfGenerationBlocker(font) === null && !font.representations.msdfJson && !font.representations.msdfPng ? [{ guid, path: asset.path, name: font.family }] : [];
   });
   for (const [index, font] of pending.entries()) {

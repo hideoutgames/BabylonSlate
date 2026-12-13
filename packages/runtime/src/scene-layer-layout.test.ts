@@ -19,12 +19,12 @@ describe("runtime layout ownership", () => {
     const a = row(world, "layer-a", "a", 7);
     const b = row(world, "layer-b", "b", 9);
     a.child.setVariable("target", a.actor);
-    expect(() => layout.update("layer-a", world.getActors(), 100)).not.toThrow();
-    layout.update("layer-b", world.getActors(), 100);
+    expect(() => layout.update("layer-a", world.getActors())).not.toThrow();
+    layout.update("layer-b", world.getActors());
     a.child.setVariable("otherRuntimeObject", { self: a.child });
-    expect(layout.update("layer-a", world.getActors(), 100)).toBeNull();
+    expect(layout.update("layer-a", world.getActors())).toBeNull();
     a.box.destroyed = true; a.child.parentId = null;
-    layout.update("layer-a", world.getActors(), 100);
+    layout.update("layer-a", world.getActors());
     expect(a.child.transform.position.x).toBe(7);
     expect(b.child.transform.position.x).not.toBe(9);
   });
@@ -33,15 +33,15 @@ describe("runtime layout ownership", () => {
     const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
     const layout = new SceneLayerLayout();
     const a = row(world, "layer-a", "a", 7);
-    layout.update("layer-a", world.getActors(), 100);
+    layout.update("layer-a", world.getActors());
     const laidOutX = a.child.transform.position.x;
     expect(laidOutX).not.toBe(7);
     a.child.transform.position.z = -5;
-    layout.update("layer-a", world.getActors(), 100);
+    layout.update("layer-a", world.getActors());
     expect([a.child.transform.position.x, a.child.transform.position.z]).toEqual([laidOutX, -5]);
     // Out of its slot, the child returns to its authored X and keeps the Z written.
     a.box.destroyed = true; a.child.parentId = null;
-    layout.update("layer-a", world.getActors(), 100);
+    layout.update("layer-a", world.getActors());
     expect([a.child.transform.position.x, a.child.transform.position.z]).toEqual([7, -5]);
   });
 
@@ -49,12 +49,12 @@ describe("runtime layout ownership", () => {
     const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
     const layout = new SceneLayerLayout();
     const first = row(world, "layer", "actor", 7);
-    layout.update("layer", [first.actor], 100);
+    layout.update("layer", [first.actor]);
     const replacementWorld = new World({ seed: 2, dt: 0.1, classRegistry: new ClassRegistry() });
     const replacement = row(replacementWorld, "layer", "actor", 7);
-    expect(layout.update("layer", [replacement.actor], 100)).not.toBeNull();
-    expect(replacement.child.transform.position.x).toBe(-1.5);
-    expect(layout.update("layer", [replacement.actor], 100)).toBeNull();
+    expect(layout.update("layer", [replacement.actor])).not.toBeNull();
+    expect(replacement.child.transform.position.x).toBe(-150);
+    expect(layout.update("layer", [replacement.actor])).toBeNull();
   });
 });
 
@@ -63,8 +63,8 @@ describe("unchanged layer detection", () => {
     const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
     const layout = new SceneLayerLayout();
     const owner = row(world, "layer", "a", 7);
-    expect(layout.update("layer", world.getActors(), 100)).not.toBeNull();
-    return { world, layout, ...owner, update: () => layout.update("layer", world.getActors(), 100) };
+    expect(layout.update("layer", world.getActors())).not.toBeNull();
+    return { world, layout, ...owner, update: () => layout.update("layer", world.getActors()) };
   }
   const readsVariables = (...owners: Array<Actor | ActorComponent>) => owners.map((owner) => vi.spyOn(owner, "getVariable"));
 
@@ -84,7 +84,7 @@ describe("unchanged layer detection", () => {
     const f = settled();
     f.box.setVariable("width", 800);
     expect(f.update()).not.toBeNull();
-    expect(f.child.transform.position.x).toBe(-3.5);
+    expect(f.child.transform.position.x).toBe(-350);
     const reads = readsVariables(f.actor, f.box, f.child);
     expect(f.update()).toBeNull();
     expect(reads.flatMap((read) => read.mock.calls)).toHaveLength(0);
@@ -124,7 +124,7 @@ describe("unchanged layer detection", () => {
     f.box.setVariable("opacity", 0.25);
     f.box.setVariable("width", 800);
     expect(f.update()).not.toBeNull();
-    expect(f.child.transform.position.x).toBe(-3.5);
+    expect(f.child.transform.position.x).toBe(-350);
     // A value the layout no longer reads as set counts as a change too.
     f.box.setVariable("width", Number.NaN);
     expect(f.update()).not.toBeNull();
@@ -184,24 +184,23 @@ describe("unchanged layer detection", () => {
     expect(f.update()).toBeNull();
   });
 
-  it("re-fits to a safe area or pixel density that changed", () => {
+  it("re-fits to a safe area that changed", () => {
     const world = new World({ seed: 1, dt: 0.1, classRegistry: new ClassRegistry() });
     const layout = new SceneLayerLayout();
     const actor = world.createActor({ guid: "screen", classId: "SceneLayerActor", sceneLayerId: "layer" });
     actor.attachComponent(world.createComponent({ guid: "safe", classId: "2DSafeAreaComponent", variables: { width: 1000, height: 1000 } }));
     actor.attachComponent(world.createComponent({ guid: "content", classId: "2DMaterialComponent", parentId: "safe", variables: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" } } }));
     world.spawnActorNow(actor);
-    const update = (ppu: number, insets: { left?: number; top?: number }) => layout.update("layer", world.getActors(), ppu, {}, insets);
+    const update = (insets: { left?: number; top?: number }) => layout.update("layer", world.getActors(), {}, insets);
     const content = () => layout.entries("layer").get("screen/content")?.rect;
-    expect(update(100, {})).not.toBeNull();
-    expect(content()).toEqual({ x: 0, y: 0, width: 10, height: 10 });
-    expect(update(100, {})).toBeNull();
-    expect(update(100, { left: 1, top: 2 })).not.toBeNull();
-    expect(content()).toEqual({ x: 0.5, y: -1, width: 9, height: 8 });
-    expect(update(100, { left: 1, top: 2 })).toBeNull();
-    expect(update(100, { left: 0, top: 0 })).not.toBeNull();
-    expect(content()).toEqual({ x: 0, y: 0, width: 10, height: 10 });
-    expect(update(50, { left: 0, top: 0 })).not.toBeNull();
+    expect(update({})).not.toBeNull();
+    expect(content()).toEqual({ x: 0, y: 0, width: 1000, height: 1000 });
+    expect(update({})).toBeNull();
+    expect(update({ left: 100, top: 200 })).not.toBeNull();
+    expect(content()).toEqual({ x: 50, y: -100, width: 900, height: 800 });
+    expect(update({ left: 100, top: 200 })).toBeNull();
+    expect(update({ left: 0, top: 0 })).not.toBeNull();
+    expect(content()).toEqual({ x: 0, y: 0, width: 1000, height: 1000 });
   });
 
   it("re-measures a texture whose size loads or changes after the layer was laid out", () => {
@@ -211,20 +210,20 @@ describe("unchanged layer detection", () => {
     actor.attachComponent(world.createComponent({ guid: "tex", classId: "2DTextureComponent", variables: { textureGuid: "atlas" } }));
     world.spawnActorNow(actor);
     const sizes: Record<string, { width: number; height: number }> = {};
-    const update = () => layout.update("layer", world.getActors(), 100, sizes);
+    const update = () => layout.update("layer", world.getActors(), sizes);
     const width = () => layout.entries("layer").get("icon/tex")?.rect.width;
     expect(update()).not.toBeNull();
     expect(update()).toBeNull();
     sizes.atlas = { width: 200, height: 100 };
     expect(update()).not.toBeNull();
-    expect(width()).toBe(2);
+    expect(width()).toBe(200);
     expect(update()).toBeNull();
     sizes.atlas = { width: 400, height: 100 };
     expect(update()).not.toBeNull();
-    expect(width()).toBe(4);
+    expect(width()).toBe(400);
     sizes.atlas!.width = 600;
     expect(update()).not.toBeNull();
-    expect(width()).toBe(6);
+    expect(width()).toBe(600);
     expect(update()).toBeNull();
   });
 

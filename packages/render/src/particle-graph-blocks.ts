@@ -74,6 +74,7 @@ import {
   particlePrewarmSteps,
   type GlobalParameterSelection,
   type ParticleSpace,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import {
   particleGlobalParameterValueType,
@@ -216,6 +217,44 @@ export class HapticNoiseBlock extends NodeParticleBlock {
           (2 * fetch(coordinates.b.y, coordinates.b.z) - 1) * strength.z,
         );
         particle.direction.addInPlace(force.scaleInPlace(system._tempScaledUpdateSpeed));
+      },
+      previousItem: null,
+      nextItem: null,
+    };
+    if (!system._updateQueueStart) system._updateQueueStart = item;
+    else {
+      let last = system._updateQueueStart;
+      while (last.nextItem) last = last.nextItem;
+      item.previousItem = last;
+      last.nextItem = item;
+    }
+    this.output._storedValue = system;
+  }
+}
+
+/**
+ * Attractor: pulls each particle toward Position by Strength / (d² + 1) per second, with d in metres and the pull in
+ * metres per second, as Babylon's `UpdateAttractorBlock` does in a metre-scale scene. World units are centimetres, so
+ * the distance is measured and the pull applied in metres: an authored Strength keeps its meaning and its near-field
+ * softening (the + 1 m²) at the engine's scale.
+ */
+export class HapticAttractorBlock extends UpdateAttractorBlock {
+  override getClassName(): string {
+    return "HapticAttractorBlock";
+  }
+
+  override _build(state: NodeParticleBuildState): void {
+    const system = this.particle.getConnectedValue(state) as QueueSystem;
+    const toward = new Vector3();
+    const item: QueueItem = {
+      process: (particle) => {
+        // Read without the particle, as Babylon's block reads them.
+        const position = this.attractor.getConnectedValue(state) as Vector3;
+        const strength = this.strength.getConnectedValue(state) as number;
+        position.subtractToRef(particle.position, toward);
+        const metresSquared = toward.lengthSquared() / (UNITS_PER_METRE * UNITS_PER_METRE) + 1;
+        toward.normalize().scaleInPlace(strength * UNITS_PER_METRE / metresSquared * system._tempScaledUpdateSpeed);
+        particle.direction.addInPlace(toward);
       },
       previousItem: null,
       nextItem: null,
@@ -591,7 +630,7 @@ export const PARTICLE_BLOCK_ADAPTERS: Readonly<Record<string, ParticleBlockAdapt
     if (typeof alignment === "number" && Number.isFinite(alignment)) block.alignment = alignment;
   }),
   "force.gravity": gravityAdapter,
-  "force.attractor": spine((name) => new UpdateAttractorBlock(name), (block) => ({ position: block.attractor, strength: block.strength })),
+  "force.attractor": spine((name) => new HapticAttractorBlock(name), (block) => ({ position: block.attractor, strength: block.strength })),
   "shape.mesh": ({ name, operation, meshShape }) => {
     const block = new HapticMeshShapeBlock(name);
     block.useMeshNormals = operation.properties.useMeshNormals !== false;

@@ -14,7 +14,7 @@ import {
   resolveBasicEmitterPlan,
   type ParticleBlendMode,
 } from "@haptic/assets";
-import type { ParticleBillboardMode } from "@haptic/core";
+import { UNITS_PER_METRE as M, type ParticleBillboardMode } from "@haptic/core";
 import { MaterialLibrary, materialUnavailable } from "./material-library";
 import { createTestEngine } from "./test-support/test-engine";
 import {
@@ -329,7 +329,7 @@ describe("particle-system-factory", () => {
 
   describe("Speed curve", () => {
     const curved = {
-      initialize: { speed: { mode: "curve", keys: [{ t: 0, value: 2 }, { t: 0.5, value: 6 }, { t: 1, value: 1 }] } },
+      initialize: { speed: { mode: "curve", keys: [{ t: 0, value: 2 * M }, { t: 0.5, value: 6 * M }, { t: 1, value: M }] } },
     };
     const plan = (payload: Record<string, unknown>, backend: "cpu" | "transformFeedback") =>
       resolveBasicEmitterPlan(normalizeParticleEmitterPayload(payload), { backend, space: "world" });
@@ -344,10 +344,10 @@ describe("particle-system-factory", () => {
         const system = createBabylonParticleSystem("speed", scene, 64, gpu);
         expect(system instanceof GPUParticleSystem).toBe(gpu);
         applyBasicEmitterPlan(system, plan(curved, backend), "create");
-        expect([system.minEmitPower, system.maxEmitPower]).toEqual([2, 2]);
+        expect([system.minEmitPower, system.maxEmitPower]).toEqual([2 * M, 2 * M]);
         expect(velocity(system)).toEqual([[0, 1], [0.5, 3], [1, 0.5]]);
-        applyBasicEmitterPlan(system, plan({ initialize: { speed: { mode: "constant", value: 4 } } }, backend), "respawn");
-        expect([system.minEmitPower, system.maxEmitPower]).toEqual([4, 4]);
+        applyBasicEmitterPlan(system, plan({ initialize: { speed: { mode: "constant", value: 4 * M } } }, backend), "respawn");
+        expect([system.minEmitPower, system.maxEmitPower]).toEqual([4 * M, 4 * M]);
         expect(velocity(system)).toEqual([]);
         system.dispose();
       });
@@ -358,12 +358,12 @@ describe("particle-system-factory", () => {
       const system = cpuSystem(scene, {
         spawn: { rate: { mode: "constant", value: 60 } },
         shape: { kind: "point", direction1: [0, 1, 0], direction2: [0, 1, 0] },
-        initialize: { lifetime: { mode: "constant", value: 1 }, speed: { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 6 }] } },
+        initialize: { lifetime: { mode: "constant", value: 1 }, speed: { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 6 * M }] } },
       });
       step(system, 30);
       const oldest = system.particles.reduce((a, b) => (a.age > b.age ? a : b));
-      // y = ∫ 6a da = 3a²; one 1/60 s step of 6 m/s bounds the sampling error.
-      expect(Math.abs(oldest.position.y - 3 * oldest.age ** 2)).toBeLessThan(0.1);
+      // y = ∫ 6 m/s × a da = 3a² m; one 1/60 s step at 6 m/s bounds the sampling error.
+      expect(Math.abs(oldest.position.y - 3 * M * oldest.age ** 2)).toBeLessThan(0.1 * M);
     });
 
     it("moves CPU particles identically under a constant Speed and a flat Speed curve of the same value", () => {
@@ -378,15 +378,15 @@ describe("particle-system-factory", () => {
           spawn: { rate: { mode: "constant", value: 120 } },
           initialize: { speed },
           overLife: { drag: { enabled: true, amount: { mode: "constant", value: 0.2 } } },
-          forces: { gravity: { enabled: true, acceleration: [0, -9.81, 0] } },
+          forces: { gravity: { enabled: true, acceleration: [0, -9.81 * M, 0] } },
         });
         step(system, 45);
         random.mockRestore();
         return system.particles.map((particle) => particle.position.asArray());
       };
-      const constant = run({ mode: "constant", value: 3 });
+      const constant = run({ mode: "constant", value: 3 * M });
       expect(constant.length).toBeGreaterThan(20);
-      expect(run({ mode: "curve", keys: [{ t: 0, value: 3 }, { t: 1, value: 3 }] })).toEqual(constant);
+      expect(run({ mode: "curve", keys: [{ t: 0, value: 3 * M }, { t: 1, value: 3 * M }] })).toEqual(constant);
     });
   });
 

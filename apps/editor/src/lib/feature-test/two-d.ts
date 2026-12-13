@@ -117,13 +117,16 @@ const NAMES = FEATURE_TEST_TWO_D_NAMES;
 const FOLDER = FEATURE_TEST_TWO_D_FOLDER;
 const CHARACTERS = FEATURE_TEST_TWO_D_CHARACTERS_LAYER;
 
-/** Equal to the project PPU (FeatureTest keeps the engine default). */
+/**
+ * Equal to the project PPU (FeatureTest keeps the engine default of 1), so a world unit is a texture pixel: the
+ * positions and sizes below are pixels.
+ */
 const PPU = DEFAULT_TWO_D_PROJECT_SETTINGS.pixelsPerUnit;
 const TILE_PX = PLATFORMER_TILE_PX;
 const TILE = TILE_PX / PPU;
 
 /**
- * Perf knobs. The map is 16 × 9 tiles of 128 px (20.48 × 11.52 units, exactly
+ * Perf knobs. The map is 16 × 9 tiles of 128 px (2048 × 1152 units, exactly
  * the camera view at 16:9) in 8-tile chunks: one draw per non-empty chunk per
  * atlas per layer, plus `:anim` siblings for animated tiles.
  */
@@ -140,8 +143,8 @@ const SKY_COLOR: [number, number, number] = [0.45, 0.7, 0.9];
  * each. Columns are aimed at the floating ledge, the chain funnel, the switch
  * blocks and the ramp; rows stack upward above every obstacle.
  */
-const BODY_COLUMNS = [-7, -5.6, -4.3, -2.6, -1.2, 2, 3.2, 4.6] as const;
-const BODY_ROWS = [1.5, 2.4, 3.3, 4.2] as const;
+const BODY_COLUMNS = [-700, -560, -430, -260, -120, 200, 320, 460] as const;
+const BODY_ROWS = [150, 240, 330, 420] as const;
 /** Uniform actor scales; Sprite quads (texture px / PPU) and collider shapes follow them. */
 const BODY_SCALE = 0.5;
 const BOB_SCALE = 0.6;
@@ -197,20 +200,20 @@ type RobotSpriteKey = keyof typeof ROBOT_SPRITES;
  */
 const BODY_KINDS: ReadonlyArray<{ title: string; sprite: RobotSpriteKey; shape: Shape2D; restitution: number; blocks?: "physics" }> = [
   { title: "Sprite", sprite: "robotIdle", shape: { kind: "sprite" }, restitution: 0.1 },
-  { title: "Circle", sprite: "robotFall", shape: { kind: "circle", radius: 0.46 }, restitution: 0.45, blocks: "physics" },
-  { title: "Capsule", sprite: "robotJump", shape: { kind: "capsule2d", radius: 0.34, halfHeight: 0.13 }, restitution: 0.2 },
+  { title: "Circle", sprite: "robotFall", shape: { kind: "circle", radius: 46 }, restitution: 0.45, blocks: "physics" },
+  { title: "Capsule", sprite: "robotJump", shape: { kind: "capsule2d", radius: 34, halfHeight: 13 }, restitution: 0.2 },
   {
     title: "Hexagon",
     sprite: "robotWalk",
     shape: {
       kind: "polygon",
       points: [
-        { x: 0.375, y: 0.23 },
-        { x: 0, y: 0.455 },
-        { x: -0.375, y: 0.23 },
-        { x: -0.375, y: -0.23 },
-        { x: 0, y: -0.455 },
-        { x: 0.375, y: -0.23 },
+        { x: 37.5, y: 23 },
+        { x: 0, y: 45.5 },
+        { x: -37.5, y: 23 },
+        { x: -37.5, y: -23 },
+        { x: 0, y: -45.5 },
+        { x: 37.5, y: -23 },
       ],
     },
     restitution: 0.1,
@@ -1072,7 +1075,7 @@ async function saveCameraProbe(ctx: FeatureTestContext) {
 }
 
 /** How far `FT_2DOrbitLight` holds its light from the actor it turns about. */
-const ORBIT_LIGHT_REACH = 2.2;
+const ORBIT_LIGHT_REACH = 220;
 
 /**
  * `FT_2DOrbitLight`: a shadow-casting Point 2D Light held `ORBIT_LIGHT_REACH` out along the actor's +X, which Tick turns
@@ -1082,7 +1085,7 @@ async function saveOrbitLight(ctx: FeatureTestContext): Promise<{ classId: strin
   const spinRate = varMember("ft-2d-var-spin-rate", "SpinRate", "float", 40, { category: "Orbit" });
   const components = [
     comp("prefab-light", "Light2DComponent", {
-      ...parseLight2DProperties({ lightKind: "point", color: [0.6, 1, 0.75], intensity: 1.3, radius: 4, innerRadius: 0.3 }),
+      ...parseLight2DProperties({ lightKind: "point", color: [0.6, 1, 0.75], intensity: 1.3, radius: 400, innerRadius: 30 }),
     }, tf([ORBIT_LIGHT_REACH, 0, 0])),
   ];
   const graph = classGraph({
@@ -1165,21 +1168,21 @@ function buildScene(
     comp("ft-2d-tilemap-map", "TilemapComponent", { assetGuid: refs.tilemap, sortingLayer: "Background", orderInLayer: 0 }),
   ]);
   // The unbounded island's pivot (its painted centre) sits on the actor: half-size, above the
-  // pool, between the falling body columns at -1.2 and 2, so nothing lands on it.
-  add("world", "ft-2d-sky-island", "Sky Island", [0.4, 3.4, 0], [
+  // pool, between the falling body columns at -120 and 200, so nothing lands on it.
+  add("world", "ft-2d-sky-island", "Sky Island", [40, 340, 0], [
     comp("ft-2d-sky-island-map", "TilemapComponent", { assetGuid: refs.skyIsland, sortingLayer: "Background", orderInLayer: 1 }),
   ], 0.5);
   // Floats over the crates, right of the ledge; robots sliding off the ledge end up in it.
-  add("world", "ft-2d-funnel", "Chain Funnel", [tileCenterX(6), -1.2, 0], [
+  add("world", "ft-2d-funnel", "Chain Funnel", [tileCenterX(6), -120, 0], [
     rigidBody("ft-2d-funnel-body", "static"),
     collider(
       "ft-2d-funnel-collider",
       {
         kind: "chain",
         points: [
-          { x: -1.3, y: 0.45 },
+          { x: -130, y: 45 },
           { x: 0, y: 0 },
-          { x: 1.3, y: 0.45 },
+          { x: 130, y: 45 },
         ],
         loop: false,
       },
@@ -1208,7 +1211,7 @@ function buildScene(
     });
   });
 
-  // Feet on the left cliff top (row 3) and on the plateau (dropped 0.3 units).
+  // Feet on the left cliff top (row 3) and on the plateau (dropped 30 units).
   const robotHalfHeight = ROBOT_FRAME_PX.height / PPU / 2;
   // The mascot stays Unlit: full brightness in the 2D-lit scene, as a HUD-like figure.
   scene.script = robotSlotScript(
@@ -1220,7 +1223,7 @@ function buildScene(
     sprite("ft-2d-anim-mascot-sprite", refs.sprites.robotIdle, "UI", 0, { shadingMode: "unlit" }),
     comp("ft-2d-anim-mascot-graph", "AnimationGraphComponent", { graphGuid: refs.graph }),
   ]);
-  add("animation", "ft-2d-anim-body", "Walking Robot", [tileCenterX(14), tileBottomY(4) + robotHalfHeight + 0.3, 0], [
+  add("animation", "ft-2d-anim-body", "Walking Robot", [tileCenterX(14), tileBottomY(4) + robotHalfHeight + 30, 0], [
     sprite("ft-2d-anim-body-sprite", refs.sprites.robotIdle, CHARACTERS, 100),
     comp("ft-2d-anim-body-graph", "AnimationGraphComponent", { graphGuid: refs.graph }),
     rigidBody("ft-2d-anim-body-body", "dynamic", { mass: 1 }),
@@ -1239,23 +1242,23 @@ function buildScene(
     lightKind: "global", color: [0.7, 0.78, 1], intensity: 0.65,
   }), { scene });
   ctx.addActor(light2D("ft-2d-light-torch", "Torch 2D Light", [tileCenterX(2), tileBottomY(4) + TILE / 2, 0], {
-    lightKind: "point", color: [1, 0.72, 0.38], intensity: 1.4, radius: 3.5, innerRadius: 0.4,
+    lightKind: "point", color: [1, 0.72, 0.38], intensity: 1.4, radius: 350, innerRadius: 40,
   }), { scene });
-  ctx.addActor(light2D("ft-2d-light-lamp", "Lamp 2D Light", [7.9, 6.2, 0], {
-    lightKind: "point", color: [0.75, 0.9, 1], intensity: 1.2, radius: 6, innerRadius: 1, outerAngle: 70, innerAngle: 40,
+  ctx.addActor(light2D("ft-2d-light-lamp", "Lamp 2D Light", [790, 620, 0], {
+    lightKind: "point", color: [0.75, 0.9, 1], intensity: 1.2, radius: 600, innerRadius: 100, outerAngle: 70, innerAngle: 40,
   }, [0, 0, 180]), { scene });
   // Turns about the Sky Island's pivot, so the island's shadow sweeps round it.
-  ctx.addActor(actor("ft-2d-light-orbit", "Orbiting 2D Light", tf([0.4, 3.4, 0]), instanceComponents("ft-2d-light-orbit", refs.orbitLight.components), {
+  ctx.addActor(actor("ft-2d-light-orbit", "Orbiting 2D Light", tf([40, 340, 0]), instanceComponents("ft-2d-light-orbit", refs.orbitLight.components), {
     folderId: FOLDERS.lights.id, classId: refs.orbitLight.classId,
   }), { scene });
 
   // Released horizontally above the plateau, the bob swings under the pivot without touching it or the walker.
-  const pivot: Vec3 = [7.9, 3.6, 0];
-  const length = 1.6;
+  const pivot: Vec3 = [790, 360, 0];
+  const length = 160;
   const bob = BODY_KINDS[1]!;
   add("pendulum", "ft-2d-pendulum-pivot", "Pendulum Pivot", pivot, [
     rigidBody("ft-2d-pendulum-pivot-body", "static"),
-    collider("ft-2d-pendulum-pivot-collider", { kind: "circle", radius: 0.12 }, { renderInGame: true }),
+    collider("ft-2d-pendulum-pivot-collider", { kind: "circle", radius: 12 }, { renderInGame: true }),
   ]);
   add(
     "pendulum",

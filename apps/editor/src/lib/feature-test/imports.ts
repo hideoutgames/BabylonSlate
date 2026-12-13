@@ -5,7 +5,7 @@ import {
   normalizeFontPayload,
   normalizeModelPayload,
 } from "@haptic/assets";
-import { SKYBOX_FACE_KEYS } from "@haptic/core";
+import { SKYBOX_FACE_KEYS, UNITS_PER_METRE } from "@haptic/core";
 import { bundledAsciiTypeFace } from "@haptic/render/default-typeface";
 import { encodeRgbaPng } from "@haptic/render/png-encode";
 import { MANNEQUIN_ACTOR_ID, MANNEQUIN_ASSET_FOLDER, MANNEQUIN_CLASS_FILE, MANNEQUIN_CLASS_ID } from "../scaffold-empty-3d";
@@ -232,8 +232,8 @@ async function importKayKit(ctx: FeatureTestContext): Promise<void> {
   }
 }
 
-/** The Velociraptor FBX is about 12 units long: imported at this scale it is a 1.9 m raptor. */
-const VELOCIRAPTOR_IMPORT_SCALE = 0.15;
+/** The Velociraptor FBX is about 12 units long: imported at this scale it is a 1.8 m raptor (180 units). */
+const VELOCIRAPTOR_IMPORT_SCALE = 0.15 * UNITS_PER_METRE;
 
 /**
  * The Quaternius Velociraptor, imported from FBX as the Content Browser imports it: converted to GLB, then a Model with

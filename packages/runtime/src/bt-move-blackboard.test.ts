@@ -1,7 +1,10 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import type { BehaviourTreeDocument } from "@haptic/behaviour-tree";
-import { createActor, createDefaultSceneSettings } from "@haptic/core";
+import { createActor, createDefaultSceneSettings, UNITS_PER_METRE } from "@haptic/core";
+
+/** Worlds measure in centimetres; lengths below are written in metres and scaled. */
+const M = UNITS_PER_METRE;
 import { initNavigation } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
 import { followBehaviourTree } from "./behaviour-tree-test-fixtures";
@@ -14,7 +17,7 @@ describe("Move To Blackboard Key", () => {
   beforeAll(async () => {
     await initNavigation();
     bytes = await generateNavMesh({
-      positions: [-10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10],
+      positions: [-10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10].map((value) => value * M),
       indices: [0, 3, 2, 0, 2, 1],
     });
   });
@@ -32,7 +35,7 @@ describe("Move To Blackboard Key", () => {
       nodes: [{
         id: "move", kind: "task", classId: "BTTask_MoveToBlackboardKey",
         children: [], decorators: [], services: [],
-        properties: { key: "target", acceptRadius: 0.7 },
+        properties: { key: "target", acceptRadius: 0.7 * M },
       }],
     };
     const runtime = createInProcessRuntime({
@@ -43,28 +46,28 @@ describe("Move To Blackboard Key", () => {
         settings: createDefaultSceneSettings(), folders: [],
         actors: [
           createActor("guard", "Guard", {
-            transform: { position: [-4, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+            transform: { position: [-4 * M, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
             components: [
-              { id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5, height: 2, maxSpeed: 3.5 } },
+              { id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } },
               { id: "bt", classId: "BehaviourTreeComponent", properties: override === undefined
                 ? { treeGuid: "tree" }
                 : { treeGuid: "tree", blackboardGuid: "override" } },
             ],
           }),
           createActor("parent", "Parent", {
-            transform: { position: [3, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+            transform: { position: [3 * M, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
           }),
           createActor("target", "Target", {
             parentId: "parent",
-            transform: { position: [1, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+            transform: { position: [M, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
             components: [
               {
                 id: "anchor", classId: "MeshComponent", properties: {},
-                transform: { position: [0.5, 1.5, 0], rotation: [0, 0, 0, 1], scale: [2, 1, 1] },
+                transform: { position: [0.5 * M, 1.5 * M, 0], rotation: [0, 0, 0, 1], scale: [2, 1, 1] },
               },
               {
                 id: "point", classId: "MeshComponent", parentId: "anchor", properties: {},
-                transform: { position: [0.25, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+                transform: { position: [0.25 * M, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
               },
             ],
           }),
@@ -85,24 +88,24 @@ describe("Move To Blackboard Key", () => {
   }
 
   it.each([
-    { name: "Vector", value: { x: 4, y: 0, z: 0 } },
-    { name: "Vector 2D", value: { x: 4, y: 0 } },
+    { name: "Vector", value: { x: 4 * M, y: 0, z: 0 } },
+    { name: "Vector 2D", value: { x: 4 * M, y: 0 } },
   ])("navigates to a $name default from the tree's linked Blackboard", async ({ value }) => {
     const { runtime, commands } = await setup(value);
     for (let i = 0; i < 120; i += 1) runtime.tick();
-    expect(runtime.getWorld().findActor("guard")!.transform.position.x).toBeGreaterThan(3.2);
+    expect(runtime.getWorld().findActor("guard")!.transform.position.x).toBeGreaterThan(3.2 * M);
     expect(commands.filter((command) => command.type === "btState").at(-1)).toMatchObject({ status: "success" });
   });
 
   it("honors the component's Blackboard override", async () => {
-    const { runtime } = await setup({ x: 4, y: 0, z: 0 }, { x: -7, y: 0, z: 0 });
+    const { runtime } = await setup({ x: 4 * M, y: 0, z: 0 }, { x: -7 * M, y: 0, z: 0 });
     for (let i = 0; i < 90; i += 1) runtime.tick();
-    expect(runtime.getWorld().findActor("guard")!.transform.position.x).toBeLessThan(-6.2);
+    expect(runtime.getWorld().findActor("guard")!.transform.position.x).toBeLessThan(-6.2 * M);
   });
 
   it.each([
-    { kind: "actor", reference: "target", minimumX: 3.2 },
-    { kind: "component", reference: 'ctx.getComponentById(target, "point")', minimumX: 4.2 },
+    { kind: "actor", reference: "target", minimumX: 3.2 * M },
+    { kind: "component", reference: 'ctx.getComponentById(target, "point")', minimumX: 4.2 * M },
   ])("uses a live $kind target spawned by its service in the same tick", async ({ reference, minimumX }) => {
     const { runtime, commands } = await setup(null);
     await runtime.loadScripts([
@@ -111,7 +114,7 @@ describe("Move To Blackboard Key", () => {
         source: "", anchors: [], entryPoints: [],
         components: [{
           id: "point", classId: "MeshComponent", properties: {},
-          transform: { position: [1, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          transform: { position: [M, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
         }],
       },
       {
@@ -119,7 +122,7 @@ describe("Move To Blackboard Key", () => {
         anchors: [], entryPoints: [{ name: "onBtTick", event: "onBtTick", isAsync: false }],
         source: `export function onBtTick(ctx) {
           if (ctx.getBlackboard("target")) return;
-          const target = ctx.spawnActor("SpawnedTarget", { position: { x: 4, y: 0, z: 0 } });
+          const target = ctx.spawnActor("SpawnedTarget", { position: { x: ${4 * M}, y: 0, z: 0 } });
           ctx.setBlackboard("target", ${reference});
         }`,
       },
@@ -128,7 +131,7 @@ describe("Move To Blackboard Key", () => {
       name: "Spawn And Follow", rootId: "move", blackboardGuid: "board",
       nodes: [{
         id: "move", kind: "task", classId: "BTTask_MoveToBlackboardKey",
-        children: [], decorators: [], properties: { key: "target", acceptRadius: 0.7 },
+        children: [], decorators: [], properties: { key: "target", acceptRadius: 0.7 * M },
         services: [{
           id: "spawn", classId: "SpawnTargetService", intervalMs: 0,
           randomDeviationMs: 0, properties: {},
@@ -151,9 +154,9 @@ describe("Move To Blackboard Key", () => {
     });
     runtime.executeConsoleCommand("snapshot start");
     for (let i = 0; i < 20; i += 1) runtime.tick();
-    target.transform.position.x = 3;
+    target.transform.position.x = 3 * M;
     for (let i = 0; i < 180; i += 1) runtime.tick();
-    expect(runtime.getWorld().findActor("guard")!.transform.position.x).toBeGreaterThan(6.2);
+    expect(runtime.getWorld().findActor("guard")!.transform.position.x).toBeGreaterThan(6.2 * M);
     expect(commands.filter((command) => command.type === "btState").at(-1)).toMatchObject({
       status: "success", blackboard: { target: { guid: point.guid, classId: "MeshComponent" } },
     });
@@ -170,21 +173,21 @@ describe("Move To Blackboard Key", () => {
     });
     for (let i = 0; i < 20; i += 1) runtime.tick();
     const stoppedAt = runtime.getWorld().findActor("guard")!.transform.position.x;
-    expect(stoppedAt).toBeGreaterThan(-3.5);
+    expect(stoppedAt).toBeGreaterThan(-3.5 * M);
     runtime.getWorld().destroyActor(target.guid);
     for (let i = 0; i < 60; i += 1) runtime.tick();
     const brakedAt = runtime.getWorld().findActor("guard")!.transform.position.x;
-    expect(brakedAt).toBeLessThan(3);
+    expect(brakedAt).toBeLessThan(3 * M);
     for (let i = 0; i < 60; i += 1) runtime.tick();
-    expect(runtime.getWorld().findActor("guard")!.transform.position.x).toBeCloseTo(brakedAt, 3);
+    expect(runtime.getWorld().findActor("guard")!.transform.position.x).toBeCloseTo(brakedAt, 1);
     expect(commands.filter((command) => command.type === "btState").at(-1)).toMatchObject({ status: "failure" });
   });
 
-  it.each([null, true, { x: 4, y: NaN, z: 0 }, { guid: "missing", classId: "Actor" }])(
+  it.each([null, true, { x: 4 * M, y: NaN, z: 0 }, { guid: "missing", classId: "Actor" }])(
     "fails safely for invalid or unset target %j", async (value) => {
       const { runtime, commands } = await setup(value);
       for (let i = 0; i < 10; i += 1) runtime.tick();
-      expect(runtime.getWorld().findActor("guard")!.transform.position.x).toBeCloseTo(-4);
+      expect(runtime.getWorld().findActor("guard")!.transform.position.x).toBeCloseTo(-4 * M);
       expect(commands.filter((command) => command.type === "btState").at(-1)).toMatchObject({ status: "failure" });
     },
   );

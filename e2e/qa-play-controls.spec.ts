@@ -10,7 +10,7 @@ test("D780: Inspector switches cameras and destroys only the live actor while pa
   await openMainScene(page);
   const scene = createDefaultScene();
   scene.actors = ["camera-a", "camera-b"].map((id, index) => createActor(id, "Camera", {
-    transform: { position: [index * 5, 2, -10], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    transform: { position: [index * 500, 200, -1000], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [{ id: `${id}-lens`, classId: "CameraComponent", properties: {} }],
   }));
   scene.settings.defaultCameraActorId = "camera-a";

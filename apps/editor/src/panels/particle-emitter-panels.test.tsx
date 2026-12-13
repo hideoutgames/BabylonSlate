@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DocumentEditStack, SetAssetDocumentCommand } from "@haptic/edit";
+import { UNITS_PER_METRE } from "@haptic/core";
 import {
   createDefaultParticleEmitterPayload,
   normalizeParticleEmitterPayload,
@@ -112,7 +113,7 @@ describe("ParticleEmitterEditor", () => {
     const history = renderWithHistory(payload);
     fireEvent.click(screen.getByRole("button", { name: "Speed Value Mode, Random Range" }));
     fireEvent.click(screen.getByTestId("value-mode-speed-curve"));
-    expect(history.read().initialize.speed).toEqual({ mode: "curve", keys: [{ t: 0, value: 1 }, { t: 1, value: 2 }] });
+    expect(history.read().initialize.speed).toEqual({ mode: "curve", keys: [{ t: 0, value: UNITS_PER_METRE }, { t: 1, value: 2 * UNITS_PER_METRE }] });
     fireEvent.click(screen.getByTestId("property-speed-toggle"));
     expect(screen.getByText("Birth")).toBeTruthy();
     expect(screen.getByText("Death")).toBeTruthy();

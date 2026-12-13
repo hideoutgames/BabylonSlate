@@ -345,10 +345,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
 
   // A Scene Layer's canvas (a Desired one, measured only in its Design view, shows none here).
   const frame = base?.overlayEditor
-    ? sceneLayerCameraFrame(base, { context: {
-      resolution: sceneLayerDesignResolution(projectDocument?.settings.render),
-      pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit ?? 100,
-    } })
+    ? sceneLayerCameraFrame(base, { context: { resolution: sceneLayerDesignResolution(projectDocument?.settings.render) } })
     : base?.settings.cameraBounds2D ?? { width: 16, height: 9 };
   const frameKey = JSON.stringify(frame);
   useEffect(() => {

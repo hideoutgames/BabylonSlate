@@ -151,7 +151,7 @@ async function textureQuadScene(page: Page, source: "png" | "ktx2"): Promise<Map
   // The grid's red X axis runs along the centre sample row, outside the picture.
   scene.settings.grid.showGrid = false;
   scene.actors.push(createActor("picture", "Picture", {
-    // 0.12×0.24 world units at 100 pixels per unit, scaled to 6×6 and centred on the origin.
+    // 12×24 world units at the default 1 pixel per unit, scaled to 600×600 and centred on the origin.
     transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [50, 25, 1] },
     components: [{ id: "picture-texture", classId: "2DTextureComponent", properties: { textureGuid: TEXTURE_GUID } }],
   }));

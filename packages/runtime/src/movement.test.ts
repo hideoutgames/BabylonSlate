@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultSceneSettings, DEFAULT_MOVEMENT_PROPERTIES, type MovementProperties, type SerializedActor } from "@haptic/core";
+import { createActor, createDefaultSceneSettings, DEFAULT_MOVEMENT_PROPERTIES, UNITS_PER_METRE, type MovementProperties, type SerializedActor } from "@haptic/core";
+
+/** Worlds measure in centimetres; lengths and speeds below are written in metres and scaled. */
+const M = UNITS_PER_METRE;
 import { ClassRegistry, World } from "@haptic/object-model";
 import { createSoftwarePhysicsBackend, type Vec3 } from "@haptic/physics";
 import { createInProcessRuntime } from "./driver";
@@ -51,7 +54,7 @@ it("advances registered motors without traversing unrelated actors, including a 
   const addMotorActor = () => {
     const actor = world.createActor({ classId: "Actor", guid: "moving" });
     const component = world.createComponent({ classId: "MovementComponent",
-      variables: { gravityScale: 0, acceleration: 600, airControl: 1 },
+      variables: { gravityScale: 0, acceleration: 600 * M, airControl: 1 },
     });
     actor.attachComponent(component);
     world.spawnActorNow(actor);
@@ -63,16 +66,16 @@ it("advances registered motors without traversing unrelated actors, including a 
     const original = addMotorActor();
     movement.invoke(original.component, "setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
     tick();
-    expect(original.actor.transform.position.x).toBeCloseTo(5 / 60);
+    expect(original.actor.transform.position.x).toBeCloseTo(5 / 60 * M);
     world.destroyActorInstance(original.actor);
     world.flushPending();
     const replacement = addMotorActor();
     tick();
-    expect(original.actor.transform.position.x).toBeCloseTo(5 / 60);
+    expect(original.actor.transform.position.x).toBeCloseTo(5 / 60 * M);
     expect(replacement.actor.transform.position.x).toBe(0);
     movement.invoke(replacement.component, "setMovementInput", { direction: { x: -1, y: 0, z: 0 } });
     tick();
-    expect(replacement.actor.transform.position.x).toBeCloseTo(-5 / 60);
+    expect(replacement.actor.transform.position.x).toBeCloseTo(-5 / 60 * M);
   } finally { movement.dispose(); physics.dispose(); }
 });
 
@@ -195,16 +198,16 @@ describe("the Movement component that moves an actor", () => {
 
 async function setup(kind: "3d" | "2d", properties: Record<string, unknown> = {}, floor = false) {
   const actors: SerializedActor[] = [createActor("hero", "Hero", {
-    classId: "Hero", transform: { position: [0, floor ? 0.9 : 3, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    classId: "Hero", transform: { position: [0, (floor ? 0.9 : 3) * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [{ id: "motor", classId: "MovementComponent", properties }],
   })];
   if (floor) actors.push(createActor("floor", "Floor", {
-    transform: { position: [0, -0.5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    transform: { position: [0, -0.5 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [
       { id: "body", classId: "RigidBodyComponent", properties: { motionType: "static" } },
       { id: "collider", classId: "ColliderComponent", properties: { shape: kind === "3d"
-        ? { kind: "box", halfExtents: { x: 100, y: 0.5, z: 100 } }
-        : { kind: "box2d", halfExtents: { x: 100, y: 0.5 } } } },
+        ? { kind: "box", halfExtents: { x: 100 * M, y: 0.5 * M, z: 100 * M } }
+        : { kind: "box2d", halfExtents: { x: 100 * M, y: 0.5 * M } } } },
     ],
   }));
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
@@ -221,17 +224,17 @@ async function setup(kind: "3d" | "2d", properties: Record<string, unknown> = {}
 
 describe("Movement through the shared Play/player runtime", () => {
   it.each(["3d", "2d"] as const)("clamps combined input and brakes after release in %s, with component-bound transitions", async (kind) => {
-    const { runtime, actor, motor, call, tick } = await setup(kind, { gravityScale: 0, acceleration: 600, braking: 600, airControl: 1 });
+    const { runtime, actor, motor, call, tick } = await setup(kind, { gravityScale: 0, acceleration: 600 * M, braking: 600 * M, airControl: 1 });
     try {
       call("setMovementInput", { direction: { x: 1, y: 20, z: 1 } });
       tick(60);
-      expect(motor.getVariable("speed")).toBeCloseTo(5);
-      expect(actor.transform.position.y).toBeCloseTo(3);
+      expect(motor.getVariable("speed")).toBeCloseTo(5 * M);
+      expect(actor.transform.position.y).toBeCloseTo(3 * M);
       if (kind === "3d") {
-        expect(actor.transform.position.x).toBeCloseTo(5 / Math.sqrt(2));
-        expect(actor.transform.position.z).toBeCloseTo(5 / Math.sqrt(2));
+        expect(actor.transform.position.x).toBeCloseTo(5 / Math.sqrt(2) * M);
+        expect(actor.transform.position.z).toBeCloseTo(5 / Math.sqrt(2) * M);
       } else {
-        expect(actor.transform.position.x).toBeCloseTo(5);
+        expect(actor.transform.position.x).toBeCloseTo(5 * M);
         expect(actor.transform.position.z).toBe(0);
       }
       call("setMovementInput", { direction: { x: 0, y: 0, z: 0 } });
@@ -263,19 +266,19 @@ describe("Movement through the shared Play/player runtime", () => {
   });
 
   it("consumes added input once, exposes velocity changes, and clears requests when disabled", async () => {
-    const { runtime, actor, motor, call, tick } = await setup("3d", { gravityScale: 0, acceleration: 600, braking: 600, airControl: 1 });
+    const { runtime, actor, motor, call, tick } = await setup("3d", { gravityScale: 0, acceleration: 600 * M, braking: 600 * M, airControl: 1 });
     try {
       call("addMovementInput", { direction: { x: 1, y: 0, z: 0 } });
       tick();
-      expect(actor.transform.position.x).toBeCloseTo(5 / 60);
+      expect(actor.transform.position.x).toBeCloseTo(5 / 60 * M);
       tick(2);
-      expect(actor.transform.position.x).toBeCloseTo(5 / 60);
+      expect(actor.transform.position.x).toBeCloseTo(5 / 60 * M);
       motor.setVariable("airControl", 0);
-      call("setMovementVelocity", { velocity: { x: 2, y: 3, z: 0 } });
-      call("addMovementVelocity", { velocity: { x: 1, y: 0, z: 0 } });
+      call("setMovementVelocity", { velocity: { x: 2 * M, y: 3 * M, z: 0 } });
+      call("addMovementVelocity", { velocity: { x: M, y: 0, z: 0 } });
       tick();
-      expect(motor.getVariable("velocity")).toEqual({ x: expect.closeTo(3), y: expect.closeTo(3), z: 0 });
-      expect(actor.transform.position.y).toBeCloseTo(3.05);
+      expect(motor.getVariable("velocity")).toEqual({ x: expect.closeTo(3 * M), y: expect.closeTo(3 * M), z: 0 });
+      expect(actor.transform.position.y).toBeCloseTo(3.05 * M);
       call("setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
       motor.setVariable("enabled", false);
       const position = { ...actor.transform.position };
@@ -311,30 +314,30 @@ describe("Movement through the shared Play/player runtime", () => {
   });
 
   it("applies a settings write on the next tick while the motor keeps publishing its outputs", async () => {
-    const { runtime, motor, call, tick } = await setup("3d", { gravityScale: 0, acceleration: 600, braking: 600, airControl: 1 });
+    const { runtime, motor, call, tick } = await setup("3d", { gravityScale: 0, acceleration: 600 * M, braking: 600 * M, airControl: 1 });
     try {
       call("setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
       tick(3);
-      expect(motor.getVariable("speed")).toBeCloseTo(5);
-      motor.setVariable("maxSpeed", 2);
+      expect(motor.getVariable("speed")).toBeCloseTo(5 * M);
+      motor.setVariable("maxSpeed", 2 * M);
       tick();
-      expect(motor.getVariable("speed")).toBeCloseTo(2);
-      motor.variables.set("maxSpeed", 8);
+      expect(motor.getVariable("speed")).toBeCloseTo(2 * M);
+      motor.variables.set("maxSpeed", 8 * M);
       tick();
-      expect(motor.getVariable("speed")).toBeCloseTo(8);
+      expect(motor.getVariable("speed")).toBeCloseTo(8 * M);
       // Rewriting the same value changes nothing; a motor command after a write must not hide the write.
-      motor.setVariable("maxSpeed", 8);
-      motor.setVariable("maxSpeed", 3);
+      motor.setVariable("maxSpeed", 8 * M);
+      motor.setVariable("maxSpeed", 3 * M);
       call("addMovementInput", { direction: { x: 1, y: 0, z: 0 } });
       tick();
-      expect(motor.getVariable("speed")).toBeCloseTo(3);
+      expect(motor.getVariable("speed")).toBeCloseTo(3 * M);
       motor.setVariable("enabled", false);
       tick();
       expect(motor.getVariable("speed")).toBe(0);
       motor.setVariable("enabled", true);
       call("setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
       tick();
-      expect(motor.getVariable("speed")).toBeCloseTo(3);
+      expect(motor.getVariable("speed")).toBeCloseTo(3 * M);
     } finally { runtime.stop(); }
   });
 
@@ -345,42 +348,42 @@ describe("Movement through the shared Play/player runtime", () => {
   });
 
   it("keeps motor input across pause and promotes a surviving replacement without stale velocity", async () => {
-    const properties = { gravityScale: 0, acceleration: 600, braking: 600, airControl: 1 };
+    const properties = { gravityScale: 0, acceleration: 600 * M, braking: 600 * M, airControl: 1 };
     const { runtime, actor, motor, call, tick } = await setup("3d", properties);
     try {
       call("setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
       tick();
       runtime.pause();
       tick(3);
-      expect(actor.transform.position.x).toBeCloseTo(5 / 60);
+      expect(actor.transform.position.x).toBeCloseTo(5 / 60 * M);
       runtime.resume();
       tick();
-      expect(actor.transform.position.x).toBeCloseTo(10 / 60);
+      expect(actor.transform.position.x).toBeCloseTo(10 / 60 * M);
 
       const replacement = runtime.getWorld().createComponent({
-        classId: "MovementComponent", guid: "motor", variables: { ...properties, maxSpeed: 2 },
+        classId: "MovementComponent", guid: "motor", variables: { ...properties, maxSpeed: 2 * M },
       });
       actor.attachComponent(replacement);
       tick();
-      expect(actor.transform.position.x).toBeCloseTo(10 / 60);
+      expect(actor.transform.position.x).toBeCloseTo(10 / 60 * M);
       actor.components.splice(actor.components.indexOf(motor), 1);
       motor.owner = null;
       tick();
       expect(replacement.getVariable("speed")).toBe(0);
-      expect(actor.transform.position.x).toBeCloseTo(10 / 60);
+      expect(actor.transform.position.x).toBeCloseTo(10 / 60 * M);
       call("setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
       tick();
-      expect(actor.transform.position.x).toBeCloseTo(12 / 60);
+      expect(actor.transform.position.x).toBeCloseTo(12 / 60 * M);
 
       // Both public writes and direct map writes must affect the next command/tick.
-      replacement.variables.set("maxSpeed", 4);
+      replacement.variables.set("maxSpeed", 4 * M);
       tick();
-      expect(actor.transform.position.x).toBeCloseTo(16 / 60);
+      expect(actor.transform.position.x).toBeCloseTo(16 / 60 * M);
       replacement.variables.set("enabled", false);
-      call("setMovementVelocity", { velocity: { x: 100, y: 0, z: 0 } });
+      call("setMovementVelocity", { velocity: { x: 100 * M, y: 0, z: 0 } });
       tick();
       expect(replacement.getVariable("speed")).toBe(0);
-      expect(actor.transform.position.x).toBeCloseTo(16 / 60);
+      expect(actor.transform.position.x).toBeCloseTo(16 / 60 * M);
 
       const position = { ...actor.transform.position };
       runtime.getWorld().destroyActor(actor.guid);
@@ -398,10 +401,10 @@ describe("Movement through the shared Play/player runtime", () => {
       actor.setVariable("events", []);
       call("jumpMovement"); tick();
       expect(motor.getVariable("isInAir")).toBe(true);
-      expect((motor.getVariable("velocity") as { y: number }).y).toBeGreaterThan(5);
+      expect((motor.getVariable("velocity") as { y: number }).y).toBeGreaterThan(5 * M);
       call("jumpMovement"); tick();
       tick(100);
-      expect(actor.transform.position.y).toBeCloseTo(0.9, 1);
+      expect(actor.transform.position.y).toBeCloseTo(0.9 * M, -1);
       expect(motor.getVariable("isGrounded")).toBe(true);
       expect((actor.getVariable("events") as Array<{ name: string }>).map((event) => event.name))
         .toEqual(["onMovementJumped", "onMovementLeftGround", "onMovementLanded"]);
@@ -412,9 +415,9 @@ describe("Movement through the shared Play/player runtime", () => {
     const { runtime, actor, motor, call, tick } = await setup("3d", { jumpBufferTime: 0.2 }, true);
     try {
       // Start just above the ground, falling fast enough to land in one tick.
-      actor.transform.position.y = 0.93;
+      actor.transform.position.y = 0.93 * M;
       runtime.getPhysicsSync()!.teleportActor(actor, runtime.getWorld());
-      call("setMovementVelocity", { velocity: { x: 0, y: -3, z: 0 } });
+      call("setMovementVelocity", { velocity: { x: 0, y: -3 * M, z: 0 } });
       call("jumpMovement"); tick(2);
       expect(motor.getVariable("isInAir")).toBe(true);
       expect((actor.getVariable("events") as Array<{ name: string }>).some((event) => event.name === "onMovementJumped")).toBe(true);
@@ -425,20 +428,20 @@ describe("Movement through the shared Play/player runtime", () => {
   });
 
   it.each([0, 1])("leaving a ledge respects gravity scale %s and the fall cap, with a short coyote jump window", async (gravityScale) => {
-    const { runtime, actor, motor, call, tick } = await setup("3d", { gravityScale, maxFallSpeed: 1, acceleration: 600, airControl: 1 }, true);
+    const { runtime, actor, motor, call, tick } = await setup("3d", { gravityScale, maxFallSpeed: M, acceleration: 600 * M, airControl: 1 }, true);
     try {
       const floor = runtime.getWorld().findActor("floor")!;
       floor.components.find((component) => component.classId === "ColliderComponent")!
-        .setVariable("shape", { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 4 } });
+        .setVariable("shape", { kind: "box", halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 4 * M } });
       tick(3);
       expect(motor.getVariable("isGrounded")).toBe(true);
       call("setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
       for (let i = 0; i < 30 && motor.getVariable("isGrounded"); i++) tick();
       expect(motor.getVariable("isInAir")).toBe(true);
-      expect((motor.getVariable("velocity") as { y: number }).y).toBeGreaterThanOrEqual(-1);
-      if (gravityScale === 0) expect(actor.transform.position.y).toBeCloseTo(0.9);
+      expect((motor.getVariable("velocity") as { y: number }).y).toBeGreaterThanOrEqual(-M);
+      if (gravityScale === 0) expect(actor.transform.position.y).toBeCloseTo(0.9 * M);
       call("jumpMovement"); tick();
-      expect((motor.getVariable("velocity") as { y: number }).y).toBeGreaterThan(5);
+      expect((motor.getVariable("velocity") as { y: number }).y).toBeGreaterThan(5 * M);
       tick(12);
       call("jumpMovement"); tick();
       expect((actor.getVariable("events") as Array<{ name: string }>).filter((event) => event.name === "onMovementJumped")).toHaveLength(1);
@@ -446,10 +449,10 @@ describe("Movement through the shared Play/player runtime", () => {
   });
 
   it.each([
-    // Local (30, 3, 0) under the carrier at x=-20 is world x=10.
-    ["the follower", "follower", { x: 30, y: 3, z: 0 }, 30 + 5 / 60, 10 + 5 / 60],
-    // The body-less carrier moves from x=-20 to x=40; the follower keeps its local pose.
-    ["the follower's parent", "ctx.getParent(follower)", { x: 40, y: 0, z: 0 }, 5 / 60, 40 + 5 / 60],
+    // Local (30, 3, 0) m under the carrier at x=-20 m is world x=10 m.
+    ["the follower", "follower", { x: 30 * M, y: 3 * M, z: 0 }, (30 + 5 / 60) * M, (10 + 5 / 60) * M],
+    // The body-less carrier moves from x=-20 m to x=40 m; the follower keeps its local pose.
+    ["the follower's parent", "ctx.getParent(follower)", { x: 40 * M, y: 0, z: 0 }, 5 / 60 * M, (40 + 5 / 60) * M],
   ])("a later motor starts from %s's Set Actor Location in an earlier motor's transition event", async (_case, target, location, localX, worldX) => {
     const go = (id: string) => `export function go(ctx) {
       ctx.callComponentFunction(ctx.getComponentById(ctx.self, "${id}"), "setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
@@ -469,14 +472,14 @@ describe("Movement through the shared Play/player runtime", () => {
       assetGuid: "follower-script", classId: "Follower", parentClassId: "Actor", anchors: [],
       source: go("follower-motor"), entryPoints: [{ name: "go", event: "go", isAsync: false }],
     }];
-    const motor = (id: string) => ({ id, classId: "MovementComponent", properties: { gravityScale: 0, acceleration: 600, airControl: 1 } });
+    const motor = (id: string) => ({ id, classId: "MovementComponent", properties: { gravityScale: 0, acceleration: 600 * M, airControl: 1 } });
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
       physicsWorld: "3d", playScene: { name: "Movement", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [
         // The leader's motor registers first, so its event runs before the follower's motor.
         createActor("leader", "Leader", { classId: "Leader", components: [motor("leader-motor")] }),
-        createActor("carrier", "Carrier", { transform: { position: [-20, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }),
+        createActor("carrier", "Carrier", { transform: { position: [-20 * M, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }),
         createActor("follower", "Follower", { classId: "Follower", parentId: "carrier",
-          transform: { position: [0, 3, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [motor("follower-motor")] }),
+          transform: { position: [0, 3 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [motor("follower-motor")] }),
       ] } });
     try {
       await runtime.loadScripts(scripts);
@@ -490,10 +493,10 @@ describe("Movement through the shared Play/player runtime", () => {
       expect(runtime.getDiagnostics().entries()).toEqual([]);
       // Starting from the pre-step pose would undo the write (follower case)
       // or leave the follower behind its moved parent (parent case).
-      expect(follower.transform.position.x).toBeCloseTo(localX, 9);
-      expect(follower.transform.position.y).toBeCloseTo(3, 9);
+      expect(follower.transform.position.x).toBeCloseTo(localX, 7);
+      expect(follower.transform.position.y).toBeCloseTo(3 * M, 7);
       const body = runtime.getPhysicsSync()!.getBackend().getBodyTransform("body:follower")!;
-      expect(body.position.x).toBeCloseTo(worldX, 9);
+      expect(body.position.x).toBeCloseTo(worldX, 7);
     } finally { runtime.stop(); }
   });
 });

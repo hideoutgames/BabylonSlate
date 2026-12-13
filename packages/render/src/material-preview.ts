@@ -11,7 +11,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { DEFAULT_DECAL_PROPERTIES } from "@haptic/core";
+import { DEFAULT_DECAL_PROPERTIES, UNITS_PER_METRE } from "@haptic/core";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { Scene } from "@babylonjs/core/scene";
 import type { MaterialParameterValue } from "@haptic/bridge";
@@ -41,6 +41,12 @@ import { createViewportZoomDrive, type ViewportZoomDirection, type ViewportZoomD
 import type { HeldThreadBudget } from "./stall-deadline";
 import { refreshDecalMaterials, removeDecals, sceneDecalsPending, setDecalMaterialSource, upsertDecals } from "./decal-pass";
 
+/**
+ * One metre in world units (centimetres): the preview stage is a metre-scale studio, so a Material that tiles or fades
+ * by world position previews at the scale it has in a scene.
+ */
+const M = UNITS_PER_METRE;
+
 /** Names of the Decal domain's preview stage: a floor and a ball, which one decal projects onto from above. */
 export const MATERIAL_PREVIEW_DECAL_RECEIVER = "materialPreviewDecalReceiver";
 const MATERIAL_PREVIEW_DECAL_ACTOR = "materialPreviewDecal";
@@ -50,14 +56,14 @@ const MATERIAL_PREVIEW_DECAL_ACTOR = "materialPreviewDecal";
  * projection, its wrap over a curved surface and its Fade Angle show. Drawn with the Scene's own decal pass.
  */
 function createDecalPreviewStage(scene: Scene): { meshes: Mesh[]; dispose(): void } {
-  const floor = MeshBuilder.CreateGround(MATERIAL_PREVIEW_DECAL_RECEIVER, { width: 3, height: 3 }, scene);
-  const ball = MeshBuilder.CreateSphere(`${MATERIAL_PREVIEW_DECAL_RECEIVER}:ball`, { diameter: 1.1, segments: 24 }, scene);
-  ball.position.y = 0.15;
+  const floor = MeshBuilder.CreateGround(MATERIAL_PREVIEW_DECAL_RECEIVER, { width: 3 * M, height: 3 * M }, scene);
+  const ball = MeshBuilder.CreateSphere(`${MATERIAL_PREVIEW_DECAL_RECEIVER}:ball`, { diameter: 1.1 * M, segments: 24 }, scene);
+  ball.position.y = 0.15 * M;
   const anchor = new TransformNode(`${MATERIAL_PREVIEW_DECAL_ACTOR}:anchor`, scene);
-  anchor.position.y = 0.5;
+  anchor.position.y = 0.5 * M;
   upsertDecals(scene, MATERIAL_PREVIEW_DECAL_ACTOR, anchor, [{
     id: "decal",
-    properties: { ...DEFAULT_DECAL_PROPERTIES, materialGuid: "preview", size: [2.2, 2, 2.2], fadeAngle: 80 },
+    properties: { ...DEFAULT_DECAL_PROPERTIES, materialGuid: "preview", size: [2.2 * M, 2 * M, 2.2 * M], fadeAngle: 80 },
     transforms: [],
   }]);
   return {
@@ -111,30 +117,30 @@ export function createMaterialPreviewMesh(
   const name = MATERIAL_PREVIEW_MESH_NAME;
   switch (kind) {
     case "cube":
-      return MeshBuilder.CreateBox(name, { size: 1.4 }, scene);
+      return MeshBuilder.CreateBox(name, { size: 1.4 * M }, scene);
     case "cylinder":
       return MeshBuilder.CreateCylinder(
         name,
-        { height: 1.8, diameter: 1.2 },
+        { height: 1.8 * M, diameter: 1.2 * M },
         scene,
       );
     case "cone":
       return MeshBuilder.CreateCylinder(
         name,
-        { height: 1.8, diameterTop: 0, diameterBottom: 1.4 },
+        { height: 1.8 * M, diameterTop: 0, diameterBottom: 1.4 * M },
         scene,
       );
     case "plane":
     case "flat":
-      return MeshBuilder.CreatePlane(name, { size: 1.8 }, scene);
+      return MeshBuilder.CreatePlane(name, { size: 1.8 * M }, scene);
     case "custom":
       // Hierarchy loads asynchronously in `setMesh`. Missing bytes stay a cube.
-      return MeshBuilder.CreateBox(name, { size: 1.4 }, scene);
+      return MeshBuilder.CreateBox(name, { size: 1.4 * M }, scene);
     case "sphere":
     default:
       return MeshBuilder.CreateSphere(
         name,
-        { diameter: 1.6, segments: 32 },
+        { diameter: 1.6 * M, segments: 32 },
         scene,
       );
   }
@@ -208,12 +214,12 @@ export function createMaterialPreviewScene(
     "materialPreviewCamera",
     -Math.PI / 3,
     Math.PI / 2.6,
-    4,
+    4 * M,
     Vector3.Zero(),
     scene,
   );
-  camera.lowerRadiusLimit = 1.6;
-  camera.upperRadiusLimit = 12;
+  camera.lowerRadiusLimit = 1.6 * M;
+  camera.upperRadiusLimit = 12 * M;
   camera.wheelDeltaPercentage = 0.02;
   camera.panningSensibility = 0;
   camera.pinchPrecision = 24;
@@ -256,7 +262,7 @@ export function createMaterialPreviewScene(
       camera.setTarget(Vector3.Zero());
       camera.alpha = -Math.PI / 2;
       camera.beta = Math.PI / 2;
-      camera.radius = 4;
+      camera.radius = 4 * M;
     }
     flatQuad.material = material;
   };
@@ -366,8 +372,8 @@ export function createMaterialPreviewScene(
           decalStage = createDecalPreviewStage(scene);
           camera.alpha = -Math.PI / 3;
           camera.beta = 0.95;
-          camera.radius = 4.2;
-          camera.setTarget(new Vector3(0, 0.2, 0));
+          camera.radius = 4.2 * M;
+          camera.setTarget(new Vector3(0, 0.2 * M, 0));
         }
         decalMaterial = material;
         refreshDecalMaterials(scene);
@@ -415,7 +421,7 @@ export function createMaterialPreviewScene(
       disposeFlat();
       disposeDecalStage();
       mesh.setEnabled(false);
-      particlePlane = MeshBuilder.CreatePlane("materialPreviewParticlePlane", { size: 1.6 }, scene);
+      particlePlane = MeshBuilder.CreatePlane("materialPreviewParticlePlane", { size: 1.6 * M }, scene);
       particlePlane.material = material;
       camera.alpha = -Math.PI / 2;
       camera.beta = Math.PI / 2;

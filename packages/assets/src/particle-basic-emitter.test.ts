@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { UNITS_PER_METRE as M } from "@haptic/core";
 import {
   createDefaultParticleEmitterPayload,
   normalizeParticleEmitterPayload,
@@ -180,8 +181,8 @@ describe("Basic emitter plan", () => {
 
   describe("Speed curve", () => {
     const speedCurve: ParticleScalarKey[] = [
-      { t: 0, value: 2 },
-      { t: 0.3, value: 8 },
+      { t: 0, value: 2 * M },
+      { t: 0.3, value: 8 * M },
       { t: 1, value: 0 },
     ];
     const factorAt = (keys: BasicPlanFactorKey[], t: number) =>
@@ -192,7 +193,7 @@ describe("Basic emitter plan", () => {
         emitter((p) => (p.initialize.speed = { mode: "curve", keys: speedCurve })),
         gpu,
       );
-      expect(plan.emitPower).toEqual({ min: 2, max: 2 });
+      expect(plan.emitPower).toEqual({ min: 2 * M, max: 2 * M });
       expect(plan.gradients.velocity).toEqual([
         { t: 0, factor: 1 },
         { t: 0.3, factor: 4 },
@@ -202,17 +203,17 @@ describe("Basic emitter plan", () => {
 
     it("emits at the largest key when the curve starts at rest", () => {
       const plan = resolveBasicEmitterPlan(
-        emitter((p) => (p.initialize.speed = { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 4 }] })),
+        emitter((p) => (p.initialize.speed = { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 4 * M }] })),
         gpu,
       );
-      expect(plan.emitPower).toEqual({ min: 4, max: 4 });
+      expect(plan.emitPower).toEqual({ min: 4 * M, max: 4 * M });
       expect(plan.gradients.velocity).toEqual([{ t: 0, factor: 0 }, { t: 1, factor: 1 }]);
     });
 
     it("gives a flat Speed curve the native setup of the same Constant Speed", () => {
-      const constant = resolveBasicEmitterPlan(emitter((p) => (p.initialize.speed = { mode: "constant", value: 3 })), gpu);
+      const constant = resolveBasicEmitterPlan(emitter((p) => (p.initialize.speed = { mode: "constant", value: 3 * M })), gpu);
       const flat = resolveBasicEmitterPlan(
-        emitter((p) => (p.initialize.speed = { mode: "curve", keys: [{ t: 0, value: 3 }, { t: 1, value: 3 }] })),
+        emitter((p) => (p.initialize.speed = { mode: "curve", keys: [{ t: 0, value: 3 * M }, { t: 1, value: 3 * M }] })),
         gpu,
       );
       expect(flat.emitPower).toEqual(constant.emitPower);
@@ -242,7 +243,7 @@ describe("Basic emitter plan", () => {
       }
       for (const t of [0, 0.3, 0.6, 1]) {
         expect(keys.some((key) => key.t === t)).toBe(true);
-        expect(plan.emitPower.max * factorAt(keys, t)).toBeCloseTo(truth(t), 12);
+        expect(plan.emitPower.max * factorAt(keys, t)).toBeCloseTo(truth(t), 9);
       }
     });
 
@@ -255,13 +256,13 @@ describe("Basic emitter plan", () => {
         gpu,
       );
       for (const t of [0, 0.15, 0.3, 0.8, 1]) {
-        expect(plan.emitPower.max * factorAt(plan.gradients.velocity!, t)).toBeCloseTo(sampleScalarCurve(speedCurve, t) * 0.5, 12);
+        expect(plan.emitPower.max * factorAt(plan.gradients.velocity!, t)).toBeCloseTo(sampleScalarCurve(speedCurve, t) * 0.5, 9);
       }
     });
 
     it("keeps the product's key count when only key values change, so edits stay live", () => {
       const withValues = (top: number) => (p: ParticleEmitterPayload) => {
-        p.initialize.speed = { mode: "curve", keys: [{ t: 0, value: 1 }, { t: 0.5, value: top }, { t: 1, value: 1 }] };
+        p.initialize.speed = { mode: "curve", keys: [{ t: 0, value: M }, { t: 0.5, value: top * M }, { t: 1, value: M }] };
         p.overLife.velocity = { enabled: true, multiplier: { mode: "curve", keys: [{ t: 0, value: 1 }, { t: 1, value: 0 }] } };
       };
       expect(particleEmitterChangeTier(emitter(withValues(2)), emitter(withValues(9)))).toBe("live");

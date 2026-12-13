@@ -9,9 +9,14 @@ import type { Scene } from "@babylonjs/core/scene";
 import { GreasedLineMeshMaterialType } from "@babylonjs/core/Materials/GreasedLine/greasedLineMaterialInterfaces";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
 import type { CommandMessage, DebugDrawCommand } from "@haptic/bridge";
-import { eulerDegreesToQuaternion } from "@haptic/core";
+import { eulerDegreesToQuaternion, UNITS_PER_METRE } from "@haptic/core";
 import { markPlayDebugOverlay } from "./play-debug-overlay";
 import { asNumber } from "./as-number";
+
+/** Debug shapes' fallback sizes are written in metres; world units are centimetres. */
+const M = UNITS_PER_METRE;
+/** The smallest drawn size (1 cm). */
+const MIN_SIZE = 0.01 * M;
 
 export const PLAY_DEBUG_DRAW_PREFIX = "playDebugDraw:";
 
@@ -299,7 +304,7 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
     lines: LineBatch,
   ): void => {
     const start = asVec3(command.start, { x: 0, y: 0, z: 0 });
-    const end = asVec3(command.end, { x: 1, y: 0, z: 0 });
+    const end = asVec3(command.end, { x: M, y: 0, z: 0 });
     const color = asColor(command.color);
     const thickness = asNumber(command.thickness, 1);
     if (thickness > 1) {
@@ -324,7 +329,7 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
 
   const addPoint = (command: DebugDrawCommand, lines: LineBatch): void => {
     const position = asVec3(command.position, { x: 0, y: 0, z: 0 });
-    const size = Math.max(0.01, asNumber(command.size, 0.1));
+    const size = Math.max(MIN_SIZE, asNumber(command.size, 0.1 * M));
     const color = asColor(command.color);
     const half = size / 2;
     addPolyline(
@@ -359,7 +364,7 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
   const addCone = (command: DebugDrawCommand, lines: LineBatch): void => {
     const origin = asVec3(command.origin, { x: 0, y: 0, z: 0 });
     const direction = asVec3(command.direction, { x: 0, y: 1, z: 0 });
-    const length = Math.max(0.01, asNumber(command.length, 1));
+    const length = Math.max(MIN_SIZE, asNumber(command.length, 1 * M));
     const angle = (clamp(asNumber(command.angle, 30), 0, MAX_CONE_ANGLE_DEGREES) * Math.PI) / 180;
     const color = asColor(command.color);
     const axis =
@@ -388,8 +393,8 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
     lines: LineBatch,
   ): void => {
     const start = asVec3(command.start, { x: 0, y: 0, z: 0 });
-    const end = asVec3(command.end, { x: 0, y: 1, z: 0 });
-    const radius = Math.max(0.01, asNumber(command.radius, 0.25));
+    const end = asVec3(command.end, { x: 0, y: M, z: 0 });
+    const radius = Math.max(MIN_SIZE, asNumber(command.radius, 0.25 * M));
     const color = asColor(command.color);
     const axis = end.subtract(start);
     const { right, up } = orthonormalBasis(axis);
@@ -411,8 +416,8 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
 
   const addArrow = (command: DebugDrawCommand, lines: LineBatch): void => {
     const start = asVec3(command.start, { x: 0, y: 0, z: 0 });
-    const end = asVec3(command.end, { x: 0, y: 1, z: 0 });
-    const size = Math.max(0.01, asNumber(command.size, 0.2));
+    const end = asVec3(command.end, { x: 0, y: M, z: 0 });
+    const size = Math.max(MIN_SIZE, asNumber(command.size, 0.2 * M));
     const color = asColor(command.color);
     addPolyline("arrow", [start, end], color, lines);
     const axis = end.subtract(start);
@@ -432,8 +437,8 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
   ): void => {
     const origin = asVec3(command.origin, { x: 0, y: 0, z: 0 });
     const rotation = asRotator(command.rotation);
-    const near = Math.max(0.01, asNumber(command.near, 0.1));
-    const far = Math.max(near + 0.01, asNumber(command.far, 10));
+    const near = Math.max(MIN_SIZE, asNumber(command.near, 0.1 * M));
+    const far = Math.max(near + MIN_SIZE, asNumber(command.far, 10 * M));
     const fov = (clamp(asNumber(command.fov, 90), MIN_FRUSTUM_FOV_DEGREES, MAX_FRUSTUM_FOV_DEGREES) * Math.PI) / 180;
     const aspect = Math.max(0.01, asNumber(command.aspect, 16 / 9));
     const tan = Math.tan(fov / 2);
@@ -477,7 +482,7 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
   ): void => {
     const origin = asVec3(command.origin, { x: 0, y: 0, z: 0 });
     const rotation = asRotator(command.rotation);
-    const scale = Math.max(0.01, asNumber(command.scale, 1));
+    const scale = Math.max(MIN_SIZE, asNumber(command.scale, 1 * M));
     const axes: Array<{ local: Vector3; color: Color3 }> = [
       { local: new Vector3(scale, 0, 0), color: new Color3(1, 0.15, 0.15) },
       { local: new Vector3(0, scale, 0), color: new Color3(0.15, 1, 0.2) },
@@ -510,7 +515,7 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
       case "box":
         addBox(
           asVec3(command.center, { x: 0, y: 0, z: 0 }),
-          asVec3(command.extent, { x: 0.5, y: 0.5, z: 0.5 }),
+          asVec3(command.extent, { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M }),
           asRotator(command.rotation),
           asColor(command.color),
           lines,
@@ -519,7 +524,7 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
       case "sphere":
         addSphere(
           asVec3(command.center, { x: 0, y: 0, z: 0 }),
-          Math.max(0.01, asNumber(command.radius, 0.5)),
+          Math.max(MIN_SIZE, asNumber(command.radius, 0.5 * M)),
           asNumber(command.segments, 12),
           asColor(command.color),
           lines,
@@ -529,7 +534,7 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
         addCircle(
           "circle",
           asVec3(command.center, { x: 0, y: 0, z: 0 }),
-          Math.max(0.01, asNumber(command.radius, 0.5)),
+          Math.max(MIN_SIZE, asNumber(command.radius, 0.5 * M)),
           asRotator(command.rotation),
           24,
           asColor(command.color),
@@ -539,8 +544,8 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
       case "rectangle": {
         const center = asVec3(command.center, { x: 0, y: 0, z: 0 });
         const rotation = asRotator(command.rotation);
-        const halfW = asNumber(command.width, 1) / 2;
-        const halfH = asNumber(command.height, 1) / 2;
+        const halfW = asNumber(command.width, 1 * M) / 2;
+        const halfH = asNumber(command.height, 1 * M) / 2;
         const corners = [
           posePoint(new Vector3(-halfW, -halfH, 0), center, rotation),
           posePoint(new Vector3(halfW, -halfH, 0), center, rotation),
@@ -553,7 +558,7 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
       case "square": {
         const center = asVec3(command.center, { x: 0, y: 0, z: 0 });
         const rotation = asRotator(command.rotation);
-        const half = asNumber(command.size, 1) / 2;
+        const half = asNumber(command.size, 1 * M) / 2;
         const corners = [
           posePoint(new Vector3(-half, -half, 0), center, rotation),
           posePoint(new Vector3(half, -half, 0), center, rotation),

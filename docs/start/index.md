@@ -23,6 +23,7 @@ Haptic is a game engine and editor for making 2D and 3D games on the device in f
 
 - [Platforms and Install](install.md): supported devices, accounts and updates.
 - [Your First Project](first-project.md): create, open, save and close projects; starters and templates.
+- [Units and Scale](units.md): one unit is a centimetre in 3D and a pixel in 2D and Scene Layers.
 - [The Editor at a Glance](editor-tour.md): toolbar, tabs and panels.
 - [Touch Gestures](gestures.md): gestures for panels, the viewport, graphs and the Content Browser.
 - [Keyboard Shortcuts](shortcuts.md): default shortcuts and how to change them.

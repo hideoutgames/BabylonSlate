@@ -247,7 +247,8 @@ test.describe("P16 audio", () => {
 
     await page.getByTestId("play-overlay-close").click();
     await expect(page.getByTestId("play-overlay")).toHaveCount(0);
-    await page.getByTestId("property-actor-position-x").fill("40");
+    // 40 m along X: far from where the listener hears it first.
+    await page.getByTestId("property-actor-position-x").fill("4000");
     await saveAllIfEnabled(page);
     await clickPlayAndWaitForOverlay(page);
     await expect(page.getByTestId("play-canvas")).toBeVisible();

@@ -231,7 +231,7 @@ describe("runtime scalability session", () => {
     expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 90 });
     expect(settings.overrides.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 90 });
     settings.request({ kind: "preset", preset: "ultra", group: "shadows" });
-    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, preset: "ultra", distance: 600 });
+    expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, preset: "ultra", distance: 60000 });
     settings.request({ kind: "reset", group: "shadows" });
     expect(settings.requested.render.shadows).toMatchObject({ filter: "pcss", softness: 0.6, distance: 75 });
     settings.request({ kind: "reset" });

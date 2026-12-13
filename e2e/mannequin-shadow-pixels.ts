@@ -68,14 +68,14 @@ export function mannequinShadowSamples(geometry: MannequinGeometry, state: Shado
       const q = cross(relative, e1), v = dot(direction, q) / determinant;
       if (v < 0 || u + v > 1) continue;
       const distance = dot(e2, q) / determinant;
-      if (distance > 1e-5 && distance < limit - 1e-5) return true;
+      if (distance > 1e-3 && distance < limit - 1e-3) return true;
     }
     return false;
   };
-  // Whether a point on a triangle's plane lies within it (to 1e-5), for either winding.
+  // Whether a point on a triangle's plane lies within it (to 1e-3 world units), for either winding.
   const within = (tri: typeof triangles[number], point: V) => {
     const sides = [[tri.a, tri.b], [tri.b, tri.c], [tri.c, tri.a]].map(([p, q]) => dot(cross(sub(q!, p!), sub(point, p!)), tri.normal) / Math.hypot(...sub(q!, p!)));
-    return sides.every(side => side >= -1e-5) || sides.every(side => side <= 1e-5);
+    return sides.every(side => side >= -1e-3) || sides.every(side => side <= 1e-3);
   };
   const sun = state.lights.find(light => light.type === "DirectionalLight")!;
   const toLight = unit(sun.worldDirection!.map(v => -v!));
@@ -120,7 +120,7 @@ export function mannequinShadowSamples(geometry: MannequinGeometry, state: Shado
       // plane beyond its edges, where the pixel shows something else. Keep centres
       // on the face: this part's coplanar triangles, so a shared diagonal stays.
       if (!triangles.some(other => other.name === tri.name && dot(other.normal, tri.normal) > 1 - 1e-5
-        && Math.abs(dot(tri.normal, sub(other.a, tri.a))) < 1e-5 && within(other, center))) continue;
+        && Math.abs(dot(tri.normal, sub(other.a, tri.a))) < 1e-3 && within(other, center))) continue;
       const toCamera = sub(camera, center);
       if (hit(center, unit(toCamera), Math.hypot(...toCamera))) continue;
       let blocked = 0;
@@ -210,7 +210,7 @@ export function mannequinShadowPixels(geometry: MannequinGeometry, state: Shadow
       const q = cross(relative, tri.e1), v = dot(direction, q) / determinant;
       if (v < 0 || u + v > 1) return;
       const hit = dot(tri.e2, q) / determinant;
-      if (hit > 1e-5 && hit < distance) { distance = hit; index = at; }
+      if (hit > 1e-3 && hit < distance) { distance = hit; index = at; }
     });
     return { distance, index };
   };
@@ -242,23 +242,23 @@ export function mannequinShadowPixels(geometry: MannequinGeometry, state: Shadow
  * pixel lost plus the light a shadowed pixel kept (against the same view with
  * shadows off), summed over the figure and divided by the length of its shadow
  * edges. That is the mean width of the wrong band along an edge, in world
- * metres at the surface. Pixels with no direct light to lose (authored black
+ * units (centimetres) at the surface. Pixels with no direct light to lose (authored black
  * texture) take no part. Editor guides drawn over the figure read as lit in both
  * views, a small constant no shadow fix removes.
  */
 export function mannequinShadowEdgeError(oracle: ReturnType<typeof mannequinShadowPixels>, shadowed: number[], direct: number[], fieldOfView: number, viewHeight: number) {
   const { box, kind, distance } = oracle;
-  let error = 0, edge = 0, pixelMetres = 0;
+  let error = 0, edge = 0, pixelUnits = 0;
   for (let y = 0; y < box.height; y++) for (let x = 0; x < box.width; x++) {
     const at = y * box.width + x;
     if (!kind[at] || direct[at]! < 25) continue;
     if (kind[at] === 1 && [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].some(([nx, ny]) => nx! >= 0 && ny! >= 0 && nx! < box.width && ny! < box.height && kind[ny! * box.width + nx!] === 2)) {
       edge++;
-      pixelMetres += distance[at]! * 2 * Math.tan(fieldOfView / 2) / viewHeight;
+      pixelUnits += distance[at]! * 2 * Math.tan(fieldOfView / 2) / viewHeight;
     }
     const kept = Math.min(1, shadowed[at]! / direct[at]!);
     error += kind[at] === 1 ? 1 - kept : kept;
   }
   const width = error / edge;
-  return { edge, widthPixels: width, widthMetres: width * pixelMetres / edge };
+  return { edge, widthPixels: width, widthUnits: width * pixelUnits / edge };
 }
