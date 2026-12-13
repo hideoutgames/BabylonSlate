@@ -477,17 +477,22 @@ function validatePinTyping(
         // editor both fall back to it before the type default.
         const authored = hasStored || !unset(pin.defaultValue) ||
           !unset(catalogPin?.defaultValue);
+        // A wildcard input is judged as the type its node's wires resolve it to (Assert Equal's
+        // Expected beside a String Actual is a String input); one nothing resolves stays a wildcard.
+        const valueType = pin.type.kind === "resolvingWildcard"
+          ? wildcards.resolved.get(pinTypeKey(node.id, pin.id)) ?? pin.type
+          : pin.type;
         const defaultClearsMissing =
           !requiresReference && authored &&
-          (pinAcceptsLiteralDefault(pin.type) ||
-            pin.type.kind === "boxedWildcard");
+          (pinAcceptsLiteralDefault(valueType) ||
+            valueType.kind === "boxedWildcard");
         // A literal pin always has a value (stored, catalog or type default).
         // Reference pins, which can really be empty, are the ones that warn.
         const literalPin =
           !requiresReference &&
-          pinAcceptsLiteralDefault(pin.type) &&
-          pin.type.kind !== "classRef" &&
-          pin.type.kind !== "assetRef";
+          pinAcceptsLiteralDefault(valueType) &&
+          valueType.kind !== "classRef" &&
+          valueType.kind !== "assetRef";
         const owner = ctx.members?.find(
           (member) =>
             member.kind === "function" &&

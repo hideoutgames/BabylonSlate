@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   BOOL,
   INT,
+  STRING,
   arrayOf,
   compileGraph,
   pinTypeKey,
   resolveWildcardPinTypes,
+  validateGraphs,
   type GraphNode,
   type LogicGraph,
   type NodeRegistry,
@@ -148,6 +150,44 @@ describe("array-map nodes", () => {
     expect(compiled.source).not.toMatch(/\bundefined\b/);
     expect(runLog(compiled.source)).toEqual(["3"]);
   });
+
+  it.each(["array.contains", "array.find", "array.append", "array.set", "array.insert", "debug.assertEqual"])(
+    "%s takes its item's stored value as the type its other input's wire gives it, with no missing input",
+    (typeId) => {
+      const registry = createDefaultNodeRegistry();
+      const assert = typeId === "debug.assertEqual";
+      const source: GraphNode = {
+        id: "source",
+        typeId: "test.source",
+        position: { x: 0, y: 0 },
+        pins: [{ id: "out", name: "Out", kind: "data", direction: "out", type: assert ? STRING : arrayOf(STRING) }],
+        properties: {},
+      };
+      const literal = assert ? "expected" : "item";
+      // The node runs: an exec node from the entry, a pure one through Print, which reads its Out.
+      const runs = registry.get(typeId)!.pins({}).some((entry) => entry.id === "execIn");
+      const graph: LogicGraph = {
+        id: "g",
+        kind: "event",
+        nodes: [
+          node(registry, "entry", "flow.entry"),
+          source,
+          node(registry, "use", typeId, { [`default:${literal}`]: "Scripting" }),
+          node(registry, "print", "debug.print"),
+        ],
+        edges: [
+          edge("e1", "source", "out", "use", assert ? "actual" : "array"),
+          ...(runs
+            ? [edge("e2", "entry", "execOut", "use", "execIn")]
+            : [edge("e2", "entry", "execOut", "print", "execIn"), edge("e3", "use", "out", "print", "value")]),
+        ],
+      };
+      const missing = validateGraphs([graph], { assetGuid: "a" }, { registry })
+        .filter((entry) => entry.code === "pin.missing_input")
+        .map((entry) => entry.pinId);
+      expect(missing).toEqual([]);
+    },
+  );
 
   it("resolves Make Array item wildcards from a concrete item wire", () => {
     const registry = createDefaultNodeRegistry();
