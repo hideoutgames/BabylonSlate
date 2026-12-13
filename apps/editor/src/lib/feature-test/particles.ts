@@ -450,7 +450,7 @@ function flashEmitter(materialGuid: string): ParticleEmitterPayload {
   });
 }
 
-/** Additive stretched sparks: two repeating bursts, a rate curve, velocity curve and speed limit. */
+/** Additive stretched sparks: two repeating bursts, a rate curve, a Speed curve times Speed Over Life, and a speed limit. */
 function sparksEmitter(materialGuid: string): ParticleEmitterPayload {
   return normalizeParticleEmitterPayload({
     emitter: { loop: "infinite", duration: 2, prewarm: 0, capacity: 512 },
@@ -467,7 +467,7 @@ function sparksEmitter(materialGuid: string): ParticleEmitterPayload {
     shape: { kind: "sphere", radius: 0.2, radiusRange: 0.5, direction: { mode: "radial", randomizer: 0.3 } },
     initialize: {
       lifetime: { mode: "range", min: 0.6, max: 1.2 },
-      speed: { mode: "range", min: 4, max: 8 },
+      speed: { mode: "curve", keys: [{ t: 0, value: 8 }, { t: 0.3, value: 5 }, { t: 1, value: 4 }] },
       size: { mode: "range", min: 0.08, max: 0.16 },
       color: {
         mode: "curve",
