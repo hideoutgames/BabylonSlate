@@ -14,5 +14,6 @@ Returns where the current pixel sits on the screen, from 0 to 1 on each axis.
 
 ## Notes
 
-- (0, 0) is the bottom left of the screen and (1, 1) the top right.
+- (0, 0) is the top left of the screen and (1, 1) the bottom right, so V grows downward as on every surface ([UV coordinates](../../start/units.md#uv-coordinates)).
+- Wired into the UV of [**Scene Color**](scene-color.md), it reads the pixel at that place on screen.
 - In every material domain, in the fragment stage.

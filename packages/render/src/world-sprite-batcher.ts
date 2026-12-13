@@ -8,7 +8,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
-import type { TileUv } from "@haptic/assets";
+import { isWholeTextureUv, WHOLE_TEXTURE_UV, type TileUv } from "@haptic/assets";
 import { UNITS_PER_METRE, type SurfaceShadingMode } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
@@ -386,9 +386,9 @@ export class WorldSpriteBatcher {
       pivotX: init.pivotX,
       pivotY: init.pivotY,
       u0: 0,
-      v0: 0,
+      v0: WHOLE_TEXTURE_UV.v0,
       u1: 1,
-      v1: 1,
+      v1: WHOLE_TEXTURE_UV.v1,
       visibility: isOverlay ? 0 : 1,
       textureGuid: null,
       texture: null,
@@ -419,9 +419,9 @@ export class WorldSpriteBatcher {
         const nextW = Math.max(0, frame.width);
         const nextH = Math.max(0, frame.height);
         const u0 = frame.uv ? frame.uv.u0 : 0;
-        const v0 = frame.uv ? frame.uv.v0 : 0;
+        const v0 = frame.uv ? frame.uv.v0 : WHOLE_TEXTURE_UV.v0;
         const u1 = frame.uv ? frame.uv.u1 : 1;
-        const v1 = frame.uv ? frame.uv.v1 : 1;
+        const v1 = frame.uv ? frame.uv.v1 : WHOLE_TEXTURE_UV.v1;
         if (target.isOverlay && !target.active) {
           target.active = true;
           this.queuePlacement(handle);
@@ -533,7 +533,7 @@ export class WorldSpriteBatcher {
     const handle = batchedSpriteOf(root) as Handle | undefined;
     if (!handle || handle.disposed) return undefined;
     const { primary, shadingMode, visible, assets, renderingGroupId, alphaIndex, sortingGroupId } = handle;
-    const uv: TileUv | null = (primary.u0 === 0 && primary.v0 === 0 && primary.u1 === 1 && primary.v1 === 1)
+    const uv: TileUv | null = isWholeTextureUv(primary)
       ? null
       : { u0: primary.u0, v0: primary.v0, u1: primary.u1, v1: primary.v1 };
     const textureGuid = primary.textureGuid;

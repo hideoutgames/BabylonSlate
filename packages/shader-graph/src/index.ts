@@ -93,6 +93,7 @@ export {
 } from "./validate";
 export {
   classifyMaterialCost,
+  materialPreviewError,
   materialPreviewReducer,
   createMaterialPreviewState,
   renderActionEnabled,

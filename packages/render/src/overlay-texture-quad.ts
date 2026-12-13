@@ -1,7 +1,7 @@
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import { createEnginePlane } from "./engine-primitives";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import { sniffImageSize, sniffKtx2Size } from "@haptic/assets";
 import { OVERLAY_SURFACE_SIZE } from "@haptic/core";
@@ -100,7 +100,8 @@ export function createOverlayTextureQuad(
   assets?: MeshAssetContext,
 ): Mesh {
   const size = overlayTextureSize(textureGuid, assets?.textureBytes, assets?.texturePixelSizes);
-  const mesh = MeshBuilder.CreatePlane(
+  // V = 0 at the quad's top and the texture unflipped (2D albedo): upright, as through a Material.
+  const mesh = createEnginePlane(
     name,
     { width: size.width, height: size.height },
     scene,

@@ -20,4 +20,5 @@ Returns texture coordinates from the world X and Z position, for tiling textures
 
 ## Notes
 
+- U follows world X and V follows world -Z: seen from above with +Z away from you, a texture is upright, as on every surface ([UV coordinates](../../start/units.md#uv-coordinates)).
 - Only in Landscape materials.

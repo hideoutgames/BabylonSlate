@@ -1,4 +1,5 @@
 import type { MaterialGraphEdge, MaterialGraphNode } from "./document";
+import { fitVectorComponents } from "@haptic/core";
 import { isMaterialParameterNode, materialParameterName } from "./parameters";
 
 /** Longest parameter or Named Reroute name the editor gives; longer authored names stay as they are. */
@@ -108,11 +109,9 @@ function numbers(value: unknown): number[] {
   return Array.isArray(value) ? value.map((entry) => (typeof entry === "number" && Number.isFinite(entry) ? entry : 0)) : [];
 }
 
-/** `value` fitted to a value type's width: one number fills, missing components are 0, colour alpha 1. */
-function fit(value: unknown, width: number, alpha: boolean): number[] {
-  const source = numbers(value);
-  if (source.length === 1) return Array.from({ length: width }, (_, index) => (alpha && index === 3 ? 1 : source[0]!));
-  return Array.from({ length: width }, (_, index) => source[index] ?? (alpha && index === 3 ? 1 : 0));
+/** `value` fitted to a value type's width by the widening rule (`fitVectorComponents`). */
+function fit(value: unknown, width: number): number[] {
+  return fitVectorComponents(numbers(value), width);
 }
 
 const WIDTHS: Readonly<Record<string, number>> = {
@@ -148,7 +147,7 @@ export function convertMaterialConstantToParameter<T extends GraphDocument>(doc:
   const node = doc.nodes.find((entry) => entry.id === nodeId);
   const type = node ? PARAMETER_FOR_CONSTANT[node.type] : undefined;
   if (!node || !type) return null;
-  const value = fit(node.properties.value, WIDTHS[type]!, type === "param.color");
+  const value = fit(node.properties.value, WIDTHS[type]!);
   return replaceNode(doc, nodeId, type, { name: uniqueMaterialParameterName(doc.nodes), value },
     type === "param.color" ? { out: "rgb" } : {});
 }
@@ -162,13 +161,13 @@ export function convertMaterialParameterToConstant<T extends GraphDocument>(doc:
   const node = doc.nodes.find((entry) => entry.id === nodeId);
   const type = node ? CONSTANT_FOR_PARAMETER[node.type] : undefined;
   if (!node || !type) return null;
-  const value = fit(node.properties.value, WIDTHS[type]!, false);
+  const value = fit(node.properties.value, WIDTHS[type]!);
   return replaceNode(doc, nodeId, type, { value }, node.type === "param.color" ? { rgb: "out" } : {});
 }
 
 /**
  * The Inspector's **Type**: the parameter node becomes another parameter type, keeping its name,
- * id and position. The default is resized (a new Color starts opaque) and wires from an output
+ * id and position. The default is resized by the widening rule (a vector's new alpha is 1) and wires from an output
  * the new type lacks are dropped.
  */
 export function retypeMaterialParameter<T extends GraphDocument>(doc: T, nodeId: string, valueType: MaterialParameterValueType): T {
@@ -178,7 +177,7 @@ export function retypeMaterialParameter<T extends GraphDocument>(doc: T, nodeId:
   const name = materialParameterName(node);
   const properties: Record<string, unknown> = type === "param.texture"
     ? { name, textureGuid: null }
-    : { name, value: fit(node.properties.value, WIDTHS[type]!, type === "param.color") };
+    : { name, value: fit(node.properties.value, WIDTHS[type]!) };
   // Only the shared `out` survives a change of type; a Color's `rgb` and `a` exist on Colors alone.
   const pins: Record<string, string | null> = { rgb: type === "param.color" ? "rgb" : null, a: type === "param.color" ? "a" : null };
   if (node.type === "param.texture" || type === "param.texture") pins.out = null;

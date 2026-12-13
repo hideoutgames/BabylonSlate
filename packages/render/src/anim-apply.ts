@@ -2,7 +2,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { CommandMessage } from "@haptic/bridge";
 import type { SpriteAnimationPayload, SpritePayload, TileUv } from "@haptic/assets";
-import { spriteAnimationFrameAt } from "@haptic/assets";
+import { isWholeTextureUv, spriteAnimationFrameAt, WHOLE_TEXTURE_UV } from "@haptic/assets";
 import { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "./sprite-quad";
 import { applyAlbedoTexture, applySpriteVisibility, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 import type { SnapshotSceneBinding } from "./snapshot-apply";
@@ -10,7 +10,7 @@ import type { AnimBoneModifier, AnimLayerBlend, AnimLayerMaskRef } from "@haptic
 import { applyPose, poseRigFor, type PoseAdditive, type PoseClip, type PoseLayering } from "./anim-pose";
 import { batchedSpriteOf, ejectBatchedSprite } from "./world-sprite-batcher";
 
-const scratchFlipUv: TileUv = { u0: 0, v0: 0, u1: 1, v1: 1 };
+const scratchFlipUv: TileUv = { ...WHOLE_TEXTURE_UV };
 const scratchFlipPivot = { x: 0, y: 0 };
 const scratchBatchedFrame: {
   textureGuid: string | null;
@@ -61,9 +61,9 @@ export function applySpriteAnimationAssetFrame(
   } else {
     const srcUv = authored.uv;
     const u0 = srcUv ? srcUv.u0 : 0;
-    const v0 = srcUv ? srcUv.v0 : 0;
+    const v0 = srcUv ? srcUv.v0 : WHOLE_TEXTURE_UV.v0;
     const u1 = srcUv ? srcUv.u1 : 1;
-    const v1 = srcUv ? srcUv.v1 : 1;
+    const v1 = srcUv ? srcUv.v1 : WHOLE_TEXTURE_UV.v1;
     scratchFlipUv.u0 = flipX ? u1 : u0;
     scratchFlipUv.u1 = flipX ? u0 : u1;
     scratchFlipUv.v0 = flipY ? v1 : v0;
@@ -181,7 +181,7 @@ export function ejectPlaySprite(binding: SnapshotSceneBinding, slotId: number, m
   const overlay = batched.secondary;
   const frame = overlay.active && overlay.visibility > 0
     ? {
-      uv: overlay.u0 === 0 && overlay.v0 === 0 && overlay.u1 === 1 && overlay.v1 === 1
+      uv: isWholeTextureUv(overlay)
         ? null : { u0: overlay.u0, v0: overlay.v0, u1: overlay.u1, v1: overlay.v1 },
       width: overlay.width, height: overlay.height, pivot: { x: overlay.pivotX, y: overlay.pivotY },
       textureGuid: overlay.textureGuid, visibility: overlay.visibility,

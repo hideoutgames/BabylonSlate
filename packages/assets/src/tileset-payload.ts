@@ -79,11 +79,24 @@ export interface TilesetPayload {
   terrains?: TilesetTerrain[];
 }
 
+/**
+ * A region of a texture for a quad: U at its left (`u0`) and right (`u1`) edges, V at its bottom (`v0`) and top
+ * (`v1`) edges. V = 0 is the image's top row (the engine's UV convention; 2D textures load unflipped), so a region's
+ * `v0` is larger than its `v1`.
+ */
 export interface TileUv {
   u0: number;
   v0: number;
   u1: number;
   v1: number;
+}
+
+/** The whole texture, upright: U 0 to 1 left to right, V 1 at the bottom edge and 0 at the top. */
+export const WHOLE_TEXTURE_UV: Readonly<TileUv> = Object.freeze({ u0: 0, v0: 1, u1: 1, v1: 0 });
+
+/** Whether `uv` shows the whole texture upright. */
+export function isWholeTextureUv(uv: Readonly<TileUv>): boolean {
+  return uv.u0 === 0 && uv.v0 === 1 && uv.u1 === 1 && uv.v1 === 0;
 }
 
 export interface TileRect {
@@ -204,7 +217,8 @@ export function tilesetTileRect(
 
 /**
  * Normalized UVs for a 1-based atlas cell. Image-space row 0 is the top of the
- * texture; GL `v=0` is the bottom, so V is flipped. Inset by half a texel so
+ * texture and so is V = 0: `v0` (the quad's bottom edge) is the cell's bottom
+ * row and `v1` its top. Inset by half a texel so
  * NEAREST sampling does not sit on a shared atlas edge (neighbor bleed /
  * alpha-test holes). Paint still uses `tilesetTileRect`. The inset affects
  * sampling only; tilemap geometry remains exactly on the shared grid edges.
@@ -219,16 +233,14 @@ export function tilesetTileUv(
   if (atlasWidth <= 0 || atlasHeight <= 0) return null;
   let u0 = rect.x / atlasWidth;
   let u1 = (rect.x + rect.width) / atlasWidth;
-  const vTop = rect.y / atlasHeight;
-  const vBottom = (rect.y + rect.height) / atlasHeight;
-  let v0 = 1 - vBottom;
-  let v1 = 1 - vTop;
+  let v1 = rect.y / atlasHeight;
+  let v0 = (rect.y + rect.height) / atlasHeight;
   const du = Math.min(0.5 / atlasWidth, (u1 - u0) / 2);
-  const dv = Math.min(0.5 / atlasHeight, (v1 - v0) / 2);
+  const dv = Math.min(0.5 / atlasHeight, (v0 - v1) / 2);
   u0 += du;
   u1 -= du;
-  v0 += dv;
-  v1 -= dv;
+  v0 -= dv;
+  v1 += dv;
   return {
     u0: roundUv(u0),
     v0: roundUv(v0),

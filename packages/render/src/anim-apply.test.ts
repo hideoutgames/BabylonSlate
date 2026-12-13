@@ -249,17 +249,17 @@ describe("applyAnimStateToScene", () => {
       frameDurationMs: 100,
       source: "sheet",
       sheet: { ...createDefaultSpriteAnimationSheet(), textureGuid: "sheet" },
-      frames: [{ ...cell, cell: 2, uv: { u0: 0.5, v0: 0.5, u1: 1, v1: 1 } }],
+      frames: [{ ...cell, cell: 2, uv: { u0: 0.5, v0: 0.5, u1: 1, v1: 0 } }],
     };
     const plain: SpriteAnimationPayload = { ...sheet, source: "frames", frames: [{ ...cell, textureGuid: "plain" }] };
     const engine = new NullEngine();
     const scene = new Scene(engine);
     const mesh = createSpriteQuad(scene, "hero", { pivot: { x: 0.5, y: 0.5 }, width: 16, height: 16 });
     applySpriteAnimationAssetFrame(mesh, sheet, 0);
-    // Bottom-left, bottom-right, top-right, top-left.
-    expect([...(mesh.getVerticesData(VertexBuffer.UVKind) ?? [])]).toEqual([0.5, 0.5, 1, 0.5, 1, 1, 0.5, 1]);
+    // Bottom-left, bottom-right, top-right, top-left; V = 0 at the image's top.
+    expect([...(mesh.getVerticesData(VertexBuffer.UVKind) ?? [])]).toEqual([0.5, 0.5, 1, 0.5, 1, 0, 0.5, 0]);
     applySpriteAnimationAssetFrame(mesh, plain, 0);
-    expect([...(mesh.getVerticesData(VertexBuffer.UVKind) ?? [])]).toEqual([0, 0, 1, 0, 1, 1, 0, 1]);
+    expect([...(mesh.getVerticesData(VertexBuffer.UVKind) ?? [])]).toEqual([0, 1, 1, 1, 1, 0, 0, 0]);
     scene.dispose();
     engine.dispose();
   });
@@ -277,14 +277,14 @@ describe("applyAnimStateToScene", () => {
         width: 100,
         height: 100,
         cell: 2,
-        uv: { u0: 0.5, v0: 0.5, u1: 1, v1: 1 },
+        uv: { u0: 0.5, v0: 0.5, u1: 1, v1: 0 },
       }],
     };
     const engine = new NullEngine();
     const scene = new Scene(engine);
     const mesh = createSpriteQuad(scene, "hero", { pivot: { x: 0.5, y: 0.5 }, width: 100, height: 100 });
     applySpriteAnimationAssetFrame(mesh, sheet, 0, { flipX: true });
-    expect([...(mesh.getVerticesData(VertexBuffer.UVKind) ?? [])]).toEqual([1, 0.5, 0.5, 0.5, 0.5, 1, 1, 1]);
+    expect([...(mesh.getVerticesData(VertexBuffer.UVKind) ?? [])]).toEqual([1, 0.5, 0.5, 0.5, 0.5, 0, 1, 0]);
     // The pivot sits a quarter in from the right edge instead of the left.
     const positions = mesh.getVerticesData(VertexBuffer.PositionKind) ?? [];
     expect([positions[0], positions[3]]).toEqual([-0.75, 0.25]);

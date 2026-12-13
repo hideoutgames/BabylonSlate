@@ -1,8 +1,8 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { createEnginePlane, topLeftVertexData } from "./engine-primitives";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import { parseUIControl2DProperties, uiControl2DDisplayText, uiControl2DFraction, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
@@ -70,7 +70,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
   const surfaces: Surface[] = [];
   const labels = new Map<string, { mesh: Mesh; key: string }>();
   const surface = (role: Surface["role"], suffix: string, color: string, alpha = 1): Mesh => {
-    const mesh = bundle.ownRenderUser(MeshBuilder.CreatePlane(suffix, { size: 1 }, scene));
+    const mesh = bundle.ownRenderUser(createEnginePlane(suffix, { size: 1 }, scene));
     const fallback = applyUserInterfaceFallback(mesh, Color3.FromHexString(color).asArray() as [number, number, number], alpha);
     mesh.isPickable = false;
     mesh.alphaIndex = surfaces.length;
@@ -139,13 +139,14 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       const discIndicator = radio && !p.indicatorMaterialGuid && !p.indicatorTextureGuid;
       const shapeKey = `${p.width}:${p.height}:${discBackground}:${discIndicator}`;
       if (dimensions !== shapeKey) {
-        const geometry = discBackground ? VertexData.CreateDisc({ radius: 0.5, tessellation: 48 }) : VertexData.CreatePlane({ size: 1 });
+        // V = 0 at the top of each part, as every engine surface: a Material or texture on it reads upright.
+        const geometry = topLeftVertexData(discBackground ? VertexData.CreateDisc({ radius: 0.5, tessellation: 48 }) : VertexData.CreatePlane({ size: 1 }));
         if (geometry.positions) for (let index = 0; index < geometry.positions.length; index += 3) {
           geometry.positions[index] = geometry.positions[index]! * p.width;
           geometry.positions[index + 1] = geometry.positions[index + 1]! * p.height;
         }
         geometry.applyToMesh(mesh);
-        (discIndicator ? VertexData.CreateDisc({ radius: 0.5, tessellation: 48 }) : VertexData.CreatePlane({ size: 1 })).applyToMesh(indicator);
+        topLeftVertexData(discIndicator ? VertexData.CreateDisc({ radius: 0.5, tessellation: 48 }) : VertexData.CreatePlane({ size: 1 })).applyToMesh(indicator);
         dimensions = shapeKey;
       }
       for (const part of [track, fill, thumb, upperThumb, indicator, caret, selection]) part.setEnabled(false);
@@ -217,7 +218,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         menu = []; menuKey = nextMenuKey;
         if (visual.expanded && kind === "2DDropdownComponent") {
           p.options.forEach((option, index) => {
-            const row = MeshBuilder.CreatePlane(`${name}:option:${index}`, { width: p.width, height: p.height }, scene);
+            const row = createEnginePlane(`${name}:option:${index}`, { width: p.width, height: p.height }, scene);
             row.parent = mesh; background.fallback.apply(row);
             row.position.set(0, -(index + 1) * p.height, -0.04);
             row.alphaIndex = 30;

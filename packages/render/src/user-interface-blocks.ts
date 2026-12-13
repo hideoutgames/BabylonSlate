@@ -9,7 +9,8 @@ import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 
 /**
  * The User Interface domain's shape and progress nodes, as GLSL functions (the compiler builds GLSL only). Pixels are
- * the drawn target's, positions have their origin at the element's bottom left, y up.
+ * the drawn target's, positions have their origin at the element's top left, y down, as Element UV (V = 0 at the top).
+ * Each shape's own conventions (a corner up, turning clockwise, Corner Radius from the top left) are what the eye sees.
  *
  * Shapes: `distance` is signed, in pixels, negative inside. Fill = saturate(0.5 − distance): one pixel of antialiasing
  * centred on the edge. Border = fill − saturate(0.5 − distance − width): the ring of Border Width just inside the
@@ -19,8 +20,8 @@ export const USER_INTERFACE_SHAPE_GLSL = `
 float hapticUiRoundedRectangleDistance(vec2 position, vec2 size, vec4 radius) {
   vec2 halfSize = 0.5 * abs(size);
   vec2 p = position - 0.5 * size;
-  // Top left, top right, bottom right, bottom left; each at most half the shorter side.
-  float r = p.x > 0.0 ? (p.y > 0.0 ? radius.y : radius.z) : (p.y > 0.0 ? radius.x : radius.w);
+  // Top left, top right, bottom right, bottom left (y down: the top half is p.y < 0); each at most half the shorter side.
+  float r = p.x > 0.0 ? (p.y < 0.0 ? radius.y : radius.z) : (p.y < 0.0 ? radius.x : radius.w);
   r = clamp(r, 0.0, min(halfSize.x, halfSize.y));
   vec2 q = abs(p) - halfSize + r;
   return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
@@ -40,8 +41,8 @@ vec3 hapticUiShape(float distance, float border) {
 `;
 
 /**
- * Polygon and Star. Each is measured in its unit frame: the centre of Size at the origin, each axis divided by half of
- * Size, so the outer corners lie on the unit circle (the ellipse that fits Size), the first one up, the shape turned
+ * Polygon and Star. Each is measured in its unit frame: the centre of Size at the origin, y up (the element's y down
+ * turned over, `hapticUiUnitFrame`), each axis divided by half of Size, so the outer corners lie on the unit circle (the ellipse that fits Size), the first one up, the shape turned
  * clockwise by Rotation degrees (as Radial Progress's Start Angle turns: atan(x, y) is the angle clockwise from up).
  *
  * `hapticUiSectorDistance` is the exact signed distance to a shape that is mirror-symmetric about the ray through each
@@ -83,6 +84,10 @@ vec3 hapticUiSectorDistance(vec2 q, float n, float rotation, vec2 a, vec2 b) {
   g = vec2(g.x * cos(back) + g.y * sin(back), g.y * cos(back) - g.x * sin(back));
   return vec3(side * d, c * g.x + s * g.y, c * g.y - s * g.x);
 }
+vec2 hapticUiUnitFrame(vec2 position, vec2 size, vec2 halfSize) {
+  vec2 q = (position - 0.5 * size) / halfSize;
+  return vec2(q.x, -q.y);
+}
 float hapticUiUnitToPixels(vec3 unit, vec2 halfSize) {
   return unit.x / max(length(unit.yz / halfSize), 1e-6);
 }
@@ -95,7 +100,7 @@ float hapticUiPolygonDistance(vec2 position, vec2 size, float sides, float radiu
   // rounded corners stay inside the sharp polygon.
   float r = clamp(radius / min(halfSize.x, halfSize.y), 0.0, inradius);
   float outer = 1.0 - r / inradius;
-  vec3 unit = hapticUiSectorDistance((position - 0.5 * size) / halfSize, n, rotation,
+  vec3 unit = hapticUiSectorDistance(hapticUiUnitFrame(position, size, halfSize), n, rotation,
     vec2(0.0, outer), outer * inradius * vec2(sin(halfAngle), inradius));
   return hapticUiUnitToPixels(vec3(unit.x - r, unit.yz), halfSize);
 }
@@ -103,7 +108,7 @@ float hapticUiStarDistance(vec2 position, vec2 size, float points, float innerRa
   vec2 halfSize = max(0.5 * abs(size), vec2(1e-4));
   float n = max(floor(points + 0.5), 3.0);
   float halfAngle = 3.141592653589793 / n;
-  vec3 unit = hapticUiSectorDistance((position - 0.5 * size) / halfSize, n, rotation,
+  vec3 unit = hapticUiSectorDistance(hapticUiUnitFrame(position, size, halfSize), n, rotation,
     vec2(0.0, 1.0), clamp(innerRadius, 0.05, 1.0) * vec2(sin(halfAngle), cos(halfAngle)));
   return hapticUiUnitToPixels(unit, halfSize);
 }
@@ -124,10 +129,11 @@ float hapticUiLineDistance(vec2 position, vec2 start, vec2 end, float thickness)
  * mask's own measure, from screen derivatives taken before any selection), exactly 0 at Progress ≤ 0 and exactly 1 at
  * Progress ≥ 1.
  *
- * Linear: t = dot(uv − 0.5, d) / (|d.x| + |d.y|) + 0.5 along Direction d (a zero direction counts as (1, 0)), filled
- * where t < Progress: saturate((Progress − t) / pixel + 0.5).
+ * Linear: t = dot(uv − 0.5, d) / (|d.x| + |d.y|) + 0.5 along Direction d in UV (a zero direction counts as (1, 0); V runs
+ * down, so (0, 1) fills from the top), filled where t < Progress: saturate((Progress − t) / pixel + 0.5).
  *
- * Radial: the turn about the UV centre from Start Angle, clockwise from up, filled where it is below Progress. The
+ * Radial: the turn about the UV centre from Start Angle, clockwise from up as the eye sees it (UV turned to y up),
+ * filled where it is below Progress. The
  * pixel's size in turns comes from d(atan(x, y)) = (y dx − x dy) / |p|², which has no seam; turns past the middle of
  * the gap count back from the start, so both edges antialias: saturate(min(t, Progress − t) / pixel + 0.5).
  */
@@ -142,7 +148,7 @@ float hapticUiLinearProgress(vec2 uv, float progress, vec2 direction) {
   return hapticUiProgressMask(progress, clamp((progress - t) / pixel + 0.5, 0.0, 1.0));
 }
 float hapticUiRadialProgress(vec2 uv, float progress, float startAngle) {
-  vec2 p = uv - 0.5;
+  vec2 p = vec2(uv.x - 0.5, 0.5 - uv.y);
   vec2 px = dFdx(p);
   vec2 py = dFdy(p);
   float turnsPerRadian = 0.15915494309189535;

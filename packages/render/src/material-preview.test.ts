@@ -175,14 +175,15 @@ describe("material preview scene", () => {
     expect(host.camera.mode).toBe(Camera.ORTHOGRAPHIC_CAMERA);
     const quad = host.scene.getMeshByName("materialPreviewUserInterface")!;
     expect(quad.material).toBe(material);
-    // Every vertex lands on the view's edge its UV names (UV 0 at the bottom left), whatever the buffer's shape.
+    // Every vertex lands on the view's edge its UV names (UV 0 at the top left, V down), whatever the buffer's shape.
     const filled = () => {
       const transform = host.camera.getViewMatrix(true).multiply(host.camera.getProjectionMatrix(true));
       const positions = quad.getVerticesData(VertexBuffer.PositionKind)!;
       const uvs = quad.getVerticesData(VertexBuffer.UVKind)!;
       return Array.from({ length: uvs.length / 2 }, (_, index) => {
         const clip = Vector3.TransformCoordinates(Vector3.FromArray(positions, index * 3), transform);
-        return [clip.x, clip.y].map((value, axis) => Math.abs(value - (uvs[index * 2 + axis]! * 2 - 1)) < 1e-5);
+        const expected = [uvs[index * 2]! * 2 - 1, 1 - uvs[index * 2 + 1]! * 2];
+        return [clip.x, clip.y].map((value, axis) => Math.abs(value - expected[axis]!) < 1e-5);
       }).flat().every(Boolean);
     };
     expect(filled()).toBe(true);
@@ -778,18 +779,22 @@ describe("material preview presenter", () => {
     return host;
   }
 
-  it("reports a render failure and presents again after recovery", async () => {
+  it("reports a render failure once while it repeats, and clears it only when a frame reaches the canvas", async () => {
     const host = await previewHost();
-    const render = vi.spyOn(host.scene, "render").mockImplementationOnce(() => { throw new Error("shader failed"); });
+    const fail = () => { throw new Error("shader failed"); };
+    const render = vi.spyOn(host.scene, "render").mockImplementationOnce(fail).mockImplementationOnce(fail).mockImplementationOnce(fail);
     const onError = vi.fn();
     const presenter = createMaterialPreviewPresenter(host, new FakeCanvas() as unknown as HTMLCanvasElement, { onError });
     disposers.push(() => presenter.dispose());
     await prime(presenter, host);
     expect(() => presenter.present({ force: true })).not.toThrow();
-    expect(onError).toHaveBeenLastCalledWith("shader failed");
     presenter.present({ force: true });
-    expect(render).toHaveBeenCalledTimes(2);
-    expect(onError).toHaveBeenLastCalledWith(null);
+    presenter.present({ force: true });
+    expect(onError.mock.calls).toEqual([["shader failed"]]);
+    presenter.present({ force: true });
+    expect(render).toHaveBeenCalledTimes(4);
+    await vi.waitFor(() => expect(onError).toHaveBeenLastCalledWith(null));
+    expect(onError.mock.calls).toEqual([["shader failed"], [null]]);
   });
 
   it("keeps scheduling when mesh shader readiness throws", async () => {
@@ -804,7 +809,7 @@ describe("material preview presenter", () => {
     await host.renderer.prepare();
     presenter.present({ force: true });
     expect(render).toHaveBeenCalledOnce();
-    expect(onError).toHaveBeenLastCalledWith(null);
+    await vi.waitFor(() => expect(onError).toHaveBeenLastCalledWith(null));
   });
 
   it.each(["surface", "text", "ui"] as const)("waits for %s shader readiness without consuming the static preview frame interval", async (domain) => {

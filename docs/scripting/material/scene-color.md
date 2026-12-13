@@ -10,7 +10,7 @@ Returns the colour of the rendered scene at a position on the screen.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| UV | Vector2 | Screen position to read; the current pixel when unconnected. |
+| UV | Vector2 | Screen position to read, as [**Screen UV**](screen-uv.md) gives it: (0, 0) at the top left. The current pixel when unconnected. |
 
 ## Outputs
 

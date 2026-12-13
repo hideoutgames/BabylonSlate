@@ -99,7 +99,7 @@ describe("swapping a Texture's stored encoding", () => {
     await vi.waitFor(() => expect((f.scene.defaultMaterial as NodeMaterial).buildIsInProgress).toBe(false));
     const dirty = vi.fn();
     cleanups.push(onSceneReadinessDirty(f.scene, dirty));
-    // A PNG's texture matrix is the identity, a KTX2's flips it: one program reads both.
+    // A sprite's texture loads unflipped whichever its encoding, so neither needs a texture matrix flip.
     expect((f.first as Texture).getTextureMatrix().isIdentityAs3x2()).toBe(true);
 
     f.sync.replaceTextureEncodings(installed(STORED_AS_KTX2), ["tex"]);
@@ -107,7 +107,7 @@ describe("swapping a Texture's stored encoding", () => {
     expect(dirty).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(f.bound()).not.toBe(f.first));
 
-    expect((f.bound() as Texture).getTextureMatrix().isIdentityAs3x2()).toBe(false);
+    expect((f.bound() as Texture).getTextureMatrix().isIdentityAs3x2()).toBe(true);
     expect(dirty).not.toHaveBeenCalled();
   });
 

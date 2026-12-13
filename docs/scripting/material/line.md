@@ -10,7 +10,7 @@ Returns masks for a straight line with round ends, and the distance to its edge 
 
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
-| Position (Pixels) | Vector2 |  | The point to test, measured from the element's bottom-left corner. When unconnected, uses the pixel's Element Position from [**User Interface Input**](user-interface-input.md). |
+| Position (Pixels) | Vector2 |  | The point to test, measured from the element's top-left corner. When unconnected, uses the pixel's Element Position from [**User Interface Input**](user-interface-input.md). |
 | Start (Pixels) | Vector2 | (0, 0) | Where the line starts, in the same pixels as Position. |
 | End (Pixels) | Vector2 | (100, 100) | Where the line ends. |
 | Thickness (Pixels) | Float | 4 | How wide the line is. Each end is rounded off by a half circle of this width. |
@@ -26,7 +26,7 @@ Returns masks for a straight line with round ends, and the distance to its edge 
 
 ## Notes
 
-- Start and End are measured from the element's bottom-left corner, like Position. To draw from corner to corner whatever the element's size, wire the Element Size from [**User Interface Input**](user-interface-input.md) into End.
+- Start and End are measured from the element's top-left corner, like Position, with Y growing downward. To draw from corner to corner whatever the element's size, wire the Element Size from [**User Interface Input**](user-interface-input.md) into End.
 - When Start and End are the same point, the line is a dot of Thickness across.
 - Fill and Border are smoothed over one pixel at their edges, so the line is antialiased at any angle.
 - For a divider or a connector, multiply Fill into **Opacity** on [**User Interface Output**](user-interface-output.md).

@@ -168,7 +168,7 @@ describe("material lowering", () => {
   it.each([
     ["a Vector3 B as its own (1, 2, 3)", "const.float", { "pinType:b": "vec3", "default:b": [1, 2, 3] }, "vec3", [1, 2, 3]],
     ["a Float B by its first component", "const.float", { "default:b": [1, 2, 3] }, "float", [1]],
-    ["a Vector2 B in a Vector4 group as (x, y, 1, 1)", "const.vec4", { "pinType:b": "vec2", "default:b": [5, 6] }, "vec4", [5, 6, 1, 1]],
+    ["a Vector2 B in a Vector4 group as (x, y, 0, 1)", "const.vec4", { "pinType:b": "vec2", "default:b": [5, 6] }, "vec4", [5, 6, 0, 1]],
     ["a Float B in a Vector4 group on every channel", "const.vec4", { "default:b": [2] }, "vec4", [2, 2, 2, 2]],
   ] as const)("lowers an unwired generic input at its own type, widened to the group: %s", (_label, source, properties, type, value) => {
     const doc = createDefaultMaterialDocument();
@@ -295,7 +295,7 @@ describe("material lowering", () => {
     expect(result.plan.outputs.color).toEqual(wired ? {
       kind: "operation", operationId: "source", pinId: "out",
       conversions: [{ from: "vec4", to: "vec2" }, { from: "vec2", to: "vec4" }],
-    } : { kind: "constant", type: "vec4", value: [2, 3, 1, 1] });
+    } : { kind: "constant", type: "vec4", value: [2, 3, 0, 1] });
 
     inner.inputs[0]!.type = "vec3";
     const changed = lowerMaterialDocument(doc, { functions: { inner, outer } });

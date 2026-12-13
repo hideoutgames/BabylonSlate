@@ -40,6 +40,7 @@ import {
   normalizeMaterialFunctionDocument,
   normalizeMaterialInstanceDocument,
   materialNodePreviewDocument,
+  materialPreviewError,
   renderActionEnabled,
   resolveMaterialInstance,
   type MaterialDiagnostic,
@@ -363,11 +364,11 @@ export function MaterialEditingProvider({
       },
       // A program the Engine cannot link is first created when the preview draws, after `ready` accepted the build, so
       // `compile` never sees it. The library has already retired the generation. The result for that compile is
-      // dropped by the reducer (it is not newer than the ready one), so the failure takes the preview-error slot.
+      // dropped by the reducer (it is not newer than the ready one), so the failure is reported as the program's.
       onTextureError: (diagnostic) => {
         if (diagnostic.code !== "material.compile.failed") return;
         setCompileDiagnostics((current) => current.some((entry) => entry.code === diagnostic.code && entry.message === diagnostic.message) ? current : [...current, diagnostic]);
-        dispatch({ type: "previewError", error: diagnostic.message });
+        dispatch({ type: "programError", error: diagnostic.message });
       },
     });
   }, []);
@@ -746,9 +747,9 @@ export function MaterialEditingProvider({
       requestRender,
       feedback: {
         status: !renderActionEnabled(previewState) ? "pending"
-          : previewState.lastError ? "error"
+          : materialPreviewError(previewState) ? "error"
             : renderCoolingDown && previewState.status === "ready" ? "success" : "idle",
-        message: renderActionEnabled(previewState) ? previewState.lastError ?? undefined : undefined,
+        message: renderActionEnabled(previewState) ? materialPreviewError(previewState) ?? undefined : undefined,
       },
     });
   }, [

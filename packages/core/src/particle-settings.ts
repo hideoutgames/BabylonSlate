@@ -1,3 +1,5 @@
+import { fitVectorComponents } from "./vector-widening";
+
 /**
  * Particle literals and budgets shared by the Basic Particle Emitter schema
  * (`@haptic/assets`) and the Babylon-free Particle Graph IR, which cannot
@@ -92,11 +94,12 @@ export type ParticleParameterCatalog = Readonly<Record<string, readonly Particle
 type ParameterValueType = ParticleParameterValueType | "vec4";
 const PARAMETER_VALUE_WIDTHS: Readonly<Record<ParameterValueType, number>> = { float: 1, vec2: 2, vec3: 3, vec4: 4, color: 4 };
 
-/** `value` as `type`: one number splats, missing components are 0 (Color alpha 1), extras are dropped. */
+/**
+ * `value` as `type` by the widening rule (`fitVectorComponents`): one number splats, a missing x, y or z is 0 and a
+ * missing fourth component (Vector4 w, Color alpha) 1, extras are dropped. A non-finite component reads 0.
+ */
 export function resizeParticleParameterValue(value: readonly unknown[] | undefined, type: ParameterValueType): number[] {
-  const width = PARAMETER_VALUE_WIDTHS[type];
   const source = (value ?? []).map((component) => (typeof component === "number" && Number.isFinite(component) ? component : 0));
-  if (source.length === 1) return Array.from({ length: width }, () => source[0]!);
-  return Array.from({ length: width }, (_, index) => (index < source.length ? source[index]! : type === "color" && index === 3 ? 1 : 0));
+  return fitVectorComponents(source, PARAMETER_VALUE_WIDTHS[type]);
 }
 

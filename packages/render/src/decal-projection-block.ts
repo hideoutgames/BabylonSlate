@@ -157,7 +157,8 @@ export class DecalProjectionBlock extends NodeMaterialBlock {
       + declare(this.worldNormal, "vec4(decalNormal, 0.0)")
       + declare(this.normal, "decalNormal")
       + declare(this.tangent, "decalTangent")
-      + declare(this.uv, "decalLocal.xz + 0.5")
+      // V = 0 at the box's +Z edge: seen along the projection (-Y) with +Z up, V grows downward, as on every surface.
+      + declare(this.uv, "vec2(decalLocal.x + 0.5, 0.5 - decalLocal.z)")
       + declare(this.cameraPosition, u.cameraPosition)
       + declare(this.viewDirection, `normalize(${u.cameraPosition} - decalSurface)`)
       + declare(this.viewPosition, `${u.view} * vec4(decalSurface, 1.0)`)

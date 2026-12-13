@@ -74,8 +74,19 @@ export interface MaterialPreviewState {
   /** Newest generation whose result is bound; a frame drawn with it may not have reached the canvas yet. */
   readyGeneration: number | null;
   costClass: MaterialCostClass;
-  lastError: string | null;
+  /** Why the newest generation failed to compile; cleared when one compiles. */
+  compileError: string | null;
+  /**
+   * Why the preview could not draw or show its image. Only the presenter clears it, by drawing a frame: a compile
+   * that succeeds meanwhile leaves it, so a preview that cannot present never reads as ready.
+   */
+  presentationError: string | null;
   compileSamplesMs: number[];
+}
+
+/** The error line a preview shows: a compile failure first, else a presentation failure. */
+export function materialPreviewError(state: MaterialPreviewState): string | null {
+  return state.compileError ?? state.presentationError;
 }
 
 export type MaterialPreviewEvent =
@@ -92,6 +103,8 @@ export type MaterialPreviewEvent =
       error?: string;
     }
   | { type: "previewError"; error: string | null }
+  /** The bound program failed to link when first drawn, after its compile reported success. */
+  | { type: "programError"; error: string }
   | { type: "dispose" };
 
 export function createMaterialPreviewState(): MaterialPreviewState {
@@ -102,7 +115,8 @@ export function createMaterialPreviewState(): MaterialPreviewState {
     compilingGeneration: null,
     readyGeneration: null,
     costClass: "cheap",
-    lastError: null,
+    compileError: null,
+    presentationError: null,
     compileSamplesMs: [],
   };
 }
@@ -195,25 +209,39 @@ export function materialPreviewReducer(
           ...state,
           status: "error",
           compilingGeneration,
-          lastError: event.error ?? "Material failed to compile",
+          compileError: event.error ?? "Material failed to compile",
           compileSamplesMs: samples,
         };
       }
+      const current = event.generation === state.generation;
       return {
         ...state,
         // An older generation that still succeeded becomes the last good
         // image, but the document stays dirty until the newest one compiles.
-        status: event.generation === state.generation ? "ready" : state.status,
+        // A preview that cannot present stays failed whatever compiles.
+        status: current ? (state.presentationError ? "error" : "ready") : state.status,
         compilingGeneration,
         readyGeneration: event.generation,
-        lastError: null,
+        compileError: current ? null : state.compileError,
         compileSamplesMs: samples,
       };
     }
-    case "previewError":
-      // Render/readback failures surface through the same lastError slot as
-      // compile failures but never mark the compile itself failed.
-      return { ...state, lastError: event.error };
+    case "previewError": {
+      // Render, readback and link failures of the drawn image. While one holds, a compiled preview reads as failed;
+      // the presenter's next good frame (error null) makes it ready again unless its compile failed.
+      const settled = state.status === "ready" || state.status === "error";
+      const status = !settled ? state.status
+        : event.error !== null || state.compileError !== null ? "error"
+          : "ready";
+      return { ...state, presentationError: event.error, status };
+    }
+    case "programError":
+      // A compile failure found late; the next successful compile clears it.
+      return {
+        ...state,
+        compileError: event.error,
+        status: state.status === "ready" ? "error" : state.status,
+      };
     case "dispose":
       return { ...createMaterialPreviewState(), compileSamplesMs: state.compileSamplesMs };
   }

@@ -10,7 +10,7 @@ Returns masks for a star with any number of points, and the distance to its edge
 
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
-| Position (Pixels) | Vector2 |  | The point to test, measured from the bottom-left corner of the rectangle around the star. When unconnected, uses the pixel's Element Position from [**User Interface Input**](user-interface-input.md). |
+| Position (Pixels) | Vector2 |  | The point to test, measured from the top-left corner of the rectangle around the star. When unconnected, uses the pixel's Element Position from [**User Interface Input**](user-interface-input.md). |
 | Size (Pixels) | Vector2 |  | The width and height of the rectangle around the star. When unconnected, uses the Element Size, so the star fills the element. |
 | Points | Float | 5 | How many points the star has. Rounded to a whole number, and at least 3. |
 | Inner Radius | Float | 0.5 | How far the inner corners are from the centre, as a share of the points' distance, from 0.05 (thin spikes) to 1. |

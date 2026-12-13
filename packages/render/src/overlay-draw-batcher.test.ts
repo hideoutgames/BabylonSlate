@@ -346,10 +346,11 @@ describe("Scene Layer draw batching", () => {
     const uvs = (mesh: Mesh) => Array.from(mesh.getVerticesData("uv")!.slice(0, 16));
     const xs = (mesh: Mesh) => Array.from(mesh.getVerticesData("position")!.slice(0, 24)).filter((_value, index) => index % 3 === 0).map((x) => x + 0);
     // At one Z-Order, the two keep their order: walker, then idle.
-    expect(uvs(batchOf())).toEqual([0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1]);
+    // A whole texture: V = 0 at the image's top, so the bottom corners (first) read V = 1.
+    expect(uvs(batchOf())).toEqual([0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0]);
     // The sprite's next frame rewrites its UV array in place.
     setSpriteQuadUvs(walker, { u0: 0.5, v0: 0, u1: 0.75, v1: 0.25 });
-    expect(uvs(batchOf())).toEqual([0.5, 0, 0.75, 0, 0.75, 0.25, 0.5, 0.25, 0, 0, 1, 0, 1, 1, 0, 1]);
+    expect(uvs(batchOf())).toEqual([0.5, 0, 0.75, 0, 0.75, 0.25, 0.5, 0.25, 0, 1, 1, 1, 1, 0, 0, 0]);
     // A resize rewrites its position array in place: idle's own corners are ∓0.32 (in 32 bits), walker's now 0 and 1.
     setSpriteQuadSize(walker, 1, 0.5, { x: 0, y: 0 });
     const half = Math.fround(0.32);
@@ -731,7 +732,7 @@ describe("Scene Layer draw batching", () => {
     const uvs = new Map<number, number[]>();
     const all = batch.getVerticesData("uv")!, rows = batch.getVerticesData("batchWorld0")!;
     for (let vertex = 0; vertex < 12; vertex += 1) uvs.set(rows[vertex * 4 + 3]!, [...(uvs.get(rows[vertex * 4 + 3]!) ?? []), all[vertex * 2]!, all[vertex * 2 + 1]!]);
-    expect(Object.fromEntries(uvs)).toEqual({ "-2": [0, 0, 1, 0, 1, 1, 0, 1], "0": [0.5, 0.25, 0.75, 0.25, 0.75, 0.5, 0.5, 0.5], "2": [0, 0, 1, 0, 1, 1, 0, 1] });
+    expect(Object.fromEntries(uvs)).toEqual({ "-2": [0, 1, 1, 1, 1, 0, 0, 0], "0": [0.5, 0.25, 0.75, 0.25, 0.75, 0.5, 0.5, 0.5], "2": [0, 1, 1, 1, 1, 0, 0, 0] });
     // The members keep their own bindings: a draw of one alone is as it was.
     for (const mesh of sprites) expect(unlitBinding(mesh).texture!.name).not.toContain("layer-image-atlas");
     expect(layerDraws(engine, compositor)).toBe(1);
