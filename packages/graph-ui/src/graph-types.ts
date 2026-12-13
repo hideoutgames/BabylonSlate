@@ -142,6 +142,23 @@ export type PinConversion = {
   outPinId: string;
 };
 
+/**
+ * A data wire `pinCompatibility` refuses, offered to a host that can still make it by changing a
+ * node (`GraphEditor.canResolveConnection` / `onResolveConnection`).
+ */
+export type GraphConnectionRequest = {
+  source: string;
+  sourceHandle: string;
+  target: string;
+  targetHandle: string;
+  /** The output as it connects, with its wildcard-resolved type. */
+  sourcePin: SerializedPin;
+  /** The input as it connects, with its wildcard-resolved type. */
+  targetPin: SerializedPin;
+  /** The wire the canvas would have added: its id, ends and edge type. */
+  edge: GraphEdge;
+};
+
 export type PaletteBundle = {
   /** Placed at the new node's position plus `offset`, unselected. */
   nodes: ReadonlyArray<{ key: string; node: PaletteNode; offset: { x: number; y: number } }>;
