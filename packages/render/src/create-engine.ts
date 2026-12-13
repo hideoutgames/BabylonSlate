@@ -1697,6 +1697,17 @@ function initializeEngine(
   };
 
   /**
+   * After the free camera turned on or off (the console's `setFreeCam` or Simulation): the post-process stack follows
+   * the camera that now draws, the next snapshot applies again and a frame is drawn, even while game time is paused.
+   */
+  const afterPlayFreeCamToggle = (previous: typeof scene.activeCamera) => {
+    appliedSnapshotIdentity = null;
+    rebuildIfActiveCameraChanged(previous);
+    if (gameTimePaused) scheduler.requestPausedFrame();
+    else scheduler.invalidate("camera");
+  };
+
+  /**
    * Play Camera Shake on the world view: the camera the frame graph draws through (blends included), never the
    * free camera, which stays steady for inspection.
    */
@@ -3558,8 +3569,10 @@ function initializeEngine(
         scheduler.invalidate("asset");
         return;
       }
-      if (!simulationEditMode || (command.type !== "possessCamera" && command.type !== "setFreeCam"))
-        applyPlayFreeCamCommand(playFreeCam, command);
+      if (!simulationEditMode || (command.type !== "possessCamera" && command.type !== "setFreeCam")) {
+        const previous = scene.activeCamera;
+        if (applyPlayFreeCamCommand(playFreeCam, command)) afterPlayFreeCamToggle(previous);
+      }
       playViz?.applyCommand(command);
       playDebugDraw?.applyCommand(command);
       if (command.type === "setPainter2D") {
@@ -4110,10 +4123,7 @@ function initializeEngine(
       runtimeTransformTools?.setEnabled(enabled && runtimeTransformToolsEnabled);
       const previous = scene.activeCamera;
       playFreeCam.setEnabled(enabled);
-      appliedSnapshotIdentity = null;
-      rebuildIfActiveCameraChanged(previous);
-      if (gameTimePaused) scheduler.requestPausedFrame();
-      else scheduler.invalidate("camera");
+      afterPlayFreeCamToggle(previous);
     },
     requestPausedRedraw: () => {
       if (disposed) return { accepted: false, reason: "The view has been disposed." };
