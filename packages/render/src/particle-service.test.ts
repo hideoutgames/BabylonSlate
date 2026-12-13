@@ -1276,14 +1276,31 @@ describe("ParticleService", () => {
       expect(values.gravity).toEqual([0 * (factor as number), -10 * M * (factor as number), 0 * (factor as number)]);
     });
 
-    it.each(["world", "local"] as const)("plays an exact enlargement on the CPU in %s Space: every position at x2 is twice the x1 position", async (space) => {
+    /** `scaled()` with a Speed curve times a Speed Over Life curve: the plan's velocity gradient is their product. */
+    const speedCurve = () => {
+      const emitter = scaled();
+      if (emitter.kind !== "basic") throw new Error("Expected a Basic emitter.");
+      const payload = structuredClone(emitter.payload);
+      payload.initialize.speed = { mode: "curve", keys: [{ t: 0, value: 4 * M }, { t: 0.5, value: 1 * M }, { t: 1, value: 2 * M }] };
+      payload.overLife.velocity = { enabled: true, multiplier: { mode: "curve", keys: [{ t: 0, value: 1 }, { t: 1, value: 0.25 }] } };
+      return { kind: "basic" as const, payload };
+    };
+    it.each([
+      ["world", "constant Speed"], ["local", "constant Speed"], ["world", "a Speed curve with Speed Over Life"], ["local", "a Speed curve with Speed Over Life"],
+    ] as const)("plays an exact enlargement on the CPU in %s Space with %s: every position at x2 is twice the x1 position", async (space, speed) => {
+      const emitter = speed === "constant Speed" ? scaled() : speedCurve();
+      if (speed !== "constant Speed" && emitter.kind === "basic") {
+        // The curve reaches Babylon as a velocity gradient: unitless factors on the emitted direction.
+        expect(emitter.payload.overLife.velocity.enabled).toBe(true);
+      }
       /** Positions about the emitter after 10, 30 and 60 seeded steps at actor scale `scale`. */
       const run = async (scale: number) => {
         const { scene, service, emitterMesh, assign } = host();
         emitterMesh.scaling.setAll(scale);
-        service.setLibrary(spaced(library({ "em-1": scaled() }), space));
+        service.setLibrary(spaced(library({ "em-1": emitter }), space));
         assign();
         const system = scene.particleSystems[0] as ParticleSystem;
+        if (speed !== "constant Speed") expect(system.getVelocityGradients()?.length).toBeGreaterThan(1);
         await vi.waitFor(() => expect(system.isStarted()).toBe(true));
         let seed = 7;
         const random = vi.spyOn(Math, "random").mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -1302,8 +1319,10 @@ describe("ParticleService", () => {
       const doubled = await run(2);
       expect(unit.map((positions) => positions.length)).toEqual(doubled.map((positions) => positions.length));
       expect(unit[2]!.length).toBeGreaterThan(10);
-      // Gravity has visibly bent the paths by the last checkpoint.
-      expect(Math.min(...unit[2]!.map((position) => position[1]!))).toBeLessThan(0);
+      // Particles have moved, and at constant Speed gravity has bent the paths below the emitter by the last checkpoint
+      // (the Speed curve's slowing gradient keeps them above it for this long).
+      expect(Math.max(...unit[2]!.map((position) => position[1]!))).toBeGreaterThan(0.25 * M);
+      if (speed === "constant Speed") expect(Math.min(...unit[2]!.map((position) => position[1]!))).toBeLessThan(0);
       unit.forEach((positions, checkpoint) => positions.forEach((position, index) => {
         expect(doubled[checkpoint]![index]!.every((value, axis) => enlarged(value, position[axis]!, 2))).toBe(true);
       }));
