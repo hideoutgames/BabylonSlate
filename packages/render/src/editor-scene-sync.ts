@@ -1051,8 +1051,11 @@ export class EditorSceneSync {
   }
 
   /** The installed Sprite payloads and pixels per unit, for bakes that place Sprite Collision shapes. */
-  spriteCollisionAssets(): Pick<MeshAssetContext, "spritePayloads" | "pixelsPerUnit" | "layerSpace"> {
-    return { spritePayloads: this.assets?.spritePayloads, pixelsPerUnit: this.assets?.pixelsPerUnit, layerSpace: this.assets?.layerSpace };
+  spriteCollisionAssets(): Pick<MeshAssetContext, "spritePayloads" | "texturePixelSizes" | "textureBytes" | "pixelsPerUnit" | "layerSpace"> {
+    return {
+      spritePayloads: this.assets?.spritePayloads, texturePixelSizes: this.assets?.texturePixelSizes, textureBytes: this.assets?.textureBytes,
+      pixelsPerUnit: this.assets?.pixelsPerUnit, layerSpace: this.assets?.layerSpace,
+    };
   }
 
   /** The options this sync lays a Scene Layer out with (`resolveOverlayLayout`). */

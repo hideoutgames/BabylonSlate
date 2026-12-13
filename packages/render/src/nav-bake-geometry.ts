@@ -42,7 +42,7 @@ import {
   spriteCollision2DFrame,
   type Collision2DGeometry,
 } from "@haptic/assets";
-import type { MeshAssetContext } from "./mesh-assets";
+import { spritePayloadFor, type MeshAssetContext } from "./mesh-assets";
 import type { EditorSceneSync } from "./editor-scene-sync";
 import { visualMeshes } from "./visual-meshes";
 import { isEditorCameraModel } from "./editor-camera-model";
@@ -50,7 +50,7 @@ import { isEditorCameraModel } from "./editor-camera-model";
 export type NavBakeCollectExtras = {
   tilemapChains?: readonly XyChain[];
   /** Sprite payloads, so a Sprite Collision Collider bakes its Sprite's physics shapes. */
-  spriteAssets?: Pick<MeshAssetContext, "spritePayloads" | "pixelsPerUnit">;
+  spriteAssets?: Pick<MeshAssetContext, "spritePayloads" | "texturePixelSizes" | "textureBytes" | "pixelsPerUnit">;
   bakeBounds?: NavBakeBounds;
 };
 
@@ -182,7 +182,7 @@ function actorWorldPose(
 function collider2dParts(
   actor: SerializedActor,
   world: Transform,
-  spriteAssets?: Pick<MeshAssetContext, "spritePayloads" | "pixelsPerUnit">,
+  spriteAssets?: Pick<MeshAssetContext, "spritePayloads" | "texturePixelSizes" | "textureBytes" | "pixelsPerUnit">,
   actorsById?: ReadonlyMap<string, SerializedActor>,
 ): NavBakeMeshPart[] {
   const parts: NavBakeMeshPart[] = [];
@@ -370,11 +370,11 @@ function reversedTriangles(indices: ArrayLike<number>): number[] {
  */
 export function spriteColliderShapes(
   actor: SerializedActor,
-  assets: Pick<MeshAssetContext, "spritePayloads" | "pixelsPerUnit"> | undefined,
+  assets: Pick<MeshAssetContext, "spritePayloads" | "texturePixelSizes" | "textureBytes" | "pixelsPerUnit"> | undefined,
 ): Collision2DGeometry[] {
   const sprite = actor.components.find((component) => component.classId === "SpriteComponent");
   const guid = typeof sprite?.properties.assetGuid === "string" ? sprite.properties.assetGuid : "";
-  const payload = guid ? assets?.spritePayloads?.get(guid) : undefined;
+  const payload = spritePayloadFor(assets, guid);
   if (!payload) return [];
   const ppu = resolvePixelsPerUnit(payload.pixelsPerUnit > 0 ? payload.pixelsPerUnit : assets?.pixelsPerUnit);
   const frame = spriteCollision2DFrame({

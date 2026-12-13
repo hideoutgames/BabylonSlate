@@ -29,7 +29,7 @@ import {
   type ColliderShape,
   type HeightFieldColliderShape,
 } from "@haptic/physics";
-import { spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
+import { spritePayloadFor, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 
 const EPS = 1e-8;
 const IDENTITY_LOCAL = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
@@ -154,9 +154,7 @@ export function collisionSurfaces(
     );
     const spriteGuid = spriteComponent?.properties.assetGuid;
     const sprite =
-      typeof spriteGuid === "string"
-        ? assets?.spritePayloads?.get(spriteGuid)
-        : undefined;
+      spritePayloadFor(assets, spriteGuid);
     // A Sprite Collision Collider stands on the Sprite image's physics shapes, as Play builds them.
     const spriteShapes =
       worldKind === "2d" && sprite

@@ -39,7 +39,7 @@ import {
   pixelMatchedView,
   sceneLayerFitToAspect,
 } from "@haptic/core";
-import type { MeshAssetContext } from "./mesh-assets";
+import { spritePayloadFor, type MeshAssetContext } from "./mesh-assets";
 import { sceneShadowController } from "./shadow-controller";
 import { applyEnvironmentLighting } from "./environment-lighting";
 import { sceneClearColor } from "./editor-clear-color";
@@ -686,7 +686,7 @@ function syncAuthoredOccluders(scene: Scene, state: AuthoredState, sceneData: Se
   const used = [
     ...casters.map((component) => component.classId === "TilemapComponent"
       ? assets?.tilemaps?.get(guid(component.properties.assetGuid))
-      : component.classId === "SpriteComponent" ? assets?.spritePayloads?.get(guid(component.properties.assetGuid)) : undefined),
+      : component.classId === "SpriteComponent" ? spritePayloadFor(assets, component.properties.assetGuid) : undefined),
     assets?.tilesets, assets?.pixelsPerUnit,
   ];
   // A Blocking Volume's box follows the world scale and a Movement capsule stays upright, so both read the pose.
