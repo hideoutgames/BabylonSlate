@@ -10,7 +10,7 @@ Runs when a chosen Input Action starts, stays held or is released.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Input Binding | InputBinding | Selects the Input Action to listen to. Choose it on the node, or wire an Input Binding to use its Input field. |
+| Input Binding | InputBinding | Selects the Input Action to listen to. Pick it from the pin's dropdown or the Inspector, or wire an Input Binding to use its Input field. |
 
 ## Outputs
 
@@ -27,9 +27,10 @@ Runs when a chosen Input Action starts, stays held or is released.
 
 | Setting | Description |
 | --- | --- |
-| Input Action | The Input Action asset to listen to. Hidden while **Input Binding** is wired. |
+| Input Action | The Input Action asset to listen to, the same choice as the **Input Binding** pin's dropdown. Lists only Input Action assets. Hidden while **Input Binding** is wired. |
 
 ## Notes
 
+- Choosing the Input Action renames the node to **Event** and the asset's name.
 - Only in event graphs of classes that support [**Event Tick**](event-tick.md), not in functions or Animation Graphs.
 - A tap that starts and ends between two ticks runs both **Started** and **Released**.

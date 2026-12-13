@@ -340,6 +340,17 @@ describe("pinDefaultPreview", () => {
     ).toEqual({ kind: "structRef", text: "HitResult" });
   });
 
+  it("names the chosen Input asset on Input pins, None while unbound, and nothing once wired", () => {
+    const inputPin = pin({ id: "input", name: "Input", kind: "data", direction: "in", type: { kind: "structRef", guid: "engine:InputType" } });
+    const bindingPin = pin({ id: "binding", name: "Input Binding", kind: "data", direction: "in", type: { kind: "structRef", guid: "engine:InputBinding" } });
+    expect(pinDefaultPreview(inputPin, {}, false)).toEqual({ kind: "structRef", text: "None" });
+    expect(pinDefaultPreview(bindingPin, {}, false)).toEqual({ kind: "structRef", text: "None" });
+    expect(pinDefaultPreview(inputPin, { "default:input": { Name: "Jump", Asset: "jump" } }, false)).toEqual({ kind: "structRef", text: "Jump" });
+    expect(pinDefaultPreview(bindingPin, { "default:binding": { Input: { Name: "Move", Asset: "move" } } }, false))
+      .toEqual({ kind: "structRef", text: "Move" });
+    expect(pinDefaultPreview(bindingPin, {}, true)).toBeNull();
+  });
+
   it("returns null when the pin is connected", () => {
     expect(
       pinDefaultPreview(condition, { "default:condition": true }, true),

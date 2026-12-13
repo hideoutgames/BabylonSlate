@@ -189,13 +189,14 @@ export function pinDefaultPreview(
       text: customEasingCurveEnumLabel(String(pin.type.guid), value) ?? humanizePropertyLabel(value),
     };
   }
+  // An Input pin names its Input asset, or None like an empty asset pin, so its picker shows unbound too.
   if (pin.type.kind === "structRef" && pin.type.guid === "engine:InputType") {
     const input = readPinDefaultValue(pin, properties) as { Name?: string } | undefined;
-    return input?.Name ? { kind: "structRef", text: input.Name } : null;
+    return { kind: "structRef", text: input?.Name || "None" };
   }
   if (pin.type.kind === "structRef" && pin.type.guid === "engine:InputBinding") {
     const binding = readPinDefaultValue(pin, properties) as { Input?: { Name?: string } } | undefined;
-    return binding?.Input?.Name ? { kind: "structRef", text: binding.Input.Name } : null;
+    return { kind: "structRef", text: binding?.Input?.Name || "None" };
   }
   if (pin.type.kind === "classRef") {
     const selectedClass = readPinDefaultValue(pin, properties);

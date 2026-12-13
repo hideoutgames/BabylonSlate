@@ -11,6 +11,7 @@ import {
   enumNodePropertyRows,
   graphDataLiteralField,
   inputEventPropertyRows,
+  inputTypeAssetTypes,
   inspectorLiteralPinDefaults,
   logNodePropertyRows,
   nodeStatePropertyRows,
@@ -125,6 +126,7 @@ export function graphNodeInspectorRows(node: GraphNode, env: GraphNodeRowsEnv) {
     onPickAsset: (pinId: string, assetType: string) =>
       env.onPickAsset({ pinId, assetType, allowedTypes: assetPickerAllowedTypes(assetType) }),
     schemas: typeSchemas,
+    inputAssetTypes: inputTypeAssetTypes(node.type),
   };
   const pinDefaults: PropertyRow[] = [];
   const pinDefaultKeys = new Map<PropertyRow, string>();

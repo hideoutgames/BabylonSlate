@@ -217,6 +217,8 @@ export type PropertyRow =
       value: string;
       defaultValue?: string;
       options: Array<{ value: string; label: string; disabled?: boolean }>;
+      /** Shown while `value` is empty and no option has it (an unset reference: `None`). */
+      placeholder?: string;
       /** Show option labels exactly as given (names such as bones), not humanized. */
       verbatim?: boolean;
       /** The asset an Open Asset control beside the list opens: the picked Class's, for a row choosing a Class. */
@@ -860,11 +862,13 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
               {(value: unknown) =>
                 row.mixed
                   ? MIXED_VALUES_LABEL
-                  : enumLabel(
-                    row,
-                    row.options.find((option) => option.value === value)?.label ??
-                      String(value ?? ""),
-                  )
+                  : row.placeholder !== undefined && !value && !row.options.some((option) => option.value === value)
+                    ? row.placeholder
+                    : enumLabel(
+                      row,
+                      row.options.find((option) => option.value === value)?.label ??
+                        String(value ?? ""),
+                    )
               }
             </SelectValue>
           </SelectTrigger>

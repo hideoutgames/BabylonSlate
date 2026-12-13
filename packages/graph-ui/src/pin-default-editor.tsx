@@ -148,7 +148,7 @@ export function PinDefaultEditor(request: EditorProps) {
         onChange={(next) => onChange(vec4TupleToObject(next))} aria-label={`Edit ${label}`} data-testid={testId}
         className="graph-pin-default-button h-8 w-16" />;
       break;
-    case "enumRef": case "classRef": case "assetRef":
+    case "enumRef": case "classRef": case "assetRef": case "structRef":
       control = renderer?.(request) ?? <PinDefaultPreviewWidget preview={preview} />;
       break;
     default:

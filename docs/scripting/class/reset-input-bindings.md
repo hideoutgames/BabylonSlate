@@ -11,7 +11,7 @@ Restores one Input Action or Input Axis to its authored bindings.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Input | InputType | The Input Action or Input Axis asset to reset. |
+| Input | InputType | The Input Action or Input Axis asset to reset. Pick it from the pin's dropdown, or wire one. |
 
 ## Outputs
 
