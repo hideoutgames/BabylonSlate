@@ -303,6 +303,15 @@ describe("EnginePluginLibrary", () => {
     failingWrite.mockRestore();
   });
 
+  it("snapshots only the bundled plugins, with this computer's defaults, for repairing a project", async () => {
+    const { library: store } = await library();
+    await store.import(await archive("user-guid", "User Pack"));
+    await store.setEnabledByDefault("bundled-guid", true);
+    const snapshot = await store.createStorageSnapshot({ bundledOnly: true });
+    expect((await discoverEnginePlugins(snapshot)).map((plugin) => [plugin.pluginGuid, plugin.settings.enabledByDefault]))
+      .toEqual([["bundled-guid", true]]);
+  });
+
   it("falls back to plugin defaults when the saved defaults file is unreadable", async () => {
     const { saved, library: store } = await library();
     await store.import(await archive("user-guid", "User Pack"));
@@ -341,6 +350,40 @@ describe("ensureEnginePluginLibrary", () => {
 
       expect(await (await ensureEnginePluginLibrary()).list()).toEqual([]);
       const recovered = await ensureEnginePluginLibrary();
+      expect((await recovered.list()).map((entry) => entry.pluginGuid)).toEqual(["bundled-guid"]);
+      expect(await ensureEnginePluginLibrary()).toBe(recovered);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rebuilds the library after a bundled content read fails, so a retry lists the plugin and repairs from it", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "engine-plugin-library-shell-"));
+    try {
+      const source = await storage("source");
+      const plugin = await writeProjectPlugin(source, "pack",
+        createDefaultPluginSettings({ pluginGuid: "bundled-guid", displayName: "Bundled Pack" }));
+      const sourceDir = join(directory, "source"), publicDir = join(directory, "public");
+      mkdirSync(join(sourceDir, "pack"), { recursive: true });
+      writeFileSync(join(sourceDir, "pack", "pack.plugin.hasset"), await source.readBinary(plugin.settingsPath));
+      await (enginePluginsVitePlugin({ sourceDir, publicDir }).configResolved as () => Promise<void>)();
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      let shell = true;
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+        const file = String(input).split("engine-plugins/")[1]!;
+        if (shell && file !== "index.json") return new Response("<!doctype html>", { headers: { "Content-Type": "text/html" } });
+        return new Response(new Uint8Array(readFileSync(join(publicDir, file))));
+      });
+      vi.resetModules();
+      const { ensureEnginePluginLibrary, retryBundledEnginePlugins } = await import("./engine-plugin-library");
+
+      const broken = await ensureEnginePluginLibrary();
+      expect(await broken.list()).toEqual([]);
+      expect(await retryBundledEnginePlugins()).toMatch(/web page/);
+      shell = false;
+      expect(await retryBundledEnginePlugins()).toBeNull();
+      const recovered = await ensureEnginePluginLibrary();
+      expect(recovered).not.toBe(broken);
       expect((await recovered.list()).map((entry) => entry.pluginGuid)).toEqual(["bundled-guid"]);
       expect(await ensureEnginePluginLibrary()).toBe(recovered);
     } finally {
