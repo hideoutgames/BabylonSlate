@@ -21,7 +21,7 @@ Calls a function defined on a class and continues when it returns.
 
 ## Notes
 
-- **Add Node** lists a Call entry for each function on this class, its parents and other classes; the function's inputs and outputs appear as extra pins. They follow the function: when its inputs, outputs or Pure setting change, in this class or another one such as a [Function Library](../functions.md#function-libraries), the Call changes with it and wires to removed pins are dropped.
+- **Add Node** lists each function on this class, its parents and other classes under its own name, and the node is titled with that name. Searching for **Call** and the name also finds it. The function's inputs and outputs appear as extra pins. They follow the function: when its inputs, outputs or Pure setting change, in this class or another one such as a [Function Library](../functions.md#function-libraries), the Call changes with it and wires to removed pins are dropped.
 - If the function waits (for example it contains a [**Delay**](delay.md), or it is an `async` method of a [Code](../code.md#async-methods) class), **Out** runs after it finishes.
 - A Call of a [Pure function](../functions.md#pure-functions) has no **In** or **Out**. It runs when a node that reads its outputs runs, once for each such node.
 - If the target is empty or invalid, nothing runs and the outputs return their defaults. An empty **Target** also logs an error.

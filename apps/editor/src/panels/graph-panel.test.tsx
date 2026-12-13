@@ -360,7 +360,7 @@ describe("Graph panel", () => {
       target: { value: "Launch" },
     });
     expect(
-      await within(screen.getByTestId("node-palette")).findByText("Call Launch"),
+      await within(screen.getByTestId("node-palette")).findByText("Launch"),
     ).toBeTruthy();
   });
 

@@ -711,6 +711,12 @@ export function globalEventTitleOf(typeId: string, properties: Record<string, un
   return globalEventNodeTitle(typeId === "globalEvent.call" ? "call" : "event", name);
 }
 
+/** A Call Function node's title: the name of the function it calls, or undefined while it names none. */
+export function callFunctionTitle(properties: Record<string, unknown>): string | undefined {
+  const name = typeof properties.functionName === "string" ? properties.functionName.trim() : "";
+  return name || undefined;
+}
+
 export function hydratedNodeTitle(
   typeId: string,
   properties: Record<string, unknown>,
@@ -718,6 +724,7 @@ export function hydratedNodeTitle(
   defTitle: string,
 ): string {
   if (isGlobalEventNodeType(typeId)) return globalEventTitleOf(typeId, properties);
+  if (typeId === "functions.call") return callFunctionTitle(properties) ?? authoredTitle ?? defTitle;
   if (typeId === "interface.call") {
     return callInterfaceTitle(
       typeof properties.method === "string" ? properties.method : "",

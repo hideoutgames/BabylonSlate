@@ -560,7 +560,7 @@ function setVarOn(id: string, member: GraphClassMember, classId: string, x: numb
 /** Call a function on self; exec handles are `exec` / `then`. */
 function callSelf(id: string, x: number, y: number, member: GraphClassMember, defaults: Record<string, unknown> = {}): GraphNode {
   return gNode(id, "functions.call", x, y, {
-    title: `Call ${member.name}`,
+    title: member.name,
     functionName: member.name,
     implicitSelf: true,
     pins: member.pins,
@@ -578,7 +578,7 @@ function callStatic(
   defaults: Record<string, unknown> = {},
 ): GraphNode {
   return gNode(id, "functions.call", x, y, {
-    title: `Call ${member.name}`,
+    title: member.name,
     functionName: member.name,
     classId,
     implicitSelf: true,
@@ -598,7 +598,7 @@ function callOn(
   defaults: Record<string, unknown> = {},
 ): GraphNode {
   return gNode(id, "functions.call", x, y, {
-    title: `Call ${member.name}`,
+    title: member.name,
     functionName: member.name,
     classId,
     implicitSelf: false,

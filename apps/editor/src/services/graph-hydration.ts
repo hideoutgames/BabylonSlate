@@ -43,6 +43,7 @@ import {
   applyStructEnumSchema,
   selectorPinProperties,
   castPinProperties,
+  callFunctionTitle,
   catalogTypeId,
   hydratedNodeTitle,
   refreshInputEvent,
@@ -502,6 +503,11 @@ export function materializeLogicGraph(
     if (isGlobalEventNodeType(typeId)) applyGlobalEventPins(properties, options);
     applyMemberCallSignature(typeId, properties, content, options);
     applySpawnVariables(typeId, properties, content, logic.nodes[i]!.id, spawnVariables);
+    // Diagnostics and null-access messages name a Call by the function it calls, as the canvas does.
+    if (typeId === "functions.call") {
+      const title = callFunctionTitle(properties);
+      if (title) properties.title = title;
+    }
     if (typeId === "flow.switchInt") {
       properties.cases = normalizeIntSwitchCases(properties.cases).cases;
     }

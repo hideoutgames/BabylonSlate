@@ -33,8 +33,8 @@ You can also add a pin from the graph. Drag a wire from an output pin onto the b
 
 ## Call a function
 
-- Drag the function from the **Class** window onto the graph, or choose **Call** followed by its name in **Add Node**. Both place a [Call Function](class/call-function.md) node. Select several entries to drop a node for each; see [Select, copy and paste members](classes.md#select-copy-and-paste-members).
-- To call a function on another object, drag from a pin that holds that object and choose the Call entry. The node gets a **Target** pin. A Call for a function of this class has a **Target** pin that shows **Self** and calls the running object while it is unconnected; connect another object of the class to call that one.
+- Drag the function from the **Class** window onto the graph, or choose its name in **Add Node**. Both place a [Call Function](class/call-function.md) node titled with the function's name. Select several entries to drop a node for each; see [Select, copy and paste members](classes.md#select-copy-and-paste-members).
+- To call a function on another object, drag from a pin that holds that object and choose the function's entry. The node gets a **Target** pin. A Call for a function of this class has a **Target** pin that shows **Self** and calls the running object while it is unconnected; connect another object of the class to call that one.
 - The caller continues once the function reaches its **Output** node. If the function contains a latent node such as [Delay](class/delay.md), its Call node becomes latent too and waits for it.
 - An output the function never sets returns its type's default value.
 
@@ -83,7 +83,7 @@ A Function Library holds functions that every Class graph in the project can cal
 
 1. Create a Class with **FunctionLibrary** as its parent. See [Classes](classes.md).
 2. Add functions as usual. A library has only **Functions** and **Local Variables**: no variables, events or interfaces.
-3. In any other graph, open **Add Node** and choose **Call** followed by the function's name.
+3. In any other graph, open **Add Node** and choose the function's name.
 
 When you change a library function's inputs or outputs, or make it Pure, its Call nodes in other Classes change with it. Wires to pins that no longer exist are removed, and values you typed into the remaining inputs are kept. If you rename or delete the function, its Calls keep their pins and **Compiler Results** reports that the function is not declared.
 
