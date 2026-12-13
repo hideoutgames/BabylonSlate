@@ -10,12 +10,12 @@ import { PostProcessRetirement } from "./post-process-retirement";
 import { captureActorListDiagnostics, renderTargetCaptureDrawing } from "./render-target-capture-state";
 import { createScenePostProcessGraph, type ScenePostProcessGraph } from "./scene-post-process-graph";
 import { FrameGraphCopyToTextureTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/copyToTextureTask";
-import { FrameGraphCopyToBackbufferColorTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/copyToBackbufferColorTask";
 import { ScenePostProcessOwner } from "./scene-post-process-owner";
 import { SceneEffectsGraph } from "./scene-effects-graph";
 import { FrameGraphFsr1UpscaleTask } from "./fsr1-tasks";
 import { displayEncodingEffects, planWithoutScreenEffects, upscaledRenderSize, withoutIdleStages, type SceneEffectsPlan } from "./scene-effects";
 import { scaledOutputSize, sceneOutputScale } from "./scene-output-scale";
+import { SceneOutputCopyTask } from "./scene-output-copy";
 import { liveSceneEffectsKey } from "./spatial-effects";
 import type { SharedOutlineView } from "./shared-outline";
 import { writesSceneDepth } from "./shared-outline-occluders";
@@ -1980,7 +1980,8 @@ export class ForwardSceneFrameGraph {
             copy.targetTexture = color;
             this.outputCopy = copy;
           } else {
-            const copy = new FrameGraphCopyToBackbufferColorTask((this.ownScene?.samples ?? 1) > 1 ? "Multisample output" : "Scene post-process output", this.graph);
+            // A world drawn below the backbuffer's size enlarges here, nearest-neighbour when its output asks for it.
+            const copy = new SceneOutputCopyTask((this.ownScene?.samples ?? 1) > 1 ? "Multisample output" : "Scene post-process output", this.graph, scene);
             copy.sourceTexture = chainOutput;
             this.outputCopy = copy;
           }

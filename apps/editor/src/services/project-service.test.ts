@@ -1298,9 +1298,21 @@ describe("built-in starter Default Font", () => {
     expect(await storage.exists("assets/Fonts")).toBe(false);
     // The starter scene frames the 640 x 360 design resolution at one design pixel per texel.
     const scene = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
-    expect(project.document.settings.render).toMatchObject({ width: 640, height: 360 });
+    // Native Resolution Scene Layers stays off unless Create Project asks for it.
+    expect(project.document.settings.render).toMatchObject({ width: 640, height: 360, upscaling: "pixelated", nativeResolutionSceneLayers: false });
     expect(scene.settings.cameraBounds2D).toEqual({ width: 640, height: 360 });
     expect(scene.actors.flatMap((actor) => actor.components).find((component) => component.classId === "CameraComponent")?.properties.orthographicSize).toBe(180);
+  });
+
+  it("stores Create Project's Native Resolution Scene Layers with a Pixel Art Optimized project's settings", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    const service = new ProjectService(storage);
+    service.setEnginePluginStorage(await engineContentStorage());
+    await service.createEmptyProject("SharpUi", { kind: "2d", pixelArt: true, nativeResolutionSceneLayers: true, renderWidth: 320, renderHeight: 180 });
+    const stored = JSON.parse(await storage.readText(PROJECT_FILE)) as { settings: { render: Record<string, unknown> } };
+    expect(stored.settings.render).toMatchObject({
+      customResolution: true, width: 320, height: 180, upscaling: "pixelated", nativeResolutionSceneLayers: true,
+    });
   });
 
   it.each(["blank", "empty", "2d"] as const)("makes built-in Onest a %s project's Default Font", async (kind) => {
