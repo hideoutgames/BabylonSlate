@@ -44,7 +44,8 @@ A variable can also hold an **Array** or a **Map** of a type, and many nodes hav
 
 Haptic has two kinds of wildcard pin:
 
-- **Generic pins**, on nodes such as [Get Array Item](class/get-array-item.md), [For Each](class/for-each.md) and [Select](class/select.md), take the type of the first wire you connect. The node's other generic pins then use that type too.
+- **Generic pins**, on nodes such as [Get Array Item](class/get-array-item.md), [For Each](class/for-each.md) and [Select](class/select.md), take the type of the first wire you connect. The node's other generic pins then use that type too. Disconnect the wires and they become generic again.
+- [Make Array](class/make-array.md) and [Make Map](class/make-map.md) start generic, but keep their type once you enter values in them, even after you disconnect their wires. Connecting a wire of another type asks before it changes the type and removes values.
 - **Any pins**, such as the **Value** of [Print](class/print.md), accept every type. To turn an Any value back into a typed value, use a Wildcard To node such as [Wildcard To Float](class/wildcard-to-float.md). It returns **Success** and uses **Fallback** when the value has another type. [Wildcard Type Of](class/wildcard-type-of.md) and [Wildcard Is](class/wildcard-is.md) check the type first.
 
 ## Empty references
