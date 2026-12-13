@@ -103,8 +103,8 @@ import {
   collectScriptInterfacesForPalette,
   applyLogicGraphCommit,
   commitLogicGraph,
-  serializedGraphFromDocument,
 } from "../lib/logic-graph-document";
+import { logicGraphOrDefault } from "../lib/logic-graph-or-default";
 import {
   collectOverridableEventRows,
   implementComponentEvent,
@@ -1565,9 +1565,6 @@ export function MyClassPanel(props: MyClassPanelProps) {
   const selectedId = selectedMemberId ?? selectedNodeIds[0] ?? null;
 
   const doc = useOpenDocument(documentId);
-  const graph =
-    serializedGraphFromDocument(doc?.ref.kind ?? "", doc?.content) ??
-    (doc ? { nodes: [], edges: [] } : null);
   const persistGraph = (next: SerializedGraph) => {
     if (!doc) return;
     applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, next));
@@ -1593,6 +1590,17 @@ export function MyClassPanel(props: MyClassPanelProps) {
   const host = logicGraphHostClass(doc?.ref.kind, docPath, indexed, classIdForGraphPath);
   const className = host.classId ?? null;
   const embedded = embeddedScriptHost(doc?.ref.kind, indexed);
+  // A script never edited has no saved graph: members are added to the seeded graph its Event Graph shows.
+  const assetType = indexed?.header.type;
+  const docKind = doc?.ref.kind;
+  const docContent = doc?.content;
+  const graph = useMemo(
+    () => logicGraphOrDefault(
+      docKind === undefined ? null : { ref: { kind: docKind }, content: docContent },
+      { parentClass: host.parentClass, parentOf, assetType },
+    ),
+    [docContent, docKind, host.parentClass, parentOf, assetType],
+  );
   const pickerInterfaceAssets = useMemo(
     () => [...engineScriptInterfaceAssets(host.parentClass, parentOf), ...interfaceAssets],
     [host.parentClass, interfaceAssets, parentOf],

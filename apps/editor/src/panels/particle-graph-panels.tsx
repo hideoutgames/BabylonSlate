@@ -1155,6 +1155,8 @@ export function ParticleGraphPreview({
             paused={false}
             onPausedChange={() => undefined}
             onRestart={() => undefined}
+            loop={false}
+            onLoopChange={() => undefined}
             stats={null}
           />
         )}

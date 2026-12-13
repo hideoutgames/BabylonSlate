@@ -51,6 +51,13 @@ import { prepareClassGraphPaste } from "../lib/graph-paste";
 import { acceptsFunctionPinDrop, addFunctionPinFromDrop } from "../lib/function-pin-drop";
 import { useScriptGraphPinActions } from "../lib/use-script-graph-pin-actions";
 import {
+  inheritedVariableNames,
+  promotePinMenuItems,
+  promotePinToVariable,
+  promoteTargets,
+  type PromoteTarget,
+} from "../lib/promote-pin-to-variable";
+import {
   DEFAULT_FUNCTION_PINS,
   addClassMember,
   addSuperNode,
@@ -70,7 +77,6 @@ import { CreateEventMemberPicker } from "../components/create-event-member-picke
 import { CREATE_EVENT_NODE_TYPE_ID, isDispatcherNodeType } from "@haptic/scripting-nodes";
 import {
   classMemberSymbolsFromGraphs,
-  createDefaultLogicGraphSerialized,
   hydrateSerializedGraphForEditor,
   knownClassIdSet,
   newCustomEventPaletteNode,
@@ -106,8 +112,8 @@ import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import {
   applyLogicGraphCommit,
   commitLogicGraph,
-  serializedGraphFromDocument,
 } from "../lib/logic-graph-document";
+import { defaultLogicGraphForHost, logicGraphOrDefault } from "../lib/logic-graph-or-default";
 import { useGraphPanelCatalogs } from "./graph-panel-catalogs";
 import {
   collectImplementedInterfaceContexts,
@@ -195,9 +201,17 @@ export function GraphPanel(
     globalEvents,
     sceneLayerNames,
   } = useGraphPanelCatalogs();
+  // A script never edited has no saved graph: the canvas, and every edit made from it, starts from the seeded
+  // default graph, as the Class panel and the Inspector do (`logicGraphOrDefault`).
+  const hostAssetType = indexed?.header.type;
+  const docKind = doc?.ref.kind;
+  const docContent = doc?.content;
   const graphContent = useMemo(
-    () => serializedGraphFromDocument(doc?.ref.kind ?? "", doc?.content),
-    [doc?.ref.kind, doc?.content],
+    () => logicGraphOrDefault(
+      docKind === undefined ? null : { ref: { kind: docKind }, content: docContent },
+      { parentClass, parentOf, assetType: hostAssetType },
+    ),
+    [docContent, docKind, hostAssetType, parentClass, parentOf],
   );
   // The graph as validation and member symbols see it: a node drag changes only positions, which
   // neither reads, so it keeps this object and runs neither again.
@@ -323,20 +337,15 @@ export function GraphPanel(
         }
       : graphContent;
     return hydrateSerializedGraphForEditor(
-      (visible ? refreshOwnedNodes(visible) : visible) ??
-        createDefaultLogicGraphSerialized(defaultNodeRegistry(), {
-          parentClass,
-          parentOf,
-          assetType: indexed?.header.type,
-        }),
+      visible ? refreshOwnedNodes(visible) : defaultLogicGraphForHost({ parentClass, parentOf, assetType: hostAssetType }),
       defaultNodeRegistry(),
       hydrateOptions,
     );
   }, [
     activeFunctionId,
     graphContent,
+    hostAssetType,
     hydrateOptions,
-    indexed?.header.type,
     parentClass,
     parentOf,
     refreshOwnedNodes,
@@ -1075,9 +1084,10 @@ export function GraphPanel(
 
   // A canvas edit (or a pin action's whole next graph) into the open slice: Event Graph or function.
   const commitCanvasGraph = useCallback((next: SerializedGraph) => {
-    if (!doc) return;
+    // With a document, `graphContent` is its graph or the seeded default the canvas shows.
+    if (!doc || !graphContent) return;
     const edited = applyDataGraphAssetPicks(graph, next, dataAssets);
-    const current = graphContent ?? { nodes: [], edges: [] };
+    const current = graphContent;
     const merged: SerializedGraph = activeFunctionId
       ? {
           ...current,
@@ -1103,8 +1113,51 @@ export function GraphPanel(
   // A pin's menu: the pin actions (none on a read-only canvas), then Watch Pin for a pin the node
   // menu's submenu lists, under the same conditions, so it stays while a Simulation locks the graph.
   const pinActionItems = pinActions.contextMenuItemsForPin;
+  // Promote to Variable / Promote to Local Variable: the whole next document graph (a member change too, which the
+  // canvas commit drops in a function tab) as one change; then the new variable is selected, as Add Variable does.
+  const promoteTargetList = useMemo(() => promoteTargets({
+    parentClass,
+    parentOf,
+    assetType: hostAssetType,
+    functionId: activeFunctionId,
+    animationObject: isAnimGraphDocumentKind(doc?.ref.kind),
+  }), [activeFunctionId, doc?.ref.kind, hostAssetType, parentClass, parentOf]);
+  // The menu's click selects the pin's node on the canvas, so the new variable is selected once the document holds it.
+  const [promotedMemberId, setPromotedMemberId] = useState<string | null>(null);
+  const promoteSourceRef = useRef({ otherClassGraphs, typeSchemas });
+  promoteSourceRef.current = { otherClassGraphs, typeSchemas };
+  const promotePin = useCallback((nodeId: string, pinId: string, target: PromoteTarget) => {
+    const { graphContent: content, doc: owner, classId: ownerClassId } = pinDropSourceRef.current;
+    if (!content || !owner) return;
+    const { otherClassGraphs: parentGraphs, typeSchemas: schemas } = promoteSourceRef.current;
+    const promoted = promotePinToVariable({
+      canvas: latestGraph.current,
+      content,
+      nodeId,
+      pinId,
+      target,
+      functionId: activeFunctionId,
+      classId: ownerClassId,
+      reservedNames: inheritedVariableNames({ graph: content, classId: ownerClassId, parentClass, parentOf, parentGraphs }),
+      schemas,
+    });
+    if (!promoted) return;
+    applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(owner.ref.kind, owner.content, promoted.graph));
+    setPromotedMemberId(promoted.memberId);
+  }, [activeFunctionId, documentActions, documentId, parentClass, parentOf]);
+  useEffect(() => {
+    if (!promotedMemberId || !graphContent?.members?.some((member) => member.id === promotedMemberId)) return;
+    setPromotedMemberId(null);
+    setSelectedMemberId(promotedMemberId);
+  }, [graphContent, promotedMemberId, setSelectedMemberId]);
   const contextMenuItemsForPin = useCallback((nodeId: string, pinId: string): NestedMenuItem[] => {
-    const actions = pinActionItems?.(nodeId, pinId) ?? [];
+    // Read-only canvases get no pin actions, and no Promote either.
+    const actions = pinActionItems
+      ? [
+          ...pinActionItems(nodeId, pinId),
+          ...promotePinMenuItems(latestGraph.current, nodeId, pinId, promoteTargetList, (target) => promotePin(nodeId, pinId, target)),
+        ]
+      : [];
     if (!watchStore || !watchAsset) return actions;
     const { nodes, edges } = latestGraph.current;
     const node = nodes.find((candidate) => candidate.id === nodeId);
@@ -1113,7 +1166,7 @@ export function GraphPanel(
     return actions.length > 0 && watch.length > 0
       ? [...actions, { type: "separator", id: "watch-pin-separator" }, ...watch]
       : [...actions, ...watch];
-  }, [pinActionItems, pinWatch, watchAsset, watchStore]);
+  }, [pinActionItems, pinWatch, promotePin, promoteTargetList, watchAsset, watchStore]);
 
   const showLibraryEmpty = functionLibraryShowsEventGraphEmpty({
     parentClass,

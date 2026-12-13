@@ -48,6 +48,21 @@ The **Inspector** shows the modules in stages. Modules with a switch keep their 
 
 Many values can be a **Constant**, a **Random Range** or a **Curve** (a **Gradient** for colour). Rate and Lifetime curves run over the emitter's loop; other curves run over each particle's life. Particle curves and gradients use the same editors as [curve values](../scripting/curves-and-ranges.md#edit-curves-in-the-inspector), limited to 2 to 8 Linear keys between 0 and 1 with the first and last key fixed in time.
 
+| Value | Modes | Curve runs over |
+| --- | --- | --- |
+| Spawn Rate | Constant, Curve | Emitter loop |
+| Lifetime | Random Range, Constant, Curve | Emitter loop |
+| Speed | Random Range, Constant, Curve | Particle life |
+| Size | Random Range, Constant, Curve | Particle life |
+| Color | Gradient, Constant, Random Range | Particle life |
+| Scale X, Scale Y | Constant, Random Range | No Curve |
+| Start Rotation | Random Range, Constant | No Curve |
+| Rotation Speed | Constant, Random Range, Curve | Particle life |
+| Speed Over Life, Speed Limit, Drag | Constant, Curve | Particle life |
+
+- A **Speed** curve is the particle's speed in centimetres per second at each point of its life. It behaves like a Constant Speed of its first key (its highest key when it starts at 0) with a **Speed Over Life** curve: Gravity, Speed Limit and Drag act the same way, and when Speed Over Life is on as well, the two curves multiply.
+- **Scale X**, **Scale Y** and **Start Rotation** are set when a particle is born and keep that value, so they have no Curve. Use a Size curve to grow or shrink particles, and a Rotation Speed curve to change how fast they turn.
+
 - Units are seconds, centimetres (world units), centimetres per second and degrees.
 - **Pre Warm** starts an Infinite emitter as if it had already run for that many seconds. It is not available for Once.
 - If the device cannot run the emitter on the GPU, it runs on the CPU with at most 512 particles.
@@ -70,7 +85,7 @@ A Particle Graph opens with **Graph**, **Preview**, **Inspector** and **Compiler
 | **Preview Skybox** | Shows the default sky behind the System's preview. Editor only. |
 | **Emitters** | Up to 8 emitters, in order. The same emitter can appear more than once. |
 
-The Preview has **Restart** and **Play / Pause**, plus badges showing where it runs (**GPU**, **CPU** or both) and how many particles are alive.
+The Preview has **Restart**, **Loop Preview** and **Play / Pause**, plus badges showing where it runs (**GPU**, **CPU** or both) and how many particles are alive. With **Loop Preview** on (the default), a run that ends, because every emitter is **Once**, replays about half a second later; a paused preview waits. The choice applies to every particle preview.
 
 ## Parameters
 

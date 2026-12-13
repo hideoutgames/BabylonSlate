@@ -30,6 +30,7 @@ import {
   type ParticlePreviewStats,
   type ParticleServiceDiagnostic,
 } from "@haptic/render";
+import { updateAppSettings, useParticlePreviewLoop } from "../context/app-settings-context";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { useOptionalPlay } from "../context/play-context";
 import { textureUploadSignature } from "../lib/texture-upload-signature";
@@ -43,6 +44,10 @@ import {
 /** Trailing pause after the last respawn/rebuild-tier edit (`IDLE_DEBOUNCE_MS` pattern). */
 export const PARTICLE_PREVIEW_EDIT_DEBOUNCE_MS = 220;
 const STATS_POLL_MS = 250;
+/** Loop Preview: how long a finished Once run's last frame stays on screen before it replays. */
+export const PARTICLE_PREVIEW_REPLAY_DELAY_MS = 500;
+/** One frame counts toward the replay pause for at most this long, so a stalled tab does not skip the pause. */
+const REPLAY_MAX_FRAME_MS = 100;
 /** The one component the preview assigns. */
 const PREVIEW_ACTOR = "preview";
 const PREVIEW_COMPONENT = "preview";
@@ -262,6 +267,15 @@ export function ParticlePreviewCanvas({
   const onDiagnosticsRef = useRef(onDiagnostics);
   onDiagnosticsRef.current = onDiagnostics;
   const pausedRef = useRef(paused);
+  const loopPreview = useParticlePreviewLoop();
+  const loopPreviewRef = useRef(loopPreview);
+  loopPreviewRef.current = loopPreview;
+  /**
+   * Loop Preview's pause: on-screen, unpaused frame time since the run was seen finished, and the
+   * previous frame's time (null after a resume, so hidden time never counts).
+   */
+  const replayRef = useRef<{ finishedMs: number; lastFrame: number | null }>({ finishedMs: 0, lastFrame: null });
+  const restartRef = useRef<() => void>(() => {});
   const serviceRef = useRef<ParticleService | null>(null);
   const presenterRef = useRef<MaterialPreviewPresenter | null>(null);
   const appliedRef = useRef<ParticleLibrary | null>(null);
@@ -281,7 +295,8 @@ export function ParticlePreviewCanvas({
 
   /**
    * Full-canvas state only when the run failed; skipped slots become a notice. A
-   * finished Once emitter releases its systems but stays ready for Restart.
+   * finished Once emitter releases its systems but stays ready for Restart, which
+   * Loop Preview presses by itself (`replayFinishedRun`).
    */
   const evaluate = useCallback(() => {
     const service = serviceRef.current;
@@ -308,6 +323,30 @@ export function ParticlePreviewCanvas({
   const redraw = useCallback(() => {
     if (serviceRef.current?.needsFrames()) return;
     presenterRef.current?.present({ force: true });
+  }, []);
+
+  /**
+   * Loop Preview, called on every frame of the on-screen loop: a finished run (Once slots drained,
+   * no spawned emitter left, the state a Restart replays) restarts after `PARTICLE_PREVIEW_REPLAY_DELAY_MS`
+   * of unpaused, on-screen frames. A System with a looping slot never finishes.
+   */
+  const replayFinishedRun = useCallback((service: ParticleService) => {
+    const replay = replayRef.current;
+    const now = performance.now();
+    const elapsed = replay.lastFrame === null ? 0 : Math.min(Math.max(0, now - replay.lastFrame), REPLAY_MAX_FRAME_MS);
+    replay.lastFrame = now;
+    const finished =
+      serviceRef.current === service &&
+      loopPreviewRef.current &&
+      !pausedRef.current &&
+      service.playbackState(PREVIEW_ACTOR, PREVIEW_COMPONENT) === "ready-stopped" &&
+      !service.needsFrames();
+    if (!finished) {
+      replay.finishedMs = 0;
+      return;
+    }
+    replay.finishedMs += elapsed;
+    if (replay.finishedMs >= PARTICLE_PREVIEW_REPLAY_DELAY_MS) restartRef.current();
   }, []);
 
   const assign = useCallback(
@@ -465,8 +504,14 @@ export function ParticlePreviewCanvas({
       setUpdating(false);
       const view = presenter;
       loop = loopRef.current = createPreviewFrameLoop(
-        () => view.present(),
-        () => view.present({ force: true }),
+        () => {
+          view.present();
+          replayFinishedRun(service);
+        },
+        () => {
+          replayRef.current.lastFrame = null;
+          view.present({ force: true });
+        },
       );
       loop.setActive(activeRef.current);
     })().catch((error: unknown) => {
@@ -492,6 +537,7 @@ export function ParticlePreviewCanvas({
   }, [
     assign,
     attempt,
+    replayFinishedRun,
     collectPlayMaterialLibrary,
     collectPlayTextureBytes,
     engine,
@@ -550,6 +596,7 @@ export function ParticlePreviewCanvas({
   }, [booted, failure]);
 
   const onPausedChange = (next: boolean) => {
+    replayRef.current.finishedMs = 0;
     pausedRef.current = next;
     setPaused(next);
     serviceRef.current?.setPaused(next);
@@ -564,10 +611,19 @@ export function ParticlePreviewCanvas({
       debounceRef.current = undefined;
       setUpdating(false);
     }
+    replayRef.current.finishedMs = 0;
     service.setLibrary(libraryRef.current);
     appliedRef.current = libraryRef.current;
     assign(service);
     redraw();
+  };
+  restartRef.current = onRestart;
+
+  const onLoopChange = (next: boolean) => {
+    replayRef.current.finishedMs = 0;
+    void updateAppSettings((settings) => {
+      settings.particlePreviewLoop = next;
+    });
   };
 
   const retry = () => setAttempt((value) => value + 1);
@@ -588,6 +644,8 @@ export function ParticlePreviewCanvas({
       paused={paused}
       onPausedChange={onPausedChange}
       onRestart={onRestart}
+      loop={loopPreview}
+      onLoopChange={onLoopChange}
       stats={stats}
       backendHint={backendHint(library, stats)}
     >

@@ -90,6 +90,8 @@ const idleControls = {
   paused: false,
   onPausedChange: () => {},
   onRestart: () => {},
+  loop: false,
+  onLoopChange: () => {},
   stats: null,
 };
 

@@ -12,6 +12,7 @@ import { useGraphEditorContext, type GraphEditorContextValue } from "./graph-edi
 import { DEFAULT_GRAPH_KEYBINDS, GraphKeybindsContext } from "./graph-keybinds";
 import { GraphInteractionSettingsContext } from "./graph-interaction-settings";
 import type { GraphDocument, SerializedPin } from "./graph-types";
+import { estimateGraphNodeSize } from "./graph-virtualize";
 
 afterEach(() => {
   cleanup();
@@ -859,5 +860,133 @@ describe("wire feedback", () => {
       expect(lastGraph(onChange).edges.map((edge) => edge.target).sort()).toEqual(["log-b", "log-c"]);
       expect(screen.queryByTestId("graph-notice")).toBeNull();
     });
+  });
+});
+
+describe("paste placement", () => {
+  // At zoom 1 with no pan, a client point on this canvas is the same flow point.
+  const viewport = { x: 0, y: 0, zoom: 1 };
+  const canvas = { left: 100, top: 50, right: 900, bottom: 650, width: 800, height: 600 };
+  const canvasCentre = { x: 500, y: 350 };
+  const size = estimateGraphNodeSize(logPins);
+  const item = (id: string) => screen.queryByTestId(`context-menu-item-${id}`) as HTMLButtonElement | null;
+
+  /** A pointer event of `pointerType` at a client point (jsdom has no PointerEvent). */
+  function dispatchPointer(type: "pointerdown" | "pointermove", target: Element, clientX: number, clientY: number, pointerType: string) {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY });
+    Object.defineProperty(event, "pointerId", { value: 1 });
+    Object.defineProperty(event, "pointerType", { value: pointerType });
+    Object.defineProperty(event, "isPrimary", { value: true });
+    target.dispatchEvent(event);
+  }
+
+  /** Renders the wired graph on a laid-out canvas with log-d (840, 0) on the clipboard. */
+  function renderWithCopiedLogD() {
+    const onChange = vi.fn();
+    const view = render(<GraphEditor initialGraph={wiredGraph()} sessionViewport={viewport} onChange={onChange} />);
+    const editor = screen.getByTestId("graph-editor");
+    editor.getBoundingClientRect = () => ({ ...canvas, x: canvas.left, y: canvas.top, toJSON: () => ({}) }) as DOMRect;
+    engage();
+    fireEvent.click(nodeEl(view.container, "log-d"));
+    expect(browserKeepsKey(ctrl("C"))).toBe(false);
+    return { ...view, onChange, editor };
+  }
+
+  /** The top-left of a pasted log node whose box is centred on `point`. */
+  const centredOn = (point: { x: number; y: number }) => ({ x: point.x - size.width / 2, y: point.y - size.height / 2 });
+  const pastedPositions = (onChange: ReturnType<typeof vi.fn>) =>
+    lastGraph(onChange).nodes.filter((node) => node.id.includes("-copy-")).map((node) => node.position);
+
+  it("pastes at the mouse with the key chord, as one change that selects the copy", () => {
+    const { container, onChange, editor } = renderWithCopiedLogD();
+    dispatchPointer("pointermove", editor, 300, 200, "mouse");
+    expect(browserKeepsKey(ctrl("V"))).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(pastedPositions(onChange)).toEqual([centredOn({ x: 300, y: 200 })]);
+    expect(selectedIds(container)).toHaveLength(1);
+    expect(selectedIds(container)[0]).toContain("-copy-");
+  });
+
+  it("centres a pasted group's box on the mouse and keeps its layout and wire", () => {
+    const onChange = vi.fn();
+    const { container } = render(<GraphEditor initialGraph={wiredGraph()} sessionViewport={viewport} onChange={onChange} />);
+    const editor = screen.getByTestId("graph-editor");
+    editor.getBoundingClientRect = () => ({ ...canvas, x: canvas.left, y: canvas.top, toJSON: () => ({}) }) as DOMRect;
+    engage();
+    selectNodes(container, "log-a", "log-b");
+    browserKeepsKey(ctrl("C"));
+    dispatchPointer("pointermove", editor, 600, 400, "mouse");
+    browserKeepsKey(ctrl("V"));
+    // log-a (0, 0) and log-b (280, 0): the box is 280 + one node wide, centred on (600, 400).
+    const left = 600 - (280 + size.width) / 2;
+    const top = 400 - size.height / 2;
+    expect(pastedPositions(onChange)).toEqual([
+      { x: left, y: top },
+      { x: left + 280, y: top },
+    ]);
+    expect(lastGraph(onChange).edges).toHaveLength(3);
+  });
+
+  it("pastes at the closest point inside the canvas when the mouse is outside it", () => {
+    const { onChange } = renderWithCopiedLogD();
+    dispatchPointer("pointermove", document.body, 5, 2000, "mouse");
+    browserKeepsKey(ctrl("V"));
+    expect(pastedPositions(onChange)).toEqual([centredOn({ x: 116, y: 634 })]);
+  });
+
+  it("pastes at the centre of the view when the last pointer was touch or pen", () => {
+    for (const pointerType of ["touch", "pen"]) {
+      const { onChange, editor, unmount } = renderWithCopiedLogD();
+      dispatchPointer("pointerdown", editor, 300, 200, pointerType);
+      browserKeepsKey(ctrl("V"));
+      expect(pastedPositions(onChange), pointerType).toEqual([centredOn(canvasCentre)]);
+      unmount();
+    }
+  });
+
+  it("cascades a second paste at the same point instead of stacking it", () => {
+    const { onChange, editor } = renderWithCopiedLogD();
+    dispatchPointer("pointermove", editor, 300, 200, "mouse");
+    browserKeepsKey(ctrl("V"));
+    browserKeepsKey(ctrl("V"));
+    const first = centredOn({ x: 300, y: 200 });
+    expect(pastedPositions(onChange)).toEqual([first, { x: first.x + 40, y: first.y + 40 }]);
+  });
+
+  it("pastes from the toolbar at the centre of the view, wherever the mouse is", () => {
+    const { onChange, editor } = renderWithCopiedLogD();
+    dispatchPointer("pointermove", editor, 300, 200, "mouse");
+    fireEvent.click(screen.getByTestId("graph-paste"));
+    expect(pastedPositions(onChange)).toEqual([centredOn(canvasCentre)]);
+  });
+
+  it("pastes from a node menu where a right click opened it", () => {
+    const { container, onChange } = renderWithCopiedLogD();
+    // jsdom lays nothing out, so the node's screen place is whatever the press says.
+    dispatchPointer("pointerdown", nodeBody(container, "log-a"), 300, 200, "mouse");
+    fireEvent.contextMenu(nodeBody(container, "log-a"), { clientX: 300, clientY: 200 });
+    // Moving onto the menu does not move where the paste lands.
+    dispatchPointer("pointermove", document.body, 700, 500, "mouse");
+    fireEvent.click(item("paste")!);
+    expect(pastedPositions(onChange)).toEqual([centredOn({ x: 300, y: 200 })]);
+  });
+
+  it("pastes from a node menu opened by a touch hold at the centre of the view", () => {
+    vi.useFakeTimers();
+    const { container, onChange } = renderWithCopiedLogD();
+    dispatchTouchDown(nodeBody(container, "log-a"), 140, 60);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    fireEvent.click(item("paste")!);
+    expect(pastedPositions(onChange)).toEqual([centredOn(canvasCentre)]);
+  });
+
+  it("keeps Duplicate's copies beside their originals", () => {
+    const { container, onChange, editor } = renderWithCopiedLogD();
+    dispatchPointer("pointermove", editor, 300, 200, "mouse");
+    fireEvent.click(nodeEl(container, "log-a"));
+    expect(browserKeepsKey(ctrl("D"))).toBe(false);
+    expect(pastedPositions(onChange)).toEqual([{ x: 40, y: 40 }]);
   });
 });

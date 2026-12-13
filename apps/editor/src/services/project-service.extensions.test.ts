@@ -374,7 +374,7 @@ describe("Extension classes and enums", () => {
       classId: "Stage", parentClass: "Actor", graph: { nodes: [], edges: [], members: [{ id: "talker", kind: "variable", name: "Talker", typeId: "object", typeClassId: "Talker" }] },
       otherClassGraphs, parentOf: (id) => id === "Stage" ? "Actor" : parentOf(id),
     });
-    const say = holder.find((row) => row.title === "Call Say" && row.defaultData?.classId === "Talker");
+    const say = holder.find((row) => row.title === "Say" && row.defaultData?.classId === "Talker");
     expect(say?.pins?.some((pin) => pin.id === "target")).toBe(true);
     const bind = holder.find((row) => row.title === "Bind Event To On Said");
     expect(bind?.defaultData).toMatchObject({ classId: "Talker", implicitSelf: false });

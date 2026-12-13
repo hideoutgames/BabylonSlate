@@ -14,7 +14,7 @@ import {
   resolveBasicEmitterPlan,
   type ParticleBlendMode,
 } from "@haptic/assets";
-import type { ParticleBillboardMode } from "@haptic/core";
+import { UNITS_PER_METRE as M, type ParticleBillboardMode } from "@haptic/core";
 import { MaterialLibrary, materialUnavailable } from "./material-library";
 import { createTestEngine } from "./test-support/test-engine";
 import {
@@ -325,6 +325,69 @@ describe("particle-system-factory", () => {
       expect(direction.y).toBeLessThanOrEqual(0.5);
       expect(direction.z).toBeCloseTo(0);
     }
+  });
+
+  describe("Speed curve", () => {
+    const curved = {
+      initialize: { speed: { mode: "curve", keys: [{ t: 0, value: 2 * M }, { t: 0.5, value: 6 * M }, { t: 1, value: M }] } },
+    };
+    const plan = (payload: Record<string, unknown>, backend: "cpu" | "transformFeedback") =>
+      resolveBasicEmitterPlan(normalizeParticleEmitterPayload(payload), { backend, space: "world" });
+    const velocity = (system: { getVelocityGradients(): { gradient: number; factor1: number }[] | null }) =>
+      (system.getVelocityGradients() ?? []).map(({ gradient, factor1 }) => [gradient, factor1]);
+
+    for (const gpu of [false, true]) {
+      it(`sets emit power and velocity gradient on ${gpu ? "GPU" : "CPU"}, and removes the gradient when Speed leaves Curve`, () => {
+        const { scene, engine } = host();
+        if (gpu) vi.spyOn(engine, "getCaps").mockReturnValue({ ...engine.getCaps(), supportTransformFeedbacks: true });
+        const backend = gpu ? "transformFeedback" : "cpu";
+        const system = createBabylonParticleSystem("speed", scene, 64, gpu);
+        expect(system instanceof GPUParticleSystem).toBe(gpu);
+        applyBasicEmitterPlan(system, plan(curved, backend), "create");
+        expect([system.minEmitPower, system.maxEmitPower]).toEqual([2 * M, 2 * M]);
+        expect(velocity(system)).toEqual([[0, 1], [0.5, 3], [1, 0.5]]);
+        applyBasicEmitterPlan(system, plan({ initialize: { speed: { mode: "constant", value: 4 * M } } }, backend), "respawn");
+        expect([system.minEmitPower, system.maxEmitPower]).toEqual([4 * M, 4 * M]);
+        expect(velocity(system)).toEqual([]);
+        system.dispose();
+      });
+    }
+
+    it("moves a CPU particle at the curve's speed at each age", () => {
+      const { scene } = host();
+      const system = cpuSystem(scene, {
+        spawn: { rate: { mode: "constant", value: 60 } },
+        shape: { kind: "point", direction1: [0, 1, 0], direction2: [0, 1, 0] },
+        initialize: { lifetime: { mode: "constant", value: 1 }, speed: { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 6 * M }] } },
+      });
+      step(system, 30);
+      const oldest = system.particles.reduce((a, b) => (a.age > b.age ? a : b));
+      // y = ∫ 6 m/s × a da = 3a² m; one 1/60 s step at 6 m/s bounds the sampling error.
+      expect(Math.abs(oldest.position.y - 3 * M * oldest.age ** 2)).toBeLessThan(0.1 * M);
+    });
+
+    it("moves CPU particles identically under a constant Speed and a flat Speed curve of the same value", () => {
+      const run = (speed: unknown) => {
+        let seed = 7;
+        const random = vi.spyOn(Math, "random").mockImplementation(() => {
+          seed = (seed * 16807) % 2147483647;
+          return seed / 2147483647;
+        });
+        const { scene } = host();
+        const system = cpuSystem(scene, {
+          spawn: { rate: { mode: "constant", value: 120 } },
+          initialize: { speed },
+          overLife: { drag: { enabled: true, amount: { mode: "constant", value: 0.2 } } },
+          forces: { gravity: { enabled: true, acceleration: [0, -9.81 * M, 0] } },
+        });
+        step(system, 45);
+        random.mockRestore();
+        return system.particles.map((particle) => particle.position.asArray());
+      };
+      const constant = run({ mode: "constant", value: 3 * M });
+      expect(constant.length).toBeGreaterThan(20);
+      expect(run({ mode: "curve", keys: [{ t: 0, value: 3 * M }, { t: 1, value: 3 * M }] })).toEqual(constant);
+    });
   });
 
   it("waits for actual compiled particle source before creating effects", async () => {

@@ -2,7 +2,8 @@ import { Camera } from "@babylonjs/core/Cameras/camera";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
-import type { ViewportMode } from "@haptic/core";
+import { DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE, UNITS_PER_METRE, type ViewportMode } from "@haptic/core";
+import { MIN_ORTHO_HALF_HEIGHT } from "./editor-camera-state";
 import type { CommandMessage } from "@haptic/bridge";
 import {
   attachViewportFlyKeys,
@@ -13,6 +14,7 @@ import {
   refreshPlayActiveCamera,
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
+import { captureView } from "./view-blend";
 
 export { PLAY_FREE_CAM_NAME };
 
@@ -25,28 +27,54 @@ export type PlayFreeCamController = {
   dispose(): void;
 };
 
+/** Width over height of a 2D window when the game camera has none. */
+const FALLBACK_ASPECT = 16 / 9;
+
 /** Just short of straight up or down. */
 const MAX_FREE_CAM_PITCH = Math.PI / 2 - 0.01;
 
+/**
+ * Starts `dest` at the view `source` shows now: its world pose from a freshly computed world matrix (never
+ * `globalPosition`, which Babylon refreshes only when the view matrix is recomputed, so it holds the last drawn pose,
+ * camera shake included, or the origin for a camera not drawn since it was posed) and its whole lens. In 3D the look
+ * direction is kept and roll dropped, as `look` keeps it; in 2D the free camera faces +Z.
+ */
 function copyPose(source: Camera, dest: UniversalCamera, mode: ViewportMode): void {
-  dest.position.copyFrom(source.globalPosition);
+  const view = captureView(source);
+  dest.position.copyFrom(view.position);
+  dest.mode = mode === "2d" ? Camera.ORTHOGRAPHIC_CAMERA : source.mode;
+  dest.fov = source.fov;
+  dest.fovMode = source.fovMode;
   dest.minZ = source.minZ;
   dest.maxZ = source.maxZ;
-  dest.fov = source.fov;
+  // A window the source leaves unset is the one Babylon derives for it; a 2D free camera always needs one.
+  const fallback = mode === "2d" ? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE : null;
+  dest.orthoTop = source.orthoTop ?? fallback;
+  dest.orthoBottom = source.orthoBottom ?? (fallback === null ? null : -fallback);
+  dest.orthoLeft = source.orthoLeft ?? (fallback === null ? null : -fallback * FALLBACK_ASPECT);
+  dest.orthoRight = source.orthoRight ?? (fallback === null ? null : fallback * FALLBACK_ASPECT);
+  dest.rotation.set(0, 0, 0);
   if (mode === "2d") {
-    dest.mode = Camera.ORTHOGRAPHIC_CAMERA;
-    dest.orthoTop = source.orthoTop ?? 5;
-    dest.orthoBottom = source.orthoBottom ?? -5;
-    dest.orthoLeft = source.orthoLeft ?? -5 * (16 / 9);
-    dest.orthoRight = source.orthoRight ?? 5 * (16 / 9);
     dest.rotationQuaternion = Quaternion.Identity();
-    dest.setTarget(dest.position.add(new Vector3(0, 0, 1)));
-    dest.rotation.set(0, 0, 0);
     return;
   }
-  dest.mode = source.mode;
-  const forward = source.getForwardRay().direction;
-  dest.setTarget(dest.position.add(forward));
+  dest.rotationQuaternion = levelRotation(view.rotation);
+}
+
+/** `rotation` without roll: the same look direction under a level horizon (yaw about world Y, then pitch). */
+function levelRotation(rotation: Quaternion): Quaternion {
+  const forward = Vector3.Forward().applyRotationQuaternion(rotation);
+  const pitch = Math.asin(Math.min(1, Math.max(-1, -forward.y)));
+  // Far from vertical the heading is the look direction's. Near it that is mostly rounding noise, so the screen's
+  // top edge carries the heading too: for a level camera forward·cos(pitch) + up·sin(pitch) is the unit heading.
+  let yaw = Math.atan2(forward.x, forward.z);
+  if (Math.hypot(forward.x, forward.z) < 0.1) {
+    const up = Vector3.Up().applyRotationQuaternion(rotation);
+    const cos = Math.cos(pitch);
+    const sin = Math.sin(pitch);
+    yaw = Math.atan2(forward.x * cos + up.x * sin, forward.z * cos + up.z * sin);
+  }
+  return Quaternion.FromEulerAngles(pitch, yaw, 0);
 }
 
 export function createPlayFreeCamController(
@@ -78,11 +106,7 @@ export function createPlayFreeCamController(
   const attach = () => {
     if (enabled && camera) return;
     const source = scene.activeCamera;
-    const next = new UniversalCamera(
-      PLAY_FREE_CAM_NAME,
-      source?.globalPosition.clone() ?? new Vector3(0, 0, -10),
-      scene,
-    );
+    const next = new UniversalCamera(PLAY_FREE_CAM_NAME, new Vector3(0, 0, -10 * UNITS_PER_METRE), scene);
     next.detachControl();
     next.inputs.clear();
     next.rotationQuaternion = Quaternion.Identity();
@@ -135,10 +159,10 @@ export function createPlayFreeCamController(
     },
     zoom(factor) {
       if (!camera || mode !== "2d" || factor <= 0) return;
-      const top = Math.abs(camera.orthoTop ?? 5);
-      const right = Math.abs(camera.orthoRight ?? top * (16 / 9));
-      const aspect = top > 0 ? right / top : 16 / 9;
-      const next = Math.max(0.01, top / factor);
+      const top = Math.abs(camera.orthoTop ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE);
+      const right = Math.abs(camera.orthoRight ?? top * FALLBACK_ASPECT);
+      const aspect = top > 0 ? right / top : FALLBACK_ASPECT;
+      const next = Math.max(MIN_ORTHO_HALF_HEIGHT, top / factor);
       camera.orthoTop = next;
       camera.orthoBottom = -next;
       camera.orthoLeft = -next * aspect;
@@ -180,7 +204,7 @@ export type PlayFreeCamInputHandle = {
 };
 
 /** World units per pixel of a 2D pointer pan. */
-const PAN_SCALE = 0.01;
+const PAN_SCALE = 0.01 * UNITS_PER_METRE;
 /** Radians of look per pixel of a 3D pointer drag. */
 const ORBIT_SCALE = 0.005;
 

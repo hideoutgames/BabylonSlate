@@ -24,7 +24,9 @@ import {
   pinDefaultPropertyKey,
   type GraphPin,
 } from "@haptic/scripting";
-import { ENGINE_CLASS_SCRIPT_APIS } from "@haptic/object-model";
+import { ENGINE_CLASS_SCRIPT_APIS, isLockedEngineClassId } from "@haptic/object-model";
+import { formatEventMemberName } from "@haptic/editor-kit";
+import { customEventRows, parentLookup } from "./graph-class-symbols";
 import {
   CREATE_EVENT_NODE_TYPE_ID,
   pinDefaultClassId,
@@ -616,6 +618,78 @@ export function applyInterfaceCallPins(
   properties.pins = (live ?? snapshot).filter(isCallInterfaceMethodPin);
 }
 
+/** A Class's graph as a member Call reads it: its declared members and, for Custom Events placed without one, its nodes. */
+type CallableClassGraph = Pick<SerializedGraph, "members" | "nodes">;
+
+/** The live signature a Call Function or Call Custom Event node is bound to (`memberCallSignature`). */
+export type MemberCallSignature = { pins: GraphClassMemberPin[]; pure?: true };
+
+/**
+ * The live signature of the Class member a Call Function (`functions.call`) or Call Custom Event
+ * (`flow.event.call`) node names: the function or Custom Event of that name on its bound Class
+ * (`classId`, else `options.classId`) or the nearest ancestor that declares it. The node's own Class
+ * reads `ownGraph` (the document being hydrated or compiled) while it carries members, every other
+ * Class `options.otherClassGraphs`. Undefined, so the node keeps the signature saved on it, for an
+ * engine function (`runtime`), a component's event, a member of an engine Class, a Class not known
+ * here, or a name no Class in the lineage declares (renamed or deleted; validation reports it).
+ */
+export function memberCallSignature(
+  typeId: string,
+  properties: Record<string, unknown>,
+  ownGraph: Partial<CallableClassGraph> | undefined,
+  options?: Pick<HydrateGraphOptions, "classId" | "otherClassGraphs" | "parentOf">,
+): MemberCallSignature | undefined {
+  const call = typeId === "functions.call";
+  if (!call && typeId !== "flow.event.call") return undefined;
+  if (call && typeof properties.runtime === "string" && properties.runtime.trim()) return undefined;
+  if (!call && typeof properties.componentId === "string" && properties.componentId.trim()) return undefined;
+  const name = call
+    ? (typeof properties.functionName === "string" ? properties.functionName : "")
+    : formatEventMemberName(typeof properties.name === "string" ? properties.name : "");
+  const bound = typeof properties.classId === "string" && properties.classId.trim()
+    ? properties.classId.trim()
+    : options?.classId?.trim();
+  if (!name || !bound) return undefined;
+  const parentOf = parentLookup(options?.parentOf);
+  const seen = new Set<string>();
+  for (let classId: string | null | undefined = bound; classId && !seen.has(classId); classId = parentOf(classId)) {
+    seen.add(classId);
+    // Engine functions and events are the catalog's, never a project Class's.
+    if (isLockedEngineClassId(classId)) return undefined;
+    const graph = classId === options?.classId && ownGraph?.members ? ownGraph : options?.otherClassGraphs?.[classId];
+    if (!graph) return undefined;
+    if (call) {
+      const member = graph.members?.find((entry) => entry.kind === "function" && entry.name === name);
+      if (member) return { pins: member.pins ?? [], ...(member.pure === true ? { pure: true as const } : {}) };
+    } else {
+      const event = customEventRows({ nodes: graph.nodes ?? [], edges: [], members: graph.members })
+        .find((entry) => entry.name === name);
+      if (event) return { pins: event.pins };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A Call Function or Call Custom Event node follows the member it names (`memberCallSignature`): its
+ * `pins` rows become the member's signature and a Call's `pure` the function's, so a function edited in
+ * another Class (a Function Library, a parent) reshapes its Calls everywhere. Wires to pins that are
+ * gone are then pruned like any other. A member not found here leaves the node's saved signature.
+ */
+export function applyMemberCallSignature(
+  typeId: string,
+  properties: Record<string, unknown>,
+  ownGraph: Partial<CallableClassGraph> | undefined,
+  options?: Pick<HydrateGraphOptions, "classId" | "otherClassGraphs" | "parentOf">,
+): void {
+  const live = memberCallSignature(typeId, properties, ownGraph, options);
+  if (!live) return;
+  properties.pins = live.pins;
+  if (typeId !== "functions.call") return;
+  if (live.pure) properties.pure = true;
+  else delete properties.pure;
+}
+
 /**
  * A Global Event node follows its asset: its `pins` rows are the event's fields and its title the event's name, as
  * the catalog has them. A node whose asset is gone keeps its last fields and name (`globalEvent.missing_asset`).
@@ -637,6 +711,12 @@ export function globalEventTitleOf(typeId: string, properties: Record<string, un
   return globalEventNodeTitle(typeId === "globalEvent.call" ? "call" : "event", name);
 }
 
+/** A Call Function node's title: the name of the function it calls, or undefined while it names none. */
+export function callFunctionTitle(properties: Record<string, unknown>): string | undefined {
+  const name = typeof properties.functionName === "string" ? properties.functionName.trim() : "";
+  return name || undefined;
+}
+
 export function hydratedNodeTitle(
   typeId: string,
   properties: Record<string, unknown>,
@@ -644,6 +724,7 @@ export function hydratedNodeTitle(
   defTitle: string,
 ): string {
   if (isGlobalEventNodeType(typeId)) return globalEventTitleOf(typeId, properties);
+  if (typeId === "functions.call") return callFunctionTitle(properties) ?? authoredTitle ?? defTitle;
   if (typeId === "interface.call") {
     return callInterfaceTitle(
       typeof properties.method === "string" ? properties.method : "",

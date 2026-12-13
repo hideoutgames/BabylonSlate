@@ -243,6 +243,14 @@ describe("app settings", () => {
     expect(engineSettingsSchema.parse({ viewportStackNewActors2D: "layers" }).viewportStackNewActors2D).toBe("disabled");
   });
 
+  it("loops particle previews by default and keeps the saved choice", async () => {
+    expect(defaultEngineSettings().particlePreviewLoop).toBe(true);
+    localStorage.clear();
+    await new WebAppSettingsStore().update((settings) => {
+      settings.particlePreviewLoop = false;
+    });
+    expect((await new WebAppSettingsStore().load()).particlePreviewLoop).toBe(false);
+  });
   it("shows the Joystick and disables it in 2D views by default, and keeps saved choices", async () => {
     expect(defaultEngineSettings().viewportJoystickEnabled).toBe(true);
     expect(defaultEngineSettings().viewportDisableJoystickIn2D).toBe(true);
