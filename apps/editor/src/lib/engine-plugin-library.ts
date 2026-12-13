@@ -187,15 +187,7 @@ export class EnginePluginLibrary {
   async createStorageSnapshot(options: {
     forNewProject?: boolean;
     reviewExecuteScript?: NewProjectExecuteScriptReview;
-    /** Only the plugins bundled with Haptic, with this computer's defaults: what repairs a project copy from. */
-    bundledOnly?: boolean;
   } = {}): Promise<ProjectStorage> {
-    if (options.bundledOnly) {
-      return this.serialize(async () => {
-        const state = await this.readState();
-        return this.captureStorage({ ...state, entries: state.entries.filter((entry) => entry.bundled) });
-      });
-    }
     if (!options.forNewProject) return this.serialize(async () => this.captureStorage(await this.readState()));
     const { state, scripted, unreadable } = await this.serialize(async () => {
       const state = await this.readState();

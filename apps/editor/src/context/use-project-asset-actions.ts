@@ -18,7 +18,6 @@ import {
 import type { DocumentService } from "../services/document-service";
 import type { ExportGameArtifactOptions } from "../services/export-game-artifact";
 import { deviceScalability } from "../lib/device-render-settings";
-import { ensureEnginePluginLibrary } from "../lib/engine-plugin-library";
 import { ensureEnginePluginStorage } from "../lib/engine-plugins";
 import type { PluginImportOptions, ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
@@ -82,13 +81,10 @@ export function useProjectAssetActions({
     [bump, projectService],
   );
 
-  const repairBundledPlugins = useCallback(async (given: readonly string[]) => {
-    const library = await ensureEnginePluginLibrary();
+  const reloadEnginePlugins = useCallback(async () => {
     projectService.setEnginePluginStorage(await ensureEnginePluginStorage());
-    projectService.setBundledPluginSource(await library.createStorageSnapshot({ bundledOnly: true }));
-    const record = await projectService.repairBundledPlugins(given);
+    await projectService.reloadEnginePlugins();
     bump();
-    return record;
   }, [bump, projectService]);
 
   const readProjectDerivedText = useCallback(async (projectGuid: string, name: string) => {
@@ -336,7 +332,7 @@ export function useProjectAssetActions({
       | "deleteProjectPlugin"
       | "exportPlugin"
       | "importPlugin"
-      | "repairBundledPlugins"
+      | "reloadEnginePlugins"
       | "readProjectDerivedText"
       | "writeProjectDerivedText"
       | "retryFailedTextureEncoding"
@@ -365,7 +361,7 @@ export function useProjectAssetActions({
       deleteProjectPlugin,
       exportPlugin,
       importPlugin,
-      repairBundledPlugins,
+      reloadEnginePlugins,
       readProjectDerivedText,
       writeProjectDerivedText,
       retryFailedTextureEncoding,
@@ -395,7 +391,7 @@ export function useProjectAssetActions({
       deleteProjectPlugin,
       exportPlugin,
       importPlugin,
-      repairBundledPlugins,
+      reloadEnginePlugins,
       readProjectDerivedText,
       writeProjectDerivedText,
       retryFailedTextureEncoding,

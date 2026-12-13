@@ -262,12 +262,6 @@ export interface ProjectSettings {
   editorUtilityObjects: string[];
   /** Per-plugin enable overrides keyed by plugin guid (engineplan §10.4). */
   pluginOverrides: Record<string, PluginEnableOverride>;
-  /**
-   * Guids of the plugins bundled with Haptic this project has been given a copy of. Opening the project copies in
-   * any bundled plugin not listed (one added by an update, or every one when they failed to load at creation) and
-   * lists it; a listed plugin is never copied again, so deleting its project copy keeps it deleted.
-   */
-  bundledPlugins: string[];
   /** Extension enablement keyed by extension guid; gameplay (not Editor Only) extensions also follow it in Play and export. */
   extensionOverrides: Record<string, { enabled: boolean }>;
   /**
@@ -965,7 +959,7 @@ function normalizeExportPresets(value: unknown): ExportPreset[] {
   return presets;
 }
 
-function normalizeIdList(value: unknown): string[] {
+function normalizeEditorUtilityObjects(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
   const ids: string[] = [];
@@ -1038,11 +1032,10 @@ export function normalizeProjectSettings(
     startupSceneGuid: normalizeStartupSceneGuid(settings?.startupSceneGuid),
     gameInstanceClass: normalizeGameInstanceClass(settings?.gameInstanceClass),
     render: normalizeRenderProjectSettings(settings?.render),
-    editorUtilityObjects: normalizeIdList(
+    editorUtilityObjects: normalizeEditorUtilityObjects(
       settings?.editorUtilityObjects,
     ),
     pluginOverrides: normalizePluginOverrides(settings?.pluginOverrides),
-    bundledPlugins: normalizeIdList(settings?.bundledPlugins),
     extensionOverrides: normalizePluginOverrides(settings?.extensionOverrides),
     extensionSettings: normalizeExtensionSettingValues(settings?.extensionSettings),
     exportPresets: normalizeExportPresets(settings?.exportPresets),

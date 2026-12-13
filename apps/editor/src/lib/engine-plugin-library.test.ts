@@ -303,15 +303,6 @@ describe("EnginePluginLibrary", () => {
     failingWrite.mockRestore();
   });
 
-  it("snapshots only the bundled plugins, with this computer's defaults, for repairing a project", async () => {
-    const { library: store } = await library();
-    await store.import(await archive("user-guid", "User Pack"));
-    await store.setEnabledByDefault("bundled-guid", true);
-    const snapshot = await store.createStorageSnapshot({ bundledOnly: true });
-    expect((await discoverEnginePlugins(snapshot)).map((plugin) => [plugin.pluginGuid, plugin.settings.enabledByDefault]))
-      .toEqual([["bundled-guid", true]]);
-  });
-
   it("falls back to plugin defaults when the saved defaults file is unreadable", async () => {
     const { saved, library: store } = await library();
     await store.import(await archive("user-guid", "User Pack"));
@@ -357,7 +348,7 @@ describe("ensureEnginePluginLibrary", () => {
     }
   });
 
-  it("rebuilds the library after a bundled content read fails, so a retry lists the plugin and repairs from it", async () => {
+  it("rebuilds the library after a bundled content read fails, so a retry lists the plugin", async () => {
     const directory = mkdtempSync(join(tmpdir(), "engine-plugin-library-shell-"));
     try {
       const source = await storage("source");

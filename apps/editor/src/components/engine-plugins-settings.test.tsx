@@ -47,7 +47,7 @@ const { library, download, project, retryBundledEnginePlugins } = vi.hoisted(() 
     overrides: {} as Record<string, PluginEnableOverride>,
     applyPluginOverrides: vi.fn(),
     importPlugin: vi.fn(),
-    repairBundledPlugins: vi.fn(),
+    reloadEnginePlugins: vi.fn(),
     settingsPatches: [] as Array<Record<string, unknown>>,
     // Assets per root, and which assets each one is referenced by.
     assets: [] as Array<{ rootId: string; header: { guid: string; name: string } }>,
@@ -78,7 +78,7 @@ vi.mock("../context/document-context", async () => {
       },
       applyPluginOverrides: project.applyPluginOverrides,
       importPlugin: project.importPlugin,
-      repairBundledPlugins: project.repairBundledPlugins,
+      reloadEnginePlugins: project.reloadEnginePlugins,
       updateProjectSettings: (patch: { pluginOverrides?: Record<string, PluginEnableOverride> }) => {
         project.settingsPatches.push(patch);
         if (patch.pluginOverrides) project.overrides = patch.pluginOverrides;
@@ -286,7 +286,7 @@ describe("EnginePluginsSettings", () => {
 
 // Last: each test loads the page over fresh modules, which the tests above must not share.
 describe("EnginePluginsSettings while the bundled plugins cannot be loaded", () => {
-  it("says why the bundled plugins could not be loaded, and Retry copies them into the open project and lists again", async () => {
+  it("says why the bundled plugins could not be loaded, and Retry reloads them, reattaches them to the open project and lists again", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { Page, loadIndex } = await freshBundledCatalog();
     await loadIndex(false);
@@ -295,7 +295,6 @@ describe("EnginePluginsSettings while the bundled plugins cannot be loaded", () 
       await loadIndex(true);
       return null;
     });
-    project.repairBundledPlugins.mockResolvedValue(["bundled"]);
     render(<Page />);
     const notice = await screen.findByTestId("bundled-plugins-unavailable");
     expect(within(notice).getByText("Bundled Plugins Could Not Be Loaded")).toBeTruthy();
@@ -303,13 +302,14 @@ describe("EnginePluginsSettings while the bundled plugins cannot be loaded", () 
     await waitFor(() => expect(library.list).toHaveBeenCalledTimes(1));
     fireEvent.click(within(notice).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByTestId("bundled-plugins-unavailable")).toBeNull());
-    expect(project.repairBundledPlugins).toHaveBeenCalledExactlyOnceWith([]);
-    expect(project.settingsPatches).toEqual([{ bundledPlugins: ["bundled"] }]);
+    expect(project.reloadEnginePlugins).toHaveBeenCalledOnce();
+    // Nothing is copied into the project, so its settings stay as they were.
+    expect(project.settingsPatches).toEqual([]);
     await waitFor(() => expect(library.list).toHaveBeenCalledTimes(2));
     consoleError.mockRestore();
   });
 
-  it("keeps the notice and repairs nothing while Retry still cannot load them", async () => {
+  it("keeps the notice and reattaches nothing while Retry still cannot load them", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { Page, loadIndex } = await freshBundledCatalog();
     await loadIndex(false);
@@ -319,7 +319,7 @@ describe("EnginePluginsSettings while the bundled plugins cannot be loaded", () 
     fireEvent.click(within(await screen.findByTestId("bundled-plugins-unavailable")).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(retryBundledEnginePlugins).toHaveBeenCalledOnce());
     await waitFor(() => expect(within(screen.getByTestId("bundled-plugins-unavailable")).getByRole("button", { name: "Retry" })).toHaveProperty("disabled", false));
-    expect(project.repairBundledPlugins).not.toHaveBeenCalled();
+    expect(project.reloadEnginePlugins).not.toHaveBeenCalled();
     expect(library.list).toHaveBeenCalledTimes(1);
     consoleError.mockRestore();
   });

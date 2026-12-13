@@ -62,11 +62,9 @@ See [Plugin Settings](../assets/plugin-settings.md) for the asset itself.
 
 **Engine Settings > Engine Plugins** lists the plugins that are copied into every new project. Existing projects keep their own copies.
 
-Each plugin that comes with Haptic is copied into a project once. When you open a project that has never had one of them, such as one created before an update added it, Haptic copies it in with its default enabled state. A plugin you deleted from the project stays deleted; its read-only **Engine** copy remains in **Project Settings > Plugins**.
-
 ### When bundled plugins cannot be loaded
 
-If Haptic cannot read the plugins that come with it, **Engine Settings > Engine Plugins** and **Project Settings > Plugins** show **Bundled Plugins Could Not Be Loaded** with the reason, and the **Output Log** says so when a project opens. A project you create meanwhile is created without them. Choose **Retry**: once they load, Haptic copies them into the open project, and any other project gets them the next time you open it.
+If Haptic cannot read the plugins that come with it, **Engine Settings > Engine Plugins** and **Project Settings > Plugins** show **Bundled Plugins Could Not Be Loaded** with the reason, and the **Output Log** says so when a project opens. A project you create meanwhile gets no copies of them. Choose **Retry** to load them again: they then appear in the lists, and in the open project as read-only **Engine** plugins.
 
 | Control | Description |
 | --- | --- |

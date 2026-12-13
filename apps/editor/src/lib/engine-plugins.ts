@@ -42,7 +42,7 @@ export function subscribeEnginePluginCatalogProblem(listener: () => void): () =>
 
 /** The Output Log line for a project opened or created while the bundled plugins could not be loaded. */
 export function bundledPluginsUnavailableMessage(problem: string): string {
-  return `Bundled plugins could not be loaded (${problem}), so this project is missing them. Choose Retry in Project Settings > Plugins; they are copied in once they load.`;
+  return `Bundled plugins could not be loaded (${problem}). Choose Retry in Project Settings > Plugins to load them again.`;
 }
 
 /** One load attempt: it keeps its first failure and logs it once. */
