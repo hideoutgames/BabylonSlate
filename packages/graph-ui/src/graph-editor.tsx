@@ -189,6 +189,7 @@ import { GraphViewportPortal } from "./graph-viewport-portal";
 import { attachGraphTouchPinch } from "./graph-touch-pinch";
 import {
   createGraphCanvasDropApi,
+  canvasViewInFlow,
   freeCanvasViewPosition,
   type GraphCanvasDropApi,
 } from "./graph-canvas-api";
@@ -2023,6 +2024,7 @@ function GraphEditorCanvas({
           outY: estimatedOutPinCenterY(paletteNode, outPinId),
         },
         snapGrid: nodeSnapGrid,
+        view: canvasViewInFlow(wrapperRef.current, screenToFlowPosition) ?? undefined,
       });
       const converter = paletteCanvasNode(
         paletteNode,
@@ -2065,6 +2067,7 @@ function GraphEditorCanvas({
       nodeSnapGrid,
       pinCompatibility,
       pinFlowPoint,
+      screenToFlowPosition,
     ],
   );
 

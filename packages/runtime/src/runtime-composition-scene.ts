@@ -133,6 +133,7 @@ export function createBoundaries(rt: RuntimeComposition): SessionBoundaries {
     sceneRealizer: () => rt.sceneRealizer,
     physics: () => rt.physics,
     layerComponents: () => rt.layerComponents,
+    refreshComponent: (component, propertyName) => rt.propertyWrites.refreshComponent(component, propertyName),
     physicsInterpolation: () => rt.physicsInterpolation,
     actorHooks: () => rt.actors.sceneActorHooks,
     canSpawnActorClass: (classId) => rt.scriptRuntime.canSpawnActorClass(classId),
