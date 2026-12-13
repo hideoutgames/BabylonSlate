@@ -66,7 +66,9 @@
  * unclipped nodes rather than lose that content.
  */
 @supports (overflow-clip-margin: 1px) {
-  .graph-editor-canvas .react-flow__node {
+  /* Animation Graph state and alias nodes are left unclipped: a transition dropped on one no longer connected
+   * with the clip on, and their graphs are small. */
+  .graph-editor-canvas .react-flow__node:not([class*="react-flow__node-anim."]) {
     overflow: clip;
     overflow-clip-margin: 64px;
   }
