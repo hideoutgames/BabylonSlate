@@ -5,6 +5,7 @@ import {
   eulerDegreesToQuaternion,
   type SerializedActor,
   type SerializedScene,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import {
   initNavigation,
@@ -16,6 +17,9 @@ import {
 import { generateNavMesh } from "@haptic/navigation/bake";
 import { actorGuidIndex, actorWorldTransform, WorldTransformComposer } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
+
+/** Worlds measure in centimetres; lengths below are written in metres and scaled. */
+const M = UNITS_PER_METRE;
 
 const costVolumesReceived = vi.hoisted(() => [] as NavCostVolume[]);
 /** Calls to the backend's agent reads: the allocating ones and the ones that write into a caller's point. */
@@ -66,22 +70,22 @@ vi.mock("@haptic/navigation", async (importOriginal) => {
 });
 
 const ground = {
-  positions: [-10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10],
+  positions: [-10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10].map((value) => value * M),
   indices: [0, 3, 2, 0, 2, 1],
 };
 
 /** A wall at x = 0 with a 4-wide gap at the origin; the long way round passes |z| > 10. */
 const corridor = mergeNavBakeMeshes([
-  { positions: [-12, 0, -12, 12, 0, -12, 12, 0, 12, -12, 0, 12], indices: [0, 3, 2, 0, 2, 1] },
-  solidBlockerMesh({ kind: "box", pose: { x: 0, y: 1, z: -6 }, size: { x: 2, y: 2, z: 8 } }),
-  solidBlockerMesh({ kind: "box", pose: { x: 0, y: 1, z: 6 }, size: { x: 2, y: 2, z: 8 } }),
+  { positions: [-12, 0, -12, 12, 0, -12, 12, 0, 12, -12, 0, 12].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1] },
+  solidBlockerMesh({ kind: "box", pose: { x: 0, y: M, z: -6 * M }, size: { x: 2 * M, y: 2 * M, z: 8 * M } }),
+  solidBlockerMesh({ kind: "box", pose: { x: 0, y: M, z: 6 * M }, size: { x: 2 * M, y: 2 * M, z: 8 * M } }),
 ]);
-const fine = { cellSize: 0.25, cellHeight: 0.25, maxEdgeLen: 2, maxSimplificationError: 0.3, minRegionArea: 2, mergeRegionArea: 4 };
+const fine = { cellSize: 0.25 * M, cellHeight: 0.25 * M, maxEdgeLen: 2, maxSimplificationError: 0.3, minRegionArea: 2, mergeRegionArea: 4 };
 
 function agent(id: string, position: [number, number, number], overrides: Partial<SerializedActor> = {}): SerializedActor {
   return createActor(id, id, {
     transform: { position, rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-    components: [{ id: `${id}-nav`, classId: "NavAgentComponent", properties: { radius: 0.4, height: 2, maxSpeed: 3.5 } }],
+    components: [{ id: `${id}-nav`, classId: "NavAgentComponent", properties: { radius: 0.4 * M, height: 2 * M, maxSpeed: 3.5 * M } }],
     ...overrides,
   });
 }
@@ -135,9 +139,9 @@ describe("RuntimeNavigation", () => {
 
   it("projects a Move To destination once per destination and navmesh, with the same result every tick", async () => {
     const runtime = await play([
-      agent("walker", [-6, 0, 0]),
+      agent("walker", [-6 * M, 0, 0]),
       blocker("door", { dynamic: true, kind: "box", area: "unwalkable" }, {
-        position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 8],
+        position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 8],
       }),
     ], await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }));
     try {
@@ -151,52 +155,52 @@ describe("RuntimeNavigation", () => {
         return [result, projections.count - before];
       };
       // The first tick of a move projects the destination (and the crowd target); later ticks project nothing.
-      const first = moveTo({ x: 6, y: 0, z: 0 });
+      const first = moveTo({ x: 6 * M, y: 0, z: 0 });
       expect(first[0]).toBe("running");
       expect(first[1]).toBeGreaterThanOrEqual(1);
-      for (let tick = 0; tick < 5; tick++) expect(moveTo({ x: 6, y: 0, z: 0 })).toEqual(["running", 0]);
+      for (let tick = 0; tick < 5; tick++) expect(moveTo({ x: 6 * M, y: 0, z: 0 })).toEqual(["running", 0]);
       // An equal destination in a new object is the same destination.
-      expect(moveTo({ x: 6, y: 0, z: 0 })).toEqual(["running", 0]);
+      expect(moveTo({ x: 6 * M, y: 0, z: 0 })).toEqual(["running", 0]);
       // A destination off the navmesh fails on every tick, asked once.
-      expect(moveTo({ x: 500, y: 0, z: 500 })).toEqual(["failure", 1]);
-      expect(moveTo({ x: 500, y: 0, z: 500 })).toEqual(["failure", 0]);
+      expect(moveTo({ x: 500 * M, y: 0, z: 500 * M })).toEqual(["failure", 1]);
+      expect(moveTo({ x: 500 * M, y: 0, z: 500 * M })).toEqual(["failure", 0]);
       // Back to the first destination: a new move, projected again.
-      expect(moveTo({ x: 6, y: 0, z: 0 })[1]).toBeGreaterThanOrEqual(1);
-      expect(moveTo({ x: 6, y: 0, z: 0 })).toEqual(["running", 0]);
+      expect(moveTo({ x: 6 * M, y: 0, z: 0 })[1]).toBeGreaterThanOrEqual(1);
+      expect(moveTo({ x: 6 * M, y: 0, z: 0 })).toEqual(["running", 0]);
       // A navmesh change (the door's carve is removed) asks again, once.
       runtime.getWorld().destroyActor("door");
       runtime.tick();
-      expect(moveTo({ x: 6, y: 0, z: 0 })).toEqual(["running", 1]);
-      expect(moveTo({ x: 6, y: 0, z: 0 })).toEqual(["running", 0]);
+      expect(moveTo({ x: 6 * M, y: 0, z: 0 })).toEqual(["running", 1]);
+      expect(moveTo({ x: 6 * M, y: 0, z: 0 })).toEqual(["running", 0]);
       // Another task's memory has its own answer.
       const other: Record<string, unknown> = {};
       const before = projections.count;
-      expect(navigation.tickMoveTo(walker, {}, other, { x: 500, y: 0, z: 500 })).toBe("failure");
+      expect(navigation.tickMoveTo(walker, {}, other, { x: 500 * M, y: 0, z: 500 * M })).toBe("failure");
       expect(projections.count - before).toBe(1);
       // A replaced navmesh without the destination fails the move that was running.
       await runtime.loadNavMesh(await generateNavMesh({
-        positions: [-10, 0, -10, -2, 0, -10, -2, 0, 10, -10, 0, 10], indices: [0, 3, 2, 0, 2, 1],
+        positions: [-10, 0, -10, -2, 0, -10, -2, 0, 10, -10, 0, 10].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1],
       }));
-      expect(moveTo({ x: 60, y: 0, z: 0 })).toEqual(["failure", 1]);
+      expect(moveTo({ x: 60 * M, y: 0, z: 0 })).toEqual(["failure", 1]);
     } finally {
       runtime.stop();
     }
   });
 
   it("keeps an idle agent's facing and turns a moving 2D agent toward its velocity", async () => {
-    const quad = recastWalkableQuadFromXy({ minX: -10, minY: -10, maxX: 10, maxY: 10 });
+    const quad = recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M });
     const [x, y, z, w] = eulerDegreesToQuaternion([0, 0, 30]);
-    const runtime = await play([agent("walker", [-4, 0, 0], {
-      transform: { position: [-4, 0, 0], rotation: [x, y, z, w], scale: [1, 1, 1] },
+    const runtime = await play([agent("walker", [-4 * M, 0, 0], {
+      transform: { position: [-4 * M, 0, 0], rotation: [x, y, z, w], scale: [1, 1, 1] },
     })], await generateNavMesh(quad), "2d");
     try {
       const walker = runtime.getWorld().findActor("walker")!;
       for (let tick = 0; tick < 5; tick++) runtime.tick();
       expect(turn(walker.transform.rotation, "z")).toBeCloseTo(30, 3);
       // Rotate To Face's 2D convention: +X forward.
-      expect(runtime.setNavAgentTarget("walker", { x: 4, y: 0, z: 0 })).toBe(true);
+      expect(runtime.setNavAgentTarget("walker", { x: 4 * M, y: 0, z: 0 })).toBe(true);
       for (let tick = 0; tick < 30; tick++) runtime.tick();
-      expect(walker.transform.position.x).toBeGreaterThan(-4);
+      expect(walker.transform.position.x).toBeGreaterThan(-4 * M);
       expect(turn(walker.transform.rotation, "z")).toBeCloseTo(0, 0);
     } finally {
       runtime.stop();
@@ -205,18 +209,18 @@ describe("RuntimeNavigation", () => {
 
   it("places a child agent at its own crowd pose while its parent agent walks", async () => {
     const runtime = await play([
-      agent("leader", [-4, 0, -4]),
-      agent("follower", [0, 0, 3], { parentId: "leader" }),
+      agent("leader", [-4 * M, 0, -4 * M]),
+      agent("follower", [0, 0, 3 * M], { parentId: "leader" }),
     ], await generateNavMesh(ground), "3d", 0.1);
     try {
-      expect(runtime.setNavAgentTarget("leader", { x: 4, y: 0, z: -4 })).toBe(true);
+      expect(runtime.setNavAgentTarget("leader", { x: 4 * M, y: 0, z: -4 * M })).toBe(true);
       const world = runtime.getWorld();
       for (let tick = 0; tick < 10; tick++) runtime.tick();
-      expect(world.findActor("leader")!.transform.position.x).toBeGreaterThan(-2);
+      expect(world.findActor("leader")!.transform.position.x).toBeGreaterThan(-2 * M);
       // The idle child's crowd agent has not moved from (-4, -1).
       const follower = actorWorldTransform(world.findActor("follower")!, actorGuidIndex(world.getActors()))!;
-      expect(follower.position.x).toBeCloseTo(-4, 2);
-      expect(follower.position.z).toBeCloseTo(-1, 2);
+      expect(follower.position.x).toBeCloseTo(-4 * M, 0);
+      expect(follower.position.z).toBeCloseTo(-M, 0);
     } finally {
       runtime.stop();
     }
@@ -239,26 +243,26 @@ describe("RuntimeNavigation", () => {
     const runtime = createInProcessRuntime({
       seed: 1, preferSoftwarePhysics: true, playScene: scene([
         createActor("floor", "Floor", {
-          transform: { position: [0, -0.5, 0], rotation: [0, 0, 0, 1], scale: [20, 1, 20] },
+          transform: { position: [0, -0.5 * M, 0], rotation: [0, 0, 0, 1], scale: [20, 1, 20] },
           components: [{ id: "floor-body", classId: "BlockingVolumeComponent", properties: {} }],
         }),
         // Posed from its crowd agent each tick.
-        agent("walker", [-4, 0, -4]),
+        agent("walker", [-4 * M, 0, -4 * M]),
         // Steered by velocity on its physics body.
-        agent("runner", [-4, 0, 4], {
+        agent("runner", [-4 * M, 0, 4 * M], {
           components: [
-            { id: "runner-nav", classId: "NavAgentComponent", properties: { radius: 0.5, height: 2, maxSpeed: 3.5 } },
+            { id: "runner-nav", classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } },
             { id: "runner-body", classId: "RigidBodyComponent", properties: { motionType: "dynamic" } },
             {
               id: "runner-collider",
               classId: "ColliderComponent",
-              properties: { shape: { kind: "sphere", radius: 0.5 }, friction: 0 },
-              transform: { position: [0, 0.5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+              properties: { shape: { kind: "sphere", radius: 0.5 * M }, friction: 0 },
+              transform: { position: [0, 0.5 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
             },
           ],
         }),
         blocker("mud", { dynamic: true, kind: "box", area: "cost", cost: 10 }, {
-          position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2],
+          position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2],
         }),
       ]),
     });
@@ -266,8 +270,8 @@ describe("RuntimeNavigation", () => {
       await runtime.loadNavMesh(await generateNavMesh(ground));
       runtime.start();
       runtime.realizePlayWorld();
-      expect(runtime.setNavAgentTarget("walker", { x: 4, y: 0, z: -4 })).toBe(true);
-      expect(runtime.setNavAgentTarget("runner", { x: 4, y: 0, z: 4 })).toBe(true);
+      expect(runtime.setNavAgentTarget("walker", { x: 4 * M, y: 0, z: -4 * M })).toBe(true);
+      expect(runtime.setNavAgentTarget("runner", { x: 4 * M, y: 0, z: 4 * M })).toBe(true);
       runtime.tick();
       const walker = runtime.getWorld().findActor("walker")!;
       const runner = runtime.getWorld().findActor("runner")!;
@@ -279,8 +283,8 @@ describe("RuntimeNavigation", () => {
       const ticks = 30;
       for (let tick = 0; tick < ticks; tick++) runtime.tick();
       // Both agents walked on what the reads returned.
-      expect(walker.transform.position.x).toBeGreaterThan(walkerX + 0.2);
-      expect(runner.transform.position.x).toBeGreaterThan(runnerX + 0.2);
+      expect(walker.transform.position.x).toBeGreaterThan(walkerX + 0.2 * M);
+      expect(runner.transform.position.x).toBeGreaterThan(runnerX + 0.2 * M);
       expect(agentReads.agentPosition).toBe(0);
       expect(agentReads.agentVelocity).toBe(0);
       // The walker reads its position and velocity each tick, the runner its velocity.
@@ -302,14 +306,14 @@ describe("RuntimeNavigation", () => {
     const [x, y, z, w] = eulerDegreesToQuaternion([0, 45, 0]);
     const runtime = await play([
       blocker("strip", { dynamic: true, kind: "box", area: "unwalkable" }, {
-        position: [0, 1, 0], rotation: [x, y, z, w], scale: [1, 2, 10],
+        position: [0, M, 0], rotation: [x, y, z, w], scale: [1, 2, 10],
       }),
     ], await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }));
     try {
       // Beside the diagonal strip but inside its 7.8-wide bounding box.
-      const path = runtime.findNavPath({ x: -2, y: 0, z: 2 }, { x: -3, y: 0, z: 3 });
+      const path = runtime.findNavPath({ x: -2 * M, y: 0, z: 2 * M }, { x: -3 * M, y: 0, z: 3 * M });
       expect(path).toHaveLength(2);
-      expect(Math.hypot(path[0]!.x + 2, path[0]!.z - 2)).toBeLessThan(0.1);
+      expect(Math.hypot(path[0]!.x + 2 * M, path[0]!.z - 2 * M)).toBeLessThan(0.1 * M);
     } finally {
       runtime.stop();
     }
@@ -318,14 +322,14 @@ describe("RuntimeNavigation", () => {
   it("stops carving once a dynamic blocker is destroyed", async () => {
     const runtime = await play([
       blocker("door", { dynamic: true, kind: "box", area: "unwalkable" }, {
-        position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 8],
+        position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 8],
       }),
     ], await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }));
     try {
-      expect(runtime.findNavPath({ x: -4, y: 0, z: 0 }, { x: 4, y: 0, z: 0 }).length).toBeGreaterThan(2);
+      expect(runtime.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 }).length).toBeGreaterThan(2);
       runtime.getWorld().destroyActor("door");
       runtime.tick();
-      expect(runtime.findNavPath({ x: -4, y: 0, z: 0 }, { x: 4, y: 0, z: 0 })).toHaveLength(2);
+      expect(runtime.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 })).toHaveLength(2);
     } finally {
       runtime.stop();
     }
@@ -334,15 +338,15 @@ describe("RuntimeNavigation", () => {
   it("removes a destroyed blocker's cost volume", async () => {
     const runtime = await play([
       blocker("mud", { dynamic: false, kind: "box", area: "cost", cost: 10 }, {
-        position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 3],
+        position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 3],
       }),
     ], await generateNavMesh({ ...corridor, settings: fine }));
     try {
-      const route = () => runtime.findNavPath({ x: -8, y: 0, z: 0 }, { x: 8, y: 0, z: 0 });
-      expect(route().some((point) => Math.abs(point.z) > 6)).toBe(true);
+      const route = () => runtime.findNavPath({ x: -8 * M, y: 0, z: 0 }, { x: 8 * M, y: 0, z: 0 });
+      expect(route().some((point) => Math.abs(point.z) > 6 * M)).toBe(true);
       runtime.getWorld().destroyActor("mud");
       runtime.tick();
-      expect(route().every((point) => Math.abs(point.z) < 2.5)).toBe(true);
+      expect(route().every((point) => Math.abs(point.z) < 2.5 * M)).toBe(true);
     } finally {
       runtime.stop();
     }
@@ -351,17 +355,17 @@ describe("RuntimeNavigation", () => {
   it("restamps a moving dynamic cost volume from its world pose", async () => {
     const runtime = await play([
       createActor("cart", "Cart", {
-        transform: { position: [100, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        transform: { position: [100 * M, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       }),
       blocker("mud", { dynamic: true, kind: "box", area: "cost", cost: 10 }, {
-        position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 3],
+        position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 3],
       }, "cart"),
     ], await generateNavMesh({ ...corridor, settings: fine }));
     try {
       runtime.tick();
       // The volume rides with the cart, far from the corridor.
-      expect(runtime.findNavPath({ x: -8, y: 0, z: 0 }, { x: 8, y: 0, z: 0 })
-        .every((point) => Math.abs(point.z) < 2.5)).toBe(true);
+      expect(runtime.findNavPath({ x: -8 * M, y: 0, z: 0 }, { x: 8 * M, y: 0, z: 0 })
+        .every((point) => Math.abs(point.z) < 2.5 * M)).toBe(true);
     } finally {
       runtime.stop();
     }
@@ -370,16 +374,16 @@ describe("RuntimeNavigation", () => {
   it("stops pricing the route once a cost blocker is switched to unwalkable", async () => {
     const runtime = await play([
       blocker("mud", { dynamic: false, kind: "box", area: "cost", cost: 10 }, {
-        position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 3],
+        position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 3],
       }),
     ], await generateNavMesh({ ...corridor, settings: fine }));
     try {
-      const route = () => runtime.findNavPath({ x: -8, y: 0, z: 0 }, { x: 8, y: 0, z: 0 });
+      const route = () => runtime.findNavPath({ x: -8 * M, y: 0, z: 0 }, { x: 8 * M, y: 0, z: 0 });
       runtime.tick();
-      expect(route().some((point) => Math.abs(point.z) > 6)).toBe(true);
+      expect(route().some((point) => Math.abs(point.z) > 6 * M)).toBe(true);
       runtime.getWorld().findActor("mud")!.components[0]!.setVariable("area", "unwalkable");
       runtime.tick();
-      expect(route().every((point) => Math.abs(point.z) < 2.5)).toBe(true);
+      expect(route().every((point) => Math.abs(point.z) < 2.5 * M)).toBe(true);
     } finally {
       runtime.stop();
     }
@@ -388,32 +392,33 @@ describe("RuntimeNavigation", () => {
   it("restamps a dynamic cost volume when its blocker moves or its settings change, and only then", async () => {
     const runtime = await play([
       blocker("mud", { dynamic: true, kind: "box", area: "cost", cost: 10 }, {
-        position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 3],
+        position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 3],
       }),
     ], await generateNavMesh({ ...corridor, settings: fine }));
     try {
       const mud = runtime.getWorld().findActor("mud")!;
-      const route = () => runtime.findNavPath({ x: -8, y: 0, z: 0 }, { x: 8, y: 0, z: 0 });
+      const route = () => runtime.findNavPath({ x: -8 * M, y: 0, z: 0 }, { x: 8 * M, y: 0, z: 0 });
       runtime.tick();
-      expect(route().some((point) => Math.abs(point.z) > 6)).toBe(true);
+      expect(route().some((point) => Math.abs(point.z) > 6 * M)).toBe(true);
       const settled = costVolumesReceived.length;
       expect(settled).toBeGreaterThan(0);
       for (let tick = 0; tick < 5; tick++) runtime.tick();
       expect(costVolumesReceived).toHaveLength(settled);
 
       // Writers mutate the transform in place, so the move is seen by value.
-      mud.transform.position.x = 100;
+      mud.transform.position.x = 100 * M;
       runtime.tick();
       expect(costVolumesReceived).toHaveLength(settled + 1);
-      expect(costVolumesReceived.at(-1)!.pose.x).toBeCloseTo(100);
-      expect(route().every((point) => Math.abs(point.z) < 2.5)).toBe(true);
+      expect(costVolumesReceived.at(-1)!.pose.x).toBeCloseTo(100 * M);
+      expect(route().every((point) => Math.abs(point.z) < 2.5 * M)).toBe(true);
       runtime.tick();
       expect(costVolumesReceived).toHaveLength(settled + 1);
 
       mud.transform.scale.x = 6;
       runtime.tick();
       expect(costVolumesReceived).toHaveLength(settled + 2);
-      expect(costVolumesReceived.at(-1)!.size.x).toBeCloseTo(6);
+      // A blocker is 1 m at scale 1.
+      expect(costVolumesReceived.at(-1)!.size.x).toBeCloseTo(6 * M);
 
       mud.components[0]!.setVariable("cost", 50);
       runtime.tick();
@@ -440,9 +445,9 @@ describe("RuntimeNavigation", () => {
         runtime.realizePlayWorld();
       }
       // The mesh is still in place once the Play world has realized.
-      expect(catalogued.findNavPath({ x: -4, y: 0, z: 0 }, { x: 4, y: 0, z: 0 })).toHaveLength(2);
+      expect(catalogued.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 })).toHaveLength(2);
       // A Scene without a baked mesh stays navigation-free.
-      expect(uncatalogued.findNavPath({ x: -4, y: 0, z: 0 }, { x: 4, y: 0, z: 0 })).toEqual([]);
+      expect(uncatalogued.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 })).toEqual([]);
     } finally {
       catalogued.stop();
       uncatalogued.stop();

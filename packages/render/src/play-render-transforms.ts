@@ -2,7 +2,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { CommandMessage } from "@haptic/bridge";
-import { normalizeRenderTransform, type RenderTransform2D, type RenderTransformRect } from "@haptic/core";
+import { OVERLAY_SURFACE_SIZE, normalizeRenderTransform, type RenderTransform2D, type RenderTransformRect } from "@haptic/core";
 import { renderLayoutFrameWorld, renderLayoutWorldMatrix, setNodeRenderTransform, type NodeRenderTransformSpec, type RenderTransformBoxFollow } from "./render-transform";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
 import { playVisualAttachmentRevision, playVisualAttachmentsOf, playVisualComponentsOf } from "./snapshot-component-commands";
@@ -45,7 +45,8 @@ const scratchPosition = new Vector3();
 const scratchRotation = new Quaternion();
 const scratchPose = new Matrix();
 
-const UNIT_RECT: RenderTransformRect = { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+/** A Post Processing Panel's rectangle in its mesh's space: the centred `OVERLAY_SURFACE_SIZE` square. */
+const PANEL_RECT: RenderTransformRect = { minX: -OVERLAY_SURFACE_SIZE / 2, maxX: OVERLAY_SURFACE_SIZE / 2, minY: -OVERLAY_SURFACE_SIZE / 2, maxY: OVERLAY_SURFACE_SIZE / 2 };
 const centredRect = (size: readonly [number, number]): RenderTransformRect =>
   ({ minX: -size[0] / 2, maxX: size[0] / 2, minY: -size[1] / 2, maxY: size[1] / 2 });
 const validSize = (size: unknown): size is [number, number] =>
@@ -165,7 +166,7 @@ export function syncPlayRenderTransforms(binding: SnapshotSceneBinding): void {
       for (const [componentId, { transform, wholeActor }] of entry.components) {
         const panel = wholeActor ? componentMeshes?.get(componentId) ?? (componentMeshes ? undefined : root) : undefined;
         if (!panel) continue;
-        wholeActorComponent = { transform, rect: UNIT_RECT, frame: (out) => panel.isDisposed() ? null : renderLayoutWorldMatrix(panel, out) };
+        wholeActorComponent = { transform, rect: PANEL_RECT, frame: (out) => panel.isDisposed() ? null : renderLayoutWorldMatrix(panel, out) };
         break;
       }
       specs.set(root, {

@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 /**
  * Which Mirror surfaces draw their reflection in a scene render (Babylon-free, so the policy is testable on its own).
  *
@@ -11,7 +12,7 @@
 /** Reflections drawn per scene render; the rest keep their last image. */
 export const MIRROR_RENDERS_PER_FRAME = 2;
 /** An eye closer than this to a mirror's plane, or behind it, sees no reflection: the mirror camera degenerates. */
-const MIN_MIRROR_EYE_DISTANCE = 1e-3;
+const MIN_MIRROR_EYE_DISTANCE = 1e-3 * UNITS_PER_METRE;
 
 export interface MirrorCandidate {
   /** World centre of the surface. */

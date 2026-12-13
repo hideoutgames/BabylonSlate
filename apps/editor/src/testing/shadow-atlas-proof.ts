@@ -63,7 +63,7 @@ export async function runShadowAtlasProof(options: { largeWorld?: boolean } = {}
       await first.dispose();
     }
     const moved = async () => {
-      const scene = await shadowedScene(engine, canvas, 1.5);
+      const scene = await shadowedScene(engine, canvas, 150);
       try {
         return { frame: (await scene.capture("pcf")).frame, atlas: scene.atlas() };
       } finally {
@@ -86,17 +86,17 @@ export async function runShadowAtlasProof(options: { largeWorld?: boolean } = {}
 }
 
 /**
- * The proof's scene in a new Scene of `engine`, its casters `shift` metres to the right: what captures its frame, its
+ * The proof's scene in a new Scene of `engine`, its casters `shift` world units to the right: what captures its frame, its
  * atlas's render target, and its disposal.
  */
 async function shadowedScene(engine: Engine, canvas: HTMLCanvasElement, shift = 0) {
   const scene = new Scene(engine);
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
-    const camera = new FreeCamera("camera", new Vector3(0, 3.5, -8), scene);
-    camera.setTarget(new Vector3(0, 0, 12));
-    camera.minZ = 0.1;
-    camera.maxZ = 120;
+    const camera = new FreeCamera("camera", new Vector3(0, 350, -800), scene);
+    camera.setTarget(new Vector3(0, 0, 1200));
+    camera.minZ = 10;
+    camera.maxZ = 12_000;
     scene.activeCamera = camera;
     const settings = (filter: "pcf" | "pcss") => setSceneRenderSettings(scene, {
       mode: "pbr",
@@ -109,7 +109,7 @@ async function shadowedScene(engine: Engine, canvas: HTMLCanvasElement, shift = 
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
       shadows: normalizeShadowSettings({
         // First Cascade Detail at twice the map size: the pages hold a first cascade tile larger than the others.
-        profile: "high", cascades: 4, mapSize: 1024, firstCascadeScale: 2, localMapSize: 1024, maxLocalLights: 4, distance: 40, filter,
+        profile: "high", cascades: 4, mapSize: 1024, firstCascadeScale: 2, localMapSize: 1024, maxLocalLights: 4, distance: 4000, filter,
         filterQuality: "high", softness: 0.05, screenShadows: "off", reflections: false,
       }),
     });
@@ -127,29 +127,29 @@ async function shadowedScene(engine: Engine, canvas: HTMLCanvasElement, shift = 
     await compiled.ready;
     const lit = compiled.material;
 
-    const ground = MeshBuilder.CreateGround("ground", { width: 40, height: 90 }, scene);
-    ground.position.z = 35;
+    const ground = MeshBuilder.CreateGround("ground", { width: 4000, height: 9000 }, scene);
+    ground.position.z = 3500;
     ground.material = lit;
     // Casters along the view, one or more in each cascade's slice.
-    [[-1.5, 0], [1.5, 3], [-2, 7], [2.5, 12], [-3, 20], [3, 30], [0, 38]].forEach(([x, z], index) => {
-      const box = MeshBuilder.CreateBox(`box${index}`, { width: 1 + z! / 20, height: 1.5 + z! / 15, depth: 1 + z! / 20 }, scene);
-      box.position.set(x! + shift, (1.5 + z! / 15) / 2, z!);
+    [[-150, 0], [150, 300], [-200, 700], [250, 1200], [-300, 2000], [300, 3000], [0, 3800]].forEach(([x, z], index) => {
+      const box = MeshBuilder.CreateBox(`box${index}`, { width: 100 + z! / 20, height: 150 + z! / 15, depth: 100 + z! / 20 }, scene);
+      box.position.set(x! + shift, (150 + z! / 15) / 2, z!);
       box.rotation.y = 0.3 * index;
       box.material = lit;
     });
-    const ball = MeshBuilder.CreateSphere("ball", { diameter: 0.9, segments: 16 }, scene);
-    ball.position.set(-3, 1.2, 4);
+    const ball = MeshBuilder.CreateSphere("ball", { diameter: 90, segments: 16 }, scene);
+    ball.position.set(-300, 120, 400);
     ball.material = lit;
-    const post = MeshBuilder.CreateCylinder("post", { diameter: 0.4, height: 1.4, tessellation: 16 }, scene);
-    post.position.set(3.5, 0.7, 7);
+    const post = MeshBuilder.CreateCylinder("post", { diameter: 40, height: 140, tessellation: 16 }, scene);
+    post.position.set(350, 70, 700);
     post.material = lit;
 
     const sun = new DirectionalLight("sun", new Vector3(0.4, -0.7, 0.5).normalize(), scene);
     applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true });
-    const spot = new SpotLight("spot", new Vector3(-3, 4, 3.5), new Vector3(0, -1, 0.15), Math.PI / 2, 2, scene);
-    applyAuthoredLightProperties(spot, { color: [1, 0.6, 0.4], intensity: 30, castShadows: true, range: 12, outerAngle: 70, innerAngle: 40 });
-    const lamp = new PointLight("lamp", new Vector3(3.5, 2.4, 6), scene);
-    applyAuthoredLightProperties(lamp, { color: [0.5, 0.7, 1], intensity: 20, castShadows: true, range: 9 });
+    const spot = new SpotLight("spot", new Vector3(-300, 400, 350), new Vector3(0, -1, 0.15), Math.PI / 2, 2, scene);
+    applyAuthoredLightProperties(spot, { color: [1, 0.6, 0.4], intensity: 30, castShadows: true, range: 1200, outerAngle: 70, innerAngle: 40 });
+    const lamp = new PointLight("lamp", new Vector3(350, 240, 600), scene);
+    applyAuthoredLightProperties(lamp, { color: [0.5, 0.7, 1], intensity: 20, castShadows: true, range: 900 });
 
     const graph = new ForwardSceneFrameGraph(scene);
     const capture = async (filter: "pcf" | "pcss"): Promise<ShadowAtlasCapture> => {

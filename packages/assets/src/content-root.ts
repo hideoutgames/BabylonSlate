@@ -12,6 +12,12 @@ export type ContentRootKind = "project" | "plugin" | "extension" | "synthetic";
 export interface ContentRoot {
   id: string;
   kind: ContentRootKind;
+  /**
+   * The root's name as the Content Browser shows it (`Content`, `Engine Content`, a plugin's or extension's Display
+   * Name). Errors about the root name it by this, never by its id; a root mounted without one (tests) falls back to
+   * its id.
+   */
+  label?: string;
   /** Path prefix inside ProjectStorage holding this root's `.hasset` tree. */
   pathPrefix: string;
   /** Engine plugin and extension roots refuse create/delete/move. */
@@ -21,7 +27,7 @@ export interface ContentRoot {
 }
 
 export function projectContentRoot(id = "project"): ContentRoot {
-  return { id, kind: "project", pathPrefix: ASSETS_DIR };
+  return { id, kind: "project", label: "Content", pathPrefix: ASSETS_DIR };
 }
 
 /**
@@ -36,6 +42,7 @@ export function contentRootBlobFolder(root: Pick<ContentRoot, "pathPrefix">): st
 
 export function pluginContentRoot(options: {
   id: string;
+  label?: string;
   pathPrefix: string;
   readOnly?: boolean;
   storage?: ProjectStorage;
@@ -43,6 +50,7 @@ export function pluginContentRoot(options: {
   return {
     id: options.id,
     kind: "plugin",
+    label: options.label,
     pathPrefix: options.pathPrefix,
     readOnly: options.readOnly,
     storage: options.storage,
@@ -76,11 +84,15 @@ export function extensionGeneratedPathPrefix(extensionGuid: string): string {
   return `extension-generated/${extensionGuid}`;
 }
 
-/** The generated root over `storage`, which holds its assets under `extensionGeneratedPathPrefix`; always read-only. */
-export function extensionGeneratedContentRoot(extensionGuid: string, storage: ProjectStorage): ContentRoot {
+/**
+ * The generated root over `storage`, which holds its assets under `extensionGeneratedPathPrefix`; always read-only.
+ * `label` is the extension's Display Name: its generated assets belong to it.
+ */
+export function extensionGeneratedContentRoot(extensionGuid: string, storage: ProjectStorage, label?: string): ContentRoot {
   return {
     id: extensionGeneratedContentRootId(extensionGuid),
     kind: "extension",
+    label,
     pathPrefix: extensionGeneratedPathPrefix(extensionGuid),
     readOnly: true,
     storage,
@@ -89,6 +101,7 @@ export function extensionGeneratedContentRoot(extensionGuid: string, storage: Pr
 
 export function extensionContentRoot(options: {
   extensionGuid: string;
+  label?: string;
   pathPrefix: string;
   readOnly?: boolean;
   storage?: ProjectStorage;
@@ -96,6 +109,7 @@ export function extensionContentRoot(options: {
   return {
     id: extensionContentRootId(options.extensionGuid),
     kind: "extension",
+    label: options.label,
     pathPrefix: options.pathPrefix,
     readOnly: options.readOnly,
     storage: options.storage,

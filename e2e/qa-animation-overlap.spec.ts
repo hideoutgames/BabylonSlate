@@ -345,16 +345,16 @@ test("D800: the authored trigger receives Begin Overlap when it is the second co
       id: "blocking",
       classId: "ColliderComponent",
       properties: {
-        shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } },
+        shape: { kind: "box", halfExtents: { x: 50, y: 50, z: 50 } },
       },
-      transform: { ...identitySerializedTransform(), position: [0, 10, 0] },
+      transform: { ...identitySerializedTransform(), position: [0, 1000, 0] },
     },
     {
       id: "trigger",
       classId: "ColliderComponent",
       properties: {
         isTrigger: true,
-        shape: { kind: "box", halfExtents: { x: 2, y: 2, z: 2 } },
+        shape: { kind: "box", halfExtents: { x: 200, y: 200, z: 200 } },
       },
     },
   ];
@@ -392,17 +392,17 @@ test("D800: the authored trigger receives Begin Overlap when it is the second co
         id: "dynamic-collider",
         classId: "ColliderComponent",
         properties: {
-          shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } },
+          shape: { kind: "box", halfExtents: { x: 50, y: 50, z: 50 } },
         },
       },
     ],
   });
-  dynamic.transform.position = [0, 2, 0];
+  dynamic.transform.position = [0, 200, 0];
   const trigger = createActor("qa-trigger", "TriggerVolume", {
     classId: "Mannequin",
     components: triggerComponents,
   });
-  trigger.transform.position = [0, 2, 0];
+  trigger.transform.position = [0, 200, 0];
   scene.actors = [
     ...scene.actors.filter((actor) => actor.id !== mannequin.id),
     dynamic,

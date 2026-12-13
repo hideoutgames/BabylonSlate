@@ -19,7 +19,7 @@ import {
 import { encodeHasset } from "../hasset";
 import type { ProjectTreeFile } from "../hproject";
 import { encodeGlbJsonBin } from "../importers/glb-parse";
-import { modelHeaderSummary, normalizeModelPayload } from "../model-payload";
+import { DEFAULT_MODEL_IMPORT_SCALE, modelHeaderSummary, normalizeModelPayload } from "../model-payload";
 import { DOCUMENT_CHUNK_ID } from "../document-chunk";
 import { stableStringify } from "../bytes";
 import { bakeGltfOccluder } from "../occluder-bake";
@@ -137,11 +137,29 @@ function colliderId(modelGuid: string): string {
   return modelGuid.replace("-8000-", "-8001-");
 }
 
+/** The primitives are 1 m meshes, imported as any glTF is: at `DEFAULT_MODEL_IMPORT_SCALE`, so a Cube is 100 cm. */
+const PRIMITIVE_IMPORT_SCALE = DEFAULT_MODEL_IMPORT_SCALE;
+
+/** A collider's lengths at the import scale (simple colliders are stored in the Model's imported size). */
+function scaledCollision(collision: Exclude<PrimitiveCollision, { kind: "generated" }>): Exclude<PrimitiveCollision, { kind: "generated" }> {
+  const k = PRIMITIVE_IMPORT_SCALE;
+  switch (collision.kind) {
+    case "box":
+      return { kind: "box", halfExtents: { x: collision.halfExtents.x * k, y: collision.halfExtents.y * k, z: collision.halfExtents.z * k } };
+    case "sphere":
+      return { kind: "sphere", radius: collision.radius * k };
+    case "capsule":
+      return { kind: "capsule", radius: collision.radius * k, halfHeight: collision.halfHeight * k };
+    default:
+      return { kind: collision.kind, radius: collision.radius * k, height: collision.height * k };
+  }
+}
+
 function primitiveCollider(entry: EditorPrimitive, glb: Uint8Array): ModelSimpleCollider {
   const id = colliderId(entry.guid);
   const { collision } = entry;
-  if (collision.kind === "generated") return cookGeneratedCollisionFromGltf(glb, { id });
-  return { ...createDefaultSimpleCollider(collision.kind, { id }), ...collision };
+  if (collision.kind === "generated") return cookGeneratedCollisionFromGltf(glb, { id, importScale: PRIMITIVE_IMPORT_SCALE });
+  return { ...createDefaultSimpleCollider(collision.kind, { id }), ...scaledCollision(collision) };
 }
 
 async function encodePrimitiveModel(entry: EditorPrimitive): Promise<Uint8Array> {
@@ -149,10 +167,10 @@ async function encodePrimitiveModel(entry: EditorPrimitive): Promise<Uint8Array>
   const payload = normalizeModelPayload({
     materialSlots: [{ index: 0, name: "Material", materialGuid: null }],
     skeletonGuid: null,
-    importScale: 1,
+    importScale: PRIMITIVE_IMPORT_SCALE,
     simpleColliders: [primitiveCollider(entry, glb)],
     autoLod: entry.autoLod,
-    occluder: bakeGltfOccluder(glb, 1),
+    occluder: bakeGltfOccluder(glb, PRIMITIVE_IMPORT_SCALE),
   }) as unknown as Record<string, unknown>;
   return encodeHasset({
     header: {

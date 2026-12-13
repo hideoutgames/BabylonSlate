@@ -11,7 +11,7 @@ Samples a texture along the three world axes and blends the results by the surfa
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
 | Texture | Texture |  | Connect a [**Texture Parameter**](texture-parameter.md) or another node's Texture output. Required. |
-| Scale | Float | 1 | How many times the texture repeats per metre. |
+| Scale | Float | 0.01 | How many times the texture repeats per world unit (centimetre): 0.01 repeats it once a metre. See [Units and Scale](../../start/units.md). |
 | Sharpness | Float | 1 | How quickly one projection gives way to the next. Higher values make the seams narrower. |
 
 ## Outputs

@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 import type { Quat, Transform, Vec3 } from "./math-rng";
 import type { LandscapeProperties } from "./landscape";
 
@@ -5,7 +6,7 @@ export type WaterRemovalShape = "box" | "sphere" | "cylinder" | "capsule";
 export const WATER_REMOVAL_SHAPES: readonly WaterRemovalShape[] = ["box", "sphere", "cylinder", "capsule"];
 
 /**
- * Removes water inside a primitive, in component-local metres. Sphere, cylinder and capsule
+ * Removes water inside a primitive, in component-local world units. Sphere, cylinder and capsule
  * use Width as their diameter; cylinder and capsule stand along local Y with total Height.
  */
 export interface WaterRemovalProperties {
@@ -24,9 +25,9 @@ export function normalizeWaterRemoval(value: unknown): WaterRemovalProperties {
   return {
     enabled: v.enabled !== false,
     shape: WATER_REMOVAL_SHAPES.includes(v.shape as WaterRemovalShape) ? v.shape as WaterRemovalShape : "box",
-    width: finite(v.width, 4, 0.01, 10000),
-    height: finite(v.height, 4, 0.01, 10000),
-    length: finite(v.length, 4, 0.01, 10000),
+    width: finite(v.width, 4 * UNITS_PER_METRE, 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE),
+    height: finite(v.height, 4 * UNITS_PER_METRE, 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE),
+    length: finite(v.length, 4 * UNITS_PER_METRE, 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE),
   };
 }
 

@@ -28,7 +28,7 @@ describe("parseLayerComponentProperties", () => {
     const parsed = parseLayerComponentProperties({ drawSize: [0, 300.4], pivot: { x: 0, y: 1 }, pixelsPerUnit: -2, space: "screen", backgroundColor: [2, 0.5, -1] });
     expect(parsed.drawSize).toEqual([500, 300]);
     expect(parsed.pivot).toEqual([0, 1]);
-    expect(parsed.pixelsPerUnit).toBe(100);
+    expect(parsed.pixelsPerUnit).toBe(1);
     expect(parsed.space).toBe("screen");
     expect(parsed.backgroundColor).toEqual([1, 0.5, 0, 1]);
     expect(parsed.receiveInput).toBe(true);
@@ -90,11 +90,11 @@ describe("layer component geometry", () => {
     expect(layerComponentRayHit({ origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: 1 }, end: { x: 0, y: 0, z: 4 } }, pose, props)).toBeNull();
   });
 
-  it("puts canvas points in layer units through the hosted canvas", () => {
-    const canvas = layerComponentCanvasRect(layerComponentCanvasDesign([400, 200]), 100);
-    expect(canvas).toEqual({ width: 4, height: 2, center: [0, 0] });
-    expect(layerComponentCanvasToLayer(canvas, 0, 0)).toEqual({ x: -2, y: 1 });
-    const topLeftRoot = layerComponentCanvasRect(layerComponentCanvasDesign([400, 200], "topLeft"), 100);
+  it("puts canvas points in layer units (design pixels) through the hosted canvas", () => {
+    const canvas = layerComponentCanvasRect(layerComponentCanvasDesign([400, 200]));
+    expect(canvas).toEqual({ width: 400, height: 200, center: [0, 0] });
+    expect(layerComponentCanvasToLayer(canvas, 0, 0)).toEqual({ x: -200, y: 100 });
+    const topLeftRoot = layerComponentCanvasRect(layerComponentCanvasDesign([400, 200], "topLeft"));
     expect(layerComponentCanvasToLayer(topLeftRoot, 0, 0)).toEqual({ x: 0, y: 0 });
   });
 });

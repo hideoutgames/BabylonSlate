@@ -130,7 +130,8 @@ describe("the Model import's occluder", () => {
   it("is stored in the imported Model's payload, and a payload without one, or a malformed one, reads as none", async () => {
     const results = await importModel(buildBoxGlbFixture(1), { fileName: "crate.glb", existingGuids: new Set() });
     const model = results.find((result) => result.type === "Model")!;
-    expect(normalizeModelPayload(model.payload).occluder).toMatchObject({ boundsMin: [-0.5, -0.5, -0.5] });
+    // The 1 m box imports at the default 100: half a metre is 50 world units.
+    expect(normalizeModelPayload(model.payload).occluder).toMatchObject({ boundsMin: [-50, -50, -50] });
     expect(normalizeModelPayload({}).occluder).toBeNull();
     expect(normalizeModelPayload({ occluder: { min: [1, 0, 0], max: [0, 1, 1], boundsMin: [-1, -1, -1], boundsMax: [1, 1, 1] } }).occluder).toBeNull();
   });

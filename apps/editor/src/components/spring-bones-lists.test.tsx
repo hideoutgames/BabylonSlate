@@ -29,7 +29,7 @@ describe("Spring Bones lists", () => {
     fireEvent.click(screen.getByTestId("spring-collider-add"));
     fireEvent.click(within(screen.getByTestId("spring-collider-picker")).getByText("Hips"));
     expect(normalizeAnimSpringBoneSettings(saved).colliders).toEqual([
-      { kind: "sphere", bone: "Hips", offset: [0, 0, 0], radius: 0.1, length: 0.2, axis: "y" },
+      { kind: "sphere", bone: "Hips", offset: [0, 0, 0], radius: 10, length: 20, axis: "y" },
     ]);
     // A sphere has no axis; a capsule shows its Length and Axis.
     expect(screen.queryByTestId("property-row-spring-collider-0-axis")).toBeNull();

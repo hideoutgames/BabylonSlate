@@ -5,7 +5,7 @@ import { createInProcessRuntime } from "./driver";
 import { createObjectMembers } from "./script-object-members";
 import type { ScriptHostServices } from "./script-host-services";
 
-/** A layer: a Vertical Box holding three 1-high Materials; a panel parent with a button child; a button beside it. */
+/** A layer: a Vertical Box holding three 100-pixel-high Materials; a panel parent with a button child; a button beside it. */
 function layer(states: { middle?: string; parent?: string } = {}) {
   const document = createDefaultSceneLayer();
   const visual = (id: string, parentId: string, extra: Partial<SerializedActor> = {}) =>
@@ -15,7 +15,7 @@ function layer(states: { middle?: string; parent?: string } = {}) {
     visual("a", "column"),
     visual("b", "column", states.middle ? { visibility: states.middle as SerializedActor["visibility"] } : {}),
     visual("c", "column"),
-    { ...createActor("parent", "Parent", { classId: "SceneLayerActor", transform: { position: [5, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 1] },
+    { ...createActor("parent", "Parent", { classId: "SceneLayerActor", transform: { position: [500, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 1] },
       components: [{ id: "parent-panel", classId: "2DPanelComponent", properties: {} }, { id: "parent-hit", classId: "2DButtonComponent", properties: {} }] }),
     ...(states.parent ? { visibility: states.parent as SerializedActor["visibility"] } : {}) },
     createActor("child", "Child", { classId: "SceneLayerActor", parentId: "parent",
@@ -38,8 +38,8 @@ function layer(states: { middle?: string; parent?: string } = {}) {
 
 describe("Scene Layer Visibility in Play", () => {
   it("lets Hidden keep its cell and Collapsed free it, and draws neither", () => {
-    // The 3-high column puts c at -1; Collapsed b leaves it 2 high, c at -0.5.
-    for (const [middle, cY] of [[undefined, -1], ["hidden", -1], ["collapsed", -0.5]] as const) {
+    // The 300-high column puts c at -100; Collapsed b leaves it 200 high, c at -50.
+    for (const [middle, cY] of [[undefined, -100], ["hidden", -100], ["collapsed", -50]] as const) {
       const { runtime, actor, entry } = layer({ middle });
       try {
         expect(entry("c", "c-visual").rect.y).toBeCloseTo(cY, 6);

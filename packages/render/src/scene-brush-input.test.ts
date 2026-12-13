@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
-import { createActor, createDefaultScene, FOLIAGE_FLOATS_PER_INSTANCE, packFoliageTransforms, parseFoliageProperties, parseLandscapeProperties, serializeFoliageProperties, serializeLandscapeProperties, type SerializedScene, type SerializedTransform } from "@haptic/core";
+import { createActor, createDefaultScene, FOLIAGE_FLOATS_PER_INSTANCE, packFoliageTransforms, parseFoliageProperties, parseLandscapeProperties, serializeFoliageProperties, serializeLandscapeProperties, UNITS_PER_METRE, type SerializedScene, type SerializedTransform } from "@haptic/core";
 import { createTestEngine } from "./test-support/test-engine";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { attachSceneBrushInput, type SceneBrushState } from "./scene-brush-input";
@@ -24,24 +24,26 @@ class Canvas extends EventTarget {
     this.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerType, pointerId, button: 0 }));
   }
 }
+/** World units per metre: pointer positions, brushes and placements are written in metres. */
+const M = UNITS_PER_METRE;
 const dispose: Array<() => void> = [];
 afterEach(() => { while (dispose.length) dispose.pop()!(); vi.unstubAllGlobals(); });
 
 function fixture(mode: "landscape" | "foliage" = "landscape", options: { transform?: SerializedTransform; strength?: number; heights?: Float32Array; subdivisions?: number } = {}) {
   const { scene, engine } = createTestEngine();
-  const camera = new ArcRotateCamera("camera", -Math.PI / 2, Math.PI / 4, 35, Vector3.Zero(), scene);
+  const camera = new ArcRotateCamera("camera", -Math.PI / 2, Math.PI / 4, 35 * M, Vector3.Zero(), scene);
   scene.activeCamera = camera;
   const sync = new EditorSceneSync(scene);
   const size = options.subdivisions ?? 32;
-  const initialProps = serializeLandscapeProperties(parseLandscapeProperties({ width: size, depth: size, subdivisions: size, heights: options.heights }));
+  const initialProps = serializeLandscapeProperties(parseLandscapeProperties({ width: size * M, depth: size * M, subdivisions: size, heights: options.heights?.map((height) => height * M) }));
   const initial: SerializedScene = { ...createDefaultScene(), actors: [createActor("land", "Land", { ...(options.transform ? { transform: options.transform } : {}), components: [{ id: "surface", classId: "LandscapeComponent", properties: { ...initialProps } }] })] };
   sync.apply(initial); scene.render();
   const canvas = new Canvas(); const windowTarget = new EventTarget(); vi.stubGlobal("window", windowTarget);
   const state: SceneBrushState = {
     scene: initial, mode, enabled: true, landscapeSelection: "land/surface", landscapeTool: "raise",
-    landscapeBrush: { tool: "raise", radius: 4, strength: options.strength ?? 1, falloff: 0.5, height: 0, layer: 0 },
-    foliageTool: "paint", foliageBrush: { radius: 3, density: 1, spacing: 0.5, maxSlope: 60, alignToNormal: true, randomYaw: true },
-    group: { id: "trees", name: "Trees", models: ["oak", "pine"].map((modelGuid) => ({ modelGuid, materialGuid: null, weight: 1, minScale: 1, maxScale: 1, cullDistance: 120, fadeRange: 15, shadowDistance: 45 })) },
+    landscapeBrush: { tool: "raise", radius: 4 * M, strength: options.strength ?? 1, falloff: 0.5, height: 0, layer: 0 },
+    foliageTool: "paint", foliageBrush: { radius: 3 * M, density: 1, spacing: 0.5 * M, maxSlope: 60, alignToNormal: true, randomYaw: true },
+    group: { id: "trees", name: "Trees", models: ["oak", "pine"].map((modelGuid) => ({ modelGuid, materialGuid: null, weight: 1, minScale: 1, maxScale: 1, cullDistance: 120 * M, fadeRange: 15 * M, shadowDistance: 45 * M })) },
   };
   const committed: SerializedScene[] = [];
   let seed = 1;
@@ -52,7 +54,7 @@ function fixture(mode: "landscape" | "foliage" = "landscape", options: { transfo
   });
   dispose.push(() => { detach(); sync.dispose(); scene.dispose(); engine.dispose(); });
   const pointer = (type: string, x = 0, z = 0, pointerType = "mouse", id = 1) => {
-    const p = Vector3.Project(new Vector3(x, 0, z), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()));
+    const p = Vector3.Project(new Vector3(x * M, 0, z * M), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()));
     canvas.pointer(type, p.x, p.y, pointerType, id);
   };
   const centerHeight = () => sync.meshForComponent("land", "surface")!.getChildMeshes()[0]!.getVerticesData(VertexBuffer.PositionKind)![(16 * 33 + 16) * 3 + 1];
@@ -117,7 +119,7 @@ it("shows a footprint ring of the brush radius that follows the surface under th
   const f = fixture("landscape", { heights: Float32Array.from({ length: 33 * 33 }, (_, i) => i % 33 >= 17 ? 2 : 0) });
   f.pointer("pointermove", -2, 0);
   const positions = f.scene.getMeshByName("sceneBrushPreview")!.getVerticesData(VertexBuffer.PositionKind)!;
-  const outer = Array.from({ length: 49 }, (_, i) => ({ x: positions[i * 3]!, y: positions[i * 3 + 1]!, z: positions[i * 3 + 2]! }));
+  const outer = Array.from({ length: 49 }, (_, i) => ({ x: positions[i * 3]! / M, y: positions[i * 3 + 1]! / M, z: positions[i * 3 + 2]! / M }));
   expect(outer.every(({ x, z }) => Math.abs(Math.hypot(x + 2, z) - 4) < 0.02)).toBe(true);
   const ground = outer.filter(({ x }) => x < -0.5);
   const plateau = outer.filter(({ x }) => x > 1.5);
@@ -128,7 +130,7 @@ it("shows a footprint ring of the brush radius that follows the surface under th
 });
 
 /** The 33 x 33 vertex grid of the fixture landscape, one local unit apart, under an actor moved to (6, -3) and scaled 2x on X/Z. */
-const SCALED: SerializedTransform = { position: [6, 0, -3], rotation: [0, 0, 0, 1], scale: [2, 1, 2] };
+const SCALED: SerializedTransform = { position: [6 * M, 0, -3 * M], rotation: [0, 0, 0, 1], scale: [2, 1, 2] };
 const worldOfVertex = (index: number) => ({ x: 6 + 2 * (index % 33 - 16), z: -3 + 2 * (Math.floor(index / 33) - 16) });
 const heightsOf = (scene: SerializedScene) => parseLandscapeProperties(scene.actors[0]!.components[0]!.properties).heights;
 
@@ -190,7 +192,7 @@ it("paints mixed Models as one component per stroke and erases them together wit
   expect(typeof components[0]!.properties.data).toBe("string");
   expect(parseFoliageProperties(components[0]!.properties).batches.every((batch) => batch.transforms.length >= FOLIAGE_FLOATS_PER_INSTANCE)).toBe(true);
   await Promise.resolve(); await Promise.resolve();
-  f.state.foliageTool = "erase"; f.state.foliageBrush.radius = 10;
+  f.state.foliageTool = "erase"; f.state.foliageBrush.radius = 10 * M;
   f.pointer("pointerdown"); f.pointer("pointerup");
   await Promise.resolve();
   expect(f.committed).toHaveLength(2);
@@ -204,7 +206,7 @@ it("shows a stroke painted beyond its group's Cull Distance in the viewport, eve
   const model = () => installAssetBytes(encodeTriangleGlb(), "model/gltf-binary");
   f.sync.setMeshAssets({ modelSources: new Map([["oak", model()], ["pine", model()]]) });
   // The camera is 35 m away: Play would cull these cells and their shadows.
-  f.state.group = { ...f.state.group!, models: f.state.group!.models.map((entry) => ({ ...entry, cullDistance: 1, fadeRange: 0.5, shadowDistance: 1 })) };
+  f.state.group = { ...f.state.group!, models: f.state.group!.models.map((entry) => ({ ...entry, cullDistance: 1 * M, fadeRange: 0.5 * M, shadowDistance: 1 * M })) };
   f.pointer("pointerdown", 10, 0); f.pointer("pointermove", 12, 0); f.pointer("pointerup", 12, 0);
   await Promise.resolve();
   await f.sync.whenEditorModelsReady();
@@ -220,10 +222,10 @@ it("shows a stroke painted beyond its group's Cull Distance in the viewport, eve
 });
 
 type Instance = { position: [number, number, number]; rotation: [number, number, number, number]; scale: [number, number, number] };
-const instanceAt = (x: number, z: number): Instance => ({ position: [x, 0, z], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+const instanceAt = (x: number, z: number): Instance => ({ position: [x * M, 0, z * M], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
 const foliageActor = (id: string, parentId: string | null, batches: Array<{ modelGuid: string; transforms: Instance[] }>) => createActor(id, id, {
   parentId, components: [{ id: `${id}-foliage`, classId: "FoliageComponent", properties: { ...serializeFoliageProperties({ groupId: "trees", batches: batches.map((batch) => ({
-    modelGuid: batch.modelGuid, materialGuid: null, cullDistance: 120, fadeRange: 15, shadowDistance: 45, transforms: packFoliageTransforms(batch.transforms),
+    modelGuid: batch.modelGuid, materialGuid: null, cullDistance: 120 * M, fadeRange: 15 * M, shadowDistance: 45 * M, transforms: packFoliageTransforms(batch.transforms),
   })) }) } }],
 });
 /** A decoded batch's instances as transforms. */
@@ -245,7 +247,7 @@ it("erases the instances along a drag, keeping the rest of each batch and droppi
   // Every pine stands within the swept corridor, so its whole batch goes.
   const pine = [instanceAt(1, 0.25), instanceAt(0.5, -0.5), instanceAt(-2, 0.5), instanceAt(2.5, 0.25), instanceAt(0, 1)];
   populate(f, [foliageActor("grove", null, [{ modelGuid: "oak", transforms: oak }, { modelGuid: "pine", transforms: pine }])]);
-  f.state.foliageTool = "erase"; f.state.foliageBrush.radius = 2;
+  f.state.foliageTool = "erase"; f.state.foliageBrush.radius = 2 * M;
   // 6.2 units at a 0.4 spacing: dabs at -3, -2.6 ... 3 (15 interpolated), the last 0.2 short of the pointer.
   f.pointer("pointerdown", -3, 0); f.pointer("pointermove", 3.2, 0); f.pointer("pointerup", 3.2, 0);
   await Promise.resolve();
@@ -256,7 +258,7 @@ it("erases the instances along a drag, keeping the rest of each batch and droppi
   expect(properties.groupId).toBe("trees");
   expect(properties.batches.map((batch) => batch.modelGuid)).toEqual(["oak"]);
   // Distance to the swept segment from (-3, 0) to (3, 0), where dabs of radius 2 fall every 0.4.
-  const toPath = ([x, , z]: Instance["position"]) => Math.hypot(x - Math.min(3, Math.max(-3, x)), z);
+  const toPath = ([x, , z]: Instance["position"]) => Math.hypot(x / M - Math.min(3, Math.max(-3, x / M)), z / M);
   const survivors = instancesOf(properties.batches[0]!.transforms);
   const kept = new Set(survivors.map((instance) => instance.position.join()));
   expect(oak.filter((instance) => toPath(instance.position) > 2.01).every((instance) => kept.has(instance.position.join()))).toBe(true);
@@ -273,7 +275,7 @@ it("removes an emptied parent only once its own children are gone, keeping it wh
   // Child at -4 is emptied by the stroke's first dab, the parent at +4 by a later one: by then the child is gone, so the parent goes too.
   populate(f, [foliageActor("parent", null, [{ modelGuid: "oak", transforms: [instanceAt(4, 0), instanceAt(4.5, 0.5)] }]),
     foliageActor("child", "parent", [{ modelGuid: "oak", transforms: [instanceAt(-4, 0), instanceAt(-4.5, -0.5)] }])]);
-  f.state.foliageTool = "erase"; f.state.foliageBrush.radius = 1.5;
+  f.state.foliageTool = "erase"; f.state.foliageBrush.radius = 1.5 * M;
   f.pointer("pointerdown", -4, 0); f.pointer("pointermove", 4.5, 0); f.pointer("pointerup", 4.5, 0);
   await Promise.resolve();
   expect(f.committed).toHaveLength(1);
@@ -284,7 +286,7 @@ it("keeps an emptied parent as an empty actor when its child was emptied in the 
   const f = fixture("foliage");
   populate(f, [foliageActor("parent", null, [{ modelGuid: "oak", transforms: [instanceAt(0, 0), instanceAt(0.5, 0)] }]),
     foliageActor("child", "parent", [{ modelGuid: "oak", transforms: [instanceAt(0, 0.5), instanceAt(-0.5, 0)] }])]);
-  f.state.foliageTool = "erase"; f.state.foliageBrush.radius = 1.5;
+  f.state.foliageTool = "erase"; f.state.foliageBrush.radius = 1.5 * M;
   f.pointer("pointerdown", 0, 0); f.pointer("pointermove", 0.5, 0); f.pointer("pointerup", 0.5, 0);
   await Promise.resolve();
   const [result] = f.committed;

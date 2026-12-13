@@ -24,7 +24,7 @@ Double-tap the asset to open it.
 | Pattern | **Perlin Noise** (default) moves the view in an organic, random way. **Sine Wave** sways it regularly. **Curves** follows curve assets you key by hand. |
 | Duration | Seconds the shake lasts. 0 plays until a script stops it. Default 0.5. |
 | Blend In Time, Blend Out Time | Seconds the shake takes to grow to full strength and to fade at its end. Blend Out Time is also how long **Stop Camera Shake** takes to fade it. Defaults 0.05 and 0.2. |
-| Location Amplitude | How far the view moves along its own right (X), up (Y) and forward (Z) axes, in world units. Perlin Noise and Sine Wave. |
+| Location Amplitude | How far the view moves along its own right (X), up (Y) and forward (Z) axes, in world units (centimetres in 3D). Perlin Noise and Sine Wave. Default 5, 5, 0. |
 | Location Frequency | How many times a second the view moves along each axis. |
 | Rotation Amplitude | How far the view turns in pitch, yaw and roll, in degrees. |
 | Rotation Frequency | How many times a second it turns about each axis. |

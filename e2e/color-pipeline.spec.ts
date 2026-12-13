@@ -84,10 +84,10 @@ function colorPipelineScene(): SerializedScene {
       ),
   );
   scene.actors.push(
-    meshActor("wall", "Vignette Wall", "box", MAT_WALL, [0, 0, 12], [90, 50, 1]),
-    meshActor("hot", "Overbright Quad", "box", MAT_HOT, [-1.5, -0.5, 0], [3, 3, 0.5]),
-    meshActor("edge", "Hard Edge Slab", "box", MAT_EDGE, [6.5, -1, 0], [10, 14, 1]),
-    meshActor("sphere", "Lit Sphere", "sphere", null, [-5, -1.5, 0], [2.5, 2.5, 2.5]),
+    meshActor("wall", "Vignette Wall", "box", MAT_WALL, [0, 0, 1200], [90, 50, 1]),
+    meshActor("hot", "Overbright Quad", "box", MAT_HOT, [-150, -50, 0], [3, 3, 0.5]),
+    meshActor("edge", "Hard Edge Slab", "box", MAT_EDGE, [650, -100, 0], [10, 14, 1]),
+    meshActor("sphere", "Lit Sphere", "sphere", null, [-500, -150, 0], [2.5, 2.5, 2.5]),
   );
   return scene;
 }

@@ -66,7 +66,7 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     vi.restoreAllMocks();
   });
 
-  function compositorWithWorld(nodePosition = new Vector3(0, 0, 5)) {
+  function compositorWithWorld(nodePosition = new Vector3(0, 0, 500)) {
     const engine = adaptNullEngineFrameGraph(new NullEngine());
     engines.push(engine);
     // The frame graph's own draw is not under test: a layer render that draws.
@@ -113,10 +113,10 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect(compositor.worldHostDrawCount).toBe(1);
     expect(mips).toHaveBeenCalledTimes(1);
     expect(quad().isEnabled()).toBe(true);
-    // Draw Size over Pixels Per Unit, at the node.
-    expect(quad().scaling.x).toBeCloseTo(2);
-    expect(quad().scaling.y).toBeCloseTo(1);
-    expect(quad().position.z).toBeCloseTo(5);
+    // Draw Size over Pixels Per Unit (1), at the node.
+    expect(quad().scaling.x).toBeCloseTo(200);
+    expect(quad().scaling.y).toBeCloseTo(100);
+    expect(quad().position.z).toBeCloseTo(500);
     expect(compositor.sortedLayers().map((entry) => entry.layerId)).toEqual(["sign"]);
   });
 
@@ -158,14 +158,14 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     button.isPickable = true;
     button.metadata = { overlayActorGuid: "button", overlayHitTest: "block", overlayHasButton: true };
     button.computeWorldMatrix(true);
-    // The quad is 2 × 1 units at depth 5 in a 90° view of 400 pixels: its centre is the output's centre.
+    // The quad is 200 × 100 units at depth 500 in a 90° view of 400 pixels: its centre is the output's centre.
     expect(compositor.pickHits(200, 200)).toEqual([{ layerId: "sign", actorGuid: "button", hitTest: "block", hasButton: true }]);
     // The quad's right half: nothing there.
     expect(compositor.pickHits(250, 200)).toEqual([]);
-    const wall = MeshBuilder.CreateBox("wall", { size: 1 }, worldScene);
+    const wall = MeshBuilder.CreateBox("wall", { size: 100 }, worldScene);
     // As Play's world meshes are: drawn, but not pickable.
     wall.isPickable = false;
-    wall.position.z = 2;
+    wall.position.z = 200;
     wall.computeWorldMatrix(true);
     expect(compositor.pickHits(200, 200)).toEqual([]);
     // Wheel scrolling asks the same: the wall hides the panel from the pointer.
@@ -180,7 +180,7 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
   it("gives a tap to the nearest World panel only, never to one behind it", () => {
     const { compositor, create, worldScene, nodes } = compositorWithWorld();
     const far = new Mesh("actor-4", worldScene);
-    far.position.z = 8;
+    far.position.z = 800;
     far.computeWorldMatrix(true);
     nodes.set(4, far);
     const near = create("near", host());
@@ -201,7 +201,7 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
   });
 
   it("places a Screen host below the HUD layers, far to near, and moves between Spaces", () => {
-    const { compositor, create, node } = compositorWithWorld(new Vector3(0, 0, 5));
+    const { compositor, create, node } = compositorWithWorld(new Vector3(0, 0, 500));
     const near = create("near", host());
     compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: -5, ownerSceneGuid: null,
       canvas: { design: { sizeMode: "fullscreen", customSizePx: { width: 1, height: 1 }, rootAnchor: "center", scaling: "fitToScreen" }, rect: { width: 4, height: 4, center: [0, 0] } } });
@@ -212,7 +212,7 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     // Its pivot (centre) shows at the output's centre: the canvas centre is the view's.
     expect(near.viewBounds.center[0]).toBeCloseTo(0);
     expect(near.viewBounds.center[1]).toBeCloseTo(0);
-    node.position.z = -5;
+    node.position.z = -500;
     node.computeWorldMatrix(true);
     compositor.render();
     expect(compositor.sortedLayers().map((entry) => entry.layerId)).toEqual(["hud"]);

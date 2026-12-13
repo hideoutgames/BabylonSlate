@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -21,7 +22,7 @@ import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 const NAV_FILL_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling: false, fog: false, role: "helper" };
 import { RENDERING_GROUP } from "./sorting";
 
-export const NAVMESH_DEBUG_Y_OFFSET = 0.04;
+export const NAVMESH_DEBUG_Y_OFFSET = 0.04 * UNITS_PER_METRE;
 const NAVMESH_DEBUG_FILL = new Color3(0.18, 0.78, 0.32);
 const NAVMESH_DEBUG_EDGE = new Color4(0.06, 0.32, 0.12, 1);
 

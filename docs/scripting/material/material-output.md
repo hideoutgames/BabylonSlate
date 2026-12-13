@@ -19,7 +19,7 @@ Receives the final surface settings of a material, such as colour, roughness and
 | Emissive | Vector3 | (0, 0, 0) | Colour the surface gives out, added on top of lighting; it does not light other objects. |
 | Opacity | Float | 1 | From 0 (invisible) to 1 (solid). Used by the Translucent, Additive and Multiply blend modes, and by Masked when **Alpha Clip** is unconnected. |
 | Alpha Clip | Float |  | Used by the Masked blend mode: pixels where this value is below Alpha Cutoff are discarded. When unconnected, **Opacity** is used. |
-| World Position Offset | Vector3 | (0, 0, 0) | Offset in metres added to each vertex position in world space. Only vertex-stage nodes can feed it. |
+| World Position Offset | Vector3 | (0, 0, 0) | Offset in world units (centimetres) added to each vertex position in world space. Only vertex-stage nodes can feed it. |
 
 ## Notes
 

@@ -48,19 +48,19 @@ describe("actorFramingTarget", () => {
 describe("actorFramingRadius", () => {
   it("frames a small prop close instead of pulling back to the orbit default", () => {
     const { scene } = createHandle();
-    const helper = MeshBuilder.CreatePlane("icon", { size: 0.5 }, scene);
-    const radius = actorFramingRadius(helper, { minZ: 1 });
+    const helper = MeshBuilder.CreatePlane("icon", { size: 50 }, scene);
+    const radius = actorFramingRadius(helper, { minZ: 100 });
     expect(radius).toBeLessThan(DEFAULT_CAMERA_RADIUS / 2);
-    expect(radius).toBeGreaterThan(1 * 2);
+    expect(radius).toBeGreaterThan(100 * 2);
   });
 
   it("pulls back past a large mesh so the eye is outside the bounds", () => {
     const { scene } = createHandle();
-    const box = MeshBuilder.CreateBox("huge", { size: 40 }, scene);
+    const box = MeshBuilder.CreateBox("huge", { size: 4000 }, scene);
     box.computeWorldMatrix(true);
     const bounds = box.getBoundingInfo().boundingBox;
     const diagonal = bounds.maximumWorld.subtract(bounds.minimumWorld).length();
-    const radius = actorFramingRadius(box, { minZ: 1 });
+    const radius = actorFramingRadius(box, { minZ: 100 });
     expect(radius).toBeGreaterThan(DEFAULT_CAMERA_RADIUS);
     expect(radius).toBeGreaterThanOrEqual(diagonal * ACTOR_FRAMING_RADIUS_PADDING);
     expect(radius).toBeLessThanOrEqual(MAX_CAMERA_RADIUS);
@@ -69,7 +69,7 @@ describe("actorFramingRadius", () => {
 
   it("stays above twice the near plane", () => {
     const { scene } = createHandle();
-    const helper = MeshBuilder.CreatePlane("icon", { size: 0.5 }, scene);
-    expect(actorFramingRadius(helper, { minZ: 8, defaultRadius: 0.5 })).toBe(16);
+    const helper = MeshBuilder.CreatePlane("icon", { size: 50 }, scene);
+    expect(actorFramingRadius(helper, { minZ: 800, defaultRadius: 50 })).toBe(1600);
   });
 });

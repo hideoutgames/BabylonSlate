@@ -80,7 +80,7 @@ function expectSamePicture(played: ReadonlyMap<string, { x: number; y: number }>
 }
 
 const switcherFrame = (properties: Record<string, unknown> = {}): SerializedActor => createActor("menu", "Menu", {
-  classId: "Menu", transform: { position: [1, 2, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, properties,
+  classId: "Menu", transform: { position: [100, 200, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, properties,
   layoutContainer: { sizeToContent: true, paddingLeft: 25, paddingTop: 25, paddingRight: 25, paddingBottom: 25 },
   components: [{ id: "frame", classId: "2DPanelComponent", properties: {} }],
 });
@@ -102,18 +102,18 @@ describe("Scene Layer nested content preview", () => {
     const { played, previewed } = await playAndPreview([switcherFrame()], [menu(["CardA", "CardB"]), cardA, cardB, row, chip]);
     expect([...previewed.keys()]).toContain("menu/CardA#e");
     expectSamePicture(played, previewed);
-    // The frame sizes to the entry (2 × 1.35 plus 0.25 padding on each side), as Play's does.
-    expect(previewed.get("menu")?.width).toBeCloseTo(2.5, 6);
-    expect(previewed.get("menu")?.height).toBeCloseTo(1.85, 6);
+    // The frame sizes to the entry (200 × 135 plus 25 padding on each side), as Play's does: scale 2.5 × 1.85 of its 100 px square.
+    expect(previewed.get("menu")?.width).toBeCloseTo(250, 6);
+    expect(previewed.get("menu")?.height).toBeCloseTo(185, 6);
     expect(played.get("menu")?.sx).toBeCloseTo(2.5, 6);
     expect(played.get("menu")?.sy).toBeCloseTo(1.85, 6);
   });
 
   it("previews the items a list shows, and a list in a Switcher entry whose items are Switchers, as Play realizes them", async () => {
-    const list = createActor("list", "List", { classId: "SceneLayerActor", transform: { position: [-3, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    const list = createActor("list", "List", { classId: "SceneLayerActor", transform: { position: [-300, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: [{ id: "items", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 260, itemClassId: "Row", itemCount: 30, itemWidth: 400, itemHeight: 60, gap: 20, overscan: 0 } }] });
     const { played, previewed } = await playAndPreview([switcherFrame({ initialIndex: 1 }), list], [menu(["CardA", "CardB"]), cardA, cardB, row, chip]);
-    // 2.6 / (0.6 + 0.2) shows 4 rows; the entry's 2 / (0.5 + 0.1) shows 4; each row shows its Chip.
+    // 260 / (60 + 20) shows 4 rows; the entry's 200 / (50 + 10) shows 4; each row shows its Chip.
     expect([...previewed.keys()].filter((key) => key.startsWith("list/Row#"))).toHaveLength(4 * 2);
     expect(previewed.has("menu/CardB#e/Row#3/Chip#e")).toBe(true);
     expectSamePicture(played, previewed);
@@ -162,7 +162,7 @@ describe("Scene Layer nested content preview", () => {
   it("previews only the visible items, without the overscan, up to the item limit", () => {
     const list = createActor("list", "List", { classId: "SceneLayerActor", components: [
       { id: "items", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 10000, itemClassId: "Row", itemCount: 500, itemHeight: 100, overscan: 8 } },
-      { id: "few", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 300, itemClassId: "Row", itemCount: 500, itemHeight: 100, overscan: 8, scrollY: 10 } },
+      { id: "few", classId: "2DVirtualizedListComponent", properties: { width: 400, height: 300, itemClassId: "Row", itemCount: 500, itemHeight: 100, overscan: 8, scrollY: 1000 } },
     ] });
     const preview = expandSceneLayerNestedPreview([list], {
       classOf: (classId) => classId === "Row" ? { components: [material("background", [1, 1])], properties: {}, switcher: false, name: "Row" } : null,

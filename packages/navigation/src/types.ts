@@ -114,9 +114,15 @@ export type NavMeshGenerateInput = {
   settings?: NavMeshGenerateSettings;
 };
 
+/**
+ * World units per metre: one unit is one centimetre (`UNITS_PER_METRE` in `@haptic/core`, which this package does not
+ * depend on). Navigation's world-unit defaults are written in metres through it.
+ */
+export const NAV_UNITS_PER_METRE = 100;
+
 export const DEFAULT_NAV_MESH_SETTINGS: NavMeshSettings = {
-  cellSize: 0.2,
-  cellHeight: 0.2,
+  cellSize: 0.2 * NAV_UNITS_PER_METRE,
+  cellHeight: 0.2 * NAV_UNITS_PER_METRE,
   walkableSlopeAngle: 60,
   walkableHeight: 2,
   walkableClimb: 2,

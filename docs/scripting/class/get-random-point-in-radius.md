@@ -24,5 +24,5 @@ Picks a random walkable point within a radius of a position.
 
 ## Notes
 
-- **Found** is false when the centre is more than 4 units from the mesh or no point could be picked. **Point** is then the zero vector.
+- **Found** is false when the centre is more than 400 units (4 m) from the mesh or no point could be picked. **Point** is then the zero vector.
 - Needs a baked navigation mesh in the current scene; use **Bake NavMesh** in the NavMesh actor's **Inspector**.

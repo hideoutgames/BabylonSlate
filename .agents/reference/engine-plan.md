@@ -78,6 +78,10 @@ Baseline: 11-inch A16 iPad, 6 GB RAM, WebGL2, WKWebView. Budgets target it; desk
 - `physics` talks directly to `@babylonjs/havok` WASM (3D) and Rapier2D WASM (2D) with zero `@babylonjs/core`, so the game worker stays completely Babylon-free. `navigation` may load Recast wasm but not Babylon.
 - Only `vfs` adapters touch Capacitor; platform detection is `getHostPlatform()`.
 
+### Units
+
+- **One world unit is one centimetre** in 3D, one pixel of 2D world content at the default Pixels Per Unit (1), and one design pixel in Scene Layers, so 3D, 2D and layers share one scale. Real-world defaults are written in metres through `UNITS_PER_METRE` (100) in [`world-units.ts`](../../packages/core/src/world-units.ts): gravity `DEFAULT_GRAVITY` (0, -981, 0), the Movement capsule 40 × 180, a default camera 12 m out with 10 cm / 1 km clip planes, 1.5 m engine primitives (`PRIMITIVE_MESH_DIMENSIONS`), 1 m scale-sized volumes (`VOLUME_UNIT_SIZE`). glTF / OBJ / FBX / STL import at `DEFAULT_MODEL_IMPORT_SCALE` (100). Physics engines are told the scale (Rapier `lengthUnit`, Havok's speed limit) and inverse-square light falloff measures in metres, so Intensity keeps its meaning ([physics](architecture/physics.md#units)).
+
 ### Babylon integration constraints
 
 - Babylon is left-handed (X right, Y up, Z into the screen). `scene.useRightHandedSystem` stays `false`; 2D conventions derive from it.
@@ -354,7 +358,7 @@ Header types come from [document.ts](../../packages/core/src/document.ts); New A
 - Tilemaps render as chunked `VertexData` from a pure golden-tested function (one draw per chunk per atlas, only affected chunks rebuilt), not `SpriteMap`. Painting is one undo entry per stroke. Autotile terrains live on the Tileset with a per-terrain style (4-side, 16 variants, or 8-neighbour blob, 47) and resolve at paint time into plain GIDs through a pure resolver with a deterministic closest match, so incomplete sheets still paint and nothing downstream reads terrain data ([tilemaps](architecture/tilemaps.md#terrains-autotile)).
 - 2D physics is a dedicated Rapier backend (`@dimforge/rapier2d-deterministic-compat`), loaded only for 2D worlds, because constraining Havok to a plane needs an anchor body and 6DOF constraint per body and distorts impulses. A scene never mixes worlds; each physics-enabled SceneLayer gets its own 2D world. Tilemap collision merges solid full-tile boxes into chain loops per layer; other tile shapes stay per tile. Never substitute the software backend for a failed wasm load; never add `planck.js`.
 - 2D lighting is its own component (`Light2DComponent`: Point with an optional cone, or Global), not the 3D Light: 3D shadow maps cannot cast along the plane. Sprites and Tilemaps stay unlit until their Scene holds a 2D Light; their Shading Mode (2D, 3D, Unlit) picks 2D lights, 3D lights or none. Point lights cast shadows from light-blocking 2D collision shapes of Colliders, Movement capsules, Blocking Volumes, Tilemaps and Sprites (a Sprite's Physics And Light shapes only through a Sprite Collision Collider; Light Only shapes need no body) (CPU polar shadow rows, not shadow maps).
-- `pixelsPerUnit` (default 100) is the single pixel ↔ world conversion. Sorting is an explicit named layer list plus order, compiled to one key on `alphaIndex`; rendering groups are reserved for coarse separation.
+- `pixelsPerUnit` (default `DEFAULT_PIXELS_PER_UNIT`, 1) is the single pixel ↔ world conversion for Scene (world) content; a new Sprite takes the project's. Scene Layers are in design pixels (`SCENE_LAYER_PIXELS_PER_UNIT` = 1): one layer unit is one pixel of the design resolution, so a layer's positions, sizes, text, sprites, tilemaps and physics never depend on it; a scale-sized 2D visual is `OVERLAY_SURFACE_SIZE` (100) pixels square at scale 1. Sorting is an explicit named layer list plus order, compiled to one key on `alphaIndex`; rendering groups are reserved for coarse separation.
 
 ## AI
 

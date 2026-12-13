@@ -53,7 +53,7 @@ describe("device Scalability settings", () => {
     const render = resolveRenderSettings(project, device);
     expect(render).toMatchObject({ mode: "cel", width: 640, height: 360, customResolution: true });
     expect(render.quality).toBe(device.quality);
-    expect(render.shadows).toEqual({ ...device.shadows, filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.005, fadeFraction: 0.1 });
+    expect(render.shadows).toEqual({ ...device.shadows, filter: "pcf", softness: 0.05, autoBias: true, depthBias: 0.0001, normalBias: 0.5, fadeFraction: 0.1 });
     expect(labels(render)).toEqual(QUALITY_GROUPS.map(() => "low"));
   });
 

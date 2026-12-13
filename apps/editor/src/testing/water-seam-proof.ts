@@ -16,7 +16,7 @@ import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene"
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 
 /** From FT_World's own camera out to where the Global grid's cells are wider than the Ocean, looking at its west edge. */
-const CAMERAS: ReadonlyArray<readonly [number, number, number]> = [[-4, 52, -82], [0, 100, -160], [0, 150, -250], [0, 300, -600], [0, 600, -700]];
+const CAMERAS: ReadonlyArray<readonly [number, number, number]> = [[-400, 5200, -8200], [0, 10_000, -16_000], [0, 15_000, -25_000], [0, 30_000, -60_000], [0, 60_000, -70_000]];
 
 /** An opaque unlit Material of one colour. */
 async function colour(scene: Scene, name: string, rgb: readonly number[]) {
@@ -45,18 +45,18 @@ export async function runWaterSeamProof() {
   try {
     configureEditorRenderingGroups(scene);
     scene.clearColor = new Color4(1, 0, 1, 1);
-    const camera = new FreeCamera("camera", new Vector3(0, 50, -80), scene);
-    camera.minZ = 0.5;
-    camera.maxZ = 10000;
+    const camera = new FreeCamera("camera", new Vector3(0, 5000, -8000), scene);
+    camera.minZ = 50;
+    camera.maxZ = 1_000_000;
     scene.activeCamera = camera;
     setSceneRenderSettings(scene, { mode: "pbr", quality: normalizeRenderingQuality({}), shadows: normalizeShadowSettings({ cascades: 1, maxLocalLights: 0 }) });
     new DirectionalLight("sun", new Vector3(0.2, -1, 0.3), scene);
     const green = await colour(scene, "global", [0.1, 0.8, 0.2]), blue = await colour(scene, "ocean", [0.1, 0.2, 0.9]);
     const water = createDefaultWaterDefinition();
     const global = createWaterMesh(scene, "global", normalizeWaterBody({}, "global"), water, green.material);
-    global.position.set(0, -6, 0);
-    const ocean = createWaterMesh(scene, "ocean", normalizeWaterBody({ width: 40, length: 80 }, "ocean"), water, blue.material);
-    ocean.position.set(36, -6, 0);
+    global.position.set(0, -600, 0);
+    const ocean = createWaterMesh(scene, "ocean", normalizeWaterBody({ width: 4000, length: 8000 }, "ocean"), water, blue.material);
+    ocean.position.set(3600, -600, 0);
     // The waves hold still, so anything that differs between a view's two draws is the seam itself.
     setSceneWaterTime(scene, 3);
     const graph = new ForwardSceneFrameGraph(scene);
@@ -72,13 +72,13 @@ export async function runWaterSeamProof() {
     const views: { camera: readonly number[]; corners: number[][]; first: number[]; second: number[] }[] = [];
     for (const position of CAMERAS) {
       camera.position.set(position[0], position[1], position[2]);
-      camera.setTarget(new Vector3(16, -6, 0));
+      camera.setTarget(new Vector3(1600, -600, 0));
       // The grids follow the camera and the blend settles over a few frames.
       for (let frame = 0; frame < 4; frame++) await draw();
       const first = await draw(), second = await draw();
       // The Ocean's corners in the read-back rows (WebGL reads bottom row first).
-      const corners = [[16, -40], [56, -40], [16, 40], [56, 40]].map(([x, z]) => {
-        const p = Vector3.Project(new Vector3(x!, -6, z!), Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(canvas.width, canvas.height));
+      const corners = [[1600, -4000], [5600, -4000], [1600, 4000], [5600, 4000]].map(([x, z]) => {
+        const p = Vector3.Project(new Vector3(x!, -600, z!), Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(canvas.width, canvas.height));
         return [Math.round(p.x), canvas.height - 1 - Math.round(p.y)];
       });
       views.push({ camera: position, corners, first, second });

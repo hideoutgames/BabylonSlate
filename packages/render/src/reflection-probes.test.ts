@@ -73,7 +73,7 @@ function fixture() {
   vi.mocked(environmentPolynomial).mockImplementation(async () => new SphericalPolynomial());
   vi.mocked(drawOutsideSceneView).mockReturnValue(true);
   const material = new PBRMaterial("surface", scene);
-  const inside = MeshBuilder.CreateBox("inside", {}, scene);
+  const inside = MeshBuilder.CreateBox("inside", { size: 100 }, scene);
   inside.material = material;
   const root = new TransformNode("probe actor", scene);
   const probes = sceneReflectionProbes(scene);
@@ -104,7 +104,7 @@ async function readyDefines(scene: Scene, material: PBRMaterial, mesh: Mesh): Pr
 
 /** Draw `mesh` in a new frame and return the projection box size its material's uniform buffer then holds. */
 function boundReflectionSize(scene: Scene, material: PBRMaterial, mesh: Mesh): number[] {
-  scene.activeCamera ??= new FreeCamera("camera", new Vector3(0, 0, -5), scene);
+  scene.activeCamera ??= new FreeCamera("camera", new Vector3(0, 0, -500), scene);
   scene.updateTransformMatrix(true);
   scene.resetCachedMaterial();
   material.bindForSubMesh(mesh.getWorldMatrix(), mesh, mesh.subMeshes[0]!);
@@ -135,7 +135,7 @@ it("recompiles meshes for a probe's cube when the first probe publishes and for 
   // The scene's own cube has no box, so only a probe's cube compiles box projection.
   scene.environmentTexture = cube("sky");
   expect((await readyDefines(scene, material, inside)).USE_LOCAL_REFLECTIONMAP_CUBIC).toBe(false);
-  await publish([8, 4, 8]);
+  await publish([800, 400, 800]);
   expect((await readyDefines(scene, material, inside)).USE_LOCAL_REFLECTIONMAP_CUBIC).toBe(true);
   probes.remove("actor");
   expect((await readyDefines(scene, material, inside)).USE_LOCAL_REFLECTIONMAP_CUBIC).toBe(false);
@@ -152,7 +152,7 @@ const captureFace = (scene: Scene) => scene.textures.find((texture) => texture.n
 it("frees a runtime probe's raw capture cube once its filtered cube publishes, and captures into a new one when the static scene changes", async () => {
   const { scene, probes, publish, frame } = fixture();
   const environment = () => managedRenderReservations(scene.getEngine()).categoryBytes.environment;
-  await publish([8, 4, 8]);
+  await publish([800, 400, 800]);
   // Lighting reads the filtered cube alone: the raw half-float cube and its depth go with their lease.
   await vi.waitFor(() => expect(environment()).toBe(0));
   expect(captureCube(scene)).toBeUndefined();
@@ -161,7 +161,7 @@ it("frees a runtime probe's raw capture cube once its filtered cube publishes, a
   // Its filtering takes a while: the new cube is held until it finishes.
   let filtered!: () => void;
   vi.mocked(filterEnvironment).mockImplementationOnce(() => new Promise<void>((resolve) => { filtered = resolve; }));
-  MeshBuilder.CreateBox("added", {}, scene);
+  MeshBuilder.CreateBox("added", { size: 100 }, scene);
   frame();
   expect(vi.mocked(drawOutsideSceneView).mock.calls.length).toBe(draws + 1);
   expect(environment()).toBe(CAPTURE_BYTES_64);
@@ -209,7 +209,7 @@ it("draws each face with the view's programs, then stores it display-referred in
   const { scene, publish } = fixture();
   scene.imageProcessingConfiguration.applyByPostProcess = true;
   const { order, views } = recordedCapture(scene, true);
-  await publish([8, 4, 8]);
+  await publish([800, 400, 800]);
   const face = "reflectionProbe:actor:probe:face";
   expect(order).toEqual([
     "conversion from linear: true",
@@ -230,12 +230,12 @@ it("draws each face with the view's programs, then stores it display-referred in
 
 it("draws in each face only the meshes it sees, after asking all of them whether they are ready", async () => {
   const { scene, publish } = fixture();
-  MeshBuilder.CreateBox("east", {}, scene).position.x = 3;
-  MeshBuilder.CreateBox("above", {}, scene).position.y = 3;
+  MeshBuilder.CreateBox("east", { size: 100 }, scene).position.x = 300;
+  MeshBuilder.CreateBox("above", { size: 100 }, scene).position.y = 300;
   // A frame boundary: a mesh compares its transform once under a render id.
   scene.incrementRenderId();
   const { asked, lists } = recordedCapture(scene, true);
-  await publish([8, 4, 8]);
+  await publish([800, 400, 800]);
   expect(asked).toEqual(["inside,east,above"]);
   // Faces look along +X, -X, -Y, +Y, +Z and -Z from the probe's centre, which the first box surrounds.
   expect(lists).toEqual(["inside,east", "inside", "inside", "inside,above", "inside", "inside"]);
@@ -245,9 +245,9 @@ it("captures again after a capture: the readiness check before the six draws ann
   const { scene, publish, frame } = fixture();
   const { order } = recordedCapture(scene, true);
   const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
-  await publish([8, 4, 8]);
+  await publish([800, 400, 800]);
   order.length = 0;
-  MeshBuilder.CreateBox("added", {}, scene);
+  MeshBuilder.CreateBox("added", { size: 100 }, scene);
   frame();
   expect(warned).not.toHaveBeenCalled();
   expect(order.filter((entry) => entry.startsWith("convert"))).toHaveLength(6);
@@ -257,7 +257,7 @@ it("copies faces a view that is not Scene Linear already drew for display, and w
   const { scene, probes, root, frame } = fixture();
   const { order } = recordedCapture(scene, false);
   const filters = vi.mocked(filterEnvironment).mock.calls.length;
-  probes.upsert("actor", root, reflectionProbeBindings([{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [8, 4, 8], resolution: 64 } }]));
+  probes.upsert("actor", root, reflectionProbeBindings([{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [800, 400, 800], resolution: 64 } }]));
   frame();
   // Not compiled yet: nothing is drawn and nothing filtered; the probe tries again.
   expect(order.filter((entry) => !entry.startsWith("depth writes"))).toEqual(["conversion from linear: false"]);
@@ -272,12 +272,12 @@ it("copies faces a view that is not Scene Linear already drew for display, and w
 it("keeps a runtime probe published when the budget refuses its new capture cube, and recaptures once the budget has room", async () => {
   const { scene, probes, publish, frame } = fixture();
   const engine = scene.getEngine();
-  await publish([8, 4, 8]);
+  await publish([800, 400, 800]);
   // Its first capture cube is already freed, so the filler leaves no room for a new one.
   await vi.waitFor(() => expect(managedRenderReservations(engine).categoryBytes.environment).toBe(0));
   const filler = beginManagedRenderAllocation(engine, availableManagedRenderBytes(engine))!;
   const draws = vi.mocked(drawOutsideSceneView).mock.calls.length;
-  MeshBuilder.CreateBox("added", {}, scene);
+  MeshBuilder.CreateBox("added", { size: 100 }, scene);
   frame();
   expect(vi.mocked(drawOutsideSceneView).mock.calls.length).toBe(draws);
   expect(probes.diagnostics()[0]?.published).toBe(true);
@@ -293,7 +293,7 @@ it("keeps an editor probe's capture cube, which every settled document edit draw
   inside.parent = new Mesh("editorActor:actor", scene);
   const document = createDefaultScene();
   document.actors.push(createActor("actor", "Probe", {
-    components: [{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [8, 4, 8], resolution: 64 } }],
+    components: [{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [800, 400, 800], resolution: 64 } }],
   }));
   probes.syncAuthored(document);
   frame();

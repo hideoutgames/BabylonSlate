@@ -31,6 +31,7 @@ import {
   requireRef,
   SCENE_SAVE_ORDER,
   tf,
+  tfm,
   type FeatureTestClassRef,
   type FeatureTestContext,
   type Vec3,
@@ -48,7 +49,7 @@ import {
   varMember,
   type GraphNode,
 } from "./graph";
-import { zonePoint } from "./layout";
+import { m, metrePoint, zonePoint } from "./layout";
 import { FEATURE_TEST_TAGS } from "./settings";
 
 /**
@@ -82,8 +83,8 @@ const SPAWN_COMMAND_DEFAULT_COUNT = 10;
 /** Seconds after Begin Play before the Stream Loader streams `FT_StreamedRoom` in. */
 const STREAM_DELAY_SECONDS = 1.5;
 
-/** World offset per tick while an `FT_ScriptNudge` arrow key is held. */
-const NUDGE_STEP = 0.05;
+/** World offset per tick while an `FT_ScriptNudge` arrow key is held (5 cm). */
+const NUDGE_STEP = m(0.05);
 
 const SPEED_MODES = ["Slow", "Medium", "Fast"] as const;
 type SpeedMode = (typeof SPEED_MODES)[number];
@@ -191,12 +192,12 @@ function progressFieldDefinitions(speedMode: string): DataDefinitionField[] {
 }
 
 /**
- * `FT_GlobalParams`: one parameter of each type. The Data Probe sets and reads Wind Strength;
- * Materials and Particle Graphs read the others.
+ * `FT_GlobalParams`: one parameter of each type. The Data Probe sets and reads Wind Strength (units per second; the
+ * glow Particle Graph's Emit Power); Materials and Particle Graphs read the others.
  */
 const FEATURE_TEST_GLOBAL_PARAMETERS = {
   parameters: [
-    { id: "ft-global-wind-strength", name: "Wind Strength", type: "float", defaultValue: [1] },
+    { id: "ft-global-wind-strength", name: "Wind Strength", type: "float", defaultValue: [m(1)] },
     { id: "ft-global-uv-offset", name: "UV Offset", type: "vec2", defaultValue: [0, 0] },
     { id: "ft-global-wind-direction", name: "Wind Direction", type: "vec3", defaultValue: [1, 0, 0] },
     { id: "ft-global-uv-rect", name: "UV Rect", type: "vec4", defaultValue: [0, 0, 1, 1] },
@@ -309,7 +310,7 @@ export async function buildFeatureTestScriptingTypes(ctx: FeatureTestContext): P
   const curves = {
     float: await curveAsset("FloatCurve", "FT_DataFalloffCurve", [curveKey(0, 100, 0), curveKey(4, 20, 0)], "Damage by distance."),
     vector: await curveAsset("VectorCurve", "FT_DataSwayCurve",
-      [curveKey(0, zero3, zero3), curveKey(1, { x: 1, y: 0.5, z: 0 }, zero3), curveKey(2, zero3, zero3)], "Sway offset over two seconds."),
+      [curveKey(0, zero3, zero3), curveKey(1, { x: m(1), y: m(0.5), z: 0 }, zero3), curveKey(2, zero3, zero3)], "Sway offset over two seconds."),
     color: await curveAsset("ColorCurve", "FT_DataTintCurve",
       [curveKey(0, { x: 1, y: 0.9, z: 0.6, w: 1 }, zero4), curveKey(1, { x: 0.3, y: 0.1, z: 0.1, w: 0 }, zero4)], "Tint over life."),
   };
@@ -640,11 +641,12 @@ function vec(position: Vec3): { x: number; y: number; z: number } {
   return { x: position[0], y: position[1], z: position[2] };
 }
 
+/** 3D Text at a local `position`, `size` metres tall (both in metres). */
 function textLabel(id: string, text: string, font: string, position: Vec3, size = 0.3, parentId: string | null = null): SerializedComponent {
   const label = createText3DComponent(id);
-  Object.assign(label.properties, { text, size, color: [0.92, 0.95, 1], alignment: "center", fontAssetGuid: font });
+  Object.assign(label.properties, { text, size: m(size), color: [0.92, 0.95, 1], alignment: "center", fontAssetGuid: font });
   label.parentId = parentId;
-  label.transform = tf(position);
+  label.transform = tfm(position);
   return label;
 }
 
@@ -1382,7 +1384,7 @@ async function saveCameraShakes(ctx: FeatureTestContext): Promise<FeatureTestCam
     payload: () => curve([key(0, 1, 0), key(0.6, 0, 0)]),
   })).guid;
   const pathCurve = (await ctx.createAsset("VectorCurve", DATA_FOLDER, "FT_CameraShakePathCurve", {
-    payload: () => curve([key(0, zero3, zero3), key(0.25, { x: 0.08, y: -0.05, z: 0 }, zero3), key(0.5, { x: -0.06, y: 0.04, z: 0 }, zero3), key(1, zero3, zero3)]),
+    payload: () => curve([key(0, zero3, zero3), key(0.25, { x: m(0.08), y: m(-0.05), z: 0 }, zero3), key(0.5, { x: m(-0.06), y: m(0.04), z: 0 }, zero3), key(1, zero3, zero3)]),
   })).guid;
   const shake = async (name: string, payload: Partial<CameraShakePayload>) => (await ctx.createAsset("CameraShake", SCRIPT_FOLDER, name, {
     payload: () => ({ ...createDefaultCameraShakePayload(), ...payload }) as unknown as Record<string, unknown>,
@@ -1391,7 +1393,7 @@ async function saveCameraShakes(ctx: FeatureTestContext): Promise<FeatureTestCam
     hit: await shake("FT_CameraShakeHit", { pattern: "noise", duration: 0.6, intensityCurveGuid: fade }),
     sway: await shake("FT_CameraShakeSway", {
       pattern: "sine", duration: 0, blendInTime: 0.3, blendOutTime: 0.3,
-      locationAmplitude: { x: 0.02, y: 0.03, z: 0 }, locationFrequency: { x: 0.5, y: 0.8, z: 0 },
+      locationAmplitude: { x: m(0.02), y: m(0.03), z: 0 }, locationFrequency: { x: 0.5, y: 0.8, z: 0 },
       rotationAmplitude: { pitch: 0.4, yaw: 0.3, roll: 0.6 }, rotationFrequency: { pitch: 0.7, yaw: 0.5, roll: 0.6 },
     }),
     path: await shake("FT_CameraShakePath", { pattern: "curves", duration: 1, blendOutTime: 0.2, locationCurveGuid: pathCurve }),
@@ -1418,7 +1420,7 @@ async function saveCameraShakeProbe(ctx: FeatureTestContext, shakes: FeatureTest
       gNode("hit-playing", "camera.isShakePlaying", 720, 240),
       gNode("assert-hit", "debug.assert", 720, 0, { "default:message": "Play Camera Shake started no shake" }),
       gNode("sway", "camera.playWorldShake", 960, 0, {
-        "default:shake": shakes.sway, "default:epicenter": { x: -32, y: 1, z: 64 }, "default:innerRadius": 12, "default:outerRadius": 60,
+        "default:shake": shakes.sway, "default:epicenter": vec(metrePoint([-32, 1, 64])), "default:innerRadius": m(12), "default:outerRadius": m(60),
       }),
       gNode("pause", "camera.pauseShake", 1200, 0),
       gNode("sway-paused", "camera.isShakePaused", 1440, 240),
@@ -1776,13 +1778,13 @@ async function saveDataProbe(
       gNode("falloff-at", "curveObject.valueAtTimeFloat", 2380, 400, { "default:time": 1 }),
       gNode("assert-asset", "debug.assertEqual", 2140, 0, { "default:expected": 80, "default:message": "Get Float Curve Object read the wrong FT_DataFalloffCurve value" }),
       gNode("set-global", "globalParameters.setFloatParameter", 2380, -200, {
-        "default:collection": types.globalParameters, "default:parameter": "Wind Strength", "default:value": 2.5,
+        "default:collection": types.globalParameters, "default:parameter": "Wind Strength", "default:value": m(2.5),
       }),
       gNode("get-global", "globalParameters.getFloatParameter", 2380, -380, {
         "default:collection": types.globalParameters, "default:parameter": "Wind Strength",
       }),
       gNode("assert-global", "debug.assertEqual", 2620, -200, {
-        "default:expected": 2.5, "default:message": "Get Global Float Parameter did not read the Wind Strength Set Global Float Parameter wrote",
+        "default:expected": m(2.5), "default:message": "Get Global Float Parameter did not read the Wind Strength Set Global Float Parameter wrote",
       }),
       // Time nodes: the simulation step and wall clock read sane values; nothing prints them, so output stays deterministic.
       gNode("delta", "time.getDeltaSeconds", 2860, -380),
@@ -2230,7 +2232,7 @@ async function saveSystemCommand(ctx: FeatureTestContext): Promise<void> {
  */
 async function saveSpawnCommand(ctx: FeatureTestContext): Promise<void> {
   const origin = zonePoint("scripting", [-10, 3, 1]);
-  const spacing = 1;
+  const spacing = m(1);
   const graph = classGraph({
     nodes: [
       commandRun("ft_spawn", "Spawn FT_ScriptSpawned actors in the Scripting zone", [
@@ -2387,19 +2389,19 @@ async function addStreamedRoom(ctx: FeatureTestContext, spinner: PlacedClass, fo
   room.actors = [];
   room.settings.defaultCameraActorId = null;
   const add = (entry: SerializedActor) => ctx.addActor(entry, { scene: room });
-  add(actor("ft-scripting-room-platform", "Room Platform", tf([0, 0.15, 0], { scale: [5, 0.2, 5] }), [
+  add(actor("ft-scripting-room-platform", "Room Platform", tfm([0, 0.15, 0], { scale: [5, 0.2, 5] }), [
     meshComp("ft-scripting-room-platform-mesh", "box", { collision: "simple" }),
   ]));
   ([[-3, -3], [3, -3], [-3, 3], [3, 3]] as const).forEach(([x, z], index) => {
     const id = `ft-scripting-room-pillar-${index + 1}`;
-    add(actor(id, `Room Pillar ${index + 1}`, tf([x, 1.05, z], { scale: [0.4, 1, 0.4] }), [
+    add(actor(id, `Room Pillar ${index + 1}`, tfm([x, 1.05, z], { scale: [0.4, 1, 0.4] }), [
       meshComp(`${id}-mesh`, "cylinder"),
     ]));
   });
-  add(actor("ft-scripting-room-sign", "Room Sign", tf([0, 2.6, 3.4]), [
+  add(actor("ft-scripting-room-sign", "Room Sign", tfm([0, 2.6, 3.4]), [
     textLabel("ft-scripting-room-sign-text", "Streamed Room", font, [0, 0, 0], 0.45),
   ]));
-  add(actor("ft-scripting-room-spinner", "Streamed Spinner", tf([0, 1.4, 0]),
+  add(actor("ft-scripting-room-spinner", "Streamed Spinner", tfm([0, 1.4, 0]),
     instanceComponents("ft-scripting-room-spinner", spinner.components),
     {
       classId: spinner.ref.classId,

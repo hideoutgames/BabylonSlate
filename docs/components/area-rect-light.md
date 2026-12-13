@@ -15,8 +15,8 @@ Select an actor, then choose **Add Component > Rendering > Rectangular Area Ligh
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns the light on or off. Default on. |
-| Width | Width of the emitter in local units. Default 1. |
-| Height | Height of the emitter in local units. Default 1. |
+| Width | Width of the emitter in centimetres, scaled with the actor. Default 100. |
+| Height | Height of the emitter in centimetres, scaled with the actor. Default 100. |
 | Color | The light colour. Default white. |
 | Intensity | Brightness. Default 1. |
 | Emission Texture | A Texture the emitter shows. Empty emits a uniform colour. |

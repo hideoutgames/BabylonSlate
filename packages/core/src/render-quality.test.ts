@@ -24,11 +24,11 @@ const DRAWN = { antiAliasing: "msaa2", occlusionCulling: true } as const;
 describe("rendering quality sessions", () => {
   it("replaces the complete shadow category including a saved Manual budget when applying presets", () => {
     const session = new RenderingQualitySession({
-      shadows: { distance: 600, maxLocalLights: 9 },
+      shadows: { distance: 60000, maxLocalLights: 9 },
     });
     session.execute(undefined, "low");
     expect(session.effective().shadows).toMatchObject({
-      distance: 120,
+      distance: 12000,
       maxLocalLights: 1,
       localLightMode: "auto",
       mapSize: 2048,
@@ -36,7 +36,7 @@ describe("rendering quality sessions", () => {
     session.execute("shadows", "budget", "12");
     session.execute("shadows", "ultra");
     expect(session.effective().shadows).toMatchObject({
-      distance: 600,
+      distance: 60000,
       maxLocalLights: 8,
       localLightMode: "auto",
       mapSize: 4096,

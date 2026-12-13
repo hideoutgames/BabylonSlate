@@ -10,6 +10,7 @@ export type {
   NavigationBackend,
 } from "./types";
 export { recastToWorld, worldToRecast } from "./remap";
+export { DEFAULT_NAV_MESH_SETTINGS, NAV_UNITS_PER_METRE } from "./types";
 export { facingYawFromVelocity } from "./facing";
 export {
   NAVMESH_CHUNK_ID,
@@ -35,6 +36,8 @@ export {
   recastMeshesFromCollider2d,
   recastWalkableQuadFromXy,
   recastWallsFromXyChains,
+  NAV_2D_WALL_HEIGHT,
+  NAV_BLOCKER_UNIT_SIZE,
   solidBlockerMesh,
   staticBlockerBakeParts,
   xyBoundsFromActors,
