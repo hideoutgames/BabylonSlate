@@ -146,11 +146,12 @@ function levelUp(pitch: number, yaw: number): Vector3 {
   return new Vector3(Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), Math.cos(yaw) * Math.sin(pitch));
 }
 
+/** Babylon's matrices are single precision: a vertical view's direction is only good to about 1e-4. */
 function expectVector(actual: Vector3, expected: Vector3): void {
   expect([actual.x, actual.y, actual.z]).toEqual([
-    expect.closeTo(expected.x, 4),
-    expect.closeTo(expected.y, 4),
-    expect.closeTo(expected.z, 4),
+    expect.closeTo(expected.x, 3),
+    expect.closeTo(expected.y, 3),
+    expect.closeTo(expected.z, 3),
   ]);
 }
 

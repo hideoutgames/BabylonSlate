@@ -61,14 +61,14 @@ function copyPose(source: Camera, dest: UniversalCamera, mode: ViewportMode): vo
 function levelRotation(rotation: Quaternion): Quaternion {
   const forward = Vector3.Forward().applyRotationQuaternion(rotation);
   const pitch = Math.asin(Math.min(1, Math.max(-1, -forward.y)));
-  let yaw: number;
-  if (Math.hypot(forward.x, forward.z) > 1e-6) {
-    yaw = Math.atan2(forward.x, forward.z);
-  } else {
-    // Straight up or down: the screen's top edge points along the yaw (away from it when looking up).
+  // Far from vertical the heading is the look direction's. Near it that is mostly rounding noise, so the screen's
+  // top edge carries the heading too: for a level camera forward·cos(pitch) + up·sin(pitch) is the unit heading.
+  let yaw = Math.atan2(forward.x, forward.z);
+  if (Math.hypot(forward.x, forward.z) < 0.1) {
     const up = Vector3.Up().applyRotationQuaternion(rotation);
-    const sign = forward.y < 0 ? 1 : -1;
-    yaw = Math.atan2(sign * up.x, sign * up.z);
+    const cos = Math.cos(pitch);
+    const sin = Math.sin(pitch);
+    yaw = Math.atan2(forward.x * cos + up.x * sin, forward.z * cos + up.z * sin);
   }
   return Quaternion.FromEulerAngles(pitch, yaw, 0);
 }
