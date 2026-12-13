@@ -335,7 +335,12 @@ export function GraphConnectionLine(props: ConnectionLineComponentProps) {
     marked?.setAttribute("data-wire-refused", "");
     return () => marked?.removeAttribute("data-wire-refused");
   }, [refusedPinElement, refusedNodeId, toPinId]);
-  const origin = flow ? flow.getBoundingClientRect() : null;
+  // Read once per wire and pan, not per move: a read in render forces the layout the last move's changes dirtied.
+  const origin = useMemo(
+    () => (flow ? flow.getBoundingClientRect() : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [flow, fromNodeId, fromPinId, transform],
+  );
   const pointer = origin
     ? { x: origin.left + props.pointer.x, y: origin.top + props.pointer.y }
     : props.pointer;

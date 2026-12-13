@@ -9,6 +9,11 @@ export const GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX = 800;
 /** The keep margin while the user pans or zooms; the nodes past the usual one unmount when the gesture ends. */
 export const GRAPH_VIRTUALIZE_GESTURE_KEEP_PX = 3200;
 /**
+ * The most the gesture's keep margin reaches in flow units: about two views at the 10% minimum zoom, so panning a
+ * whole far-out graph away and back mounts nothing again.
+ */
+export const GRAPH_VIRTUALIZE_GESTURE_MAX_MARGIN_FLOW = 30000;
+/**
  * The most either margin reaches in flow units. Screen-px margins cover ten times as much graph at the 10% minimum
  * zoom as at 100%, so far out they would mount most of a large graph that is nowhere near the view.
  */
@@ -218,6 +223,7 @@ export function selectVisibleGraphElements<
   previous?: ReadonlySet<string>,
   keepOverscan = GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX,
   maxMargin = GRAPH_VIRTUALIZE_MAX_MARGIN_FLOW,
+  keepMaxMargin?: number,
 ): { nodes: N[]; edges: E[]; hold?: GraphCullHold; near?: ReadonlySet<string> } {
   if (viewport.width <= 0 || viewport.height <= 0 || viewport.zoom <= 0) {
     return { nodes: [...nodes], edges: [...edges] };
@@ -225,7 +231,7 @@ export function selectVisibleGraphElements<
   const mount = cullBox(viewport, overscan, maxMargin);
   // The keep margin is capped in the same proportion as it exceeds the overscan.
   const keepMargin = Math.max(overscan, keepOverscan);
-  const keep = cullBox(viewport, keepMargin, overscan > 0 ? (maxMargin * keepMargin) / overscan : maxMargin);
+  const keep = cullBox(viewport, keepMargin, keepMaxMargin ?? (overscan > 0 ? (maxMargin * keepMargin) / overscan : maxMargin));
   const nearIds = new Set<string>(keepIds);
   for (const edge of edges) {
     if (!edge.selected) continue;

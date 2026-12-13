@@ -176,7 +176,9 @@ import { findWireInsertion, type InsertionWire, type WireInsertion } from "./gra
 import { connectReplacesEnds } from "./graph-connect";
 import {
   GRAPH_VIRTUALIZE_GESTURE_KEEP_PX,
+  GRAPH_VIRTUALIZE_GESTURE_MAX_MARGIN_FLOW,
   GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX,
+  GRAPH_VIRTUALIZE_MAX_MARGIN_FLOW,
   GRAPH_VIRTUALIZE_OVERSCAN_PX,
   estimateGraphNodeSize,
   graphNodeSize,
@@ -4939,6 +4941,8 @@ function GraphEditorCanvas({
       keepIds,
       last?.near ?? new Set(),
       viewportGesture ? GRAPH_VIRTUALIZE_GESTURE_KEEP_PX : GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX,
+      GRAPH_VIRTUALIZE_MAX_MARGIN_FLOW,
+      viewportGesture ? GRAPH_VIRTUALIZE_GESTURE_MAX_MARGIN_FLOW : undefined,
     );
     // A list whose entries did not change keeps its array: ReactFlow rebuilds its wire lookup and runs every
     // mounted element's selector for each new `edges` (or `nodes`) array, as on every frame of a node drag.
