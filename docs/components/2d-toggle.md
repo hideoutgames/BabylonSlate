@@ -30,6 +30,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 - With focus, <kbd>Space</kbd> or <kbd>Enter</kbd> flips it.
 - Read and write the state from a graph with the **Checked** variable and **Set Checked**.
 - [Event On Checked Changed](../scripting/class/event-on-checked-changed.md) runs when the state changes.
+- Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Width** and **Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.
 
 ## Related
 

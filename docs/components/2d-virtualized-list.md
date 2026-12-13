@@ -19,9 +19,9 @@ Make a Class whose parent is **SceneLayerActor** for one item, then pick it as t
 | Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in its own Slot rows. |
 | Width, Height | Size of the window in pixels. Shown when the mode is Fixed. Default 400. |
 | Gap | Space between items, in pixels. |
-| Padding | Space between the window edge and the items, in pixels. |
+| Content Padding | Space between the window edge and the items, in pixels. |
 | Scroll Axis | Vertical or Horizontal. Default Vertical. |
-| Scroll X, Scroll Y | Current scroll offset, in layer units. Limited to the scrollable range. |
+| Scroll X, Scroll Y | Current scroll offset, in pixels. Limited to the scrollable range. |
 | Item Class | The **SceneLayerActor** Class to create for each item. None by default. |
 | Item Count | How many items the list holds. Default 0. |
 | Item Width, Item Height | Size of every item in pixels. Default 100. |

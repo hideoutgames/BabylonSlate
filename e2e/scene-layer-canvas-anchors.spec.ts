@@ -57,11 +57,11 @@ const ACTORS: SerializedActor[] = [
 ];
 const COLORS: Record<string, Rgb> = { corner: RED, label: GREEN, bar: BLUE, centre: YELLOW, flag: CYAN };
 
-async function projectFiles() {
+async function projectFiles(actors: SerializedActor[] = ACTORS) {
   const files = await minimalProjectFiles();
   const layer = createDefaultSceneLayer();
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 800, height: 600 } };
-  layer.actors = ACTORS;
+  layer.actors = actors;
   files.set(LAYER_FILE, await encodeAssetDocument({ guid: LAYER_GUID, type: "SceneLayer", name: "Hud",
     version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));
   const scene = createDefaultScene();
@@ -74,8 +74,12 @@ async function projectFiles() {
 }
 
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
-type ViewportHost = typeof globalThis & { __hapticViewportTest: { visualBounds2D(actorIds: readonly string[]): Bounds | null } };
+type ViewportHost = typeof globalThis & { __hapticViewportTest: {
+  visualBounds2D(actorIds: readonly string[]): Bounds | null;
+  actorCanvasFraction(actorId: string): { x: number; y: number } | null;
+} };
 const bounds = (page: Page, id: string) => page.evaluate((actorId) => (globalThis as ViewportHost).__hapticViewportTest.visualBounds2D([actorId]), id);
+const fraction = (page: Page, id: string) => page.evaluate((actorId) => (globalThis as ViewportHost).__hapticViewportTest.actorCanvasFraction(actorId), id);
 
 /** The view an 800 × 600 Fit To Screen canvas shows at `aspect`: the canvas widened or heightened, centred. */
 const viewAt = (aspect: number) => aspect >= 800 / 600 ? { width: 600 * aspect, height: 600 } : { width: 800, height: 800 / aspect };
@@ -146,7 +150,6 @@ test("anchors keep each element's distance from its screen edges in the editor's
 
   // 16:9 widens the 800 × 600 canvas to 1067 × 600: corner pieces keep their 20 px from the view's edges, the bar spans it.
   await pickPreview(page, "16x9");
-  await expect(page.getByTestId("scene-layer-preview-size-status")).toHaveText("View Only");
   const halfWide = 600 * 16 / 9 / 2;
   await expect.poll(async () => (await bounds(page, "corner"))?.maxX ?? 0, { timeout: 10_000 }).toBeCloseTo(halfWide - 20, 0);
   const wide = {
@@ -175,7 +178,6 @@ test("anchors keep each element's distance from its screen edges in the editor's
   expect(tall.flag.maxY).toBeCloseTo(halfTall - 20, -1);
   await viewportShot("p5-viewport-9x16");
   await pickPreview(page, "canvas");
-  await expect(page.getByTestId("scene-layer-preview-size-status")).toHaveCount(0);
 
   // Play at two window shapes: each element sits where the editor's preview of that shape put it.
   await page.locator('[data-testid="document-tab"][data-document-kind="scene"]').getByTestId("document-tab-select").click();
@@ -206,4 +208,63 @@ test("anchors keep each element's distance from its screen edges in the editor's
     expect(matches(), JSON.stringify(measured)).toBe(true);
   }
   await page.getByTestId("play-overlay-close").click();
+});
+
+test("drags a bottom-right anchored button under a 16:9 Preview Size where it is drawn, and stores where that puts it on the canvas", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // The corner block is a button, 20 px from the canvas's bottom-right corner: a 2D Button beside its texture (drawing nothing
+  // of its own) makes the texture its tap area. Large enough that its centre is clear of the box's edge handles' touch areas.
+  const corner = block("corner", RED, 260, -220, 240, 120, at([1, 1]));
+  const button = ACTORS.map((actor) => actor.id !== "corner" ? actor : {
+    ...corner, components: [...corner.components, { id: "corner-button", classId: "2DButtonComponent", parentId: null, properties: {} }],
+  } as SerializedActor);
+  await openMinimalTestProject(page, await projectFiles(button));
+  await openMainScene(page);
+  await openAssetFromBrowser(page, LAYER_FILE);
+  const workspace = page.getByTestId("document-workspace-scene-layer");
+  await expect(workspace.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 30_000 });
+  const viewport = workspace.getByTestId("viewport-canvas");
+  await workspace.getByTestId("tree-row-actor:corner").click();
+  await pickPreview(page, "16x9");
+  const halfWide = 600 * 16 / 9 / 2;
+  await expect.poll(async () => (await bounds(page, "corner"))?.maxX ?? 0, { timeout: 10_000 }).toBeCloseTo(halfWide - 20, 0);
+  await page.waitForTimeout(500);
+
+  // Design pixels to CSS pixels, from where the corner and the label are drawn (their centres) on the 16:9 view.
+  const canvas = (await viewport.boundingBox())!;
+  const centre = (b: Bounds) => ({ x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 });
+  const [cornerAt, labelAt] = [centre((await bounds(page, "corner"))!), centre((await bounds(page, "label"))!)];
+  const [cornerPx, labelPx] = [(await fraction(page, "corner"))!, (await fraction(page, "label"))!];
+  const css = (x: number, y: number) => ({
+    x: canvas.x + (cornerPx.x + (labelPx.x - cornerPx.x) * (x - cornerAt.x) / (labelAt.x - cornerAt.x)) * canvas.width,
+    y: canvas.y + (cornerPx.y + (labelPx.y - cornerPx.y) * (y - cornerAt.y) / (labelAt.y - cornerAt.y)) * canvas.height,
+  });
+  const before = (await bounds(page, "corner"))!;
+  // Grab it at its centre and drag it 60 px left and 40 px up, in steps; halfway its drawn bounds are halfway there.
+  const from = css(cornerAt.x, cornerAt.y), to = css(cornerAt.x - 60, cornerAt.y + 40), half = css(cornerAt.x - 30, cornerAt.y + 20);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(half.x, half.y, { steps: 6 });
+  await page.waitForTimeout(300);
+  const midway = (await bounds(page, "corner"))!;
+  expect(midway.maxX).toBeCloseTo(before.maxX - 30, 0);
+  expect(midway.minY).toBeCloseTo(before.minY + 20, 0);
+  save("p3-drag-16x9-midway", await page.screenshot({ clip: canvas }));
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(800);
+  // Dropped: drawn exactly where the pointer left it, 80 px from the view's right edge and 60 px above its bottom.
+  const dropped = (await bounds(page, "corner"))!;
+  expect(dropped.maxX).toBeCloseTo(halfWide - 80, 0);
+  expect(dropped.minY).toBeCloseTo(-300 + 60, 0);
+  save("p3-drag-16x9-dropped", await page.screenshot({ clip: canvas }));
+
+  // On the canvas it keeps that offset from the canvas's bottom-right corner.
+  await pickPreview(page, "canvas");
+  await expect.poll(async () => (await bounds(page, "corner"))?.maxX ?? 0, { timeout: 10_000 }).toBeCloseTo(400 - 80, 0);
+  expect((await bounds(page, "corner"))!.minY).toBeCloseTo(-300 + 60, 0);
+  // One gesture is one Undo step: it returns to 20 px from the corner.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await bounds(page, "corner"))?.maxX ?? 0, { timeout: 10_000 }).toBeCloseTo(400 - 20, 0);
 });

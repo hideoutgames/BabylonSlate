@@ -340,7 +340,7 @@ describe("Inspector prefab component details", () => {
     const card = screen.getByTestId("inspector-prefab-component");
     expect([...card.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual(["Transform", "Layout", "2D Panel", "Render Transform"]);
     const layout = screen.getByTestId("layout-grid-prefab-fill").textContent;
-    for (const label of ["Horizontal Alignment", "Max Height", "Padding", "Clipping"]) expect(layout).toContain(label);
+    for (const label of ["Horizontal Alignment", "Max Height", "Padding", "Content Padding", "Clipping"]) expect(layout).toContain(label);
     // A placed panel is always its content: no Size To Content row.
     expect(layout).not.toContain("Size To Content");
     // Its slot Padding and its own container Padding, both in Layout.
@@ -356,7 +356,7 @@ describe("Inspector prefab component details", () => {
 
   it("groups two selected 2D components' shared Layout rows under Layout", () => {
     renderInspector({ selectedComponentIds: ["prefab-frame", "prefab-fill"] });
-    expect(screen.getByTestId("inspector-prefab-multi-layout").textContent).toContain("Padding");
+    expect(screen.getByTestId("inspector-prefab-multi-layout").textContent).toContain("Content Padding");
     expect(screen.getByTestId("inspector-prefab-multi-properties").textContent).toContain("Source");
   });
 

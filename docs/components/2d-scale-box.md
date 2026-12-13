@@ -18,7 +18,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | --- | --- |
 | Width Mode, Height Mode | Fixed uses Width or Height. Content takes the size of the content. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
 | Width, Height | Size of the box in pixels. Shown when the mode is Fixed. Default 400. |
-| Padding | Space between the box edge and its children, in pixels. |
+| Content Padding | Space between the box edge and its children, in pixels. |
 | Stretch | How the content is scaled. Default **Scale To Fit**. See the table below. |
 | Stretch Direction | **Both**, **Down Only** or **Up Only**: whether the content may grow, shrink, or both. Default Both. |
 | User Specified Scale | The scale used when Stretch is **User Specified**. Default 1. |

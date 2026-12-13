@@ -22,7 +22,7 @@ The box arranges its actor's child actors and any components attached beneath it
 | Gap | Space between children on a line, in pixels. |
 | Line Gap | Space between lines, in pixels. Default 0. |
 | Wrap Size | The line length to wrap at, in pixels. Empty, the default, wraps at the box's own width (or height when Vertical). |
-| Padding | Space between the box edge and its children, in pixels. |
+| Content Padding | Space between the box edge and its children, in pixels. |
 | Clipping | **Inherit**, **Allow Overflow** or **Clip**: whether children that run past the box are drawn there. Default Inherit ([Clipping](../scenes/scene-layers.md#clipping)). |
 | Opacity | Fades the box and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 

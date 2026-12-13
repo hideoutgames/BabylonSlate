@@ -40,6 +40,8 @@ import { hasLayerVisibility } from "./scene-layer-visibility";
 
 /** The pose a track keys from: a top-level Scene Layer actor's design pose, as scripts read it. */
 const scriptPose = (object: Actor | ActorComponent) => object instanceof Actor ? object.scriptTransform : object.transform;
+/** A variable as scripts read it: a component's authored size where layout resized it (`scriptVariable`). */
+const scriptValue = (object: Actor | ActorComponent, name: string) => object instanceof ActorComponent ? object.scriptVariable(name) : object.getVariable(name);
 
 /** What Timeline playback needs from the running game. */
 export interface TimelineRuntimeHost {
@@ -489,12 +491,12 @@ export class TimelineRuntime {
       return false;
     }
     if (target.kind === "variable") {
-      this.store(object, target.property, timelineStoredValue(track, value, object.getVariable(target.property), object instanceof ActorComponent));
+      this.store(object, target.property, timelineStoredValue(track, value, scriptValue(object, target.property), object instanceof ActorComponent));
       return false;
     }
     const component = this.trackComponent(object, actorId, target.componentId);
     if (!component) return false;
-    this.store(component, target.property, timelineStoredValue(track, value, component.getVariable(target.property), true));
+    this.store(component, target.property, timelineStoredValue(track, value, component.scriptVariable(target.property), true));
     return false;
   }
 
@@ -504,7 +506,9 @@ export class TimelineRuntime {
       object.setVariable(name, stored);
       return;
     }
-    if (unchangedComponentWrite(object, name, object.getVariable(name), stored)) return;
+    // Over a size layout gave the component, a key writes the authored value.
+    const sized = object.releaseLayoutSize(name);
+    if (!sized && unchangedComponentWrite(object, name, object.getVariable(name), stored)) return;
     object.setVariable(name, stored);
     this.host.refreshComponent(object, name);
   }
@@ -585,9 +589,11 @@ export class TimelineRuntime {
       const component = target.kind === "component" ? this.trackComponent(owner, actorId, target.componentId) : owner;
       if (!component) continue;
       const name = target.kind === "visible" ? hasLayerVisibility(component) ? "visibility" : "visible" : target.property;
-      const saved = structuredClone(component.getVariable(name));
+      // A size layout gave the component is captured and restored as its authored value.
+      const saved = structuredClone(scriptValue(component, name));
       restore.set(key, () => {
         if (component.destroyed) return;
+        if (component instanceof ActorComponent) component.releaseLayoutSize(name);
         component.setVariable(name, structuredClone(saved));
         if (component instanceof ActorComponent) this.host.refreshComponent(component, name);
       });
