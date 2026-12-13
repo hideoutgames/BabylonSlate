@@ -48,7 +48,8 @@ export interface SaveGameWorldHost {
   prepare(id: string, classId: string, spawned: boolean): Actor | null;
   realize(actor: Actor): void;
   remove(actor: Actor): void;
-  synchronize(actors: readonly Actor[]): void;
+  /** Bring the world's subsystems up to date after a load or its rollback; `changed` lists each component property it set to a new value. */
+  synchronize(actors: readonly Actor[], changed: ReadonlyArray<readonly [ActorComponent, string]>): void;
   /**
    * Fill `out` with the actor's true physics pose when display interpolation shows it at a blend
    * (`PhysicsInterpolation.copyTruePose`); false when its transform is its true pose.
@@ -413,6 +414,8 @@ export class SaveGameWorld {
     }
     const rollback: Array<{ actor: Actor; transform: Transform; variables: Map<string, unknown>; components: Array<[ActorComponent, Map<string, unknown>]> }> = [];
     const added: Actor[] = [];
+    // Component properties the load sets to a new value: what draws or simulates them is told (Set Sprite, Set Mesh).
+    const changed: Array<readonly [ActorComponent, string]> = [];
     try {
       for (const saved of snapshot.actors) {
         if (saved.destroyed) continue;
@@ -427,7 +430,11 @@ export class SaveGameWorld {
         for (const [name, value] of Object.entries(saved.variables)) actor.setVariable(name, this.decode(value, targets));
         for (const [id, variables] of Object.entries(saved.components)) {
           const component = findComponent(actor, id)!;
-          for (const [name, value] of Object.entries(variables)) component.setVariable(name, this.decode(value, targets));
+          for (const [name, value] of Object.entries(variables)) {
+            const decoded = this.decode(value, targets);
+            if (!Object.is(component.getVariable(name), decoded)) changed.push([component, name]);
+            component.setVariable(name, decoded);
+          }
         }
       }
       for (const saved of snapshot.actors) {
@@ -437,7 +444,7 @@ export class SaveGameWorld {
         added.push(actor);
         this.host.realize(actor);
       }
-      this.host.synchronize([...targets.values()]);
+      this.host.synchronize([...targets.values()], changed);
     } catch (error) {
       for (const actor of added.reverse()) this.host.remove(actor);
       this.host.world.flushPending();
@@ -450,7 +457,7 @@ export class SaveGameWorld {
           for (const [key, value] of variables) component.setVariable(key, value);
         }
       }
-      this.host.synchronize(rollback.map((entry) => entry.actor).filter((actor) => !actor.destroyed));
+      this.host.synchronize(rollback.map((entry) => entry.actor).filter((actor) => !actor.destroyed), changed);
       throw error;
     }
     // All fallible decoding, preparation, and rendering admission precedes destruction.
@@ -473,7 +480,7 @@ export class SaveGameWorld {
       }
     }
     this.finishCommit(() => this.host.world.flushPending());
-    this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed)));
+    this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), []));
   }
 
   /** After committing destruction, host notification faults are diagnostics,

@@ -1391,9 +1391,6 @@ export class ScriptHost {
     const previous = component.getVariable(name);
     if (unchangedComponentWrite(component, name, previous, value)) return;
     component.setVariable(name, value);
-    // A placed component's asset stub mirrors its authored `assetGuid`, and drawing and physics read the stub first:
-    // Set Sprite (or Set Mesh) moves it too, or the component keeps showing what it was placed with.
-    if (name === "assetGuid") component.assetGuid = typeof value === "string" && value.length > 0 ? value : null;
     this.applyComponentVariable(component, name, value, previous);
   }
 
