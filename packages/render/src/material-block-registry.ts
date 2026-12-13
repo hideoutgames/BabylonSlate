@@ -24,7 +24,6 @@ import { DesaturateBlock } from "@babylonjs/core/Materials/Node/Blocks/desaturat
 import { DistanceBlock } from "@babylonjs/core/Materials/Node/Blocks/distanceBlock";
 import { DivideBlock } from "@babylonjs/core/Materials/Node/Blocks/divideBlock";
 import { DotBlock } from "@babylonjs/core/Materials/Node/Blocks/dotBlock";
-import { FresnelBlock } from "@babylonjs/core/Materials/Node/Blocks/fresnelBlock";
 import { GradientBlock, GradientBlockColorStep } from "@babylonjs/core/Materials/Node/Blocks/gradientBlock";
 import { LengthBlock } from "@babylonjs/core/Materials/Node/Blocks/lengthBlock";
 import { LerpBlock } from "@babylonjs/core/Materials/Node/Blocks/lerpBlock";
@@ -1175,39 +1174,39 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     return single(block, { value: block.gradient }, { out: block.output });
   },
   /**
-   * Rim Fresnel: saturate(pow(saturate(Bias + 1 - |N·V|), Power)), 0 facing the camera and 1 at the
-   * silhouette. Babylon's FresnelBlock is the opposite (1 facing); with bias 0 and power 1 it supplies
-   * |N·V| from the shared view plumbing. The inner saturate keeps a negative Bias out of pow.
+   * Unreal's Fresnel: `Base Reflect Fraction + (1 - Base Reflect Fraction) * pow(1 - NdotV, Exponent)` with
+   * `NdotV = saturate(|N·V|)`, so 0.04 facing the camera and 1 at the silhouette by default. `abs` shades a two-sided
+   * back face as its front, as Unreal does by flipping the normal there. The base is clamped to [1e-6, 1], Unreal's
+   * PositiveClampedPow: pow never sees a negative base, nor 0 with an Exponent of 0 or less. A mix, not a clamp, applies
+   * Base Reflect Fraction, so a value outside 0 to 1 extrapolates as Unreal's lerp does. N is normalised per pixel:
+   * a wired Normal is taken as a world-space normal; unwired, it is the surface's geometric world normal. V is the
+   * plumbing's per-pixel view direction.
    */
-  "shading.fresnel": ({ name, plumbing }) => {
-    const facing = new FresnelBlock(name);
-    // Babylon's block reads the normal as it is: of unit length, the term no longer follows the mesh's scale.
+  "shading.fresnel": ({ name, plumbing, operation }) => {
     const normal = new NormalizeBlock(`${name}_normal`);
-    plumbing.worldNormal4?.connectTo(normal.input);
-    normal.output.connectTo(facing.worldNormal);
-    plumbing.viewDirection?.connectTo(facing.viewDirection);
-    const facingBias = createConstantBlock(`${name}_facingBias`, "float", [0]);
-    const facingPower = createConstantBlock(`${name}_facingPower`, "float", [1]);
-    facingBias.output.connectTo(facing.bias);
-    facingPower.output.connectTo(facing.power);
+    if (!operation.inputs.normal) plumbing.worldNormal?.connectTo(normal.input);
+    const facing = new DotBlock(`${name}_facing`);
+    normal.output.connectTo(facing.left);
+    plumbing.viewDirection?.connectTo(facing.right);
+    const twoSided = new TrigonometryBlock(`${name}_twoSided`);
+    twoSided.operation = TrigonometryBlockOperations.Abs;
+    facing.output.connectTo(twoSided.input);
     const edge = new OneMinusBlock(`${name}_edge`);
-    facing.fresnel.connectTo(edge.input);
-    const biased = new AddBlock(`${name}_bias`);
-    edge.output.connectTo(biased.left);
+    twoSided.output.connectTo(edge.input);
     const base = new ClampBlock(`${name}_base`);
-    const rim = new ClampBlock(`${name}_rim`);
-    for (const clamp of [base, rim]) {
-      clamp.minimum = 0;
-      clamp.maximum = 1;
-    }
-    biased.output.connectTo(base.value);
-    const shaped = new PowBlock(`${name}_power`);
+    base.minimum = 1e-6;
+    base.maximum = 1;
+    edge.output.connectTo(base.value);
+    const shaped = new PowBlock(`${name}_exponent`);
     base.output.connectTo(shaped.value);
-    shaped.output.connectTo(rim.value);
+    const one = createConstantBlock(`${name}_one`, "float", [1]);
+    const reflect = new LerpBlock(name);
+    one.output.connectTo(reflect.right);
+    shaped.output.connectTo(reflect.gradient);
     return {
-      blocks: [normal, facing, facingBias, facingPower, edge, biased, base, shaped, rim],
-      inputs: { bias: biased.right, power: shaped.power },
-      outputs: { out: rim.output },
+      blocks: [normal, facing, twoSided, edge, base, shaped, one, reflect],
+      inputs: { exponent: shaped.power, baseReflectFraction: reflect.left, normal: normal.input },
+      outputs: { out: reflect.output },
     };
   },
   "shading.normalMap": ({ name, plumbing, operation }) => {
