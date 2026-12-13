@@ -17,7 +17,7 @@ import {
   PayloadFingerprints,
   type MeshAssetContext,
 } from "./mesh-assets";
-import { acquireMaterialTexture, ResourceCache } from "./resource-cache";
+import { acquireMaterialTexture, PIXEL_ART_TEXTURE_SAMPLING, ResourceCache } from "./resource-cache";
 import { setTestTextureBudget } from "./test-support/resource-cache-budget";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { createDefaultSpriteAnimationPayload, createDefaultSpritePayload } from "@haptic/assets";
@@ -394,7 +394,7 @@ describe("applyAlbedoTexture", () => {
       expect(unlitBinding(mesh).texture).toBe(working);
       expect(report).toHaveBeenCalledOnce();
       applyAlbedoTexture(mesh, scene, "winner", assets);
-      const winner = cache.acquireTexture("winner", engine, sources.get("winner")!, { noMipmap: true, samplingMode: Texture.NEAREST_SAMPLINGMODE, anisotropicFilteringLevel: 1, hasAlpha: true });
+      const winner = cache.acquireTexture("winner", engine, sources.get("winner")!, { ...PIXEL_ART_TEXTURE_SAMPLING, hasAlpha: true });
       winner.resource.getInternalTexture()!.isReady = true;
       winner.resource.onLoadObservable.notifyObservers(winner.resource as never);
       await winner.ready;
@@ -456,8 +456,9 @@ describe("applyAlbedoTexture", () => {
     expect(albedo!.invertY).toBe(false);
     expect(albedo!.hasAlpha).toBe(false);
     const overlay = unlitBinding(mesh);
+    // Both sites load unflipped; the overlay's own wrapper differs in alpha and mipmaps.
     expect(overlay.texture).not.toBe(albedo);
-    expect((overlay.texture as Texture | null)?.invertY).toBe(true);
+    expect((overlay.texture as Texture | null)?.invertY).toBe(false);
     // The cutout reads the texture's alpha, which a texture without hasAlpha never contributes.
     expect(overlay.texture?.hasAlpha).toBe(true);
     expect(overlay.textureAlpha).toBe(true);
