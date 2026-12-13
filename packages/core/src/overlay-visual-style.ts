@@ -10,8 +10,8 @@ export function supportsOverlayVisualStyle(classId: string): boolean { return cl
 
 /**
  * Containers with an Opacity but no Tint: every layout box, the 2D Button and the Post Processing Panel draw nothing
- * of their own (or nothing tinted) but hold drawing children, which their Opacity fades. Spacer, Mask, Focus Target
- * and Anchor have none: they hold no drawing descendants of their own.
+ * of their own (or nothing tinted) but hold drawing children, which their Opacity fades. Spacer, Mask and Focus Target
+ * have none: they hold no drawing descendants of their own.
  */
 const containerOpacityClasses: ReadonlySet<string> = new Set<string>([...OVERLAY_SLOT_BOX_CLASS_IDS, "2DButtonComponent", "2DPostProcessingPanelComponent"]);
 /** Whether a 2D class has an Opacity: a visual (`supportsOverlayVisualStyle`) or a container of visuals. It multiplies its descendants'. */

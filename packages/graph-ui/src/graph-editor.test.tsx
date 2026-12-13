@@ -4977,7 +4977,7 @@ describe("GraphEditor", () => {
     });
   });
 
-  it("formats data inputs to the left of subsequent then-chain nodes", () => {
+  it("formats data inputs under the node before their consumer, keeping the exec gap plain", () => {
     const onChange = vi.fn();
     const getterPins = [
       {
@@ -5034,15 +5034,16 @@ describe("GraphEditor", () => {
 
     expect(onChange).toHaveBeenCalled();
     const lastGraph = onChange.mock.calls.at(-1)?.[0] as GraphDocument;
-    // Both cards are estimated at the same width; the getter's column sits between Log A and Log B.
-    const step = estimateGraphNodeSize(debugLogPins).width + FORMAT_GAP_X;
+    // Both cards are estimated at the same size. Log B follows Log A one plain gap on; the getter
+    // hangs under Log A, a gap before Log B.
+    const size = estimateGraphNodeSize(debugLogPins);
+    const step = size.width + FORMAT_GAP_X;
     expect(lastGraph.nodes.find((node) => node.id === "get")?.position).toEqual({
-      x: step,
-      // Under Message, Log B's second pin row: its bottom at 47 + 2 × 44, then the gap.
-      y: 40 + 135 + FORMAT_GAP_Y,
+      x: 0,
+      y: 40 + size.height + FORMAT_GAP_Y,
     });
     expect(lastGraph.nodes.find((node) => node.id === "log-b")?.position).toEqual({
-      x: step * 2,
+      x: step,
       y: 40,
     });
   });

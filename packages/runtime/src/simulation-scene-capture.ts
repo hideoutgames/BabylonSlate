@@ -337,7 +337,7 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
             ? { ...serializeFoliageProperties(parseFoliageProperties(Object.fromEntries(component.variables))) }
             : properties(component, previous?.properties ?? {}, defaultComponentAuthoringProperties(component.classId, input.baseline.settings.physicsWorld, input.baseline.viewportMode), `${id}.${componentId}`),
           parentId: null,
-          ...(component.classId === "2DAnchorComponent" ? {} : { transform: transform(component.transform, `${id}.${componentId}.transform`) }),
+          transform: transform(component.transform, `${id}.${componentId}.transform`),
         };
         if (component.parentId) {
           const parent = actor.components.find((entry) => entry.guid === component.parentId && !entry.destroyed);

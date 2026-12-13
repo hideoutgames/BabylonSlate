@@ -27,6 +27,8 @@ const setSelectedMemberId = vi.hoisted(() => vi.fn());
 const setSelectedNodeIds = vi.hoisted(() => vi.fn());
 const setActiveFunctionId = vi.hoisted(() => vi.fn());
 const reparentComponent = vi.hoisted(() => vi.fn());
+const wrapComponents = vi.hoisted(() => vi.fn());
+const replaceContainer = vi.hoisted(() => vi.fn());
 const setFocusDiagnostic = vi.hoisted(() => vi.fn());
 const applyGraphChange = vi.hoisted(() => vi.fn(async () => true));
 const harness = vi.hoisted(() => ({
@@ -50,6 +52,8 @@ vi.mock("../context/prefab-editing-context", () => ({
     removeSelected,
     reparentComponent,
     renameComponent,
+    wrapComponents,
+    replaceContainer,
   }),
 }));
 
@@ -128,6 +132,8 @@ afterEach(() => {
   setFocusDiagnostic.mockClear();
   applyGraphChange.mockClear();
   reparentComponent.mockClear();
+  wrapComponents.mockClear();
+  replaceContainer.mockClear();
   harness.canvas = null;
   harness.assets = [];
   harness.graph = null;
@@ -407,6 +413,73 @@ describe("ActorPrefabPanel", () => {
       fireEvent.click(screen.getByTestId("prefab-row-menu-col-1"));
       await screen.findByRole("menuitem", { name: "Rename" });
       expect(screen.queryByTestId("prefab-row-events")).toBeNull();
+    });
+  });
+
+  describe("Wrap With and Replace With in a SceneLayerActor Class", () => {
+    const useCard = (extra: Array<(typeof harness.components)[number]> = []) => {
+      harness.assets = [{ path: "assets/Hero.class.hasset", header: { type: "Class", name: "Hero", guid: "hero", parentClass: "SceneLayerActor" } }] as unknown as ProjectAddComponentAsset[];
+      harness.components = [
+        { id: "frame", classId: "2DVerticalBoxComponent", parentId: null, properties: {} },
+        { id: "title", classId: "2DTextComponent", parentId: "frame", properties: {} },
+        { id: "body", classId: "2DTextComponent", parentId: "frame", properties: {} },
+        { id: "loose", classId: "2DTextComponent", parentId: null, properties: {} },
+        ...extra,
+      ];
+      harness.graph = { nodes: [], edges: [], components: harness.components };
+    };
+    const openSubmenu = async (rowId: string, submenu: "wrap-with" | "replace-with") => {
+      fireEvent.click(screen.getByTestId(`prefab-row-menu-${rowId}`));
+      fireEvent.click(await screen.findByTestId(`prefab-row-${submenu}`));
+      return screen.findByTestId(`prefab-row-${submenu}-menu`);
+    };
+
+    it("wraps the selected sibling components with the picked container", async () => {
+      useCard();
+      harness.selectedId = "body";
+      harness.selectedIds = ["title", "body"];
+      render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+      const menu = await openSubmenu("body", "wrap-with");
+      expect(menu.textContent).toContain("2D Safe Area");
+      fireEvent.click(screen.getByTestId("prefab-row-wrap-2DHorizontalBoxComponent"));
+      expect(wrapComponents).toHaveBeenCalledWith(["title", "body"], "2DHorizontalBoxComponent");
+    });
+
+    it("says why components under different parents cannot be wrapped, and greys the containers", async () => {
+      useCard();
+      harness.selectedId = "loose";
+      harness.selectedIds = ["title", "loose"];
+      render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+      await openSubmenu("loose", "wrap-with");
+      expect(screen.getByTestId("prefab-row-wrap-reason").textContent).toBe("Select Components That Share One Parent");
+      expect(screen.getByTestId("prefab-row-wrap-2DVerticalBoxComponent").getAttribute("aria-disabled")).toBe("true");
+    });
+
+    it("offers Replace With on a container holding children, without its own type, and not on a leaf", async () => {
+      useCard();
+      harness.selectedId = "frame";
+      harness.selectedIds = ["frame"];
+      const { unmount } = render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+      await openSubmenu("frame", "replace-with");
+      expect(screen.queryByTestId("prefab-row-replace-2DVerticalBoxComponent")).toBeNull();
+      fireEvent.click(screen.getByTestId("prefab-row-replace-2DOverlayBoxComponent"));
+      expect(replaceContainer).toHaveBeenCalledWith("frame", "2DOverlayBoxComponent");
+      unmount();
+      render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+      fireEvent.click(screen.getByTestId("prefab-row-menu-title"));
+      await screen.findByRole("menuitem", { name: "Rename" });
+      expect(screen.queryByTestId("prefab-row-replace-with")).toBeNull();
+      expect(screen.getByTestId("prefab-row-wrap-with")).toBeTruthy();
+    });
+
+    it("offers neither outside a SceneLayerActor Class", async () => {
+      useCard();
+      harness.assets = [];
+      render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+      fireEvent.click(screen.getByTestId("prefab-row-menu-frame"));
+      await screen.findByRole("menuitem", { name: "Rename" });
+      expect(screen.queryByTestId("prefab-row-wrap-with")).toBeNull();
+      expect(screen.queryByTestId("prefab-row-replace-with")).toBeNull();
     });
   });
 

@@ -133,21 +133,19 @@ describe("Tween script targets", () => {
     expect(text.getVariable("wrapWidth")).toBe(300);
   });
 
-  it("updates compound layout/text/anchor fields together and respects content sizing", async () => {
+  it("updates compound layout and text fields together and respects content sizing", async () => {
     const { ctx, component, tweens, refresh } = harness();
     const box = component("2DOverlayBoxComponent", { widthMode: "fixed", heightMode: "content", width: 4, height: 3 });
-    const text = component("2DRichTextComponent"), anchor = component("2DAnchorComponent");
+    const text = component("2DRichTextComponent");
     const pending = [
       ctx.tweenProperty(box, "layout.size", "vec2", { x: 4, y: 3 }, { x: 8, y: 9 }, 2, "linear"),
       ctx.tweenProperty(text, "text.wrapSize", "vec2", { x: 100, y: 40 }, { x: 300, y: 80 }, 2, "linear"),
-      ctx.tweenProperty(anchor, "anchor.offset", "vec2", { x: -4, y: -2 }, { x: 4, y: 6 }, 2, "linear"),
     ];
     tweens.advance(1);
     expect(box.getVariable("width")).toBe(6); expect(box.getVariable("height")).toBe(3);
     expect(text.getVariable("wrapWidth")).toBe(200); expect(text.getVariable("wrapHeight")).toBe(60);
-    expect(anchor.getVariable("offsetX")).toBe(0); expect(anchor.getVariable("offsetY")).toBe(2);
     expect(refresh).toHaveBeenCalledWith(text, "text.wrapSize");
-    tweens.advance(1); expect(await Promise.all(pending)).toEqual([true, true, true]);
+    tweens.advance(1); expect(await Promise.all(pending)).toEqual([true, true]);
   });
 
   it("clamps opacity overshoot while keeping independent tint animation", async () => {

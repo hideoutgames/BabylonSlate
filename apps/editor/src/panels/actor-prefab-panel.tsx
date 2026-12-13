@@ -59,6 +59,8 @@ import { componentGraphMembersForClass } from "../lib/component-graph-members";
 import { completeClassMemberDrop, resolveClassMemberDrop, type ClassMemberDropRow } from "../lib/class-member-drop";
 import type { VariableAccessKind } from "../lib/class-members";
 import { MemberAccessChooser } from "../components/member-access-chooser";
+import { componentReplaceTarget, wrapComponentsRefusal } from "../lib/wrap-and-replace";
+import { replaceWithMenuItem, wrapWithMenuItem } from "../lib/wrap-and-replace-menu";
 
 export function flattenPrefabComponents(
   components: readonly PrefabComponentView[],
@@ -182,6 +184,8 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
     removeSelected,
     reparentComponent,
     renameComponent,
+    wrapComponents,
+    replaceContainer,
   } = usePrefabEditing();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { documentId } = useDocumentWorkspace();
@@ -421,6 +425,14 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
     }
     const targets = selectedIds.includes(rowId) ? selectedIds : [rowId];
     const events = eventRowsFor(rowId);
+    // A SceneLayerActor Class's 2D components get UMG's Wrap With and Replace With.
+    const wrapIds = targets.filter((id) => id !== PREFAB_ROOT_ID);
+    const replaceTarget = overlay ? componentReplaceTarget(components, rowId) : undefined;
+    const hierarchyItems: NestedMenuItem[] = overlay ? [
+      wrapWithMenuItem("prefab-row", wrapComponentsRefusal(components, wrapIds)?.reason ?? null, (classId) => wrapComponents(wrapIds, classId)),
+      ...(replaceTarget ? [replaceWithMenuItem("prefab-row", replaceTarget.component.classId, replaceTarget.refusal?.reason ?? null,
+        (classId) => replaceContainer(rowId, classId))] : []),
+    ] : [];
     return [
       {
         id: "add-child-component",
@@ -437,6 +449,7 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
         testId: "prefab-row-rename",
         onSelect: () => setRenamingId(rowId),
       },
+      ...hierarchyItems,
       // Only a component with events to implement lists them; an implemented one is greyed and opens its node.
       ...(events.length > 0
         ? [

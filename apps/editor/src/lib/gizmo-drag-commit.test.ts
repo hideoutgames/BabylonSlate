@@ -4,7 +4,7 @@ import {
   createText2DComponent,
   identitySerializedTransform,
 } from "@haptic/core";
-import { applyLiveGizmoToActor, takeGizmoDragScene } from "./gizmo-drag-commit";
+import { applyLiveGizmoToActor, takeGizmoDragScene, withCanvasAlignmentPositions } from "./gizmo-drag-commit";
 
 describe("takeGizmoDragScene", () => {
   it("returns the drag-start scene once and clears the ref", () => {
@@ -61,5 +61,26 @@ describe("applyLiveGizmoToActor", () => {
     });
     expect(next.transform.scale).toEqual([2, 0.5, 1]);
     expect(next.components[0]?.properties.wrapWidth).toBeUndefined();
+  });
+});
+
+describe("withCanvasAlignmentPositions", () => {
+  const panel = (id: string, alignment?: [number, number], parentId: string | null = null) => ({
+    ...createActor(id, id, { classId: "SceneLayerActor", parentId, components: [{ id: `${id}-panel`, classId: "2DPanelComponent", properties: {}, parentId: null, transform: identitySerializedTransform() }] }),
+    transform: { position: [100, 200, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [2, 1, 1] as [number, number, number] },
+    ...(alignment ? { canvasSlot: { alignmentX: alignment[0], alignmentY: alignment[1] } } : {}),
+  });
+
+  it("stores the Alignment point of a top-level element the drag left centred at its Position", () => {
+    const [aligned, centred, child] = withCanvasAlignmentPositions([panel("a", [0, 0]), panel("b"), panel("c", [0, 0], "b")], new Set(["a", "b", "c"]), {});
+    // Its 200 × 100 rectangle centred at 100, 200: the top-left corner is at 0, 250.
+    expect(aligned!.transform.position).toEqual([0, 250, 0]);
+    // A centred one, and a child (its parent places it), keep what the drag wrote.
+    expect(centred!.transform.position).toEqual([100, 200, 0]);
+    expect(child!.transform.position).toEqual([100, 200, 0]);
+  });
+
+  it("leaves actors the drag did not move alone", () => {
+    expect(withCanvasAlignmentPositions([panel("a", [1, 1])], new Set(), {})[0]!.transform.position).toEqual([100, 200, 0]);
   });
 });

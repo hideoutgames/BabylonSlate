@@ -53,7 +53,7 @@ import { cameraPropertyRows, renderTargetCapturePropertyRows, springArmPropertyR
 import { areaRectLightPropertyRows, hemisphericFillLightPropertyRows, light2DPropertyRows, lightPropertyRows } from "./light-property-rows";
 import { cableComponentPropertyRows, dynamicRuntimeMeshPropertyRows, meshPropertyRows } from "./mesh-property-rows";
 import { navAgentPropertyRows, navMeshBlockerPropertyRows, navMeshPropertyRows } from "./navigation-property-rows";
-import { anchor2DPropertyRows, backgroundBlurPropertyRows, joystick2DPropertyRows, panel2DPropertyRows, postProcessingPanelPropertyRows, visual2DPropertyRows } from "./overlay-element-property-rows";
+import { backgroundBlurPropertyRows, joystick2DPropertyRows, panel2DPropertyRows, postProcessingPanelPropertyRows, visual2DPropertyRows } from "./overlay-element-property-rows";
 import { splinePropertyRows } from "./path-property-rows";
 import { foliagePropertyRows, landscapePropertyRows } from "./landscape-property-rows";
 import { colliderPropertyRows, ragdollPropertyRows, rigidBodyPropertyRows } from "./physics-body-property-rows";
@@ -161,7 +161,6 @@ const COMPONENT_ROW_BUILDERS = {
   "2DTextComponent": text2DPropertyRows,
   "2DRichTextComponent": text2DPropertyRows,
 
-  "2DAnchorComponent": anchor2DPropertyRows,
   "2DPainterComponent": painterPropertyRows,
   "2DJoystickComponent": joystick2DPropertyRows,
   "2DFocusTargetComponent": focusTargetComponentRows,

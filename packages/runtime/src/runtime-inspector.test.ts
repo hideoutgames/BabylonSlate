@@ -63,6 +63,30 @@ describe("runtime Inspector on a Post Processing Panel", () => {
   });
 });
 
+describe("runtime Inspector on a Scene Layer actor", () => {
+  it("shows and sets its Visibility in place of Visible, storing nothing at Visible", async () => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 4, sessionMode: "simulate",
+      playSceneGuid: "root", playScene: createDefaultScene(),
+      sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: [{ ...createActor("frame", "Frame", { classId: "SceneLayerActor" }), visibility: "hidden" as const }] } } });
+    try {
+      runtime.realizePlayWorld(); const layer = runtime.createSceneLayer("hud", 0); runtime.start(); runtime.pause();
+      let requestId = 0;
+      const request = (action: RuntimeInspectorAction) => runtime.requestRuntimeInspector({ sessionGeneration: 4, requestId: ++requestId, action });
+      const tree = await request({ kind: "identities" });
+      const target = (tree.payload?.kind === "identities" ? tree.payload.rows : []).find(row => row.kind === "actor" && row.name === "Frame")!.identity;
+      const selection = await request({ kind: "selection", target });
+      const properties = selection.payload?.kind === "selection" ? selection.payload.properties : [];
+      expect(properties.find(property => property.key === "visible")).toBeUndefined();
+      expect(properties.find(property => property.key === "visibility")).toMatchObject({ name: "Visibility", typeId: "overlayVisibility", value: "hidden", capability: "live" });
+      expect(await request({ kind: "setProperty", target, sequence: 1, property: "visibility", value: "sometimes" })).toMatchObject({ success: false });
+      expect(await request({ kind: "setProperty", target, sequence: 2, property: "visibility", value: "visible" })).toMatchObject({ success: true });
+      const frame = runtime.getWorld().findActor(`${layer!.guid}:frame`)!;
+      expect(frame.getVariable("visibility")).toBeUndefined();
+      expect(frame.getVariable("visible")).toBe(true);
+    } finally { runtime.stop(); }
+  });
+});
+
 describe("bounded runtime Inspector", () => {
   it("reads selected reflection metadata and applies correlated writes while paused without authoring or ticking", async () => {
     const { runtime, request, actor } = await fixture();

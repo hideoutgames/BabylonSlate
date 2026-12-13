@@ -178,7 +178,6 @@ export class SetComponentTransformPresenceCommand implements EditCommand<Seriali
 
   apply(doc: SerializedScene): SerializedScene {
     return replaceComponent(doc, this.actorId, this.componentId, (component) => {
-      if (this.to !== undefined && component.classId === "2DAnchorComponent") return component;
       const next = { ...component };
       if (this.to === undefined) delete next.transform;
       else next.transform = structuredClone(this.to);

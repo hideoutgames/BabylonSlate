@@ -168,6 +168,8 @@ const COMPONENT_ASSET_FIELDS: Readonly<Record<string, readonly string[]>> = {
   "2DMaterialComponent": ["materialGuid"],
   "2DTextureComponent": ["textureGuid", "assetGuid"],
   "2DPanelComponent": ["textureGuid", "materialGuid"],
+  // Every state's Material ships: a state can come at any time.
+  "2DButtonComponent": ["normalMaterialGuid", "hoveredMaterialGuid", "pressedMaterialGuid", "disabledMaterialGuid", "focusedMaterialGuid"],
   // Shipped whether the panel is enabled or not: a script can switch it on.
   "2DPostProcessingPanelComponent": ["materialGuid"],
   // The Scene Layer asset it shows; its Class source is added below as a Class.

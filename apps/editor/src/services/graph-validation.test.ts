@@ -3227,14 +3227,14 @@ describe("Add Node from a dragged pin", () => {
     const casts = (pin: SerializedPin) =>
       filterPaletteForPin(nodes, pin, rule, undefined, related).filter((node) => node.nodeType === "casting.cast").map((node) => node.id);
     expect(nodes.map((node) => node.id)).toEqual(
-      expect.arrayContaining(["casting.cast:2DAnchorComponent", "casting.cast:2DJoystickComponent", "casting.cast:Door"]),
+      expect.arrayContaining(["casting.cast:2DMaskComponent", "casting.cast:2DJoystickComponent", "casting.cast:Door"]),
     );
     const fromJoystick = casts(output({ kind: "objectRef", classId: "2DJoystickComponent" }));
     expect(fromJoystick).toEqual(expect.arrayContaining([
       "casting.cast:2DJoystickComponent",
       "casting.cast:ActorComponent",
     ]));
-    expect(fromJoystick).not.toContain("casting.cast:2DAnchorComponent");
+    expect(fromJoystick).not.toContain("casting.cast:2DMaskComponent");
     expect(fromJoystick).not.toContain("casting.cast:Object");
     expect(fromJoystick).not.toContain("casting.cast:Door");
     // Down the hierarchy too: an Actor reaches Door and MyDoor, never a component.
@@ -3244,11 +3244,11 @@ describe("Add Node from a dragged pin", () => {
     expect(casts(output({ kind: "classRef", classId: "Door" }))).not.toContain("casting.cast:ActorComponent");
     // A plain Object reaches every class but Object itself.
     const fromObject = casts(output({ kind: "objectRef", classId: "Object" }));
-    expect(fromObject).toEqual(expect.arrayContaining(["casting.cast:2DAnchorComponent", "casting.cast:Door"]));
+    expect(fromObject).toEqual(expect.arrayContaining(["casting.cast:2DMaskComponent", "casting.cast:Door"]));
     expect(fromObject).not.toContain("casting.cast:Object");
     // Without the rule every Cast To row still connects to an object.
     expect(filterPaletteForPin(nodes, output({ kind: "objectRef", classId: "2DJoystickComponent" }), rule).map((node) => node.id))
-      .toContain("casting.cast:2DAnchorComponent");
+      .toContain("casting.cast:2DMaskComponent");
   });
 
   it("labels the dragged class's own and inherited members Class Variables and Class Functions", () => {
@@ -4524,5 +4524,18 @@ describe("Palette Color defaults", () => {
   it("ignore a wired pin's stored literal, and check nothing without the project's palettes", () => {
     expect(missing(graph(reference("gone", "primary"), true), palettes).map((entry) => entry.nodeId)).toEqual([undefined]);
     expect(missing(graph(reference("gone", "primary")))).toEqual([]);
+  });
+});
+
+describe("2D Named Slots", () => {
+  const slot = (id: string, slotName: string) => ({ id, classId: "2DNamedSlotComponent", properties: { slotName }, parentId: null });
+  const codes = (components: SerializedGraph["components"]) =>
+    validateSerializedGraph({ nodes: [], edges: [], components } as unknown as SerializedGraph, { assetGuid: "card", graphId: "main", classId: "Card" })
+      .filter((entry) => entry.code === "namedSlot.duplicate").map((entry) => entry.message);
+
+  it("warns once per Slot Name that several Named Slots share, and never about distinct or empty names", () => {
+    expect(codes([slot("a", "Content"), slot("b", "Content"), slot("c", "Content"), slot("d", "Footer"), slot("e", ""), slot("f", "")]))
+      .toEqual(["Several 2D Named Slots are named 'Content'. Content for it goes into the first one"]);
+    expect(codes([slot("a", "Content"), slot("b", "Footer")])).toEqual([]);
   });
 });

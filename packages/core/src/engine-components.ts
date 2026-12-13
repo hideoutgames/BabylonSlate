@@ -61,11 +61,11 @@ export const ENGINE_COMPONENT_DESCRIPTORS = [
   { classId: "NavMeshComponent", placement: "any", surface: null },
   { classId: "NavMeshBlockerComponent", placement: "any", surface: null },
   { classId: "BlockingVolumeComponent", placement: "any", surface: null },
-  { classId: "2DAnchorComponent", placement: "overlay", surface: null },
   { classId: "2DScrollBoxComponent", placement: "overlay", surface: null },
   { classId: "2DVerticalBoxComponent", placement: "overlay", surface: null },
   { classId: "2DHorizontalBoxComponent", placement: "overlay", surface: null },
   { classId: "2DOverlayBoxComponent", placement: "overlay", surface: null },
+  { classId: "2DNamedSlotComponent", placement: "overlay", surface: null },
   { classId: "2DSpacerComponent", placement: "overlay", surface: null },
   { classId: "2DPainterComponent", placement: "overlay", surface: "2d" },
   { classId: "2DJoystickComponent", placement: "overlay", surface: "2d" },
@@ -111,7 +111,6 @@ type DescriptorFor<Placement extends EngineComponentPlacement> = Extract<
 
 /** Engine components with no local transform: their Details show no Transform and no transform getter reads them. */
 export const TRANSFORMLESS_COMPONENT_CLASS_IDS: ReadonlySet<EngineComponentClassId> = new Set<EngineComponentClassId>([
-  "2DAnchorComponent",
   "MovementComponent",
   "DeformerComponent",
   "SaveGameComponent",

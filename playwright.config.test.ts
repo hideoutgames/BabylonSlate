@@ -103,6 +103,7 @@ describe("Playwright iPad project filter", () => {
       "graph-pan-mode.spec.ts",
       "graph-pinch-zoom.spec.ts",
       "graph-reroute.spec.ts",
+      "graph-value-drop.spec.ts",
       "graph-wire-auto-pan.spec.ts",
       "p10-tilemap.spec.ts",
       "panel-header-touch-sizes.spec.ts",
@@ -138,6 +139,7 @@ describe("Playwright iPad project filter", () => {
       "on a touch screen in Compact Mode the Add Node menu focuses its search",
       "on a touch screen in the touch layout the Add Node menu leaves its search unfocused",
       "on touch, a double-tap on a wire adds a knot and a double-tap on a Custom Event's title renames it",
+      "on touch, a held Class variable dragged onto a compatible input drops its Get wired there",
       "tall overlays › dialog and sheet keep Close visible and usable after scrolling",
     ]);
     const desktopKeys = new Set(desktop.map((test) => `${test.file} › ${test.title}`));

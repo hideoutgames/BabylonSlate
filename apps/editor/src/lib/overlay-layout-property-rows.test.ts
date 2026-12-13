@@ -64,11 +64,20 @@ describe("panel box rows", () => {
   };
 
   it("gives each box its own rows and no Gap unless it wraps", () => {
-    expect(rowsOf("2DSizeBoxComponent").rows.map(row => row.label)).toEqual(["Width Override", "Height Override", "Min Desired Width", "Min Desired Height", "Max Desired Width", "Max Desired Height", "Padding", "Opacity"]);
+    expect(rowsOf("2DSizeBoxComponent").rows.map(row => row.label)).toEqual(["Width Override", "Height Override", "Min Desired Width", "Min Desired Height", "Max Desired Width", "Max Desired Height", "Min Aspect Ratio", "Max Aspect Ratio", "Padding", "Opacity"]);
     expect(rowsOf("2DScaleBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Stretch", "Stretch Direction", "User Specified Scale", "Opacity"]);
     expect(rowsOf("2DWrapBoxComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Orientation", "Gap", "Line Gap", "Wrap Size", "Padding", "Opacity"]);
     expect(rowsOf("2DUniformGridComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Min Desired Slot Width", "Min Desired Slot Height", "Slot Padding", "Opacity"]);
     expect(rowsOf("2DGridPanelComponent").rows.map(row => row.label)).toEqual(["Width Mode", "Width", "Height Mode", "Height", "Padding", "Opacity"]);
+  });
+
+  it("gives a Named Slot its Slot Name, Padding and Opacity only, and writes the name as typed", () => {
+    const { box, rows } = rowsOf("2DNamedSlotComponent");
+    expect(rows.map(row => [row.label, row.kind === "text" ? row.value : undefined])).toEqual([["Slot Name", "Content"], ["Padding", undefined], ["Opacity", undefined]]);
+    const name = rows[0]!;
+    if (name.kind !== "text") throw new Error("Slot Name is a text row");
+    name.onChange("Footer ");
+    expect(box.properties.slotName).toBe("Footer ");
   });
 
   it("edits a Size Box's optional sizes as text that is empty when unset, storing a number or nothing", () => {

@@ -561,6 +561,7 @@ describe("SceneLayer Play collection", () => {
             properties: { materialGuid: "mat-unlit" },
           },
           { id: "stick", classId: "2DJoystickComponent", properties: { backgroundMaterialGuid: "mat-background", joystickMaterialGuid: "mat-joystick" } },
+          { id: "button", classId: "2DButtonComponent", properties: { normalMaterialGuid: "mat-normal", pressedMaterialGuid: "mat-pressed" } },
           {
             id: "sprite",
             classId: "SpriteComponent",
@@ -583,7 +584,7 @@ describe("SceneLayer Play collection", () => {
       "tex-inline",
     ]);
     expect(playFontGuidsFromScenes(scenes)).toEqual(["font-hud"]);
-    expect(materialAssetGuidsFromScene(scenes[0])).toEqual(["mat-background", "mat-joystick", "mat-unlit"]);
+    expect(materialAssetGuidsFromScene(scenes[0])).toEqual(["mat-background", "mat-joystick", "mat-unlit", "mat-normal", "mat-pressed"]);
     expect(spriteAssetGuidsFromScene(scenes[0])).toEqual(["sprite-hud"]);
   });
 });

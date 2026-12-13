@@ -102,12 +102,12 @@ export function actorRenderTransformPropertyRows(
   }), options.scaleLink);
 }
 
-const NON_DRAWING_CLASSES: ReadonlySet<string> = new Set(["2DAnchorComponent", "2DFocusTargetComponent", "2DMaskComponent"]);
+const NON_DRAWING_CLASSES: ReadonlySet<string> = new Set(["2DFocusTargetComponent", "2DMaskComponent"]);
 const OVERLAY_CLASSES: ReadonlySet<string> = new Set(SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS);
 
 /**
  * Whether a component class draws a 2D visual, or holds others, that a render transform can move: every 2D component
- * but helpers (Anchor, Focus Target, Mask) and layout parts that hold nothing (Spacer). A layout box's moves what it
+ * but helpers (Focus Target, Mask) and layout parts that hold nothing (Spacer). A layout box's moves what it
  * holds.
  */
 export const hasComponentRenderTransform = (classId: string): boolean =>

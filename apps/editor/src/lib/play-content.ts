@@ -259,6 +259,7 @@ export function materialAssetGuidsFromScene(
     ...componentGuidsFromScene(scene, "2DJoystickComponent", ["backgroundMaterialGuid", "joystickMaterialGuid"]),
     ...componentGuidsFromScene(scene, "2DMaterialComponent", ["materialGuid"]),
     ...componentGuidsFromScene(scene, "2DPanelComponent", ["materialGuid"]),
+    ...componentGuidsFromScene(scene, "2DButtonComponent", Object.values(OVERLAY_BUTTON_MATERIAL_KEYS)),
     ...componentGuidsFromScene(scene, "2DPostProcessingPanelComponent", ["materialGuid"]),
     ...componentGuidsFromScene(scene, "2DTextComponent", ["materialGuid"]),
     ...componentGuidsFromScene(scene, "2DRichTextComponent", ["materialGuid"]),
@@ -574,4 +575,4 @@ export function playLoadTilemapsControl(
       : {}),
   };
 }
-import { foliageBatchInfos } from "@haptic/core";
+import { foliageBatchInfos, OVERLAY_BUTTON_MATERIAL_KEYS } from "@haptic/core";

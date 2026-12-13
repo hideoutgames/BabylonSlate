@@ -104,7 +104,7 @@ interface SceneLayersHost {
  * cooperative after the host's loading paint, or a script's latent create that
  * waits for readiness), host readiness, removal and clearing, and the Scene
  * Layer post-processing every layer shares. The overlay realizes a layer's created actors and owns
- * its layout, anchors, focus and pointer input.
+ * its layout (Canvas slots included), focus and pointer input.
  */
 export class SceneLayers implements RuntimeSubsystem {
   private loadId = 0;

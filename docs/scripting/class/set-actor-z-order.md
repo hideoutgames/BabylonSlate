@@ -25,4 +25,4 @@ Sets an actor's draw order in a 2D view: higher draws in front.
 - Works on any actor on a Scene Layer, including one placed in a slot (a slot places only X and Y) and a nested Scene Layer Actor, from a Scene Layer Actor Class or a Scene Layer Script. The change draws from the next frame, and taps go to the element now in front. See [Z-Order](../../scenes/scene-layers.md#z-order).
 - Elements at the same Z-Order keep the [tie order](../../scenes/scene-layers.md#z-order).
 - Outside a Scene Layer the node stores the value the same way, as the negated Z of the actor's position, which is what orders a 2D Scene's sprites; in a 3D Scene it moves the actor along Z.
-- An actor with no position of its own (one carrying only 2D Anchors) is left unchanged. If **Actor** is empty when the node runs, nothing happens and an error is logged.
+- If **Actor** is empty when the node runs, nothing happens and an error is logged.

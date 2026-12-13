@@ -122,11 +122,28 @@ it("asks for User Interface Materials on 2D Material, Material Panel and control
   expect(picks("2DMaterialComponent")).toEqual([["materialGuid", "ui"]]);
   expect(picks("2DPanelComponent", { source: "material" })).toEqual([["materialGuid", "ui"]]);
   expect(picks("2DPanelComponent", { source: "texture" })).toEqual([["textureGuid", undefined]]);
+  expect(picks("2DButtonComponent")).toEqual([["normalMaterialGuid", "ui"], ["hoveredMaterialGuid", "ui"], ["pressedMaterialGuid", "ui"],
+    ["disabledMaterialGuid", "ui"], ["focusedMaterialGuid", "ui"]]);
   expect(picks("2DProgressBarComponent")).toEqual([
     ["backgroundMaterialGuid", "ui"], ["backgroundTextureGuid", undefined],
     ["trackMaterialGuid", "ui"], ["trackTextureGuid", undefined],
     ["fillMaterialGuid", "ui"], ["fillTextureGuid", undefined],
   ]);
+});
+
+it("gives a 2D Button a Material row per state, empty by default, and Is Enabled, on by default", () => {
+  const { rows, update } = rowsFor({ id: "hit", classId: "2DButtonComponent", properties: defaultPropertiesFor("2DButtonComponent") });
+  const labels = rows.map((row) => row.label);
+  const first = labels.indexOf("Normal Material");
+  expect(labels.slice(first, first + 6)).toEqual(["Normal Material", "Hovered Material", "Pressed Material", "Disabled Material", "Focused Material", "Is Enabled"]);
+  for (const row of rows.slice(first, first + 5)) expect(row).toMatchObject({ kind: "asset", value: null });
+  const enabled = rows.find((row) => row.label === "Is Enabled");
+  if (enabled?.kind !== "boolean") throw new Error("Missing Is Enabled");
+  expect(enabled.value).toBe(true);
+  enabled.onChange(false);
+  expect(update).toHaveBeenLastCalledWith("enabled", false);
+  // Its runtime state is no row.
+  expect(labels.some((label) => /^(Hovered|Pressed|Focused|Enabled)$/.test(label))).toBe(false);
 });
 
 it("edits capture settings through typed controls and keeps actor filtering opt-in", () => {
@@ -246,18 +263,6 @@ it("edits a Water Removal Volume with only the sizes its shape uses", () => {
 });
 
 describe("componentPropertyRows", () => {
-  it("edits a 2D Anchor's point on the nine-point grid, row by row from the top-left", () => {
-    const { rows, update } = rowsFor({ id: "pin", classId: "2DAnchorComponent", properties: { anchor: "bottomCenter" } });
-    const anchor = rows.find((row) => row.label === "Anchor");
-    if (anchor?.kind !== "anchor-grid") throw new Error("expected an anchor grid");
-    expect(anchor.value).toBe("bottomCenter");
-    expect(anchor.options.map((option) => option.label)).toEqual([
-      "Top Left", "Top Center", "Top Right", "Center Left", "Center", "Center Right", "Bottom Left", "Bottom Center", "Bottom Right",
-    ]);
-    anchor.onChange("topRight");
-    expect(update).toHaveBeenCalledWith("anchor", "topRight");
-  });
-
   it("authors cable endpoints and bounded work while collision stays opt-in", () => {
     const properties = defaultPropertiesFor("CableComponent");
     const cable = { id: "cable", classId: "CableComponent", properties };
@@ -1943,7 +1948,7 @@ describe("2D visual Tint and Opacity rows", () => {
     expect(opacity.description).toBeUndefined();
   });
 
-  it.each(["2DSpacerComponent", "2DMaskComponent", "2DFocusTargetComponent", "2DAnchorComponent"])("gives %s, which holds no visuals, no Opacity", (classId) => {
+  it.each(["2DSpacerComponent", "2DMaskComponent", "2DFocusTargetComponent"])("gives %s, which holds no visuals, no Opacity", (classId) => {
     const { rows } = rowsFor({ id: "c", classId, properties: defaultPropertiesFor(classId) });
     expect(rows.filter((row) => /^(Tint|Opacity)$/i.test(row.label))).toEqual([]);
   });

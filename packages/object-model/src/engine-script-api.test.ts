@@ -38,7 +38,7 @@ describe("engine script API catalog", () => {
       expect(variables(classId).filter((key) => key === "opacity"), classId).toEqual(["opacity"]);
     }
     expect(variables("2DGridPanelComponent")).not.toContain("tint");
-    for (const classId of ["2DSpacerComponent", "2DMaskComponent", "2DFocusTargetComponent", "2DAnchorComponent"]) expect(variables(classId), classId).not.toContain("opacity");
+    for (const classId of ["2DSpacerComponent", "2DMaskComponent", "2DFocusTargetComponent"]) expect(variables(classId), classId).not.toContain("opacity");
   });
 
   it("exposes NavMesh bake settings, the Mesh Component's Inside Frustum and the 2D Joystick's vector read-only, and Scene Streaming's Target Scene", () => {

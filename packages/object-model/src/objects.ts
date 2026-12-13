@@ -410,6 +410,12 @@ export class Actor extends EngineObject {
   /** The interval the running schedule was started for; 0 while none runs. */
   tickIntervalScheduled = 0;
   private _sceneLayerId: Guid | null = null;
+  /**
+   * A top-level Scene Layer actor's design pose, while `transform` holds the pose layout placed it at for the view
+   * (anchors, Alignment): recorded by layout at `_layoutDesignRevision`, so any later write of `transform` ends it.
+   */
+  private _layoutDesign: Transform | null = null;
+  private _layoutDesignRevision = -1;
   readonly suppressedComponentSourceIds: readonly string[];
 
   get transform(): Transform {
@@ -418,6 +424,30 @@ export class Actor extends EngineObject {
 
   set transform(value: Transform) {
     writeObservedTransform(this._transform, value);
+  }
+
+  /**
+   * The pose scripts read and write: a top-level Scene Layer actor's design pose while its `transform` is the pose
+   * layout placed it at, else `transform`. Read only; a script's write calls `restoreLayoutDesign` first.
+   */
+  get scriptTransform(): Transform {
+    return this._layoutDesign !== null && this._layoutDesignRevision === this._transformRevision ? this._layoutDesign : this._transform;
+  }
+
+  /** Layout placed this actor at its current `transform` from `design` (null: from `transform` itself). */
+  setLayoutDesign(design: Transform | null): void {
+    this._layoutDesign = design;
+    this._layoutDesignRevision = this._transformRevision;
+  }
+
+  /**
+   * A script is about to write `transform`: put the design pose back first, so the write (and a relative one that reads
+   * `transform`) works in design space and the next layout places the actor from the result.
+   */
+  restoreLayoutDesign(): void {
+    const design = this._layoutDesign !== null && this._layoutDesignRevision === this._transformRevision ? this._layoutDesign : null;
+    this._layoutDesign = null;
+    if (design) writeObservedTransform(this._transform, design);
   }
 
   /**

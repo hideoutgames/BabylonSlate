@@ -19,7 +19,7 @@ const scratchInverse = new Matrix();
 const scratchOrigin = new Vector3();
 const scratchDirection = new Vector3();
 
-/** By-design unpickable actors (2D Anchor carriers, a 2D Button's helper root) and locked or hidden ones. */
+/** By-design unpickable actors (a 2D Button's helper root) and locked or hidden ones. */
 function overlayPickRoot(actor: SerializedActor, source: OverlayPickSource): AbstractMesh | null {
   if (actor.locked || !actor.visible) return null;
   const mesh = source.meshForActor(actor.id);

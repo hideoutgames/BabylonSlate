@@ -47,7 +47,7 @@ interface ActorRealizationHost {
   renderSlots(): RenderSlots;
   renderEmitter(): Pick<RenderCommandEmitter, "emitMeshAssignment">;
   audioParticles(): Pick<AudioParticleEmitter, "emitAudio" | "emitParticles" | "stopAudio" | "stopParticles">;
-  overlay(): Pick<SceneLayerOverlay, "retireSwitcher" | "forgetActor" | "placeSpawned" | "initializeSpawned">;
+  overlay(): Pick<SceneLayerOverlay, "retireSwitcher" | "initializeSpawned">;
   movement(): Pick<MovementWorldSync, "initialize">;
   dynamicMeshes(): Pick<DynamicRuntimeMeshSync, "remove">;
   textAppear(): Pick<Text2DAppearRuntime, "remove">;
@@ -269,7 +269,6 @@ export class ActorRealization {
       return null;
     }
     try {
-      if (actor.sceneLayerId) this.host.overlay().placeSpawned(actor);
       this.realize(actor);
       if (actor.sceneLayerId) this.host.overlay().initializeSpawned(actor);
     } catch (error) {
@@ -393,7 +392,6 @@ export class ActorRealization {
       if (ownsSlot()) this.host.emit({ type: "despawn", slotId: slotId!, actorGuid: actor.guid });
     } finally {
       if (ownsSlot()) slots.release(slotId!);
-      this.host.overlay().forgetActor(actor);
       this.host.world().destroyActorInstance(actor);
       this.host.cancelInvalidTweens();
       this.removingActors.delete(actor);

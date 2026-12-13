@@ -72,7 +72,6 @@ export const tweenNodes: NodeDefinition[] = [
   tweenNode("componentTransform", "Component Transform", TRANSFORM, component, "component.transform", true),
   tweenNode("opacity", "2D Opacity", FLOAT, component, "overlay.opacity"),
   tweenNode("tint", "2D Tint", COLOR, component, "overlay.tint"),
-  tweenNode("anchorOffset", "Anchor Offset", VEC2, objectRef("2DAnchorComponent"), "anchor.offset"),
   tweenNode("scrollOffset", "Scroll Offset", VEC2, objectRef("2DScrollBoxComponent"), "scroll.offset"),
   tweenNode("layoutSize", "Layout Size", VEC2, component, "layout.size"),
   tweenNode("textFontSize", "Text Font Size", FLOAT, component, "text.fontSize"),

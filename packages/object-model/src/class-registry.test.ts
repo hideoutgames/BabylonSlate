@@ -39,7 +39,7 @@ describe("ClassRegistry", () => {
     expect(registry.has("SceneLayerActor")).toBe(true);
     expect(registry.isA("SceneLayer", "Object")).toBe(true);
     expect(registry.isA("SceneLayerActor", "Actor")).toBe(true);
-    expect(registry.isA("2DAnchorComponent", "ActorComponent")).toBe(true);
+    expect(registry.has("2DAnchorComponent")).toBe(false);
     expect(registry.isA("2DButtonComponent", "ActorComponent")).toBe(true);
     expect(registry.isA("2DMaterialComponent", "ActorComponent")).toBe(true);
     expect(registry.isA("2DTextureComponent", "ActorComponent")).toBe(true);

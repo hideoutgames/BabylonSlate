@@ -65,7 +65,7 @@ With no node selected, the **Inspector** shows these settings. Some apply to onl
 
 | Setting | Description |
 | --- | --- |
-| Domain | **Surface** (meshes and models), **Landscape**, **Post Process** (full-screen passes), **Particle**, **Text** (2D text in Scene Layers), **Decal** (projected by a [Decal](../components/decal.md) or [Spawn Decal](../scripting/class/spawn-decal.md)) or **User Interface** (2D Materials, 2D Panels, 2D Joysticks and 2D controls in Scene Layers). Changing it removes nodes the new domain does not support; between Surface and Decal the output node keeps the wires both outputs have. |
+| Domain | **Surface** (meshes and models), **Landscape**, **Post Process** (full-screen passes), **Particle**, **Text** (2D text in Scene Layers), **Decal** (projected by a [Decal](../components/decal.md) or [Spawn Decal](../scripting/class/spawn-decal.md)) or **User Interface** (2D Materials, 2D Panels, 2D Buttons, 2D Joysticks and 2D controls in Scene Layers). Changing it removes nodes the new domain does not support; between Surface and Decal the output node keeps the wires both outputs have. |
 | Shading Model | **PBR** (lit) or **Unlit**. Surface, Landscape and Decal. |
 | Blend Mode | **Opaque**, **Masked**, **Translucent**, **Additive** or **Multiply** (Surface, Landscape and Decal); User Interface and Text offer **Translucent**, **Additive** and **Multiply**. Multiply darkens what is behind by the colour, scaled by Opacity; on Scene Layers see [Multiply on Scene Layers](#multiply-on-scene-layers). Not shown for Particle or Post Process: particle emitters set their own blending, and a post-process pass replaces the picture. |
 | Alpha Cutoff | Masked only. Pixels with lower opacity are cut out. Under [MSAA](../graphics/post-processing.md#anti-aliasing) the cut-out edges are smoothed (not on decals). |
@@ -98,7 +98,7 @@ Every Material field takes Materials of one domain, and its picker lists only th
 | Landscape | **Landscape Material** |
 | Decal | **Material** on a Decal; the **Spawn Decal** node |
 | Text | **Text Material** on 2D Text and 2D Rich Text |
-| User Interface | Scene Layer **Material** fields: 2D Material, 2D Panel (Source set to Material), 2D Joystick and the 2D controls' part Materials |
+| User Interface | Scene Layer **Material** fields: 2D Material, 2D Panel (Source set to Material), 2D Button state Materials, 2D Joystick and the 2D controls' part Materials |
 | Particle | an emitter's **Material** |
 | Post Process | **Post-Process Passes** (Scene and Scene Layers); the **Material** of a Scene Layer post-processing panel; the Register and Unregister Post-Processing nodes |
 

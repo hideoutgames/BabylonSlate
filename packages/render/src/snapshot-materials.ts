@@ -197,8 +197,8 @@ export function wantsOverlayUnlitMaterial(
 }
 
 /**
- * Whether `slotId` is a Scene Layer 2D component that draws only User Interface Materials (2D Material, 2D Panel, a 2D
- * control, 2D Joystick). Any other Material assigned to it is not drawn, as one that does not resolve is not.
+ * Whether `slotId` is a Scene Layer 2D component that draws only User Interface Materials (2D Material, 2D Button,
+ * 2D Panel, a 2D control, 2D Joystick). Any other Material assigned to it is not drawn, as one that does not resolve is not.
  */
 export function takesUserInterfaceMaterial(
   binding: Pick<SnapshotSceneBinding, "meshKinds">,
@@ -206,6 +206,7 @@ export function takesUserInterfaceMaterial(
 ): boolean {
   switch (binding.meshKinds.get(slotId)) {
     case "2dmaterial":
+    case "2dbutton":
     case "2dpanel":
     case "2dcontrol":
     case "2djoystick":

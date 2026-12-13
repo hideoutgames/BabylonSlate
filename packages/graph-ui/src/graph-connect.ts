@@ -6,31 +6,14 @@ import {
   type SerializedPin,
 } from "./graph-types";
 import type { PinTypeNames } from "./pin-default-preview";
-import { graphDistanceScale } from "./graph-distance-scale";
+import { connectEndCancelPx, connectEndSnapPx } from "./graph-distance-scale";
 
-/**
- * Cancel zone (client px at the default zoom, scaled by `graphDistanceScale`): a pin-drag release closer than this to
- * the source pin or a compatible pin breaks the dragged pin's wires instead of opening Add Node, and the live wire
- * hides its Add Node hint.
- */
-export const CONNECT_END_CANCEL_PX = 40;
-
-/**
- * Snap radius (client px at the default zoom, scaled like the cancel zone): in `zone-add-node` mode a release this
- * close to a compatible pin on another node connects. It stays wider than the cancel zone, so a release near a
- * target pin connects rather than breaking wires.
- */
-export const CONNECT_END_SNAP_PX = 96;
-
-/** The cancel zone's on-screen radius at `zoom`. */
-export function connectEndCancelPx(zoom: number): number {
-  return CONNECT_END_CANCEL_PX * graphDistanceScale(zoom);
-}
-
-/** The zone-add-node snap radius on screen at `zoom`. */
-export function connectEndSnapPx(zoom: number): number {
-  return CONNECT_END_SNAP_PX * graphDistanceScale(zoom);
-}
+export {
+  CONNECT_END_CANCEL_PX,
+  CONNECT_END_SNAP_PX,
+  connectEndCancelPx,
+  connectEndSnapPx,
+} from "./graph-distance-scale";
 
 export type SafeConnectPinRef = {
   nodeId: string;

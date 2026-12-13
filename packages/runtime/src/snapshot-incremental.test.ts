@@ -101,7 +101,7 @@ type Op =
   | { kind: "turn"; actor: number }
   | { kind: "stretch"; actor: number }
   | { kind: "visible"; actor: number; visible: boolean }
-  | { kind: "attach"; actor: number; anchor: boolean }
+  | { kind: "attach"; actor: number; helper: boolean }
   | { kind: "detachAll"; actor: number }
   | { kind: "layer"; actor: number; layer: boolean }
   | { kind: "allocate"; actor: number }
@@ -180,7 +180,7 @@ function apply(session: Session, actors: Map<string, Actor[]>, op: Op): void {
       if (target?.world === world) target.setVariable("visible", op.visible);
       return;
     case "attach":
-      if (target?.world === world) session.attach(target, op.anchor ? "2DAnchorComponent" : "MeshComponent");
+      if (target?.world === world) session.attach(target, op.helper ? "2DFocusTargetComponent" : "MeshComponent");
       return;
     case "detachAll":
       // As the runtime ends components: the flag, then On Destroyed.
@@ -227,7 +227,7 @@ const op: fc.Arbitrary<Op> = fc.oneof(
   { arbitrary: fc.record({ kind: fc.constant("turn" as const), actor: actorIndex }), weight: 2 },
   { arbitrary: fc.record({ kind: fc.constant("stretch" as const), actor: actorIndex }), weight: 2 },
   { arbitrary: fc.record({ kind: fc.constant("visible" as const), actor: actorIndex, visible: fc.boolean() }), weight: 2 },
-  { arbitrary: fc.record({ kind: fc.constant("attach" as const), actor: actorIndex, anchor: fc.boolean() }), weight: 4 },
+  { arbitrary: fc.record({ kind: fc.constant("attach" as const), actor: actorIndex, helper: fc.boolean() }), weight: 4 },
   { arbitrary: fc.record({ kind: fc.constant("detachAll" as const), actor: actorIndex }), weight: 2 },
   { arbitrary: fc.record({ kind: fc.constant("layer" as const), actor: actorIndex, layer: fc.boolean() }), weight: 2 },
   { arbitrary: fc.record({ kind: fc.constant("allocate" as const), actor: actorIndex }), weight: 2 },
@@ -293,8 +293,8 @@ describe("incremental snapshot publishing", () => {
       // A cancelled queued spawn, and one that commits.
       spawn(7, null, true), { kind: "publish" }, { kind: "cancel", actor: 7 }, { kind: "publish" },
       spawn(8, 3, true), { kind: "publish" }, { kind: "flush" }, { kind: "publish" },
-      // An actor becomes anchor-only, then gains a visual again; a camera far away moves the origin.
-      { kind: "attach", actor: 2, anchor: true }, { kind: "publish" }, { kind: "attach", actor: 2, anchor: false },
+      // An actor gains a helper, then a visual again; a camera far away moves the origin.
+      { kind: "attach", actor: 2, helper: true }, { kind: "publish" }, { kind: "attach", actor: 2, helper: false },
       { kind: "camera", actor: 6 }, { kind: "move", actor: 6, x: 5000 }, { kind: "publish" },
       // Publishing restarts on the same World (Play stop and start).
       { kind: "restart" }, { kind: "destroy", actor: 3, flush: true }, { kind: "publish" },
@@ -306,7 +306,7 @@ describe("incremental snapshot publishing cost", () => {
   /** 5,000 static root actors plus a 3-actor subtree and a reparent target, both buffers seeded. */
   function bigWorld() {
     const session = new Session(8192);
-    // Whole-World passes read every actor's transform (composition) and components (row membership).
+    // Whole-World passes read every actor's transform (composition); row membership never reads components.
     const counts = { compositions: 0, visits: 0 };
     const spawn = (guid: string, parentId: string | null = null) => {
       const actor = session.create(guid, parentId, 0);
@@ -347,7 +347,7 @@ describe("incremental snapshot publishing cost", () => {
     countPublishWork();
     const { session, spawn, subtree, target, measure } = bigWorld();
     // One row write per buffer for each changed actor.
-    expect(measure(() => spawn("fresh"))).toEqual({ compositions: 1, visits: 1, rowsWritten: 2, lookups: 1 });
+    expect(measure(() => spawn("fresh"))).toEqual({ compositions: 1, visits: 0, rowsWritten: 2, lookups: 1 });
     expect(measure(() => {
       session.world.destroyActor("static-2500");
       session.world.flushPending();
@@ -355,7 +355,7 @@ describe("incremental snapshot publishing cost", () => {
     expect(measure(() => subtree.setVariable("parentId", target.guid)))
       .toEqual({ compositions: 3, visits: 0, rowsWritten: 6, lookups: 3 });
     expect(measure(() => session.attach(session.world.findActor("static-100")!, "MeshComponent")))
-      .toEqual({ compositions: 0, visits: 1, rowsWritten: 2, lookups: 0 });
+      .toEqual({ compositions: 0, visits: 0, rowsWritten: 2, lookups: 0 });
     session.publisher.dispose();
   });
 

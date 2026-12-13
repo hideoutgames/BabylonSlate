@@ -78,7 +78,7 @@ describe("nested SceneLayer layout", () => {
     const source = [
       actor("root", [component("column", "2DVerticalBoxComponent", { width: 400, height: 800, gap: 100 }), component("focus", "2DFocusTargetComponent", {}, "column")]),
       actor("first", [component("surface", "2DMaterialComponent"), component("button", "2DButtonComponent"), component("focus", "2DFocusTargetComponent")], "root"),
-      actor("helper", [component("focus", "2DFocusTargetComponent"), component("anchor", "2DAnchorComponent")], "root"),
+      actor("helper", [component("focus", "2DFocusTargetComponent"), component("mask", "2DMaskComponent")], "root"),
       actor("second", [component("surface", "2DMaterialComponent")], "root"),
     ];
     const result = resolveOverlayLayout(source);
@@ -87,23 +87,6 @@ describe("nested SceneLayer layout", () => {
     expect(result.entries.get("second")!.rect).toEqual({ x: 0, y: 150, width: 400, height: 100 });
   });
 
-  it("arranges descendants through chained Anchor carriers without giving the carriers a spatial pose or a flow slot", () => {
-    const source = [
-      actor("root", [component("column", "2DVerticalBoxComponent", { width: 400, height: 400 })]),
-      actor("anchor", [component("pin", "2DAnchorComponent")], "root"),
-      actor("nested-anchor", [component("pin", "2DAnchorComponent")], "anchor"),
-      actor("content", [component("visual", "2DMaterialComponent")], "nested-anchor"),
-      actor("sibling", [component("visual", "2DMaterialComponent")], "root"),
-    ];
-    const before = structuredClone(source);
-    const result = resolveOverlayLayout(source);
-    expect(laid(result, "anchor").transform).toEqual(identitySerializedTransform());
-    expect(laid(result, "nested-anchor").transform).toEqual(identitySerializedTransform());
-    expect(laid(result, "content")).toMatchObject({ parentId: "nested-anchor", transform: { position: [0, 150, 0] } });
-    expect(result.entries.get("content/visual")!.rect).toEqual({ x: 0, y: 150, width: 400, height: 100 });
-    expect(result.entries.get("sibling/visual")!.rect).toEqual({ x: 0, y: 50, width: 400, height: 100 });
-    expect(source).toEqual(before);
-  });
 
   it("stacks a Scroll Box's content from its start, reports the viewport and clamps scroll to the content", () => {
     const root = actor("root", [
@@ -525,11 +508,11 @@ describe("slotted children", () => {
     expect(rect(result, "rest/text")).toEqual({ x: 0, y: -58, width: 400, height: 284 });
   });
 
-  it("leaves the interaction-only button helper covering its parent and looks through anchor carriers", () => {
+  it("leaves the interaction-only button helper covering its parent", () => {
     const helper = actor("hit", [component("button", "2DButtonComponent")], "button");
     helper.transform.position = [20, 10, 0];
-    const source = [panel("button", [4, 2]), helper, actor("pin", [component("anchor", "2DAnchorComponent")], "button"),
-      text("label", "pin", { layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } })];
+    const source = [panel("button", [4, 2]), helper,
+      text("label", "button", { layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } })];
     const result = resolveOverlayLayout(source, measured);
     expect(laid(result, "hit").transform.position).toEqual([20, 10, 0]);
     expect(rect(result, "label/text")).toEqual({ x: 1000, y: 0, width: 100, height: 33 });
@@ -832,6 +815,40 @@ describe("panel boxes", () => {
     });
   });
 
+  describe("Size Box aspect ratio", () => {
+    /** A 400 × 200 box (its Width and Height overrides) holding a 100 × 100 material in `slot`. */
+    const boxed = (ratios: Record<string, unknown>, slot: Record<string, unknown> = fill, size: [number, number] = [400, 200]) => resolveOverlayLayout([actor("s", [
+      component("box", "2DSizeBoxComponent", { widthOverride: size[0], heightOverride: size[1], ...ratios }), visual("c", "box", [1, 1], slot)])]);
+
+    it("narrows a wide box's content to its Max Aspect Ratio, centred by a Fill alignment", () => {
+      const result = boxed({ maxAspectRatio: 1 });
+      expect(rect(result, "s/box")).toEqual({ x: 0, y: 0, width: 400, height: 200 });
+      expect(rect(result, "s/c")).toEqual({ x: 0, y: 0, width: 200, height: 200 });
+    });
+
+    it("shortens a tall box's content to its Min Aspect Ratio", () => {
+      expect(rect(boxed({ minAspectRatio: 2 }, fill, [200, 400]), "s/c")).toEqual({ x: 0, y: 0, width: 200, height: 100 });
+      // A box already wider than Min, or narrower than Max, gives its content all of it.
+      expect(rect(boxed({ minAspectRatio: 1, maxAspectRatio: 3 }), "s/c")).toEqual({ x: 0, y: 0, width: 400, height: 200 });
+    });
+
+    it("leaves the content whole without bounds, and never changes the box's own size", () => {
+      expect(rect(boxed({}), "s/c")).toEqual({ x: 0, y: 0, width: 400, height: 200 });
+      // Bounds of 0 or less are unset.
+      expect(rect(boxed({ maxAspectRatio: 0, minAspectRatio: -1 }), "s/c")).toEqual({ x: 0, y: 0, width: 400, height: 200 });
+      const content = resolveOverlayLayout([actor("s", [component("box", "2DSizeBoxComponent", { maxAspectRatio: 0.5 }), visual("c", "box", [3, 1], fill)])]);
+      expect(rect(content, "s/box")).toEqual({ x: 0, y: 0, width: 300, height: 100 });
+      expect(rect(content, "s/c")).toEqual({ x: 0, y: 0, width: 50, height: 100 });
+    });
+
+    it("places the reduced content by its alignment in the whole box", () => {
+      // A 100 × 100 child, left-aligned, in a box whose Max leaves it a 200 × 200 area: at the box's left edge.
+      expect(rect(boxed({ maxAspectRatio: 1 }, { horizontalAlignment: "left", verticalAlignment: "top" }), "s/c")).toEqual({ x: -150, y: 50, width: 100, height: 100 });
+      // Right-aligned and filling up: against the right edge, as tall as the area.
+      expect(rect(boxed({ maxAspectRatio: 1 }, { horizontalAlignment: "right", verticalAlignment: "fill" }), "s/c")).toEqual({ x: 150, y: 0, width: 100, height: 200 });
+    });
+  });
+
   describe("Scale Box", () => {
     const scaleBox = (properties: Record<string, unknown>, ...children: SerializedComponent[]) => [actor("s", [component("box", "2DScaleBoxComponent", { width: 400, height: 200, ...properties }), ...children])];
 
@@ -1071,6 +1088,56 @@ describe("Unreal-style text, cells and Size To Content", () => {
     const panel = actor("panel", [component("quad", "2DPanelComponent")]);
     panel.transform.scale = [4, 2, 1];
     expect(rect(resolveOverlayLayout([panel, filled], measured), "label/text")).toEqual({ x: 0, y: 0, width: 40, height: 33 });
+  });
+
+  it("gives an unwrapped text with Clip or Ellipsis its cell's box without wrapping its lines", () => {
+    for (const overflowPolicy of ["clip", "ellipsis"]) {
+      const result = resolveOverlayLayout([button("button", [0.6, 1]), caption("label", "button", "ab cd", { autoWrap: false, overflowPolicy })], measured);
+      // The 60 px cell caps the 92.8 px line: its box is the cell's width, its lines still one (they break nowhere).
+      expect(rect(result, "label/text")).toEqual({ x: 0, y: 0, width: 60, height: 33 });
+      expect(textOf(result, "label")).toMatchObject({ wrapWidth: 60, wrapHeight: 0, layoutLineWrap: 0 });
+    }
+    // Where its box is its lines, nothing records a line wrap.
+    const roomy = resolveOverlayLayout([button("button", [2, 1]), caption("label", "button", "ab cd", { autoWrap: false, overflowPolicy: "ellipsis" })], measured);
+    expect(textOf(roomy, "label")).not.toHaveProperty("layoutLineWrap");
+  });
+
+  it("gives a slotted text a box as short as its cell, and clips it there with Clip", () => {
+    // Two 33 px lines in a 50 px high cell.
+    const result = resolveOverlayLayout([button("button", [0.6, 0.5]), caption("label", "button", "ab cd", { overflowPolicy: "clip" })], measured);
+    expect(rect(result, "label/text")).toEqual({ x: 0, y: 0, width: 60, height: 50 });
+    expect(textOf(result, "label")).toMatchObject({ wrapWidth: 60, wrapHeight: 50 });
+    const clip = result.entries.get("label/text")!.clip!;
+    expect(rounded(clip)).toEqual({ x: 0, y: 0, width: 60, height: 50 });
+    // The text is its actor's only visual: the actor's own entry clips with it.
+    expect(rounded(result.entries.get("label")!.clip!)).toEqual({ x: 0, y: 0, width: 60, height: 50 });
+    // Overflow and Ellipsis add no clip.
+    for (const overflowPolicy of ["overflow", "ellipsis"]) {
+      const other = resolveOverlayLayout([button("button", [0.6, 0.5]), caption("label", "button", "ab cd", { overflowPolicy })], measured);
+      expect(other.entries.get("label/text")!.clip).toBeNull();
+    }
+  });
+
+  it("clips a free text with Clip to its wrap box, and leaves one without a wrap alone", () => {
+    const free = (extra: Record<string, unknown>) => resolveOverlayLayout([actor("free", [component("text", "2DTextComponent", label("ab cd", { overflowPolicy: "clip", ...extra }))])], measured);
+    expect(rounded(free({ wrapWidth: 40, wrapHeight: 33 }).entries.get("free/text")!.clip!)).toEqual({ x: 0, y: 0, width: 40, height: 33 });
+    expect(free({}).entries.get("free/text")!.clip).toBeNull();
+  });
+
+  it("raises what a slotted text asks for to its Min Desired Width, its lines aligned in that box; a free text ignores it", () => {
+    const box = actor("box", [component("overlay", "2DOverlayBoxComponent", { width: 1000, height: 1000 })]);
+    const result = resolveOverlayLayout([box, button("button", [3, 2], { parentId: "box" }), caption("label", "button", "ab", { minDesiredWidth: 150 })], measured);
+    expect(rect(result, "button/hit")).toMatchObject({ width: 150, height: 33 });
+    expect(rect(result, "label/text")).toMatchObject({ width: 150 });
+    expect(textOf(result, "label")).toMatchObject({ wrapWidth: 150 });
+    // Lines wider than it ask for their own width.
+    const wide = resolveOverlayLayout([box, button("button", [3, 2], { parentId: "box" }), caption("label", "button", "abcdefghij", { minDesiredWidth: 150 })], measured);
+    expect(rect(wide, "label/text")).toMatchObject({ width: 200 });
+    // Auto Wrap Text off: the box is the Min Desired Width, the lines still break nowhere.
+    const rigid = resolveOverlayLayout([box, button("button", [3, 2], { parentId: "box" }), caption("label", "button", "ab", { minDesiredWidth: 150, autoWrap: false })], measured);
+    expect(textOf(rigid, "label")).toMatchObject({ wrapWidth: 150, layoutLineWrap: 0 });
+    const free = resolveOverlayLayout([actor("free", [component("text", "2DTextComponent", label("ab", { minDesiredWidth: 150 }))])], { ...measured, includeUnmanagedBounds: true });
+    expect(rect(free, "free/text")).toMatchObject({ width: 40 });
   });
 
   it("caps a slotted text's lines at its Wrap Width, and ignores its Wrap Height", () => {

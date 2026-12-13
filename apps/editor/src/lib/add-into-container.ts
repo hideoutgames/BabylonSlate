@@ -6,7 +6,6 @@
  */
 import {
   isOverlaySlotBoxClass,
-  isSceneLayerAnchorActor,
   overlayActorRootBox,
   overlaySlotInNextGridCell,
   type OverlayLayoutSlot,
@@ -33,13 +32,13 @@ export function selectedPlaceContainer(
 ): SerializedActor | null {
   if (selectedActorIds.length !== 1) return null;
   const actor = actors.find((entry) => entry.id === selectedActorIds[0]);
-  return actor && !isSceneLayerAnchorActor(actor) && rootContainer(actor.components) ? actor : null;
+  return actor && rootContainer(actor.components) ? actor : null;
 }
 
 /**
  * New actors placed into `container`: its children, at its origin for it to lay them out, each with the container's
  * default slot or, in a Uniform Grid or Grid Panel, the next free cell after its children and the actors placed
- * before it. A 2D Anchor actor pins to the layer itself, so it stays where it was placed, at the root.
+ * before it.
  */
 export function placeIntoContainer(
   actors: readonly SerializedActor[],
@@ -49,7 +48,6 @@ export function placeIntoContainer(
   const box = overlayActorRootBox(container);
   const siblings: unknown[] = actors.filter((actor) => actor.parentId === container.id).map((actor) => actor.layoutSlot);
   return placed.map((actor) => {
-    if (isSceneLayerAnchorActor(actor)) return actor;
     const slot = overlaySlotInNextGridCell(undefined, box, siblings);
     siblings.push(slot);
     const child: SerializedActor = {
@@ -68,13 +66,12 @@ export function placeIntoContainer(
  * surface is such a helper too, which layout works out for itself wherever it sits.)
  */
 const HELPER_COMPONENT_CLASS_IDS: ReadonlySet<string> = new Set([
-  "2DAnchorComponent",
   "2DFocusTargetComponent",
   "2DMaskComponent",
 ]);
 
 /** Whether a new component of this class (or of a project class with this ancestry) is a 2D element that a container lays out. */
-function laidOutComponent(classId: string, ancestry: readonly string[] = []): boolean {
+export function isLaidOutComponentClass(classId: string, ancestry: readonly string[] = []): boolean {
   const engine = [classId, ...ancestry].find(isSceneLayerExclusiveComponent);
   return engine !== undefined && !HELPER_COMPONENT_CLASS_IDS.has(engine);
 }
@@ -98,7 +95,7 @@ export function addedComponentPlacement(
   classId: string,
   ancestry?: readonly string[],
 ): { parentId: string; layoutSlot?: OverlayLayoutSlot } | null {
-  if (!laidOutComponent(classId, ancestry)) return null;
+  if (!isLaidOutComponentClass(classId, ancestry)) return null;
   const parent = rootContainer(components);
   if (!parent) return null;
   const slot = componentSlotUnder(components, parent);

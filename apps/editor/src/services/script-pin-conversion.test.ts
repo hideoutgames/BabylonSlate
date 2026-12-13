@@ -59,7 +59,6 @@ describe("scriptPinConversion", () => {
   it.each([
     ["MovementComponent", "vec3"],
     ["SaveGameComponent", "rotator"],
-    ["2DAnchorComponent", "transform"],
     ["Class:mover", "vec3"],
   ])("gives transform-less %s no %s conversion", (classId, kind) => {
     expect(convert()(reference(classId), input({ kind }))).toBeNull();

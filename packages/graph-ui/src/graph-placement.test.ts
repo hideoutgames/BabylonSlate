@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NODE_PLACEMENT_GAP, freeNodePosition } from "./graph-placement";
+import { NODE_PLACEMENT_GAP, freeColumnPosition, freeNodePosition } from "./graph-placement";
 
 const size = { width: 320, height: 96 };
 
@@ -29,5 +29,22 @@ describe("freeNodePosition", () => {
     const placed = freeNodePosition({ x: 0, y: 0 }, size, taken, covered);
     expect(placed).not.toEqual(above);
     expect(placed.y + size.height + NODE_PLACEMENT_GAP <= covered[0]!.y || placed.y >= covered[0]!.y + covered[0]!.height + NODE_PLACEMENT_GAP).toBe(true);
+  });
+});
+
+describe("freeColumnPosition", () => {
+  const pill = { width: 160, height: 56 };
+
+  it("keeps a clear spot", () => {
+    expect(freeColumnPosition({ x: 0, y: 0 }, pill, [{ id: "far", position: { x: 400, y: 0 }, measured: size }])).toEqual({ x: 0, y: 0 });
+  });
+
+  it("moves straight down or up to the nearest clear height, never sideways", () => {
+    // A node just above: below it is nearer than above it.
+    const above = [{ id: "a", position: { x: -40, y: -80 }, measured: size }];
+    expect(freeColumnPosition({ x: 0, y: 0 }, pill, above)).toEqual({ x: 0, y: -80 + size.height + NODE_PLACEMENT_GAP });
+    // A node just below: above it is nearer.
+    const below = [{ id: "b", position: { x: -40, y: 30 }, measured: size }];
+    expect(freeColumnPosition({ x: 0, y: 0 }, pill, below)).toEqual({ x: 0, y: 30 - NODE_PLACEMENT_GAP - pill.height });
   });
 });

@@ -21,7 +21,7 @@ describe("Add Component catalog", () => {
     const ids = ADDABLE_COMPONENT_CLASSES.map((entry) => entry.id);
     expect(ids).toContain("SpriteComponent");
     expect(ids).toContain("TilemapComponent");
-    expect(ids).toContain("2DAnchorComponent");
+    expect(ids).not.toContain("2DAnchorComponent");
     expect(ids).toContain("2DButtonComponent");
     expect(ids).toContain("2DMaterialComponent");
     expect(ids).toContain("2DBackgroundBlurComponent");
@@ -188,6 +188,8 @@ describe("Add Component catalog", () => {
       wrapWidth: 0,
       wrapHeight: 0,
       autoWrap: true,
+      overflowPolicy: "overflow",
+      minDesiredWidth: 0,
       verticalAlignment: "center",
     });
     // A new 2D Button or 2D Panel sizes itself to what it holds; other 2D visuals keep their own size.
@@ -289,6 +291,12 @@ describe("Add Component 2D groups", () => {
     const twoD = overlay.filter((entry) => entry.id.startsWith("2D") || entry.id === "2DPostProcessingPanelComponent");
     expect(new Set(twoD.map((entry) => entry.description)).size).toBe(twoD.length);
     expect(byId.has("SceneLayerActorSwitcher")).toBe(false);
+  });
+
+  it("offers the 2D Named Slot under Layout only on a layer, authored with the Slot Name Content and no size of its own", () => {
+    expect(addableComponentsForHost({ overlay: true }).find((entry) => entry.id === "2DNamedSlotComponent")).toMatchObject({ category: "Layout", label: "2D Named Slot" });
+    expect(addableComponentsForHost({ overlay: false }).some((entry) => entry.id === "2DNamedSlotComponent")).toBe(false);
+    expect(defaultPropertiesFor("2DNamedSlotComponent", "2d", "2d")).toEqual({ slotName: "Content", paddingLeft: 0, paddingTop: 0, paddingRight: 0, paddingBottom: 0 });
   });
 });
 

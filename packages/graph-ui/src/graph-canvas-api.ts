@@ -1,8 +1,27 @@
 import { freeNodePosition } from "./graph-placement";
+import type { GraphDocument, SerializedPin } from "./graph-types";
+import type { GraphValueDropTarget } from "./graph-value-drop";
 import { GRAPH_NODE_FALLBACK_HEIGHT, GRAPH_NODE_FALLBACK_WIDTH, type GraphVirtualizeNode } from "./graph-virtualize";
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
+
+/**
+ * A value dragged onto the canvas from outside it (a Class variable's Get): `move` snaps it to the nearest input its
+ * output `pin` connects to, as a dragged wire's release would, and draws the wire it would make; `drop` places `node`
+ * with that output wired to the input; `end` clears the preview.
+ */
+export type GraphValueDrag = {
+  /** The input a release at this client point would wire `pin` to, previewed on the canvas; null clears the preview. */
+  move(clientX: number, clientY: number, pin: SerializedPin): GraphValueDropTarget | null;
+  /**
+   * Place `node` (its pins in `data.__pins`) to the left of the input a release here snaps to, its `pinId` output
+   * wired there, selected, as one graph change. False, changing nothing, when the release snaps to no input.
+   */
+  drop(clientX: number, clientY: number, node: GraphDocument["nodes"][number], pinId: string): boolean;
+  /** Clear the preview (the drag ended or left the canvas). */
+  end(): void;
+};
 
 export type GraphCanvasDropApi = {
   containsClientPoint(clientX: number, clientY: number): boolean;
@@ -14,6 +33,8 @@ export type GraphCanvasDropApi = {
    * places one. Null while the canvas is not laid out (hidden or unmeasured).
    */
   freeViewPosition(size?: Size): Point | null;
+  /** Snapping a value dragged in from outside onto an input; absent where the canvas offers none. */
+  valueDrag?: GraphValueDrag;
 };
 
 /**
@@ -68,8 +89,10 @@ export function createGraphCanvasDropApi(
   clientToFlow: (point: { x: number; y: number }) => { x: number; y: number },
   /** The canvas's live nodes, with their measured sizes. */
   nodes: () => readonly GraphVirtualizeNode[] = () => [],
+  valueDrag?: GraphValueDrag,
 ): GraphCanvasDropApi {
   return {
+    ...(valueDrag ? { valueDrag } : {}),
     containsClientPoint(clientX, clientY) {
       if (!element) return false;
       if (!pointInRect(clientX, clientY, element.getBoundingClientRect())) {

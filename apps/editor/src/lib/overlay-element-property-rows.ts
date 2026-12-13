@@ -1,12 +1,13 @@
 import {
   BACKGROUND_BLUR_MAX_STRENGTH,
   DEFAULT_BACKGROUND_BLUR_STRENGTH,
+  OVERLAY_BUTTON_MATERIAL_KEYS,
+  OVERLAY_BUTTON_STATE_LABELS,
+  OVERLAY_BUTTON_STATES,
   parseBackgroundBlurProperties,
   parseJoystick2DProperties,
   parseOverlayPanelProperties,
   parsePostProcessingPanelProperties,
-  SCENE_LAYER_ANCHOR_LABELS,
-  SCENE_LAYER_ANCHORS,
   SCENE_LAYER_HIT_TEST_LABELS,
   SCENE_LAYER_HIT_TESTS,
   SCENE_LAYER_PANEL_SOURCE_LABELS,
@@ -26,34 +27,6 @@ import {
 } from "./component-property-row-helpers";
 import { focusPropertyRows } from "./focus-property-rows";
 import { OVERLAY_VISUAL_STYLE_KEYS, overlayVisualStylePropertyRows } from "./overlay-visual-style-property-rows";
-
-export function anchor2DPropertyRows(
-  actorId: string,
-  component: SerializedComponent,
-  update: ComponentPropertyUpdate,
-): PropertyRow[] {
-  const current = String(component.properties.anchor ?? "center");
-  return [
-    {
-      kind: "anchor-grid",
-      id: rowId(actorId, component.id, "anchor"),
-      label: "Anchor",
-      value: current,
-      options: SCENE_LAYER_ANCHORS.map((value) => ({
-        value,
-        label: SCENE_LAYER_ANCHOR_LABELS[value],
-      })),
-      onChange: (next) => update("anchor", next),
-    },
-    // Offsets are stored in pixels.
-    ...(["offsetX", "offsetY"] as const).map((key): PropertyRow => ({
-      kind: "number", id: rowId(actorId, component.id, key), label: key === "offsetX" ? "Offset X" : "Offset Y",
-      value: typeof component.properties[key] === "number" ? component.properties[key] : 0, defaultValue: 0, ...LAYOUT_PIXEL_ROW,
-      onChange: (next) => update(key, next),
-    })),
-    ...genericRows(actorId, component, update, new Set(["anchor", "offsetX", "offsetY"])),
-  ];
-}
 
 export function joystick2DPropertyRows(
   actorId: string,
@@ -124,8 +97,22 @@ export function visual2DPropertyRows(
         ),
       ]
     : [];
+  const button = component.classId === "2DButtonComponent";
+  // A button's Material per state, each a User Interface Material, all empty by default; then Is Enabled.
+  const buttonRows: PropertyRow[] = button
+    ? [
+        ...OVERLAY_BUTTON_STATES.map((state) => assetRow(actorId, component, OVERLAY_BUTTON_MATERIAL_KEYS[state], `${OVERLAY_BUTTON_STATE_LABELS[state]} Material`,
+          ["Material", "MaterialInstance"], update, context, `Pick ${OVERLAY_BUTTON_STATE_LABELS[state]} Material`, "None", "ui")),
+        {
+          kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Is Enabled", value: component.properties.enabled !== false, defaultValue: true,
+          description: "Off, the button takes no clicks, hover or focus and draws its Disabled Material.",
+          onChange: (next) => update("enabled", next),
+        },
+      ]
+    : [];
   return [
     ...assetRows,
+    ...buttonRows,
     ...overlayVisualStylePropertyRows(actorId, component, update),
     ...(component.classId === "2DButtonComponent" ? focusPropertyRows(actorId, component, update, context.focusTargets) : []),
     {
@@ -147,7 +134,7 @@ export function visual2DPropertyRows(
         "hitTest",
         ...OVERLAY_VISUAL_STYLE_KEYS,
         ...(assetProperty ? [assetProperty] : []),
-        ...(component.classId === "2DButtonComponent" ? ["focusEnabled", "focusInitial", "focusUp", "focusDown", "focusLeft", "focusRight", "focused"] : []),
+        ...(component.classId === "2DButtonComponent" ? ["focusEnabled", "focusInitial", "focusUp", "focusDown", "focusLeft", "focusRight", "focused", "hovered", "pressed", "enabled", ...Object.values(OVERLAY_BUTTON_MATERIAL_KEYS)] : []),
       ]),
     ),
   ];

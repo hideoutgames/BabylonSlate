@@ -34,6 +34,7 @@ import {
 } from "./viewport-shading-mode";
 import { isText2DOverlayMesh, overlayMinOutlineWorldSize } from "./overlay-transform-box";
 import { OverlaySlotDrag, overlaySlotGestures } from "./overlay-slot-edit";
+import { CanvasGuideLines } from "./canvas-guides";
 import { createGizmoHost, type GizmoHost } from "./gizmo-host";
 import { createWaterHandles } from "./water-handles";
 import { createSplineHandles } from "./spline-handles";
@@ -160,6 +161,8 @@ export function createEditorViewportTools({
   }
   const selection = outlineHost.selection;
   onRollback(() => selection.dispose());
+  const canvasGuides = new CanvasGuideLines(scene);
+  onRollback(() => canvasGuides.clear());
   let multiSelectDrag: GizmoMultiSelectDrag | null = null;
   /** The running 2D box drag's slotted roots, which it lays out again and never moves. */
   let slotDrag: OverlaySlotDrag | null = null;
@@ -381,9 +384,13 @@ export function createEditorViewportTools({
   const pointHandles = (): ShapeHandlesHost<never>[] => [splineHandles, deformerHandles];
   // A selected spline or deformer point takes the translate gizmo until a viewport
   // tap outside the handles or a new selection returns it to the actor.
-  /** A slotted Scene Layer actor: its slot places and sizes it, so the 2D box only outlines it. */
-  const slotGestures = (id: string | null) => id && options.overlayTransformBox
-    ? overlaySlotGestures(editorSync.lastSceneActor(id), (actorId) => editorSync.lastSceneActor(actorId), (actorId) => editorSync.overlayContentSized(actorId)) : "edit";
+  /**
+   * A slotted Scene Layer actor: its slot places and sizes it, so the 2D box only outlines it. So does a top-level one
+   * while a Preview Size lays it out for another view (the preview is view-only for moves and resizes).
+   */
+  const slotGestures = (id: string | null) => !id || !options.overlayTransformBox ? "edit"
+    : editorSync.overlayCanvasPreviewing() && !editorSync.lastSceneActor(id)?.parentId ? "outline"
+      : overlaySlotGestures(editorSync.lastSceneActor(id), (actorId) => editorSync.lastSceneActor(actorId), (actorId) => editorSync.overlayContentSized(actorId));
   const slotted = (id: string) => slotGestures(id) === "outline";
   // The 2D transform box frames every selected root it acts on, not just the
   // one it attaches to: the others follow its drags through the multi-select
@@ -675,6 +682,15 @@ export function createEditorViewportTools({
     setSortingLayers: (layers) => {
       editorSync.setSortingLayers(layers);
       scheduler.invalidate("asset");
+    },
+    setOverlayCanvas: (canvas) => {
+      editorSync.setOverlayCanvas(canvas);
+      attachSelectionGizmo();
+      scheduler.invalidate("asset");
+    },
+    setCanvasGuides: (guides) => {
+      canvasGuides.set(guides);
+      scheduler.invalidate("selection");
     },
     setGridSettings: (settings) => {
       grid.setSpacing(settings.tileSize);

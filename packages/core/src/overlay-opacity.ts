@@ -12,8 +12,8 @@ import type { SerializedActor } from "./scene";
  *   root component from its actor.
  * - An actor inherits from its parent actor's container: the component holding it by name (a Virtualized List or
  *   Grid's item, `containerComponentId`), else the parent's root layout box (`overlayActorRootBox`, the box that places
- *   it), else the parent's first root component with an Opacity. A parent with none of these (an anchor helper, a
- *   2D Mask or Focus Target helper, an actor with no 2D element) passes its own inherited multiplier through.
+ *   it), else the parent's first root component with an Opacity. A parent with none of these (a 2D Mask or Focus
+ *   Target helper, an actor with no 2D element) passes its own inherited multiplier through.
  * - Tint is not inherited.
  */
 

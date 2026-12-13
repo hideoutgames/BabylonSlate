@@ -92,8 +92,10 @@ export {
   dropVariableBinding,
   joinNames,
   resolveClassMemberDrop,
+  valueGetDropFor,
   type ClassMemberDropRow,
   type GraphDropPoint,
+  type ValueGetDrop,
 } from "./class-member-drop";
 
 export const DEFAULT_FUNCTION_PINS: GraphClassMemberPin[] = [

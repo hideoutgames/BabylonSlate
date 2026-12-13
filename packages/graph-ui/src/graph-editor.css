@@ -137,7 +137,8 @@
   border-radius: 9999px;
 }
 
-.graph-editor-canvas [data-pin-menu-open]::before {
+/* An open pin menu, and the input a value dragged in from outside would be wired to. */
+.graph-editor-canvas :is([data-pin-menu-open], [data-pin-drop-target])::before {
   visibility: visible;
 }
 

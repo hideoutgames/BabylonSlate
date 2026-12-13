@@ -5,7 +5,6 @@ import type {
   SerializedScene,
   SerializedTransform,
 } from "@haptic/core";
-import { isSceneLayerAnchorActor } from "@haptic/core";
 import {
   AddActorCommand,
   AddComponentCommand,
@@ -139,16 +138,10 @@ function diffComponents(
     const id = component.id;
     const previous = beforeComponents.get(id);
     if (!previous || previous === component) continue;
-    // Class first: the transform deltas below honour the 2D anchor guard of
-    // the component's final class. A component that becomes an anchor changes
-    // class last instead, so its transform leaves while it is not yet an
-    // anchor and the reversed batch (Undo) restores the class before the
-    // transform returns.
     const classChange = previous.classId === component.classId
       ? undefined
       : new SetComponentClassCommand(actorId, id, previous.classId, component.classId);
-    const becomesAnchor = classChange !== undefined && component.classId === "2DAnchorComponent";
-    if (classChange && !becomesAnchor) commands.push(classChange);
+    if (classChange) commands.push(classChange);
     if (previous.name !== component.name) {
       commands.push(new SetComponentNameCommand(actorId, id, previous.name, component.name));
     }
@@ -205,7 +198,6 @@ function diffComponents(
     } else if (previousTransform || nextTransform) {
       commands.push(new SetComponentTransformPresenceCommand(actorId, id, previousTransform, nextTransform));
     }
-    if (classChange && becomesAnchor) commands.push(classChange);
     if (changedLinkage && !recordedLinkage) {
       commands.push(new SetComponentLinkageCommand(actorId, id, linkage.from, linkage.to));
     }
@@ -321,7 +313,6 @@ function diffActor(previous: SerializedActor, actor: SerializedActor, commands: 
     commands.push(new SetActorPropertiesCommand(id, previous.properties, actor.properties));
   }
   diffComponents(id, previous, actor, commands);
-  // After the components: the 2D anchor guard sees the actor's final components.
   if (!transformEqual(previous.transform, actor.transform)) {
     commands.push(
       new SetActorTransformCommand(id, previous.transform, actor.transform),
@@ -342,8 +333,7 @@ function sceneScriptMergeKey(
 /**
  * Derives minimal scene edit commands from a before/after pair, mirroring
  * `diffGraphCommands` so every editing surface can route through the undo stack.
- * Replaying the commands on `before` reproduces `after` field for field, except
- * where a command guard refuses the change (2D anchor poses).
+ * Replaying the commands on `before` reproduces `after` field for field.
  */
 export function diffSceneCommands(
   before: SerializedScene,
@@ -432,8 +422,7 @@ function batchActorTransformCommands(
       to: command.to,
     })),
   );
-  // At the last transform's slot, so every moved actor's component deltas
-  // (which decide the 2D anchor guard) have already applied.
+  // At the last transform's slot, after every moved actor's component deltas.
   const last = commands.lastIndexOf(transforms.at(-1)!);
   return commands.flatMap((command, index) =>
     index === last ? [batched] : command instanceof SetActorTransformCommand ? [] : [command],
@@ -465,47 +454,6 @@ function isJsonValue(value: unknown): boolean {
   return value !== undefined && typeof value !== "function" && typeof value !== "symbol";
 }
 
-/**
- * `after` with the poses the 2D anchor guard keeps taken from `applied`: an
- * Outliner anchor actor's transform and a 2D anchor component's transform.
- */
-function withGuardedAnchorPoses(after: SerializedScene, applied: SerializedScene): SerializedScene {
-  if (after.actors === applied.actors) return after;
-  let appliedActors: Map<string, SerializedActor> | null = null;
-  let changed = false;
-  const actors = after.actors.map((actor, index) => {
-    const indexed = applied.actors[index];
-    const current = indexed?.id === actor.id
-      ? indexed
-      : (appliedActors ??= new Map(applied.actors.map((entry) => [entry.id, entry]))).get(actor.id);
-    if (!current || current === actor) return actor;
-    const isAnchorActor = isSceneLayerAnchorActor(actor);
-    const hasAnchorComponent = actor.components.some((component) => component.classId === "2DAnchorComponent");
-    if (!isAnchorActor && !hasAnchorComponent) return actor;
-    let next = actor;
-    if (isAnchorActor && !jsonEquivalent(actor.transform, current.transform)) {
-      next = { ...next, transform: current.transform };
-    }
-    if (hasAnchorComponent) {
-      const components = actor.components.map((component) => {
-        if (component.classId !== "2DAnchorComponent") return component;
-        const kept = current.components.find((entry) => entry.id === component.id);
-        if (!kept || jsonEquivalent(component.transform, kept.transform)) return component;
-        const guarded = { ...component };
-        if (kept.transform === undefined) delete guarded.transform;
-        else guarded.transform = kept.transform;
-        return guarded;
-      });
-      if (components.some((component, componentIndex) => component !== actor.components[componentIndex])) {
-        next = { ...next, components };
-      }
-    }
-    if (next !== actor) changed = true;
-    return next;
-  });
-  return changed ? { ...after, actors } : after;
-}
-
 /** Canonical JSON copy, as a scene is saved and journalled. */
 function jsonCopy(scene: SerializedScene): SerializedScene {
   return JSON.parse(JSON.stringify(scene)) as SerializedScene;
@@ -524,12 +472,11 @@ export function planSceneChange(
   if (before === after) return [];
   const commands = diffSceneCommands(before, after);
   const applied = commands.reduce<SerializedScene>((doc, command) => command.apply(doc), before);
-  const target = withGuardedAnchorPoses(after, applied);
-  if (jsonEquivalent(applied, target)) {
-    // Deltas a guard refused (or that rewrote equal values) are not an edit.
+  if (jsonEquivalent(applied, after)) {
+    // Deltas that rewrote equal values are not an edit.
     return commands.length > 0 && jsonEquivalent(applied, before) ? [] : commands;
   }
-  return [new ReplaceSceneCommand(jsonCopy(before), jsonCopy(target))];
+  return [new ReplaceSceneCommand(jsonCopy(before), jsonCopy(after))];
 }
 
 /** Field edits a multi-selection's Inspector edit makes, one per actor or component. */

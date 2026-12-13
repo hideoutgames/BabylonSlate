@@ -12,7 +12,7 @@ import { applyTweenTransform, tweenWorldTransformDepth, type TweenTransformChann
 const textClasses = new Set(["2DTextComponent", "2DRichTextComponent"]);
 const transformChannels = ["position", "rotation", "scale", "transform"] as const;
 const propertyTypes: Record<string, TweenValueType> = {
-  "overlay.opacity": "float", "overlay.tint": "color", "anchor.offset": "vec2",
+  "overlay.opacity": "float", "overlay.tint": "color",
   "scroll.offset": "vec2", "layout.size": "vec2", "text.fontSize": "float",
   "text.color": "color", "text.outline": "float", "text.outlineColor": "color", "text.wrapSize": "vec2",
 };
@@ -52,7 +52,7 @@ export function propertyTweenReference(
   if ((kind === "actor" || kind === "component") && transformChannels.includes(channel as TweenTransformChannel)) {
     if (kind === "actor" ? !(target instanceof Actor) : !(target instanceof ActorComponent)) return null;
     const object = target as Actor | ActorComponent;
-    if (object instanceof ActorComponent && (object.classId === "2DAnchorComponent" || object.classId === "MovementComponent")) return null;
+    if (object instanceof ActorComponent && object.classId === "MovementComponent") return null;
     const expected = channel === "rotation" ? "rotator" : channel === "transform" ? "transform" : "vec3";
     if (type !== expected) return null;
     const world = space === "world" || space === 1;
@@ -100,10 +100,6 @@ export function propertyTweenReference(
       if (!supportsOverlayVisualStyle(target.classId)) return null;
       keys = ["tint"];
       break;
-    case "anchor.offset":
-      if (target.classId !== "2DAnchorComponent") return null;
-      keys = ["offsetX", "offsetY"];
-      break;
     case "scroll.offset":
       if (target.classId !== "2DScrollBoxComponent") return null;
       keys = ["scrollX", "scrollY"];
@@ -138,7 +134,7 @@ export function propertyTweenReference(
         if (layout && layout.widthMode !== "fixed" && layout.heightMode !== "fixed") return false;
         for (let index = 0; index < 2; index++) {
           if (layout && (index === 0 ? layout.widthMode : layout.heightMode) !== "fixed") continue;
-          store(keys[index]!, property === "anchor.offset" ? dimensions[index] : Math.max(0, dimensions[index]!));
+          store(keys[index]!, Math.max(0, dimensions[index]!));
         }
       } else {
         const key = keys[0]!;

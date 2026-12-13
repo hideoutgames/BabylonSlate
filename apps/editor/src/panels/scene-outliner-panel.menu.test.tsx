@@ -366,6 +366,91 @@ describe("SceneOutlinerPanel menus", () => {
     await waitFor(() => expect(screen.getAllByRole("treeitem")).toHaveLength(3));
   });
 
+  describe("Wrap With and Replace With in a Scene Layer", () => {
+    const useLayer = (boxExtra: Record<string, unknown> = {}) => {
+      harness.documentKind = "scene-layer";
+      harness.documentPath = "assets/Hud.scenelayer.hasset";
+      const scene = sceneLayerToEditorScene(createDefaultSceneLayer());
+      scene.actors = [
+        createActor("menu", "Menu", { classId: "SceneLayerActor", components: [{ id: "menu-c", classId: "2DVerticalBoxComponent", properties: {}, parentId: null, ...boxExtra }] }),
+        createActor("title", "Title", { classId: "SceneLayerActor", parentId: "menu", components: [{ id: "title-c", classId: "2DTextComponent", properties: {}, parentId: null }] }),
+        createActor("body", "Body", { classId: "SceneLayerActor", parentId: "menu", components: [{ id: "body-c", classId: "2DTextComponent", properties: {}, parentId: null }] }),
+        createActor("free", "Free", { classId: "SceneLayerActor", components: [{ id: "free-c", classId: "2DTextComponent", properties: {}, parentId: null }] }),
+      ];
+      harness.scene = scene;
+      return scene;
+    };
+    const panel = () => <SceneEditingProvider><SceneOutlinerPanel {...({} as IDockviewPanelProps)} /></SceneEditingProvider>;
+    const selectRows = async (ids: string[]) => {
+      for (const id of ids) {
+        fireEvent.click(screen.getByTestId(`outliner-menu-${id}`));
+        fireEvent.click(screen.getByRole("menuitem", { name: "Select" }));
+        await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      }
+    };
+
+    it("wraps the selected siblings in a new container in one change and selects it", async () => {
+      useLayer();
+      const view = render(panel());
+      await selectRows(["title", "body"]);
+      fireEvent.click(screen.getByTestId("outliner-menu-body"));
+      fireEvent.click(await screen.findByTestId("outliner-body-wrap-with"));
+      fireEvent.click(await screen.findByTestId("outliner-body-wrap-2DHorizontalBoxComponent"));
+      expect(applySceneChange).toHaveBeenCalledOnce();
+      const written = applySceneChange.mock.calls[0]![1];
+      expect(written.actors.map((actor) => [actor.id, actor.parentId])).toEqual([
+        ["menu", null], ["actor-1", "menu"], ["title", "actor-1"], ["body", "actor-1"], ["free", null],
+      ]);
+      harness.scene = written;
+      view.rerender(panel());
+      await waitFor(() => expect(screen.getByTestId("tree-row-actor:actor-1").getAttribute("aria-selected")).toBe("true"));
+    });
+
+    it("says why actors under different parents cannot be wrapped", async () => {
+      useLayer();
+      render(panel());
+      await selectRows(["title", "free"]);
+      fireEvent.click(screen.getByTestId("outliner-menu-free"));
+      fireEvent.click(await screen.findByTestId("outliner-free-wrap-with"));
+      expect((await screen.findByTestId("outliner-free-wrap-reason")).textContent).toBe("Select Actors That Share One Parent");
+      expect(screen.getByTestId("outliner-free-wrap-2DOverlayBoxComponent").getAttribute("aria-disabled")).toBe("true");
+    });
+
+    it("replaces a container holding children in place, and refuses one that comes from its Class", async () => {
+      useLayer();
+      const view = render(panel());
+      fireEvent.click(screen.getByTestId("outliner-menu-menu"));
+      fireEvent.click(await screen.findByTestId("outliner-menu-replace-with"));
+      expect(screen.queryByTestId("outliner-menu-replace-2DVerticalBoxComponent")).toBeNull();
+      fireEvent.click(await screen.findByTestId("outliner-menu-replace-2DHorizontalBoxComponent"));
+      expect(applySceneChange).toHaveBeenCalledOnce();
+      expect(applySceneChange.mock.calls[0]![1].actors[0]!.components[0]).toEqual(expect.objectContaining({ id: "menu-c", classId: "2DHorizontalBoxComponent" }));
+      view.unmount();
+
+      useLayer({ sourceId: "class-frame" });
+      render(panel());
+      fireEvent.click(screen.getByTestId("outliner-menu-menu"));
+      fireEvent.click(await screen.findByTestId("outliner-menu-replace-with"));
+      expect((await screen.findByTestId("outliner-menu-replace-reason")).textContent).toBe("Its Container Comes From Its Class");
+    });
+
+    it("offers no Replace With on an actor holding nothing, and neither action in a Scene", async () => {
+      useLayer();
+      const view = render(panel());
+      fireEvent.click(screen.getByTestId("outliner-menu-title"));
+      await screen.findByRole("menuitem", { name: "Rename" });
+      expect(screen.getByTestId("outliner-title-wrap-with")).toBeTruthy();
+      expect(screen.queryByTestId("outliner-title-replace-with")).toBeNull();
+      view.unmount();
+      harness.documentKind = "scene";
+      harness.scene = { ...createDefaultScene(), actors: [createActor("cube", "Cube")] };
+      render(panel());
+      fireEvent.click(screen.getByTestId("outliner-menu-cube"));
+      await screen.findByRole("menuitem", { name: "Rename" });
+      expect(screen.queryByTestId("outliner-cube-wrap-with")).toBeNull();
+    });
+  });
+
   it("moves focus into the outliner while the Place Actors dialog is still closing", async () => {
     const scene = createDefaultScene();
     scene.actors = [createActor("actor-1", "Cube")];

@@ -40,7 +40,7 @@ describe("tween transform writes", () => {
     expect(tweenWorldTransformDepth(actor, find)).toBeNull();
   });
 
-  it.each(["2DAnchorComponent", "MovementComponent"])("refuses nonspatial %s transform writes", (classId) => {
+  it.each(["MovementComponent"])("refuses nonspatial %s transform writes", (classId) => {
     const { actor, find } = fixture();
     const component = new ActorComponent({ classId });
     actor.attachComponent(component);
@@ -128,7 +128,7 @@ describe("tween transform writes", () => {
     expect(actor.transform.position).toEqual({ x: 5, y: 6, z: 7 });
   });
 
-  it("refuses stale targets, cyclic parents and nonspatial SceneLayer anchor carriers", () => {
+  it("refuses stale targets and cyclic parents", () => {
     const { actor, parent, find } = fixture();
     const value = { x: 1, y: 2, z: 3 };
     const stale = new Actor({ classId: "Actor", guid: actor.guid });
@@ -142,9 +142,6 @@ describe("tween transform writes", () => {
     expect(applyTweenTransform(component, "position", value, "world", find)).toBe(false);
     component.destroyed = true;
     expect(applyTweenTransform(component, "position", value, "local", find)).toBe(false);
-    const anchor = new ActorComponent({ classId: "2DAnchorComponent" });
-    parent.attachComponent(anchor);
-    expect(applyTweenTransform(parent, "position", value, "local", find)).toBe(false);
     expect(actor.transform).toEqual(identityTransform());
   });
 });

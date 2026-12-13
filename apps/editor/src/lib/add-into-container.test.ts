@@ -15,10 +15,9 @@ const spawn = (id: string, actorId: string) =>
 describe("selectedPlaceContainer", () => {
   const box = layerActor("box", [component("box-c", "2DVerticalBoxComponent")]);
   const text = layerActor("text", [component("text-c", "2DTextComponent")]);
-  const anchor = layerActor("anchor", [component("anchor-c", "2DAnchorComponent")]);
   const panel = layerActor("panel", [component("panel-c", "2DPanelComponent")]);
   const slider = layerActor("slider", [component("slider-c", "2DSliderComponent")]);
-  const actors = [box, text, anchor, panel, slider];
+  const actors = [box, text, panel, slider];
 
   it("is the one selected layout box or 2D Panel", () => {
     expect(selectedPlaceContainer(actors, ["box"])?.id).toBe("box");
@@ -30,7 +29,6 @@ describe("selectedPlaceContainer", () => {
     ["several selected", ["box", "text"]],
     ["a 2D Text", ["text"]],
     ["a 2D Slider, which holds children but is no container", ["slider"]],
-    ["a 2D Anchor", ["anchor"]],
   ])("is null with %s", (_label, ids) => {
     expect(selectedPlaceContainer(actors, ids)).toBeNull();
   });
@@ -50,12 +48,6 @@ describe("placeIntoContainer", () => {
     const taken = { ...layerActor("a", [component("a-c", "2DTextComponent")], "grid"), layoutSlot: { row: 0, column: 0 } };
     const placed = placeIntoContainer([grid, taken], [spawn("2d-text", "actor-2"), spawn("2d-button", "actor-3")], grid);
     expect(placed.map((actor) => [actor.layoutSlot?.row ?? 0, actor.layoutSlot?.column ?? 0])).toEqual([[0, 1], [1, 0]]);
-  });
-
-  it("leaves a 2D Anchor at the root, where it pins to the layer", () => {
-    const box = layerActor("box", [component("box-c", "2DOverlayBoxComponent")]);
-    const [anchor] = placeIntoContainer([box], [spawn("2d-anchor", "actor-2")], box);
-    expect(anchor!.parentId).toBeNull();
   });
 });
 

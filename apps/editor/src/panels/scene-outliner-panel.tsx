@@ -30,7 +30,6 @@ import {
 } from "@haptic/editor-kit";
 import {
   actorSubtree,
-  isSceneLayerAnchorActor,
   folderSubtree,
   nextFolderId,
   type SerializedActor,
@@ -98,6 +97,7 @@ import { addNewSceneActors, droppedCopyPosition } from "../lib/new-actor-z-order
 import {
   duplicateSceneActor,
   duplicateSceneActors,
+  nextActorId,
   placementMergeKey,
   type PlaceActorItem,
 } from "../lib/place-actors";
@@ -115,6 +115,8 @@ import {
 } from "../lib/outliner-drop";
 import { usePlaceActorItems } from "../lib/use-place-actor-items";
 import { selectedPlaceContainer } from "../lib/add-into-container";
+import { replaceSceneContainer, sceneReplaceTarget, wrapActorsRefusal, wrapSceneActors } from "../lib/wrap-and-replace";
+import { replaceWithMenuItem, wrapWithMenuItem } from "../lib/wrap-and-replace-menu";
 import { useProjectPlaceActors } from "../lib/use-project-place-actors";
 import { useRetainedValue } from "../lib/use-retained-value";
 import { flattenOutliner, sameOutlinerStructure } from "../lib/outliner-structure";
@@ -752,7 +754,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       }
       if (!viewportDropApi?.containsClientPoint(clientX, clientY)) return;
       const source = scene.actors.find((actor) => actor.id === target.id);
-      if (!source || isSceneLayerAnchorActor(source)) return;
+      if (!source) return;
       const placement = viewportDropApi.placementAtClient(clientX, clientY);
       if (!placement) return;
       const copy = duplicateSceneActor(scene, source, {
@@ -787,7 +789,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         clientX,
         clientY,
         allowed: Boolean(
-          actor && !isSceneLayerAnchorActor(actor) && viewportDropApi?.containsClientPoint(clientX, clientY),
+          actor && viewportDropApi?.containsClientPoint(clientX, clientY),
         ),
         label: name,
       });
@@ -811,8 +813,36 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     return { scene: scenePath, folder: folder ? { id: folder.id, name: folder.name } : null };
   }, [scenePath]));
 
+  /** Wrap With: one change that puts the actors in a new container, which is selected. */
+  const wrapActors = useCallback((ids: readonly string[], classId: string) => {
+    const currentScene = sceneRef.current;
+    if (!currentScene) return;
+    const containerId = nextActorId(currentScene);
+    const next = wrapSceneActors(currentScene, ids, classId, containerId);
+    if (!next) return;
+    mutate(next);
+    setSelectedActorIds([containerId]);
+  }, [mutate, setSelectedActorIds]);
+  /** Replace With: one change that swaps the actor's container component in place. */
+  const replaceContainer = useCallback((actorId: string, classId: string) => {
+    const currentScene = sceneRef.current;
+    const next = currentScene ? replaceSceneContainer(currentScene, actorId, classId) : undefined;
+    if (next) mutate(next);
+  }, [mutate]);
+
   const actorMenuItems = useCallback((actorId: string): NestedMenuItem[] => {
     extensionActorIdsRef.current = selectedActorIdSet.has(actorId) ? [...selectedActorIds] : [actorId];
+    const currentScene = sceneRef.current;
+    // Wrap With and Replace With are Scene Layer hierarchy actions (UMG's designer).
+    const wrapIds = selectedActorIdSet.has(actorId) ? selectedActorIds : [actorId];
+    const hierarchyItems: NestedMenuItem[] = overlay && currentScene ? [
+      wrapWithMenuItem(`outliner-${actorId}`, wrapActorsRefusal(currentScene, wrapIds)?.reason ?? null, (classId) => wrapActors(wrapIds, classId)),
+    ] : [];
+    const replaceTarget = overlay && currentScene ? sceneReplaceTarget(currentScene, actorId) : undefined;
+    if (replaceTarget) {
+      hierarchyItems.push(replaceWithMenuItem(`outliner-${actorId}`, replaceTarget.component.classId, replaceTarget.refusal?.reason ?? null,
+        (classId) => replaceContainer(actorId, classId)));
+    }
     const actor = findActorById(actorId);
     const classAsset = actor ? classAssetById.get(actor.classId) : undefined;
     const items: NestedMenuItem[] = [];
@@ -879,6 +909,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         // Like Copy: the whole selection when this row is in it, otherwise just this row.
         onSelect: () => duplicateActors(selectedActorIdSet.has(actorId) ? selectedActorIds : [actorId]),
       },
+      ...hierarchyItems,
       {
         id: "rename-actor",
         label: "Rename",
@@ -921,12 +952,15 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     frameActor,
     keybinds,
     openDocument,
+    overlay,
     removeActors,
+    replaceContainer,
     selectActor,
     selectedActorIdSet,
     selectedActorIds,
     timelineActorIds,
     timelineClip,
+    wrapActors,
   ]);
 
   const folderMenuItems = useCallback(

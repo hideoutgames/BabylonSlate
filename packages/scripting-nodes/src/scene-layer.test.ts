@@ -74,7 +74,7 @@ describe("scene-layer nodes", () => {
   it("writes a grid cell and Fill Empty Space into the slot block, and reads them back from Get Layout Slot", async () => {
     const registry = createDefaultNodeRegistry();
     expect(registry.get("scene-layer.getLayoutSlot")!.pins({}).filter((entry) => entry.direction === "out").map((entry) => entry.name))
-      .toEqual(["Horizontal Alignment", "Vertical Alignment", "Padding", "Size", "Fill Weight", "Fill Empty Space", "Row", "Column", "Row Span", "Column Span"]);
+      .toEqual(["Horizontal Alignment", "Vertical Alignment", "Padding", "Size", "Fill Weight", "Fill Empty Space", "Row", "Column", "Row Span", "Column Span", "Slot Name"]);
     const graph: LogicGraph = {
       id: "g",
       kind: "event",
@@ -82,10 +82,12 @@ describe("scene-layer nodes", () => {
         node(registry, "begin", "flow.event.beginPlay"),
         node(registry, "cell", "scene-layer.setSlotCell", { "default:row": 1, "default:column": 2, "default:rowSpan": 1, "default:columnSpan": 3 }),
         node(registry, "fill", "scene-layer.setSlotFillEmptySpace", { "default:fillEmptySpace": true }),
+        node(registry, "name", "scene-layer.setSlotName", { "default:slotName": "Content" }),
       ],
       edges: [
         { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "cell", targetPinId: "execIn" },
         { id: "e2", sourceNodeId: "cell", sourcePinId: "execOut", targetNodeId: "fill", targetPinId: "execIn" },
+        { id: "e3", sourceNodeId: "fill", sourcePinId: "execOut", targetNodeId: "name", targetPinId: "execIn" },
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
@@ -97,6 +99,7 @@ describe("scene-layer nodes", () => {
     expect(writes).toEqual([
       [self, "slot", { row: 1, column: 2, rowSpan: 1, columnSpan: 3 }],
       [self, "slot", { fillEmptySpace: true }],
+      [self, "slot", { slotName: "Content" }],
     ]);
   });
 

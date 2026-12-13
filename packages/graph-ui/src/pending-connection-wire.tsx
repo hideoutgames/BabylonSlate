@@ -1,4 +1,5 @@
-import { getBezierPath, Position, useInternalNode, ViewportPortal } from "@xyflow/react";
+import { getBezierPath, Position, useInternalNode } from "@xyflow/react";
+import { GraphViewportPortal } from "./graph-viewport-portal";
 import type { CSSProperties } from "react";
 
 const OPPOSITE: Record<Position, Position> = {
@@ -44,7 +45,7 @@ export function PendingConnectionWire({
     targetPosition: OPPOSITE[handle.position],
   });
   return (
-    <ViewportPortal>
+    <GraphViewportPortal>
       <svg
         aria-hidden="true"
         width="1"
@@ -54,6 +55,6 @@ export function PendingConnectionWire({
       >
         <path d={path} fill="none" className="react-flow__connection-path" style={style} />
       </svg>
-    </ViewportPortal>
+    </GraphViewportPortal>
   );
 }

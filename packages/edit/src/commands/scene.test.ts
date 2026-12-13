@@ -170,23 +170,6 @@ describe("scene commands", () => {
     expect(first.mergeKey).toBe(second.mergeKey);
   });
 
-  it("ignores actor, group, and component transform edits on an Outliner anchor", () => {
-    const scene = baseScene();
-    const anchor = createActor("pin", "2D Anchor", { components: [
-      { id: "anchor", classId: "2DAnchorComponent", properties: {} },
-    ] });
-    scene.actors.push(anchor);
-    const from = anchor.transform;
-    const to = { ...from, position: [4, 5, 6] as [number, number, number] };
-    for (const command of [
-      new SetActorTransformCommand("pin", from, to),
-      new SetActorsTransformsCommand([{ actorId: "pin", from, to }]),
-      new SetComponentTransformCommand("pin", "anchor", from, to),
-    ]) {
-      expect(command.apply(scene).actors.find((actor) => actor.id === "pin")).toEqual(anchor);
-    }
-  });
-
   it("SetActorsTransformsCommand apply-then-invert restores every actor", () => {
     const scene = baseScene();
     const fromA = scene.actors[0]!.transform;
@@ -674,20 +657,6 @@ describe("diffSceneCommands", () => {
     expect(applied).toStrictEqual(after);
   });
 
-  it("restores a component transform when Undo turns a 2D anchor back into its earlier class", () => {
-    const before = baseScene();
-    const after = structuredClone(before);
-    const component = after.actors[0]!.components[0]!;
-    component.classId = "2DAnchorComponent";
-    delete component.transform;
-    for (const [from, to] of [[before, after], [after, before]] as const) {
-      const session = new EditSession();
-      const applied = session.applyBatch("scene", from, diffSceneCommands(from, to))!.doc;
-      expect(applied).toEqual(to);
-      expect(session.undo("scene", applied)!.doc).toEqual(from);
-    }
-  });
-
   it("derives SetComponentTransformCommand when a component transform changes", () => {
     const before = baseScene();
     const after = structuredClone(before);
@@ -909,23 +878,6 @@ describe("planSceneChange", () => {
     expect(session.undo("scene", applied)!.doc).toEqual(before);
     const line = JSON.parse(JSON.stringify(commandToJournalPayload(commands[0]!))) as { type: string };
     expect(reviveCommand(line)!.apply(before)).toEqual(after);
-  });
-
-  it("does not let the safety net move a 2D anchor the commands refuse to move", () => {
-    const before = baseScene();
-    before.actors.push(createActor("pin", "Pin", {
-      components: [{ id: "anchor", classId: "2DAnchorComponent", properties: {} }],
-    }));
-    const after = structuredClone(before);
-    after.actors[2]!.transform.position = [4, 5, 6];
-    expect(planSceneChange(before, after)).toEqual([]);
-
-    after.actors[2]!.name = "Renamed Pin";
-    const commands = planSceneChange(before, after);
-    expect(commands.map((command) => command.type)).not.toContain("scene.replace");
-    const applied = commands.reduce<SerializedScene>((doc, command) => command.apply(doc), before);
-    expect(applied.actors[2]!.name).toBe("Renamed Pin");
-    expect(applied.actors[2]!.transform).toEqual(before.actors[2]!.transform);
   });
 });
 

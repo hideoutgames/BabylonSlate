@@ -82,6 +82,21 @@ describe("EditorSessionState", () => {
     expect(notified).toBe(4);
   });
 
+  it("keeps each Scene Layer tab's Preview Size apart, defaulting to Canvas, notifies only real changes and follows a rename", () => {
+    const state = new EditorSessionState();
+    let notified = 0;
+    state.subscribeLayerPreviewSizes(() => { notified += 1; });
+    expect(state.loadLayerPreviewSize("hud").preset).toBe("canvas");
+    state.saveLayerPreviewSize("hud", { preset: "9:16", custom: { width: 1280, height: 720 } });
+    state.saveLayerPreviewSize("hud", { preset: "9:16", custom: { width: 1280, height: 720 } });
+    expect(notified).toBe(1);
+    expect(state.loadLayerPreviewSize("hud").preset).toBe("9:16");
+    expect(state.loadLayerPreviewSize("menu").preset).toBe("canvas");
+    state.rekeyDocument("hud", "hud-renamed");
+    expect(state.loadLayerPreviewSize("hud-renamed").preset).toBe("9:16");
+    expect(state.loadLayerPreviewSize("hud").preset).toBe("canvas");
+  });
+
   it("keeps copied Class members as a snapshot, apart from the Class they came from", () => {
     const state = new EditorSessionState();
     expect(state.hasCopiedClassMembers()).toBe(false);

@@ -503,16 +503,16 @@ describe("pasteClassMembers variables", () => {
     });
 
     it("are left out of a Class that cannot have that component", () => {
-      const anchor: SerializedComponent = { id: "prefab-anchor", classId: "2DAnchorComponent", properties: {}, parentId: null };
+      const mask: SerializedComponent = { id: "prefab-mask", classId: "2DMaskComponent", properties: {}, parentId: null };
       const land: SerializedComponent = { id: "prefab-land", classId: "LandscapeComponent", properties: {}, parentId: null };
-      const hero = { ...source(), components: [land, anchor] };
-      const clip = copy([componentRow({ ...land, name: "Land" }), componentRow({ ...anchor, name: "Anchor" })], hero);
+      const hero = { ...source(), components: [land, mask] };
+      const clip = copy([componentRow({ ...land, name: "Land" }), componentRow({ ...mask, name: "Mask" })], hero);
       const actor = paste(clip, targetWith([]));
-      expect(actor.skipped).toEqual([{ kind: "variable", name: "Anchor", reason: "kind" }]);
+      expect(actor.skipped).toEqual([{ kind: "variable", name: "Mask", reason: "kind" }]);
       expect(actor.graph.components!.map((component) => component.classId)).toEqual(["LandscapeComponent"]);
       const layer = paste(clip, targetWith([]), { eventOptions: { parentClass: "SceneLayerActor" } });
       expect(layer.skipped).toEqual([{ kind: "variable", name: "Land", reason: "kind" }]);
-      expect(layer.graph.components!.map((component) => component.classId)).toEqual(["2DAnchorComponent"]);
+      expect(layer.graph.components!.map((component) => component.classId)).toEqual(["2DMaskComponent"]);
       const library = paste(clip, targetWith([]), { eventOptions: { parentClass: "FunctionLibrary" } });
       expect(library.pasted).toEqual([]);
       expect(library.skipped).toHaveLength(2);

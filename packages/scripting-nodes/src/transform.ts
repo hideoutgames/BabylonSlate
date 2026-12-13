@@ -14,13 +14,19 @@ import { readEulerScratch } from "./unboxed-helpers";
 type Ctx = Parameters<NodeDefinition["codegen"]>[0];
 
 /**
+ * The pose an actor getter reads: `scriptTransform`, which for a top-level Scene Layer actor is its design pose (the
+ * space Set Actor Location writes) wherever its anchors placed it, and `transform` for any other object.
+ */
+const POSE = (a: string) => `(${a}?.scriptTransform ?? ${a}?.transform)`;
+
+/**
  * The actor getters return copies. The runtime moves an actor by writing into its transform's own
  * position, rotation and scale objects, so a value that aliased one would follow the actor: a
  * stored start location would always equal the current one.
  */
 const actorVector = (ctx: Ctx, field: "position" | "scale", fallback: number): string =>
   hoistedCall(ctx, `__xf_${field}`, "a",
-    `{ const v = a?.transform?.${field}; return v ? { x: v.x, y: v.y, z: v.z } : { x: ${fallback}, y: ${fallback}, z: ${fallback} }; }`,
+    `{ const v = ${POSE("a")}?.${field}; return v ? { x: v.x, y: v.y, z: v.z } : { x: ${fallback}, y: ${fallback}, z: ${fallback} }; }`,
     [ctx.input("target")]);
 
 const actorVectorUnboxed = (ctx: Ctx, field: "position" | "scale", fallback: number): Record<string, UnboxedVector> | undefined => {
@@ -29,13 +35,13 @@ const actorVectorUnboxed = (ctx: Ctx, field: "position" | "scale", fallback: num
   const x = ctx.allocTemp();
   const y = ctx.allocTemp();
   const z = ctx.allocTemp();
-  const setup = `(${v} = (${ctx.input("target")})?.transform?.${field}, ${x} = ${v} ? ${v}.x : ${fallback}, ${y} = ${v} ? ${v}.y : ${fallback}, ${z} = ${v} ? ${v}.z : ${fallback})`;
+  const setup = `(${v} = (${ctx.input("target")}), ${v} = ${POSE(v)}?.${field}, ${x} = ${v} ? ${v}.x : ${fallback}, ${y} = ${v} ? ${v}.y : ${fallback}, ${z} = ${v} ? ${v}.z : ${fallback})`;
   return { out: { kind: "vec3", x, y, z, setup } };
 };
 
 const actorTransform = (ctx: Ctx): string =>
   hoistedCall(ctx, "__xf_transform", "a",
-    "{ const t = a?.transform; return { position: { x: 0, y: 0, z: 0, ...t?.position }, rotation: { x: 0, y: 0, z: 0, w: 1, ...t?.rotation }, scale: { x: 1, y: 1, z: 1, ...t?.scale } }; }",
+    `{ const t = ${POSE("a")}; return { position: { x: 0, y: 0, z: 0, ...t?.position }, rotation: { x: 0, y: 0, z: 0, w: 1, ...t?.rotation }, scale: { x: 1, y: 1, z: 1, ...t?.scale } }; }`,
     [ctx.input("target")]);
 
 /**
@@ -44,7 +50,7 @@ const actorTransform = (ctx: Ctx): string =>
  */
 const QUAT_BASIS_HELPERS =
   "var __xf_axis_x=0,__xf_axis_y=0,__xf_axis_z=0," +
-  "__xf_quatBasis=(a,axis)=>{const q=a?.transform?.rotation;" +
+  `__xf_quatBasis=(a,axis)=>{const q=${POSE("a")}?.rotation;` +
   "if(!q){__xf_axis_x=axis===0?1:0;__xf_axis_y=axis===1?1:0;__xf_axis_z=axis===2?1:0;return;}" +
   "let x=Number(q.x??0),y=Number(q.y??0),z=Number(q.z??0),w=Number(q.w??1);" +
   "const ls=x*x+y*y+z*z+w*w;" +
@@ -126,7 +132,7 @@ export const transformNodes: NodeDefinition[] = [
       pin("out", "Out", "out", ROTATOR),
     ],
     codegen: (ctx) => ({
-      out: `ctx.quatToRotator(${ctx.input("target")}?.transform?.rotation)`,
+      out: `ctx.quatToRotator(${hoistedCall(ctx, "__xf_rotation", "a", `${POSE("a")}?.rotation`, [ctx.input("target")])})`,
     }),
     codegenUnboxed: (ctx) => {
       if (!ctx.allocTemp) return undefined;
@@ -136,7 +142,7 @@ export const transformNodes: NodeDefinition[] = [
           ctx,
           "rotator",
           `ctx.quatToRotatorScalar(${q}?.x ?? 0, ${q}?.y ?? 0, ${q}?.z ?? 0, ${q}?.w ?? 1)`,
-          `${q} = (${ctx.input("target")})?.transform?.rotation`,
+          `${q} = (${ctx.input("target")}), ${q} = ${POSE(q)}?.rotation`,
         ),
       };
     },

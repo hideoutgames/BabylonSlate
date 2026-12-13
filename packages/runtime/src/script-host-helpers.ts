@@ -1,4 +1,4 @@
-import { isSceneLayerAnchorActor, SaveGameError, type SaveGameResult, type SaveGameService } from "@haptic/core";
+import { SaveGameError, type SaveGameResult, type SaveGameService } from "@haptic/core";
 import { Actor, ActorComponent, Scene, SceneLayer, type EngineObject, type World } from "@haptic/object-model";
 import type { Vec3 } from "@haptic/physics";
 import { actorLabel } from "./actor-world-transform";
@@ -47,10 +47,15 @@ export function asActor(target: unknown): Actor | null {
   return target instanceof Actor ? target : null;
 }
 
-/** A live actor whose transform a script may write; SceneLayer anchors stay fixed. */
+/**
+ * A live actor whose transform a script is about to write. A top-level Scene Layer actor gets its design pose back
+ * first (`Actor.restoreLayoutDesign`), so the write, and a relative write that reads `transform`, is in design space.
+ */
 export function transformTarget(target: unknown): Actor | null {
   const actor = asActor(target);
-  return actor && !actor.destroyed && !isSceneLayerAnchorActor(actor) ? actor : null;
+  if (!actor || actor.destroyed) return null;
+  actor.restoreLayoutDesign();
+  return actor;
 }
 
 type ScriptNumbers<T extends string> = Partial<Record<T, unknown>> | null | undefined;

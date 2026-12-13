@@ -238,10 +238,12 @@ export type PropertyRow =
       onChange: (value: string | null) => void;
     })
   | (PropertyRowBase & {
-      /** A nine-point anchor or pivot as a 3 × 3 grid (`AnchorGridControl`). */
+      /** A nine-point anchor or pivot as a 3 × 3 grid, or Canvas anchor presets as a 4 × 4 (`AnchorGridControl`). */
       kind: "anchor-grid";
-      /** Nine points, row by row from the top-left. */
+      /** The cells, row by row from the top-left. */
       options: readonly AnchorGridOption[];
+      /** 4 for the sixteen Canvas anchor presets; 3 (nine points) by default. */
+      columns?: 3 | 4;
       value: string;
       defaultValue?: string;
       onChange: (value: string) => void;
@@ -902,6 +904,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
         <AnchorGridControl
           id={`property-${row.id}`}
           options={row.options}
+          columns={row.columns}
           value={row.value}
           mixed={row.mixed}
           disabled={row.disabled}

@@ -479,6 +479,20 @@ describe("Timeline Clip asset instances", () => {
     expect(lamp.getVariable("intensity")).toBe(1);
   });
 
+  it("offsets a Relative binding of an anchored Scene Layer actor from its design pose, not where its anchors drew it", () => {
+    const { runtime, timeline, back, quarterTurn } = instanceSetup();
+    // As layout leaves a top-level Scene Layer actor whose anchors moved it 3 units right of its design pose.
+    back.transform.position = { x: -7, y: 0, z: 0 };
+    back.setLayoutDesign({ position: { x: -10, y: 0, z: 0 }, rotation: { ...quarterTurn }, scale: { x: 1, y: 1, z: 1 } });
+    const swing = runtime.createInstance(timeline, "swing")!;
+    runtime.bind(swing, "door", back, false);
+    runtime.setPosition(swing, 2);
+    // The key's (2, 0, 0), turned with the door, from its design pose; layout then moves the result for the view.
+    const offset = quatRotateVector(quarterTurn, { x: 2, y: 0, z: 0 });
+    near(back.transform.position, { x: -10 + offset.x, y: offset.y, z: offset.z });
+    near(back.scriptTransform.position, { x: -10 + offset.x, y: offset.y, z: offset.z });
+  });
+
   it("restores each object bound to a proxy when a Restore clip finishes", () => {
     const { runtime, timeline, front, back } = instanceSetup({ whenFinished: "restore" });
     const swing = runtime.createInstance(timeline, "swing", { door: front })!;

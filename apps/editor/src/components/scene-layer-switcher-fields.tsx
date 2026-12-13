@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { AssetPicker, ClassPicker, DisclosureSection, DocumentationOwnerContext, EntryListEditor, PropertyGrid, classRowIdentity, humanizePropertyLabel, walkAncestry, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
-import { isClassAssetType, parseMapDefaultEntries, sceneLayerActorSwitcherStartIndex, type GraphClassMember, type SerializedGraph } from "@haptic/core";
+import { isClassAssetType, normalizeOverlayVisibility, parseMapDefaultEntries, sceneLayerActorSwitcherStartIndex, storedOverlayVisibility, type GraphClassMember, type SerializedGraph } from "@haptic/core";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@haptic/ui/components/field";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { useEditorSessionState, useSwitcherPreviewEntries } from "../context/editor-session-state-context";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
+import { overlayVisibilityRow } from "../lib/overlay-visibility-rows";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
@@ -108,7 +109,14 @@ function SwitcherDefaults({ index, defaults, members, schemas, enumMembers, clas
   };
   const rows: PropertyRow[] = [
     { kind: "text", id: `switcher-default-name-${index}`, label: "Name", value: typeof defaults.name === "string" ? defaults.name : "", onChange: name => onChange({ ...defaults, name }) },
-    { kind: "boolean", id: `switcher-default-visible-${index}`, label: "Visible", value: defaults.visible !== false, onChange: visible => onChange({ ...defaults, visible }) },
+    // The Visibility its actor starts with, stored only when it is not Visible, as an actor's own.
+    overlayVisibilityRow(`switcher-default-visibility-${index}`, [normalizeOverlayVisibility(defaults.visibility)], (state) => {
+      const rest = { ...defaults };
+      delete rest.visibility;
+      delete rest.visible;
+      const stored = storedOverlayVisibility(state);
+      onChange(stored ? { ...rest, visibility: stored } : rest);
+    }),
     ...members.filter(member => !member.container || member.container === "single").flatMap(member => {
       const key = member.propertyKey ?? member.name;
       return scalarRows(member, Object.hasOwn(defaults, key) ? defaults[key] : member.defaultValue, value => onChange({ ...defaults, [key]: value })).map(row => ({ ...row, defaultValue: member.defaultValue } as PropertyRow));

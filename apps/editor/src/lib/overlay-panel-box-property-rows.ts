@@ -43,7 +43,20 @@ export function overlayPanelBoxPropertyRows(actorId: string, component: Serializ
   const padding = inset("padding", "Padding", PADDING_KEYS, [box.paddingLeft, box.paddingTop, box.paddingRight, box.paddingBottom], CONTAINER_PADDING_DESCRIPTION);
   if (classId === OVERLAY_SIZE_BOX_CLASS_ID) {
     const sizes = parseOverlaySizeBoxProperties(properties);
-    return [...OVERLAY_SIZE_BOX_KEYS.map((key) => optional(key, sizes[key])), padding];
+    // An aspect ratio bound: a number above 0 (width ÷ height), or empty for none.
+    const ratio = (key: string, value: number | undefined, description: string): PropertyRow => ({
+      kind: "text", id: id(key), label: humanizePropertyLabel(key), value: value === undefined ? "" : String(value), defaultValue: "", description,
+      onChange: (next) => {
+        const trimmed = next.trim();
+        if (!trimmed) { update(key, undefined); return; }
+        const parsed = Number(trimmed);
+        if (Number.isFinite(parsed) && parsed > 0) update(key, parsed);
+      },
+    });
+    return [...OVERLAY_SIZE_BOX_KEYS.map((key) => optional(key, sizes[key])),
+      ratio("minAspectRatio", sizes.minAspectRatio, "Width ÷ height: content narrower than this is shortened to it. It never changes the box's own size."),
+      ratio("maxAspectRatio", sizes.maxAspectRatio, "Width ÷ height: content wider than this is narrowed to it. It never changes the box's own size."),
+      padding];
   }
   // A box's own size: its Width and Height, or its children's (Content). Fill is its slot's, like any element's.
   const rows: PropertyRow[] = [

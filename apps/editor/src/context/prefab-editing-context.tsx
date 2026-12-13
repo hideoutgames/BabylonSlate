@@ -52,6 +52,7 @@ import {
 } from "../panels/add-component-catalog";
 import { classParentLookup } from "../lib/content-browser-helpers";
 import { componentSlotUnder } from "../lib/add-into-container";
+import { replaceComponentContainer, wrapComponents as wrapComponentViews } from "../lib/wrap-and-replace";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { classIdForGraphPath } from "../services/script-compiler";
 
@@ -75,6 +76,10 @@ interface PrefabEditingContextValue {
     targetId: string | null,
     placement?: TreeDropPlacement,
   ) => void;
+  /** Wrap With: puts the components (sharing one parent) in a new `classId` container, selected, as one edit. */
+  wrapComponents: (componentIds: readonly string[], classId: string) => void;
+  /** Replace With: changes a container component's class in place, as one edit. */
+  replaceContainer: (componentId: string, classId: string) => void;
   /** Writes one Details property plus any coupled `alsoSet` properties as one edit. */
   updateComponent: (
     componentId: string,
@@ -404,6 +409,25 @@ export function PrefabEditingProvider({
     [components, selectedIds, upsertLocalFromViews],
   );
 
+  const wrapComponents = useCallback(
+    (componentIds: readonly string[], classId: string) => {
+      const containerId = nextPrefabComponentId(components);
+      const next = wrapComponentViews(components, componentIds, classId, containerId);
+      if (!next) return;
+      upsertLocalFromViews(next);
+      setSelectedIds([containerId]);
+    },
+    [components, upsertLocalFromViews],
+  );
+
+  const replaceContainer = useCallback(
+    (componentId: string, classId: string) => {
+      const next = replaceComponentContainer(components, componentId, classId);
+      if (next) upsertLocalFromViews(next);
+    },
+    [components, upsertLocalFromViews],
+  );
+
   const updateComponent = useCallback(
     (
       componentId: string,
@@ -580,6 +604,8 @@ export function PrefabEditingProvider({
       addComponent,
       removeSelected,
       reparentComponent,
+      wrapComponents,
+      replaceContainer,
       updateComponent,
       editComponent,
       renameComponent,
@@ -598,6 +624,8 @@ export function PrefabEditingProvider({
       inheritedComponents,
       removeSelected,
       reparentComponent,
+      wrapComponents,
+      replaceContainer,
       selectedId,
       selectedIds,
       setSelectedId,

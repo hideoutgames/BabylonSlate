@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { EditorSessionState } from "../lib/editor-session-state";
+import { EditorSessionState, type SceneLayerPreviewSize } from "../lib/editor-session-state";
 import type { DocumentIdentityListener } from "../services/document-service";
 
 const EditorSessionStateContext = createContext<EditorSessionState | null>(null);
@@ -64,5 +64,11 @@ export function useSwitcherPreviewEntries(documentId: string | null | undefined)
   const store = useEditorSessionState();
   const subscribe = useCallback((listener: () => void) => store.subscribePreviewEntries(listener), [store]);
   return useSyncExternalStore(subscribe, () => store.loadPreviewEntries(documentId ?? ""));
+}
+/** A Scene Layer tab's Preview Size (`EditorSessionState.loadLayerPreviewSize`), live. */
+export function useLayerPreviewSize(documentId: string | null | undefined): SceneLayerPreviewSize {
+  const store = useEditorSessionState();
+  const subscribe = useCallback((listener: () => void) => store.subscribeLayerPreviewSizes(listener), [store]);
+  return useSyncExternalStore(subscribe, () => store.loadLayerPreviewSize(documentId ?? ""));
 }
 /* eslint-enable react-refresh/only-export-components */

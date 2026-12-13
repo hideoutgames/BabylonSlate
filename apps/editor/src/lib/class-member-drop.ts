@@ -3,7 +3,13 @@ import type {
   GraphClassMemberPin,
   SerializedGraph,
 } from "@haptic/core";
-import { NODE_PLACEMENT_GAP, estimateGraphNodeSize } from "@haptic/graph-ui";
+import {
+  NODE_PLACEMENT_GAP,
+  estimateGraphNodeSize,
+  hasSerializedPins,
+  type GraphValueDrag,
+  type SerializedPin,
+} from "@haptic/graph-ui";
 import {
   addCallEventNode,
   addOwnedActorGetNode,
@@ -69,7 +75,52 @@ export type GraphDropPoint = {
   clientToFlow(clientX: number, clientY: number): { x: number; y: number };
   /** A free spot in the middle of the visible canvas, or null while it is not laid out. */
   freeViewPosition?(size?: { width: number; height: number }): { x: number; y: number } | null;
+  /** Snapping a dragged value onto an input, and placing its Get wired there. */
+  valueDrag?: GraphValueDrag;
+  /** The canvas's hydration of a node it would add: its pins and title as the canvas shows them. */
+  hydrateNode?(node: SerializedGraph["nodes"][number]): SerializedGraph["nodes"][number];
 };
+
+/** A drag that would place one value getter: the Get node (hydrated by the canvas), its output and its title. */
+export type ValueGetDrop = {
+  node: SerializedGraph["nodes"][number];
+  pin: SerializedPin;
+  title: string;
+};
+
+/**
+ * What a drag of `memberIds` would place if released on an input: the Get of its one droppable row when that row is
+ * a value (a variable, inherited, local or component one, or a Scene Actors row's Get <Actor>), hydrated by `canvas`
+ * so its output carries the type the canvas wires. Null for several rows, functions, events and dispatchers, or a
+ * canvas that does not snap values.
+ */
+export function valueGetDropFor(options: {
+  graph: SerializedGraph;
+  memberIds: readonly string[];
+  members: readonly ClassMemberDropRow[];
+  canvas: GraphDropPoint | null;
+  classId?: string;
+  idFactory?: () => string;
+}): ValueGetDrop | null {
+  const canvas = options.canvas;
+  if (!canvas?.valueDrag || !canvas.hydrateNode) return null;
+  const { droppable } = dropRows(options.members, options.memberIds);
+  const row = droppable.length === 1 ? droppable[0] : undefined;
+  if (row?.kind !== "variable") return null;
+  const empty: SerializedGraph = { nodes: [], edges: [] };
+  const spawn: GraphSpawnOptions = { classId: row.inheritedFrom ?? options.classId, idFactory: options.idFactory };
+  const placed = row.sceneActor
+    ? addOwnedActorGetNode(empty, row.sceneActor, spawn)
+    : addVariableAccessNode(empty, dropVariableBinding(options.graph, row), "get", spawn);
+  const raw = placed.nodes[0];
+  if (!raw) return null;
+  const node = canvas.hydrateNode(raw);
+  const pin = hasSerializedPins(node.data)
+    ? node.data.__pins.find((entry) => entry.direction === "out" && entry.kind === "data")
+    : undefined;
+  const title = typeof node.data.title === "string" ? node.data.title : "";
+  return pin && title ? { node, pin, title } : null;
+}
 
 type ClassMemberDropResult =
   | { kind: "ignore" }
