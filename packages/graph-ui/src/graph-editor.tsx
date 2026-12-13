@@ -28,7 +28,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import "./graph-editor.css";
 import { GraphViewportControls } from "./graph-viewport-controls";
-import { initialGraphDetail, nextGraphDetail } from "./graph-detail";
+import { initialGraphDetail, nextGraphDetail, type GraphDetail } from "./graph-detail";
 import { GraphInteractionSettingsContext, NodeShakeTracker, snapPositionToGrid } from "./graph-interaction-settings";
 import {
   useCallback,
@@ -1146,17 +1146,20 @@ const refuseConnection = () => false;
  * Writes the canvas's level of detail (`graph-detail.ts`) to the editor root as `data-graph-detail`, from the
  * zoom with hysteresis. It sets the attribute directly, so a zoom renders neither the canvas nor its nodes.
  */
-function GraphDetailSync({ rootRef }: { rootRef: RefObject<HTMLDivElement | null> }) {
+function GraphDetailSync({ rootRef, nodeCount }: { rootRef: RefObject<HTMLDivElement | null>; nodeCount: number }) {
   const storeApi = useStoreApi();
+  const nodeCountRef = useRef(nodeCount);
+  const detailRef = useRef<GraphDetail>("full");
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return undefined;
-    let detail = initialGraphDetail(storeApi.getState().transform[2]);
-    root.dataset.graphDetail = detail;
+    detailRef.current = initialGraphDetail(storeApi.getState().transform[2], nodeCountRef.current);
+    root.dataset.graphDetail = detailRef.current;
     const unsubscribe = storeApi.subscribe((state) => {
-      const next = nextGraphDetail(detail, state.transform[2]);
+      const detail = detailRef.current;
+      const next = nextGraphDetail(detail, state.transform[2], nodeCountRef.current);
       if (next === detail) return;
-      detail = next;
+      detailRef.current = next;
       root.dataset.graphDetail = next;
     });
     return () => {
@@ -1164,6 +1167,16 @@ function GraphDetailSync({ rootRef }: { rootRef: RefObject<HTMLDivElement | null
       delete root.dataset.graphDetail;
     };
   }, [rootRef, storeApi]);
+  // The node count changes with an edit, not with the view, so it is applied here and read by the zoom subscription.
+  useLayoutEffect(() => {
+    nodeCountRef.current = nodeCount;
+    const root = rootRef.current;
+    if (!root) return;
+    const next = nextGraphDetail(detailRef.current, storeApi.getState().transform[2], nodeCount);
+    if (next === detailRef.current) return;
+    detailRef.current = next;
+    root.dataset.graphDetail = next;
+  }, [nodeCount, rootRef, storeApi]);
   return null;
 }
 
@@ -5436,7 +5449,7 @@ function GraphEditorCanvas({
         )}
       </div>
       {/* After the root, whose ref is attached only once its own subtree's layout effects have run. */}
-      <GraphDetailSync rootRef={wrapperRef} />
+      <GraphDetailSync rootRef={wrapperRef} nodeCount={nodes.length} />
     </GraphNodeBodyContext.Provider>
     </GraphEditorProvider>
   );

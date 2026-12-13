@@ -1,18 +1,20 @@
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { GraphEditor } from "./graph-editor";
-import { initialGraphDetail, nextGraphDetail, type GraphDetail } from "./graph-detail";
+import { GRAPH_COMPACT_MIN_NODES, initialGraphDetail, nextGraphDetail, type GraphDetail } from "./graph-detail";
 import type { GraphDocument } from "./graph-types";
 
 afterEach(cleanup);
 
+const MANY = GRAPH_COMPACT_MIN_NODES;
+
 describe("graph detail", () => {
   it("starts compact only below the compact threshold (a 16px pin name under 5.6 screen px)", () => {
-    expect(initialGraphDetail(1)).toBe("full");
-    expect(initialGraphDetail(0.4)).toBe("full");
-    expect(initialGraphDetail(0.36)).toBe("full");
-    expect(initialGraphDetail(0.34)).toBe("compact");
-    expect(initialGraphDetail(0.1)).toBe("compact");
+    expect(initialGraphDetail(1, MANY)).toBe("full");
+    expect(initialGraphDetail(0.4, MANY)).toBe("full");
+    expect(initialGraphDetail(0.36, MANY)).toBe("full");
+    expect(initialGraphDetail(0.34, MANY)).toBe("compact");
+    expect(initialGraphDetail(0.1, MANY)).toBe("compact");
   });
 
   it("keeps its mode between the two thresholds, so zooming about one never flips it back and forth", () => {
@@ -20,21 +22,26 @@ describe("graph detail", () => {
     const modes: GraphDetail[] = [];
     let mode: GraphDetail = "full";
     for (const zoom of zooms) {
-      mode = nextGraphDetail(mode, zoom);
+      mode = nextGraphDetail(mode, zoom, MANY);
       modes.push(mode);
     }
     expect(modes).toEqual([
       "full", "full", "compact", "compact", "compact", "compact", "compact", "full", "full", "full", "compact",
     ]);
   });
+
+  it("stays full at any zoom in a graph of fewer nodes, and leaves compact once nodes are removed", () => {
+    expect(initialGraphDetail(0.1, MANY - 1)).toBe("full");
+    expect(nextGraphDetail("compact", 0.1, MANY - 1)).toBe("full");
+    expect(nextGraphDetail("full", 0.1, MANY)).toBe("compact");
+  });
 });
 
 /** A Print-like node: exec in and out, and a string input with an inline value field. */
-const graph: GraphDocument = {
-  nodes: [{
-    id: "log",
+const logNode = (id: string, index: number): GraphDocument["nodes"][number] => ({
+    id,
     type: "debug.log",
-    position: { x: 0, y: 0 },
+    position: { x: 0, y: index * 200 },
     data: {
       "default:message": "Hello",
       __pins: [
@@ -43,9 +50,13 @@ const graph: GraphDocument = {
         { id: "message", name: "message", kind: "data", direction: "in", type: { kind: "string" } },
       ],
     },
-  }],
+});
+/** Enough nodes for compact drawing; `log` is the first. */
+const graph: GraphDocument = {
+  nodes: Array.from({ length: GRAPH_COMPACT_MIN_NODES }, (_, index) => logNode(index === 0 ? "log" : `log-${index}`, index)),
   edges: [],
 };
+const smallGraph: GraphDocument = { nodes: [logNode("log", 0)], edges: [] };
 
 describe("compact canvas", () => {
   it("marks the root compact below the threshold and full again only above the upper one", () => {
@@ -61,6 +72,11 @@ describe("compact canvas", () => {
     expect(editor.getAttribute("data-graph-detail")).toBe("compact");
     fireEvent.click(zoomIn);
     expect(editor.getAttribute("data-graph-detail")).toBe("full");
+  });
+
+  it("keeps a small graph full however far out it is zoomed, so a fitted node keeps its pin names and fields", () => {
+    const view = render(<GraphEditor initialGraph={smallGraph} sessionViewport={{ x: 0, y: 0, zoom: 0.2 }} />);
+    expect(view.getByTestId("graph-editor").getAttribute("data-graph-detail")).toBe("full");
   });
 
   it("opens compact when the restored zoom is that far out", () => {
