@@ -8,7 +8,7 @@ import { createDynamicRuntimeMesh } from "./dynamic-runtime-mesh";
 import { createMirrorSurfaceMesh } from "./mirrors";
 import { Quaternion } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { createEnginePlane } from "./engine-primitives";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import {
@@ -442,7 +442,7 @@ export function createPlayMesh(
       mesh.isPickable = false;
       return mesh;
     }
-    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
+    const mesh = createEnginePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     // A 2D Material, and a 2D Button (its current state's Material), draw only a User Interface Material; with none they draw nothing.
     applyUserInterfaceFallback(mesh);
     markEmptySurface(mesh);

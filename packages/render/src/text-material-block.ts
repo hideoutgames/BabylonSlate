@@ -114,7 +114,10 @@ export class TextMaterialBlock extends NodeMaterialBlock {
     const uv = this.glyphUV.associatedVariableName;
     const sample = `texture2D(${this.sampler}, ${uv})`;
     state._emitExtension("derivatives", "#extension GL_OES_standard_derivatives : enable");
+    // The glyph's place in its rect counts up from its bottom (the atlas's V); the Material reads V = 0 at the top, as
+    // on every surface, so it is turned over once here.
     state.compilationString += `${state._declareOutput(this.uv)} = ((${uv} - ${atlasRect}.xy) / ${atlasRect}.zw) * ${rect}.zw + ${rect}.xy;\n`;
+    state.compilationString += `${this.uv.associatedVariableName}.y = 1.0 - ${this.uv.associatedVariableName}.y;\n`;
     state.compilationString += `${state._declareLocalVar(sampled, Types.Vector4)} = ${sample};\n`;
     state.compilationString += `${state._declareOutput(this.color)} = ${vec4}(${tint}, 1.0);\n`;
     state.compilationString += `if (${params}.x > 0.5) { ${this.color.associatedVariableName} = ${sampled}; }\n`;

@@ -212,8 +212,8 @@ describe("SpriteAnimation payload", () => {
     });
     const [first, outside] = resolved.frames;
     expect(first).toMatchObject({ textureGuid: "sheet", width: 16, height: 16, pivot: { x: 0.5, y: 1 } });
-    // Cell 2 is the top-right quarter: GL v is up, inset half a texel.
-    expect(first?.uv).toEqual({ u0: 0.5 + 0.5 / 32, v0: 0.5 + 0.5 / 32, u1: 1 - 0.5 / 32, v1: 1 - 0.5 / 32 });
+    // Cell 2 is the top-right quarter: V = 0 at the image's top, v0 the bottom edge, inset half a texel.
+    expect(first?.uv).toEqual({ u0: 0.5 + 0.5 / 32, v0: 0.5 - 0.5 / 32, u1: 1 - 0.5 / 32, v1: 0.5 / 32 });
     expect(outside?.textureGuid).toBe("sheet");
     expect(outside?.uv).toBeUndefined();
   });
@@ -291,7 +291,7 @@ describe("flipSpriteAnimationFrame", () => {
   it("mirrors the whole texture for a frame without UVs, and returns an unflipped frame as it is", () => {
     const whole = { pivot: frame.pivot, collision: frame.collision };
     expect(flipSpriteAnimationFrame<Pick<SpriteAnimationFrame, "pivot" | "collision" | "uv">>(whole, true, false).uv)
-      .toEqual({ u0: 1, v0: 0, u1: 0, v1: 1 });
+      .toEqual({ u0: 1, v0: 1, u1: 0, v1: 0 });
     expect(flipSpriteAnimationFrame(frame, false, undefined)).toBe(frame);
   });
 });

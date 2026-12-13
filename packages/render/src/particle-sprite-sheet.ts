@@ -49,9 +49,9 @@ function appendUpdate(system: SheetSystem, process: QueueItem["process"]): void 
 /**
  * Sprite Sheet: Babylon's animation sheet (`ANIMATESHEET`), which maps the Material's particle UV
  * onto one cell. Babylon sizes a cell in texels of `particleTexture`, which is the 1 × 1 readiness
- * texture here (the Material samples the real one), so a cell is 1 / Columns × 1 / Rows. The
- * patched particle vertex shader flips V after Babylon's sheet maths, so cell 0 is the top left of
- * a Texture loaded the engine's way (invertY) and each cell is upright. Particles are born on
+ * texture here (the Material samples the real one), so a cell is 1 / Columns × 1 / Rows. Babylon's
+ * sheet maths put V = 0 at the particle's top, the engine's UV convention, so cell 0 is the top left
+ * of a Material texture (loaded unflipped) and each cell is upright. Particles are born on
  * Start Cell or, with Random Start Cell, a random cell from Start Cell to End Cell; Babylon's own
  * age-based cell update is off for node-built systems, so only Animate Sprite Sheet and Update
  * Sprite Cell change it.

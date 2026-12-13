@@ -77,7 +77,10 @@ export function overlayPanelDest(
   return overlayPanelDestFromScale(typeof width === "number" ? width : scaleX, typeof height === "number" ? height : scaleY);
 }
 
-/** 9 cells in row-major order from bottom-left, matching CreatePlane UV space. */
+/**
+ * 9 cells in row-major order from the bottom left (positions y up), with the engine's UVs: V = 0 at the top, so the
+ * bottom row samples the source's bottom (V near 1) and the Top margin the top of the source.
+ */
 export function overlayNineSliceCells(
   options: OverlayNineSliceOptions,
 ): OverlayNineSliceCell[] {
@@ -110,7 +113,8 @@ export function overlayNineSliceCells(
   const widths = [left, centerW, right];
   const heights = [bottom, centerH, top];
   const us = [0, uLeft, 1 - uRight, 1];
-  const vs = [0, vBottom, 1 - vTop, 1];
+  // V at each row edge, bottom to top: 1 at the bottom edge, 0 at the top.
+  const vs = [1, 1 - vBottom, vTop, 0];
   const cells: OverlayNineSliceCell[] = [];
   for (let row = 0; row < 3; row += 1) {
     for (let col = 0; col < 3; col += 1) {

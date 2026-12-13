@@ -10,7 +10,7 @@ Returns masks for the ellipse that fits inside a rectangle, and the distance to 
 
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
-| Position (Pixels) | Vector2 |  | The point to test, measured from the bottom-left corner of the rectangle around the ellipse. When unconnected, uses the pixel's Element Position from [**User Interface Input**](user-interface-input.md). |
+| Position (Pixels) | Vector2 |  | The point to test, measured from the top-left corner of the rectangle around the ellipse. When unconnected, uses the pixel's Element Position from [**User Interface Input**](user-interface-input.md). |
 | Size (Pixels) | Vector2 |  | The width and height of the ellipse. When unconnected, uses the Element Size, so the ellipse fills the element. |
 | Border Width (Pixels) | Float | 0 | How wide the border is, measured inward from the edge. |
 

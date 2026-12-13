@@ -10,7 +10,7 @@ Returns masks for a regular polygon, such as a triangle, hexagon or octagon, and
 
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
-| Position (Pixels) | Vector2 |  | The point to test, measured from the bottom-left corner of the rectangle around the polygon. When unconnected, uses the pixel's Element Position from [**User Interface Input**](user-interface-input.md). |
+| Position (Pixels) | Vector2 |  | The point to test, measured from the top-left corner of the rectangle around the polygon. When unconnected, uses the pixel's Element Position from [**User Interface Input**](user-interface-input.md). |
 | Size (Pixels) | Vector2 |  | The width and height of the rectangle around the polygon. When unconnected, uses the Element Size, so the polygon fills the element. |
 | Sides | Float | 6 | How many sides the polygon has. Rounded to a whole number, and at least 3. |
 | Corner Radius (Pixels) | Float | 0 | How round the corners are. The rounded corners stay inside the sharp polygon. |

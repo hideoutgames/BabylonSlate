@@ -1154,10 +1154,10 @@ index 7b31cf7b7346a75ef2454e19770130d44c4e1fcd..8b56520e694ce9537726ffdc3edda905
  #endif
  vColor=color;
  #ifdef ANIMATESHEET
--float rowOffset=floor(cellIndex*particlesInfos.z);float columnOffset=cellIndex-rowOffset/particlesInfos.z;vec2 uvScale=particlesInfos.xy;vec2 uvOffset=vec2(offset.x ,1.0-offset.y);vUV=(uvOffset+vec2(columnOffset,rowOffset))*uvScale;
-+float rowOffset=floor(cellIndex*particlesInfos.z);float columnOffset=cellIndex-rowOffset/particlesInfos.z;vec2 uvScale=particlesInfos.xy;vec2 uvOffset=vec2(offset.x ,1.0-offset.y);vUV=(uvOffset+vec2(columnOffset,rowOffset))*uvScale;vUV.y=1.0-vUV.y;
+ float rowOffset=floor(cellIndex*particlesInfos.z);float columnOffset=cellIndex-rowOffset/particlesInfos.z;vec2 uvScale=particlesInfos.xy;vec2 uvOffset=vec2(offset.x ,1.0-offset.y);vUV=(uvOffset+vec2(columnOffset,rowOffset))*uvScale;
  #else
- vUV=offset;
+-vUV=offset;
++vUV=vec2(offset.x,1.0-offset.y);
  #endif
 diff --git a/assetContainer.js b/assetContainer.js
 index 046984e478022e39c2405a1fa1d86c5326015e25..b516442421c03d91a13171478e349f6f821cf133 100644

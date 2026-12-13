@@ -13,6 +13,7 @@ import { VertexOutputBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/
 import { AddBlock } from "@babylonjs/core/Materials/Node/Blocks/addBlock";
 import { ColorSplitterBlock } from "@babylonjs/core/Materials/Node/Blocks/colorSplitterBlock";
 import { MultiplyBlock } from "@babylonjs/core/Materials/Node/Blocks/multiplyBlock";
+import { OneMinusBlock } from "@babylonjs/core/Materials/Node/Blocks/oneMinusBlock";
 import { RemapBlock } from "@babylonjs/core/Materials/Node/Blocks/remapBlock";
 import { VectorMergerBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorMergerBlock";
 import { VectorSplitterBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorSplitterBlock";
@@ -1859,11 +1860,19 @@ function createPostProcessPlumbing(
   const vertexOutput = new VertexOutputBlock(`${name}_vertexOutput`);
   merger.xyzw.connectTo(vertexOutput.vector);
 
-  const screenUv = new RemapBlock(`${name}_screenUv`);
-  position.output.connectTo(screenUv.input);
+  // The pass's screen UV runs 0 to 1 from the top left, as every engine UV: (x + 1) / 2 and (1 − y) / 2.
+  const fromBottom = new RemapBlock(`${name}_screenUvFromBottom`);
+  position.output.connectTo(fromBottom.input);
+  const rows = new VectorSplitterBlock(`${name}_screenRow`);
+  fromBottom.output.connectTo(rows.xyIn);
+  const fromTop = new OneMinusBlock(`${name}_screenRowTurned`);
+  rows.y.connectTo(fromTop.input);
+  const screenUv = new VectorMergerBlock(`${name}_screenUv`);
+  rows.x.connectTo(screenUv.x);
+  fromTop.output.connectTo(screenUv.y);
 
-  created.push(position, one, merger, vertexOutput, screenUv);
-  plumbing.screenUv = screenUv.output;
+  created.push(position, one, merger, vertexOutput, fromBottom, rows, fromTop, screenUv);
+  plumbing.screenUv = screenUv.xyOut;
   return [vertexOutput];
 }
 

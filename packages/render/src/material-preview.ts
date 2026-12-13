@@ -10,6 +10,7 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { createEngineBox, createEngineCylinder, createEnginePlane, createEngineSphere } from "./engine-primitives";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { DEFAULT_DECAL_PROPERTIES, UNITS_PER_METRE } from "@haptic/core";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
@@ -117,28 +118,28 @@ export function createMaterialPreviewMesh(
   const name = MATERIAL_PREVIEW_MESH_NAME;
   switch (kind) {
     case "cube":
-      return MeshBuilder.CreateBox(name, { size: 1.4 * M }, scene);
+      return createEngineBox(name, { size: 1.4 * M }, scene);
     case "cylinder":
-      return MeshBuilder.CreateCylinder(
+      return createEngineCylinder(
         name,
         { height: 1.8 * M, diameter: 1.2 * M },
         scene,
       );
     case "cone":
-      return MeshBuilder.CreateCylinder(
+      return createEngineCylinder(
         name,
         { height: 1.8 * M, diameterTop: 0, diameterBottom: 1.4 * M },
         scene,
       );
     case "plane":
     case "flat":
-      return MeshBuilder.CreatePlane(name, { size: 1.8 * M }, scene);
+      return createEnginePlane(name, { size: 1.8 * M }, scene);
     case "custom":
       // Hierarchy loads asynchronously in `setMesh`. Missing bytes stay a cube.
-      return MeshBuilder.CreateBox(name, { size: 1.4 * M }, scene);
+      return createEngineBox(name, { size: 1.4 * M }, scene);
     case "sphere":
     default:
-      return MeshBuilder.CreateSphere(
+      return createEngineSphere(
         name,
         { diameter: 1.6 * M, segments: 32 },
         scene,
@@ -252,7 +253,7 @@ export function createMaterialPreviewScene(
       orbit = { alpha: camera.alpha, beta: camera.beta, radius: camera.radius, target: camera.target.clone() };
       // A unit quad under a unit orthographic window fills the view at any aspect: the projection stretches the
       // window to the buffer, so UV 0 to 1 spans its pixels exactly.
-      flatQuad = MeshBuilder.CreatePlane(MATERIAL_PREVIEW_USER_INTERFACE_NAME, { size: 1 }, scene);
+      flatQuad = createEnginePlane(MATERIAL_PREVIEW_USER_INTERFACE_NAME, { size: 1 }, scene);
       camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
       camera.orthoLeft = -0.5;
       camera.orthoRight = 0.5;
@@ -421,7 +422,8 @@ export function createMaterialPreviewScene(
       disposeFlat();
       disposeDecalStage();
       mesh.setEnabled(false);
-      particlePlane = MeshBuilder.CreatePlane("materialPreviewParticlePlane", { size: 1.6 * M }, scene);
+      // V = 0 at the top, as a particle's quad (the patched particle vertex shader).
+      particlePlane = createEnginePlane("materialPreviewParticlePlane", { size: 1.6 * M }, scene);
       particlePlane.material = material;
       camera.alpha = -Math.PI / 2;
       camera.beta = Math.PI / 2;

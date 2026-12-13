@@ -22,9 +22,10 @@ describe("overlayNineSliceCells", () => {
     expect(center.width).toBeCloseTo(80);
     expect(center.height).toBeCloseTo(80);
     expect(center.u0).toBeCloseTo(0.1);
-    expect(center.v0).toBeCloseTo(0.1);
+    // V = 0 is the source's top: the centre's bottom edge samples 0.9 and its top edge 0.1.
+    expect(center.v0).toBeCloseTo(0.9);
     expect(center.u1).toBeCloseTo(0.9);
-    expect(center.v1).toBeCloseTo(0.9);
+    expect(center.v1).toBeCloseTo(0.1);
     const topLeft = cells[6]!;
     expect(topLeft.width).toBeCloseTo(10);
     expect(topLeft.height).toBeCloseTo(10);
@@ -46,10 +47,22 @@ describe("overlayNineSliceCells", () => {
     const center = cells[4]!;
     expect(center.u0).toBeCloseTo(0.1);
     expect(center.u1).toBeCloseTo(0.9);
-    expect(center.v0).toBeCloseTo(0.1);
-    expect(center.v1).toBeCloseTo(0.9);
+    expect(center.v0).toBeCloseTo(0.9);
+    expect(center.v1).toBeCloseTo(0.1);
     expect(center.width).toBeCloseTo(380);
     expect(center.height).toBeCloseTo(180);
+  });
+
+  it("samples the Top margin from the source's top (V = 0) and the Bottom margin from its bottom", () => {
+    const cells = overlayNineSliceCells({
+      destWidth: 100, destHeight: 100, srcWidthPx: 100, srcHeightPx: 100,
+      marginLeft: 0, marginRight: 0, marginTop: 0.1, marginBottom: 0.3,
+    });
+    // Rows run bottom to top: the bottom row is the Bottom margin's 30 px, the top row the Top margin's 10 px.
+    expect([cells[0]!.y, cells[0]!.height]).toEqual([-50, 30]);
+    expect([cells[0]!.v0, cells[0]!.v1].map((v) => Math.round(v * 100) / 100)).toEqual([1, 0.7]);
+    expect([cells[6]!.y, cells[6]!.height]).toEqual([40, 10]);
+    expect([cells[6]!.v0, cells[6]!.v1].map((v) => Math.round(v * 100) / 100)).toEqual([0.1, 0]);
   });
 
   it("treats margins as 0-1 source fractions", () => {
@@ -109,7 +122,7 @@ describe("overlayNineSliceCells", () => {
     const center = cells[4]!;
     expect(center.u0).toBeCloseTo(0.4);
     expect(center.u1).toBeCloseTo(0.6);
-    expect(center.v0).toBeCloseTo(0.4);
-    expect(center.v1).toBeCloseTo(0.6);
+    expect(center.v0).toBeCloseTo(0.6);
+    expect(center.v1).toBeCloseTo(0.4);
   });
 });

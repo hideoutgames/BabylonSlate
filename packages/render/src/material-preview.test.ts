@@ -175,14 +175,15 @@ describe("material preview scene", () => {
     expect(host.camera.mode).toBe(Camera.ORTHOGRAPHIC_CAMERA);
     const quad = host.scene.getMeshByName("materialPreviewUserInterface")!;
     expect(quad.material).toBe(material);
-    // Every vertex lands on the view's edge its UV names (UV 0 at the bottom left), whatever the buffer's shape.
+    // Every vertex lands on the view's edge its UV names (UV 0 at the top left, V down), whatever the buffer's shape.
     const filled = () => {
       const transform = host.camera.getViewMatrix(true).multiply(host.camera.getProjectionMatrix(true));
       const positions = quad.getVerticesData(VertexBuffer.PositionKind)!;
       const uvs = quad.getVerticesData(VertexBuffer.UVKind)!;
       return Array.from({ length: uvs.length / 2 }, (_, index) => {
         const clip = Vector3.TransformCoordinates(Vector3.FromArray(positions, index * 3), transform);
-        return [clip.x, clip.y].map((value, axis) => Math.abs(value - (uvs[index * 2 + axis]! * 2 - 1)) < 1e-5);
+        const expected = [uvs[index * 2]! * 2 - 1, 1 - uvs[index * 2 + 1]! * 2];
+        return [clip.x, clip.y].map((value, axis) => Math.abs(value - expected[axis]!) < 1e-5);
       }).flat().every(Boolean);
     };
     expect(filled()).toBe(true);
