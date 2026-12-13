@@ -9,7 +9,7 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 import type { TileUv } from "@haptic/assets";
-import type { SurfaceShadingMode } from "@haptic/core";
+import { UNITS_PER_METRE, type SurfaceShadingMode } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
@@ -85,10 +85,10 @@ const UNIT_QUAD_MIRRORED_INDICES = [0, 2, 1, 0, 3, 2];
 const INITIAL_CAPACITY = 16;
 
 /**
- * How far (world units, on any axis) the eye may move from a Large World batch's anchor before the batch re-bases:
+ * How far (256 m, on any axis) the eye may move from a Large World batch's anchor before the batch re-bases:
  * instance rows hold placements relative to the anchor, so a camera moving less re-uploads nothing.
  */
-export const REBASE_DISTANCE = 256;
+export const REBASE_DISTANCE = 256 * UNITS_PER_METRE;
 
 /** World sprite UnlitMaterial keys matching `mesh-assets.ts` (`SPRITE_MATERIAL`). */
 const WORLD_SPRITE_BASE_KEY: UnlitMaterialKey = { textured: true, backFaceCulling: true, fog: true, role: "world" };

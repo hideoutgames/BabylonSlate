@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { identityTransform, type Transform } from "@haptic/core";
+import { identityTransform, UNITS_PER_METRE, type Transform } from "@haptic/core";
+
+/** Worlds measure in centimetres; the scenes that depend on it are written in metres and scaled. */
+const M = UNITS_PER_METRE;
 import { ClassRegistry, World, type Actor } from "@haptic/object-model";
 import {
   createPhysicsBackend,
@@ -78,23 +81,23 @@ const colliderGuid = (actor: Actor) =>
 describe("collidable static descendants of simulated bodies", () => {
   it.each(["software", "Havok"])("%s rests a dynamic parent on its overlapping mesh child without climbing", async (name) => {
     const { world, spawn } = createWorld();
-    spawn("ground", { position: { x: 0, y: -0.5, z: 0 } }, [staticBody, box("3d", 10, 0.5, 10)]);
-    const crate = spawn("crate", { position: { x: 0, y: 3, z: 0 } }, [fallingBody, box("3d", 0.5)]);
-    // The default simple box (half extent 0.75) hangs below the crate and overlaps its collider.
-    const weight = spawn("weight", { position: { x: 0, y: -1, z: 0 } }, [
+    spawn("ground", { position: { x: 0, y: -0.5 * M, z: 0 } }, [staticBody, box("3d", 10 * M, 0.5 * M, 10 * M)]);
+    const crate = spawn("crate", { position: { x: 0, y: 3 * M, z: 0 } }, [fallingBody, box("3d", 0.5 * M)]);
+    // The default simple box (half extent 0.75 m) hangs below the crate and overlaps its collider.
+    const weight = spawn("weight", { position: { x: 0, y: -M, z: 0 } }, [
       ["MeshComponent", { meshKind: "box", collisionMode: "simple" }],
     ], crate.guid);
-    const backend = await backendFor(name, "3d", -9.81);
+    const backend = await backendFor(name, "3d", -9.81 * M);
     const sync = new PhysicsWorldSync(backend);
     const colliderChanges = vi.spyOn(backend, "applyColliderChanges");
     try {
       for (let tick = 0; tick < 120; tick++) sync.step(1 / 60, world);
-      // The weight's bottom (crate y - 1.75) touches the ground before the crate's own box.
-      expect(crate.transform.position.y).toBeCloseTo(1.75, 1);
+      // The weight's bottom (crate y - 1.75 m) touches the ground before the crate's own box.
+      expect(crate.transform.position.y).toBeCloseTo(1.75 * M, -1);
       const rested = crate.transform.position.y;
       for (let tick = 0; tick < 60; tick++) sync.step(1 / 60, world);
-      expect(Math.abs(crate.transform.position.y - rested)).toBeLessThan(0.01);
-      expect(weight.transform.position).toEqual({ x: 0, y: -1, z: 0 });
+      expect(Math.abs(crate.transform.position.y - rested)).toBeLessThan(0.01 * M);
+      expect(weight.transform.position).toEqual({ x: 0, y: -M, z: 0 });
       expect(backend.getBodyTransform("body:weight")).toBeNull();
       // The compound is built once; a falling and resting host never rebuilds it.
       expect(colliderChanges.mock.calls.filter(([bodyId]) => bodyId === "body:crate")).toHaveLength(1);
@@ -210,12 +213,12 @@ describe("collidable static descendants of simulated bodies", () => {
     const { world, spawn } = createWorld();
     // Two separate grounds, each under one of the crate's hosted feet.
     const grounds = ["groundLeft", "groundRight"];
-    spawn("groundLeft", { position: { x: -1, y: -0.5, z: 0 } }, [staticBody, box(kind, 0.5)]);
-    spawn("groundRight", { position: { x: 1, y: -0.5, z: 0 } }, [staticBody, box(kind, 0.5)]);
-    const crate = spawn("crate", { position: { x: 0, y: 2, z: 0 } }, [fallingBody, box(kind, 0.5)]);
-    const leftFoot = spawn("leftFoot", { position: { x: -1, y: -1, z: 0 } }, [staticBody, box(kind, 0.25)], crate.guid);
-    const rightFoot = spawn("rightFoot", { position: { x: 1, y: -1, z: 0 } }, [staticBody, box(kind, 0.25)], crate.guid);
-    const backend = await backendFor(name, kind, -9.81);
+    spawn("groundLeft", { position: { x: -M, y: -0.5 * M, z: 0 } }, [staticBody, box(kind, 0.5 * M)]);
+    spawn("groundRight", { position: { x: M, y: -0.5 * M, z: 0 } }, [staticBody, box(kind, 0.5 * M)]);
+    const crate = spawn("crate", { position: { x: 0, y: 2 * M, z: 0 } }, [fallingBody, box(kind, 0.5 * M)]);
+    const leftFoot = spawn("leftFoot", { position: { x: -M, y: -M, z: 0 } }, [staticBody, box(kind, 0.25 * M)], crate.guid);
+    const rightFoot = spawn("rightFoot", { position: { x: M, y: -M, z: 0 } }, [staticBody, box(kind, 0.25 * M)], crate.guid);
+    const backend = await backendFor(name, kind, -9.81 * M);
     const sync = new PhysicsWorldSync(backend);
     const touched = new Map<string, Set<string>>();
     try {
@@ -232,8 +235,8 @@ describe("collidable static descendants of simulated bodies", () => {
           touched.set(ground, (touched.get(ground) ?? new Set()).add(JSON.stringify(other)));
         }
       }
-      // The feet's bottoms (crate y - 1.25) rest on the grounds; the crate's own box touches neither.
-      expect(crate.transform.position.y).toBeCloseTo(1.25, 1);
+      // The feet's bottoms (crate y - 1.25 m) rest on the grounds; the crate's own box touches neither.
+      expect(crate.transform.position.y).toBeCloseTo(1.25 * M, -1);
       const named = (actor: Actor) => new Set([JSON.stringify({ actor: actor.guid, component: colliderGuid(actor) })]);
       expect(touched).toEqual(new Map([["groundLeft", named(leftFoot)], ["groundRight", named(rightFoot)]]));
     } finally {

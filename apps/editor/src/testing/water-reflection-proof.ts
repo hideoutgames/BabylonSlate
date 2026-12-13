@@ -43,16 +43,16 @@ export async function runWaterReflectionProof() {
   const release = retainWaterPlanarReflections(scene);
   try {
     scene.clearColor = new Color4(0.05, 0.05, 0.08, 1);
-    const camera = new FreeCamera("camera", new Vector3(0, 3, -10), scene);
-    camera.setTarget(new Vector3(0, 0, 4));
-    camera.minZ = 0.1;
-    camera.maxZ = 60;
+    const camera = new FreeCamera("camera", new Vector3(0, 300, -1000), scene);
+    camera.setTarget(new Vector3(0, 0, 400));
+    camera.minZ = 10;
+    camera.maxZ = 6000;
     scene.activeCamera = camera;
     const settings = (reflections: WaterReflectionMode) => setSceneRenderSettings(scene, {
       mode: "pbr", quality: normalizeRenderingQuality({ water: { reflections } }), shadows: normalizeShadowSettings({ cascades: 1, maxLocalLights: 0 }),
     });
-    const pole = MeshBuilder.CreateBox("pole", { width: 1, height: 4, depth: 1 }, scene);
-    pole.position.set(0, 2, 6);
+    const pole = MeshBuilder.CreateBox("pole", { width: 100, height: 400, depth: 100 }, scene);
+    pole.position.set(0, 200, 600);
     const red = new StandardMaterial("red", scene);
     red.disableLighting = true;
     red.emissiveColor = new Color3(1, 0, 0);
@@ -72,7 +72,7 @@ export async function runWaterReflectionProof() {
       return Array.from(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength));
     };
     const water = { ...createDefaultWaterDefinition(), objectReflections: true };
-    const body = normalizeWaterBody({ width: 30, length: 30, resolution: 16 });
+    const body = normalizeWaterBody({ width: 3000, length: 3000, resolution: 16 });
     const mirror = await reflectionMaterial(scene);
     const captures: { reflections: WaterReflectionMode; pixels: number[] }[] = [];
     const lake = createWaterMesh(scene, "graph lake", body, water, mirror.material);

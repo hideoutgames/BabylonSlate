@@ -6,6 +6,7 @@ import {
   type SerializedTransform,
 } from "./scene";
 import { createText3DComponent } from "./text3d";
+import { UNITS_PER_METRE } from "./world-units";
 
 /** A reference and editor marker only; child content is instantiated by runtime streaming. */
 export function createSceneStreamingActor(
@@ -17,11 +18,11 @@ export function createSceneStreamingActor(
   const streamingId = `${id}-scene-streaming`;
   const text = createText3DComponent(`${id}-scene-name`);
   text.parentId = streamingId;
-  text.transform = { ...identitySerializedTransform(), position: [0, 0.8, 0] };
+  text.transform = { ...identitySerializedTransform(), position: [0, 0.8 * UNITS_PER_METRE, 0] };
   text.properties = {
     ...text.properties,
     text: sceneName || "No Scene",
-    size: 0.25,
+    size: 0.25 * UNITS_PER_METRE,
     alignment: "center",
     editorOnly: true,
   };

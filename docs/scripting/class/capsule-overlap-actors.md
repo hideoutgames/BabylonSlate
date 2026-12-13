@@ -12,8 +12,8 @@ Returns the actors whose colliders overlap a capsule at a given point.
 | --- | --- | --- |
 | In | Exec |  |
 | Center | Vector3 |  |
-| Radius | Float | Defaults to 0.5. |
-| Half Height | Float | Half the length of the capsule's straight part, along its up axis. Defaults to 0.5. |
+| Radius | Float | Defaults to 50 (50 cm). |
+| Half Height | Float | Half the length of the capsule's straight part, along its up axis. Defaults to 50. |
 | Orientation | Rotator | Turns the shape. Defaults to no turn. |
 | Channel | CollisionChannel | Limits which colliders count, as on [**Line Trace**](line-trace.md). Defaults to All. |
 

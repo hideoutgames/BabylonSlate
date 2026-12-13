@@ -1,3 +1,4 @@
+import { MIN_BLOCKING_VOLUME_HALF_EXTENT, VOLUME_UNIT_SIZE } from "@haptic/core";
 import {
   normalizeWaterBuoyancy,
   resolveCollisionFilter,
@@ -439,9 +440,10 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     scale: Vec3,
     colliders: Map<string, ColliderDesc>,
   ): void {
-    const hx = Math.max(Math.abs(scale.x) / 2, 0.05);
-    const hy = Math.max(Math.abs(scale.y) / 2, 0.05);
-    const hz = Math.max(Math.abs(scale.z) / 2, 0.05);
+    // A 1 m box at scale 1, never thinner than 10 cm.
+    const hx = Math.max(Math.abs(scale.x) * VOLUME_UNIT_SIZE / 2, MIN_BLOCKING_VOLUME_HALF_EXTENT);
+    const hy = Math.max(Math.abs(scale.y) * VOLUME_UNIT_SIZE / 2, MIN_BLOCKING_VOLUME_HALF_EXTENT);
+    const hz = Math.max(Math.abs(scale.z) * VOLUME_UNIT_SIZE / 2, MIN_BLOCKING_VOLUME_HALF_EXTENT);
     const id = componentColliderPhysicsId(actor.guid, component.guid);
     colliders.set(id, {
       id,

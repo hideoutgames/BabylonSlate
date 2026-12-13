@@ -39,10 +39,10 @@ async function drawStreet(engine: AbstractEngine, pooled: boolean) {
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
     setSceneInstancing(scene, pooled);
-    const camera = new FreeCamera("camera", new Vector3(0, 2.2, -8), scene);
-    camera.setTarget(new Vector3(0, 1, 10));
-    camera.minZ = 0.1;
-    camera.maxZ = 300;
+    const camera = new FreeCamera("camera", new Vector3(0, 220, -800), scene);
+    camera.setTarget(new Vector3(0, 100, 1000));
+    camera.minZ = 10;
+    camera.maxZ = 30_000;
     scene.activeCamera = camera;
     setSceneBindsPreviousEffects(scene);
     const occlusionSetting = (occlusionCulling: boolean) => setSceneRenderSettings(scene, {
@@ -62,36 +62,36 @@ async function drawStreet(engine: AbstractEngine, pooled: boolean) {
     };
     const stone = await compile("stone", [0.7, 0.7, 0.7]);
     const brick = await compile("brick", [0.7, 0.35, 0.25]);
-    const floor = MeshBuilder.CreateGround("floor", { width: 40, height: 60 }, scene);
-    floor.position.z = 20;
+    const floor = MeshBuilder.CreateGround("floor", { width: 4000, height: 6000 }, scene);
+    floor.position.z = 2000;
     floor.material = stone;
     floor.renderingGroupId = RENDERING_GROUP.world;
     // A wall occluding most of the street behind it.
     const wall = createPrimitiveMesh(scene, "wall", "box");
-    wall.position.set(0, 2.25, 6);
+    wall.position.set(0, 225, 600);
     wall.scaling.set(5, 3, 0.2);
     wall.material = stone;
     wall.renderingGroupId = RENDERING_GROUP.world;
     /** A crate as Play builds a primitive visual: pooled where the Scene pools, a mesh of its own otherwise. */
     const crate = (name: string, kind: string, x: number, z: number, material = brick, scale = 1) => {
       const root: Mesh = createPooledPrimitiveVisual(scene, name, kind) ?? createPrimitiveMesh(scene, name, kind);
-      root.position.set(x, 0.75 * scale, z);
+      root.position.set(x, 75 * scale, z);
       root.scaling.setAll(scale);
-      root.rotation.y = (x + z) * 0.3;
+      root.rotation.y = (x + z) * 0.003;
       applyWorldVisualGroup(root, { components: [] });
       setActorMeshMaterial(root, material);
       return root;
     };
     for (let row = 0; row < 5; row++)
       for (let column = 0; column < 6; column++)
-        crate(`street-${row}-${column}`, row % 2 ? "sphere" : "box", -4.5 + column * 1.8, 10 + row * 2.5, column % 3 ? brick : stone);
+        crate(`street-${row}-${column}`, row % 2 ? "sphere" : "box", -450 + column * 180, 1000 + row * 250, column % 3 ? brick : stone);
     // In front of the wall, non-uniformly scaled ones included (their normals), and one beside it.
-    for (const [index, x] of [-3, -1, 1, 3].entries()) crate(`front-${index}`, "box", x, 2, brick, index % 2 ? 0.6 : 1);
-    crate("tall", "cylinder", 6, 4).scaling.set(0.7, 2.5, 0.7);
-    crate("beside", "box", 8, 12);
+    for (const [index, x] of [-300, -100, 100, 300].entries()) crate(`front-${index}`, "box", x, 200, brick, index % 2 ? 0.6 : 1);
+    crate("tall", "cylinder", 600, 400).scaling.set(0.7, 2.5, 0.7);
+    crate("beside", "box", 800, 1200);
 
     const sun = new DirectionalLight("sun", new Vector3(1, -0.6, 0.3).normalize(), scene);
-    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 40, outerAngle: 70, innerAngle: 40 });
+    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
 
     // A game's view: instances draw through the lean preparation's kept answers.
     const graph = new ForwardSceneFrameGraph(scene, { occlusion: true, leanPreparation: true });

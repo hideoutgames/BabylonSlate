@@ -7,10 +7,10 @@ describe("mirror authoring", () => {
     expect(parseMirrorProperties({
       width: 0, height: -3, resolutionScale: 0.01, tint: [-1, 0.25, 7], materialGuid: " mat ", surface: "native",
     })).toEqual({
-      enabled: true, reflects: "everything", width: 2, height: 2, resolutionScale: 0.1, tint: [0, 0.25, 1], materialGuid: "mat", updateRate: "everyFrame",
+      enabled: true, reflects: "everything", width: 200, height: 200, resolutionScale: 0.1, tint: [0, 0.25, 1], materialGuid: "mat", updateRate: "everyFrame",
     });
     expect(parseMirrorProperties({ enabled: false, width: Infinity, resolutionScale: 4, tint: [1, 1], materialGuid: "  " }))
-      .toEqual({ enabled: false, reflects: "everything", width: 2, height: 2, resolutionScale: 1, tint: [1, 1, 1], materialGuid: null, updateRate: "everyFrame" });
+      .toEqual({ enabled: false, reflects: "everything", width: 200, height: 200, resolutionScale: 1, tint: [1, 1, 1], materialGuid: null, updateRate: "everyFrame" });
     expect(parseMirrorProperties({ resolutionScale: Number.NaN }).resolutionScale).toBe(1);
   });
 
@@ -44,7 +44,7 @@ describe("mirror authoring", () => {
       actors: [{ id: "a", name: "Mirror", components: [{ id: "m", classId: "MirrorComponent", properties: { width: 3, height: "tall" } }] }],
     });
     expect(scene.actors[0]!.components[0]!.properties).toEqual({
-      enabled: true, reflects: "everything", width: 3, height: 2, resolutionScale: 1, tint: [1, 1, 1], materialGuid: null, updateRate: "everyFrame",
+      enabled: true, reflects: "everything", width: 3, height: 200, resolutionScale: 1, tint: [1, 1, 1], materialGuid: null, updateRate: "everyFrame",
     });
   });
 });

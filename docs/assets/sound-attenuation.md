@@ -18,8 +18,8 @@ Double-tap the asset to open it. The window has an **Inspector** only. A plot at
 
 | Setting | Description |
 | --- | --- |
-| Inner Radius | Within this distance the sound plays at full volume. Default 10. |
-| Max Radius | Beyond this distance the sound is silent. Default 250. |
+| Inner Radius | Within this distance, in world units, the sound plays at full volume. Default 1000 (10 m). |
+| Max Radius | Beyond this distance the sound is silent. Default 25,000 (250 m). |
 | Falloff | How the volume falls between the two radii: **Natural** (default), **Linear**, **Inverse**, **Exponential** or **Custom**. See [Falloff](#falloff). |
 | Falloff Curve | Custom only. The [Float Curve](curve.md) the volume follows. |
 | Spatialisation | **Equal Power** (default) or **HRTF**, which works best on headphones. |

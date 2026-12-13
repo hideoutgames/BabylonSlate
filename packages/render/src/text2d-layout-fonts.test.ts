@@ -77,12 +77,12 @@ describe("2D Text measured for layout", () => {
       const mesh = createText2DMesh(scene, "text", properties, assets, { rich });
       const drawn = text2DMeshLayout(mesh)!;
       const fonts = text2DFontCatalogOf(assets);
-      const measured = layoutText2DComponent(properties, { rich, pixelsPerUnit: 100, fonts, source: canvasText2DFontSource });
+      const measured = layoutText2DComponent(properties, { rich, fonts, source: canvasText2DFontSource });
       expect([measured.width, measured.height]).toEqual([drawn.width, drawn.height]);
       expect(measured.lines).toEqual(drawn.lines);
       // The game worker's measure: the table the host measured at load, glyph for glyph.
       const table = (await measureText2DLayoutFonts(assets, [], [String(properties.text)]))!.table;
-      const worker = layoutText2DComponent(properties, { rich, pixelsPerUnit: 100, fonts, source: text2DTableFontSource(table) });
+      const worker = layoutText2DComponent(properties, { rich, fonts, source: text2DTableFontSource(table) });
       expect([worker.width, worker.height]).toEqual([drawn.width, drawn.height]);
     } finally {
       if (previous === undefined) Reflect.deleteProperty(globalThis, "document");
@@ -99,7 +99,7 @@ describe("2D Text measured for layout", () => {
       const properties = { text: "HI", size: 40, wrapWidth: 0, wrapHeight: 0, alignment: "center" };
       const mesh = createText2DMesh(scene, "label", properties, assets, {});
       const layout = text2DMeshLayout(mesh)!;
-      const measured = layoutText2DComponent(properties, { rich: false, pixelsPerUnit: 100, fonts: text2DFontCatalogOf(assets), source: canvasText2DFontSource });
+      const measured = layoutText2DComponent(properties, { rich: false, fonts: text2DFontCatalogOf(assets), source: canvasText2DFontSource });
       expect(measured.height).toBe(layout.height);
       // Where the capitals' ink is: the drawn cell's ink bounds about the glyph's quad, which the layout centres on the box.
       const item = layout.items.find((entry) => entry.kind === "glyph")!;
@@ -121,9 +121,9 @@ describe("2D Text measured for layout", () => {
     // The texts hold no "…": the base characters bring it, in all four variants.
     for (const variant of table.glyphs["\"Body\", sans-serif"]!) expect(variant["…"]).toBeDefined();
     const properties = { text: "Continue the adventure", size: 24, wrapWidth: 120, wrapHeight: 0, layoutLineWrap: 0, overflowPolicy: "ellipsis" };
-    const worker = layoutText2DComponent(properties, { rich: false, pixelsPerUnit: 100, fonts: text2DFontCatalogOf(assets), source: text2DTableFontSource(table) });
+    const worker = layoutText2DComponent(properties, { rich: false, fonts: text2DFontCatalogOf(assets), source: text2DTableFontSource(table) });
     expect(worker.items.at(-1)!.ch).toBe("…");
-    expect(worker.width).toBeLessThanOrEqual(1.2);
+    expect(worker.width).toBeLessThanOrEqual(120);
   });
 
   it("measures nothing without a 2D canvas, so Play lays text out with the bundled face as its renderer draws it", async () => {

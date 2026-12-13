@@ -2,13 +2,13 @@
  * Assembled water shader source: the Water Waves node's sources and the Water Cut block's blend cull, from the
  * GLSL-shaped chunks.
  */
-import { WATER_FFT_CASCADES_MAX, WATER_FOAM_WEIGHTS, WATER_SPECTRUM_LOW_BIN } from "@haptic/core";
+import { UNITS_PER_METRE, WATER_FFT_CASCADES_MAX, WATER_FOAM_WEIGHTS, WATER_SPECTRUM_LOW_BIN } from "@haptic/core";
 import {
   fftHelpers, fftTurnIn, fftTurnOut, fftTurnTensor, FOAM_FAR_PATCHES, ifFft, SHADING_SLOPE_CAP, spectrumHelpers, spectrumNormalSource,
   spectrumVertexSource, subsurfaceSource,
 } from "./water-shader-chunks";
 import {
-  EDGE_FOAM_CALM, f, FFT_CASCADE_UNIFORMS, FFT_UNIFORMS, SPECTRUM_FOAM_SCALE, WATER_BLEND_DEFINE, WATER_GPU_WAVES_DEFINE,
+  EDGE_FOAM_CALM, f, fm, FFT_CASCADE_UNIFORMS, FFT_UNIFORMS, SPECTRUM_FOAM_SCALE, WATER_BLEND_DEFINE, WATER_GPU_WAVES_DEFINE,
 } from "./water-shader-defines";
 
 /**
@@ -47,13 +47,13 @@ worldPos = vec4(worldPos.xyz + vec3(swvD.x, swvH, swvD.y), worldPos.w);
 }
 
 /**
- * Blending surfaces on the GPU path cull vertices this many of their own grid spacings, plus `BLEND_CULL_MARGIN` metres,
+ * Blending surfaces on the GPU path cull vertices this many of their own grid spacings, plus `BLEND_CULL_MARGIN` (1 m),
  * inside water they never draw (`waterBlendCullSource`). A triangle's other vertices are at most √2 spacings away, and both
  * the ownership margin and the bank distance change by about a metre per metre (the margin's fit is approximate, hence
  * the slack), so they lie in that water too.
  */
 const BLEND_CULL_CELLS = 2;
-const BLEND_CULL_MARGIN = 1;
+const BLEND_CULL_MARGIN = UNITS_PER_METRE;
 const BLEND_CULL = `if (min(A.hapticWaterData.y, A.hapticWaterBlend.z) < -(${f(BLEND_CULL_CELLS)} * A.hapticWaterData.x + ${f(BLEND_CULL_MARGIN)})) {
   SW_CLIP_POSITION.z = 2.0 * SW_CLIP_POSITION.w;
 }`;
@@ -78,7 +78,7 @@ function bindVertexSource(code: string): string {
  */
 export const WATER_VERTEX_WAVE_UNIFORMS: readonly string[] = ["hapticWaterSwellInfo", "hapticWaterGridOffset", ...FFT_UNIFORMS];
 /**
- * The surface's water clock in seconds (x) and its foam drift in metres per second (yz, `waterFoamDrift`), for a Custom
+ * The surface's water clock in seconds (x) and its foam drift in world units per second (yz, `waterFoamDrift`), for a Custom
  * Material's Water Waves and Water Foam nodes (`WaterVertexWaves.bind`).
  */
 export const WATER_CLOCK_UNIFORM = "hapticWaterClock";
@@ -171,9 +171,9 @@ vec3 swnRestW = ${rest}.xyz + U.hapticWaterGridOffset.xyz;
 vec2 swnRest = swnRestW.xz;
 vec2 swnRestDx = dFdx(swnRest);
 vec2 swnRestDy = dFdy(swnRest);
-// Metres of water one pixel spans, along its longer screen axis (the extent the hardware's mip choice follows).
+// World units of water one pixel spans, along its longer screen axis (the extent the hardware's mip choice follows).
 float swnPixel = max(length(swnRestDx), length(swnRestDy));
-float swnDist = max(length(swnRestW - U.${WATER_EYE_UNIFORM}.xyz), 0.001);
+float swnDist = max(length(swnRestW - U.${WATER_EYE_UNIFORM}.xyz), ${fm(0.001)});
 vec4 swnSp = U.hapticWaterFft;
 vec2 swnShares = ${varying};
 float swnTurbScale = swnSp.x * swnShares.x;

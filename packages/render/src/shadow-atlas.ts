@@ -14,7 +14,7 @@ import { Matrix, Vector2, Vector3, Vector4 } from "@babylonjs/core/Maths/math.ve
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
-import { SHADOW_CAPACITY_PROFILES, type ShadowProfile } from "@haptic/core";
+import { SHADOW_CAPACITY_PROFILES, UNITS_PER_METRE, type ShadowProfile } from "@haptic/core";
 import { deviceProfile } from "./device-profile";
 import { ShadowAtlasAllocator, type ShadowAtlasTile } from "./shadow-atlas-allocator";
 import { recordShadowMapPass, type ShadowTileView } from "./shadow-change-journal";
@@ -937,7 +937,7 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
       const width = (this.getCascadeMaxExtents(index)?.x ?? 0) - (this.getCascadeMinExtents(index)?.x ?? 0);
       // Each cascade's own tile: the first's may be larger than the map size, the last ones' smaller.
       const tile = (this.placement.tiles[index] ?? this.placement.tiles[0]!).size;
-      return { end, texelsPerMetre: width > 0 ? tile / width : 0 };
+      return { end, texelsPerMetre: width > 0 ? tile / width * UNITS_PER_METRE : 0 };
     });
   }
 

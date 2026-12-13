@@ -197,14 +197,14 @@ export async function runTextParityProof(cases: TextParityCase[], options: { wid
           const layer = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null,
             canvas: {
               design: { sizeMode: "custom", customSizePx: { width, height }, rootAnchor: "center", scaling: "fitToScreen" },
-              rect: { width: width / 100, height: height / 100, center: [0, 0] },
+              rect: { width, height, center: [0, 0] },
             } });
           const { zoom = 1, rich = false, ...properties } = entry;
           const root = createText2DMesh(layer.scene, "label", {
             ...properties, renderer, alignment: "center", wrapWidth: entry.wrapWidth ?? 0, wrapHeight: 0, fontAssetGuid: FONT_GUID, color: [1, 1, 1],
             outlineColor: entry.outlineColor ?? [0.9, 0.1, 0.1],
           }, {
-            resourceCache, pixelsPerUnit: 100, fontCssStackByGuid: new Map([[FONT_GUID, `"${FAMILY}"`]]),
+            resourceCache, fontCssStackByGuid: new Map([[FONT_GUID, `"${FAMILY}"`]]),
             fontMsdfJson: new Map([[FONT_GUID, json]]), fontMsdfPng: new Map([[FONT_GUID, png]]),
           }, { rich });
           compositor.setCamera("hud", { x: 0, y: 0, rotation: 0, zoom });
@@ -229,8 +229,8 @@ export async function runTextParityProof(cases: TextParityCase[], options: { wid
           return {
             renderer: (root.metadata as { text2dRenderer: string }).text2dRenderer,
             layout: {
-              width: layout.width * 100, height: layout.height * 100, lines: layout.lines.map((line) => line.width * 100),
-              glyphs: layout.items.filter((item) => item.kind === "glyph").map((item) => ({ ch: item.ch ?? "", line: item.line, advanceEnd: item.advanceEnd * 100 })),
+              width: layout.width, height: layout.height, lines: layout.lines.map((line) => line.width),
+              glyphs: layout.items.filter((item) => item.kind === "glyph").map((item) => ({ ch: item.ch ?? "", line: item.line, advanceEnd: item.advanceEnd })),
             },
             pixels: base64(new Uint8Array(read.buffer, read.byteOffset, read.byteLength)),
           };

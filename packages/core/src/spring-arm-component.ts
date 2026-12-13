@@ -1,11 +1,12 @@
 import { normalizeQuat, slerpQuats } from "./euler";
 import type { SerializedComponent } from "./scene";
+import { UNITS_PER_METRE } from "./world-units";
 
 export const SPRING_ARM_COMPONENT_CLASS_ID = "SpringArmComponent";
-export const SPRING_ARM_LENGTH_LIMITS = [0, 1000] as const;
+export const SPRING_ARM_LENGTH_LIMITS = [0, 1000 * UNITS_PER_METRE] as const;
 export const SPRING_ARM_LAG_SPEED_LIMITS = [0.1, 100] as const;
 /** Camera Probe sphere radius, in world units. */
-export const SPRING_ARM_PROBE_SIZE_LIMITS = [0.01, 5] as const;
+export const SPRING_ARM_PROBE_SIZE_LIMITS = [0.01 * UNITS_PER_METRE, 5 * UNITS_PER_METRE] as const;
 /** Camera Probe return speed; 0 returns at once. */
 export const SPRING_ARM_PROBE_RETURN_SPEED_LIMITS = [0, 100] as const;
 /**
@@ -40,7 +41,7 @@ export interface SpringArmProperties {
 }
 
 export const DEFAULT_SPRING_ARM_PROPERTIES: Readonly<SpringArmProperties> = {
-  armLength: 4,
+  armLength: 4 * UNITS_PER_METRE,
   enableLocationLag: false,
   locationLagSpeed: 10,
   maxLocationLagDistance: 0,
@@ -48,7 +49,7 @@ export const DEFAULT_SPRING_ARM_PROPERTIES: Readonly<SpringArmProperties> = {
   rotationLagSpeed: 10,
   drawDebugLag: false,
   cameraProbe: false,
-  probeSize: 0.15,
+  probeSize: 0.15 * UNITS_PER_METRE,
   probeChannel: "Static",
   probeReturnSpeed: 10,
 };

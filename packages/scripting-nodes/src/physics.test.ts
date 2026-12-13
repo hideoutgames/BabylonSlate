@@ -119,7 +119,8 @@ describe("physics nodes", () => {
     });
     expect(pins.find((pin) => pin.id === "count")?.type.kind).toBe("int");
     // An unwired Radius is a usable sphere, as on the other shape queries.
-    expect(pins.find((pin) => pin.id === "radius")?.defaultValue).toBe(0.5);
+    // 50 cm.
+    expect(pins.find((pin) => pin.id === "radius")?.defaultValue).toBe(50);
     const { ctx, emits } = emitCtx({
       input: (name) =>
         name === "center" ? "c" : name === "radius" ? "r" : "channel",
@@ -147,7 +148,8 @@ describe("physics nodes", () => {
       ]),
     );
     expect(pins.find((pin) => pin.id === "radius")?.type.kind).toBe("float");
-    expect(pins.find((pin) => pin.id === "radius")?.defaultValue).toBe(0.5);
+    // 50 cm.
+    expect(pins.find((pin) => pin.id === "radius")?.defaultValue).toBe(50);
     const { ctx, emits } = emitCtx({
       input: (name) =>
         name === "start"
@@ -417,7 +419,7 @@ describe("physics nodes", () => {
     );
     const zero = { x: 0, y: 0, z: 0 };
     expect(calls.filter(([name]) => name !== "rotatorToQuat")).toEqual([
-      ["shapeSweep", { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } }, { position: zero, rotation: quat },
+      ["shapeSweep", { kind: "box", halfExtents: { x: 50, y: 50, z: 50 } }, { position: zero, rotation: quat },
         { position: { x: 5, y: 0, z: 0 }, rotation: quat }, "", []],
       ["multiTrace", null, { position: zero, rotation: { x: 0, y: 0, z: 0, w: 1 } },
         { position: { x: 9, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } }, "Static", []],

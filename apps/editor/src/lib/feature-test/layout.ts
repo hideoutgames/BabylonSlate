@@ -1,8 +1,13 @@
+import { metres } from "@haptic/core";
+
 /**
  * Fixed world layout of the FeatureTest main scene. Every area places its
  * actors inside its own zone so features never overlap and performance runs
  * always see the same scene. +X right, +Y up, +Z away from the main camera.
  * Landscape and water live in the separate `FT_World` scene (`world.ts`).
+ *
+ * The layout is authored in metres; `zonePoint`, `stressPoint` and the exported
+ * camera poses return world units (centimetres).
  */
 
 export type FeatureTestZoneId =
@@ -32,7 +37,7 @@ interface FeatureTestZone {
   size: readonly [number, number];
 }
 
-/** Zones sit on a 32 m grid; each keeps an 8 m gap to its neighbours. */
+/** Zones (metres) sit on a 32 m grid; each keeps an 8 m gap to its neighbours. */
 export const FEATURE_TEST_ZONES: Readonly<Record<FeatureTestZoneId, FeatureTestZone>> = {
   hub: { id: "hub", title: "Feature Test", center: [0, 0], size: [24, 24] },
   meshes: { id: "meshes", title: "Meshes And Materials", center: [-32, 0], size: [24, 24] },
@@ -79,42 +84,52 @@ export interface FeatureTestProfileView {
  * Render Targets zone with both Mirrors and the capture monitors on screen (Mirrors and every-frame captures draw only there).
  */
 export const FEATURE_TEST_PROFILE_VIEWS: Readonly<Record<"light" | "heavy" | "mirror", FeatureTestProfileView>> = {
-  light: { actorId: "ft-profile-light-camera", name: "Profile Light Camera", position: [32, 9, -10], target: [32, 0, -1], fieldOfView: 60 },
-  heavy: { actorId: "ft-profile-heavy-camera", name: "Profile Heavy Camera", position: [-48, 22, -36], target: [-24, 0, 48], fieldOfView: 50 },
-  mirror: { actorId: "ft-profile-mirror-camera", name: "Profile Mirror Camera", position: [64, 3.5, -15], target: [64, 1.5, -3], fieldOfView: 60 },
+  light: { actorId: "ft-profile-light-camera", name: "Profile Light Camera", position: metrePoint([32, 9, -10]), target: metrePoint([32, 0, -1]), fieldOfView: 60 },
+  heavy: { actorId: "ft-profile-heavy-camera", name: "Profile Heavy Camera", position: metrePoint([-48, 22, -36]), target: metrePoint([-24, 0, 48]), fieldOfView: 50 },
+  mirror: { actorId: "ft-profile-mirror-camera", name: "Profile Mirror Camera", position: metrePoint([64, 3.5, -15]), target: metrePoint([64, 1.5, -3]), fieldOfView: 60 },
 };
 
+/** A length given in metres, in world units, rounded to a millionth of a unit so authored data carries no float noise. */
+export function m(value: number): number {
+  return Math.round(metres(value) * 1e6) / 1e6;
+}
+
+/** A point given in metres, in world units. */
+export function metrePoint(point: readonly [number, number, number]): [number, number, number] {
+  return [m(point[0]), m(point[1]), m(point[2])];
+}
+
 /**
- * Looping camera tour (world metres): along the front of the first zone row,
+ * Looping camera tour (world units, written in metres): along the front of the first zone row,
  * low through both gaps between rows, high behind the back row, then a high
  * sweep down the left side back to the start. Clear of every zone footprint.
  */
 export const FEATURE_TEST_CAMERA_TOUR = {
   pathActorId: "ft-camera-tour-path",
-  /** Metres per second along the path; one lap takes about two and a half minutes. */
-  speed: 6,
+  /** Units per second along the path (6 m/s); one lap takes about two and a half minutes. */
+  speed: m(6),
   points: [
     [-72, 10, -16], [-24, 9, -16], [24, 9, -16], [72, 10, -16],
     [90, 9, 0], [72, 7, 16], [24, 6, 16], [-24, 6, 16], [-72, 7, 16],
     [-90, 8, 32], [-72, 7, 48], [-24, 6, 48], [24, 7, 48], [72, 9, 48],
     [100, 13, 66], [72, 16, 86], [24, 16, 86], [-24, 16, 86], [-72, 18, 86],
     [-100, 22, 56], [-104, 20, 16], [-94, 14, -10],
-  ] as Array<[number, number, number]>,
+  ].map((point) => metrePoint(point as [number, number, number])),
 };
 
-/** World position from a zone-local offset (x, y, z). */
+/** World position (world units) from a zone-local offset (x, y, z) in metres. */
 export function zonePoint(
   zone: FeatureTestZoneId,
   offset: readonly [number, number, number] = [0, 0, 0],
 ): [number, number, number] {
   const { center } = FEATURE_TEST_ZONES[zone];
-  return [center[0] + offset[0], offset[1], center[1] + offset[2]];
+  return metrePoint([center[0] + offset[0], offset[1], center[1] + offset[2]]);
 }
 
 type FeatureTestStressRegionId = "physics" | "particles" | "animation" | "foliage";
 
 /**
- * `FT_Stress` scene regions (x range, z range). Heavy, scalable workloads live
+ * `FT_Stress` scene regions (x range, z range, in metres). Heavy, scalable workloads live
  * here so the main scene stays a moderate, representative showcase.
  */
 const FEATURE_TEST_STRESS_REGIONS: Readonly<
@@ -128,15 +143,15 @@ const FEATURE_TEST_STRESS_REGIONS: Readonly<
 
 /** Static `FT_Stress` main camera (the scene's default camera, re-aimed). */
 export const FEATURE_TEST_STRESS_CAMERA = {
-  position: [0, 34, -58] as [number, number, number],
-  target: [0, 0, 6] as [number, number, number],
+  position: metrePoint([0, 34, -58]),
+  target: metrePoint([0, 0, 6]),
 };
 
-/** World position in the `FT_Stress` scene from a region-local offset. */
+/** World position (world units) in the `FT_Stress` scene from a region-local offset in metres. */
 export function stressPoint(
   region: FeatureTestStressRegionId,
   offset: readonly [number, number, number] = [0, 0, 0],
 ): [number, number, number] {
   const { center } = FEATURE_TEST_STRESS_REGIONS[region];
-  return [center[0] + offset[0], offset[1], center[1] + offset[2]];
+  return metrePoint([center[0] + offset[0], offset[1], center[1] + offset[2]]);
 }

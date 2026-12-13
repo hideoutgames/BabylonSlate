@@ -15,21 +15,21 @@ Select an actor, then choose **Add Component > General > Movement**. Place the a
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns movement on or off. Off stops movement but keeps the capsule. Default on. |
-| Max Speed | Top speed from input, in units per second. Default 5. |
-| Acceleration | How quickly it reaches that speed. Default 30. |
-| Braking | How quickly it slows when input stops. Default 40. |
-| Jump Speed | Upward speed at the start of a jump. Default 6. |
+| Max Speed | Top speed from input, in units per second (cm/s in 3D). Default 500. |
+| Acceleration | How quickly it reaches that speed, in units per second squared. Default 3000. |
+| Braking | How quickly it slows when input stops, in units per second squared. Default 4000. |
+| Jump Speed | Upward speed at the start of a jump, in units per second. Default 600. |
 | Gravity Scale | Multiplies the scene's gravity. Default 1. Ignored beside a dynamic Rigid Body, which uses its own Gravity Scale. |
 | Air Control | Steering while airborne, 0 to 1. 0 keeps momentum. Default 0.35. |
-| Max Fall Speed | Top downward speed. Default 40. |
+| Max Fall Speed | Top downward speed, in units per second. Default 4000. |
 | Input Space | 3D only. **World** or **Actor**: whether input directions are fixed or relative to the actor. Default World. |
 | Input Yaw | 3D only. Turns input directions around the world Y axis, in degrees. Set it from a graph for camera-relative controls. Default 0. |
 | Input Scale | Scales input strength before it is limited to full movement. Default 1. |
 | Dead Zone | Small inputs ignored, 0 to 0.999. Default 0.1. |
-| Radius | Capsule radius in world units. Default 0.4. |
-| Height | Total capsule height, including the rounded ends. Default 1.8. |
+| Radius | Capsule radius in world units. Default 40. |
+| Height | Total capsule height, including the rounded ends. Default 180. |
 | Max Slope Angle | Steepest surface treated as ground, in degrees. Default 50. |
-| Ground Snap Distance | Stays attached to ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. Default 0.1. |
+| Ground Snap Distance | Stays attached to ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. Default 10. |
 | Coyote Time | Allows a jump briefly after walking off an edge, in seconds. Default 0.1. |
 | Jump Buffer Time | Remembers a jump pressed right before landing, in seconds. Default 0.1. |
 

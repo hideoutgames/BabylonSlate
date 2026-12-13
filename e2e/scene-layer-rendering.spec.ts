@@ -23,14 +23,14 @@ test("SceneLayer compiled Tweens fade, tint and move rendered components after o
   }));
   const components: SerializedComponent[] = [
     { id: "fade-texture", classId: "2DTextureComponent", properties: {},
-      transform: { position: [-8, 3, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } },
+      transform: { position: [-800, 300, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } },
     { id: "move-material", classId: "2DMaterialComponent", properties: { materialGuid },
-      transform: { position: [-8, -3, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } },
+      transform: { position: [-800, -300, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } },
   ];
   const actions: Array<[string, string, string, Record<string, unknown>]> = [
     ["fade", "tween.opacity", "2DTextureComponent", { "default:a": 1, "default:b": 0.25 }],
     ["tint", "tween.tint", "2DMaterialComponent", { "default:a": { x: 1, y: 1, z: 1, w: 1 }, "default:b": { x: 1, y: 0, z: 0, w: 1 } }],
-    ["move", "tween.componentPosition", "2DMaterialComponent", { "default:a": { x: -8, y: -3, z: 0 }, "default:b": { x: 8, y: -3, z: 0 } }],
+    ["move", "tween.componentPosition", "2DMaterialComponent", { "default:a": { x: -800, y: -300, z: 0 }, "default:b": { x: 800, y: -300, z: 0 } }],
   ];
   // One key edge runs every Tween through a Sequence; an event can be on a graph once.
   // No Tick loop or renderer mutation performs any part of the interpolation.
@@ -58,7 +58,7 @@ test("SceneLayer compiled Tweens fade, tint and move rendered components after o
     guid: classGuid, type: "Class", name: "Main", version: versions.currentVersion("Class"), payload: graph as unknown as Record<string, unknown>,
   }, { parentClass: "SceneLayerActor", dependencies: [materialGuid] }));
   const layer = createDefaultSceneLayer();
-  // A Custom 3200 x 1800 px canvas keeps the 32 x 18 layer units this test is laid out in.
+  // A Custom 3200 x 1800 px canvas: positions and sizes below are its pixels.
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   layer.actors = [createActor("tween-hud", "Tween HUD", { classId: "main", components: placedInstanceRows(components) })];
   files.set("assets/TweenHud.scenelayer.hasset", await encodeAssetDocument({

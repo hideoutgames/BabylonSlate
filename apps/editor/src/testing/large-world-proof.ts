@@ -48,22 +48,22 @@ export async function runLargeWorldProof(options: LargeWorldProofOptions) {
   const at = (x: number, y: number, z: number) => new Vector3(ox + x, oy + y, oz + z);
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
-    const camera = new FreeCamera("camera", at(3.2, 2.6, -5.5), scene);
-    camera.setTarget(at(-0.6, 0.4, 2));
-    camera.minZ = 0.1;
-    camera.maxZ = 60;
+    const camera = new FreeCamera("camera", at(320, 260, -550), scene);
+    camera.setTarget(at(-60, 40, 200));
+    camera.minZ = 10;
+    camera.maxZ = 6000;
     scene.activeCamera = camera;
     allowSceneScreenShadows(scene, () => true);
     setSceneRenderSettings(scene, {
       mode: "pbr",
       effects: normalizeRenderEffectsSettings({
-        ambientOcclusion: { enabled: true, resolutionScale: 0.5, radius: 0.6, strength: 2 },
-        reflections: { enabled: true, maxSteps: 64, thickness: 0.3 },
-        volumetricLighting: { enabled: true, steps: 16, density: 0.04, maxDistance: 20, intensity: 1 },
+        ambientOcclusion: { enabled: true, resolutionScale: 0.5, radius: 60, strength: 2 },
+        reflections: { enabled: true, maxSteps: 64, thickness: 30 },
+        volumetricLighting: { enabled: true, steps: 16, density: 0.0004, maxDistance: 2000, intensity: 1 },
       }),
       cel: normalizeCelShadingSettings({ outlinesEnabled: false }),
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
-      shadows: normalizeShadowSettings({ cascades: 2, mapSize: 512, distance: 30, screenShadows: "high" }),
+      shadows: normalizeShadowSettings({ cascades: 2, mapSize: 512, distance: 3000, screenShadows: "high" }),
     });
 
     const material = async (name: string, color: number[], metallic: number, roughness: number, blendMode: MaterialBlendMode = "opaque", opacity = 1) => {
@@ -86,47 +86,47 @@ export async function runLargeWorldProof(options: LargeWorldProofOptions) {
     const clipped = await material("clipped", [0.3, 0.7, 0.3], 0, 0.4, "masked", 0.8);
     const glass = await material("glass", [0.6, 0.8, 1], 0, 0.1, "translucent", 0.3);
 
-    const floor = MeshBuilder.CreateGround("floor", { width: 14, height: 30 }, scene);
-    floor.position = at(0, 0, 9);
+    const floor = MeshBuilder.CreateGround("floor", { width: 1400, height: 3000 }, scene);
+    floor.position = at(0, 0, 900);
     floor.material = glossy;
-    const wall = MeshBuilder.CreateBox("wall", { width: 10, height: 3, depth: 0.3 }, scene);
-    wall.position = at(0, 1.5, 7);
+    const wall = MeshBuilder.CreateBox("wall", { width: 1000, height: 300, depth: 30 }, scene);
+    wall.position = at(0, 150, 700);
     wall.material = rough;
-    const box = MeshBuilder.CreateBox("box", { size: 0.8 }, scene);
-    box.position = at(-1.4, 0.4, 0.8);
+    const box = MeshBuilder.CreateBox("box", { size: 80 }, scene);
+    box.position = at(-140, 40, 80);
     box.rotation.y = 0.4;
     box.material = rough;
     // Instances share the box's draw: their rows hold each placement as the floating origin uploads it.
     for (let index = 0; index < 6; index++) {
       const instance = box.createInstance(`crate ${index}`);
-      instance.position = at(-3 + index * 1.1, 0.25, 4 + (index % 2) * 0.9);
+      instance.position = at(-300 + index * 110, 25, 400 + (index % 2) * 90);
       instance.rotation.y = index * 0.37;
       instance.scaling.setAll(0.6);
     }
-    const leaf = MeshBuilder.CreateBox("leaf", { width: 1, height: 1.2, depth: 0.1 }, scene);
-    leaf.position = at(1.4, 0.6, 1.2);
+    const leaf = MeshBuilder.CreateBox("leaf", { width: 100, height: 120, depth: 10 }, scene);
+    leaf.position = at(140, 60, 120);
     leaf.material = clipped;
-    const pane = MeshBuilder.CreatePlane("pane", { width: 1, height: 0.7 }, scene);
-    pane.position = at(-0.2, 0.5, -0.4);
+    const pane = MeshBuilder.CreatePlane("pane", { width: 100, height: 70 }, scene);
+    pane.position = at(-20, 50, -40);
     pane.material = glass;
-    const ball = MeshBuilder.CreateSphere("ball", { diameter: 1.1, segments: 24 }, scene);
-    ball.position = at(1.8, 0.55, 3);
+    const ball = MeshBuilder.CreateSphere("ball", { diameter: 110, segments: 24 }, scene);
+    ball.position = at(180, 55, 300);
     ball.material = glossy;
-    const pillar = MeshBuilder.CreateCylinder("pillar", { diameter: 0.5, height: 1.6, tessellation: 16 }, scene);
-    pillar.position = at(0.2, 0.8, 2.4);
+    const pillar = MeshBuilder.CreateCylinder("pillar", { diameter: 50, height: 160, tessellation: 16 }, scene);
+    pillar.position = at(20, 80, 240);
     setUnlitMaterial(pillar, { textured: false, backFaceCulling: true, fog: true, role: "world", lighting: "3d" }, {
       texture: null, color: [0.9, 0.4, 0.2], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
     });
 
     const sun = new DirectionalLight("sun", new Vector3(0.45, -0.5, 0.6).normalize(), scene);
-    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 40, outerAngle: 70, innerAngle: 40 });
-    const lamps: [number, number, number, number[]][] = [[1, 2, 0, [0.6, 0.7, 1]], [-2.5, 1.2, 3, [1, 0.5, 0.3]], [2.5, 1, 5, [0.4, 1, 0.5]]];
+    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
+    const lamps: [number, number, number, number[]][] = [[100, 200, 0, [0.6, 0.7, 1]], [-250, 120, 300, [1, 0.5, 0.3]], [250, 100, 500, [0.4, 1, 0.5]]];
     for (const [x, y, z, color] of lamps) {
       const lamp = new PointLight(`lamp ${x}`, at(x, y, z), scene);
-      applyAuthoredLightProperties(lamp, { color, intensity: 8, castShadows: false, range: 6, outerAngle: 70, innerAngle: 40 });
+      applyAuthoredLightProperties(lamp, { color, intensity: 8, castShadows: false, range: 600, outerAngle: 70, innerAngle: 40 });
     }
-    const spot = new SpotLight("spot", at(-1, 3, 1), new Vector3(0.2, -1, 0.3).normalize(), Math.PI / 3, 2, scene);
-    applyAuthoredLightProperties(spot, { color: [1, 0.9, 0.6], intensity: 10, castShadows: true, range: 8, outerAngle: 60, innerAngle: 35 });
+    const spot = new SpotLight("spot", at(-100, 300, 100), new Vector3(0.2, -1, 0.3).normalize(), Math.PI / 3, 2, scene);
+    applyAuthoredLightProperties(spot, { color: [1, 0.9, 0.6], intensity: 10, castShadows: true, range: 800, outerAngle: 60, innerAngle: 35 });
 
     const graph = new ForwardSceneFrameGraph(scene);
     const deadline = performance.now() + 30_000;

@@ -9,7 +9,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import { FrameGraphPostProcessTask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/postProcessTask";
-import type { ScreenShadowsQuality } from "@haptic/core";
+import { UNITS_PER_METRE, type ScreenShadowsQuality } from "@haptic/core";
 import { projectionUnprojectParams } from "./ambient-occlusion-shader";
 import type { EffectCompileFailure } from "./effect-compile-failure";
 import { hapticShadowedSun } from "./haptic-lights";
@@ -37,15 +37,20 @@ import { customWrapper, SCREEN_SHADOW_SCALE } from "./spatial-effects";
  * at a centimetre a texel, show the sun reaching it.
  */
 
-/** Per level: march steps, the march's screen cap in pixels and world cap in metres, and the eye-distance fade. */
+/** One metre in world units (centimetres): the march's world lengths are written in metres. */
+const M = UNITS_PER_METRE;
+
+/** Per level: march steps, the march's screen cap in pixels and world cap, and the eye-distance fade, in world units. */
 export const SCREEN_SHADOW_LEVELS: Record<Exclude<ScreenShadowsQuality, "off">, {
   steps: number; pixels: number; length: number; fadeStart: number; fadeEnd: number;
 }> = {
-  low: { steps: 6, pixels: 30, length: 0.35, fadeStart: 12, fadeEnd: 20 },
-  medium: { steps: 12, pixels: 48, length: 0.6, fadeStart: 20, fadeEnd: 35 },
-  high: { steps: 16, pixels: 64, length: 0.8, fadeStart: 30, fadeEnd: 50 },
+  low: { steps: 6, pixels: 30, length: 0.35 * M, fadeStart: 12 * M, fadeEnd: 20 * M },
+  medium: { steps: 12, pixels: 48, length: 0.6 * M, fadeStart: 20 * M, fadeEnd: 35 * M },
+  high: { steps: 16, pixels: 64, length: 0.8 * M, fadeStart: 30 * M, fadeEnd: 50 * M },
 };
 const MAX_STEPS = 16;
+/** A centimetre (0.01 m) as a GLSL float: the depth tolerance and bias floor. */
+const CM_GLSL = (0.01 * M).toFixed(1);
 
 /**
  * The march, one texel per 2 x 2 block of render pixels. Uniforms: `ssProjection`, `ssInverseProjection` (the camera's
@@ -111,7 +116,7 @@ vec3 ssPoint(ivec2 pixel, ivec2 size, vec2 invSize, out float depth) {
   N = planeless ? vec3(0.0) : normalize(N);
   if (dot(N, P) > 0.0) { N = -N; }
   // Which of the block's pixels lie on the marched surface's plane, and the first that does not.
-  float tolerance = 0.004 * depth + 0.01;
+  float tolerance = 0.004 * depth + ${CM_GLSL};
   float mask = 0.0;
   int other = marched;
   float otherEye = 0.0;
@@ -128,8 +133,8 @@ vec3 ssPoint(ivec2 pixel, ivec2 size, vec2 invSize, out float depth) {
   if (NdotL <= 0.0) { ${early("vec4(1.0, eye, info, otherEye)")} }
   float footprint = 2.0 * depth / ssFade.z;
   float reach = min(ssMarch.z, ssMarch.y * footprint);
-  float bias = (0.004 * depth + 0.01) / max(NdotL, 0.25);
-  // The deepest a surface the ray passes behind is taken to be: 0.15 m + 0.02 z, at most the bias plus the reach of the
+  float bias = (0.004 * depth + ${CM_GLSL}) / max(NdotL, 0.25);
+  // The deepest a surface the ray passes behind is taken to be: 15 cm + 0.02 z, at most the bias plus the reach of the
   // cascade filtering this depth (none beyond the last), and at least the bias plus the ray's depth change over a step.
   vec4 ends = ssCascadeEnds;
   vec4 caps = ssCascadeCaps;
@@ -140,7 +145,7 @@ vec3 ssPoint(ivec2 pixel, ivec2 size, vec2 invSize, out float depth) {
   if (depth <= ends.x) { cap = caps.x; }
   float invSteps = 1.0 / ssMarch.x;
   float stepDepth = abs(L.z) * reach * invSteps;
-  float thickness = min(0.15 + 0.02 * depth, bias + max(stepDepth, cap));
+  float thickness = min(${(0.15 * M).toFixed(1)} + 0.02 * depth, bias + max(stepDepth, cap));
   vec3 start = P + L * (1.5 * footprint);
   vec2 pixel = floor(vUV / ssTexel);
   float dither = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
@@ -182,7 +187,7 @@ const NO_CASCADES = [-1, -1, -1, -1] as const;
 
 /**
  * What the march takes a surface's thickness to be at most, per cascade of `light`'s map as `camera` samples it (its
- * own map, else the light's): its far end in view depth and its filter's reach in metres (`SHADOW_FILTER_REACH_TEXELS`
+ * own map, else the light's): its far end in view depth and its filter's reach in world units (`SHADOW_FILTER_REACH_TEXELS`
  * of its world texels, on the coarser axis), four each, an unused cascade ending at -1. Null without a cascaded map in
  * the atlas, or before its cascades were first drawn: the march then keeps its general thickness.
  */

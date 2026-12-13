@@ -13,7 +13,7 @@ The **Preview** shows the image with a crosshair at the pivot and its collision 
 | Setting | Description |
 | --- | --- |
 | Texture | The image to show. |
-| Pixels Per Unit | Scales the sprite in the world: a higher value makes it smaller. Default 100. |
+| Pixels Per Unit | Scales the sprite in the world: a higher value makes it smaller. New Sprites take the project's value (default 1). |
 | Pivot | The point of the image that sits at the actor's position, as fractions of the image: 0.5, 0.5 is the centre and 0, 0 the top-left corner. |
 | Collision | The collision shapes. The default is one box over the whole image. |
 

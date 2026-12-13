@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
@@ -26,7 +27,7 @@ const EDITOR_BOOM_COLOR = new Color3(0.92, 0.93, 0.96);
 const TARGET_COLOR = new Color4(1, 0.85, 0.2, 1);
 const LAGGED_COLOR = new Color4(0.25, 1, 0.45, 1);
 const OFFSET_COLOR = new Color4(1, 0.3, 0.25, 1);
-const MARKER_SIZE = 0.12;
+const MARKER_SIZE = 0.12 * UNITS_PER_METRE;
 
 type SpringArmMetadata = { springArmSocket?: TransformNode };
 

@@ -8,6 +8,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import {
   createDefaultWaterDefinition, normalizeRenderingQuality, normalizeWaterBody, normalizeWaterDefinition, waterSpectrum, type WaterDefinition,
+  UNITS_PER_METRE,
 } from "@haptic/core";
 import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
 import { sceneWaterQualityDeviceClamp, updateSceneRenderingSettings } from "./render-settings";
@@ -37,7 +38,7 @@ function host(fft: FftQuality = {}, caps = { textureFloatRender: true, textureHa
   engines.push(engine);
   Object.assign(engine.getCaps(), caps);
   const scene = new Scene(engine);
-  const camera = new FreeCamera("camera", new Vector3(0, 8, -12), scene);
+  const camera = new FreeCamera("camera", new Vector3(0, 8 * UNITS_PER_METRE, -12 * UNITS_PER_METRE), scene);
   camera.setTarget(Vector3.Zero());
   scene.activeCamera = camera;
   quality(scene, { fftSize: 64, fftCascades: 1, ...fft });
@@ -53,7 +54,7 @@ const definition = (patch: Partial<WaterDefinition> = {}) =>
 
 /** Built-in water and the definition its water nodes hold (what a water material passes to waterFftForSurface). */
 function lake(scene: Scene, asset: WaterDefinition = definition(), name = "lake") {
-  const mesh = createWaterMesh(scene, name, normalizeWaterBody({ width: 6, length: 6, resolution: 8 }), asset, builtInWaterMaterial(scene));
+  const mesh = createWaterMesh(scene, name, normalizeWaterBody({ width: 6 * UNITS_PER_METRE, length: 6 * UNITS_PER_METRE, resolution: 8 }), asset, builtInWaterMaterial(scene));
   return { mesh, water: meshWaterNodeSurface(mesh)!.water };
 }
 
@@ -96,7 +97,7 @@ it("does no work while the water is out of view, no material samples it, or the 
   const hidden = lake(on.scene, definition(), "hidden");
   hidden.mesh.setEnabled(false);
   const behind = lake(on.scene, definition({ waveSeed: 5 }), "behind");
-  behind.mesh.position.z = -40;
+  behind.mesh.position.z = -40 * UNITS_PER_METRE;
   // Visible water whose material never asks for the spectrum: no simulation and no spectrum work either.
   lake(on.scene, definition({ waveSeed: 6 }), "unsampled");
   const sampled = [hidden.water, behind.water];
@@ -128,7 +129,7 @@ it("shares one leased simulation per spectrum, becomes ready without blocking, a
   const { engine, scene } = host();
   const a = lake(scene, definition(), "a").water;
   const second = lake(scene, definition(), "b");
-  second.mesh.position.x = 3;
+  second.mesh.position.x = 3 * UNITS_PER_METRE;
   const sampled = [a, second.water];
   setSceneWaterTime(scene, 2);
   // Frames keep rendering (flat water) while the spectrum is drawn and the effects compile.

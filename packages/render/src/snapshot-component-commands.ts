@@ -256,7 +256,7 @@ export function applyOverlayVisualStyleCommand(binding: SnapshotSceneBinding, co
 export function applyBackgroundBlurCommand(binding: SnapshotSceneBinding, command: Extract<CommandMessage, { type: "setBackgroundBlur" }>): void {
   const part = binding.meshParts.get(command.slotId)?.find((entry) => entry.componentId === command.componentId);
   if (part) part.backgroundBlur = command.properties;
-  const settings = backgroundBlurSettingsOf(command.properties, binding.pixelsPerUnit);
+  const settings = backgroundBlurSettingsOf(command.properties);
   const live = binding.meshes.get(command.slotId);
   const prepared = pendingVisualReplacements.get(binding)?.get(command.slotId);
   for (const root of prepared && prepared !== live ? [live, prepared] : [live]) {

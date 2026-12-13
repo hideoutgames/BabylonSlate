@@ -298,7 +298,13 @@ export async function runDisplayColorProof() {
     point("sprite", ...slot(1));
 
     const text = { text: "M", size: 16, color: [0.5, 0.5, 0.5], renderer: "msdf", fontAssetGuid: "font" };
-    centerVisual(createText2DMesh(scene, "Display MSDF Text", text, assets), ...slot(2));
+    /** A 2D Text in this world frame: its size is design pixels (layer units), scaled to the frame's units. */
+    const worldText = (name: string, properties: Record<string, unknown>) => {
+      const root = createText2DMesh(scene, name, properties, assets);
+      root.scaling.setAll(1 / DISPLAY_PIXELS_PER_UNIT);
+      return root;
+    };
+    centerVisual(worldText("Display MSDF Text", text), ...slot(2));
     point("msdfText", ...slot(2));
 
     const emitter = new Mesh("Display Particle Emitter", scene);
@@ -321,7 +327,7 @@ export async function runDisplayColorProof() {
     particles.start();
     point("particle", ...slot(3));
 
-    centerVisual(createText2DMesh(scene, "Display Text Material", { ...text, materialGuid: "text-gray" }, assets), ...slot(4));
+    centerVisual(worldText("Display Text Material", { ...text, materialGuid: "text-gray" }), ...slot(4));
     point("textMaterial", ...slot(4));
 
     const effects = normalizeRenderEffectsSettings(undefined);

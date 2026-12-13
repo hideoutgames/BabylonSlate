@@ -865,8 +865,9 @@ describe("@haptic/physics", () => {
     };
     try {
       body("ground", 0, { kind: "box2d", halfExtents: { x: 1, y: 1 } });
-      body("box", 0.5, { kind: "box2d", halfExtents: { x: 1, y: 1 } });
-      body("circle", 0.5, { kind: "circle", radius: 1 });
+      // Half a metre (50 cm) in front of the ground, beyond each 1 cm slab.
+      body("box", 50, { kind: "box2d", halfExtents: { x: 1, y: 1 } });
+      body("circle", 50, { kind: "circle", radius: 1 });
       const touching = backend.pollContacts().flatMap((event) => [event.actorAId, event.actorBId]);
       expect(touching).not.toContain("ground");
       // Sphere Overlap reads only X/Y in a 2D world, as Rapier does.

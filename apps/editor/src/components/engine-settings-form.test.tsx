@@ -261,20 +261,21 @@ describe("EngineSettingsForm viewport", () => {
     const onChange = vi.fn();
     const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={onChange} categoryId="viewport" />);
     const field = view.getByLabelText("Drop Distance");
-    expect(field).toHaveProperty("value", "10000");
-    fireEvent.change(field, { target: { value: "25000.5" } });
+    // 10 km.
+    expect(field).toHaveProperty("value", "1000000");
+    fireEvent.change(field, { target: { value: "2500000.5" } });
     fireEvent.blur(field);
-    expect(onChange).toHaveBeenCalledWith({ viewportDropDistance: 25000.5 });
+    expect(onChange).toHaveBeenCalledWith({ viewportDropDistance: 2500000.5 });
   });
-  it("places on surfaces by default within a 25 unit trace, editable only while it is on", () => {
+  it("places on surfaces by default within a 25 m trace, editable only while it is on", () => {
     const onChange = vi.fn();
     const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={onChange} categoryId="viewport" />);
     const distance = view.getByLabelText("Placement Trace Distance") as HTMLInputElement;
     expect(view.getByTestId("setting-place-on-surfaces").getAttribute("aria-checked")).toBe("true");
-    expect(distance.value).toBe("25");
-    fireEvent.change(distance, { target: { value: "8" } });
+    expect(distance.value).toBe("2500");
+    fireEvent.change(distance, { target: { value: "800" } });
     fireEvent.blur(distance);
-    expect(onChange).toHaveBeenCalledWith({ viewportPlacementDistance: 8 });
+    expect(onChange).toHaveBeenCalledWith({ viewportPlacementDistance: 800 });
     fireEvent.click(view.getByTestId("setting-place-on-surfaces"));
     expect(onChange).toHaveBeenCalledWith({ viewportPlaceOnSurfaces: false });
     view.rerender(

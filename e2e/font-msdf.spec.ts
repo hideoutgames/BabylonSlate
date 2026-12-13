@@ -83,3 +83,17 @@ test("the Font editor removes, then generates an MSDF atlas behind a cancelable 
   expect(atlas.chars).toHaveLength(95);
   expect(errors).toEqual([]);
 });
+
+test("the Font editor offers no MSDF atlas change for the read-only built-in Onest and names Engine Content", async ({ page }) => {
+  await openTestProject(page);
+  await page.getByTestId("global-search").click();
+  await expect(page.getByTestId("global-search-pending")).toHaveCount(0);
+  await page.getByTestId("global-search-query").fill("Onest");
+  await page.locator('[data-testid^="global-search-item-"]').filter({ hasText: "Onest" }).first().click();
+  const inspector = page.getByTestId("font-inspector");
+  await expect(inspector.getByTestId("font-generate-msdf")).toHaveText("Regenerate MSDF Atlas");
+  for (const id of ["font-generate-msdf", "font-import-msdf", "font-remove-msdf"]) {
+    await expect(inspector.getByTestId(id)).toBeDisabled();
+  }
+  await expect(inspector.getByTestId("font-msdf-read-only")).toHaveText("Engine Content is read-only, so this Font's MSDF atlas cannot change.");
+});

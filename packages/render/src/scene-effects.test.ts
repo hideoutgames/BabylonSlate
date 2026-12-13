@@ -35,15 +35,15 @@ it("keeps the established pipeline for defaults in every mode", () => {
 
 it("activates local fog without global density and respects the post-processing switch", () => {
   const settings = effects({ volumetricLighting: { ...DEFAULT_RENDER_EFFECTS.volumetricLighting,
-    density: 0.3, steps: 16, resolutionScale: 0.25 } });
+    density: 0.003, steps: 16, resolutionScale: 0.25 } });
   expect(planSceneEffects(settings, "pbr", true, { fogVolumesPresent: true })?.volumetricLighting).toMatchObject({
     enabled: true, density: 0, steps: 16, resolutionScale: 0.25,
   });
-  expect(settings.volumetricLighting).toMatchObject({ enabled: false, density: 0.3 });
+  expect(settings.volumetricLighting).toMatchObject({ enabled: false, density: 0.003 });
   expect(planSceneEffects(settings, "pbr", false, { fogVolumesPresent: true })).toBeNull();
   expect(planSceneEffects(settings, "pbr", true, {})).toBeNull();
   settings.volumetricLighting.enabled = true;
-  expect(planSceneEffects(settings, "pbr", true, { fogVolumesPresent: true })?.volumetricLighting?.density).toBe(0.3);
+  expect(planSceneEffects(settings, "pbr", true, { fogVolumesPresent: true })?.volumetricLighting?.density).toBe(0.003);
 });
 
 it("adds the Scene Linear and Display Color stages for PBR only", () => {

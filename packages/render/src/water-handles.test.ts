@@ -16,21 +16,23 @@ describe("Water shape handles", () => {
     const handle = (id: string) => waterHandles(lake).find((entry) => entry.id === id)!;
     expect(handle("width+").position).toEqual([5, 0, 0]);
     expect(dragWaterHandle(lake, handle("width-"), [-8, 0, 2])).toEqual({ width: 16 });
-    expect(dragWaterHandle(lake, handle("length+"), [1, 0, 0.01])).toEqual({ length: 0.1 });
+    // Never below 10 cm.
+    expect(dragWaterHandle(lake, handle("length+"), [1, 0, 0.01])).toEqual({ length: 10 });
     expect(dragWaterHandle(lake, handle("depth"), [0, -4.5, 0])).toEqual({ depth: 4.5 });
     expect(waterHandles(normalizeWaterBody({}, "global")).map((entry) => entry.id)).toEqual(["depth"]);
   });
 
   it("moves, widens, inserts and removes river points while keeping their elevation", () => {
-    const river = normalizeWaterBody({ width: 4, points: [[0, 2, 0], [0, 1, 10]] }, "river");
+    // In centimetres: a 4 m river.
+    const river = normalizeWaterBody({ width: 400, points: [[0, 200, 0], [0, 100, 1000]] }, "river");
     const handles = waterHandles(river);
     expect(handles.map((entry) => entry.id)).toEqual(["point:0", "pointWidth:0", "insert:0", "point:1", "pointWidth:1"]);
-    expect(dragWaterHandle(river, handles[3]!, [3, -9, 12]).points).toEqual([[0, 2, 0], [3, 1, 12]]);
+    expect(dragWaterHandle(river, handles[3]!, [300, -900, 1200]).points).toEqual([[0, 200, 0], [300, 100, 1200]]);
     // The width handle sits beside its point; dragging it 4 m out doubles the point's width.
-    expect(handles[1]!.position[0]).toBeCloseTo(-2);
-    expect(dragWaterHandle(river, handles[1]!, [-4, 2, 0.5]).widthScales).toEqual([2, 1]);
-    const inserted = normalizeWaterBody({ ...river, ...insertRiverPoint(river, 0, [2, 0, 5]) }, "river");
-    expect(inserted.points).toEqual([[0, 2, 0], [2, 1.5, 5], [0, 1, 10]]);
+    expect(handles[1]!.position[0]).toBeCloseTo(-200);
+    expect(dragWaterHandle(river, handles[1]!, [-400, 200, 50]).widthScales).toEqual([2, 1]);
+    const inserted = normalizeWaterBody({ ...river, ...insertRiverPoint(river, 0, [200, 0, 500]) }, "river");
+    expect(inserted.points).toEqual([[0, 200, 0], [200, 150, 500], [0, 100, 1000]]);
     expect(inserted.widthScales).toEqual([1, 1, 1]);
     expect(removeRiverPoint(inserted, 1)?.points).toEqual(river.points);
     expect(removeRiverPoint(river, 0)).toBeNull();

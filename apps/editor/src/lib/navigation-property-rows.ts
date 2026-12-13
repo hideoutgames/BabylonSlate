@@ -1,6 +1,6 @@
 import type { SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
-import { parseNavMeshActorSettings } from "@haptic/navigation";
+import { DEFAULT_NAV_AGENT_PARAMS, DEFAULT_NAV_MESH_SETTINGS, NAV_UNITS_PER_METRE, parseNavMeshActorSettings } from "@haptic/navigation";
 import { asNumber, rowId, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 
 export function navMeshPropertyRows(
@@ -14,16 +14,16 @@ export function navMeshPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "cellSize"),
       label: "Cell Size",
-      value: asNumber(component.properties.cellSize, 0.2),
-      min: 0.05,
+      value: asNumber(component.properties.cellSize, DEFAULT_NAV_MESH_SETTINGS.cellSize),
+      min: 0.05 * NAV_UNITS_PER_METRE,
       onChange: (next) => update("cellSize", next),
     },
     {
       kind: "number",
       id: rowId(actorId, component.id, "cellHeight"),
       label: "Cell Height",
-      value: asNumber(component.properties.cellHeight, 0.2),
-      min: 0.05,
+      value: asNumber(component.properties.cellHeight, DEFAULT_NAV_MESH_SETTINGS.cellHeight),
+      min: 0.05 * NAV_UNITS_PER_METRE,
       onChange: (next) => update("cellHeight", next),
     },
     {
@@ -180,28 +180,29 @@ export function navAgentPropertyRows(
   component: SerializedComponent,
   update: ComponentPropertyUpdate,
 ): PropertyRow[] {
+  const defaults = DEFAULT_NAV_AGENT_PARAMS;
   return [
     {
       kind: "number",
       id: rowId(actorId, component.id, "radius"),
       label: "Radius",
-      value: asNumber(component.properties.radius, 0.5),
-      min: 0.05,
+      value: asNumber(component.properties.radius, defaults.radius),
+      min: 0.05 * NAV_UNITS_PER_METRE,
       onChange: (next) => update("radius", next),
     },
     {
       kind: "number",
       id: rowId(actorId, component.id, "height"),
       label: "Height",
-      value: asNumber(component.properties.height, 2),
-      min: 0.1,
+      value: asNumber(component.properties.height, defaults.height),
+      min: 0.1 * NAV_UNITS_PER_METRE,
       onChange: (next) => update("height", next),
     },
     {
       kind: "number",
       id: rowId(actorId, component.id, "maxSpeed"),
       label: "Max Speed",
-      value: asNumber(component.properties.maxSpeed, 3.5),
+      value: asNumber(component.properties.maxSpeed, defaults.maxSpeed),
       min: 0,
       onChange: (next) => update("maxSpeed", next),
     },
@@ -209,7 +210,7 @@ export function navAgentPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "maxAcceleration"),
       label: "Max Acceleration",
-      value: asNumber(component.properties.maxAcceleration, 8),
+      value: asNumber(component.properties.maxAcceleration, defaults.maxAcceleration),
       min: 0,
       onChange: (next) => update("maxAcceleration", next),
     },
