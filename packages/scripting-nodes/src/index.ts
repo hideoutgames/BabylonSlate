@@ -80,6 +80,7 @@ export * from "./string";
 export * from "./select";
 export * from "./array-map";
 export * from "./map";
+export * from "./container-item-type";
 export * from "./actor";
 export * from "./component";
 export * from "./transform";
