@@ -30,6 +30,7 @@ import { realizeParticleGraph, type RealizeParticleGraphResult } from "./particl
 import { PARTICLE_MAX_EMITTED_STATEMENTS } from "./particle-update-compiler";
 import { GlobalParameterSession, type GlobalParameterValueSource } from "./global-parameter-values";
 import { animatedSpriteCell } from "./particle-sprite-sheet";
+import { installParticleGraphEffectScale } from "./particle-effect-scale";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()?.(); });
@@ -88,6 +89,40 @@ function step(system: ParticleSystem, frames = 1): void {
 }
 
 describe("realizeParticleGraph", () => {
+  it.each(["world", "local"] as const)("plays a Gravity graph under an actor scaled 2 as an exact enlargement in %s Space", (space) => {
+    const plan = planOf(withSpine([node("gravity", "force.gravity", { "default:acceleration": [0, -9.81, 0] })]));
+    /** Positions about the emitter after 10, 30 and 60 seeded steps at emitter scale `scale`. */
+    const run = (scale: number) => {
+      const { emitter, result } = realize(plan, space);
+      const { system } = built(result);
+      // World Space Gravity carries its own effect-scale multiplier; Local Space directions are scaled by the emitter matrix.
+      expect(result.ok && result.effectScaleBlocks.length).toBe(space === "world" ? 1 : 0);
+      emitter.scaling.setAll(scale);
+      emitter.computeWorldMatrix(true);
+      installParticleGraphEffectScale(system, scale, result.ok ? result.effectScaleBlocks : []);
+      let seed = 11;
+      const random = vi.spyOn(Math, "random").mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+      const snapshots: number[][][] = [];
+      try {
+        system.start(0);
+        for (let frame = 1; frame <= 60; frame += 1) {
+          step(system);
+          if (frame === 10 || frame === 30 || frame === 60) snapshots.push(system.particles.map((particle) => particle.position.asArray()));
+        }
+      } finally {
+        random.mockRestore();
+      }
+      return snapshots;
+    };
+    const unit = run(1);
+    const doubled = run(2);
+    expect(unit.map((positions) => positions.length)).toEqual(doubled.map((positions) => positions.length));
+    expect(unit[2]!.length).toBeGreaterThan(5);
+    unit.forEach((positions, checkpoint) => positions.forEach((position, index) => {
+      expect(doubled[checkpoint]![index]!.map((value, axis) => value / 2 - position[axis]!).every((delta) => Math.abs(delta) < 1e-4)).toBe(true);
+    }));
+  });
+
   it("builds the default graph into a CPU system in seconds that owns its readiness texture", async () => {
     const { emitter, result } = realize(planOf(createDefaultParticleGraphDocument()));
     const { system } = built(result);

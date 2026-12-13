@@ -243,6 +243,8 @@ export interface ParticleBlockRealization {
   coerce?: ReadonlySet<string>;
   /** The terminal's SystemBlock. */
   system?: HapticSystemBlock;
+  /** Vector3 inputs the owner sets to the slot's effect scale (s, s, s): World Space Gravity's multiplier. */
+  effectScale?: ParticleInputBlock[];
 }
 
 export interface ParticleBlockAdapterContext {
@@ -486,8 +488,12 @@ const gradientAdapter: ParticleBlockAdapter = ({ name, operation }) => {
   return { blocks, inputs: { ratio: ratio.value }, outputs: { out: gradient.output } };
 };
 
-/** Babylon's own gravity recipe: Direction + Acceleration × Delta Time into Update Direction. */
-const gravityAdapter: ParticleBlockAdapter = ({ name }) => {
+/**
+ * Babylon's own gravity recipe: Direction + Acceleration × Delta Time into Update Direction. In World Space the
+ * acceleration is first multiplied by the slot's effect scale (an input the owner sets), so a scaled actor's effect
+ * is an exact enlargement; Local Space directions are local, so the emitter matrix already scales it.
+ */
+const gravityAdapter: ParticleBlockAdapter = ({ name, space }) => {
   const delta = systemSourceBlock(`${name}/delta`, NodeParticleSystemSources.Delta);
   const scaled = new ParticleMathBlock(`${name}/scaled`);
   scaled.operation = ParticleMathBlockOperations.Multiply;
@@ -499,10 +505,19 @@ const gravityAdapter: ParticleBlockAdapter = ({ name }) => {
   direction.output.connectTo(add.left, true);
   scaled.output.connectTo(add.right, true);
   add.output.connectTo(update.direction, true);
+  if (space === "local") {
+    return { blocks: [update, delta, scaled, direction, add], inputs: { particle: update.particle, acceleration: scaled.left }, outputs: { out: update.output } };
+  }
+  const effectScale = particleConstantBlock(`${name}/effectScale`, "vec3", [1, 1, 1]);
+  const enlarged = new ParticleMathBlock(`${name}/enlarged`);
+  enlarged.operation = ParticleMathBlockOperations.Multiply;
+  effectScale.output.connectTo(enlarged.right, true);
+  enlarged.output.connectTo(scaled.left, true);
   return {
-    blocks: [update, delta, scaled, direction, add],
-    inputs: { particle: update.particle, acceleration: scaled.left },
+    blocks: [update, delta, scaled, direction, add, enlarged, effectScale],
+    inputs: { particle: update.particle, acceleration: enlarged.left },
     outputs: { out: update.output },
+    effectScale: [effectScale],
   };
 };
 

@@ -1200,16 +1200,16 @@ describe("ParticleService", () => {
     });
     const authored = { size: [0.5, 1], scale: [1.5, 1.5, 0.5, 2], sizeCurve: [], speedLimit: [4], speed: [3, 3], gravity: [0, -10, 0] };
 
-    it.each([false, true])("writes a slot under an actor scaled 2 at twice the size and World Space Speed Limit, nothing else (GPU %s)", (gpu) => {
+    it.each([false, true])("writes a World Space slot under an actor scaled 2 at twice the size, Gravity and Speed Limit, nothing else (GPU %s)", (gpu) => {
       const { scene, service, emitterMesh, assign } = host({ gpu });
       emitterMesh.scaling.setAll(2);
       service.setLibrary(library({ "em-1": scaled() }));
       assign();
       const system = scene.particleSystems[0] as Native;
       expect(system instanceof GPUParticleSystem).toBe(gpu);
-      // Size and Speed Limit double; speed, the shape and gravity stay authored, since Babylon's emitter matrix scales the
+      // Size, Gravity and Speed Limit double; speed and the shape stay authored, since Babylon's emitter matrix scales the
       // shape and the start direction (Speed) already.
-      expect(native(system)).toEqual({ ...authored, scale: [3, 3, 1, 4], speedLimit: [8] });
+      expect(native(system)).toEqual({ ...authored, scale: [3, 3, 1, 4], speedLimit: [8], gravity: [0, -20, 0] });
       expect(system.particleEmitterType).toMatchObject({ minEmitBox: { x: -1, y: 0, z: -1 }, maxEmitBox: { x: 1, y: 0, z: 1 } });
     });
 
@@ -1241,12 +1241,12 @@ describe("ParticleService", () => {
       }
     });
 
-    it("keeps Speed Limit and divides Gravity in Local Space, where the emitter matrix scales both", () => {
+    it("keeps Speed Limit and Gravity authored in Local Space, where the emitter matrix scales both", () => {
       const { scene, service, emitterMesh, assign } = host();
       emitterMesh.scaling.setAll(2);
       service.setLibrary(spaced(library({ "em-1": scaled() }), "local"));
       assign();
-      expect(native(scene.particleSystems[0] as ParticleSystem)).toEqual({ ...authored, scale: [3, 3, 1, 4], gravity: [0, -5, 0] });
+      expect(native(scene.particleSystems[0] as ParticleSystem)).toEqual({ ...authored, scale: [3, 3, 1, 4] });
     });
 
     it("leaves every native value authored at scale 1, also when rotation makes the decomposed scale inexact", () => {
@@ -1269,7 +1269,40 @@ describe("ParticleService", () => {
       const values = native(scene.particleSystems[0] as ParticleSystem);
       expect(values.scale).toEqual([1.5, 1.5, 0.5, 2].map((value) => value * (factor as number)));
       expect(values.speedLimit).toEqual([4 * (factor as number)]);
-      expect(values.gravity).toEqual([0, -10, 0]);
+      expect(values.gravity).toEqual([0 * (factor as number), -10 * (factor as number), 0 * (factor as number)]);
+    });
+
+    it.each(["world", "local"] as const)("plays an exact enlargement on the CPU in %s Space: every position at x2 is twice the x1 position", async (space) => {
+      /** Positions about the emitter after 10, 30 and 60 seeded steps at actor scale `scale`. */
+      const run = async (scale: number) => {
+        const { scene, service, emitterMesh, assign } = host();
+        emitterMesh.scaling.setAll(scale);
+        service.setLibrary(spaced(library({ "em-1": scaled() }), space));
+        assign();
+        const system = scene.particleSystems[0] as ParticleSystem;
+        await vi.waitFor(() => expect(system.isStarted()).toBe(true));
+        let seed = 7;
+        const random = vi.spyOn(Math, "random").mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+        const snapshots: number[][][] = [];
+        try {
+          for (let frame = 1; frame <= 60; frame += 1) {
+            system.animate(true);
+            if (frame === 10 || frame === 30 || frame === 60) snapshots.push(system.particles.map((particle) => particle.position.asArray()));
+          }
+        } finally {
+          random.mockRestore();
+        }
+        return snapshots;
+      };
+      const unit = await run(1);
+      const doubled = await run(2);
+      expect(unit.map((positions) => positions.length)).toEqual(doubled.map((positions) => positions.length));
+      expect(unit[2]!.length).toBeGreaterThan(10);
+      // Gravity has visibly bent the paths by the last checkpoint.
+      expect(Math.min(...unit[2]!.map((position) => position[1]!))).toBeLessThan(0);
+      unit.forEach((positions, checkpoint) => positions.forEach((position, index) => {
+        expect(doubled[checkpoint]![index]!.map((value, axis) => value / 2 - position[axis]!).every((delta) => Math.abs(delta) < 1e-4)).toBe(true);
+      }));
     });
 
     it("applies a scale change while playing from the next frame, without refreshing GPU gradients when only the size changes", () => {

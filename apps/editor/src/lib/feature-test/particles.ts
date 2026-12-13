@@ -332,7 +332,7 @@ export async function placeFeatureTestParticles(ctx: FeatureTestContext): Promis
   sparkBursts.components[0]!.properties.parameterOverrides = { "Spark Intensity": [2] };
   ctx.addActor(sparkBursts, { zone: "particles" });
   ctx.addActor(emitterActor("smoke", "Rising Smoke", system(NAMES.smoke), zone.at(7, 0.1, -2)), { zone: "particles" });
-  // Actor scale scales the effect: the same smoke, twice as large (size, shape, speed), rising at the same Gravity.
+  // Actor scale scales the effect: the same smoke as an exact enlargement, twice as large (size, shape, speed, Gravity).
   ctx.addActor(actor("ft-fx-smoke-large", "Rising Smoke (Scale 2)", tf(zone.at(10, 0.1, -8), { scale: [2, 2, 2] }), [
     comp("ft-fx-smoke-large-particles", "ParticleComponent", { particleSystemGuid: system(NAMES.smoke), playOnStart: true }),
   ]), { zone: "particles" });

@@ -1398,7 +1398,7 @@ export class ParticleService {
     }
     const system = realized.system;
     const effectScale = createdEffectScale(context.node);
-    const bornScale = installParticleGraphEffectScale(system, effectScale);
+    const bornScale = installParticleGraphEffectScale(system, effectScale, realized.effectScaleBlocks);
     // Node-built systems compute their rate from the Emit Rate input each frame.
     const rate = (system as unknown as { _calculateEmitRate?: () => number })._calculateEmitRate;
     return {
@@ -1792,7 +1792,7 @@ export class ParticleService {
   private applyEffectScale(entry: LiveComponent, record: SlotRecord, scale: number): void {
     record.effectScale = scale;
     if (record.kind === "graph") {
-      record.bornScale.scale = scale;
+      record.bornScale.set(scale);
       return;
     }
     try {
