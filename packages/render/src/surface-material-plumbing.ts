@@ -4,7 +4,6 @@ import { InstancesBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/ins
 import { MorphTargetsBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/morphTargetsBlock";
 import { VertexOutputBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/vertexOutputBlock";
 import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
-import { ViewDirectionBlock } from "@babylonjs/core/Materials/Node/Blocks/viewDirectionBlock";
 import {
   NodeMaterialBlockConnectionPointTypes,
 } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
@@ -13,6 +12,7 @@ import type { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMater
 import type { MaterialPlumbing } from "./material-block-registry";
 import { drawBatchWorld } from "./draw-batch-world-block";
 import { SpriteBatchVertexBlock } from "./sprite-batch-block";
+import { ViewVectorBlock } from "./view-vector-block";
 function matrixInput(
   name: string,
   systemValue: NodeMaterialSystemValues,
@@ -85,6 +85,7 @@ export function createSurfacePlumbing(
     NodeMaterialSystemValues.ViewProjection,
   );
   const view = matrixInput(`${name}_view`, NodeMaterialSystemValues.View);
+  const projection = matrixInput(`${name}_projection`, NodeMaterialSystemValues.Projection);
   const cameraPosition = new InputBlock(
     `${name}_cameraPosition`,
     undefined,
@@ -104,9 +105,11 @@ export function createSurfacePlumbing(
   morph.normalOutput.connectTo(worldNormal.vector);
   bones.output.connectTo(worldNormal.transform);
 
-  const viewDirection = new ViewDirectionBlock(`${name}_viewDirection`);
+  const viewDirection = new ViewVectorBlock(`${name}_viewDirection`);
   worldPosition.output.connectTo(viewDirection.worldPosition);
   cameraPosition.output.connectTo(viewDirection.cameraPosition);
+  view.output.connectTo(viewDirection.view);
+  projection.output.connectTo(viewDirection.projection);
 
   const vertexOutput = new VertexOutputBlock(`${name}_vertexOutput`);
   clipPosition.output.connectTo(vertexOutput.vector);
@@ -123,6 +126,7 @@ export function createSurfacePlumbing(
     morph,
     viewProjection,
     view,
+    projection,
     cameraPosition,
     worldPosition,
     clipPosition,
@@ -145,6 +149,7 @@ export function createSurfacePlumbing(
   plumbing.uv = localUv;
   plumbing.uv2 = morph.uv2Output;
   plumbing.view = view.output;
+  plumbing.projection = projection.output;
   plumbing.viewProjection = viewProjection.output;
   return [vertexOutput];
 }

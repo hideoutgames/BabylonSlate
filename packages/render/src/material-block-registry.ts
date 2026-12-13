@@ -116,6 +116,8 @@ export interface MaterialPlumbing {
   /** Offset used only to restore authored world-space graph input semantics. */
   worldOrigin?: NodeMaterialConnectionPoint;
   view?: NodeMaterialConnectionPoint;
+  /** The camera's projection matrix: whether it is orthographic, for the view vector (`view-vector-block.ts`). */
+  projection?: NodeMaterialConnectionPoint;
   viewProjection?: NodeMaterialConnectionPoint;
   /** Vector3 for graph pins. */
   worldNormal?: NodeMaterialConnectionPoint;
@@ -123,6 +125,7 @@ export interface MaterialPlumbing {
   worldNormal4?: NodeMaterialConnectionPoint;
   worldTangent?: NodeMaterialConnectionPoint;
   cameraPosition?: NodeMaterialConnectionPoint;
+  /** The unit view vector toward the viewer, per pixel where read in the fragment stage (`ViewVectorBlock`). */
   viewDirection?: NodeMaterialConnectionPoint;
   uv?: NodeMaterialConnectionPoint;
   uv2?: NodeMaterialConnectionPoint;
