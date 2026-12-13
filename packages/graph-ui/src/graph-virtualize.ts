@@ -1,6 +1,16 @@
 import { addPinOf, isRerouteNodeData } from "./graph-types";
 
 export const GRAPH_VIRTUALIZE_OVERSCAN_PX = 400;
+/**
+ * A node mounted for being near the view stays mounted until it is this far outside it (screen px), so a pan or
+ * zoom that moves back and forth does not unmount and mount the same nodes again.
+ */
+export const GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX = 800;
+/**
+ * The most either margin reaches in flow units. Screen-px margins cover ten times as much graph at the 10% minimum
+ * zoom as at 100%, so far out they would mount most of a large graph that is nowhere near the view.
+ */
+export const GRAPH_VIRTUALIZE_MAX_MARGIN_FLOW = 1000;
 /** A Reroute knot at Large Pins 1 with a mouse (`.graph-reroute-knot` in graph-editor.css). */
 export const REROUTE_KNOT_SIZE = { width: 80, height: 35 } as const;
 /** Blueprint node shells are at least `min-w-80` wide. */
@@ -149,11 +159,18 @@ function apartBy(axis: ReturnType<typeof axisReach>): number {
 
 /**
  * Narrows the hold so the node's mounted state survives the move: a mounted
- * node keeps both axes overlapping; an unmounted one keeps one separated axis
- * separated (the farther one, when both are), which is enough to stay out.
+ * node keeps both axes overlapping the box that keeps it; an unmounted one
+ * keeps one separated axis separated from the box that would mount it (the
+ * farther one, when both are), which is enough to stay out.
  */
-function narrowHold(holdX: [number, number], holdY: [number, number], x: ReturnType<typeof axisReach>, y: ReturnType<typeof axisReach>): void {
-  if (x.overlaps && y.overlaps) {
+function narrowHold(
+  holdX: [number, number],
+  holdY: [number, number],
+  mounted: boolean,
+  x: ReturnType<typeof axisReach>,
+  y: ReturnType<typeof axisReach>,
+): void {
+  if (mounted) {
     keepOverlap(holdX, x);
     keepOverlap(holdY, y);
   } else if (!x.overlaps && (y.overlaps || apartBy(x) >= apartBy(y))) {
@@ -163,6 +180,18 @@ function narrowHold(holdX: [number, number], holdY: [number, number], x: ReturnT
   }
 }
 
+/** The flow box around the viewport, `margin` screen px out but at most `maxMargin` flow units. */
+function cullBox(viewport: GraphVirtualizeViewport, margin: number, maxMargin: number) {
+  const zoom = viewport.zoom;
+  const flowMargin = Math.min(margin / zoom, maxMargin);
+  return {
+    minX: -viewport.x / zoom - flowMargin,
+    minY: -viewport.y / zoom - flowMargin,
+    maxX: (-viewport.x + viewport.width) / zoom + flowMargin,
+    maxY: (-viewport.y + viewport.height) / zoom + flowMargin,
+  };
+}
+
 /**
  * Mount nodes near the flow viewport (plus overscan) and edges that touch
  * them. `keepIds` (focus / search / selection) and both ends of a selected
@@ -170,6 +199,10 @@ function narrowHold(holdX: [number, number], holdY: [number, number], x: ReturnT
  * the next selection change still resolve them. A 0×0 viewport (jsdom /
  * first paint) returns the full lists. `hold` says how far a pan may move
  * the viewport before the result can change (`cullStillHolds`).
+ *
+ * `previous` is the last result's `near` (the nodes mounted for being near
+ * the view): those stay mounted until they leave the larger `keepOverscan`
+ * margin, so moving back and forth across the edge does not remount them.
  */
 export function selectVisibleGraphElements<
   N extends GraphVirtualizeNode,
@@ -180,29 +213,51 @@ export function selectVisibleGraphElements<
   viewport: GraphVirtualizeViewport,
   overscan = GRAPH_VIRTUALIZE_OVERSCAN_PX,
   keepIds: readonly string[] = [],
-): { nodes: N[]; edges: E[]; hold?: GraphCullHold } {
+  previous?: ReadonlySet<string>,
+  keepOverscan = GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX,
+  maxMargin = GRAPH_VIRTUALIZE_MAX_MARGIN_FLOW,
+): { nodes: N[]; edges: E[]; hold?: GraphCullHold; near?: ReadonlySet<string> } {
   if (viewport.width <= 0 || viewport.height <= 0 || viewport.zoom <= 0) {
     return { nodes: [...nodes], edges: [...edges] };
   }
-  const zoom = viewport.zoom;
-  const minX = (-viewport.x - overscan) / zoom;
-  const minY = (-viewport.y - overscan) / zoom;
-  const maxX = (-viewport.x + viewport.width + overscan) / zoom;
-  const maxY = (-viewport.y + viewport.height + overscan) / zoom;
+  const mount = cullBox(viewport, overscan, maxMargin);
+  // The keep margin is capped in the same proportion as it exceeds the overscan.
+  const keepMargin = Math.max(overscan, keepOverscan);
+  const keep = cullBox(viewport, keepMargin, overscan > 0 ? (maxMargin * keepMargin) / overscan : maxMargin);
   const nearIds = new Set<string>(keepIds);
   for (const edge of edges) {
     if (!edge.selected) continue;
     nearIds.add(edge.source);
     nearIds.add(edge.target);
   }
+  const near = new Set<string>();
   const holdX: [number, number] = [-Infinity, Infinity];
   const holdY: [number, number] = [-Infinity, Infinity];
   for (const node of nodes) {
     const { width, height } = graphNodeSize(node);
-    const x = axisReach(node.position.x, node.position.x + width, minX, maxX);
-    const y = axisReach(node.position.y, node.position.y + height, minY, maxY);
-    narrowHold(holdX, holdY, x, y);
-    if (x.overlaps && y.overlaps) nearIds.add(node.id);
+    const right = node.position.x + width;
+    const bottom = node.position.y + height;
+    let x = axisReach(node.position.x, right, mount.minX, mount.maxX);
+    let y = axisReach(node.position.y, bottom, mount.minY, mount.maxY);
+    let isNear = x.overlaps && y.overlaps;
+    if (previous?.has(node.id)) {
+      const keepX = axisReach(node.position.x, right, keep.minX, keep.maxX);
+      const keepY = axisReach(node.position.y, bottom, keep.minY, keep.maxY);
+      if (keepX.overlaps && keepY.overlaps) {
+        isNear = true;
+        x = keepX;
+        y = keepY;
+      }
+    } else if (isNear && previous) {
+      // Mounted from now on, so the next cull keeps it until it leaves the larger box.
+      x = axisReach(node.position.x, right, keep.minX, keep.maxX);
+      y = axisReach(node.position.y, bottom, keep.minY, keep.maxY);
+    }
+    narrowHold(holdX, holdY, isNear, x, y);
+    if (isNear) {
+      near.add(node.id);
+      nearIds.add(node.id);
+    }
   }
   const mountedIds = new Set(nearIds);
   for (const edge of edges) {
@@ -215,6 +270,7 @@ export function selectVisibleGraphElements<
       (edge) => mountedIds.has(edge.source) && mountedIds.has(edge.target),
     ),
     hold: { minDx: holdX[0], maxDx: holdX[1], minDy: holdY[0], maxDy: holdY[1] },
+    near,
   };
 }
 

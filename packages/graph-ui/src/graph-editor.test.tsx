@@ -1,5 +1,5 @@
 import { act, fireEvent, render, cleanup, screen, waitFor } from "@testing-library/react";
-import { useReactFlow, useStore } from "@xyflow/react";
+import { useReactFlow, useStore, useStoreApi } from "@xyflow/react";
 import { StrictMode, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ColorPaletteProvider, DRAG_ARM_MS, EditorReadOnlyContext, TagProvider, setGestureTiming } from "@haptic/editor-kit";
@@ -928,6 +928,44 @@ describe("GraphEditor", () => {
     }
   });
 
+  it("hands ReactFlow the same wire list while a node moves, so it does not rebuild its wire lookup each frame", () => {
+    const restore = installImmediateGraphHostSize();
+    const nodes = ["a", "b"].map((id, index) => ({
+      id,
+      type: "debug.log",
+      position: { x: index * 400, y: 0 },
+      data: { message: id, __pins: debugLogPins },
+    }));
+    let store!: ReturnType<typeof useStoreApi>;
+    function StoreProbe() {
+      store = useStoreApi();
+      return null;
+    }
+    try {
+      const { getByTestId } = render(
+        <GraphEditor
+          initialGraph={{ nodes, edges: [{ id: "w", source: "a", sourceHandle: "execOut", target: "b", targetHandle: "execIn" }] }}
+          sessionViewport={{ x: 0, y: 0, zoom: 1 }}
+          commitPositionsOnDragEnd
+          toolbarExtra={<StoreProbe />}
+        />,
+      );
+      expect(getByTestId("graph-editor").getAttribute("data-virtualize")).toBe("true");
+      const edgesBefore = store.getState().edges;
+      const nodesBefore = store.getState().nodes;
+      for (const x of [10, 20, 30]) {
+        act(() => {
+          store.getState().onNodesChange!([{ id: "a", type: "position", position: { x, y: 0 }, dragging: true }]);
+        });
+      }
+      expect(store.getState().nodes).not.toBe(nodesBefore);
+      expect(store.getState().nodes.find((node) => node.id === "a")?.position).toEqual({ x: 30, y: 0 });
+      expect(store.getState().edges).toBe(edgesBefore);
+    } finally {
+      restore();
+    }
+  });
+
   it("mounts the nodes a pan brings into range and drops the ones it leaves", { timeout: 15_000 }, async () => {
     const restore = installImmediateGraphHostSize();
     const nodes = [
@@ -1051,7 +1089,11 @@ describe("GraphEditor", () => {
         expect(view.getByTestId("graph-editor").getAttribute("data-virtualize")).toBe("true");
         expect(view.container.querySelector('[data-id="n1"]')).toBeNull();
         const before = transform();
+        const editor = view.getByTestId("graph-editor");
+        expect(editor.hasAttribute("data-wire-drag")).toBe(false);
         startWire();
+        // The root marks the drag, which hides every node's breakpoint tab (graph-editor.css).
+        expect(editor.hasAttribute("data-wire-drag")).toBe(true);
         // 100 frames at 15px each carry n0 far past the culling margin.
         runFrames(100);
         const panned = transform();
@@ -1064,8 +1106,9 @@ describe("GraphEditor", () => {
         runFrames(10);
         expect(transform()).toBe(settled);
         fireEvent.mouseUp(document, { clientX: 250, clientY: 200 });
-        // Once the wire ends, n0 is culled like any node out of view.
+        // Once the wire ends, n0 is culled like any node out of view, and the tabs come back.
         expect(view.container.querySelector('[data-id="n0"]')).toBeNull();
+        expect(editor.hasAttribute("data-wire-drag")).toBe(false);
       } finally {
         restore();
       }
