@@ -10,7 +10,7 @@ Runs when a chosen Input Axis moves away from zero, stays active or returns to z
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Input Binding | InputBinding | Selects the Input Axis to listen to. Pick it from the pin's dropdown or the Inspector, or wire an Input Binding to use its Input field. |
+| Input Binding | InputBinding | Selects the Input Axis to listen to. Pick it from the pin's dropdown or the Inspector (**None** clears it), or wire an Input Binding to use its Input field. |
 
 ## Outputs
 

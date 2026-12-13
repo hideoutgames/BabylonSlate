@@ -134,8 +134,8 @@ describe("Inspector Input pin rows", () => {
   };
 
   it("list only the asset type a typed binding node takes, and both elsewhere", () => {
-    expect(inputOptions("input.addActionBinding")).toEqual(["jump"]);
-    expect(inputOptions("input.removeAxisBinding")).toEqual(["move"]);
-    expect(inputOptions("input.resetInput")).toEqual(["jump", "move"]);
+    expect(inputOptions("input.addActionBinding")).toEqual(["", "jump"]);
+    expect(inputOptions("input.removeAxisBinding")).toEqual(["", "move"]);
+    expect(inputOptions("input.resetInput")).toEqual(["", "jump", "move"]);
   });
 });

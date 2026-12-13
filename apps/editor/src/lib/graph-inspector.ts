@@ -192,8 +192,9 @@ function inputTypeRow(
   const input = value && typeof value === "object" ? value as { Asset?: string } : {};
   const available = (assets ?? []).filter((asset) => assetTypes.includes(asset.type));
   const current = input.Asset ?? "";
-  return { id: `${label}:input`, kind: "enum", label: label || "Input", value: current, placeholder: "None",
-    options: [...available.map((asset) => ({ value: asset.id, label: `${asset.name} - ${asset.type === "InputAction" ? "Action" : "Axis"}` })), ...(current && !available.some((asset) => asset.id === current) ? [{ value: current, label: "Missing Input Asset" }] : [])],
+  // None clears the choice, so a picked Input can be unset again on the pin and in the Inspector.
+  return { id: `${label}:input`, kind: "enum", label: label || "Input", value: current,
+    options: [{ value: "", label: "None" }, ...available.map((asset) => ({ value: asset.id, label: `${asset.name} - ${asset.type === "InputAction" ? "Action" : "Axis"}` })), ...(current && !available.some((asset) => asset.id === current) ? [{ value: current, label: "Missing Input Asset" }] : [])],
     onChange: (guid) => onChange({ Name: available.find((asset) => asset.id === guid)?.name ?? "", Asset: guid }),
   };
 }
