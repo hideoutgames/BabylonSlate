@@ -3,6 +3,7 @@ import { Camera } from "@babylonjs/core/Cameras/camera";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { DEFAULT_CAMERA_ALPHA, DEFAULT_CAMERA_BETA, DEFAULT_CAMERA_RADIUS } from "./editor-camera";
 import { updateAuthoredCameraTransform, type AuthoredCameraProperties } from "./scene-illumination";
 import { createPlayHelperMesh } from "./snapshot-illumination";
@@ -120,6 +121,9 @@ describe("createPlayFreeCamController", () => {
   });
 });
 
+/** World units in a metre: the literal positions below are written in metres. */
+const M = UNITS_PER_METRE;
+
 /** A Play camera as an assigned Camera component makes it: never drawn, posed by `updateAuthoredCameraTransform`. */
 function playCamera(
   scene: Scene,
@@ -181,10 +185,10 @@ describe("free camera start pose", () => {
     const { engine, scene } = createTestEngine();
     setupDefaultViewport(scene);
     const binding = createSnapshotSceneBinding();
-    const source = playCamera(scene, binding, 1, { fieldOfView: 50 }, new Vector3(4, 3, -7), Quaternion.FromEulerAngles(pitch, yaw, 0));
+    const source = playCamera(scene, binding, 1, { fieldOfView: 50 }, new Vector3(4 * M, 3 * M, -7 * M), Quaternion.FromEulerAngles(pitch, yaw, 0));
     applyPossessCamera(scene, binding, 1);
     const { freeCam, camera } = enableFreeCam(scene, binding);
-    expectView(camera, new Vector3(4, 3, -7), lookDirection(pitch, yaw), levelUp(pitch, yaw));
+    expectView(camera, new Vector3(4 * M, 3 * M, -7 * M), lookDirection(pitch, yaw), levelUp(pitch, yaw));
     expect(camera.fov).toBeCloseTo(source.fov, 6);
     expect(camera.mode).toBe(Camera.PERSPECTIVE_CAMERA);
     expect(camera.minZ).toBe(source.minZ);
@@ -197,13 +201,13 @@ describe("free camera start pose", () => {
     const { engine, scene } = createTestEngine();
     setupDefaultViewport(scene);
     const binding = createSnapshotSceneBinding();
-    const source = playCamera(scene, binding, 1, {}, new Vector3(1, 1, 1), Quaternion.Identity());
+    const source = playCamera(scene, binding, 1, {}, new Vector3(1 * M, 1 * M, 1 * M), Quaternion.Identity());
     applyPossessCamera(scene, binding, 1);
     // A draw caches the view; the game then moves the camera before the console command arrives.
     source.getViewMatrix();
-    updateAuthoredCameraTransform(source, new Vector3(-6, 2, 9), Quaternion.FromEulerAngles(0.3, -1.1, 0));
+    updateAuthoredCameraTransform(source, new Vector3(-6 * M, 2 * M, 9 * M), Quaternion.FromEulerAngles(0.3, -1.1, 0));
     const { freeCam, camera } = enableFreeCam(scene, binding);
-    expectView(camera, new Vector3(-6, 2, 9), lookDirection(0.3, -1.1), levelUp(0.3, -1.1));
+    expectView(camera, new Vector3(-6 * M, 2 * M, 9 * M), lookDirection(0.3, -1.1), levelUp(0.3, -1.1));
     freeCam.dispose();
     engine.dispose();
   });
@@ -212,10 +216,10 @@ describe("free camera start pose", () => {
     const { engine, scene } = createTestEngine();
     setupDefaultViewport(scene);
     const binding = createSnapshotSceneBinding();
-    playCamera(scene, binding, 1, {}, new Vector3(2, 5, 3), Quaternion.FromEulerAngles(0.5, 0.8, 0.4));
+    playCamera(scene, binding, 1, {}, new Vector3(2 * M, 5 * M, 3 * M), Quaternion.FromEulerAngles(0.5, 0.8, 0.4));
     applyPossessCamera(scene, binding, 1);
     const { freeCam, camera } = enableFreeCam(scene, binding);
-    expectView(camera, new Vector3(2, 5, 3), lookDirection(0.5, 0.8), levelUp(0.5, 0.8));
+    expectView(camera, new Vector3(2 * M, 5 * M, 3 * M), lookDirection(0.5, 0.8), levelUp(0.5, 0.8));
     freeCam.dispose();
     engine.dispose();
   });
@@ -225,15 +229,15 @@ describe("free camera start pose", () => {
     setupDefaultViewport(scene);
     const binding = createSnapshotSceneBinding();
     const source = playCamera(
-      scene, binding, 1, { projectionMode: "orthographic", orthographicSize: 3 },
-      new Vector3(0, 8, -8), Quaternion.FromEulerAngles(Math.PI / 4, 0, 0),
+      scene, binding, 1, { projectionMode: "orthographic", orthographicSize: 3 * M },
+      new Vector3(0, 8 * M, -8 * M), Quaternion.FromEulerAngles(Math.PI / 4, 0, 0),
     );
     applyPossessCamera(scene, binding, 1);
     const { freeCam, camera } = enableFreeCam(scene, binding);
     expect(camera.mode).toBe(Camera.ORTHOGRAPHIC_CAMERA);
     expect([camera.orthoLeft, camera.orthoRight, camera.orthoTop, camera.orthoBottom])
-      .toEqual([source.orthoLeft, source.orthoRight, 3, -3]);
-    expectView(camera, new Vector3(0, 8, -8), lookDirection(Math.PI / 4, 0), levelUp(Math.PI / 4, 0));
+      .toEqual([source.orthoLeft, source.orthoRight, 3 * M, -3 * M]);
+    expectView(camera, new Vector3(0, 8 * M, -8 * M), lookDirection(Math.PI / 4, 0), levelUp(Math.PI / 4, 0));
     freeCam.dispose();
     engine.dispose();
   });
@@ -243,15 +247,15 @@ describe("free camera start pose", () => {
     setupDefaultViewport(scene);
     const binding = createSnapshotSceneBinding();
     const source = playCamera(
-      scene, binding, 1, { projectionMode: "orthographic", orthographicSize: 2.5 },
-      new Vector3(5, -2, -10), Quaternion.Identity(),
+      scene, binding, 1, { projectionMode: "orthographic", orthographicSize: 2.5 * M },
+      new Vector3(5 * M, -2 * M, -10 * M), Quaternion.Identity(),
     );
     applyPossessCamera(scene, binding, 1);
     const { freeCam, camera } = enableFreeCam(scene, binding, "2d");
     expect(camera.mode).toBe(Camera.ORTHOGRAPHIC_CAMERA);
     expect([camera.orthoLeft, camera.orthoRight, camera.orthoTop, camera.orthoBottom])
-      .toEqual([source.orthoLeft, source.orthoRight, 2.5, -2.5]);
-    expectView(camera, new Vector3(5, -2, -10), new Vector3(0, 0, 1), new Vector3(0, 1, 0));
+      .toEqual([source.orthoLeft, source.orthoRight, 2.5 * M, -2.5 * M]);
+    expectView(camera, new Vector3(5 * M, -2 * M, -10 * M), new Vector3(0, 0, 1), new Vector3(0, 1, 0));
     freeCam.dispose();
     engine.dispose();
   });
@@ -260,14 +264,14 @@ describe("free camera start pose", () => {
     const { engine, scene } = createTestEngine();
     setupDefaultViewport(scene);
     const binding = createSnapshotSceneBinding();
-    const from = playCamera(scene, binding, 1, {}, new Vector3(0, 2, 0), Quaternion.FromEulerAngles(0, 0, 0));
-    playCamera(scene, binding, 2, {}, new Vector3(10, 2, 0), Quaternion.FromEulerAngles(0, Math.PI / 2, 0));
+    const from = playCamera(scene, binding, 1, {}, new Vector3(0, 2 * M, 0), Quaternion.FromEulerAngles(0, 0, 0));
+    playCamera(scene, binding, 2, {}, new Vector3(10 * M, 2 * M, 0), Quaternion.FromEulerAngles(0, Math.PI / 2, 0));
     applyPossessCamera(scene, binding, 2);
     const blend = new ViewBlend(scene, captureView(from), 1, "linear");
     scene.activeCamera = blend.camera;
     expect(blend.update(0.5, binding.cameras.get(2)!)).toBe(true);
     const { freeCam, camera } = enableFreeCam(scene, binding);
-    expectView(camera, new Vector3(5, 2, 0), lookDirection(0, Math.PI / 4), levelUp(0, Math.PI / 4));
+    expectView(camera, new Vector3(5 * M, 2 * M, 0), lookDirection(0, Math.PI / 4), levelUp(0, Math.PI / 4));
     freeCam.dispose();
     blend.dispose();
     engine.dispose();
@@ -474,8 +478,8 @@ describe("attachPlayFreeCamInput", () => {
     );
     canvas.emit("pointerdown", { pointerId: 1, clientX: 100, clientY: 100 });
     canvas.emit("pointermove", { pointerId: 1, clientX: 200, clientY: 50 });
-    expect(scene.activeCamera!.position.x).toBeCloseTo(start.x - 1);
-    expect(scene.activeCamera!.position.y).toBeCloseTo(start.y + 0.5);
+    expect(scene.activeCamera!.position.x).toBeCloseTo(start.x - 1 * M);
+    expect(scene.activeCamera!.position.y).toBeCloseTo(start.y + 0.5 * M);
     input.dispose();
     freeCam.dispose();
     engine.dispose();

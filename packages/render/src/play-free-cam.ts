@@ -2,7 +2,8 @@ import { Camera } from "@babylonjs/core/Cameras/camera";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
-import type { ViewportMode } from "@haptic/core";
+import { DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE, UNITS_PER_METRE, type ViewportMode } from "@haptic/core";
+import { MIN_ORTHO_HALF_HEIGHT } from "./editor-camera-state";
 import type { CommandMessage } from "@haptic/bridge";
 import {
   attachViewportFlyKeys,
@@ -26,6 +27,9 @@ export type PlayFreeCamController = {
   dispose(): void;
 };
 
+/** Width over height of a 2D window when the game camera has none. */
+const FALLBACK_ASPECT = 16 / 9;
+
 /** Just short of straight up or down. */
 const MAX_FREE_CAM_PITCH = Math.PI / 2 - 0.01;
 
@@ -44,11 +48,11 @@ function copyPose(source: Camera, dest: UniversalCamera, mode: ViewportMode): vo
   dest.minZ = source.minZ;
   dest.maxZ = source.maxZ;
   // A window the source leaves unset is the one Babylon derives for it; a 2D free camera always needs one.
-  const fallback = mode === "2d" ? 5 : null;
+  const fallback = mode === "2d" ? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE : null;
   dest.orthoTop = source.orthoTop ?? fallback;
   dest.orthoBottom = source.orthoBottom ?? (fallback === null ? null : -fallback);
-  dest.orthoLeft = source.orthoLeft ?? (fallback === null ? null : -fallback * (16 / 9));
-  dest.orthoRight = source.orthoRight ?? (fallback === null ? null : fallback * (16 / 9));
+  dest.orthoLeft = source.orthoLeft ?? (fallback === null ? null : -fallback * FALLBACK_ASPECT);
+  dest.orthoRight = source.orthoRight ?? (fallback === null ? null : fallback * FALLBACK_ASPECT);
   dest.rotation.set(0, 0, 0);
   if (mode === "2d") {
     dest.rotationQuaternion = Quaternion.Identity();
@@ -102,7 +106,7 @@ export function createPlayFreeCamController(
   const attach = () => {
     if (enabled && camera) return;
     const source = scene.activeCamera;
-    const next = new UniversalCamera(PLAY_FREE_CAM_NAME, new Vector3(0, 0, -10), scene);
+    const next = new UniversalCamera(PLAY_FREE_CAM_NAME, new Vector3(0, 0, -10 * UNITS_PER_METRE), scene);
     next.detachControl();
     next.inputs.clear();
     next.rotationQuaternion = Quaternion.Identity();
@@ -155,10 +159,10 @@ export function createPlayFreeCamController(
     },
     zoom(factor) {
       if (!camera || mode !== "2d" || factor <= 0) return;
-      const top = Math.abs(camera.orthoTop ?? 5);
-      const right = Math.abs(camera.orthoRight ?? top * (16 / 9));
-      const aspect = top > 0 ? right / top : 16 / 9;
-      const next = Math.max(0.01, top / factor);
+      const top = Math.abs(camera.orthoTop ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE);
+      const right = Math.abs(camera.orthoRight ?? top * FALLBACK_ASPECT);
+      const aspect = top > 0 ? right / top : FALLBACK_ASPECT;
+      const next = Math.max(MIN_ORTHO_HALF_HEIGHT, top / factor);
       camera.orthoTop = next;
       camera.orthoBottom = -next;
       camera.orthoLeft = -next * aspect;
@@ -200,7 +204,7 @@ export type PlayFreeCamInputHandle = {
 };
 
 /** World units per pixel of a 2D pointer pan. */
-const PAN_SCALE = 0.01;
+const PAN_SCALE = 0.01 * UNITS_PER_METRE;
 /** Radians of look per pixel of a 3D pointer drag. */
 const ORBIT_SCALE = 0.005;
 
