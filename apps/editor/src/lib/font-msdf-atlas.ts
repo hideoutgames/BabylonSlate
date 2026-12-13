@@ -18,6 +18,18 @@ export function msdfGenerationBlocker(font: Pick<FontPayload, "pixelSize" | "rep
   return null;
 }
 
+/**
+ * Why the Font's MSDF atlas cannot be generated, imported or removed where it lives, or null when it can: a Font in a
+ * read-only content root (Engine Content, an engine plugin or extension) never takes a write. Names the root as the
+ * Content Browser does.
+ */
+export function msdfAtlasWriteBlocker(assetRegistry: Pick<AssetRegistry, "getByGuid" | "getRoot">, fontGuid: string): string | null {
+  const asset = assetRegistry.getByGuid(fontGuid);
+  const root = asset ? assetRegistry.getRoot(asset.rootId) : undefined;
+  if (!root?.readOnly) return null;
+  return `${root.label ?? "This Font's content"} is read-only, so this Font's MSDF atlas cannot change.`;
+}
+
 /** The names a generated atlas attaches under: `<Family>-msdf.json`, whose page is `<Family>-msdf.png`. */
 export function msdfAtlasFileNames(family: string): { json: string; png: string } {
   const stem = `${family.replace(/[^a-zA-Z0-9_.-]+/g, "_") || "Font"}-msdf`;
