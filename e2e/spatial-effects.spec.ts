@@ -387,8 +387,8 @@ test("volumetric shadows cut the beam where the occluder shadows it", async ({ p
   // Rays that never enter the shadow, through the lit beam or past it: the same fog with and without the shadow.
   const unshadowed = settled((shadow, beyond) => shadow === 0 && beyond === 0);
   const unshadowedApart = unshadowed.filter((pixel) => largest(pixel) > 1);
-  // Rays that run through a metre or more of the shadow: darker than with the shadow off.
-  const cut = settled((shadow) => shadow >= 1);
+  // Rays that run through a metre (100 units) or more of the shadow: darker than with the shadow off.
+  const cut = settled((shadow) => shadow >= 100);
   const cutLit = cut.filter((pixel) => open[pixel * 4]! - shadowed[pixel * 4]! <= 3);
   await testInfo.attach("volumetric-shadow-mask", {
     body: JSON.stringify({ unshadowed: unshadowed.length, unshadowedApart, cut: cut.length, cutLit }), contentType: "application/json",

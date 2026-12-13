@@ -392,6 +392,7 @@ export async function mountEnabledPlugins(
     await registry.mountRoot(
       pluginContentRoot({
         id: rootId,
+        label: descriptor.settings.displayName,
         pathPrefix: descriptor.contentPath,
         readOnly: descriptor.readOnly,
         storage: options.storageFor?.(descriptor),

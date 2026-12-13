@@ -75,6 +75,12 @@ async function modelFiles() {
   return (await editorPrimitivesFiles()).filter((file) => file.path.startsWith("assets/"));
 }
 
+/** A collider table written in metres, at the import scale of 100. */
+function inCentimetres(value: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key,
+    typeof entry === "number" ? entry * 100 : entry && typeof entry === "object" ? inCentimetres(entry as Record<string, unknown>) : entry]));
+}
+
 describe("buildEditorPrimitivesFiles", () => {
   it("authors disabled-by-default EditorPrimitives settings and one Model per shape", async () => {
     const files = await editorPrimitivesFiles();
@@ -116,9 +122,10 @@ describe("buildEditorPrimitivesFiles", () => {
       expect(header.payload.simpleColliderCount).toBe(1);
       const payload = normalizeModelPayload((await decodeAssetDocument(file.data)).payload);
       expect(payload.materialSlots).toEqual([{ index: 0, name: "Material", materialGuid: null }]);
-      expect(payload).toMatchObject({ importScale: 1, skeletonGuid: null, autoLod: shape.autoLod });
+      // The 1 m meshes import at 100, as any glTF does, and their colliders are stored at that size.
+      expect(payload).toMatchObject({ importScale: 100, skeletonGuid: null, autoLod: shape.autoLod });
       expect(payload.simpleColliders).toHaveLength(1);
-      expect(payload.simpleColliders[0]).toMatchObject(shape.collider);
+      expect(payload.simpleColliders[0]).toMatchObject(inCentimetres(shape.collider));
       const glb = await decodeHassetChunk(file.data, "source");
       const json = JSON.parse(new TextDecoder().decode(glb!.subarray(20, 20 + new DataView(glb!.buffer, glb!.byteOffset).getUint32(12, true)))) as {
         materials?: unknown[];

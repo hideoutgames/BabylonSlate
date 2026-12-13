@@ -1,13 +1,15 @@
+import { UNITS_PER_METRE } from "./world-units";
+
 /**
- * Water Blend Distance (metres) of a project that never set it: water bodies this close morph into one surface
+ * Water Blend Distance (world units) of a project that never set it: water bodies this close morph into one surface
  * (`evaluateWaterBlend`). 0 turns blending off.
  */
-export const DEFAULT_WATER_BLEND_DISTANCE = 8;
-export const MAX_WATER_BLEND_DISTANCE = 64;
+export const DEFAULT_WATER_BLEND_DISTANCE = 8 * UNITS_PER_METRE;
+export const MAX_WATER_BLEND_DISTANCE = 64 * UNITS_PER_METRE;
 
 /** Project water settings, stored with the render settings (`RenderProjectSettings.water`) and quality-independent. */
 export interface WaterProjectSettings {
-  /** Water Blend Distance: metres within which water bodies blend into one surface, for rendering and queries alike. */
+  /** Water Blend Distance: world units within which water bodies blend into one surface, for rendering and queries alike. */
   blendDistance: number;
 }
 

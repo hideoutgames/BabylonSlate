@@ -9,7 +9,7 @@ if (SOFTWARE_GL) test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 type Proof = typeof runLargeWorldProof;
 const NEAR: LargeWorldProofOptions["origin"] = [0, 0, 0];
 /** About 28 km from the world origin, where a 32-bit position is only good to a few millimetres. */
-const FAR: LargeWorldProofOptions["origin"] = [20_000, 0, -20_000];
+const FAR: LargeWorldProofOptions["origin"] = [2_000_000, 0, -2_000_000];
 
 async function run(page: Page, options: LargeWorldProofOptions) {
   const errors: string[] = [];

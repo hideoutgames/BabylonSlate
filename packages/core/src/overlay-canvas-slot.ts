@@ -190,43 +190,41 @@ export interface OverlayCanvasPose {
   size: readonly [number, number];
 }
 
-/** An element's derived Canvas offsets on each axis (`OverlayCanvasAxisOffsets`), in pixels. Rotation is not read. */
-export function overlayCanvasOffsets(pose: OverlayCanvasPose, slot: ResolvedOverlayCanvasSlot, design: SceneLayerRect, pixelsPerUnit: number):
+/** An element's derived Canvas offsets on each axis (`OverlayCanvasAxisOffsets`), in layer units (design pixels). Rotation is not read. */
+export function overlayCanvasOffsets(pose: OverlayCanvasPose, slot: ResolvedOverlayCanvasSlot, design: SceneLayerRect):
   [OverlayCanvasAxisOffsets, OverlayCanvasAxisOffsets] {
-  const ppu = pixelsPerUnit > 0 ? pixelsPerUnit : 100;
   const offset = overlayCanvasAlignmentOffset(pose.size, slot.alignment);
   return ([0, 1] as const).map((axis): OverlayCanvasAxisOffsets => {
     const d = dir(axis);
     if (!overlayCanvasStretches(slot, axis)) {
-      return { kind: "point", offset: d * (pose.position[axis] - overlayCanvasLine(design, axis, slot.anchorMin[axis])) * ppu + 0, size: pose.size[axis] * ppu };
+      return { kind: "point", offset: d * (pose.position[axis] - overlayCanvasLine(design, axis, slot.anchorMin[axis])) + 0, size: pose.size[axis] };
     }
     const center = pose.position[axis] + offset[axis], half = pose.size[axis] / 2;
     return {
       kind: "stretch",
-      start: d * (center - d * half - overlayCanvasLine(design, axis, slot.anchorMin[axis])) * ppu + 0,
-      end: d * (overlayCanvasLine(design, axis, slot.anchorMax[axis]) - (center + d * half)) * ppu + 0,
+      start: d * (center - d * half - overlayCanvasLine(design, axis, slot.anchorMin[axis])) + 0,
+      end: d * (overlayCanvasLine(design, axis, slot.anchorMax[axis]) - (center + d * half)) + 0,
     };
   }) as [OverlayCanvasAxisOffsets, OverlayCanvasAxisOffsets];
 }
 
 /**
- * The design pose (Position and size, layer units) that derived offsets describe: `overlayCanvasOffsets` reversed. On a
+ * The design pose (Position and size, layer units: design pixels) that derived offsets describe: `overlayCanvasOffsets` reversed. On a
  * point axis the Offset places the Alignment point and Size sizes it; on a stretched axis the two insets place both edges.
  */
 export function overlayCanvasPoseFromOffsets(offsets: readonly [OverlayCanvasAxisOffsets, OverlayCanvasAxisOffsets], slot: ResolvedOverlayCanvasSlot,
-  design: SceneLayerRect, pixelsPerUnit: number): OverlayCanvasPose {
-  const ppu = pixelsPerUnit > 0 ? pixelsPerUnit : 100;
+  design: SceneLayerRect): OverlayCanvasPose {
   const position: [number, number] = [0, 0], size: [number, number] = [0, 0];
   const centers: [number, number] = [0, 0];
   const stretched: [boolean, boolean] = [false, false];
   for (const axis of [0, 1] as const) {
     const d = dir(axis), entry = offsets[axis];
     if (entry.kind === "point") {
-      position[axis] = overlayCanvasLine(design, axis, slot.anchorMin[axis]) + d * entry.offset / ppu;
-      size[axis] = Math.max(0, entry.size / ppu);
+      position[axis] = overlayCanvasLine(design, axis, slot.anchorMin[axis]) + d * entry.offset;
+      size[axis] = Math.max(0, entry.size);
     } else {
-      const near = overlayCanvasLine(design, axis, slot.anchorMin[axis]) + d * entry.start / ppu;
-      const far = overlayCanvasLine(design, axis, slot.anchorMax[axis]) - d * entry.end / ppu;
+      const near = overlayCanvasLine(design, axis, slot.anchorMin[axis]) + d * entry.start;
+      const far = overlayCanvasLine(design, axis, slot.anchorMax[axis]) - d * entry.end;
       size[axis] = Math.max(0, d * (far - near));
       centers[axis] = (near + far) / 2;
       stretched[axis] = true;

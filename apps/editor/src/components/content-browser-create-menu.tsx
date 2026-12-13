@@ -75,6 +75,8 @@ export interface ContentBrowserCreateMenuDeps {
   classParentOf: (id: string) => string | null;
   /** Open tabs' unsaved content wins over saved documents (Tilesets, Structures) and Class graphs. */
   getOpenDocuments: () => OpenDocument[];
+  /** The project's Pixels Per Unit, which a new Sprite takes. */
+  pixelsPerUnit?: number;
 }
 
 export type ContentBrowserCreateItem = {
@@ -127,6 +129,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     openOrFocusDocument,
     classParentOf,
     getOpenDocuments,
+    pixelsPerUnit,
   } = deps;
 
   const targets = (types: ReadonlySet<string> | string): IndexedAsset[] => {
@@ -253,7 +256,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
         const created: IndexedAsset[] = [];
         for (const texture of targets("Texture")) {
           created.push(await writeBeside(registry, texture, "Sprite", texture.header.name, (guid, name) =>
-            buildSpriteAssetResult(texture.header.guid, guid, name)));
+            buildSpriteAssetResult(texture.header.guid, guid, name, pixelsPerUnit)));
         }
         return created;
       }),

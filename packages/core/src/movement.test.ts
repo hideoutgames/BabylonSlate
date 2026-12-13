@@ -4,15 +4,15 @@ import { parseMovementProperties } from "./movement";
 describe("movement settings", () => {
   it("keeps malformed saved settings out of the capsule and input solvers", () => {
     const properties = parseMovementProperties({
-      radius: 2, height: 1, maxSlopeAngle: 100, groundSnapDistance: -3,
+      radius: 200, height: 100, maxSlopeAngle: 100, groundSnapDistance: -3,
       deadZone: 1, airControl: -1, acceleration: Number.NaN,
       braking: Number.POSITIVE_INFINITY, inputScale: -2,
       inputSpace: "camera",
       inputYaw: -90, coyoteTime: -1,
     });
     expect(properties).toMatchObject({
-      radius: 2, height: 4, groundSnapDistance: 0, airControl: 0,
-      acceleration: 30, braking: 40, inputScale: 0,
+      radius: 200, height: 400, groundSnapDistance: 0, airControl: 0,
+      acceleration: 3000, braking: 4000, inputScale: 0,
       inputSpace: "world",
       inputYaw: -90, coyoteTime: 0,
     });

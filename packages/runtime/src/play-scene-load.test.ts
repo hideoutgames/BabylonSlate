@@ -1585,7 +1585,7 @@ describe("p7-play-scene-load", () => {
         meshAssetGuid: null,
         meshKind: "skybox",
         skybox: {
-          size: 1000,
+          size: 100000,
           faces: {
             px: null,
             py: null,
@@ -1643,7 +1643,7 @@ describe("p7-play-scene-load", () => {
         meshKind: "text3d",
         text3d: {
           text: "Hi",
-          size: 1,
+          size: 100,
           color: [1, 1, 1],
           fontAssetGuid: "font-1",
           alignment: "left",

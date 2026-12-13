@@ -10,6 +10,7 @@ import {
   type Affine2D,
   type RenderTransform2D,
   type RenderTransformRect,
+  OVERLAY_SURFACE_SIZE,
 } from "@haptic/core";
 
 /**
@@ -97,7 +98,8 @@ const scratchEffect = new Matrix();
 const scratchQuaternion = new Quaternion();
 const scratchCorner = new Vector3();
 const scratchPoint = new Vector3();
-const UNIT_RECT: RenderTransformRect = { minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+/** An actor that draws nothing turns about an unscaled 2D Panel's square: 100 layer pixels. */
+const EMPTY_RECT: RenderTransformRect = { minX: -OVERLAY_SURFACE_SIZE / 2, maxX: OVERLAY_SURFACE_SIZE / 2, minY: -OVERLAY_SURFACE_SIZE / 2, maxY: OVERLAY_SURFACE_SIZE / 2 };
 
 function isTransformNode(node: Node | null): node is TransformNode {
   return !!node && typeof (node as TransformNode).getPivotMatrix === "function";
@@ -312,7 +314,7 @@ function rectIn(frameWorld: Matrix, sources: readonly Node[]): RenderTransformRe
     }
   };
   for (const source of sources) visit(source);
-  return Number.isFinite(rect.minX) && Number.isFinite(rect.minY) ? rect : UNIT_RECT;
+  return Number.isFinite(rect.minX) && Number.isFinite(rect.minY) ? rect : EMPTY_RECT;
 }
 
 /**

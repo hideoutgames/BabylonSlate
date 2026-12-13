@@ -14,7 +14,7 @@ Select an actor, then choose **Add Component > Rendering > Skybox**. You can als
 
 | Setting | Description |
 | --- | --- |
-| Size | Edge length of the sky cube, 1 to 10,000. Default 1000. |
+| Size | Edge length of the sky cube, in centimetres, 100 to 1,000,000. Default 100,000 (1 km). |
 | Positive X, Positive Y, Positive Z | The Texture for each positive cube face. Empty shows the default sky's face. |
 | Negative X, Negative Y, Negative Z | The Texture for each negative cube face. Empty shows the default sky's face. |
 

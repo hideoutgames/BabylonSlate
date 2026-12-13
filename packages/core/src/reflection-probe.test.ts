@@ -34,7 +34,7 @@ describe("reflection probes", () => {
 
   it("normalizes sizes and resolutions to supported values", () => {
     expect(parseReflectionProbeProperties({ size: [4, -1, "x"], resolution: 100, enabled: false }))
-      .toEqual({ enabled: false, size: [4, 10, 10], resolution: 128 });
+      .toEqual({ enabled: false, size: [4, 1000, 1000], resolution: 128 });
     expect(parseReflectionProbeProperties({ resolution: 256 }).resolution).toBe(256);
   });
 });

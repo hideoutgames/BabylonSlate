@@ -1,3 +1,4 @@
+import { DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP } from "@haptic/core";
 import { VIEW_BLEND_CAMERA_NAME } from "./view-blend";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
@@ -148,8 +149,8 @@ export function createPlayHelperMesh(
       Vector3.Zero(),
       scene,
     );
-    camera.minZ = 0.1;
-    camera.maxZ = 1000;
+    camera.minZ = DEFAULT_CAMERA_NEAR_CLIP;
+    camera.maxZ = DEFAULT_CAMERA_FAR_CLIP;
     camera.rotationQuaternion = Quaternion.Identity();
     camera.rotation.set(0, 0, 0);
     camera.detachControl();

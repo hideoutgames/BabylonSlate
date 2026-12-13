@@ -14,6 +14,7 @@ import {
   type SceneLayerRect,
 } from "./scene-layer-canvas";
 import { normalizeUpdateRate, type UpdateRate } from "./update-rate";
+import { DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit } from "./world-units";
 
 export const LAYER_COMPONENT_CLASS_ID = "LayerComponent";
 
@@ -111,7 +112,7 @@ export function parseLayerComponentProperties(value: unknown): LayerComponentPro
     space: (LAYER_COMPONENT_SPACES as readonly unknown[]).includes(v.space) ? v.space as LayerComponentSpace : "world",
     drawSize: parseDrawSize(v.drawSize),
     pivot: parsePivot(v.pivot),
-    pixelsPerUnit: finite(v.pixelsPerUnit) && v.pixelsPerUnit > 0 ? v.pixelsPerUnit : 100,
+    pixelsPerUnit: resolvePixelsPerUnit(v.pixelsPerUnit),
     blendMode: (LAYER_COMPONENT_BLEND_MODES as readonly unknown[]).includes(v.blendMode) ? v.blendMode as LayerComponentBlendMode : "translucent",
     backgroundColor: v.backgroundColor === undefined ? [0, 0, 0, 0] : parseColor(v.backgroundColor),
     twoSided: v.twoSided === true,
@@ -138,7 +139,7 @@ export type LayerComponentHost = Omit<LayerComponentProperties, "layerActorClass
 
 /** Authored defaults a new component starts with. */
 export function createDefaultLayerComponentProperties(): Record<string, unknown> {
-  return { space: "world", drawSize: [...LAYER_COMPONENT_DEFAULT_DRAW_SIZE], pivot: [0.5, 0.5], pixelsPerUnit: 100 };
+  return { space: "world", drawSize: [...LAYER_COMPONENT_DEFAULT_DRAW_SIZE], pivot: [0.5, 0.5], pixelsPerUnit: DEFAULT_PIXELS_PER_UNIT };
 }
 
 /** What the component shows: its Class, else its Scene Layer asset, else nothing. */
@@ -158,9 +159,9 @@ export function layerComponentCanvasDesign(drawSize: readonly [number, number], 
   return { sizeMode: "custom", customSizePx: { width: drawSize[0], height: drawSize[1] }, rootAnchor, scaling: "truePixelSize" };
 }
 
-/** The hosted canvas in layer units (the project's 2D Pixels Per Unit). */
-export function layerComponentCanvasRect(design: SceneLayerCanvasDesign, layerPixelsPerUnit: number): SceneLayerRect {
-  return sceneLayerCanvasRect(design, { resolution: { width: 1, height: 1 }, pixelsPerUnit: layerPixelsPerUnit }, null)!;
+/** The hosted canvas in layer units: Draw Size, in design pixels. */
+export function layerComponentCanvasRect(design: SceneLayerCanvasDesign): SceneLayerRect {
+  return sceneLayerCanvasRect(design, { resolution: { width: 1, height: 1 } }, null)!;
 }
 
 /** A World component's quad in its own space: size in world units and the centre's offset from the component (Y up). */

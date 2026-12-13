@@ -114,7 +114,7 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
     payload: { ...stateButtonGraph(), components } as unknown as Record<string, unknown> },
   { parentClass: "SceneLayerActor", dependencies: Object.values(STATES).map((entry) => entry.guid) }));
   const layer = createDefaultSceneLayer();
-  // A Custom 3200 × 1800 px canvas: 32 × 18 layer units.
+  // A Custom 3200 × 1800 px canvas: 3200 × 1800 layer units (design pixels).
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   const label = createText2DComponent("text");
   const boxFill = createDefaultMaterialDocument("Box Fill", "ui");
@@ -123,13 +123,13 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
   files.set("assets/Box Fill.material.hasset", await encodeAssetDocument({ guid: fillGuid, type: "Material", name: "Box Fill",
     version: versions.currentVersion("Material"), payload: boxFill as unknown as Record<string, unknown> }));
   layer.actors = [
-    // A free 6 × 3 button at (-6, 0), its label centred in it.
+    // A free button at (-600, 0), its label centred in it: a 100 px square at scale 1, so scale 6 × 3 is 600 × 300 px.
     createActor("button", "State Button", { classId: "main", components: placedInstanceRows(components),
-      transform: { position: [-6, 0, 0], rotation: [0, 0, 0, 1], scale: [6, 3, 1] } }),
+      transform: { position: [-600, 0, 0], rotation: [0, 0, 0, 1], scale: [6, 3, 1] } }),
     createActor("label", "Label", { classId: "SceneLayerActor", parentId: "button",
       components: [{ ...label, properties: { ...label.properties, text: "Press", size: 40, color: [1, 1, 1] } }] }),
     // A 600 × 300 px Size Box whose Max Aspect Ratio 1 gives its Fill content a centred 300 × 300 square.
-    createActor("sized", "Aspect Box", { classId: "SceneLayerActor", transform: { position: [8, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [
+    createActor("sized", "Aspect Box", { classId: "SceneLayerActor", transform: { position: [800, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [
       { id: "box", classId: "2DSizeBoxComponent", properties: { widthOverride: 600, heightOverride: 300, maxAspectRatio: 1 } },
       { id: "fill", classId: "2DMaterialComponent", parentId: "box", properties: { materialGuid: fillGuid, layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "fill" } } },
     ] }),
@@ -170,22 +170,22 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
   await clickPlayAndWaitForOverlay(page);
   const canvas = page.getByTestId("play-canvas");
   const box = (await canvas.boundingBox())!;
-  // The 32 × 18 canvas, widened to the screen's aspect (never stretched).
-  const viewWidth = Math.max(32, 18 * box.width / box.height), viewHeight = Math.max(18, 32 * box.height / box.width);
+  // The 3200 × 1800 canvas, widened to the screen's aspect (never stretched).
+  const viewWidth = Math.max(3200, 1800 * box.width / box.height), viewHeight = Math.max(1800, 3200 * box.height / box.width);
   const fraction = (x: number, y: number) => ({ u: 0.5 + x / viewWidth, v: 0.5 - y / viewHeight });
   const css = (x: number, y: number) => { const at = fraction(x, y); return { x: box.x + at.u * box.width, y: box.y + at.v * box.height }; };
   // Inside the button, clear of its label.
-  const swatch = fraction(-8, 1);
+  const swatch = fraction(-800, 100);
   const shows = async () => stateOf(await sample(page, swatch.u, swatch.v));
   const expectState = async (state: State, shot: string) => {
     await expect.poll(shows, { timeout: 30_000 }).toBe(state);
     save(shot, await page.screenshot({ clip: box }));
   };
   // The pointer starts away from the button.
-  await page.mouse.move(css(4, -6).x, css(4, -6).y);
+  await page.mouse.move(css(400, -600).x, css(400, -600).y);
   await expectState("normal", "p3-button-1-normal");
   // The Size Box's content is a square: yellow at its centre, the world (black) at its sides.
-  const square = fraction(8, 0), side = fraction(10.5, 0);
+  const square = fraction(800, 0), side = fraction(1050, 0);
   const [r, g, b] = await sample(page, square.u, square.v);
   expect(r).toBeGreaterThan(180); expect(g).toBeGreaterThan(180); expect(b).toBeLessThan(80);
   expect(Math.max(...await sample(page, side.u, side.v))).toBeLessThan(40);
@@ -195,7 +195,7 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
   await page.keyboard.press("ArrowRight");
   await expectState("focused", "p3-button-2-focused");
   // Hovered wins over Focused; Pressed over both.
-  const at = css(-6, 0.9);
+  const at = css(-600, 90);
   await page.mouse.move(at.x, at.y, { steps: 4 });
   await expectState("hovered", "p3-button-3-hovered");
   await page.mouse.down();

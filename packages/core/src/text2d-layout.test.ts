@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { layoutText2D, text2DRevealedExtent, type GlyphMetricsProvider, type Text2DLayout } from "./text2d-layout";
 
-/** Every glyph 0.1 units wide and high (10 px at 100 Pixels Per Unit, size 20); an image is as wide as its size. */
+/** Every glyph 10 px wide and high at size 20; an image is as wide as its size. */
 const metrics: GlyphMetricsProvider = {
-  measureGlyph: (_ch, style) => ({ width: style.size / 200, height: style.size / 200, bearingX: 0, bearingY: 0, advance: style.size / 200, source: "bitmap" }),
-  measureImage: (_guid, size) => ({ width: size / 100, height: size / 100 }),
+  measureGlyph: (_ch, style) => ({ width: style.size / 2, height: style.size / 2, bearingX: 0, bearingY: 0, advance: style.size / 2, source: "bitmap" }),
+  measureImage: (_guid, size) => ({ width: size, height: size }),
 };
 const lay = (text: string, wrapWidth: number, rich = false, extra: { underline?: boolean; separateUnderlines?: boolean } = {}): Text2DLayout => layoutText2D({
   text, rich, size: 20, color: [1, 1, 1], alignment: "left", wrapWidth, bold: false, italic: false, underline: extra.underline ?? false,
-  outline: 0, outlineColor: [0, 0, 0], pixelsPerUnit: 100, metrics, separateUnderlines: extra.separateUnderlines,
+  outline: 0, outlineColor: [0, 0, 0], metrics, separateUnderlines: extra.separateUnderlines,
 });
 /** Each line's characters (an image as `#`), top first. */
 const lines = (layout: Text2DLayout) => layout.lines.map((_, line) =>
@@ -26,10 +26,10 @@ describe("word wrap", () => {
   it("consumes the whitespace at a wrap break: it ends neither line nor counts in its width", () => {
     const layout = lay("ab   cd", 30);
     expect(lines(layout)).toEqual(["ab", "cd"]);
-    expect(widths(layout)).toEqual([0.2, 0.2]);
+    expect(widths(layout)).toEqual([20, 20]);
     // A space that is itself past the edge ends the line too.
     expect(lines(lay("abc def", 30))).toEqual(["abc", "def"]);
-    expect(widths(lay("abc def", 30))).toEqual([0.3, 0.3]);
+    expect(widths(lay("abc def", 30))).toEqual([30, 30]);
   });
 
   it("breaks a word wider than the wrap width glyph by glyph", () => {
@@ -39,10 +39,10 @@ describe("word wrap", () => {
 
   it("keeps explicit line breaks, with the spaces around them, and never breaks at its own width", () => {
     expect(lines(lay(" ab \n cd", 0))).toEqual([" ab ", " cd"]);
-    expect(widths(lay(" ab \n cd", 0))).toEqual([0.4, 0.3]);
+    expect(widths(lay(" ab \n cd", 0))).toEqual([40, 30]);
     expect(lines(lay("ab cd\nef gh", 50))).toEqual(["ab cd", "ef gh"]);
     // A width equal to the text's own lines (a Fill cell around natural text) breaks nothing.
-    const natural = lay("Start A New Game", 0).width * 100;
+    const natural = lay("Start A New Game", 0).width;
     expect(lines(lay("Start A New Game", natural))).toEqual(["Start A New Game"]);
   });
 
@@ -56,7 +56,7 @@ describe("word wrap", () => {
   it("keeps underlines on each line's words, the consumed space under neither", () => {
     const layout = lay("ab cd", 30, false, { underline: true });
     const underlines = layout.items.filter((item) => item.kind === "underline");
-    expect(underlines.map((item) => [item.line, Math.round(item.width * 1000) / 1000])).toEqual([[0, 0.2], [1, 0.2]]);
+    expect(underlines.map((item) => [item.line, Math.round(item.width * 1000) / 1000])).toEqual([[0, 20], [1, 20]]);
     const separate = lay("ab cd", 30, false, { underline: true, separateUnderlines: true });
     expect(separate.items.filter((item) => item.kind === "underline").map((item) => item.line)).toEqual([0, 0, 1, 1]);
   });
@@ -65,10 +65,10 @@ describe("word wrap", () => {
     const layout = lay("ab cdef", 50);
     expect(lines(layout)).toEqual(["ab", "cdef"]);
     // "ab c" started: the second line has begun, one glyph of it.
-    expect(text2DRevealedExtent(layout, 4)).toEqual({ width: 0.2, height: 0.2 });
+    expect(text2DRevealedExtent(layout, 4)).toEqual({ width: 20, height: 20 });
     // Every line's glyphs keep their line and pen however few have started.
     const cdef = layout.items.filter((item) => item.line === 1);
-    expect(cdef.map((item) => Math.round(item.advanceEnd * 1000) / 1000)).toEqual([0.1, 0.2, 0.3, 0.4]);
+    expect(cdef.map((item) => Math.round(item.advanceEnd * 1000) / 1000)).toEqual([10, 20, 30, 40]);
   });
 });
 
@@ -77,13 +77,13 @@ describe("Overflow Policy Ellipsis", () => {
   const cut = (text: string, box: { wrapWidth: number; wrapHeight?: number; lineWrap?: number }, extra: { rich?: boolean; alignment?: "left" | "center" | "right"; overflowPolicy?: "overflow" | "clip" | "ellipsis" } = {}): Text2DLayout => layoutText2D({
     text, rich: extra.rich ?? false, size: 20, color: [1, 1, 1], alignment: extra.alignment ?? "left", wrapWidth: box.wrapWidth, wrapHeight: box.wrapHeight,
     lineWrap: box.lineWrap, overflowPolicy: extra.overflowPolicy ?? "ellipsis", bold: false, italic: false, underline: false,
-    outline: 0, outlineColor: [0, 0, 0], pixelsPerUnit: 100, metrics,
+    outline: 0, outlineColor: [0, 0, 0], metrics,
   });
 
   it("cuts a line wider than its box at a glyph so the kept part and the ellipsis fit", () => {
     const layout = cut("abcdefgh", { wrapWidth: 45, lineWrap: 0 });
     expect(lines(layout)).toEqual(["abc…"]);
-    expect(widths(layout)).toEqual([0.4]);
+    expect(widths(layout)).toEqual([40]);
     // Breaking whitespace before the cut is dropped.
     expect(lines(cut("ab cdef", { wrapWidth: 40, lineWrap: 0 }))).toEqual(["ab…"]);
   });
@@ -102,7 +102,7 @@ describe("Overflow Policy Ellipsis", () => {
     // Three 10 px lines in a 20 px box: "cd" plus the ellipsis would pass 20 px, so "c…".
     const layout = cut("ab cd ef", { wrapWidth: 20, wrapHeight: 20 });
     expect(lines(layout)).toEqual(["ab", "c…"]);
-    expect(layout.height).toBeCloseTo(0.2);
+    expect(layout.height).toBeCloseTo(20);
     // A box shorter than one line keeps the first.
     expect(lines(cut("ab cd ef", { wrapWidth: 40, wrapHeight: 5 }))).toEqual(["ab…"]);
     // Every line fitting changes nothing.
@@ -124,9 +124,9 @@ describe("Overflow Policy Ellipsis", () => {
     // "abc…" is 40 px in a 45 px box: right-aligned, the ellipsis ends at the box's right edge.
     const right = cut("abcdefgh", { wrapWidth: 45, lineWrap: 0 }, { alignment: "right" });
     const ellipsis = right.items.find((item) => item.ch === "…")!;
-    expect(ellipsis.x + ellipsis.width / 2).toBeCloseTo(0.225);
+    expect(ellipsis.x + ellipsis.width / 2).toBeCloseTo(22.5);
     const centred = cut("abcdefgh", { wrapWidth: 45, lineWrap: 0 }, { alignment: "center" });
-    expect(centred.items[0]!.x - centred.items[0]!.width / 2).toBeCloseTo(-0.2);
+    expect(centred.items[0]!.x - centred.items[0]!.width / 2).toBeCloseTo(-20);
   });
 
   it("never reveals a cut glyph: the ellipsis shares the reveal index of the last kept one", () => {
@@ -134,10 +134,10 @@ describe("Overflow Policy Ellipsis", () => {
     expect(layout.revealCount).toBe(8);
     expect(layout.items.map((item) => item.index)).toEqual([0, 1, 2, 2]);
     // Once "c" has started its line takes its whole width, the ellipsis included; before, the pen after "b".
-    expect(text2DRevealedExtent(layout, 3).width).toBeCloseTo(0.4);
-    expect(text2DRevealedExtent(layout, 2).width).toBeCloseTo(0.2);
+    expect(text2DRevealedExtent(layout, 3).width).toBeCloseTo(40);
+    expect(text2DRevealedExtent(layout, 2).width).toBeCloseTo(20);
     // Started past the cut changes nothing more.
-    expect(text2DRevealedExtent(layout, 8).width).toBeCloseTo(0.4);
+    expect(text2DRevealedExtent(layout, 8).width).toBeCloseTo(40);
   });
 
   it("breaks lines at their line wrap, not their box, when the two differ", () => {

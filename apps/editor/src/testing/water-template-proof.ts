@@ -26,8 +26,8 @@ import { StandardFogPlugin } from "./standard-reference";
 const SCENARIOS = ["sun", "deep", "grazing", "glint", "fog", "environment"] as const;
 type Scenario = (typeof SCENARIOS)[number];
 /** The lake's edge, centred on the origin at rest height zero. */
-const LAKE = 30;
-const FOG = { start: 4, end: 40, color: [0.7, 0.75, 0.8] };
+const LAKE = 3000;
+const FOG = { start: 400, end: 4000, color: [0.7, 0.75, 0.8] };
 
 /** A sky cube unlike the scene's clear colour, so what the water reflects of it shows: orange above, pale around, dark below. */
 function skyCube(scene: Scene): RawCubeTexture {
@@ -54,21 +54,21 @@ export async function runWaterTemplateProof() {
     scene.clearColor = new Color4(0.55, 0.7, 0.9, 1);
     scene.fogColor = new Color3(FOG.color[0], FOG.color[1], FOG.color[2]);
     const camera = new FreeCamera("camera", Vector3.Zero(), scene);
-    camera.minZ = 0.1;
-    camera.maxZ = 200;
+    camera.minZ = 10;
+    camera.maxZ = 20_000;
     scene.activeCamera = camera;
     setSceneRenderSettings(scene, { mode: "pbr", quality: normalizeRenderingQuality({}), shadows: normalizeShadowSettings({ cascades: 1, maxLocalLights: 0 }) });
     const sun = new DirectionalLight("sun", new Vector3(-0.3, -0.6, 0.75), scene);
     sun.intensity = 2;
-    const floor = MeshBuilder.CreateGround("floor", { width: 60, height: 60 }, scene);
-    floor.position.y = -0.8;
+    const floor = MeshBuilder.CreateGround("floor", { width: 6000, height: 6000 }, scene);
+    floor.position.y = -80;
     const sand = new StandardMaterial("sand", scene);
     sand.diffuseColor = new Color3(0.76, 0.68, 0.5);
     // The floor and pole fog by the rule every engine surface fogs by, which the water's own fog is measured against.
     new StandardFogPlugin(sand);
     floor.material = sand;
-    const pole = MeshBuilder.CreateBox("pole", { width: 0.6, height: 4, depth: 0.6 }, scene);
-    pole.position.set(1.5, 1.2, 6);
+    const pole = MeshBuilder.CreateBox("pole", { width: 60, height: 400, depth: 60 }, scene);
+    pole.position.set(150, 120, 600);
     const red = new StandardMaterial("red", scene);
     red.diffuseColor = new Color3(0.8, 0.1, 0.08);
     new StandardFogPlugin(red);
@@ -115,21 +115,21 @@ export async function runWaterTemplateProof() {
     const body = normalizeWaterBody({ width: LAKE, length: LAKE, resolution: 32 });
     const view = (scenario: Scenario) => {
       if (scenario === "grazing") {
-        camera.position.set(0, 1.2, -16);
-        camera.setTarget(new Vector3(0, 0.6, 20));
+        camera.position.set(0, 120, -1600);
+        camera.setTarget(new Vector3(0, 60, 2000));
       } else if (scenario === "glint") {
         // The sun stands beyond the far shore: its highlight lies on the water between.
-        camera.position.set(0, 3, 14);
-        camera.setTarget(new Vector3(0, 0, -6));
+        camera.position.set(0, 300, 1400);
+        camera.setTarget(new Vector3(0, 0, -600));
       } else {
-        camera.position.set(0, 6, -14);
-        camera.setTarget(new Vector3(0, 0, 4));
+        camera.position.set(0, 600, -1400);
+        camera.setTarget(new Vector3(0, 0, 400));
       }
       scene.fogMode = scenario === "fog" ? Scene.FOGMODE_LINEAR : Scene.FOGMODE_NONE;
       scene.fogStart = FOG.start;
       scene.fogEnd = FOG.end;
       scene.environmentTexture = scenario === "environment" ? sky : null;
-      floor.position.y = scenario === "deep" ? -12 : -0.8;
+      floor.position.y = scenario === "deep" ? -1200 : -80;
     };
     const captures: { scenario: Scenario; water: "none" | "graph"; material: string; pixels: number[] }[] = [];
     const distances: Partial<Record<Scenario, number[]>> = {};

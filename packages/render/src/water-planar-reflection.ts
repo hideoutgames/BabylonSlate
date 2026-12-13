@@ -64,6 +64,7 @@ import { isWaterSurfaceMesh } from "./water-mesh-surface";
 import { sceneViewRenderSize } from "./scene-output-scale";
 import { upscaledRenderSize } from "./scene-effects";
 import { enterDrawPass, leaveDrawPass } from "./draw-passes";
+import { UNITS_PER_METRE } from "@haptic/core";
 
 /** One view's planar reflection, valid for the scene render in which it was returned. */
 export interface WaterPlanarReflection {
@@ -114,8 +115,8 @@ const RELEASE_RENDERS = 120;
  * every frame (an animation, a time-driven material) costs no more than every other render.
  */
 const STATIC_REDRAW_INTERVAL = 2;
-/** Eyes closer than this to the rest plane (or below it) get no reflection: the mirror degenerates. */
-const MIN_EYE_HEIGHT = 1e-3;
+/** Eyes closer than this (1 mm) to the rest plane (or below it) get no reflection: the mirror degenerates. */
+const MIN_EYE_HEIGHT = 1e-3 * UNITS_PER_METRE;
 /** Coverage within this tolerance ties; the nearer plane, then the older mesh, wins. */
 const COVERAGE_EPSILON = 1e-6;
 /** Minimum clip-space w kept by the coverage clip (points at or behind the eye are cut away). */

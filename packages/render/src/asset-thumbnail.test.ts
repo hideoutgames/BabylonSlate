@@ -140,12 +140,12 @@ describe("asset thumbnail capture", () => {
       actors: [
         createActor("marker", "Prefab Root", { components: [createMeshComponent("pivot", "pivot")] }),
         createActor("parent", "Parent", {
-          transform: { ...identitySerializedTransform(), position: [10, 0, 0] as [number, number, number] },
+          transform: { ...identitySerializedTransform(), position: [1000, 0, 0] as [number, number, number] },
           components: [createMeshComponent("box", "box")],
         }),
         createActor("child", "Model", {
           parentId: "parent",
-          transform: { ...identitySerializedTransform(), position: [3, 1, 0] as [number, number, number] },
+          transform: { ...identitySerializedTransform(), position: [300, 100, 0] as [number, number, number] },
           components: [model],
         }),
         createActor("hidden", "Hidden", { visible: false, components: [createMeshComponent("hidden", "sphere")] }),
@@ -177,7 +177,7 @@ describe("asset thumbnail capture", () => {
       assets: {
         modelBytes: new Map([["triangle", encodeTriangleGlb()]]),
         modelPayloads: new Map([["triangle", normalizeModelPayload({
-          importScale: 2,
+          importScale: 200,
           materialSlots: [{ index: 0, name: "surface", materialGuid: "paint" }],
         })]]),
       },
@@ -190,14 +190,14 @@ describe("asset thumbnail capture", () => {
     expect(order).toEqual(["gameplay", "thumbnail"]);
     expect(scheduler.snapshot()).toMatchObject({ active: 0, queued: 0, temporaryBytes: 0 });
     expect(png?.subarray(0, 8)).toEqual(PNG_SIGNATURE);
-    expect(captured?.positions).toContainEqual([13, 1, 0]);
+    expect(captured?.positions).toContainEqual([1300, 100, 0]);
     expect(captured?.modelMaterial).toBe("material:paint");
     expect(captured?.names).toHaveLength(2);
-    // Box spans x 9.25..10.75. The glTF left-handed conversion mirrors X,
-    // so the triangle's scale 2 and translation 13 produce x 11..13.
-    expect(captured?.target[0]).toBeCloseTo(11.125);
-    expect(captured?.target[1]).toBeCloseTo(1.125);
-    expect(captured?.radius).toBeLessThan(10);
+    // Box spans x 925..1075. The glTF left-handed conversion mirrors X,
+    // so the triangle's Import Scale 200 (2 m to the glTF metre) and translation 1300 produce x 1100..1300.
+    expect(captured?.target[0]).toBeCloseTo(1112.5);
+    expect(captured?.target[1]).toBeCloseTo(112.5);
+    expect(captured?.radius).toBeLessThan(1000);
     // An angled perspective view, not the 2D view's front-on one.
     expect(captured?.pose.mode).toBe(Camera.PERSPECTIVE_CAMERA);
     expect(captured?.pose.beta).not.toBeCloseTo(Math.PI / 2);

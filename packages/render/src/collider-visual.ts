@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -8,9 +9,9 @@ import type { AuthoredColliderShape, ColliderShape } from "@haptic/physics";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { RENDERING_GROUP } from "./sorting";
 
-const COLLIDER_DASH_SIZE = 0.12;
-const COLLIDER_GAP_SIZE = 0.08;
-const COLLIDER_DASH_THICKNESS = 0.018;
+const COLLIDER_DASH_SIZE = 0.12 * UNITS_PER_METRE;
+const COLLIDER_GAP_SIZE = 0.08 * UNITS_PER_METRE;
+const COLLIDER_DASH_THICKNESS = 0.018 * UNITS_PER_METRE;
 export const COLLIDER_COLOR = new Color3(0.85, 0.9, 0.4);
 /** Solid dashes from both sides; editor helpers draw without fog. */
 const COLLIDER_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling: false, fog: false, role: "helper" };

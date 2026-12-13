@@ -59,6 +59,7 @@ function Composer({
   hostPlatform = "web",
   initialHosting = null,
   onRepositoryChange = ignoreRepository,
+  onNativeLayersChange,
 }: {
   mode?: "create" | "edit";
   onSubmit?: () => void;
@@ -69,6 +70,7 @@ function Composer({
   /** Null: no source control here, so no Hosting choice. */
   initialHosting?: NewProjectHosting | null;
   onRepositoryChange?: (request: NewRepositoryRequest | null) => void;
+  onNativeLayersChange?: (enabled: boolean) => void;
 }) {
   const [name, setName] = useState(mode === "edit" ? "Moon Garden" : "");
   const [hosting, setHosting] = useState(initialHosting);
@@ -83,6 +85,7 @@ function Composer({
   const [templateId, setTemplateId] = useState("empty");
   const [size, setSize] = useState({ width: 1920, height: 1080 });
   const [pixelArt, setPixelArt] = useState(false);
+  const [nativeLayers, setNativeLayers] = useState(false);
   const props = {
     mode,
     open,
@@ -117,6 +120,11 @@ function Composer({
     onPixelArtChange: (enabled: boolean) => {
       setPixelArt(enabled);
       setSize(enabled ? { width: 640, height: 360 } : { width: 1920, height: 1080 });
+    },
+    nativeResolutionSceneLayers: nativeLayers,
+    onNativeResolutionSceneLayersChange: (enabled: boolean) => {
+      setNativeLayers(enabled);
+      onNativeLayersChange?.(enabled);
     },
     onSubmit,
   } satisfies ComponentProps<typeof HomepageCreateDialog>;
@@ -279,6 +287,21 @@ describe("Project Composer", () => {
     fireEvent.click(screen.getByRole("button", { name: "320 × 180" }));
     expect((screen.getByTestId("create-project-width") as HTMLInputElement).value).toBe("320");
     expect((screen.getByTestId("create-project-height") as HTMLInputElement).value).toBe("180");
+  });
+
+  it("offers Native Resolution Scene Layers, off by default, only with Pixel Art Optimized", () => {
+    const onNativeLayersChange = vi.fn();
+    render(<Composer onNativeLayersChange={onNativeLayersChange} />);
+    fireEvent.click(screen.getByText("Options"));
+    expect(screen.queryByTestId("create-project-native-layers")).toBeNull();
+    fireEvent.click(screen.getByTestId("create-project-pixel-art"));
+    const option = screen.getByTestId("create-project-native-layers");
+    expect(option.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(option);
+    expect(onNativeLayersChange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByTestId("create-project-native-layers").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByTestId("create-project-pixel-art"));
+    expect(screen.queryByTestId("create-project-native-layers")).toBeNull();
   });
 
   it("restores focus to project actions after editing from its context menu", async () => {

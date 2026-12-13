@@ -6,6 +6,7 @@ import {
   composeAffineTransform,
   decomposeAffineTransform,
   identitySerializedTransform,
+  resolvePixelsPerUnit,
   multiplyAffineTransforms,
   type SerializedActor,
   type SerializedScene,
@@ -18,6 +19,7 @@ import {
   recastMeshesFromCollider2d,
   recastWalkableQuadFromXy,
   recastWallsFromXyChains,
+  NAV_2D_WALL_HEIGHT,
   staticBlockerBakeParts,
   xyBoundsFromActors,
   type NavBakeBounds,
@@ -87,7 +89,7 @@ export function collectNavBakeGeometry(
             xyChainIntersectsBounds(chain, bounds),
           )
         : extras.tilemapChains;
-      if (chains.length > 0) walls.push(recastWallsFromXyChains(chains, 2));
+      if (chains.length > 0) walls.push(recastWallsFromXyChains(chains, NAV_2D_WALL_HEIGHT));
     }
     // The floor reaches past every wall, not only past the actor origins.
     const xy = xyBoundsFromActors(sceneData.actors, walls);
@@ -374,7 +376,7 @@ export function spriteColliderShapes(
   const guid = typeof sprite?.properties.assetGuid === "string" ? sprite.properties.assetGuid : "";
   const payload = guid ? assets?.spritePayloads?.get(guid) : undefined;
   if (!payload) return [];
-  const ppu = payload.pixelsPerUnit > 0 ? payload.pixelsPerUnit : assets?.pixelsPerUnit || 100;
+  const ppu = resolvePixelsPerUnit(payload.pixelsPerUnit > 0 ? payload.pixelsPerUnit : assets?.pixelsPerUnit);
   const frame = spriteCollision2DFrame({
     pivot: payload.pivot,
     pixelWidth: payload.width ?? DEFAULT_SPRITE_PIXEL_SIZE,

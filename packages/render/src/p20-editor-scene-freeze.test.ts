@@ -227,7 +227,7 @@ describe("p20-editor-scene-freeze", () => {
       actors: [
         createActor("far", "Far", {
           transform: {
-            position: [500, 0, 0],
+            position: [50_000, 0, 0],
             rotation: [0, 0, 0, 1],
             scale: [1, 1, 1],
           },
@@ -255,7 +255,7 @@ describe("p20-editor-scene-freeze", () => {
       ...createDefaultScene(),
       actors: [
         createActor("far", "Far", {
-          transform: { position: [500, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          transform: { position: [50_000, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
           components: [createMeshComponent("c1", "box")],
         }),
       ],
@@ -301,7 +301,7 @@ describe("p20-editor-scene-freeze", () => {
       actors: [
         createActor("far", "Far", {
           transform: {
-            position: [500, 0, 0],
+            position: [50_000, 0, 0],
             rotation: [0, 0, 0, 1],
             scale: [1, 1, 1],
           },
@@ -313,7 +313,7 @@ describe("p20-editor-scene-freeze", () => {
     expect(mesh).not.toBeNull();
     const freeze = vi.spyOn(handle.scene, "freezeActiveMeshes");
     freeze.mockClear();
-    handle.editor!.camera.frame(mesh!.getAbsolutePosition(), 12);
+    handle.editor!.camera.frame(mesh!.getAbsolutePosition(), 1200);
     handle.scene.updateTransformMatrix();
     expect(freeze).not.toHaveBeenCalled();
     expect(handle.scene._activeMeshesFrozen).toBe(false);

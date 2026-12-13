@@ -23,7 +23,11 @@ import { actorsHaveLights2D, LIGHT_2D_CLASS_ID, light2DBindings, type Serialized
 import {
   actorCameraComponent,
   DEFAULT_CAMERA_FIELD_OF_VIEW,
+  DEFAULT_CAMERA_FAR_CLIP,
+  DEFAULT_CAMERA_NEAR_CLIP,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
+  DEFAULT_LIGHT_RANGE,
+  UNITS_PER_METRE,
   identitySerializedTransform,
   areaRectLightBindings,
   normalizeSceneFogSettings,
@@ -287,9 +291,9 @@ export function applyAuthoredLightProperties(
   light.diffuse = asRgb(properties.color);
   setAuthoredLightEnabled(light, properties.enabled !== false, syncPolicy);
   sceneShadowController(light.getScene()).register(light, properties.castShadows === true, properties.shadowPriority);
-  const range = asNumber(properties.range, 10);
+  const range = asNumber(properties.range, DEFAULT_LIGHT_RANGE);
   if (light instanceof PointLight || light instanceof SpotLight) {
-    light.range = range > 0 ? range : 10;
+    light.range = range > 0 ? range : DEFAULT_LIGHT_RANGE;
   }
   if (light instanceof SpotLight) {
     light.angle = degreesToRadians(properties.outerAngle, 45);
@@ -458,8 +462,8 @@ export function applyAuthoredCameraLens(
   extent = 1,
 ): void {
   camera.unfreezeProjectionMatrix();
-  camera.minZ = asNumber(properties.nearClip, 0.1);
-  camera.maxZ = Math.max(camera.minZ + 0.01, asNumber(properties.farClip, 1000));
+  camera.minZ = asNumber(properties.nearClip, DEFAULT_CAMERA_NEAR_CLIP);
+  camera.maxZ = Math.max(camera.minZ + 0.01 * UNITS_PER_METRE, asNumber(properties.farClip, DEFAULT_CAMERA_FAR_CLIP));
   const fovDeg = asNumber(properties.fieldOfView, DEFAULT_CAMERA_FIELD_OF_VIEW);
   const authoredOrtho = Math.max(
     asNumber(properties.orthographicSize, DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE) ||

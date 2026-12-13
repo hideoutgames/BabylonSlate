@@ -1,4 +1,4 @@
-import type { MovementProperties } from "@haptic/core";
+import { UNITS_PER_METRE, type MovementProperties } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { Vec3 } from "@haptic/physics";
 import { actorChainWorldTransform, rotateVector } from "./actor-world-transform";
@@ -52,10 +52,10 @@ interface MovementHost {
 }
 
 /** Speed along the ground normal above which a steered body is leaving the ground, not resting on it. */
-const LEAVING_GROUND_SPEED = 0.5;
+const LEAVING_GROUND_SPEED = 0.5 * UNITS_PER_METRE;
 
 const zero = (): Vec3 => ({ x: 0, y: 0, z: 0 });
-const finite = (value: unknown): number => typeof value === "number" && Number.isFinite(value) ? Math.max(-1e6, Math.min(1e6, value)) : 0;
+const finite = (value: unknown): number => typeof value === "number" && Number.isFinite(value) ? Math.max(-1e6 * UNITS_PER_METRE, Math.min(1e6 * UNITS_PER_METRE, value)) : 0;
 function vector(value: unknown): Vec3 {
   const v = value as Partial<Vec3> | null;
   return { x: finite(v?.x), y: finite(v?.y), z: finite(v?.z) };

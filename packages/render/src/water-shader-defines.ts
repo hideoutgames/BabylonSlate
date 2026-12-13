@@ -3,22 +3,22 @@
  * `water-material.ts` re-exports the public names.
  */
 import {
-  WATER_FFT_CASCADES_MAX, WATER_SPECTRUM_GRAVITY, waterFoamScale, waterFoamThreshold,
+  UNITS_PER_METRE, WATER_FFT_CASCADES_MAX, WATER_SPECTRUM_GRAVITY, waterFoamScale, waterFoamThreshold,
   waterSpectrum, type WaterDefinition, type WaterShadingDetail, type WaterSpectrum,
 } from "@haptic/core";
 
 /**
- * Metres over which an open-water edge (a finite body's bank over no terrain while a terrain field is bound, such as an
- * ocean's outer edge) fades out instead of drawing a shore.
+ * World units (6 m) over which an open-water edge (a finite body's bank over no terrain while a terrain field is bound,
+ * such as an ocean's outer edge) fades out instead of drawing a shore.
  */
-export const OPEN_EDGE_FADE = 6;
-/** Metres over which a body's edge over water-covered terrain (short of the terrain's shoreline) fades out. */
-export const OPEN_EDGE_FADE_TERRAIN = 2.5;
-/** Metres of depth over which water thins to nothing at a gentle shore (`swShoreSoft`). */
-export const SOFT_SHORE_DEPTH = 0.4;
-/** Largest refracted screen shift (pixels of the scene copy) near the camera, and far away, over `REFRACTION_FAR` metres of view depth. */
+export const OPEN_EDGE_FADE = 6 * UNITS_PER_METRE;
+/** World units (2.5 m) over which a body's edge over water-covered terrain (short of the terrain's shoreline) fades out. */
+export const OPEN_EDGE_FADE_TERRAIN = 2.5 * UNITS_PER_METRE;
+/** World units (40 cm) of depth over which water thins to nothing at a gentle shore (`swShoreSoft`). */
+export const SOFT_SHORE_DEPTH = 0.4 * UNITS_PER_METRE;
+/** Largest refracted screen shift (pixels of the scene copy) near the camera, and far away, over `REFRACTION_FAR` (6 to 60 m) of view depth. */
 export const REFRACTION_SHIFT_PX = [28, 3] as const;
-export const REFRACTION_FAR = [6, 60] as const;
+export const REFRACTION_FAR = [6 * UNITS_PER_METRE, 60 * UNITS_PER_METRE] as const;
 /**
  * A Water Waves node displaces the rest grid with the FFT spectrum in its vertex shader: the mesh uploads a static rest
  * grid and only the spectrum's textures change. Its block sets this define for the meshes that have a
@@ -64,10 +64,10 @@ export const SSR_FRESNEL_FADE = [0.03, 0.06] as const;
 /** Binary refinement steps after the march's first hit. */
 export const SSR_REFINE_STEPS = 4;
 /**
- * Thickness (metres) an object is assumed to have behind its visible surface, base plus per metre of view depth (also
- * well above the copy's half-float depth precision): a reflected ray this far behind a surface still hits it.
+ * Thickness (world units: 20 cm) an object is assumed to have behind its visible surface, base plus a share of the view
+ * depth (also well above the copy's half-float depth precision): a reflected ray this far behind a surface still hits it.
  */
-export const SSR_THICKNESS = [0.2, 0.03] as const;
+export const SSR_THICKNESS = [0.2 * UNITS_PER_METRE, 0.03] as const;
 /**
  * How far along the reflected ray (times the eye's distance to the water point) the planar lookup follows it: content
  * that far away moves with half the ray's tilt, the sky (beyond) somewhat less than it should and objects at the
@@ -78,8 +78,8 @@ export const PLANAR_REACH = 1;
 export const REFRACTION_SHIFT = 1.2;
 /** How far the Water Scene Color node's refraction bends of `REFRACTION_SHIFT` and its caps. */
 export const WATER_REFRACTION_SCALE = 0.55;
-/** Water thickness (metres) beyond which the refracted shift stops growing. */
-export const REFRACTION_DEPTH_CAP = 3;
+/** Water thickness (world units: 3 m) beyond which the refracted shift stops growing. */
+export const REFRACTION_DEPTH_CAP = 3 * UNITS_PER_METRE;
 /**
  * The FFT spectrum's cascades (`waterFftForSurface`) every stage samples (`#if HAPTIC_WATER_FFT >= c`): the
  * device-effective FFT Cascades, at least 1. The define follows quality only, never readiness: until the spectrum is
@@ -106,15 +106,15 @@ export const FFT_UNIFORMS = ["hapticWaterFft", ...FFT_CASCADE_UNIFORMS];
  * Aerial perspective (every look), scaled from the view's far plane so the editor's shorter one and Play's longer one
  * haze alike: water is half hazed (toward the horizon sky) at `WATER_HAZE_HALF` of the range, and a ramp from
  * `WATER_HAZE_EDGE[0]` to `WATER_HAZE_EDGE[1]` of it takes it fully there, so the far clip (and Global Water's own
- * edge, which lies beyond it) never shows as a line. The range is capped at `WATER_HAZE_MAX_RANGE` metres, so a very
+ * edge, which lies beyond it) never shows as a line. The range is capped at `WATER_HAZE_MAX_RANGE` (8 km), so a very
  * long far plane still hazes at atmospheric distances.
  */
 const WATER_HAZE_HALF = 0.4;
 const WATER_HAZE_EDGE = [0.75, 0.97] as const;
-const WATER_HAZE_MAX_RANGE = 8000;
-/** `hapticWaterHaze` for a far plane: (per-metre rate of the exponential haze, ramp start, ramp end, 0) in metres. */
+const WATER_HAZE_MAX_RANGE = 8000 * UNITS_PER_METRE;
+/** `hapticWaterHaze` for a far plane: (per-world-unit rate of the exponential haze, ramp start, ramp end, 0) in world units. */
 export function waterHazeConstants(far: number, out: Float64Array = new Float64Array(4)): Float64Array {
-  const range = Math.min(WATER_HAZE_MAX_RANGE, far > 0 ? far : 1000);
+  const range = Math.min(WATER_HAZE_MAX_RANGE, far > 0 ? far : 1000 * UNITS_PER_METRE);
   out[0] = Math.LN2 / (WATER_HAZE_HALF * range);
   out[1] = range * WATER_HAZE_EDGE[0];
   out[2] = range * WATER_HAZE_EDGE[1];
@@ -134,6 +134,10 @@ export const PIXEL_SLOPE_FILTER = 0.15;
 export const PIXEL_SLOPE_CAP = 0.012;
 
 export const f = (n: number) => n.toFixed(6);
+/** A GLSL literal of `metres` in world units (centimetres): the shaders' world positions and depths are world units. */
+export const fm = (metres: number) => f(metres * UNITS_PER_METRE);
+/** World units per metre as a GLSL literal, for terms tuned in metres (noise scales, absorption, haze). */
+export const UPM = f(UNITS_PER_METRE);
 
 const foamThresholds = new WeakMap<WaterSpectrum, { crest: number; scale: number; size: number; cascades: number; value: number }>();
 /**
@@ -164,7 +168,7 @@ export const EDGE_FOAM_CALM = -0.5;
 /** Share of the wind sea's peak phase speed at which foam patterns drift downwind, as foam on a real sea does. */
 const FOAM_DRIFT_SHARE = 0.03;
 /**
- * Velocity (metres per second of water time, world x and z) at which a body's foam patterns drift with its waves: along
+ * Velocity (world units per second of water time, world x and z) at which a body's foam patterns drift with its waves: along
  * Wave Direction, `FOAM_DRIFT_SHARE` of the peak wave's phase speed at Wave Speed, scaled by Wave Scale up to 1, so calm
  * water keeps its foam in place. The Water Foam node adds it to the current.
  */

@@ -7,7 +7,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
-import { parseFogVolumeProperties, parseReflectionProbeProperties, type FogVolumeProperties, type SerializedTransform } from "@haptic/core";
+import { parseFogVolumeProperties, parseReflectionProbeProperties, UNITS_PER_METRE, type FogVolumeProperties, type SerializedTransform } from "@haptic/core";
 import { RENDERING_GROUP } from "./sorting";
 import { applyVolumeFillMaterial } from "./editor-volume";
 
@@ -79,7 +79,9 @@ export function createReflectionProbeGuide(scene: Scene, name: string, propertie
   outline.parent = guide;
   outline.renderingGroupId = RENDERING_GROUP.world;
   outline.metadata = { editorVolume: true, editorUnpickable: true };
-  const ball = CreateSphere(`${name}:ball`, { diameter: Math.min(0.5, width / 4, height / 4, depth / 4), segments: 16 }, scene);
+  const ball = CreateSphere(`${name}:ball`, {
+    diameter: Math.min(0.5 * UNITS_PER_METRE, width / 4, height / 4, depth / 4), segments: 16,
+  }, scene);
   const chrome = new PBRMaterial(`${name}:ball`, scene);
   chrome.metallic = 1;
   chrome.roughness = 0.05;

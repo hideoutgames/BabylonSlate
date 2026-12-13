@@ -16,13 +16,14 @@ import {
   meshComp,
   requireRef,
   tf,
+  tfm,
   instanceComponents,
   type FeatureTestClassRef,
   type FeatureTestContext,
   type Vec3,
 } from "./context";
 import { classGraph, gExec, getVar, gNode, gWire, printString, setVar, varMember } from "./graph";
-import { stressPoint, type FeatureTestZoneId } from "./layout";
+import { m, metrePoint, stressPoint, type FeatureTestZoneId } from "./layout";
 
 /**
  * Physics area: rigid bodies (dynamic, kinematic, static, damping, negative
@@ -32,6 +33,10 @@ import { stressPoint, type FeatureTestZoneId } from "./layout";
  * pile. Classes: `FT_PhysWalker`, `FT_PhysBodyWalker`, `FT_PhysLaunchPad`,
  * `FT_PhysSweeper`, `FT_PhysSpring` (Event Physics Tick) and `FT_PhysTickMeter`
  * (a Material parameter driven by Event Tick's Delta Seconds).
+ *
+ * Sizes, offsets, speeds and impulses are written in metres (mass in kilograms) and converted to world units
+ * (centimetres) where they meet a component: `visual` and collider transforms through `tfm`, shapes through
+ * `collider`, joint anchors and distances through `joint`, and the rest through `m`.
  */
 
 const FOLDER = "Physics";
@@ -52,18 +57,23 @@ const PRESET_FOR_LAYER: Partial<Record<number, string>> = {
 /** Main-scene workload knobs. */
 const PYRAMID_LEVELS = 5;
 const CHAIN_LINKS = 8;
+/** Walker speed in metres per second. */
 const WALKER_SPEED = 2;
 /** Degrees per second; loop radius = speed / turn rate (≈ 2.5 m). */
 const WALKER_TURN_RATE = 45;
-const LAUNCH_IMPULSE = 14;
+/** Launch impulse in kg·m/s, authored in world units (kg·cm/s). */
+const LAUNCH_IMPULSE = m(14);
 /** Throws a walker (mass 1) about 0.8 m up. */
-const WALKER_LAUNCH_IMPULSE = 4;
+const WALKER_LAUNCH_IMPULSE = m(4);
 const SWEEPER_ARM = 5.6;
 const SWEEPER_RING_RADIUS = 3.3;
-/** `FT_PhysSpring`: stiffness (N/m on mass 1), damping (N·s/m), bob amplitude (m) and bob rate (radians per second). */
+/**
+ * `FT_PhysSpring`: stiffness (N/m on mass 1), damping (N·s/m), bob amplitude and bob rate (radians per second).
+ * Force and offset both scale with the unit, so stiffness and damping read the same in world units.
+ */
 const SPRING_STIFFNESS = 40;
 const SPRING_DAMPING = 4;
-const SPRING_AMPLITUDE = 0.6;
+const SPRING_AMPLITUDE = m(0.6);
 const SPRING_BOB_RATE = 2;
 /** `FT_PhysSpring` prints once, after this many Event Physics Ticks (one per Step in the headless gate). */
 const SPRING_REPORT_STEPS = 60;
@@ -175,6 +185,21 @@ function paletteOf(ctx: FeatureTestContext): Palette {
 
 const round = (value: number) => Math.round(value * 10000) / 10000;
 const v3 = (x: number, y: number, z: number) => ({ x, y, z });
+type XYZ = { x: number; y: number; z: number };
+const unitsV3 = (value: XYZ): XYZ => ({ x: m(value.x), y: m(value.y), z: m(value.z) });
+
+/** A collider shape authored in metres, in world units: lengths, extents, hull points and mesh vertices scale. */
+function shapeUnits(shape: Extra): Extra {
+  const scaled: Extra = { ...shape };
+  for (const key of ["radius", "halfHeight", "height"] as const) {
+    if (typeof shape[key] === "number") scaled[key] = m(shape[key]);
+  }
+  if (shape.halfExtents) scaled.halfExtents = unitsV3(shape.halfExtents as XYZ);
+  for (const key of ["points", "vertices"] as const) {
+    if (Array.isArray(shape[key])) scaled[key] = (shape[key] as XYZ[]).map(unitsV3);
+  }
+  return scaled;
+}
 
 /** Scale turning the 1.5 m primitive box / sphere into `x × y × z` metres. */
 function fit(x: number, y = x, z = x): Vec3 {
@@ -193,7 +218,7 @@ function visual(
   options: { position?: Vec3; rotationDeg?: Vec3; scale?: Vec3; materialGuid?: string | null } = {},
 ): SerializedComponent {
   const mesh = meshComp(id, kind, { materialGuid: options.materialGuid ?? null });
-  mesh.transform = tf(options.position ?? [0, 0, 0], { rotationDeg: options.rotationDeg, scale: options.scale });
+  mesh.transform = tfm(options.position ?? [0, 0, 0], { rotationDeg: options.rotationDeg, scale: options.scale });
   return mesh;
 }
 
@@ -201,7 +226,7 @@ function body(id: string, motionType: MotionType, extra: Extra = {}): Serialized
   return comp(id, "RigidBodyComponent", { motionType, ...extra });
 }
 
-/** Collider with authored shape rows; strict (Play) validation throws at scaffold time. */
+/** Collider with authored shape rows in metres; strict (Play) validation throws at scaffold time. */
 function collider(
   id: string,
   shape: Extra,
@@ -210,20 +235,23 @@ function collider(
   name?: string,
 ): SerializedComponent {
   const preset = PRESET_FOR_LAYER[typeof extra.layer === "number" ? extra.layer : LAYER.default] ?? CUSTOM_COLLISION_PRESET;
-  const component = comp(id, "ColliderComponent", { shape, collisionPreset: preset, ...extra }, transform, name ? { name } : {});
+  const component = comp(id, "ColliderComponent", { shape: shapeUnits(shape), collisionPreset: preset, ...extra }, transform, name ? { name } : {});
   // Validate only: parsed mesh shapes hold typed arrays and must never be stored.
   parseColliderProperties(component.properties, "3d");
   return component;
 }
 
-/** Constraint owned by body A; `targetActorId` is body B's scene actor id. */
+/** Constraint owned by body A; `targetActorId` is body B's scene actor id. Anchors and distance in metres. */
 function joint(
   id: string,
   kind: "fixed" | "ballSocket" | "hinge" | "distance",
   targetActorId: string,
   extra: Extra = {},
 ): SerializedComponent {
-  const component = comp(id, "PhysicsConstraintComponent", { kind, targetActorId, ...extra });
+  const lengths: Extra = {};
+  for (const key of ["anchorA", "anchorB"] as const) if (extra[key]) lengths[key] = unitsV3(extra[key] as XYZ);
+  if (typeof extra.distance === "number") lengths.distance = m(extra.distance);
+  const component = comp(id, "PhysicsConstraintComponent", { kind, targetActorId, ...extra, ...lengths });
   parseConstraintProperties(component.properties, "3d");
   return component;
 }
@@ -289,7 +317,7 @@ function ragdollActor(id: string, name: string, position: Vec3, rollDeg: number,
   ]);
 }
 
-/** Static anchor plus `links` dynamic spheres, each ball-socketed to the previous one. */
+/** Static anchor (world units) plus `links` dynamic spheres `step` metres apart, each ball-socketed to the previous one. */
 function chainActors(spec: {
   id: string;
   name: string;
@@ -300,6 +328,7 @@ function chainActors(spec: {
   materialGuid: string | null;
 }): SerializedActor[] {
   const half = v3(spec.step[0] / 2, spec.step[1] / 2, spec.step[2] / 2);
+  const step = metrePoint(spec.step);
   const anchorId = `${spec.id}-anchor`;
   const actors = [ball(anchorId, `${spec.name} Anchor`, spec.anchor, spec.radius * 0.75, {
     motion: "static",
@@ -309,9 +338,9 @@ function chainActors(spec: {
   for (let index = 1; index <= spec.links; index += 1) {
     const id = linkId(index);
     const position: Vec3 = [
-      round(spec.anchor[0] + spec.step[0] * index),
-      round(spec.anchor[1] + spec.step[1] * index),
-      round(spec.anchor[2] + spec.step[2] * index),
+      round(spec.anchor[0] + step[0] * index),
+      round(spec.anchor[1] + step[1] * index),
+      round(spec.anchor[2] + step[2] * index),
     ];
     actors.push(ball(id, `${spec.name} Link ${index}`, position, spec.radius, {
       body: { mass: 0.5, linearDamping: 0.05 },
@@ -386,7 +415,7 @@ function caption(id: string, name: string, position: Vec3, text: string, fontAss
   return actor(id, name, tf(position), [
     comp(`${id}-text`, "Text3DComponent", {
       text,
-      size: 0.4,
+      size: m(0.4),
       color: [0.85, 0.93, 1],
       alignment: "center",
       fontAssetGuid,
@@ -437,9 +466,9 @@ async function saveWalker(ctx: FeatureTestContext, palette: Palette, withBody: b
     visual("prefab-visor", "box", { position: [0, 0.6, 0.28], scale: fit(0.4, 0.12, 0.15), materialGuid: palette.emissive }),
     comp("prefab-movement", "MovementComponent", {
       inputSpace: "world",
-      maxSpeed: WALKER_SPEED,
-      acceleration: 20,
-      jumpSpeed: 4,
+      maxSpeed: m(WALKER_SPEED),
+      acceleration: m(20),
+      jumpSpeed: m(4),
     }, undefined, { name: "Movement" }),
     ...(withBody ? [body("prefab-rigid-body", "dynamic")] : []),
   ];
@@ -514,7 +543,7 @@ async function saveLaunchPad(ctx: FeatureTestContext, palette: Palette): Promise
       "prefab-trigger",
       { kind: "box", halfExtents: v3(1, 0.5, 1) },
       { isTrigger: true, layer: LAYER.trigger, renderInGame: true },
-      tf([0, 0.5, 0]),
+      tfm([0, 0.5, 0]),
       "Launch Trigger",
     ),
   ];
@@ -893,7 +922,7 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
   // `possess "Tick Showcase Camera"` frames the three from the front, to judge them on a device.
   const tickView = at(-3, 2.6, 3);
   add(actor("ft-phys-tick-camera", "Tick Showcase Camera", tf(tickView, { rotation: lookAtRotation(tickView, at(-3, 1.4, 7.5)) }), [
-    comp("ft-phys-tick-camera-cam", "CameraComponent", { fieldOfView: 60, farClip: 60 }),
+    comp("ft-phys-tick-camera-cam", "CameraComponent", { fieldOfView: 60, farClip: m(60) }),
   ]));
 
   // Kinematic: a scripted sweeper stirs balls inside a static triangle-mesh ring.

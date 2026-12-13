@@ -55,10 +55,10 @@ async function worldView() {
   const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
-  const camera = new FreeCamera("camera", new Vector3(0, 4.5, -7.5), scene);
-  camera.setTarget(new Vector3(0, 0.4, 0));
-  camera.minZ = 0.1;
-  camera.maxZ = 40;
+  const camera = new FreeCamera("camera", new Vector3(0, 450, -750), scene);
+  camera.setTarget(new Vector3(0, 40, 0));
+  camera.minZ = 10;
+  camera.maxZ = 4000;
   scene.activeCamera = camera;
   setSceneBindsPreviousEffects(scene);
   setSceneRenderSettings(scene, {
@@ -70,13 +70,13 @@ async function worldView() {
   for (const [index, color] of [[0.8, 0.8, 0.8], [0.8, 0.6, 0.5], [0.5, 0.7, 0.8]].entries())
     materials.push(await graphMaterial(scene, `graph ${index}`, color));
   const meshes: Mesh[] = materials.map((material, index) => {
-    const x = -2 + index * 2;
-    const floor = MeshBuilder.CreateGround(`floor-${index}`, { width: 1.9, height: 6 }, scene);
+    const x = -200 + index * 200;
+    const floor = MeshBuilder.CreateGround(`floor-${index}`, { width: 190, height: 600 }, scene);
     floor.position.x = x;
     floor.material = material;
     floor.receiveShadows = true;
-    const box = MeshBuilder.CreateBox(`box-${index}`, { size: 0.8 }, scene);
-    box.position.set(x, 0.4, 0.6);
+    const box = MeshBuilder.CreateBox(`box-${index}`, { size: 80 }, scene);
+    box.position.set(x, 40, 60);
     box.material = material;
     box.receiveShadows = true;
     return floor;
@@ -143,7 +143,7 @@ async function worldView() {
 }
 
 const authored = (light: Light, color: number[], intensity: number, castShadows = false) =>
-  applyAuthoredLightProperties(light, { color, intensity, castShadows, range: 9, outerAngle: 70, innerAngle: 40 });
+  applyAuthoredLightProperties(light, { color, intensity, castShadows, range: 900, outerAngle: 70, innerAngle: 40 });
 
 const difference = (pixels: readonly number[], reference: readonly number[]) =>
   Math.max(...pixels.map((value, index) => Math.abs(value - reference[index]!)));
@@ -182,7 +182,7 @@ async function fogSwap() {
   try {
     const sun = new DirectionalLight("sun", new Vector3(0.3, -1, 0.4), view.scene);
     authored(sun, [1, 0.95, 0.85], 2.2);
-    const lamp = new PointLight("lamp", new Vector3(-0.6, 1.6, -1.2), view.scene);
+    const lamp = new PointLight("lamp", new Vector3(-60, 160, -120), view.scene);
     authored(lamp, [0.3, 0.4, 1], 3);
     await view.coordinator.prepare();
     await view.settle();
@@ -192,8 +192,8 @@ async function fogSwap() {
     view.driver.hold();
     view.scene.fogMode = Scene.FOGMODE_LINEAR;
     view.scene.fogColor = new Color3(0.7, 0.75, 0.8);
-    view.scene.fogStart = 2;
-    view.scene.fogEnd = 14;
+    view.scene.fogStart = 200;
+    view.scene.fogEnd = 1400;
     let drawn = 0;
     let held = 0;
     let previous = 0;
@@ -281,7 +281,7 @@ async function spawnReveal() {
   try {
     const sun = new DirectionalLight("sun", new Vector3(0.3, -1, 0.4), view.scene);
     authored(sun, [1, 0.95, 0.85], 1.2);
-    const spot = new SpotLight("spot", new Vector3(0, 3.2, -0.4), new Vector3(0.05, -1, 0.2), 1.2, 2, view.scene);
+    const spot = new SpotLight("spot", new Vector3(0, 320, -40), new Vector3(0.05, -1, 0.2), 1.2, 2, view.scene);
     authored(spot, [0.9, 0.85, 0.7], 6, true);
     await view.coordinator.prepare();
     await view.settle();
@@ -289,8 +289,8 @@ async function spawnReveal() {
     const errorsBefore = glErrorTraceEntries().length;
     view.driver.hold();
     const material = await graphMaterial(view.scene, "spawned", [0.9, 0.1, 0.1], (doc) => { doc.twoSided = true; });
-    const box = MeshBuilder.CreateBox("spawned", { size: 0.6 }, view.scene);
-    box.position.set(1, 0.3, -1.2);
+    const box = MeshBuilder.CreateBox("spawned", { size: 60 }, view.scene);
+    box.position.set(100, 30, -120);
     box.material = material;
     box.receiveShadows = true;
     const frames = { drawn: 0, held: 0 };
@@ -325,7 +325,7 @@ async function warmSpawn() {
   try {
     const sun = new DirectionalLight("sun", new Vector3(0.3, -1, 0.4), view.scene);
     authored(sun, [1, 0.95, 0.85], 1.2);
-    const spot = new SpotLight("spot", new Vector3(0, 3.2, -0.4), new Vector3(0.05, -1, 0.2), 1.2, 2, view.scene);
+    const spot = new SpotLight("spot", new Vector3(0, 320, -40), new Vector3(0.05, -1, 0.2), 1.2, 2, view.scene);
     authored(spot, [0.9, 0.85, 0.7], 6, true);
     await view.coordinator.prepare();
     await view.settle();
@@ -344,8 +344,8 @@ async function warmSpawn() {
       return linkProgram.call(this, program);
     };
     try {
-      const box = MeshBuilder.CreateBox("warmed", { size: 0.6 }, view.scene);
-      box.position.set(1, 0.3, -1.2);
+      const box = MeshBuilder.CreateBox("warmed", { size: 60 }, view.scene);
+      box.position.set(100, 30, -120);
       box.material = material;
       box.receiveShadows = true;
       const drawn = view.frame(true);
@@ -368,12 +368,12 @@ export async function runVariantSwapProof() {
       shadowGains: [
         // A spot's map: one atlas tile.
         await shadowGain("a spot starts casting shadows", (scene) => {
-          const spot = new SpotLight("spot", new Vector3(0, 3.2, -0.4), new Vector3(0.05, -1, 0.2), 1.2, 2, scene);
+          const spot = new SpotLight("spot", new Vector3(0, 320, -40), new Vector3(0.05, -1, 0.2), 1.2, 2, scene);
           return { light: spot, castShadows: (enabled) => authored(spot, [0.9, 0.85, 0.7], 30, enabled) };
         }),
         // A point light's map: six atlas tiles, one per cube face.
         await shadowGain("a point light starts casting shadows", (scene) => {
-          const point = new PointLight("point", new Vector3(-0.4, 1.8, -0.9), scene);
+          const point = new PointLight("point", new Vector3(-40, 180, -90), scene);
           return { light: point, castShadows: (enabled) => authored(point, [1, 0.8, 0.5], 6, enabled) };
         }),
       ],

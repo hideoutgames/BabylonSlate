@@ -24,9 +24,9 @@ const WIDTH = 96;
 const HEIGHT = 48;
 const SPRITE: UnlitMaterialKey = { textured: true, backFaceCulling: true, fog: true, role: "world" };
 
-/** The canvas column of world X and row of world Y on the orthographic view (-8 to 8, -4 to 4). */
-const column = (x: number) => Math.round((x + 8) / 16 * WIDTH);
-const row = (y: number) => Math.round((y + 4) / 8 * HEIGHT);
+/** The canvas column of world X and row of world Y on the orthographic view (-800 to 800, -400 to 400). */
+const column = (x: number) => Math.round((x + 800) / 1600 * WIDTH);
+const row = (y: number) => Math.round((y + 400) / 800 * HEIGHT);
 
 export async function runSurfaceLightingProof() {
   const canvas = document.createElement("canvas");
@@ -39,29 +39,29 @@ export async function runSurfaceLightingProof() {
   try {
     scene.clearColor = new Color4(0, 0, 0, 1);
     setSceneRenderSettings(scene, { mode: "pbr", effects: normalizeRenderEffectsSettings(undefined) });
-    const camera = new FreeCamera("camera", new Vector3(0, 0, -10), scene);
+    const camera = new FreeCamera("camera", new Vector3(0, 0, -1000), scene);
     camera.setTarget(Vector3.Zero());
     camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
-    camera.orthoLeft = -8; camera.orthoRight = 8; camera.orthoTop = 4; camera.orthoBottom = -4;
+    camera.orthoLeft = -800; camera.orthoRight = 800; camera.orthoTop = 400; camera.orthoBottom = -400;
     scene.activeCamera = camera;
     const white = RawTexture.CreateRGBATexture(new Uint8Array(16 * 4).fill(255), 4, 4, scene, false, false, Texture.NEAREST_SAMPLINGMODE);
     const binding: UnlitBinding = { texture: white, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true, twoSided: false };
 
-    // Left: 2D-lit, a Point light at its left edge reaching 4 units, and a 0.1 Global light everywhere.
-    const twoD = MeshBuilder.CreatePlane("two-d", { width: 7, height: 6 }, scene);
-    twoD.position.set(-4, 0, 0);
+    // Left: 2D-lit, a Point light at its left edge reaching 400 units, and a 0.1 Global light everywhere.
+    const twoD = MeshBuilder.CreatePlane("two-d", { width: 700, height: 600 }, scene);
+    twoD.position.set(-400, 0, 0);
     setUnlitMaterial(twoD, { ...SPRITE, lighting: "2d" }, binding);
-    add2DLight(scene, { properties: parseLight2DProperties({ radius: 4 }), x: -7, y: 0, directionX: 0, directionY: 1 });
+    add2DLight(scene, { properties: parseLight2DProperties({ radius: 400 }), x: -700, y: 0, directionX: 0, directionY: 1 });
     add2DLight(scene, { properties: parseLight2DProperties({ lightKind: "global", intensity: 0.1 }), x: 0, y: 0, directionX: 0, directionY: 1 });
-    // A thin wall right of the light: (-4.8, 0) lies behind it, (-7, 2.2) as far from the light in the open.
-    add2DOccluder(scene, { shapes: [{ closed: true, points: [-6, -0.3, -5.6, -0.3, -5.6, 0.3, -6, 0.3] }], x: 0, y: 0, angle: 0, dirty: true, world: [] });
+    // A thin wall right of the light: (-480, 0) lies behind it, (-700, 220) as far from the light in the open.
+    add2DOccluder(scene, { shapes: [{ closed: true, points: [-600, -30, -560, -30, -560, 30, -600, 30] }], x: 0, y: 0, angle: 0, dirty: true, world: [] });
 
-    // Right: 3D-lit, a point light in front of its left edge reaching 4 units.
-    const threeD = MeshBuilder.CreatePlane("three-d", { width: 7, height: 6 }, scene);
-    threeD.position.set(4, 0, 0);
+    // Right: 3D-lit, a point light in front of its left edge reaching 4 m.
+    const threeD = MeshBuilder.CreatePlane("three-d", { width: 700, height: 600 }, scene);
+    threeD.position.set(400, 0, 0);
     setUnlitMaterial(threeD, { ...SPRITE, lighting: "3d" }, binding);
-    const light = new PointLight("point", new Vector3(1.5, 0, -1), scene);
-    light.range = 4;
+    const light = new PointLight("point", new Vector3(150, 0, -100), scene);
+    light.range = 400;
     light.intensity = 4;
 
     const graph = new ForwardSceneFrameGraph(scene);
@@ -88,8 +88,8 @@ export async function runSurfaceLightingProof() {
     graph.dispose();
     await graph.whenReleased();
     return {
-      twoDNear: red(-6.8), twoDFar: red(-1), twoDShadowed: red(-4.8), twoDBeside: red(-7, 2.2),
-      threeDNear: red(1.6), threeDFar: red(7),
+      twoDNear: red(-680), twoDFar: red(-100), twoDShadowed: red(-480), twoDBeside: red(-700, 220),
+      threeDNear: red(160), threeDFar: red(700),
     };
   } finally {
     scene.dispose();

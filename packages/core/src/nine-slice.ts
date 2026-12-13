@@ -1,3 +1,5 @@
+import { OVERLAY_SURFACE_SIZE } from "./overlay-slot";
+
 export type OverlayNineSliceCell = {
   x: number;
   y: number;
@@ -18,7 +20,6 @@ export type OverlayNineSliceOptions = {
   marginRight: number;
   marginTop: number;
   marginBottom: number;
-  pixelsPerUnit: number;
 };
 
 /** An authored margin is a 0–1 fraction of the source texture edge; values above 1 clamp to the whole edge. */
@@ -44,6 +45,10 @@ function fitMarginPair(first: number, second: number, max: number): [number, num
   return [a, b];
 }
 
+/**
+ * A 2D Panel's destination scale: the scale it draws its `OVERLAY_SURFACE_SIZE` square at (`overlayPanelDestSize`
+ * gives the size in layer units).
+ */
 export function overlayPanelDestFromScale(
   scaleX: number,
   scaleY: number,
@@ -54,9 +59,14 @@ export function overlayPanelDestFromScale(
   };
 }
 
+/** The size, in layer units (design pixels), a 2D Panel draws at its destination scale. */
+export function overlayPanelDestSize(dest: { destWidth: number; destHeight: number }): { width: number; height: number } {
+  return { width: dest.destWidth * OVERLAY_SURFACE_SIZE, height: dest.destHeight * OVERLAY_SURFACE_SIZE };
+}
+
 /**
- * A 2D Panel's destination: the size its layout says it draws (`layoutDestWidth`/`layoutDestHeight`, set for a
- * slotted panel, whose local scale cancels its parent's), else its actor's scale.
+ * A 2D Panel's destination scale: the scale its layout says it draws at (`layoutDestWidth`/`layoutDestHeight`, its
+ * laid-out world scale, set for a slotted panel, whose local scale cancels its parent's), else its actor's scale.
  */
 export function overlayPanelDest(
   properties: Readonly<Record<string, unknown>>,
@@ -73,9 +83,8 @@ export function overlayNineSliceCells(
 ): OverlayNineSliceCell[] {
   const destW = options.destWidth > 0 ? options.destWidth : 1;
   const destH = options.destHeight > 0 ? options.destHeight : 1;
-  const ppu = options.pixelsPerUnit > 0 ? options.pixelsPerUnit : 100;
-  const srcW = options.srcWidthPx > 0 ? options.srcWidthPx : destW * ppu;
-  const srcH = options.srcHeightPx > 0 ? options.srcHeightPx : destH * ppu;
+  const srcW = options.srcWidthPx > 0 ? options.srcWidthPx : destW;
+  const srcH = options.srcHeightPx > 0 ? options.srcHeightPx : destH;
   // Source slices in texture pixels; the texture coordinates come from these.
   const [srcLeft, srcRight] = fitMarginPair(
     overlayPanelMarginToPx(options.marginLeft, srcW),
@@ -87,9 +96,9 @@ export function overlayNineSliceCells(
     overlayPanelMarginToPx(options.marginTop, srcH),
     srcH,
   );
-  // Corners keep their pixel/ppu size and squeeze, never crop, on a smaller panel.
-  const [left, right] = fitMarginPair(srcLeft / ppu, srcRight / ppu, destW);
-  const [bottom, top] = fitMarginPair(srcBottom / ppu, srcTop / ppu, destH);
+  // Corners keep their pixel size (one design pixel per texel) and squeeze, never crop, on a smaller panel.
+  const [left, right] = fitMarginPair(srcLeft, srcRight, destW);
+  const [bottom, top] = fitMarginPair(srcBottom, srcTop, destH);
   const centerW = destW - left - right;
   const centerH = destH - bottom - top;
   const uLeft = srcLeft / srcW;

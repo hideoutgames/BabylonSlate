@@ -91,19 +91,19 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
   const scene = new Scene(engine);
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
-    const camera = new FreeCamera("camera", new Vector3(0, 2.4, -5), scene);
-    camera.setTarget(new Vector3(0, 0.4, 1.5));
-    camera.minZ = 0.1;
-    camera.maxZ = 60;
+    const camera = new FreeCamera("camera", new Vector3(0, 240, -500), scene);
+    camera.setTarget(new Vector3(0, 40, 150));
+    camera.minZ = 10;
+    camera.maxZ = 6000;
     scene.activeCamera = camera;
     allowSceneScreenShadows(scene, () => true);
     const ao = variant === "ao" || variant === "ao-fog" || variant === "all";
     const reflections = variant === "reflections" || variant === "all";
     const fog = variant === "fog" || variant === "ao-fog" || variant === "all";
     const effects = normalizeRenderEffectsSettings({
-      ambientOcclusion: { enabled: ao, resolutionScale: 0.5, radius: 0.6, strength: 2 },
-      reflections: { enabled: reflections, maxSteps: 64, thickness: 0.3 },
-      volumetricLighting: { enabled: fog, resolutionScale: 0.5, steps: 16, density: 0.04, maxDistance: 20, intensity: 1 },
+      ambientOcclusion: { enabled: ao, resolutionScale: 0.5, radius: 60, strength: 2 },
+      reflections: { enabled: reflections, maxSteps: 64, thickness: 30 },
+      volumetricLighting: { enabled: fog, resolutionScale: 0.5, steps: 16, density: 0.0004, maxDistance: 2000, intensity: 1 },
     });
     setSceneRenderSettings(scene, {
       mode: "pbr",
@@ -120,8 +120,8 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
       }),
       // Screen-Space Shadows over a coarse sun map, which leaves the contacts to them.
       shadows: variant === "screen-shadows"
-        ? normalizeShadowSettings({ cascades: 1, mapSize: 256, distance: 60, screenShadows: "high" })
-        : normalizeShadowSettings({ cascades: 2, mapSize: 512, distance: 30, screenShadows: "off" }),
+        ? normalizeShadowSettings({ cascades: 1, mapSize: 256, distance: 6000, screenShadows: "high" })
+        : normalizeShadowSettings({ cascades: 2, mapSize: 512, distance: 3000, screenShadows: "off" }),
     });
 
     const material = async (name: string, color: number[], metallic: number, roughness: number, blendMode: MaterialBlendMode = "opaque", opacity = 1) => {
@@ -144,33 +144,33 @@ export async function runEffectsComposeProof(variant: EffectsComposeVariant, lar
     const clipped = await material("clipped", [0.3, 0.7, 0.3], 0, 0.4, "masked", 0.8);
     const glass = await material("glass", [0.6, 0.8, 1], 0, 0.1, "translucent", 0.3);
 
-    const floor = MeshBuilder.CreateGround("floor", { width: 12, height: 30 }, scene);
-    floor.position.z = 10;
+    const floor = MeshBuilder.CreateGround("floor", { width: 1200, height: 3000 }, scene);
+    floor.position.z = 1000;
     floor.material = mirror;
-    const box = MeshBuilder.CreateBox("box", { size: 0.8 }, scene);
-    box.position.set(-1.4, 0.4, 0.8);
+    const box = MeshBuilder.CreateBox("box", { size: 80 }, scene);
+    box.position.set(-140, 40, 80);
     box.rotation.y = 0.4;
     box.material = rough;
-    const block = MeshBuilder.CreateBox("block", { width: 1.2, height: 0.5, depth: 0.6 }, scene);
-    block.position.set(0.9, 0.25, -0.6);
+    const block = MeshBuilder.CreateBox("block", { width: 120, height: 50, depth: 60 }, scene);
+    block.position.set(90, 25, -60);
     block.rotation.y = -0.3;
     block.material = rough;
-    const leaf = MeshBuilder.CreateBox("leaf", { width: 1, height: 1.2, depth: 0.1 }, scene);
-    leaf.position.set(1.4, 0.6, 1.2);
+    const leaf = MeshBuilder.CreateBox("leaf", { width: 100, height: 120, depth: 10 }, scene);
+    leaf.position.set(140, 60, 120);
     leaf.material = clipped;
-    const pane = MeshBuilder.CreatePlane("pane", { width: 1, height: 0.7 }, scene);
-    pane.position.set(-0.2, 0.5, -0.4);
+    const pane = MeshBuilder.CreatePlane("pane", { width: 100, height: 70 }, scene);
+    pane.position.set(-20, 50, -40);
     pane.material = glass;
-    const pillar = MeshBuilder.CreateCylinder("pillar", { diameter: 0.5, height: 1.6, tessellation: 16 }, scene);
-    pillar.position.set(0.2, 0.8, 2.4);
+    const pillar = MeshBuilder.CreateCylinder("pillar", { diameter: 50, height: 160, tessellation: 16 }, scene);
+    pillar.position.set(20, 80, 240);
     setUnlitMaterial(pillar, { textured: false, backFaceCulling: true, fog: true, role: "world", lighting: "3d" }, {
       texture: null, color: [0.9, 0.4, 0.2], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
     });
 
     const sun = new DirectionalLight("sun", new Vector3(0.45, -0.5, 0.6).normalize(), scene);
-    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 40, outerAngle: 70, innerAngle: 40 });
-    const lamp = new PointLight("lamp", new Vector3(1, 2, 0), scene);
-    applyAuthoredLightProperties(lamp, { color: [0.6, 0.7, 1], intensity: 8, castShadows: false, range: 10, outerAngle: 70, innerAngle: 40 });
+    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 3, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
+    const lamp = new PointLight("lamp", new Vector3(100, 200, 0), scene);
+    applyAuthoredLightProperties(lamp, { color: [0.6, 0.7, 1], intensity: 8, castShadows: false, range: 1000, outerAngle: 70, innerAngle: 40 });
 
     const graph = new ForwardSceneFrameGraph(scene);
     const internals = graph as unknown as { graph?: FrameGraph; effectsGraph?: { spatial?: SpatialEffectsGraph } };

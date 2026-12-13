@@ -14,7 +14,7 @@ const OVERLAY_CLASS_IDS: ReadonlySet<string> = new Set(SCENE_LAYER_EXCLUSIVE_COM
  * Content): the same pure resolver and inputs the viewport lays the document out with, run on the current document.
  */
 export interface OverlayLaidOut {
-  /** An element's drawn width and height in layer units (`resolveOverlayLayout`'s `sizes`). */
+  /** An element's drawn width and height in layer units, design pixels (`resolveOverlayLayout`'s `sizes`). */
   size(actorId: string, componentId?: string): readonly [number, number] | undefined;
   /** What an element's own X and Y scale size, layer units at its scale 1 (`resolveOverlayLayout`'s `naturalSizes`). */
   natural(actorId: string, componentId?: string): readonly [number, number] | undefined;
@@ -34,8 +34,6 @@ export interface OverlayLaidOut {
    * An actor and its root visual are one element, keyed by the actor.
    */
   contentSized(actorId: string, componentId?: string): boolean;
-  /** Layer units to pixels, for rows that store pixels (2D Text Wrap Width and Wrap Height). */
-  pixelsPerUnit: number;
 }
 
 /** Lay `actors` out with `options` once and answer sizes and scales from that result. */
@@ -44,7 +42,6 @@ export function overlayLaidOut(actors: readonly SerializedActor[], options: Over
   const result = resolveOverlayLayout(actors, { ...options, includeUnmanagedBounds: true });
   const laidOutById = new Map<string, SerializedActor>();
   for (const actor of result.actors) if (!laidOutById.has(actor.id)) laidOutById.set(actor.id, actor);
-  const ppu = typeof options.pixelsPerUnit === "number" && options.pixelsPerUnit > 0 ? options.pixelsPerUnit : 100;
   return {
     size: (actorId, componentId) => result.sizes.get(overlayLayoutKey(actorId, componentId)),
     natural: (actorId, componentId) => result.naturalSizes.get(overlayLayoutKey(actorId, componentId)),
@@ -58,7 +55,6 @@ export function overlayLaidOut(actors: readonly SerializedActor[], options: Over
     },
     clipping: (actorId, componentId) => result.entries.get(overlayLayoutKey(actorId, componentId))?.clipping ?? "overflow",
     contentSized: (actorId, componentId) => result.contentSized.has(overlayLayoutKey(actorId, componentId)),
-    pixelsPerUnit: ppu,
   };
 }
 

@@ -31,26 +31,29 @@ const RED: Rgb = [1, 0, 0], GREEN: Rgb = [0, 1, 0], BLUE: Rgb = [0, 0, 1], YELLO
 type Anchors = NonNullable<SerializedActor["canvasSlot"]>;
 const at = (min: [number, number], max: [number, number] = min): Anchors => ({ anchorMinX: min[0], anchorMinY: min[1], anchorMaxX: max[0], anchorMaxY: max[1] });
 
-/** A solid rectangle of `color` (a 2D Texture with no Texture draws its Tint), `w` × `h` layer units at `x`, `y`. */
+/**
+ * A solid rectangle of `color` (a 2D Texture with no Texture draws its Tint, a 100 px square at scale 1), `w` × `h` px at
+ * `x`, `y` (layer units are design pixels).
+ */
 const block = (id: string, color: Rgb, x: number, y: number, w: number, h: number, canvasSlot?: Anchors): SerializedActor => ({
   ...createActor(id, id, {
-    classId: "SceneLayerActor", transform: { position: [x, y, 0], rotation: [0, 0, 0, 1], scale: [w, h, 1] },
+    classId: "SceneLayerActor", transform: { position: [x, y, 0], rotation: [0, 0, 0, 1], scale: [w / 100, h / 100, 1] },
     components: [{ id: `${id}-texture`, classId: "2DTextureComponent", parentId: null, properties: { tint: [...color, 1] } }],
   }),
   ...(canvasSlot ? { canvasSlot } : {}),
 });
 
 /**
- * On a Custom 800 × 600 canvas (8 × 6 layer units, Root Center, Fit To Screen): a button 0.2 from the bottom-right
- * corner, a label 0.2 from the top-left, a top bar 0.2 in from each side, an unanchored centre panel, and a flag at the
+ * On a Custom 800 × 600 canvas (800 × 600 layer units, Root Center, Fit To Screen): a button 20 px from the
+ * bottom-right corner, a label 20 px from the top-left, a top bar 20 px in from each side, an unanchored centre panel, and a flag at the
  * top right that the test anchors with the preset picker.
  */
 const ACTORS: SerializedActor[] = [
-  block("corner", RED, 3.2, -2.5, 1.2, 0.6, at([1, 1])),
-  block("label", GREEN, -3.2, 2.6, 1.2, 0.4, at([0, 0])),
-  block("bar", BLUE, 0, 1.9, 7.6, 0.4, at([0, 0], [1, 0])),
-  block("centre", YELLOW, 0, 0, 2, 2),
-  block("flag", CYAN, 3.2, 2.6, 1.2, 0.4),
+  block("corner", RED, 320, -250, 120, 60, at([1, 1])),
+  block("label", GREEN, -320, 260, 120, 40, at([0, 0])),
+  block("bar", BLUE, 0, 190, 760, 40, at([0, 0], [1, 0])),
+  block("centre", YELLOW, 0, 0, 200, 200),
+  block("flag", CYAN, 320, 260, 120, 40),
 ];
 const COLORS: Record<string, Rgb> = { corner: RED, label: GREEN, bar: BLUE, centre: YELLOW, flag: CYAN };
 
@@ -74,8 +77,8 @@ type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
 type ViewportHost = typeof globalThis & { __hapticViewportTest: { visualBounds2D(actorIds: readonly string[]): Bounds | null } };
 const bounds = (page: Page, id: string) => page.evaluate((actorId) => (globalThis as ViewportHost).__hapticViewportTest.visualBounds2D([actorId]), id);
 
-/** The view an 8 × 6 Fit To Screen canvas shows at `aspect`: the canvas widened or heightened, centred. */
-const viewAt = (aspect: number) => aspect >= 8 / 6 ? { width: 6 * aspect, height: 6 } : { width: 8, height: 8 / aspect };
+/** The view an 800 × 600 Fit To Screen canvas shows at `aspect`: the canvas widened or heightened, centred. */
+const viewAt = (aspect: number) => aspect >= 800 / 600 ? { width: 600 * aspect, height: 600 } : { width: 800, height: 800 / aspect };
 /** An element's edges as fractions of a view (u from the left, v from the top). */
 const fractions = (b: Bounds, view: { width: number; height: number }) => ({
   left: b.minX / view.width + 0.5, right: b.maxX / view.width + 0.5, top: 0.5 - b.maxY / view.height, bottom: 0.5 - b.minY / view.height,
@@ -130,7 +133,7 @@ test("anchors keep each element's distance from its screen edges in the editor's
   await canvasGrid.scrollIntoViewIfNeeded();
   await page.getByTestId("property-actor-canvas-anchors-topRight").click();
   await expect(page.getByTestId("property-actor-canvas-anchors-topRight")).toHaveAttribute("aria-pressed", "true");
-  await expect.poll(async () => (await bounds(page, "flag"))?.maxX ?? 0).toBeCloseTo(3.8, 2);
+  await expect.poll(async () => (await bounds(page, "flag"))?.maxX ?? 0).toBeCloseTo(380, 0);
   save("p5-inspector-canvas-rows", await canvasGrid.screenshot());
   save("p5-preset-picker", await page.getByTestId("property-actor-canvas-anchors").screenshot());
 
@@ -139,37 +142,37 @@ test("anchors keep each element's distance from its screen edges in the editor's
   await page.waitForTimeout(500);
   await viewportShot("p5-viewport-canvas");
   const designed = await bounds(page, "corner");
-  expect(designed!.maxX).toBeCloseTo(3.8, 2);
+  expect(designed!.maxX).toBeCloseTo(380, 0);
 
-  // 16:9 widens the 8 × 6 canvas to 10.67 × 6: corner pieces keep their 0.2 from the view's edges, the bar spans it.
+  // 16:9 widens the 800 × 600 canvas to 1067 × 600: corner pieces keep their 20 px from the view's edges, the bar spans it.
   await pickPreview(page, "16x9");
   await expect(page.getByTestId("scene-layer-preview-size-status")).toHaveText("View Only");
-  const halfWide = 6 * 16 / 9 / 2;
-  await expect.poll(async () => (await bounds(page, "corner"))?.maxX ?? 0, { timeout: 10_000 }).toBeCloseTo(halfWide - 0.2, 2);
+  const halfWide = 600 * 16 / 9 / 2;
+  await expect.poll(async () => (await bounds(page, "corner"))?.maxX ?? 0, { timeout: 10_000 }).toBeCloseTo(halfWide - 20, 0);
   const wide = {
     corner: (await bounds(page, "corner"))!, label: (await bounds(page, "label"))!, bar: (await bounds(page, "bar"))!,
     centre: (await bounds(page, "centre"))!, flag: (await bounds(page, "flag"))!,
   };
-  expect(wide.corner.minY).toBeCloseTo(-2.8, 2);
-  expect(wide.label.minX).toBeCloseTo(-halfWide + 0.2, 2);
-  expect(wide.label.maxY).toBeCloseTo(2.8, 2);
-  expect([wide.bar.minX, wide.bar.maxX]).toEqual([expect.closeTo(-halfWide + 0.2, 2), expect.closeTo(halfWide - 0.2, 2)]);
-  expect([wide.centre.minX, wide.centre.maxX]).toEqual([expect.closeTo(-1, 2), expect.closeTo(1, 2)]);
-  expect(wide.flag.maxX).toBeCloseTo(halfWide - 0.2, 2);
+  expect(wide.corner.minY).toBeCloseTo(-280, 0);
+  expect(wide.label.minX).toBeCloseTo(-halfWide + 20, 0);
+  expect(wide.label.maxY).toBeCloseTo(280, 0);
+  expect([wide.bar.minX, wide.bar.maxX]).toEqual([expect.closeTo(-halfWide + 20, 0), expect.closeTo(halfWide - 20, 0)]);
+  expect([wide.centre.minX, wide.centre.maxX]).toEqual([expect.closeTo(-100, 0), expect.closeTo(100, 0)]);
+  expect(wide.flag.maxX).toBeCloseTo(halfWide - 20, 0);
   await viewportShot("p5-viewport-16x9");
 
-  // 9:16 heightens it to 8 × 14.2: the bottom-right button drops to the view's bottom, the top pieces rise to its top.
+  // 9:16 heightens it to 800 × 1422: the bottom-right button drops to the view's bottom, the top pieces rise to its top.
   await pickPreview(page, "9x16");
-  const halfTall = 8 / (800 / 1422) / 2;
-  await expect.poll(async () => (await bounds(page, "corner"))?.minY ?? 0, { timeout: 10_000 }).toBeCloseTo(-halfTall + 0.2, 1);
+  const halfTall = 800 / (800 / 1422) / 2;
+  await expect.poll(async () => (await bounds(page, "corner"))?.minY ?? 0, { timeout: 10_000 }).toBeCloseTo(-halfTall + 20, -1);
   const tall = {
     corner: (await bounds(page, "corner"))!, label: (await bounds(page, "label"))!, bar: (await bounds(page, "bar"))!,
     centre: (await bounds(page, "centre"))!, flag: (await bounds(page, "flag"))!,
   };
-  expect(tall.corner.maxX).toBeCloseTo(3.8, 2);
-  expect(tall.label.maxY).toBeCloseTo(halfTall - 0.2, 1);
-  expect([tall.bar.minX, tall.bar.maxX]).toEqual([expect.closeTo(-3.8, 2), expect.closeTo(3.8, 2)]);
-  expect(tall.flag.maxY).toBeCloseTo(halfTall - 0.2, 1);
+  expect(tall.corner.maxX).toBeCloseTo(380, 0);
+  expect(tall.label.maxY).toBeCloseTo(halfTall - 20, -1);
+  expect([tall.bar.minX, tall.bar.maxX]).toEqual([expect.closeTo(-380, 0), expect.closeTo(380, 0)]);
+  expect(tall.flag.maxY).toBeCloseTo(halfTall - 20, -1);
   await viewportShot("p5-viewport-9x16");
   await pickPreview(page, "canvas");
   await expect(page.getByTestId("scene-layer-preview-size-status")).toHaveCount(0);

@@ -1,5 +1,9 @@
 import { HAPTIC_LIGHT_MAXIMUM, HAPTIC_SHADOW_VIEW_VEC4S } from "./haptic-lights";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { CLUSTER_SLICES, CLUSTER_TILES_X, CLUSTER_TILES_Y } from "./light-clusters";
+
+/** Square metres in one square world unit, as a GLSL float: point and spot falloff measures distance in metres. */
+const HAPTIC_SQUARE_METRES_PER_SQUARE_UNIT = (1 / (UNITS_PER_METRE * UNITS_PER_METRE)).toFixed(6);
 
 /**
  * The lighting function of `HapticLightingBlock`, in GLSL: a metallic-roughness
@@ -377,7 +381,7 @@ float hapticScreenShadowLit(vec3 P, vec3 eye, vec2 slope) {
   ivec2 last = textureSize(hapticScreenShadowSampler, 0) - 1;
   ivec2 fragment = ivec2(gl_FragCoord.xy);
   ivec2 block = clamp(fragment / 2, ivec2(0), last);
-  float tolerance = 0.004 * distance + 0.01;
+  float tolerance = 0.004 * distance + ${(0.01 * UNITS_PER_METRE).toFixed(1)};
   vec4 own = texelFetch(hapticScreenShadowSampler, block, 0);
   float bits = mod(own.b, 16.0);
   int index = (fragment.x % 2) + 2 * (fragment.y % 2);
@@ -443,6 +447,9 @@ int hapticBitCount(uint bits) {
 #endif
 #ifndef HAPTIC_CEL
 float hapticSaturateEps(float x) { return clamp(x, HAPTIC_EPSILON, 1.0); }
+// A direct light's cosine at the surface: exactly zero behind it, so a light there adds nothing (its shadow then cannot
+// change a pixel, which lets the light loop skip it); at least the epsilon in front, so the visibility term stays finite.
+float hapticNdotL(float x) { return x > 0.0 ? clamp(x, HAPTIC_EPSILON, 1.0) : 0.0; }
 float hapticPow5(float x) { float x2 = x * x; return x2 * x2 * x; }
 // GGX alpha from perceptual roughness, floored so a smooth surface keeps a highlight.
 float hapticAlpha(float roughness) { return roughness * roughness + 0.0005; }
@@ -481,11 +488,12 @@ vec3 hapticSpecular(hapticSurface surface, vec3 N, vec3 V, vec3 L, float NdotL, 
 }
 #endif
 
-// Inverse-square falloff, windowed to zero at the light's range.
+// Inverse-square falloff, windowed to zero at the light's range. The square is in metres (world units are
+// centimetres), so an Intensity lights a surface 1 m away as it always did.
 float hapticRangeFalloff(float distanceSquared, float range) {
   float ratio = distanceSquared / (range * range);
   float window = clamp(1.0 - ratio * ratio, 0.0, 1.0);
-  return window * window / max(distanceSquared, HAPTIC_EPSILON);
+  return window * window / max(distanceSquared * ${HAPTIC_SQUARE_METRES_PER_SQUARE_UNIT}, HAPTIC_EPSILON);
 }
 
 // A spot light's cone, glTF's (KHR_lights_punctual): full inside the inner half angle, zero past the outer, squared
@@ -668,7 +676,7 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
       for (int d = 0; d < ${HAPTIC_LIGHT_MAXIMUM.directional}; d++) {
         if (d >= int(hapticCounts.x)) break;
         vec3 L = normalize(-hapticDirectional[d * 2].xyz);
-        float NdotL = hapticSaturateEps(dot(N, L));
+        float NdotL = hapticNdotL(dot(N, L));
         vec4 record = hapticDirectional[d * 2 + 1];
 #ifdef HAPTIC_SCREEN_SHADOWS
         // The cascades and the screen shadows each block the sun; the darker wins, so neither doubles the other.
@@ -681,7 +689,7 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
       }
       continue;
     }
-    float NdotL = hapticSaturateEps(dot(N, L));
+    float NdotL = hapticNdotL(dot(N, L));
     vec3 radiance = color.rgb * hapticRangeFalloff(distanceSquared, color.w);
     if (spot) radiance = radiance * cone;
     radiance = radiance * lit;

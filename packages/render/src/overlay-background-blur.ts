@@ -13,7 +13,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
-import { backgroundBlurSigma, parseBackgroundBlurProperties } from "@haptic/core";
+import { backgroundBlurSigma, OVERLAY_SURFACE_SIZE, parseBackgroundBlurProperties } from "@haptic/core";
 import { createEngineDrawingState, restoreEngineDrawingState, saveEngineDrawingState } from "./engine-drawing-state";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import { overlayVisualStyle } from "./overlay-visual-style";
@@ -108,17 +108,17 @@ gl_FragColor = vec4(mix(vec3(1.0), blurTint.rgb, blurShape.w), 0.0);
 }`;
 }
 
-/** A Background Blur's own settings, in layer units. */
+/** A Background Blur's own settings, in layer units (design pixels). */
 export type BackgroundBlurSettings = {
   /** The Gaussian's standard deviation; 0 blurs nothing. */
   sigma: number;
   cornerRadius: number;
 };
 
-/** The settings a component's Blur Strength and Corner Radius give, at the layer's Pixels Per Unit. */
-export function backgroundBlurSettingsOf(properties: unknown, pixelsPerUnit: number | undefined): BackgroundBlurSettings {
+/** The settings a component's Blur Strength and Corner Radius give. */
+export function backgroundBlurSettingsOf(properties: unknown): BackgroundBlurSettings {
   const parsed = parseBackgroundBlurProperties(properties);
-  return { sigma: backgroundBlurSigma(parsed, pixelsPerUnit ?? 100), cornerRadius: parsed.cornerRadius };
+  return { sigma: backgroundBlurSigma(parsed), cornerRadius: parsed.cornerRadius };
 }
 
 /** What a blur's draw binds: worked out by its grab, just before the draw. */
@@ -142,9 +142,9 @@ export function isBackgroundBlurMesh(mesh: AbstractMesh): boolean {
   return states.has(mesh);
 }
 
-/** A Background Blur's quad: a unit plane its actor's scale sizes, as a 2D Material's. */
+/** A Background Blur's quad: the `OVERLAY_SURFACE_SIZE` square its actor's scale sizes, as a 2D Material's. */
 export function createBackgroundBlurMesh(scene: Scene, name: string, settings: BackgroundBlurSettings): Mesh {
-  const mesh = MeshBuilder.CreatePlane(name, { width: 1, height: 1 }, scene);
+  const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
   mesh.isPickable = false;
   mesh.material = blurMaterial(scene);
   states.set(mesh, { settings: { ...settings }, mode: "multiply", texture: null, mapX: 0, mapY: 0, clamp: [0, 0, 0, 0] });
@@ -232,7 +232,8 @@ function bindBlur(material: ShaderMaterial, mesh: AbstractMesh): void {
   const { opacity, tint } = overlayVisualStyle(mesh);
   const factor = Math.max(0, Math.min(1, opacity * tint[3] * mesh.visibility));
   const world = mesh.getWorldMatrix().asArray();
-  const halfX = Math.hypot(world[0]!, world[1]!, world[2]!) / 2, halfY = Math.hypot(world[4]!, world[5]!, world[6]!) / 2;
+  const halfX = Math.hypot(world[0]!, world[1]!, world[2]!) * OVERLAY_SURFACE_SIZE / 2;
+  const halfY = Math.hypot(world[4]!, world[5]!, world[6]!) * OVERLAY_SURFACE_SIZE / 2;
   effect.setFloat4("blurShape", halfX, halfY, Math.min(state.settings.cornerRadius, halfX, halfY), factor);
   if (state.mode === "blurred" && state.texture) {
     effect.setTexture("blurTexture", state.texture);
@@ -392,7 +393,8 @@ type GlTarget = RenderTargetWrapper & { _framebuffer: WebGLFramebuffer | null; _
 const scratchMatrix = new Matrix();
 const scratchXs = [0, 0, 0, 0];
 const scratchYs = [0, 0, 0, 0];
-const CORNERS = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]] as const;
+const HALF_SURFACE = OVERLAY_SURFACE_SIZE / 2;
+const CORNERS = [[-HALF_SURFACE, -HALF_SURFACE], [HALF_SURFACE, -HALF_SURFACE], [-HALF_SURFACE, HALF_SURFACE], [HALF_SURFACE, HALF_SURFACE]] as const;
 const scratchRegion: BlurRegion = { x0: 0, y0: 0, x1: 0, y1: 0 };
 const scratchChain: BlurTarget[] = [];
 /** The copy chain's read framebuffer and rectangle, which each blit moves on to its own output. */

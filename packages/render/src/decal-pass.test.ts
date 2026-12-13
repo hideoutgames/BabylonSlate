@@ -45,7 +45,7 @@ function testScene(): Scene {
   return scene;
 }
 
-function cameraAt(scene: Scene, position = new Vector3(0, 2, -10), target = Vector3.Zero()): FreeCamera {
+function cameraAt(scene: Scene, position = new Vector3(0, 200, -1000), target = Vector3.Zero()): FreeCamera {
   const camera = new FreeCamera("cam", position, scene);
   camera.setTarget(target);
   camera.getViewMatrix();
@@ -98,11 +98,11 @@ describe("projected decal pass", () => {
 
     const rootA = new TransformNode("actor-a", scene);
     const rootB = new TransformNode("actor-b", scene);
-    rootB.position.set(2, 0, 0);
+    rootB.position.set(200, 0, 0);
     const rootBehind = new TransformNode("actor-behind", scene);
-    rootBehind.position.set(0, 0, -40);
+    rootBehind.position.set(0, 0, -4000);
     const rootFar = new TransformNode("actor-far", scene);
-    rootFar.position.set(0, 0, 60);
+    rootFar.position.set(0, 0, 6000);
 
     upsertDecals(scene, "a", rootA, decalBindings([
       { id: "d1", classId: DECAL_CLASS_ID, properties: { materialGuid: "scorch", sortOrder: 2 } },
@@ -116,7 +116,7 @@ describe("projected decal pass", () => {
     ]));
     // Low quality lodDistanceScale = 0.75 => effective cull = 40 * 0.75 = 30 m (actor-far is ~70 m away).
     upsertDecals(scene, "far", rootFar, decalBindings([
-      { id: "d5", classId: DECAL_CLASS_ID, properties: { materialGuid: "scorch", cullDistance: 40 } },
+      { id: "d5", classId: DECAL_CLASS_ID, properties: { materialGuid: "scorch", cullDistance: 4000 } },
     ]));
 
     expect(sceneHasDecals(scene)).toBe(true);

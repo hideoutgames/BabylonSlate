@@ -16,9 +16,9 @@ Select an actor, then choose **Add Component > Water > Water Removal Volume**. Y
 | --- | --- |
 | Enabled | Removes water. Default on. |
 | Shape | **Box**, **Sphere**, **Cylinder** or **Capsule**. Default Box. |
-| Width | Size along local X for a box. Named **Diameter** for the round shapes. Default 4. |
-| Height | Size along local Y. Hidden for a sphere. For a cylinder or capsule it is the total height, including a capsule's rounded ends. Default 4. |
-| Length | Size along local Z. Box only. Default 4. |
+| Width | Size along local X for a box, in centimetres. Named **Diameter** for the round shapes. Default 400. |
+| Height | Size along local Y. Hidden for a sphere. For a cylinder or capsule it is the total height, including a capsule's rounded ends. Default 400. |
+| Length | Size along local Z. Box only. Default 400. |
 
 Each size is 0.01 to 10,000.
 
