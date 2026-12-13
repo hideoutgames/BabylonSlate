@@ -77,6 +77,7 @@ import { createObjectMembers } from "./script-object-members";
 import { createPhysicsMembers } from "./script-physics-members";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import { EMPTY_ASSET_CATALOG } from "./asset-catalog";
+import { textureSpriteId } from "@haptic/assets";
 import { captureActorReferences, captureComponent, captureProperties, setCaptureProperty } from "./render-targets";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { DispatcherBindings } from "./script-dispatchers";
@@ -763,6 +764,12 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     getSceneCameraManager: () => services.getSceneCameraManager?.() ?? null,
     getRenderTargetMode: (guid) => typeof guid === "string" ? services.getRenderTargetMode?.(guid) ?? "SceneColor" : "SceneColor",
     getRenderTargetTextureTarget: (guid) => typeof guid === "string" ? services.getRenderTargetTextureTarget?.(guid) ?? null : null,
+    convertTextureToSprite: (guid) => {
+      const texture = typeof guid === "string" ? guid.trim() : "";
+      // A Render Target Texture is drawn by the renderer, never loaded as an image a Sprite can show.
+      if (!texture || services.getAssetCatalog?.()?.getAssetData(texture)?.Type === "RenderTargetTexture") return "";
+      return textureSpriteId(texture);
+    },
     captureRenderTarget: (target) => {
       const component = captureComponent(target);
       if (component?.owner && host.canInvokeOwner(component)) services.captureRenderTarget?.(component.owner);

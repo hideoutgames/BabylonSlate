@@ -2,6 +2,7 @@ import {
   collision2DLightOutlines,
   collision2DPhysicsGeometry,
   flipCollision2D,
+  resolveSpritePayload,
   spriteAnimationFrameAt,
   spriteCollision2DFrame,
   tilemapLightOutlines,
@@ -10,6 +11,7 @@ import {
   type Collision2D,
   type SpriteAnimationPayload,
   type SpritePayload,
+  type SpritePayloadSources,
   type TilemapPayload,
   type TilesetPayload,
 } from "@haptic/assets";
@@ -61,6 +63,10 @@ export type SpriteContent = {
   spriteAnimations:
     | ReadonlyMap<string, SpriteAnimationPayload>
     | Readonly<Record<string, SpriteAnimationPayload>>;
+  /** Texture pixel sizes, which size a texture-backed Sprite (Convert To Sprite) as Create Sprite would. */
+  textureSizes?:
+    | ReadonlyMap<string, { width: number; height: number }>
+    | Readonly<Record<string, { width: number; height: number }>>;
   pixelsPerUnit?: number;
   /** A Scene Layer's world: one layer unit (design pixel) per tile or sprite pixel, whatever any Pixels Per Unit. */
   layerSpace?: boolean;
@@ -89,6 +95,12 @@ export class SpriteTileColliders {
   private tilemaps = new Map<string, TilemapPayload>();
   private tilesets = new Map<string, TilesetPayload>();
   private sprites = new Map<string, SpritePayload>();
+  private textureSizes: ReadonlyMap<string, { width: number; height: number }> = new Map();
+  /** What a Sprite value resolves against (`resolveSpritePayload`); kept current, so lookups allocate nothing. */
+  private readonly spriteSources: SpritePayloadSources = {
+    spritePayloads: this.sprites,
+    textureSize: (guid) => this.textureSizes.get(guid),
+  };
   private spriteAnimations = new Map<string, SpriteAnimationPayload>();
   private spriteClipByActor = new WeakMap<Actor, SpriteClipPlayback>();
   /** Tilemap light outlines per component, with Enable Collision on and off; a destroyed component's entry goes with it. */
@@ -120,6 +132,7 @@ export class SpriteTileColliders {
     this.layerSpace = options.layerSpace === true;
     if (options.pixelsPerUnit && options.pixelsPerUnit > 0) {
       this.pixelsPerUnit = options.pixelsPerUnit;
+      this.spriteSources.pixelsPerUnit = options.pixelsPerUnit;
     }
   }
 
@@ -134,6 +147,8 @@ export class SpriteTileColliders {
     const spriteAnimations = ownedContentMap(options.spriteAnimations);
     this.spriteInstallation++;
     this.sprites = sprites;
+    this.textureSizes = options.textureSizes ? toMap(options.textureSizes) : new Map();
+    this.spriteSources.spritePayloads = sprites;
     this.spriteAnimations = spriteAnimations;
     this.layerSpace = options.layerSpace === true;
     if (options.pixelsPerUnit && options.pixelsPerUnit > 0) {
@@ -144,6 +159,7 @@ export class SpriteTileColliders {
       }
       this.pixelsPerUnit = options.pixelsPerUnit;
     }
+    this.spriteSources.pixelsPerUnit = this.pixelsPerUnit;
   }
 
   setActorSpriteClip(actor: Actor, clip: SpriteClipPlayback | null): void {
@@ -343,7 +359,7 @@ export class SpriteTileColliders {
       const frame = spriteAnimationFrameAt(animation, playback.normalisedTime);
       if (frame) return { source: frame, flipX: playback.flipX, flipY: playback.flipY };
     }
-    const payload = this.sprites.get(componentAssetGuid(sprite) ?? "");
+    const payload = resolveSpritePayload(componentAssetGuid(sprite), this.spriteSources);
     return payload ? { source: payload } : null;
   }
 
@@ -352,7 +368,7 @@ export class SpriteTileColliders {
     const shown = this.shownSpriteSource(actor, sprite);
     if (!shown) return null;
     const source = shown.source as { collision: Collision2D; pivot: { x: number; y: number }; width?: number; height?: number };
-    const spritePayload = this.sprites.get(componentAssetGuid(sprite) ?? "");
+    const spritePayload = resolveSpritePayload(componentAssetGuid(sprite), this.spriteSources);
     const ppu = this.unitPixels(spritePayload?.pixelsPerUnit);
     const pivot = {
       x: shown.flipX ? 1 - source.pivot.x : source.pivot.x,

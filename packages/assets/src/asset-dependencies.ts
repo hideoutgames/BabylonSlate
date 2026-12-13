@@ -107,6 +107,11 @@ const values = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const POST_PROCESS_REGISTER_NODES: ReadonlySet<string> = new Set(["scene.registerPostProcess", "scene-layer.registerPostProcess"]);
 /** Nodes that read a Render Target or Render Target Texture asset synchronously, so it loads with their owner. */
 const RENDER_TARGET_READ_NODES: ReadonlySet<string> = new Set(["render-target.getMode", "render-target.getTextureTarget"]);
+/**
+ * Nodes whose literal asset loads with their owner while a wired input keeps its own loading policy: Convert To
+ * Sprite's Texture, so a Set Sprite it feeds shows the image at once.
+ */
+const LITERAL_LOADS_WITH_OWNER_NODES: ReadonlySet<string> = new Set(["render.convertToSprite"]);
 
 // Asset pin ids of built-in nodes, for a graph read without pin snapshots.
 // Dynamic pins use host schemas.
@@ -138,6 +143,7 @@ const BUILTIN_ASSET_PINS: Readonly<Record<string, string>> = {
   "material.setTextureParameter": "value",
   "render-target.getMode": "target",
   "render-target.getTextureTarget": "texture",
+  "render.convertToSprite": "texture",
   "render-target.setRenderTarget": "value",
 };
 
@@ -463,7 +469,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         // the Material's document, which nothing else loads when no Scene or Project Setting names it.
         POST_PROCESS_REGISTER_NODES.has(entry.nodeType)) requireInputs(String(entry.node.id));
       for (const { node, properties, nodeType, pins } of nodes) {
-        const needed = requiredNodes.has(String(node.id));
+        const needed = requiredNodes.has(String(node.id)) || LITERAL_LOADS_WITH_OWNER_NODES.has(nodeType);
         const schemaNeeded = nodeType !== "data.readEntryAsync";
         for (const pin of pins) {
           // Authored literals live only under `default:<pinId>`, where compile reads them.
