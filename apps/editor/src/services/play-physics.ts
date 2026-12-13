@@ -275,7 +275,7 @@ export function playLoadControl(options: {
     ...(options.globalParameterCatalog ? { globalParameterCatalog: options.globalParameterCatalog } : {}),
     ...(options.timelineClipAssets ? { timelineClipAssets: options.timelineClipAssets } : {}),
     assetCatalog: options.assetCatalog,
-    ...(options.unpackagedAssetCatalog?.length ? { unpackagedAssetCatalog: options.unpackagedAssetCatalog } : {}),
+    ...(options.unpackagedAssetCatalog ? { unpackagedAssetCatalog: options.unpackagedAssetCatalog } : {}),
     focusNavigation: options.focusNavigation,
     ...(options.sceneLayerPostProcessStack ? { sceneLayerPostProcessStack: options.sceneLayerPostProcessStack } : {}),
     pixelsPerUnit: options.pixelsPerUnit,

@@ -188,7 +188,7 @@ Editor-only assets, such as Editor Utility Objects, Plugin Settings and Skybox C
 Asset Registry nodes ([Find Assets](../scripting/class/find-assets.md), **Get Assets By Path**, **Get Assets By Type**, **Get Assets By Class**, **Get Asset By Path**, **Folder Has Assets** and **Get Sub Folders**) list packaged assets only, in Play as in the exported game. A folder, path, type or Class typed on the node packages what it matches, with what those assets use. A query with an empty folder searches every folder, so a by-type or by-Class query with no folder packages every matching asset in the project, and an unfiltered one packages the whole project.
 
 ::: tip
-A folder or path built while the game runs, for example joined from strings or read from a variable, is not packaged. Add its folder to **Always Package Folders**. In Play, a query that misses project assets for this reason logs a warning naming the folder, once per folder.
+A folder or path built while the game runs, for example joined from strings or read from a variable, is not packaged. Add its folder to **Always Package Folders**. In Play, a query that misses project assets for this reason logs a warning naming the folder, once per folder. Play also warns once when such a folder does not exist in the project or holds no assets.
 :::
 
 ## Release and debugger builds

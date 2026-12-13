@@ -54,15 +54,16 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
   const slot = (actor: Actor): number | undefined => rt.actorSlot(actor);
   const canRun = (owner: EngineObject): boolean => rt.admission.canRun(owner);
   const continueSimulation = (owner: EngineObject | null): Promise<void> | undefined => rt.waits.continueSimulation(owner);
-  const warnedUnpackagedFolders = new Set<string>();
-  const assetCatalog = new RuntimeAssetCatalog(options.assetCatalog, {
+  // Editor Play sends the unpackaged assets (perhaps none); exported games send nothing and never warn.
+  const warnedFolders = new Set<string>();
+  const assetCatalog = new RuntimeAssetCatalog(options.assetCatalog, options.unpackagedAssetCatalog ? {
     unpackaged: options.unpackagedAssetCatalog,
-    onUnpackagedMatch: (folder) => {
-      if (warnedUnpackagedFolders.has(folder)) return;
-      warnedUnpackagedFolders.add(folder);
-      rt.reportLog(unpackagedAssetQueryMessage(folder), "warning", "Assets");
+    onQueryMiss: (folder, reason) => {
+      if (warnedFolders.has(folder)) return;
+      warnedFolders.add(folder);
+      rt.reportLog(unpackagedAssetQueryMessage(folder, reason), "warning", "Assets");
     },
-  });
+  } : {});
   return new ScriptHost({
     data: rt.dataCatalog,
     curves: rt.curveCatalog,

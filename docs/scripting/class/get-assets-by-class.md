@@ -28,3 +28,4 @@ Lists the Class assets of a chosen Class, and optionally of Classes that inherit
 - With **Include Subclasses** on, Classes that inherit from **Class** are listed too.
 - In Play and in an exported game, only packaged assets are listed. A folder typed on the node is packaged automatically; a folder built while the game runs is not, so add it to **Always Package Folders** ([what the game contains](../../publishing/index.md#what-the-game-contains)).
 - **Classes** holds the same Classes as Class values, so a Class that inherits from Actor can feed [**Spawn Actor**](spawn-actor.md).
+- **Folder** is a full storage path that starts with its root, such as `assets/Weapons` or `plugins/<plugin>/assets/Props`, and matches case exactly. **Compiler Results** warns when a folder typed on the node does not exist and suggests the right spelling.

@@ -259,7 +259,7 @@ describe("RuntimeAssetCatalog in Editor Play, beside the project's unpackaged as
   ];
   const watched = () => {
     const folders: string[] = [];
-    return { folders, catalog: new RuntimeAssetCatalog(all, { unpackaged, onUnpackagedMatch: (folder) => folders.push(folder) }) };
+    return { folders, catalog: new RuntimeAssetCatalog(all, { unpackaged, onQueryMiss: (folder, reason) => folders.push(`${reason} ${folder}`) }) };
   };
 
   it("never returns unpackaged assets, so Play answers as an exported game does", () => {
@@ -279,7 +279,21 @@ describe("RuntimeAssetCatalog in Editor Play, beside the project's unpackaged as
     catalog.getAssetByPath("assets/Loot/Gems/Ruby.texture.hasset");
     catalog.getSubFolders("assets", false);
     catalog.folderHasAssets("assets/Unlisted", true);
-    expect(folders).toEqual(["assets/Loot", "assets/Loot", "assets/Unlisted", "assets/Loot/Gems", "assets", "assets/Unlisted"]);
+    expect(folders).toEqual([
+      "unpackaged assets/Loot", "unpackaged assets/Loot", "unpackaged assets/Unlisted", "unpackaged assets/Loot/Gems", "unpackaged assets", "unpackaged assets/Unlisted",
+    ]);
+  });
+
+  it("reports a folder no project asset lies in, as a path built at runtime without its root would be", () => {
+    const { catalog, folders } = watched();
+    catalog.getAssetsByPath("Loot", true);
+    catalog.findAssets({ Folders: ["assets/loot"] });
+    catalog.getAssetByPath("Weapons/Rifle.class.hasset");
+    catalog.getSubFolders("Nowhere", false);
+    // The empty folder is every root, and an existing folder with no match is not missing.
+    catalog.getAssetsByType("Material", "", true);
+    catalog.getAssetsByType("Material", "assets/Weapons", true);
+    expect(folders).toEqual(["missing Loot", "missing assets/loot", "missing Weapons", "missing Nowhere"]);
   });
 });
 
@@ -444,6 +458,7 @@ describe("Asset Registry nodes at runtime", () => {
     } finally { runtime.stop(); }
     expect(logs).toHaveLength(1);
     expect(logs[0]).toContain('"assets/Loot"');
+    expect(logs[0]).toContain("not packaged");
     expect(logs[0]).toContain("Always Package Folders");
   });
 

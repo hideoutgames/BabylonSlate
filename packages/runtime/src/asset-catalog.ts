@@ -59,19 +59,29 @@ export interface RuntimeAssetCatalogOptions {
   folders?: readonly string[];
   /**
    * Editor Play only: the project assets that are not packaged. Queries never return
-   * them (Play answers as an exported game would); a query that would have matched
-   * one calls `onUnpackagedMatch` with the folder it asked for (the asset's folder
-   * for Get Asset By Path).
+   * them (Play answers as an exported game would).
    */
   unpackaged?: readonly RuntimeAssetCatalogEntry[];
-  onUnpackagedMatch?: (folder: string) => void;
+  /**
+   * Editor Play only. Called with the folder a query asked for (the asset's folder for Get
+   * Asset By Path) when it would have matched an `unpackaged` asset (`"unpackaged"`), or
+   * when no packaged or unpackaged asset, nor a known folder, lies in it (`"missing"`).
+   */
+  onQueryMiss?: (folder: string, reason: AssetQueryMiss) => void;
 }
+
+/** Why an Editor Play query missed project assets (`RuntimeAssetCatalogOptions.onQueryMiss`). */
+export type AssetQueryMiss = "unpackaged" | "missing";
 
 /**
  * The Play warning for a query that matches project assets the game does not package:
  * its folder came from a value built at runtime, not a literal on the node.
  */
-export function unpackagedAssetQueryMessage(folder: string): string {
+export function unpackagedAssetQueryMessage(folder: string, reason: AssetQueryMiss = "unpackaged"): string {
+  if (reason === "missing") {
+    return `An Asset Registry query asks for the folder "${folder}", which does not exist in the project or holds no assets, so it finds nothing. `
+      + `Folders are full storage paths that start with their root, such as "assets/Weapons".`;
+  }
   const where = folder ? `"${folder}"` : "the project's root folders";
   return `An Asset Registry query in ${where} matches project assets that are not packaged, so it does not return them in Play or in an exported game. `
     + `Its folder is not a literal on the node. Add ${folder ? "the folder" : "their folders"} to Always Package Folders in Project Settings to include them.`;
@@ -113,7 +123,9 @@ export class RuntimeAssetCatalog implements ScriptAssetRegistry {
   private readonly ancestryByClass = new Map<string, readonly string[]>();
   private readonly allFolders: readonly string[];
   private readonly unpackaged: readonly RuntimeAssetCatalogEntry[];
-  private readonly onUnpackagedMatch: ((folder: string) => void) | undefined;
+  private readonly onQueryMiss: ((folder: string, reason: AssetQueryMiss) => void) | undefined;
+  /** Editor Play only: every folder that holds a packaged or unpackaged asset, or that the host named. */
+  private readonly projectFolders: ReadonlySet<string>;
   private referencersAll: Map<string, RuntimeAssetCatalogEntry[]> | undefined;
   private referencersHard: Map<string, RuntimeAssetCatalogEntry[]> | undefined;
 
@@ -136,8 +148,10 @@ export class RuntimeAssetCatalog implements ScriptAssetRegistry {
     }
     for (const folder of options.folders ?? []) addFolder(normalizeAssetFolderPath(folder));
     this.allFolders = [...folders].sort();
-    this.unpackaged = options.onUnpackagedMatch ? options.unpackaged ?? [] : [];
-    this.onUnpackagedMatch = options.onUnpackagedMatch;
+    this.onQueryMiss = options.onQueryMiss;
+    this.unpackaged = options.onQueryMiss ? options.unpackaged ?? [] : [];
+    for (const entry of this.unpackaged) addFolder(normalizeAssetFolderPath(assetFolderOfPath(entry.path)));
+    this.projectFolders = folders;
   }
 
   getAssetData(asset: string): AssetDataValue {
@@ -166,8 +180,10 @@ export class RuntimeAssetCatalog implements ScriptAssetRegistry {
   private entryAtPath(path: unknown): RuntimeAssetCatalogEntry | undefined {
     const normalized = normalizeAssetFolderPath(text(path));
     const entry = this.byAssetPath.get(normalized);
-    if (!entry && normalized && this.unpackaged.some((candidate) => normalizeAssetFolderPath(candidate.path) === normalized)) {
-      this.onUnpackagedMatch?.(assetFolderOfPath(normalized));
+    if (!entry && normalized && this.onQueryMiss) {
+      const folder = assetFolderOfPath(normalized);
+      if (this.unpackaged.some((candidate) => normalizeAssetFolderPath(candidate.path) === normalized)) this.onQueryMiss(folder, "unpackaged");
+      else if (folder && !this.projectFolders.has(folder)) this.onQueryMiss(folder, "missing");
     }
     return entry;
   }
@@ -211,8 +227,8 @@ export class RuntimeAssetCatalog implements ScriptAssetRegistry {
     const parent = normalizeAssetFolderPath(text(folder));
     // Sub-folders come from the assets below `parent`, at any depth.
     if (this.unpackaged.some((entry) => isFolderWithin(normalizeAssetFolderPath(assetFolderOfPath(entry.path)), parent))) {
-      this.onUnpackagedMatch?.(parent);
-    }
+      this.onQueryMiss?.(parent, "unpackaged");
+    } else if (parent && this.onQueryMiss && !this.projectFolders.has(parent)) this.onQueryMiss(parent, "missing");
     return this.allFolders.filter((candidate) =>
       recursive
         ? candidate !== parent && isFolderWithin(candidate, parent)
@@ -287,9 +303,10 @@ export class RuntimeAssetCatalog implements ScriptAssetRegistry {
     for (const entry of this.entries) {
       if (assetQueryMatches(entry, normalized, lineage)) matches.push(this.dataOf(entry));
     }
-    for (const folder of this.unpackaged.length > 0 ? normalized.folders : []) {
+    for (const folder of this.onQueryMiss ? normalized.folders : []) {
       const one = { ...normalized, folders: [folder] };
-      if (this.unpackaged.some((entry) => assetQueryMatches(entry, one, lineage))) this.onUnpackagedMatch?.(folder);
+      if (this.unpackaged.some((entry) => assetQueryMatches(entry, one, lineage))) this.onQueryMiss!(folder, "unpackaged");
+      else if (folder && !this.projectFolders.has(folder)) this.onQueryMiss!(folder, "missing");
     }
     return matches;
   }
