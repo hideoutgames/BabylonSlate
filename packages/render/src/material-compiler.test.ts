@@ -2201,6 +2201,44 @@ describe("material compiler", () => {
     expect([source({}), source({ channel: 1 })]).toEqual([["MorphTargetsBlock", "uv"], ["MorphTargetsBlock", "uv2"]]);
   });
 
+  // Wiring UV (or a Texture Parameter) gives a Texture Sample LOD a non-literal input, so its LOD default is hoisted into
+  // a `float` local of the record. Babylon wrote the LOD after the sample call as well, which then declared a second
+  // variable of that name: a program that does not compile, so the texture vanished from the Preview.
+  const UV_SOURCES = {
+    "UV unwired": [],
+    "a UV node": [{ id: "uv", type: "input.uv", position: { x: 0, y: 0 }, properties: {} }],
+    "a Transform UV": [{ id: "uv", type: "texture.transformUv", position: { x: 0, y: 0 }, properties: {} }],
+  } as const satisfies Record<string, MaterialDocument["nodes"]>;
+  it.each((["texture.sample", "texture.sampleLod"] as const).flatMap((nodeType) =>
+    (["picked on the node", "a Texture Parameter"] as const).flatMap((texture) =>
+      Object.keys(UV_SOURCES).map((uv) => [nodeType, texture, uv as keyof typeof UV_SOURCES] as const))))(
+    "compiles one sample statement for %s with its texture %s and %s", async (nodeType, texture, uv) => {
+    const scene = host();
+    const resolved = new Texture(null, scene, true, false);
+    disposers.push(() => resolved.dispose());
+    const doc = createDefaultMaterialDocument();
+    const parameter = texture === "a Texture Parameter";
+    doc.nodes.push({ id: "sample", type: nodeType, position: { x: 0, y: 0 }, properties: parameter ? {} : { textureGuid: "tex" } }, ...UV_SOURCES[uv]);
+    doc.edges = doc.edges.filter((edge) => edge.id !== "e-color-output");
+    doc.edges.push({ id: "e-sample", sourceNodeId: "sample", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" });
+    if (UV_SOURCES[uv].length) doc.edges.push({ id: "e-uv", sourceNodeId: "uv", sourcePinId: UV_SOURCES[uv][0]!.type === "input.uv" ? "uv" : "out", targetNodeId: "sample", targetPinId: "uv" });
+    if (parameter) {
+      doc.nodes.push({ id: "albedo", type: "param.texture", position: { x: 0, y: 0 }, properties: { name: "Albedo", textureGuid: "tex" } });
+      doc.edges.push({ id: "e-albedo", sourceNodeId: "albedo", sourcePinId: "out", targetNodeId: "sample", targetPinId: "texture" });
+    }
+    const result = compileMaterialPlan(planFor(doc), { scene, name: "test", resolveTexture: () => resolved });
+    if (!result.ok) throw new Error(result.diagnostics.map((row) => row.message).join(", "));
+    disposers.push(() => result.dispose());
+    expect(await result.ready).toEqual([]);
+    const sample = result.material.attachedBlocks.find((block) => block instanceof TextureBlock) as TextureBlock;
+    expect(sample.texture).toBe(resolved);
+    const fragment = result.material.compiledShaders.split("// Fragment shader")[1]!;
+    const statements = fragment.split(";").map((statement) => statement.trim().split("\n").at(-1)!).filter((statement) => statement.includes(`(${sample.samplerName},`));
+    // The statement ends with the call: `vec4 read = texture2D…(sampler, uv[, lod])`, declaring nothing else.
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatch(new RegExp(`^vec4 \\w+ = texture2D(?:LodEXT)?\\(${sample.samplerName},[^()]*(?:\\([^()]*\\))?[^()]*\\)$`));
+  });
+
   it("reports a missing Texture when the provider cannot resolve the guid", () => {
     const scene = host();
     const doc = createDefaultMaterialDocument();
