@@ -36,6 +36,9 @@ import { EditorReadOnlyContext } from "@haptic/editor-kit";
 import { GraphInteractionSettingsContext } from "@haptic/graph-ui";
 import { KeybindProvider } from "../context/keybind-context";
 import { GraphPanel } from "./graph-panel";
+import { InspectorPanel } from "./inspector-panel";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { PrefabEditingProvider } from "../context/prefab-editing-context";
 import { applyLogicGraphCommit, commitLogicGraph } from "../lib/logic-graph-document";
 
 // jsdom has no PointerEvent; the palette's Base UI checkbox dispatches one on click.
@@ -74,9 +77,11 @@ vi.mock("@haptic/render/scene-load-readiness", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/render/scene-load-readiness")>()),
   waitForSceneLoadingPaint: async () => {},
 }));
-// Play is not running; the panel only reads the focused debugger node.
+// Play is not running; the panel only reads the focused debugger node, the Inspector also the simulated document.
 vi.mock("../context/play-context", () => ({
   usePlay: () => ({ focusedNodeId: null }),
+  usePlayFocusedNodeId: () => null,
+  usePlaySimulationDocumentId: () => null,
 }));
 
 const MAIN_CLASS_ID = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
@@ -1147,5 +1152,89 @@ describe("Graph panel Make Array retype", () => {
     await waitFor(() => expect(make().itemType).toEqual({ kind: "int" }));
     expect(make()).toMatchObject({ "default:item0": 1, "default:item1": 2 });
     expect(edges()).toEqual([]);
+  });
+});
+
+describe("Graph panel Make Array value from the Inspector", () => {
+  /** The Class graph and the Inspector side by side, as the Class window shows them. */
+  function InspectedClassGraph() {
+    seen.actions = useDocumentActions();
+    seen.documents = useDocumentStateProbe();
+    if (!seen.documents.openDocuments.some((doc) => doc.id === MAIN_CLASS_ID)) return null;
+    return (
+      <KeybindProvider>
+      <ValidationProvider>
+        <DocumentWorkspaceProvider documentId={MAIN_CLASS_ID}>
+          <PrefabEditingProvider initialSelectedId={null}>
+            <GraphEditingProvider>
+              <GraphPanel {...seen.panelProps} />
+              <InspectorPanel {...seen.panelProps} />
+            </GraphEditingProvider>
+          </PrefabEditingProvider>
+        </DocumentWorkspaceProvider>
+      </ValidationProvider>
+      </KeybindProvider>
+    );
+  }
+  const make = () => openContent<SerializedGraph>(MAIN_CLASS_ID).nodes.find((node) => node.id === "make")!.data;
+  const edges = () => openContent<SerializedGraph>(MAIN_CLASS_ID).edges.map((edge) => `${edge.source}.${edge.sourceHandle}->${edge.target}.${edge.targetHandle}`);
+  const registry = createDefaultNodeRegistry();
+  const catalogPins = (type: string, data: Record<string, unknown>) => registry.get(type)!.pins(data);
+
+  it.each([false, true])("keeps the type and value when Out is unhooked right after an Inspector edit (saved and reopened between: %s)", async (reopen) => {
+    render(<DocumentProvider><InspectedClassGraph /></DocumentProvider>);
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    let actions = seen.actions!;
+    const project = reopen ? "Inspector Reopen" : "Inspector Edit";
+    await act(() => actions.createEmptyProject(project, { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [
+        // Saved with their pins, as every canvas change saves them.
+        { id: "make", type: "array.make", position: { x: 0, y: 0 }, data: { count: 1, __pins: catalogPins("array.make", { count: 1 }) } },
+        { id: "join", type: "string.join", position: { x: 400, y: 0 }, data: { __pins: catalogPins("string.join", {}) } },
+      ],
+      edges: [{ id: "w", source: "make", sourceHandle: "out", target: "join", targetHandle: "array" }],
+    }));
+
+    // The item takes a String typed into its Inspector row, a String array from the wire.
+    const makeNode = () => document.querySelector('.react-flow__node[data-id="make"]')!;
+    await waitFor(() => expect(makeNode()).toBeTruthy());
+    fireEvent.pointerDown(screen.getByTestId("graph-editor"));
+    fireEvent.click(makeNode());
+    const input = await screen.findByTestId("property-item0");
+    expect(input.tagName).toBe("INPUT");
+    fireEvent.change(input, { target: { value: "hello" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(make()["default:item0"]).toBe("hello"));
+    // The stamp is in the Inspector edit's own change, so the saved document already holds it.
+    expect(make().itemType).toEqual({ kind: "string" });
+
+    if (reopen) {
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      const listed = seen.documents!.listedProjects.find((entry) => entry.label === project)!;
+      await act(() => actions.forceCloseProject());
+      await act(() => seen.actions!.openListedProject(listed));
+      actions = seen.actions!;
+      await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+      expect(make()).toMatchObject({ itemType: { kind: "string" }, "default:item0": "hello" });
+    }
+
+    // Unhook Out on the canvas as the very next action.
+    const join = () => document.querySelector('.react-flow__node[data-id="join"]');
+    await waitFor(() => expect(join()).toBeTruthy());
+    fireEvent.contextMenu(join()!.firstElementChild!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Break Links" }));
+    await waitFor(() => expect(edges()).toEqual([]));
+    expect(make()).toMatchObject({ itemType: { kind: "string" }, "default:item0": "hello" });
+    expect((make().__pins as Array<{ id: string; type: unknown }>).map((entry) => [entry.id, entry.type])).toEqual([
+      ["item0", { kind: "string" }],
+      ["out", { kind: "array", element: { kind: "string" } }],
+    ]);
+
+    act(() => actions.undoActiveDocument());
+    await waitFor(() => expect(edges()).toEqual(["make.out->join.array"]));
+    expect(make()).toMatchObject({ itemType: { kind: "string" }, "default:item0": "hello" });
   });
 });

@@ -23,6 +23,7 @@ import {
   type PinType,
 } from "@haptic/scripting";
 import {
+  createDefaultNodeRegistry,
   MAKE_ARRAY_ITEM_TYPE,
   MAKE_MAP_KEY_TYPE,
   MAKE_MAP_VALUE_TYPE,
@@ -135,13 +136,20 @@ function withData(node: GraphNode, spec: ContainerSpec, data: Record<string, unk
   return { ...node, data: { ...data, __pins: spec.pins(data) } };
 }
 
+let catalog: ReturnType<typeof createDefaultNodeRegistry> | undefined;
+
+/** A node's pins: the ones it carries, else its catalog pins (a document node saved without them). */
+function pinsOf(node: GraphNode): readonly { id: string; type: unknown }[] {
+  if (Array.isArray(node.data.__pins)) return node.data.__pins as GraphPin[];
+  catalog ??= createDefaultNodeRegistry();
+  return catalog.get(typeIdOf(node))?.pins(node.data) ?? [];
+}
+
 function resolvedTypes(graph: ContainerGraph): Map<string, PinType> {
   return resolveWildcardPinTypes({
     nodes: graph.nodes.map((node) => ({
       id: node.id,
-      pins: Array.isArray(node.data.__pins)
-        ? (node.data.__pins as GraphPin[]).map((pin) => ({ id: pin.id, type: pinTypeFromJson(pin.type) }))
-        : [],
+      pins: pinsOf(node).map((pin) => ({ id: pin.id, type: pinTypeFromJson(pin.type) })),
     })),
     edges: graph.edges.map((edge) => ({
       sourceNodeId: edge.source,
@@ -199,6 +207,21 @@ export function normalizeMakeContainerTypes<G extends ContainerGraph>(graph: G):
     return withData(node, spec, data);
   });
   return changed ? { ...graph, nodes } : graph;
+}
+
+/**
+ * `normalizeMakeContainerTypes` over a whole Script graph document: its Event Graph and each
+ * function graph. Every document commit runs it (`commitLogicGraph`, `commitGraphAtLocation`), so a
+ * value set anywhere (canvas, Inspector, a pin action) stores the type in that change's Undo step.
+ */
+export function normalizeMakeContainerTypesInDocument(graph: SerializedGraph): SerializedGraph {
+  const main = normalizeMakeContainerTypes(graph);
+  let functionGraphs = graph.functionGraphs;
+  for (const [id, slice] of Object.entries(graph.functionGraphs ?? {})) {
+    const next = normalizeMakeContainerTypes(slice);
+    if (next !== slice) functionGraphs = { ...functionGraphs, [id]: next };
+  }
+  return functionGraphs === graph.functionGraphs ? main : { ...main, functionGraphs };
 }
 
 /** The part of a canvas connection request a retype reads (`GraphConnectionRequest`). */
