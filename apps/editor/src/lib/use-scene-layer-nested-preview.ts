@@ -3,7 +3,7 @@ import {
   type OverlayLayoutOptions, type SceneLayerNestedPreview, type SceneLayerPreviewRoot, type SerializedActor,
   type SerializedComponent,
 } from "@haptic/core";
-import { useProjectState, useRegistryState } from "../context/document-context";
+import { useRegistryState } from "../context/document-context";
 import { useSwitcherPreviewEntries } from "../context/editor-session-state-context";
 import { classParentLookup } from "./class-asset-lookup";
 import { nestedPreviewExpander, prefabPreviewSwitcherRoot, sceneLayerPreviewClasses } from "./scene-layer-nested-preview";
@@ -38,8 +38,7 @@ export function useNestedPreviewExpander(target: SceneLayerNestedPreviewTarget):
   const classes = useMemo(() => sceneLayerPreviewClasses(graphs, parentOf), [graphs, parentOf]);
   const previewEntries = useSwitcherPreviewEntries(target.documentId);
   const published = target.layoutOptions ?? null;
-  const pixelsPerUnit = useProjectState().projectDocument?.settings.twoD.pixelsPerUnit;
-  const layout = useMemo<OverlayLayoutOptions>(() => published ?? { pixelsPerUnit }, [published, pixelsPerUnit]);
+  const layout = useMemo<OverlayLayoutOptions>(() => published ?? {}, [published]);
   const rootsKey = JSON.stringify([target.roots ?? [], target.ancestorClassIds ?? []]);
   const [memory] = useState<{ current: SceneLayerNestedPreview | null }>(() => ({ current: null }));
   return useMemo(() => {

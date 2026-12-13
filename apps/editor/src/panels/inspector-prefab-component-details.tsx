@@ -311,7 +311,7 @@ export function PrefabComponentDetails({
           viewportMode,
           component.transform ?? identitySerializedTransform(),
           onUpdateTransform,
-          { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: inherited?.transform },
+          { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: inherited?.transform, pixelUnits: layer },
         ), component, components, laidOut,
         (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(), onUpdateTransform, onUpdate), { layer })}
         data-testid="prefab-component-transform-grid"
@@ -475,7 +475,7 @@ export function PrefabComponentsDetails({
         viewportMode,
         component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform),
-        { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: shared.inheritedComponents?.get(component.id)?.transform },
+        { scaleLink: linkedScale.link(scaleLinkKey.classComponent(actorClassId, component.id)), defaults: shared.inheritedComponents?.get(component.id)?.transform, pixelUnits: layer },
       ), component, shared.components, laidOut, (edit) => applyComponentSizeEdit(edit, component.transform ?? identitySerializedTransform(),
         (transform) => onUpdateTransform(component.id, transform), update), { layer }));
   const sectionRows = (section: "layout" | "own") => merge((component, update) => applyPrefabPropertyDefaults(

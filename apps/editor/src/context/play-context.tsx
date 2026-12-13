@@ -1,3 +1,4 @@
+import { resolvePixelsPerUnit } from "@haptic/core";
 import { DiagnosticResultsProvider, useDiagnosticResultsStore } from "./diagnostic-results-context";
 import { createPortal } from "react-dom";
 import { SimulationInspectionProvider } from "./simulation-inspection-context";
@@ -1379,7 +1380,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             sceneLayerPostProcessStack={projectDocument?.settings.sceneLayerPostProcessStack}
             sortingLayers={projectDocument?.settings.twoD.sortingLayers}
             pixelsPerUnit={
-              projectDocument?.settings.twoD.pixelsPerUnit ?? 100
+              resolvePixelsPerUnit(projectDocument?.settings.twoD.pixelsPerUnit)
             }
             collisionPresets={projectDocument?.settings.physics.collisionPresets}
             colorPalettes={projectDocument?.settings.colorPalettes}

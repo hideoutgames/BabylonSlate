@@ -1,5 +1,8 @@
 import type { CommandMessage } from "@haptic/bridge";
 import {
+  DEFAULT_CAMERA_FAR_CLIP,
+  DEFAULT_CAMERA_NEAR_CLIP,
+  UNITS_PER_METRE,
   cameraViewFromLens,
   deprojectCursorRay,
   deprojectViewRay,
@@ -21,6 +24,7 @@ import {
   type DrawnCameraView,
   type LayerCameraState,
   type SerializedScene,
+  DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
 } from "@haptic/core";
 import type { ResolvedInputTick } from "@haptic/input";
 import type { Actor, ActorComponent, SceneLayer, World } from "@haptic/object-model";
@@ -228,9 +232,9 @@ export class RuntimeCamera implements RuntimeSubsystem {
       lens: {
         projectionMode: projection === "orthographic" ? "orthographic" : "perspective",
         fieldOfView: Number(component.getVariable("fieldOfView") ?? 60),
-        orthographicSize: this.orthographicHalfHeight(Number(component.getVariable("orthographicSize") ?? 5)),
-        nearClip: Number(component.getVariable("nearClip") ?? 0.1),
-        farClip: Number(component.getVariable("farClip") ?? 1000),
+        orthographicSize: this.orthographicHalfHeight(Number(component.getVariable("orthographicSize") ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE)),
+        nearClip: Number(component.getVariable("nearClip") ?? DEFAULT_CAMERA_NEAR_CLIP),
+        farClip: Number(component.getVariable("farClip") ?? DEFAULT_CAMERA_FAR_CLIP),
       },
     });
   }
@@ -281,7 +285,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
           type: "debugDraw",
           kind: "square",
           center: { ...hit.location },
-          size: 0.16,
+          size: 0.16 * UNITS_PER_METRE,
           color: { x: 0, y: 1, z: 0, w: 1 },
           duration,
           frameId: this.host.frameId(),
@@ -386,9 +390,9 @@ export class RuntimeCamera implements RuntimeSubsystem {
         lens: {
           projectionMode: projection === "orthographic" ? "orthographic" : "perspective",
           fieldOfView: Number(component.getVariable("fieldOfView") ?? 60),
-          orthographicSize: this.orthographicHalfHeight(Number(component.getVariable("orthographicSize") ?? 5)),
-          nearClip: Number(component.getVariable("nearClip") ?? 0.1),
-          farClip: Number(component.getVariable("farClip") ?? 1000),
+          orthographicSize: this.orthographicHalfHeight(Number(component.getVariable("orthographicSize") ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE)),
+          nearClip: Number(component.getVariable("nearClip") ?? DEFAULT_CAMERA_NEAR_CLIP),
+          farClip: Number(component.getVariable("farClip") ?? DEFAULT_CAMERA_FAR_CLIP),
         },
       }, canvas.width / Math.max(1, canvas.height));
     }

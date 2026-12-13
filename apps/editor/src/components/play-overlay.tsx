@@ -29,7 +29,8 @@ import type { RenderDiagnostics } from "@haptic/render";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   clampRenderResolution,
-  pixelatedExtend,
+  nativeSceneLayerScale,
+  playFramebufferFollowsContainer,
   playFramebufferSize,
   resolveRenderingQuality,
   DEFAULT_PLAY_FRAME_CAP,
@@ -1041,16 +1042,18 @@ function PlayOverlayView({
         },
       );
       const syncFramebuffer = (sessionHandle: {
-        setSize: (w: number, h: number) => void;
+        setSize: (w: number, h: number, nativeLayerScale?: number) => void;
         resize: () => void;
       }) => {
+        const container = playOverlayContainer(overlay);
         const framebuffer = playFramebufferSize(
           runtimeRenderRef.current,
           liveSizeRef.current,
-          playOverlayContainer(overlay),
+          container,
         );
         if (framebuffer) {
-          sessionHandle.setSize(framebuffer.width, framebuffer.height);
+          sessionHandle.setSize(framebuffer.width, framebuffer.height,
+            nativeSceneLayerScale(runtimeRenderRef.current, framebuffer, container));
           return;
         }
         resizeIfSized(canvas);
@@ -1249,9 +1252,10 @@ function PlayOverlayView({
             runtimeRenderRef.current = settings;
             liveSizeRef.current = null;
             layoutPlay();
-            // The view sizes a framebuffer that extends to fill the window; the Engine cannot measure the overlay.
+            // The view sizes a framebuffer that follows the window (extended to fill it, or a Native Resolution Scene
+            // Layers backbuffer); the Engine cannot measure the overlay.
             const current = sessionRef.current;
-            if (current && pixelatedExtend(settings)) syncFramebuffer(current.handle);
+            if (current && playFramebufferFollowsContainer(settings)) syncFramebuffer(current.handle);
           },
           onSetRenderResolution: (width, height) => {
             liveSizeRef.current = {
@@ -1367,9 +1371,10 @@ function PlayOverlayView({
       const resizeObserver = new ResizeObserver(() => {
         layoutPlay();
         syncTransformVisibilityRef.current();
-        // A locked design size keeps its framebuffer; one extended to fill the window follows it.
+        // A locked design size keeps its framebuffer; one extended to fill the window, or a Native Resolution Scene
+        // Layers backbuffer, follows it.
         if (!playFramebufferSize(runtimeRenderRef.current, liveSizeRef.current) ||
-          (!liveSizeRef.current && pixelatedExtend(runtimeRenderRef.current))) {
+          playFramebufferFollowsContainer(runtimeRenderRef.current, liveSizeRef.current)) {
           syncFramebuffer(session.handle);
         }
       });

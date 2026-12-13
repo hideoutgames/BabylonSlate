@@ -110,7 +110,7 @@ async function setupCelColorFixture(page: Page, saveTimeout?: number) {
   const subjects = [
     createActor("cel-actor", "Authored Color", {
       transform: {
-        position: [-1.5, 0, 0],
+        position: [-150, 0, 0],
         rotation: [0, 0, 0, 1],
         scale: [2.5, 2.5, 2.5],
       },
@@ -120,7 +120,7 @@ async function setupCelColorFixture(page: Page, saveTimeout?: number) {
     // a graph Material with a procedural 204/166 grey checker.
     createActor("native-actor", "Native Texture", {
       transform: {
-        position: [1.5, 0, 0],
+        position: [150, 0, 0],
         rotation: [0, 0, 0, 1],
         scale: [2, 2, 2],
       },

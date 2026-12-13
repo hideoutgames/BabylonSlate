@@ -99,7 +99,7 @@ describe("collectNavBakeGeometry", () => {
     });
     const far = createActor("far", "Far", {
       transform: {
-        position: [40, 0, 0],
+        position: [4000, 0, 0],
         rotation: [0, 0, 0, 1],
         scale: [1, 1, 1],
       },
@@ -113,15 +113,15 @@ describe("collectNavBakeGeometry", () => {
     const all = collectNavBakeGeometry(sync, sceneData);
     const clipped = collectNavBakeGeometry(sync, sceneData, {
       bakeBounds: {
-        min: { x: -2, y: -2, z: -2 },
-        max: { x: 2, y: 2, z: 2 },
+        min: { x: -200, y: -200, z: -200 },
+        max: { x: 200, y: 200, z: 200 },
       },
     });
     expect(all.positions.length).toBeGreaterThan(clipped.positions.length);
     expect(clipped.positions.length).toBeGreaterThan(0);
     for (let i = 0; i < clipped.positions.length; i += 3) {
-      expect(clipped.positions[i]).toBeGreaterThanOrEqual(-3);
-      expect(clipped.positions[i]).toBeLessThanOrEqual(3);
+      expect(clipped.positions[i]).toBeGreaterThanOrEqual(-300);
+      expect(clipped.positions[i]).toBeLessThanOrEqual(300);
     }
     sync.dispose();
   });
@@ -143,7 +143,7 @@ describe("collectNavBakeGeometry", () => {
         ground,
         createActor("block", "Blocker", {
           transform: {
-            position: [0, 1, 0],
+            position: [0, 100, 0],
             rotation: [0, 0, 0, 1],
             scale: [4, 2, 4],
           },
@@ -180,7 +180,7 @@ describe("collectNavBakeGeometry", () => {
       actors: [
         createActor("hero", "Hero", {
           transform: {
-            position: [1, 2, 0],
+            position: [100, 200, 0],
             rotation: [0, 0, 0, 1],
             scale: [1, 1, 1],
           },
@@ -272,7 +272,7 @@ describe("collectNavBakeGeometry", () => {
     const offsetBox = createMeshComponent("box", "box");
     offsetBox.transform = {
       ...identitySerializedTransform(),
-      position: [0, 1, 0],
+      position: [0, 100, 0],
     };
     const sceneData: SerializedScene = {
       ...createDefaultScene(),
@@ -292,7 +292,7 @@ describe("collectNavBakeGeometry", () => {
         Math.abs(geometry.positions[i + 2]!),
       );
     }
-    expect(maxAbs).toBeGreaterThan(2);
+    expect(maxAbs).toBeGreaterThan(200);
     sync.dispose();
   });
 
@@ -308,14 +308,14 @@ describe("collectNavBakeGeometry", () => {
           id: "col",
           classId: "ColliderComponent",
           properties: {
-            shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } },
+            shape: { kind: "box2d", halfExtents: { x: 50, y: 50 } },
           },
         },
       ],
     });
     const far = createActor("far", "Far", {
       transform: {
-        position: [40, 0, 0],
+        position: [4000, 0, 0],
         rotation: [0, 0, 0, 1],
         scale: [1, 1, 1],
       },
@@ -324,7 +324,7 @@ describe("collectNavBakeGeometry", () => {
           id: "col-far",
           classId: "ColliderComponent",
           properties: {
-            shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } },
+            shape: { kind: "box2d", halfExtents: { x: 50, y: 50 } },
           },
         },
       ],
@@ -335,8 +335,8 @@ describe("collectNavBakeGeometry", () => {
       actors: [near, far],
     };
     const bounds = {
-      min: { x: -2, y: -2, z: -2 },
-      max: { x: 2, y: 2, z: 2 },
+      min: { x: -200, y: -200, z: -200 },
+      max: { x: 200, y: 200, z: 200 },
     };
     const all = collectNavBakeGeometry({ meshForActor: () => null }, sceneData);
     const clipped = collectNavBakeGeometry(
@@ -346,14 +346,14 @@ describe("collectNavBakeGeometry", () => {
     );
     expect(all.positions.length).toBeGreaterThan(clipped.positions.length);
     for (let i = 0; i < clipped.positions.length; i += 3) {
-      expect(clipped.positions[i]).toBeGreaterThanOrEqual(-3);
-      expect(clipped.positions[i]).toBeLessThanOrEqual(3);
+      expect(clipped.positions[i]).toBeGreaterThanOrEqual(-300);
+      expect(clipped.positions[i]).toBeLessThanOrEqual(300);
     }
   });
 
   it("places 2D colliders by their actor's world transform", () => {
     const parent = createActor("parent", "Parent", {
-      transform: { position: [5, 0, 0], rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2], scale: [1, 1, 1] },
+      transform: { position: [500, 0, 0], rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2], scale: [1, 1, 1] },
     });
     const child = createActor("child", "Child", {
       parentId: "parent",
@@ -361,7 +361,7 @@ describe("collectNavBakeGeometry", () => {
       components: [{
         id: "col",
         classId: "ColliderComponent",
-        properties: { shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } } },
+        properties: { shape: { kind: "box2d", halfExtents: { x: 50, y: 50 } } },
       }],
     });
     const sceneData: SerializedScene = {
@@ -369,9 +369,9 @@ describe("collectNavBakeGeometry", () => {
       viewportMode: "2d",
       actors: [parent, child],
     };
-    // The actor origin (5, 0) is outside these bounds; its turned, scaled box reaches in.
+    // The actor origin (500, 0) is outside these bounds; its turned, scaled box reaches in.
     const geometry = collectNavBakeGeometry({ meshForActor: () => null }, sceneData, {
-      bakeBounds: { min: { x: -4, y: -4, z: -4 }, max: { x: 4.75, y: 4, z: 4 } },
+      bakeBounds: { min: { x: -400, y: -400, z: -400 }, max: { x: 475, y: 400, z: 400 } },
     });
     // Skip the floor quad (four vertices); the rest is the collider.
     const wall = geometry.positions.slice(12);
@@ -379,7 +379,7 @@ describe("collectNavBakeGeometry", () => {
     const xs = wall.filter((_, index) => index % 3 === 0);
     const ys = wall.filter((_, index) => index % 3 === 2);
     expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([
-      expect.closeTo(4.5, 5), expect.closeTo(5.5, 5), expect.closeTo(-2, 5), expect.closeTo(2, 5),
+      expect.closeTo(450, 5), expect.closeTo(550, 5), expect.closeTo(-200, 5), expect.closeTo(200, 5),
     ]);
   });
 
@@ -393,7 +393,7 @@ describe("collectNavBakeGeometry", () => {
       return collectNavBakeGeometry({ meshForActor: () => null }, sceneData).positions.length - 12;
     };
     const shape = (properties: Record<string, unknown> = {}): SerializedComponent =>
-      ({ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box2d", halfExtents: { x: 0.5, y: 0.5 } }, ...properties } });
+      ({ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box2d", halfExtents: { x: 50, y: 50 } }, ...properties } });
     const body = (motionType: string): SerializedComponent => ({ id: "rb", classId: "RigidBodyComponent", properties: { motionType } });
     expect(wallCount([body("static"), shape()])).toBeGreaterThan(0);
     // A placed character: a dynamic body, or Movement, carves nothing.
@@ -418,7 +418,7 @@ describe("collectNavBakeGeometry", () => {
       return { ...mesh, properties: { ...mesh.properties, ...properties } };
     };
     const body = (motionType: string): SerializedComponent => ({ id: "rb", classId: "RigidBodyComponent", properties: { motionType } });
-    const at = (x: number) => ({ position: [x, 0.75, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+    const at = (x: number) => ({ position: [x, 75, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
     const scene = (actors: ReturnType<typeof createActor>[]): SerializedScene => ({ ...createDefaultScene(), actors });
     const crate = createActor("crate", "Crate", { transform: at(0), components: [box("crate-mesh")] });
     const bake = (actors: ReturnType<typeof createActor>[]) => {
@@ -434,12 +434,12 @@ describe("collectNavBakeGeometry", () => {
       [{ id: "agent", classId: "NavAgentComponent", properties: {} }, box("m")],
       [box("m", { affectsNavigation: "never" })],
     ]) {
-      expect(bake([crate, createActor("other", "Other", { transform: at(4), components: moving })])).toBe(one);
+      expect(bake([crate, createActor("other", "Other", { transform: at(400), components: moving })])).toBe(one);
     }
-    expect(bake([crate, createActor("other", "Other", { transform: at(4), components: [body("dynamic"), box("m", { affectsNavigation: "always" })] })])).toBe(one * 2);
+    expect(bake([crate, createActor("other", "Other", { transform: at(400), components: [body("dynamic"), box("m", { affectsNavigation: "always" })] })])).toBe(one * 2);
     // On one actor, a Never Mesh drops out and its Auto sibling still bakes.
     expect(bake([createActor("pair", "Pair", { transform: at(0), components: [
-      box("kept"), { ...box("dropped", { affectsNavigation: "never" }), transform: { ...identitySerializedTransform(), position: [3, 0, 0] } },
+      box("kept"), { ...box("dropped", { affectsNavigation: "never" }), transform: { ...identitySerializedTransform(), position: [300, 0, 0] } },
     ] })])).toBe(one);
     sync.dispose();
   });
@@ -465,7 +465,7 @@ describe("collectNavBakeGeometry", () => {
     };
 
     it("bake nothing under Auto or Never, static or not", () => {
-      const box = { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } };
+      const box = { kind: "box", halfExtents: { x: 50, y: 50, z: 50 } };
       expect(collect([body("static"), shape(box)]).positions).toEqual([]);
       expect(collect([shape(box)]).positions).toEqual([]);
       expect(collect([body("static"), shape(box, { affectsNavigation: "never" })]).positions).toEqual([]);
@@ -473,42 +473,42 @@ describe("collectNavBakeGeometry", () => {
     });
 
     it("bake an Always Collider's shape on a moving actor, placed by its component and actor transforms", () => {
-      const box = shape({ kind: "box", halfExtents: { x: 1, y: 0.5, z: 0.5 } }, { affectsNavigation: "always" }, at([0, 0.5, 0]));
-      expect(extent(collect([body("dynamic"), box], at([2, 1, 0], [2, 1, 1])).positions)).toEqual({ min: [0, 1, -0.5], max: [4, 2, 0.5] });
+      const box = shape({ kind: "box", halfExtents: { x: 100, y: 50, z: 50 } }, { affectsNavigation: "always" }, at([0, 50, 0]));
+      expect(extent(collect([body("dynamic"), box], at([200, 100, 0], [2, 1, 1])).positions)).toEqual({ min: [0, 100, -50], max: [400, 200, 50] });
       // A sphere and a capsule bake their upright bounding cylinders.
       const sphere = extent(collect([{ id: "move", classId: "MovementComponent", properties: {} },
-        shape({ kind: "sphere", radius: 1 }, { affectsNavigation: "always" })]).positions);
-      expect([sphere.min[1], sphere.max[1], sphere.max[0]]).toEqual([-1, 1, 1]);
-      const capsule = extent(collect([shape({ kind: "capsule", radius: 0.5, halfHeight: 0.5 }, { affectsNavigation: "always" })]).positions);
-      expect([capsule.min[1], capsule.max[1], capsule.max[0]]).toEqual([-1, 1, 0.5]);
-      const cylinder = extent(collect([shape({ kind: "cylinder", radius: 0.5, height: 3 }, { affectsNavigation: "always" })]).positions);
-      expect([cylinder.min[1], cylinder.max[1]]).toEqual([-1.5, 1.5]);
+        shape({ kind: "sphere", radius: 100 }, { affectsNavigation: "always" })]).positions);
+      expect([sphere.min[1], sphere.max[1], sphere.max[0]]).toEqual([-100, 100, 100]);
+      const capsule = extent(collect([shape({ kind: "capsule", radius: 50, halfHeight: 50 }, { affectsNavigation: "always" })]).positions);
+      expect([capsule.min[1], capsule.max[1], capsule.max[0]]).toEqual([-100, 100, 50]);
+      const cylinder = extent(collect([shape({ kind: "cylinder", radius: 50, height: 300 }, { affectsNavigation: "always" })]).positions);
+      expect([cylinder.min[1], cylinder.max[1]]).toEqual([-150, 150]);
       // A convex hull bakes its bounding box; a triangle mesh its triangles.
-      const convex = shape({ kind: "convex", points: [{ x: -1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 2, z: 0 }, { x: 0, y: 0, z: 3 }] }, { affectsNavigation: "always" });
-      expect(extent(collect([convex]).positions)).toEqual({ min: [-1, 0, 0], max: [1, 2, 3] });
-      const mesh = shape({ kind: "mesh", vertices: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }], indices: [0, 1, 2] },
+      const convex = shape({ kind: "convex", points: [{ x: -100, y: 0, z: 0 }, { x: 100, y: 0, z: 0 }, { x: 0, y: 200, z: 0 }, { x: 0, y: 0, z: 300 }] }, { affectsNavigation: "always" });
+      expect(extent(collect([convex]).positions)).toEqual({ min: [-100, 0, 0], max: [100, 200, 300] });
+      const mesh = shape({ kind: "mesh", vertices: [{ x: 0, y: 0, z: 0 }, { x: 100, y: 0, z: 0 }, { x: 0, y: 0, z: 100 }], indices: [0, 1, 2] },
         { affectsNavigation: "always" });
       expect(collect([mesh]).indices).toEqual([0, 2, 1]);
     });
 
     it("drop an Always Collider outside the bake bounds", () => {
-      const box = shape({ kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } }, { affectsNavigation: "always" });
-      const bounds = { min: { x: -2, y: -2, z: -2 }, max: { x: 2, y: 2, z: 2 } };
+      const box = shape({ kind: "box", halfExtents: { x: 50, y: 50, z: 50 } }, { affectsNavigation: "always" });
+      const bounds = { min: { x: -200, y: -200, z: -200 }, max: { x: 200, y: 200, z: 200 } };
       expect(collect([box], at([0, 0, 0]), bounds).positions.length).toBeGreaterThan(0);
-      expect(collect([box], at([40, 0, 0]), bounds).positions).toEqual([]);
+      expect(collect([box], at([4000, 0, 0]), bounds).positions).toEqual([]);
     });
 
     it("leave a 3D bake of Meshes beside Auto and Never Colliders exactly as without the Colliders", () => {
       const handle = createTestEngine();
       handles.push(handle);
       const sync = new EditorSceneSync(handle.scene);
-      const box = { kind: "box", halfExtents: { x: 0.75, y: 0.75, z: 0.75 } };
+      const box = { kind: "box", halfExtents: { x: 75, y: 75, z: 75 } };
       const withColliders: SerializedScene = {
         ...createDefaultScene(),
         actors: [
           createActor("ground", "Ground", { components: [createMeshComponent("ground-mesh", "ground"), shape(box)] }),
-          createActor("crate", "Crate", { transform: at([2, 0.75, 0]), components: [createMeshComponent("crate-mesh", "box"), body("static"), shape(box)] }),
-          createActor("pillar", "Pillar", { transform: at([-2, 0.75, 0]), components: [createMeshComponent("pillar-mesh", "cylinder"), shape(box, { affectsNavigation: "never" })] }),
+          createActor("crate", "Crate", { transform: at([200, 75, 0]), components: [createMeshComponent("crate-mesh", "box"), body("static"), shape(box)] }),
+          createActor("pillar", "Pillar", { transform: at([-200, 75, 0]), components: [createMeshComponent("pillar-mesh", "cylinder"), shape(box, { affectsNavigation: "never" })] }),
         ],
       };
       const withoutColliders: SerializedScene = {
@@ -529,7 +529,7 @@ describe("collectNavBakeGeometry", () => {
       viewportMode: "2d",
       actors: [
         createActor("hero", "Hero", {
-          transform: { position: [10, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          transform: { position: [1000, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
           components: [
             { id: "sprite", classId: "SpriteComponent", properties: { assetGuid: "hero" } },
             { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "sprite" } } },
@@ -544,16 +544,16 @@ describe("collectNavBakeGeometry", () => {
       // Polygon walls are thick, so compare where they are centred and how wide they are.
       return [(Math.min(...xs) + Math.max(...xs)) / 2, Math.max(...xs) - Math.min(...xs)].map((value) => Math.round(value * 1000) / 1000);
     };
-    // A 200 px image at 100 px per unit, centred: its right half blocks physics, its left half light only.
+    // A 200 px image at one pixel per unit, centred: its right half blocks physics, its left half light only.
     const sprite = { ...createDefaultSpritePayload(), width: 200, height: 100, collision: [
       { kind: "box" as const, x: 0, y: 0, width: 0.5, height: 1, blocks: "light" as const },
       { kind: "box" as const, x: 0.5, y: 0, width: 0.5, height: 1, blocks: "physics" as const },
     ] };
     const withSprite = wallXs(collectNavBakeGeometry({ meshForActor: () => null }, sceneData, {
-      spriteAssets: { spritePayloads: new Map([["hero", sprite]]), pixelsPerUnit: 100 },
+      spriteAssets: { spritePayloads: new Map([["hero", sprite]]), pixelsPerUnit: 1 },
     }));
-    // Only the right half (x 10..11) is a wall; the Light Only left half is not.
-    expect(withSprite[0]).toBe(10.5);
+    // Only the right half (x 1000..1100) is a wall; the Light Only left half is not.
+    expect(withSprite[0]).toBe(1050);
     // Without the Sprite there are no shapes to bake, and the bake still runs.
     expect(wallXs(collectNavBakeGeometry({ meshForActor: () => null }, sceneData))).toEqual([]);
   });
@@ -567,7 +567,7 @@ describe("collectNavBakeGeometry", () => {
           components: [{
             id: "col",
             classId: "ColliderComponent",
-            properties: { shape: { kind: "chain", points: [{ x: 0, y: 0 }, { x: 30, y: 0 }] } },
+            properties: { shape: { kind: "chain", points: [{ x: 0, y: 0 }, { x: 3000, y: 0 }] } },
           }],
         }),
       ],
@@ -575,7 +575,7 @@ describe("collectNavBakeGeometry", () => {
     const geometry = collectNavBakeGeometry({ meshForActor: () => null }, sceneData);
     // The floor quad comes first; it reaches past the wall's far end.
     const floorXs = [0, 3, 6, 9].map((index) => geometry.positions[index]!);
-    expect(Math.max(...floorXs)).toBeGreaterThan(30);
+    expect(Math.max(...floorXs)).toBeGreaterThan(3000);
   });
 
   it("drops 2D tilemap chains whose XY misses bake bounds", () => {
@@ -597,18 +597,18 @@ describe("collectNavBakeGeometry", () => {
       sceneData,
       {
         bakeBounds: {
-          min: { x: -2, y: -2, z: -2 },
-          max: { x: 2, y: 2, z: 2 },
+          min: { x: -200, y: -200, z: -200 },
+          max: { x: 200, y: 200, z: 200 },
         },
         tilemapChains: [
-          { points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], loop: false },
-          { points: [{ x: 40, y: 0 }, { x: 41, y: 0 }], loop: false },
+          { points: [{ x: 0, y: 0 }, { x: 100, y: 0 }], loop: false },
+          { points: [{ x: 4000, y: 0 }, { x: 4100, y: 0 }], loop: false },
         ],
       },
     );
     for (let i = 0; i < clipped.positions.length; i += 3) {
-      expect(clipped.positions[i]).toBeGreaterThanOrEqual(-4);
-      expect(clipped.positions[i]).toBeLessThanOrEqual(4);
+      expect(clipped.positions[i]).toBeGreaterThanOrEqual(-400);
+      expect(clipped.positions[i]).toBeLessThanOrEqual(400);
     }
   });
 
@@ -621,7 +621,7 @@ describe("collectNavBakeGeometry", () => {
     });
     const inside = createActor("in", "In", {
       transform: {
-        position: [0, 1, 0],
+        position: [0, 100, 0],
         rotation: [0, 0, 0, 1],
         scale: [2, 2, 2],
       },
@@ -635,7 +635,7 @@ describe("collectNavBakeGeometry", () => {
     });
     const outside = createActor("out", "Out", {
       transform: {
-        position: [40, 1, 0],
+        position: [4000, 100, 0],
         rotation: [0, 0, 0, 1],
         scale: [2, 2, 2],
       },
@@ -654,13 +654,13 @@ describe("collectNavBakeGeometry", () => {
     sync.apply(sceneData);
     const clipped = collectNavBakeGeometry(sync, sceneData, {
       bakeBounds: {
-        min: { x: -4, y: -2, z: -4 },
-        max: { x: 4, y: 4, z: 4 },
+        min: { x: -400, y: -200, z: -400 },
+        max: { x: 400, y: 400, z: 400 },
       },
     });
     for (let i = 0; i < clipped.positions.length; i += 3) {
-      expect(clipped.positions[i]).toBeGreaterThanOrEqual(-6);
-      expect(clipped.positions[i]).toBeLessThanOrEqual(6);
+      expect(clipped.positions[i]).toBeGreaterThanOrEqual(-600);
+      expect(clipped.positions[i]).toBeLessThanOrEqual(600);
     }
     sync.dispose();
   });

@@ -31,8 +31,12 @@ import { followBehaviourTree } from "./behaviour-tree-test-fixtures";
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
 
+import { UNITS_PER_METRE as M_UNITS } from "@haptic/core";
+/** Worlds measure in centimetres; lengths below are written in metres and scaled. */
+const M = M_UNITS;
+
 function groundPrism(): { positions: number[]; indices: number[] } {
-  const half = 10;
+  const half = 10 * M;
   return {
     positions: [
       -half, 0, -half,
@@ -96,7 +100,7 @@ function patrolTree(alertAfterMs?: number): BehaviourTreeDocument {
         children: [],
         decorators: [],
         services: [],
-        properties: { destination: { x: 4, y: 0, z: 4 }, acceptRadius: 1.5 },
+        properties: { destination: { x: 4 * M, y: 0, z: 4 * M }, acceptRadius: 1.5 * M },
       },
     ],
   };
@@ -133,7 +137,7 @@ function agentScene(
     actors: [
       createActor("guard", "Guard", {
         transform: {
-          position: viewportMode === "2d" ? [-4, -4, 0] : [-4, 0, -4],
+          position: viewportMode === "2d" ? [-4 * M, -4 * M, 0] : [-4 * M, 0, -4 * M],
           rotation: [0, 0, 0, 1],
           scale: [1, 1, 1],
         },
@@ -141,7 +145,7 @@ function agentScene(
           {
             id: "nav",
             classId: "NavAgentComponent",
-            properties: { radius: 0.5, height: 2, maxSpeed: 3.5 },
+            properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M },
           },
           {
             id: "bt",
@@ -345,7 +349,7 @@ function classScene(
 function agentX(runtime: ReturnType<typeof createInProcessRuntime>): number {
   const buf = new Float32Array(snapshotFloatCount(8));
   runtime.copySnapshot(buf);
-  return readActorSlot(buf, 0).position.x;
+  return readActorSlot(buf, 0).position.x / M;
 }
 
 describe("P11 §18 acceptance", () => {
@@ -362,10 +366,10 @@ describe("P11 §18 acceptance", () => {
     });
     floor2d = await generateNavMesh({
       ...recastWalkableQuadFromXy({
-        minX: -10,
-        minY: -10,
-        maxX: 10,
-        maxY: 10,
+        minX: -10 * M,
+        minY: -10 * M,
+        maxX: 10 * M,
+        maxY: 10 * M,
       }),
       settings: { supportDynamicObstacles: true },
     });
@@ -390,7 +394,7 @@ describe("P11 §18 acceptance", () => {
     const tree = patrolTree();
     const move = tree.nodes.find((node) => node.id === "move");
     if (move) {
-      move.properties = { destination: { x: 4, y: 4, z: 0 }, acceptRadius: 1.5 };
+      move.properties = { destination: { x: 4 * M, y: 4 * M, z: 0 }, acceptRadius: 1.5 * M };
     }
     const runtime = createInProcessRuntime({
       seed: 1,
@@ -420,11 +424,11 @@ describe("P11 §18 acceptance", () => {
     runtime.realizePlayWorld();
     followBehaviourTree(runtime, commands, "tree-1");
     const open = runtime.findNavPath(
-      { x: -4, y: 0, z: 0 },
-      { x: 4, y: 0, z: 0 },
+      { x: -4 * M, y: 0, z: 0 },
+      { x: 4 * M, y: 0, z: 0 },
     );
     expect(open.length).toBeGreaterThan(1);
-    expect(Math.max(...open.map((point) => Math.abs(point.z)))).toBeLessThan(1);
+    expect(Math.max(...open.map((point) => Math.abs(point.z / M)))).toBeLessThan(1);
 
     for (let i = 0; i < 12; i += 1) runtime.tick();
     expect(commands.filter((command) => command.type === "btState").at(-1)).toMatchObject({
@@ -432,13 +436,13 @@ describe("P11 §18 acceptance", () => {
       btNodeId: "move",
     });
 
-    runtime.addNavObstacle("box", { x: 0, y: 1, z: 0 }, { x: 2, y: 2, z: 8 });
+    runtime.addNavObstacle("box", { x: 0, y: M, z: 0 }, { x: 2 * M, y: 2 * M, z: 8 * M });
     const closed = runtime.findNavPath(
-      { x: -4, y: 0, z: 0 },
-      { x: 4, y: 0, z: 0 },
+      { x: -4 * M, y: 0, z: 0 },
+      { x: 4 * M, y: 0, z: 0 },
     );
     expect(closed.length).toBeGreaterThan(open.length);
-    expect(Math.max(...closed.map((point) => Math.abs(point.z)))).toBeGreaterThan(1.5);
+    expect(Math.max(...closed.map((point) => Math.abs(point.z / M)))).toBeGreaterThan(1.5);
 
     const samples: Array<{ x: number; z: number }> = [];
     for (let i = 0; i < 160; i += 1) {
@@ -446,7 +450,7 @@ describe("P11 §18 acceptance", () => {
       const buf = new Float32Array(snapshotFloatCount(8));
       runtime.copySnapshot(buf);
       const slot = readActorSlot(buf, 0);
-      samples.push({ x: slot.position.x, z: slot.position.z });
+      samples.push({ x: slot.position.x / M, z: slot.position.z / M });
     }
     expect(
       samples.some((point) => Math.abs(point.x) < 1 && Math.abs(point.z) < 1),

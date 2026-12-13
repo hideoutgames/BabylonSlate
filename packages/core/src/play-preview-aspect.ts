@@ -29,6 +29,7 @@ export type PlayOutputSettings = {
   height: number;
   blackBars: boolean;
   upscaling?: "smooth" | "pixelated";
+  nativeResolutionSceneLayers?: boolean;
 };
 
 /** A host box in CSS pixels and its device pixel ratio. */
@@ -60,6 +61,28 @@ export function pixelatedUpscaling(render?: Partial<Pick<PlayOutputSettings, "cu
  */
 export function pixelatedExtend(render?: PlayOutputSettings | null): boolean {
   return pixelatedUpscaling(render) && !render!.blackBars;
+}
+
+/**
+ * Native Resolution Scene Layers with Upscaling Pixelated: Play's backbuffer is the device pixels the locked framebuffer
+ * shows at (`nativeSceneLayerScale`), the world draws at the locked size and Scene Layers at the backbuffer's.
+ */
+export function nativeResolutionSceneLayers(
+  render?: Partial<Pick<PlayOutputSettings, "customResolution" | "upscaling" | "nativeResolutionSceneLayers">> | null,
+): boolean {
+  return pixelatedUpscaling(render) && render!.nativeResolutionSceneLayers === true;
+}
+
+/**
+ * Whether the host sizes Play's locked framebuffer from its box, so it locks it again whenever the box or the output
+ * settings change: a pixelated framebuffer extended past the design size (unless a live size locks it), and any
+ * Native Resolution Scene Layers backbuffer, whose multiple follows the box.
+ */
+export function playFramebufferFollowsContainer(
+  render?: PlayOutputSettings | null,
+  liveSize?: { width: number; height: number } | null,
+): boolean {
+  return (!liveSize && pixelatedExtend(render)) || nativeResolutionSceneLayers(render);
 }
 
 /**
@@ -132,12 +155,31 @@ export function presentedFramebufferStyle(
     return { ...fitContainedRect(container.width, container.height, framebuffer.width, framebuffer.height), imageRendering: "" };
   }
   const ratio = container.devicePixelRatio && container.devicePixelRatio > 0 ? container.devicePixelRatio : 1;
-  const base = pixelatedExtend(render) ? designSize(render!) : framebuffer;
-  const multiple = wholeMultiple(container, base);
+  const multiple = pixelatedMultiple(render, framebuffer, container);
   if (multiple < 1) {
     return { ...fitContainedRect(container.width, container.height, framebuffer.width, framebuffer.height), imageRendering: "pixelated" };
   }
   return { width: (multiple * framebuffer.width) / ratio, height: (multiple * framebuffer.height) / ratio, imageRendering: "pixelated" };
+}
+
+/** The whole multiple a pixelated framebuffer shows at: of itself with Black Bars, of the design size when it extends. */
+function pixelatedMultiple(render: PlayOutputSettings | null | undefined, framebuffer: { width: number; height: number }, container: PlayContainer): number {
+  return wholeMultiple(container, pixelatedExtend(render) ? designSize(render!) : framebuffer);
+}
+
+/**
+ * Device pixels per locked framebuffer pixel for Native Resolution Scene Layers: the whole multiple
+ * `presentedFramebufferStyle` shows the framebuffer at, so a backbuffer of the framebuffer times it covers the canvas's
+ * CSS size one to one. 1 when the setting is off or does not apply (Smooth, no lock, a window smaller than the frame),
+ * which keeps the backbuffer at the locked size.
+ */
+export function nativeSceneLayerScale(
+  render: PlayOutputSettings | null | undefined,
+  framebuffer: { width: number; height: number } | null | undefined,
+  container: PlayContainer | null | undefined,
+): number {
+  if (!nativeResolutionSceneLayers(render) || !framebuffer || !container) return 1;
+  return Math.max(1, pixelatedMultiple(render, framebuffer, container));
 }
 
 export function clampRenderResolution(value: number): number {

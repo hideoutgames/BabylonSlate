@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 import type { Transform, Vec3 } from "./math-rng";
 import { inverseQuat, quatRotateVector, type QuatObject } from "./euler";
 import {
@@ -9,10 +10,10 @@ import { waterHorizontalEnvelopeOf } from "./water-envelope";
 import { waterSpectrum } from "./water-spectrum";
 
 /**
- * Rest-height difference (metres) up to which neighbours blend fully; they stop blending at twice it, so a river above
- * a waterfall never pulls toward the lake below.
+ * Rest-height difference (world units) up to which neighbours blend fully, at least 25 cm; they stop blending at twice
+ * it, so a river above a waterfall never pulls toward the lake below.
  */
-export const waterBlendVerticalTolerance = (distance: number) => Math.max(0.25, distance / 4);
+export const waterBlendVerticalTolerance = (distance: number) => Math.max(0.25 * UNITS_PER_METRE, distance / 4);
 
 /**
  * Bodies lie over the classes below them: Global Water Volume 0, Ocean 1, Lake 2, River 3, Puddle 4. Inside a higher
@@ -83,7 +84,7 @@ const smoothstep = (a: number, b: number, x: number) => {
 };
 
 /**
- * World metres beyond its own footprint a body takes part in the blend at Blend Distance `distance`: its share ends at
+ * World units beyond its own footprint a body takes part in the blend at Blend Distance `distance`: its share ends at
  * half the distance, and over the outer half it fades out of the union shoreline, where its pull on the shoreline is
  * already small, so the shoreline bends smoothly instead of stepping where it stops.
  */
@@ -288,7 +289,7 @@ export interface WaterBlendSample {
   /** The body has water here: its base is found and it lies within the blend reach of its own footprint. */
   found: boolean;
   /**
-   * World metres inside the blended shoreline (negative outside): the smooth union of every participant's bank
+   * World units inside the blended shoreline (negative outside): the smooth union of every participant's bank
    * distance, so edges that face another body are no shore, and gaps narrower than half the Blend Distance fill.
    */
   union: number;
@@ -310,7 +311,7 @@ export interface WaterBlendSample {
    * (`index`), whether it is coloured like this body (`colors`) and its colour share (`colorWeight`, summing to 1).
    */
   participants: number;
-  /** Blended current (world metres per second). */
+  /** Blended current (world units per second). */
   flowX: number;
   flowY: number;
   flowZ: number;
@@ -470,22 +471,23 @@ function outranks(bodies: readonly PreparedWaterBlendBody[], a: number, b: numbe
   return ca !== cb ? ca > cb : a < b;
 }
 
-/** Rest-space step (metres) of the central differences blended queries take for slopes and the offset gain. */
-const BLEND_DERIVATIVE_STEP = 0.05;
+/** Rest-space step (5 cm) of the central differences blended queries take for slopes and the offset gain. */
+const BLEND_DERIVATIVE_STEP = 0.05 * UNITS_PER_METRE;
 
 /** The most stencils (`BlendStencil`) one blended query builds: its rest point is solved against each in turn. */
 const BLEND_MAX_STENCILS = 2;
-/** A rest point that moved more than this (metres) from the point its stencil was built at is solved against a fresh stencil. */
-const BLEND_RESTENCIL_DISTANCE = 2e-3;
-/** A rest point that moved more than this (metres) from its stencil's centre has the kernel read there afresh. */
-const BLEND_REEVALUATE_DISTANCE = 1e-4;
+/** A rest point that moved more than this (2 mm) from the point its stencil was built at is solved against a fresh stencil. */
+const BLEND_RESTENCIL_DISTANCE = 2e-3 * UNITS_PER_METRE;
+/** A rest point that moved more than this (0.1 mm) from its stencil's centre has the kernel read there afresh. */
+const BLEND_REEVALUATE_DISTANCE = 1e-4 * UNITS_PER_METRE;
 
 /**
  * How far below zero a body's `margin` must be, at the rest point its first stencil is built at, for another body to
  * own the point beyond doubt: the rest point settles within about a centimetre of it and a share changes by at most a
  * few times 1/R per metre, so only the hairline either side of a hand-over still takes the full evaluation.
  */
-const blendOwnerSlack = (distance: number) => 0.05 + 0.1 / Math.max(distance, 0.5);
+const blendOwnerSlack = (distance: number) =>
+  0.05 * UNITS_PER_METRE + 0.1 * UNITS_PER_METRE * UNITS_PER_METRE / Math.max(distance, 0.5 * UNITS_PER_METRE);
 
 /**
  * The kernel (`evaluateWaterBlend`) at a rest point and at its four neighbours ±`BLEND_DERIVATIVE_STEP` along X and Z:

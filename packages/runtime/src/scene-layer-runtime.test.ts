@@ -42,9 +42,9 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** A Custom canvas of `width` × `height` layer units at 100 Pixels Per Unit, Root Center, fitted to the screen. */
+/** A Custom canvas of `width` × `height` design pixels, Root Center, fitted to the screen. */
 function customCanvas(width: number, height: number): SceneLayerCanvasDesign {
-  return { sizeMode: "custom", customSizePx: { width: width * 100, height: height * 100 }, rootAnchor: "center", scaling: "fitToScreen" };
+  return { sizeMode: "custom", customSizePx: { width, height }, rootAnchor: "center", scaling: "fitToScreen" };
 }
 
 
@@ -77,13 +77,14 @@ function worldScene(
   };
 }
 
-function fallingChip(id: string, y = 0) {
+/** A falling box `half` units across each way (0.5 for world metres; layer worlds are in pixels). */
+function fallingChip(id: string, y = 0, half = 0.5) {
   return createActor(id, "Chip", {
     classId: "SceneLayerActor",
     transform: { position: [0, y, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [
       { id: "rb", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1, gravityScale: 1 } },
-      { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } },
+      { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: half, y: half, z: half } } } },
     ],
   });
 }
@@ -253,13 +254,13 @@ describe("Scene Layer physics worlds", () => {
 });
 
 /** A static wall: the same collider in whichever world its actor joins. */
-function wall(id: string, x: number, classId = "Actor") {
+function wall(id: string, x: number, classId = "Actor", half = 0.5) {
   return createActor(id, "Wall", {
     classId,
     transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [
       { id: "rb", classId: "RigidBodyComponent", properties: { motionType: "static", mass: 0, gravityScale: 0 } },
-      { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } } } },
+      { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: half, y: half, z: half } } } },
     ],
   });
 }
@@ -275,7 +276,7 @@ export function Probe(ctx) {
 }
 export function TurnLayerCamera(ctx) {
   const camera = ctx.getVariableFrom(ctx.self, "layerCamera");
-  ctx.setVariableOn(camera, "location", { x: 2, y: 0 });
+  ctx.setVariableOn(camera, "location", { x: 200, y: 0 });
   ctx.setVariableOn(camera, "rotation", 180);
   ctx.setVariableOn(camera, "zoom", 2);
 }`;
@@ -339,8 +340,8 @@ describe("Scene Layer physics queries", () => {
     );
     try {
       runtime.applySceneLayerResize(3200, 1800, 800, 600);
-      // The cursor over layer point (2, 0), where the main wall is.
-      runtime.pushInput([{ kind: "pointer", tick: 0, pointerId: 1, phase: "move", x: 450, y: 300, button: 0 }]);
+      // The cursor over layer point (2, 0), where the main wall is: 3200 layer units over 800 px, 4 a pixel.
+      runtime.pushInput([{ kind: "pointer", tick: 0, pointerId: 1, phase: "move", x: 400.5, y: 300, button: 0 }]);
       runtime.tick();
       expect(probe(runtime.getWorld().findActor(inLayer(instance, "probe")))).toMatchObject({
         trace: null, sweep: null, overlap: [], cursor: { hit: false, actor: null },
@@ -350,28 +351,28 @@ describe("Scene Layer physics queries", () => {
 
   it("projects a layer script's cursor through the layer camera onto its own world", async () => {
     const { runtime, instance, probe } = await queryRuntime(physicsLayer("Layer", [0, 0, 0], [
-      wall("target", 4, "SceneLayerActor"),
+      wall("target", 400, "SceneLayerActor", 50),
       createActor("probe", "Probe", { classId: "LayerProbe" }),
     ]));
     try {
       const world = runtime.getWorld();
       const layerProbe = world.findActor(inLayer(instance, "probe"));
       runtime.applySceneLayerResize(3200, 1800, 800, 600);
-      // A Fullscreen layer frames 3200 × 1800 design pixels, 32 × 18 units, stretched over 800 × 600 px: x 500 px is layer x 4.
+      // A Fullscreen layer frames 3200 × 1800 design pixels (layer units) stretched over 800 × 600 px: x 500 px is layer x 400.
       runtime.pushInput([{ kind: "pointer", tick: 0, pointerId: 1, phase: "move", x: 500, y: 300, button: 0 }]);
       runtime.tick();
       expect(probe(layerProbe).cursor).toMatchObject({
-        hit: true, actor: world.findActor(inLayer(instance, "target")), location: { x: 4, y: 0, z: 0 },
+        hit: true, actor: world.findActor(inLayer(instance, "target")), location: { x: 400, y: 0, z: 0 },
       });
       runtime.pushInput([{ kind: "pointer", tick: 0, pointerId: 1, phase: "move", x: 300, y: 300, button: 0 }]);
       runtime.tick();
       expect(probe(layerProbe).cursor).toMatchObject({ hit: false, actor: null });
-      // x 300 px is view x -4: zoom 2 halves it, the half turn mirrors it and the centre at x 2 lands it on the target.
+      // x 300 px is view x -400: zoom 2 halves it, the half turn mirrors it and the centre at x 200 lands it on the target.
       runtime.invokeScriptEvent(layerProbe!.classId, "TurnLayerCamera", layerProbe);
       expect(probe(layerProbe).cursor).toMatchObject({
         hit: true, actor: world.findActor(inLayer(instance, "target")),
       });
-      expect((probe(layerProbe).cursor as { location: { x: number } }).location.x).toBeCloseTo(4);
+      expect((probe(layerProbe).cursor as { location: { x: number } }).location.x).toBeCloseTo(400);
     } finally { runtime.stop(); }
   });
 
@@ -520,7 +521,7 @@ describe("SceneLayer runtime compositor", () => {
         createActor("badge", "Badge", {
           classId: "SceneLayerActor",
           transform: {
-            position: [-9.6, 5.4, 0],
+            position: [-960, 540, 0],
             rotation: [0, 0, 0, 1],
             scale: [1, 1, 1],
           },
@@ -544,32 +545,32 @@ describe("SceneLayer runtime compositor", () => {
       assetGuid: "hud",
       canvas: {
         design: { sizeMode: "fullscreen", rootAnchor: "center", scaling: "fitToScreen" },
-        rect: { width: 19.2, height: 10.8, center: [0, 0] },
+        rect: { width: 1920, height: 1080, center: [0, 0] },
       },
     });
     const badge = () => runtime.getWorld().findActor(inLayer(layer, "badge"));
-    expect(badge()?.transform.position.x).toBe(-9.6);
-    expect(badge()?.transform.position.y).toBe(5.4);
+    expect(badge()?.transform.position.x).toBe(-960);
+    expect(badge()?.transform.position.y).toBe(540);
     runtime.applySceneLayerResize(1920, 1080);
-    expect(badge()?.transform.position.x).toBeCloseTo(-9.6);
-    expect(badge()?.transform.position.y).toBeCloseTo(5.4);
-    // Ultra-wide: 2520 × 1080 design pixels are 25.2 × 10.8 units, so the top-left badge follows the screen edge unscaled.
+    expect(badge()?.transform.position.x).toBeCloseTo(-960);
+    expect(badge()?.transform.position.y).toBeCloseTo(540);
+    // Ultra-wide: 2520 × 1080 design pixels are 2520 × 1080 layer units, so the top-left badge follows the screen edge unscaled.
     runtime.applySceneLayerResize(2520, 1080);
-    expect(badge()?.transform.position.x).toBeCloseTo(-12.6);
-    expect(badge()?.transform.position.y).toBeCloseTo(5.4);
+    expect(badge()?.transform.position.x).toBeCloseTo(-1260);
+    expect(badge()?.transform.position.y).toBeCloseTo(540);
   });
 
   it.each([
-    ["a True Pixel Size Custom canvas", { sizeMode: "custom", scaling: "truePixelSize" }, [-12.6, 5.4]],
-    ["a Desired canvas", { sizeMode: "desired", scaling: "fitToScreen" }, [-2, 1.5]],
+    ["a True Pixel Size Custom canvas", { sizeMode: "custom", scaling: "truePixelSize" }, [-1260, 540]],
+    ["a Desired canvas", { sizeMode: "desired", scaling: "fitToScreen" }, [-200, 150]],
   ] as const)("lays anchored content out for the screen on %s", (_name, mode, expected) => {
     const hud: SerializedSceneLayer = {
       ...createDefaultSceneLayer(),
       name: "Panel",
-      settings: { ...createDefaultSceneLayer().settings, canvas: { ...customCanvas(4, 3), ...mode } },
+      settings: { ...createDefaultSceneLayer().settings, canvas: { ...customCanvas(400, 300), ...mode } },
       actors: [createActor("badge", "Badge", {
         classId: "SceneLayerActor",
-        transform: { position: [-2, 1.5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        transform: { position: [-200, 150, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
         components: [{ id: "texture", classId: "2DTextureComponent", properties: {} }],
         canvasSlot: { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 0, anchorMaxY: 0 },
       })],
@@ -577,7 +578,7 @@ describe("SceneLayer runtime compositor", () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: worldScene("A"), sceneLayerLibrary: { hud } });
     runtime.realizePlayWorld();
     const layer = runtime.createSceneLayer("hud", 0);
-    // At True Pixel Size the view is the 25.2 × 10.8 unit screen: the canvas's top-left corner moves to its corner. A
+    // At True Pixel Size the view is the 2520 × 1080 pixel screen: the canvas's top-left corner moves to its corner. A
     // Desired canvas is measured from its content, so nothing moves.
     runtime.applySceneLayerResize(2520, 1080);
     const badge = runtime.getWorld().findActor(inLayer(layer, "badge"));
@@ -594,13 +595,13 @@ describe("SceneLayer runtime compositor", () => {
     const hud: SerializedSceneLayer = {
       ...createDefaultSceneLayer(),
       name: "HUD",
-      settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(8, 6) },
+      settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(800, 600) },
       actors: [
-        panel("button", [3, -2.5], [1.6, 0.6], point(1, 1)),
-        panel("label", [-3.2, 2.6], [1.2, 0.4], point(0, 0)),
-        panel("bar", [0, 2.6], [7.6, 0.4], { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 }),
+        panel("button", [300, -250], [1.6, 0.6], point(1, 1)),
+        panel("label", [-320, 260], [1.2, 0.4], point(0, 0)),
+        panel("bar", [0, 260], [7.6, 0.4], { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 }),
         panel("centre", [0, 0], [2, 2]),
-        createActor("caption", "Caption", { classId: "SceneLayerActor", transform: { position: [0, -1.5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        createActor("caption", "Caption", { classId: "SceneLayerActor", transform: { position: [0, -150, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
           components: [{ id: "caption-text", classId: "2DTextComponent", properties: { text: "Score", size: 32, wrapWidth: 400, wrapHeight: 0 } }],
           canvasSlot: { anchorMinX: 0.25, anchorMinY: 0.5, anchorMaxX: 0.75, anchorMaxY: 0.5 } }),
       ],
@@ -609,12 +610,12 @@ describe("SceneLayer runtime compositor", () => {
     try {
       runtime.realizePlayWorld();
       const layer = runtime.createSceneLayer("hud", 0)!;
-      const design = sceneLayerPlayCanvas(hud.settings.canvas, { resolution: { width: 1920, height: 1080 }, pixelsPerUnit: 100 }, null);
+      const design = sceneLayerPlayCanvas(hud.settings.canvas, { resolution: { width: 1920, height: 1080 } }, null);
       for (const [width, height] of [[1920, 1080], [1080, 1920], [800, 600]] as const) {
         runtime.applySceneLayerResize(width, height);
         const output = sceneLayerOutputDesignSize({ width: 1920, height: 1080 }, { width, height }, false);
-        const canvas = sceneLayerLayoutCanvas(design, hud.settings.canvas, { width: output.width / 100, height: output.height / 100 });
-        const expected = resolveOverlayLayout(hud.actors, { pixelsPerUnit: 100, canvas, includeUnmanagedBounds: true });
+        const canvas = sceneLayerLayoutCanvas(design, hud.settings.canvas, output);
+        const expected = resolveOverlayLayout(hud.actors, { canvas, includeUnmanagedBounds: true });
         for (const id of ["button", "label", "bar", "centre"]) {
           const live = runtime.getWorld().findActor(inLayer(layer, id))!.transform;
           const want = expected.actors.find((actor) => actor.id === id)!.transform;
@@ -626,11 +627,11 @@ describe("SceneLayer runtime compositor", () => {
         const wantWrap = expected.actors.find((actor) => actor.id === "caption")!.components[0]!.properties.wrapWidth as number;
         expect(caption.getVariable("wrapWidth")).toBeCloseTo(wantWrap);
       }
-      // 16:9 widens the 8 × 6 canvas to 10.67 × 6: the bar spans the view; the button keeps its distance from the corner.
+      // 16:9 widens the 800 × 600 canvas to 1066.67 × 600: the bar spans the view; the button keeps its distance from the corner.
       runtime.applySceneLayerResize(1920, 1080);
       const bar = runtime.getWorld().findActor(inLayer(layer, "bar"))!.transform;
       expect(bar.scale.x).toBeCloseTo(7.6 + 32 / 3 - 8);
-      expect(runtime.getWorld().findActor(inLayer(layer, "button"))!.transform.position.x).toBeCloseTo(3 + 4 / 3);
+      expect(runtime.getWorld().findActor(inLayer(layer, "button"))!.transform.position.x).toBeCloseTo(300 + 400 / 3);
       expect(runtime.getWorld().findActor(inLayer(layer, "caption"))!.components[0]!.getVariable("wrapWidth")).toBeCloseTo(400 + 100 * (32 / 3 - 8) / 2);
       // Back at the canvas's own shape, the authored sizes return.
       runtime.applySceneLayerResize(800, 600);
@@ -644,7 +645,7 @@ describe("SceneLayer runtime compositor", () => {
     const own = (name: string, typeId: string) => ({ variableName: name, typeId, implicitSelf: true });
     /**
      * Read stores Get Actor Location, Get Actor Scale, Get Canvas Position and its texture's Get Component World Location;
-     * Nudge sets Get Actor Location + (0.5, 0.25, 0); Turn sets a rotation; Slide tweens from Get Actor Location to 1 unit right.
+     * Nudge sets Get Actor Location + (50, 25, 0); Turn sets a rotation; Slide tweens from Get Actor Location to 100 pixels right.
      */
     const probe = compileClassScript({
       registry, classId: "AnchorProbe", parentClassId: "SceneLayerActor",
@@ -669,13 +670,13 @@ describe("SceneLayer runtime compositor", () => {
           graphNode(registry, "setWorld", "variables.set", own("WorldLocation", "vec3")),
           graphNode(registry, "nudge", "flow.event.custom", { name: "Nudge" }),
           graphNode(registry, "nudgeFrom", "transform.getLocation"),
-          graphNode(registry, "plus", "math.add", { aType: "vec3", bType: "vec3", "default:b": { x: 0.5, y: 0.25, z: 0 } }),
+          graphNode(registry, "plus", "math.add", { aType: "vec3", bType: "vec3", "default:b": { x: 50, y: 25, z: 0 } }),
           graphNode(registry, "move", "transform.setLocation"),
           graphNode(registry, "turn", "flow.event.custom", { name: "Turn" }),
           graphNode(registry, "rotate", "transform.setRotation", { "default:rotation": { pitch: 0, yaw: 0, roll: 30 } }),
           graphNode(registry, "slide", "flow.event.custom", { name: "Slide" }),
           graphNode(registry, "slideFrom", "transform.getLocation"),
-          graphNode(registry, "slideTo", "math.add", { aType: "vec3", bType: "vec3", "default:b": { x: 1, y: 0, z: 0 } }),
+          graphNode(registry, "slideTo", "math.add", { aType: "vec3", bType: "vec3", "default:b": { x: 100, y: 0, z: 0 } }),
           graphNode(registry, "tween", "tween.actorPosition", { "default:duration": 0.1 }),
         ],
         edges: [
@@ -698,17 +699,17 @@ describe("SceneLayer runtime compositor", () => {
     });
     const point = (x: number, y: number) => ({ anchorMinX: x, anchorMinY: y, anchorMaxX: x, anchorMaxY: y });
 
-    /** An 8 × 6 canvas shown on a 16:9 screen, 10.67 × 6 units: the right edge is 4/3 units further right. */
+    /** An 800 × 600 canvas shown on a 16:9 screen, 1066.67 × 600 pixels: the right edge is 400/3 pixels further right. */
     async function anchoredLayer() {
       const hud: SerializedSceneLayer = {
         ...createDefaultSceneLayer(),
         name: "HUD",
-        settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(8, 6) },
+        settings: { ...createDefaultSceneLayer().settings, canvas: customCanvas(800, 600) },
         actors: [
-          panel("badge", [3, -2.5], [1.6, 0.6], point(1, 1)),
-          panel("bar", [0, 2.6], [7.6, 0.4], { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 }),
-          createActor("group", "Group", { classId: "AnchorProbe", transform: { position: [2, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, canvasSlot: point(1, 0.5) }),
-          createActor("dot", "Dot", { classId: "AnchorProbe", parentId: "group", transform: { position: [0.5, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          panel("badge", [300, -250], [1.6, 0.6], point(1, 1)),
+          panel("bar", [0, 260], [7.6, 0.4], { anchorMinX: 0, anchorMinY: 0, anchorMaxX: 1, anchorMaxY: 0 }),
+          createActor("group", "Group", { classId: "AnchorProbe", transform: { position: [200, 100, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, canvasSlot: point(1, 0.5) }),
+          createActor("dot", "Dot", { classId: "AnchorProbe", parentId: "group", transform: { position: [50, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
             components: [{ id: "dot-texture", classId: "2DTextureComponent", properties: {} }] }),
         ],
       };
@@ -734,15 +735,15 @@ describe("SceneLayer runtime compositor", () => {
       const { runtime, actor, read } = await anchoredLayer();
       try {
         // Drawn: the badge follows the right edge, the bar stretches across the view.
-        expect(actor("badge").transform.position.x).toBeCloseTo(3 + 4 / 3);
+        expect(actor("badge").transform.position.x).toBeCloseTo(300 + 400 / 3);
         expect(actor("bar").transform.scale.x).toBeCloseTo(7.6 + 8 / 3);
         const badge = read("badge");
-        close(badge.location, [3, -2.5, 0]);
-        close(badge.canvasPosition, [3 + 4 / 3, -2.5]);
-        close(badge.canvasSize, [1.6, 0.6]);
+        close(badge.location, [300, -250, 0]);
+        close(badge.canvasPosition, [300 + 400 / 3, -250]);
+        close(badge.canvasSize, [160, 60]);
         const bar = read("bar");
         close(bar.scale, [7.6, 0.4, 1]);
-        close(bar.canvasSize, [7.6 + 8 / 3, 0.4]);
+        close(bar.canvasSize, [760 + 800 / 3, 40]);
       } finally { runtime.stop(); }
     });
 
@@ -755,10 +756,10 @@ describe("SceneLayer runtime compositor", () => {
           const before = read("badge").location, drawn = actor("badge").transform.position;
           const drawnBefore = [drawn.x, drawn.y];
           run("badge", "Nudge");
-          close(read("badge").location, [before[0]! + 0.5, before[1]! + 0.25, 0]);
-          close([drawn.x, drawn.y], [drawnBefore[0]! + 0.5, drawnBefore[1]! + 0.25]);
+          close(read("badge").location, [before[0]! + 50, before[1]! + 25, 0]);
+          close([drawn.x, drawn.y], [drawnBefore[0]! + 50, drawnBefore[1]! + 25]);
         }
-        close(read("badge").location, [4.5, -1.75, 0]);
+        close(read("badge").location, [450, -175, 0]);
       } finally { runtime.stop(); }
     });
 
@@ -767,8 +768,8 @@ describe("SceneLayer runtime compositor", () => {
       try {
         run("badge", "Turn");
         run("badge", "Turn");
-        close(read("badge").location, [3, -2.5, 0]);
-        expect(actor("badge").transform.position.x).toBeCloseTo(3 + 4 / 3);
+        close(read("badge").location, [300, -250, 0]);
+        expect(actor("badge").transform.position.x).toBeCloseTo(300 + 400 / 3);
       } finally { runtime.stop(); }
     });
 
@@ -777,21 +778,21 @@ describe("SceneLayer runtime compositor", () => {
       try {
         run("badge", "Slide");
         // One 1/60 s step of the 0.1 s tween: a sixth of the way from the design position.
-        expect(read("badge").location[0]).toBeCloseTo(3 + 1 / 6);
+        expect(read("badge").location[0]).toBeCloseTo(300 + 100 / 6);
         for (let tick = 0; tick < 10; tick++) runtime.tick();
-        close(read("badge").location, [4, -2.5, 0]);
-        expect(actor("badge").transform.position.x).toBeCloseTo(4 + 4 / 3);
+        close(read("badge").location, [400, -250, 0]);
+        expect(actor("badge").transform.position.x).toBeCloseTo(400 + 400 / 3);
       } finally { runtime.stop(); }
     });
 
     it("reads a child's own location unchanged and its world location where it is drawn, with its anchored parent's move", async () => {
       const { runtime, read } = await anchoredLayer();
       try {
-        close(read("group").location, [2, 1, 0]);
+        close(read("group").location, [200, 100, 0]);
         const dot = read("dot");
-        close(dot.location, [0.5, 0, 0]);
-        close(dot.world, [2 + 4 / 3 + 0.5, 1, 0]);
-        close(dot.canvasPosition, [2 + 4 / 3 + 0.5, 1]);
+        close(dot.location, [50, 0, 0]);
+        close(dot.world, [200 + 400 / 3 + 50, 100, 0]);
+        close(dot.canvasPosition, [200 + 400 / 3 + 50, 100]);
       } finally { runtime.stop(); }
     });
   });
@@ -1210,7 +1211,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
         physicsEnabled: true,
       },
       actors: [
@@ -1278,8 +1279,9 @@ describe("SceneLayer runtime compositor", () => {
   });
 
   it("keeps each layer's authored gravity when native layer worlds load", async () => {
-    const up = physicsLayer("Up", [0, 4, 0], [fallingChip("chip")]);
-    const down = physicsLayer("Down", [0, -9.81, 0], [fallingChip("chip")]);
+    // Native layer worlds simulate in pixels: 100-pixel chips under 400 and 981 pixels per second squared.
+    const up = physicsLayer("Up", [0, 400, 0], [fallingChip("chip", 0, 50)]);
+    const down = physicsLayer("Down", [0, -981, 0], [fallingChip("chip", 0, 50)]);
     const level = worldScene("A", [
       { assetGuid: "up", zOrder: 0, enabled: true },
       { assetGuid: "down", zOrder: 1, enabled: true },
@@ -1298,8 +1300,8 @@ describe("SceneLayer runtime compositor", () => {
       const [upLayer, downLayer] = world.getSceneLayers();
       expect(runtime.getSceneLayerPhysicsSync(upLayer!.guid)?.getBackend().constructor.name).toBe("Rapier2DPhysicsBackend");
       // Each native world keeps its own layer's gravity, not the first layer's.
-      expect(world.findActor(inLayer(upLayer, "chip"))?.transform.position.y).toBeGreaterThan(0.5);
-      expect(world.findActor(inLayer(downLayer, "chip"))?.transform.position.y).toBeLessThan(-0.5);
+      expect(world.findActor(inLayer(upLayer, "chip"))?.transform.position.y).toBeGreaterThan(50);
+      expect(world.findActor(inLayer(downLayer, "chip"))?.transform.position.y).toBeLessThan(-50);
     } finally {
       runtime.stop();
     }
@@ -1645,7 +1647,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("solo", "Solo", {
@@ -1712,7 +1714,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("caption", "Caption", {
@@ -1769,7 +1771,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("banner", "Banner", {
@@ -1937,7 +1939,7 @@ describe("SceneLayer runtime compositor", () => {
       name: "HUD",
       settings: {
         ...createDefaultSceneLayer().settings,
-        canvas: customCanvas(16, 9),
+        canvas: customCanvas(1600, 900),
       },
       actors: [
         createActor("frame", "Frame", {

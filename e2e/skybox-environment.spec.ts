@@ -35,7 +35,7 @@ function skyLitScene(environmentSource: EnvironmentSource) {
   scene.settings.grid.showGrid = false;
   scene.settings.shadowOverrides = { enabled: false };
   const camera = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!;
-  camera.transform = { ...identitySerializedTransform(), position: [0, 0, -4] };
+  camera.transform = { ...identitySerializedTransform(), position: [0, 0, -400] };
   scene.actors = [
     camera,
     createActor("sky", "Skybox", { components: [createSkyboxComponent("sky-component")] }),

@@ -1435,6 +1435,20 @@ describe("ContentBrowserWorkspace grid window", () => {
       expect(importFile).toHaveBeenCalledWith("project", "", "Display-msdf.json", expect.anything(), expect.objectContaining({ attachToGuid: "font-1" }));
     });
 
+    it("disables Generate and Import MSDF Atlas for a Font in a read-only root", () => {
+      const font = texture(0);
+      font.path = "assets/Display.font.hasset";
+      font.header = { ...font.header, type: "Font", name: "Display", guid: "font-1", payload: { family: "Display", representations: { source: true } } };
+      installRegistry([font]);
+      // The Font's root as Engine Content mounts: read-only.
+      docs.assetRegistry = { ...(docs.assetRegistry as object), getRoot: () => ({ ...projectContentRoot(), label: "Engine Content", readOnly: true }) };
+      render(<ContentBrowserWorkspace />);
+      fireEvent.contextMenu(screen.getByTestId("content-item-assets/Display.font.hasset"));
+      for (const name of ["Generate MSDF Atlas…", "Import MSDF Atlas…"]) {
+        expect((screen.getByRole("menuitem", { name }) as HTMLButtonElement).disabled).toBe(true);
+      }
+    });
+
     it("offers no Generate MSDF Atlas for a pixel font", () => {
       const font = texture(0);
       font.path = "assets/Pixel.font.hasset";

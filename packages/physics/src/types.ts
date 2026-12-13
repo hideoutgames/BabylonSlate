@@ -1,4 +1,5 @@
 /** Shared physics descriptors. Interface is shaped primarily around Havok. */
+import { UNITS_PER_METRE } from "@haptic/core";
 
 export type PhysicsWorldKind = "3d" | "2d";
 
@@ -49,7 +50,7 @@ export type ConstraintDesc = ConstraintBase & (
       /** Signed angles in radians about the hinge axis. */
       limits?: { min: number; max: number };
     }
-  | { kind: "distance"; /** Exact anchor separation in metres; 3D only. */ distance: number }
+  | { kind: "distance"; /** Exact anchor separation in world units; 3D only. */ distance: number }
 );
 
 export type HeightFieldColliderShape = {
@@ -190,6 +191,11 @@ export type CharacterControllerDesc = {
   maxSlopeAngle?: number;
   groundSnapDistance?: number;
 };
+
+/** A character capsule's defaults when its desc leaves them out: the Movement component's, in world units (cm). */
+export const DEFAULT_CHARACTER_RADIUS = 0.4 * UNITS_PER_METRE;
+export const DEFAULT_CHARACTER_HEIGHT = 1.8 * UNITS_PER_METRE;
+export const DEFAULT_CHARACTER_GROUND_SNAP = 0.1 * UNITS_PER_METRE;
 
 /** Resolved world motion, including support after the collision solve. */
 export type CharacterMovementResult = PhysicsTransform & {

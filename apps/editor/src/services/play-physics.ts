@@ -1,3 +1,4 @@
+import { DEFAULT_GRAVITY, defaultGravity } from "@haptic/core";
 import type { ControlMessage } from "@haptic/bridge";
 import {
   normalizeScene,
@@ -62,8 +63,8 @@ export function playPhysicsFromSceneSettings(
     physicsWorld: settings?.physicsWorld === "2d" ? "2d" : "3d",
     gravity:
       Array.isArray(gravity) && gravity.length >= 3
-        ? [gravity[0] ?? 0, gravity[1] ?? -9.81, gravity[2] ?? 0]
-        : [0, -9.81, 0],
+        ? [gravity[0] ?? 0, gravity[1] ?? DEFAULT_GRAVITY[1], gravity[2] ?? 0]
+        : defaultGravity(),
   };
 }
 

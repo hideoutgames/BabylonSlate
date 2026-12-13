@@ -1461,8 +1461,8 @@ describe("content-browser-helpers", () => {
     });
     expect(atten.type).toBe("SoundAttenuation");
     expect(atten.payload).toMatchObject({
-      innerRadius: 10,
-      maxRadius: 250,
+      innerRadius: 1000,
+      maxRadius: 25000,
       falloff: "natural",
     });
   });

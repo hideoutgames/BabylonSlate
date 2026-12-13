@@ -29,8 +29,8 @@ import { readShadowAtlasPages, type ShadowAtlasPageDigest } from "./shadow-atlas
 
 const WIDTH = 200;
 const HEIGHT = 150;
-/** Where the scene stands: far enough that a 32-bit position there is centimetres coarse. */
-const PLACE = new Vector3(40_000, 0, -25_000);
+/** Where the scene stands (40 km out): far enough that a 32-bit position there is millimetres coarse. */
+const PLACE = new Vector3(4_000_000, 0, -2_500_000);
 
 type Run = {
   /** The image at each stage, and the shadow atlas's pages then (every texel's depth bits, digested). */
@@ -50,10 +50,10 @@ async function drawRun(engine: AbstractEngine, retain: boolean): Promise<Run> {
   try {
     scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
     setRetainedShadowCasters(scene, retain);
-    const camera = new FreeCamera("camera", PLACE.add(new Vector3(0, 5, -9)), scene);
-    camera.setTarget(PLACE.add(new Vector3(0, 0.6, 0.5)));
-    camera.minZ = 0.1;
-    camera.maxZ = 200;
+    const camera = new FreeCamera("camera", PLACE.add(new Vector3(0, 500, -900)), scene);
+    camera.setTarget(PLACE.add(new Vector3(0, 60, 50)));
+    camera.minZ = 10;
+    camera.maxZ = 20_000;
     scene.activeCamera = camera;
     setSceneBindsPreviousEffects(scene);
     // The sun's cascades and both local lights shadowed.
@@ -76,28 +76,28 @@ async function drawRun(engine: AbstractEngine, retain: boolean): Promise<Run> {
       mesh.position.copyFrom(PLACE).addInPlaceFromFloats(x, y, z);
       return mesh;
     };
-    const mover = own("mover", "box", -3, 0.5, 0);
-    const copied = own("copied", "box", -1.5, 0.5, 1.5);
+    const mover = own("mover", "box", -300, 50, 0);
+    const copied = own("copied", "box", -150, 50, 150);
     const mirroredCopy = copied.createInstance("copy a");
-    mirroredCopy.position.copyFrom(PLACE).addInPlaceFromFloats(3.2, 0.5, -1);
+    mirroredCopy.position.copyFrom(PLACE).addInPlaceFromFloats(320, 50, -100);
     const turnedCopy = copied.createInstance("copy b");
-    turnedCopy.position.copyFrom(PLACE).addInPlaceFromFloats(0.4, 0.5, -2.6);
+    turnedCopy.position.copyFrom(PLACE).addInPlaceFromFloats(40, 50, -260);
     turnedCopy.rotation.y = 0.6;
-    const stretched = own("stretched", "box", 0, 1, 0.5);
+    const stretched = own("stretched", "box", 0, 100, 50);
     stretched.scaling.set(0.4, 2, 1.3);
-    const mirrored = own("mirrored", "box", 1.8, 0.6, 2);
+    const mirrored = own("mirrored", "box", 180, 60, 200);
     mirrored.scaling.set(-1, 1.2, 0.7);
-    const turned = own("turned", "box", -2.4, 0.8, 2.6);
+    const turned = own("turned", "box", -240, 80, 260);
     turned.rotation.set(0.5, 0.9, 0.2);
-    const round = own("round", "sphere", 2.2, 0.7, -2.2);
-    const ground = own("ground", "box", 0, -0.1, 0);
+    const round = own("round", "sphere", 220, 70, -220);
+    const ground = own("ground", "box", 0, -10, 0);
     ground.scaling.set(16, 0.2, 16);
     const sun = new DirectionalLight("sun", new Vector3(0.4, -0.7, 0.58).normalize(), scene);
-    applyAuthoredLightProperties(sun, { color: [1, 1, 1], intensity: 2, castShadows: true, range: 40, outerAngle: 70, innerAngle: 40 });
-    const spot = new SpotLight("spot", PLACE.add(new Vector3(-4, 5, -2)), new Vector3(0.5, -1, 0.4).normalize(), 1.2, 1, scene);
-    applyAuthoredLightProperties(spot, { color: [1, 0.8, 0.6], intensity: 60, castShadows: true, range: 14, outerAngle: 70, innerAngle: 40 });
-    const point = new PointLight("point", PLACE.add(new Vector3(3, 2.2, 1)), scene);
-    applyAuthoredLightProperties(point, { color: [0.6, 0.8, 1], intensity: 40, castShadows: true, range: 9, outerAngle: 70, innerAngle: 40 });
+    applyAuthoredLightProperties(sun, { color: [1, 1, 1], intensity: 2, castShadows: true, range: 4000, outerAngle: 70, innerAngle: 40 });
+    const spot = new SpotLight("spot", PLACE.add(new Vector3(-400, 500, -200)), new Vector3(0.5, -1, 0.4).normalize(), 1.2, 1, scene);
+    applyAuthoredLightProperties(spot, { color: [1, 0.8, 0.6], intensity: 60, castShadows: true, range: 1400, outerAngle: 70, innerAngle: 40 });
+    const point = new PointLight("point", PLACE.add(new Vector3(300, 220, 100)), scene);
+    applyAuthoredLightProperties(point, { color: [0.6, 0.8, 1], intensity: 40, castShadows: true, range: 900, outerAngle: 70, innerAngle: 40 });
     const controller = sceneShadowController(scene);
 
     const graph = new ForwardSceneFrameGraph(scene);
@@ -126,13 +126,13 @@ async function drawRun(engine: AbstractEngine, retain: boolean): Promise<Run> {
     const images = [await settle()];
     mapDraws = 0;
     // A caster moves and turns.
-    mover.position.addInPlaceFromFloats(1.4, 0.3, 1.1);
+    mover.position.addInPlaceFromFloats(140, 30, 110);
     mover.rotation.y = 0.7;
     images.push(await settle());
     // Casters arrive with geometry of their own (the shared buffers grow), one leaves, one hides, an instance is
     // mirrored and another stretched.
-    own("late", "sphere", -3.4, 0.7, -2.4);
-    const pillar = own("pillar", "cylinder", 3.4, 1, 2.6);
+    own("late", "sphere", -340, 70, -240);
+    const pillar = own("pillar", "cylinder", 340, 100, 260);
     pillar.scaling.set(0.6, 2, 0.6);
     round.dispose();
     stretched.isVisible = false;
@@ -145,7 +145,7 @@ async function drawRun(engine: AbstractEngine, retain: boolean): Promise<Run> {
     images.push(await settle());
     // It returns to the shared buffer, and another caster moves.
     turned.visibility = 1;
-    pillar.position.x -= 0.9;
+    pillar.position.x -= 90;
     images.push(await settle());
     const retained = controller.retainedCasters();
     graph.dispose();

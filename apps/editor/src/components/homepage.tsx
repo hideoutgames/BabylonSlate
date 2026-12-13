@@ -294,6 +294,7 @@ export function Homepage({
   const [height, setHeight] = useState(DEFAULT_RENDER_HEIGHT);
   const [blackBars, setBlackBars] = useState(false);
   const [pixelArt, setPixelArt] = useState(false);
+  const [nativeLayers, setNativeLayers] = useState(false);
   const [pickFolder, setPickFolder] = useState(false);
   const hostPlatform = getHostPlatform();
   /** Clone and New Project's Remote need source control on this host (none on production web). */
@@ -409,6 +410,7 @@ export function Homepage({
     setHeight(DEFAULT_RENDER_HEIGHT);
     setBlackBars(false);
     setPixelArt(false);
+    setNativeLayers(false);
     setPickFolder(false);
     // The last choice on this device, read as the dialog opens (settings hydrate after the Homepage mounts).
     const remembered = getAppSettingsSnapshot().settings.newProjectHosting;
@@ -882,6 +884,8 @@ export function Homepage({
         remoteReady={repository !== null}
         onRepositoryChange={setRepository}
         pixelArt={pixelArt}
+        nativeResolutionSceneLayers={nativeLayers}
+        onNativeResolutionSceneLayersChange={setNativeLayers}
         onPixelArtChange={(enabled) => {
           setPixelArt(enabled);
           // A pixel-art design size: the larger of the two offered; the fields stay editable.
@@ -917,6 +921,8 @@ export function Homepage({
                     renderHeight: height,
                     blackBars,
                     pixelArt,
+                    // Offered with Pixel Art Optimized only: its Pixelated Upscaling is what it needs.
+                    nativeResolutionSceneLayers: pixelArt && nativeLayers,
                     onPhase: transition.setPhase,
                     onProgress: (percent) => {
                       // The header status and the launcher card show the same percent.

@@ -549,6 +549,8 @@ export function useViewportSceneLoad({
           modelBytes,
           modelPayloads,
           pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit,
+          // A Scene Layer's units are design pixels: its Sprites and Tilemaps draw one per texel.
+          layerSpace: scene.overlayEditor === true,
           sortingLayers: projectDocument?.settings.twoD.sortingLayers,
         };
         // Fonts are registered: the Inspector lays the document out with what the viewport now installs.

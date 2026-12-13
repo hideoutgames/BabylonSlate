@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 import { componentAttachmentTransforms } from "./component-attachment";
 import type { SerializedComponent, SerializedTransform } from "./scene";
 
@@ -33,7 +34,7 @@ export function parseLight2DProperties(value: unknown): Light2DProperties {
   const color = Array.isArray(source.color) && source.color.length === 3 && source.color.every(finite)
     ? source.color.map((channel: number) => clamp(channel, 0, 1)) as [number, number, number]
     : [1, 1, 1] as [number, number, number];
-  const radius = finite(source.radius) && source.radius > 0 ? source.radius : 3;
+  const radius = finite(source.radius) && source.radius > 0 ? source.radius : 3 * UNITS_PER_METRE;
   const outerAngle = finite(source.outerAngle) && source.outerAngle > 0 ? Math.min(360, source.outerAngle) : 360;
   return {
     enabled: source.enabled !== false,

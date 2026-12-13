@@ -57,7 +57,7 @@ function image(seed: number, width = 16, height = 16): Uint8Array {
 }
 
 function sprite(textureGuid: string, pivot = { x: 0.5, y: 0 }): SpritePayload {
-  return { textureGuid, pixelsPerUnit: 20, pivot, collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }], width: 16, height: 16 };
+  return { textureGuid, pixelsPerUnit: 0.2, pivot, collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }], width: 16, height: 16 };
 }
 
 interface Placed { slotId: number; x: number; y: number; z?: number; sx?: number }
@@ -86,10 +86,10 @@ export async function runWorldSpriteBatchingProof(batching: boolean): Promise<{
       quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
       shadows: normalizeShadowSettings({ cascades: 1, mapSize: 512, distance: 20 }),
     });
-    const camera = new FreeCamera("Main Camera", new Vector3(0, 1.2, -7), scene);
-    camera.setTarget(new Vector3(0, 1.2, 0));
-    camera.minZ = 0.1;
-    camera.maxZ = 40;
+    const camera = new FreeCamera("Main Camera", new Vector3(0, 120, -700), scene);
+    camera.setTarget(new Vector3(0, 120, 0));
+    camera.minZ = 10;
+    camera.maxZ = 4000;
     scene.activeCamera = camera;
     setSceneWorldSpriteBatching(scene, batching);
 
@@ -100,18 +100,18 @@ export async function runWorldSpriteBatchingProof(batching: boolean): Promise<{
     const compiled = compileMaterialPlan(lowered.plan, { scene, name: "wall" });
     if (!compiled.ok) throw new Error("The wall's Material did not compile");
     await compiled.ready;
-    const wall = MeshBuilder.CreateBox("wall", { width: 12, height: 6, depth: 0.2 }, scene);
-    wall.position.set(0, 1.5, 0.6);
+    const wall = MeshBuilder.CreateBox("wall", { width: 1200, height: 600, depth: 20 }, scene);
+    wall.position.set(0, 150, 60);
     wall.material = compiled.material;
     const lights: Light[] = [];
     const fill = new HemisphericLight("fill", Vector3.Up(), scene);
-    applyAuthoredLightProperties(fill, { color: [0.6, 0.65, 0.8], intensity: 0.4, castShadows: false, range: 12, outerAngle: 70, innerAngle: 40, groundColor: [0.2, 0.2, 0.2] });
+    applyAuthoredLightProperties(fill, { color: [0.6, 0.65, 0.8], intensity: 0.4, castShadows: false, range: 1200, outerAngle: 70, innerAngle: 40, groundColor: [0.2, 0.2, 0.2] });
     const sun = new DirectionalLight("sun", new Vector3(-0.35, -0.4, 1).normalize(), scene);
-    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 2.5, castShadows: true, range: 12, outerAngle: 70, innerAngle: 40, groundColor: [0.2, 0.2, 0.2] });
+    applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 2.5, castShadows: true, range: 1200, outerAngle: 70, innerAngle: 40, groundColor: [0.2, 0.2, 0.2] });
     lights.push(fill, sun);
 
     binding.resourceCache = resourceCache;
-    binding.pixelsPerUnit = 20;
+    binding.pixelsPerUnit = 0.2;
     binding.textureBytes = new Map([
       ["tex-a", image(0)], ["tex-b", image(1)], ["tex-c", image(2)], ["tex-sheet", image(3, 32, 16)], ["tex-tiles", image(4, 32, 16)],
     ]);
@@ -157,10 +157,10 @@ export async function runWorldSpriteBatchingProof(batching: boolean): Promise<{
 
     const place = (frameId: number, shift: number) => {
       const actors: Placed[] = [
-        { slotId: 1, x: -2.6 + shift, y: 0.3 }, { slotId: 2, x: -2.9, y: 0.5 }, { slotId: 3, x: -2.3, y: 0.2 + shift },
-        { slotId: 4, x: -2.0, y: 0.4 }, { slotId: 5, x: -2.75 - shift, y: 0.65 }, { slotId: 6, x: -3.1, y: 0.9 },
-        { slotId: 7, x: -0.9, y: 0.4, sx: -1 }, { slotId: 8, x: 0.1 + shift, y: 0.4 }, { slotId: 9, x: 1.2, y: 0.2, z: 0.3 },
-        { slotId: 10, x: 2.1, y: 0.6 - shift, z: -0.6 }, { slotId: 11, x: 2.8, y: 0.3, z: 0.4 },
+        { slotId: 1, x: -260 + shift, y: 30 }, { slotId: 2, x: -290, y: 50 }, { slotId: 3, x: -230, y: 20 + shift },
+        { slotId: 4, x: -200, y: 40 }, { slotId: 5, x: -275 - shift, y: 65 }, { slotId: 6, x: -310, y: 90 },
+        { slotId: 7, x: -90, y: 40, sx: -1 }, { slotId: 8, x: 10 + shift, y: 40 }, { slotId: 9, x: 120, y: 20, z: 30 },
+        { slotId: 10, x: 210, y: 60 - shift, z: -60 }, { slotId: 11, x: 280, y: 30, z: 40 },
       ];
       applySnapshotToScene(scene, binding, {
         frameId, tickIndex: frameId, actorCount: actors.length,
@@ -215,7 +215,7 @@ export async function runWorldSpriteBatchingProof(batching: boolean): Promise<{
       };
     };
     const still = await read();
-    place(2, 0.15);
+    place(2, 15);
     crossfade(0.6);
     const moved = await read();
     view.dispose();

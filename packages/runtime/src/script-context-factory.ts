@@ -12,6 +12,7 @@ import {
   rotatorToQuat,
   SaveGameError,
   updateDeformerProperties,
+  UNITS_PER_METRE,
   zOrderFromDepth,
   type DynamicDecalSpawnRequest,
   type RenderTargetCaptureProperty,
@@ -1137,7 +1138,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
               services.drawDebug?.({
                 kind: "circle",
                 center: location,
-                radius: 0.08,
+                radius: 0.08 * UNITS_PER_METRE,
                 rotation: lookAtRotator({ x: 0, y: 0, z: 0 }, hit.normal),
                 color: { x: 1, y: 0, z: 0, w: 1 },
                 duration: 0,
@@ -1252,7 +1253,8 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           if (!guid) return;
           const pos = finiteVector(location as never, 0) ?? { x: 0, y: 0, z: 0 };
           const rot = rotatorToQuat(finiteRotator(rotation as never));
-          const ext = finiteVector(size as never, 1) ?? { x: 1, y: 1, z: 1 };
+          // A metre on each side unless sized.
+          const ext = finiteVector(size as never, UNITS_PER_METRE) ?? { x: UNITS_PER_METRE, y: UNITS_PER_METRE, z: UNITS_PER_METRE };
           const life = Number(lifetime);
           const fade = Number(fadeOutDuration);
           const color = finiteVector(tint as never, 1) ?? { x: 1, y: 1, z: 1 };
@@ -1263,7 +1265,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             opacity: Number.isFinite(alpha) ? Math.min(1, Math.max(0, alpha)) : 1,
             position: [pos.x, pos.y, pos.z],
             rotation: [rot.x, rot.y, rot.z, rot.w],
-            size: [ext.x > 0 ? ext.x : 1, ext.y > 0 ? ext.y : 1, ext.z > 0 ? ext.z : 1],
+            size: [ext.x > 0 ? ext.x : UNITS_PER_METRE, ext.y > 0 ? ext.y : UNITS_PER_METRE, ext.z > 0 ? ext.z : UNITS_PER_METRE],
             lifetime: Number.isFinite(life) && life > 0 ? life : 0,
             fadeOutDuration: Number.isFinite(fade) && fade > 0 ? fade : 0,
           };

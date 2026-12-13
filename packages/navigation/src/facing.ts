@@ -1,7 +1,7 @@
-import type { NavPoint } from "./types";
+import { NAV_UNITS_PER_METRE, type NavPoint } from "./types";
 
 /** XZ speed below which the facing keeps its previous yaw, to avoid jitter. */
-const MIN_FACING_SPEED = 0.01;
+const MIN_FACING_SPEED = 0.01 * NAV_UNITS_PER_METRE;
 
 /**
  * Recast crowd has no orientation. Yaw around Recast Y from XZ velocity.

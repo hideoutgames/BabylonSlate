@@ -958,7 +958,7 @@ export class AssetRegistry {
 
   private assertWritable(root: ContentRoot): void {
     if (root.readOnly) {
-      throw new Error(`Content root "${root.id}" is read-only`);
+      throw new Error(`${root.label ?? root.id} is read-only.`);
     }
   }
 

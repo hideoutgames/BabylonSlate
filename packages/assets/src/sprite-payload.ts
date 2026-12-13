@@ -1,3 +1,4 @@
+import { DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit } from "@haptic/core";
 import { assetSourceHeader } from "./installed-asset";
 import { sniffSourceImageSize } from "./image-size";
 import { defaultSpriteCollision2D, parseCollision2D, type Collision2D } from "./collision-2d";
@@ -26,10 +27,11 @@ export interface SpritePayload {
 /** Quad size, in pixels, for a Sprite whose Texture size is not known yet. */
 export const DEFAULT_SPRITE_PIXEL_SIZE = 100;
 
-export function createDefaultSpritePayload(): SpritePayload {
+/** A new Sprite, drawn at the project's Pixels Per Unit (`twoD.pixelsPerUnit`). */
+export function createDefaultSpritePayload(pixelsPerUnit: number = DEFAULT_PIXELS_PER_UNIT): SpritePayload {
   return {
     textureGuid: null,
-    pixelsPerUnit: 100,
+    pixelsPerUnit: resolvePixelsPerUnit(pixelsPerUnit),
     pivot: { x: DEFAULT_SPRITE_PIVOT.x, y: DEFAULT_SPRITE_PIVOT.y },
     collision: defaultSpriteCollision2D(),
   };
@@ -44,7 +46,7 @@ export function parseSpritePayload(value: unknown): SpritePayload {
   const source = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
   const sprite: SpritePayload = {
     textureGuid: typeof source.textureGuid === "string" && source.textureGuid.length > 0 ? source.textureGuid : null,
-    pixelsPerUnit: positiveFinite(source.pixelsPerUnit) ?? 100,
+    pixelsPerUnit: resolvePixelsPerUnit(source.pixelsPerUnit),
     pivot: parseSpritePivot(source.pivot),
     collision: parseSpriteCollision2D(source.collision),
   };
@@ -57,7 +59,7 @@ export function parseSpritePayload(value: unknown): SpritePayload {
 
 /** World size of a Sprite's quad: its Texture's pixels over Pixels Per Unit. */
 export function spriteWorldSize(sprite: Pick<SpritePayload, "pixelsPerUnit" | "width" | "height">): { width: number; height: number } {
-  const ppu = sprite.pixelsPerUnit > 0 ? sprite.pixelsPerUnit : 100;
+  const ppu = resolvePixelsPerUnit(sprite.pixelsPerUnit);
   return {
     width: (sprite.width ?? DEFAULT_SPRITE_PIXEL_SIZE) / ppu,
     height: (sprite.height ?? DEFAULT_SPRITE_PIXEL_SIZE) / ppu,

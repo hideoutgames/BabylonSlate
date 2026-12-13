@@ -1,4 +1,4 @@
-import { collision2DBlocksLight, collision2DBlocksPhysics, parseCollision2DBlocks, type Collision2DBlocks } from "@haptic/core";
+import { collision2DBlocksLight, collision2DBlocksPhysics, parseCollision2DBlocks, resolvePixelsPerUnit, type Collision2DBlocks } from "@haptic/core";
 
 /**
  * 2D collision shared by Tileset tiles, Sprites and Sprite Animation frames: a list of shapes, each with what it
@@ -184,7 +184,7 @@ export function spriteCollision2DFrame(options: {
   pixelHeight: number;
   pixelsPerUnit: number;
 }): Collision2DFrame {
-  const ppu = options.pixelsPerUnit > 0 ? options.pixelsPerUnit : 100;
+  const ppu = resolvePixelsPerUnit(options.pixelsPerUnit);
   const width = Math.max(0, options.pixelWidth) / ppu;
   const height = Math.max(0, options.pixelHeight) / ppu;
   return { x: -options.pivot.x * width, y: options.pivot.y * height, width, height };

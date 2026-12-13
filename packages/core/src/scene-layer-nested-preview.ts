@@ -1,7 +1,7 @@
 import { storedOverlayVisibility } from "./overlay-visibility";
 import { isVirtualizedOverlayClass, overlayVirtualizedItemsRealize, parseOverlayContainerProperties, serializedVirtualizedItem } from "./overlay-containers";
 import { overlayActorLayoutProxy, overlayLayoutKey, resolveOverlayLayout, type OverlayLayoutOptions } from "./overlay-layout";
-import { isOverlaySlotParent, normalizeOverlayLayoutBlocks, overlayLayoutPixels, overlaySlotSchema, type OverlayLayoutSlot } from "./overlay-slot";
+import { isOverlaySlotParent, normalizeOverlayLayoutBlocks, overlaySlotSchema, type OverlayLayoutSlot } from "./overlay-slot";
 import { normalizeRenderTransform } from "./render-transform";
 import { identitySerializedTransform, type SerializedActor, type SerializedComponent } from "./scene";
 import { SCENE_LAYER_SPAWN_DEPTH_LIMIT, sceneLayerActorSwitcherEntryAt, sceneLayerActorSwitcherStartIndex } from "./scene-layer-actor-switcher";
@@ -165,9 +165,7 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
     const [width, height] = resolveOverlayLayout([instance], { ...options.layout, includeUnmanagedBounds: true }).sizes.get(instance.id) ?? [0, 0];
     const frame: SerializedActor = { id: `${root.id}${PREVIEW_MARKER}frame`, name: "Frame", classId: "SceneLayerActor", parentId: null,
       transform: identitySerializedTransform(), visible: true, locked: placement.locked, folderId: null,
-      // Box sizes are stored in pixels; the laid-out size is layer units.
-      components: [{ id: "frame", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed",
-        width: overlayLayoutPixels(width, options.layout?.pixelsPerUnit), height: overlayLayoutPixels(height, options.layout?.pixelsPerUnit) } }] };
+      components: [{ id: "frame", classId: "2DOverlayBoxComponent", parentId: null, properties: { widthMode: "fixed", heightMode: "fixed", width, height } }] };
     generated.push(frame);
     const { horizontalAlignment, verticalAlignment } = overlaySlotSchema(instance).defaults;
     frameSlots.set(frame.id, { horizontalAlignment, verticalAlignment });

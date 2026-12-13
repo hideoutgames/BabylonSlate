@@ -14,10 +14,10 @@ Select an actor, then choose **Add Component > AI > Nav Agent**. The scene needs
 
 | Setting | Description |
 | --- | --- |
-| Radius | Agent radius in world units. Minimum 0.05. Default 0.5. |
-| Height | Agent height in world units. Minimum 0.1. Default 2. |
-| Max Speed | Top walking speed, in units per second. Default 3.5. |
-| Max Acceleration | How quickly it reaches that speed. Default 8. |
+| Radius | Agent radius in world units. Minimum 5. Default 50. |
+| Height | Agent height in world units. Minimum 10. Default 200. |
+| Max Speed | Top walking speed, in units per second. Default 350. |
+| Max Acceleration | How quickly it reaches that speed, in units per second squared. Default 800. |
 
 ## Notes
 

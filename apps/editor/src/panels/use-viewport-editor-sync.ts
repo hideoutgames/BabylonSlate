@@ -1,9 +1,11 @@
+import { resolvePixelsPerUnit } from "@haptic/core";
 import { useEffect, useState, type RefObject } from "react";
 import {
   normalizeSceneLayerCanvasDesign,
   pixelMatchedCameras,
   sceneLayerCameraFrame,
   sceneLayerDesignResolution,
+  SCENE_LAYER_PIXELS_PER_UNIT,
   sceneLayerPlayCanvas,
   type SceneLayerContentBounds,
   type SerializedScene,
@@ -168,7 +170,8 @@ export function useViewportEditorSync({
 
   // A Desired Scene Layer's canvas wraps its drawn content: measured once its visuals have loaded and after each edit.
   const [contentBounds, setContentBounds] = useState<SceneLayerContentBounds | null>(null);
-  const measureContent = scene?.overlayEditor === true && scene.settings.layerCanvas?.sizeMode === "desired";
+  const layerDocument = scene?.overlayEditor === true;
+  const measureContent = layerDocument && scene.settings.layerCanvas?.sizeMode === "desired";
   useEffect(() => {
     if (!measureContent || !scene) return;
     const measure = () => {
@@ -186,10 +189,8 @@ export function useViewportEditorSync({
   // The frame hides while the Scene starts on a Default Camera actor, so it follows actor edits too.
   const cameraFrame = scene
     ? sceneLayerCameraFrame(scene, {
-      context: {
-        resolution: sceneLayerDesignResolution(projectDocument?.settings.render),
-        pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit ?? 100,
-      },
+      context: { resolution: sceneLayerDesignResolution(projectDocument?.settings.render) },
+      pixelsPerUnit: resolvePixelsPerUnit(projectDocument?.settings.twoD.pixelsPerUnit),
       contentBounds: measureContent ? contentBounds : null,
       pixelMatched: projectDocument ? pixelMatchedCameras(projectDocument.settings.twoD) : false,
     })
@@ -216,10 +217,7 @@ export function useViewportEditorSync({
   // A Scene Layer tab's Preview Size: the view its layer is laid out for, framed beside the orange canvas, and the
   // selected top-level elements' anchor ticks on it.
   const previewSize = useLayerPreviewSize(scene?.overlayEditor ? documentId : null);
-  const canvasContext = {
-    resolution: sceneLayerDesignResolution(projectDocument?.settings.render),
-    pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit ?? 100,
-  };
+  const canvasContext = { resolution: sceneLayerDesignResolution(projectDocument?.settings.render) };
   const previewCanvas = scene?.overlayEditor ? sceneLayerPreviewCanvas(scene, canvasContext, previewSize) : null;
   const previewCanvasKey = JSON.stringify(previewCanvas);
   useEffect(() => {
@@ -254,11 +252,12 @@ export function useViewportEditorSync({
     editor.setPixelPerfect(
       viewportMode === "2d" && twoD.pixelPerfect
         ? {
-            pixelsPerUnit: twoD.pixelsPerUnit,
+            // A Scene Layer's units are design pixels.
+            pixelsPerUnit: layerDocument ? SCENE_LAYER_PIXELS_PER_UNIT : twoD.pixelsPerUnit,
           }
         : null,
     );
-  }, [projectDocument?.settings.twoD, viewportMode, engineEpoch, engineRef]);
+  }, [projectDocument?.settings.twoD, viewportMode, layerDocument, engineEpoch, engineRef]);
 
   // Camera previews and frustum guides frame orthographic cameras as Play draws them.
   const pixelMatchedLensKey = projectDocument && pixelMatchedCameras(projectDocument.settings.twoD)

@@ -13,8 +13,8 @@ Sweeps a capsule from a start point to an end point and reports the first hit.
 | In | Exec |  |
 | Start | Vector3 |  |
 | End | Vector3 |  |
-| Radius | Float | Defaults to 0.5. |
-| Half Height | Float | Half the length of the capsule's straight part, along its up axis. Defaults to 0.5. |
+| Radius | Float | Defaults to 50 (50 cm). |
+| Half Height | Float | Half the length of the capsule's straight part, along its up axis. Defaults to 50. |
 | Orientation | Rotator | Turns the shape. Defaults to no turn. |
 | Channel | CollisionChannel | Limits which colliders count, as on [**Line Trace**](line-trace.md). Defaults to All. |
 | Actors To Ignore | Array of Actor Reference | Actors the query passes through. |

@@ -62,16 +62,16 @@ const drawnTexts = (page: Page) => page.evaluate(() =>
 test("a root Class edit reaches an instance of its grandchild Class, nested under another instance, keeping the middle Class's override", async ({ page }, testInfo) => {
   test.setTimeout(240_000);
   // Main (the root) → Card Mid (its own title text) → Card Leaf (authors nothing).
-  const midTitle = { ...label("title", "Mid Title", 2), overrideKeys: ["text"] };
+  const midTitle = { ...label("title", "Mid Title", 200), overrideKeys: ["text"] };
   const files = await project([
-    createActor("frame", "Frame", { classId: "main", components: placedInstanceRows([label("title", "Root", 2)]) }),
+    createActor("frame", "Frame", { classId: "main", components: placedInstanceRows([label("title", "Root", 200)]) }),
     { ...createActor("card", "Card", {
       classId: "Card_Leaf",
-      components: placedInstanceRows([label("title", "Mid Title", 2)]),
-      transform: { position: [0, -5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: placedInstanceRows([label("title", "Mid Title", 200)]),
+      transform: { position: [0, -500, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     }), parentId: "frame" },
   ], [
-    [MAIN_CLASS_FILE, await classFile("00000000-0000-4000-8000-000000000002", "Main", "SceneLayerActor", { components: [label("title", "Root", 2)] })],
+    [MAIN_CLASS_FILE, await classFile("00000000-0000-4000-8000-000000000002", "Main", "SceneLayerActor", { components: [label("title", "Root", 200)] })],
     ["assets/Card Mid.class.hasset", await classFile("00000000-0000-4000-8000-000000000003", "Card Mid", "main", { components: [midTitle] })],
     ["assets/Card Leaf.class.hasset", await classFile("00000000-0000-4000-8000-000000000004", "Card Leaf", "Card_Mid", {})],
   ]);
@@ -88,7 +88,7 @@ test("a root Class edit reaches an instance of its grandchild Class, nested unde
   await expect(page.locator('[data-testid="document-tab"][data-document-kind="graph"]')).toBeVisible();
   // The root's title grows and a subtitle joins it.
   expect(await page.evaluate((components) => (globalThis as TestHost).__hapticTest.setMainGraphComponents(components),
-    [label("title", "Root After", 2, 140), label("subtitle", "Added", -2)])).toBe(true);
+    [label("title", "Root After", 200, 140), label("subtitle", "Added", -200)])).toBe(true);
 
   await page.locator('[data-testid="document-tab"][data-document-kind="scene-layer"]').getByTestId("document-tab-select").click();
   await waitForSceneViewportReady(page);

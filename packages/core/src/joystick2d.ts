@@ -1,6 +1,4 @@
-import { overlayLayoutUnits } from "./overlay-units";
-
-/** Authored SceneLayer joystick dimensions (Radius, Joystick Radius) are in pixels. */
+/** Authored SceneLayer joystick dimensions (Radius, Joystick Radius) are in layer units (design pixels). */
 export interface Joystick2DProperties {
   enabled: boolean;
   radius: number;
@@ -28,11 +26,6 @@ export function parseJoystick2DProperties(source: Partial<Joystick2DProperties> 
     backgroundMaterialGuid: material(source.backgroundMaterialGuid),
     joystickMaterialGuid: material(source.joystickMaterialGuid),
   };
-}
-
-/** A joystick's Radius and Joystick Radius (stored pixels) in layer units at the layer's Pixels Per Unit: the units it draws and reads pointers in. */
-export function joystick2DLayerProperties(properties: Joystick2DProperties, pixelsPerUnit: number | undefined): Joystick2DProperties {
-  return { ...properties, radius: overlayLayoutUnits(properties.radius, pixelsPerUnit), joystickRadius: overlayLayoutUnits(properties.joystickRadius, pixelsPerUnit) };
 }
 
 /** Clamp circular travel; remap the radial dead zone continuously to full input. */
