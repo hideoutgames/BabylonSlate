@@ -305,6 +305,23 @@ describe("typed asset dependencies", () => {
     expect(variable.requiredVariableNames).toEqual(["screen"]);
   });
 
+  it("loads the Texture a Convert To Sprite literal names with its owner, and leaves a wired Texture to its variable", () => {
+    const literal = collectAssetDependencyMetadata("Class", {
+      nodes: [{ id: "convert", type: "render.convertToSprite", data: { "default:texture": "hero-art" } }],
+      edges: [],
+    });
+    expect(literal.dependencies).toEqual(["hero-art"]);
+    expect(literal.requiredDependencies).toEqual(["hero-art"]);
+    const variable = collectAssetDependencyMetadata("Class", {
+      nodes: [
+        { id: "value", type: "variables.get", data: { variableName: "Art", propertyKey: "art" } },
+        { id: "convert", type: "render.convertToSprite", data: {} },
+      ],
+      edges: [{ source: "value", target: "convert", targetHandle: "texture" }],
+    });
+    expect(variable.requiredVariableNames).toEqual([]);
+  });
+
   it("loads the assets a Behaviour Tree's built-in tasks play with the tree", () => {
     const metadata = collectAssetDependencyMetadata("BehaviourTree", {
       blackboardGuid: "board",

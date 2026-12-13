@@ -418,6 +418,13 @@ describe("component script API", () => {
       expected: { type: "assignMesh", sortingLayer: "UI", orderInLayer: 3 },
     },
     {
+      // A placed Sprite's authored asset must not keep drawing after Set Sprite.
+      name: "Set Sprite re-emits assignMesh with the new Sprite",
+      component: { id: "c-1", classId: "SpriteComponent", properties: { assetGuid: "idle", sortingLayer: "Default", orderInLayer: 0 } },
+      writes: { assetGuid: "walk" },
+      expected: { type: "assignMesh", meshKind: "sprite", meshAssetGuid: "walk" },
+    },
+    {
       name: "Set Particle System re-emits assignParticle with guid and sorting",
       component: {
         id: "c-1",

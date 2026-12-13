@@ -40,7 +40,7 @@ import { createModelActorRoot } from "./glb-anim";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 import { createJoystick2DMesh } from "./joystick2d-mesh";
 import { createLandscapeMesh } from "./landscape-mesh";
-import { applyAlbedoTexture, applyTilemapAlbedoTextures, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
+import { applyAlbedoTexture, applyTilemapAlbedoTextures, spritePayloadFor, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 import { attachMeshCollisionDashes } from "./mesh-collision-dashes";
 import { createMirrorSurfaceMesh } from "./mirrors";
 import { createOverlayPanelMesh } from "./overlay-panel-mesh";
@@ -168,7 +168,7 @@ export function createSpriteComponentMesh(
   assets?: MeshAssetContext,
 ): Mesh {
   const spriteGuid = stringProp(component.properties.assetGuid);
-  const payload = spriteGuid ? assets?.spritePayloads?.get(spriteGuid) : undefined;
+  const payload = spritePayloadFor(assets, spriteGuid);
   const mesh = payload
     ? createSpriteQuad(scene, name, payload, spritePixelsPerUnit(payload.pixelsPerUnit, assets))
     : createPrimitiveMesh(scene, name, "sprite");

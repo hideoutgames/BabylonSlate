@@ -56,6 +56,18 @@ export const renderTargetNodes: NodeDefinition[] = [
     codegen: (ctx) => ({ "Render Target": `ctx.getRenderTargetTextureTarget(${ctx.input("Texture")})` }),
   },
   {
+    id: "render.convertToSprite",
+    title: "Convert To Sprite",
+    category: "render",
+    pure: true,
+    searchAliases: ["texture to sprite", "sprite from texture", "convert", "make sprite", "set sprite texture"],
+    pins: () => [
+      pin("texture", "Texture", "in", assetRef("Texture")),
+      pin("sprite", "Sprite", "out", assetRef("Sprite")),
+    ],
+    codegen: (ctx) => ({ Sprite: `ctx.convertTextureToSprite(${ctx.input("Texture")})` }),
+  },
+  {
     id: "render-target.capture",
     title: "Capture Render Target",
     category: "render",

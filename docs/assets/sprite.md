@@ -34,6 +34,7 @@ Double-tap a Sprite to open it.
 - A [Collider](../components/collider.md) with the **Sprite Collision** shape collides with every shape that blocks physics, placed by the pivot.
 - Light Only shapes cast 2D light shadows with no Collider. Physics And Light shapes cast only on an actor with a Sprite Collision Collider.
 - A Sprite always shows its whole Texture. Re-importing the Texture at another size resizes the sprite.
+- A script can show a Texture with no Sprite asset: [Convert To Sprite](../scripting/class/convert-to-sprite.md) gives the Sprite this asset would be when new.
 
 ## Related
 

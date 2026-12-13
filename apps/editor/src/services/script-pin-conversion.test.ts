@@ -56,6 +56,18 @@ describe("scriptPinConversion", () => {
     expect(convert()({ ...paletteColor, type: { kind: "color" } }, input({ kind: "paletteColor" }))).toBeNull();
   });
 
+  it("converts a Texture into a Sprite input with Convert To Sprite, and nothing else into or out of a Sprite", () => {
+    const texture: SerializedPin = { ...reference("Actor"), type: { kind: "assetRef", assetType: "Texture" } };
+    const conversion = convert()(texture, input({ kind: "assetRef", assetType: "Sprite" }));
+    expect(conversion).toMatchObject({ label: "Convert to Sprite", inPinId: "texture", outPinId: "sprite", paletteNode: { id: "render.convertToSprite" } });
+    const pins = conversion!.paletteNode.pins ?? [];
+    expect(pins.find((pin) => pin.id === "texture")).toMatchObject({ direction: "in", type: { kind: "assetRef", assetType: "Texture" } });
+    expect(pins.find((pin) => pin.id === "sprite")).toMatchObject({ direction: "out", type: { kind: "assetRef", assetType: "Sprite" } });
+    expect(convert()({ ...texture, type: { kind: "assetRef", assetType: "RenderTargetTexture" } }, input({ kind: "assetRef", assetType: "Sprite" }))).toBeNull();
+    expect(convert()(texture, input({ kind: "assetRef", assetType: "Material" }))).toBeNull();
+    expect(convert()({ ...texture, type: { kind: "assetRef", assetType: "Sprite" } }, input({ kind: "assetRef", assetType: "Texture" }))).toBeNull();
+  });
+
   it.each([
     ["MovementComponent", "vec3"],
     ["SaveGameComponent", "rotator"],
