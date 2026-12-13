@@ -41,7 +41,7 @@ export { followsPose, setScenePoseBounds } from "../pose-bounds";
 export { ResourceCache } from "../resource-cache";
 export { isRevealPending } from "../reveal-pending";
 export { SceneLayerCompositor } from "../scene-layer-compositor";
-export { buildSceneLayerHud } from "../scene-layer-hud-fixture";
+export { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "../scene-layer-hud-fixture";
 export { setSceneOutputScale } from "../scene-output-scale";
 export { setSceneRenderSettings } from "../scene-render-mode";
 export { SCREEN_SHADOW_LEVELS } from "../screen-shadows";

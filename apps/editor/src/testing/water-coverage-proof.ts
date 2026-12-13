@@ -16,17 +16,17 @@ import { compileMaterialPlan, configureEditorRenderingGroups, createWaterMesh, s
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 
-const SEA = -6;
+const SEA = -600;
 /** Camera positions and the point each looks at. */
 const CAMERAS: ReadonlyArray<{ position: readonly [number, number, number]; target: readonly [number, number, number] }> = [
   // Global Water's dense cells follow the camera's X/Z, so neighbours a few hundred metres away lie in its wide far
   // cells. Each camera looks down far enough that the frame's top edge still meets water.
-  { position: [0, 34, 0], target: [0, SEA, 90] },
+  { position: [0, 3400, 0], target: [0, SEA, 9000] },
   // FT_World's world camera, reached by recentring the grid built for the view before.
-  { position: [-4, 52, -82], target: [4, 0, 6] },
-  { position: [0, 300, 200], target: [-40, SEA, 620] },
-  { position: [300, 200, 100], target: [320, SEA, 420] },
-  { position: [0, 600, 0], target: [100, SEA, 500] },
+  { position: [-400, 5200, -8200], target: [400, 0, 600] },
+  { position: [0, 30_000, 20_000], target: [-4000, SEA, 62_000] },
+  { position: [30_000, 20_000, 10_000], target: [32_000, SEA, 42_000] },
+  { position: [0, 60_000, 0], target: [10_000, SEA, 50_000] },
 ];
 
 /** An opaque unlit Material of one colour on the GPU waves path. */
@@ -60,11 +60,11 @@ export async function runWaterCoverageProof(density: number = 1) {
   try {
     configureEditorRenderingGroups(scene);
     scene.clearColor = new Color4(1, 0, 1, 1);
-    const camera = new FreeCamera("camera", new Vector3(0, 34, 0), scene);
+    const camera = new FreeCamera("camera", new Vector3(0, 3400, 0), scene);
     // An authored camera's defaults: 60 degrees, 1 km far clip (Global Water's extent follows it).
     camera.fov = Math.PI / 3;
-    camera.minZ = 0.1;
-    camera.maxZ = 1000;
+    camera.minZ = 10;
+    camera.maxZ = 100_000;
     scene.activeCamera = camera;
     setSceneRenderSettings(scene, {
       mode: "pbr",
@@ -79,14 +79,14 @@ export async function runWaterCoverageProof(density: number = 1) {
     const global = createWaterMesh(scene, "global", normalizeWaterBody({}, "global"), water, green.material);
     global.position.set(0, SEA, 0);
     // Far neighbours at Global Water's height, past its dense cells: an Ocean ahead and a Lake off to the side.
-    const ocean = createWaterMesh(scene, "ocean", normalizeWaterBody({ width: 260, length: 160 }, "ocean"), water, blue.material);
-    ocean.position.set(-40, SEA, 620);
+    const ocean = createWaterMesh(scene, "ocean", normalizeWaterBody({ width: 26_000, length: 16_000 }, "ocean"), water, blue.material);
+    ocean.position.set(-4000, SEA, 62_000);
     // FT_World's Ocean: a short seeded wind sea with no swell, east of the island.
-    const ftOcean = createWaterMesh(scene, "ftOcean", normalizeWaterBody({ width: 40, length: 80 }, "ocean"),
-      { ...water, waveSeed: 7, waveHeight: 0.6, waveLength: 18, swellHeight: 0 }, blue.material);
-    ftOcean.position.set(36, SEA, 0);
-    const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 180, length: 120, depth: 6 }, "lake"), water, cyan.material);
-    lake.position.set(320, SEA, 420);
+    const ftOcean = createWaterMesh(scene, "ftOcean", normalizeWaterBody({ width: 4000, length: 8000 }, "ocean"),
+      { ...water, waveSeed: 7, waveHeight: 60, waveLength: 1800, swellHeight: 0 }, blue.material);
+    ftOcean.position.set(3600, SEA, 0);
+    const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 18_000, length: 12_000, depth: 600 }, "lake"), water, cyan.material);
+    lake.position.set(32_000, SEA, 42_000);
     // The waves hold still, so the frames compare.
     setSceneWaterTime(scene, 3);
     const graph = new ForwardSceneFrameGraph(scene);
@@ -109,7 +109,7 @@ export async function runWaterCoverageProof(density: number = 1) {
       const pixels = await draw();
       const ahead = camera.getDirection(Vector3.Forward());
       ahead.y = 0;
-      ahead.normalize().scaleInPlace(800).addInPlace(camera.position);
+      ahead.normalize().scaleInPlace(80_000).addInPlace(camera.position);
       ahead.y = SEA;
       const projected = Vector3.Project(ahead, Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(canvas.width, canvas.height));
       views.push({ camera: position, pixels, checkedFrom: Math.max(0, Math.ceil(projected.y)) });

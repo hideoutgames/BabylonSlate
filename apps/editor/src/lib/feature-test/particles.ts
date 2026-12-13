@@ -1,3 +1,4 @@
+import { STANDARD_GRAVITY } from "@haptic/core";
 import {
   createDefaultParticleSystemPayload,
   normalizeParticleEmitterPayload,
@@ -27,7 +28,7 @@ import {
   type Vec3,
 } from "./context";
 import { classGraph, gExec, gNode, gWire } from "./graph";
-import { stressPoint } from "./layout";
+import { m, metrePoint, stressPoint } from "./layout";
 import { FEATURE_TEST_SPRITE_SHEET } from "./imports";
 import { FEATURE_TEST_MATERIAL_NAMES, featureTestMaterialAssetGuid } from "./materials";
 import { featureTestGlobalParameterCollection } from "./scripting";
@@ -156,7 +157,7 @@ async function saveSpawner(ctx: FeatureTestContext, flash: string): Promise<Feat
       gNode("where", "transform.getLocation", 480, 200),
       gNode("at", "particles.spawnAtLocation", 480, 0, { "default:system": flash }),
       gNode("check-at", "debug.assertIsValid", 740, 0, { "default:message": "Spawn Particles At Location returned no effect" }),
-      gNode("attached", "particles.spawnAttached", 1000, 0, { "default:system": flash, "default:locationOffset": { x: 0, y: 1, z: 0 } }),
+      gNode("attached", "particles.spawnAttached", 1000, 0, { "default:system": flash, "default:locationOffset": { x: 0, y: m(1), z: 0 } }),
       gNode("check-attached", "debug.assertIsValid", 1260, 0, { "default:message": "Spawn Particles Attached returned no effect" }),
     ],
     edges: [
@@ -404,7 +405,7 @@ function fountainEmitter(materialGuid: string): ParticleEmitterPayload {
     },
     shape: {
       kind: "cone",
-      radius: 0.15,
+      radius: m(0.15),
       angle: 0.5,
       radiusRange: 1,
       heightRange: 1,
@@ -413,8 +414,8 @@ function fountainEmitter(materialGuid: string): ParticleEmitterPayload {
     },
     initialize: {
       lifetime: { mode: "constant", value: 2 },
-      speed: { mode: "range", min: 4, max: 6 },
-      size: { mode: "curve", keys: [{ t: 0, value: 0.2 }, { t: 0.3, value: 0.45 }, { t: 1, value: 0.1 }] },
+      speed: { mode: "range", min: m(4), max: m(6) },
+      size: { mode: "curve", keys: [{ t: 0, value: m(0.2) }, { t: 0.3, value: m(0.45) }, { t: 1, value: m(0.1) }] },
       color: {
         mode: "curve",
         keys: [
@@ -426,7 +427,7 @@ function fountainEmitter(materialGuid: string): ParticleEmitterPayload {
       rotation: { enabled: true, start: { mode: "range", min: 0, max: 6.28 }, speed: { mode: "constant", value: 2 } },
     },
     overLife: { drag: { enabled: true, amount: { mode: "constant", value: 0.05 } } },
-    forces: { gravity: { enabled: true, acceleration: [0, -6, 0] } },
+    forces: { gravity: { enabled: true, acceleration: metrePoint([0, -6, 0]) } },
     render: { materialGuid, blendMode: "standard", billboard: "all" },
   });
 }
@@ -439,11 +440,11 @@ function flashEmitter(materialGuid: string): ParticleEmitterPayload {
       rate: { mode: "constant", value: 0 },
       bursts: { enabled: true, entries: [{ time: 0, count: 40, cycles: 1, interval: 1 }] },
     },
-    shape: { kind: "sphere", radius: 0.2, radiusRange: 1, direction: { mode: "radial", randomizer: 0.2 } },
+    shape: { kind: "sphere", radius: m(0.2), radiusRange: 1, direction: { mode: "radial", randomizer: 0.2 } },
     initialize: {
       lifetime: { mode: "constant", value: 0.6 },
-      speed: { mode: "range", min: 2, max: 3 },
-      size: { mode: "constant", value: 0.2 },
+      speed: { mode: "range", min: m(2), max: m(3) },
+      size: { mode: "constant", value: m(0.2) },
       color: { mode: "curve", keys: [{ t: 0, color: [1, 0.9, 0.5, 1] }, { t: 1, color: [1, 0.4, 0.1, 0] }] },
     },
     render: { materialGuid, blendMode: "additive", billboard: "all" },
@@ -464,11 +465,11 @@ function sparksEmitter(materialGuid: string): ParticleEmitterPayload {
         ],
       },
     },
-    shape: { kind: "sphere", radius: 0.2, radiusRange: 0.5, direction: { mode: "radial", randomizer: 0.3 } },
+    shape: { kind: "sphere", radius: m(0.2), radiusRange: 0.5, direction: { mode: "radial", randomizer: 0.3 } },
     initialize: {
       lifetime: { mode: "range", min: 0.6, max: 1.2 },
-      speed: { mode: "range", min: 4, max: 8 },
-      size: { mode: "range", min: 0.08, max: 0.16 },
+      speed: { mode: "range", min: m(4), max: m(8) },
+      size: { mode: "range", min: m(0.08), max: m(0.16) },
       color: {
         mode: "curve",
         keys: [
@@ -481,9 +482,9 @@ function sparksEmitter(materialGuid: string): ParticleEmitterPayload {
     },
     overLife: {
       velocity: { enabled: true, multiplier: { mode: "curve", keys: [{ t: 0, value: 1 }, { t: 1, value: 0.3 }] } },
-      speedLimit: { enabled: true, limit: { mode: "constant", value: 6 }, damping: 0.3 },
+      speedLimit: { enabled: true, limit: { mode: "constant", value: m(6) }, damping: 0.3 },
     },
-    forces: { gravity: { enabled: true, acceleration: [0, -9.81, 0] } },
+    forces: { gravity: { enabled: true, acceleration: [0, -STANDARD_GRAVITY, 0] } },
     render: { materialGuid, blendMode: "additive", billboard: "stretched" },
     // Spark Intensity scales the bursts; Spark Tint tints the sparks.
     bindings: [
@@ -500,15 +501,15 @@ function smokeEmitter(materialGuid: string): ParticleEmitterPayload {
     spawn: { rate: { mode: "constant", value: 18 } },
     shape: {
       kind: "cylinder",
-      radius: 0.6,
-      height: 0.2,
+      radius: m(0.6),
+      height: m(0.2),
       radiusRange: 1,
       direction: { mode: "directed", direction1: [-0.15, 1, -0.15], direction2: [0.15, 1, 0.15] },
     },
     initialize: {
       lifetime: { mode: "range", min: 3, max: 4 },
-      speed: { mode: "range", min: 0.6, max: 1 },
-      size: { mode: "curve", keys: [{ t: 0, value: 0.6 }, { t: 1, value: 2.2 }] },
+      speed: { mode: "range", min: m(0.6), max: m(1) },
+      size: { mode: "curve", keys: [{ t: 0, value: m(0.6) }, { t: 1, value: m(2.2) }] },
       color: {
         mode: "curve",
         keys: [
@@ -524,7 +525,7 @@ function smokeEmitter(materialGuid: string): ParticleEmitterPayload {
       },
     },
     overLife: { drag: { enabled: true, amount: { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 0.2 }] } } },
-    forces: { gravity: { enabled: true, acceleration: [0.3, 0.2, 0] } },
+    forces: { gravity: { enabled: true, acceleration: metrePoint([0.3, 0.2, 0]) } },
     render: { materialGuid, blendMode: "standard", billboard: "y" },
   });
 }
@@ -534,11 +535,11 @@ function stressEmitter(materialGuid: string): ParticleEmitterPayload {
   return normalizeParticleEmitterPayload({
     emitter: { loop: "infinite", duration: 2, prewarm: STRESS_LIFETIME, capacity: STRESS_CAPACITY },
     spawn: { rate: { mode: "constant", value: STRESS_RATE } },
-    shape: { kind: "sphere", radius: 2, radiusRange: 1, direction: { mode: "radial", randomizer: 0 } },
+    shape: { kind: "sphere", radius: m(2), radiusRange: 1, direction: { mode: "radial", randomizer: 0 } },
     initialize: {
       lifetime: { mode: "constant", value: STRESS_LIFETIME },
-      speed: { mode: "constant", value: 0.5 },
-      size: { mode: "constant", value: 0.2 },
+      speed: { mode: "constant", value: m(0.5) },
+      size: { mode: "constant", value: m(0.2) },
       color: { mode: "constant", color: [0.3, 0.6, 1, 1] },
     },
     render: { materialGuid, blendMode: "additive", billboard: "all" },
@@ -564,7 +565,7 @@ export function glowGraph(name: string, materialGuid: string, globalParameters: 
     if (x !== undefined) found.position = { ...found.position, x };
   };
   edit("create", { "default:lifetime": [1.8] });
-  edit("shape", { "default:radius": [0.6] });
+  edit("shape", { "default:radius": [m(0.6)] });
   edit("gradient", {
     stops: [
       { position: 0, value: [0.5, 0.9, 1, 1] },
@@ -584,7 +585,7 @@ export function glowGraph(name: string, materialGuid: string, globalParameters: 
       properties: { parameterId: "ft-fx-glow-rate", valueType: "float" },
     },
     {
-      // Emit Power is FT_GlobalParams' Wind Strength (1), which the Data Probe sets to 2.5 in Play.
+      // Emit Power is FT_GlobalParams' Wind Strength (1 m/s), which the Data Probe sets to 2.5 m/s in Play.
       id: "windStrength",
       type: "global.parameter",
       position: { x: -450, y: 120 },
@@ -594,13 +595,13 @@ export function glowGraph(name: string, materialGuid: string, globalParameters: 
       id: "gravity",
       type: "force.gravity",
       position: { x: 1280, y: 0 },
-      properties: { ...newParticleNodeProperties("force.gravity"), "default:acceleration": [0, 1.5, 0] },
+      properties: { ...newParticleNodeProperties("force.gravity"), "default:acceleration": [0, m(1.5), 0] },
     },
     {
       id: "sizeRandom",
       type: "random.range",
       position: { x: -450, y: 300 },
-      properties: { ...newParticleNodeProperties("random.range"), "default:min": [0.12], "default:max": [0.35] },
+      properties: { ...newParticleNodeProperties("random.range"), "default:min": [m(0.12)], "default:max": [m(0.35)] },
     },
     // A Reroute knot on the Random → Size wire; it builds exactly as the direct wire.
     { id: "sizeKnot", type: PARTICLE_REROUTE_NODE_TYPE, position: { x: -150, y: 340 }, properties: {} },
@@ -631,8 +632,8 @@ export function sheetFlipbookGraph(name: string, materialGuid: string): Particle
     if (!found) throw new Error(`FeatureTest Particle Graph has no "${id}" node.`);
     Object.assign(found.properties, properties);
   };
-  edit("create", { "default:emitPower": [0.6], "default:lifetime": [3], "default:size": [0.8], "default:color": [1, 1, 1, 1] });
-  edit("shape", { "default:radius": [0.4] });
+  edit("create", { "default:emitPower": [m(0.6)], "default:lifetime": [3], "default:size": [m(0.8)], "default:color": [1, 1, 1, 1] });
+  edit("shape", { "default:radius": [m(0.4)] });
   edit("output", { "default:emitRate": [6] });
   const { columns, rows } = FEATURE_TEST_SPRITE_SHEET;
   graph.nodes.push(
@@ -680,22 +681,22 @@ export function surfaceSparksGraph(name: string, materialGuid: string, flashEmit
   if (!shape || !create || !output) throw new Error("FeatureTest Particle Graph is missing its default spine.");
   shape.type = "shape.mesh";
   shape.properties = { ...newParticleNodeProperties("shape.mesh"), source: "ownerMesh", useMeshNormals: true };
-  Object.assign(create.properties, { "default:emitPower": [1], "default:lifetime": [1.2] });
+  Object.assign(create.properties, { "default:emitPower": [m(1)], "default:lifetime": [1.2] });
   Object.assign(output.properties, { "default:emitRate": [24] });
   const node = (id: string, type: string, x: number, y: number, properties: Record<string, unknown> = {}) =>
     graph.nodes.push({ id, type, position: { x, y }, properties: { ...newParticleNodeProperties(type), ...properties } });
   node("steer", "update.direction", 860, -200);
-  node("noise", "update.noise", 1100, -200, { "default:strength": [1.5, 1.5, 1.5] });
+  node("noise", "update.noise", 1100, -200, { "default:strength": metrePoint([1.5, 1.5, 1.5]) });
   node("spin", "update.angleDegrees", 1500, -200);
   node("size", "update.size", 1700, -200);
   node("spawn", "trigger.spawn", 1900, -200, { emitterGuid: flashEmitterGuid, limit: 4, minInterval: 0.25 });
   node("direction", "input.contextual.direction", 200, -500);
   node("ageRatio", "input.contextual.normalizedAge", 200, -400);
   node("upward", "math.nlerp", 450, -450, { "default:b": [0, 1, 0] });
-  node("speed", "math.multiply", 650, -450, { "default:b": [1.5] });
+  node("speed", "math.multiply", 650, -450, { "default:b": [m(1.5)] });
   node("age", "input.contextual.age", 1100, -500);
   node("spinRate", "math.multiply", 1300, -500, { "default:b": [180] });
-  node("sizeRandom", "random.range", 1300, -650, { valueType: "float", lock: "everyRead", "default:min": [0.06], "default:max": [0.2] });
+  node("sizeRandom", "random.range", 1300, -650, { valueType: "float", lock: "everyRead", "default:min": [m(0.06)], "default:max": [m(0.2)] });
   node("keepSize", "utility.localVariable", 1500, -650, { scope: "particle" });
   // Spine: Create → Mesh Shape → Update Direction → Noise → Apply Velocity → Update Angle (Degrees)
   // → Update Size → Spawn Emitter → Update Color → Emitter Output.

@@ -1832,6 +1832,8 @@ async function fogHost(
   options?: ConstructorParameters<typeof ForwardSceneFrameGraph>[1],
 ) {
   const { engine, scene, camera } = host();
+  // Centimetres: the camera 4 m back, a 1 m Fog Volume 6 m ahead.
+  camera.position.z = -400;
   // The spatial chain needs four float targets and depth sampling.
   Object.assign(engine.getCaps(), {
     maxDrawBuffers: 4, drawBuffersExtension: true, depthTextureExtension: true,
@@ -1839,11 +1841,11 @@ async function fogHost(
   });
   updateSceneRenderingSettings(scene, { mode: "pbr", effects: { ...DEFAULT_RENDER_EFFECTS, ...effects }, ...(quality ? { quality } : {}) });
   const root = new TransformNode("fog", scene);
-  root.position.z = 6;
+  root.position.z = 600;
   upsertFogVolumes(scene, "fog", root, fogVolumeBindings([{ id: "fog", classId: "FogVolumeComponent", properties: {} }]));
-  new PointLight("near", new Vector3(0, 2, 0), scene);
-  const far = new PointLight("far", new Vector3(500, 2, 0), scene);
-  far.range = 1;
+  new PointLight("near", new Vector3(0, 200, 0), scene);
+  const far = new PointLight("far", new Vector3(50_000, 200, 0), scene);
+  far.range = 100;
   setup?.(scene);
   const graph = new ForwardSceneFrameGraph(scene, options);
   await graph.prepare(camera);
@@ -1903,7 +1905,7 @@ it("keeps an idle fog march's graph while lights come within reach, and binds th
   camera.rotation.y = Math.PI;
   expect(skipped().sort()).toEqual(FOG_ONLY_TASKS);
   // With no Fog Volume in view the march binds no light.
-  far.position.x = 1;
+  far.position.x = 100;
   bindings.clear();
   expect(skipped().sort()).toEqual(FOG_ONLY_TASKS);
   expect(bindings.count()).toEqual([]);
@@ -1912,7 +1914,7 @@ it("keeps an idle fog march's graph while lights come within reach, and binds th
   expect(graph.readiness(camera)).not.toMatchObject({ preparationRequired: true });
   expect(skipped()).toEqual([]);
   expect(bindings.count()).toEqual([2]);
-  expect(bindings.position(1)).toEqual([[1, 2, 0, 1]]);
+  expect(bindings.position(1)).toEqual([[100, 200, 0, 1]]);
   expect(bindings.marches()).toEqual(marches);
   expect(graph.diagnostics().graphBuilds).toBe(builds);
   graph.dispose();
@@ -1930,19 +1932,19 @@ it.each([
   const marches = bindings.marches();
   expect(bindings.count()).toEqual([1]);
   const builds = graph.diagnostics().graphBuilds;
-  far.position.x = 1;
+  far.position.x = 100;
   expect(graph.readiness(camera)).not.toMatchObject({ preparationRequired: true });
   bindings.clear();
   expect(skipped()).toEqual([]);
   expect(bindings.count()).toEqual([2]);
-  expect(bindings.position(1)).toEqual([[1, 2, 0, 1]]);
+  expect(bindings.position(1)).toEqual([[100, 200, 0, 1]]);
   // A light that moves within reach inside the frame, after the view's checks, is bound in that same frame.
-  far.position.x = 500;
-  scene.onBeforeRenderObservable.addOnce(() => { far.position.x = 1; });
+  far.position.x = 50_000;
+  scene.onBeforeRenderObservable.addOnce(() => { far.position.x = 100; });
   bindings.clear();
   expect(skipped()).toEqual([]);
   expect(bindings.count()).toEqual([2]);
-  far.position.x = 500;
+  far.position.x = 50_000;
   bindings.clear();
   expect(skipped()).toEqual([]);
   expect(bindings.count()).toEqual([1]);
@@ -1960,16 +1962,16 @@ it("binds whichever light is nearest to a running march's slot without a rebuild
   const bound = vi.spyOn(Effect.prototype, "setFloat4");
   const slotPositions = () => bound.mock.calls.filter(([name]) => name === "volumePosition0").map(([, ...position]) => position);
   // `near` holds the only slot until `far`, which casts no shadow either, comes closer to the camera than it.
-  far.position.set(0, 1, 0);
+  far.position.set(0, 100, 0);
   expect(graph.readiness(camera)).not.toMatchObject({ preparationRequired: true });
   bound.mockClear();
   expect(skipped()).toEqual([]);
-  expect(slotPositions()).toEqual([[0, 1, 0, 1]]);
+  expect(slotPositions()).toEqual([[0, 100, 0, 1]]);
   expect(graph.diagnostics().graphBuilds).toBe(builds);
-  far.position.set(500, 2, 0);
+  far.position.set(50_000, 200, 0);
   bound.mockClear();
   expect(skipped()).toEqual([]);
-  expect(slotPositions()).toEqual([[0, 2, 0, 1]]);
+  expect(slotPositions()).toEqual([[0, 200, 0, 1]]);
   expect(graph.diagnostics().graphBuilds).toBe(builds);
   graph.dispose();
 });
@@ -1982,8 +1984,8 @@ async function shadowedFogHost() {
     scene.getEngine()._features.supportCSM = true;
     updateSceneRenderingSettings(scene, { shadows: normalizeShadowSettings({ cascades: 1, mapSize: 256 }) });
     sun = new DirectionalLight("sun", new Vector3(0, -1, 0.2), scene);
-    const receiver = MeshBuilder.CreatePlane("receiver", { size: 2 }, scene);
-    receiver.position.z = 1;
+    const receiver = MeshBuilder.CreatePlane("receiver", { size: 200 }, scene);
+    receiver.position.z = 100;
     receiver.material = new StandardMaterial("receiver", scene);
     const controller = sceneShadowController(scene);
     controller.register(sun, true);

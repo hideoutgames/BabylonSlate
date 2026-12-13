@@ -27,7 +27,7 @@ describe("SceneLayer joystick", () => {
       type: "assignMesh", slotId: 1, actorGuid: "stick", sceneLayerId: "controls", meshKind: "2djoystick", meshAssetGuid: null, hitTest: "block",
       parts: [{ componentId: "joystick", meshKind: "2djoystick", meshAssetGuid: null, parentId: null,
         position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
-        joystick: parseJoystick2DProperties({ radius: 200, joystickRadius: 100, deadZone: 0.2, ...properties }) }],
+        joystick: parseJoystick2DProperties({ radius: 2, joystickRadius: 1, deadZone: 0.2, ...properties }) }],
     };
     applyAssignMesh(layer.scene, binding, command);
     const root = binding.meshes.get(1)!;
@@ -94,7 +94,7 @@ describe("SceneLayer joystick", () => {
 
   it("keeps another held joystick's contribution when one finger releases", () => {
     const { layer, input, hits, value } = setup({ deadZone: 0 });
-    const second = createJoystick2DMesh(layer.scene, "second", { radius: 200, joystickRadius: 100, deadZone: 0 });
+    const second = createJoystick2DMesh(layer.scene, "second", { radius: 2, joystickRadius: 1, deadZone: 0 });
     second.position.x = 4;
     second.metadata = { ...second.metadata, overlayActorGuid: "second" };
     second.computeWorldMatrix(true);
@@ -138,7 +138,7 @@ describe("SceneLayer joystick", () => {
     };
     const scene = createDefaultScene();
     scene.actors = [createActor("editor-stick", "Stick", { classId: "SceneLayerActor", components: [{ id: "stick", classId: "2DJoystickComponent",
-      properties: { backgroundMaterialGuid: "bg", joystickMaterialGuid: "thumb", radius: 200, joystickRadius: 50 } }] })];
+      properties: { backgroundMaterialGuid: "bg", joystickMaterialGuid: "thumb", radius: 2, joystickRadius: 0.5 } }] })];
     applySceneToBabylonScene(layer.scene, scene, { resolveMaterial });
     const mesh = layer.scene.meshes.find(candidate => candidate.name.includes("editor-stick") && joystick2DMesh(candidate))!;
     const visual = joystick2DMesh(mesh)!;

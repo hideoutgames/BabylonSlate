@@ -17,7 +17,7 @@ A Collider is simulated only on an actor that has a body: a Rigid Body, or a [Me
 | Setting | Description |
 | --- | --- |
 | Shape Kind | 3D: **Box**, **Sphere**, **Capsule** or **Cylinder**. 2D: **Box 2D**, **Circle**, **Capsule 2D** or **Sprite Collision**. Changing it refits the shape to the Mesh when there is one. |
-| Half Extents | Box and Box 2D. Half the size along each axis. Default 0.5. |
+| Half Extents | Box and Box 2D. Half the size along each axis, in world units. Default 50. |
 | Radius | Sphere, circle, capsule and cylinder. |
 | Half Height | Capsule. Half the length of the straight section between the rounded ends. |
 | Height | Cylinder. Full height. |

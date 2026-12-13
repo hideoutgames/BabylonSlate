@@ -1,4 +1,5 @@
 import type { WaterDefinition } from "./water";
+import { STANDARD_GRAVITY, UNITS_PER_METRE } from "./world-units";
 
 /**
  * FFT ocean spectrum: the wave source of every water body, after the FFT-Ocean
@@ -7,7 +8,7 @@ import type { WaterDefinition } from "./water";
  * modes on the CPU (`WaterSpectrumField`), so floating objects ride the waves that are drawn.
  *
  * Conventions shared with the GPU passes: cascade c holds the field in its turned frame p = R(−turn_c)·(X, Z)
- * (`WATER_SPECTRUM_TURNS`) on a periodic patch of `patchSizes[c]` metres; texel (i, j) of an N-grid holds the field at
+ * (`WATER_SPECTRUM_TURNS`) on a periodic patch of `patchSizes[c]` world units; texel (i, j) of an N-grid holds the field at
  * p = (i, j)·L_c / N. A mode with wavevector k (2π·n / L_c for signed bin n) travels along +k with phase k·p − ωt. Its
  * initial amplitude h0(k) is drawn from a Gaussian hashed from (Wave Seed, cascade, n), never from the grid size, so
  * every quality draws the same modes and the CPU physics grid holds exactly the GPU's lowest modes. Each mode's angular
@@ -17,7 +18,8 @@ import type { WaterDefinition } from "./water";
  */
 
 const TAU = 2 * Math.PI;
-export const WATER_SPECTRUM_GRAVITY = 9.81;
+/** Gravity in the deep-water dispersion relation ω² = g·k, in world units per second squared. */
+export const WATER_SPECTRUM_GRAVITY = STANDARD_GRAVITY;
 /** Seconds (at Wave Speed 1) after which the whole spectrum repeats exactly. */
 export const WATER_SPECTRUM_PERIOD = 1024;
 /** Cascades every spectrum layout partitions its band into (the renderer draws the first `fftCascades` of them). */
@@ -83,7 +85,7 @@ interface SpectrumComponent {
 /** One Water definition's spectrum and cascade layout. Immutable; shared by every body that uses the asset. */
 export interface WaterSpectrum {
   readonly components: readonly SpectrumComponent[];
-  /** Peak wavenumber of the wind sea (rad/m): the detail gain fades the tail above a few times it. */
+  /** Peak wavenumber of the wind sea (rad per world unit): the detail gain fades the tail above a few times it. */
   readonly windPeakK: number;
   readonly detail: number;
   /**
@@ -95,7 +97,7 @@ export interface WaterSpectrum {
   readonly waveSpeed: number;
   /** Metres of each cascade's periodic patch. */
   readonly patchSizes: readonly number[];
-  /** Wavenumber edges (rad/m): cascade c synthesizes bandEdges[c] ≤ |k| < bandEdges[c + 1] (its Nyquist radius caps it). */
+  /** Wavenumber edges (rad per world unit): cascade c synthesizes bandEdges[c] ≤ |k| < bandEdges[c + 1] (its Nyquist radius caps it). */
   readonly bandEdges: readonly number[];
   /** Standard deviation of the height (m at Wave Scale 1). */
   readonly sigma: number;
@@ -200,7 +202,7 @@ function buildSpectrum(w: WaterDefinition): WaterSpectrum {
   const components = [component(w.waveHeight, w.waveLength, gamma, w.waveDirection * rad, windSpread, 0.2)];
   if (w.swellHeight > 0) components.push(component(w.swellHeight, w.swellLength, gamma, w.swellDirection * rad, 1, 1));
   const dominant = Math.max(w.waveLength, w.swellHeight > 0 ? w.swellLength : 0);
-  const first = clamp(dominant * WATER_SPECTRUM_PATCH, 0.5, 20000);
+  const first = clamp(dominant * WATER_SPECTRUM_PATCH, 0.5 * UNITS_PER_METRE, 20000 * UNITS_PER_METRE);
   const patchSizes = Array.from({ length: WATER_SPECTRUM_CASCADES }, (_, c) => first / WATER_SPECTRUM_RATIO ** c);
   const bandEdges = [0];
   for (let c = 1; c < WATER_SPECTRUM_CASCADES; c++) bandEdges.push(TAU * WATER_SPECTRUM_LOW_BIN / patchSizes[c]!);
@@ -297,7 +299,7 @@ function waterSpectrumSlope(spectrum: WaterSpectrum): number {
   return bandSlope(spectrum, TAU / spectrum.patchSizes[0]!, Math.PI * 256 / spectrum.patchSizes[spectrum.patchSizes.length - 1]!);
 }
 
-/** RMS slope of the waves with kMin ≤ |k| < kMax (rad/m) at Wave Scale 1. */
+/** RMS slope of the waves with kMin ≤ |k| < kMax (rad per world unit) at Wave Scale 1. */
 function bandSlope(spectrum: WaterSpectrum, kMin: number, kMax: number): number {
   if (!(kMax > kMin)) return 0;
   const ring = new Float64Array(spectrum.components.length * 2);
@@ -650,7 +652,7 @@ export class WaterSpectrumField {
       const s = sampleScratch;
       result[F_H] = result[F_H]! + s[H * 3]!;
       result[F_HT] = result[F_HT]! + s[HT * 3]!;
-      // Frame vectors back to world axes, R(turn)·v; gradients per texel to per metre of the frame first.
+      // Frame vectors back to world axes, R(turn)·v; gradients per texel to per world unit of the frame first.
       const dx = s[DX * 3]!, dz = s[DZ * 3]!, dxt = s[DXT * 3]!, dzt = s[DZT * 3]!;
       result[F_DX] = result[F_DX]! + cos * dx - sin * dz; result[F_DZ] = result[F_DZ]! + sin * dx + cos * dz;
       result[F_DXT] = result[F_DXT]! + cos * dxt - sin * dzt; result[F_DZT] = result[F_DZT]! + sin * dxt + cos * dzt;

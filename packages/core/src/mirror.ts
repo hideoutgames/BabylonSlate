@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 import { normalizeUpdateRate, type UpdateRate } from "./update-rate";
 
 export const MIRROR_CLASS_ID = "MirrorComponent";
@@ -45,8 +46,8 @@ export function parseMirrorProperties(value: unknown): MirrorProperties {
   return {
     enabled: source.enabled !== false,
     reflects: MIRROR_REFLECTS.includes(source.reflects as MirrorReflects) ? source.reflects as MirrorReflects : "everything",
-    width: positive(source.width, 2),
-    height: positive(source.height, 2),
+    width: positive(source.width, 2 * UNITS_PER_METRE),
+    height: positive(source.height, 2 * UNITS_PER_METRE),
     resolutionScale: finite(source.resolutionScale)
       ? Math.min(1, Math.max(MIN_MIRROR_RESOLUTION_SCALE, source.resolutionScale))
       : 1,

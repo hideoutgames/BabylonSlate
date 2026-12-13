@@ -574,8 +574,8 @@ describe("createOverlayTransformBox", () => {
     const { scene, engine } = createHandle();
     const camera = new FreeCamera("cam", new Vector3(0, 0, -10), scene);
     camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
-    camera.orthoTop = 4.5;
-    camera.orthoBottom = -4.5;
+    camera.orthoTop = 450;
+    camera.orthoBottom = -450;
     scene.activeCamera = camera;
     vi.spyOn(engine, "getRenderingCanvas").mockReturnValue({ clientHeight: 900 } as HTMLCanvasElement);
     const layer = new UtilityLayerRenderer(scene);
@@ -587,21 +587,21 @@ describe("createOverlayTransformBox", () => {
       const { minimumWorld: min, maximumWorld: max } = frame.getBoundingInfo().boundingBox;
       return [(min.x + max.x) / 2, (min.y + max.y) / 2, max.x - min.x, max.y - min.y].map((value) => Math.round(value * 1000) / 1000);
     };
-    // 900 CSS px show 9 units: 24 px is 0.24 units.
+    // 900 CSS px show 900 layer pixels: 24 px is 24 of them.
     const empty = MeshBuilder.CreatePlane("empty", { size: 1 }, scene);
-    empty.position.set(1, 2, 0);
+    empty.position.set(100, 200, 0);
     empty.scaling.set(0, 0, 1);
     box.attachTo(empty, [], "outline");
-    expect(frameRect()).toEqual([1, 2, 0.24, 0.24]);
+    expect(frameRect()).toEqual([100, 200, 24, 24]);
     // A zero-height line keeps its width.
-    empty.scaling.set(3, 0, 1);
+    empty.scaling.set(300, 0, 1);
     box.attachTo(empty, [], "outline");
-    expect(frameRect()).toEqual([1, 2, 3, 0.24]);
+    expect(frameRect()).toEqual([100, 200, 300, 24]);
     // Free, the frame is the element's own rectangle.
     const small = MeshBuilder.CreatePlane("small", { size: 1 }, scene);
-    small.scaling.set(0.1, 0.1, 1);
+    small.scaling.set(10, 10, 1);
     box.attachTo(small);
-    expect(frameRect()).toEqual([0, 0, 0.1, 0.1]);
+    expect(frameRect()).toEqual([0, 0, 10, 10]);
     box.dispose();
     layer.dispose();
   });
@@ -832,12 +832,12 @@ describe("overlayBoxLocalBounds", () => {
     expect(bounds.maxY).toBeCloseTo(0.5);
   });
 
-  it("falls back to a unit box when every candidate is a pick proxy", () => {
+  it("falls back to a 100 px box when every candidate is a pick proxy", () => {
     const { scene } = createHandle();
     const origin = MeshBuilder.CreateBox("origin", { size: 10 }, scene);
     origin.metadata = { editorPickProxy: true };
     const bounds = overlayBoxLocalBounds(origin, [origin]);
-    expect(bounds).toEqual({ minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 });
+    expect(bounds).toEqual({ minX: -50, maxX: 50, minY: -50, maxY: 50 });
   });
 
   it("uses only the wrap plane for 2D text, ignoring overflowing glyphs", () => {
@@ -888,15 +888,15 @@ describe("overlayBoxLocalBounds for a multi-selection", () => {
 describe("overlayTextWrapFromResize", () => {
   const close = (wrap: { wrapWidth: number; wrapHeight: number }) => ({ wrapWidth: expect.closeTo(wrap.wrapWidth, 6), wrapHeight: expect.closeTo(wrap.wrapHeight, 6) });
   it("maps E/W scale to wrapWidth and N/S scale to wrapHeight", () => {
-    expect(overlayTextWrapFromResize([1, 1, 1], [2, 1, 1], 200, 64, 100)).toEqual(close({ wrapWidth: 400, wrapHeight: 64 }));
-    expect(overlayTextWrapFromResize([1, 1, 1], [1, 0.5, 1], 200, 64, 100)).toEqual(close({ wrapWidth: 200, wrapHeight: 32 }));
+    expect(overlayTextWrapFromResize([1, 1, 1], [2, 1, 1], 200, 64)).toEqual(close({ wrapWidth: 400, wrapHeight: 64 }));
+    expect(overlayTextWrapFromResize([1, 1, 1], [1, 0.5, 1], 200, 64)).toEqual(close({ wrapWidth: 200, wrapHeight: 32 }));
   });
 
-  it("writes the wrap the resized box draws whatever the Pixels Per Unit, keeping the start scale", () => {
-    // 50 Pixels Per Unit: a 100 px wrap is 2 units; at scale 2 its box drawn 6 units wide is a 150 px wrap at that scale.
-    expect(overlayTextWrapFromResize([2, 1, 1], [3, 1, 1], 100, 40, 50)).toEqual(close({ wrapWidth: 150, wrapHeight: 40 }));
+  it("writes the wrap the resized box draws, keeping the start scale", () => {
+    // A 100 px wrap at scale 2 resized to scale 3 draws 300 px: a 150 px wrap at scale 2.
+    expect(overlayTextWrapFromResize([2, 1, 1], [3, 1, 1], 100, 40)).toEqual(close({ wrapWidth: 150, wrapHeight: 40 }));
     // A mirrored text keeps its wrap positive.
-    expect(overlayTextWrapFromResize([-1, 1, 1], [-2, 1, 1], 100, 40, 50)).toEqual(close({ wrapWidth: 200, wrapHeight: 40 }));
+    expect(overlayTextWrapFromResize([-1, 1, 1], [-2, 1, 1], 100, 40)).toEqual(close({ wrapWidth: 200, wrapHeight: 40 }));
   });
 });
 
@@ -933,11 +933,11 @@ describe("writeOverlayBoxTransform text wrap", () => {
     expect(childActor.scaling.asArray()).toEqual([3, 3, 3]);
   });
 
-  it("reads a text's wrap plane in pixels at the Pixels Per Unit it was built with", () => {
+  it("reads a text's wrap plane in layer units, which are pixels", () => {
     const { scene } = createHandle();
-    // Built at 50 Pixels Per Unit without wrap sizes on it: the 2 x 0.64 unit plane is 100 x 32 px.
-    const mesh = MeshBuilder.CreatePlane("text", { width: 2, height: 0.64 }, scene);
-    mesh.metadata = { text2d: true, text2dPixelsPerUnit: 50 };
+    // Built without wrap sizes on it: the 100 x 32 unit plane is a 100 x 32 px wrap.
+    const mesh = MeshBuilder.CreatePlane("text", { width: 100, height: 32 }, scene);
+    mesh.metadata = { text2d: true };
     const start: OverlayBoxTransform = { position: [0, 0, 0], rotationZ: 0, scale: [1, 1, 1] };
     writeOverlayBoxTransform(mesh, { position: [0, 0, 0], rotationZ: 0, scale: [2, 1, 1] }, start);
     const meta = mesh.metadata as { text2dPendingWrap?: { wrapWidth: number; wrapHeight: number } };

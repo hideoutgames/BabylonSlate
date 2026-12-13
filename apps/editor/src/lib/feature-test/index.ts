@@ -13,7 +13,7 @@ import {
   type FeatureTestContext,
   type FeatureTestHost,
 } from "./context";
-import { FEATURE_TEST_STRESS_CAMERA } from "./layout";
+import { FEATURE_TEST_STRESS_CAMERA, metrePoint } from "./layout";
 import { importFeatureTestContent } from "./imports";
 import { applyFeatureTestProjectSettings } from "./settings";
 import { buildFeatureTestAi, featureTestNavBakeInput, placeFeatureTestAi } from "./ai";
@@ -131,7 +131,7 @@ function createStressScene(): SerializedScene {
   // Basic 3D's empty placeholder actor has no role here.
   scene.actors = scene.actors.filter((entry) => entry.components.length > 0 || entry.id === camera?.id);
   scene.actors.push(
-    actor("ft-stress-floor", "Stress Floor", tf([4, -0.15, 0], { scale: [136 / 1.5, 0.3 / 1.5, 40 / 1.5] }), [
+    actor("ft-stress-floor", "Stress Floor", tf(metrePoint([4, -0.15, 0]), { scale: [136 / 1.5, 0.3 / 1.5, 40 / 1.5] }), [
       meshComp("ft-stress-floor-mesh", "box", { collision: "simple" }),
     ]),
   );

@@ -27,15 +27,15 @@ Common settings:
 
 | Setting | Description |
 | --- | --- |
-| **Width**, **Length** | Size in metres. Not used by Global Water Volume; rivers use Width only. |
-| **Depth** | Water depth below the surface. |
+| **Width**, **Length** | Size in centimetres. Not used by Global Water Volume; rivers use Width only. |
+| **Depth** | Water depth below the surface, in centimetres. |
 | **Wave Scale** | Multiplies the asset's waves, 0 to 10. |
-| **Flow Speed**, **Flow Direction** | The current. Rivers flow along their path. |
+| **Flow Speed**, **Flow Direction** | The current, in centimetres per second. Rivers flow along their path. |
 | **Surface Resolution** | Mesh detail, 8 to 128. Multiplied by the project's **Water Mesh Density**. |
 
 Select a water actor to edit its shape in the viewport. Ocean, Lake and Puddle show red Width, blue Length and green Depth handles. Rivers show a handle per point, orange width handles and midpoint handles: drag a midpoint to add a point, and double-click a point to remove it. Each river point also has a **Width Scale**.
 
-Waves, foam and currents are measured in world metres, so scaling a water body does not stretch its pattern.
+Waves, foam and currents are measured in world units (centimetres), so scaling a water body does not stretch its pattern.
 
 Water draws before other translucent surfaces. The viewport grid (**Show Grid**), sprites and **Translucent** Materials draw over the water where they are above its surface, and are hidden where they are below it.
 
@@ -54,7 +54,7 @@ Add [Water Buoyancy](../components/water-buoyancy.md) to a 3D actor to make it f
 | Setting | Description |
 | --- | --- |
 | **Volume** | Floating volume in cubic metres. 0 is automatic. In default water, 0.002 floats 1 kg halfway submerged. |
-| **Width**, **Length**, **Height**, **Offset** | Size and position of the floating volume. |
+| **Width**, **Length**, **Height**, **Offset** | Size and position of the floating volume, in centimetres. |
 | **Drag**, **Angular Drag** | How strongly the water slows and steadies the object. |
 
 The Water asset's **Density** (about 1000 kg/m³ for fresh water) sets how much it can carry. Objects rock with the waves; only the current carries them along.

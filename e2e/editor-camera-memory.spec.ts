@@ -107,7 +107,7 @@ test("the editor camera is remembered per scene across Save All and a reload, an
   const opened = await shownPose(page, "3d");
   await moveEditorCamera(page);
   const moved = (await shownPose(page, "3d")).pose3d!;
-  expect(Math.abs(moved.radius - opened.pose3d!.radius)).toBeGreaterThan(0.5);
+  expect(Math.abs(moved.radius - opened.pose3d!.radius)).toBeGreaterThan(50);
   expect(Math.abs(moved.alpha - opened.pose3d!.alpha)).toBeGreaterThan(0.05);
   // Moving the camera alone leaves nothing to save.
   await expect(page.getByTestId("save-all-dirty")).toHaveCount(0);
@@ -130,7 +130,7 @@ test("the editor camera is remembered per scene across Save All and a reload, an
   expectSameVec(reset.target, { x: 0, y: 0, z: 0 });
   expectClose(reset.alpha, -Math.PI / 2);
   expectClose(reset.beta, Math.PI / 2.5);
-  expectClose(reset.radius, 12);
+  expectClose(reset.radius, 1200);
   // View state only: no unsaved change and nothing to undo.
   await expect(page.getByTestId("save-all-dirty")).toHaveCount(0);
 
@@ -139,8 +139,8 @@ test("the editor camera is remembered per scene across Save All and a reload, an
   await shownPose(page, "2d");
   await moveEditorCamera(page);
   const panned = (await shownPose(page, "2d")).pose2d!;
-  expect(Math.abs(panned.target.x) + Math.abs(panned.target.y)).toBeGreaterThan(0.1);
-  expect(panned.orthoHalfHeight).toBeLessThan(6);
+  expect(Math.abs(panned.target.x) + Math.abs(panned.target.y)).toBeGreaterThan(10);
+  expect(panned.orthoHalfHeight).toBeLessThan(600);
   await saveAllIfEnabled(page);
   await reloadAndReopenMainScene(page);
 
@@ -150,6 +150,6 @@ test("the editor camera is remembered per scene across Save All and a reload, an
   await resetEditorCamera(page);
   const reset2d = (await shownPose(page, "2d")).pose2d!;
   expectSameVec(reset2d.target, { x: 0, y: 0, z: 0 });
-  expectClose(reset2d.orthoHalfHeight, 6);
+  expectClose(reset2d.orthoHalfHeight, 600);
   expectClose(reset2d.pixelZoom, 1);
 });

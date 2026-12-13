@@ -1,3 +1,4 @@
+import { DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP, DEFAULT_LIGHT_RANGE, DEFAULT_SKYBOX_SIZE } from "@haptic/core";
 import { OVERLAY_CONTAINER_CLASSES, parseOverlayContainerProperties, isUIControl2DClass, parseUIControl2DProperties } from "@haptic/core";
 import { normalizeWaterBody, normalizeWaterBuoyancy, normalizeWaterRemoval, waterKindForClass } from "@haptic/core";
 import { isOverlayLayoutClass, OVERLAY_NAMED_SLOT_CLASS_ID, OVERLAY_NAMED_SLOT_DEFAULT_NAME, overlayPanelBoxAuthoringProperties, parseOverlayLayoutProperties } from "@haptic/core";
@@ -105,8 +106,8 @@ export function defaultComponentAuthoringProperties(
         fieldOfView: DEFAULT_CAMERA_FIELD_OF_VIEW,
         orthographicSize: DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
         projectionMode: viewportMode === "2d" ? "orthographic" : "perspective",
-        nearClip: 0.1,
-        farClip: 1000,
+        nearClip: DEFAULT_CAMERA_NEAR_CLIP,
+        farClip: DEFAULT_CAMERA_FAR_CLIP,
         attemptPossessViewTarget: false,
       };
     case "LightComponent":
@@ -114,7 +115,7 @@ export function defaultComponentAuthoringProperties(
         intensity: 1,
         color: [1, 1, 1],
         lightKind: "point",
-        range: 10,
+        range: DEFAULT_LIGHT_RANGE,
         outerAngle: 45,
         innerAngle: 30,
         enabled: true,
@@ -154,7 +155,7 @@ export function defaultComponentAuthoringProperties(
     case "Light2DComponent":
       return { ...parseLight2DProperties({}) };
     case "SkyboxComponent":
-      return { size: 1000, faces: emptySkyboxFaces() };
+      return { size: DEFAULT_SKYBOX_SIZE, faces: emptySkyboxFaces() };
     case "Text3DComponent":
       return { ...parseText3DProperties({}) };
     case "AudioComponent":

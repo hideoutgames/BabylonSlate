@@ -36,7 +36,7 @@ Shadow settings live in two places:
 | **Contact Hardening Size** | 0.05 | PCSS light size. Larger values widen the penumbra. |
 | **Automatic Shadow Bias** | On | Scales directional bias per cascade, with Depth Bias as the minimum. Landscapes also get a normal offset scaled to the shadow resolution, so sculpted terrain does not shadow itself along its edges. |
 | **Shadow Depth Bias** | 0.0001 | Depth offset. High values detach shadows from surfaces. |
-| **Shadow Normal Bias** | 0.005 | Normal offset, in world units. |
+| **Shadow Normal Bias** | 0.5 | Normal offset, in world units (centimetres). |
 | **Shadow Distance Fade** | 0.1 | Fades the far edge over this fraction of the distance. 0 turns fading off. |
 
 ### Device shadow settings
@@ -46,7 +46,7 @@ The defaults below are the High level, which a device starts with.
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Shadows Enabled** | On | Lets eligible lights cast real-time shadows. |
-| **Shadow Distance** | 350 | Directional shadow coverage around the camera, in world units. |
+| **Shadow Distance** | 35,000 | Directional shadow coverage around the camera, in world units (350 m). |
 | **Directional Map Size** | 2048 | Resolution per cascade, 256 to 8192. 8192 needs a 1 GiB shadow map; see [8192 directional maps](#8192-directional-maps). |
 | **First Cascade Detail** | Map Size | **Map Size** or **Twice Map Size**: the resolution of the cascade nearest the camera. See [First cascade detail](#first-cascade-detail). |
 | **Shadow Cascades** | 4 | Splits directional coverage, 1 to 4, to keep detail near the camera. |
@@ -72,7 +72,7 @@ No quality level uses a **Directional Map Size** of 8192, so choosing it makes *
 
 The **Shadows Quality** setting in **Engine Settings > Scalability** applies one of these sets. Changing any field afterwards makes it **Custom**.
 
-| Level | Distance | Map size | First cascade detail | Cascades | Half-size far cascades | Filter quality | Local shadow lights | Local map size | Smallest far caster | Screen-Space Shadows | Reflection Shadows |
+| Level | Distance (m) | Map size | First cascade detail | Cascades | Half-size far cascades | Filter quality | Local shadow lights | Local map size | Smallest far caster | Screen-Space Shadows | Reflection Shadows |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Low | 120 | 2048 | Map Size | 2 | 0 | Low | 1 | 512 | 3 texels | Off | Off |
 | Medium | 250 | 2048 | Map Size | 3 | 1 | Medium | 2 | 1024 | 2 texels | Off | Off |

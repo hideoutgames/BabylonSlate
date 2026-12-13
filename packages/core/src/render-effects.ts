@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "./world-units";
 /**
  * Project-wide color pipeline and display-space effect settings. Defaults
  * reproduce the per-material image processing output exactly: Display Space
@@ -123,20 +124,20 @@ export const RENDER_EFFECTS_LIMITS = {
   upscalingRenderScale: [0.5, 1],
   upscalingSharpness: [0, 2],
   ambientOcclusionSamples: [4, 32],
-  ambientOcclusionRadius: [0.05, 10],
+  ambientOcclusionRadius: [0.05 * UNITS_PER_METRE, 10 * UNITS_PER_METRE],
   ambientOcclusionStrength: [0, 4],
-  ambientOcclusionDistance: [1, 1000],
+  ambientOcclusionDistance: [UNITS_PER_METRE, 1000 * UNITS_PER_METRE],
   reflectionSteps: [8, 128],
-  reflectionDistance: [0.1, 1000],
-  reflectionThickness: [0.001, 10],
+  reflectionDistance: [0.1 * UNITS_PER_METRE, 1000 * UNITS_PER_METRE],
+  reflectionThickness: [0.001 * UNITS_PER_METRE, 10 * UNITS_PER_METRE],
   reflectionStrength: [0, 1],
   volumetricSteps: [8, 64],
   volumetricLights: [1, 4],
-  volumetricDensity: [0, 1],
-  volumetricHeight: [-100000, 100000],
-  volumetricHeightFalloff: [0, 2],
+  volumetricDensity: [0, 1 / UNITS_PER_METRE],
+  volumetricHeight: [-100000 * UNITS_PER_METRE, 100000 * UNITS_PER_METRE],
+  volumetricHeightFalloff: [0, 2 / UNITS_PER_METRE],
   volumetricIntensity: [0, 10],
-  volumetricDistance: [0.1, 1000],
+  volumetricDistance: [0.1 * UNITS_PER_METRE, 1000 * UNITS_PER_METRE],
   volumetricAnisotropy: [-0.9, 0.9],
 } as const;
 
@@ -153,16 +154,18 @@ export const DEFAULT_RENDER_EFFECTS: Readonly<RenderEffectsSettings> = {
   colorGrading: { enabled: false, lutTextureGuid: null },
   ambientOcclusion: {
     enabled: false, resolutionScale: 0.5, samples: 16,
-    radius: 0.5, strength: 1, maxDistance: 100,
+    radius: 0.5 * UNITS_PER_METRE, strength: 1, maxDistance: 100 * UNITS_PER_METRE,
   },
   reflections: {
     enabled: false, resolutionScale: 0.5, maxSteps: 32,
-    maxDistance: 50, thickness: 0.2, strength: 1,
+    maxDistance: 50 * UNITS_PER_METRE, thickness: 0.2 * UNITS_PER_METRE, strength: 1,
   },
   volumetricLighting: {
     enabled: false, resolutionScale: 0.5, steps: 24, maxLights: 4,
-    // A light haze that builds with distance: denser scene-wide fog veils everything nearby.
-    density: 0.003, height: 0, heightFalloff: 0.1, intensity: 1, maxDistance: 50, anisotropy: 0.2,
+    // A light haze that builds with distance: denser scene-wide fog veils everything nearby. Density and Height
+    // Falloff are per world unit (0.003 and 0.1 per metre).
+    density: 0.003 / UNITS_PER_METRE, height: 0, heightFalloff: 0.1 / UNITS_PER_METRE, intensity: 1,
+    maxDistance: 50 * UNITS_PER_METRE, anisotropy: 0.2,
   },
 };
 

@@ -102,12 +102,12 @@ export async function runWaterCutProof() {
     scene.clearColor = new Color4(1, 0, 1, 1);
     // Fog far beyond the water, so every program compiles its fog (Water Reflection's haze reads it) and no pixel changes.
     scene.fogMode = Scene.FOGMODE_LINEAR;
-    scene.fogStart = 400;
-    scene.fogEnd = 800;
-    const camera = new FreeCamera("camera", new Vector3(0, 8, -6), scene);
+    scene.fogStart = 40_000;
+    scene.fogEnd = 80_000;
+    const camera = new FreeCamera("camera", new Vector3(0, 800, -600), scene);
     camera.setTarget(Vector3.Zero());
-    camera.minZ = 0.1;
-    camera.maxZ = 50;
+    camera.minZ = 10;
+    camera.maxZ = 5000;
     scene.activeCamera = camera;
     const shadows = normalizeShadowSettings({ cascades: 1, maxLocalLights: 0 });
     setSceneRenderSettings(scene, { mode: "pbr", quality: normalizeRenderingQuality({}), shadows });
@@ -129,7 +129,7 @@ export async function runWaterCutProof() {
       const pixels = await engine.readPixels(0, 0, canvas.width, canvas.height);
       return Array.from(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength));
     };
-    const centre = new Vector3(1.5, 0, 0);
+    const centre = new Vector3(150, 0, 0);
     const captures: { material: string; cut: boolean; pixels: number[] }[] = [];
     for (const kind of MATERIALS) {
       const lowered = lowerMaterialDocument(waterDocument(kind));
@@ -138,9 +138,9 @@ export async function runWaterCutProof() {
       if (!compiled.ok) throw new Error(`${kind} did not compile`);
       await compiled.ready;
       const material: NodeMaterial = compiled.material;
-      const water = createWaterMesh(scene, `${kind} water`, normalizeWaterBody({ width: 8, length: 8, resolution: 32 }), createDefaultWaterDefinition(), material);
+      const water = createWaterMesh(scene, `${kind} water`, normalizeWaterBody({ width: 800, length: 800, resolution: 32 }), createDefaultWaterDefinition(), material);
       captures.push({ material: kind, cut: false, pixels: await draw() });
-      const removal = createWaterRemovalMesh(scene, "hole", { shape: "box", width: 3, height: 4, length: 3 }, { editor: false });
+      const removal = createWaterRemovalMesh(scene, "hole", { shape: "box", width: 300, height: 400, length: 300 }, { editor: false });
       removal.position.copyFrom(centre);
       captures.push({ material: kind, cut: true, pixels: await draw() });
       removal.dispose();
@@ -159,7 +159,7 @@ export async function runWaterCutProof() {
     const starter = compileMaterialPlan(starterPlan.plan, { scene, name: "starter" });
     if (!starter.ok) throw new Error("The water starter did not compile");
     await starter.ready;
-    const starterWater = createWaterMesh(scene, "starter water", normalizeWaterBody({ width: 8, length: 8, resolution: 32 }), createDefaultWaterDefinition(), starter.material);
+    const starterWater = createWaterMesh(scene, "starter water", normalizeWaterBody({ width: 800, length: 800, resolution: 32 }), createDefaultWaterDefinition(), starter.material);
     // It samples the view's scene copy, which the view plans once the water asks for it: a few frames.
     const starterPixels = await draw(6);
     const compiled = (engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects;
@@ -171,9 +171,9 @@ export async function runWaterCutProof() {
     // Dense fog over a floor below the water, all of it seen through the water: the copy holds the floor fogged once,
     // and the window water must draw it so, with the Material's own fog undone on it.
     setSceneRenderSettings(scene, { mode: "pbr", quality: normalizeRenderingQuality({}), shadows });
-    Object.assign(scene, { fogStart: 0, fogEnd: 30, fogColor: new Color3(0.9, 0.9, 0.9) });
-    const floor = MeshBuilder.CreateGround("floor", { width: 6, height: 6 }, scene);
-    floor.position.y = -1;
+    Object.assign(scene, { fogStart: 0, fogEnd: 3000, fogColor: new Color3(0.9, 0.9, 0.9) });
+    const floor = MeshBuilder.CreateGround("floor", { width: 600, height: 600 }, scene);
+    floor.position.y = -100;
     const floorMaterial = new StandardMaterial("floor", scene);
     floorMaterial.disableLighting = true;
     floorMaterial.emissiveColor = new Color3(0.1, 0.6, 0.2);
@@ -184,7 +184,7 @@ export async function runWaterCutProof() {
     const glass = compileMaterialPlan(windowPlan.plan, { scene, name: "window" });
     if (!glass.ok) throw new Error("The window water did not compile");
     await glass.ready;
-    const windowWater = createWaterMesh(scene, "window water", normalizeWaterBody({ width: 8, length: 8, resolution: 8 }), createDefaultWaterDefinition(), glass.material);
+    const windowWater = createWaterMesh(scene, "window water", normalizeWaterBody({ width: 800, length: 800, resolution: 8 }), createDefaultWaterDefinition(), glass.material);
     const fogThrough = await draw(6);
     // The same at half the copy's resolution, where each copy texel averages four of the view's (the Default tier's copy
     // takes one filtered tap per texel).
@@ -196,17 +196,17 @@ export async function runWaterCutProof() {
     // Still water over the same floor, raised to shallower than the body's own depth there, without fog, that shows
     // Water Scene Color's Available and Water Depth Fade's Fade; then with a blue box hovering above it. At the default
     // tier's half-resolution copy, the copy texels around the box hold the box, which lies in front of the water.
-    Object.assign(scene, { fogStart: 400, fogEnd: 800 });
-    floor.position.y = -0.4;
+    Object.assign(scene, { fogStart: 40_000, fogEnd: 80_000 });
+    floor.position.y = -40;
     const probePlan = lowerMaterialDocument(probeDocument());
     if (!probePlan.ok) throw new Error("The probe water did not lower");
     const probe = compileMaterialPlan(probePlan.plan, { scene, name: "probe" });
     if (!probe.ok) throw new Error("The probe water did not compile");
     await probe.ready;
-    const probeWater = createWaterMesh(scene, "probe water", normalizeWaterBody({ width: 8, length: 8, resolution: 8 }), createDefaultWaterDefinition(), probe.material);
+    const probeWater = createWaterMesh(scene, "probe water", normalizeWaterBody({ width: 800, length: 800, resolution: 8 }), createDefaultWaterDefinition(), probe.material);
     const probeOpen = await draw(6, true);
-    const box = MeshBuilder.CreateBox("box", { size: 1.2 }, scene);
-    box.position.set(-0.5, 1.6, 0.5);
+    const box = MeshBuilder.CreateBox("box", { size: 120 }, scene);
+    box.position.set(-50, 160, 50);
     const boxMaterial = new StandardMaterial("box", scene);
     boxMaterial.disableLighting = true;
     boxMaterial.emissiveColor = new Color3(0, 0, 1);
@@ -229,7 +229,7 @@ export async function runWaterCutProof() {
     const glint = compileMaterialPlan(glintPlan.plan, { scene, name: "glint" });
     if (!glint.ok) throw new Error("The glint did not compile");
     await glint.ready;
-    const glintWater = createWaterMesh(scene, "glint water", normalizeWaterBody({ width: 8, length: 8, resolution: 8 }), createDefaultWaterDefinition(), glint.material);
+    const glintWater = createWaterMesh(scene, "glint water", normalizeWaterBody({ width: 800, length: 800, resolution: 8 }), createDefaultWaterDefinition(), glint.material);
     const glintPixels = await draw(2);
     glintWater.dispose();
     glint.dispose();

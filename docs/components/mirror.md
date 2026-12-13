@@ -16,8 +16,8 @@ Select an actor, then choose **Add Component > Rendering > Mirror**. You can als
 | --- | --- |
 | Enabled | Shows the mirror. Off hides the surface and stops its reflection. Default on. |
 | Reflects | What the mirror draws live: **Everything**, **Moving Actors** or **Environment**. See [Cheaper reflections](#cheaper-reflections). Default Everything. |
-| Width | Width along local X, in scene units. Default 2. |
-| Height | Height along local Y, in scene units. Default 2. |
+| Width | Width along local X, in centimetres. Default 200. |
+| Height | Height along local Y, in centimetres. Default 200. |
 | Resolution Scale | Reflection resolution as a fraction of the resolution the view renders at, from 0.1 to 1. With [FSR Upscaling](../graphics/post-processing.md#project-effects) on, that is its lower render resolution. Lower values look softer and save GPU time and memory. Default 1. |
 | Update Rate | How often the reflection draws again in Play: **Every Frame**, **Every 2nd Frame** or **Every 4th Frame**. See [Update rate](#update-rate). Default Every Frame. |
 | Tint | Multiplies the reflection on the built-in surface. Default white. |

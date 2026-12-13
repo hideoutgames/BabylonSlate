@@ -40,12 +40,12 @@ test("a SceneLayerActor Class edit reaches its instance in an open Scene Layer a
   // The Class's prefab: one 2D Text. Its instance in the layer is baked from it, as Place Actors bakes one.
   files.set(MAIN_CLASS_FILE, await encodeAssetDocument({
     guid: classGuid, type: "Class", name: "Main", version: versions.currentVersion("Class"),
-    payload: { members: [], components: [label("title", "Before", 2)], nodes: [], edges: [] } as unknown as Record<string, unknown>,
+    payload: { members: [], components: [label("title", "Before", 200)], nodes: [], edges: [] } as unknown as Record<string, unknown>,
   }, { parentClass: "SceneLayerActor" }));
   const layer = createDefaultSceneLayer();
   layer.actors = [createActor("hud-bar", "Health Bar", {
     classId: "main",
-    components: [{ ...label("hud-bar-2DTextComponent-1", "Before", 2), sourceId: "title" }],
+    components: [{ ...label("hud-bar-2DTextComponent-1", "Before", 200), sourceId: "title" }],
   })];
   files.set(LAYER_FILE, await encodeAssetDocument({
     guid: layerGuid, type: "SceneLayer", name: "Hud", version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
@@ -69,7 +69,7 @@ test("a SceneLayerActor Class edit reaches its instance in an open Scene Layer a
   await expect(page.locator('[data-testid="document-tab"][data-document-kind="graph"]')).toBeVisible();
   // The Class's Components edit: the title's text changes and a second 2D Text joins it.
   expect(await page.evaluate((components) => (globalThis as TestHost).__hapticTest.setMainGraphComponents(components),
-    [label("title", "After", 2), label("subtitle", "Added", -2)])).toBe(true);
+    [label("title", "After", 200), label("subtitle", "Added", -200)])).toBe(true);
 
   await page.locator('[data-testid="document-tab"][data-document-kind="scene-layer"]').getByTestId("document-tab-select").click();
   await waitForSceneViewportReady(page);

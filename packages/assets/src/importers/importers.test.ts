@@ -126,7 +126,8 @@ describe("importers", () => {
     const model = results.find((result) => result.type === "Model")!;
     expect(model.dependencies.length).toBeGreaterThan(0);
     expect(results.find((result) => result.type === "Animation")!.payload).toMatchObject({ clipName: "Walk" });
-    expect(model.payload.importScale).toBe(1);
+    // glTF is in metres: a Model imports at 100 so 1 m is 100 world units (cm).
+    expect(model.payload.importScale).toBe(100);
     // Extracted images record their source size like image imports (the fixture's PNG is 1x1).
     expect(results.find((result) => result.type === "Texture")!.payload).toMatchObject({ width: 1, height: 1 });
   });
@@ -163,7 +164,8 @@ describe("importers", () => {
       occluder: payload.occluder,
     });
     const plain = shapes(await modelOf(await meshoptBoxGlb("none", 2)));
-    const corners = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z]))).sort();
+    // The 2 m box's corners at the default import scale of 100.
+    const corners = [-100, 100].flatMap((x) => [-100, 100].flatMap((y) => [-100, 100].map((z) => [x, y, z]))).sort();
     expect(plain.colliders).toEqual([{ kind: "generated", points: corners }]);
     expect(plain.occluder).not.toBeNull();
     expect(shapes(await modelOf(await meshoptBoxGlb("required", 2)))).toEqual(plain);

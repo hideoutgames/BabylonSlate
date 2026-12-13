@@ -1,3 +1,4 @@
+import { UNITS_PER_METRE } from "@haptic/core";
 import type { MaterialValueType } from "./types";
 
 /**
@@ -1061,7 +1062,8 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
     samples: 3,
     inputs: [
       { id: "texture", name: "Texture", type: TEXTURE },
-      { id: "scale", name: "Scale", type: FLOAT, defaultValue: [1] },
+      // Repeats per world unit: once a metre.
+      { id: "scale", name: "Scale", type: FLOAT, defaultValue: [1 / UNITS_PER_METRE] },
       { id: "sharpness", name: "Sharpness", type: FLOAT, defaultValue: [1] },
     ],
     outputs: [
@@ -1398,7 +1400,8 @@ const DECAL_OUTPUT_NODE: MaterialNodeDefinition = {
 
 const LANDSCAPE_NODES: MaterialNodeDefinition[] = [
   { type: "landscape.uv", title: "Landscape Coordinates", category: "Landscape", domains: ["landscape"], cost: 1,
-    inputs: [{ id: "scale", name: "Tiling", type: FLOAT, defaultValue: [0.1] }], outputs: [{ id: "uv", name: "UV", type: VEC2 }] },
+    // Repeats per world unit: once every 10 metres.
+    inputs: [{ id: "scale", name: "Tiling", type: FLOAT, defaultValue: [0.1 / UNITS_PER_METRE] }], outputs: [{ id: "uv", name: "UV", type: VEC2 }] },
   { type: "landscape.height", title: "Landscape Height", category: "Landscape", domains: ["landscape"], cost: 0,
     inputs: [], outputs: [{ id: "height", name: "Height", type: FLOAT }] },
   { type: "landscape.slope", title: "Landscape Slope", category: "Landscape", domains: ["landscape"], cost: 3,
