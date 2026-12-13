@@ -48,6 +48,7 @@ import {
   type SubsystemBaseClassId,
 } from "@haptic/object-model";
 import { normalizeMakeContainerTypesInDocument } from "./make-container-types";
+import { storeInputEventTitles } from "./input-event-title";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -857,7 +858,8 @@ export function commitLogicGraph(
   next: SerializedGraph,
 ): LogicGraphCommit {
   // Make Array and Make Map store the type of the values they hold in the same change.
-  next = normalizeMakeContainerTypesInDocument(clearAutoDisabledOnWiredNodes(pruneEventMembersToNodes(next)));
+  // Event Input nodes store the title their binding gives them in the same change.
+  next = storeInputEventTitles(normalizeMakeContainerTypesInDocument(clearAutoDisabledOnWiredNodes(pruneEventMembersToNodes(next))));
   if ((kind === "scene" || kind === "scene-layer") && isRecord(content)) {
     // A script has no prefab: never store components or Actor Defaults on it.
     const { components: _components, actorDefaults: _actorDefaults, gameInstanceDefaults: _gameInstanceDefaults, overlayDesign: _overlayDesign, ...script } = next;

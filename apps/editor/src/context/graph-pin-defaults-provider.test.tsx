@@ -9,6 +9,7 @@ import { classParentLookup } from "../lib/content-browser-helpers";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { hydrateSerializedGraphForEditor } from "../services/graph-validation";
+import { commitLogicGraph } from "../lib/logic-graph-document";
 
 afterEach(cleanup);
 
@@ -214,6 +215,9 @@ describe("project-backed inline pin defaults", () => {
       await waitFor(() => expect(onChange).toHaveBeenCalledOnce());
       const edited = onChange.mock.lastCall![0] as SerializedGraph;
       expect(edited.nodes[0]!.data["default:binding"]).toEqual({ Key: "KeyW", Input: { Name: "Move", Asset: "move" } });
+      // Committing that one change stores the new title, for every reader of the stored graph.
+      const committed = commitLogicGraph("class", {}, edited);
+      expect(committed.kind === "graph" && committed.graph.nodes[0]!.data.title).toBe("Event Move");
       // The host's hydration of that one change retitles the node and makes its Value a Vector 2D.
       const hydrated = hydrateSerializedGraphForEditor(edited, registry, { inputAssets }).nodes[0]!.data;
       expect(hydrated.title).toBe("Event Move");

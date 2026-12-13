@@ -2,6 +2,7 @@
  * Per-node property and pin-input derivation shared by editor hydration and
  * materialization. `graph-validation.ts` re-exports the public types.
  */
+import { inputEventTitle } from "../lib/input-event-title";
 import {
   carriesLoadingPolicy,
   isSoftLoading,
@@ -718,16 +719,16 @@ export function refreshInputEvent(
   if (!isInputEvent(typeId)) return;
   const action = typeId === "input.actionEvent";
   const wired = graph.edges.some((edge) => edge.target === nodeId && edge.targetHandle === "binding");
-  data.title = action ? "Event Input Action" : "Event Input Axis";
   if (action) data.valueType = "button";
-  if (wired) return;
   const binding = data["default:binding"] as { Input?: { Asset?: string } } | undefined;
-  const asset = options?.inputAssets?.find((entry) => entry.guid === binding?.Input?.Asset && entry.type === (action ? "InputAction" : "InputAxis"));
+  const asset = wired ? undefined
+    : options?.inputAssets?.find((entry) => entry.guid === binding?.Input?.Asset && entry.type === (action ? "InputAction" : "InputAxis"));
   if (asset) {
     data.valueType = asset.valueType;
     data["default:binding"] = { ...binding, Input: { Name: asset.name, Asset: asset.guid } };
-    data.title = `Event ${asset.name}`;
   }
+  // The same rule every commit stores (`storeInputEventTitles`), from the binding as refreshed.
+  data.title = inputEventTitle(typeId, data, wired);
 }
 
 export type InputPaletteAsset = { guid: string; name: string; type: string; valueType: string };

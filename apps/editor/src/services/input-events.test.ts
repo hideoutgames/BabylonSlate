@@ -10,7 +10,10 @@ import {
   inputEventPropertyRows,
   variableDefaultPropertyRows,
 } from "../lib/graph-inspector";
+import { patchInspectedGraphNode } from "../lib/data-graph";
+import type { SerializedGraph } from "@haptic/core";
 import {
+  commitLogicGraph,
   collectGraphTypeAssets,
   typeSchemasFromGraphAssets,
 } from "../lib/logic-graph-document";
@@ -177,6 +180,26 @@ describe("input asset graph authoring", () => {
     if (dimensions.kind !== "enum") throw new Error("Expected dimensions");
     dimensions.onChange("2d");
     expect(patch).toEqual({ valueType: "2d" });
+  });
+
+  it("stores the title an Inspector pick and None give the node, so its Inspector heading follows at once", () => {
+    const assets = inputAssets.map((asset) => ({ id: asset.guid, name: asset.name, type: asset.type }));
+    let graph: SerializedGraph = { nodes: [{ id: "event", type: "input.actionEvent", position: { x: 0, y: 0 },
+      data: { title: "Event Input Action" } }], edges: [] };
+    // The Inspector's dropdown patches the stored node, and the heading reads that node's title.
+    const pick = (guid: string) => {
+      const node = graph.nodes[0]!;
+      const row = inputEventPropertyRows(node.type, node.data, (patch) => {
+        const commit = commitLogicGraph("class", {}, patchInspectedGraphNode(graph, node.id, patch));
+        if (commit.kind !== "graph") throw new Error("Expected a graph commit");
+        graph = commit.graph;
+      }, assets, false)[0]!;
+      if (row.kind !== "enum") throw new Error("Expected input dropdown");
+      row.onChange(guid);
+      return graph.nodes[0]!.data.title;
+    };
+    expect(pick("jump")).toBe("Event Jump");
+    expect(pick("")).toBe("Event Input Action");
   });
 
   it("exposes Key and axis tuning when creating a local Input Binding", () => {

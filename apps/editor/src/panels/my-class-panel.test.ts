@@ -5,6 +5,7 @@ import {
   createText3DComponent,
 } from "@haptic/core";
 import { ensureEventNodeOnGraph } from "../lib/class-members";
+import { commitLogicGraph } from "../lib/logic-graph-document";
 import {
   blueprintTreeNodes,
   membersForGraph,
@@ -17,13 +18,15 @@ const membersOfKind = (
 ): MyClassMember[] => members.filter((member) => member.kind === kind);
 
 describe("My Class members", () => {
-  it("names an Event Input row after the Input just picked on its node, before the stored title catches up", () => {
-    const inputAssets = [{ guid: "jump", name: "Jump", type: "InputAction", valueType: "button" }];
-    // The canvas commit of a pin pick stores the binding; the node's stored title is still the generic one.
+  it("names an Event Input row after the Input picked on its node, from the graph that pick commits", () => {
+    // A pin pick commits only the binding; the commit stores the title it gives the node.
     const event = (binding: unknown) => ({ id: "event", type: "input.actionEvent", position: { x: 0, y: 0 },
       data: { title: "Event Input Action", "default:binding": binding } });
-    const name = (binding: unknown, edges: SerializedGraph["edges"] = []) =>
-      membersOfKind(membersForGraph({ nodes: [event(binding)], edges }, { inputAssets }), "event")[0]?.name;
+    const name = (binding: unknown, edges: SerializedGraph["edges"] = []) => {
+      const commit = commitLogicGraph("class", {}, { nodes: [event(binding)], edges });
+      if (commit.kind !== "graph") throw new Error("Expected a graph commit");
+      return membersOfKind(membersForGraph(commit.graph), "event")[0]?.name;
+    };
     expect(name({ Input: { Name: "Jump", Asset: "jump" } })).toBe("Event Jump");
     expect(name({ Input: { Name: "", Asset: "" } })).toBe("Event Input Action");
     expect(name({ Input: { Name: "Jump", Asset: "jump" } },
