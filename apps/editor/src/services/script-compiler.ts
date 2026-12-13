@@ -46,6 +46,7 @@ import {
 } from "./graph-validation";
 import { mergedPrefabComponentsForClass } from "../lib/prefab-instance-sync";
 import { parentLookup } from "./graph-class-symbols";
+import { memberCallSignature } from "./graph-node-refresh";
 import { spawnVariableLookup, spawnVariablesFingerprint, type SpawnVariableLookup } from "./spawn-variables";
 import { extensionNodesFingerprint } from "./extension-nodes";
 
@@ -154,7 +155,7 @@ export function compileGraphDocument(
     latentFunctions?: ReadonlySet<string>;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
-    /** Every project Class's graph or header, for the Expose On Spawn inputs of spawn nodes; `otherClassGraphs` when absent. */
+    /** Every project Class's graph or header, for the Expose On Spawn inputs of spawn nodes and the signatures Calls take; `otherClassGraphs` when absent. */
     spawnClassGraphs?: Record<string, SerializedGraph>;
     /** Strips Execute Script bodies' types (`typeScriptStripperFor`); without it they compile as JavaScript. */
     transformScriptBody?: ScriptBodyTransform;
@@ -178,6 +179,8 @@ export function compileGraphDocument(
       id === classId ? (options.parentClassId ?? null) : null);
   // Spawn nodes take the picked Class's Expose On Spawn inputs, in function graphs too (which carry no members).
   typeOptions.spawnVariables = serialized ? spawnVariableLookupForCompile(classId, serialized, options) : undefined;
+  // Calls compile with the signatures of the functions and Custom Events they name, as the canvas shows them.
+  Object.assign(typeOptions, callSignatureOptions(classId, options));
   const bound = serialized
     ? bindUnboundComponentEvents(serialized, {
         classId,
@@ -618,6 +621,41 @@ function spawnVariableLookupForCompile(
   });
 }
 
+/**
+ * What a Class's compile resolves its Calls' signatures from (`memberCallSignature`): every project Class it
+ * knows (`spawnClassGraphs`, else the Classes compiled with it) and the hierarchy. A Class it does not know
+ * (one Play neither compiles nor lists, an Animation Graph's Animation Object) keeps the signature saved on the Call.
+ */
+function callSignatureOptions(
+  classId: string,
+  options: ClassPrefabContext,
+): Pick<HydrateGraphOptions, "classId" | "otherClassGraphs" | "parentOf"> {
+  return {
+    classId,
+    otherClassGraphs: options.spawnClassGraphs ?? options.otherClassGraphs,
+    parentOf: options.parentOf ?? ((id) => (id === classId ? (options.parentClassId ?? null) : null)),
+  };
+}
+
+/**
+ * The live signature of every Call Function and Call Custom Event in the document, so a function edited in
+ * another Class (a Function Library) compiles its callers again although their documents did not change.
+ */
+function memberCallsFingerprint(content: SerializedGraph, classId: string, options: ClassPrefabContext): string | undefined {
+  const lookup = callSignatureOptions(classId, options);
+  const signatures: unknown[] = [];
+  const slices = [content, ...Object.values(content.functionGraphs ?? {})];
+  for (const slice of slices) {
+    for (const node of slice.nodes ?? []) {
+      const data = (node.data ?? {}) as Record<string, unknown>;
+      const typeId = typeof data.__nodeType === "string" ? data.__nodeType : node.type;
+      const live = memberCallSignature(typeId, data, content, lookup);
+      if (live) signatures.push([node.id, live]);
+    }
+  }
+  return signatures.length > 0 ? fnv1a(JSON.stringify(signatures)) : undefined;
+}
+
 function graphDocumentCompileCacheKey(
   doc: {
     path: string;
@@ -674,6 +712,10 @@ function graphDocumentCompileCacheKey(
           ...options,
           parentClassId: doc.parentClassId,
         })),
+    // A called function's or Custom Event's signature is this Class's Call pins.
+    memberCalls: isLogicGraphPayload(doc.content)
+      ? undefined
+      : memberCallsFingerprint(doc.content, classId, { ...options, parentClassId: doc.parentClassId }),
   });
 }
 
@@ -941,7 +983,8 @@ export type GraphDocumentsCompileOptions = GraphCompileCacheOptions & {
   throwOnError?: boolean;
   /**
    * Every project Class's graph (a closed one's from its header), for the Expose On Spawn inputs of spawn nodes
-   * whose Class is not among `documents`, as when Play loads a spawned Class on demand.
+   * whose Class is not among `documents`, as when Play loads a spawned Class on demand, and for the signatures of
+   * the functions and Custom Events their Calls name.
    */
   spawnClassGraphs?: Record<string, SerializedGraph>;
 };

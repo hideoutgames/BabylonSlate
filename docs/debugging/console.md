@@ -47,7 +47,7 @@ The game keeps running while the console is open, and pressing the game does not
 | `slomo` | rate, 0 to 8 | Slows or speeds up game time, particles included. 1 is normal speed; 0 freezes time. | Yes |
 | `gc` |  | Collects the objects made by Create Object that nothing refers to, at the end of the current tick. See [Objects and lifetime](../scripting/object-lifetime.md). | Yes |
 | `gc stats` |  | Prints how many created objects are alive and what the last collection found and took. | Yes |
-| `freecam` | `on`/`off` | Flies a separate camera while the game keeps running. Pointer, touch and WASD move the camera, and an on-screen fly stick appears; a gamepad still controls the game. `off`, `possess` or `changescene` return to the game camera. | Yes |
+| `freecam` | `on`/`off` | Flies a separate camera while the game keeps running. It starts at the view you see, with the same position, look direction and lens, without camera shake and with the horizon level. Pointer, touch and WASD move the camera, and an on-screen fly stick appears; a gamepad still controls the game. `off`, `possess` or `changescene` return to the game camera. | Yes |
 | `possess` | actor name or GUID | Views the game through that actor's camera. | Yes |
 | `showfps` | `on`/`off` | Shows or hides Stats. | Yes |
 | `stat unit` | `on`/`off` | Adds the tick total against the frame budget, game frames and physics steps per second, the time per physics step, the time of each tick phase, the publish time and a history graph to Stats. | Yes |

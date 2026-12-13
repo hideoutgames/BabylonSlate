@@ -19,6 +19,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Animation } from "@babylonjs/core/Animations/animation";
 import { RuntimeAnimation } from "@babylonjs/core/Animations/runtimeAnimation";
+import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/textureBlock";
 import { _WebAudioBus } from "@babylonjs/core/AudioV2/webAudio/webAudioBus";
 import { _WebAudioEngine } from "@babylonjs/core/AudioV2/webAudio/webAudioEngine";
 import { _WebAudioMainBus } from "@babylonjs/core/AudioV2/webAudio/webAudioMainBus";
@@ -203,6 +204,7 @@ const OWNERS = {
   ShadowGenerator: { cls: ShadowGenerator, make: ({ light }) => new ShadowGenerator(64, light) },
   StandardMaterial: { cls: StandardMaterial, make: ({ scene }) => new StandardMaterial("contract standard", scene) },
   SubMesh: { cls: SubMesh, make: ({ box }) => box.subMeshes[0]! },
+  TextureBlock: { cls: TextureBlock },
   ThinBloomEffect: { cls: ThinBloomEffect },
   ThinParticleSystem: { cls: ThinParticleSystem, make: ({ particles }) => particles },
   TransformNode: { cls: TransformNode, make: ({ scene }) => new TransformNode("contract node", scene) },
@@ -623,7 +625,12 @@ const INVENTORY: Record<string, Row[]> = {
   "skybox.ts": [referenced("InternalTexture", "_sphericalPolynomial")],
   "spatial-effects-graph.ts": [field("FrameGraphTask", "_frameGraph", "object")],
   "starting-state-draw.ts": [field("SubMesh", "_drawWrappers", "array"), referenced("Effect", "_refCount")],
-  "texture-quality.ts": [method("MaterialPluginBase", "_enable")],
+  "texture-quality.ts": [
+    method("MaterialPluginBase", "_enable"),
+    // Texture Sample LOD: the sample call carries the LOD; written again after it, it declared a second variable.
+    patched("TextureBlock", "_writeTextureRead", "the LOD is passed once, inside the sample call", ["_generateTextureSample"], ["_samplerLodSuffix"]),
+    patched("TextureBlock", "_generateTextureLookup", "the LOD is passed once, inside the sample call", ["_generateTextureSample"], ["_samplerLodSuffix"]),
+  ],
   "transparent-depth-pre-pass.ts": [
     statics("RenderingGroup", "_RenderSorted", "function", 5), field("Scene", "_activeMeshesFrozenButKeepClipping", "boolean"),
     field("SubMesh", "_alphaIndex", "number"), field("SubMesh", "_distanceToCamera", "number"), referenced("Scene", "_frustumPlanes"),

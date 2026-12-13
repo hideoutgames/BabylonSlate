@@ -10,6 +10,7 @@ import {
 } from "@haptic/assets";
 import type { ParticleServiceDiagnostic } from "@haptic/render";
 import { ParticlePreviewCanvas } from "./particle-preview-canvas";
+import { getAppSettingsSnapshot, receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { systemPreviewLibrary } from "../lib/play-particles";
 
 const harness = vi.hoisted(() => ({
@@ -153,6 +154,7 @@ afterEach(() => {
   harness.needsFrames = true;
   harness.contextRestored = null;
   harness.removeContextRestored.mockClear();
+  receiveActiveAppSettingsUpdate({ particlePreviewLoop: true });
   document.body.querySelectorAll('[data-slot="dialog-overlay"]').forEach((overlay) => overlay.remove());
 });
 
@@ -189,6 +191,48 @@ function canvas(
 
 function preview(emitter: ParticleEmitterPayload = withMaterial) {
   return canvas(libraryFor(emitter));
+}
+
+/**
+ * Drives the preview frame loop by hand at a chosen clock: `advance` runs one frame per
+ * 50 ms of clock time, the way an on-screen preview's requestAnimationFrame does.
+ */
+function manualFrames() {
+  const frames = new Map<number, FrameRequestCallback>();
+  let nextFrame = 1;
+  let clock = 1000;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    frames.set(nextFrame, callback);
+    return nextFrame++;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+  const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    now.mockRestore();
+  });
+  return {
+    frames,
+    /** Moves the clock without a frame, as while the preview is hidden. */
+    skip: (ms: number) => { clock += ms; },
+    advance: (ms: number) => {
+      for (let step = 0; step < ms; step += 50) {
+        clock += 50;
+        act(() => {
+          const queued = [...frames.values()];
+          frames.clear();
+          for (const callback of queued) callback(clock);
+        });
+      }
+    },
+  };
+}
+
+/** The mock service's run drains: every Once slot released and nothing left to draw. */
+function finishRun(service: (typeof harness.services)[number]) {
+  service.systems = 0;
+  service.state = "ready-stopped";
+  harness.needsFrames = false;
 }
 
 /** A saved Texture registry entry with these KTX2 chunks. */
@@ -414,6 +458,87 @@ describe("Particle preview recovery", () => {
     expect(service.updateLibrary).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("particle-preview-restart")).toBeTruthy();
     expect(screen.queryByText("Preview Failed")).toBeNull();
+  });
+
+  it("replays a finished Once run after a short pause of on-screen frames while Loop Preview is on", async () => {
+    const clock = manualFrames();
+    const library = libraryFor(withMaterial);
+    const at = (active: boolean) => (
+      <ParticlePreviewCanvas library={library} systemGuid="preview-sys" testId="particle-canvas" active={active} />
+    );
+    const view = render(at(true));
+    const loop = await screen.findByTestId("particle-preview-loop");
+    expect(loop.getAttribute("aria-pressed")).toBe("true");
+    expect(loop.getAttribute("aria-label")).toBe("Loop Preview");
+    const service = harness.services[0]!;
+    const assigns = service.handleCommand.mock.calls.length;
+
+    // A running run never replays.
+    clock.advance(1000);
+    expect(service.handleCommand).toHaveBeenCalledTimes(assigns);
+
+    finishRun(service);
+    clock.advance(300);
+    expect(service.handleCommand).toHaveBeenCalledTimes(assigns);
+    // Hidden time does not count toward the pause, and a hidden preview requests no frames.
+    view.rerender(at(false));
+    expect(clock.frames.size).toBe(0);
+    clock.skip(5000);
+    view.rerender(at(true));
+    clock.advance(100);
+    expect(service.handleCommand).toHaveBeenCalledTimes(assigns);
+    clock.advance(150);
+    expect(service.handleCommand).toHaveBeenCalledTimes(assigns + 1);
+    expect(service.handleCommand.mock.calls.at(-1)![0]).toMatchObject({
+      type: "assignParticle",
+      particleSystemGuid: "preview-sys",
+      play: true,
+    });
+
+    // Replayed once: the new run plays until it finishes again.
+    harness.needsFrames = true;
+    clock.advance(1000);
+    expect(service.handleCommand).toHaveBeenCalledTimes(assigns + 1);
+  });
+
+  it("leaves a finished run for Restart when Loop Preview is off, for every preview, and while paused", async () => {
+    const clock = manualFrames();
+    const library = libraryFor(withMaterial);
+    const view = render(
+      <ParticlePreviewCanvas library={library} systemGuid="preview-sys" testId="particle-canvas" active />,
+    );
+    fireEvent.click(await screen.findByTestId("particle-preview-loop"));
+    await waitFor(() => expect(screen.getByTestId("particle-preview-loop").getAttribute("aria-pressed")).toBe("false"));
+    // An editor preference, shared by every particle preview.
+    expect(getAppSettingsSnapshot().settings.particlePreviewLoop).toBe(false);
+    const service = harness.services[0]!;
+    const assigns = service.handleCommand.mock.calls.length;
+    finishRun(service);
+    clock.advance(2000);
+    expect(service.handleCommand).toHaveBeenCalledTimes(assigns);
+    view.unmount();
+
+    const other = render(
+      <ParticlePreviewCanvas library={library} systemGuid="preview-sys" testId="particle-canvas" active />,
+    );
+    const loop = await screen.findByTestId("particle-preview-loop");
+    expect(loop.getAttribute("aria-pressed")).toBe("false");
+    const next = harness.services.at(-1)!;
+    const nextAssigns = next.handleCommand.mock.calls.length;
+    finishRun(next);
+    // Paused, a finished run waits even with Loop Preview on.
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    fireEvent.click(loop);
+    await waitFor(() => expect(screen.getByTestId("particle-preview-loop").getAttribute("aria-pressed")).toBe("true"));
+    clock.advance(2000);
+    expect(next.handleCommand).toHaveBeenCalledTimes(nextAssigns);
+    // Resuming continues: the pause before the replay starts again.
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    clock.advance(400);
+    expect(next.handleCommand).toHaveBeenCalledTimes(nextAssigns);
+    clock.advance(200);
+    expect(next.handleCommand).toHaveBeenCalledTimes(nextAssigns + 1);
+    other.unmount();
   });
 
   it("binds a sampled Texture's block-aligned re-encode once it commits, not on encode progress or other saves", async () => {

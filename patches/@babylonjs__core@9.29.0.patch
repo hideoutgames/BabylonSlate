@@ -258,6 +258,30 @@ index 07e060fe39fa225fb5a2a6c06080d09492431f6d..2c9b02901404b690586b06c7135b5436
              Matrix.TranslationToRef(Tmpv2.x, Tmpv2.y, 0.0, TmpMatrix);
              this._projectionMatrices[cascadeIndex].multiplyToRef(TmpMatrix, this._projectionMatrices[cascadeIndex]);
              this._viewMatrices[cascadeIndex].multiplyToRef(this._projectionMatrices[cascadeIndex], this._transformMatrices[cascadeIndex]);
+diff --git a/Materials/Node/Blocks/Dual/textureBlock.pure.js b/Materials/Node/Blocks/Dual/textureBlock.pure.js
+index 4807ce3c46205e2129d5e4b9813c5b94bca8481f..b8c024dc123f7026ae339ea3d1cece65d6f03177 100644
+--- a/Materials/Node/Blocks/Dual/textureBlock.pure.js
++++ b/Materials/Node/Blocks/Dual/textureBlock.pure.js
+@@ -467,7 +467,8 @@
+         state.compilationString += `#ifdef ${this._defineName}\n`;
+         state.compilationString += `${state._declareLocalVar(this._tempTextureRead, NodeMaterialBlockConnectionPointTypes.Vector4)} = ${this._generateTextureSample(state._getVaryingName(this._transformedUVName), state)};\n`;
+         state.compilationString += `#elif defined(${this._mainUVDefineName})\n`;
+-        state.compilationString += `${state._declareLocalVar(this._tempTextureRead, NodeMaterialBlockConnectionPointTypes.Vector4)} = ${this._generateTextureSample(this._mainUVName ? state._getVaryingName(this._mainUVName) : this.uv.associatedVariableName, state)}${this._samplerLodSuffix};\n`;
++        // The sample already passes the LOD; repeating it after the call declared a second variable of the LOD's name.
++        state.compilationString += `${state._declareLocalVar(this._tempTextureRead, NodeMaterialBlockConnectionPointTypes.Vector4)} = ${this._generateTextureSample(this._mainUVName ? state._getVaryingName(this._mainUVName) : this.uv.associatedVariableName, state)};\n`;
+         state.compilationString += `#endif\n`;
+     }
+     _writeTextureRead(state, vertexMode = false) {
+@@ -480,7 +481,8 @@
+             return;
+         }
+         if (this.uv.ownerBlock.target === NodeMaterialBlockTargets.Fragment) {
+-            state.compilationString += `${state._declareLocalVar(this._tempTextureRead, NodeMaterialBlockConnectionPointTypes.Vector4)} = ${this._generateTextureSample(uvInput.associatedVariableName, state)}${this._samplerLodSuffix};\n`;
++            // The sample already passes the LOD; repeating it after the call declared a second variable of the LOD's name.
++            state.compilationString += `${state._declareLocalVar(this._tempTextureRead, NodeMaterialBlockConnectionPointTypes.Vector4)} = ${this._generateTextureSample(uvInput.associatedVariableName, state)};\n`;
+             return;
+         }
+         this._generateTextureLookup(state);
 diff --git a/Materials/Node/Blocks/Input/inputBlock.pure.js b/Materials/Node/Blocks/Input/inputBlock.pure.js
 index af4f41adb3fc89a86ecc1ca868192ba4a754135b..26e3a6d543cfdaceb1e3ab85bbaf1e95edf3d361 100644
 --- a/Materials/Node/Blocks/Input/inputBlock.pure.js

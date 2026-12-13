@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
-import { defaultNodeRegistry, hydrateSerializedGraphForEditor } from "./graph-hydration";
+import { defaultNodeRegistry, hydrateSerializedGraphForEditor, materializeLogicGraph } from "./graph-hydration";
 import { refreshScriptGraphNodes } from "./refresh-graph-nodes";
 
 type Node = SerializedGraph["nodes"][number];
@@ -95,5 +95,170 @@ describe("refreshScriptGraphNodes", () => {
       nodes: graph.nodes.map((node) => node.id === "log" ? { ...node, data: { ...node.data, title: "Owned Log" } } : node),
     }));
     expect(nodeOf(renamed!, "log").data.title).toBe("Owned Log");
+  });
+});
+
+describe("Calls follow the function or Custom Event they name in another Class", () => {
+  const EXEC = [
+    { name: "exec", typeId: "exec", direction: "in" as const },
+    { name: "then", typeId: "exec", direction: "out" as const },
+  ];
+  const SCORE = { name: "Score", typeId: "int", direction: "in" as const };
+  const RESULT = { name: "Result", typeId: "int", direction: "out" as const };
+  // The signature the Call was placed with: its second output was Overflow.
+  const SAVED_PINS = [...EXEC, SCORE, RESULT, { name: "Overflow", typeId: "bool", direction: "out" as const }];
+  // The library function now: Overflow is gone and Clamped is new.
+  const LIVE_PINS = [...EXEC, SCORE, RESULT, { name: "Clamped", typeId: "bool", direction: "out" as const }];
+
+  const library = (fn: { name?: string; pins?: typeof LIVE_PINS; pure?: true } = {}): SerializedGraph => ({
+    nodes: [],
+    edges: [],
+    members: [{ id: "clamp", kind: "function", name: fn.name ?? "Clamp Score", pins: fn.pins ?? LIVE_PINS, ...(fn.pure ? { pure: true } : {}) }],
+  });
+  const parentOf = (id: string) => (id === "ScoreLib" ? "FunctionLibrary" : id === "ChildLib" ? "ScoreLib" : null);
+  const libraryOptions = (graph: SerializedGraph = library()) => ({
+    classId: "Hero",
+    parentOf,
+    otherClassGraphs: { ScoreLib: graph },
+  });
+
+  /** A Hero graph calling the library's Clamp Score, saved with the old signature and wired to Result, Overflow and Then. */
+  function heroGraph(call: Record<string, unknown> = {}): SerializedGraph {
+    return {
+      nodes: [
+        {
+          id: "call",
+          type: "functions.call",
+          position: { x: 0, y: 0 },
+          data: {
+            functionName: "Clamp Score",
+            classId: "ScoreLib",
+            implicitSelf: true,
+            static: true,
+            pins: SAVED_PINS,
+            "default:Score": 5,
+            ...call,
+          },
+        },
+        { id: "log-result", type: "debug.log", position: { x: 300, y: 0 }, data: {} },
+        { id: "log-overflow", type: "debug.log", position: { x: 300, y: 200 }, data: {} },
+      ],
+      edges: [
+        { id: "result", source: "call", sourceHandle: "Result", target: "log-result", targetHandle: "message" },
+        { id: "overflow", source: "call", sourceHandle: "Overflow", target: "log-overflow", targetHandle: "message" },
+        { id: "then", source: "call", sourceHandle: "then", target: "log-result", targetHandle: "execIn" },
+      ],
+    };
+  }
+
+  it("hydrates a library Call with the function's current pins and drops only the wire to a removed pin", () => {
+    const shownGraph = hydrateSerializedGraphForEditor(heroGraph(), registry, libraryOptions());
+    const call = nodeOf(shownGraph, "call");
+    expect(pinIds(call)).toEqual(["exec", "Score", "then", "Result", "Clamped"]);
+    expect(call.data.pins).toEqual(LIVE_PINS);
+    expect(call.data["default:Score"]).toBe(5);
+    expect(shownGraph.edges.map((edge) => edge.id)).toEqual(["result", "then"]);
+  });
+
+  it("finds a function a parent of the bound Class declares", () => {
+    const shownGraph = hydrateSerializedGraphForEditor(heroGraph({ classId: "ChildLib" }), registry, {
+      ...libraryOptions(),
+      otherClassGraphs: { ScoreLib: library(), ChildLib: { nodes: [], edges: [], members: [] } },
+    });
+    expect(pinIds(nodeOf(shownGraph, "call"))).toEqual(["exec", "Score", "then", "Result", "Clamped"]);
+  });
+
+  it("follows the function's Pure flag both ways", () => {
+    const pure = nodeOf(hydrateSerializedGraphForEditor(heroGraph(), registry, libraryOptions(library({ pure: true }))), "call");
+    expect(pinIds(pure)).toEqual(["Score", "Result", "Clamped"]);
+    expect(pure.data.pure).toBe(true);
+    expect(pure.data.__pure).toBe(true);
+    const pureGraph = hydrateSerializedGraphForEditor(heroGraph(), registry, libraryOptions(library({ pure: true })));
+    expect(pureGraph.edges.map((edge) => edge.id)).toEqual(["result"]);
+
+    const impure = nodeOf(hydrateSerializedGraphForEditor(heroGraph({ pure: true }), registry, libraryOptions()), "call");
+    expect(pinIds(impure)).toEqual(["exec", "Score", "then", "Result", "Clamped"]);
+    expect(impure.data.pure).toBeUndefined();
+    expect(impure.data.__pure).toBe(false);
+  });
+
+  it("keeps the saved signature when the function is not found", () => {
+    const saved = ["exec", "Score", "then", "Result", "Overflow"];
+    // Renamed in the library.
+    const renamed = hydrateSerializedGraphForEditor(heroGraph(), registry, libraryOptions(library({ name: "Clamp Points" })));
+    expect(pinIds(nodeOf(renamed, "call"))).toEqual(saved);
+    expect(renamed.edges.map((edge) => edge.id)).toEqual(["result", "overflow", "then"]);
+    // The library is not known to this host.
+    expect(pinIds(nodeOf(hydrateSerializedGraphForEditor(heroGraph(), registry, { classId: "Hero", parentOf }), "call"))).toEqual(saved);
+  });
+
+  it("reads the graph's own members for a Call of its own Class, and leaves engine Calls alone", () => {
+    const ownPins = [...EXEC, SCORE, { name: "Own", typeId: "int", direction: "out" as const }];
+    const own = hydrateSerializedGraphForEditor(
+      { ...heroGraph({ classId: undefined, static: undefined, pins: ownPins }), members: [{ id: "own", kind: "function", name: "Clamp Score", pins: ownPins }] },
+      registry,
+      { ...libraryOptions(), otherClassGraphs: { ScoreLib: library(), Hero: library() } },
+    );
+    expect(pinIds(nodeOf(own, "call"))).toEqual(["exec", "target", "Score", "then", "Own"]);
+
+    // A component function runs through the engine: its pins are the catalog's, whatever a Class declares.
+    const runtime = hydrateSerializedGraphForEditor(heroGraph({ runtime: "clampScore" }), registry, libraryOptions());
+    expect(pinIds(nodeOf(runtime, "call"))).toEqual(["exec", "Score", "then", "Result", "Overflow"]);
+    // An engine Class's functions are never a project graph's.
+    const engine = hydrateSerializedGraphForEditor(heroGraph({ classId: "Actor" }), registry, {
+      ...libraryOptions(),
+      otherClassGraphs: { Actor: library() },
+    });
+    expect(pinIds(nodeOf(engine, "call"))).toEqual(["exec", "Score", "then", "Result", "Overflow"]);
+  });
+
+  it("Refresh Node rebuilds a Call the canvas still shows with the old signature", () => {
+    // The canvas hydrated the graph before the library changed.
+    const before = hydrateSerializedGraphForEditor(heroGraph(), registry, libraryOptions(library({ pins: SAVED_PINS })));
+    expect(pinIds(nodeOf(before, "call"))).toEqual(["exec", "Score", "then", "Result", "Overflow"]);
+
+    const next = refreshScriptGraphNodes(before, ["call"], registry, libraryOptions())!;
+    const call = nodeOf(next, "call");
+    expect(pinIds(call)).toEqual(["exec", "Score", "then", "Result", "Clamped"]);
+    expect(call.data.pins).toEqual(LIVE_PINS);
+    expect(call.data["default:Score"]).toBe(5);
+    expect(next.edges.map((edge) => edge.id)).toEqual(["result", "then"]);
+    // Once it follows the function, another refresh changes nothing.
+    expect(refreshScriptGraphNodes(next, ["call"], registry, libraryOptions())).toBeNull();
+  });
+
+  it("materializes a library Call with the function's current pins, as validation and compile read it", () => {
+    const logic = materializeLogicGraph(heroGraph(), "hero", "event", libraryOptions());
+    const call = logic.nodes.find((node) => node.id === "call")!;
+    expect(call.pins.map((entry) => entry.id)).toEqual(["exec", "Score", "then", "Result", "Clamped"]);
+    expect(logic.edges.map((edge) => edge.id)).toEqual(["result", "then"]);
+    const pure = materializeLogicGraph(heroGraph(), "hero", "event", libraryOptions(library({ pure: true })));
+    expect(pure.nodes.find((node) => node.id === "call")!.properties.pure).toBe(true);
+  });
+
+  it("hydrates a Call Custom Event with the event's current inputs", () => {
+    const enemy: SerializedGraph = {
+      nodes: [],
+      edges: [],
+      members: [{ id: "hit", kind: "event", name: "Take Hit", pins: [{ name: "Damage", typeId: "float", direction: "in" }] }],
+    };
+    const graph: SerializedGraph = {
+      nodes: [
+        {
+          id: "call-event",
+          type: "flow.event.call",
+          position: { x: 0, y: 0 },
+          data: { name: "Take Hit", classId: "Enemy", implicitSelf: false, pins: [{ name: "Amount", typeId: "int", direction: "in" }] },
+        },
+      ],
+      edges: [],
+    };
+    const shownGraph = hydrateSerializedGraphForEditor(graph, registry, { classId: "Hero", otherClassGraphs: { Enemy: enemy } });
+    expect(pinIds(nodeOf(shownGraph, "call-event"))).toEqual(["execIn", "execOut", "target", "Damage"]);
+    const logic = materializeLogicGraph(graph, "hero", "event", { classId: "Hero", otherClassGraphs: { Enemy: enemy } });
+    expect(logic.nodes[0]!.pins.map((entry) => entry.id)).toEqual(["execIn", "execOut", "target", "Damage"]);
+    // Unknown here, it keeps the inputs it was saved with.
+    expect(pinIds(nodeOf(hydrateSerializedGraphForEditor(graph, registry, { classId: "Hero" }), "call-event")))
+      .toEqual(["execIn", "execOut", "target", "Amount"]);
   });
 });
