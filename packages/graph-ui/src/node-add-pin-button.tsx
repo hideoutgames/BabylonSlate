@@ -18,6 +18,7 @@ export function NodeAddPinButton({ nodeId, data }: { nodeId: string; data: Recor
   return (
     <div
       data-add-pin-side={addPin.side}
+      data-graph-detail-only=""
       className={cn(
         "flex min-h-[var(--touch-target,44px)] w-full items-center gap-1",
         addPin.side === "out" ? "justify-end" : "justify-start",

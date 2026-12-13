@@ -1,0 +1,137 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { SerializedGraph } from "../packages/core/src/index.ts";
+import { openAssetFromBrowser, openTestProject } from "./open-test-project";
+
+const GRAPH_PATH = "assets/Mannequin.class.hasset";
+/** Where review screenshots go besides the test's own output, when the run names a folder. */
+const SHOT_DIR = process.env.HAPTIC_E2E_SHOT_DIR;
+
+/**
+ * Begin Play wired to a Print, whose Key and Duration show inline value fields. The unwired Prints far below make the
+ * graph large enough for compact drawing (40 nodes), without entering the view.
+ */
+const GRAPH: SerializedGraph = {
+  nodes: [
+    { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+    { id: "print", type: "debug.print", position: { x: 520, y: 0 }, data: { "default:key": "Score" } },
+    ...Array.from({ length: 38 }, (_, index) => ({
+      id: `filler-${index}`, type: "debug.print", position: { x: (index % 8) * 520, y: 20_000 + Math.floor(index / 8) * 400 }, data: {},
+    })),
+  ],
+  edges: [{ id: "wire", source: "begin", sourceHandle: "execOut", target: "print", targetHandle: "execIn" }],
+};
+
+type Point = { x: number; y: number };
+
+async function openGraph(page: Page): Promise<Locator> {
+  await openTestProject(page);
+  const installed = await page.evaluate(async (next) => (
+    globalThis as unknown as { __hapticTest: { setMainGraphContent: (graph: SerializedGraph) => Promise<boolean> } }
+  ).__hapticTest.setMainGraphContent(next), GRAPH);
+  expect(installed).toBe(true);
+  await openAssetFromBrowser(page, GRAPH_PATH);
+  const editor = page.getByTestId("graph-editor");
+  await expect(editor.locator('.react-flow__node[data-id="print"]')).toBeVisible({ timeout: 15_000 });
+  return editor;
+}
+
+/** What the canvas draws, in flow coordinates so zoom cancels out: the wire's two ends, the pins they meet, Print's box. */
+function geometry(editor: Locator) {
+  return editor.evaluate((root) => {
+    const viewport = root.querySelector<HTMLElement>(".react-flow__viewport")!;
+    const zoom = Number(/scale\(([^)]+)\)/.exec(viewport.style.transform)![1]);
+    const origin = viewport.getBoundingClientRect();
+    const toFlow = (x: number, y: number) => ({ x: (x - origin.left) / zoom, y: (y - origin.top) / zoom });
+    const path = root.querySelector<SVGPathElement>('.react-flow__edge[data-id="wire"] path.react-flow__edge-path')!;
+    const matrix = path.getScreenCTM()!;
+    const screen = (point: DOMPoint) => toFlow(point.x * matrix.a + point.y * matrix.c + matrix.e, point.x * matrix.b + point.y * matrix.d + matrix.f);
+    const pin = (selector: string, side: "left" | "right") => {
+      const box = root.querySelector(selector)!.getBoundingClientRect();
+      return toFlow(side === "left" ? box.left : box.right, box.top + box.height / 2);
+    };
+    const print = root.querySelector('.react-flow__node[data-id="print"]')!.getBoundingClientRect();
+    return {
+      zoom,
+      detail: root.getAttribute("data-graph-detail"),
+      wireStart: screen(path.getPointAtLength(0)),
+      wireEnd: screen(path.getPointAtLength(path.getTotalLength())),
+      sourcePin: pin('[data-id="begin"] [data-handleid="execOut"]', "right"),
+      targetPin: pin('[data-id="print"] [data-handleid="execIn"]', "left"),
+      printSize: { width: print.width / zoom, height: print.height / zoom },
+      labelVisibility: getComputedStyle(root.querySelector('[data-id="print"] [data-pin-label="Key"]')!).visibility,
+      fieldVisibility: getComputedStyle(root.querySelector('[data-id="print"] [data-pin-default="string"]')!).visibility,
+      titleVisibility: getComputedStyle(root.querySelector('[data-id="print"] [data-node-title]')!).visibility,
+    };
+  });
+}
+
+function expectNear(actual: Point, expected: Point) {
+  expect(Math.abs(actual.x - expected.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(actual.y - expected.y)).toBeLessThanOrEqual(1);
+}
+
+test.describe("zoomed far out", () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test("nodes stop drawing pin names and value fields, keep their boxes and pins, and draw them again zoomed back in", async ({ page }) => {
+    test.setTimeout(120_000);
+    const editor = await openGraph(page);
+    const zoomOut = editor.getByRole("button", { name: "Zoom Out" });
+    const zoomIn = editor.getByRole("button", { name: "Zoom In" });
+    // Two nodes fit at the default zoom, 50%: pin names are 8 screen px, drawn.
+    const full = await geometry(editor);
+    expect(full.detail).toBe("full");
+    expect(full.labelVisibility).toBe("visible");
+    expect(full.fieldVisibility).toBe("visible");
+    expectNear(full.wireStart, full.sourcePin);
+    expectNear(full.wireEnd, full.targetPin);
+    if (SHOT_DIR) await editor.screenshot({ path: `${SHOT_DIR}/graph-compact-full.png` });
+
+    // 50% / 1.2 / 1.2 = 35%: under 5.6 screen px a name is not drawn.
+    await zoomOut.click();
+    await zoomOut.click();
+    await expect(editor).toHaveAttribute("data-graph-detail", "compact");
+    const compact = await geometry(editor);
+    expect(compact.zoom).toBeLessThan(full.zoom);
+    expect(compact.labelVisibility).toBe("hidden");
+    expect(compact.fieldVisibility).toBe("hidden");
+    expect(compact.titleVisibility).toBe("visible");
+    // Nothing moved: the same node box, the same pins, and the wire still ends on them.
+    expect(Math.abs(compact.printSize.width - full.printSize.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(compact.printSize.height - full.printSize.height)).toBeLessThanOrEqual(1);
+    expectNear(compact.sourcePin, full.sourcePin);
+    expectNear(compact.targetPin, full.targetPin);
+    expectNear(compact.wireStart, compact.sourcePin);
+    expectNear(compact.wireEnd, compact.targetPin);
+    if (SHOT_DIR) await editor.screenshot({ path: `${SHOT_DIR}/graph-compact-compact.png` });
+
+    // Back in one step, to 42%: names are drawn again.
+    await zoomIn.click();
+    await expect(editor).toHaveAttribute("data-graph-detail", "full");
+    const restored = await geometry(editor);
+    expect(restored.labelVisibility).toBe("visible");
+    expect(restored.fieldVisibility).toBe("visible");
+    expectNear(restored.wireEnd, restored.targetPin);
+  });
+
+  test("a dragged wire hides every breakpoint tab until it ends", async ({ page }) => {
+    test.setTimeout(120_000);
+    const editor = await openGraph(page);
+    const tab = editor.locator('[data-id="print"] .graph-breakpoint-tab');
+    await expect(tab).toHaveCount(1);
+    const display = () => tab.evaluate((element) => getComputedStyle(element).display);
+    expect(await display()).not.toBe("none");
+    const pin = (await editor.locator('[data-id="print"] [data-handleid="execOut"]').boundingBox())!;
+    await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(pin.x + 200, pin.y + 120, { steps: 8 });
+    await expect(editor).toHaveAttribute("data-wire-drag", "");
+    expect(await display()).toBe("none");
+    // Released on empty canvas the wire ends and Add Node opens for it; Escape closes that too.
+    await page.mouse.up();
+    await expect(editor).not.toHaveAttribute("data-wire-drag");
+    await page.keyboard.press("Escape");
+    await expect(editor.locator(".react-flow__connection-path")).toHaveCount(0);
+    expect(await display()).not.toBe("none");
+  });
+});

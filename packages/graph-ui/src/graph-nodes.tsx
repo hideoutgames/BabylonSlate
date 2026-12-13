@@ -279,7 +279,8 @@ const PinHandle = memo(function PinHandle({
  */
 function NodeBody({ nodeId, data }: { nodeId: string; data: Record<string, unknown> }) {
   const renderNodeBody = useContext(GraphNodeBodyContext);
-  return <>{renderNodeBody?.(nodeId, data)}</>;
+  const body = renderNodeBody?.(nodeId, data);
+  return body == null || body === false ? null : <div className="contents" data-graph-detail-only="">{body}</div>;
 }
 
 /** A pin that reads whether it is wired itself, so a wire elsewhere renders only the pins it changes. */
@@ -416,15 +417,17 @@ const PinRow = memo(function PinRow({
               connected={incomingConnected}
               disabled={disabled}
             />
-            {preview && displayedIncoming ? <PinDefaultEditor
+            {/* Not drawn on a compact canvas (`graph-detail.ts`), but still laid out, so the node keeps its size. */}
+            {preview && displayedIncoming ? <span className="contents" data-graph-detail-only=""><PinDefaultEditor
               nodeId={nodeId} nodeData={data} nodeType={typeof data.__nodeType === "string" ? data.__nodeType : undefined}
               connectedInputIds={connectedInputIds}
               pin={{ ...displayedIncoming, name: incomingName }} preview={preview} value={readPinDefaultValue(displayedIncoming, data)}
               disabled={disabled || !onPinDefaultChange} onChange={(value) => onPinDefaultChange?.(nodeId, incoming.id, value)}
               renderer={renderPinDefaultEditor}
-            /> : null}
+            /></span> : null}
             <span
               data-pin-label={incoming.name}
+              data-graph-detail-only=""
               className="shrink-0 whitespace-nowrap text-base leading-snug text-foreground"
             >
               {incomingName}
@@ -445,6 +448,7 @@ const PinRow = memo(function PinRow({
           <>
             <span
               data-pin-label={outgoing.name}
+              data-graph-detail-only=""
               className="shrink-0 whitespace-nowrap text-right text-base leading-snug text-foreground"
             >
               {outgoingLabel}
@@ -819,7 +823,7 @@ const PinNode = memo(function PinNode({ id, data, type, selected }: NodeProps<Ca
         <div className="flex flex-col py-1">
           {rows.map((row, index) => (
             <div key={row.in?.id ?? row.out?.id ?? `row-${index}`}>
-            {row.in?.group ? <div className="border-t px-3 py-1 text-xs text-muted-foreground">{row.in.group}</div> : null}
+            {row.in?.group ? <div className="border-t px-3 py-1 text-xs text-muted-foreground" data-graph-detail-only="">{row.in.group}</div> : null}
             <PinRow
               nodeId={id}
               data={data}

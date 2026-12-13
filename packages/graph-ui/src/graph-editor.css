@@ -570,6 +570,28 @@
   box-shadow: none;
 }
 
+/*
+ * While a wire is dragged (`data-wire-drag` on the editor root) breakpoint tabs are not drawn: the wire
+ * crosses node titles, and each title it enters fades its node's tab through the node's own `:has()`.
+ */
+[data-wire-drag] .graph-breakpoint-tab {
+  display: none;
+}
+
+/*
+ * A compact canvas (`data-graph-detail="compact"` on the editor root, set from the zoom by `graph-detail.ts`)
+ * does not draw pin names, inline value fields, group headings, Add Pin controls or host node bodies. They stay
+ * in the layout, so nodes keep their boxes and pins their positions. A value field being typed in stays drawn.
+ */
+[data-graph-detail="compact"] [data-graph-detail-only]:not(:focus-within) {
+  visibility: hidden;
+}
+
+/* A compact node shows the breakpoint it has; the faint tab a hover would offer to add one is not drawn. */
+[data-graph-detail="compact"] .graph-breakpoint-tab:not([data-breakpoint]) {
+  display: none;
+}
+
 :where(.touch-ui) .anim-transition-badge::before {
   inset: -17px;
 }

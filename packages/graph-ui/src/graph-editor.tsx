@@ -28,6 +28,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import "./graph-editor.css";
 import { GraphViewportControls } from "./graph-viewport-controls";
+import { initialGraphDetail, nextGraphDetail, type GraphDetail } from "./graph-detail";
 import { GraphInteractionSettingsContext, NodeShakeTracker, snapPositionToGrid } from "./graph-interaction-settings";
 import {
   useCallback,
@@ -39,6 +40,7 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { editMathExpressionFormula, pinDefaultPropertyKey } from "@haptic/scripting";
 import { PinDefaultEditorContext } from "./pin-default-editor-context";
@@ -173,6 +175,8 @@ import { findProximityConnections, pinBox, pinBoxWithinReach, type PinBox, type 
 import { findWireInsertion, type InsertionWire, type WireInsertion } from "./graph-wire-insert";
 import { connectReplacesEnds } from "./graph-connect";
 import {
+  GRAPH_VIRTUALIZE_GESTURE_KEEP_PX,
+  GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX,
   GRAPH_VIRTUALIZE_OVERSCAN_PX,
   estimateGraphNodeSize,
   graphNodeSize,
@@ -1006,6 +1010,10 @@ type VisibleGraphInputs = {
   zoom: number;
   /** How far the transform may pan from `x`, `y` before the culled set can change. */
   hold: GraphCullHold | undefined;
+  /** The nodes mounted for being near the view, which the next cull keeps until they are farther out. */
+  near: ReadonlySet<string> | undefined;
+  /** Whether the user was panning or zooming, which keeps mounted nodes farther out. */
+  gesture: boolean;
   result: VisibleGraph;
 };
 
@@ -1023,6 +1031,17 @@ function useStableHostCallback<A extends unknown[], R>(callback: ((...args: A) =
 }
 
 /** The same mounted nodes and edges, element for element. */
+function sameList<T>(left: readonly T[], right: readonly T[]): boolean {
+  return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
+/** `next`, reusing `previous`'s node and wire arrays (or `previous` itself) where their entries are the same. */
+function stableVisibleGraph(previous: VisibleGraph, next: VisibleGraph): VisibleGraph {
+  const nodes = sameList(previous.nodes, next.nodes) ? previous.nodes : next.nodes;
+  const edges = sameList(previous.edges, next.edges) ? previous.edges : next.edges;
+  return nodes === previous.nodes && edges === previous.edges ? previous : { nodes, edges };
+}
+
 function sameVisibleGraph(left: VisibleGraph, right: VisibleGraph): boolean {
   return (
     left === right ||
@@ -1115,6 +1134,47 @@ function ConnectionRadiusSync() {
   useEffect(() => {
     storeApi.setState({ connectionRadius: radius });
   }, [radius, storeApi]);
+  return null;
+}
+
+/** A read-only canvas's connection check: a module constant, so it never changes between renders. */
+const refuseConnection = () => false;
+
+/**
+ * Writes the canvas's level of detail (`graph-detail.ts`) to the editor root as `data-graph-detail`, from the
+ * zoom with hysteresis. It sets the attribute directly, so a zoom renders neither the canvas nor its nodes.
+ */
+function GraphDetailSync({ rootRef, nodeCount }: { rootRef: RefObject<HTMLDivElement | null>; nodeCount: number }) {
+  const storeApi = useStoreApi();
+  const nodeCountRef = useRef(nodeCount);
+  const detailRef = useRef<GraphDetail>("full");
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+    detailRef.current = initialGraphDetail(storeApi.getState().transform[2], nodeCountRef.current);
+    root.dataset.graphDetail = detailRef.current;
+    const unsubscribe = storeApi.subscribe((state) => {
+      const detail = detailRef.current;
+      const next = nextGraphDetail(detail, state.transform[2], nodeCountRef.current);
+      if (next === detail) return;
+      detailRef.current = next;
+      root.dataset.graphDetail = next;
+    });
+    return () => {
+      unsubscribe();
+      delete root.dataset.graphDetail;
+    };
+  }, [rootRef, storeApi]);
+  // The node count changes with an edit, not with the view, so it is applied here and read by the zoom subscription.
+  useLayoutEffect(() => {
+    nodeCountRef.current = nodeCount;
+    const root = rootRef.current;
+    if (!root) return;
+    const next = nextGraphDetail(detailRef.current, storeApi.getState().transform[2], nodeCount);
+    if (next === detailRef.current) return;
+    detailRef.current = next;
+    root.dataset.graphDetail = next;
+  }, [nodeCount, rootRef, storeApi]);
   return null;
 }
 
@@ -2844,6 +2904,38 @@ function GraphEditorCanvas({
     if (!pendingPinRef.current) return;
     pendingPinRef.current = null;
     setPendingPin(null);
+  }, []);
+
+  // ReactFlow copies each handler prop into its store when it changes, and every store update runs the selectors of
+  // every mounted node, pin and wire: handlers that stay the same across renders spare that on each canvas render.
+  const handleNodeDragStart: OnNodeDrag<CanvasNode> = useCallback((_event, node, dragged) => {
+    nodeDragRef.current = {
+      origin: new Map((dragged.length ? dragged : [node]).map((entry) => [entry.id, { ...entry.position }])),
+      cancelled: false,
+      autoPan: true,
+    };
+    dropChosenPin();
+    proximityDragRef.current = !readOnly && nodesDraggable;
+    shakenRef.current = false;
+    shakenPairsRef.current.clear();
+    const zoom = storeApi.getState().transform[2];
+    shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, performance.now());
+  }, [dropChosenPin, nodesDraggable, readOnly, storeApi]);
+  const onSessionViewportChangeRef = useRef(onSessionViewportChange);
+  useLayoutEffect(() => {
+    onSessionViewportChangeRef.current = onSessionViewportChange;
+  });
+  // True from the start of a pan or zoom the user makes (drag, wheel, pinch) to its end: meanwhile the cull keeps the
+  // nodes it mounted much farther out (`GRAPH_VIRTUALIZE_GESTURE_KEEP_PX`), so moving back and forth mounts nothing
+  // again, and unmounts the rest once, when the gesture ends. A programmatic move (fit, frame a node) has no event.
+  const [viewportGesture, setViewportGesture] = useState(false);
+  const handleMoveStart = useCallback((event: unknown) => {
+    if (event) setViewportGesture(true);
+  }, []);
+  const handleMoveEnd = useCallback((event: unknown, viewport: { x: number; y: number; zoom: number }) => {
+    // A programmatic move inside a gesture also ends (without an event); only the gesture's own end settles.
+    if (event) setViewportGesture(false);
+    onSessionViewportChangeRef.current?.(viewport);
   }, []);
 
   // Doing anything else drops the chosen pin: a tap on a node, a wire, a control or the toolbar (the empty
@@ -4846,18 +4938,25 @@ function GraphEditorCanvas({
       last.nodes === nodes &&
       last.edges === styledEdges &&
       last.keepIds === keepIds &&
+      last.gesture === viewportGesture &&
       cullStillHolds(last, { x, y, zoom, width: hostSize.width, height: hostSize.height }, last.hold)
     ) {
       // No node can have crossed the culling box's edge since the last cull: the same set.
       return last.result;
     }
-    const { hold, ...result } = selectVisibleGraphElements(
+    const { hold, near, ...culled } = selectVisibleGraphElements(
       nodes,
       styledEdges,
       { x, y, zoom, width: hostSize.width, height: hostSize.height },
       GRAPH_VIRTUALIZE_OVERSCAN_PX,
       keepIds,
+      last?.near ?? new Set(),
+      viewportGesture ? GRAPH_VIRTUALIZE_GESTURE_KEEP_PX : GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX,
     );
+    // A list whose entries did not change keeps its array: ReactFlow rebuilds its wire lookup and runs every
+    // mounted element's selector for each new `edges` (or `nodes`) array, as on every frame of a node drag.
+    const previous = last?.result;
+    const result = previous ? stableVisibleGraph(previous, culled) : culled;
     visibleInputs.current = {
       nodes,
       edges: styledEdges,
@@ -4868,6 +4967,8 @@ function GraphEditorCanvas({
       y,
       zoom,
       hold,
+      near,
+      gesture: viewportGesture,
       result,
     };
     return result;
@@ -5134,6 +5235,7 @@ function GraphEditorCanvas({
         data-nodes-draggable={nodesDraggable ? "true" : "false"}
         data-graph-tool={cutTool ? "cut" : undefined}
         data-graph-mode={readOnly ? undefined : toolMode}
+        data-wire-drag={connectingNodeId ? "" : undefined}
       >
         {readOnly ? null : (
           <GraphToolColumn
@@ -5169,7 +5271,7 @@ function GraphEditorCanvas({
           edgesReconnectable={false}
           onlyRenderVisibleElements={false}
           onNodesChange={handleNodesChange}
-          onNodeDragStart={(_event, node, dragged) => { nodeDragRef.current = { origin: new Map((dragged.length ? dragged : [node]).map((entry) => [entry.id, { ...entry.position }])), cancelled: false, autoPan: true }; dropChosenPin(); proximityDragRef.current = !readOnly && nodesDraggable; shakenRef.current = false; shakenPairsRef.current.clear(); const zoom = storeApi.getState().transform[2]; shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, performance.now()); }}
+          onNodeDragStart={handleNodeDragStart}
           onNodeDrag={handleNodeDrag}
           onNodeDragStop={handleNodeDragStop}
           onEdgesChange={handleEdgesChange}
@@ -5181,7 +5283,7 @@ function GraphEditorCanvas({
           onNodeDoubleClick={handleNodeDoubleClick}
           onEdgeClick={handleEdgeClick}
           onEdgeDoubleClick={handleEdgeDoubleClick}
-          isValidConnection={readOnly ? () => false : isValidConnection}
+          isValidConnection={readOnly ? refuseConnection : isValidConnection}
           onPaneClick={handlePaneClick}
           onPaneContextMenu={handlePaneContextMenu}
           panOnDrag={!marqueeArmed}
@@ -5201,11 +5303,8 @@ function GraphEditorCanvas({
           fitView={mountViewport.fitView}
           fitViewOptions={graphViewport.fitViewOptions}
           defaultViewport={mountViewport.defaultViewport}
-          onMoveEnd={
-            onSessionViewportChange
-              ? (_event, viewport) => onSessionViewportChange(viewport)
-              : undefined
-          }
+          onMoveStart={handleMoveStart}
+          onMoveEnd={handleMoveEnd}
           minZoom={graphViewport.minZoom}
           maxZoom={graphViewport.maxZoom}
           zoomOnDoubleClick={graphViewport.zoomOnDoubleClick}
@@ -5345,6 +5444,8 @@ function GraphEditorCanvas({
         />
         )}
       </div>
+      {/* After the root, whose ref is attached only once its own subtree's layout effects have run. */}
+      <GraphDetailSync rootRef={wrapperRef} nodeCount={nodes.length} />
     </GraphNodeBodyContext.Provider>
     </GraphEditorProvider>
   );

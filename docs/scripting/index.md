@@ -42,6 +42,8 @@ Every graph has the same controls over its canvas. Hover or long-press a button 
 - At the top right: **Copy**, **Paste**, **Delete**, **Break Links** (removes the wires of the selected nodes) and **Format** (lays out the selected chains; hold it or right-click it for **Format Whole Graph**, see [Format](#format)). Some graphs add buttons of their own after **Format**. In a narrow graph, the buttons that do not fit move into **More** (**…**), where **Format Whole Graph** follows **Format**; **Copy** and **Paste** are the last to move.
 - At the bottom left: **Zoom In**, **Zoom Out** and **Size Graph To Fit**. **Reset Graph Zoom**, <kbd>Shift</kbd>+<kbd>0</kbd> by default, returns the graph you last tapped or focused to 100% ([Keyboard shortcuts](../start/shortcuts.md)).
 
+In a graph of 40 or more nodes, zoomed out below about 35%, where pin names are too small to read, nodes are drawn compact: they keep their title bars, pins, wires, errors and breakpoints but leave out pin names and value fields, which come back once you zoom in past 40%. Nothing moves, and you can still connect pins. While you drag a wire, breakpoint tabs are hidden.
+
 A read-only graph, such as one shown while a Simulation runs, keeps only the zoom controls.
 
 ## Add a node
