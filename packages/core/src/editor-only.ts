@@ -118,7 +118,7 @@ export type ClassHeaderVariable = {
   keyTypeId?: string;
   keyTypeClassId?: string;
   category?: string;
-  loading?: "hard";
+  loading?: "soft";
   unit?: string;
   /** Delegate variables: the signature's input types. */
   signature?: DelegateSignatureType[];
@@ -288,7 +288,7 @@ export function classHeaderMeta(graph: {
     overrides?: { classId: string; name: string };
     async?: boolean;
     category?: string;
-    loading?: "hard";
+    loading?: "soft";
     unit?: string;
     signature?: DelegateSignatureType[];
     exposeOnSpawn?: boolean;
@@ -347,7 +347,7 @@ export function classHeaderMeta(graph: {
       if (member.keyTypeClassId) variable.keyTypeClassId = member.keyTypeClassId;
       const variableCategory = normalizeClassMemberCategory(member.category);
       if (variableCategory) variable.category = variableCategory;
-      if (member.loading === "hard") variable.loading = "hard";
+      if (member.loading === "soft") variable.loading = "soft";
       const unit = declaredValueUnit(member.typeId, member.unit);
       if (unit) variable.unit = unit;
       if (member.typeId === "delegate") variable.signature = copySignature(member.signature);

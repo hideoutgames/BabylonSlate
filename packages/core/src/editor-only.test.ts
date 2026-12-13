@@ -229,17 +229,17 @@ describe("editor-only assets", () => {
     ]);
   });
 
-  it("indexes a Hard Loading policy on Class header variables so closed assets keep the role", () => {
+  it("indexes a Soft Loading policy on Class header variables so closed assets keep the role", () => {
     expect(
       classHeaderMeta({
         members: [
-          { id: "weapon", kind: "variable", name: "Weapon", typeId: "asset", typeClassId: "Model", loading: "hard" },
-          { id: "cue", kind: "variable", name: "Cue", typeId: "asset", typeClassId: "Audio" },
+          { id: "weapon", kind: "variable", name: "Weapon", typeId: "asset", typeClassId: "Model" },
+          { id: "cue", kind: "variable", name: "Cue", typeId: "asset", typeClassId: "Audio", loading: "soft" },
         ],
       }).variables,
     ).toEqual([
-      { id: "weapon", name: "Weapon", typeId: "asset", typeClassId: "Model", loading: "hard" },
-      { id: "cue", name: "Cue", typeId: "asset", typeClassId: "Audio" },
+      { id: "weapon", name: "Weapon", typeId: "asset", typeClassId: "Model" },
+      { id: "cue", name: "Cue", typeId: "asset", typeClassId: "Audio", loading: "soft" },
     ]);
   });
 

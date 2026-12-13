@@ -119,8 +119,8 @@ export function patchStructureField(
     fields: asset.fields.map((field, i) => {
       if (i !== index) return field;
       const next = { ...field, ...patch, id: field.id };
-      // Soft is the absence of the property.
-      if ("loading" in patch && patch.loading !== "hard") delete next.loading;
+      // Hard is the absence of the property.
+      if ("loading" in patch && patch.loading !== "soft") delete next.loading;
       if ("unit" in patch && !patch.unit) delete next.unit;
       return next;
     }),

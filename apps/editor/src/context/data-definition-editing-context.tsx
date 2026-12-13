@@ -52,7 +52,7 @@ function useDataDefinitionState() {
     if (!selected) return;
     const next: DataDefinitionField = { ...selected };
     delete next.loading;
-    if (policy === "hard") next.loading = "hard";
+    if (policy === "soft") next.loading = "soft";
     commit(definition.fields.map(field => field.id === selected.id ? next : field));
   };
   const changeFields = (rows: PinListRow[]) => {

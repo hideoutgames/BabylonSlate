@@ -80,8 +80,8 @@ describe("Data Definition and tree persistence", () => {
       await project.loadCurrentProject();
       const registry = project.registry!;
       const loadingFields = [
-        { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "hard" as const },
-        { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" },
+        { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model" },
+        { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "soft" as const },
       ];
       const definition = await createProjectAsset({
         registry, rootId: "project", folderRelative: "Data", type: "DataDefinition", name: "Weapon",
@@ -98,14 +98,14 @@ describe("Data Definition and tree persistence", () => {
 
       const hero = await createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero" });
       const members = [
-        { id: "weapon", kind: "variable", name: "Weapon", typeId: "asset", typeClassId: "Model", loading: "hard", defaultValue: "hero-weapon" },
-        { id: "trophy", kind: "variable", name: "Trophy", typeId: "asset", typeClassId: "Model", defaultValue: "hero-trophy" },
+        { id: "weapon", kind: "variable", name: "Weapon", typeId: "asset", typeClassId: "Model", defaultValue: "hero-weapon" },
+        { id: "trophy", kind: "variable", name: "Trophy", typeId: "asset", typeClassId: "Model", loading: "soft", defaultValue: "hero-trophy" },
       ];
       await project.saveDocument("graph", hero.path, { nodes: [], edges: [], members } as never);
       await project.remountRegistry();
 
-      expect(await project.loadDocument("data-definition", definition.path)).toMatchObject({ fields: [{ id: "mesh", loading: "hard" }, { id: "icon" }] });
-      expect((await project.loadDocument("data-definition", definition.path) as { fields: object[] }).fields[1]).not.toHaveProperty("loading");
+      expect(await project.loadDocument("data-definition", definition.path)).toMatchObject({ fields: [{ id: "mesh" }, { id: "icon", loading: "soft" }] });
+      expect((await project.loadDocument("data-definition", definition.path) as { fields: object[] }).fields[0]).not.toHaveProperty("loading");
       expect((await project.loadDocument("graph", hero.path) as { members: unknown[] }).members).toEqual(members);
 
       const treeHeader = project.registry!.getByGuid(tree.header.guid)!.header;
@@ -116,13 +116,14 @@ describe("Data Definition and tree persistence", () => {
       expect(heroHeader.requiredDependencies).toEqual(["hero-weapon"]);
       expect(heroHeader.dependencies).toEqual(["hero-trophy", "hero-weapon"]);
       expect(heroHeader.requiredVariableNames).toEqual(["Weapon"]);
-      expect(heroHeader.payload.variables).toMatchObject([{ id: "weapon", loading: "hard" }, { id: "trophy" }]);
+      expect(heroHeader.payload.variables).toMatchObject([{ id: "weapon" }, { id: "trophy", loading: "soft" }]);
+      expect((heroHeader.payload.variables as object[])[0]).not.toHaveProperty("loading");
 
       // A Structure declares Loading for the struct-typed variables that use it.
       const kit = await createProjectAsset({ registry: project.registry!, rootId: "project", folderRelative: "", type: "Structure", name: "Kit" });
       await project.saveDocument("structure", kit.path, { kind: "structure", guid: kit.header.guid, name: "Kit", fields: [
-        { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio", loading: "hard" },
-        { id: "skin", name: "Skin", typeId: "asset", typeClassId: "Texture" },
+        { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio" },
+        { id: "skin", name: "Skin", typeId: "asset", typeClassId: "Texture", loading: "soft" },
       ] });
       const rig = await createProjectAsset({ registry: project.registry!, rootId: "project", folderRelative: "", type: "Class", name: "Rig" });
       await project.saveDocument("graph", rig.path, { nodes: [], edges: [], members: [
