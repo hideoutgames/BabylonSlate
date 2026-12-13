@@ -81,6 +81,74 @@ describe("array-map nodes", () => {
     expect(def.pins(properties).map((pin) => pin.id)).toEqual([...items, "out"]);
   });
 
+  it("types Make Array's items and Out from a stored item type instead of their wires", () => {
+    const def = createDefaultNodeRegistry().get("array.make")!;
+    const texture = { kind: "assetRef", assetType: "Texture" };
+    const pins = def.pins({ count: 2, itemType: texture });
+    expect(pins.map((pin) => [pin.id, pin.type])).toEqual([
+      ["item0", texture],
+      ["item1", texture],
+      ["out", arrayOf(texture as never)],
+    ]);
+  });
+
+  it.each([
+    { itemType: "int" },
+    { itemType: { kind: "exec" } },
+    { itemType: { kind: "resolvingWildcard" } },
+    { itemType: { kind: "array", element: INT } },
+    { itemType: { kind: "map", key: INT, value: INT } },
+    { itemType: { kind: "delegate", inputs: [], outputs: [] } },
+    { itemType: { kind: "assetRef" } },
+    { itemType: { kind: "structRef", guid: " " } },
+  ])("keeps Make Array's wildcard items for an unusable stored type $itemType", ({ itemType }) => {
+    const def = createDefaultNodeRegistry().get("array.make")!;
+    expect(def.pins({ count: 1, itemType }).map((pin) => pin.type)).toEqual([
+      { kind: "resolvingWildcard" },
+      arrayOf({ kind: "resolvingWildcard" }),
+    ]);
+  });
+
+  it("types each Make Map side from its own stored type, leaving the other a wildcard", () => {
+    const def = createDefaultNodeRegistry().get("map.make")!;
+    const V = { kind: "resolvingWildcard", group: "V" };
+    const K = { kind: "resolvingWildcard", group: "K" };
+    expect(def.pins({ count: 1, keyType: { kind: "string" } }).map((pin) => pin.type)).toEqual([
+      { kind: "string" },
+      V,
+      { kind: "map", key: { kind: "string" }, value: V },
+    ]);
+    expect(def.pins({ count: 1, valueType: { kind: "classRef", classId: "Actor" } }).map((pin) => pin.type)).toEqual([
+      K,
+      { kind: "classRef", classId: "Actor" },
+      { kind: "map", key: K, value: { kind: "classRef", classId: "Actor" } },
+    ]);
+  });
+
+  it("compiles and runs a Make Array whose stored item type types its unwired values", () => {
+    const registry = createDefaultNodeRegistry();
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "entry", "flow.entry"),
+        node(registry, "make", "array.make", { count: 2, itemType: INT, "default:item0": 4, "default:item1": 7 }),
+        node(registry, "append", "array.append", { "default:item": 3 }),
+        node(registry, "len", "array.length"),
+        node(registry, "log", "debug.log"),
+      ],
+      edges: [
+        edge("e1", "entry", "execOut", "log", "execIn"),
+        edge("e2", "make", "out", "append", "array"),
+        edge("e3", "append", "out", "len", "array"),
+        edge("e4", "len", "out", "log", "message"),
+      ],
+    };
+    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    expect(compiled.source).not.toMatch(/\bundefined\b/);
+    expect(runLog(compiled.source)).toEqual(["3"]);
+  });
+
   it("resolves Make Array item wildcards from a concrete item wire", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {

@@ -14,6 +14,7 @@ import {
   serializedGraphFromDocument,
   type LogicGraphCommit,
 } from "./logic-graph-document";
+import { normalizeMakeContainerTypes } from "./make-container-types";
 
 /**
  * Which graph of a document the Inspector edits: the document's logic graph
@@ -55,6 +56,8 @@ export function commitGraphAtLocation(
   next: SerializedGraph,
 ): LogicGraphCommit | null {
   if (location.graph === "logic") return commitLogicGraph(kind, content, next);
+  // Make Array and Make Map store the type of the values they hold in the same change, as in `commitLogicGraph`.
+  next = normalizeMakeContainerTypes(next);
   const parsed = parseAnimGraphDocument(content);
   if (!parsed) return null;
   if (location.graph === "anim-state") {

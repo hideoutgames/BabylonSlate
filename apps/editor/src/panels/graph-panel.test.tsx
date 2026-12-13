@@ -33,8 +33,12 @@ import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/docum
 import { WatchStoreContext } from "../context/watch-store-context";
 import { WatchStore } from "../services/watch-store";
 import { EditorReadOnlyContext } from "@haptic/editor-kit";
+import { GraphInteractionSettingsContext } from "@haptic/graph-ui";
 import { KeybindProvider } from "../context/keybind-context";
 import { GraphPanel } from "./graph-panel";
+import { InspectorPanel } from "./inspector-panel";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { PrefabEditingProvider } from "../context/prefab-editing-context";
 import { applyLogicGraphCommit, commitLogicGraph } from "../lib/logic-graph-document";
 
 // jsdom has no PointerEvent; the palette's Base UI checkbox dispatches one on click.
@@ -73,9 +77,11 @@ vi.mock("@haptic/render/scene-load-readiness", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/render/scene-load-readiness")>()),
   waitForSceneLoadingPaint: async () => {},
 }));
-// Play is not running; the panel only reads the focused debugger node.
+// Play is not running; the panel only reads the focused debugger node, the Inspector also the simulated document.
 vi.mock("../context/play-context", () => ({
   usePlay: () => ({ focusedNodeId: null }),
+  usePlayFocusedNodeId: () => null,
+  usePlaySimulationDocumentId: () => null,
 }));
 
 const MAIN_CLASS_ID = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
@@ -1080,5 +1086,155 @@ describe("Graph panel run tips", () => {
     act(() => debug!.setTarget({ kind: "class", classId: classIdForGraphPath(MAIN_CLASS_FILE) }));
     fireEvent.pointerOver(pin);
     expect(screen.getByTestId("graph-pin-value-tip").textContent).toBe("No value yet");
+  });
+});
+
+describe("Graph panel Make Array retype", () => {
+  /** The Class graph with Tap To Connect on, as the Accessibility setting turns it on. */
+  const mount = async (name: string) => {
+    render(
+      <DocumentProvider>
+        <GraphInteractionSettingsContext.Provider
+          value={{ assistantEnabled: true, assistantDistance: 48, shakeEnabled: true, tapToConnectEnabled: true }}
+        >
+          <MainClassGraph />
+        </GraphInteractionSettingsContext.Provider>
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject(name, { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    return actions;
+  };
+  const handle = (nodeId: string, pinId: string, side: "left" | "right") =>
+    document.querySelector(`.react-flow__handle[data-nodeid="${nodeId}"][data-handleid="${pinId}"][data-handlepos="${side}"]`);
+  const make = () => openContent<SerializedGraph>(MAIN_CLASS_ID).nodes.find((node) => node.id === "make")!.data;
+  const edges = () => openContent<SerializedGraph>(MAIN_CLASS_ID).edges.map((edge) => `${edge.source}.${edge.sourceHandle}->${edge.target}.${edge.targetHandle}`);
+  const connectText = async () => {
+    await waitFor(() => expect(handle("make", "item1", "left")).toBeTruthy());
+    fireEvent.click(handle("text", "out", "right")!);
+    fireEvent.click(handle("make", "item1", "left")!);
+    return screen.findByTestId("make-container-retype-dialog");
+  };
+
+  it("asks before a String wire retypes an Int Make Array: Cancel keeps it, Change Type is one undoable change", async () => {
+    const actions = await mount("Retype");
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [
+        { id: "text", type: "literal.makeString", position: { x: 0, y: 0 }, data: { "default:in": "hello" } },
+        { id: "make", type: "array.make", position: { x: 400, y: 0 }, data: { count: 2, itemType: { kind: "int" }, "default:item0": 1, "default:item1": 2 } },
+      ],
+      edges: [],
+    }));
+    const change = vi.spyOn(actions, "applyGraphChange");
+
+    const dialog = await connectText();
+    expect(within(dialog).getByText("Change Item Type?")).toBeTruthy();
+    expect(within(dialog).getByText(
+      "Make Array holds Int values. Changing it to String removes 2 values that cannot be converted.",
+    )).toBeTruthy();
+    fireEvent.click(within(dialog).getByTestId("make-container-retype-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("make-container-retype-dialog")).toBeNull());
+    expect(change).not.toHaveBeenCalled();
+    expect(make()).toMatchObject({ itemType: { kind: "int" }, "default:item0": 1, "default:item1": 2 });
+    expect(edges()).toEqual([]);
+
+    fireEvent.click(within(await connectText()).getByTestId("make-container-retype-confirm"));
+    await waitFor(() => expect(make().itemType).toEqual({ kind: "string" }));
+    expect(make()).not.toHaveProperty("default:item0");
+    expect(make()).not.toHaveProperty("default:item1");
+    expect(edges()).toEqual(["text.out->make.item1"]);
+    expect(change).toHaveBeenCalledTimes(1);
+
+    act(() => actions.undoActiveDocument());
+    await waitFor(() => expect(make().itemType).toEqual({ kind: "int" }));
+    expect(make()).toMatchObject({ "default:item0": 1, "default:item1": 2 });
+    expect(edges()).toEqual([]);
+  });
+});
+
+describe("Graph panel Make Array value from the Inspector", () => {
+  /** The Class graph and the Inspector side by side, as the Class window shows them. */
+  function InspectedClassGraph() {
+    seen.actions = useDocumentActions();
+    seen.documents = useDocumentStateProbe();
+    if (!seen.documents.openDocuments.some((doc) => doc.id === MAIN_CLASS_ID)) return null;
+    return (
+      <KeybindProvider>
+      <ValidationProvider>
+        <DocumentWorkspaceProvider documentId={MAIN_CLASS_ID}>
+          <PrefabEditingProvider initialSelectedId={null}>
+            <GraphEditingProvider>
+              <GraphPanel {...seen.panelProps} />
+              <InspectorPanel {...seen.panelProps} />
+            </GraphEditingProvider>
+          </PrefabEditingProvider>
+        </DocumentWorkspaceProvider>
+      </ValidationProvider>
+      </KeybindProvider>
+    );
+  }
+  const make = () => openContent<SerializedGraph>(MAIN_CLASS_ID).nodes.find((node) => node.id === "make")!.data;
+  const edges = () => openContent<SerializedGraph>(MAIN_CLASS_ID).edges.map((edge) => `${edge.source}.${edge.sourceHandle}->${edge.target}.${edge.targetHandle}`);
+  const registry = createDefaultNodeRegistry();
+  const catalogPins = (type: string, data: Record<string, unknown>) => registry.get(type)!.pins(data);
+
+  it.each([false, true])("keeps the type and value when Out is unhooked right after an Inspector edit (saved and reopened between: %s)", async (reopen) => {
+    render(<DocumentProvider><InspectedClassGraph /></DocumentProvider>);
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    let actions = seen.actions!;
+    const project = reopen ? "Inspector Reopen" : "Inspector Edit";
+    await act(() => actions.createEmptyProject(project, { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [
+        // Saved with their pins, as every canvas change saves them.
+        { id: "make", type: "array.make", position: { x: 0, y: 0 }, data: { count: 1, __pins: catalogPins("array.make", { count: 1 }) } },
+        { id: "join", type: "string.join", position: { x: 400, y: 0 }, data: { __pins: catalogPins("string.join", {}) } },
+      ],
+      edges: [{ id: "w", source: "make", sourceHandle: "out", target: "join", targetHandle: "array" }],
+    }));
+
+    // The item takes a String typed into its Inspector row, a String array from the wire.
+    const makeNode = () => document.querySelector('.react-flow__node[data-id="make"]')!;
+    await waitFor(() => expect(makeNode()).toBeTruthy());
+    fireEvent.pointerDown(screen.getByTestId("graph-editor"));
+    fireEvent.click(makeNode());
+    const input = await screen.findByTestId("property-item0");
+    expect(input.tagName).toBe("INPUT");
+    fireEvent.change(input, { target: { value: "hello" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(make()["default:item0"]).toBe("hello"));
+    // The stamp is in the Inspector edit's own change, so the saved document already holds it.
+    expect(make().itemType).toEqual({ kind: "string" });
+
+    if (reopen) {
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      const listed = seen.documents!.listedProjects.find((entry) => entry.label === project)!;
+      await act(() => actions.forceCloseProject());
+      await act(() => seen.actions!.openListedProject(listed));
+      actions = seen.actions!;
+      await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+      expect(make()).toMatchObject({ itemType: { kind: "string" }, "default:item0": "hello" });
+    }
+
+    // Unhook Out on the canvas as the very next action.
+    const join = () => document.querySelector('.react-flow__node[data-id="join"]');
+    await waitFor(() => expect(join()).toBeTruthy());
+    fireEvent.contextMenu(join()!.firstElementChild!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Break Links" }));
+    await waitFor(() => expect(edges()).toEqual([]));
+    expect(make()).toMatchObject({ itemType: { kind: "string" }, "default:item0": "hello" });
+    expect((make().__pins as Array<{ id: string; type: unknown }>).map((entry) => [entry.id, entry.type])).toEqual([
+      ["item0", { kind: "string" }],
+      ["out", { kind: "array", element: { kind: "string" } }],
+    ]);
+
+    act(() => actions.undoActiveDocument());
+    await waitFor(() => expect(edges()).toEqual(["make.out->join.array"]));
+    expect(make()).toMatchObject({ itemType: { kind: "string" }, "default:item0": "hello" });
   });
 });

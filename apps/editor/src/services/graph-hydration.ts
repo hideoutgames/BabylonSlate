@@ -24,6 +24,7 @@ import {
   REROUTE_NODE_TYPE,
 } from "@haptic/scripting";
 import { animEventNodeTitle } from "../lib/anim-graph-events";
+import { normalizeMakeContainerTypes } from "../lib/make-container-types";
 import { ANIM_POSE_SAVE_CACHED_TYPE, ANIM_POSE_USE_CACHED_TYPE, cachedPoseNodeTitle } from "@haptic/anim-graph";
 import { engineEventTypeClassIds } from "@haptic/object-model";
 import { componentGraphMembersForClass } from "../lib/component-graph-members";
@@ -386,7 +387,9 @@ export function hydrateSerializedGraphForEditor(
         ),
       };
     });
-  const typedNodes = retypeNumericOperatorNodes(nodes, graph.edges, nodeRegistry) as typeof nodes;
+  const retypedNodes = retypeNumericOperatorNodes(nodes, graph.edges, nodeRegistry) as typeof nodes;
+  // Make Array and Make Map store the type of the values they hold, and forget it once they hold none.
+  const typedNodes = normalizeMakeContainerTypes({ nodes: retypedNodes, edges: graph.edges }).nodes;
   return {
     ...graph,
     nodes: typedNodes,
@@ -570,7 +573,20 @@ export function materializeLogicGraph(
       return true;
     });
   retypeLogicNumericOperators(logic, content.edges, registry);
+  normalizeLogicMakeContainerTypes(logic, content.edges);
   return logic;
+}
+
+/** Make Array and Make Map pins follow the type they hold here exactly as they do on the canvas (`normalizeMakeContainerTypes`). */
+function normalizeLogicMakeContainerTypes(logic: LogicGraph, edges: SerializedGraph["edges"]): void {
+  const view = logic.nodes.map((node) => ({ id: node.id, type: node.typeId, position: node.position, data: { ...node.properties, __pins: node.pins } }));
+  const typed = normalizeMakeContainerTypes({ nodes: view, edges }).nodes;
+  if (typed === view) return;
+  typed.forEach((entry, index) => {
+    if (entry === view[index]) return;
+    const { __pins, ...properties } = entry.data;
+    logic.nodes[index] = { ...logic.nodes[index]!, properties, pins: __pins as GraphPin[] };
+  });
 }
 
 /** Operand types follow their wires here exactly as they do on the canvas (`retypeNumericOperatorNodes`). */
