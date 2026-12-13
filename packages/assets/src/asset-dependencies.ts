@@ -21,7 +21,6 @@ import {
   CAMERA_SHAKE_ASSET_TYPE,
   cameraShakeCurveGuids,
   isAnimGraphAssetType,
-  isExtensionAssetType,
   normalizeCameraShakePayload,
   CODE_ASSET_TYPE,
 } from "@haptic/core";
@@ -49,7 +48,7 @@ export const ASSET_DEPENDENCY_METADATA_VERSION = 1;
 /**
  * Spawn Actor's **Preload Class** node setting: on (any value but `false`, so a node that stores none preloads), the
  * Class picked on its Class pin is a required dependency of the graph's owner, so it is prepared before the first
- * spawn and the spawn takes the warm path. Off, or with the Class pin wired, the Class is a soft reference.
+ * spawn and the spawn takes the warm path. Off, the picked Class is Soft (Load On Demand): shipped, loaded when it spawns.
  */
 export const SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY = "preloadClass";
 
@@ -298,8 +297,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     const type = member[key ? "keyTypeId" : "typeId"];
     const id = member[key ? "keyTypeClassId" : "typeClassId"];
     // Loading policy belongs to the asset/Class slot, never to a record nested inside it: Hard unless declared Soft.
-    // An extension asset type's assets ship inside its library, never as files, so its slot loads nothing with the owner.
-    const loading = { loading: (type === "asset" && isExtensionAssetType(String(id ?? ""))) || isSoftLoading(member) ? "soft" : "hard" };
+    const loading = { loading: isSoftLoading(member) ? "soft" : "hard" };
     return type === "asset" ? { kind: "assetRef", assetType: id, ...loading }
       : type === "class" ? { kind: "classRef", classId: id, ...loading }
         : type === "object" ? { kind: "objectRef", classId: id }
@@ -397,10 +395,6 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       }
     }
   };
-  // Extension assets ship inside their library, never as files, so a Hard reference to one loads nothing.
-  const referencesExtensionAssets = (member: Row): boolean =>
-    (member.typeId === "asset" && isExtensionAssetType(String(member.typeClassId ?? "")))
-    || (member.container === "map" && member.keyTypeId === "asset" && isExtensionAssetType(String(member.keyTypeClassId ?? "")));
   const graph = (input: unknown): void => {
     const source = row(input);
     const serialized = source as unknown as SerializedGraph;
@@ -411,8 +405,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     for (const member of rows(source.members)) {
       memberValue(member, member.defaultValue);
       // Overrides of a Hard property on placed actors and prefab components stay required.
-      if (member.kind === "variable" && !member.functionId && !isSoftLoading(member) && carriesLoadingPolicy(member)
-        && !referencesExtensionAssets(member)) {
+      if (member.kind === "variable" && !member.functionId && !isSoftLoading(member) && carriesLoadingPolicy(member)) {
         requiredVariableNames.add(String(member.propertyKey ?? member.name));
       }
     }
@@ -469,11 +462,10 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         const needed = requiredNodes.has(String(node.id));
         const schemaNeeded = nodeType !== "data.readEntryAsync";
         // An asset or Class picked on an input pin, at any depth of its literal, always loads with the owner (any
-        // node type): only a wired pin, whose literal is ignored, and Spawn Actor's Class with Preload Class off
-        // leave it soft.
-        const wired = new Set(incomingEdges(String(node.id)).map(edge => String(edge.targetHandle ?? edge.targetPinId ?? "")));
-        const literalNeeded = (pinId: string): boolean => needed || (!wired.has(pinId)
-          && !(nodeType === "actor.spawn" && pinId === "classId" && !spawnActorPreloadsClass(properties)));
+        // node type, wired or not). The one exception is Spawn Actor's Class with Preload Class off, the user's
+        // explicit Soft (Load On Demand) choice for that pin.
+        const literalNeeded = (pinId: string): boolean => needed
+          || !(nodeType === "actor.spawn" && pinId === "classId" && !spawnActorPreloadsClass(properties));
         for (const pin of pins) {
           if (pin.direction === "out") {
             typeValue(pin.type, undefined, needed, undefined, schemaNeeded);

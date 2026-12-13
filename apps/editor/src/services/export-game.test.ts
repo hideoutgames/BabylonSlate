@@ -526,6 +526,37 @@ describe("collectAndExportGame", () => {
     expect([...result.value.files.keys()].filter((path) => path.includes("Intro") || path.includes("intro-guid"))).toEqual([]);
   });
 
+  it("resolves a Hard reference to an extension's gameplay asset through its game library, and refuses one no library ships", async () => {
+    const scene = createDefaultScene();
+    const library = {
+      extensionGuid: "talk", libraryName: "talk", label: "Talk", settings: {},
+      assets: [{ guid: "line-guid", name: "Hello", type: "line", values: { text: "Hi" } }], classes: [],
+      bundle: { entry: "game.js", modules: [{ path: "game.js", code: "exports.ready = true;", imports: {} }] },
+    };
+    const run = (libraries: typeof library[]) => collectAndExportGame({
+      platform: "web",
+      startupSceneGuid: "scene-main",
+      assets: [
+        asset({ guid: "scene-main", type: "Scene", name: "Main", path: "assets/Main.scene.hasset",
+          dependencies: ["line-guid"], requiredDependencies: ["line-guid"] }),
+        asset({ guid: "line-guid", type: "extension.talk.line", name: "Hello", path: "assets/Hello.hasset" }),
+      ],
+      extensionLibraries: libraries,
+      plugins: [], projectPluginOverrides: {}, parentOf: () => null,
+      sceneByGuid: () => scene, graphByGuid: () => null,
+      bytesByGuid: (guid) => new TextEncoder().encode(guid),
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
+    });
+    const shipped = await run([library]);
+    if (!isOk(shipped)) throw new Error(shipped.error);
+    // The library carries the asset's values, so the player loads nothing for it: no file and no required edge to load.
+    const main = shipped.value.manifest.assets.find((entry) => entry.guid === "scene-main");
+    expect(main?.requiredDependencies ?? []).not.toContain("line-guid");
+    expect(shipped.value.manifest.assets.map((entry) => entry.guid)).toEqual(["scene-main"]);
+    const missing = await run([]);
+    expect(isErr(missing) && missing.error).toMatch(/requires .*"Hello".*its extension's game library does not ship it/);
+  });
+
   it("exports startup reachability through stable independent paths without duplicating shared assets", async () => {
     const start = {
       ...createDefaultScene(),
