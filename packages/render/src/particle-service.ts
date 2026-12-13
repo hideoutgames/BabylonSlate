@@ -1191,6 +1191,8 @@ export class ParticleService {
       const disposing = host.onDisposeObservable.addOnce(() => this.retire(entry));
       const before = host.onBeforeRenderObservable.add(() => {
         if (!this.current(entry, generation)) return;
+        // Before the scene's own pass: the node's world matrix for this frame (cached for that pass).
+        node.computeWorldMatrix();
         const effectScale = particleEffectScale(node);
         for (const record of entry.systems) {
           if (particleEffectScaleChanged(record.effectScale, effectScale)) this.applyEffectScale(entry, record, effectScale);

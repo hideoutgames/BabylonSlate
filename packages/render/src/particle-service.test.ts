@@ -1174,5 +1174,190 @@ describe("ParticleService", () => {
       expect(sizeAfterStep(graphSystem!)).toBeCloseTo(2, 6);
     });
   });
+
+  describe("effect scale (actor scale)", () => {
+    /** Box spawn, fixed speed, a size range, a size curve, Speed Limit and Gravity: every value the effect scale touches. */
+    const scaled = (size: Record<string, unknown> = { mode: "range", min: 0.5, max: 1 }) => basic({
+      emitter: { capacity: 64 },
+      spawn: { rate: { mode: "constant", value: 60 } },
+      shape: { kind: "box", min: [-1, 0, -1], max: [1, 0, 1], direction1: [0, 1, 0], direction2: [0, 1, 0] },
+      initialize: { lifetime: { mode: "constant", value: 2 }, speed: { mode: "constant", value: 3 }, size,
+        scale: { enabled: true, x: { mode: "constant", value: 1.5 }, y: { mode: "range", min: 0.5, max: 2 } } },
+      overLife: { speedLimit: { enabled: true, limit: { mode: "constant", value: 4 }, damping: 0.5 } },
+      forces: { gravity: { enabled: true, acceleration: [0, -10, 0] } },
+    });
+    const spaced = (base: ParticleLibrary, space: "world" | "local"): ParticleLibrary => ({
+      ...base, systems: new Map([["sys-1", { ...base.systems.get("sys-1")!, space }]]),
+    });
+    type Native = ParticleSystem | GPUParticleSystem;
+    const native = (system: Native) => ({
+      size: [system.minSize, system.maxSize],
+      scale: [system.minScaleX, system.maxScaleX, system.minScaleY, system.maxScaleY],
+      sizeCurve: (system.getSizeGradients() ?? []).map((key) => [key.gradient, key.factor1]),
+      speedLimit: (system.getLimitVelocityGradients() ?? []).map((key) => key.factor1),
+      speed: [system.minEmitPower, system.maxEmitPower],
+      gravity: system.gravity.asArray(),
+    });
+    const authored = { size: [0.5, 1], scale: [1.5, 1.5, 0.5, 2], sizeCurve: [], speedLimit: [4], speed: [3, 3], gravity: [0, -10, 0] };
+
+    it.each([false, true])("writes a slot under an actor scaled 2 at twice the size and World Space Speed Limit, nothing else (GPU %s)", (gpu) => {
+      const { scene, service, emitterMesh, assign } = host({ gpu });
+      emitterMesh.scaling.setAll(2);
+      service.setLibrary(library({ "em-1": scaled() }));
+      assign();
+      const system = scene.particleSystems[0] as Native;
+      expect(system instanceof GPUParticleSystem).toBe(gpu);
+      // Size and Speed Limit double; speed, the shape and gravity stay authored, since Babylon's emitter matrix scales the
+      // shape and the start direction (Speed) already.
+      expect(native(system)).toEqual({ ...authored, scale: [3, 3, 1, 4], speedLimit: [8] });
+      expect(system.particleEmitterType).toMatchObject({ minEmitBox: { x: -1, y: 0, z: -1 }, maxEmitBox: { x: 1, y: 0, z: 1 } });
+    });
+
+    it("scales the size curve with the particle and shape and speed exactly once on the CPU", async () => {
+      const { scene, service, emitterMesh, assign } = host();
+      emitterMesh.scaling.setAll(2);
+      const curve = scaled({ mode: "curve", keys: [{ t: 0, value: 1 }, { t: 1, value: 3 }] });
+      if (curve.kind === "basic") {
+        // Without forces, each particle keeps its start velocity.
+        curve.payload.forces.gravity.enabled = false;
+        curve.payload.overLife.speedLimit.enabled = false;
+      }
+      service.setLibrary(library({ "em-1": curve }));
+      assign();
+      const system = scene.particleSystems[0] as ParticleSystem;
+      // The curve keys stay authored; Scale X and Y double every size the curve gives.
+      expect(native(system)).toMatchObject({ sizeCurve: [[0, 1], [1, 3]], scale: [3, 3, 1, 4], speedLimit: [] });
+      await vi.waitFor(() => expect(system.isStarted()).toBe(true));
+      system.animate(true);
+      for (let i = 0; i < 20; i += 1) system.animate(true);
+      expect(system.particles.length).toBeGreaterThan(5);
+      // Born in the box scaled to ±2 on X and Z, moving up at twice the speed: scaled once, by Babylon's emitter matrix.
+      const reach = Math.max(...system.particles.map((particle) => Math.max(Math.abs(particle.position.x), Math.abs(particle.position.z))));
+      expect(reach).toBeGreaterThan(1);
+      expect(reach).toBeLessThanOrEqual(2 + 1e-6);
+      for (const particle of system.particles) {
+        expect(particle.scale.x).toBe(3);
+        expect(particle.direction.length()).toBeCloseTo(6, 4);
+      }
+    });
+
+    it("keeps Speed Limit and divides Gravity in Local Space, where the emitter matrix scales both", () => {
+      const { scene, service, emitterMesh, assign } = host();
+      emitterMesh.scaling.setAll(2);
+      service.setLibrary(spaced(library({ "em-1": scaled() }), "local"));
+      assign();
+      expect(native(scene.particleSystems[0] as ParticleSystem)).toEqual({ ...authored, scale: [3, 3, 1, 4], gravity: [0, -5, 0] });
+    });
+
+    it("leaves every native value authored at scale 1, also when rotation makes the decomposed scale inexact", () => {
+      const { scene, service, emitterMesh, assign } = host({ gpu: true });
+      emitterMesh.rotation.set(0.3, 1.1, -0.7);
+      service.setLibrary(library({ "em-1": scaled() }));
+      assign();
+      expect(native(scene.particleSystems[0] as Native)).toEqual(authored);
+    });
+
+    it.each([
+      ["non-uniform 2 × 4 × 1 sizes by the geometric mean", [2, 4, 1], 2],
+      ["a negative axis counts by magnitude", [-2, 2, 2], 2],
+      ["zero draws nothing", [0, 3, 3], 0],
+    ])("%s", (_name, scaling, factor) => {
+      const { scene, service, emitterMesh, assign } = host();
+      emitterMesh.scaling.fromArray(scaling as number[]);
+      service.setLibrary(library({ "em-1": scaled() }));
+      assign();
+      const values = native(scene.particleSystems[0] as ParticleSystem);
+      expect(values.scale).toEqual([1.5, 1.5, 0.5, 2].map((value) => value * (factor as number)));
+      expect(values.speedLimit).toEqual([4 * (factor as number)]);
+      expect(values.gravity).toEqual([0, -10, 0]);
+    });
+
+    it("applies a scale change while playing from the next frame, without refreshing GPU gradients when only the size changes", () => {
+      const { scene, service, emitterMesh, assign, frame } = host({ gpu: true });
+      service.setLibrary(library({ "em-1": basic({ initialize: { size: { mode: "curve", keys: [{ t: 0, value: 1 }, { t: 1, value: 2 }] } } }) }));
+      assign();
+      const system = scene.particleSystems[0] as GPUParticleSystem;
+      const refresh = vi.spyOn(system as unknown as { refreshGradientTextures: () => void }, "refreshGradientTextures");
+      frame();
+      emitterMesh.scaling.setAll(3);
+      emitterMesh.computeWorldMatrix(true);
+      // A new render id, as each rendered frame has: the emitter node recomputes its world matrix.
+      scene.incrementRenderId();
+      for (let i = 0; i < 3; i += 1) frame();
+      expect([system.minScaleX, system.maxScaleX, system.minScaleY, system.maxScaleY]).toEqual([3, 3, 3, 3]);
+      expect(system.getSizeGradients()!.map((key) => key.factor1)).toEqual([1, 2]);
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it("refreshes a World Space Speed Limit's GPU gradient once per scale change", () => {
+      const { scene, service, emitterMesh, assign, frame } = host({ gpu: true });
+      service.setLibrary(library({ "em-1": scaled() }));
+      assign();
+      const system = scene.particleSystems[0] as GPUParticleSystem;
+      const refresh = vi.spyOn(system as unknown as { refreshGradientTextures: () => void }, "refreshGradientTextures");
+      emitterMesh.scaling.setAll(2);
+      emitterMesh.computeWorldMatrix(true);
+      // A new render id, as each rendered frame has: the emitter node recomputes its world matrix.
+      scene.incrementRenderId();
+      frame();
+      frame();
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(native(system)).toMatchObject({ scale: [3, 3, 1, 4], speedLimit: [8] });
+    });
+
+    it("draws a Particle Graph's particles at their birth scale, keeping the graph's own sizes authored", async () => {
+      const { scene, service, emitterMesh, assign, frame } = host();
+      emitterMesh.scaling.setAll(2);
+      service.setLibrary(library({ graph: graph() }));
+      assign();
+      const system = scene.particleSystems[0] as ParticleSystem;
+      await vi.waitFor(() => expect(system.isStarted()).toBe(true));
+      const internals = system as unknown as {
+        _appendParticleVertex: (index: number, particle: unknown, x: number, y: number) => void;
+        _vertexData: Float32Array; _vertexBufferSize: number;
+      };
+      const drawnSize = (particle: (typeof system.particles)[number]) => {
+        internals._appendParticleVertex(0, particle, 0, 0);
+        return [internals._vertexData[8], internals._vertexData[9]];
+      };
+      for (let i = 0; i < 30 && !system.particles.length; i += 1) system.animate(true);
+      const first = system.particles[0]!;
+      const authoredSize = [first.scale.x * first.size, first.scale.y * first.size];
+      expect(authoredSize[0]).toBeGreaterThan(0);
+      expect(drawnSize(first)).toEqual(authoredSize.map((value) => expect.closeTo(value * 2, 6)));
+      // Scale 3 from the next frame: new particles are born at 3, live ones keep 2.
+      emitterMesh.scaling.setAll(3);
+      emitterMesh.computeWorldMatrix(true);
+      // A new render id, as each rendered frame has: the emitter node recomputes its world matrix.
+      scene.incrementRenderId();
+      frame();
+      for (let i = 0; i < 30; i += 1) system.animate(true);
+      const born = system.particles[system.particles.length - 1]!;
+      expect(born).not.toBe(first);
+      expect(drawnSize(born)).toEqual([born.scale.x * born.size, born.scale.y * born.size].map((value) => expect.closeTo(value * 3, 6)));
+      if (system.particles.includes(first)) {
+        expect(drawnSize(first)).toEqual([first.scale.x * first.size, first.scale.y * first.size].map((value) => expect.closeTo(value * 2, 6)));
+      }
+    });
+
+    it("keeps a Retrigger Overlap ghost's Basic values at the scale it was played at", async () => {
+      const { scene, service, emitterMesh, assign, frame } = host();
+      const once = basic({ emitter: { loop: "once", duration: 1 } });
+      service.setLibrary(library({ "em-1": once }));
+      emitterMesh.scaling.setAll(2);
+      assign();
+      const first = scene.particleSystems[0] as ParticleSystem;
+      await vi.waitFor(() => expect(service.playbackState("fx", "particle-1")).toBe("playing"));
+      emitterMesh.scaling.setAll(4);
+      emitterMesh.computeWorldMatrix(true);
+      // A new render id, as each rendered frame has: the emitter node recomputes its world matrix.
+      scene.incrementRenderId();
+      assign();
+      frame();
+      const second = scene.particleSystems.find((system) => system !== first) as ParticleSystem;
+      expect(first.minScaleX).toBe(2);
+      expect(second.minScaleX).toBe(4);
+    });
+  });
 });
 

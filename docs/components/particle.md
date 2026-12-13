@@ -45,6 +45,17 @@ Call the component's own functions on a reference to it: in a Class, its entry u
 
 - Works in world scenes and in Scene Layers.
 - The actor's transform is where the particles are emitted from.
+
+## Actor scale
+
+The actor's scale scales the whole effect: an effect made at scale 1 and placed at scale 2 looks the same, twice as large.
+
+- **Scales:** particle size (Size, Scale and the size curve, and the sizes a Particle Graph sets), the emitter shape, Speed, and Speed Limit.
+- **Does not scale:** Gravity, lifetime, spawn rate and bursts, rotation and colour.
+- A non-uniform scale stretches the shape along each axis and sizes particles by the average of the three axes. A negative scale counts as positive; a scale of 0 shows nothing.
+- When the scale changes while the effect plays, particles emitted from then on use the new scale; particles already on screen keep their size.
+- In a Particle Graph, values the graph computes itself, such as Update Direction or Update Position, are not rescaled in World Space.
+- Effects started by a Spawn Emitter node take the scale of the effect that spawned them.
 - Sorting Layers are listed back to front in **Project Settings > Game > Sorting Layers**. Particles still draw after opaque meshes and before blended ones, whatever their layer.
 - For one-off effects that need no actor of their own, use [Spawn Particles At Location](../scripting/class/spawn-particles-at-location.md) or [Spawn Particles Attached](../scripting/class/spawn-particles-attached.md).
 
