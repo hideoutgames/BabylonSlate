@@ -111,11 +111,11 @@ export const PARTICLE_VALUE_SPECS: Readonly<
     flat(1),
   ),
   "initialize.speed": scalarSpec(
-    ["range", "constant"],
+    ["range", "constant", "curve"],
     0,
     1000,
     "metersPerSecond",
-    null,
+    "particleAge",
     { mode: "range", min: 1, max: 2 },
     flat(1.5),
   ),

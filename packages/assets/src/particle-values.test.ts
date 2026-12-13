@@ -14,6 +14,7 @@ import {
 const rate = PARTICLE_VALUE_SPECS["spawn.rate"];
 const size = PARTICLE_VALUE_SPECS["initialize.size"];
 const spin = PARTICLE_VALUE_SPECS["initialize.rotation.speed"];
+const speed = PARTICLE_VALUE_SPECS["initialize.speed"];
 
 describe("particle value normalization", () => {
   it("replaces garbage and modes the property does not allow with its fallback", () => {
@@ -104,6 +105,39 @@ describe("particle value normalization", () => {
     expect(
       normalizeColorValue({ mode: "constant", color: [1, 1] }, PARTICLE_COLOR_SPEC),
     ).toEqual(PARTICLE_COLOR_SPEC.fallback);
+  });
+});
+
+describe("Speed curve", () => {
+  it("accepts a Speed curve over particle age and clamps its keys to the speed range", () => {
+    expect(speed.curveDomain).toBe("particleAge");
+    expect(speed.modes[0]).toBe("range");
+    expect(
+      normalizeScalarValue(
+        { mode: "curve", keys: [{ t: 0, value: -3 }, { t: 0.4, value: 2 }, { t: 1, value: 5000 }] },
+        speed,
+      ),
+    ).toEqual({ mode: "curve", keys: [{ t: 0, value: 0 }, { t: 0.4, value: 2 }, { t: 1, value: 1000 }] });
+  });
+
+  it("keeps the look when Speed switches into and out of Curve", () => {
+    const flat = convertScalarValueMode({ mode: "constant", value: 3 }, "curve", speed);
+    expect(flat).toEqual({ mode: "curve", keys: [{ t: 0, value: 3 }, { t: 1, value: 3 }] });
+    expect(convertScalarValueMode(flat, "constant", speed)).toEqual({ mode: "constant", value: 3 });
+    expect(convertScalarValueMode({ mode: "range", min: 1, max: 2 }, "curve", speed)).toEqual({
+      mode: "curve",
+      keys: [{ t: 0, value: 1 }, { t: 1, value: 2 }],
+    });
+    expect(
+      convertScalarValueMode({ mode: "curve", keys: [{ t: 0, value: 4 }, { t: 1, value: 1 }] }, "range", speed),
+    ).toEqual({ mode: "range", min: 1, max: 4 });
+  });
+
+  it("offers no Curve on Scale or Start Rotation", () => {
+    for (const id of ["initialize.scale.x", "initialize.scale.y", "initialize.rotation.start"] as const) {
+      expect(PARTICLE_VALUE_SPECS[id].modes).not.toContain("curve");
+      expect(PARTICLE_VALUE_SPECS[id].curveDomain).toBeNull();
+    }
   });
 });
 

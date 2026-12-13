@@ -569,6 +569,66 @@ function overLifeKeys(value: ParticleScalarValue): BasicPlanFactorKey[] {
     : [{ t: 0, factor: startRange(value).max }];
 }
 
+/**
+ * Linear segments a union interval of a Speed × Speed Over Life product is split into. Both factors are
+ * nonnegative and linear on the interval, so the product is a quadratic whose chord error is
+ * |Δf·Δg| / (4n²) ≤ (interval maximum) / n²: ten pieces keep it within 1% of the product's peak. A fixed
+ * count keeps the key count independent of key values, so editing a key edits the gradient in place.
+ */
+export const PARTICLE_SPEED_PRODUCT_SUBDIVISIONS = 10;
+
+function sampleFactorKeys(keys: readonly BasicPlanFactorKey[], t: number): number {
+  return sampleScalarCurve(keys.map((key) => ({ t: key.t, value: key.factor })), t);
+}
+
+/** Piecewise-linear product of two particle-age factor curves, keyed at both key sets and between them. */
+function multiplyFactorKeys(
+  a: readonly BasicPlanFactorKey[],
+  b: readonly BasicPlanFactorKey[],
+): BasicPlanFactorKey[] {
+  const times = [...new Set([0, 1, ...a.map((key) => key.t), ...b.map((key) => key.t)])].sort((x, y) => x - y);
+  const samples: number[] = [];
+  times.forEach((t, index) => {
+    if (index === 0) {
+      samples.push(t);
+      return;
+    }
+    const from = times[index - 1]!;
+    for (let piece = 1; piece < PARTICLE_SPEED_PRODUCT_SUBDIVISIONS; piece += 1) {
+      samples.push(from + ((t - from) * piece) / PARTICLE_SPEED_PRODUCT_SUBDIVISIONS);
+    }
+    samples.push(t);
+  });
+  return samples.map((t) => ({ t, factor: sampleFactorKeys(a, t) * sampleFactorKeys(b, t) }));
+}
+
+/**
+ * Babylon moves a particle by direction × velocity gradient × Δt, where direction is the emitted direction ×
+ * emit power plus the gravity it has gathered, and Speed Limit compares direction's length without the
+ * gradient (GPU `gpuUpdateParticles` and CPU `_ProcessVelocityGradients` / `_ProcessLimitVelocityGradients`).
+ * A Speed curve is therefore emitted at its first key (or its largest key when it starts at 0) and the
+ * velocity gradient carries the curve relative to that: exactly Constant Speed at that value plus a Speed
+ * Over Life curve, so Gravity, Speed Limit and Drag act as they do there. With Speed Over Life on, the
+ * gradient is the product of both curves.
+ */
+function resolveSpeed(
+  speed: ParticleScalarValue,
+  velocity: ParticleEmitterPayload["overLife"]["velocity"],
+): { emitPower: BasicPlanRange; velocity: BasicPlanFactorKey[] | null } {
+  const overLife = velocity.enabled ? overLifeKeys(velocity.multiplier) : null;
+  if (speed.mode !== "curve") return { emitPower: scalarValueBounds(speed), velocity: overLife };
+  const first = speed.keys[0]!.value;
+  const reference = first > 0 ? first : scalarValueBounds(speed).max;
+  const relative =
+    reference > 0
+      ? speed.keys.map((key) => ({ t: key.t, factor: key.value / reference }))
+      : [{ t: 0, factor: 1 }];
+  return {
+    emitPower: { min: reference, max: reference },
+    velocity: overLife ? multiplyFactorKeys(relative, overLife) : relative,
+  };
+}
+
 function colorKeys(value: ParticleColorValue): BasicPlanColorKey[] {
   if (value.mode === "constant") {
     return [{ t: 0, color1: [...value.color], color2: null }];
@@ -596,7 +656,7 @@ export function resolveBasicEmitterPlan(
   const prewarm = particlePrewarmSteps(
     emitter.loop === "infinite" ? emitter.prewarm : 0,
   );
-  const speed = scalarValueBounds(initialize.speed);
+  const speed = resolveSpeed(initialize.speed, overLife.velocity);
   const speedScale =
     options.backend === "transformFeedback" && shape.kind === "hemisphere"
       ? 1 / Math.max(shape.radius, PARTICLE_EMITTER_LIMITS.radius.min)
@@ -616,7 +676,10 @@ export function resolveBasicEmitterPlan(
     emitRate: startRange(spawn.rate).max,
     lifeTime: startRange(initialize.lifetime),
     lifetimeBound: scalarValueBounds(initialize.lifetime).max,
-    emitPower: { min: speed.min * speedScale, max: speed.max * speedScale },
+    emitPower: {
+      min: speed.emitPower.min * speedScale,
+      max: speed.emitPower.max * speedScale,
+    },
     size: startRange(initialize.size),
     scaleX: scale.enabled ? scalarValueBounds(scale.x) : { ...NEUTRAL },
     scaleY: scale.enabled ? scalarValueBounds(scale.y) : { ...NEUTRAL },
@@ -638,9 +701,7 @@ export function resolveBasicEmitterPlan(
           ? factorKeys(initialize.size.keys)
           : null,
       angularSpeed: angular?.mode === "curve" ? factorKeys(angular.keys) : null,
-      velocity: overLife.velocity.enabled
-        ? overLifeKeys(overLife.velocity.multiplier)
-        : null,
+      velocity: speed.velocity,
       limitVelocity: overLife.speedLimit.enabled
         ? overLifeKeys(overLife.speedLimit.limit)
         : null,
