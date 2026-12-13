@@ -233,12 +233,15 @@ describe("project-backed inline pin defaults", () => {
     const optionsFor = async (nodeType: string, value: unknown) => {
       const input = request(type, value, { nodeType, pin: { id: "input", name: "Input", direction: "in", kind: "data", type } });
       const view = render(<GraphPinDefaultEditor request={input} catalogs={inputCatalogs} />);
+      const trigger = screen.getByRole("combobox", { name: "Input" }).textContent;
       fireEvent.click(screen.getByRole("combobox", { name: "Input" }));
       const labels = within(await screen.findByRole("listbox")).getAllByRole("option").map((option) => option.textContent);
       view.unmount();
-      return { labels, input };
+      return { labels, input, trigger };
     };
-    expect((await optionsFor("input.addActionBinding", {})).labels).toEqual(["Jump Action"]);
+    const unset = await optionsFor("input.addActionBinding", {});
+    expect(unset.trigger).toMatch(/^None/);
+    expect(unset.labels).toEqual(["Jump Action"]);
     expect((await optionsFor("input.removeAxisBinding", {})).labels).toEqual(["Move Axis"]);
     expect((await optionsFor("input.resetInput", { Name: "Gone", Asset: "gone" })).labels)
       .toEqual(["Jump Action", "Move Axis", "Missing Input Asset"]);
