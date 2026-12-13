@@ -180,29 +180,47 @@ function colourName([r, g, b]: number[]): string {
 const matrix: Record<string, Record<string, string | boolean>> = {};
 const QUADRANTS: readonly Quadrant[] = ["TL", "TR", "BL", "BR"];
 
-/**
- * Records and checks one surface about `centre` (fractions of `png`): the colour named at each screen quadrant for the
- * four-colour image, or, for a UV gradient, whether red grows to the right and green downward across the centre.
- */
-async function check(page: Page, label: string, png: Buffer, expected: Record<Quadrant, string> | typeof GRADIENT, centre: Point = { x: 0.5, y: 0.5 }, half: Point = { x: 0.25, y: 0.25 }) {
-  if (SHOT_DIR) writeFileSync(`${SHOT_DIR}/${label}.png`, png);
+/** How long a surface may take to show its image: on a slow software-GL runner the texture can arrive frames late. */
+const DRAWN_WITHIN_MS = 30_000;
+
+/** What one surface shows about `centre` (fractions of `png`), in the shape of `expected`. */
+async function readSurface(page: Page, png: Buffer, expected: Record<Quadrant, string> | typeof GRADIENT, centre: Point, half: Point): Promise<Record<string, string | boolean>> {
   if ("uRight" in expected) {
     const [left, right, up, down] = await pixelsOf(page, png, [
       { x: centre.x - half.x, y: centre.y }, { x: centre.x + half.x, y: centre.y },
       { x: centre.x, y: centre.y - half.y }, { x: centre.x, y: centre.y + half.y },
     ]);
-    matrix[label] = {
+    return {
       // A few levels of margin: near full red or green the display encoding packs the steps close together.
       uRight: right![0]! > left![0]! + 3, vDown: down![1]! > up![1]! + 3,
       left: left!.join(","), right: right!.join(","), up: up!.join(","), down: down!.join(","),
     };
-    expect.soft({ uRight: matrix[label].uRight, vDown: matrix[label].vDown }, label).toEqual(expected);
-    return;
   }
   const at = (q: Quadrant) => ({ x: centre.x + (q.endsWith("L") ? -half.x : half.x), y: centre.y + (q.startsWith("T") ? -half.y : half.y) });
   const pixels = await pixelsOf(page, png, QUADRANTS.map(at));
-  matrix[label] = Object.fromEntries(QUADRANTS.map((q, index) => [q, colourName(pixels[index]!)]));
-  expect.soft(matrix[label], label).toEqual(expected);
+  return Object.fromEntries(QUADRANTS.map((q, index) => [q, colourName(pixels[index]!)]));
+}
+
+/**
+ * Records and checks one surface: the colour named at each screen quadrant for the four-colour image, or, for a UV
+ * gradient, whether red grows to the right and green downward across the centre. `shoot` captures the surface again:
+ * a live view is re-captured until it shows the expected reading or `DRAWN_WITHIN_MS` passes (the editor exposes no
+ * signal for a sampled texture having reached the canvas), then the last reading is asserted as it is.
+ */
+async function check(page: Page, label: string, shoot: () => Promise<Buffer>, expected: Record<Quadrant, string> | typeof GRADIENT, centre: Point = { x: 0.5, y: 0.5 }, half: Point = { x: 0.25, y: 0.25 }) {
+  const pick = (reading: Record<string, string | boolean>) =>
+    "uRight" in expected ? { uRight: reading.uRight, vDown: reading.vDown } : reading;
+  const deadline = Date.now() + DRAWN_WITHIN_MS;
+  let png = await shoot();
+  let reading = await readSurface(page, png, expected, centre, half);
+  while (JSON.stringify(pick(reading)) !== JSON.stringify(expected) && Date.now() < deadline) {
+    await page.waitForTimeout(500);
+    png = await shoot();
+    reading = await readSurface(page, png, expected, centre, half);
+  }
+  if (SHOT_DIR) writeFileSync(`${SHOT_DIR}/${label}.png`, png);
+  matrix[label] = reading;
+  expect.soft(pick(reading), label).toEqual(expected);
 }
 
 type ViewportProbe = {
@@ -238,7 +256,7 @@ test("an image sampled through a Material with plain UVs is upright on every eng
     await page.waitForTimeout(2_000);
     // The 3D preview meshes fill less of the Preview: sample near the centre of the shape.
     const half = entry.mesh === "flat" || entry.domain === "ui" ? 0.25 : 0.05;
-    await check(page, `preview-${entry.key}`, await canvas.screenshot(), entry.kind === "tex" ? IMAGE : GRADIENT, undefined, { x: half, y: half });
+    await check(page, `preview-${entry.key}`, () => canvas.screenshot(), entry.kind === "tex" ? IMAGE : GRADIENT, undefined, { x: half, y: half });
   }
   // Thumbnails: the sphere for a Surface, the flat quad for a User Interface Material.
   await openContentBrowser(page);
@@ -259,7 +277,8 @@ test("an image sampled through a Material with plain UVs is upright on every eng
       return canvas.toDataURL("image/png").slice("data:image/png;base64,".length);
     });
     const half = key.startsWith("ui") ? 0.25 : 0.08;
-    await check(page, `thumb-${key}`, Buffer.from(data, "base64"), key === "uiTex" ? IMAGE : GRADIENT, undefined, { x: half, y: half });
+    const thumbnail = Buffer.from(data, "base64");
+    await check(page, `thumb-${key}`, async () => thumbnail, key === "uiTex" ? IMAGE : GRADIENT, undefined, { x: half, y: half });
   }
   // The 2D scene.
   await openMainScene(page);
@@ -267,12 +286,11 @@ test("an image sampled through a Material with plain UVs is upright on every eng
   await expect(workspace.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 60_000 });
   await page.waitForTimeout(2_000);
   const sceneCanvas = workspace.getByTestId("viewport-canvas");
-  const sceneShot = await sceneCanvas.screenshot();
   for (const id of ["plane", "box", "sphere", "cylinder", "ground", "texture2d", "sprite"]) {
     const frame = await actorFrame(page, sceneCanvas, id);
     expect.soft(frame, id).not.toBeNull();
     const gradient = id === "box" || id === "sphere" || id === "cylinder";
-    if (frame) await check(page, `scene-${id}`, sceneShot, gradient ? GRADIENT : IMAGE, frame.centre, gradient ? { x: frame.half.x / 2, y: frame.half.y / 2 } : frame.half);
+    if (frame) await check(page, `scene-${id}`, () => sceneCanvas.screenshot(), gradient ? GRADIENT : IMAGE, frame.centre, gradient ? { x: frame.half.x / 2, y: frame.half.y / 2 } : frame.half);
   }
   // The Scene Layer.
   await openAssetFromBrowser(page, "assets/Hud.scenelayer.hasset");
@@ -280,12 +298,11 @@ test("an image sampled through a Material with plain UVs is upright on every eng
   await expect(layer.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 60_000 });
   await page.waitForTimeout(2_000);
   const layerCanvas = layer.getByTestId("viewport-canvas");
-  const layerShot = await layerCanvas.screenshot();
   const layerExpected: Record<string, Record<Quadrant, string> | typeof GRADIENT> = { layerUv: GRADIENT, layerElementUv: GRADIENT };
   for (const id of ["layerTex", "layerUv", "layerElementUv", "panelMaterial", "panelTexture", "button", "layerTexture2d"]) {
     const frame = await actorFrame(page, layerCanvas, id);
     expect.soft(frame, id).not.toBeNull();
-    if (frame) await check(page, `layer-${id}`, layerShot, layerExpected[id] ?? IMAGE, frame.centre, frame.half);
+    if (frame) await check(page, `layer-${id}`, () => layerCanvas.screenshot(), layerExpected[id] ?? IMAGE, frame.centre, frame.half);
   }
   writeFileSync(testInfo.outputPath("uv-orientation.json"), JSON.stringify(matrix, null, 2));
   if (SHOT_DIR) writeFileSync(`${SHOT_DIR}/uv-orientation.json`, JSON.stringify(matrix, null, 2));
