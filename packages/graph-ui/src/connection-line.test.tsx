@@ -443,6 +443,117 @@ describe("GraphConnectionLineView while the wire moves", () => {
   });
 });
 
+describe("GraphConnectionLineView measuring the canvas", () => {
+  /** A handle or node whose client rect is read from `box` each time, so a test can move it. */
+  function mountMovable(kind: "handle" | "node", ids: { nodeId: string; pinId?: string }, box: { left: number; top: number; width: number; height: number }) {
+    const element = document.createElement("div");
+    if (kind === "handle") {
+      element.className = "react-flow__handle";
+      element.dataset.nodeid = ids.nodeId;
+      element.dataset.handleid = ids.pinId;
+    } else {
+      element.className = "react-flow__node";
+      element.dataset.id = ids.nodeId;
+    }
+    Object.defineProperty(element, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ x: box.left, y: box.top, left: box.left, top: box.top, right: box.left + box.width, bottom: box.top + box.height, width: box.width, height: box.height, toJSON: () => ({}) }),
+    });
+    document.body.append(element);
+    return { element, box };
+  }
+
+  // The store's transform: one array per pan or zoom.
+  const still = [0, 0, 0.5] as const;
+  const line = (overrides: Partial<Parameters<typeof GraphConnectionLineView>[0]>) => (
+    <svg>
+      <GraphConnectionLineView
+        fromX={0}
+        fromY={0}
+        toX={600}
+        toY={0}
+        fromPosition={Position.Right}
+        toPosition={Position.Left}
+        fromNode={{ id: "source", data: { __pins: [execOut, stringOut] } }}
+        fromHandle={{ id: "execOut" }}
+        toHandle={null}
+        pointer={{ x: 600, y: 0 }}
+        nodes={nodes}
+        zoom={0.5}
+        transform={still}
+        {...overrides}
+      />
+    </svg>
+  );
+
+  it("reads the mounted pins and nodes once, not again on every move", () => {
+    mountMovable("handle", { nodeId: "source", pinId: "execOut" }, { left: -22, top: -22, width: 44, height: 44 });
+    const many = [];
+    for (let index = 0; index < 100; index += 1) {
+      const id = `far${index}`;
+      many.push({ id, data: { __pins: [execIn] } });
+      mountMovable("node", { nodeId: id }, { left: 2000 + index * 400, top: 2000, width: 320, height: 140 });
+      mountMovable("handle", { nodeId: id, pinId: "execIn" }, { left: 2000 + index * 400, top: 2050, width: 44, height: 44 });
+    }
+    const wide = [...nodes, ...many];
+    const reads = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+    const querySelectorAll = document.querySelectorAll.bind(document);
+    const scans = vi.spyOn(document, "querySelectorAll").mockImplementation((selector: string) => querySelectorAll(selector));
+    const canvasScans = () => scans.mock.calls.filter(([selector]) => /react-flow__(handle|node)/.test(String(selector))).length;
+    const { rerender, getByTestId } = render(line({ nodes: wide }));
+    expect(getByTestId("add-node-hint").textContent).toBe("Tap to Cancel");
+    const afterFirst = { reads: reads.mock.calls.length, scans: canvasScans() };
+    for (let step = 1; step <= 20; step += 1) {
+      rerender(line({ nodes: wide, toX: 600 + step * 10, pointer: { x: 600 + step * 10, y: 0 } }));
+      expect(getByTestId("add-node-hint").textContent).toBe("Tap to Cancel");
+    }
+    expect(reads.mock.calls.length).toBe(afterFirst.reads);
+    expect(canvasScans()).toBe(afterFirst.scans);
+    reads.mockRestore();
+    scans.mockRestore();
+  });
+
+  it.each([
+    ["a pan", { transform: [-100, 0, 0.5] as const }],
+    ["a zoom", { transform: [0, 0, 0.6] as const, zoom: 0.6 }],
+    ["a moved node", { nodes: nodes.map((node) => ({ ...node })) }],
+  ])("measures again after %s, so a pin that came near takes the hint away", (_change, invalidate) => {
+    mountMovable("handle", { nodeId: "source", pinId: "execOut" }, { left: -22, top: -22, width: 44, height: 44 });
+    const target = mountMovable("handle", { nodeId: "log", pinId: "execIn" }, { left: 1500, top: 0, width: 44, height: 44 });
+    const { rerender, queryByTestId } = render(line({}));
+    expect(queryByTestId("add-node-hint")?.textContent).toBe("Tap to Cancel");
+    // The canvas moves the far pin under the pointer.
+    target.box.left = 600 - 22;
+    target.box.top = -22;
+    rerender(line(invalidate));
+    expect(queryByTestId("add-node-hint")).toBeNull();
+  });
+
+  it("follows nodes added under the pointer and removed from under it", () => {
+    mountMovable("handle", { nodeId: "source", pinId: "execOut" }, { left: -22, top: -22, width: 44, height: 44 });
+    const { rerender, queryByTestId } = render(line({}));
+    expect(queryByTestId("add-node-hint")?.textContent).toBe("Tap to Cancel");
+    const added = mountMovable("node", { nodeId: "added" }, { left: 500, top: -70, width: 320, height: 140 });
+    const withAdded = [...nodes, { id: "added", data: { __pins: [] } }];
+    rerender(line({ nodes: withAdded }));
+    expect(queryByTestId("add-node-hint")).toBeNull();
+    added.element.remove();
+    rerender(line({ nodes: [...nodes] }));
+    expect(queryByTestId("add-node-hint")?.textContent).toBe("Tap to Cancel");
+  });
+
+  it("keeps measured pins in place when the canvas itself moves on screen", () => {
+    mountMovable("handle", { nodeId: "source", pinId: "execOut" }, { left: -22, top: -22, width: 44, height: 44 });
+    const target = mountMovable("handle", { nodeId: "log", pinId: "execIn" }, { left: 578, top: -22, width: 44, height: 44 });
+    const { rerender, queryByTestId } = render(line({ origin: { x: 0, y: 0 }, pointer: { x: 900, y: 0 }, toX: 900 }));
+    expect(queryByTestId("add-node-hint")?.textContent).toBe("Tap to Cancel");
+    // The dock moved the canvas 300px right: its pins moved with it, unmeasured.
+    target.box.left += 300;
+    rerender(line({ origin: { x: 300, y: 0 }, pointer: { x: 900, y: 0 }, toX: 900 }));
+    expect(queryByTestId("add-node-hint")).toBeNull();
+  });
+});
+
 describe("GraphConnectionLine refused pin", () => {
   function SetFlowRoot({ root }: { root: HTMLDivElement }) {
     const store = useStoreApi();
