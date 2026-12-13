@@ -1,4 +1,5 @@
 import { quatRotateVector } from "./euler";
+import { TWO_D_Z_ORDER_LIMIT } from "./scene";
 import { UNITS_PER_METRE } from "./world-units";
 import type { Quat, Vec3 } from "./math-rng";
 
@@ -21,7 +22,8 @@ export type CursorRay = {
  * left-handed convention (view space looks along +Z). A view-space point maps to normalized device coordinates as
  * `ndcX = x * scaleX / w + offsetX` and `ndcY = y * scaleY / w + offsetY`, where `w` is the depth `z` for a perspective
  * view and 1 for an orthographic one; +Y is up, so the top of the screen is `ndcY = 1`. Near and far are the view depths
- * a ray starts and ends at.
+ * a ray starts and ends at; an orthographic view's near may be 0 or negative (behind its position), as a fitted 2D view's
+ * is (`withTwoDDepthReach`).
  */
 export type CameraView = {
   position: Vec3;
@@ -96,14 +98,15 @@ export function deprojectViewRay(
   const height = Math.max(1, canvas.height);
   const ndcX = (cursor.x / width) * 2 - 1;
   const ndcY = 1 - (cursor.y / height) * 2;
-  const near = Number.isFinite(view.near) && view.near > 0 ? view.near : 0.1 * UNITS_PER_METRE;
+  const orthographic = view.projection === "orthographic";
+  const near = Number.isFinite(view.near) && (orthographic || view.near > 0) ? view.near : 0.1 * UNITS_PER_METRE;
   const far = Number.isFinite(view.far) && view.far > near ? view.far : near + 1000 * UNITS_PER_METRE;
   // A view-space point under the cursor at depth 1 (perspective) or its offset on the view plane (orthographic).
   const localX = (ndcX - (Number.isFinite(view.offsetX) ? view.offsetX : 0)) / finiteNonZero(view.scaleX, 1);
   const localY = (ndcY - (Number.isFinite(view.offsetY) ? view.offsetY : 0)) / finiteNonZero(view.scaleY, 1);
   const { rotation, position } = view;
 
-  if (view.projection === "orthographic") {
+  if (orthographic) {
     const offset = quatRotateVector(rotation, { x: localX, y: localY, z: 0 });
     const forward = normalize(quatRotateVector(rotation, { x: 0, y: 0, z: 1 }));
     return {
@@ -140,4 +143,19 @@ export function deprojectCursorRay(
   const width = Math.max(1, canvas.width);
   const height = Math.max(1, canvas.height);
   return deprojectViewRay(cursor, { width, height }, cameraViewFromLens(camera, width / height));
+}
+
+/**
+ * `view` with the near and far depths of a 2D ray: an orthographic view's ray spans world Z −`TWO_D_Z_ORDER_LIMIT` …
+ * `TWO_D_Z_ORDER_LIMIT` along its axis, whatever its Near Clip and Far Clip, as the renderer fits a 2D view's planes to
+ * whatever its Scene holds (the game cannot read those planes, so it reaches every Z-Order the depth fit keeps apart).
+ * A perspective view, or one that looks along the XY plane, is returned as it is.
+ */
+export function withTwoDDepthReach<View extends CameraView>(view: View): View {
+  if (view.projection !== "orthographic") return view;
+  const forwardZ = quatRotateVector(view.rotation, { x: 0, y: 0, z: 1 }).z;
+  if (!(Math.abs(forwardZ) > 1e-6)) return view;
+  const toBack = (-TWO_D_Z_ORDER_LIMIT - view.position.z) / forwardZ;
+  const toFront = (TWO_D_Z_ORDER_LIMIT - view.position.z) / forwardZ;
+  return { ...view, near: Math.min(toBack, toFront), far: Math.max(toBack, toFront) };
 }

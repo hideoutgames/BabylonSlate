@@ -46,6 +46,7 @@ import {
 import {
   createDefaultScene,
   DEFAULT_TWO_D_PROJECT_SETTINGS,
+  depthFromZOrder,
   parseLight2DProperties,
   type Light2DProperties,
   type ProjectSettings,
@@ -1285,6 +1286,11 @@ function buildScene(
     instanceComponents("ft-2d-texture-sprite", refs.textureSprite.components), {
       folderId: FOLDERS.animation.id, classId: refs.textureSprite.classId,
     }), { scene });
+  // Z-Order 60,000 sits behind the Layer Camera (Z-Order 50,000) and every 2D view's old far plane: the fitted planes
+  // still draw it, over the mascot it overlaps.
+  add("animation", "ft-2d-high-z-order", "High Z-Order Robot", [tileCenterX(0) + TILE / 2, tileBottomY(4) + robotHalfHeight, depthFromZOrder(60_000)], [
+    sprite("ft-2d-high-z-order-sprite", refs.sprites.robotIdle, "UI", 2, { shadingMode: "unlit" }),
+  ]);
   // The torch graph's Sheet animation replaces the placeholder robot pose with a tilesheet cell on its first tick.
   add("animation", "ft-2d-anim-torch", "Sheet Torch", [tileCenterX(2), tileBottomY(4) + TILE / 2, 0], [
     sprite("ft-2d-anim-torch-sprite", refs.sprites.robotIdle, "UI", 1),

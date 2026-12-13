@@ -12,6 +12,7 @@ import {
 } from "./pixel-perfect";
 import { worldPositionFromCanvas } from "./editor-place";
 import { EDITOR_CAMERA_MODEL_LAYER } from "./editor-camera-model";
+import { markTwoDViewCamera, setUnfittedCameraPlanes } from "./ortho-depth-fit";
 import {
   EDITOR_CAMERA_FAR_CLIP,
   EDITOR_CAMERA_NEAR_CLIP,
@@ -145,8 +146,9 @@ export function createEditorCamera(
     scene,
   );
   camera.lowerRadiusLimit = MIN_CAMERA_RADIUS;
-  camera.minZ = EDITOR_CAMERA_NEAR_CLIP;
-  camera.maxZ = EDITOR_CAMERA_FAR_CLIP;
+  // 3D draws with these; 2D (orthographic) fits the planes to the Scene's content (`fitOrthographicDepthBeforeRender`).
+  setUnfittedCameraPlanes(camera, EDITOR_CAMERA_NEAR_CLIP, EDITOR_CAMERA_FAR_CLIP);
+  markTwoDViewCamera(camera);
   camera.layerMask |= EDITOR_CAMERA_MODEL_LAYER;
   camera.upperRadiusLimit = MAX_CAMERA_RADIUS;
   camera.inertia = 0;

@@ -4,15 +4,16 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import {
   DEFAULT_CAMERA_BOUNDS_2D,
+  DEFAULT_CAMERA_FAR_CLIP,
+  DEFAULT_CAMERA_NEAR_CLIP,
   DEFAULT_LAYER_CAMERA_STATE,
   pixelMatchedView,
   sceneLayerViewBounds,
   type PixelMatchedContext,
   WORLD_LAYER_CAMERA_DISTANCE,
-  WORLD_LAYER_CAMERA_FAR_CLIP,
-  WORLD_LAYER_CAMERA_NEAR_CLIP,
   type LayerCameraState,
 } from "@haptic/core";
+import { markTwoDViewCamera, setUnfittedCameraPlanes } from "./ortho-depth-fit";
 
 const WORLD_LAYER_CAMERA_NAME = "playLayerCamera";
 
@@ -22,7 +23,8 @@ const WORLD_LAYER_CAMERA_NAME = "playLayerCamera";
  * looking along +Z and rolled by its rotation, framing the Layer Camera
  * Width × Height widened (or heightened) to the drawn buffer's aspect, as a
  * Scene Layer's camera frames its canvas, then divided by its zoom. Play looks
- * through it whenever no camera actor is possessed.
+ * through it whenever no camera actor is possessed. It is a 2D view in any Scene: its near and far planes are fitted to
+ * the Scene's content before each draw (`fitOrthographicDepthBeforeRender`), so no Z-Order is clipped.
  */
 export interface WorldLayerCamera {
   readonly camera: UniversalCamera;
@@ -69,8 +71,9 @@ export function createWorldLayerCamera(scene: Scene): WorldLayerCamera {
   camera.inputs.clear();
   camera.detachControl();
   camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
-  camera.minZ = WORLD_LAYER_CAMERA_NEAR_CLIP;
-  camera.maxZ = WORLD_LAYER_CAMERA_FAR_CLIP;
+  // Its planes are always fitted; a Camera's default clip planes stand for its view distance (`unfittedCameraPlanes`).
+  setUnfittedCameraPlanes(camera, DEFAULT_CAMERA_NEAR_CLIP, DEFAULT_CAMERA_FAR_CLIP);
+  markTwoDViewCamera(camera);
   let state: LayerCameraState = { ...DEFAULT_LAYER_CAMERA_STATE };
   let bounds = { ...DEFAULT_CAMERA_BOUNDS_2D };
   let aspect = DEFAULT_CAMERA_BOUNDS_2D.width / DEFAULT_CAMERA_BOUNDS_2D.height;

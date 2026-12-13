@@ -15,6 +15,7 @@ import type { WaterDefinition } from "@haptic/core";
 import { sceneHasWaterRemovals, sceneWaterRemovals, waterRemovalWorldRadius } from "./water-removal-mesh";
 import { waterHazeConstants } from "./water-shader-defines";
 import { smoothstep } from "./water-blend-ownership";
+import { unfittedCameraPlanes } from "./ortho-depth-fit";
 
 /**
  * Per-channel absorption of `water` for `transmittanceSource` (`hapticWaterAbsorb`) into `out` (r, g, b, and Opacity's
@@ -172,7 +173,7 @@ function sceneWaterLighting(scene: Scene, out: WaterLighting): void {
   const skyLight = hemispheres > 0 ? 0.3 * hr + 0.59 * hg + 0.11 * hb : 0.3 * ambient[0]! + 0.59 * ambient[1]! + 0.11 * ambient[2]!;
   out.sunGlitter = smoothstep(1.05, 1.5, toSun[3]! / Math.max(skyLight, 0.05));
   out.overcast = hemispheres > 0 ? 1 - out.sunGlitter : 0;
-  waterHazeConstants(scene.activeCamera?.maxZ ?? 0, out.haze);
+  waterHazeConstants(scene.activeCamera ? unfittedCameraPlanes(scene.activeCamera).far : 0, out.haze);
 }
 
 /** Each material's ambient: the scene's, plus its environment's share and a low-light floor. Writes `waterAmbient`. */

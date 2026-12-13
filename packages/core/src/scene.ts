@@ -150,6 +150,23 @@ export function depthFromZOrder(order: number): number {
   return order === 0 ? 0 : -order;
 }
 
+/**
+ * The Z-Order range (either way) every 2D view keeps apart and every 2D ray reaches. Every orthographic 2D view fits its
+ * near and far planes to its Scene's content, so no Z-Order is ever clipped; within ±this limit two visuals one Z-Order
+ * apart always draw in order (the fitted depth range keeps whole orders in separate 24-bit depth steps and float32
+ * view depths), and Play's 2D rays (Project Cursor To Scene, taps) span world Z −limit … limit. Past it nothing is
+ * clipped either, but neighbouring Z-Orders may share a depth and draw in either order, and rays do not reach them.
+ */
+export const TWO_D_Z_ORDER_LIMIT = 1_000_000;
+
+/**
+ * Whether a camera fits its near and far planes to its Scene's content (as every orthographic 2D view does) instead of
+ * using its Camera component's Near Clip and Far Clip: an orthographic camera in a 2D Scene.
+ */
+export function cameraFitsTwoDDepth(viewportMode: ViewportMode | undefined, projectionMode: unknown): boolean {
+  return viewportMode === "2d" && projectionMode === "orthographic";
+}
+
 /** Editor-only Outliner grouping. Never instantiated as a runtime actor. */
 export interface SerializedOutlinerFolder {
   id: string;
