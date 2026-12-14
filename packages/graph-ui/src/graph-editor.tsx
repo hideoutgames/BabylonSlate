@@ -1147,23 +1147,41 @@ function ConnectionRadiusSync() {
  * Full detail, small graphs (never compact), wire drags and node drags (no viewport gesture) never set it.
  */
 function applyGraphGesture(root: HTMLElement, gesture: boolean, detail: GraphDetail, boxes: GestureBoxesFlag): void {
+  boxes.setCompact(detail === "compact");
   const on = gesture && detail === "compact";
   if (on) root.dataset.graphGesture = "";
   else delete root.dataset.graphGesture;
   boxes.set(on);
 }
 
-/** Whether `GestureBoxes` draws, shared by `GraphDetailSync`, the boxes and the cull without rendering the canvas. */
-type GestureBoxesFlag = { on: boolean; set: (on: boolean) => void; subscribe: (listener: () => void) => () => void };
+/**
+ * Whether the canvas is compact, so `GestureBoxes` keeps its boxes built (undrawn) for a gesture to show at once, and
+ * whether they are shown; shared by `GraphDetailSync` and the boxes without rendering the canvas.
+ */
+type GestureBoxesFlag = {
+  compact: boolean;
+  on: boolean;
+  set: (on: boolean) => void;
+  setCompact: (compact: boolean) => void;
+  subscribe: (listener: () => void) => () => void;
+};
 
 function createGestureBoxesFlag(): GestureBoxesFlag {
   const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
   const flag: GestureBoxesFlag = {
+    compact: false,
     on: false,
     set(on) {
       if (flag.on === on) return;
       flag.on = on;
-      for (const listener of [...listeners]) listener();
+    },
+    setCompact(compact) {
+      if (flag.compact === compact) return;
+      flag.compact = compact;
+      notify();
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -1173,32 +1191,42 @@ function createGestureBoxesFlag(): GestureBoxesFlag {
   return flag;
 }
 
+/** A node's box, kept per node object, so building the boxes again after an edit rebuilds only the nodes it changed. */
+const gestureBoxElements = new WeakMap<CanvasNode, ReactNode>();
+
+function gestureBox(node: CanvasNode): ReactNode {
+  let element = gestureBoxElements.get(node);
+  if (!element) {
+    const { width, height } = graphNodeSize(node);
+    const { role, color } = canvasNodeBox(node.type, node.data);
+    element = (
+      <rect
+        key={node.id}
+        x={node.position.x}
+        y={node.position.y}
+        width={width}
+        height={height}
+        data-role={role}
+        data-selected={node.selected ? "" : undefined}
+        style={color ? { fill: color } : undefined}
+      />
+    );
+    gestureBoxElements.set(node, element);
+  }
+  return element;
+}
+
 /**
- * Every node of the graph as one rectangle in its title-bar colour, at its place and size, while `data-graph-gesture`
- * skips the node layer. Drawn from the graph when the boxes turn on; mounted nodes do not matter, so the cull stays as
- * it was until they turn off.
+ * Every node of the graph as one rectangle in its title-bar colour, at its place and size. Built whenever the canvas
+ * is compact and kept undrawn (`display: none`), so a gesture's `data-graph-gesture` only has to show it while the
+ * node layer is skipped.
  */
-function GestureBoxes({ flag, graphRef }: { flag: GestureBoxesFlag; graphRef: RefObject<{ nodes: CanvasNode[] }> }) {
-  const on = useSyncExternalStore(flag.subscribe, () => flag.on, () => false);
-  if (!on) return null;
+function GestureBoxes({ flag, nodes }: { flag: GestureBoxesFlag; nodes: CanvasNode[] }) {
+  const compact = useSyncExternalStore(flag.subscribe, () => flag.compact, () => false);
+  if (!compact) return null;
   return (
     <svg className="graph-gesture-boxes" aria-hidden="true" width="1" height="1" data-testid="graph-gesture-boxes">
-      {graphRef.current.nodes.map((node) => {
-        const { width, height } = graphNodeSize(node);
-        const { role, color } = canvasNodeBox(node.type, node.data);
-        return (
-          <rect
-            key={node.id}
-            x={node.position.x}
-            y={node.position.y}
-            width={width}
-            height={height}
-            data-role={role}
-            data-selected={node.selected ? "" : undefined}
-            style={color ? { fill: color } : undefined}
-          />
-        );
-      })}
+      {nodes.map(gestureBox)}
     </svg>
   );
 }
@@ -1210,17 +1238,21 @@ const refuseConnection = () => false;
  * Writes the canvas's level of detail (`graph-detail.ts`) to the editor root as `data-graph-detail`, from the
  * zoom with hysteresis. It sets the attribute directly, so a zoom renders neither the canvas nor its nodes.
  */
-function GraphDetailSync({ rootRef, nodeCount, gesture, boxes }: {
+function GraphDetailSync({ rootRef, nodeCount, gesture, gestureStartZoom, boxes }: {
   rootRef: RefObject<HTMLDivElement | null>;
   nodeCount: number;
   /** A pan or zoom the user is making (`viewportGesture`). */
   gesture: boolean;
+  /** The zoom when that gesture began; the boxes show only once it zooms, so a plain pan keeps drawing the nodes. */
+  gestureStartZoom: RefObject<number | null>;
   boxes: GestureBoxesFlag;
 }) {
   const storeApi = useStoreApi();
   const nodeCountRef = useRef(nodeCount);
   const detailRef = useRef<GraphDetail>("full");
-  const gestureRef = useRef(gesture);
+  // The gesture has zoomed: wheel and pinch do, a pan never does.
+  const gestureRef = useRef(false);
+  const gestureActiveRef = useRef(gesture);
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return undefined;
@@ -1228,9 +1260,13 @@ function GraphDetailSync({ rootRef, nodeCount, gesture, boxes }: {
     root.dataset.graphDetail = detailRef.current;
     applyGraphGesture(root, gestureRef.current, detailRef.current, boxes);
     const unsubscribe = storeApi.subscribe((state) => {
+      const zoom = state.transform[2];
+      const startZoom = gestureStartZoom.current;
+      const zoomed = !gestureRef.current && gestureActiveRef.current && startZoom !== null && zoom !== startZoom;
+      if (zoomed) gestureRef.current = true;
       const detail = detailRef.current;
-      const next = nextGraphDetail(detail, state.transform[2], nodeCountRef.current);
-      if (next === detail) return;
+      const next = nextGraphDetail(detail, zoom, nodeCountRef.current);
+      if (next === detail && !zoomed) return;
       detailRef.current = next;
       root.dataset.graphDetail = next;
       applyGraphGesture(root, gestureRef.current, next, boxes);
@@ -1241,12 +1277,15 @@ function GraphDetailSync({ rootRef, nodeCount, gesture, boxes }: {
       delete root.dataset.graphGesture;
       boxes.set(false);
     };
-  }, [boxes, rootRef, storeApi]);
+  }, [boxes, gestureStartZoom, rootRef, storeApi]);
   useLayoutEffect(() => {
-    gestureRef.current = gesture;
+    gestureActiveRef.current = gesture;
+    const startZoom = gestureStartZoom.current;
+    // A zoom that already moved before this commit (the wheel event that started the gesture) counts.
+    gestureRef.current = gesture && startZoom !== null && storeApi.getState().transform[2] !== startZoom;
     const root = rootRef.current;
-    if (root) applyGraphGesture(root, gesture, detailRef.current, boxes);
-  }, [boxes, gesture, rootRef]);
+    if (root) applyGraphGesture(root, gestureRef.current, detailRef.current, boxes);
+  }, [boxes, gesture, gestureStartZoom, rootRef, storeApi]);
   // The node count changes with an edit, not with the view, so it is applied here and read by the zoom subscription.
   useLayoutEffect(() => {
     nodeCountRef.current = nodeCount;
@@ -3034,12 +3073,18 @@ function GraphEditorCanvas({
   // again, and unmounts the rest once, when the gesture ends. A programmatic move (fit, frame a node) has no event.
   const [viewportGesture, setViewportGesture] = useState(false);
   const [gestureBoxes] = useState(createGestureBoxesFlag);
-  const handleMoveStart = useCallback((event: unknown) => {
-    if (event) setViewportGesture(true);
+  const gestureStartZoomRef = useRef<number | null>(null);
+  const handleMoveStart = useCallback((event: unknown, viewport: { x: number; y: number; zoom: number }) => {
+    if (!event) return;
+    gestureStartZoomRef.current = viewport.zoom;
+    setViewportGesture(true);
   }, []);
   const handleMoveEnd = useCallback((event: unknown, viewport: { x: number; y: number; zoom: number }) => {
     // A programmatic move inside a gesture also ends (without an event); only the gesture's own end settles.
-    if (event) setViewportGesture(false);
+    if (event) {
+      gestureStartZoomRef.current = null;
+      setViewportGesture(false);
+    }
     onSessionViewportChangeRef.current?.(viewport);
   }, []);
 
@@ -5038,8 +5083,6 @@ function GraphEditorCanvas({
   const visibleGraph = useStore((state) => {
     const [x, y, zoom] = state.transform;
     const last = visibleInputs.current;
-    // While the boxes stand in for the nodes, nothing mounts or unmounts: the node layer is not drawn.
-    if (last && gestureBoxes.on) return last.result;
     if (
       last &&
       last.nodes === nodes &&
@@ -5433,7 +5476,7 @@ function GraphEditorCanvas({
             </svg>
           </GraphViewportPortal>
           <GraphViewportPortal>
-            <GestureBoxes flag={gestureBoxes} graphRef={graphStateRef} />
+            <GestureBoxes flag={gestureBoxes} nodes={nodes} />
           </GraphViewportPortal>
           <GraphViewportPortal>
             <ValueDropPreviewWire store={valueDropPreview} connectionLineStyle={connectionLineStyle} />
@@ -5557,7 +5600,7 @@ function GraphEditorCanvas({
         )}
       </div>
       {/* After the root, whose ref is attached only once its own subtree's layout effects have run. */}
-      <GraphDetailSync rootRef={wrapperRef} nodeCount={nodes.length} gesture={viewportGesture} boxes={gestureBoxes} />
+      <GraphDetailSync rootRef={wrapperRef} nodeCount={nodes.length} gesture={viewportGesture} gestureStartZoom={gestureStartZoomRef} boxes={gestureBoxes} />
     </GraphNodeBodyContext.Provider>
     </GraphEditorProvider>
   );

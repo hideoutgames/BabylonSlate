@@ -135,7 +135,7 @@ test.describe("zoomed far out", () => {
     expect(await display()).not.toBe("none");
   });
 
-  test("a pan at compact zoom draws each node as a plain box in its title colour, and everything again on release", async ({ page }) => {
+  test("a wheel zoom at compact zoom draws each node as a plain box in its title colour, and everything again when it ends", async ({ page }) => {
     test.setTimeout(120_000);
     const editor = await openGraph(page);
     await editor.getByRole("button", { name: "Zoom Out" }).click();
@@ -159,7 +159,7 @@ test.describe("zoomed far out", () => {
     });
     const before = await geometry(editor);
     const drawn = await look();
-    expect(drawn).toMatchObject({ gesture: false, nodeLayer: "visible", boxes: 0 });
+    expect(drawn).toMatchObject({ gesture: false, nodeLayer: "visible", boxes: 40 });
     const printBox = await editor.locator('.react-flow__node[data-id="print"]').evaluate((node, zoom) => {
       const viewport = node.closest(".react-flow__viewport")!.getBoundingClientRect();
       const rect = node.getBoundingClientRect();
@@ -167,24 +167,29 @@ test.describe("zoomed far out", () => {
     }, before.zoom);
     if (SHOT_DIR) await editor.screenshot({ path: `${SHOT_DIR}/graph-gesture-before.png` });
 
-    // A drag on empty canvas, held: the pan is in progress.
+    // A wheel zoom kept going: tiny ticks every 40 ms, in and out, so the gesture lasts while the page is inspected.
     const pane = (await editor.locator(".react-flow").boundingBox())!;
-    const start = { x: pane.x + pane.width * 0.5, y: pane.y + pane.height * 0.75 };
-    await page.mouse.move(start.x, start.y);
-    await page.mouse.down();
-    await page.mouse.move(start.x + 40, start.y - 20, { steps: 4 });
+    await page.evaluate(({ x, y }) => {
+      let tick = 0;
+      const target = document.elementFromPoint(x, y)!;
+      (window as unknown as { __wheel: number }).__wheel = window.setInterval(() => {
+        tick += 1;
+        target.dispatchEvent(new WheelEvent("wheel", { deltaY: tick % 2 ? 2 : -2, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+      }, 40);
+    }, { x: pane.x + pane.width * 0.5, y: pane.y + pane.height * 0.75 });
     await expect(editor).toHaveAttribute("data-graph-gesture", "");
     const boxes = await look();
     // The node layer is skipped and every node (40) is a box; Print's box has its title colour, place and size.
+    // (Boxes are built ahead while compact, undrawn; `boxes` counts them in either state.)
     expect(boxes).toMatchObject({ nodeLayer: "hidden", boxes: 40, boxColour: drawn.titleColour, wire: "visible" });
     for (const key of ["x", "y", "width", "height"] as const) {
       expect(Math.abs(boxes.box![key] - printBox[key])).toBeLessThanOrEqual(1);
     }
     if (SHOT_DIR) await editor.screenshot({ path: `${SHOT_DIR}/graph-gesture-during.png` });
 
-    await page.mouse.up();
+    await page.evaluate(() => window.clearInterval((window as unknown as { __wheel: number }).__wheel));
     await expect(editor).not.toHaveAttribute("data-graph-gesture");
-    expect(await look()).toMatchObject({ nodeLayer: "visible", boxes: 0 });
+    expect(await look()).toMatchObject({ nodeLayer: "visible", gesture: false });
     const after = await geometry(editor);
     expectNear(after.wireEnd, after.targetPin);
     expectNear(after.targetPin, before.targetPin);
