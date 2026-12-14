@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { useStoreApi } from "@xyflow/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { GraphEditor } from "./graph-editor";
 import { GRAPH_COMPACT_MIN_NODES, initialGraphDetail, nextGraphDetail, type GraphDetail } from "./graph-detail";
@@ -97,5 +98,95 @@ describe("compact canvas", () => {
     for (const kept of [node.querySelector("[data-node-title]")!, ...handles]) {
       expect(kept.closest("[data-graph-detail-only]")).toBeNull();
     }
+  });
+
+  describe("plain boxes during a zoom", () => {
+    function renderWithStore(document: GraphDocument, zoom: number) {
+      let store!: ReturnType<typeof useStoreApi>;
+      function Probe() {
+        store = useStoreApi();
+        return null;
+      }
+      const view = render(<GraphEditor initialGraph={document} sessionViewport={{ x: 0, y: 0, zoom }} toolbarExtra={<Probe />} />);
+      const editor = view.getByTestId("graph-editor");
+      let changes = 0;
+      const count = (records: MutationRecord[]) => {
+        changes += records.filter((record) => record.attributeName === "data-graph-gesture").length;
+      };
+      const observer = new MutationObserver(count);
+      observer.observe(editor, { attributes: true });
+      const at = () => {
+        const [x, y, z] = store.getState().transform;
+        return { x, y, zoom: z };
+      };
+      return {
+        boxes: () => editor.hasAttribute("data-graph-gesture"),
+        changes: () => {
+          count(observer.takeRecords());
+          return changes;
+        },
+        rects: () => [...view.container.querySelectorAll(".graph-gesture-boxes rect")],
+        start: (event: Event | null = new WheelEvent("wheel")) => act(() => store.getState().onMoveStart?.(event as MouseEvent, at())),
+        end: (event: Event | null = new WheelEvent("wheel")) => act(() => store.getState().onMoveEnd?.(event as MouseEvent, at())),
+        move: (dx: number, scale: number) => act(() => {
+          const [x, y, z] = store.getState().transform;
+          store.setState({ transform: [x + dx, y, z * scale] });
+        }),
+        store: () => store,
+      };
+    }
+
+    it("keeps the boxes built while compact and shows them once a user's gesture zooms, until it ends", () => {
+      const canvas = renderWithStore(graph, 0.2);
+      // Built ahead (undrawn), so a gesture only has to show them: every node, at its place, in its role colour.
+      const rects = canvas.rects();
+      expect(rects).toHaveLength(graph.nodes.length);
+      expect(rects[1]!.getAttribute("y")).toBe("200");
+      expect(rects[0]!.getAttribute("data-role")).toBeTruthy();
+      canvas.start();
+      expect(canvas.boxes()).toBe(false);
+      for (const step of [1, 2, 3]) canvas.move(step, 0.98);
+      expect(canvas.boxes()).toBe(true);
+      // A programmatic move inside the gesture (no event) does not end it.
+      canvas.end(null);
+      expect(canvas.boxes()).toBe(true);
+      canvas.end();
+      expect(canvas.boxes()).toBe(false);
+      // One gesture, however many ticks: shown once, hidden once.
+      expect(canvas.changes()).toBe(2);
+    });
+
+    it("never shows boxes for a pan, at full detail, in a small graph, or for a move with no user event", () => {
+      const pan = renderWithStore(graph, 0.2);
+      pan.start(new MouseEvent("mousedown"));
+      pan.move(40, 1);
+      pan.move(40, 1);
+      expect(pan.boxes()).toBe(false);
+      pan.end(new MouseEvent("mouseup"));
+      cleanup();
+      const full = renderWithStore(graph, 0.5);
+      full.start();
+      full.move(0, 0.99);
+      expect(full.boxes()).toBe(false);
+      expect(full.rects()).toHaveLength(0);
+      cleanup();
+      const small = renderWithStore(smallGraph, 0.2);
+      small.start();
+      small.move(0, 0.9);
+      expect(small.boxes()).toBe(false);
+      cleanup();
+      // Wire auto-pan, fit and framing move the view without an event.
+      const programmatic = renderWithStore(graph, 0.2);
+      programmatic.start(null);
+      programmatic.move(0, 0.9);
+      expect(programmatic.boxes()).toBe(false);
+    });
+
+    it("does not show boxes for a node drag, which keeps its pins live", () => {
+      const canvas = renderWithStore(graph, 0.2);
+      const node = canvas.store().getState().nodes[0]!;
+      act(() => canvas.store().getState().onNodeDragStart?.(new MouseEvent("mousedown"), node, [node]));
+      expect(canvas.boxes()).toBe(false);
+    });
   });
 });

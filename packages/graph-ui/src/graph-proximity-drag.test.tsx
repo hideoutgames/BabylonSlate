@@ -484,6 +484,28 @@ describe("GraphEditor proximity dragging", () => {
     expect(solve.mock.calls.length).toBe(solves);
   });
 
+  it("resolves a proposed wire once while successive moves keep proposing it", () => {
+    // Two suggestions: the second is checked against the wildcard types the first one would resolve.
+    const document = graphWithFreePins();
+    document.nodes[0]!.data.__pins = [
+      { ...floatOutput, id: "number" },
+      { ...floatOutput, id: "text", type: { kind: "string" } },
+    ];
+    document.nodes[1]!.data.__pins = [
+      { ...floatInput, id: "a", type: { kind: "resolvingWildcard" } },
+      { ...floatInput, id: "b", type: { kind: "resolvingWildcard" } },
+    ];
+    const solve = vi.spyOn(wildcardDisplay, "displayPinTypesForGraph");
+    const graph = renderDragGraph(document);
+    graph.start();
+    graph.move({ x: 130, y: 0 });
+    expect(graph.previews()).toHaveLength(1);
+    const solves = solve.mock.calls.length;
+    for (const x of [131, 133, 136]) graph.move({ x, y: 0 });
+    expect(graph.previews()).toHaveLength(1);
+    expect(solve.mock.calls.length).toBe(solves);
+  });
+
   it("previews and saves only mutually compatible wildcard connections", () => {
     const document = graphWithFreePins();
     document.nodes[0]!.data.__pins = [

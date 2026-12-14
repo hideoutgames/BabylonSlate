@@ -134,4 +134,67 @@ test.describe("zoomed far out", () => {
     await expect(editor.locator(".react-flow__connection-path")).toHaveCount(0);
     expect(await display()).not.toBe("none");
   });
+
+  test("a wheel zoom at compact zoom draws each node as a plain box in its title colour, and everything again when it ends", async ({ page }) => {
+    test.setTimeout(120_000);
+    const editor = await openGraph(page);
+    await editor.getByRole("button", { name: "Zoom Out" }).click();
+    await editor.getByRole("button", { name: "Zoom Out" }).click();
+    await expect(editor).toHaveAttribute("data-graph-detail", "compact");
+    const look = () => editor.evaluate((root) => {
+      const viewport = root.querySelector<HTMLElement>(".react-flow__viewport")!;
+      const zoom = Number(/scale\(([^)]+)\)/.exec(viewport.style.transform)![1]);
+      const origin = viewport.getBoundingClientRect();
+      const box = root.querySelector<SVGRectElement>('.graph-gesture-boxes rect[data-role="debug"]');
+      const rect = box?.getBoundingClientRect();
+      return {
+        gesture: root.hasAttribute("data-graph-gesture"),
+        nodeLayer: getComputedStyle(root.querySelector(".react-flow__nodes")!).contentVisibility,
+        titleColour: getComputedStyle(root.querySelector('[data-id="print"] [data-node-title]')!).backgroundColor,
+        boxColour: box ? getComputedStyle(box).fill : null,
+        boxes: root.querySelectorAll(".graph-gesture-boxes rect").length,
+        box: rect ? { x: (rect.left - origin.left) / zoom, y: (rect.top - origin.top) / zoom, width: rect.width / zoom, height: rect.height / zoom } : null,
+        wire: getComputedStyle(root.querySelector('.react-flow__edge[data-id="wire"]')!).visibility,
+      };
+    });
+    const before = await geometry(editor);
+    const drawn = await look();
+    expect(drawn).toMatchObject({ gesture: false, nodeLayer: "visible", boxes: 40 });
+    const printBox = await editor.locator('.react-flow__node[data-id="print"]').evaluate((node, zoom) => {
+      const viewport = node.closest(".react-flow__viewport")!.getBoundingClientRect();
+      const rect = node.getBoundingClientRect();
+      return { x: (rect.left - viewport.left) / zoom, y: (rect.top - viewport.top) / zoom, width: rect.width / zoom, height: rect.height / zoom };
+    }, before.zoom);
+    if (SHOT_DIR) await editor.screenshot({ path: `${SHOT_DIR}/graph-gesture-before.png` });
+
+    // A wheel zoom kept going: tiny ticks every 40 ms, in and out, so the gesture lasts while the page is inspected.
+    const pane = (await editor.locator(".react-flow").boundingBox())!;
+    await page.evaluate(({ x, y }) => {
+      let tick = 0;
+      const target = document.elementFromPoint(x, y)!;
+      (window as unknown as { __wheel: number }).__wheel = window.setInterval(() => {
+        tick += 1;
+        target.dispatchEvent(new WheelEvent("wheel", { deltaY: tick % 2 ? 2 : -2, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+      }, 40);
+    }, { x: pane.x + pane.width * 0.5, y: pane.y + pane.height * 0.75 });
+    await expect(editor).toHaveAttribute("data-graph-gesture", "");
+    const boxes = await look();
+    // The node layer is skipped and every node (40) is a box; Print's box has its title colour, place and size.
+    // (Boxes are built ahead while compact, undrawn; `boxes` counts them in either state.)
+    expect(boxes).toMatchObject({ nodeLayer: "hidden", boxes: 40, boxColour: drawn.titleColour, wire: "visible" });
+    for (const key of ["x", "y", "width", "height"] as const) {
+      expect(Math.abs(boxes.box![key] - printBox[key])).toBeLessThanOrEqual(1);
+    }
+    if (SHOT_DIR) await editor.screenshot({ path: `${SHOT_DIR}/graph-gesture-during.png` });
+
+    await page.evaluate(() => window.clearInterval((window as unknown as { __wheel: number }).__wheel));
+    await expect(editor).not.toHaveAttribute("data-graph-gesture");
+    expect(await look()).toMatchObject({ nodeLayer: "visible", gesture: false });
+    const after = await geometry(editor);
+    expectNear(after.wireEnd, after.targetPin);
+    expectNear(after.targetPin, before.targetPin);
+    expectNear(after.sourcePin, before.sourcePin);
+    expect(Math.abs(after.printSize.width - before.printSize.width)).toBeLessThanOrEqual(1);
+    if (SHOT_DIR) await editor.screenshot({ path: `${SHOT_DIR}/graph-gesture-after.png` });
+  });
 });

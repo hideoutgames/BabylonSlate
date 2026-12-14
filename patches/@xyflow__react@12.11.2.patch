@@ -1,8 +1,229 @@
 diff --git a/dist/esm/index.js b/dist/esm/index.js
-index 82876075f0ef9df255c92454a668908996b04c14..81951c51bc7c5ae1f2eca39aa7ac8412d6ff7eac 100644
+index 82876075f0ef9df255c92454a668908996b04c14..6c091c5e9e2d63e46d7e93e9d9cc41dbd5477780 100644
 --- a/dist/esm/index.js
 +++ b/dist/esm/index.js
-@@ -3015,7 +3015,6 @@ function EdgeWrapper({ id, edgesFocusable, edgesReconnectable, elementsSelectabl
+@@ -42,6 +42,57 @@ function useStore(selector, equalityFn) {
+     }
+     return useStoreWithEqualityFn(store, selector, equalityFn);
+ }
++/*
++ * [haptic] Update keys. The store notes which keys each update sets (`trackingSetState`), so a subscriber that
++ * never reads some keys skips the updates that set only those (`useStoreSkipping`): a pan or zoom sets only
++ * `transform` and a dragged wire only `connection`, and neither has to run every node's, edge's and handle's
++ * selector. A nested update, a replace or a function update that returns no object counts as unknown keys and
++ * wakes everyone.
++ */
++const storeUpdates = new WeakMap();
++function trackingSetState(setState, getState, updates) {
++    return (partial, replace) => {
++        const next = typeof partial === 'function' ? partial(getState()) : partial;
++        updates.keys = updates.depth === 0 && !replace && next !== null && typeof next === 'object' ? Object.keys(next) : null;
++        updates.depth += 1;
++        try {
++            setState(next, replace);
++        }
++        finally {
++            updates.depth -= 1;
++            updates.keys = null;
++        }
++    };
++}
++function storeSkipping(store, skip) {
++    const updates = storeUpdates.get(store);
++    return {
++        getState: store.getState,
++        getInitialState: store.getInitialState,
++        subscribe: (listener) => store.subscribe((state, previous) => {
++            const keys = updates?.keys;
++            if (keys && keys.length > 0 && skip(keys, state, previous)) {
++                return;
++            }
++            listener(state, previous);
++        }),
++    };
++}
++const sharedSkipping = new WeakMap();
++/** `useStore` for a subscriber that does not read `transform` or `connection`. */
++function useStoreSkippingView(selector, equalityFn) {
++    const store = useContext(StoreContext);
++    if (store === null) {
++        throw new Error(zustandErrorMessage);
++    }
++    let skipping = sharedSkipping.get(store);
++    if (!skipping) {
++        skipping = storeSkipping(store, skipViewAndConnection);
++        sharedSkipping.set(store, skipping);
++    }
++    return useStoreWithEqualityFn(skipping, selector, equalityFn);
++}
++const skipViewAndConnection = (keys) => keys.every((key) => key === 'transform' || key === 'connection');
+ /**
+  * In some cases, you might need to access the store directly. This hook returns the store object which can be used on demand to access the state or dispatch actions.
+  *
+@@ -1843,13 +1894,44 @@ const connectingSelector = (nodeId, handleId, type) => (state) => {
+         valid: connectingTo && isValid,
+     };
+ };
++const sameHandle = (a, b) => a === b || (!!a && !!b && a.nodeId === b.nodeId && a.id === b.id && a.type === b.type);
++const isHandle = (handle, nodeId, handleId, type) => !!handle && handle.nodeId === nodeId && handle.id === handleId && handle.type === type;
++/*
++ * [haptic] The store as one handle needs it: updates that set only `transform` skip it, and so do updates that set
++ * only `connection` while the same wire is dragged, unless this handle is where the wire pointed before or points now.
++ * Starting or ending a wire changes `fromHandle` and wakes every handle, as their possible-end state changes.
++ */
++function useHandleConnectionStore(nodeId, handleId, type) {
++    const store = useContext(StoreContext);
++    if (store === null) {
++        throw new Error(zustandErrorMessage);
++    }
++    return useMemo(() => storeSkipping(store, (keys, state, previous) => {
++        for (const key of keys) {
++            if (key !== 'transform' && key !== 'connection') {
++                return false;
++            }
++        }
++        const next = state.connection;
++        const last = previous.connection;
++        if (next === last) {
++            return true;
++        }
++        if (!sameHandle(next.fromHandle, last.fromHandle)) {
++            return false;
++        }
++        return !isHandle(next.toHandle, nodeId, handleId, type) && !isHandle(last.toHandle, nodeId, handleId, type);
++    }), [store, nodeId, handleId, type]);
++}
+ function HandleComponent({ type = 'source', position = Position.Top, isValidConnection, isConnectable = true, isConnectableStart = true, isConnectableEnd = true, id, onConnect, children, className, onMouseDown, onTouchStart, ...rest }, ref) {
+     const handleId = id || null;
+     const isTarget = type === 'target';
+     const store = useStoreApi();
+     const nodeId = useNodeId();
+     const { connectOnClick, noPanClassName, rfId } = useHandleConfig();
+-    const { connectingFrom, connectingTo, clickConnecting, isPossibleEndHandle, connectionInProcess, clickConnectionInProcess, valid, } = useStore(connectingSelector(nodeId, handleId, type), shallow);
++    // [haptic] A handle wakes for a wire's move only when it is the pin the wire leaves or reaches.
++    const handleStore = useHandleConnectionStore(nodeId, handleId, type);
++    const { connectingFrom, connectingTo, clickConnecting, isPossibleEndHandle, connectionInProcess, clickConnectionInProcess, valid, } = useStoreWithEqualityFn(handleStore, connectingSelector(nodeId, handleId, type), shallow);
+     if (!nodeId) {
+         store.getState().onError?.('010', errorMessages['error010']());
+     }
+@@ -2122,7 +2204,8 @@ const selector$c = (onlyRenderVisible) => (s) => {
+  * @returns array with visible node ids
+  */
+ function useVisibleNodeIds(onlyRenderVisible) {
+-    const nodeIds = useStore(useCallback(selector$c(onlyRenderVisible), [onlyRenderVisible]), shallow);
++    // [haptic] Without `onlyRenderVisible` the ids do not depend on the viewport.
++    const nodeIds = (onlyRenderVisible ? useStore : useStoreSkippingView)(useCallback(selector$c(onlyRenderVisible), [onlyRenderVisible]), shallow);
+     return nodeIds;
+ }
+ 
+@@ -2208,7 +2291,7 @@ function useNodeObserver({ node, nodeType, hasDimensions, resizeObserver, }) {
+ }
+ 
+ function NodeWrapper({ id, onClick, onMouseEnter, onMouseMove, onMouseLeave, onContextMenu, onDoubleClick, nodesDraggable, elementsSelectable, nodesConnectable, nodesFocusable, resizeObserver, noDragClassName, noPanClassName, disableKeyboardA11y, rfId, nodeTypes, nodeClickDistance, onError, }) {
+-    const { node, internals, isParent } = useStore((s) => {
++    const { node, internals, isParent } = useStoreSkippingView((s) => {
+         const node = s.nodeLookup.get(id);
+         const isParent = s.parentLookup.has(id);
+         return {
+@@ -2357,7 +2440,7 @@ const selector$a = (s) => ({
+     onError: s.onError,
+ });
+ function NodeRendererComponent(props) {
+-    const { nodesConnectable, nodesFocusable, elementsSelectable, onError } = useStore(selector$a, shallow);
++    const { nodesConnectable, nodesFocusable, elementsSelectable, onError } = useStoreSkippingView(selector$a, shallow);
+     const nodeIds = useVisibleNodeIds(props.onlyRenderVisibleElements);
+     const resizeObserver = useResizeObserver();
+     return (jsx("div", { className: "react-flow__nodes", style: containerStyle, children: nodeIds.map((nodeId) => {
+@@ -2401,7 +2484,8 @@ const NodeRenderer = memo(NodeRendererComponent);
+  * @returns array with visible edge ids
+  */
+ function useVisibleEdgeIds(onlyRenderVisible) {
+-    const edgeIds = useStore(useCallback((s) => {
++    // [haptic] Without `onlyRenderVisible` the ids do not depend on the viewport.
++    const edgeIds = (onlyRenderVisible ? useStore : useStoreSkippingView)(useCallback((s) => {
+         if (!onlyRenderVisible) {
+             return s.edges.map((edge) => edge.id);
+         }
+@@ -2906,8 +2990,8 @@ function EdgeUpdateAnchors({ isReconnectable, reconnectRadius, edge, sourceX, so
+ }
+ 
+ function EdgeWrapper({ id, edgesFocusable, edgesReconnectable, elementsSelectable, onClick, onDoubleClick, onContextMenu, onMouseEnter, onMouseMove, onMouseLeave, reconnectRadius, onReconnect, onReconnectStart, onReconnectEnd, rfId, edgeTypes, noPanClassName, onError, disableKeyboardA11y, }) {
+-    let edge = useStore((s) => s.edgeLookup.get(id));
+-    const defaultEdgeOptions = useStore((s) => s.defaultEdgeOptions);
++    let edge = useStoreSkippingView((s) => s.edgeLookup.get(id));
++    const defaultEdgeOptions = useStoreSkippingView((s) => s.defaultEdgeOptions);
+     edge = defaultEdgeOptions ? { ...defaultEdgeOptions, ...edge } : edge;
+     let edgeType = edge.type || 'default';
+     let EdgeComponent = edgeTypes?.[edgeType] || builtinEdgeTypes[edgeType];
+@@ -2924,12 +3008,34 @@ function EdgeWrapper({ id, edgesFocusable, edgesReconnectable, elementsSelectabl
+     const [updateHover, setUpdateHover] = useState(false);
+     const [reconnecting, setReconnecting] = useState(false);
+     const store = useStoreApi();
+-    const { zIndex = edge.zIndex, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, } = useStore(useCallback((store) => {
++    const { zIndex = edge.zIndex, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, } = useStoreSkippingView(useMemo(() => {
++        // [haptic] The position is worked out again only when something it reads changed, not on every update.
++        let last = null;
++        return (store) => {
+         const sourceNode = store.nodeLookup.get(edge.source);
+         const targetNode = store.nodeLookup.get(edge.target);
+         if (!sourceNode || !targetNode) {
++            last = null;
+             return nullPosition;
+         }
++        if (last &&
++            last.sourceNode === sourceNode &&
++            last.targetNode === targetNode &&
++            last.sourceX === sourceNode.internals.positionAbsolute.x &&
++            last.sourceY === sourceNode.internals.positionAbsolute.y &&
++            last.targetX === targetNode.internals.positionAbsolute.x &&
++            last.targetY === targetNode.internals.positionAbsolute.y &&
++            last.sourceBounds === sourceNode.internals.handleBounds &&
++            last.targetBounds === targetNode.internals.handleBounds &&
++            last.sourceZ === sourceNode.internals.z &&
++            last.targetZ === targetNode.internals.z &&
++            last.sourceSelected === sourceNode.selected &&
++            last.targetSelected === targetNode.selected &&
++            last.connectionMode === store.connectionMode &&
++            last.elevate === store.elevateEdgesOnSelect &&
++            last.zIndexMode === store.zIndexMode) {
++            return last.result;
++        }
+         const edgePosition = getEdgePosition({
+             id,
+             sourceNode,
+@@ -2947,10 +3053,30 @@ function EdgeWrapper({ id, edgesFocusable, edgesReconnectable, elementsSelectabl
+             elevateOnSelect: store.elevateEdgesOnSelect,
+             zIndexMode: store.zIndexMode,
+         });
+-        return {
++        const result = {
+             ...(edgePosition || nullPosition),
+             zIndex,
+         };
++        last = {
++            sourceNode,
++            targetNode,
++            sourceX: sourceNode.internals.positionAbsolute.x,
++            sourceY: sourceNode.internals.positionAbsolute.y,
++            targetX: targetNode.internals.positionAbsolute.x,
++            targetY: targetNode.internals.positionAbsolute.y,
++            sourceBounds: sourceNode.internals.handleBounds,
++            targetBounds: targetNode.internals.handleBounds,
++            sourceZ: sourceNode.internals.z,
++            targetZ: targetNode.internals.z,
++            sourceSelected: sourceNode.selected,
++            targetSelected: targetNode.selected,
++            connectionMode: store.connectionMode,
++            elevate: store.elevateEdgesOnSelect,
++            zIndexMode: store.zIndexMode,
++            result,
++        };
++        return result;
++        };
+     }, [edge.source, edge.target, edge.sourceHandle, edge.targetHandle, edge.selected, edge.zIndex]), shallow);
+     const markerStartUrl = useMemo(() => (edge.markerStart ? `url('#${getMarkerId(edge.markerStart, rfId)}')` : undefined), [edge.markerStart, rfId]);
+     const markerEndUrl = useMemo(() => (edge.markerEnd ? `url('#${getMarkerId(edge.markerEnd, rfId)}')` : undefined), [edge.markerEnd, rfId]);
+@@ -3015,7 +3141,6 @@ function EdgeWrapper({ id, edgesFocusable, edgesReconnectable, elementsSelectabl
                  'react-flow__edge',
                  `react-flow__edge-${edgeType}`,
                  edge.className,
@@ -10,11 +231,265 @@ index 82876075f0ef9df255c92454a668908996b04c14..81951c51bc7c5ae1f2eca39aa7ac8412
                  {
                      selected: edge.selected,
                      animated: edge.animated,
+@@ -3035,7 +3160,7 @@ const selector$9 = (s) => ({
+     onError: s.onError,
+ });
+ function EdgeRendererComponent({ defaultMarkerColor, onlyRenderVisibleElements, rfId, edgeTypes, noPanClassName, onReconnect, onEdgeContextMenu, onEdgeMouseEnter, onEdgeMouseMove, onEdgeMouseLeave, onEdgeClick, reconnectRadius, onEdgeDoubleClick, onReconnectStart, onReconnectEnd, disableKeyboardA11y, }) {
+-    const { edgesFocusable, edgesReconnectable, elementsSelectable, onError } = useStore(selector$9, shallow);
++    const { edgesFocusable, edgesReconnectable, elementsSelectable, onError } = useStoreSkippingView(selector$9, shallow);
+     const edgeIds = useVisibleEdgeIds(onlyRenderVisibleElements);
+     return (jsxs("div", { className: "react-flow__edges", children: [jsx(MarkerDefinitions$1, { defaultColor: defaultMarkerColor, rfId: rfId }), edgeIds.map((id) => {
+                 return (jsx(EdgeWrapper$1, { id: id, edgesFocusable: edgesFocusable, edgesReconnectable: edgesReconnectable, elementsSelectable: elementsSelectable, noPanClassName: noPanClassName, onReconnect: onReconnect, onContextMenu: onEdgeContextMenu, onMouseEnter: onEdgeMouseEnter, onMouseMove: onEdgeMouseMove, onMouseLeave: onEdgeMouseLeave, onClick: onEdgeClick, reconnectRadius: reconnectRadius, onDoubleClick: onEdgeDoubleClick, onReconnectStart: onReconnectStart, onReconnectEnd: onReconnectEnd, rfId: rfId, onError: onError, edgeTypes: edgeTypes, disableKeyboardA11y: disableKeyboardA11y }, id));
+@@ -3349,7 +3474,11 @@ const getInitialState = ({ nodes, edges, defaultNodes, defaultEdges, width, heig
+     };
+ };
+ 
+-const createStore = ({ nodes, edges, defaultNodes, defaultEdges, width, height, fitView, fitViewOptions, minZoom, maxZoom, nodeOrigin, nodeExtent, zIndexMode, }) => createWithEqualityFn((set, get) => {
++const createStore = ({ nodes, edges, defaultNodes, defaultEdges, width, height, fitView, fitViewOptions, minZoom, maxZoom, nodeOrigin, nodeExtent, zIndexMode, }) => {
++    // [haptic] Every update, internal or through `setState`, records its keys (see `trackingSetState`).
++    const updates = { keys: null, depth: 0 };
++    const store = createWithEqualityFn((rawSet, get) => {
++    const set = trackingSetState(rawSet, get, updates);
+     async function resolveFitView() {
+         const { nodeLookup, panZoom, fitViewOptions, fitViewResolver, width, height, minZoom, maxZoom } = get();
+         if (!panZoom) {
+@@ -3652,6 +3781,10 @@ const createStore = ({ nodes, edges, defaultNodes, defaultEdges, width, height,
+         reset: () => set({ ...getInitialState() }),
+     };
+ }, Object.is);
++    store.setState = trackingSetState(store.setState, store.getState, updates);
++    storeUpdates.set(store, updates);
++    return store;
++};
+ 
+ /**
+  * The `<ReactFlowProvider />` component is a [context provider](https://react.dev/learn/passing-data-deeply-with-context#)
 diff --git a/dist/esm/index.mjs b/dist/esm/index.mjs
-index 82876075f0ef9df255c92454a668908996b04c14..81951c51bc7c5ae1f2eca39aa7ac8412d6ff7eac 100644
+index 82876075f0ef9df255c92454a668908996b04c14..6c091c5e9e2d63e46d7e93e9d9cc41dbd5477780 100644
 --- a/dist/esm/index.mjs
 +++ b/dist/esm/index.mjs
-@@ -3015,7 +3015,6 @@ function EdgeWrapper({ id, edgesFocusable, edgesReconnectable, elementsSelectabl
+@@ -42,6 +42,57 @@ function useStore(selector, equalityFn) {
+     }
+     return useStoreWithEqualityFn(store, selector, equalityFn);
+ }
++/*
++ * [haptic] Update keys. The store notes which keys each update sets (`trackingSetState`), so a subscriber that
++ * never reads some keys skips the updates that set only those (`useStoreSkipping`): a pan or zoom sets only
++ * `transform` and a dragged wire only `connection`, and neither has to run every node's, edge's and handle's
++ * selector. A nested update, a replace or a function update that returns no object counts as unknown keys and
++ * wakes everyone.
++ */
++const storeUpdates = new WeakMap();
++function trackingSetState(setState, getState, updates) {
++    return (partial, replace) => {
++        const next = typeof partial === 'function' ? partial(getState()) : partial;
++        updates.keys = updates.depth === 0 && !replace && next !== null && typeof next === 'object' ? Object.keys(next) : null;
++        updates.depth += 1;
++        try {
++            setState(next, replace);
++        }
++        finally {
++            updates.depth -= 1;
++            updates.keys = null;
++        }
++    };
++}
++function storeSkipping(store, skip) {
++    const updates = storeUpdates.get(store);
++    return {
++        getState: store.getState,
++        getInitialState: store.getInitialState,
++        subscribe: (listener) => store.subscribe((state, previous) => {
++            const keys = updates?.keys;
++            if (keys && keys.length > 0 && skip(keys, state, previous)) {
++                return;
++            }
++            listener(state, previous);
++        }),
++    };
++}
++const sharedSkipping = new WeakMap();
++/** `useStore` for a subscriber that does not read `transform` or `connection`. */
++function useStoreSkippingView(selector, equalityFn) {
++    const store = useContext(StoreContext);
++    if (store === null) {
++        throw new Error(zustandErrorMessage);
++    }
++    let skipping = sharedSkipping.get(store);
++    if (!skipping) {
++        skipping = storeSkipping(store, skipViewAndConnection);
++        sharedSkipping.set(store, skipping);
++    }
++    return useStoreWithEqualityFn(skipping, selector, equalityFn);
++}
++const skipViewAndConnection = (keys) => keys.every((key) => key === 'transform' || key === 'connection');
+ /**
+  * In some cases, you might need to access the store directly. This hook returns the store object which can be used on demand to access the state or dispatch actions.
+  *
+@@ -1843,13 +1894,44 @@ const connectingSelector = (nodeId, handleId, type) => (state) => {
+         valid: connectingTo && isValid,
+     };
+ };
++const sameHandle = (a, b) => a === b || (!!a && !!b && a.nodeId === b.nodeId && a.id === b.id && a.type === b.type);
++const isHandle = (handle, nodeId, handleId, type) => !!handle && handle.nodeId === nodeId && handle.id === handleId && handle.type === type;
++/*
++ * [haptic] The store as one handle needs it: updates that set only `transform` skip it, and so do updates that set
++ * only `connection` while the same wire is dragged, unless this handle is where the wire pointed before or points now.
++ * Starting or ending a wire changes `fromHandle` and wakes every handle, as their possible-end state changes.
++ */
++function useHandleConnectionStore(nodeId, handleId, type) {
++    const store = useContext(StoreContext);
++    if (store === null) {
++        throw new Error(zustandErrorMessage);
++    }
++    return useMemo(() => storeSkipping(store, (keys, state, previous) => {
++        for (const key of keys) {
++            if (key !== 'transform' && key !== 'connection') {
++                return false;
++            }
++        }
++        const next = state.connection;
++        const last = previous.connection;
++        if (next === last) {
++            return true;
++        }
++        if (!sameHandle(next.fromHandle, last.fromHandle)) {
++            return false;
++        }
++        return !isHandle(next.toHandle, nodeId, handleId, type) && !isHandle(last.toHandle, nodeId, handleId, type);
++    }), [store, nodeId, handleId, type]);
++}
+ function HandleComponent({ type = 'source', position = Position.Top, isValidConnection, isConnectable = true, isConnectableStart = true, isConnectableEnd = true, id, onConnect, children, className, onMouseDown, onTouchStart, ...rest }, ref) {
+     const handleId = id || null;
+     const isTarget = type === 'target';
+     const store = useStoreApi();
+     const nodeId = useNodeId();
+     const { connectOnClick, noPanClassName, rfId } = useHandleConfig();
+-    const { connectingFrom, connectingTo, clickConnecting, isPossibleEndHandle, connectionInProcess, clickConnectionInProcess, valid, } = useStore(connectingSelector(nodeId, handleId, type), shallow);
++    // [haptic] A handle wakes for a wire's move only when it is the pin the wire leaves or reaches.
++    const handleStore = useHandleConnectionStore(nodeId, handleId, type);
++    const { connectingFrom, connectingTo, clickConnecting, isPossibleEndHandle, connectionInProcess, clickConnectionInProcess, valid, } = useStoreWithEqualityFn(handleStore, connectingSelector(nodeId, handleId, type), shallow);
+     if (!nodeId) {
+         store.getState().onError?.('010', errorMessages['error010']());
+     }
+@@ -2122,7 +2204,8 @@ const selector$c = (onlyRenderVisible) => (s) => {
+  * @returns array with visible node ids
+  */
+ function useVisibleNodeIds(onlyRenderVisible) {
+-    const nodeIds = useStore(useCallback(selector$c(onlyRenderVisible), [onlyRenderVisible]), shallow);
++    // [haptic] Without `onlyRenderVisible` the ids do not depend on the viewport.
++    const nodeIds = (onlyRenderVisible ? useStore : useStoreSkippingView)(useCallback(selector$c(onlyRenderVisible), [onlyRenderVisible]), shallow);
+     return nodeIds;
+ }
+ 
+@@ -2208,7 +2291,7 @@ function useNodeObserver({ node, nodeType, hasDimensions, resizeObserver, }) {
+ }
+ 
+ function NodeWrapper({ id, onClick, onMouseEnter, onMouseMove, onMouseLeave, onContextMenu, onDoubleClick, nodesDraggable, elementsSelectable, nodesConnectable, nodesFocusable, resizeObserver, noDragClassName, noPanClassName, disableKeyboardA11y, rfId, nodeTypes, nodeClickDistance, onError, }) {
+-    const { node, internals, isParent } = useStore((s) => {
++    const { node, internals, isParent } = useStoreSkippingView((s) => {
+         const node = s.nodeLookup.get(id);
+         const isParent = s.parentLookup.has(id);
+         return {
+@@ -2357,7 +2440,7 @@ const selector$a = (s) => ({
+     onError: s.onError,
+ });
+ function NodeRendererComponent(props) {
+-    const { nodesConnectable, nodesFocusable, elementsSelectable, onError } = useStore(selector$a, shallow);
++    const { nodesConnectable, nodesFocusable, elementsSelectable, onError } = useStoreSkippingView(selector$a, shallow);
+     const nodeIds = useVisibleNodeIds(props.onlyRenderVisibleElements);
+     const resizeObserver = useResizeObserver();
+     return (jsx("div", { className: "react-flow__nodes", style: containerStyle, children: nodeIds.map((nodeId) => {
+@@ -2401,7 +2484,8 @@ const NodeRenderer = memo(NodeRendererComponent);
+  * @returns array with visible edge ids
+  */
+ function useVisibleEdgeIds(onlyRenderVisible) {
+-    const edgeIds = useStore(useCallback((s) => {
++    // [haptic] Without `onlyRenderVisible` the ids do not depend on the viewport.
++    const edgeIds = (onlyRenderVisible ? useStore : useStoreSkippingView)(useCallback((s) => {
+         if (!onlyRenderVisible) {
+             return s.edges.map((edge) => edge.id);
+         }
+@@ -2906,8 +2990,8 @@ function EdgeUpdateAnchors({ isReconnectable, reconnectRadius, edge, sourceX, so
+ }
+ 
+ function EdgeWrapper({ id, edgesFocusable, edgesReconnectable, elementsSelectable, onClick, onDoubleClick, onContextMenu, onMouseEnter, onMouseMove, onMouseLeave, reconnectRadius, onReconnect, onReconnectStart, onReconnectEnd, rfId, edgeTypes, noPanClassName, onError, disableKeyboardA11y, }) {
+-    let edge = useStore((s) => s.edgeLookup.get(id));
+-    const defaultEdgeOptions = useStore((s) => s.defaultEdgeOptions);
++    let edge = useStoreSkippingView((s) => s.edgeLookup.get(id));
++    const defaultEdgeOptions = useStoreSkippingView((s) => s.defaultEdgeOptions);
+     edge = defaultEdgeOptions ? { ...defaultEdgeOptions, ...edge } : edge;
+     let edgeType = edge.type || 'default';
+     let EdgeComponent = edgeTypes?.[edgeType] || builtinEdgeTypes[edgeType];
+@@ -2924,12 +3008,34 @@ function EdgeWrapper({ id, edgesFocusable, edgesReconnectable, elementsSelectabl
+     const [updateHover, setUpdateHover] = useState(false);
+     const [reconnecting, setReconnecting] = useState(false);
+     const store = useStoreApi();
+-    const { zIndex = edge.zIndex, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, } = useStore(useCallback((store) => {
++    const { zIndex = edge.zIndex, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, } = useStoreSkippingView(useMemo(() => {
++        // [haptic] The position is worked out again only when something it reads changed, not on every update.
++        let last = null;
++        return (store) => {
+         const sourceNode = store.nodeLookup.get(edge.source);
+         const targetNode = store.nodeLookup.get(edge.target);
+         if (!sourceNode || !targetNode) {
++            last = null;
+             return nullPosition;
+         }
++        if (last &&
++            last.sourceNode === sourceNode &&
++            last.targetNode === targetNode &&
++            last.sourceX === sourceNode.internals.positionAbsolute.x &&
++            last.sourceY === sourceNode.internals.positionAbsolute.y &&
++            last.targetX === targetNode.internals.positionAbsolute.x &&
++            last.targetY === targetNode.internals.positionAbsolute.y &&
++            last.sourceBounds === sourceNode.internals.handleBounds &&
++            last.targetBounds === targetNode.internals.handleBounds &&
++            last.sourceZ === sourceNode.internals.z &&
++            last.targetZ === targetNode.internals.z &&
++            last.sourceSelected === sourceNode.selected &&
++            last.targetSelected === targetNode.selected &&
++            last.connectionMode === store.connectionMode &&
++            last.elevate === store.elevateEdgesOnSelect &&
++            last.zIndexMode === store.zIndexMode) {
++            return last.result;
++        }
+         const edgePosition = getEdgePosition({
+             id,
+             sourceNode,
+@@ -2947,10 +3053,30 @@ function EdgeWrapper({ id, edgesFocusable, edgesReconnectable, elementsSelectabl
+             elevateOnSelect: store.elevateEdgesOnSelect,
+             zIndexMode: store.zIndexMode,
+         });
+-        return {
++        const result = {
+             ...(edgePosition || nullPosition),
+             zIndex,
+         };
++        last = {
++            sourceNode,
++            targetNode,
++            sourceX: sourceNode.internals.positionAbsolute.x,
++            sourceY: sourceNode.internals.positionAbsolute.y,
++            targetX: targetNode.internals.positionAbsolute.x,
++            targetY: targetNode.internals.positionAbsolute.y,
++            sourceBounds: sourceNode.internals.handleBounds,
++            targetBounds: targetNode.internals.handleBounds,
++            sourceZ: sourceNode.internals.z,
++            targetZ: targetNode.internals.z,
++            sourceSelected: sourceNode.selected,
++            targetSelected: targetNode.selected,
++            connectionMode: store.connectionMode,
++            elevate: store.elevateEdgesOnSelect,
++            zIndexMode: store.zIndexMode,
++            result,
++        };
++        return result;
++        };
+     }, [edge.source, edge.target, edge.sourceHandle, edge.targetHandle, edge.selected, edge.zIndex]), shallow);
+     const markerStartUrl = useMemo(() => (edge.markerStart ? `url('#${getMarkerId(edge.markerStart, rfId)}')` : undefined), [edge.markerStart, rfId]);
+     const markerEndUrl = useMemo(() => (edge.markerEnd ? `url('#${getMarkerId(edge.markerEnd, rfId)}')` : undefined), [edge.markerEnd, rfId]);
+@@ -3015,7 +3141,6 @@ function EdgeWrapper({ id, edgesFocusable, edgesReconnectable, elementsSelectabl
                  'react-flow__edge',
                  `react-flow__edge-${edgeType}`,
                  edge.className,
@@ -22,6 +497,39 @@ index 82876075f0ef9df255c92454a668908996b04c14..81951c51bc7c5ae1f2eca39aa7ac8412
                  {
                      selected: edge.selected,
                      animated: edge.animated,
+@@ -3035,7 +3160,7 @@ const selector$9 = (s) => ({
+     onError: s.onError,
+ });
+ function EdgeRendererComponent({ defaultMarkerColor, onlyRenderVisibleElements, rfId, edgeTypes, noPanClassName, onReconnect, onEdgeContextMenu, onEdgeMouseEnter, onEdgeMouseMove, onEdgeMouseLeave, onEdgeClick, reconnectRadius, onEdgeDoubleClick, onReconnectStart, onReconnectEnd, disableKeyboardA11y, }) {
+-    const { edgesFocusable, edgesReconnectable, elementsSelectable, onError } = useStore(selector$9, shallow);
++    const { edgesFocusable, edgesReconnectable, elementsSelectable, onError } = useStoreSkippingView(selector$9, shallow);
+     const edgeIds = useVisibleEdgeIds(onlyRenderVisibleElements);
+     return (jsxs("div", { className: "react-flow__edges", children: [jsx(MarkerDefinitions$1, { defaultColor: defaultMarkerColor, rfId: rfId }), edgeIds.map((id) => {
+                 return (jsx(EdgeWrapper$1, { id: id, edgesFocusable: edgesFocusable, edgesReconnectable: edgesReconnectable, elementsSelectable: elementsSelectable, noPanClassName: noPanClassName, onReconnect: onReconnect, onContextMenu: onEdgeContextMenu, onMouseEnter: onEdgeMouseEnter, onMouseMove: onEdgeMouseMove, onMouseLeave: onEdgeMouseLeave, onClick: onEdgeClick, reconnectRadius: reconnectRadius, onDoubleClick: onEdgeDoubleClick, onReconnectStart: onReconnectStart, onReconnectEnd: onReconnectEnd, rfId: rfId, onError: onError, edgeTypes: edgeTypes, disableKeyboardA11y: disableKeyboardA11y }, id));
+@@ -3349,7 +3474,11 @@ const getInitialState = ({ nodes, edges, defaultNodes, defaultEdges, width, heig
+     };
+ };
+ 
+-const createStore = ({ nodes, edges, defaultNodes, defaultEdges, width, height, fitView, fitViewOptions, minZoom, maxZoom, nodeOrigin, nodeExtent, zIndexMode, }) => createWithEqualityFn((set, get) => {
++const createStore = ({ nodes, edges, defaultNodes, defaultEdges, width, height, fitView, fitViewOptions, minZoom, maxZoom, nodeOrigin, nodeExtent, zIndexMode, }) => {
++    // [haptic] Every update, internal or through `setState`, records its keys (see `trackingSetState`).
++    const updates = { keys: null, depth: 0 };
++    const store = createWithEqualityFn((rawSet, get) => {
++    const set = trackingSetState(rawSet, get, updates);
+     async function resolveFitView() {
+         const { nodeLookup, panZoom, fitViewOptions, fitViewResolver, width, height, minZoom, maxZoom } = get();
+         if (!panZoom) {
+@@ -3652,6 +3781,10 @@ const createStore = ({ nodes, edges, defaultNodes, defaultEdges, width, height,
+         reset: () => set({ ...getInitialState() }),
+     };
+ }, Object.is);
++    store.setState = trackingSetState(store.setState, store.getState, updates);
++    storeUpdates.set(store, updates);
++    return store;
++};
+ 
+ /**
+  * The `<ReactFlowProvider />` component is a [context provider](https://react.dev/learn/passing-data-deeply-with-context#)
 diff --git a/dist/umd/index.js b/dist/umd/index.js
 index 5e9e489ed46c96543ab596d53a65638fcdb89a20..1f666d4f3a8a56364c6008d104f8e245c6e4e9b3 100644
 --- a/dist/umd/index.js

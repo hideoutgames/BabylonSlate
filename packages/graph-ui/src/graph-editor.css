@@ -777,3 +777,84 @@
 [data-graph-tool="cut"] .graph-editor-canvas .anim-transition-badge:is(:hover, [data-cut-pending]) {
   background: var(--destructive);
 }
+
+/*
+ * Plain boxes while the user pans or zooms a compact canvas (`data-graph-gesture` on the editor root, set with
+ * `data-graph-detail` in `GraphDetailSync`): the node layer is skipped whole (`content-visibility: hidden` on one
+ * element, so nothing inside it is restyled, laid out or painted) and `GestureBoxes` draws every node as one SVG
+ * rectangle at its place and size, filled with its title-bar colour. Wires stay. Nothing changes layout, so pins and
+ * wire ends are where they were when the gesture ends.
+ */
+[data-graph-gesture] .react-flow__nodes {
+  content-visibility: hidden;
+}
+
+.graph-gesture-boxes {
+  display: none;
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  fill: var(--graph-node);
+}
+
+[data-graph-gesture] .graph-gesture-boxes {
+  display: block;
+}
+
+.graph-gesture-boxes [data-selected] {
+  stroke: var(--primary);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.graph-gesture-boxes [data-role="event"] {
+  fill: var(--node-event);
+}
+
+.graph-gesture-boxes [data-role="call-parent"] {
+  fill: var(--node-call-parent);
+}
+
+.graph-gesture-boxes [data-role="function"] {
+  fill: var(--node-function);
+}
+
+.graph-gesture-boxes [data-role="pure"] {
+  fill: var(--node-pure);
+}
+
+.graph-gesture-boxes [data-role="flow"] {
+  fill: var(--node-flow);
+}
+
+.graph-gesture-boxes [data-role="variable"] {
+  fill: var(--node-variable);
+}
+
+.graph-gesture-boxes [data-role="latent"] {
+  fill: var(--node-latent);
+}
+
+.graph-gesture-boxes [data-role="debug"] {
+  fill: var(--node-debug);
+}
+
+.graph-gesture-boxes [data-role="bt-root"] {
+  fill: var(--node-bt-root);
+}
+
+.graph-gesture-boxes [data-role="bt-composite"] {
+  fill: var(--node-bt-composite);
+}
+
+.graph-gesture-boxes [data-role="bt-task"] {
+  fill: var(--node-bt-task);
+}
+
+.graph-gesture-boxes [data-role="anim-pose"] {
+  fill: var(--node-anim-pose);
+}
+
+.graph-gesture-boxes [data-role="anim-control"] {
+  fill: var(--node-anim-control);
+}

@@ -20,7 +20,7 @@ patchedDependencies:
     hash: aeb08a2cb2fb9975b3eb86ea1bb6409f8ca1bc0fb308ed9294d0f60741591205
     path: patches/@babylonjs__core@9.29.0.patch
   '@xyflow/react@12.11.2':
-    hash: 3c8e825545c3354d9a5458713f6acdbfb85f0c04c7ddb8ed1b0af40c7c8b6c64
+    hash: 3c333e4cc1dcffab0c3207104cc3a8f4d3b6931b17bf25e1d88d7d2ed6144488
     path: patches/@xyflow__react@12.11.2.patch
   dockview-core@8.5.1:
     hash: 6e0bc5e91ef23e995896761bbff546c4fb27e7dad9e8766a2b0a256621d04d51
@@ -155,7 +155,7 @@ importers:
         version: 19.2.4(@types/react@19.2.18)
       '@xyflow/react':
         specifier: ^12.11.2
-        version: 12.11.2(patch_hash=3c8e825545c3354d9a5458713f6acdbfb85f0c04c7ddb8ed1b0af40c7c8b6c64)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 12.11.2(patch_hash=3c333e4cc1dcffab0c3207104cc3a8f4d3b6931b17bf25e1d88d7d2ed6144488)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -720,7 +720,7 @@ importers:
         version: 3.50.0(react@19.2.8)
       '@xyflow/react':
         specifier: ^12.11.2
-        version: 12.11.2(patch_hash=3c8e825545c3354d9a5458713f6acdbfb85f0c04c7ddb8ed1b0af40c7c8b6c64)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 12.11.2(patch_hash=3c333e4cc1dcffab0c3207104cc3a8f4d3b6931b17bf25e1d88d7d2ed6144488)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       lucide-react:
         specifier: ^0.552.0
         version: 0.552.0(react@19.2.8)
@@ -6894,7 +6894,7 @@ snapshots:
 
   '@xmldom/xmldom@0.9.12': {}
 
-  '@xyflow/react@12.11.2(patch_hash=3c8e825545c3354d9a5458713f6acdbfb85f0c04c7ddb8ed1b0af40c7c8b6c64)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@xyflow/react@12.11.2(patch_hash=3c333e4cc1dcffab0c3207104cc3a8f4d3b6931b17bf25e1d88d7d2ed6144488)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
       '@xyflow/system': 0.0.79
       classcat: 5.0.5
