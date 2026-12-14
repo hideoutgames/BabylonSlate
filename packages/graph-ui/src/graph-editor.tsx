@@ -31,6 +31,7 @@ import { GraphViewportControls } from "./graph-viewport-controls";
 import { initialGraphDetail, nextGraphDetail, type GraphDetail } from "./graph-detail";
 import { GraphInteractionSettingsContext, NodeShakeTracker, snapPositionToGrid } from "./graph-interaction-settings";
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -1221,7 +1222,8 @@ function gestureBox(node: CanvasNode): ReactNode {
  * is compact and kept undrawn (`display: none`), so a gesture's `data-graph-gesture` only has to show it while the
  * node layer is skipped.
  */
-function GestureBoxes({ flag, nodes }: { flag: GestureBoxesFlag; nodes: CanvasNode[] }) {
+// Memoized: the canvas renders for every cull change of a pan, and the boxes change only with the nodes.
+const GestureBoxes = memo(function GestureBoxes({ flag, nodes }: { flag: GestureBoxesFlag; nodes: CanvasNode[] }) {
   const compact = useSyncExternalStore(flag.subscribe, () => flag.compact, () => false);
   if (!compact) return null;
   return (
@@ -1229,7 +1231,7 @@ function GestureBoxes({ flag, nodes }: { flag: GestureBoxesFlag; nodes: CanvasNo
       {nodes.map(gestureBox)}
     </svg>
   );
-}
+});
 
 /** A read-only canvas's connection check: a module constant, so it never changes between renders. */
 const refuseConnection = () => false;
