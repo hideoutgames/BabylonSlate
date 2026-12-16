@@ -114,6 +114,24 @@ describe("BlackboardEditor", () => {
     expect(next.keys).toEqual([]);
   });
 
+  it("duplicates the selected key after it under a copy name and selects the copy", () => {
+    const onChange = vi.fn();
+    const onSelect = vi.fn();
+    const payload = { name: "AI", keys: [
+      { name: "target", type: { kind: "vec3" }, defaultValue: [1, 2, 3] },
+      { name: "alert", type: { kind: "bool" }, defaultValue: true },
+    ] };
+    const { rerender } = render(<BlackboardKeys payload={payload} onChange={onChange} selected={null} onSelect={onSelect} />);
+    expect((screen.getByTestId("blackboard-duplicate-key") as HTMLButtonElement).disabled).toBe(true);
+    rerender(<BlackboardKeys payload={payload} onChange={onChange} selected={0} onSelect={onSelect} />);
+    fireEvent.click(screen.getByTestId("blackboard-duplicate-key"));
+    const next = onChange.mock.calls.at(-1)?.[0] as { keys: Array<{ name: string; defaultValue: unknown }> };
+    expect(next.keys.map((key) => key.name)).toEqual(["target", "target_1", "alert"]);
+    expect(next.keys[1]).toEqual({ ...payload.keys[0], name: "target_1" });
+    expect(next.keys[1]!.defaultValue).not.toBe(payload.keys[0]!.defaultValue);
+    expect(onSelect).toHaveBeenLastCalledWith(1);
+  });
+
   it("asks before deleting a key a Behaviour Tree reads, then deletes it", () => {
     const onChange = vi.fn();
     render(

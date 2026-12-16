@@ -16,7 +16,7 @@ Double-tap the asset to open it. The window has **Bindings** and an **Inspector*
 
 - **Bindings** lists the action's controls. Tap **Add Control** and choose **Keyboard**, **Mouse Button**, **Gamepad Button**, **Gamepad Axis** or **Touch**. A Gamepad Axis control holds the action while the stick is pushed more than halfway; a Touch control while its [2D Joystick](../components/2d-joystick.md) axis is pushed more than halfway right or up, or while its [gesture](../input/index.md#gestures) is active, such as a **Tap**, a **Swipe Up** or a [**Shake**](../input/index.md#motion).
 - For a key, tap **Listen** and press the key you want. <kbd>Esc</kbd> cancels. A control on <kbd>Esc</kbd> works in packaged games and Preview Build only, since <kbd>Esc</kbd> stops **Play** and **Simulate** ([Stop with Esc](../debugging/index.md#stop-with-esc)).
-- Select a control to edit it in the **Inspector**. Any control can trigger the action.
+- Select a control to edit it in the **Inspector**. Its duplicate button adds a copy with the same settings right after it, and its trash button removes it. Any control can trigger the action.
 
 ## Settings
 

@@ -840,6 +840,23 @@ describe("BehaviourTreeEditor", () => {
     );
   });
 
+  it("duplicates a decorator after it from the Inspector and from its menu", () => {
+    const doc = addDecorator(createDefaultBehaviourTree(), "root", "bt.decorator.blackboardIsSet");
+    const decoratorId = doc.nodes.find((node) => node.id === "root")!.decorators[0]!.id;
+    renderTree(doc);
+    fireEvent.click(screen.getByTestId(`bt-decorator-${decoratorId}`));
+    fireEvent.click(screen.getByTestId("bt-duplicate-attachment"));
+    const fromInspector = lastCommit().nodes.find((node) => node.id === "root")!.decorators;
+    expect(fromInspector.map((row) => row.classId)).toEqual(["bt.decorator.blackboardIsSet", "bt.decorator.blackboardIsSet"]);
+    expect(fromInspector[1]!.id).not.toBe(decoratorId);
+
+    fireEvent.contextMenu(screen.getByTestId(`bt-decorator-${decoratorId}`));
+    fireEvent.click(screen.getByTestId("bt-menu-duplicate-attachment"));
+    const fromMenu = lastCommit().nodes.find((node) => node.id === "root")!.decorators;
+    expect(fromMenu.map((row) => row.id)).toEqual([decoratorId, fromMenu[1]!.id, fromInspector[1]!.id]);
+    expect(new Set(fromMenu.map((row) => row.id)).size).toBe(3);
+  });
+
   it("uses blackboard keys for Blackboard Is Set", () => {
     const doc = addDecorator(
       createDefaultBehaviourTree(),
