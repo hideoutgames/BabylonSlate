@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PlusIcon } from "lucide-react";
+import { CopyPlusIcon, PlusIcon } from "lucide-react";
 import { VALUE_UNITS, normalizeTag, normalizeValueUnit, typeAcceptsUnit, type DelegateSignatureType } from "@haptic/core";
 import { nextCopyName } from "@haptic/assets";
 import { cn } from "@haptic/ui/lib/utils";
@@ -79,6 +79,12 @@ const BUILT_IN_ASSET_TYPES: readonly PinListAssetType[] = ASSET_REF_PICKER_TYPES
 export type PinListEditorProps = {
   rows: PinListRow[];
   onChange: (rows: PinListRow[]) => void;
+  /**
+   * Called instead of `onChange` by a row's Duplicate, with the original's id
+   * and the rows holding its copy (a new id, a free name, right after it), so
+   * a host that stores more than the row can copy the rest.
+   */
+  onDuplicate?: (sourceId: string, rows: PinListRow[]) => void;
   title?: string;
   selectedId?: string | null;
   onSelect?: (id: string) => void;
@@ -176,10 +182,23 @@ function addPin(
   return patchRow([...rows, row], id, { type });
 }
 
-/** Compact Unreal-like pin rows: color chip, renameable name, type picker, move/remove. Add picks a type first. */
+/** A copy of the row (new id, free name) right after it. */
+function duplicatePin(rows: PinListRow[], index: number, id: string): PinListRow[] {
+  const row = rows[index];
+  if (!row) return rows;
+  const copy: PinListRow = {
+    ...structuredClone(row),
+    id,
+    name: nextCopyName(row.name, rows.map((entry) => entry.name)),
+  };
+  return [...rows.slice(0, index + 1), copy, ...rows.slice(index + 1)];
+}
+
+/** Compact Unreal-like pin rows: color chip, renameable name, type picker, move/remove. Add picks a type first; Duplicate beside it copies the selected row. */
 export function PinListEditor({
   rows,
   onChange,
+  onDuplicate,
   title,
   selectedId,
   onSelect,
@@ -223,6 +242,13 @@ export function PinListEditor({
     select(id);
     setRenamingId(id);
   };
+  const commitDuplicate = (index: number) => {
+    const id = `p_${crypto.randomUUID()}`;
+    const next = duplicatePin(rows, index, id);
+    if (onDuplicate) onDuplicate(rows[index]!.id, next);
+    else onChange(next);
+    select(id);
+  };
 
   const classPickRow = classPickRowId
     ? rows.find((row) => row.id === classPickRowId)
@@ -252,11 +278,25 @@ export function PinListEditor({
       </Button>
     </PinTypeMenu>
   );
+  // Duplicate sits beside Add and acts on the selected row, so the rows keep their room for names.
+  const selectedIndex = rows.findIndex((row) => row.id === effectiveSelectedId);
   const addField = readOnly ? null : (
     <div className="flex flex-wrap items-center gap-1">
       {showDirection
         ? [addButton("Add Input", "add-input", "in"), addButton("Add Output", "add-output", "out")]
         : addButton(`Add ${itemLabel}`, "add")}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="pointer-coarse:min-h-11"
+        disabled={selectedIndex < 0}
+        onClick={() => commitDuplicate(selectedIndex)}
+        data-testid={`${testIdPrefix}-duplicate`}
+      >
+        <CopyPlusIcon data-icon="inline-start" />
+        Duplicate
+      </Button>
     </div>
   );
 

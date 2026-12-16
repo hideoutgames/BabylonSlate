@@ -3,6 +3,8 @@ import {
   addEnumMember,
   addScriptInterfaceMethod,
   addStructureField,
+  duplicateEnumMember,
+  duplicateScriptInterfaceMethod,
   moveEnumMember,
   patchEnumMember,
   patchScriptInterfaceMethod,
@@ -44,6 +46,32 @@ describe("asset settings payloads", () => {
       members: [{ name: "Zero", value: 0 }, { name: "Last", value: 255 }],
     });
     expect(asset.members.at(-1)?.value).toBe(1);
+  });
+
+  it("duplicates an enum member with the lowest free byte once 255 is taken, and a free name", () => {
+    const asset = duplicateEnumMember(
+      { kind: "enum", guid: "e1", name: "Flags", members: [{ name: "Zero", value: 0 }, { name: "Zero_1", value: 1 }, { name: "Last", value: 255 }] },
+      0,
+    );
+    expect(asset.members).toEqual([
+      { name: "Zero", value: 0 },
+      { name: "Zero_2", value: 2 },
+      { name: "Zero_1", value: 1 },
+      { name: "Last", value: 255 },
+    ]);
+  });
+
+  it("duplicates a ScriptInterface method with pins of its own", () => {
+    const source = {
+      kind: "scriptInterface" as const,
+      guid: "i1",
+      name: "IHit",
+      methods: [{ name: "OnHit", pins: [{ name: "Amount", typeId: "float", direction: "in" as const }] }],
+    };
+    const asset = duplicateScriptInterfaceMethod(source, 0);
+    expect(asset.methods.map((method) => method.name)).toEqual(["OnHit", "OnHit_1"]);
+    expect(asset.methods[1]!.pins).toEqual(source.methods[0]!.pins);
+    expect(asset.methods[1]!.pins[0]).not.toBe(source.methods[0]!.pins[0]);
   });
 
   it("appends, patches, and removes structure fields including defaults", () => {

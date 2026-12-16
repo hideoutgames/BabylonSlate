@@ -42,10 +42,10 @@ export function movementPropertyRows(
     },
     lengthRow(number("maxSpeed", "Max Speed", 0, "Maximum speed from movement input.")),
     lengthRow(number("acceleration", "Acceleration", 0, "How quickly movement reaches its target speed.")),
-    lengthRow(number("braking", "Braking", 0, "How quickly horizontal movement slows when input stops.")),
+    lengthRow(number("braking", "Braking", 0, "How quickly movement slows when input stops.")),
     lengthRow(number("jumpSpeed", "Jump Speed", 0, "Upward speed when a jump begins.")),
-    number("gravityScale", "Gravity Scale", 0, "Multiplier for the scene's gravity. A dynamic Rigid Body on the same actor uses its own Gravity Scale instead."),
-    number("airControl", "Air Control", 0, "Horizontal steering strength while airborne; 0 keeps momentum and 1 gives full control.", 1),
+    number("gravityScale", "Gravity Scale", 0, "Multiplier for the scene's gravity; 0 moves freely in every direction. A dynamic Rigid Body on the same actor uses its own Gravity Scale instead."),
+    number("airControl", "Air Control", 0, "Horizontal steering strength while airborne; 0 keeps momentum and 1 gives full control. Unused without gravity.", 1),
     lengthRow(number("maxFallSpeed", "Max Fall Speed", 0, "Maximum downward speed.")),
     ...(context.physicsWorld === "3d" ? [{
       kind: "enum" as const, id: id("inputSpace"), label: "Input Space", value: properties.inputSpace, defaultValue: defaults.inputSpace,

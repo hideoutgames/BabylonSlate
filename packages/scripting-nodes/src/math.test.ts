@@ -144,13 +144,7 @@ describe("math nodes", () => {
     expect({ samples, logs }).toEqual({ samples: 1, logs: ["2"] });
   });
 
-  it("registers Random Int and Random Bool that codegen through ctx.random", () => {
-    expect(mathNodes.map((entry) => entry.id)).toEqual(
-      expect.arrayContaining(["math.randomInt", "math.randomBool"]),
-    );
-    expect(mathNodes.find((entry) => entry.id === "math.randomInt")?.title).toBe(
-      "Random Int",
-    );
+  it("registers Random Float and Random Bool that codegen through ctx.random", () => {
     expect(mathNodes.find((entry) => entry.id === "math.randomBool")?.title).toBe(
       "Random Bool",
     );
@@ -158,7 +152,6 @@ describe("math nodes", () => {
     const registry = createDefaultNodeRegistry();
     for (const [typeId, needle] of [
       ["math.random", "ctx.random.float"],
-      ["math.randomInt", "ctx.random.int"],
       ["math.randomBool", "ctx.random.bool"],
     ] as const) {
       const graph: LogicGraph = {
@@ -166,10 +159,7 @@ describe("math nodes", () => {
         kind: "event",
         nodes: [
           node(registry, "begin", "flow.event.beginPlay"),
-          node(registry, "rng", typeId, {
-            "default:min": 1,
-            "default:max": 3,
-          }),
+          node(registry, "rng", typeId),
           node(registry, "log", "debug.log"),
         ],
         edges: [
@@ -229,10 +219,6 @@ describe("math nodes", () => {
         float: () => {
           calls.push("float");
           return 0.25;
-        },
-        int: (min: number, max: number) => {
-          calls.push(`int:${min}:${max}`);
-          return min;
         },
         bool: () => {
           calls.push("bool");

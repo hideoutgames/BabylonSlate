@@ -1698,8 +1698,11 @@ async function saveTouchProbe(ctx: FeatureTestContext, types: ScriptingTypes, fo
   return { ref, components };
 }
 
-/** The Data Probe's Seeds and the first Random Int (1 to 1000) each gives, from `drawSeeded` in core. */
+/** The Data Probe's Seeds and the first Random Int In Range (1 to 1000) each gives, from `drawSeeded` in core. */
 const LOOT_SEED = "FeatureTest Loot";
+/** Break Structure on a built-in range: the range nodes take its Min and Max as separate inputs. */
+const INT_RANGE_FIELDS = { structGuid: "engine:IntRange", fields: [{ name: "Min", typeId: "int" }, { name: "Max", typeId: "int" }] };
+const FLOAT_RANGE_FIELDS = { structGuid: "engine:FloatRange", fields: [{ name: "Min", typeId: "float" }, { name: "Max", typeId: "float" }] };
 const LOOT_FIRST_ROLL = 113;
 const GLOBAL_SEED = "FeatureTest Global";
 const GLOBAL_FIRST_ROLL = 803;
@@ -1749,8 +1752,8 @@ async function saveDataProbe(
     members: [spawnCount, damageFalloff, lootSeed, rollLoot, rewindLoot],
     functionGraphs: {
       [rollLoot.id]: fnGraph(rollLoot, {
-        nodes: [gNode("ft-data-roll", "random.seededInt", 400, 240, { "default:min": 1, "default:max": 1000 })],
-        edges: [gWire(`${rollLoot.id}-input`, "Seed", "ft-data-roll", "seed"), gWire("ft-data-roll", "out", `${rollLoot.id}-output`, "Roll")],
+        nodes: [gNode("ft-data-roll", "random.seededIntInRange", 400, 240, { "default:min": 1, "default:max": 1000 })],
+        edges: [gWire(`${rollLoot.id}-input`, "Seed", "ft-data-roll", "seed"), gWire("ft-data-roll", "value", `${rollLoot.id}-output`, "Roll")],
       }),
       [rewindLoot.id]: fnGraph(rewindLoot, {
         nodes: [
@@ -1772,6 +1775,7 @@ async function saveDataProbe(
       gNode("falloff", "curve.evaluateFloat", 1180, 400, { "default:time": 1 }),
       gNode("assert-falloff", "debug.assertEqual", 1420, 0, { "default:expected": 75, "default:message": "Evaluate Float Curve read the wrong Damage Falloff" }),
       getVar("get-spawn-count", spawnCount, 1420, 400),
+      gNode("spawn-bounds", "struct.break", 1420, 560, INT_RANGE_FIELDS),
       gNode("clamp-spawn", "range.clampInt", 1660, 400, { "default:value": 9 }),
       gNode("assert-spawn", "debug.assertEqual", 1660, 0, { "default:expected": 5, "default:message": "Clamp Int To Range ignored Spawn Count" }),
       gNode("falloff-object", "curveObject.getFloat", 2140, 400, { "default:curveAsset": types.curves.float }),
@@ -1832,7 +1836,7 @@ async function saveDataProbe(
       gNode("assert-not-paused", "debug.assertEqual", 8620, -200, { "default:expected": false, "default:message": "Is Game Paused read true before anything paused the game" }),
       getVar("get-loot", lootSeed, 8860, -560),
       callSelf("call-roll-loot", 8860, -200, rollLoot),
-      gNode("assert-loot-roll", "debug.assertEqual", 9100, -200, { "default:expected": LOOT_FIRST_ROLL, "default:message": "Seeded Random Int rolled the wrong value from LootSeed" }),
+      gNode("assert-loot-roll", "debug.assertEqual", 9100, -200, { "default:expected": LOOT_FIRST_ROLL, "default:message": "Seeded Random Int In Range rolled the wrong value from LootSeed" }),
       gNode("loot-step", "random.getStepCount", 9340, -380),
       gNode("assert-loot-step", "debug.assertEqual", 9340, -200, { "default:expected": 1, "default:message": "The roll did not move LootSeed on through its Pass-By-Reference input" }),
       callSelf("call-rewind-loot", 9580, -200, rewindLoot),
@@ -1840,11 +1844,11 @@ async function saveDataProbe(
       gNode("assert-loot-rewound", "debug.assertEqual", 9820, -200, { "default:expected": 0, "default:message": "Set By-Ref Var did not rewind LootSeed" }),
       seedNode("global-seed-value", 10060, -560, GLOBAL_SEED),
       gNode("set-global-seed", "random.setGlobalSeed", 10060, -200),
-      gNode("global-roll", "math.randomInt", 10300, -380, { "default:min": 1, "default:max": 1000 }),
-      gNode("assert-global-roll", "debug.assertEqual", 10300, -200, { "default:expected": GLOBAL_FIRST_ROLL, "default:message": "Random Int ignored Set Global Randomization Seed" }),
+      gNode("global-roll", "range.randomInt", 10300, -380, { "default:min": 1, "default:max": 1000 }),
+      gNode("assert-global-roll", "debug.assertEqual", 10300, -200, { "default:expected": GLOBAL_FIRST_ROLL, "default:message": "Random Int In Range ignored Set Global Randomization Seed" }),
       gNode("global-seed", "random.getGlobalSeed", 10540, -560),
       gNode("global-step", "random.getStepCount", 10540, -380),
-      gNode("assert-global-step", "debug.assertEqual", 10540, -200, { "default:expected": 1, "default:message": "Get Global Randomization Seed did not count the Random Int draw" }),
+      gNode("assert-global-step", "debug.assertEqual", 10540, -200, { "default:expected": 1, "default:message": "Get Global Randomization Seed did not count the Random Int In Range draw" }),
       gNode("weighted", "random.boolWithWeight", 10780, -380, { "default:weight": 1 }),
       gNode("assert-weighted", "debug.assert", 10780, -200, { "default:message": "Random Bool With Weight 1 returned false" }),
       gNode("loot-table", "array.make", 11020, -560, { count: 3, "default:item0": 10, "default:item1": 20, "default:item2": 30 }),
@@ -1873,6 +1877,7 @@ async function saveDataProbe(
       gNode("probe-location", "transform.getLocation", 13180, -740),
       gNode("mesh-offset", "vector.distance3", 13180, -380),
       gNode("assert-mesh-at-origin", "debug.assertEqual", 13180, -200, { "default:expected": 0, "default:message": "Get Component World Location moved the probe's box off the actor" }),
+      gNode("damage-roll-bounds", "struct.break", 1900, 560, FLOAT_RANGE_FIELDS),
       gNode("roll-in-range", "range.isFloatInRange", 1900, 400),
       gNode("assert-roll", "debug.assert", 1900, 0, { "default:message": "Sword Damage is outside its Damage Roll range" }),
       gNode("read", "data.readEntry", 220, 160, {
@@ -1935,7 +1940,7 @@ async function saveDataProbe(
       gWire("get-loot", "value", "loot-rewound-step", "seed"),
       gWire("loot-rewound-step", "step", "assert-loot-rewound", "actual"),
       gWire("global-seed-value", "out", "set-global-seed", "seed"),
-      gWire("global-roll", "out", "assert-global-roll", "actual"),
+      gWire("global-roll", "value", "assert-global-roll", "actual"),
       gWire("global-seed", "seed", "global-step", "seed"),
       gWire("global-step", "step", "assert-global-step", "actual"),
       gWire("weighted", "out", "assert-weighted", "condition"),
@@ -1971,11 +1976,15 @@ async function saveDataProbe(
       gWire("falloff-object", "object", "falloff-at", "target"),
       gWire("falloff-at", "value", "assert-asset", "actual"),
       gWire("fields", "Damage", "roll-in-range", "value"),
-      gWire("fields", "DamageRoll", "roll-in-range", "range"),
+      gWire("fields", "DamageRoll", "damage-roll-bounds", "in"),
+      gWire("damage-roll-bounds", "Min", "roll-in-range", "min"),
+      gWire("damage-roll-bounds", "Max", "roll-in-range", "max"),
       gWire("roll-in-range", "result", "assert-roll", "condition"),
       gWire("get-falloff", "value", "falloff", "curve"),
       gWire("falloff", "value", "assert-falloff", "actual"),
-      gWire("get-spawn-count", "value", "clamp-spawn", "range"),
+      gWire("get-spawn-count", "value", "spawn-bounds", "in"),
+      gWire("spawn-bounds", "Min", "clamp-spawn", "min"),
+      gWire("spawn-bounds", "Max", "clamp-spawn", "max"),
       gWire("clamp-spawn", "result", "assert-spawn", "actual"),
       gWire("read", "found", "assert-found", "condition"),
       gWire("child-count", "out", "assert-weapons", "actual"),
@@ -2026,6 +2035,7 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       getVar("get-saved-curve", savedCurve, 1140, 760),
       gNode("store-curve", "saveGame.setField", 1140, 900, SAVED_CURVE_FIELD),
       gNode("stored-range", "saveGame.getField", 1380, 760, SAVED_RANGE_FIELD),
+      gNode("stored-bounds", "struct.break", 1380, 1040, INT_RANGE_FIELDS),
       gNode("clamp-stored", "range.clampInt", 1620, 760, { "default:value": 9 }),
       gNode("assert-range", "debug.assertEqual", 1380, 900, { "default:expected": 7, "default:message": "The SavedRange Save Field lost its range" }),
       gNode("stored-curve", "saveGame.getField", 1620, 1000, SAVED_CURVE_FIELD),
@@ -2064,7 +2074,9 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       gExec("store-tag", "store-speed"),
       gExec("store-speed", "save"),
       gWire("save", "completed", "assert-range", "execIn"),
-      gWire("stored-range", "value", "clamp-stored", "range"),
+      gWire("stored-range", "value", "stored-bounds", "in"),
+      gWire("stored-bounds", "Min", "clamp-stored", "min"),
+      gWire("stored-bounds", "Max", "clamp-stored", "max"),
       gWire("clamp-stored", "result", "assert-range", "actual"),
       gExec("assert-range", "assert-curve"),
       gWire("stored-curve", "value", "evaluate-stored", "curve"),

@@ -318,18 +318,18 @@ describe("Class tree touch multi-selection", () => {
 });
 
 describe("Class tree context menu", () => {
-  it("acts on the group of a selected entry: Copy, Paste and Delete, without single-entry items", () => {
+  it("acts on the group of a selected entry: Copy, Paste, Duplicate and Delete, without single-entry items", () => {
     renderPanel();
     click("fn-jump");
     click("var-health", { ctrlKey: true });
     click("evt-begin", { ctrlKey: true });
     openMenu("var-health");
     expect(selected()).toEqual(["fn-jump", "var-health", "evt-begin"]);
-    expect(menuLabels()).toEqual(["Deselect", "Copy", "Paste", "Delete"]);
+    expect(menuLabels()).toEqual(["Deselect", "Copy", "Paste", "Duplicate", "Delete"]);
     expect(menuItem("Paste").disabled).toBe(true);
   });
 
-  it("offers no Copy when a Script Interface entry is selected, but still Delete", () => {
+  it("offers no Copy or Duplicate when a Script Interface entry is selected, but still Delete", () => {
     renderPanel();
     click("var-health");
     click("if-1", { ctrlKey: true });
@@ -343,17 +343,17 @@ describe("Class tree context menu", () => {
     click("var-mana", { ctrlKey: true });
     openMenu("var-pawn");
     expect(selected()).toEqual(["var-pawn"]);
-    expect(menuLabels()).toEqual(["Get", "Set", "Select", "Rename", "Copy", "Paste", "Delete"]);
+    expect(menuLabels()).toEqual(["Get", "Set", "Select", "Rename", "Copy", "Paste", "Duplicate", "Delete"]);
   });
 
-  it("offers Copy but no Delete when a component variable is selected", () => {
+  it("offers Copy and Duplicate but no Delete when a component variable is selected", () => {
     const graph = heroGraph();
     graph.components = [createText3DComponent("text-1")];
     renderPanel(graph);
     click("var-health");
     click("component:text-1", { ctrlKey: true });
     openMenu("component:text-1");
-    expect(menuLabels()).toEqual(["Deselect", "Copy", "Paste"]);
+    expect(menuLabels()).toEqual(["Deselect", "Copy", "Paste", "Duplicate"]);
   });
 
   it("offers only Paste on a section row and on the tree background", () => {
@@ -685,6 +685,94 @@ describe("Class tree copy and paste", () => {
       expect(applyGraphChange).not.toHaveBeenCalled();
       expect(screen.getByTestId("class-notice").textContent).toBe("Temp needs a function. Select or open one first.");
     });
+  });
+});
+
+describe("Class tree duplicate", () => {
+  it("duplicates a variable after its original in one change, selects the copy and leaves the copied members alone", () => {
+    const view = renderPanel();
+    // Copy Mana first: Duplicate must not replace it.
+    click("var-mana");
+    openMenu("var-mana");
+    fireEvent.click(screen.getByTestId("class-menu-copy"));
+    click("var-health");
+    openMenu("var-health");
+    fireEvent.click(screen.getByTestId("class-menu-duplicate"));
+
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    const next = applyGraphChange.mock.calls[0]![1];
+    expect(next.members!.map((member) => member.name)).toEqual([
+      "Jump",
+      "Health",
+      "Health_1",
+      "Mana",
+      "Pawn",
+      "On Hit",
+      "Damageable",
+    ]);
+    const copy = next.members!.find((member) => member.name === "Health_1")!;
+    expect(copy).toMatchObject({ kind: "variable", typeId: "float", defaultValue: 100, category: "Stats" });
+    expect(copy.id).not.toBe("var-health");
+    view.rerender(panel());
+    expect(selected()).toEqual([copy.id]);
+
+    // Paste still pastes Mana.
+    fireEvent.contextMenu(screen.getByTestId("my-blueprint-tree"), { clientX: 5, clientY: 390 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Paste" }));
+    expect(applyGraphChange.mock.calls[1]![1].members!.at(-1)).toMatchObject({ kind: "variable", name: "Mana_1" });
+  });
+
+  it("duplicates a function with its body and local variables", () => {
+    const hero = heroGraph();
+    hero.members = [
+      ...hero.members!,
+      { id: "var-temp", kind: "variable", name: "Temp", typeId: "float", functionId: "fn-jump" },
+    ];
+    hero.functionGraphs = {
+      ...hero.functionGraphs,
+      "fn-jump": {
+        nodes: [...(hero.functionGraphs?.["fn-jump"]?.nodes ?? []), { id: "print", type: "debug.print", position: { x: 0, y: 0 }, data: {} }],
+        edges: hero.functionGraphs?.["fn-jump"]?.edges ?? [],
+      },
+    };
+    renderPanel(hero);
+    click("fn-jump");
+    openMenu("fn-jump");
+    fireEvent.click(screen.getByTestId("class-menu-duplicate"));
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    const next = applyGraphChange.mock.calls[0]![1];
+    const copy = next.members!.find((member) => member.name === "Jump_1")!;
+    expect(next.members![1]).toBe(copy);
+    expect(next.members!.filter((member) => member.functionId === copy.id).map((member) => member.name)).toEqual(["Temp_1"]);
+    expect(next.functionGraphs![copy.id]!.nodes.map((node) => node.type)).toContain("debug.print");
+  });
+
+  it("keeps a duplicated local variable in its own function, not the other selected one", () => {
+    const hero = addClassMember(heroGraph(), "function", "Run", () => "fn-run");
+    hero.members = [
+      ...hero.members!,
+      { id: "var-temp", kind: "variable", name: "Temp", typeId: "float", functionId: "fn-jump" },
+    ];
+    renderPanel(hero);
+    click("fn-jump");
+    click("var-temp");
+    click("fn-run", { ctrlKey: true });
+    const tree = screen.getByRole("tree");
+    tree.focus();
+    pressChord(tree, "d");
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    const next = applyGraphChange.mock.calls[0]![1];
+    expect(next.members!.find((member) => member.name === "Temp_1")).toMatchObject({ functionId: "fn-jump" });
+    expect(next.members!.some((member) => member.name === "Run_1")).toBe(true);
+  });
+
+  it("leaves Mod+D alone when the selection cannot be copied", () => {
+    renderPanel();
+    click("if-1");
+    const tree = screen.getByRole("tree");
+    tree.focus();
+    pressChord(tree, "d");
+    expect(applyGraphChange).not.toHaveBeenCalled();
   });
 });
 

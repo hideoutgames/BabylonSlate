@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createDefaultSpriteAnimationPayload,
+  duplicateSpriteAnimationFrame,
   flipSpriteAnimationFrame,
   hydrateSpriteAnimations,
   parseSpriteAnimationPayload,
@@ -265,6 +266,25 @@ describe("SpriteAnimation payload", () => {
       { textureGuid: "gif-tex", width: 48, height: 24 },
       { spriteGuid: "hero", textureGuid: "hero-tex", width: 64, height: 32 },
     ]);
+  });
+});
+
+describe("duplicateSpriteAnimationFrame", () => {
+  it("inserts a deep copy of the frame right after it", () => {
+    const animation = parseSpriteAnimationPayload({
+      frames: [
+        { textureGuid: "a", durationMs: 80, durationMsOverride: true, pivot: { x: 0.25, y: 0 }, events: [{ id: "event-1", name: "Step" }] },
+        { textureGuid: "b", durationMs: 100 },
+      ],
+    });
+    const next = duplicateSpriteAnimationFrame(animation, 0);
+    expect(next.frames.map((frame) => frame.textureGuid)).toEqual(["a", "a", "b"]);
+    expect(next.frames[1]).toEqual(animation.frames[0]);
+    next.frames[1]!.pivot.x = 0.9;
+    next.frames[1]!.events![0]!.name = "Changed";
+    expect(animation.frames[0]!.pivot.x).toBe(0.25);
+    expect(animation.frames[0]!.events![0]!.name).toBe("Step");
+    expect(duplicateSpriteAnimationFrame(animation, 5)).toBe(animation);
   });
 });
 

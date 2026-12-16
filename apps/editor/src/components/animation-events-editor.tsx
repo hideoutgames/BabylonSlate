@@ -8,9 +8,10 @@ import {
   type PropertyRow,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
-import { PlusIcon, Trash2Icon } from "lucide-react";
+import { CopyPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import {
   DEFAULT_ANIMATION_EVENT_TRIGGER_WEIGHT,
+  duplicateAnimationEvent,
   nextAnimationEventId,
   type AnimationEventAction,
   type AnimationEventActionKind,
@@ -246,7 +247,21 @@ export function AnimationEventsEditor({
             data-testid={testId ? `${testId}-event-${event.id}` : undefined}
           >
             <PropertyGrid rows={rowsFor(event)} />
-            <div className="flex px-2 py-1.5">
+            <div className="flex gap-2 px-2 py-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                data-testid={testId ? `${testId}-duplicate-${event.id}` : undefined}
+                onClick={() => {
+                  const duplicated = duplicateAnimationEvent(events, event.id);
+                  if (duplicated) onChange?.(duplicated.events);
+                }}
+              >
+                <CopyPlusIcon data-icon="inline-start" aria-hidden />
+                Duplicate Event
+              </Button>
               <Button
                 type="button"
                 variant="outline"

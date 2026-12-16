@@ -5,7 +5,6 @@ import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyContent } from "
 import { isContentBrowserEmptyGridDoubleClickTarget } from "../lib/content-browser-helpers";
 import { PROJECT_CONTENT_ROOT_ID, type ContentBrowserRoot } from "../lib/plugin-ui";
 import type { useContentBrowserGridWindow } from "../lib/use-content-browser-grid-window";
-import type { useContentBrowserPaintSelect } from "../lib/use-content-browser-paint-select";
 import {
   ContentBrowserGridTiles,
   type ContentBrowserGridActions,
@@ -23,9 +22,9 @@ interface ContentBrowserAssetPaneProps {
   scrollerRef: GridWindow["scrollerRef"];
   /** The typed search is ahead of the one the grid shows. */
   searchPending: boolean;
-  paintBind: ReturnType<typeof useContentBrowserPaintSelect>["gridBind"];
   emptyGridBind: ContextMenuGestureBind;
-  consumeSelectClick: () => boolean;
+  /** Select mode: a tap toggles a tile, and empty space neither clears the selection nor opens New Asset. */
+  selecting: boolean;
   onClearSelection: () => void;
   canOpenSelection: boolean;
   onOpenSelection: () => void;
@@ -65,9 +64,8 @@ export function ContentBrowserAssetPane({
   onNavigate,
   scrollerRef,
   searchPending,
-  paintBind,
   emptyGridBind,
-  consumeSelectClick,
+  selecting,
   onClearSelection,
   canOpenSelection,
   onOpenSelection,
@@ -110,11 +108,9 @@ export function ContentBrowserAssetPane({
         className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
         data-testid="content-browser-asset-grid"
         aria-busy={searchPending || undefined}
-        style={paintBind.style}
         tabIndex={0}
         onClick={() => {
-          if (consumeSelectClick()) return;
-          onClearSelection();
+          if (!selecting) onClearSelection();
         }}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.defaultPrevented) return;
@@ -127,13 +123,13 @@ export function ContentBrowserAssetPane({
           ) {
             return;
           }
-          // The toolbar Open action: open one asset or enter one folder.
-          if (!canOpenSelection) return;
+          // The toolbar Open action: open one asset or enter one folder. Select mode opens nothing.
+          if (selecting || !canOpenSelection) return;
           event.preventDefault();
           onOpenSelection();
         }}
         onDoubleClick={(event) => {
-          if (!isContentBrowserEmptyGridDoubleClickTarget(event.target)) {
+          if (selecting || !isContentBrowserEmptyGridDoubleClickTarget(event.target)) {
             return;
           }
           onOpenNewAssetMenu({ x: event.clientX, y: event.clientY });
@@ -143,10 +139,6 @@ export function ContentBrowserAssetPane({
         onPointerMove={emptyGridBind.onPointerMove}
         onPointerUp={emptyGridBind.onPointerUp}
         onPointerCancel={emptyGridBind.onPointerCancel}
-        onPointerDownCapture={paintBind.onPointerDownCapture}
-        onPointerMoveCapture={paintBind.onPointerMoveCapture}
-        onPointerUpCapture={paintBind.onPointerUpCapture}
-        onPointerCancelCapture={paintBind.onPointerCancelCapture}
       >
         {gridItems.length === 0 ? (
           <Empty data-testid="content-browser-empty-copy" className="border-0 py-10">
@@ -184,6 +176,7 @@ export function ContentBrowserAssetPane({
             locks={tileLocks}
             changes={changeStatuses}
             renaming={renaming}
+            selecting={selecting}
             actions={gridActions}
           />
         )}

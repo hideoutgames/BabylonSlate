@@ -137,7 +137,7 @@ describe("Skeleton editor", () => {
     expect(documents.applyAssetDocumentChange).toHaveBeenCalledWith("rig", expect.objectContaining({ modelGuid: "rogue" }), undefined);
   });
 
-  it("adds a socket to the selected bone, lists it under the bone and edits, renames and removes it", async () => {
+  it("adds a socket to the selected bone, lists it under the bone and edits, renames, duplicates and removes it", async () => {
     const withSocket = { ...HERO_SKELETON, sockets: [{ name: "Grip", bone: "spine", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }] };
     documents.open = [{ id: "rig", ref: { path: "assets/Hero_Skeleton.hasset" }, content: withSocket }];
     documents.assets = [skeletonAsset, model("hero", "Hero", "rig-guid")];
@@ -168,6 +168,12 @@ describe("Skeleton editor", () => {
     expect(details.textContent).toContain("Bone");
     expect(details.textContent).toContain("Position");
     expect(screen.queryByTestId("skeleton-bone-details")).toBeNull();
+
+    // Duplicate Socket copies it, on the same bone, under the next free name.
+    act(() => { screen.getByTestId("skeleton-duplicate-socket").click(); });
+    const duplicated = documents.applyAssetDocumentChange.mock.calls.at(-1)![1] as typeof withSocket;
+    expect(duplicated.sockets).toEqual([withSocket.sockets[0], { ...withSocket.sockets[0], name: "Grip_1" }]);
+    tapRow("socket:Grip");
 
     act(() => { screen.getByTestId("skeleton-remove-socket").click(); });
     const removed = documents.applyAssetDocumentChange.mock.calls.at(-1)![1] as typeof withSocket;

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
-import { CircleIcon, PentagonIcon, PlusIcon, SplineIcon, SquareIcon, Trash2Icon, type LucideIcon } from "lucide-react";
+import { CircleIcon, CopyPlusIcon, PentagonIcon, PlusIcon, SplineIcon, SquareIcon, Trash2Icon, type LucideIcon } from "lucide-react";
 import {
   COLLISION_2D_SHAPE_LIMIT,
   createCollision2DShape,
+  duplicateCollision2DShape,
   insertCollision2DPoint,
   moveCollision2DShape,
   removeCollision2DPoint,
@@ -388,7 +389,7 @@ export interface Collision2DShapeListProps {
 }
 
 /**
- * A host's collision shapes as a list (kind, name and Blocks, select and delete) with **Add Shape** (Box, Circle,
+ * A host's collision shapes as a list (kind, name and Blocks, select, duplicate and delete) with **Add Shape** (Box, Circle,
  * Polygon, Chain) and the selected shape's rows: Blocks, and its position and size in pixels (or host shares when the
  * pixel size is unknown); a chain adds Loop. Polygon and chain points are edited on the overlay.
  */
@@ -407,6 +408,12 @@ export function Collision2DShapeList({
     if (!onChange || shapes.length >= COLLISION_2D_SHAPE_LIMIT) return;
     onChange([...shapes, createCollision2DShape(kind)]);
     onSelect(shapes.length);
+  };
+  const duplicate = (index: number) => {
+    const next = onChange ? duplicateCollision2DShape(shapes, index) : null;
+    if (!onChange || !next) return;
+    onChange(next);
+    onSelect(index + 1);
   };
   const remove = (index: number) => {
     if (!onChange) return;
@@ -448,6 +455,23 @@ export function Collision2DShapeList({
               <span className="truncate text-muted-foreground" data-testid={`${testId}-row-${index}-blocks`}>
                 {COLLISION_2D_BLOCKS_LABELS[item.blocks]}
               </span>
+              {editable ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="pointer-coarse:size-11"
+                  aria-label={`Duplicate ${name}`}
+                  disabled={shapes.length >= COLLISION_2D_SHAPE_LIMIT}
+                  data-testid={`${testId}-row-${index}-duplicate`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    duplicate(index);
+                  }}
+                >
+                  <CopyPlusIcon />
+                </Button>
+              ) : null}
               {editable ? (
                 <Button
                   type="button"

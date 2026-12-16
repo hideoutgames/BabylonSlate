@@ -15,24 +15,17 @@ import {
   ENGINE_COLOR_CURVE_STRUCT_ID,
   ENGINE_FLOAT_CURVE_STRUCT_ID,
   ENGINE_FLOAT_RANGE_STRUCT_ID,
-  ENGINE_INT_RANGE_STRUCT_ID,
-  ENGINE_ROTATOR_RANGE_STRUCT_ID,
-  ENGINE_VECTOR2_RANGE_STRUCT_ID,
   ENGINE_VECTOR_CURVE_STRUCT_ID,
-  ENGINE_VECTOR_RANGE_STRUCT_ID,
 } from "@haptic/scripting";
 
 /**
  * Range and curve reads. Range and Curve values are ordinary built-in Structures (Make and Break work as
  * for any Structure); these nodes add the common reads through `ctx` members backed by `@haptic/core`
- * curves. The Random … In Range nodes, in the Random group, draw from the global seed.
+ * curves. The range nodes take Min and Max as separate inputs, so a Range value is broken into them. The
+ * Random … In Range nodes, in the Random group, draw from the global seed.
  */
 
-const INT_RANGE = structRef(ENGINE_INT_RANGE_STRUCT_ID);
 const FLOAT_RANGE = structRef(ENGINE_FLOAT_RANGE_STRUCT_ID);
-const VECTOR2_RANGE = structRef(ENGINE_VECTOR2_RANGE_STRUCT_ID);
-const VECTOR_RANGE = structRef(ENGINE_VECTOR_RANGE_STRUCT_ID);
-const ROTATOR_RANGE = structRef(ENGINE_ROTATOR_RANGE_STRUCT_ID);
 const FLOAT_CURVE = structRef(ENGINE_FLOAT_CURVE_STRUCT_ID);
 const VECTOR_CURVE = structRef(ENGINE_VECTOR_CURVE_STRUCT_ID);
 const COLOR_CURVE = structRef(ENGINE_COLOR_CURVE_STRUCT_ID);
@@ -42,16 +35,21 @@ const ZERO_VECTOR = { x: 0, y: 0, z: 0 };
 const ZERO_ROTATOR = { pitch: 0, yaw: 0, roll: 0 };
 const EMPTY_CURVE = { Keys: [], Before: "constant", After: "constant" };
 
-export type RangeSpec = { kind: string; type: PinType; range: PinType; min: unknown; max: unknown };
+/** A value kind the range nodes work on: the `RangeKind` the host reads, its pin type and the Min and Max defaults. */
+export type RangeSpec = { kind: string; type: PinType; min: unknown; max: unknown };
 
-const INT_SPEC: RangeSpec = { kind: "int", type: INT, range: INT_RANGE, min: 0, max: 1 };
-const FLOAT_SPEC: RangeSpec = { kind: "float", type: FLOAT, range: FLOAT_RANGE, min: 0, max: 1 };
-const VECTOR2_SPEC: RangeSpec = { kind: "vec2", type: VEC2, range: VECTOR2_RANGE, min: ZERO_VECTOR2, max: ZERO_VECTOR2 };
-const VECTOR_SPEC: RangeSpec = { kind: "vec3", type: VEC3, range: VECTOR_RANGE, min: ZERO_VECTOR, max: ZERO_VECTOR };
-const ROTATOR_SPEC: RangeSpec = { kind: "rotator", type: ROTATOR, range: ROTATOR_RANGE, min: ZERO_ROTATOR, max: ZERO_ROTATOR };
+const INT_SPEC: RangeSpec = { kind: "int", type: INT, min: 0, max: 1 };
+const FLOAT_SPEC: RangeSpec = { kind: "float", type: FLOAT, min: 0, max: 1 };
+const VECTOR2_SPEC: RangeSpec = { kind: "vec2", type: VEC2, min: ZERO_VECTOR2, max: ZERO_VECTOR2 };
+const VECTOR_SPEC: RangeSpec = { kind: "vec3", type: VEC3, min: ZERO_VECTOR, max: ZERO_VECTOR };
+const ROTATOR_SPEC: RangeSpec = { kind: "rotator", type: ROTATOR, min: ZERO_ROTATOR, max: ZERO_ROTATOR };
 
-export function rangePin(id: string, name: string, spec: RangeSpec) {
-  return pin(id, name, "in", spec.range, "data", true, { Min: spec.min, Max: spec.max });
+/** The Min and Max inputs of a range node, with the kind's defaults. */
+export function minMaxPins(spec: RangeSpec, ids: readonly [string, string] = ["min", "max"], names: readonly [string, string] = ["Min", "Max"]) {
+  return [
+    pin(ids[0], names[0], "in", spec.type, "data", false, spec.min),
+    pin(ids[1], names[1], "in", spec.type, "data", false, spec.max),
+  ];
 }
 
 /** The Random … In Range nodes, by id suffix and title; Seeded Random has one of each. */
@@ -69,8 +67,8 @@ function randomNode(id: string, title: string, spec: RangeSpec): NodeDefinition 
     title: `Random ${title} In Range`,
     category: "random",
     pure: true,
-    pins: () => [rangePin("range", "Range", spec), pin("value", "Value", "out", spec.type)],
-    codegen: (ctx) => ({ value: `ctx.randomInRange(${JSON.stringify(spec.kind)}, ${ctx.input("range")})` }),
+    pins: () => [...minMaxPins(spec), pin("value", "Value", "out", spec.type)],
+    codegen: (ctx) => ({ value: `ctx.randomInRange(${JSON.stringify(spec.kind)}, ${ctx.input("min")}, ${ctx.input("max")})` }),
   };
 }
 
@@ -83,11 +81,11 @@ function clampNode(id: string, title: string, spec: RangeSpec): NodeDefinition {
     referentiallyTransparent: true,
     pins: () => [
       pin("value", "Value", "in", spec.type),
-      rangePin("range", "Range", spec),
+      ...minMaxPins(spec),
       pin("result", "Out", "out", spec.type),
     ],
     codegen: (ctx) => ({
-      result: `ctx.clampToRange(${JSON.stringify(spec.kind)}, ${ctx.input("value")}, ${ctx.input("range")})`,
+      result: `ctx.clampToRange(${JSON.stringify(spec.kind)}, ${ctx.input("value")}, ${ctx.input("min")}, ${ctx.input("max")})`,
     }),
   };
 }
@@ -101,11 +99,11 @@ function inRangeNode(id: string, title: string, spec: RangeSpec): NodeDefinition
     referentiallyTransparent: true,
     pins: () => [
       pin("value", "Value", "in", spec.type),
-      rangePin("range", "Range", spec),
+      ...minMaxPins(spec),
       pin("result", "Out", "out", BOOL),
     ],
     codegen: (ctx) => ({
-      result: `ctx.isInRange(${JSON.stringify(spec.kind)}, ${ctx.input("value")}, ${ctx.input("range")})`,
+      result: `ctx.isInRange(${JSON.stringify(spec.kind)}, ${ctx.input("value")}, ${ctx.input("min")}, ${ctx.input("max")})`,
     }),
   };
 }
@@ -183,7 +181,6 @@ function timeRangeNode(spec: CurveSpec): NodeDefinition {
 export const curveRangeNodes: NodeDefinition[] = [
   ...RANDOM_RANGE_NODES.map((entry) => randomNode(entry.id, entry.title, entry.spec)),
   clampNode("Int", "Int", INT_SPEC),
-  clampNode("Float", "Float", FLOAT_SPEC),
   clampNode("Vector", "Vector3", VECTOR_SPEC),
   inRangeNode("Int", "Int", INT_SPEC),
   inRangeNode("Float", "Float", FLOAT_SPEC),
@@ -194,11 +191,11 @@ export const curveRangeNodes: NodeDefinition[] = [
     pure: true,
     referentiallyTransparent: true,
     pins: () => [
-      rangePin("range", "Range", FLOAT_SPEC),
+      ...minMaxPins(FLOAT_SPEC),
       pin("alpha", "Alpha", "in", FLOAT),
       pin("value", "Value", "out", FLOAT),
     ],
-    codegen: (ctx) => ({ value: `ctx.lerpFloatRange(${ctx.input("range")}, ${ctx.input("alpha")})` }),
+    codegen: (ctx) => ({ value: `ctx.lerpFloatRange(${ctx.input("min")}, ${ctx.input("max")}, ${ctx.input("alpha")})` }),
   },
   {
     id: "range.mapFloat",
@@ -208,13 +205,13 @@ export const curveRangeNodes: NodeDefinition[] = [
     referentiallyTransparent: true,
     pins: () => [
       pin("value", "Value", "in", FLOAT),
-      rangePin("from", "From", FLOAT_SPEC),
-      rangePin("to", "To", FLOAT_SPEC),
+      ...minMaxPins(FLOAT_SPEC, ["inMin", "inMax"], ["In Min", "In Max"]),
+      ...minMaxPins(FLOAT_SPEC, ["outMin", "outMax"], ["Out Min", "Out Max"]),
       pin("clamp", "Clamp", "in", BOOL),
       pin("result", "Out", "out", FLOAT),
     ],
     codegen: (ctx) => ({
-      result: `ctx.mapFloatRange(${ctx.input("value")}, ${ctx.input("from")}, ${ctx.input("to")}, ${ctx.input("clamp")})`,
+      result: `ctx.mapFloatRange(${[ctx.input("value"), ctx.input("inMin"), ctx.input("inMax"), ctx.input("outMin"), ctx.input("outMax"), ctx.input("clamp")].join(", ")})`,
     }),
   },
   ...CURVES.map(evaluateNode),

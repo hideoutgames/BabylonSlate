@@ -93,7 +93,7 @@ Your edits show in the Scene viewport as you make them, without saving first.
 | Tile Width, Tile Height | Cell size in pixels (default 16). World size is this divided by **Pixels Per Unit**. Usually the same as the Tileset's tile size. |
 | Chunk Size | Tiles per side of each internal block. Default 32. Changing it keeps every tile in its cell. |
 
-**Layers** lists the map's layers. Tap **Add Layer** to add one, tap a layer to edit it, and use its eye button to hide or show it. Under **Selected Layer**:
+**Layers** lists the map's layers. Tap **Add Layer** to add one, **Duplicate Layer** to copy the selected layer with its tiles, tap a layer to edit it, and use its eye button to hide or show it. Under **Selected Layer**:
 
 | Setting | Description |
 | --- | --- |

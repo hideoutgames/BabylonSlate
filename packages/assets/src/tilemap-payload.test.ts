@@ -7,6 +7,7 @@ import {
   chunkCoordForTile,
   createDefaultTilemapPayload,
   decodeTileGid,
+  duplicateTilemapLayer,
   emptyChunkTiles,
   encodeTileGid,
   getTile,
@@ -352,6 +353,28 @@ describe("tilemap payload", () => {
   it("leaves a map unchanged when the removed tileset is not listed", () => {
     const map = setTile(createDefaultTilemapPayload(), "layer-1", 0, 0, 1);
     expect(removeTilemapTileset(map, "missing")).toBe(map);
+  });
+});
+
+describe("duplicateTilemapLayer", () => {
+  it("copies a layer's settings and painted tiles right after it under a fresh id and copy name", () => {
+    let map = addTilemapLayer(createDefaultTilemapPayload(), "Props");
+    map = setTile(map, "layer-1", 2, 3, 7);
+    map = { ...map, layers: map.layers.map((layer) => layer.id === "layer-1" ? { ...layer, collision: false, orderInLayer: 4, parallax: { x: 0.5, y: 1 } } : layer) };
+    const result = duplicateTilemapLayer(map, "layer-1")!;
+    expect(result.id).toBe("layer-3");
+    expect(result.map.layers.map((layer) => [layer.id, layer.name])).toEqual([["layer-1", "Ground"], ["layer-3", "Ground_1"], ["layer-2", "Props"]]);
+    const copy = result.map.layers[1]!;
+    expect({ ...copy, id: "layer-1", name: "Ground" }).toEqual(map.layers[0]);
+    expect(getTile(result.map, "layer-3", 2, 3)).toBe(7);
+    // Painting the copy leaves the original's tiles alone.
+    const painted = setTile(result.map, "layer-3", 2, 3, 9);
+    expect(getTile(painted, "layer-1", 2, 3)).toBe(7);
+    copy.parallax.x = 2;
+    copy.chunks[0]!.tiles[0] = 5;
+    expect(map.layers[0]!.parallax.x).toBe(0.5);
+    expect(map.layers[0]!.chunks[0]!.tiles[0]).toBe(0);
+    expect(duplicateTilemapLayer(map, "missing")).toBeNull();
   });
 });
 

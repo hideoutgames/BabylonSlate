@@ -54,13 +54,13 @@ describe("Seeded Random nodes", () => {
   it("draw from the wired Seed variable and move its Step on, so the next call continues the sequence", async () => {
     const roll = fn("Roll", ROLL_ROWS, [
       graphNode(registry, "seed", "variables.get", self("Seed", "struct", ENGINE_SEED_STRUCT_ID)),
-      graphNode(registry, "roll", "random.seededInt", { "default:min": 1, "default:max": 6 }),
-    ], [wire("seed", "value", "roll", "seed"), wire("roll", "out", "output", "Value")]);
+      graphNode(registry, "roll", "random.seededIntInRange", { "default:min": 1, "default:max": 6 }),
+    ], [wire("seed", "value", "roll", "seed"), wire("roll", "value", "output", "Value")]);
     const { actor, run, errors } = await dice(roll);
     actor.setVariable("Seed", { Seed: "loot", Step: 0 });
 
-    const first = drawSeeded({ Seed: "loot", Step: 0 }, "int", 1, 6);
-    const second = drawSeeded(first.seed, "int", 1, 6);
+    const first = drawSeeded({ Seed: "loot", Step: 0 }, "range:int", 1, 6);
+    const second = drawSeeded(first.seed, "range:int", 1, 6);
     expect([run("Roll").Value, run("Roll").Value]).toEqual([first.value, second.value]);
     expect(actor.getVariable("Seed")).toEqual({ Seed: "loot", Step: 2 });
     // A Seed saved at Step 1 resumes with the second roll.

@@ -26,8 +26,10 @@ function fakeActions(): ColorPaletteActions {
     createPalette: vi.fn(() => "created"),
     renamePalette: vi.fn(),
     deletePalette: vi.fn(),
+    duplicatePalette: vi.fn(() => "duplicated"),
     addSwatch: vi.fn(() => "swatch"),
     updateSwatch: vi.fn(),
+    duplicateSwatch: vi.fn(() => "swatch-copy"),
     removeSwatch: vi.fn(),
     moveSwatch: vi.fn(),
     addPalette: vi.fn(() => "added"),
@@ -121,7 +123,7 @@ describe("ColorPicker palette section", () => {
     expect(more.addSwatch).toHaveBeenCalledWith("warm", [0, 1, 0, 1]);
   });
 
-  it("renames, updates and removes a swatch from its context menu", () => {
+  it("renames, updates, duplicates and removes a swatch from its context menu", () => {
     const actions = fakeActions();
     renderPicker({ actions });
     const red = () => screen.getByRole("button", { name: "Red #FF0000" });
@@ -129,6 +131,10 @@ describe("ColorPicker palette section", () => {
     fireEvent.contextMenu(red());
     fireEvent.click(screen.getByTestId("tint-palette-swatch-update"));
     expect(actions.updateSwatch).toHaveBeenCalledWith("warm", "red", { color: [0, 1, 0, 0.25] });
+
+    fireEvent.contextMenu(red());
+    fireEvent.click(screen.getByTestId("tint-palette-swatch-duplicate"));
+    expect(actions.duplicateSwatch).toHaveBeenCalledWith("warm", "red");
 
     fireEvent.contextMenu(red());
     fireEvent.click(screen.getByTestId("tint-palette-swatch-remove"));
@@ -146,7 +152,7 @@ describe("ColorPicker palette section", () => {
     expect(screen.getByTestId("tint-dialog")).toBeTruthy();
   });
 
-  it("confirms deleting a palette that has colors and offers file and settings actions", () => {
+  it("confirms deleting a palette that has colors and offers duplicate, file and settings actions", () => {
     const actions = fakeActions();
     const openProjectSettings = vi.fn();
     renderPicker({ actions, openProjectSettings });
@@ -157,6 +163,10 @@ describe("ColorPicker palette section", () => {
     expect(actions.deletePalette).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("delete-palette-confirm"));
     expect(actions.deletePalette).toHaveBeenCalledWith("warm");
+
+    menu();
+    fireEvent.click(screen.getByTestId("tint-palette-duplicate"));
+    expect(actions.duplicatePalette).toHaveBeenCalledWith("warm");
 
     menu();
     fireEvent.click(screen.getByTestId("tint-palette-export"));

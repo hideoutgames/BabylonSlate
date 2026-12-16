@@ -11,7 +11,8 @@ Returns a random whole number from **Min** to **Max**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Seed | Seed | A Seed variable. Its Step moves on by the values drawn. |
-| Range | Int Range | The range to draw from. |
+| Min | Integer | The lower end of the range. |
+| Max | Integer | The upper end of the range. |
 
 ## Outputs
 
@@ -26,4 +27,4 @@ Returns a random whole number from **Min** to **Max**.
 - Takes one step, or none when **Min** equals **Max**. Each step adds 1 to the Seed variable's **Step**.
 - Both **Min** and **Max** can be returned.
 - If **Min** is greater than **Max**, the two are swapped.
-- See [Curves and ranges](../curves-and-ranges.md).
+- To use a Range value, break it and connect its **Min** and **Max**; see [Curves and ranges](../curves-and-ranges.md).

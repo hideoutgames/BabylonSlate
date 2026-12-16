@@ -53,6 +53,7 @@ import {
 import { classParentLookup } from "../lib/content-browser-helpers";
 import { componentSlotUnder } from "../lib/add-into-container";
 import { replaceComponentContainer, wrapComponents as wrapComponentViews } from "../lib/wrap-and-replace";
+import { duplicatePrefabComponents } from "../lib/duplicate-prefab-components";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { classIdForGraphPath } from "../services/script-compiler";
 
@@ -71,6 +72,11 @@ interface PrefabEditingContextValue {
   setSelectedIds: (ids: string[]) => void;
   addComponent: (selection: AddComponentSelection) => void;
   removeSelected: () => void;
+  /**
+   * Duplicate: copies each owned component with its subtree right after it, as one edit, and selects the copies.
+   * The root and inherited components (and any with inherited children) are skipped, as Delete skips them.
+   */
+  duplicateComponents: (componentIds: readonly string[]) => void;
   reparentComponent: (
     dragId: string,
     targetId: string | null,
@@ -390,6 +396,28 @@ export function PrefabEditingProvider({
     setSelectedIds([PREFAB_ROOT_ID]);
   }, [components, selectedIds, upsertLocalFromViews]);
 
+  const duplicateComponents = useCallback(
+    (componentIds: readonly string[]) => {
+      const owned = componentIds.filter((id) => {
+        if (id === PREFAB_ROOT_ID) return false;
+        const subtree = componentSubtreeIds(components, id);
+        return (
+          components.some((component) => component.id === id) &&
+          !components.some((component) => subtree.has(component.id) && component.inheritedFrom)
+        );
+      });
+      if (owned.length === 0) return;
+      // A copy's variable name is free among the Class's variables too, as a pasted component's is.
+      const variables = (graph?.members ?? [])
+        .filter((member) => member.kind === "variable" && !member.functionId)
+        .map((member) => member.name);
+      const result = duplicatePrefabComponents(components, owned, variables);
+      upsertLocalFromViews(result.components);
+      setSelectedIds(result.copyIds);
+    },
+    [components, graph, upsertLocalFromViews],
+  );
+
   const reparentComponent = useCallback(
     (
       dragId: string,
@@ -603,6 +631,7 @@ export function PrefabEditingProvider({
       setSelectedIds,
       addComponent,
       removeSelected,
+      duplicateComponents,
       reparentComponent,
       wrapComponents,
       replaceContainer,
@@ -623,6 +652,7 @@ export function PrefabEditingProvider({
       components,
       inheritedComponents,
       removeSelected,
+      duplicateComponents,
       reparentComponent,
       wrapComponents,
       replaceContainer,

@@ -1,6 +1,7 @@
 import {
   ArrowUpRightIcon,
   BoneIcon,
+  CircleCheckIcon,
   CopyIcon,
   CopyPlusIcon,
   ExternalLinkIcon,
@@ -89,9 +90,11 @@ export interface ContentBrowserTileMenuDeps {
   getOpenDocuments: () => OpenDocument[];
   /** Opens **Generate MSDF Atlas** for a Font. */
   requestMsdfGeneration: (guid: string) => void;
+  /** Turns Select mode on with these assets and folders selected. */
+  enterSelectMode: (guids: readonly string[], folderPaths: readonly string[]) => void;
 }
 
-/** The asset tile context menu: Open, thumbnails, the Create items, Duplicate, Rename, Move, Copy, References and Delete. */
+/** The asset tile context menu: Open, Select, thumbnails, the Create items, Duplicate, Rename, Move, Copy, References and Delete. */
 export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
   const {
 
@@ -126,6 +129,7 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
     classParentOf,
     getOpenDocuments,
     requestMsdfGeneration,
+    enterSelectMode,
   } = deps;
   return [
     {
@@ -152,6 +156,12 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
           setOperationError(`Could not open ${asset.header.name} in an external editor: ${error instanceof Error ? error.message : String(error)}`);
         });
       },
+    },
+    {
+      id: "select" as const,
+      label: "Select",
+      icon: <CircleCheckIcon />,
+      onSelect: () => enterSelectMode(menuTargetGuidsRef.current, menuTargetFoldersRef.current),
     },
     {
       id: "generate-thumbnail" as const,

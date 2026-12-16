@@ -12,7 +12,7 @@ Runs when the actor's Movement component touches the ground after being airborne
 | --- | --- | --- |
 | Out | Exec |  |
 | Velocity | Vector3 | World velocity in units per second at the moment the event ran. |
-| Speed | Float | Horizontal speed in units per second, ignoring vertical movement. |
+| Speed | Float | Speed in units per second: horizontal, or in every direction when Movement has no gravity. |
 
 ## Notes
 

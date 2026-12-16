@@ -31,7 +31,7 @@ The [Sprite](../components/sprite.md) component has **Asset**, **Sorting Layer**
 2. In the **Content Browser**, select the frames' Textures, right-click one and choose **Convert to 2D > Create Animation** (with Sprites among them, **Create Sprite Animation**). The animation opens with one frame per asset, in name order.
 3. For a sprite sheet, select its Texture and choose **Convert to 2D > Create Sheet Animation**. It starts with square cells along a strip; adjust **Cell Width** and **Cell Height** for other grids, then choose **Use All Cells**, or pick each frame's **Cell**.
 
-Under **Animation** in the **Inspector**, **Frame Duration** sets the length of every frame in milliseconds (default 100). **Add Frame** adds a frame and the remove button deletes the selected one. Each frame has its own **Pivot** and **Collision**, and **Frame Duration Override** gives that frame its own duration.
+Under **Animation** in the **Inspector**, **Frame Duration** sets the length of every frame in milliseconds (default 100). **Add Frame** adds a frame, the duplicate button copies the selected one right after it and the remove button deletes the selected one. Each frame has its own **Pivot** and **Collision**, and **Frame Duration Override** gives that frame its own duration.
 
 Use Sprites as frames when you have already set their pivot and collision: the animation uses the Sprite's, and **Open Sprite** takes you to it. See [Sprite Animation](../assets/sprite-animation.md).
 

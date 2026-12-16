@@ -6,10 +6,11 @@ import { sameDescriptor } from "./physics-preparation";
 
 /**
  * How Movement moves an actor. `dynamic`: it steers the velocity of the actor's
- * dynamic Rigid Body. Otherwise a kinematic capsule is moved by a character
- * controller, and `mass` scales impulses into velocity.
+ * dynamic Rigid Body, which falls by its own `gravityScale`. Otherwise a
+ * kinematic capsule is moved by a character controller, `mass` scales impulses
+ * into velocity, and Movement's own Gravity Scale applies.
  */
-export type MovementDrive = { component: ActorComponent; dynamic: boolean; mass: number };
+export type MovementDrive = { component: ActorComponent; dynamic: boolean; mass: number; gravityScale: number };
 
 /**
  * Which component makes an actor a body, and how that body moves. The per-tick
@@ -161,10 +162,11 @@ export class PhysicsBodyClassifier {
       }
     }
     if (!movement) return undefined;
-    if (!rigid) return { component: movement, dynamic: false, mass: 1 };
+    if (!rigid) return { component: movement, dynamic: false, mass: 1, gravityScale: 1 };
     const props = this.rigidProps(rigid);
     return props.motionType === "static" ? undefined
-      : { component: movement, dynamic: props.motionType === "dynamic", mass: Math.max(props.mass, MIN_MOVEMENT_MASS) };
+      : { component: movement, dynamic: props.motionType === "dynamic", mass: Math.max(props.mass, MIN_MOVEMENT_MASS),
+        gravityScale: props.gravityScale };
   }
 
   rigidComponent(actor: Actor): ActorComponent | undefined {

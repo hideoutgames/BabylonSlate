@@ -29,6 +29,7 @@ import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group
 import { cn } from "@haptic/ui/lib/utils";
 import {
   createDefaultSpriteAnimationPayload,
+  duplicateSpriteAnimationFrame,
   parseSpriteAnimationPayload,
   parseSpriteCollision2D,
   parseSpritePivot,
@@ -57,6 +58,7 @@ import { AnimationEventsEditor } from "./animation-events-editor";
 import { useResolvedSpriteAnimation, type SpriteAnimationFrameView } from "./sprite-animation-sources";
 import { CHECKERBOARD, FrameImage } from "./sprite-frame-image";
 import {
+  CopyPlusIcon,
   ExternalLinkIcon,
   Grid3x3Icon,
   ImageIcon,
@@ -845,6 +847,18 @@ export function SpriteAnimationDetails({
               <PlusIcon />
               Add Frame
             </Button>
+            <IconActionButton
+              label="Duplicate Frame"
+              variant="ghost"
+              className={cn("size-6", TOOL_ITEM)}
+              data-testid="sprite-animation-duplicate-frame"
+              onClick={() => {
+                onChange({ ...duplicateSpriteAnimationFrame(animation, selectedFrameIndex) });
+                setSelectedFrameIndex(selectedFrameIndex + 1);
+              }}
+            >
+              <CopyPlusIcon className="icon-sm" />
+            </IconActionButton>
             <IconActionButton
               label="Remove Frame"
               variant="ghost"

@@ -583,6 +583,8 @@ describe("WorldSpriteBatcher", () => {
     expect(batchMesh.thinInstanceCount).toBe(1);
     expect(batchMesh._userThinInstanceBuffersStorage?.data[SPRITE_BATCH_SIZE_PIVOT_KIND]).toBeDefined();
     expect(batchMesh._userThinInstanceBuffersStorage?.data[SPRITE_BATCH_UV_RECT_KIND]).toBeDefined();
+    const retiredTexture = unlitBinding(batchMesh).texture;
+    expect(retiredTexture).not.toBeNull();
 
     // Retire slot 0 -> batch disables and enters pool.
     retirePlaySlot(binding, 0);
@@ -591,13 +593,20 @@ describe("WorldSpriteBatcher", () => {
     expect(batchMesh.isEnabled()).toBe(false);
     expect(batchMesh.thinInstanceCount).toBe(0);
     expect(worldSpriteBatchStats(scene)!.poolSize).toBe(1);
+    // A pooled batch samples nothing: the texture its sprite released (disposed once no lease holds it) is no longer
+    // one of its shared Material's active textures, which a Scene load waits on until each is ready.
+    expect(unlitBinding(batchMesh).texture).toBeNull();
+    expect(batchMesh.material!.getActiveTextures()).not.toContain(retiredTexture);
 
-    // Spawning a new sprite reuses the pooled batch mesh (poolSize stays 1).
-    assignSprite(scene, binding, 1, "sprite-a");
+    // Spawning a new sprite reuses the pooled batch mesh (poolSize stays 1) and samples the new sprite's texture.
+    assignSprite(scene, binding, 1, "sprite-b");
     applySnapshotToScene(scene, binding, makeSnapshot(2, [{ slotId: 1 }]));
     batcher.flush();
     expect(drawingBatches(scene)).toEqual([batchMesh]);
     expect(worldSpriteBatchStats(scene)!.poolSize).toBe(1);
+    expect(unlitBinding(batchMesh).texture).not.toBeNull();
+    expect(unlitBinding(batchMesh).texture).not.toBe(retiredTexture);
+    expect(batchMesh.material!.getActiveTextures()).toContain(unlitBinding(batchMesh).texture);
 
     // Explicit eject preserves visibility=true and removes from batcher.
     const ejected = ejectBatchedSprite(binding.meshes.get(1)!);

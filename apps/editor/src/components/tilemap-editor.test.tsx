@@ -4,6 +4,7 @@ import { useState } from "react";
 import { diffTilemapDocument, DocumentEditStack, PatchTilemapDocumentCommand, SetAssetDocumentCommand } from "@haptic/edit";
 import {
   copyTilemapCells,
+  addTilemapLayer,
   createDefaultTilemapPayload,
   createDefaultTilesetPayload,
   ensureTilesetTiles,
@@ -309,6 +310,20 @@ describe("TilemapDetails", () => {
         ]),
       }),
     );
+  });
+
+  it("duplicates the selected layer after it under a copy name and selects the copy", () => {
+    const payload = addTilemapLayer(createDefaultTilemapPayload(), "Props");
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <TilemapDetails payload={payload as unknown as Record<string, unknown>} onChange={onChange} />,
+    );
+    fireEvent.click(screen.getByTestId("tilemap-layer-layer-2"));
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate Layer" }));
+    const next = onChange.mock.calls.at(-1)![0] as typeof payload;
+    expect(next.layers.map((layer) => [layer.id, layer.name])).toEqual([["layer-1", "Ground"], ["layer-2", "Props"], ["layer-3", "Props_1"]]);
+    rerender(<TilemapDetails payload={next as unknown as Record<string, unknown>} onChange={onChange} />);
+    expect(screen.getByTestId("tilemap-layer-layer-3").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("adds a second tileset from the Tilesets list", async () => {

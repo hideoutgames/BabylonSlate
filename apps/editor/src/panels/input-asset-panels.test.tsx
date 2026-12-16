@@ -133,6 +133,23 @@ describe("input asset editor", () => {
     },
   );
 
+  it("duplicates a control right after it with a new id and its own copy of every setting", () => {
+    documentExtra.bindings = [{ id: "chord", device: "key", code: "KeyS", modifiers: { ctrl: true } }];
+    render(<Editor />);
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate Control 3" }));
+    const bindings = (apply.mock.lastCall as unknown as [string, { bindings: Array<Record<string, unknown>> }])[1].bindings;
+    expect(bindings.map((binding) => binding.id).slice(0, 3)).toEqual(["keyboard", "pad", "chord"]);
+    expect(bindings).toHaveLength(4);
+    expect(bindings[3]).toEqual({ ...bindings[2], id: bindings[3]!.id });
+    expect(bindings[3]).toMatchObject({ device: "key", code: "KeyS", modifiers: { ctrl: true } });
+    expect(bindings[3]!.id).not.toBe("chord");
+    expect(bindings[3]!.modifiers).not.toBe(bindings[2]!.modifiers);
+
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate Control 1" }));
+    const first = (apply.mock.lastCall as unknown as [string, { bindings: Array<Record<string, unknown>> }])[1].bindings;
+    expect(first.map((binding) => binding.code)).toEqual(["Space", "Space", "0:0", "KeyS"]);
+  });
+
   it("removes a different control without selecting it and clears a removed selection", () => {
     render(<Editor />);
     const keyboard = screen.getByRole("group", { name: "Control 1" });

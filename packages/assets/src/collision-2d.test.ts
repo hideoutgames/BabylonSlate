@@ -5,6 +5,7 @@ import {
   collision2DLightOutlines,
   collision2DPhysicsGeometry,
   collision2DShapeContains,
+  duplicateCollision2DShape,
   flipCollision2D,
   fullCollision2DBlocks,
   insertCollision2DPoint,
@@ -167,6 +168,22 @@ describe("conversion through a host frame", () => {
 });
 
 describe("editing helpers", () => {
+  it("duplicates a shape right after it, in the same place, up to the shape limit", () => {
+    const shapes: Collision2D = [
+      { kind: "polygon", points: [{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.1 }, { x: 0.5, y: 0.9 }], blocks: "physics" },
+      { kind: "circle", x: 0.5, y: 0.5, radius: 0.2, blocks: "light" },
+    ];
+    const next = duplicateCollision2DShape(shapes, 0)!;
+    expect(next.map((shape) => shape.kind)).toEqual(["polygon", "polygon", "circle"]);
+    expect(next[1]).toEqual(shapes[0]);
+    (next[1] as Extract<Collision2DShape, { kind: "polygon" }>).points[0]!.x = 0.4;
+    expect((shapes[0] as Extract<Collision2DShape, { kind: "polygon" }>).points[0]!.x).toBe(0.1);
+    expect(duplicateCollision2DShape(shapes, 2)).toBeNull();
+    const full: Collision2D = Array.from({ length: COLLISION_2D_SHAPE_LIMIT }, () => ({ kind: "circle", x: 0.5, y: 0.5, radius: 0.1, blocks: "physics" }));
+    expect(duplicateCollision2DShape(full, 0)).toBeNull();
+    expect(duplicateCollision2DShape(full.slice(1), 0)).toHaveLength(COLLISION_2D_SHAPE_LIMIT);
+  });
+
   const box: Collision2DBox = { kind: "box", x: 0.25, y: 0.25, width: 0.5, height: 0.5, blocks: "physicsAndLight" };
 
   it("resizes a box from a handle and keeps it inside the host", () => {

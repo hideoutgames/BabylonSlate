@@ -4,6 +4,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { TypeMembersPanel } from "./type-members-panel";
 import { TypeDetailsPanel } from "./type-details-panel";
 import { TypeAssetEditingProvider } from "../context/type-asset-editing-context";
+import { KeybindProvider } from "../context/keybind-context";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -168,6 +169,50 @@ describe("type asset member table", () => {
     harness.content = saved;
     rerender(panels());
     expect((screen.getByTestId("property-name") as HTMLInputElement).value).toBe("Red");
+  });
+
+  it.each(["enum", "structure"] as const)("duplicates the selected %s row after it, with Mod+D too, and selects the copy", (kind) => {
+    harness.kind = kind;
+    harness.content = kind === "enum"
+      ? { kind, guid: "e1", name: "Colors", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 4 }] }
+      : { kind, guid: "s1", name: "Stats", fields: [
+        { id: "red", name: "Red", typeId: "float", defaultValue: 2, unit: "s" },
+        { id: "blue", name: "Blue", typeId: "float" },
+      ] };
+    const panels = () => (
+      <KeybindProvider>
+        <TypeAssetEditingProvider>
+          <TypeMembersPanel {...({} as IDockviewPanelProps)} />
+          <TypeDetailsPanel {...({} as IDockviewPanelProps)} />
+        </TypeAssetEditingProvider>
+      </KeybindProvider>
+    );
+    const { rerender } = render(panels());
+    const button = screen.getByTestId(kind === "enum" ? "enum-duplicate-member" : "structure-duplicate-field") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    selectRow("member:0");
+    fireEvent.click(button);
+    expect(applyAssetDocumentChange).toHaveBeenCalledTimes(1);
+    const [, saved] = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, Record<string, unknown>];
+    if (kind === "enum") {
+      // The copy takes the value Add would give: after the largest.
+      expect(saved.members).toEqual([{ name: "Red", value: 0 }, { name: "Red_1", value: 5 }, { name: "Blue", value: 4 }]);
+    } else {
+      const fields = saved.fields as Array<Record<string, unknown>>;
+      expect(fields.map((field) => field.name)).toEqual(["Red", "Red_1", "Blue"]);
+      expect(fields[1]).toEqual({ id: expect.any(String), name: "Red_1", typeId: "float", defaultValue: 2, unit: "s" });
+      expect(fields[1]!.id).not.toBe("red");
+    }
+    harness.content = saved;
+    rerender(panels());
+    expect((screen.getByTestId("property-name") as HTMLInputElement).value).toBe("Red_1");
+
+    const tree = screen.getByRole("tree");
+    tree.focus();
+    fireEvent.keyDown(tree, { key: "d", code: "KeyD", ctrlKey: true });
+    expect(applyAssetDocumentChange).toHaveBeenCalledTimes(2);
+    const [, again] = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, Record<string, Array<{ name: string }>>];
+    expect(again[kind === "enum" ? "members" : "fields"]!.map((row) => row.name)).toEqual(["Red", "Red_1", "Red_2", "Blue"]);
   });
 
   it("shows a PinTypePicker for the selected structure field", () => {

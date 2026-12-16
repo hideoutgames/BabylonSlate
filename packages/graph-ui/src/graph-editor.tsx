@@ -47,7 +47,7 @@ import {
 import { editMathExpressionFormula, pinDefaultPropertyKey } from "@haptic/scripting";
 import { PinDefaultEditorContext } from "./pin-default-editor-context";
 import { inlinePinDefaultStorageValue } from "./pin-default-value";
-import { ClipboardPasteIcon, CopyIcon, Trash2Icon, UnlinkIcon, WaypointsIcon } from "lucide-react";
+import { ClipboardPasteIcon, CopyIcon, CopyPlusIcon, Trash2Icon, UnlinkIcon, WaypointsIcon } from "lucide-react";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { GRAPH_ISLAND_INSET, GRAPH_TOOL_COLUMN_EDGE, GraphActionsIsland, GraphToolColumn, type GraphToolbarActionButton } from "./graph-toolbar";
 import { graphToolbarOverflow } from "./graph-toolbar-layout";
@@ -356,7 +356,8 @@ export interface GraphEditorProps {
   toolbarExtra?: ReactNode;
   selectedAttachmentId?: string | null;
   onAttachmentSelect?: (id: string | null) => void;
-  hiddenToolbarActions?: Array<"copy" | "paste" | "delete" | "breakLinks" | "format">;
+  /** Hides toolbar actions, with their menu items and keys. Duplicate is hidden with Copy or Paste too. */
+  hiddenToolbarActions?: Array<"copy" | "paste" | "duplicate" | "delete" | "breakLinks" | "format">;
   /**
    * The host's own Format layout, in place of the Script graph formatter: Format passes it every node (measured size,
    * else the estimate, and its data), every wire and the selected ids (empty with nothing selected, which the layout
@@ -1856,6 +1857,9 @@ function GraphEditorCanvas({
     () => new Set(hiddenToolbarActions),
     [hiddenToolbarActions],
   );
+  // Duplicate is a copy and a paste in one step, so a host that hides either hides it too.
+  const duplicateHidden =
+    hiddenToolbar.has("duplicate") || hiddenToolbar.has("copy") || hiddenToolbar.has("paste");
 
   // Pointer, Drag Select, Pan or Cut Links: one choice for the whole editor session
   // (`graph-tool-mode.ts`), read at each press. A read-only canvas shows no tool rail, so it keeps
@@ -4295,7 +4299,7 @@ function GraphEditorCanvas({
           // A key chord pastes where the last pointer is (a mouse), or at the view centre.
           return !hiddenToolbar.has("paste") && pasteClipboard(lastPointerRef.current);
         case "duplicate":
-          if (hiddenToolbar.has("copy") || hiddenToolbar.has("paste")) return false;
+          if (duplicateHidden) return false;
           // The graph owns this chord while it is engaged, even with nothing
           // selected: the browser's bookmark dialog is never wanted here.
           duplicateSelection();
@@ -4339,7 +4343,7 @@ function GraphEditorCanvas({
           return true;
       }
     },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
+    [breakSelectionLinks, breakpoints, copySelection, duplicateHidden, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
   );
   /**
    * Open Documentation For Selection (F1 by default): the first selected node's page. Returns null when the key is
@@ -4444,7 +4448,7 @@ function GraphEditorCanvas({
           onSelect: () => { pasteClipboard(openedBy); },
         });
       }
-      if (!hiddenToolbar.has("copy") && !hiddenToolbar.has("paste")) {
+      if (!duplicateHidden) {
         items.push({
           id: "duplicate",
           label: "Duplicate",
@@ -4483,6 +4487,7 @@ function GraphEditorCanvas({
       commandBindings,
       copySelection,
       deleteSelection,
+      duplicateHidden,
       duplicateSelection,
       hiddenToolbar,
       pasteClipboard,
@@ -5327,6 +5332,14 @@ function GraphEditorCanvas({
       testId: "graph-paste",
     },
     {
+      id: "duplicate" as const,
+      label: "Duplicate",
+      icon: <CopyPlusIcon />,
+      disabled: selectedNodes.length === 0 || selectionIsOnlyProtected,
+      onClick: () => { duplicateSelection(); },
+      testId: "graph-duplicate",
+    },
+    {
       id: "delete" as const,
       label: "Delete",
       icon: <Trash2Icon />,
@@ -5364,7 +5377,7 @@ function GraphEditorCanvas({
         },
       ],
     },
-  ].filter((action) => !hiddenToolbar.has(action.id));
+  ].filter((action) => (action.id === "duplicate" ? !duplicateHidden : !hiddenToolbar.has(action.id)));
   const toolbarOverflow = graphToolbarOverflow(
     toolbarActions.map((action) => action.id),
     toolbarRoom.width - GRAPH_TOOL_COLUMN_EDGE - GRAPH_ISLAND_INSET,

@@ -3,6 +3,7 @@ import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { Vec3 } from "@haptic/physics";
 import { actorChainWorldTransform, rotateVector } from "./actor-world-transform";
 import { parsedMovementProperties } from "./movement-settings";
+import type { MovementDrive } from "./physics-body-classification";
 import type { PhysicsWorldSync } from "./physics-sync";
 
 type MovementState = {
@@ -14,6 +15,8 @@ type MovementState = {
   velocity: Vec3;
   grounded: boolean;
   moving: boolean;
+  /** The last step was in free movement (its gravity was zero): it steered every axis, and its speed includes Y. */
+  free: boolean;
   sinceGround: number;
   jumpRemaining: number;
   jumpRequested: boolean;
@@ -35,7 +38,7 @@ const NO_MOTORS: readonly ActorComponent[] = [];
 /** `MovementWorldSync.latchFrameInput` for one motor; in place, so the per-frame latch allocates nothing. */
 function latchState(state: MovementState): void {
   const latched = state.frameInput, input = state.input, added = state.addedInput;
-  latched.x = input.x + added.x; latched.y = 0; latched.z = input.z + added.z;
+  latched.x = input.x + added.x; latched.y = input.y + added.y; latched.z = input.z + added.z;
   added.x = 0; added.y = 0; added.z = 0;
   state.frameRootMotion = state.rootMotion;
   state.rootMotion = null;
@@ -55,6 +58,8 @@ interface MovementHost {
 const LEAVING_GROUND_SPEED = 0.5 * UNITS_PER_METRE;
 
 const zero = (): Vec3 => ({ x: 0, y: 0, z: 0 });
+/** The speed on the axes Movement steers: horizontal when walking, every axis in free movement. */
+const speedOf = (v: Vec3, free: boolean): number => free ? Math.hypot(v.x, v.y, v.z) : Math.hypot(v.x, v.z);
 const finite = (value: unknown): number => typeof value === "number" && Number.isFinite(value) ? Math.max(-1e6 * UNITS_PER_METRE, Math.min(1e6 * UNITS_PER_METRE, value)) : 0;
 function vector(value: unknown): Vec3 {
   const v = value as Partial<Vec3> | null;
@@ -105,7 +110,7 @@ export class MovementWorldSync {
     let state = this.states.get(component);
     if (!state) {
       state = { input: zero(), addedInput: zero(), frameInput: zero(), velocity: zero(), grounded: false,
-        moving: false, sinceGround: Infinity, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
+        moving: false, free: false, sinceGround: Infinity, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
         frameRootMotion: null, unavailable: false,
         placement: { actor: null, revision: -1, listed: false, ahead: NO_MOTORS } };
       this.states.set(component, state);
@@ -127,7 +132,7 @@ export class MovementWorldSync {
       case "setMovementInput": state.input = vector(args.direction); break;
       case "addMovementInput": {
         const v = vector(args.direction);
-        state.addedInput.x += v.x; state.addedInput.z += v.z;
+        state.addedInput.x += v.x; state.addedInput.y += v.y; state.addedInput.z += v.z;
         break;
       }
       case "setMovementVelocity":
@@ -181,15 +186,26 @@ export class MovementWorldSync {
     return true;
   }
 
+  /**
+   * Free movement: the gravity Movement would use this step is zero, so it steers every axis and never walks or
+   * jumps. A dynamic Rigid Body falls by its own Gravity Scale; Movement's own capsule falls by Movement's.
+   */
+  private free(actor: Actor, props: MovementProperties, drive: MovementDrive | undefined): boolean {
+    return Math.max(0, this.host.gravity(actor)) * (drive?.dynamic ? drive.gravityScale : props.gravityScale) === 0;
+  }
+
   private convert(actor: Actor, props: MovementProperties, value: unknown, yaw: number): Vec3 {
     const v = typeof value === "number" ? { x: finite(value), y: 0 } : vector(value);
-    if (this.host.physics(actor)?.getBackend().kind === "2d") {
+    const physics = this.host.physics(actor);
+    // A 2D scene walks along X; a 2D axis steers X and Y only without gravity (top-down).
+    if (physics?.getBackend().kind === "2d" && (typeof value === "number" || !this.free(actor, props, physics.movementDrive(actor)))) {
       const magnitude = Math.abs(v.x);
       return { x: magnitude <= props.deadZone ? 0 : Math.sign(v.x) * Math.min(1, (magnitude - props.deadZone) / (1 - props.deadZone) * props.inputScale), y: 0, z: 0 };
     }
     const magnitude = Math.hypot(v.x, v.y);
     if (magnitude <= props.deadZone) return zero();
     const strength = Math.min(1, (magnitude - props.deadZone) / (1 - props.deadZone) * props.inputScale);
+    if (physics?.getBackend().kind === "2d") return { x: v.x / magnitude * strength, y: v.y / magnitude * strength, z: 0 };
     let heading = (props.inputYaw + yaw) % 360 * Math.PI / 180;
     if (props.inputSpace === "actor") {
       // Resolve only this ancestry, using the world's existing ID index.
@@ -261,47 +277,54 @@ export class MovementWorldSync {
   private advance(actor: Actor, component: ActorComponent, state: MovementState, props: MovementProperties, dt: number): void {
     const physics = this.host.physics(actor);
     if (!physics) return;
-    if (physics.movementDrive(actor)?.dynamic) { this.advanceBody(actor, component, state, props, dt, physics); return; }
+    const drive = physics.movementDrive(actor);
+    const free = this.free(actor, props, drive);
+    state.free = free;
+    if (drive?.dynamic) { this.advanceBody(actor, component, state, props, dt, physics, free); return; }
     const is2D = physics.getBackend().kind === "2d";
     state.velocityWritten = false;
-    this.steer(state, state.velocity, props, is2D, state.grounded, dt);
+    this.steer(state, state.velocity, props, is2D, state.grounded, free, dt);
     if (state.frameRootMotion) {
       state.velocity.x = state.frameRootMotion.x;
       state.velocity.z = is2D ? 0 : state.frameRootMotion.z;
     }
 
     let jumped = false;
-    if (state.jumpRequested && (state.grounded || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
+    if (free) { state.jumpRequested = false; state.jumpRemaining = 0; }
+    else if (state.jumpRequested && (state.grounded || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
       state.velocity.y = props.jumpSpeed;
       state.jumpRequested = false; state.jumpRemaining = 0; state.sinceGround = Infinity;
       jumped = true;
     }
     const rising = state.velocity.y > 0;
-    if (state.grounded && !rising) state.velocity.y = 0;
-    state.velocity.y = Math.max(-props.maxFallSpeed, state.velocity.y - Math.max(0, this.host.gravity(actor)) * props.gravityScale * dt);
+    if (!free) {
+      if (state.grounded && !rising) state.velocity.y = 0;
+      state.velocity.y = Math.max(-props.maxFallSpeed, state.velocity.y - Math.max(0, this.host.gravity(actor)) * props.gravityScale * dt);
+    }
     const translation = { x: state.velocity.x * dt, y: state.velocity.y * dt, z: state.velocity.z * dt };
-    const moved = physics.moveMovement(actor, translation, dt, props);
+    const moved = physics.moveMovement(actor, translation, dt, props, free);
     if (!moved) { this.unavailable(component, state); return; }
     state.unavailable = false;
     state.velocity = { ...moved.velocity };
-    const grounded = moved.grounded && !rising;
+    const grounded = !free && moved.grounded && !rising;
     if (grounded) { state.velocity.y = 0; state.sinceGround = 0; }
     else state.sinceGround += dt;
     if (state.jumpRequested) {
       state.jumpRemaining -= dt;
       if (state.jumpRemaining < 0) state.jumpRequested = false;
     }
-    const moving = Math.hypot(state.velocity.x, state.velocity.z) > 0.01;
+    const moving = speedOf(state.velocity, free) > 0.01;
     this.transitions(component, state, grounded, moving, jumped);
   }
 
   /**
    * A dynamic Rigid Body: steers its horizontal velocity toward the input and
    * adds the jump, and leaves gravity, damping, collisions and impulses to
-   * physics. The published velocity and ground are what the last step left.
+   * physics. In free movement it steers every axis and never stands or jumps.
+   * The published velocity and ground are what the last step left.
    */
-  private advanceBody(actor: Actor, component: ActorComponent, state: MovementState, props: MovementProperties, dt: number, physics: PhysicsWorldSync): void {
-    const body = physics.movementBody(actor, props);
+  private advanceBody(actor: Actor, component: ActorComponent, state: MovementState, props: MovementProperties, dt: number, physics: PhysicsWorldSync, free: boolean): void {
+    const body = physics.movementBody(actor, props, !free);
     if (!body) { this.unavailable(component, state); return; }
     state.unavailable = false;
     const is2D = physics.getBackend().kind === "2d";
@@ -312,40 +335,59 @@ export class MovementWorldSync {
     if (is2D) state.velocity.z = 0;
     const read = { ...state.velocity };
     const { ground } = body;
-    let supported = ground !== null && read.x * ground.x + read.y * ground.y + read.z * ground.z <= LEAVING_GROUND_SPEED;
+    let supported = !free && ground !== null && read.x * ground.x + read.y * ground.y + read.z * ground.z <= LEAVING_GROUND_SPEED;
     const target = { ...read };
-    this.steer(state, target, props, is2D, supported, dt);
+    this.steer(state, target, props, is2D, supported, free, dt);
     if (state.frameRootMotion) {
       target.x = state.frameRootMotion.x;
       target.z = is2D ? 0 : state.frameRootMotion.z;
     }
 
-    let jumped = false, vertical = written;
-    if (state.jumpRequested && (supported || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
+    // In free movement Y is steered like the other axes.
+    let jumped = false, vertical = written || (free && target.y !== read.y);
+    if (free) { state.jumpRequested = false; state.jumpRemaining = 0; }
+    else if (state.jumpRequested && (supported || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
       target.y = Math.max(target.y, 0) + props.jumpSpeed;
       state.jumpRequested = false; state.jumpRemaining = 0; state.sinceGround = Infinity;
       jumped = vertical = true; supported = false;
       state.velocity.y = target.y;
     }
-    if (target.y < -props.maxFallSpeed) { target.y = -props.maxFallSpeed; vertical = true; }
+    if (!free && target.y < -props.maxFallSpeed) { target.y = -props.maxFallSpeed; vertical = true; }
     // Unchanged velocity is not written, so a resting body can sleep.
     if (vertical || target.x !== read.x || target.z !== read.z)
-      physics.setActorLinearVelocity(actor.guid, vertical ? target : { x: target.x, z: target.z });
+      physics.setActorLinearVelocity(actor.guid, vertical || free ? target : { x: target.x, z: target.z });
     if (supported) state.sinceGround = 0;
     else state.sinceGround += dt;
     if (state.jumpRequested) {
       state.jumpRemaining -= dt;
       if (state.jumpRemaining < 0) state.jumpRequested = false;
     }
-    const moving = Math.hypot(state.velocity.x, state.velocity.z) > 0.01;
+    const moving = speedOf(state.velocity, free) > 0.01;
     this.transitions(component, state, supported, moving, jumped);
   }
 
   /**
    * Moves the horizontal part of `velocity` toward the frame's latched input: Acceleration with input, Braking
-   * without, scaled by Air Control off the ground.
+   * without, scaled by Air Control off the ground. In free movement every axis of the scene (X and Y in 2D) steers,
+   * at full strength.
    */
-  private steer(state: MovementState, velocity: Vec3, props: MovementProperties, is2D: boolean, grounded: boolean, dt: number): void {
+  private steer(state: MovementState, velocity: Vec3, props: MovementProperties, is2D: boolean, grounded: boolean, free: boolean, dt: number): void {
+    if (free) {
+      let x = state.frameInput.x, y = state.frameInput.y;
+      let z = is2D ? 0 : state.frameInput.z;
+      const strength = Math.hypot(x, y, z);
+      if (strength > 1) { x /= strength; y /= strength; z /= strength; }
+      const deltaX = x * props.maxSpeed - velocity.x;
+      const deltaY = y * props.maxSpeed - velocity.y;
+      const deltaZ = z * props.maxSpeed - velocity.z;
+      const distance = Math.hypot(deltaX, deltaY, deltaZ);
+      const rate = strength > 1e-6 ? props.acceleration : props.braking;
+      const factor = distance > 0 ? Math.min(1, rate * dt / distance) : 0;
+      velocity.x += deltaX * factor;
+      velocity.y += deltaY * factor;
+      velocity.z = is2D ? 0 : velocity.z + deltaZ * factor;
+      return;
+    }
     let x = state.frameInput.x;
     let z = is2D ? 0 : state.frameInput.z;
     const strength = Math.hypot(x, z);
@@ -382,7 +424,7 @@ export class MovementWorldSync {
       if (typeof live !== "object" || live === null || !Object.is(live.x, v.x) || !Object.is(live.y, v.y) || !Object.is(live.z, v.z)) {
         component.setVariable("velocity", { ...v });
       }
-      publishValue(component, "speed", Math.hypot(v.x, v.z));
+      publishValue(component, "speed", speedOf(v, state.free));
       publishValue(component, "isGrounded", state.grounded);
       publishValue(component, "isInAir", !state.grounded);
       publishValue(component, "isMoving", state.moving);
@@ -400,7 +442,7 @@ export class MovementWorldSync {
     for (const event of events) {
       if (component.destroyed || !component.owner || component.owner.destroyed || !this.host.eligible(component.owner)) break;
       this.scripted = true;
-      this.host.event(component, event, { velocity: { ...state.velocity }, speed: Math.hypot(state.velocity.x, state.velocity.z) });
+      this.host.event(component, event, { velocity: { ...state.velocity }, speed: speedOf(state.velocity, state.free) });
     }
   }
 }

@@ -30,7 +30,7 @@ import { m, metrePoint, stressPoint, type FeatureTestZoneId } from "./layout";
  * gravity), every 3D collider shape, collision layers, a trigger, constraints
  * of every kind, ragdolls, a blocking volume and scripted Movement walkers in
  * the Physics and Constraints And Movement zones, plus the `FT_Stress` body
- * pile. Classes: `FT_PhysWalker`, `FT_PhysBodyWalker`, `FT_PhysLaunchPad`,
+ * pile. Classes: `FT_PhysWalker`, `FT_PhysBodyWalker`, `FT_PhysFlyer`, `FT_PhysLaunchPad`,
  * `FT_PhysSweeper`, `FT_PhysSpring` (Event Physics Tick) and `FT_PhysTickMeter`
  * (a Material parameter driven by Event Tick's Delta Seconds).
  *
@@ -63,6 +63,9 @@ const WALKER_SPEED = 2;
 const WALKER_TURN_RATE = 45;
 /** Launch impulse in kg·m/s, authored in world units (kg·cm/s). */
 const LAUNCH_IMPULSE = m(14);
+/** `FT_PhysFlyer`: top speed in metres per second and bob rate in radians per second (Set Movement Input Y = sin(rate · t)). */
+const FLYER_SPEED = 1.5;
+const FLYER_BOB_RATE = 1.2;
 /** Throws a walker (mass 1) about 0.8 m up. */
 const WALKER_LAUNCH_IMPULSE = m(4);
 const SWEEPER_ARM = 5.6;
@@ -110,6 +113,7 @@ interface PlacedClass {
 interface PhysicsRefs {
   walker: PlacedClass;
   bodyWalker: PlacedClass;
+  flyer: PlacedClass;
   launchPad: PlacedClass;
   sweeper: PlacedClass;
   spring: PlacedClass;
@@ -130,11 +134,12 @@ export async function buildFeatureTestPhysics(ctx: FeatureTestContext): Promise<
   const palette = paletteOf(ctx);
   const walker = await saveWalker(ctx, palette, false);
   const bodyWalker = await saveWalker(ctx, palette, true);
+  const flyer = await saveFlyer(ctx, palette);
   const launchPad = await saveLaunchPad(ctx, palette);
   const sweeper = await saveSweeper(ctx, palette);
   const spring = await saveSpring(ctx, palette);
   const tickMeter = await saveTickMeter(ctx, palette);
-  refsByContext.set(ctx, { walker, bodyWalker, launchPad, sweeper, spring, tickMeter });
+  refsByContext.set(ctx, { walker, bodyWalker, flyer, launchPad, sweeper, spring, tickMeter });
 }
 
 /** Project Settings › Physics › Simulation the starter authors. */
@@ -530,6 +535,42 @@ async function saveWalker(ctx: FeatureTestContext, palette: Palette, withBody: b
     ],
   });
   const ref = await ctx.saveClass({ folder: FOLDER, name: withBody ? "FT_PhysBodyWalker" : "FT_PhysWalker", parentClass: "Actor", graph });
+  return { ref, components };
+}
+
+/**
+ * Free movement: Movement beside a dynamic Rigid Body with Gravity Scale 0. Each Tick sets the Movement input
+ * straight up or down by sin(rate · game time), so the flyer bobs along Y with nothing holding it up.
+ */
+async function saveFlyer(ctx: FeatureTestContext, palette: Palette): Promise<PlacedClass> {
+  const setInput = movementFunction("Set Movement Input");
+  const components: SerializedComponent[] = [
+    visual("prefab-body", "sphere", { scale: fit(0.8), materialGuid: palette.surface }),
+    visual("prefab-ring", "cylinder", { scale: fitCylinder(1.2, 0.1), materialGuid: palette.emissive }),
+    comp("prefab-movement", "MovementComponent", { maxSpeed: m(FLYER_SPEED), acceleration: m(10) }, undefined, { name: "Movement" }),
+    body("prefab-rigid-body", "dynamic", { gravityScale: 0 }),
+  ];
+  const graph = classGraph({
+    components,
+    nodes: [
+      gNode("tick", "flow.event.tick", 0, 0),
+      gNode("time", "time.getGameTimeSeconds", 0, 160),
+      gNode("phase", "math.mul", 220, 160, { "default:b": FLYER_BOB_RATE }),
+      gNode("sine", "math.sin", 440, 160),
+      gNode("up", "vector.make3", 660, 160, { "default:x": 0, "default:z": 0 }),
+      gNode("movement", "component.getNamed", 660, 320, { componentClassId: "MovementComponent", implicitSelf: true }),
+      componentCall("drive", 900, 0, "MovementComponent", setInput),
+    ],
+    edges: [
+      gExec("tick", "drive"),
+      gWire("time", "seconds", "phase", "a"),
+      gWire("phase", "out", "sine", "in"),
+      gWire("sine", "out", "up", "y"),
+      gWire("movement", "out", "drive", "target"),
+      gWire("up", "out", "drive", "direction"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysFlyer", parentClass: "Actor", graph });
   return { ref, components };
 }
 
@@ -1074,6 +1115,8 @@ function placeMovementZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: 
     tf(at(round(4 + loopRadius), 1, 7), { rotationDeg: [0, 180, 0] }),
     { Heading: 180, Hop: true }));
   add(classActor(refs.bodyWalker, "ft-phys-walker-c", "Movement Body Walker", tf(at(round(-4 - loopRadius), 1, 7))));
+  // Free movement: a Gravity Scale 0 Rigid Body that Movement steers up and down between the loops.
+  add(classActor(refs.flyer, "ft-phys-flyer", "Movement Flyer", tf(at(0, 2.5, 7))));
   add(classActor(refs.launchPad, "ft-phys-walker-pad-a", "Walker Launch Pad A", tf(at(4, 0, round(7 + loopRadius))),
     { LaunchImpulse: WALKER_LAUNCH_IMPULSE }));
   add(classActor(refs.launchPad, "ft-phys-walker-pad-c", "Walker Launch Pad C", tf(at(-4, 0, round(7 + loopRadius))),
