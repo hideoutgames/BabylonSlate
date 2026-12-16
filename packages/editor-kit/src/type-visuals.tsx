@@ -129,7 +129,7 @@ import {
   phosphorIcon,
   tablerIcon,
 } from "./library-icons";
-import { ENGINE_COMPONENT_CLASS_IDS } from "@haptic/core";
+import { defaultActorClass, ENGINE_COMPONENT_CLASS_IDS, ENGINE_DEFAULT_ACTOR_CLASSES } from "@haptic/core";
 import { cn } from "@haptic/ui/lib/utils";
 import { assetColorVar } from "@haptic/ui/lib/data-types";
 
@@ -340,6 +340,8 @@ const ENGINE_PARENT: Record<string, string | null> = {
   "2DRichTextComponent": "ActorComponent",
   "2DPanelComponent": "ActorComponent",
   "2DPostProcessingPanelComponent": "ActorComponent",
+  // Default actor classes (2D Text Actor, Light Actor, …); RenderTargetCapture and SceneStreamingActor are above.
+  ...Object.fromEntries(ENGINE_DEFAULT_ACTOR_CLASSES.map((entry) => [entry.classId, entry.parent])),
 };
 
 const ICON_BY_ID: Record<string, TypeVisualGlyph> = {
@@ -620,11 +622,16 @@ function candidateIds(query: TypeVisualQuery): string[] {
     seen.add(id);
     ids.push(id);
   };
-  for (const id of query.ancestry ?? []) push(id);
-  push(query.classId);
+  // A default actor class without an icon of its own shows its component's.
+  const pushClass = (id: string | null | undefined) => {
+    push(id);
+    push(defaultActorClass(id)?.componentClassId);
+  };
+  for (const id of query.ancestry ?? []) pushClass(id);
+  pushClass(query.classId);
   let parent = query.classId ? engineParentOf(query.classId) : undefined;
   while (parent) {
-    push(parent);
+    pushClass(parent);
     parent = engineParentOf(parent);
   }
   push(query.parentClass);
@@ -648,6 +655,8 @@ function familyFor(query: TypeVisualQuery, iconId: string | undefined): AssetVis
   ) {
     return "class";
   }
+  // A default actor class (or a Class extending one) borrows its component's icon but stays a class.
+  if (defaultActorClass(query.classId) || query.ancestry?.some((id) => defaultActorClass(id))) return "class";
   if (iconId && COMPONENT_CLASS_IDS.has(iconId)) return "component";
   if (iconId && iconId in ENGINE_PARENT) return "class";
   return "unknown";
@@ -738,6 +747,12 @@ export function resolveActorTypeVisual(actor: {
       COMPONENT_CLASS_IDS.has(component.classId),
     );
     if (hint) return resolveComponentTypeVisual(hint);
+  }
+  // A default actor class shows its component, with the icon of its authored light kind (a Directional Light).
+  const row = defaultActorClass(classId);
+  if (row) {
+    const component = actor.components?.find((entry) => entry.classId === row.componentClassId);
+    return resolveComponentTypeVisual(component ?? { classId: row.componentClassId });
   }
 
   return resolveTypeVisual({

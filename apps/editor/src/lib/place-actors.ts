@@ -10,6 +10,8 @@ import {
   identitySerializedTransform,
   isFocusTargetClass,
   isSceneLayerDeniedComponent,
+  placedActorClassId,
+  sceneLayerActorClassId,
   type SerializedActor,
   type SerializedComponent,
   type SerializedScene,
@@ -569,8 +571,15 @@ export function spawnPlacedActor(
 ): SerializedActor {
   const kind = item.kind;
   const transform = placedTransform(position);
-  const finish = (actor: SerializedActor): SerializedActor =>
-    applyOverlayPlace({ ...actor, name: uniqueSceneActorName(scene, actor.name) }, options?.overlay === true);
+  const overlay = options?.overlay === true;
+  // An engine item is its primary component's default actor class (a 2D Text is a 2D Text Actor); a Prefab instance
+  // stays a plain Actor, and an Empty Actor has no component.
+  const finish = (actor: SerializedActor): SerializedActor => applyOverlayPlace({
+    ...actor,
+    ...(actor.classId === "Actor" && !actor.prefabGuid && actor.components[0]
+      ? { classId: placedActorClassId(actor.components[0].classId, overlay) } : {}),
+    name: uniqueSceneActorName(scene, actor.name),
+  }, overlay);
   if (kind.type === "scene-layer-switcher") return finish(createActor(id, SWITCHER_ACTOR_NAME, { classId: "SceneLayerActorSwitcher", transform, properties: { sceneLayerActors: [], initialIndex: 0 } }));
   if (kind.type === "shape") {
     // A 3D Ground is a floor: keep the view-center X/Z but sit it at y = 0
@@ -764,7 +773,7 @@ export function spawnPlacedActor(
     }));
   }
   if (kind.type === "render-target-capture") {
-    return finish(createActor(id, item.title, { classId: "RenderTargetCapture", transform, components: [{ id: `${id}-capture`, classId: "RenderTargetCaptureComponent", properties: defaultPropertiesFor("RenderTargetCaptureComponent") }] }));
+    return finish(createActor(id, item.title, { transform, components: [{ id: `${id}-capture`, classId: "RenderTargetCaptureComponent", properties: defaultPropertiesFor("RenderTargetCaptureComponent") }] }));
   }
   if (kind.type === "overlay-2d") {
     return finish(createActor(id, item.title, {
@@ -884,7 +893,8 @@ function applyOverlayPlace(
   if (!overlay) return actor;
   return {
     ...actor,
-    classId: actor.classId === "Actor" ? "SceneLayerActor" : actor.classId,
+    // A layer keeps only Scene Layer Actor classes: a world kind there (a Mesh, a Sprite) is a plain Scene Layer Actor.
+    classId: sceneLayerActorClassId(actor.classId),
     components: actor.components.filter(
       (component) => !isSceneLayerDeniedComponent(component.classId),
     ),

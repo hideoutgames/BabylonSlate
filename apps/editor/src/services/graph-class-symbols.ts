@@ -6,6 +6,7 @@
 import type { GraphClassMemberPin, SerializedGraph } from "@haptic/core";
 import { engineParentOf, formatEventMemberName, walkAncestry } from "@haptic/editor-kit";
 import {
+  acceptsObjectReference,
   isAssignable,
   pinTypeEquals,
   type ClassHierarchy,
@@ -260,13 +261,16 @@ function adoptsDelegateSignature(
 
 /**
  * An input that lists `accepts` (a numeric operator's operand) also takes a wire of exactly one of
- * those types; the editor then retypes the pin to it, so validation sees a matching wire.
+ * those types; the editor then retypes the pin to it, so validation sees a matching wire. An object
+ * entry (a component Target's default actor) takes that class and its subclasses as they are.
  */
 function acceptedForRetype(
   outgoing: { type: { kind: string } },
   incoming: { accepts?: ReadonlyArray<{ kind: string }> },
+  hierarchy?: ClassHierarchy,
 ): boolean {
-  return incoming.accepts?.some((type) => pinTypeEquals(outgoing.type as PinType, type as PinType)) === true;
+  return incoming.accepts?.some((type) => pinTypeEquals(outgoing.type as PinType, type as PinType)) === true ||
+    acceptsObjectReference(outgoing.type as PinType, incoming.accepts as PinType[] | undefined, { hierarchy });
 }
 
 /**
@@ -286,7 +290,7 @@ export function scriptPinCompatibility(
 ): PinCompatibilityRule {
   return (outgoing, incoming) =>
     adoptsDelegateSignature(outgoing, incoming) ||
-    acceptedForRetype(outgoing, incoming) ||
+    acceptedForRetype(outgoing, incoming, hierarchy) ||
     // A reference input takes a writable variable of its exact type; a wildcard one (Set By-Ref Var) takes any.
     // A Reroute knot's output (`anyKind`) passes on whatever feeds it, which the rule cannot see: validation
     // reads the wire through the knot and reports `pin.invalid_reference` when that source is not writable.
