@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { ContentBrowserNewAssetDialog, ContentBrowserNewAssetMenu } from "./content-browser-new-asset-dialog";
 import { CONTENT_BROWSER_FOLDER_COLOR } from "./content-browser-folder-tile";
 import type { CreatableAssetType } from "../lib/content-browser-helpers";
-import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
+import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { createExtensionSettings, normalizeExtensionContributions } from "@haptic/assets";
 import { extensionAssetTypes } from "../lib/extension-asset-types";
 
@@ -235,7 +235,7 @@ describe("ContentBrowserNewAssetDialog", () => {
     expect(screen.getByTestId("tree-row-Door")).toBeTruthy();
     // Graph Classes are no Code parents; every engine base a Class can extend is.
     expect(screen.queryByTestId("tree-row-Hero")).toBeNull();
-    for (const id of ENGINE_BASE_CLASSES) expect(screen.getByTestId(`tree-row-${id}`)).toBeTruthy();
+    for (const id of ENGINE_CODE_BASE_CLASSES) expect(screen.getByTestId(`tree-row-${id}`)).toBeTruthy();
     tap("Door");
     expect(onParentClassChange).toHaveBeenCalledWith("Door");
     rerender(
