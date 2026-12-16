@@ -98,4 +98,22 @@ describe("the node API", () => {
     }
     expect(api.latentDriver).toMatch(/^var __latent = /);
   });
+
+  it("returns Cast To's Result whichever exec output runs, and takes every operand of an operand-typed function", () => {
+    type Fn = (ctx: unknown, ...args: unknown[]) => unknown;
+    const load = (id: string) => new Function("__latent", `"use strict"; return ${api.functions.find((fn) => fn.id === id)!.source};`)(
+      new Function("__latent", "return 0;"),
+    ) as Fn;
+    const castToObject = load("casting.cast");
+    const ctx = { isA: (object: { classId?: string } | null, classId: string) => object?.classId === classId };
+    const hero = { classId: "Hero" };
+    expect(castToObject(ctx, hero, "Hero")).toBe(hero);
+    expect(castToObject(ctx, { classId: "Rock" }, "Hero")).toBeNull();
+    expect(castToObject(ctx, null, "Hero")).toBeNull();
+    // The dispatcher reads every argument's kind, so Add's Float B default of 1 never stands in for a missing one.
+    const add = load("math.add");
+    expect(add({}, 2, 3)).toBe(5);
+    expect(() => add({}, 2)).toThrow(TypeError);
+    expect(api.functions.find((fn) => fn.id === "math.add")!.params.map((param) => param.optional)).toEqual([false, false]);
+  });
 });

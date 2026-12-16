@@ -357,7 +357,8 @@ function pushPinDefaultRows(
 ): void {
   {
     const key = pinDefaultPropertyKey(entry.pinId);
-    const typeDefault = defaultJsValue(entry.type);
+    // A row resets to what the unset pin reads: the catalog default (Add's Float B is 1), else the type's.
+    const typeDefault = entry.defaultValue !== undefined ? entry.defaultValue : defaultJsValue(entry.type);
     switch (entry.type.kind) {
       case "tag":
         rows.push({
