@@ -1,12 +1,18 @@
 /**
- * Adding into the selection in a Scene Layer host: a new element goes into the one selected container (an actor or
- * component that is a layout box, or a 2D Panel framing its content) instead of the layer's root, taking the
- * container's default slot, or a grid's next free cell. Other 2D elements can hold children too (a Button's label),
- * but adding next to them is the common case, so they are not containers here.
+ * Adding into the selection in a Scene Layer host: a new element goes into the one selected container (an actor that
+ * is a layout box, a 2D Panel framing its content, or a 2D Button drawing its own rectangle, whose label it centres)
+ * instead of the layer's root, taking the container's default slot, or a grid's next free cell. Other 2D elements can
+ * hold children too (a 2D Slider, a 2D Texture), but adding next to them is the common case, so they are not
+ * containers here. Add Component on one actor follows the box and Panel rule only: a 2D Button there makes the
+ * actor's visual clickable.
  */
 import {
+  isOverlayHelperActor,
   isOverlaySlotBoxClass,
+  OVERLAY_BUTTON_CLASS_ID,
+  overlayActorContentSized,
   overlayActorRootBox,
+  overlayActorRootVisual,
   overlaySlotInNextGridCell,
   type OverlayLayoutSlot,
   type SerializedActor,
@@ -25,6 +31,17 @@ function rootContainer<C extends { classId: string; parentId?: string | null; de
   return overlayActorRootBox({ components: roots }) ?? roots.find((component) => isContainerClass(component.classId));
 }
 
+/**
+ * Whether an actor is a 2D Button that draws its own rectangle and centres the actors it holds: its root visual is the
+ * button, with no other visual on the actor (beside a 2D Text or 2D Texture the button only makes that visual
+ * clickable) and not a helper making its parent's visual clickable.
+ */
+function isButtonContainer(actor: SerializedActor, actors: readonly SerializedActor[]): boolean {
+  if (overlayActorRootVisual(actor)?.classId !== OVERLAY_BUTTON_CLASS_ID || !overlayActorContentSized(actor)) return false;
+  const parent = actor.parentId ? actors.find((entry) => entry.id === actor.parentId) : undefined;
+  return !isOverlayHelperActor(actor, parent);
+}
+
 /** The selected actor new elements go into: the one selected actor, when it is a container; otherwise null. */
 export function selectedPlaceContainer(
   actors: readonly SerializedActor[],
@@ -32,12 +49,12 @@ export function selectedPlaceContainer(
 ): SerializedActor | null {
   if (selectedActorIds.length !== 1) return null;
   const actor = actors.find((entry) => entry.id === selectedActorIds[0]);
-  return actor && rootContainer(actor.components) ? actor : null;
+  return actor && (rootContainer(actor.components) || isButtonContainer(actor, actors)) ? actor : null;
 }
 
 /**
  * New actors placed into `container`: its children, at its origin for it to lay them out, each with the container's
- * default slot or, in a Uniform Grid or Grid Panel, the next free cell after its children and the actors placed
+ * default slot (none stored: a 2D Button centres it) or, in a Uniform Grid or Grid Panel, the next free cell after its children and the actors placed
  * before it.
  */
 export function placeIntoContainer(

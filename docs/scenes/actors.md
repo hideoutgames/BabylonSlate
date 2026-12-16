@@ -25,7 +25,7 @@ In **Design** mode, the **Assets** window below the **Outliner** lists the Model
 - **Sort** orders entries by **Name**, **Type** or **Folder**. The two buttons beside it switch between **Cards** and **List**.
 - Select as in the **Outliner**: tap to select, hold <kbd>Mod</kbd> to add or remove an entry, or hold <kbd>Shift</kbd> to select a range. On touch, hold an entry and choose **Select** to add it to the selection.
 - Drag an entry onto the viewport to place it where you let go: in 3D it lands on the surface under the pointer, as in [Place an actor](#place-an-actor). Dragging a selected entry places the whole selection, spread in a grid around that point, each resting on that surface. On touch, drag sideways toward the viewport to start at once; moving up or down scrolls the list, unless you hold the entry briefly first.
-- Double-tap an entry, or tap **Place** under the list, to place at the centre of the viewport. In a Scene Layer with one box, grid or other container selected, it goes inside that container instead (the entry's menu reads **Place In** and the container's name); dragging still places where you let go.
+- Double-tap an entry, or tap **Place** under the list, to place at the centre of the viewport. In a Scene Layer with one box, grid, 2D Panel or 2D Button selected, it goes inside that element instead (the entry's menu reads **Place In** and the container's name); dragging still places where you let go.
 - A Sprite or Tilemap is placed as an actor with a [Sprite](../components/sprite.md) or [Tilemap](../components/tilemap.md) component already set to that asset.
 - Hold or right-click an entry for **Place**, **Open** and **Show in Content Browser**.
 
