@@ -4,7 +4,7 @@ import {
   ENGINE_EASING_CURVE_ENUM_ID, ENGINE_TWEEN_SPACE_ENUM_ID,
   type NodeDefinition, type PinType,
 } from "@haptic/scripting";
-import { SCENE_LAYER_ELEMENT_CLASSES, selfActorPin, selfPin } from "./self-pin";
+import { SCENE_LAYER_ELEMENT_CLASSES, componentTargetPin, selfActorPin, selfPin } from "./self-pin";
 
 const curve = enumRef(ENGINE_EASING_CURVE_ENUM_ID);
 const space = enumRef(ENGINE_TWEEN_SPACE_ENUM_ID);
@@ -32,7 +32,8 @@ function tweenNode(
       pin("execOut", "Completed", "out", EXEC),
       target === actor ? selfActorPin("target", "Target")
         : target === renderTarget ? selfPin("target", "Target", renderTarget)
-        : { ...pin("target", "Target", "in", target ?? value), ...(target ? { subject: true } : { reference: "required" as const }) },
+        : target?.kind === "objectRef" ? componentTargetPin("target", "Target", target.classId)
+        : { ...pin("target", "Target", "in", value), reference: "required" as const },
       pin("a", "A", "in", value, "data", true, initial),
       pin("b", "B", "in", value, "data", true, initial),
       pin("duration", "Duration", "in", FLOAT, "data", true, 2),

@@ -143,6 +143,20 @@ export type AssignabilityOptions = {
 };
 
 /**
+ * Whether an input's `accepts` list takes an object reference of `from` as it is: an `objectRef` entry `from` is
+ * assignable to (a Light Actor into a Light Component Target, which the runtime resolves to the actor's component).
+ * Only object entries count here; a numeric operator's `accepts` is a retype the editor applies first.
+ */
+export function acceptsObjectReference(
+  from: PinType,
+  accepts: readonly PinType[] | undefined,
+  options: AssignabilityOptions = {},
+): boolean {
+  return from.kind === "objectRef" &&
+    accepts?.some((type) => type.kind === "objectRef" && isAssignable(from, type, options)) === true;
+}
+
+/**
  * Can a value of `from` be wired into a pin of type `to`?
  */
 export function isAssignable(

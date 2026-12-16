@@ -89,6 +89,11 @@ export function propertyTweenReference(
       set(value) { writeRenderTransform(object, { [channel!]: value }, services); },
     };
   }
+  // A 2D Scroll Box Actor (its Target accepts the default actor) tweens its scroll box.
+  if (property === "scroll.offset" && target instanceof Actor) {
+    const scrollBox = target.components.find((component) => component.classId === "2DScrollBoxComponent" && !component.destroyed);
+    return scrollBox ? propertyTweenReference(scrollBox, property, type, space, services) : null;
+  }
   if (!(target instanceof ActorComponent) || propertyTypes[property] !== type) return null;
   let keys: string[];
   switch (property) {

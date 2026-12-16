@@ -5,10 +5,11 @@ import {
   RESOLVING_WILDCARD,
   objectRef,
   pinTypeForVariable,
+  defaultValueLiteral,
 } from "@haptic/scripting";
 import { declaredValueUnit } from "@haptic/core";
 import { hoistCowHelpers } from "./cow-helpers";
-import { localVariableIdent } from "./member-pins";
+import { forwardComponentClassId, forwardedTargetExpr, localVariableIdent } from "./member-pins";
 import { subject } from "./self-pin";
 
 /** The variable's display unit, stamped on its node, for the Set value literal. */
@@ -73,10 +74,31 @@ function storeKeyOf(properties: Record<string, unknown>, name: string): string {
     : name;
 }
 
+/**
+ * The object a default actor's wrapper variable lives on: the Target's (or, on the actor's own Class, Self's)
+ * forwarded component. Undefined for any other variable node.
+ */
+function forwardedOwnerExpr(
+  ctx: Parameters<NonNullable<NodeDefinition["codegen"]>>[0],
+  name: string,
+): string | undefined {
+  const forward = forwardComponentClassId(ctx.node.properties);
+  if (!forward) return undefined;
+  const target = usesImplicitSelf(ctx) ? "ctx.self" : ctx.input("target");
+  return forwardedTargetExpr(target, forward, String(ctx.node.properties.title ?? name));
+}
+
 function memberGetExpr(
   ctx: Parameters<NonNullable<NodeDefinition["codegen"]>>[0],
   name: string,
 ): string {
+  const forwarded = forwardedOwnerExpr(ctx, name);
+  if (forwarded) {
+    const quoted = JSON.stringify(storeKeyOf(ctx.node.properties, name));
+    const valueType = ctx.node.pins.find((entry) => entry.id === "value" && entry.direction === "out")?.type;
+    // A missing component reads the value's type default, as an empty Target does.
+    return `(ctx.getVariableFrom(${forwarded}, ${quoted}) ?? ${valueType ? defaultValueLiteral(valueType) : "null"})`;
+  }
   const componentId = ctx.node.properties.componentId;
   const target = usesImplicitSelf(ctx) ? "ctx.self" : ctx.input("target");
   if (typeof componentId === "string" && componentId.length > 0) {
@@ -102,7 +124,8 @@ export const variableNodes: NodeDefinition[] = [
           name,
           "out",
           variablePinType(properties),
-        ), ...(!properties.getOnly && !properties.componentId
+        // A default actor's wrapper reads through its component, so it is no storage a reference input can write.
+        ), ...(!properties.getOnly && !properties.componentId && !forwardComponentClassId(properties)
           ? { reference: "writable" as const } : {}) },
       ];
     },
@@ -155,7 +178,10 @@ export const variableNodes: NodeDefinition[] = [
       const quoted = JSON.stringify(storeKeyOf(ctx.node.properties, name));
       // Evaluate the value once: the stored value and the output are one sample.
       ctx.emit(`${out} = ${value};`);
-      if (usesImplicitSelf(ctx)) {
+      const forwarded = forwardedOwnerExpr(ctx, name);
+      if (forwarded) {
+        ctx.emit(`ctx.setVariableOn(${forwarded}, ${quoted}, ${out});`);
+      } else if (usesImplicitSelf(ctx)) {
         ctx.emit(`ctx.setVariable(${quoted}, ${out});`);
       } else {
         ctx.emit(

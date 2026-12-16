@@ -9,10 +9,8 @@ import {
   enumRef,
   ENGINE_EASING_CURVE_ENUM_ID,
 } from "@haptic/scripting";
-import { subject } from "./self-pin";
+import { componentTargetPin } from "./self-pin";
 
-const CAMERA = objectRef("CameraComponent");
-const LIGHT = objectRef("LightComponent");
 
 export const illuminationNodes: NodeDefinition[] = [
   {
@@ -59,7 +57,7 @@ export const illuminationNodes: NodeDefinition[] = [
     category: "camera",
     pure: true,
     pins: () => [
-      subject(pin("target", "target", "in", CAMERA)),
+      componentTargetPin("target", "target", "CameraComponent"),
       pin("out", "fov", "out", FLOAT),
     ],
     codegen: (ctx) => ({
@@ -73,7 +71,7 @@ export const illuminationNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      subject(pin("target", "target", "in", CAMERA)),
+      componentTargetPin("target", "target", "CameraComponent"),
       pin("fov", "fov", "in", FLOAT),
     ],
     codegen: (ctx) => {
@@ -88,7 +86,7 @@ export const illuminationNodes: NodeDefinition[] = [
     category: "camera",
     pure: true,
     pins: () => [
-      subject(pin("target", "target", "in", CAMERA)),
+      componentTargetPin("target", "target", "CameraComponent"),
       pin("out", "size", "out", FLOAT),
     ],
     codegen: (ctx) => ({
@@ -102,7 +100,7 @@ export const illuminationNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      subject(pin("target", "target", "in", CAMERA)),
+      componentTargetPin("target", "target", "CameraComponent"),
       pin("size", "size", "in", FLOAT),
     ],
     codegen: (ctx) => {
@@ -117,7 +115,7 @@ export const illuminationNodes: NodeDefinition[] = [
     category: "light",
     pure: true,
     pins: () => [
-      subject(pin("target", "Target", "in", LIGHT)),
+      componentTargetPin("target", "Target", "LightComponent"),
       pin("out", "Enabled", "out", BOOL),
     ],
     codegen: (ctx) => ({ out: `ctx.isLightEnabled(${ctx.input("target")})` }),
@@ -128,7 +126,7 @@ export const illuminationNodes: NodeDefinition[] = [
     category: "light",
     pure: true,
     pins: () => [
-      subject(pin("target", "Target", "in", LIGHT)),
+      componentTargetPin("target", "Target", "LightComponent"),
       pin("out", "Color", "out", COLOR),
     ],
     codegen: (ctx) => ({ out: `ctx.getLightColor(${ctx.input("target")})` }),
@@ -139,7 +137,7 @@ export const illuminationNodes: NodeDefinition[] = [
     category: "light",
     pure: true,
     pins: () => [
-      subject(pin("target", "Target", "in", LIGHT)),
+      componentTargetPin("target", "Target", "LightComponent"),
       pin("out", "Intensity", "out", FLOAT),
     ],
     codegen: (ctx) => ({ out: `ctx.getLightIntensity(${ctx.input("target")})` }),
@@ -151,7 +149,7 @@ export const illuminationNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      subject(pin("target", "target", "in", LIGHT)),
+      componentTargetPin("target", "target", "LightComponent"),
       pin("enabled", "enabled", "in", BOOL),
     ],
     codegen: (ctx) => {
@@ -167,7 +165,7 @@ export const illuminationNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      subject(pin("target", "target", "in", LIGHT)),
+      componentTargetPin("target", "target", "LightComponent"),
       pin("color", "color", "in", COLOR),
     ],
     codegen: (ctx) => {
@@ -183,7 +181,7 @@ export const illuminationNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      subject(pin("target", "target", "in", LIGHT)),
+      componentTargetPin("target", "target", "LightComponent"),
       pin("intensity", "intensity", "in", FLOAT),
     ],
     codegen: (ctx) => {
