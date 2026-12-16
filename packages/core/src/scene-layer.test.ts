@@ -35,6 +35,18 @@ describe("SceneLayer schema", () => {
     });
   });
 
+  it("keeps only Scene Layer Actor classes: a plain or world default actor becomes a Scene Layer Actor", () => {
+    const layer = normalizeSceneLayer({
+      actors: [
+        createActor("plain", "Plain"),
+        createActor("mesh", "Box", { classId: "MeshActor", components: [{ id: "m", classId: "MeshComponent", properties: {} }] }),
+        createActor("text", "Text", { classId: "2DTextActor", components: [{ id: "t", classId: "2DTextComponent", properties: {} }] }),
+        createActor("hero", "Hero", { classId: "MyLayerHero" }),
+      ],
+    });
+    expect(layer.actors.map((actor) => actor.classId)).toEqual(["SceneLayerActor", "SceneLayerActor", "2DTextActor", "MyLayerHero"]);
+  });
+
   it("normalizes a partial payload and drops unsupported world-only components", () => {
     const layer = normalizeSceneLayer({
       name: "HUD",

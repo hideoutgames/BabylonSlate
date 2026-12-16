@@ -542,6 +542,57 @@ describe("functions.call", () => {
   });
 });
 
+describe("functions.call of a default actor's wrapper", () => {
+  const setTextGraph = (registry: NodeRegistry): LogicGraph => ({
+    id: "g",
+    kind: "event",
+    nodes: [
+      node(registry, "begin", "flow.event.beginPlay"),
+      node(registry, "call", "functions.call", {
+        functionName: "Set Text", runtime: "setText", classId: "2DTextActor", forwardComponentClassId: "2DTextComponent",
+        // Called on Self in a Class extending the 2D Text Actor.
+        implicitSelf: true,
+        pins: [
+          { name: "exec", typeId: "exec", direction: "in" },
+          { name: "then", typeId: "exec", direction: "out" },
+          { name: "text", typeId: "string", direction: "in" },
+        ],
+        "default:text": "Score: 3",
+      }),
+    ],
+    edges: [{ id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "call", targetPinId: "exec" }],
+  });
+
+  function run(components: Record<string, unknown>) {
+    const registry = createDefaultNodeRegistry();
+    const compiled = compileGraph(setTextGraph(registry), { assetGuid: "a", registry });
+    const onBeginPlay = new Function(`${compiled.source.replace(/^export /gm, "")}\nreturn onBeginPlay;`)() as (context: unknown) => void;
+    const calls: unknown[] = [];
+    const errors: string[] = [];
+    onBeginPlay({
+      self: "label-actor",
+      getComponent: (actor: unknown, classId: string) => (actor === "label-actor" ? components[classId] ?? null : null),
+      callComponentFunction: (...args: unknown[]) => { calls.push(args); return {}; },
+      nullAccess: (message: string) => { errors.push(message); },
+    });
+    return { calls, errors };
+  }
+
+  it("calls the component function on the actor's component of the forwarded class", () => {
+    expect(run({ "2DTextComponent": "text-component" })).toEqual({
+      calls: [["text-component", "setText", { text: "Score: 3" }]],
+      errors: [],
+    });
+  });
+
+  it("acts on no component and names what is missing when the actor has none of that class", () => {
+    const { calls, errors } = run({});
+    // No component object reaches the runtime, which then does nothing, as with an empty Target.
+    expect(calls).toEqual([[undefined, "setText", { text: "Score: 3" }]]);
+    expect(errors).toEqual(["Set Text (Target): this 2D Text Actor has no 2D Text component."]);
+  });
+});
+
 describe("functions.call of a Pure function", () => {
   const SIGNATURE = [
     { name: "exec", typeId: "exec", direction: "in" },
