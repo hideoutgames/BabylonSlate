@@ -44,6 +44,12 @@ export const ENGINE_BASE_CLASSES = [
   CUSTOM_EASING_CURVE_CLASS_ID,
 ] as const;
 
+/**
+ * The engine bases a Code asset can extend: those whose id is a JavaScript identifier, as `extends <Base>` names it.
+ * The 2D default actor classes (`2DTextActor`, …) start with a digit, so only Class assets extend them.
+ */
+export const ENGINE_CODE_BASE_CLASSES: readonly string[] = ENGINE_BASE_CLASSES.filter((id) => /^[A-Za-z_$][\w$]*$/.test(id));
+
 /** Engine bases whose calls have no object (`this.self` is null), so no engine member could act on one. */
 const OBJECTLESS_BASES: ReadonlySet<string> = new Set(["FunctionLibrary", "EditorFunctionLibrary", "DebugCommand"]);
 
@@ -53,7 +59,7 @@ const OBJECTLESS_BASES: ReadonlySet<string> = new Set(["FunctionLibrary", "Edito
  * node API manifest's `memberOf`. Empty for classes no Code class can be, such as a Light Component.
  */
 export function codeMemberBasesOf(classIds: readonly string[]): string[] {
-  return ENGINE_BASE_CLASSES.filter((base) => !OBJECTLESS_BASES.has(base) && engineClassAncestry(base).some((id) => classIds.includes(id)));
+  return ENGINE_CODE_BASE_CLASSES.filter((base) => !OBJECTLESS_BASES.has(base) && engineClassAncestry(base).some((id) => classIds.includes(id)));
 }
 
 const DELTA_SECONDS: EngineScriptPin = { name: "deltaSeconds", typeId: "float", direction: "out" };

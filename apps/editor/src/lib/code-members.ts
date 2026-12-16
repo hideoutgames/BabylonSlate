@@ -4,7 +4,7 @@
  * New Asset and override completion write for it, and the member names of every other base, which validation
  * reports when a class defines one its own base never calls.
  */
-import { ENGINE_BASE_CLASSES, codeBaseMembersFor, type CodeBaseMember } from "@haptic/object-model";
+import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, type CodeBaseMember } from "@haptic/object-model";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { CodeMethod } from "./code-source";
 
@@ -69,7 +69,7 @@ let foreignNames: ReadonlyMap<string, readonly CodeBaseMember[]> | null = null;
 export function engineMembersByName(): ReadonlyMap<string, readonly CodeBaseMember[]> {
   if (foreignNames) return foreignNames;
   const byName = new Map<string, CodeBaseMember[]>();
-  for (const base of ENGINE_BASE_CLASSES) {
+  for (const base of ENGINE_CODE_BASE_CLASSES) {
     for (const member of codeBaseMembersFor(base).members) {
       const list = byName.get(member.name) ?? [];
       if (!list.includes(member)) list.push(member);

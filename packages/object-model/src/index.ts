@@ -54,6 +54,7 @@ export {
   COMMAND_RUN_EVENT,
   EDITOR_UTILITY_EVENTS,
   ENGINE_BASE_CLASSES,
+  ENGINE_CODE_BASE_CLASSES,
   codeBaseMembersFor,
   codeMemberBasesOf,
   codeTypeForPin,
