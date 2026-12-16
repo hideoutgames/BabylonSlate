@@ -396,6 +396,38 @@ describe("SceneOutlinerPanel menus", () => {
     expect(placed.layoutSlot).toBeUndefined();
   });
 
+  it("places a new 2D Text into a selected image button, a 2D Texture with a 2D Button, as its label", async () => {
+    harness.documentKind = "scene-layer";
+    harness.documentPath = "assets/Hud.scenelayer.hasset";
+    const scene = sceneLayerToEditorScene(createDefaultSceneLayer());
+    scene.actors = [
+      createActor("shop", "Shop Button", {
+        classId: "SceneLayerActor",
+        components: [
+          { id: "shop-texture", classId: "2DTextureComponent", properties: {}, parentId: null },
+          { id: "shop-button", classId: "2DButtonComponent", properties: {}, parentId: null },
+        ],
+      }),
+    ];
+    harness.scene = scene;
+    render(
+      <SceneEditingProvider>
+        <SceneOutlinerPanel {...({} as IDockviewPanelProps)} />
+      </SceneEditingProvider>,
+    );
+    fireEvent.click(screen.getByTestId("outliner-menu-shop"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Select" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    fireEvent.click(screen.getByTestId("outliner-add-actor"));
+    expect(screen.getByRole("dialog", { name: "Place In Shop Button" })).toBeTruthy();
+    fireEvent.click(screen.getByTestId("place-actors-item-2d-text"));
+    await waitFor(() => expect(applySceneChange).toHaveBeenCalledTimes(1));
+    const placed = applySceneChange.mock.calls[0]![1].actors.at(-1)!;
+    expect(placed.parentId).toBe("shop");
+    expect(placed.layoutSlot).toBeUndefined();
+  });
+
   describe("Wrap With and Replace With in a Scene Layer", () => {
     const useLayer = (boxExtra: Record<string, unknown> = {}) => {
       harness.documentKind = "scene-layer";

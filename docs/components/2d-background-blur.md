@@ -28,7 +28,7 @@ It blurs everything drawn before it, in the order Scene Layers draw:
 - Lower Scene Layers.
 - Earlier elements of its own layer: earlier root actors, earlier components and the actors it sits inside.
 
-Everything drawn after it draws sharp over it: its own children, later actors and higher layers. Put the content you want sharp, such as a label, inside it.
+Everything drawn after it draws sharp over it: its own children, later actors and higher layers. Put the content you want sharp, such as a label, inside it: select the blur's actor and use **Place Actors**, which places into it (its title reads **Place In** and the actor's name). A child fills the blur by default.
 
 ## Notes
 

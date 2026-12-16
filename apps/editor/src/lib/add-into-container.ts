@@ -1,10 +1,11 @@
 /**
- * Adding into the selection in a Scene Layer host: a new element goes into the one selected container (an actor that
- * is a layout box, a 2D Panel framing its content, or a 2D Button drawing its own rectangle, whose label it centres)
- * instead of the layer's root, taking the container's default slot, or a grid's next free cell. Other 2D elements can
- * hold children too (a 2D Slider, a 2D Texture), but adding next to them is the common case, so they are not
- * containers here. Add Component on one actor follows the box and Panel rule only: a 2D Button there makes the
- * actor's visual clickable.
+ * Adding into the selection in a Scene Layer host: a new element goes into the one selected container instead of the
+ * layer's root, taking the container's default slot, or a grid's next free cell. Containers are actors that are a
+ * layout box or a 2D Panel framing its content; Place Actors also places into a 2D Background Blur, a Post Processing
+ * Panel, a 2D Button drawing its own rectangle and an image button, whose label it centres. Other 2D elements can hold
+ * children too (a 2D Slider, a plain 2D Texture), but adding next to them is the common case, so they are not
+ * containers here. Add Component on one actor follows the box and Panel rule only: there a 2D Button makes the actor's
+ * visual clickable, and a new component beside a Blur or Post Processing Panel draws over it.
  */
 import {
   isOverlayHelperActor,
@@ -31,13 +32,27 @@ function rootContainer<C extends { classId: string; parentId?: string | null; de
   return overlayActorRootBox({ components: roots }) ?? roots.find((component) => isContainerClass(component.classId));
 }
 
+/** Content-sized frames that hold what Place Actors puts in them, filled by default, as a 2D Panel does. */
+const PLACE_FRAME_CLASS_IDS: ReadonlySet<string> = new Set(["2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"]);
+/** Image visuals that a 2D Button on their actor makes an image button, which centres what it holds. */
+const IMAGE_CLASS_IDS: ReadonlySet<string> = new Set(["2DTextureComponent", "2DMaterialComponent"]);
+/** Text visuals: a 2D Button beside one makes that text clickable, and the text is already the label. */
+const TEXT_CLASS_IDS: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichTextComponent"]);
+
 /**
- * Whether an actor is a 2D Button that draws its own rectangle and centres the actors it holds: its root visual is the
- * button, with no other visual on the actor (beside a 2D Text or 2D Texture the button only makes that visual
- * clickable) and not a helper making its parent's visual clickable.
+ * Whether Place Actors (not Add Component) puts new actors into this actor beyond its root container: a root 2D
+ * Background Blur or Post Processing Panel; an image button (its root visual a 2D Texture or 2D Material, with a 2D
+ * Button and no 2D Text or Rich Text on the actor); or a 2D Button that is its actor's only visual and no helper
+ * making its parent's visual clickable.
  */
-function isButtonContainer(actor: SerializedActor, actors: readonly SerializedActor[]): boolean {
-  if (overlayActorRootVisual(actor)?.classId !== OVERLAY_BUTTON_CLASS_ID || !overlayActorContentSized(actor)) return false;
+function isPlaceOnlyContainer(actor: SerializedActor, actors: readonly SerializedActor[]): boolean {
+  const live = actor.components;
+  if (live.some((component) => !component.parentId && PLACE_FRAME_CLASS_IDS.has(component.classId))) return true;
+  const visual = overlayActorRootVisual(actor);
+  if (visual && IMAGE_CLASS_IDS.has(visual.classId)) {
+    return live.some((component) => component.classId === OVERLAY_BUTTON_CLASS_ID) && !live.some((component) => TEXT_CLASS_IDS.has(component.classId));
+  }
+  if (visual?.classId !== OVERLAY_BUTTON_CLASS_ID || !overlayActorContentSized(actor)) return false;
   const parent = actor.parentId ? actors.find((entry) => entry.id === actor.parentId) : undefined;
   return !isOverlayHelperActor(actor, parent);
 }
@@ -49,12 +64,12 @@ export function selectedPlaceContainer(
 ): SerializedActor | null {
   if (selectedActorIds.length !== 1) return null;
   const actor = actors.find((entry) => entry.id === selectedActorIds[0]);
-  return actor && (rootContainer(actor.components) || isButtonContainer(actor, actors)) ? actor : null;
+  return actor && (rootContainer(actor.components) || isPlaceOnlyContainer(actor, actors)) ? actor : null;
 }
 
 /**
  * New actors placed into `container`: its children, at its origin for it to lay them out, each with the container's
- * default slot (none stored: a 2D Button centres it) or, in a Uniform Grid or Grid Panel, the next free cell after its children and the actors placed
+ * default slot (none stored: a button centres it, a panel-like frame fills) or, in a Uniform Grid or Grid Panel, the next free cell after its children and the actors placed
  * before it.
  */
 export function placeIntoContainer(
