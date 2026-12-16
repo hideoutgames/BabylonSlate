@@ -1,5 +1,5 @@
 import type { IndexedAsset } from "@haptic/assets";
-import type { SerializedComponent } from "@haptic/core";
+import { resolveRootScale, type RootScale, type SerializedComponent } from "@haptic/core";
 import type { OpenDocument } from "../services/document-service";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { overriddenComponentFields, PREFAB_MATERIAL_INSTANCE_OVERRIDE } from "./component-overrides";
@@ -119,4 +119,34 @@ export function prefabAncestors(
     if (Array.isArray(components)) ancestors.push({ classId: id, components });
   }
   return ancestors.length > 0 ? ancestors : NO_PREFAB_ANCESTORS;
+}
+
+/**
+ * The Root Scale a Class inherits: its nearest ancestor Class's that sets one (`resolveRootScale`), read like
+ * `prefabAncestors` (open documents over saved headers), else 1, 1, 1.
+ */
+export function inheritedRootScale(
+  classId: string | null,
+  parentOf: (id: string) => string | null,
+  assets: readonly IndexedAsset[],
+  openDocuments: readonly OpenDocument[],
+): RootScale {
+  const chain: string[] = [];
+  const seen = new Set<string>();
+  let current = classId ? parentOf(classId) : null;
+  while (current && !seen.has(current)) {
+    seen.add(current);
+    chain.push(current);
+    current = parentOf(current);
+  }
+  if (chain.length === 0) return resolveRootScale([]);
+  const graphs = collectClassGraphsForPalette({
+    assets: assets.filter((asset) => seen.has(classIdForGraphPath(asset.path))),
+    openDocuments: openDocuments.filter(
+      (entry) =>
+        entry.ref.kind === "graph" && seen.has(classIdForGraphPath(entry.ref.path)),
+    ),
+    classIdForPath: classIdForGraphPath,
+  });
+  return resolveRootScale(chain.map((id) => graphs[id]?.actorDefaults));
 }

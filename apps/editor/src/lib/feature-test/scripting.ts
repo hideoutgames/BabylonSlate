@@ -1,4 +1,6 @@
 import {
+  applyRootScaleToComponents,
+  type RootScale,
   createDataDefinitionAsset,
   createDataTreeAsset,
   createDataTreeEntry,
@@ -1167,12 +1169,18 @@ async function saveSpinnerFast(ctx: FeatureTestContext, types: ScriptingTypes): 
   await saveClass(ctx, CLASS.spinnerFast, CLASS.spinner, graph);
 }
 
+/** The Stepped Spinner's Root Scale: its inherited box is wide and flat. */
+const SPINNER_STEPPED_ROOT_SCALE: RootScale = [1.5, 0.5, 1.5];
+
 /**
  * Child Class with a Tick Interval of 0.25 s: the inherited Event Tick runs four times a second with the time since
- * the last one, so it turns as fast as a Spinner on average, in visible steps.
+ * the last one, so it turns as fast as a Spinner on average, in visible steps. Its Root Scale flattens the box it
+ * inherits, in every placed and spawned copy.
  */
 async function saveSpinnerStepped(ctx: FeatureTestContext): Promise<void> {
-  await saveClass(ctx, CLASS.spinnerStepped, CLASS.spinner, classGraph({ actorDefaults: { tickInterval: 0.25 } }));
+  await saveClass(ctx, CLASS.spinnerStepped, CLASS.spinner, classGraph({
+    actorDefaults: { tickInterval: 0.25, rootScale: SPINNER_STEPPED_ROOT_SCALE },
+  }));
 }
 
 /** Scene Subsystem: counts spawned scene actors, names Spawn Actor results, reports streaming. */
@@ -2494,7 +2502,9 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
     overrides: emissive ? { "prefab-mesh": { materialGuid: emissive } } : {},
   });
 
-  placeClass("ft-scripting-spinner-stepped", "Stepped Spinner", refs.spinner, zone.at(2, 1.2, -6), spinnersFolder, {
+  // Placed already synced: its Class's Root Scale is baked into the inherited top-level rows.
+  const stepped = { ...refs.spinner, components: applyRootScaleToComponents(refs.spinner.components, SPINNER_STEPPED_ROOT_SCALE) };
+  placeClass("ft-scripting-spinner-stepped", "Stepped Spinner", stepped, zone.at(2, 1.2, -6), spinnersFolder, {
     classId: CLASS.spinnerStepped,
     properties: { SpeedMode: "Fast" },
   });

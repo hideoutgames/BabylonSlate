@@ -1,5 +1,6 @@
 import { SimulationInspector } from "./simulation-inspector";
 import { ActorDefaultsGrid, GameInstanceDefaultsGrid } from "./actor-defaults-grid";
+import { PrefabRootTransformGrid } from "./prefab-root-transform-grid";
 import { useSimulationInspectionStore } from "../context/simulation-inspection-context";
 import { SceneLayerSwitcherFields } from "../components/scene-layer-switcher-fields";
 import { normalizeClassMemberCategory, isAnimGraphDocumentKind } from "@haptic/core";
@@ -484,6 +485,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
             instances copy these components and add no per-frame logic.
           </p>
         </div>
+        <PrefabRootTransformGrid documentPath={doc.ref.path} kind="prefab" viewportMode={viewportMode} />
       </PanelFrame>
     );
   }
@@ -560,6 +562,9 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
             defaults={classGraph.gameInstanceDefaults ?? {}}
             onChange={(gameInstanceDefaults) => persistGraph({ ...classGraph, gameInstanceDefaults })}
           />
+        ) : null}
+        {showActorDefaults ? (
+          <PrefabRootTransformGrid documentPath={classDoc.path} kind="class" viewportMode={viewportMode} />
         ) : null}
         {showActorDefaults ? (
           <ActorDefaultsGrid

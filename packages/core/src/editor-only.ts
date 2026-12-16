@@ -4,6 +4,7 @@ import { normalizeMaterialInstanceOverrides, type MaterialInstanceOverrides } fr
 import type { SerializedComponent } from "./scene";
 import type { DelegateSignatureType } from "./project";
 import { declaredValueUnit } from "./value-units";
+import { normalizeRootScale, type RootScale } from "./prefab-root-scale";
 
 /** Editor-only assets stripped from Play compile and game export (P12 / P14). */
 
@@ -235,6 +236,11 @@ export type ClassHeaderMeta = {
    * previews the entry a closed one starts with; absent when its Actor Defaults set neither.
    */
   switcherDefaults?: ClassHeaderSwitcherDefaults;
+  /**
+   * The Class's own Root Scale (its Actor Defaults), so a closed Class's placed copies sync to its scaled template;
+   * absent when it sets none and so inherits its parent's.
+   */
+  rootScale?: RootScale;
 };
 
 export type ClassHeaderSwitcherDefaults = { sceneLayerActors?: unknown[]; initialIndex?: number };
@@ -300,7 +306,7 @@ export function classHeaderMeta(graph: {
     defaultValue?: unknown;
   }>;
   components?: Array<Partial<ClassHeaderComponent>>;
-  actorDefaults?: { properties?: Record<string, unknown> };
+  actorDefaults?: { properties?: Record<string, unknown>; rootScale?: unknown };
 }): ClassHeaderMeta {
   const functions: ClassHeaderFunction[] = [];
   const variables: ClassHeaderVariable[] = [];
@@ -397,6 +403,7 @@ export function classHeaderMeta(graph: {
     if (row) components.push(row);
   }
   const switcherDefaults = classHeaderSwitcherDefaults(graph.actorDefaults?.properties);
+  const rootScale = normalizeRootScale(graph.actorDefaults?.rootScale);
   return {
     functions,
     variables,
@@ -406,5 +413,6 @@ export function classHeaderMeta(graph: {
     ...(Array.isArray(graph.components) ? { componentsAuthored: true as const } : {}),
     ...(dispatchers.length > 0 ? { dispatchers } : {}),
     ...(switcherDefaults ? { switcherDefaults } : {}),
+    ...(rootScale ? { rootScale } : {}),
   };
 }

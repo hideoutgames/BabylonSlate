@@ -54,6 +54,7 @@ export * from "./engine-version";
 export * from "./guid-result";
 export * from "./math-rng";
 export * from "./affine-transform";
+export * from "./prefab-root-scale";
 export * from "./euler";
 export * from "./easing";
 export * from "./curves";

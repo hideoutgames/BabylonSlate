@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  classHeaderMeta,
   MAIN_CLASS_FILE,
   MAIN_SCENE_FILE,
   type SerializedComponent,
@@ -29,6 +30,7 @@ import { MODEL_MATERIALS_PICKER_VALUE, patchInspectorComponentProperty } from ".
 import { duplicateSceneActor, spawnPlacedActor } from "./place-actors";
 import { decodeAssetDocument } from "@haptic/assets";
 import { minimalProjectFiles } from "@haptic/assets/test-support/minimal-project";
+import { classGraphFromHeaderPayload } from "./logic-graph-document";
 
 const identity = identitySerializedTransform();
 
@@ -510,6 +512,78 @@ describe("mergedPrefabComponentsForClass", () => {
       expect(syncActorComponentsFromPrefab(placed, template!).map((row) => row.id)).toEqual(["own"]);
       // A lineage that never authored components has no template: instances keep what placement gave them.
       expect(mergedPrefabComponentsForClass({ classId: "Tip", parentOf, graphs: { Root: {}, Mid: {}, Leaf: {}, Tip: {} } })).toBeNull();
+    });
+  });
+
+  describe("with a Root Scale", () => {
+    const box = () => ({ ...createMeshComponent("body", "box"), transform: { position: [1, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }) as SerializedComponent;
+    const hat = () => ({ ...createMeshComponent("hat", "cone"), parentId: "body", transform: { position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }) as SerializedComponent;
+    const parentOf = (id: string) => ({ Child: "Base", Base: "Actor" } as Record<string, string>)[id] ?? null;
+    const template = (graphs: Parameters<typeof mergedPrefabComponentsForClass>[0]["graphs"], classId = "Child") =>
+      mergedPrefabComponentsForClass({ classId, parentOf, graphs })!;
+
+    it("bakes the Class's Root Scale into its top-level rows; children follow through their parents", () => {
+      const [body, child] = template({ Base: { components: [box(), hat()], actorDefaults: { rootScale: [2, 3, 1] } }, Child: {} }, "Base");
+      expect(body!.transform).toEqual({ position: [2, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 3, 1] });
+      expect(child!.transform).toEqual(hat().transform);
+    });
+
+    it("takes the nearest Class's Root Scale: a child inherits its parent's until it sets its own, never a product", () => {
+      const base = { components: [box()], actorDefaults: { rootScale: [2, 2, 2] as [number, number, number] } };
+      expect(template({ Base: base, Child: {} })[0]!.transform!.scale).toEqual([2, 2, 2]);
+      expect(template({ Base: base, Child: { actorDefaults: { rootScale: [3, 3, 3] } } })[0]!.transform!.scale).toEqual([3, 3, 3]);
+      // 1, 1, 1 stored on the child overrides the parent's.
+      expect(template({ Base: base, Child: { actorDefaults: { rootScale: [1, 1, 1] } } })[0]!.transform).toEqual(box().transform);
+    });
+
+    it("reaches a closed Class through its header alone", () => {
+      const header = (graph: SerializedGraph) => classGraphFromHeaderPayload(JSON.parse(JSON.stringify(classHeaderMeta(graph))));
+      const graphs = {
+        Base: header({ nodes: [], edges: [], components: [box()], actorDefaults: { rootScale: [2, 2, 2] } }),
+        Child: header({ nodes: [], edges: [], actorDefaults: { rootScale: [0.5, 0.5, 0.5] } }),
+      };
+      expect(template(graphs)[0]!.transform!.position).toEqual([0.5, 0, 0]);
+    });
+
+    it("leaves a Scene Layer Actor lineage unscaled: its Prefab Root is the frame pivot", () => {
+      const layerParentOf = (id: string) => (id === "Panel" ? "SceneLayerActor" : null);
+      const rows = mergedPrefabComponentsForClass({
+        classId: "Panel", parentOf: layerParentOf, graphs: { Panel: { components: [box()], actorDefaults: { rootScale: [2, 2, 2] } } },
+      })!;
+      expect(rows[0]!.transform).toEqual(box().transform);
+    });
+
+    it("rescales an untouched placed copy with no override, and keeps a copy's own transform override", () => {
+      const before = template({ Base: { components: [box(), hat()] }, Child: {} });
+      const placed = createActor("copy", "Copy", { classId: "Child", components: instantiatePrefabComponents(before, "copy") });
+      const moved = { ...placed, components: placed.components.map((row) => row.sourceId === "body"
+        ? { ...row, transform: { ...row.transform!, position: [5, 0, 0] as [number, number, number] }, overrideKeys: [PREFAB_TRANSFORM_OVERRIDE] }
+        : row) };
+      const scaled = template({ Base: { components: [box(), hat()], actorDefaults: { rootScale: [2, 2, 2] } }, Child: {} });
+      const synced = syncActorComponentsFromPrefab(placed, scaled);
+      expect(synced[0]).toMatchObject({ sourceId: "body", transform: { position: [2, 0, 0], scale: [2, 2, 2] } });
+      expect(synced[0]).not.toHaveProperty("overrideKeys");
+      expect(synced[1]!.transform).toEqual(hat().transform);
+      expect(syncActorComponentsFromPrefab(moved, scaled)[0]!.transform!.position).toEqual([5, 0, 0]);
+    });
+
+    it("compares a copy's transform with the scaled template, so resetting it to that drops the override", () => {
+      const scaled = template({ Base: { components: [box()], actorDefaults: { rootScale: [2, 2, 2] } }, Child: {} });
+      const previous = createDefaultScene();
+      const copy = createActor("copy", "Copy", { classId: "Child", components: instantiatePrefabComponents(scaled, "copy") });
+      copy.components[0] = { ...copy.components[0]!, transform: { ...identity, position: [5, 0, 0] }, overrideKeys: [PREFAB_TRANSFORM_OVERRIDE] };
+      previous.actors = [copy];
+      const next = structuredClone(previous);
+      next.actors[0]!.components[0]!.transform = structuredClone(scaled[0]!.transform);
+      const stamped = stampUserComponentOverrides(previous, next, { Child: scaled });
+      expect(stamped.actors[0]!.components[0]!.overrideKeys).toBeUndefined();
+    });
+
+    it("bakes a Prefab asset's Root Scale into its template, from its header or its open tab", () => {
+      const assets = [{ path: "assets/Rock.prefab.hasset", header: { type: "Prefab", guid: "rock", payload: { components: [box()], rootScale: [2, 1, 1] } } }];
+      expect(prefabAssetTemplates({ assets, openDocuments: [] })["prefab:rock"]![0]!.transform!.position).toEqual([2, 0, 0]);
+      const open = prefabAssetTemplates({ assets, openDocuments: [{ ref: { kind: "prefab", path: "assets/Rock.prefab.hasset" }, content: { components: [box()], rootScale: [3, 1, 1] } }] });
+      expect(open["prefab:rock"]![0]!.transform!.position).toEqual([3, 0, 0]);
     });
   });
 

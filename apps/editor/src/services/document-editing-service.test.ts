@@ -400,6 +400,61 @@ describe("DocumentEditingService", () => {
     expect(saves).not.toHaveBeenCalled();
   });
 
+  describe("Root Scale of the Classes and Prefabs of an open Scene", () => {
+    const basePath = "assets/Crate.class.hasset";
+    const childPath = "assets/Big Crate.class.hasset";
+    const prefabPath = "assets/Rock.prefab.hasset";
+    const box: SerializedComponent = {
+      id: "body", classId: "MeshComponent", properties: { meshKind: "box" }, parentId: null,
+      transform: { position: [1, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    };
+    const copyOf = (id: string, classId: string, extra: Partial<SerializedActor> = {}): SerializedActor => ({
+      ...createActor(id, id, { classId }),
+      components: [{ ...structuredClone(box), id: `${id}-body`, sourceId: "body" }],
+      ...extra,
+    });
+    /** The scene's copies' row transforms, by actor. */
+    const rows = (documents: DocumentService) => (documents.getDocument(SCENE_ID)!.content as SerializedScene).actors
+      .map((actor) => [actor.id, actor.components[0]!.transform!.position[0], actor.components[0]!.transform!.scale[0]]);
+    const registry = (project: ProjectService, assets: Array<{ path: string; header: Record<string, unknown> }>) => {
+      (project as unknown as { registry: unknown }).registry = {
+        list: () => assets, getByPath: (path: string) => assets.find((asset) => asset.path === path), getByGuid: () => undefined,
+      };
+    };
+
+    it("rescales a Class's copies, and a subclass's that inherits it, as one Undo step of the Scene; Class Undo and Redo follow", async () => {
+      const { documents, editSession, editing, open, project } = createEditing();
+      const base: SerializedGraph = { nodes: [], edges: [], components: [box] };
+      registry(project, [
+        { path: basePath, header: { type: "Class", name: "Crate", guid: "crate", parentClass: "Actor", payload: classHeaderMeta(base) } },
+        { path: childPath, header: { type: "Class", name: "Big Crate", guid: "big-crate", parentClass: classIdForGraphPath(basePath), payload: classHeaderMeta({}) } },
+      ]);
+      const baseId = await open({ kind: "graph", path: basePath, label: "Crate" }, base);
+      await open(SCENE_REF, { ...createDefaultScene(), actors: [copyOf("crate", classIdForGraphPath(basePath)), copyOf("big", classIdForGraphPath(childPath))] });
+
+      expect(await editing.applyGraphChange(baseId, { ...base, actorDefaults: { rootScale: [2, 2, 2] } })).toBe(true);
+      expect(rows(documents)).toEqual([["crate", 2, 2], ["big", 2, 2]]);
+      expect(editSession.getStack(SCENE_ID).undoDepth).toBe(1);
+
+      editing.stepHistory("undo", baseId);
+      await vi.waitFor(() => expect(rows(documents)).toEqual([["crate", 1, 1], ["big", 1, 1]]));
+      editing.stepHistory("redo", baseId);
+      await vi.waitFor(() => expect(rows(documents)).toEqual([["crate", 2, 2], ["big", 2, 2]]));
+    });
+
+    it("rescales a Prefab asset's copies when its Root Scale changes, and back on Undo", async () => {
+      const { documents, editing, open, project } = createEditing();
+      registry(project, [{ path: prefabPath, header: { type: "Prefab", name: "Rock", guid: "rock", payload: { components: [box] } } }]);
+      const prefabId = await open({ kind: "prefab", path: prefabPath, label: "Rock" }, { components: [box] });
+      await open(SCENE_REF, { ...createDefaultScene(), actors: [copyOf("rock", "Actor", { prefabGuid: "rock" })] });
+
+      expect(await editing.applyAssetDocumentChange(prefabId, { components: [box], rootScale: [3, 3, 3] })).toBe(true);
+      expect(rows(documents)).toEqual([["rock", 3, 3]]);
+      editing.stepHistory("undo", prefabId);
+      await vi.waitFor(() => expect(rows(documents)).toEqual([["rock", 1, 1]]));
+    });
+  });
+
   describe("Class instances in an open Scene Layer", () => {
     const classPath = "assets/Health Bar.class.hasset";
     const classRef: DocumentRef = { kind: "graph", path: classPath, label: "Health Bar" };

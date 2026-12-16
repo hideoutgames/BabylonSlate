@@ -6,7 +6,7 @@ import {
   type IndexedAsset,
   type ModelPayload,
 } from "@haptic/assets";
-import { componentSurface, type SerializedComponent, type SerializedScene } from "@haptic/core";
+import { applyRootScaleToComponents, componentSurface, resolveRootScale, type ActorDefaults, type SerializedComponent, type SerializedScene } from "@haptic/core";
 import { engineParentOf } from "@haptic/editor-kit";
 import type { AssetThumbnailRequest } from "@haptic/render";
 import {
@@ -191,9 +191,12 @@ export async function prepareAssetThumbnailInput(
     }
     if (!isActor) return null;
     const ancestors: Array<{ classId: string; components: SerializedComponent[] }> = [];
+    // Each Class's Actor Defaults, nearest first, for the lineage's Root Scale.
+    const defaultsChain: unknown[] = [];
     for (const entry of chain.reverse()) {
       const content = await readDocument(entry);
       if (!current() || !content) return null;
+      defaultsChain.unshift(content.actorDefaults);
       if (Array.isArray(content.components)) {
         ancestors.push({
           classId: classIdForGraphPath(entry.path),
@@ -208,7 +211,11 @@ export async function prepareAssetThumbnailInput(
       : ancestors.length > 0
         ? []
         : prefabComponentsFromGraph(null, overlay ? "2d" : "3d");
-    const components = mergePrefabComponents(ancestors, local);
+    // The thumbnail shows a placed copy: the lineage's Root Scale is baked in, as in every template.
+    const merged = mergePrefabComponents(ancestors, local);
+    const components = overlay ? merged : applyRootScaleToComponents(merged, resolveRootScale(
+      [content.actorDefaults, ...defaultsChain] as Array<ActorDefaults | undefined>,
+    ));
     view = classThumbnailView(overlay, components);
     // A 2D view realises in a 2D world, as the Prefab editor realises a SceneLayerActor Class.
     prefab = previewSceneFor(components, view);

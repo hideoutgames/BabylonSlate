@@ -30,7 +30,7 @@ import {
   instantiatePrefabComponents,
 } from "./prefab-preview";
 import { classIdFromClassAsset, classParentLookup } from "./content-browser-helpers";
-import { mergedPrefabComponentsForClass } from "./prefab-instance-sync";
+import { mergedPrefabComponentsForClass, type PrefabTemplateGraph } from "./prefab-instance-sync";
 import { duplicateBaseName, uniqueSceneActorName } from "./scene-actor-names";
 import { SCENE_LAYER_SWITCHER_KEY, UI_ELEMENTS, uiElement, uiGroupLabel, type UIElement } from "./ui-palette";
 
@@ -329,7 +329,7 @@ type PrefabComponentsOptions = {
   }>;
   graphForPath: (
     path: string,
-  ) => { components?: SerializedComponent[] } | undefined;
+  ) => PrefabTemplateGraph | undefined;
 };
 
 /**
@@ -349,14 +349,14 @@ export function prefabComponentsResolver(
   let shared:
     | {
         parentOf: ReturnType<typeof classParentLookup>;
-        graphs: Record<string, { components?: SerializedComponent[] }>;
+        graphs: Record<string, PrefabTemplateGraph>;
       }
     | undefined;
   return (guid) => {
     const asset = assetByGuid.get(guid);
     if (!asset?.path || asset.header.type !== "Class") return undefined;
     if (!shared) {
-      const graphs: Record<string, { components?: SerializedComponent[] }> = {};
+      const graphs: Record<string, PrefabTemplateGraph> = {};
       for (const entry of options.assets) {
         if (entry.header.type !== "Class" || !entry.path) continue;
         const graph = options.graphForPath(entry.path);
