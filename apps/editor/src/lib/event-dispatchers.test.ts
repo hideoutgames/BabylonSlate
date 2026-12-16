@@ -16,6 +16,10 @@ import { createEventCandidates } from "./create-event-members";
 import { delegateSignatureEntries } from "./delegate-signatures";
 import { dispatcherPaletteNodes } from "../services/script-palette-members";
 import { defaultNodeRegistry } from "../services/graph-hydration";
+import { classHierarchyFromParentOf, scriptPaletteNodes, scriptPinCompatibility } from "../services/graph-validation";
+import { engineParentOf } from "@haptic/editor-kit";
+import { filterPaletteForPin, type SerializedPin } from "@haptic/graph-ui";
+import { isDefaultActorClassId } from "@haptic/core";
 
 const ON_DAMAGED: GraphClassMember = {
   id: "on-damaged",
@@ -223,6 +227,41 @@ describe("Event Dispatcher Add Node rows", () => {
   it("leave out rows that add a custom event inside a function", () => {
     const titles = palette({ classId: "Enemy", graph: enemy(), activeFunctionId: "fn" }).map((row) => row.title);
     expect(titles).toEqual(["Call On Damaged", "Bind Event To On Damaged", "Unbind Event From On Damaged", "Unbind All Events From On Damaged"]);
+  });
+});
+
+describe("A default actor's forwarded events in Add Node", () => {
+  const parents: Record<string, string> = { Bar: "Actor", Label: "2DTextActor" };
+  const parentOf = (id: string) => parents[id] ?? engineParentOf(id) ?? null;
+  const rule = scriptPinCompatibility(classHierarchyFromParentOf(parentOf));
+  const rows = (classId: string) => scriptPaletteNodes(defaultNodeRegistry(), { classId, graph: { nodes: [], edges: [] }, parentOf });
+  const textChanged = (nodes: ReturnType<typeof rows>) => nodes.filter((row) => row.title.endsWith("On Text Changed")).map((row) => row.id);
+
+  it("are no rows of a plain Add Node list in a Class unrelated to them, nor are its wrapper functions and variables", () => {
+    const inContext = rows("Bar").filter((row) => !row.outOfContext);
+    expect(inContext.filter((row) => row.memberOfClassId && isDefaultActorClassId(row.memberOfClassId)).map((row) => row.id)).toEqual([]);
+  });
+
+  it("are offered on Self in a Class extending the default actor", () => {
+    const bind = rows("Label").find((row) => row.id === "flow.dispatcher.bind:2DTextActor:On Text Changed");
+    expect(bind?.outOfContext).toBeUndefined();
+    expect(bind?.defaultData).toMatchObject({ classId: "2DTextActor", implicitSelf: true });
+    expect(dispatcherPaletteNodes(defaultNodeRegistry(), { classId: "Label", graph: { nodes: [], edges: [] }, parentOf })
+      .map((row) => row.title)).toEqual(expect.arrayContaining(["Bind Event To On Text Changed", "Assign On Text Changed"]));
+  });
+
+  it("are listed once each from a pin typed as the default actor, and not from another default actor's", () => {
+    const nodes = rows("Bar");
+    const pin = (classId: string): SerializedPin => ({ id: "out", name: "Out", kind: "data", direction: "out", type: { kind: "objectRef", classId } });
+    const fromText = filterPaletteForPin(nodes, pin("2DTextActor"), rule);
+    expect(textChanged(fromText)).toEqual([
+      "flow.dispatcher.bind:2DTextActor:On Text Changed",
+      "flow.dispatcher.unbind:2DTextActor:On Text Changed",
+      "flow.dispatcher.unbindAll:2DTextActor:On Text Changed",
+      "flow.dispatcher.bind:assign:2DTextActor:On Text Changed",
+    ]);
+    expect(fromText.filter((row) => row.title === "Bind Event To On Text Changed")).toHaveLength(1);
+    expect(textChanged(filterPaletteForPin(nodes, pin("2DButtonActor"), rule))).toEqual([]);
   });
 });
 

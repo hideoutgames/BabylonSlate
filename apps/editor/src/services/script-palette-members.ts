@@ -309,6 +309,16 @@ function skipEditorOnlyLibrary(
   );
 }
 
+/**
+ * A default actor class's generated wrapper (function, variable or forwarded event) reached on another actor: it acts
+ * only through a Target typed as that actor class, so like the members of another object it is listed from a pin
+ * dragged into that Target (or with Context Sensitive off), never in a plain Add Node list. On Self, in a Class
+ * extending the actor class, it is in context.
+ */
+function defaultActorMemberOutOfContext(forwardComponentClassId: string | undefined, implicitSelf: boolean): boolean {
+  return forwardComponentClassId !== undefined && !implicitSelf;
+}
+
 export function callFunctionPaletteNodes(
   nodeRegistry: NodeRegistry,
   options?: ScriptPaletteOptions,
@@ -432,6 +442,7 @@ export function callFunctionPaletteNodes(
       title: fn.name,
       description: fn.description,
       searchAliases: [...(fn.searchAliases ?? []), `Call ${fn.name}`],
+      ...(defaultActorMemberOutOfContext(fn.forwardComponentClassId, implicitSelf) ? { outOfContext: true } : {}),
       category: def.category,
       pins: def.pins(defaultData),
       pure: fn.pure === true,
@@ -715,7 +726,7 @@ export function variableAccessPaletteNodes(
         latent: def.latent,
         defaultData,
         memberOfClassId: classId,
-        ...(targetVariant ? { outOfContext: true } : {}),
+        ...(targetVariant || defaultActorMemberOutOfContext(variable.forwardComponentClassId, implicitSelf) ? { outOfContext: true } : {}),
       });
     }
   }
@@ -1078,6 +1089,28 @@ export function dispatcherPaletteNodes(
   nodeRegistry: NodeRegistry,
   options?: ScriptPaletteOptions,
 ): PaletteNode[] {
+  // A default actor's forwarded events on another actor come from `defaultActorDispatcherPaletteNodes`.
+  return dispatcherRowPaletteNodes(nodeRegistry, dispatcherRows(options).filter((row) => !row.forwarded || row.implicitSelf), options);
+}
+
+/**
+ * Bind, Unbind, Unbind All and Assign for each default actor class's forwarded component events on another actor
+ * (a 2D Button Actor's On Click): out of context, so they list only from a pin dragged into their Target, typed as
+ * that actor class, and with Context Sensitive off; never in a plain Add Node list. A Class extending the actor
+ * class gets them on Self from `dispatcherPaletteNodes`.
+ */
+export function defaultActorDispatcherPaletteNodes(
+  nodeRegistry: NodeRegistry,
+  options?: ScriptPaletteOptions,
+): PaletteNode[] {
+  return dispatcherRowPaletteNodes(nodeRegistry, dispatcherRows(options).filter((row) => row.forwarded && !row.implicitSelf), options);
+}
+
+function dispatcherRowPaletteNodes(
+  nodeRegistry: NodeRegistry,
+  rows: readonly DispatcherRow[],
+  options?: ScriptPaletteOptions,
+): PaletteNode[] {
   const bindDef = nodeRegistry.get(DISPATCHER_NODE_TYPE_IDS.bind);
   const eventDef = nodeRegistry.get("flow.event.custom");
   const createDef = nodeRegistry.get(CREATE_EVENT_NODE_TYPE_ID);
@@ -1085,9 +1118,12 @@ export function dispatcherPaletteNodes(
   const inEventGraph = !options?.activeFunctionId;
   const graph = options?.graph ?? { nodes: [], edges: [] };
   const nodes: PaletteNode[] = [];
-  for (const row of dispatcherRows(options)) {
+  for (const row of rows) {
     const member = { name: row.name, pins: row.pins };
     const spawn = { classId: row.classId, implicitSelf: row.implicitSelf };
+    // A default actor's forwarded event on another actor: listed from a pin dragged into its Target, or on Self in a
+    // Class extending that actor, never in the plain list, as its wrapper functions and variables (`defaultActorMemberOutOfContext`).
+    const forwardedElsewhere = row.forwarded === true && !row.implicitSelf;
     for (const action of DISPATCHER_ACTIONS) {
       if (row.engine && action === "call") continue;
       const type = DISPATCHER_NODE_TYPE_IDS[action];
@@ -1103,6 +1139,7 @@ export function dispatcherPaletteNodes(
         pins: def.pins(defaultData),
         defaultData,
         memberOfClassId: row.classId,
+        ...(forwardedElsewhere ? { outOfContext: true } : {}),
       });
     }
     if (!inEventGraph) continue;
@@ -1126,6 +1163,7 @@ export function dispatcherPaletteNodes(
       pins: bindDef.pins(bindData),
       defaultData: bindData,
       memberOfClassId: row.classId,
+      ...(forwardedElsewhere ? { outOfContext: true } : {}),
       bundle: {
         nodes: [{ key: "event", node: eventNode, offset: { x: -40, y: 200 } }],
         edges: [{ source: "event", sourceHandle: OUTPUT_DELEGATE_PIN_ID, target: "main", targetHandle: "event" }],
