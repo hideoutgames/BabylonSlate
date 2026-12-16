@@ -29,7 +29,8 @@ const ENGINE_DEFAULT_EMISSION_PARAMETER = "Emission";
  *
  * The checker is world-aligned, not UV-mapped: square cells of a fixed world size, projected along each surface's
  * dominant world axis, so scaling a mesh never stretches them and neighbouring meshes' cells line up. A moving mesh
- * slides under its cells.
+ * slides under its cells. The cells are filtered by each pixel's footprint (screen-space derivatives), so far and
+ * grazing surfaces fade to the average grey instead of shimmering.
  */
 export function engineDefaultMaterialDocument(): MaterialDocument {
   const doc = createDefaultMaterialDocument(ENGINE_DEFAULT_MATERIAL_NAME);
@@ -45,8 +46,49 @@ export function engineDefaultMaterialDocument(): MaterialDocument {
   node("position", "input.worldPosition");
   node("cells", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(ENGINE_DEFAULT_CHECKER_CELLS_PER_UNIT) });
   wire("position", "position", "cells", "a");
-  node("cell", "math.floor");
-  wire("cells", "out", "cell", "value");
+  // The pattern is computed, not sampled, so no mipmap averages it: each axis is a square wave (+1 on even cells, -1 on
+  // odd ones) box-filtered by the pixel's footprint in cells (fwidth), so a pixel straddling an edge mixes the two
+  // greys, and faded to 0 (the average grey) as the footprint grows to a cell and a half, where the exact filter
+  // would still ring. The edge distance keeps a cell's interior exactly ±1 even where float precision blurs the edge.
+  node("width", "derivative.fwidth");
+  wire("cells", "out", "width", "value");
+  node("minWidth", "math.max", { [materialPinDefaultPropertyKey("b")]: pin(1e-4) });
+  wire("width", "out", "minWidth", "a");
+  node("inCell", "math.fract");
+  wire("cells", "out", "inCell", "value");
+  node("centred", "math.subtract", { [materialPinDefaultPropertyKey("b")]: pin(0.5) });
+  wire("inCell", "out", "centred", "a");
+  node("fromCentre", "math.abs");
+  wire("centred", "out", "fromCentre", "value");
+  node("toEdge", "math.subtract", { [materialPinDefaultPropertyKey("a")]: pin(0.5) });
+  wire("fromCentre", "out", "toEdge", "b");
+  node("halfWidth", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(0.5) });
+  wire("minWidth", "out", "halfWidth", "a");
+  node("edgeRatio", "math.divide");
+  wire("toEdge", "out", "edgeRatio", "a");
+  wire("halfWidth", "out", "edgeRatio", "b");
+  node("coverage", "math.saturate");
+  wire("edgeRatio", "out", "coverage", "value");
+  node("fadeRamp", "math.subtract", { [materialPinDefaultPropertyKey("a")]: pin(1.5) });
+  wire("minWidth", "out", "fadeRamp", "b");
+  node("fade", "math.saturate");
+  wire("fadeRamp", "out", "fade", "value");
+  node("pairs", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(0.5) });
+  wire("cells", "out", "pairs", "a");
+  node("inPair", "math.fract");
+  wire("pairs", "out", "inPair", "value");
+  node("oddCell", "math.step", { [materialPinDefaultPropertyKey("edge")]: pin(0.5) });
+  wire("inPair", "out", "oddCell", "value");
+  node("oddTwice", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(2) });
+  wire("oddCell", "out", "oddTwice", "a");
+  node("parity", "math.subtract", { [materialPinDefaultPropertyKey("a")]: pin(1) });
+  wire("oddTwice", "out", "parity", "b");
+  node("edged", "math.multiply");
+  wire("parity", "out", "edged", "a");
+  wire("coverage", "out", "edged", "b");
+  node("wave", "math.multiply");
+  wire("edged", "out", "wave", "a");
+  wire("fade", "out", "wave", "b");
   // One-hot dominant axis of the world normal (ties go to X, then Y). Dropping it leaves the two in-plane cell
   // indices, so a face lying on a cell boundary never flickers between cells.
   node("normal", "input.worldNormal");
@@ -79,16 +121,27 @@ export function engineDefaultMaterialDocument(): MaterialDocument {
   node("inPlane", "math.subtract");
   wire("all", "out", "inPlane", "a");
   wire("dominant", "xyz", "inPlane", "b");
-  node("sum", "vector.dot");
-  wire("cell", "out", "sum", "a");
-  wire("inPlane", "out", "sum", "b");
-  // fract(sum / 2) is 0 on even cells and 0.5 on odd ones, below zero too.
-  node("half", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(0.5) });
-  wire("sum", "out", "half", "a");
-  node("fraction", "math.fract");
-  wire("half", "out", "fraction", "value");
-  node("odd", "math.step", { [materialPinDefaultPropertyKey("edge")]: pin(0.25) });
-  wire("fraction", "out", "odd", "value");
+  // The dominant axis's wave becomes 1, so the product of the three is the two in-plane waves': +1 where their cells
+  // agree (light), -1 where they differ (dark), and towards 0 as either is filtered away.
+  node("planar", "math.multiply");
+  wire("wave", "out", "planar", "a");
+  wire("inPlane", "out", "planar", "b");
+  node("waves", "math.add");
+  wire("planar", "out", "waves", "a");
+  wire("dominant", "xyz", "waves", "b");
+  node("waveAxes", "vector.split");
+  wire("waves", "out", "waveAxes", "value");
+  node("waveXY", "math.multiply");
+  wire("waveAxes", "x", "waveXY", "a");
+  wire("waveAxes", "y", "waveXY", "b");
+  node("agreement", "math.multiply");
+  wire("waveXY", "out", "agreement", "a");
+  wire("waveAxes", "z", "agreement", "b");
+  // 0 (light) where the cells agree, 1 (dark) where they differ, 0.5 (the average) once filtered away.
+  node("halfAgreement", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(0.5) });
+  wire("agreement", "out", "halfAgreement", "a");
+  node("odd", "math.subtract", { [materialPinDefaultPropertyKey("a")]: pin(0.5) });
+  wire("halfAgreement", "out", "odd", "b");
   node("light", "const.color", { value: [light, light, light] });
   node("dark", "const.color", { value: [dark, dark, dark] });
   node("checker", "math.mix");
