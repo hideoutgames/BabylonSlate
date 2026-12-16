@@ -2066,6 +2066,118 @@ describe("validateGraphs", () => {
     ).toBe(false);
   });
 
+  describe("pin.unexecuted_source across events", () => {
+    const event = (id: string, typeId: string): GraphNode => ({
+      id,
+      typeId,
+      position: { x: 0, y: 0 },
+      pins: [pin("execOut", "then", "out", EXEC), pin("deltaSeconds", "deltaSeconds", "out", FLOAT)],
+      properties: {},
+    });
+    const validatedGet = (properties: Record<string, unknown> = {}): GraphNode => ({
+      id: "get",
+      typeId: "variables.getValidated",
+      position: { x: 0, y: 0 },
+      pins: [
+        pin("execIn", "exec", "in", EXEC),
+        pin("isValid", "Is Valid", "out", EXEC),
+        pin("notValid", "Not Valid", "out", EXEC),
+        pin("value", "Target", "out", objectRef("Actor")),
+      ],
+      properties: { title: "Validated Get", ...properties },
+    });
+    const reader = (id: string): GraphNode => ({
+      id,
+      typeId: "debug.print",
+      position: { x: 0, y: 0 },
+      pins: [
+        pin("execIn", "exec", "in", EXEC),
+        pin("execOut", "then", "out", EXEC),
+        pin("value", "value", "in", objectRef("Actor")),
+      ],
+      properties: {},
+    });
+    const exec = (source: string, sourcePin: string, target: string): GraphEdge => ({
+      id: `${source}.${sourcePin}->${target}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: "execIn",
+    });
+    const data = (source: string, sourcePin: string, target: string, targetPin = "value"): GraphEdge => ({
+      id: `${source}.${sourcePin}->${target}.${targetPin}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: targetPin,
+    });
+    const warnings = (graph: LogicGraph, registry?: NodeRegistry) =>
+      validateGraphs([graph], { assetGuid: "a" }, { registry }).filter((d) => d.code === "pin.unexecuted_source");
+    const twoEvents = (): LogicGraph => ({
+      id: "g",
+      kind: "event",
+      nodes: [event("begin", "flow.event.beginPlay"), event("tick", "flow.event.tick"), validatedGet(), reader("print")],
+      edges: [exec("begin", "execOut", "get"), exec("tick", "execOut", "print"), data("get", "value", "print")],
+    });
+
+    it("warns when the reader runs from an event that does not run the source", () => {
+      expect(warnings(twoEvents())).toEqual([
+        expect.objectContaining({
+          severity: "warning",
+          nodeId: "print",
+          pinId: "value",
+          relatedNodeId: "get",
+          message:
+            'Input "Value" reads from Validated Get, which runs from Event Begin Play but not from Event Tick, where this node runs. A node\'s outputs are only set in the event that runs it; store the value in a variable to use it in another event.',
+        }),
+      ]);
+    });
+
+    it("warns on a pure node between the source and a reader in another event", () => {
+      const graph = twoEvents();
+      graph.nodes.push({
+        id: "isValid",
+        typeId: "object.isValid",
+        position: { x: 0, y: 0 },
+        pins: [pin("object", "object", "in", objectRef("Actor")), pin("out", "out", "out", BOOL)],
+        properties: {},
+      });
+      graph.nodes[3]!.pins[2] = pin("value", "value", "in", BOOL);
+      graph.edges.splice(2, 1, data("get", "value", "isValid", "object"), data("isValid", "out", "print"));
+      expect(warnings(graph)).toEqual([
+        expect.objectContaining({ nodeId: "isValid", pinId: "object", relatedNodeId: "get" }),
+      ]);
+    });
+
+    it("does not warn when every event that runs the reader runs the source", () => {
+      // Same event.
+      const same = twoEvents();
+      same.edges = [exec("begin", "execOut", "get"), exec("get", "isValid", "print"), data("get", "value", "print")];
+      expect(warnings(same)).toEqual([]);
+
+      // The reader runs from both events, and so does the source before it.
+      const both = twoEvents();
+      both.edges = [
+        exec("begin", "execOut", "get"),
+        exec("tick", "execOut", "get"),
+        exec("get", "isValid", "print"),
+        data("get", "value", "print"),
+      ];
+      expect(warnings(both)).toEqual([]);
+    });
+
+    it("does not warn for an event parameter, a disabled source or a reader that never runs", () => {
+      // An event's parameters are evaluated where they are read, not stored by the event's run.
+      const parameter = twoEvents();
+      parameter.nodes[3]!.pins[2] = pin("value", "value", "in", FLOAT);
+      parameter.edges = [exec("begin", "execOut", "print"), data("tick", "deltaSeconds", "print")];
+      const registry = stubRegistry([{ typeId: "flow.event.tick", pure: true }, { typeId: "flow.event.beginPlay", pure: true }]);
+      expect(warnings(parameter, registry)).toEqual([]);
+
+      // A disabled source passes its input through by design.
+      const disabled = twoEvents();
+      disabled.nodes[2] = validatedGet({ enabledState: "disabled" });
+      expect(warnings(disabled)).toEqual([]);
+
+      // A reader no event reaches never runs.
+      const island = twoEvents();
+      island.edges = [exec("begin", "execOut", "get"), data("get", "value", "print")];
+      expect(warnings(island)).toEqual([]);
+    });
+  });
+
   it("still reports a direction error when a leftover node wires into a compiled pin", () => {
     const graph: LogicGraph = {
       id: "g",

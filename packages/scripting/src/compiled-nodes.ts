@@ -83,6 +83,31 @@ export function compiledNodeIds(
   graph: LogicGraph,
   skipped: (node: GraphNode) => boolean = () => false,
 ): Set<string> {
+  const compiled = new Set<string>();
+  for (const root of compiledNodeIdsByEntry(graph, skipped)) {
+    for (const id of root.nodeIds) compiled.add(id);
+  }
+  return compiled;
+}
+
+/** One emitted function and the nodes it runs or evaluates. */
+export type CompiledEntryNodes = {
+  /** The entry node; for a transition rule graph, its first rule sink. */
+  entry: GraphNode;
+  nodeIds: ReadonlySet<string>;
+};
+
+/**
+ * `compiledNodeIds` split by the function that emits each node, in `entryNodes` order: an
+ * entry's exec-reachable nodes and the data-only pures they read. A node reached from two
+ * entries is in both, since each emitted function runs its own copy, and an impure node's
+ * outputs are locals of that function (`compile-expressions.ts`), so another entry never sees
+ * them. A transition rule graph's sinks share one function and so one group, after the entries.
+ */
+export function compiledNodeIdsByEntry(
+  graph: LogicGraph,
+  skipped: (node: GraphNode) => boolean = () => false,
+): CompiledEntryNodes[] {
   graph = collapseReroutes(graph);
   const anySkipped = graph.nodes.some(skipped);
   // Passthrough matches pins by type, as the compiler does after resolving wildcards.
@@ -106,47 +131,49 @@ export function compiledNodeIds(
     }
   }
 
-  const compiled = new Set<string>();
-  const reached = new Set<string>();
-  const queue: string[] = [];
-  const seed = (id: string) => {
-    if (reached.has(id)) return;
-    reached.add(id);
-    queue.push(id);
-    const node = nodes.get(id);
-    if (!node || !skipped(node)) compiled.add(id);
+  const reachFrom = (roots: readonly GraphNode[]): Set<string> => {
+    const compiled = new Set<string>();
+    const reached = new Set<string>();
+    const queue: string[] = [];
+    const seed = (id: string) => {
+      if (reached.has(id)) return;
+      reached.add(id);
+      queue.push(id);
+      const node = nodes.get(id);
+      if (!node || !skipped(node)) compiled.add(id);
+    };
+    for (const root of roots) seed(root.id);
+    while (queue.length > 0) {
+      const id = queue.pop()!;
+      const node = nodes.get(id);
+      const next = node && skipped(node)
+        ? stripExecSuccessors(index, node).map((edge) => edge.targetNodeId)
+        : execNext.get(id) ?? [];
+      for (const target of next) seed(target);
+    }
+
+    // Data-only pures read by any compiled node, transitively, past skipped nodes.
+    const readers = [...compiled];
+    while (readers.length > 0) {
+      for (const edge of dataIn.get(readers.pop()!) ?? []) {
+        const resolved = anySkipped
+          ? resolveDataSource(index, edge, skipped)
+          : undefined;
+        const sourceId = resolved ? (resolved.kind === "live" ? resolved.node.id : undefined) : edge.sourceNodeId;
+        if (sourceId === undefined || compiled.has(sourceId)) continue;
+        const source = nodes.get(sourceId);
+        if (!source || !isDataOnly(source)) continue;
+        compiled.add(sourceId);
+        readers.push(sourceId);
+      }
+    }
+    return compiled;
   };
 
-  for (const entry of entryNodes(graph)) {
-    if (!skipped(entry)) seed(entry.id);
-  }
-  for (const node of graph.nodes) {
-    if (isAnimRuleSink(node)) seed(node.id);
-  }
-  while (queue.length > 0) {
-    const id = queue.pop()!;
-    const node = nodes.get(id);
-    const next = node && skipped(node)
-      ? stripExecSuccessors(index, node).map((edge) => edge.targetNodeId)
-      : execNext.get(id) ?? [];
-    for (const target of next) seed(target);
-  }
-
-  // Data-only pures read by any compiled node, transitively, past skipped nodes.
-  const readers = [...compiled];
-  while (readers.length > 0) {
-    for (const edge of dataIn.get(readers.pop()!) ?? []) {
-      const resolved = anySkipped
-        ? resolveDataSource(index, edge, skipped)
-        : undefined;
-      const sourceId = resolved ? (resolved.kind === "live" ? resolved.node.id : undefined) : edge.sourceNodeId;
-      if (sourceId === undefined || compiled.has(sourceId)) continue;
-      const source = nodes.get(sourceId);
-      if (!source || !isDataOnly(source)) continue;
-      compiled.add(sourceId);
-      readers.push(sourceId);
-    }
-  }
-
-  return compiled;
+  const groups: CompiledEntryNodes[] = entryNodes(graph)
+    .filter((entry) => !skipped(entry))
+    .map((entry) => ({ entry, nodeIds: reachFrom([entry]) }));
+  const sinks = graph.nodes.filter(isAnimRuleSink);
+  if (sinks.length > 0) groups.push({ entry: sinks[0]!, nodeIds: reachFrom(sinks) });
+  return groups;
 }

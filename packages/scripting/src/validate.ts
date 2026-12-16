@@ -2,7 +2,7 @@ import { isPureNode } from "./node-registry";
 import { EXECUTE_SCRIPT_NODE_TYPE, executeScriptBodyText, formatEventTitle, humanizePropertyLabel } from "@haptic/core";
 import type { GraphEdge, GraphNode, GraphPin, LogicGraph } from "./ir";
 import { findNode, findPin } from "./ir";
-import { compiledNodeIds, entryNodes } from "./compiled-nodes";
+import { compiledNodeIdsByEntry, entryNodes, type CompiledEntryNodes } from "./compiled-nodes";
 import { diagnostic, type Diagnostic } from "./diagnostics";
 import {
   listValidationRules,
@@ -1506,15 +1506,18 @@ function validateEventsInFunctions(
 }
 
 /**
- * An impure node (one with exec pins) that no event reaches never runs, so
- * its outputs keep their type defaults: the compiler declares each impure
- * output slot at the top of the entry and only the node's own run fills it.
- * A skipped (disabled) source is not reported: its outputs pass an input through by design.
+ * An impure node (one with exec pins) only fills its outputs where it runs: the compiler declares
+ * each impure output slot at the top of every entry function that reads it, and only the node's
+ * own run in that function fills it. So a read keeps the type default when no event reaches the
+ * source, or when an event that runs the reader does not run the source. A skipped (disabled)
+ * source is not reported: its outputs pass an input through by design. A registry-pure source
+ * with exec pins (an event's parameters) is evaluated where it is read, not stored in a slot.
  */
 function validateUnexecutedSources(
   graph: LogicGraph,
   ctx: TypeContext,
   compiled: ReadonlySet<string>,
+  byEntry: readonly CompiledEntryNodes[],
   skipped: (node: GraphNode) => boolean,
   registry: ValidateOptions["registry"],
   incoming: IncomingEdge,
@@ -1523,18 +1526,29 @@ function validateUnexecutedSources(
   for (const edge of graph.edges) {
     const source = findNode(graph, edge.sourceNodeId);
     const target = findNode(graph, edge.targetNodeId);
-    if (!source || !target || compiled.has(source.id) || !compiled.has(target.id) || skipped(source)) continue;
+    if (!source || !target || !compiled.has(target.id) || skipped(source)) continue;
     const sp = findPin(source, edge.sourcePinId);
     const tp = findPin(target, edge.targetPinId);
     if (sp?.kind !== "data" || sp.direction !== "out" || tp?.kind !== "data" || tp.direction !== "in") continue;
     if (!source.pins.some((pin) => pin.kind === "exec")) continue;
     // Only the first wire into an input is read.
     if (incoming(target.id, tp.id) !== edge) continue;
+    const input = humanizePropertyLabel(tp.name);
+    let message: string;
+    if (!compiled.has(source.id)) {
+      message = `Input "${input}" reads from ${nodeTitle(source, registry)}, which never runs because no event reaches it. Connect it into the execution chain before this node.`;
+    } else {
+      if (isPureEvalSource(source, registry)) continue;
+      const missing = byEntry.find((group) => group.nodeIds.has(target.id) && !group.nodeIds.has(source.id));
+      const running = byEntry.find((group) => group.nodeIds.has(source.id));
+      if (!missing || !running) continue;
+      message = `Input "${input}" reads from ${nodeTitle(source, registry)}, which runs from ${eventTitle(running.entry, registry)} but not from ${eventTitle(missing.entry, registry)}, where this node runs. A node's outputs are only set in the event that runs it; store the value in a variable to use it in another event.`;
+    }
     out.push(
       diagnostic({
         severity: "warning",
         code: "pin.unexecuted_source",
-        message: `Input "${humanizePropertyLabel(tp.name)}" reads from ${nodeTitle(source, registry)}, which never runs because no event reaches it. Connect it into the execution chain before this node.`,
+        message,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId: target.id,
@@ -1592,7 +1606,8 @@ export function validateGraphs(
     // nodes run in Play, so they are validated.
     const wired = wiredNodeIds(authoredGraphs[graphIndex]!.edges);
     const skipped = (node: GraphNode) => isSkippedNode(node, wired.has(node.id), false);
-    const compiled = compiledNodeIds(graph, skipped);
+    const byEntry = compiledNodeIdsByEntry(graph, skipped);
+    const compiled = new Set(byEntry.flatMap((group) => [...group.nodeIds]));
     compiledByGraph.set(graph.id, compiled);
     const keep = (diags: readonly Diagnostic[]) =>
       keepCompiledNodeDiagnostics(diags, compiled);
@@ -1605,7 +1620,7 @@ export function validateGraphs(
     diagnostics.push(...keep(validateDuplicateEvents(graph, ctx, compiled, options.registry, incoming)));
     diagnostics.push(...validateEventsInFunctions(graph, ctx, options.registry));
     diagnostics.push(
-      ...keep(validateUnexecutedSources(graph, ctx, compiled, skipped, options.registry, incoming)),
+      ...keep(validateUnexecutedSources(graph, ctx, compiled, byEntry, skipped, options.registry, incoming)),
     );
     diagnostics.push(...keep(validateExecuteScript(graph, ctx, options.transformScriptBody)));
     diagnostics.push(...keep(validateMemberBindings(graph, ctx)));
