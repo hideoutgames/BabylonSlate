@@ -131,17 +131,92 @@ function childrenOf(node: Node): readonly Node[] | null | undefined {
   return (node as unknown as { _children?: Node[] | null })._children;
 }
 
-/** Fits `camera()`'s planes to `scene` before each of its renders (the editor's 2D overlay viewports). */
+/** Cameras that are 2D views whatever their Scene is: the editor viewport's camera and Play's Layer Camera. */
+const twoDViewCameras = new WeakSet<Camera>();
+/** Scenes whose document is a 2D Scene (`viewportMode`), where every orthographic camera is a 2D view. */
+const twoDScenes = new WeakSet<Scene>();
+/** The near and far planes a camera draws with whenever its depth is not fitted (`setUnfittedCameraPlanes`). */
+const unfittedPlanes = new WeakMap<Camera, { near: number; far: number }>();
+
+/** Marks `camera` as a 2D view in any Scene: its planes are fitted whenever it is orthographic. */
+export function markTwoDViewCamera(camera: Camera): void {
+  twoDViewCameras.add(camera);
+}
+
+/** Records whether `scene`'s document is a 2D Scene (`applySceneEnvironment`), whose orthographic cameras fit depth. */
+export function setSceneTwoD(scene: Scene, twoD: boolean): void {
+  if (twoD) twoDScenes.add(scene);
+  else twoDScenes.delete(scene);
+}
+
+/**
+ * Sets the near and far planes `camera` draws with whenever its depth is not fitted (a Camera component's Near Clip and
+ * Far Clip, the editor camera's 3D planes), and restores them when a fit lets it go.
+ */
+export function setUnfittedCameraPlanes(camera: Camera, near: number, far: number): void {
+  unfittedPlanes.set(camera, { near, far });
+  camera.minZ = near;
+  camera.maxZ = far;
+}
+
+/**
+ * The near and far planes `camera` would draw with were its depth not fitted: its own while it is not an orthographic 2D
+ * view, else its Camera component's Near Clip and Far Clip (or the defaults it was given). What reads a camera's planes
+ * as a view distance rather than as the depth it draws (a point or spot light's shadow depth, water haze and grids)
+ * reads these, so a fitted 2D view, whose near plane may lie behind the eye, changes none of it.
+ */
+export function unfittedCameraPlanes(camera: Camera): { near: number; far: number } {
+  if (fitsOrthographicDepth(camera)) {
+    const planes = unfittedPlanes.get(camera);
+    if (planes) return planes;
+  }
+  return { near: camera.minZ, far: camera.maxZ };
+}
+
+/**
+ * Whether `camera`'s planes are fitted to its Scene's content: an orthographic 2D view (a camera marked as one, or any
+ * orthographic camera of a 2D Scene, `cameraFitsTwoDDepth`). A perspective camera and a 3D Scene's camera keep theirs.
+ */
+export function fitsOrthographicDepth(camera: Camera): boolean {
+  return camera.mode === Camera.ORTHOGRAPHIC_CAMERA && (twoDViewCameras.has(camera) || twoDScenes.has(camera.getScene()));
+}
+
+/**
+ * Fits the planes of the camera `camera()` names (the one the Scene draws through) to `scene` before each of its
+ * renders while it is an orthographic 2D view (`fitsOrthographicDepth`): the editor viewport's 2D camera, Play's Layer
+ * Camera and an orthographic camera actor of a 2D Scene, whatever their position and Z-Order. A camera that stops being
+ * one gets its unfitted planes back (`setUnfittedCameraPlanes`). The fit, and its render change reader, exist only
+ * while a 2D view draws, so a 3D view pays nothing. Register it after everything that moves the camera for the draw.
+ */
 export function fitOrthographicDepthBeforeRender(scene: Scene, camera: () => Camera | null): () => void {
-  const fit = new OrthographicDepthFit(scene);
+  let fit: OrthographicDepthFit | null = null;
+  let fitted: Camera | null = null;
+  const release = () => {
+    const planes = fitted && unfittedPlanes.get(fitted);
+    if (fitted && planes && !fitted.isDisposed()) {
+      fitted.minZ = planes.near;
+      fitted.maxZ = planes.far;
+    }
+    fitted = null;
+  };
   const observer = scene.onBeforeRenderObservable.add(() => {
     const active = camera();
-    if (!active) return;
+    const target = active && fitsOrthographicDepth(active) ? active : null;
+    if (fitted !== target) release();
+    if (!target) {
+      fit?.dispose();
+      fit = null;
+      return;
+    }
+    fitted = target;
+    fit ??= new OrthographicDepthFit(scene);
     fit.update();
-    fit.apply(active);
+    fit.apply(target);
   });
   return () => {
     scene.onBeforeRenderObservable.remove(observer);
-    fit.dispose();
+    release();
+    fit?.dispose();
+    fit = null;
   };
 }

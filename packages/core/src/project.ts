@@ -482,10 +482,10 @@ export interface GraphClassMember {
   /** Class tree folder for variables and functions; `|` nests subcategories. Missing is uncategorized. */
   category?: string;
   /**
-   * Asset and Class variables only (including Map keys): `"hard"` loads the
-   * reference with its owner. Missing is Soft (load on demand).
+   * Asset and Class variables only (including Map keys): `"soft"` loads the
+   * reference on demand. Missing is Hard (load with owner).
    */
-  loading?: "hard";
+  loading?: "soft";
   /** Number and vector variables: display unit (`VALUE_UNITS`). Missing is none. */
   unit?: string;
   /**

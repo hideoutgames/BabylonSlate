@@ -11,6 +11,7 @@ import {
 } from "@haptic/scripting";
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { hoistedCall } from "./hoisted-helper";
+import { MAKE_MAP_KEY_TYPE, MAKE_MAP_VALUE_TYPE, readContainerItemType } from "./container-item-type";
 
 const K: PinType = { kind: "resolvingWildcard", group: "K" };
 const V: PinType = { kind: "resolvingWildcard", group: "V" };
@@ -136,12 +137,15 @@ export const mapNodes: NodeDefinition[] = [
     pure: true,
     pins: (properties) => {
       const count = makeMapPairCount(properties);
+      // Each side with a stored type (the node holds values of it) is typed; the other follows its wires.
+      const key = readContainerItemType(properties[MAKE_MAP_KEY_TYPE]) ?? K;
+      const value = readContainerItemType(properties[MAKE_MAP_VALUE_TYPE]) ?? V;
       const pins = [];
       for (let i = 0; i < count; i++) {
-        pins.push(pin(`key${i}`, `Key ${i}`, "in", K));
-        pins.push(pin(`value${i}`, `Value ${i}`, "in", V));
+        pins.push(pin(`key${i}`, `Key ${i}`, "in", key));
+        pins.push(pin(`value${i}`, `Value ${i}`, "in", value));
       }
-      pins.push(pin("out", "Out", "out", mapOf(K, V)));
+      pins.push(pin("out", "Out", "out", mapOf(key, value)));
       return pins;
     },
     codegen: (ctx) => {

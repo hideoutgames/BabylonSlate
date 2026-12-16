@@ -2105,6 +2105,7 @@ function attachSurfaceShading(
   plumbing.worldPosition?.connectTo(lighting.worldPosition);
   plumbing.worldNormal4?.connectTo(lighting.worldNormal);
   plumbing.cameraPosition?.connectTo(lighting.cameraPosition);
+  plumbing.viewDirection?.connectTo(lighting.viewDirection);
   surfaceColor.connectTo(lighting.baseColor);
   // The Material Output's own defaults, for a plan that leaves a channel out.
   const constant = (value: number, suffix: string) => {
@@ -2215,6 +2216,7 @@ function attachDecalShading(
     plumbing.worldPosition.connectTo(lighting.worldPosition);
     projection.worldNormal.connectTo(lighting.worldNormal);
     projection.cameraPosition.connectTo(lighting.cameraPosition);
+    projection.viewDirection.connectTo(lighting.viewDirection);
     baseColor.connectTo(lighting.baseColor);
     (outputPoint("metallic", `${name}_metallic`, false) ?? constant("float", [0], "metallicDefault")).connectTo(lighting.metallic);
     (outputPoint("roughness", `${name}_roughness`, false) ?? constant("float", [0.5], "roughnessDefault")).connectTo(lighting.roughness);

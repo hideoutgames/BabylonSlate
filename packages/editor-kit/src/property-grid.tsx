@@ -868,7 +868,8 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
               }
             </SelectValue>
           </SelectTrigger>
-          <SelectContent>
+          {/* Start-aligned, so a list wider than a narrow trigger (an inline pin) never spills left of it. */}
+          <SelectContent align="start">
             {row.options.map((option) => (
               <SelectItem
                 key={option.value}

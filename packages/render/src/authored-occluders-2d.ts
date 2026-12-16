@@ -4,7 +4,7 @@ import {
   type SerializedActor, type SerializedTransform,
 } from "@haptic/core";
 import { colliderShapeOutline2D, parseColliderProperties, parseRigidBodyProperties, transformOutlines2D, type Occluder2DShape } from "@haptic/physics";
-import type { MeshAssetContext } from "./mesh-assets";
+import { spritePayloadFor, type MeshAssetContext } from "./mesh-assets";
 
 const local = (transform: SerializedTransform | undefined) => ({
   position: { x: transform?.position[0] ?? 0, y: transform?.position[1] ?? 0, z: transform?.position[2] ?? 0 },
@@ -45,7 +45,7 @@ export function authoredOccluders2D(
   }
   const guid = (value: unknown) => typeof value === "string" ? value : "";
   const sprite = actor.components.find((component) => component.classId === "SpriteComponent");
-  const spritePayload = sprite ? assets?.spritePayloads?.get(guid(sprite.properties.assetGuid)) : undefined;
+  const spritePayload = sprite ? spritePayloadFor(assets, sprite.properties.assetGuid) : undefined;
   if (sprite && spritePayload) {
     const frame = spriteCollision2DFrame({
       pivot: spritePayload.pivot,

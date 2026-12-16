@@ -1870,7 +1870,7 @@ async function saveDataProbe(
       gNode("assert-global-step", "debug.assertEqual", 10540, -200, { "default:expected": 1, "default:message": "Get Global Randomization Seed did not count the Random Int In Range draw" }),
       gNode("weighted", "random.boolWithWeight", 10780, -380, { "default:weight": 1 }),
       gNode("assert-weighted", "debug.assert", 10780, -200, { "default:message": "Random Bool With Weight 1 returned false" }),
-      gNode("loot-table", "array.make", 11020, -560, { count: 3, "default:item0": 10, "default:item1": 20, "default:item2": 30 }),
+      gNode("loot-table", "array.make", 11020, -560, { count: 3, itemType: { kind: "int" }, "default:item0": 10, "default:item1": 20, "default:item2": 30 }),
       gNode("shuffled", "random.shuffleArray", 11020, -380),
       gNode("shuffled-count", "array.length", 11260, -380),
       gNode("assert-shuffled", "debug.assertEqual", 11260, -200, { "default:expected": 3, "default:message": "Shuffle Array lost items" }),

@@ -78,3 +78,21 @@ it("reads the asset's engine enum and permits its texture output in material sam
   ], edges: [edge("start", "entry", "execOut", "sink", "execIn"), edge("mode", "mode", "mode", "sink", "in_mode")] }, registry, ctx);
   expect(ctx.received).toBe("DepthPass");
 });
+
+it("Convert To Sprite turns a Texture into a Sprite value that Set Sprite takes", () => {
+  const registry = createDefaultNodeRegistry();
+  const pins = registry.get("render.convertToSprite")!.pins({});
+  const texture = pins.find((pin) => pin.id === "texture")!;
+  const sprite = pins.find((pin) => pin.id === "sprite")!;
+  // A Texture never wires into a Sprite pin on its own; through the node it does.
+  expect(isAssignable(assetRef("Texture"), assetRef("Sprite"))).toBe(false);
+  expect([texture.direction, isAssignable(assetRef("Texture"), texture.type)]).toEqual(["in", true]);
+  expect([sprite.direction, isAssignable(sprite.type, assetRef("Sprite"))]).toEqual(["out", true]);
+  const ctx = { received: "", convertTextureToSprite: (guid: string) => `sprite-of:${guid}` };
+  run({ id: "convert", kind: "event", nodes: [
+    node(registry, "entry", "flow.entry"),
+    node(registry, "convert", "render.convertToSprite", { "default:texture": "hero-art" }),
+    node(registry, "sink", "debug.executeScript", { inputs: [{ name: "sprite", type: assetRef("Sprite") }], body: "ctx.received = sprite;" }),
+  ], edges: [edge("start", "entry", "execOut", "sink", "execIn"), edge("sprite", "convert", "sprite", "sink", "in_sprite")] }, registry, ctx);
+  expect(ctx.received).toBe("sprite-of:hero-art");
+});

@@ -5,6 +5,7 @@ import {
   createDefaultTilemapPayload,
   normalizeTilesetPayload,
   resolveSpriteAnimation,
+  textureSpriteId,
   setTile,
   type TilemapPayload,
 } from "@haptic/assets";
@@ -689,6 +690,34 @@ describe("PhysicsWorldSync sprite collision", () => {
     expect(
       backend.sphereOverlap({ x: 0, y: 0.4, z: 0 }, 0.05).actorIds,
     ).toEqual([]);
+    sync.dispose();
+  });
+
+  it("gives a texture-backed Sprite (Convert To Sprite) one full-image box sized from its Texture", () => {
+    const world = createWorld();
+    const actor = world.createActor({ classId: "Actor", guid: "hero", transform: identityTransform() });
+    actor.attachComponent(world.createComponent({
+      classId: "RigidBodyComponent", guid: "rb", variables: { motionType: "static", mass: 0, gravityScale: 0 },
+    }));
+    actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" } } }));
+    actor.attachComponent(world.createComponent({
+      classId: "SpriteComponent", guid: "spr", variables: { assetGuid: textureSpriteId("tex-wide") },
+    }));
+    world.spawnActorNow(actor);
+
+    const backend = createSoftwarePhysicsBackend("2d", { x: 0, y: 0, z: 0 });
+    const sync = new PhysicsWorldSync(backend);
+    // No Sprite asset is installed: the Texture's 200 x 50 px at 100 px per unit make a 2 x 0.5 box on the centre.
+    sync.setSpriteContent({
+      sprites: new Map(),
+      spriteAnimations: new Map(),
+      textureSizes: { "tex-wide": { width: 200, height: 50 } },
+      pixelsPerUnit: 100,
+    });
+    sync.syncFromWorld(world);
+
+    expect(backend.sphereOverlap({ x: 0.9, y: 0, z: 0 }, 0.05).actorIds).toContain("hero");
+    expect(backend.sphereOverlap({ x: 0, y: 0.4, z: 0 }, 0.05).actorIds).toEqual([]);
     sync.dispose();
   });
 

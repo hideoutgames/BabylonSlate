@@ -12,18 +12,34 @@ import { createDefaultPluginSettings, type PluginDescriptor } from "@haptic/asse
 import { EnginePluginsSettings } from "./engine-plugins-settings";
 import type { EnginePluginEntry } from "../lib/engine-plugin-library";
 
+/**
+ * The page over a fresh bundled-catalog module (a loaded index is kept for the session), and a way to drive its real
+ * state: a missing index, or an index that loads.
+ */
+async function freshBundledCatalog() {
+  vi.resetModules();
+  const { ensureEnginePluginStorage } = await import("../lib/engine-plugins");
+  const { EnginePluginsSettings: Page } = await import("./engine-plugins-settings");
+  const loadIndex = (ok: boolean) => ensureEnginePluginStorage({
+    baseUrl: "/",
+    fetch: async () => ok ? new Response(JSON.stringify({ version: 1, files: [], plugins: [] })) : new Response("missing", { status: 404 }),
+  });
+  return { Page, loadIndex };
+}
+
 // Base UI forwards switch clicks using PointerEvent; jsdom lacks it.
 if (typeof window.PointerEvent === "undefined") {
   window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
 }
 
-const { library, download, project } = vi.hoisted(() => ({
+const { library, download, project, retryBundledEnginePlugins } = vi.hoisted(() => ({
   library: {
     list: vi.fn(),
     setEnabledByDefault: vi.fn(),
     remove: vi.fn(),
     export: vi.fn(),
   },
+  retryBundledEnginePlugins: vi.fn(),
   download: vi.fn(),
   project: {
     open: false,
@@ -31,6 +47,8 @@ const { library, download, project } = vi.hoisted(() => ({
     overrides: {} as Record<string, PluginEnableOverride>,
     applyPluginOverrides: vi.fn(),
     importPlugin: vi.fn(),
+    reloadEnginePlugins: vi.fn(),
+    settingsPatches: [] as Array<Record<string, unknown>>,
     // Assets per root, and which assets each one is referenced by.
     assets: [] as Array<{ rootId: string; header: { guid: string; name: string } }>,
     inbound: {} as Record<string, string[]>,
@@ -38,6 +56,7 @@ const { library, download, project } = vi.hoisted(() => ({
 }));
 vi.mock("../lib/engine-plugin-library", () => ({
   ensureEnginePluginLibrary: async () => library,
+  retryBundledEnginePlugins,
 }));
 vi.mock("../lib/plugin-download", () => ({ savePluginArchive: download }));
 vi.mock("../context/document-context", async () => {
@@ -59,8 +78,10 @@ vi.mock("../context/document-context", async () => {
       },
       applyPluginOverrides: project.applyPluginOverrides,
       importPlugin: project.importPlugin,
-      updateProjectSettings: (patch: { pluginOverrides: Record<string, PluginEnableOverride> }) => {
-        project.overrides = patch.pluginOverrides;
+      reloadEnginePlugins: project.reloadEnginePlugins,
+      updateProjectSettings: (patch: { pluginOverrides?: Record<string, PluginEnableOverride> }) => {
+        project.settingsPatches.push(patch);
+        if (patch.pluginOverrides) project.overrides = patch.pluginOverrides;
         setDocument((current) => ({ ...current, settings: { ...current.settings, ...patch } }));
       },
     };
@@ -94,6 +115,7 @@ beforeEach(() => {
   });
   project.open = false;
   project.overrides = {};
+  project.settingsPatches = [];
   project.assets = [];
   project.inbound = {};
   // The open project sees the bundled plugin but has no copy of the user-added one.
@@ -202,6 +224,8 @@ describe("EnginePluginsSettings", () => {
     fireEvent.click(within(enableBundled).getByRole("button", { name: "Project Only" }));
     await waitFor(() => expect(project.overrides).toEqual({ custom: { enabled: true }, bundled: { enabled: true } }));
     expect(library.setEnabledByDefault).not.toHaveBeenCalled();
+    // The answered dialog plays its closing transition before it leaves the document.
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
     fireEvent.click(bundledSwitch);
     await waitFor(() => expect(library.setEnabledByDefault).toHaveBeenCalledWith("bundled", true));
@@ -259,5 +283,46 @@ describe("EnginePluginsSettings", () => {
       ]);
       expect(project.applyPluginOverrides).toHaveBeenCalledWith({ custom: { enabled: true } });
     });
+  });
+});
+
+// Last: each test loads the page over fresh modules, which the tests above must not share.
+describe("EnginePluginsSettings while the bundled plugins cannot be loaded", () => {
+  it("says why the bundled plugins could not be loaded, and Retry reloads them, reattaches them to the open project and lists again", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { Page, loadIndex } = await freshBundledCatalog();
+    await loadIndex(false);
+    project.open = true;
+    retryBundledEnginePlugins.mockImplementation(async () => {
+      await loadIndex(true);
+      return null;
+    });
+    render(<Page />);
+    const notice = await screen.findByTestId("bundled-plugins-unavailable");
+    expect(within(notice).getByText("Bundled Plugins Could Not Be Loaded")).toBeTruthy();
+    expect(within(notice).getByText("index 404")).toBeTruthy();
+    await waitFor(() => expect(library.list).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(notice).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByTestId("bundled-plugins-unavailable")).toBeNull());
+    expect(project.reloadEnginePlugins).toHaveBeenCalledOnce();
+    // Nothing is copied into the project, so its settings stay as they were.
+    expect(project.settingsPatches).toEqual([]);
+    await waitFor(() => expect(library.list).toHaveBeenCalledTimes(2));
+    consoleError.mockRestore();
+  });
+
+  it("keeps the notice and reattaches nothing while Retry still cannot load them", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { Page, loadIndex } = await freshBundledCatalog();
+    await loadIndex(false);
+    project.open = true;
+    retryBundledEnginePlugins.mockResolvedValue("index 404");
+    render(<Page />);
+    fireEvent.click(within(await screen.findByTestId("bundled-plugins-unavailable")).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(retryBundledEnginePlugins).toHaveBeenCalledOnce());
+    await waitFor(() => expect(within(screen.getByTestId("bundled-plugins-unavailable")).getByRole("button", { name: "Retry" })).toHaveProperty("disabled", false));
+    expect(project.reloadEnginePlugins).not.toHaveBeenCalled();
+    expect(library.list).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
   });
 });

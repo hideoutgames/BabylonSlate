@@ -29,6 +29,7 @@ import { createRttCanvasPresent } from "./rtt-canvas-present";
 import { directViewPresentationAllowed } from "./direct-view-presentation";
 import { admitRegisteredViewFrames, holdPresentedImage, registeredViewIsEnabled, retainOffscreenFrameDispatch, setRegisteredViewEnabled, VIEW_CANVAS_2D_ATTRIBUTES, viewCanvasHasLayoutBox, viewPresentedDirectly } from "./registered-view-admission";
 import { configureCutoutSorting, configureEditorRenderingGroups, RENDERING_GROUP } from "./sorting";
+import { fitOrthographicDepthBeforeRender } from "./ortho-depth-fit";
 import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
 import { nodeMaterialTexturesSampleReady } from "./material-compiler";
 import { hasFogVolumes, removeFogVolumes, upsertFogVolumes } from "./fog-volumes";
@@ -1718,6 +1719,10 @@ function initializeEngine(
     const camera = scene.frameGraph?.findMainCamera() ?? scene.activeCamera;
     return camera && camera.name !== PLAY_FREE_CAM_NAME ? camera : null;
   }) : null;
+  // Every orthographic 2D view (the editor's 2D camera, the Layer Camera, a 2D Scene's orthographic camera actor) draws
+  // with its near and far planes fitted to the Scene's content, so no Z-Order is clipped. Added after the shake's, so
+  // the fit holds the view as this draw shakes it, and before the drawn view's report, which carries the fitted planes.
+  const releaseDepthFit = fitOrthographicDepthBeforeRender(scene, () => scene.frameGraph?.findMainCamera() ?? scene.activeCamera);
   // Added after the shake's, so it reads the camera as this draw shakes it.
   const drawnViews = options.playMode && options.onGameView ? new DrawnCameraViewReporter(options.onGameView) : null;
   const drawnViewObserver = drawnViews ? scene.onBeforeRenderObservable.add(() => {
@@ -3325,6 +3330,7 @@ function initializeEngine(
       else endTextureHandover();
       resetJoysticks();
       worldShake?.dispose();
+      releaseDepthFit();
       scene.onBeforeRenderObservable.remove(drawnViewObserver);
       scene.onAfterRenderObservable.remove(insideFrustumObserver);
       insideFrustum?.dispose();

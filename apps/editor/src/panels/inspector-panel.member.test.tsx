@@ -109,12 +109,12 @@ vi.mock("../context/document-context", async () => {
             defaultValue: "audio-1",
           },
           {
-            id: "var-asset-hard",
+            id: "var-asset-soft",
             kind: "variable",
-            name: "Hard Cue",
+            name: "Soft Cue",
             typeId: "asset",
             typeClassId: "Audio",
-            loading: "hard",
+            loading: "soft",
             defaultValue: "audio-1",
           },
           {
@@ -801,7 +801,7 @@ describe("Inspector class member details", () => {
 
     it("follows the Asset Type and Class Type and applies only to asset and Class references", () => {
       renderMemberInspector("var-asset");
-      expect(screen.getByTestId("inspector-member-loading").textContent).toContain("Soft (Load On Demand)");
+      expect(screen.getByTestId("inspector-member-loading").textContent).toContain("Hard (Load With Owner)");
       expectDocumentOrder(
         screen.getByTestId("inspector-member-asset-type"),
         screen.getByTestId("inspector-member-loading"),
@@ -817,8 +817,8 @@ describe("Inspector class member details", () => {
         screen.getByTestId("inspector-member-loading"),
       );
       cleanup();
-      renderMemberInspector("var-asset-hard");
-      expect(screen.getByTestId("inspector-member-loading").textContent).toContain("Hard (Load With Owner)");
+      renderMemberInspector("var-asset-soft");
+      expect(screen.getByTestId("inspector-member-loading").textContent).toContain("Soft (Load On Demand)");
       cleanup();
       renderMemberInspector("var-asset-map");
       expect(screen.getByTestId("inspector-member-loading")).toBeTruthy();
@@ -829,24 +829,24 @@ describe("Inspector class member details", () => {
       }
     });
 
-    it("commits Hard as loading and removes the property again for Soft", () => {
+    it("commits Soft as loading and removes the property again for Hard", () => {
       renderMemberInspector("var-asset");
-      choose("Hard (Load With Owner)");
-      expect(lastMember("var-asset")).toMatchObject({ typeId: "asset", typeClassId: "Audio", loading: "hard", defaultValue: "audio-1" });
+      choose("Soft (Load On Demand)");
+      expect(lastMember("var-asset")).toMatchObject({ typeId: "asset", typeClassId: "Audio", loading: "soft", defaultValue: "audio-1" });
       cleanup();
       applyGraphChange.mockClear();
-      renderMemberInspector("var-asset-hard");
-      choose("Soft (Load On Demand)");
-      expect(lastMember("var-asset-hard")).not.toHaveProperty("loading");
+      renderMemberInspector("var-asset-soft");
+      choose("Hard (Load With Owner)");
+      expect(lastMember("var-asset-soft")).not.toHaveProperty("loading");
     });
 
-    it("forgets a Hard policy when the variable stops being a reference", async () => {
-      renderMemberInspector("var-asset-hard");
+    it("forgets a Soft policy when the variable stops being a reference", async () => {
+      renderMemberInspector("var-asset-soft");
       fireEvent.click(screen.getByTestId("inspector-member-type"));
       fireEvent.click(await screen.findByTestId("search-item-float"));
       await waitFor(() => expect(applyGraphChange).toHaveBeenCalled());
-      expect(lastMember("var-asset-hard")).toMatchObject({ typeId: "float" });
-      expect(lastMember("var-asset-hard")).not.toHaveProperty("loading");
+      expect(lastMember("var-asset-soft")).toMatchObject({ typeId: "float" });
+      expect(lastMember("var-asset-soft")).not.toHaveProperty("loading");
     });
   });
 });

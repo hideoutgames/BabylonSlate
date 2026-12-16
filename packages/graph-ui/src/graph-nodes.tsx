@@ -198,6 +198,7 @@ function PinVisual({
     <PinShapeGlyph
       shape={shape}
       connected={connected}
+      soft={pin?.soft === true}
       color={color}
       size="var(--graph-pin-glyph, var(--graph-pin-size, 22px))"
       className="graph-pin-visual"

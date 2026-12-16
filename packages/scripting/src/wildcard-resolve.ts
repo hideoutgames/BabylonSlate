@@ -1,3 +1,4 @@
+import { pinTypeDisplayName } from "./pin-type-display-name";
 import { isAssignable, pinTypeEquals, type PinType } from "./types";
 
 export type WildcardPin = { id: string; type: PinType };
@@ -135,7 +136,7 @@ function bind(
     pinId: via.pinId,
     relatedNodeId: via.relatedNodeId,
     relatedPinId: via.relatedPinId,
-    message: `Incompatible wildcard resolution: ${existing.kind} vs ${type.kind}`,
+    message: `Incompatible wildcard resolution: ${pinTypeDisplayName(existing)} vs ${pinTypeDisplayName(type)}`,
   });
   return true;
 }

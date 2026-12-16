@@ -4,7 +4,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import type { SpriteAnimationPayload, SpritePayload, TileUv } from "@haptic/assets";
 import { isWholeTextureUv, spriteAnimationFrameAt, WHOLE_TEXTURE_UV } from "@haptic/assets";
 import { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "./sprite-quad";
-import { applyAlbedoTexture, applySpriteVisibility, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
+import { applyAlbedoTexture, applySpriteVisibility, spritePayloadFor, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 import type { SnapshotSceneBinding } from "./snapshot-apply";
 import type { AnimBoneModifier, AnimLayerBlend, AnimLayerMaskRef } from "@haptic/core";
 import { applyPose, poseRigFor, type PoseAdditive, type PoseClip, type PoseLayering } from "./anim-pose";
@@ -158,7 +158,7 @@ export function resolvePlaySpriteSlot(
   const mesh = binding.meshes.get(slotId);
   const guid = binding.meshAssetGuids.get(slotId);
   if (!mesh || !guid || !payloads) return undefined;
-  const payload = payloads.get(guid);
+  const payload = spritePayloadFor(binding, guid, payloads);
   if (!payload) return undefined;
   return {
     mesh,
@@ -617,7 +617,7 @@ export function sceneAnimHostFromBinding(
       const mesh = binding.meshes.get(slotId);
       const guid = binding.meshAssetGuids.get(slotId);
       if (!mesh || !guid || !options.spritePayloads) return undefined;
-      const payload = options.spritePayloads.get(guid);
+      const payload = spritePayloadFor(binding, guid, options.spritePayloads);
       if (!payload) return undefined;
       boundSlotId = slotId;
       boundMesh = mesh;

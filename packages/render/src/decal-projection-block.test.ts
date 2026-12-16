@@ -63,7 +63,9 @@ describe("Decal Material compile", () => {
     const material = await compile(decalDocument());
     const fragment = material.compiledShaders.split("// Fragment shader")[1]!;
     expect(fragment).toContain("decalSceneDepth");
-    for (const name of ["sceneFogKeep", "CalcFogFactor"]) {
+    // The view vector is the shared one (parallel under an orthographic camera), a helper with one final return.
+    expect(fragment.replace(/\s+/g, " ")).toContain("hapticViewVector(decalCameraPosition, decalSurface, decalView, decalProjection)");
+    for (const name of ["sceneFogKeep", "CalcFogFactor", "hapticViewVector"]) {
       const helper = glslFunction(fragment, name);
       expect(helper.match(/\breturn\b/g), name).toHaveLength(1);
       expect(helper.trimEnd(), name).toMatch(/return [^;]+;\s*\}$/);

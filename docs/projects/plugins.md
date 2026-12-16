@@ -62,6 +62,10 @@ See [Plugin Settings](../assets/plugin-settings.md) for the asset itself.
 
 **Engine Settings > Engine Plugins** lists the plugins that are copied into every new project. Existing projects keep their own copies.
 
+### When bundled plugins cannot be loaded
+
+If Haptic cannot read the plugins that come with it, **Engine Settings > Engine Plugins** and **Project Settings > Plugins** show **Bundled Plugins Could Not Be Loaded** with the reason, and the **Output Log** says so when a project opens. A project you create meanwhile gets no copies of them. Choose **Retry** to load them again: they then appear in the lists, and in the open project as read-only **Engine** plugins.
+
 | Control | Description |
 | --- | --- |
 | Enable *Plugin Name* By Default | Whether new projects start with the plugin on. |

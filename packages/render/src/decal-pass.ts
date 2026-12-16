@@ -876,6 +876,8 @@ export class SceneDecalHost {
       else effect.setFloat2(DECAL_PASS_UNIFORMS.depthRange, 2, -1);
       effect.setFloat(DECAL_PASS_UNIFORMS.reverseDepth, engine.useReverseDepthBuffer ? 1 : 0);
       effect.setVector3(DECAL_PASS_UNIFORMS.cameraPosition, this.cameraRelative);
+      // Whether the camera is orthographic, for the view vector (`view-vector-block.ts`).
+      effect.setMatrix(DECAL_PASS_UNIFORMS.projection, camera.getProjectionMatrix());
       context.bindTextureHandle(effect, DECAL_SCENE_DEPTH_SAMPLER, depthHandle);
       engine.setAlphaMode(slot.material.alphaMode);
       engine.drawElementsType(Material.TriangleFillMode, subMesh.indexStart, subMesh.indexCount, count);

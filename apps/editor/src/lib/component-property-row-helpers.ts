@@ -85,6 +85,8 @@ export type ComponentPropertyContext = {
   areaEmissionStatus?: (guid: string) => string | undefined;
   /** The project's custom easing curves (`class:<ClassId>`), which curve rows list after the built-in curves. */
   customEasingCurves?: readonly CustomEasingCurveRef[];
+  /** The Scene's viewport mode: an orthographic Camera in a 2D Scene fits its planes to the content (`cameraFitsTwoDDepth`). */
+  viewportMode?: import("@haptic/core").ViewportMode;
   /** The project's pixel-matched camera framing (`projectPixelMatchedLens`): Orthographic Size says what it resolves to. */
   pixelMatchedCamera?: import("./pixel-matched-camera-status").PixelMatchedCameraLens | null;
 };

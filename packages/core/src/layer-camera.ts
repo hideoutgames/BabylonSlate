@@ -17,14 +17,11 @@ export interface LayerCameraState {
 export const DEFAULT_LAYER_CAMERA_STATE: Readonly<LayerCameraState> = Object.freeze({ x: 0, y: 0, rotation: 0, zoom: 1 });
 
 /**
- * A Scene's Layer Camera sits this far in front of the XY plane (looking
- * along +Z) and draws to {@link WORLD_LAYER_CAMERA_FAR_CLIP}, so it sees
- * world content from z = -49990 to z = 50000. A Scene Layer's camera sits 10
- * units in front of its flat layer instead.
+ * A Scene's Layer Camera sits this far in front of the XY plane, looking along +Z. Its near and far planes are fitted to
+ * the Scene's content like every orthographic 2D view's, so it draws every Z-Order, in front of it or behind it. A
+ * Scene Layer's camera sits 10 units in front of its flat layer instead.
  */
 export const WORLD_LAYER_CAMERA_DISTANCE = 500 * UNITS_PER_METRE;
-export const WORLD_LAYER_CAMERA_NEAR_CLIP = 0.1 * UNITS_PER_METRE;
-export const WORLD_LAYER_CAMERA_FAR_CLIP = 1000 * UNITS_PER_METRE;
 
 /** Zoom never reaches 0, where the view would have no size (an overshooting tween can ask for less). */
 export const LAYER_CAMERA_MIN_ZOOM = 0.01;

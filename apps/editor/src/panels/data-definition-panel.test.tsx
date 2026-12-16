@@ -211,15 +211,15 @@ it("sets a reference field's Loading in Details and forgets it when the field st
   state.assets[0]!.header.payload = payload;
   const view = render(<View />);
   const details = within(screen.getByTestId("data-definition-details-panel"));
-  expect(details.getByTestId("data-definition-field-loading").textContent).toContain("Soft (Load On Demand)");
-  chooseLoading(details, "Hard (Load With Owner)");
-  await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{ id: "icon", typeClassId: "Texture", loading: "hard" }] }));
-  view.rerender(<View />);
+  expect(details.getByTestId("data-definition-field-loading").textContent).toContain("Hard (Load With Owner)");
   chooseLoading(details, "Soft (Load On Demand)");
+  await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{ id: "icon", typeClassId: "Texture", loading: "soft" }] }));
+  view.rerender(<View />);
+  chooseLoading(details, "Hard (Load With Owner)");
   await waitFor(() => expect(savedField()).not.toHaveProperty("loading"));
   view.rerender(<View />);
-  chooseLoading(details, "Hard (Load With Owner)");
-  await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{ loading: "hard" }] }));
+  chooseLoading(details, "Soft (Load On Demand)");
+  await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{ loading: "soft" }] }));
   view.rerender(<View />);
   fireEvent.click(details.getByTestId("inspector-member-type"));
   fireEvent.click(await screen.findByTestId("search-item-float"));
@@ -229,8 +229,8 @@ it("sets a reference field's Loading in Details and forgets it when the field st
   expect(details.queryByTestId("data-definition-field-loading")).toBeNull();
 });
 
-it("offers the enabled extensions' gameplay asset types by title, never loaded Hard", async () => {
-  const payload = { kind: "dataDefinition", fields: [{ id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "hard", defaultValue: "" }] };
+it("offers the enabled extensions' gameplay asset types by title, with no Loading", async () => {
+  const payload = { kind: "dataDefinition", fields: [{ id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "soft", defaultValue: "" }] };
   state.documents[0]!.content = payload;
   state.assets[0]!.header.payload = payload;
   const view = render(<View />);
@@ -249,11 +249,11 @@ it("offers the enabled extensions' gameplay asset types by title, never loaded H
 
 it("shows Loading but keeps it read-only in a locked Definition", () => {
   state.readOnly = true;
-  const payload = { kind: "dataDefinition", fields: [{ id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "hard" }] };
+  const payload = { kind: "dataDefinition", fields: [{ id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "soft" }] };
   state.documents[0]!.content = payload;
   state.assets[0]!.header.payload = payload;
   render(<View />);
   const trigger = screen.getByTestId("data-definition-field-loading") as HTMLButtonElement;
-  expect(trigger.textContent).toContain("Hard (Load With Owner)");
+  expect(trigger.textContent).toContain("Soft (Load On Demand)");
   expect(trigger.disabled).toBe(true);
 });

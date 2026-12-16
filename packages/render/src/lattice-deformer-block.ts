@@ -1,5 +1,3 @@
-import { NormalizeBlock } from "@babylonjs/core/Materials/Node/Blocks/normalizeBlock";
-import { SubtractBlock } from "@babylonjs/core/Materials/Node/Blocks/subtractBlock";
 import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
 import { VectorSplitterBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorSplitterBlock";
 import {
@@ -16,6 +14,7 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import type { MaterialPlumbing } from "./material-block-registry";
 import { bindMeshLatticeDeformer, hasMeshLatticeDeformer } from "./lattice-deformer-binding";
+import { ViewVectorBlock } from "./view-vector-block";
 import { LATTICE_SAMPLER, LATTICE_UNIFORMS, latticeShaderDeclarations, latticeShaderFunctions } from "./lattice-deformer-shader";
 
 export class LatticeDeformerBlock extends NodeMaterialBlock {
@@ -84,11 +83,12 @@ export function applyLatticeDeformerPlumbing(name: string, created: NodeMaterial
   block.normalOut.connectTo(normal.xyzw);
   plumbing.worldPosition = block.positionOut; plumbing.worldNormal4 = block.normalOut; plumbing.worldNormal = normal.xyzOut;
   created.push(block, normal);
-  if (plumbing.cameraPosition) {
-    const position = new VectorSplitterBlock(`${name}_latticePosition`);
-    const difference = new SubtractBlock(`${name}_latticeViewDifference`), direction = new NormalizeBlock(`${name}_latticeViewDirection`);
-    block.positionOut.connectTo(position.xyzw); plumbing.cameraPosition.connectTo(difference.left); position.xyzOut.connectTo(difference.right);
-    difference.output.connectTo(direction.input); plumbing.viewDirection = direction.output;
-    created.push(position, difference, direction);
+  if (plumbing.cameraPosition && plumbing.view && plumbing.projection) {
+    // The view vector at the deformed position.
+    const direction = new ViewVectorBlock(`${name}_latticeViewDirection`);
+    block.positionOut.connectTo(direction.worldPosition); plumbing.cameraPosition.connectTo(direction.cameraPosition);
+    plumbing.view.connectTo(direction.view); plumbing.projection.connectTo(direction.projection);
+    plumbing.viewDirection = direction.output;
+    created.push(direction);
   }
 }

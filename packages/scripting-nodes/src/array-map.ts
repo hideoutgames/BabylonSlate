@@ -11,6 +11,7 @@ import {
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { hoistedCall } from "./hoisted-helper";
 import { hasValueTypePin, MAKE_CONTAINER_MAX_COUNT, valueIndexOf } from "./map";
+import { MAKE_ARRAY_ITEM_TYPE, readContainerItemType } from "./container-item-type";
 
 const T = RESOLVING_WILDCARD;
 const ARR_MISS_SENTINEL = "var __ARR_MISS={};";
@@ -67,11 +68,13 @@ export const arrayMapNodes: NodeDefinition[] = [
     pure: true,
     pins: (properties) => {
       const count = makeArrayItemCount(properties);
+      // A stored item type (the node holds values of it) types the pins; without one they follow their wires.
+      const item = readContainerItemType(properties[MAKE_ARRAY_ITEM_TYPE]) ?? T;
       const pins = [];
       for (let i = 0; i < count; i++) {
-        pins.push(pin(`item${i}`, `Item ${i}`, "in", T));
+        pins.push(pin(`item${i}`, `Item ${i}`, "in", item));
       }
-      pins.push(pin("out", "Out", "out", arrayOf(T)));
+      pins.push(pin("out", "Out", "out", arrayOf(item)));
       return pins;
     },
     codegen: (ctx) => {

@@ -22,6 +22,7 @@ import { createEmptyProjectFiles } from "@haptic/assets/test-support/project-fil
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ProjectService } from "./project-service";
 import { EnginePluginLibrary } from "../lib/engine-plugin-library";
+import { bundledPluginsUnavailableMessage, ensureEnginePluginStorage } from "../lib/engine-plugins";
 
 async function scaffolded() {
   const storage = new MemoryStorageAdapter("documents");
@@ -558,6 +559,23 @@ describe("ProjectService plugin roots", () => {
         (plugin) => plugin.pluginGuid === STARTER_CONTENT_PLUGIN_GUID,
       )?.source,
     ).toBe("engine");
+  });
+
+  it("creates a project while the bundled plugins cannot be read and says why in the Output Log", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const unavailable = await ensureEnginePluginStorage({ fetch: async () => new Response("missing", { status: 404 }), baseUrl: "/" });
+      const storage = new MemoryStorageAdapter("documents");
+      const service = new ProjectService(storage);
+      service.setEnginePluginStorage(unavailable);
+      await service.createEmptyProject("Offline.hproject");
+      expect(await storage.exists("plugins/starter-content")).toBe(false);
+      expect(service.sessionDiagnostics).toContain(bundledPluginsUnavailableMessage("index 404"));
+    } finally {
+      // Leaves the module-wide catalog state loaded for the tests after this one.
+      await ensureEnginePluginStorage({ fetch: async () => new Response(JSON.stringify({ version: 1, files: [], plugins: [] })), baseUrl: "/" });
+      consoleError.mockRestore();
+    }
   });
 
   it("does not overwrite a template plugin that already has the engine guid", async () => {

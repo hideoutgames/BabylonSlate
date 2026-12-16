@@ -25,7 +25,18 @@ export type ConversionPlacementInput = {
   converter: { width: number; height: number; outY: number };
   /** `nodeSnapGrid`; 0 or unset leaves positions unsnapped. */
   snapGrid?: number;
+  /**
+   * The visible canvas in flow units and the canvas chrome drawn over it (`canvasViewInFlow`). When given, a
+   * converter the rules below would put outside it or under the chrome goes to the nearest clear spot inside it.
+   */
+  view?: ConversionView;
 };
+
+/** The visible canvas rect and the overlay controls covering parts of it, all in flow units. */
+export type ConversionView = { rect: Box; covered: readonly Box[] };
+
+/** Step of the in-view search when no snap grid is set, in flow units. */
+const VIEW_SEARCH_STEP = 16;
 
 export type ConversionPlacement = {
   /** The converter's top-left. */
@@ -60,11 +71,70 @@ function boxesMeet(a: Box, b: Box, clearance: number): boolean {
  * In every case the converter is then pushed straight down, never up, to the first spot clear of every node.
  * With a snap grid the converter lands on it and moved nodes move by a whole number of grid cells.
  *
+ * With a `view`, a result that is not wholly inside the visible canvas, or that lies under its overlay chrome, is
+ * replaced by the spot nearest the converter's ideal slot (one gap left of the target, output level with its pin) that
+ * lies wholly in view, clear of the chrome and clear of every node; nothing moves then. With no such spot, the result
+ * above stands.
+ *
  * Cost: O(nodes + edges) to find the feeders; O(nodes log nodes) to sort the boxes by their left edge, then per moved
  * node a binary search plus the boxes whose left edge lies in the x band it sweeps through, so
  * O((moved + pushed) × (log nodes + band)); O(nodes log nodes) to push the converter down.
  */
-export function placeConversion({
+export function placeConversion(input: ConversionPlacementInput): ConversionPlacement {
+  const placed = placeConversionInGraph(input);
+  const view = input.view;
+  if (!view) return placed;
+  const { converter } = input;
+  const at = (position: Point): Box => ({ ...position, width: converter.width, height: converter.height });
+  if (inView(at(placed.position), view)) return placed;
+  const grid = input.snapGrid && input.snapGrid > 0 ? input.snapGrid : 0;
+  const targetLeft = input.nodes.find((node) => node.id === input.target)?.x ?? input.targetPoint.x;
+  const ideal = { x: targetLeft - FORMAT_GAP_X - converter.width, y: input.targetPoint.y - converter.outY };
+  const found = nearestInView(ideal, converter, input.nodes, view, grid || VIEW_SEARCH_STEP);
+  return found ? { position: found, moves: [] } : placed;
+}
+
+/** Wholly inside the view rect and clear of its chrome. */
+function inView(box: Box, view: ConversionView): boolean {
+  const { rect } = view;
+  if (box.x < rect.x || box.y < rect.y || box.x + box.width > rect.x + rect.width || box.y + box.height > rect.y + rect.height) {
+    return false;
+  }
+  return !view.covered.some((cover) => boxesMeet(box, cover, 0));
+}
+
+/**
+ * The top-left on the `step` lattice nearest `ideal` whose box is in view (`inView`) and clear of every node by
+ * `NODE_PLACEMENT_GAP`; null when none is. Cost: O(lattice points in view x nodes near each).
+ */
+function nearestInView(
+  ideal: Point,
+  size: { width: number; height: number },
+  nodes: readonly Box[],
+  view: ConversionView,
+  step: number,
+): Point | null {
+  const { rect } = view;
+  const left = Math.ceil(rect.x / step) * step;
+  const top = Math.ceil(rect.y / step) * step;
+  const right = rect.x + rect.width - size.width;
+  const bottom = rect.y + rect.height - size.height;
+  let best: Point | null = null;
+  let bestDistance = Infinity;
+  for (let y = top; y <= bottom; y += step) {
+    for (let x = left; x <= right; x += step) {
+      const distance = (x - ideal.x) ** 2 + (y - ideal.y) ** 2;
+      if (distance >= bestDistance) continue;
+      const box = { x, y, width: size.width, height: size.height };
+      if (!inView(box, view) || nodes.some((node) => boxesMeet(box, node, NODE_PLACEMENT_GAP))) continue;
+      best = { x, y };
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+function placeConversionInGraph({
   nodes,
   edges,
   source,

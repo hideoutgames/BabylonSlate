@@ -428,6 +428,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   /** Whole-World checks of this session's snapshot publishes; null unless verification is on. */
   get snapshotVerification() { return this.snapshots.verification; }
 
+  /** The game's Texture pixel sizes, which size texture-backed Sprites (Convert To Sprite) for Sprite Collision. */
+  private readonly texturePixelSizes: Readonly<Record<string, { width: number; height: number }>>;
+
   /**
    * Builds the session in phases. Subsystem constructors build only their own
    * state and call no host callback; host callbacks read driver fields when
@@ -458,6 +461,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
    * 9. Startup: Scene asset Classes and the Game Instance.
    */
   constructor(options: RuntimeDriverOptions) {
+    this.texturePixelSizes = options.texturePixelSizes ?? {};
     // 1. Core subsystems.
     this.admission = createAdmission(this);
     this.renderSlots = createRenderSlots(this);
@@ -1116,7 +1120,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
       | ReadonlyMap<string, SpriteAnimationPayload>;
     pixelsPerUnit?: number;
   }): void {
-    this.physics.registerSpriteContent(options);
+    this.physics.registerSpriteContent({ ...options, textureSizes: this.texturePixelSizes });
   }
 
   registerModelContent(options: {

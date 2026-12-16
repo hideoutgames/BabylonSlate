@@ -171,6 +171,44 @@ describe("runtime Save Game", () => {
     } finally { next.runtime.stop(); }
   });
 
+  it("draws a loaded component's saved Sprite and Mesh, a texture-backed Sprite included, not the ones it was placed with", async () => {
+    const placed: SerializedComponent[] = [
+      { id: "save", classId: "SaveGameComponent", properties: { componentVariables: { sprite: ["assetGuid"], mesh: ["assetGuid"] } } },
+      { id: "sprite", classId: "SpriteComponent", properties: { assetGuid: "idle" } },
+      { id: "mesh", classId: "MeshComponent", properties: { meshKind: "box", assetGuid: "rock" } },
+    ];
+    const start = async (storage: MemoryStorage, commands: CommandMessage[] = []) => {
+      const scene = createDefaultScene();
+      scene.actors = [createActor("hero", "Hero", { components: structuredClone(placed) })];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene, playSceneGuid: "level",
+        onCommand: (command) => commands.push(command) });
+      const service = runtime.configureSaveGame({ projectId: "project", definition, storage });
+      await runtime.realizePlayWorld();
+      runtime.start();
+      return { runtime, service };
+    };
+    const component = (runtime: RuntimeDriver, id: string) => hero(runtime).components.find((entry) => entry.guid === id)!;
+    const storage = new MemoryStorage();
+    const first = await start(storage);
+    try {
+      component(first.runtime, "sprite").setVariable("assetGuid", "texture-sprite:hero-art");
+      component(first.runtime, "mesh").setVariable("assetGuid", "crate");
+      expect((await first.service.saveGame()).ok).toBe(true);
+    } finally { first.runtime.stop(); }
+    const commands: CommandMessage[] = [];
+    const next = await start(storage, commands);
+    try {
+      expect((await next.service.loadGame()).ok).toBe(true);
+      next.runtime.tick();
+      // The stub drawing and physics read first follows the loaded value.
+      expect(component(next.runtime, "sprite").assetGuid).toBe("texture-sprite:hero-art");
+      expect(component(next.runtime, "mesh").assetGuid).toBe("crate");
+      const assigned = (kind: string) => commands.flatMap((command) =>
+        command.type === "assignMesh" && command.meshKind === kind ? [command.meshAssetGuid] : []).at(-1);
+      expect(assigned("sprite")).toBe("texture-sprite:hero-art");
+    } finally { next.runtime.stop(); }
+  });
+
   it("captures the Save Game component's current selection", async () => {
     const { runtime, service } = await boot(new MemoryStorage());
     try {

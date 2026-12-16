@@ -684,8 +684,8 @@ export function patchClassMember(
       delete next.exposeOnSpawn;
       delete next.required;
     }
-    // Soft is the absence of the property.
-    if ("loading" in patch && patch.loading !== "hard") delete next.loading;
+    // Hard is the absence of the property.
+    if ("loading" in patch && patch.loading !== "soft") delete next.loading;
     if ("unit" in patch && !patch.unit) delete next.unit;
     if ("category" in patch) {
       const category = normalizeClassMemberCategory(patch.category);

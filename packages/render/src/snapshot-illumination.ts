@@ -26,6 +26,7 @@ import type {
   SnapshotSceneBinding,
 } from "./snapshot-binding";
 import { markPlayHelperVisual } from "./snapshot-visibility";
+import { setUnfittedCameraPlanes } from "./ortho-depth-fit";
 
 export type ComponentIllumination = {
   mesh: Mesh;
@@ -149,8 +150,7 @@ export function createPlayHelperMesh(
       Vector3.Zero(),
       scene,
     );
-    camera.minZ = DEFAULT_CAMERA_NEAR_CLIP;
-    camera.maxZ = DEFAULT_CAMERA_FAR_CLIP;
+    setUnfittedCameraPlanes(camera, DEFAULT_CAMERA_NEAR_CLIP, DEFAULT_CAMERA_FAR_CLIP);
     camera.rotationQuaternion = Quaternion.Identity();
     camera.rotation.set(0, 0, 0);
     camera.detachControl();

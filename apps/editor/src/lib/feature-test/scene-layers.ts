@@ -748,7 +748,7 @@ async function saveRichTextClasses(ctx: FeatureTestContext, refs: ClassBase): Pr
       ],
       functionGraphs: {
         [getKeys.id]: fnGraph(getKeys, {
-          nodes: [gNode("keys", "array.make", 400, 240, { count: 1, "default:item0": TILT_KEY })],
+          nodes: [gNode("keys", "array.make", 400, 240, { count: 1, itemType: { kind: "string" }, "default:item0": TILT_KEY })],
           edges: [gWire("keys", "out", `${getKeys.id}-output`, keysPin)],
         }),
       },

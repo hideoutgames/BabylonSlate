@@ -156,4 +156,25 @@ describe("inline default editing sessions", () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(graphKey).not.toHaveBeenCalled();
   });
+
+  it("lets the host edit an Input Binding pin, else shows a set binding's read-only name and an unset one nothing", () => {
+    const pin = { id: "binding", name: "Input Binding", direction: "in" as const, kind: "data" as const,
+      type: { kind: "structRef", guid: "engine:InputBinding" } };
+    const base: PinDefaultEditorRequest = { nodeId: "node", nodeType: "input.actionEvent", nodeData: {}, pin, value: undefined,
+      preview: pinDefaultPreview(pin, {}, false)!, disabled: false, onChange: vi.fn() };
+    const renderer = vi.fn((request: PinDefaultEditorRequest) => <span data-testid="host">{request.pin.id}</span>);
+    const { rerender } = render(<PinDefaultEditor {...base} renderer={renderer} />);
+    expect(screen.getByTestId("host").textContent).toBe("binding");
+    expect(screen.getByTestId("host").closest(".nodrag")).not.toBeNull();
+    expect(renderer).toHaveBeenCalledWith(expect.objectContaining({ nodeType: "input.actionEvent", pin }));
+    // A node the host has no picker for (Set Input Action Binding): an unset pin shows no field.
+    rerender(<PinDefaultEditor {...base} nodeType="input.setActionBinding" renderer={() => null} />);
+    expect(document.querySelector("[data-pin-default]")).toBeNull();
+    const data = { "default:binding": { Input: { Name: "Jump", Asset: "jump" } } };
+    rerender(<PinDefaultEditor {...base} nodeType="input.setActionBinding" nodeData={data} value={data["default:binding"]}
+      preview={pinDefaultPreview(pin, data, false)!} renderer={() => null} />);
+    expect(document.querySelector("[data-pin-default-field]")?.textContent).toBe("Jump");
+    // The read-only name is no control: pressing it still drags the node.
+    expect(document.querySelector("[data-pin-default-field]")?.closest(".nodrag")).toBeNull();
+  });
 });

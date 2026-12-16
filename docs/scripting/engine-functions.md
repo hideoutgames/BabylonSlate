@@ -315,6 +315,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`resetAllInputBindings`](class/reset-all-input-bindings.md)`()` | `void` | Removes all player binding changes and restores every authored binding. |
 | [`exportInputBindings`](class/export-input-bindings.md)`()` | `String` | Returns the player's binding changes as text that can be saved. |
 | [`importInputBindings`](class/import-input-bindings.md)`(data: String)` | `Bool` | Applies binding changes exported earlier, replacing the current changes. |
+| [`get2dJoystickMovementVector`](class/get-2d-joystick-movement-vector.md)`(target: Actor)` | `Vector2` | Returns where a placed 2D Joystick's stick is pushed, read straight from its actor. |
 | [`setGamepadRumble`](class/set-gamepad-rumble.md)`(index: Int, intensity: Float, duration: Float)` | `void` | Vibrates a gamepad for a set time. |
 | [`vibrateDevice`](class/vibrate-device.md)`(duration?: Float)` | `void` | Vibrates the phone or tablet for a set time. |
 | [`getCursorPosition`](class/get-cursor-position.md)`()` | `{ position: Vector2, pressed: Bool }` | Returns the pointer position over the game view. |
@@ -581,6 +582,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`spawnDecal`](class/spawn-decal.md)`(material: Asset<Material>, location: Vector3, rotation: Rotator, size?: Vector3, tint?: Color, opacity?: Float, lifetime?: Float, fadeOutDuration?: Float)` | `void` | Projects a pooled runtime decal of a Decal Material onto opaque world surfaces at a world location and orientation, without spawning an actor. |
 | [`getRenderTargetMode`](class/get-render-target-mode.md)`(renderTarget: Asset<RenderTarget>)` | `RenderTargetMode` | Returns what a Render Target records: Scene Color, Depth Pass or World Normal. |
 | [`getTextureRenderTarget`](class/get-texture-render-target.md)`(texture: Asset<RenderTargetTexture>)` | `Asset<RenderTarget>` | Returns the Render Target that a Render Target Texture displays. |
+| [`convertToSprite`](class/convert-to-sprite.md)`(texture: Asset<Texture>)` | `Asset<Sprite>` | Turns a Texture into a Sprite value, so Set Sprite can show the whole image without a Sprite asset. |
 | [`captureRenderTarget`](class/capture-render-target.md)`(capture: RenderTargetCapture)` | `void` | Requests one capture from a Render Target Capture actor. Also `this.captureRenderTarget()` in Code classes of RenderTargetCapture. |
 | [`recaptureReflectionProbes`](class/recapture-reflection-probes.md)`()` | `void` | Recaptures every Reflection Probe in the play world. |
 | [`getCaptureRenderTarget`](class/get-capture-render-target.md)`(capture: RenderTargetCapture)` | `Asset<RenderTarget>` | Returns the Render Target that a Render Target Capture actor draws into. Also `this.getCaptureRenderTarget()` in Code classes of RenderTargetCapture. |

@@ -23,6 +23,7 @@ export * from "./variable-references";
 export * from "./node-enabled-state";
 export * from "./wildcard";
 export * from "./wildcard-resolve";
+export * from "./pin-type-display-name";
 export * from "./serialize";
 export * from "./pin-defaults";
 

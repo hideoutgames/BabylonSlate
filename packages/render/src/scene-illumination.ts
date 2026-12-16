@@ -39,11 +39,12 @@ import {
   pixelMatchedView,
   sceneLayerFitToAspect,
 } from "@haptic/core";
-import type { MeshAssetContext } from "./mesh-assets";
+import { spritePayloadFor, type MeshAssetContext } from "./mesh-assets";
 import { sceneShadowController } from "./shadow-controller";
 import { applyEnvironmentLighting } from "./environment-lighting";
 import { sceneClearColor } from "./editor-clear-color";
 import { syncEngineDefaultMaterialEmission } from "./default-material";
+import { setSceneTwoD, setUnfittedCameraPlanes } from "./ortho-depth-fit";
 import { setSceneEffectsAssets, updateSceneRenderingSettings } from "./render-settings";
 import { asNumber } from "./as-number";
 
@@ -462,8 +463,9 @@ export function applyAuthoredCameraLens(
   extent = 1,
 ): void {
   camera.unfreezeProjectionMatrix();
-  camera.minZ = asNumber(properties.nearClip, DEFAULT_CAMERA_NEAR_CLIP);
-  camera.maxZ = Math.max(camera.minZ + 0.01 * UNITS_PER_METRE, asNumber(properties.farClip, DEFAULT_CAMERA_FAR_CLIP));
+  // An orthographic camera of a 2D Scene draws with planes fitted to the content instead (`fitsOrthographicDepth`).
+  const near = asNumber(properties.nearClip, DEFAULT_CAMERA_NEAR_CLIP);
+  setUnfittedCameraPlanes(camera, near, Math.max(near + 0.01 * UNITS_PER_METRE, asNumber(properties.farClip, DEFAULT_CAMERA_FAR_CLIP)));
   const fovDeg = asNumber(properties.fieldOfView, DEFAULT_CAMERA_FIELD_OF_VIEW);
   const authoredOrtho = Math.max(
     asNumber(properties.orthographicSize, DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE) ||
@@ -686,7 +688,7 @@ function syncAuthoredOccluders(scene: Scene, state: AuthoredState, sceneData: Se
   const used = [
     ...casters.map((component) => component.classId === "TilemapComponent"
       ? assets?.tilemaps?.get(guid(component.properties.assetGuid))
-      : component.classId === "SpriteComponent" ? assets?.spritePayloads?.get(guid(component.properties.assetGuid)) : undefined),
+      : component.classId === "SpriteComponent" ? spritePayloadFor(assets, component.properties.assetGuid) : undefined),
     assets?.tilesets, assets?.pixelsPerUnit,
   ];
   // A Blocking Volume's box follows the world scale and a Movement capsule stays upright, so both read the pose.
@@ -717,6 +719,7 @@ export function applySceneEnvironment(
   const settings = sceneData.settings;
   scene.clearColor = sceneClearColor(settings.environmentColor);
   syncEngineDefaultMaterialEmission(scene, sceneData.viewportMode === "2d");
+  setSceneTwoD(scene, sceneData.viewportMode === "2d");
   setScene2DLighting(scene, options.spawnsLights2D === true || actorsHaveLights2D(sceneData.actors));
   if (settings.fogEnabled) {
     const fog = normalizeSceneFogSettings(settings);

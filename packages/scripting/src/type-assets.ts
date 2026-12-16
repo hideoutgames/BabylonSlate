@@ -35,8 +35,8 @@ export type StructField = {
   /** Authored nested identities for a Data Definition field's stored default. */
   fields?: DataFieldSnapshot[];
   keyFields?: DataFieldSnapshot[];
-  /** Asset and Class fields only: `"hard"` loads the reference with the asset that owns the value. Missing is Soft. */
-  loading?: "hard";
+  /** Asset and Class fields only: `"soft"` loads the reference on demand. Missing is Hard (loads with the asset that owns the value). */
+  loading?: "soft";
   /** Number and vector fields: display unit (`VALUE_UNITS`). Missing is none. */
   unit?: string;
 };

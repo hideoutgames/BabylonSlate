@@ -46,6 +46,7 @@ import { WATER_SCENE_COPY_SKY_DEPTH, isMainWaterPass, waterSceneCopyForPass } fr
 import { ownershipSource, WATER_OWNERSHIP_DEFINE, WATER_OWNERSHIP_UNIFORMS } from "./water-blend-ownership";
 import { declareWaterAttributes, isBlendingWaterSurface, isWaterSurfaceMesh, WATER_DEPTH_PRE_PASS_DEFINE, WATER_SURFACE_DEFINE } from "./water-surface-block";
 import { WATER_DEBUG_NO_FOAM_DEFINE, waterDebugOff } from "./water-debug";
+import { unfittedCameraPlanes } from "./ortho-depth-fit";
 
 /**
  * The water nodes' fragment blocks: Water Foam, Water Depth Fade, Water Scene Color and Water Reflection. Each reads
@@ -350,7 +351,8 @@ function bindCopy(effect: Effect, scene: Scene, mesh: AbstractMesh | undefined):
   const projection = scene.getProjectionMatrix().m, camera = scene.activeCamera;
   const x = copy ? copy.invSize[0] : 0, y = copy ? copy.invSize[1] : 0;
   effect.setFloat4(SCREEN_UNIFORM, x, y, projection[0]!, projection[5]!);
-  const distance = Math.min(camera && camera.maxZ > 0 ? camera.maxZ : MARCH_DISTANCE, MARCH_DISTANCE);
+  const far = camera ? unfittedCameraPlanes(camera).far : 0;
+  const distance = Math.min(far > 0 ? far : MARCH_DISTANCE, MARCH_DISTANCE);
   effect.setFloat4(MARCH_UNIFORM, x, y, meshWaterNodeSurface(mesh)?.water.refraction ?? 0, distance);
 }
 

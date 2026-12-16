@@ -26,8 +26,9 @@ const edge = (source: string, sourceHandle: string, target: string, targetHandle
 
 /**
  * The minimal project plus HUD_Main, a Scene Layer holding an Actor of the Widget Class, whose Begin Play calls
- * "Trigger Appear", a Function it does not declare. Main (the Scene's world Class) creates HUD_Main at Begin Play;
- * nothing else names the layer, so Play loads it on demand.
+ * "Trigger Appear", a Function it does not declare. Main (the Scene's world Class) creates HUD_Main at Begin Play from
+ * a Soft (Load On Demand) variable; nothing else names the layer, so Play loads it on demand. (Picked on Create Scene
+ * Layer's pin it would be Hard, load with Main, and its compile error would block Play before it starts.)
  */
 async function staleLayerProject() {
   const files = await minimalProjectFiles();
@@ -52,12 +53,18 @@ async function staleLayerProject() {
     payload: layer as unknown as Record<string, unknown>,
   }, { dependencies: [WIDGET_GUID] }));
   await classFile(MAIN_CLASS_FILE, MAIN_GUID, "Main", "Actor", {
-    members: [],
+    members: [{
+      id: "var-hud", kind: "variable", name: "HUD", typeId: "asset", typeClassId: "SceneLayer", defaultValue: HUD_GUID,
+      loading: "soft",
+    }],
     nodes: [
       node("begin", "flow.event.beginPlay", {}, 0, 0),
-      node("create", "scene-layer.create", { "default:asset": HUD_GUID, "default:zOrder": 5 }, 280, 0),
+      node("get-hud", "variables.get", {
+        variableName: "HUD", variableId: "var-hud", scope: "member", implicitSelf: true, typeId: "asset", typeClassId: "SceneLayer",
+      }, 0, 160),
+      node("create", "scene-layer.create", { "default:zOrder": 5 }, 280, 0),
     ],
-    edges: [edge("begin", "execOut", "create", "execIn")],
+    edges: [edge("begin", "execOut", "create", "execIn"), edge("get-hud", "value", "create", "asset")],
   }, []);
   const scene = createDefaultScene();
   scene.actors = [

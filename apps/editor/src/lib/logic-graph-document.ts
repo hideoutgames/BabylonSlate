@@ -48,6 +48,8 @@ import {
   subsystemBaseClassIdOf,
   type SubsystemBaseClassId,
 } from "@haptic/object-model";
+import { normalizeMakeContainerTypesInDocument } from "./make-container-types";
+import { storeInputEventTitles } from "./input-event-title";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -436,7 +438,7 @@ export function classGraphFromHeaderPayload(
       if (typeof keyTypeClassId === "string" && keyTypeClassId.trim()) {
         member.keyTypeClassId = keyTypeClassId.trim();
       }
-      if (loading === "hard") member.loading = "hard";
+      if (loading === "soft") member.loading = "soft";
       // A closed Class's spawn nodes show its Expose On Spawn inputs, with their defaults.
       if (exposeOnSpawn === true) {
         member.exposeOnSpawn = true;
@@ -860,7 +862,9 @@ export function commitLogicGraph(
   content: unknown,
   next: SerializedGraph,
 ): LogicGraphCommit {
-  next = clearAutoDisabledOnWiredNodes(pruneEventMembersToNodes(next));
+  // Make Array and Make Map store the type of the values they hold in the same change.
+  // Event Input nodes store the title their binding gives them in the same change.
+  next = storeInputEventTitles(normalizeMakeContainerTypesInDocument(clearAutoDisabledOnWiredNodes(pruneEventMembersToNodes(next))));
   if ((kind === "scene" || kind === "scene-layer") && isRecord(content)) {
     // A script has no prefab: never store components or Actor Defaults on it.
     const { components: _components, actorDefaults: _actorDefaults, gameInstanceDefaults: _gameInstanceDefaults, overlayDesign: _overlayDesign, ...script } = next;

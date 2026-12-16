@@ -363,7 +363,7 @@ function ClassMemberRows({
           <AssetLoadingField
             value={member.loading}
             onChange={(policy) =>
-              commit({ loading: policy === "hard" ? "hard" : undefined })
+              commit({ loading: policy === "soft" ? "soft" : undefined })
             }
             data-testid="inspector-member-loading"
           />

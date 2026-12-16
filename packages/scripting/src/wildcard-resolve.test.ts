@@ -155,6 +155,23 @@ describe("resolveWildcardPinTypes", () => {
     expect(result.conflicts[0]?.nodeId).toBe("append");
   });
 
+  it("names both types in a conflict, so two asset types read apart", () => {
+    const result = resolveWildcardPinTypes({
+      nodes: [
+        { id: "texture", pins: [{ id: "out", type: { kind: "assetRef", assetType: "Texture" } }] },
+        { id: "sprite", pins: [{ id: "out", type: arrayOf({ kind: "assetRef", assetType: "Sprite" }) }] },
+        { id: "append", pins: [{ id: "array", type: arrayOf(T) }, { id: "item", type: T }, { id: "out", type: arrayOf(T) }] },
+      ],
+      edges: [
+        { sourceNodeId: "texture", sourcePinId: "out", targetNodeId: "append", targetPinId: "item" },
+        { sourceNodeId: "sprite", sourcePinId: "out", targetNodeId: "append", targetPinId: "array" },
+      ],
+    });
+    expect(result.conflicts.map((conflict) => conflict.message)).toEqual([
+      "Incompatible wildcard resolution: Texture vs Sprite",
+    ]);
+  });
+
   it("propagates T from Get Array Item out into Append item", () => {
     const result = resolveWildcardPinTypes({
       nodes: [

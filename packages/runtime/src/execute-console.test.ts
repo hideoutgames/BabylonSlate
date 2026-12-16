@@ -194,9 +194,11 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
       runtime.resume();
       runtime.tick();
       // Losing the possessed actor returns the view to the Scene's Layer Camera, not to the Default Camera
-      // it replaced, and never to the actor that now holds the old slot.
+      // it replaced, and never to the actor that now holds the old slot. The Layer Camera's ray is a 2D view's: it starts
+      // at the far end of the supported Z-Order range (`TWO_D_Z_ORDER_LIMIT`), behind the camera itself, which no
+      // perspective camera's ray does.
       expect(commands.some((command) => command.type === "debugDraw" &&
-        command.kind === "line" && command.start !== undefined && command.start.z === -50000)).toBe(true);
+        command.kind === "line" && command.start !== undefined && command.start.z === -1_000_000)).toBe(true);
     } finally {
       runtime.stop();
     }

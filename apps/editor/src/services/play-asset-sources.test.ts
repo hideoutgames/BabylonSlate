@@ -175,6 +175,29 @@ describe("what the loading cache keeps after a Play", () => {
 });
 
 describe("Play source ownership", () => {
+  it("prepares a Scene that requires an extension's gameplay asset, whose values its game library carries", async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.pickProjectFolder();
+    await storage.mkdir("assets");
+    await storage.writeBinary("assets/scene.hasset", await encodeHasset({ header: {
+      guid: "scene", name: "Scene", type: "Scene", version: SCENE_SCHEMA_VERSION, engineVersion: "0.0.0", mode: "thin",
+      payload: { name: "Scene", actors: [] }, dependencies: ["line"], requiredDependencies: ["line"], dependencyMetadataVersion: 1,
+    }, chunks: [] }));
+    await storage.writeBinary("assets/line.hasset", await encodeHasset({ header: {
+      guid: "line", name: "Hello", type: "extension.talk.line", version: currentFormat("extension.talk.line"), engineVersion: "0.0.0", mode: "thin",
+      payload: { text: "Hi" }, dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1,
+    }, chunks: [] }));
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const loading = createRegistryAssetLoadingService(registry, { projectId: "extension-asset" });
+    const host = { registry, project: createEmptyProject("Extension asset"), createScope: (owner: string) => loading.createScope(owner),
+      compile: vi.fn(async () => ({ bundles: [], diagnostics: [] })) };
+    const prepared = await acquirePlayAssetSources(host, ["scene"], { consumer: "Play Scene", signal: new AbortController().signal });
+    expect(prepared.required).toEqual(new Set(["scene", "line"]));
+    prepared.release();
+    loading.dispose();
+  });
+
   it("uses fixed unsaved scene dependencies without writing or reusing another working document's packed content", async () => {
     const storage = new MemoryStorageAdapter();
     await storage.pickProjectFolder();

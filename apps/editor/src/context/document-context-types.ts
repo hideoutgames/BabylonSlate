@@ -181,6 +181,8 @@ export interface DocumentContextValue {
     decision?: "keep" | "replace",
     options?: PluginImportOptions,
   ) => Promise<PluginImportResult>;
+  /** After the bundled plugins load again: reattaches them to the open project and rediscovers its plugins. Copies nothing. */
+  reloadEnginePlugins: () => Promise<void>;
   /**
    * Retarget open tabs after a file move or rename. Undo history, dock Focus
    * state, Anim mode and session view state follow the document to its new id.

@@ -11,7 +11,7 @@ Removes every binding of a key from an Input Action.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Input Action | InputType | The Input Action asset to remove the binding from. |
+| Input Action | InputType | The Input Action asset to remove the binding from. The pin's dropdown lists only Input Action assets. |
 | Key | Key |  |
 
 ## Outputs

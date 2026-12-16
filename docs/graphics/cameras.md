@@ -17,7 +17,7 @@ A **Basic 3D** or **Basic 2D** project's scene already contains a **Camera** act
 | **Projection Mode** | Perspective | **Perspective** or **Orthographic**. Cameras in 2D scenes start orthographic. |
 | **Field Of View** | 60 | Perspective only. Vertical angle in degrees, 1 to 179. |
 | **Orthographic Size** | 500 | Orthographic only. Half the view height, in world units. |
-| **Near Clip**, **Far Clip** | 10, 100,000 | Nothing closer than Near Clip or farther than Far Clip is drawn, in centimetres (10 cm and 1 km). Near must be less than Far. |
+| **Near Clip**, **Far Clip** | 10, 100,000 | Nothing closer than Near Clip or farther than Far Clip is drawn, in centimetres (10 cm and 1 km). Near must be less than Far. An orthographic camera in a 2D scene has neither: it draws every [Z-Order](../2d/index.md#draw-order). |
 | **Attempt Possess View Target** | Off | Use this camera when Play starts if the scene has no Default Camera. |
 
 The view's width follows the screen's aspect ratio. To fix the aspect for Play, see [Resolution and frame rate](index.md#resolution-and-frame-rate).
@@ -48,7 +48,7 @@ The Layer Camera is an orthographic camera that looks along +Z at the scene's XY
 | **Layer Camera Width**, **Layer Camera Height** | 1600, 900 | The area the view frames, in world units. With [pixel-matched cameras](#pixel-matched-cameras), they pick the nearest whole pixel scale instead. |
 
 - The view keeps the whole Width × Height in view: on a wider or taller screen it shows more around it, never stretching it.
-- It draws content up to 50,000 units (500 m) in front of and behind the XY plane.
+- It draws every actor in its view, whatever its [Z-Order](../2d/index.md#draw-order), in front of the XY plane or behind it.
 - In the 2D viewport, an orange outline shows the Layer Camera's view, centred on **Layer Camera Location**. It is hidden while the scene starts on a Default Camera actor, and while **Show Outlines** is off.
 - Scripts can move, turn and zoom it. Each time the scene loads it starts again at **Layer Camera Location**, unturned, at zoom 1.
 

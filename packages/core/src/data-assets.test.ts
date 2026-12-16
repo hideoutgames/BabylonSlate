@@ -28,20 +28,20 @@ describe("Definition and tree payloads", () => {
     expect(definition.fields[0]!.defaultValue).toEqual([]);
   });
 
-  it("keeps only a Hard Loading policy on fields and their nested snapshots", () => {
+  it("keeps only a Soft Loading policy on fields and their nested snapshots", () => {
     const authored = {
       kind: "dataDefinition", fields: [
-        { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "hard" },
-        { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "soft" },
+        { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "soft" },
+        { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "hard" },
         { id: "boss", name: "Boss", typeId: "class", loading: true },
         { id: "kit", name: "Kit", typeId: "struct", typeClassId: "kit", fields: [
-          { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio", loading: "hard" },
+          { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio", loading: "soft" },
           { id: "skin", name: "Skin", typeId: "asset", typeClassId: "Texture" },
         ] },
       ],
     };
     const opened = normalizeDataDefinitionAsset(authored);
-    expect(opened.fields.map((field) => field.loading)).toEqual(["hard", undefined, undefined, undefined]);
+    expect(opened.fields.map((field) => field.loading)).toEqual(["soft", undefined, undefined, undefined]);
     expect(opened.fields.map((field) => "loading" in field)).toEqual([true, false, false, false]);
     expect(opened.fields[3]!.fields!.map((field) => "loading" in field)).toEqual([true, false]);
     // Saving and reopening is stable.
@@ -49,7 +49,7 @@ describe("Definition and tree payloads", () => {
     const entry = normalizeDataTreeAsset(createDataTreeAsset(null, [
       createDataTreeEntry({ name: "Sword", id: "sword", definitionGuid: "weapon", schema: opened.fields }),
     ])).entries[0]!;
-    expect(entry.schema!.map((field) => field.loading)).toEqual(["hard", undefined, undefined, undefined]);
+    expect(entry.schema!.map((field) => field.loading)).toEqual(["soft", undefined, undefined, undefined]);
   });
 
   it("refuses payloads of another data kind, id-less fields and malformed entries", () => {
