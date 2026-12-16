@@ -106,7 +106,7 @@ To give an actor its own events and variables, make it from a Class. See [Classe
 
 ### Default actors
 
-Every built-in actor that **Place Actors** makes, and every actor you drop from the **Assets** window, is a default actor: an engine class named after the component it holds, such as **2D Text Actor**, **Light Actor**, **Mesh Actor** or **Camera Actor**. A reference to one, such as **Get <Actor>** in a Scene or Scene Layer script, has that class, so its component's functions, variables and events are on the actor itself:
+Every built-in actor that **Place Actors** makes, and every actor you drop from the **Assets** window, is a default actor: an engine class named after the component it holds, such as **2D Text Actor**, **Light Actor**, **Mesh Actor** or **Camera Actor**. A reference to one, such as the actor's **Get** node in a Scene or Scene Layer script, has that class, so its component's functions, variables and events are on the actor itself:
 
 - Drag from the reference and pick **Set Text**, **Get Text** or any other member of its component under **Class Functions** and **Class Variables**. There is no need for **Get Component** first.
 - Its component's events, such as a 2D Button's **On Click** or a 2D Slider's **On Value Changed**, are Event Dispatchers on the actor: **Bind Event To On Click** or **Assign On Click** runs your event whenever the component raises it.
