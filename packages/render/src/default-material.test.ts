@@ -26,7 +26,7 @@ import { ViewportShadingOverlay } from "./viewport-shading-mode";
 import { HapticLightingBlock } from "./haptic-lighting-block";
 import { createPrimitiveMesh } from "./scene-loader";
 import { applySceneEnvironment } from "./scene-illumination";
-import { createDefaultScene } from "@haptic/core";
+import { createDefaultScene, metres } from "@haptic/core";
 import { isUnlitMaterial } from "./unlit-material";
 import { nodeBlockName } from "./test-support/material-node-blocks";
 
@@ -93,6 +93,8 @@ function evaluateBaseColor(document: MaterialDocument, position: number[], norma
         case "math.multiply": return out(zip([pin("a"), pin("b")], (a, b) => a * b));
         case "math.divide": return out(zip([pin("a"), pin("b")], (a, b) => a / b));
         case "math.max": return out(zip([pin("a"), pin("b")], Math.max));
+        case "math.clamp": return out(zip([pin("value"), pin("min"), pin("max")], (value, min, max) => Math.min(Math.max(value, min), max)));
+        case "math.reciprocal": return out(pin("value").map((value) => 1 / value));
         case "math.saturate": return out(pin("value").map((value) => Math.min(Math.max(value, 0), 1)));
         case "math.step": return out(zip([pin("edge"), pin("value")], (edge, value) => (value < edge ? 0 : 1)));
         case "math.mix": return out(zip([pin("a"), pin("b"), pin("alpha")], (a, b, t) => a + (b - a) * t));
@@ -145,11 +147,12 @@ describe("engine default material", () => {
     expect(material.compiledShaders).toContain("uniform HapticLights");
   });
 
-  it("draws square world-aligned quarter-unit cells, so scaling a mesh never stretches them", () => {
+  // Points are in metres; world units are centimetres, so a 1.5 m box primitive shows six cells along each edge.
+  it("draws square world-aligned 25 cm cells, so scaling a mesh never stretches them", () => {
     const [light, dark] = ENGINE_DEFAULT_CHECKER_GREYS;
     const document = engineDefaultMaterialDocument();
     const greys = (normal: number[], points: number[][]) =>
-      points.map((point) => evaluateBaseColor(document, point, normal)[0]);
+      points.map((point) => evaluateBaseColor(document, point.map(metres), normal)[0]);
     const up = [0, 1, 0];
     // A ground plane: the cells run along X and Z, and its height (on a cell boundary, or just under it) never matters.
     expect(greys(up, [[0.1, 0, 0.1], [0.3, 0, 0.1], [0.3, 0, 0.3], [-0.1, 0, 0.1]])).toEqual([light, dark, light, dark]);
@@ -170,11 +173,13 @@ describe("engine default material", () => {
     const average = (light + dark) / 2;
     const document = engineDefaultMaterialDocument();
     const up = [0, 1, 0];
-    const grey = (point: number[], footprint: PixelFootprint) => evaluateBaseColor(document, point, up, footprint)[0]!;
-    // Up close (a hundredth of a unit per pixel, 25 pixels per cell) each cell keeps its own grey.
+    // Points and footprints are in metres, as above.
+    const grey = (point: number[], footprint: PixelFootprint) => evaluateBaseColor(document, point.map(metres), up,
+      { dx: footprint.dx.map(metres), dy: footprint.dy.map(metres) })[0]!;
+    // Up close (a centimetre per pixel, 25 pixels per cell) each cell keeps its own grey.
     const near = { dx: [0.01, 0, 0], dy: [0, 0, 0.01] };
     expect([grey([0.1, 0, 0.1], near), grey([0.35, 0, 0.1], near)]).toEqual([light, dark]);
-    // Far away (one unit, four cells, per pixel) every pixel draws the same average, wherever it lands.
+    // Far away (a metre, four cells, per pixel) every pixel draws the same average, wherever it lands.
     const far = { dx: [1, 0, 0], dy: [0, 0, 1] };
     for (const point of [[0.1, 0, 0.1], [0.35, 0, 0.1], [20.6, 0, -13.2], [-7.9, 0, 31.05]])
       expect(grey(point, far)).toBeCloseTo(average, 6);
