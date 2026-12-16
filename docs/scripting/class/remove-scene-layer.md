@@ -22,3 +22,4 @@ Removes a Scene Layer and all of its actors.
 ## Notes
 
 - Does nothing if the layer is already gone.
+- When a graph removes the layer it runs on, the nodes wired after this one still run in the same frame, but nodes that act on that layer's own actors do nothing. The graph ends at its next waiting node, such as [**Delay**](delay.md).
