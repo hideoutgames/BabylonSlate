@@ -997,7 +997,7 @@ const MATERIAL_WINDOWS: DockWindowDefinition[] = [
   },
 ];
 
-/** Material Instance: Preview primary with the parameter overrides on the right. */
+/** Material Instance: Preview primary with the parameter overrides on the right and its warnings below. */
 const MATERIAL_INSTANCE_WINDOWS: DockWindowDefinition[] = [
   { id: "material-instance-preview", component: "material-instance-preview", title: "Preview" },
   {
@@ -1008,6 +1008,16 @@ const MATERIAL_INSTANCE_WINDOWS: DockWindowDefinition[] = [
       referencePanelId: "material-instance-preview",
       direction: "right",
       initialWidth: MATERIAL_SIDE_STACK_WIDTH,
+    },
+  },
+  {
+    id: "material-compiler-results",
+    component: "material-compiler-results",
+    title: "Compiler Results",
+    defaultPosition: {
+      referencePanelId: "material-instance-preview",
+      direction: "below",
+      initialHeight: 160,
     },
   },
 ];

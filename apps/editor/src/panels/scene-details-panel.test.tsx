@@ -1964,6 +1964,22 @@ describe("SceneDetailsPanel authoring", () => {
     expect(several.actors.map((actor) => actor.components.at(-1)!.parentId ?? null)).toEqual([null, null]);
   });
 
+  it("adds a 2D Vertical Box under an actor's root Scroll Box with Content height, so it scrolls", () => {
+    harness.documentKind = "scene-layer";
+    harness.documentId = "scene-layer:assets/Hud.scenelayer.hasset";
+    scene().actors = [createActor("list", "List", {
+      classId: "SceneLayerActor",
+      components: [{ id: "list-scroll", classId: "2DScrollBoxComponent", properties: {}, parentId: null }],
+    })];
+    harness.selectedActorIds = ["list"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.click(screen.getByTestId("details-add-component"));
+    fireEvent.click(screen.getByTestId("add-component-catalog-item-2DVerticalBoxComponent"));
+    const added = (harness.applySceneChange.mock.calls.at(-1)![1] as SerializedScene).actors[0]!.components.at(-1)!;
+    expect(added).toMatchObject({ classId: "2DVerticalBoxComponent", parentId: "list-scroll" });
+    expect(added.properties).toMatchObject({ widthMode: "fixed", heightMode: "content" });
+  });
+
   it("hosts a 9-slice still-frame overlay for 2D Panel", () => {
     scene().actors = [
       createActor("hud", "Panel", {

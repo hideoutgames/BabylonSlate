@@ -16,14 +16,18 @@ import {
 } from "../shell/window-catalog";
 import { TOOLBAR_OVERFLOW_PRIORITY } from "../lib/toolbar-overflow-priority";
 import { hasSceneModes } from "../shell/scene-document-layout";
+import { usePhoneLayout } from "../shell/use-platform-layout";
+import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import {
   classDocumentShowsPrefab,
   classParentLookup,
 } from "../lib/content-browser-helpers";
 
 export function WindowsMenu() {
-  const { toggleDockWindow, isDockWindowOpen, getOpenDockWindowCount } =
+  const { toggleDockWindow, resetDockLayout, isDockWindowOpen, getOpenDockWindowCount } =
     useDocumentActions();
+  const bindings = useKeybindings();
+  const phone = usePhoneLayout();
   const { projectName } = useProjectState();
   const openDocuments = useOpenDocumentTabs();
   const { activeDocumentId, sceneMode } = useActiveDocumentState();
@@ -49,6 +53,10 @@ export function WindowsMenu() {
     );
   }, [activeKind, activePath, assetRegistry, registryEpoch]);
   const openDockWindowCount = getOpenDockWindowCount();
+  // The phone shows one window at a time and has no layout to reset.
+  const canResetLayout = Boolean(projectName) && canToggleWindows && !phone;
+  useKeybindCommand("editor.resetLayout", () => resetDockLayout(), { enabled: canResetLayout });
+  const resetLayoutShortcut = bindings.get("editor.resetLayout")?.[0];
 
   useEffect(() => {
     if (!projectName || !canToggleWindows) {
@@ -64,7 +72,7 @@ export function WindowsMenu() {
           sourceControlIntegrated,
         })
       : [];
-    return windows.map((entry) => {
+    const toggles = windows.map((entry): NestedMenuItem => {
       const open = isDockWindowOpen(entry.id);
       return {
         id: entry.id,
@@ -79,7 +87,22 @@ export function WindowsMenu() {
         },
       };
     });
+    return [
+      ...toggles,
+      { type: "separator", id: "reset-layout-separator" },
+      {
+        id: "reset-layout",
+        label: "Reset Layout",
+        disabled: !canResetLayout,
+        shortcut: resetLayoutShortcut,
+        testId: "windows-menu-reset-layout",
+        onSelect: () => resetDockLayout(),
+      },
+    ];
   }, [
+    canResetLayout,
+    resetDockLayout,
+    resetLayoutShortcut,
     activeKind,
     actorPrefab,
     sceneMode,

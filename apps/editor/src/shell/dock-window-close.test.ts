@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockview, type DockviewApi } from "dockview-react";
+import { DOCK_WINDOW_MINIMUM_WIDTH, keepDockWindowMinimums } from "./dock-grid-placement";
+import { toggleDockWindow } from "./dock-window-ops";
+import { listDockWindows, type DockWindowDefinition } from "./window-catalog";
 
 // Closing a docked window gives its space to the window that shared its sash; every other window keeps its size.
 // The patched dockview-core (`patches/dockview-core@8.5.1.patch`) does this for every close path, since all of them
@@ -135,5 +138,185 @@ describe("closing a docked window", () => {
     expect(after).toMatchObject({ L: "150×600", M1: "300×250", M2: "300×350", N1: "500×100", N2: "500×150", N3: "500×350" });
     expect(after.C).toBe("250×300");
     expect(after.R).toBe("250×300");
+  });
+});
+
+// Showing a hidden window again (Windows menu): it returns where it was and takes its space back from the window that
+// absorbed it, every other window keeping its size.
+
+/** The default Scene layout at 1200×600: Outliner over Assets | Viewport over Output Log | Inspector. */
+const scene: Node = {
+  type: "branch",
+  size: 600,
+  children: [
+    { type: "branch", size: 260, children: [leaf("scene-outliner", 280), leaf("scene-assets", 320)] },
+    { type: "branch", size: 640, children: [leaf("viewport", 440), leaf("output-log", 160)] },
+    leaf("scene-details", 300),
+  ],
+};
+
+const sceneInitial = {
+  "scene-outliner": "260×280",
+  "scene-assets": "260×320",
+  viewport: "640×440",
+  "output-log": "640×160",
+  "scene-details": "300×600",
+};
+
+function mountLayout(root: Node, extra?: (api: DockviewApi) => void): DockviewApi {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const api = createDockview(host, {
+    createComponent: () => ({ element: document.createElement("div"), init() {} }),
+  });
+  disposeDock = () => {
+    api.dispose();
+    host.remove();
+  };
+  extra?.(api);
+  api.layout(1200, 600);
+  api.fromJSON({
+    grid: { root: serialize(root), width: 1200, height: 600, orientation: "HORIZONTAL" },
+    panels: Object.fromEntries(leafIds(root).map((id) => [id, { id, contentComponent: id, title: id }])),
+  } as never);
+  return api;
+}
+
+const windowDef = (id: string): DockWindowDefinition =>
+  listDockWindows("scene").find((entry) => entry.id === id) ?? { id, component: id, title: id };
+
+/** Hides window `id` from the Windows menu and shows it again with the placement remembered on hiding. */
+function hideAndShow(api: DockviewApi, id: string, between?: () => void): void {
+  const hidden = toggleDockWindow(api as never, windowDef(id));
+  expect(hidden.open).toBe(false);
+  between?.();
+  toggleDockWindow(api as never, windowDef(id), structuredClone(hidden.placement));
+}
+
+/** Each group's windows, top-left first. */
+function groupsOf(api: DockviewApi): string[][] {
+  return api.groups.map((group) => group.panels.map((panel) => panel.id));
+}
+
+describe("showing a hidden docked window again", () => {
+  it("returns the Outliner above Assets in its column, every window at its size", () => {
+    const api = mountLayout(scene);
+    expect(sizes(api)).toEqual(sceneInitial);
+    hideAndShow(api, "scene-outliner");
+    expect(sizes(api)).toEqual(sceneInitial);
+  });
+
+  it.each([
+    ["Assets, the bottom of a column", "scene-assets"],
+    ["the Output Log, below the Viewport", "output-log"],
+    ["the Inspector, beside a split column", "scene-details"],
+    ["the Viewport, between two split columns", "viewport"],
+  ])("returns %s to where it was", (_name, id) => {
+    const api = mountLayout(scene);
+    hideAndShow(api, id);
+    expect(sizes(api)).toEqual(sceneInitial);
+  });
+
+  it("returns a middle column of a row, and a window of a three-high column, to their places", () => {
+    for (const id of ["C", "M1", "N2", "R"]) {
+      const api = mountDock();
+      hideAndShow(api, id);
+      expect(sizes(api)).toEqual(initial);
+      disposeDock?.();
+      disposeDock = undefined;
+    }
+  });
+
+  it("returns a tab to its group at its tab position", () => {
+    const tabbed: Node = {
+      type: "branch",
+      size: 600,
+      children: [leaf("viewport", 900), leaf("scene-details", 300)],
+    };
+    const api = mountLayout(tabbed);
+    const viewportGroup = api.getPanel("viewport")!.group;
+    api.addPanel({ id: "output-log", component: "output-log", position: { referenceGroup: viewportGroup, direction: "within" } });
+    api.addPanel({ id: "compiler-results", component: "compiler-results", position: { referenceGroup: viewportGroup, direction: "within" } });
+    hideAndShow(api, "output-log");
+    expect(groupsOf(api)).toContainEqual(["viewport", "output-log", "compiler-results"]);
+  });
+
+  it("returns beside the column's other window when the window it shared a divider with was hidden too", () => {
+    const api = mountLayout(scene);
+    hideAndShow(api, "scene-outliner", () => {
+      toggleDockWindow(api as never, windowDef("scene-assets"));
+    });
+    // The Outliner returns to the left of the Viewport's column, as a new Scene lays it out; the Inspector keeps its width.
+    expect(sizes(api)["scene-details"]).toBe("300×600");
+    expect(sizes(api)["scene-outliner"]).toBe("260×600");
+  });
+
+  it("shows a window hidden before the project was reopened where it was", () => {
+    const api = mountLayout(scene);
+    const hidden = toggleDockWindow(api as never, windowDef("scene-outliner"));
+    const saved = JSON.parse(JSON.stringify({ layout: api.toJSON(), placement: hidden.placement }));
+    disposeDock?.();
+    const reopened = mountLayout(scene);
+    reopened.fromJSON(saved.layout);
+    toggleDockWindow(reopened as never, windowDef("scene-outliner"), saved.placement);
+    expect(sizes(reopened)).toEqual(sceneInitial);
+  });
+});
+
+describe("dock window minimum sizes", () => {
+  /** The squeezed Scene layout a tester saved (Inspector 97 px wide), as `layout.json` holds it. */
+  const squeezed = {
+    grid: {
+      root: {
+        type: "branch",
+        data: [
+          { type: "leaf", data: { views: ["scene-assets"], activeView: "scene-assets", id: "9" }, size: 243 },
+          {
+            type: "branch",
+            data: [
+              {
+                type: "branch",
+                data: [
+                  { type: "leaf", data: { views: ["scene-outliner"], activeView: "scene-outliner", id: "21" }, size: 237.66666666666669 },
+                  { type: "leaf", data: { views: ["viewport"], activeView: "viewport", id: "1" }, size: 970.0000000000001 },
+                  { type: "leaf", data: { views: ["scene-details"], activeView: "scene-details", id: "10" }, size: 97.33333333333333 },
+                ],
+                size: 489,
+              },
+              { type: "leaf", data: { views: ["output-log", "compiler-results"], activeView: "compiler-results", id: "5" }, size: 153 },
+            ],
+            size: 1313,
+          },
+        ],
+        size: 646,
+      },
+      width: 1560,
+      height: 646,
+      orientation: "HORIZONTAL",
+    },
+    panels: Object.fromEntries(
+      ["scene-assets", "viewport", "scene-details", "output-log", "compiler-results", "scene-outliner"].map((id) => [id, { id, contentComponent: id, title: id }]),
+    ),
+    activeGroup: "1",
+  };
+
+  it("widens a window a saved layout squeezed below the minimum when the layout loads", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const api = createDockview(host, { createComponent: () => ({ element: document.createElement("div"), init() {} }) });
+    disposeDock = () => {
+      api.dispose();
+      host.remove();
+    };
+    keepDockWindowMinimums(api);
+    api.layout(1560, 646);
+    api.fromJSON(squeezed as never);
+    expect(api.getPanel("scene-details")!.group.api.width).toBeGreaterThanOrEqual(DOCK_WINDOW_MINIMUM_WIDTH);
+  });
+
+  it("keeps a window at the minimum when a divider is dragged past it", () => {
+    const api = mountLayout(scene, (dock) => keepDockWindowMinimums(dock));
+    api.getPanel("scene-details")!.group.api.setSize({ width: 40 });
+    expect(api.getPanel("scene-details")!.group.api.width).toBe(DOCK_WINDOW_MINIMUM_WIDTH);
   });
 });

@@ -512,6 +512,10 @@ export type DockWindowDirection = "left" | "right" | "above" | "below" | "within
 export interface PanelPlacement {
   referencePanelId: string;
   direction: DockWindowDirection;
+  /** Levels from the reference window up to the split it sits beside; omitted for the window itself. */
+  referenceDepth?: number;
+  /** Tab position for `within`. */
+  index?: number;
   width?: number;
   height?: number;
 }

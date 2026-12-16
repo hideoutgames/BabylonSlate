@@ -37,7 +37,7 @@ type MaterialDocuments = Parameters<typeof filterInspectorPinPickerAssets>[2];
 export interface GraphPinDefaultCatalogs {
   assets: ReadonlyArray<IndexedAssets[number] & Parameters<typeof subclassClassEntries>[1][number]>;
   pickerAssets: AssetPickerEntry[];
-  assetEntries: Array<{ id: string; name: string; type: string }>;
+  assetEntries: Array<{ id: string; name: string; type: string; path?: string }>;
   classEntries: ClassPickerEntry[];
   parentOf: (classId: string) => string | null;
   enumMembers: Record<string, readonly string[]>;
@@ -172,7 +172,7 @@ export function GraphPinDefaultsProvider({ children }: { children: ReactNode }) 
   }, [assetRegistry, registryEpoch]);
   const registryCatalogs = useMemo(() => ({
     pickerAssets: assets.map((asset) => ({ guid: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path })),
-    assetEntries: assets.map((asset) => ({ id: asset.header.guid, name: asset.header.name, type: asset.header.type })),
+    assetEntries: assets.map((asset) => ({ id: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path })),
     classEntries: subclassClassEntries("Object", assets, { editorGraph: true }),
     parentOf: classParentLookup(assets),
   }), [assets]);

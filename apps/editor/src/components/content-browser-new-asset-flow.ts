@@ -69,6 +69,8 @@ export interface ContentBrowserNewAssetFlowDeps extends Pick<
   operationError: string | null;
   setOperationError: (error: string | null) => void;
   openOrFocusDocument: (asset: IndexedAsset) => Promise<void>;
+  /** Selects a just-created asset, first clearing a Filter or search that would hide it. */
+  revealCreatedAsset: (asset: IndexedAsset) => void;
   /** The project's new-scene camera framing (`projectSceneCameraFraming`): a Pixel Art Optimized project's. */
   sceneCameraFraming: import("@haptic/core").SceneCameraFraming | null;
   /** The project's Pixels Per Unit, which a new Sprite takes. */
@@ -103,6 +105,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     setOperationError,
     noteAssetsCreated,
     openOrFocusDocument,
+    revealCreatedAsset,
     sceneCameraFraming,
     pixelsPerUnit,
   } = deps;
@@ -189,6 +192,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
           setSelectedFolderPaths(new Set());
         }
         noteAssetsCreated();
+        revealCreatedAsset(created);
         await openOrFocusDocument(created);
         return;
       }
@@ -226,7 +230,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
                 classIdForPath: classIdForGraphPath,
               })
             : undefined,
-        viewportMode: type === "Prefab" ? openSceneViewportMode(getOpenDocuments(), activeDocumentId) : undefined,
+        viewportMode: type === "Prefab" || type === "Class" ? openSceneViewportMode(getOpenDocuments(), activeDocumentId) : undefined,
         timelineAsset,
         skeletonGuid: type === "AnimationGraph3D" || type === "BlendSpace" ? newSkeleton : undefined,
         sceneCameraFraming: type === "Scene" ? sceneCameraFraming : undefined,
@@ -242,6 +246,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
       // The mounted registry indexed the asset on write; a remount would
       // rescan every root while the new tile waits.
       noteAssetsCreated();
+      revealCreatedAsset(created);
       if (type === "Scene" || type === "Code" || type === "DataDefinition" || type === "DataTree" || type === "TimelineClip2D" || type === "TimelineClip3D") {
         await openOrFocusDocument(created);
       }
@@ -252,6 +257,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     }
   }, [
     activeDocumentId,
+    revealCreatedAsset,
     assetRegistry,
     browserRoots,
     referenceAssets,

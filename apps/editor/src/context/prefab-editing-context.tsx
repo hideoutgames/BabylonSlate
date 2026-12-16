@@ -55,7 +55,7 @@ import {
   type AddComponentSelection,
 } from "../panels/add-component-catalog";
 import { classParentLookup } from "../lib/content-browser-helpers";
-import { componentSlotUnder } from "../lib/add-into-container";
+import { componentPropertiesUnder, componentSlotUnder } from "../lib/add-into-container";
 import { replaceComponentContainer, wrapComponents as wrapComponentViews } from "../lib/wrap-and-replace";
 import { duplicatePrefabComponents } from "../lib/duplicate-prefab-components";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
@@ -296,27 +296,17 @@ export function PrefabEditingProvider({
     registryEpoch,
   ]);
 
-  // A SceneLayerActor Class never authored components starts empty, not with the box.
+  // A SceneLayerActor Class has no Root Scale: its Prefab Root is the frame pivot.
   const overlayClass = useMemo(
     () => classId !== null && walkAncestry(classId, parentOf).includes("SceneLayerActor"),
     [classId, parentOf],
   );
-  const localComponents = useMemo(
-    () => prefabComponentsFromGraph(graph, overlayClass ? "2d" : "3d"),
-    [graph, overlayClass],
-  );
 
   const components = useMemo(() => {
     if (prefab) return mergePrefabComponents(NO_ANCESTORS, prefab.components);
-    // When local is still the default singleton and parents contribute, prefer merge.
-    const local =
-      graph && Array.isArray(graph.components)
-        ? graph.components
-        : ancestors.length > 0
-          ? []
-          : localComponents;
-    return mergePrefabComponents(ancestors, local);
-  }, [ancestors, graph, localComponents, prefab]);
+    // A Class that never authored components adds none of its own, as Play spawns none.
+    return mergePrefabComponents(ancestors, prefabComponentsFromGraph(graph));
+  }, [ancestors, graph, prefab]);
 
   const persistLocal = useCallback(
     (nextLocal: SerializedComponent[]) => {
@@ -381,7 +371,8 @@ export function PrefabEditingProvider({
         {
           id,
           classId: selection.classId,
-          properties: {
+          // A box added under a Scroll Box grows with its content along the scroll direction.
+          properties: componentPropertiesUnder(selection.classId, {
             ...defaultPropertiesFor(
               selection.classId,
               // Read when the component is added, not on every edit.
@@ -391,7 +382,7 @@ export function PrefabEditingProvider({
             ),
             ...selection.properties,
             ...(slot ? { layoutSlot: slot } : {}),
-          },
+          }, selectedComponent),
           parentId: selectedComponent ? selectedComponent.id : null,
           transform: identitySerializedTransform(),
         },
@@ -655,15 +646,10 @@ export function PrefabEditingProvider({
         else delete actorDefaults.rootScale;
         if (Object.keys(actorDefaults).length > 0) next.actorDefaults = actorDefaults;
         else delete next.actorDefaults;
-        // A lineage that never authored components has no template, so its copies would keep the unscaled
-        // starter Box: a Root Scale saves the components it shows, which makes them its template.
-        if (stored && !Array.isArray(next.components) && ancestors.length === 0) {
-          next.components = authoredPrefabComponentsFromViews(components, NO_ANCESTORS);
-        }
       }
       void applyGraphChange(documentId, next);
     },
-    [ancestors, applyAssetDocumentChange, applyGraphChange, components, documentId, graph, inheritedRootScale, prefab, rootScaleEditable],
+    [ancestors, applyAssetDocumentChange, applyGraphChange, documentId, graph, inheritedRootScale, prefab, rootScaleEditable],
   );
 
   const setRootScale = useCallback((scale: RootScale) => editRoot(scale, null), [editRoot]);

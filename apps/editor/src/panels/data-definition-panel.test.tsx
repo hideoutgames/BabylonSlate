@@ -257,3 +257,27 @@ it("shows Loading but keeps it read-only in a locked Definition", () => {
   expect(trigger.textContent).toContain("Soft (Load On Demand)");
   expect(trigger.disabled).toBe(true);
 });
+
+it("refuses an empty or taken field name with its reason in Fields and in the Inspector", async () => {
+  state.documents[0]!.content = { kind: "dataDefinition", fields: [
+    { id: "damage", name: "Damage", typeId: "float", defaultValue: 12 },
+    { id: "health", name: "Health", typeId: "int", defaultValue: 100 },
+  ] };
+  render(<View />);
+  fireEvent.click(screen.getByTestId("definition-field-health-name"));
+  fireEvent.doubleClick(screen.getByTestId("definition-field-health-name"));
+  const rename = screen.getByRole("textbox", { name: "Field 2 name" });
+  fireEvent.change(rename, { target: { value: "Damage" } });
+  fireEvent.keyDown(rename, { key: "Enter" });
+  expect(screen.getByRole("alert").textContent).toBe('A field named "Damage" already exists.');
+  fireEvent.change(rename, { target: { value: "" } });
+  fireEvent.keyDown(rename, { key: "Enter" });
+  expect(screen.getByRole("alert").textContent).toBe("Enter a field name.");
+  fireEvent.keyDown(rename, { key: "Escape" });
+  const name = within(screen.getByTestId("data-definition-details-panel")).getByRole("textbox", { name: "Name" });
+  fireEvent.focus(name);
+  fireEvent.change(name, { target: { value: "Damage" } });
+  fireEvent.blur(name);
+  expect(within(screen.getByTestId("data-definition-details-panel")).getByText('A field named "Damage" already exists.')).toBeTruthy();
+  expect(state.apply).not.toHaveBeenCalled();
+});

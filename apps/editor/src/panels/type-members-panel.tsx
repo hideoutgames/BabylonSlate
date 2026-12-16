@@ -19,6 +19,7 @@ import {
 import { ENUM_VALUE_MAX } from "@haptic/scripting";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
+import { useFollowEnumMember } from "./use-follow-enum-member";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { IconActionButton } from "../components/icon-action-button";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
@@ -28,12 +29,15 @@ import {
   addStructureField,
   duplicateEnumMember,
   duplicateStructureField,
+  enumMemberNameError,
+  enumMemberReplacement,
   moveEnumMember,
   moveStructureField,
   patchEnumMember,
   patchStructureField,
   removeEnumMember,
   removeStructureField,
+  structureFieldNameError,
 } from "../lib/asset-settings";
 import {
   asEnumAsset,
@@ -57,6 +61,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
   const commit = (next: Record<string, unknown>) => {
     void applyAssetDocumentChange(documentId, next);
   };
+  const { followMember, rewriteError } = useFollowEnumMember(documentId);
   const { assetRegistry } = useRegistryState();
   const deleteCheck = useDeleteWithReferenceCheck();
   const owner = doc ? { path: doc.ref.path, content: doc.content } : null;
@@ -135,13 +140,22 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
               onClick={() => {
                 const member = selectedIndex === null ? undefined : asset.members[selectedIndex];
                 if (selectedIndex === null || !member) return;
+                const enumGuid = typeGuid(asset.guid);
+                // Values that held the member take the first member left; with none left they stay as they are.
+                const replacement = enumMemberReplacement(asset, selectedIndex) ?? undefined;
+                const remove = () => {
+                  commit(removeEnumMember(asset, selectedIndex));
+                  setSelectedMemberId(null);
+                };
                 deleteCheck.requestDelete({
                   owner,
-                  targets: [{ kind: "enumMember", enumGuid: typeGuid(asset.guid), memberName: member.name }],
+                  targets: [{ kind: "enumMember", enumGuid, memberName: member.name }],
                   label: member.name,
-                  perform: () => {
-                    commit(removeEnumMember(asset, selectedIndex));
-                    setSelectedMemberId(null);
+                  enumReplacement: replacement,
+                  perform: remove,
+                  performWithReferences: replacement === undefined ? undefined : () => {
+                    remove();
+                    followMember(enumGuid, member.name, { kind: "remove", replacement });
                   },
                 });
               }}
@@ -187,16 +201,25 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             onSelect={(id) => setSelectedMemberId(id)}
             renamingId={renamingId}
             onRenameRequest={setRenamingId}
+            validateRename={(id, name) => {
+              const index = parseMemberIndex(id);
+              return index === null ? null : enumMemberNameError(asset, index, name);
+            }}
             onRenameDone={(id, name) => {
               setRenamingId(null);
               const index = parseMemberIndex(id);
-              if (name !== null && index !== null) commit(patchEnumMember(asset, index, { name }));
+              const before = index === null ? undefined : asset.members[index];
+              // A refused name never reaches here; stored values follow only a committed rename.
+              if (name === null || index === null || !before || enumMemberNameError(asset, index, name)) return;
+              commit(patchEnumMember(asset, index, { name }));
+              if (name !== before.name) followMember(typeGuid(asset.guid), before.name, { kind: "rename", name });
             }}
             emptyLabel="No Members"
             aria-label="Enum Members"
             data-testid="enum-members-tree"
           />
         </div>
+        {rewriteError ? <p role="alert" className="px-2 py-1 text-xs text-destructive" data-testid="enum-rewrite-error">{rewriteError}</p> : null}
         {deleteCheck.dialog}
       </PanelFrame>
     );
@@ -272,10 +295,14 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             onSelect={(id) => setSelectedMemberId(id)}
             renamingId={renamingId}
             onRenameRequest={setRenamingId}
+            validateRename={(id, name) => {
+              const index = parseMemberIndex(id);
+              return index === null ? null : structureFieldNameError(asset, index, name);
+            }}
             onRenameDone={(id, name) => {
               setRenamingId(null);
               const index = parseMemberIndex(id);
-              if (name !== null && index !== null) commit(patchStructureField(asset, index, { name }));
+              if (name !== null && index !== null && !structureFieldNameError(asset, index, name)) commit(patchStructureField(asset, index, { name }));
             }}
             emptyLabel="No Fields"
             aria-label="Structure Fields"

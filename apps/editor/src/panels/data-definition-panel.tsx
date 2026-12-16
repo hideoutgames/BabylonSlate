@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { memberNameError } from "@haptic/assets";
 import type { IDockviewPanelProps } from "dockview-react";
 import { carriesLoadingPolicy } from "@haptic/core";
 import { reconcileDataDefinitionDefault } from "@haptic/scripting";
@@ -28,6 +29,8 @@ export function DataDefinitionFieldsPanel(_props: IDockviewPanelProps) {
         itemLabel="Field" addPosition="top" showDetails={false} showOptional={false} showDefault={false}
         types={DATA_DEFINITION_FIELD_TYPES} structAssetType="DataDefinition" typeAssets={typeAssets}
         classEntries={catalog.classEntries} readOnly={readOnly}
+        // Values are keyed by field name.
+        validateName={(name, others) => memberNameError(name, others.map((row) => row.name), { noun: "field" })}
         testIdPrefix="definition-field" data-testid="data-definition-fields"
       />
       {definition.fields.length === 0 ? <Empty><EmptyHeader><EmptyTitle>No Fields</EmptyTitle><EmptyDescription>Add a field above, then edit its type, default and rules in the Inspector. Reopen the Inspector from the Windows menu.</EmptyDescription></EmptyHeader></Empty> : null}
@@ -41,6 +44,9 @@ function SelectedFieldDetails() {
   const [classPickerOpen, setClassPickerOpen] = useState(false);
   const [typePickerOpen, setTypePickerOpen] = useState(false);
   const extensionAssetTypes = useExtensionAssetTypes();
+  /** Why the Name typed for the selected field was refused. */
+  const [nameError, setNameError] = useState<string | null>(null);
+  useEffect(() => setNameError(null), [selected?.id]);
   if (!selected) return null;
   const pickerType = selected.typeId === "struct" && selected.typeClassId === "engine:TagContainer" ? "tagContainer" : selected.typeId;
   const typeAsset = typeAssets.find(entry => entry.guid === selected.typeClassId);
@@ -89,7 +95,15 @@ function SelectedFieldDetails() {
         <span className="truncate text-xs text-muted-foreground" title={typeSummary}>{typeSummary}</span>
       </div>
     </div>
-    <PropertyGrid title="Field" rows={[{ id: `${controlId}:name`, kind: "text", label: "Name", value: selected.name, onChange: value => patchSelected({ name: value }) }]} readOnly={readOnly} />
+    <PropertyGrid title="Field" rows={[{ id: `${controlId}:name`, kind: "text", label: "Name", value: selected.name,
+      // The name applies when the edit ends, and only if no other field has it.
+      onChange: () => setNameError(null),
+      onCommit: value => {
+        const refused = memberNameError(value, definition.fields.filter(field => field.id !== selected.id).map(field => field.name), { noun: "field" });
+        setNameError(refused);
+        if (!refused && value.trim() !== selected.name) patchSelected({ name: value.trim() });
+      },
+      ...(nameError ? { error: nameError } : {}) }]} readOnly={readOnly} />
     <fieldset disabled={readOnly} className="min-w-0 border-b border-border/30 px-2 py-1.5">
       <VariableTypeFields
         value={{ ...selected, container }}

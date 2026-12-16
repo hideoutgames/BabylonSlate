@@ -14,8 +14,8 @@ In the **Content Browser**, choose **New Asset > Input > Input Axis**.
 
 Double-tap the asset to open it. The window has **Bindings** and an **Inspector**.
 
-- Set **Value** to **1D · Number** or **2D · X and Y**.
-- **Add Control** adds a **Keyboard**, **Mouse Button**, **Gamepad Button**, **Gamepad Axis** or **Touch** control. Touch controls are the axes a [2D Joystick](../components/2d-joystick.md) drives: **Joystick X**, **Joystick Y**, **D-Pad X** and **D-Pad Y**, the [gestures](../input/index.md#gestures), such as **Pinch** and **Two-Finger Drag X**, and the device's [tilt](../input/index.md#motion): **Tilt X** and **Tilt Y**. **Add Preset** adds **WASD**, **Arrow Keys**, **Left Stick** or **Right Stick** in one step.
+- Set **Value** to **1D · Number** or **2D · X And Y**.
+- **Add Control** adds a **Keyboard**, **Mouse Button**, **Gamepad Button**, **Gamepad Axis** or **Touch** control. Touch controls are the axes a [2D Joystick](../components/2d-joystick.md) drives: **Joystick X**, **Joystick Y**, **D-Pad X** and **D-Pad Y**, the [gestures](../input/index.md#gestures), such as **Pinch** and **Two-Finger Drag X**, and the device's [tilt](../input/index.md#motion): **Tilt X** and **Tilt Y**. **Add Preset** adds a set of controls in one step and keeps the **Value**: a 1D axis offers **A / D**, **Left / Right Arrows** and **Left Stick X**; a 2D axis offers **WASD**, **Arrow Keys**, **Left Stick** and **Right Stick**.
 - Select a control to edit it in the **Inspector**. Its duplicate button adds a copy with the same settings right after it, and its trash button removes it. The values of all active controls add up and are clamped to -1 to 1.
 
 ## Settings

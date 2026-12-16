@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lowerMaterialDocument } from "@haptic/shader-graph";
+import { lowerMaterialDocument, validateMaterialDocument } from "@haptic/shader-graph";
 import { importedGltfMaterial } from "./gltf-material";
 
 describe("imported glTF material graphs", () => {
@@ -71,6 +71,25 @@ describe("imported glTF material graphs", () => {
     expect(uvOf(separate, "emission")?.sourceNodeId).not.toBe(uvOf(separate, "albedo")?.sourceNodeId);
     // The UV node reads sets 0 and 1 only.
     expect(imported({ texCoord: 2 }).leaveSlotEmpty).toBe(true);
+  });
+
+  it("wires only the inputs its Blend Mode and Shading Model use, so it imports with no warnings", () => {
+    const into = (document: ReturnType<typeof importedGltfMaterial>["document"]) =>
+      document.edges.filter((edge) => edge.targetNodeId === "output").map((edge) => edge.targetPinId).sort();
+    // glTF OPAQUE ignores the base colour's alpha.
+    const opaque = importedGltfMaterial("Crate", { name: "Crate", unlit: false, albedoImageIndex: 0, textureImages: [0], source: {
+      pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 0.5], baseColorTexture: { index: 0 } },
+    } }, ["albedo"]);
+    expect(into(opaque.document)).toEqual(["baseColor", "emissive", "metallic", "roughness"]);
+    expect(validateMaterialDocument(opaque.document, { textureExists: () => true })).toEqual([]);
+    // KHR_materials_unlit draws the base colour alone: no metallic, roughness or occlusion texture is sampled.
+    const unlit = importedGltfMaterial("Sign", { name: "Sign", unlit: true, albedoImageIndex: 0, textureImages: [0, 1, 2], source: {
+      pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicRoughnessTexture: { index: 1 } },
+      occlusionTexture: { index: 2 }, alphaMode: "BLEND",
+    } }, ["albedo", "packed", "orm"]);
+    expect(into(unlit.document)).toEqual(["baseColor", "emissive", "opacity"]);
+    expect(unlit.dependencies).toEqual(["albedo"]);
+    expect(validateMaterialDocument(unlit.document, { textureExists: () => true })).toEqual([]);
   });
 
   it("filters a texture whose sampler magnifies NEAREST as nearest, and draws a texture with no image by its factor", () => {

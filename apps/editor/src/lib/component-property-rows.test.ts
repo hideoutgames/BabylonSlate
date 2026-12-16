@@ -1,4 +1,4 @@
-import { isDefaultActorClassId } from "@haptic/core";
+import { ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId } from "@haptic/core";
 import { describe, expect, it, vi } from "vitest";
 import type { SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
@@ -2030,5 +2030,63 @@ describe("componentPropertySections", () => {
     // A 3D component keeps no Visibility row.
     expect(componentPropertyRows("actor", { id: "mesh", classId: "MeshComponent", properties: {} }, () => {}, { sortingLayers: ["Default"], collisionLayers: ["Default"], assetLabel: () => undefined, physicsWorld: "3d", onPickAsset: () => {} })
       .some((entry) => entry.label === "Visibility")).toBe(false);
+  });
+});
+
+describe("component row Reset defaults", () => {
+  /** Row kinds that never offer Reset: a read-only fact, and a host control that supplies its own. */
+  const NO_RESET_KINDS = new Set(["info", "custom"]);
+  const engineClassIds: readonly string[] = ENGINE_COMPONENT_CLASS_IDS;
+
+  it("gives every editable row of a freshly added engine component a Reset target equal to the value it starts with", () => {
+    const missing: string[] = [];
+    const differs: string[] = [];
+    for (const classId of engineClassIds) {
+      const { rows } = rowsFor({ id: "c", classId, properties: defaultPropertiesFor(classId) });
+      for (const row of rows) {
+        if (NO_RESET_KINDS.has(row.kind) || row.disabled) continue;
+        const defaultValue = (row as { defaultValue?: unknown }).defaultValue;
+        if (defaultValue === undefined) missing.push(`${classId} ${row.label}`);
+        else if (JSON.stringify(defaultValue) !== JSON.stringify(row.value)) differs.push(`${classId} ${row.label}: ${JSON.stringify(row.value)} vs ${JSON.stringify(defaultValue)}`);
+      }
+    }
+    // A new 2D Button or 2D Panel starts sized to its content; Reset returns Size To Content to the engine's Off.
+    expect(differs).toEqual([
+      "2DButtonComponent Size To Content: true vs false",
+      "2DPanelComponent Size To Content: true vs false",
+    ]);
+    // No single default: a path's points and their count, and a Landscape's Size, whose Reset would resample its terrain.
+    expect(missing).toEqual([
+      "LandscapeComponent Size",
+      "SplineComponent Path Point Count",
+      "SplineComponent Path Point 1",
+      "SplineComponent Path Point 2",
+      "WaterRiverComponent Path Point Count",
+      "WaterRiverComponent Path Point 1",
+      "WaterRiverComponent Path Point 2",
+    ]);
+  });
+});
+
+describe("component row Reset after a change", () => {
+  // Rows the testers saw without Reset, changed away from their documented defaults (docs/components/*.md).
+  const cases: Array<{ classId: string; changed: Record<string, unknown>; label: string; key: string; reset: unknown }> = [
+    { classId: "ColliderComponent", changed: { friction: 0.9 }, label: "Friction", key: "friction", reset: 0.5 },
+    { classId: "ColliderComponent", changed: { restitution: 0.7 }, label: "Restitution", key: "restitution", reset: 0 },
+    { classId: "RigidBodyComponent", changed: { gravityScale: 3 }, label: "Gravity Scale", key: "gravityScale", reset: 1 },
+    { classId: "RigidBodyComponent", changed: { motionType: "kinematic" }, label: "Motion Type", key: "motionType", reset: "dynamic" },
+    { classId: "LightComponent", changed: { castShadows: true }, label: "Cast Shadows", key: "castShadows", reset: false },
+    { classId: "LightComponent", changed: { intensity: 4 }, label: "Intensity", key: "intensity", reset: 1 },
+    { classId: "MeshComponent", changed: { castShadows: false }, label: "Cast Shadows", key: "castShadows", reset: true },
+    { classId: "MeshComponent", changed: { receiveShadows: false }, label: "Receive Shadows", key: "receiveShadows", reset: true },
+    { classId: "CameraComponent", changed: { projectionMode: "orthographic" }, label: "Projection Mode", key: "projectionMode", reset: "perspective" },
+  ];
+
+  it.each(cases)("$classId $label Resets to its default", ({ classId, changed, label, key, reset }) => {
+    const { rows, update } = rowsFor({ id: "c", classId, properties: { ...defaultPropertiesFor(classId), ...changed } });
+    const row = rows.find((entry) => entry.label === label)!;
+    expect((row as { defaultValue?: unknown }).defaultValue).toEqual(reset);
+    ((row as { onChange: (value: unknown) => void }).onChange)(reset);
+    expect(update).toHaveBeenCalledWith(key, reset);
   });
 });

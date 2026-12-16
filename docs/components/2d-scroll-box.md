@@ -10,7 +10,7 @@ A box that clips its content to a window and lets the player scroll it.
 
 Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Scroll Box**. You can also place a ready-made actor from **Place Actors > Layout > 2D Scroll Box**.
 
-Add the content as child actors or child components of the box. It stacks them along the Scroll Axis, like a Vertical or Horizontal Box, and content larger than the window scrolls. A box placed inside keeps its own size: a 2D Vertical Box with **Height Mode** Fixed is as tall as its **Height** however many children it holds, so set its **Height Mode** to **Content** to let it grow past the window and scroll.
+Add the content as child actors or child components of the box. It stacks them along the Scroll Axis, like a Vertical or Horizontal Box, and content larger than the window scrolls. A 2D Vertical, Horizontal or Wrap Box you put inside grows with its children along the Scroll Axis, so it runs past the window and scrolls: **Place Actors**, **Place** in the **Assets** window and **Add Component** set its **Height Mode** (Vertical), **Width Mode** (Horizontal) or both (Both) to **Content** and keep its size on the other axis, and **Wrap With** makes a box that is its content both ways. A box you drag into the Scroll Box in the **Outliner** keeps its settings: one with **Height Mode** Fixed stays as tall as its **Height** however many children it holds, so set it to **Content** to let it scroll.
 
 ## Settings
 

@@ -7,7 +7,7 @@ import type { HassetHeader } from "./hasset";
 import { copyBlobChunks } from "./registry-asset-moves";
 import { syncStoredCodeReferences } from "./registry-companions";
 import { isWithinFolder, joinRelative, joinRootPath } from "./registry-paths";
-import { FOLDER_MARKER_NAME, type RegistryHost } from "./registry-types";
+import { FOLDER_MARKER_NAME, type IndexedAsset, type RegistryHost } from "./registry-types";
 import { copyStorageTree, moveStorageTree } from "./storage-move";
 
 export async function deleteFolderUnlocked(host: RegistryHost, rootId: string, relativeFolder: string): Promise<void> {
@@ -112,14 +112,20 @@ export async function moveFolderUnlocked(host: RegistryHost, rootId: string, rel
   }
   held.restore(relocate);
   relocateSourceFiles(host, fromPath, toPath);
+  // The moved files' own times, which the next scan reads too.
+  const mtimes = new Map<string, number | null>();
+  for (const asset of assets) mtimes.set(asset.path, await host.statMtime(storage, relocate(asset.path)));
+  const movedAssets: IndexedAsset[] = [];
   for (const asset of assets) {
     const path = relocate(asset.path);
     host.byPath.delete(asset.path);
     // A locator names the old path; the next read resolves the moved file.
-    const moved = { ...asset, path, locator: undefined };
+    const moved = { ...asset, path, locator: undefined, mtime: mtimes.get(asset.path) ?? null };
     host.byGuid.set(asset.header.guid, moved);
     host.byPath.set(path, moved);
+    movedAssets.push(moved);
   }
+  host.reportOwnSetChange(assets, movedAssets);
   host.repathGuidConflicts(relocate);
   if (assets.length > 0) host.changed();
   await indexMovedCodeAssets(host, root.id, storage, host.blobsOf(root), assets.map((asset) => ({ asset, path: relocate(asset.path) })));

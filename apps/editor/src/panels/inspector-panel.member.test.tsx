@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
-import type { SerializedGraph } from "@haptic/core";
+import { createMeshComponent, type SerializedGraph } from "@haptic/core";
 import { AssetOpenProvider, DocumentationContext, type DocumentationHost } from "@haptic/editor-kit";
 import docsIndex from "virtual:haptic-docs-index";
 import { documentationHost } from "../lib/documentation-index";
@@ -54,6 +54,8 @@ vi.mock("../context/document-context", async () => {
       content: {
         nodes: [],
         edges: [],
+        // The box New Asset authors on a new 3D Actor Class.
+        components: [createMeshComponent("prefab-mesh", "box")],
         members: [
           { id: "var-1", kind: "variable", name: "Health", typeId: "bool" },
           {

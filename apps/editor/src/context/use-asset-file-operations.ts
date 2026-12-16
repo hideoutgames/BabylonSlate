@@ -22,7 +22,27 @@ import type { DocumentService } from "../services/document-service";
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
-import type { DocumentActions } from "./document-context-types";
+import { enumMemberValueRewriter } from "../services/member-reference-scan";
+import type { DocumentActions, EnumMemberValuesRewrite } from "./document-context-types";
+
+/** Thrown from `beforeWrite` when the Enum is the only asset an Enum member rewrite would write. */
+const NOTHING_TO_REWRITE = Symbol("nothing to rewrite");
+
+/** The Enum payload with `request`'s member change applied by name; null when it does not hold the member. */
+function changedEnumPayload(content: unknown, request: EnumMemberValuesRewrite): Record<string, unknown> | null {
+  if (!content || typeof content !== "object" || !Array.isArray((content as { members?: unknown }).members)) return null;
+  const payload = content as Record<string, unknown> & { members: unknown[] };
+  const named = (member: unknown) =>
+    !!member && typeof member === "object" && (member as { name?: unknown }).name === request.memberName;
+  if (!payload.members.some(named)) return null;
+  const { change } = request;
+  return {
+    ...payload,
+    members: change.kind === "remove"
+      ? payload.members.filter((member) => !named(member))
+      : payload.members.map((member) => named(member) ? { ...(member as object), name: change.name } : member),
+  };
+}
 
 export interface AssetFileOperationDeps {
   documentService: DocumentService;
@@ -171,6 +191,97 @@ export function useAssetFileOperations({
       }
     }
   }, [bump, collectGraphTypeSchemas, documentService, projectService, saveProjectNow, setProjectDocument, projectDocumentRef, sourceControlRef]);
+
+  const rewriteEnumMemberValues = useCallback((request: EnumMemberValuesRewrite) => enqueueProjectWrite(async () => {
+    cancelDebouncedSave();
+    try {
+      const registry = projectService.registry;
+      if (!registry) return { assets: 0, keptMapKeys: 0 };
+      const target = { kind: "enumMember" as const, enumGuid: request.enumGuid, memberName: request.memberName };
+      const replacement = request.change.kind === "remove" ? request.change.replacement : request.change.name;
+      const loaded = () => documentService.getOpenDocumentsOrdered().filter((doc) =>
+        doc.content && isAssetDocumentKind(doc.ref.kind) && doc.ref.kind !== "trace" && doc.id !== request.enumDocumentId);
+      const rewriter = enumMemberValueRewriter(target, replacement, registry, loaded());
+      const openChanges = loaded().filter((doc) => rewriter(doc.content, doc.ref.path).content !== null);
+      for (const { ref } of openChanges) {
+        const asset = registry.getByPath(ref.path);
+        if ((asset && registry.getRoot(asset.rootId)?.readOnly) || isPluginDocumentReadOnly(projectService.plugins, ref.path)) {
+          throw new Error(`${ref.path} is read-only and still uses ${request.memberName}.`);
+        }
+      }
+      const openPaths = new Set(loaded().map((doc) => doc.ref.path));
+      const enumPath = registry.getByGuid(request.enumGuid)?.path;
+      const enumTab = documentService.getDocument(request.enumDocumentId);
+      let keptMapKeys = 0;
+      let written: string[];
+      try {
+        // As an asset rename: every asset that names the Enum, and the Enum itself, together or not at all.
+        written = await projectService.rewriteAssetDocuments(
+          [...registry.showReferences(request.enumGuid).inbound, ...openChanges.flatMap((doc) => registry.getByPath(doc.ref.path)?.header.guid ?? []), request.enumGuid],
+          (content, asset) => {
+            if (asset.header.guid === request.enumGuid) return changedEnumPayload(content, request) as typeof content | null;
+            const result = rewriter(content, asset.path);
+            // An open tab's Map keys are counted from its current content below.
+            if (!openPaths.has(asset.path)) keptMapKeys += result.keptMapKeys;
+            return result.content as typeof content | null;
+          },
+          {
+            beforeWrite: (paths) => {
+              if (paths.every((path) => path === enumPath) && openChanges.length === 0) throw NOTHING_TO_REWRITE;
+              const locked = new Set([...paths, ...openChanges.map((doc) => doc.ref.path), ...(enumTab ? [enumTab.ref.path] : [])]);
+              for (const path of locked) {
+                const error = sourceControlRef.current.refuseIfTheirs(path);
+                if (error) throw new Error(`${path}: ${error}`);
+              }
+            },
+          },
+        );
+      } catch (error) {
+        if (error === NOTHING_TO_REWRITE) return { assets: 0, keptMapKeys: 0 };
+        throw error;
+      }
+      // The rewrite is the editor's own write, not an external change.
+      await refreshMtimeSnapshotAfterEditorSave(captureMtimeSnapshot);
+      // Open tabs follow from their current content, unsaved edits included, as after a rename.
+      const rewritten = new Set<string>();
+      for (const open of loaded()) {
+        const result = rewriter(open.content, open.ref.path);
+        keptMapKeys += result.keptMapKeys;
+        if (result.content === null) continue;
+        documentService.applyFileRewrite(open.id, result.content as NonNullable<typeof open.content>);
+        rewritten.add(open.id);
+      }
+      const enumOpen = documentService.getDocument(request.enumDocumentId);
+      const enumNext = changedEnumPayload(enumOpen?.content, request);
+      if (enumOpen && enumNext) documentService.applyFileRewrite(enumOpen.id, enumNext as NonNullable<typeof enumOpen.content>);
+      // Undoing a rename alone would leave the rewritten values naming no member; undoing a delete only brings the member back.
+      if (enumOpen && request.change.kind === "rename") rewritten.add(enumOpen.id);
+      // Not undoable, as an asset rename: old edit commands must not bring the old values back.
+      for (const id of rewritten) editSessionRef.current.dropDocument(id);
+      const journalGuid = projectService.guid;
+      if (journalGuid && rewritten.size > 0) {
+        const at = new Date().toISOString();
+        for (const id of rewritten) {
+          const doc = documentService.getDocument(id);
+          if (!doc) continue;
+          // A clean tab holds what its file now holds; a dirty one recovers from its rewritten content.
+          if (doc.dirty) {
+            const checkpoint = journalCheckpointLine(id, doc.content, at);
+            checkpoint.command.assetGuid = registry.getByPath(doc.ref.path)?.header.guid;
+            journalBuffer.append(journalGuid, checkpoint);
+          } else {
+            journalBuffer.append(journalGuid, journalDiscardLine(id, at));
+          }
+        }
+        await journalBuffer.flush(journalGuid);
+      }
+      bump();
+      const users = new Set([...written.filter((path) => path !== enumPath), ...openChanges.map((doc) => doc.ref.path)]);
+      return { assets: users.size, keptMapKeys };
+    } finally {
+      if (documentService.getDirtyDocuments().length || projectSaveState.current.isDirty(projectDocumentRef.current)) scheduleDebouncedSave();
+    }
+  }), [bump, cancelDebouncedSave, captureMtimeSnapshot, documentService, enqueueProjectWrite, journalBuffer, projectService, scheduleDebouncedSave, editSessionRef, projectDocumentRef, projectSaveState, sourceControlRef]);
 
   const renameAsset = useCallback((guid: string, newName: string) => enqueueProjectWrite(async () => {
     cancelDebouncedSave();
@@ -357,17 +468,20 @@ export function useAssetFileOperations({
       | "renameAsset"
       | "replaceClassReferencesBeforeDelete"
       | "repairAfterAssetDelete"
+      | "rewriteEnumMemberValues"
     > => ({
       repathDocument,
       renameAsset,
       replaceClassReferencesBeforeDelete,
       repairAfterAssetDelete,
+      rewriteEnumMemberValues,
     }),
     [
       repathDocument,
       renameAsset,
       replaceClassReferencesBeforeDelete,
       repairAfterAssetDelete,
+      rewriteEnumMemberValues,
     ],
   );
 

@@ -96,6 +96,7 @@ function colliderShapeRows(
       id: rowId(actorId, component.id, "shape-kind"),
       label: "Shape Kind",
       value: shape.kind,
+      defaultValue: parseColliderProperties({}, physicsWorld).shape.kind,
       options: kinds.map((kind) => ({ value: kind, label: SHAPE_KIND_LABELS[kind] ?? humanizePropertyLabel(kind) })),
       onChange: (next) =>
         update("shape", next === "sprite" ? defaultShape(next) : fittedColliderShape(next, siblings) ?? defaultShape(next)),
@@ -137,6 +138,7 @@ function colliderShapeRows(
       id: rowId(actorId, component.id, "shape-half-extents"),
       label: "Half Extents",
       value: [shape.halfExtents.x, shape.halfExtents.y, shape.halfExtents.z],
+      defaultValue: [HALF, HALF, HALF],
       onChange: (value) =>
         update("shape", {
           kind: "box",
@@ -153,6 +155,7 @@ function colliderShapeRows(
       id: rowId(actorId, component.id, "shape-half-extents"),
       label: "Half Extents",
       value: [shape.halfExtents.x, shape.halfExtents.y, 0],
+      defaultValue: [HALF, HALF, 0],
       axes: ["X", "Y"],
       onChange: (value) =>
         update("shape", {

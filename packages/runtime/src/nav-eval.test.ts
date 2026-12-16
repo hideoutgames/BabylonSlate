@@ -714,62 +714,128 @@ describe("runtime navmesh import and crowd", () => {
     runtime.stop();
   });
 
-  describe("Move To without a Nav Agent or a NavMesh", () => {
-    const hero = (id: string, withAgent: boolean) => createActor(id, id, {
+  describe("Move To that cannot produce a path", () => {
+    const at = (x: number) => ({ position: [x, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+    const hero = (id: string, withAgent: boolean, x = 0) => createActor(id, id, {
       classId: "Hero",
+      transform: at(x),
       components: withAgent
         ? [{ id: `${id}-nav`, classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } }]
         : [],
     });
-    const moveEveryTick = {
+    const moveEveryTick = (x: number, z = 4 * M) => ({
       assetGuid: "hero-script",
       classId: "Hero",
       parentClassId: "Actor",
-      source: `export function onTick(ctx) { ctx.moveTo(ctx.self, { x: ${4 * M}, y: 0, z: ${4 * M} }); }`,
+      source: `export function onTick(ctx) { ctx.moveTo(ctx.self, { x: ${x}, y: 0, z: ${z} }); }`,
       anchors: [],
-      entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
-    };
-    const navigationWarnings = (commands: readonly CommandMessage[]) => commands.flatMap((command) =>
-      command.type === "log" && command.category === "Navigation" ? [`${command.severity}: ${command.message}`] : []);
+      entryPoints: [{ name: "onTick", event: "onTick" as const, isAsync: false }],
+    });
+    /** Session Report entries from navigation, with the asset that groups them. */
+    const navigationReport = (commands: readonly CommandMessage[]) => commands.flatMap((command) =>
+      command.type === "diagnostic" && command.code.startsWith("nav.")
+        ? [`${command.severity} ${command.code} [${command.assetGuid}] ${command.message}`]
+        : []);
+    const navigationLogLines = (commands: readonly CommandMessage[]) => commands.filter((command) =>
+      command.type === "log" && command.category === "Navigation");
 
-    async function play(actors: SerializedScene["actors"], navmesh: Uint8Array | null, ticks = 5) {
+    /** Two 8 m wide floors with a 4 m gap between them along X. */
+    let islands: Uint8Array;
+    beforeAll(async () => {
+      const floor = (minX: number, maxX: number) => ({
+        positions: [minX, 0, -10, maxX, 0, -10, maxX, 0, 10, minX, 0, 10].map((value) => value * M),
+        indices: [0, 3, 2, 0, 2, 1],
+      });
+      islands = await generateNavMesh(mergeNavBakeMeshes([floor(-10, -2), floor(2, 10)]));
+    });
+
+    async function play(
+      actors: SerializedScene["actors"],
+      navmesh: Uint8Array | null,
+      destination = { x: 4 * M, z: 4 * M },
+      ticks = 5,
+    ) {
       const commands: CommandMessage[] = [];
       const runtime = createInProcessRuntime({
         seed: 1, onCommand: (command) => commands.push(command),
+        playSceneGuid: "nav-scene",
         playScene: { name: "Nav", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors },
       });
-      await runtime.loadScripts([moveEveryTick]);
+      await runtime.loadScripts([moveEveryTick(destination.x, destination.z)]);
       if (navmesh) await runtime.loadNavMesh(navmesh);
       runtime.start();
       runtime.realizePlayWorld();
       for (let i = 0; i < ticks; i += 1) runtime.tick();
+      const walked = runtime.getWorld().findActor("Walker")?.transform.position.x;
       runtime.stop();
-      return commands;
+      return { commands, walked };
     }
 
-    it("warns once per actor that has no Nav Agent, and stays quiet for one that walks", async () => {
-      const commands = await play([hero("Walker", true), hero("Statue", false), hero("Pillar", false)], bytes);
+    it("reports nothing for a destination it can reach, or one just off the NavMesh that snaps onto it", async () => {
+      const reachable = await play([hero("Walker", true)], bytes);
+      // 12 m is 2 m past the floor's edge at 10 m: within reach, so it snaps to the edge and the agent walks.
+      const nearEdge = await play([hero("Walker", true)], bytes, { x: 12 * M, z: 0 }, 30);
 
-      expect(navigationWarnings(commands).sort()).toEqual([
-        "warning: Move To: Pillar has no Nav Agent component, so it does not move.",
-        "warning: Move To: Statue has no Nav Agent component, so it does not move.",
+      expect(navigationReport(reachable.commands)).toEqual([]);
+      expect(navigationReport(nearEdge.commands)).toEqual([]);
+      expect((nearEdge.walked ?? 0) / M).toBeGreaterThan(0.5);
+    });
+
+    it("warns once per actor that has no Nav Agent, grouped under the Scene that holds it", async () => {
+      const { commands } = await play([hero("Walker", true), hero("Statue", false), hero("Pillar", false)], bytes);
+
+      expect(navigationReport(commands).sort()).toEqual([
+        'warning nav.no_agent [nav-scene] Move To: "Pillar" has no Nav Agent component, so it does not move.',
+        'warning nav.no_agent [nav-scene] Move To: "Statue" has no Nav Agent component, so it does not move.',
       ]);
+      // The Session Report entry also reaches the Output Log; no second Navigation line repeats it.
+      expect(navigationLogLines(commands)).toEqual([]);
     });
 
     it("warns once per actor when the scene has no baked NavMesh, and again for a missing Nav Agent", async () => {
-      const commands = await play([hero("Walker", true), hero("Statue", false)], null);
+      const { commands } = await play([hero("Walker", true), hero("Statue", false)], null);
 
-      expect(navigationWarnings(commands).sort()).toEqual([
-        "warning: Move To: Statue does not move because the scene has no baked NavMesh.",
-        "warning: Move To: Statue has no Nav Agent component, so it does not move.",
-        "warning: Move To: Walker does not move because the scene has no baked NavMesh.",
+      expect(navigationReport(commands).sort()).toEqual([
+        'warning nav.no_agent [nav-scene] Move To: "Statue" has no Nav Agent component, so it does not move.',
+        'warning nav.no_navmesh [nav-scene] Move To: "Statue" does not move because the scene has no baked NavMesh.',
+        'warning nav.no_navmesh [nav-scene] Move To: "Walker" does not move because the scene has no baked NavMesh.',
+      ]);
+    });
+
+    it("warns once when the destination is too far from the NavMesh to snap onto it", async () => {
+      // 30 m is 20 m past the floor's edge, beyond the 4 m snap reach.
+      const { commands, walked } = await play([hero("Walker", true)], bytes, { x: 30 * M, z: 0 });
+
+      expect(navigationReport(commands)).toEqual([
+        'warning nav.destination_off_navmesh [nav-scene] Move To: "Walker" does not move because its destination is more than 400 units (4 m) from the NavMesh.',
+      ]);
+      expect(walked).toBe(0);
+    });
+
+    it("warns once when the actor itself is not on the NavMesh", async () => {
+      const { commands } = await play([hero("Walker", true, 30 * M)], bytes);
+
+      expect(navigationReport(commands)).toEqual([
+        'warning nav.agent_off_navmesh [nav-scene] Move To: "Walker" does not move because it is not standing on the NavMesh.',
+      ]);
+    });
+
+    it("warns once when no route connects the actor's part of the NavMesh to the destination", async () => {
+      const { commands } = await play([hero("Walker", true, -6 * M)], islands, { x: 6 * M, z: 0 });
+
+      expect(navigationReport(commands)).toEqual([
+        'warning nav.unreachable [nav-scene] Move To: "Walker" cannot reach its destination: no route on the NavMesh leads there, so it walks only as close as it can.',
       ]);
     });
 
     it.each([
-      ["a Nav Agent but the scene has no baked NavMesh", true, false, "Move To: Guard does not move because the scene has no baked NavMesh."],
-      ["no Nav Agent", false, true, "Move To: Guard has no Nav Agent component, so it does not move."],
-    ] as const)("warns once when a Behaviour Tree Move To task fails for %s", async (_label, withAgent, withNavmesh, message) => {
+      ["a Nav Agent but the scene has no baked NavMesh", true, false, { x: 4 * M, y: 0, z: 4 * M },
+        'nav.no_navmesh [nav-scene] Move To: "Guard" does not move because the scene has no baked NavMesh.'],
+      ["no Nav Agent", false, true, { x: 4 * M, y: 0, z: 4 * M },
+        'nav.no_agent [nav-scene] Move To: "Guard" has no Nav Agent component, so it does not move.'],
+      ["a destination too far from the NavMesh", true, true, { x: 30 * M, y: 0, z: 0 },
+        'nav.destination_off_navmesh [nav-scene] Move To: "Guard" does not move because its destination is more than 400 units (4 m) from the NavMesh.'],
+    ] as const)("warns once when a Behaviour Tree Move To task fails for %s", async (_label, withAgent, withNavmesh, destination, message) => {
       const commands: CommandMessage[] = [];
       const runtime = createInProcessRuntime({
         seed: 1, onCommand: (command) => commands.push(command),
@@ -777,9 +843,10 @@ describe("runtime navmesh import and crowd", () => {
           name: "Patrol", rootId: "move", blackboardGuid: null,
           nodes: [{
             id: "move", kind: "task" as const, classId: "BTTask_MoveTo", children: [], decorators: [], services: [],
-            properties: { destination: { x: 4 * M, y: 0, z: 4 * M }, acceptRadius: 1.5 * M },
+            properties: { destination, acceptRadius: 1.5 * M },
           }],
         } },
+        playSceneGuid: "nav-scene",
         playScene: {
           name: "Nav", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [],
           actors: [createActor("guard", "Guard", {
@@ -796,7 +863,7 @@ describe("runtime navmesh import and crowd", () => {
       for (let i = 0; i < 8; i += 1) runtime.tick();
       runtime.stop();
 
-      expect(navigationWarnings(commands)).toEqual([`warning: ${message}`]);
+      expect(navigationReport(commands)).toEqual([`warning ${message}`]);
     });
   });
 

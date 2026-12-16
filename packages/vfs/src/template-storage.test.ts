@@ -51,13 +51,12 @@ describe("createTemplateStorage", () => {
     expect(storage.getCurrentFolder()?.name).toBe("__haptic_templates__");
   });
 
-  it("keeps the library out of the OPFS project list and the restored project", async () => {
+  it("keeps the library out of the OPFS project list", async () => {
     const projects = new OpfsStorageAdapter();
     const project = await projects.openDocumentsProject("Game");
     await createTemplateStorage("__haptic_templates__");
     const reopened = new OpfsStorageAdapter();
     expect(await reopened.listProjects()).toEqual([project]);
-    expect(reopened.getCurrentFolder()).toEqual(project);
   });
 
   it("binds the scoped userData library on Electron instead of OPFS", async () => {

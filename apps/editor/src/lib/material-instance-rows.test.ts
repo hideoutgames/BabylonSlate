@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { MaterialParameterValue } from "@haptic/core";
 import { createDefaultMaterialInstanceDocument } from "@haptic/shader-graph";
-import { materialInstanceParameterRows, setMaterialInstanceOverride, unusedMaterialInstanceOverrides } from "./material-instance-rows";
+import { materialInstanceOverrideDiagnostics, materialInstanceParameterRows, setMaterialInstanceOverride, unusedMaterialInstanceOverrides } from "./material-instance-rows";
 
 describe("material instance overrides", () => {
   it("clears an override when it is set back to the inherited value", () => {
@@ -25,6 +26,30 @@ describe("material instance overrides", () => {
       { name: "Tint", inherited: { kind: "color", value: [1, 1, 1, 1] } },
       { name: "Roughness", inherited: { kind: "float", value: 0.5 } },
     ])).toEqual(["Gone", "Tint"]);
+  });
+
+  it("warns in Compiler Results about each override the Instance's \"Unused overrides\" list names", () => {
+    const document = {
+      ...createDefaultMaterialInstanceDocument("Rock", "root"),
+      overrides: {
+        Tint: { kind: "float", value: 1 },
+        Albedo: { kind: "vec3", value: [1, 0, 0] },
+        Roughness: { kind: "float", value: 0.2 },
+        Gone: { kind: "texture", textureAssetGuid: "tex" },
+      },
+    } as ReturnType<typeof createDefaultMaterialInstanceDocument>;
+    const parameters: Array<{ name: string; inherited: MaterialParameterValue }> = [
+      { name: "Tint", inherited: { kind: "color", value: [1, 1, 1, 1] } },
+      { name: "Albedo", inherited: { kind: "texture", textureAssetGuid: null } },
+      { name: "Roughness", inherited: { kind: "float", value: 0.5 } },
+    ];
+    const rows = materialInstanceOverrideDiagnostics(document, parameters);
+    expect(rows.map((row) => [row.severity, row.message])).toEqual([
+      ["warning", "Override \"Albedo\" is a Vector3, but the parent Material's \"Albedo\" parameter is a Texture, so it is not used."],
+      ["warning", "Override \"Gone\" names no parameter of the parent Material, so it is not used."],
+      ["warning", "Override \"Tint\" is a Float, but the parent Material's \"Tint\" parameter is a Color, so it is not used."],
+    ]);
+    expect(rows.map((row) => row.message.match(/"([^"]+)"/)![1])).toEqual(unusedMaterialInstanceOverrides(document, parameters));
   });
 
   it("edits Vector2 and Vector3 parameters as vector rows of their width", () => {

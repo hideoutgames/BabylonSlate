@@ -3,7 +3,9 @@ import type { IndexedAsset } from "@haptic/assets";
 import { AssetRegistry, createDefaultMigrationRegistry, encodeAssetDocument, projectContentRoot } from "@haptic/assets";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
-import { createDefaultWaterDefinition, createSceneStreamingActor, labelFromPath, type SerializedScene } from "@haptic/core";
+import { createDefaultWaterDefinition, createSceneStreamingActor, labelFromPath, type SerializedComponent, type SerializedGraph, type SerializedScene } from "@haptic/core";
+import { mergedPrefabComponentsForClass } from "./prefab-instance-sync";
+import { prefabComponentsFromGraph } from "./prefab-preview";
 import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import { createDefaultMaterialDocument, createWaterMaterialDocument } from "@haptic/shader-graph";
 import {
@@ -70,7 +72,7 @@ import { exclusiveSelectAsset, exclusiveSelectFolder } from "./content-browser-s
 import { collectFolderGuids, flattenContentBrowserTree, listChildFolders } from "./content-browser-tree";
 import { materialHeaderMeta } from "./material-asset-filters";
 import { materialInstanceNameFor } from "./new-asset-result";
-import { resolveTypeVisual } from "@haptic/editor-kit";
+import { engineParentOf, resolveTypeVisual } from "@haptic/editor-kit";
 
 it("detects rename collisions with Unicode stems and compound asset suffixes", () => {
   const paths = ["assets/Hero.class.hasset", "assets/Hero 🤖 Ünïcødé.class.hasset"];
@@ -1255,6 +1257,30 @@ describe("content-browser-helpers", () => {
     expect(components.map((component) => component.properties.meshKind)).toEqual(meshKinds);
   });
 
+  it.each([
+    { mode: undefined, meshKinds: ["box"] },
+    { mode: "3d" as const, meshKinds: ["box"] },
+    { mode: "2d" as const, meshKinds: [] },
+  ])("shows a new Actor Class in viewport mode $mode with what Spawn Actor gives it: $meshKinds", ({ mode, meshKinds }) => {
+    const graph = buildNewAssetResult({ type: "Class", name: "Mover", guid: "mover", parentClass: "Actor", viewportMode: mode })
+      .payload as unknown as SerializedGraph;
+    const kinds = (components: readonly SerializedComponent[] | null) =>
+      components?.map((component) => component.properties.meshKind) ?? null;
+    // The Class tab's components, and the template the compiler hands Play's Spawn Actor.
+    expect(kinds(prefabComponentsFromGraph(graph))).toEqual(meshKinds);
+    expect(kinds(mergedPrefabComponentsForClass({ classId: "Mover", parentOf: (id) => (id === "Mover" ? "Actor" : null), graphs: { Mover: graph } })))
+      .toEqual(meshKinds);
+  });
+
+  it("authors no components on a new Class that inherits a parent Class's, or that is no world Actor", () => {
+    const parentGraphs = { Hero: { nodes: [], edges: [], components: [{ id: "hero-sprite", classId: "SpriteComponent", properties: {} }] } } as unknown as Record<string, SerializedGraph>;
+    const parentOf = (id: string) => (id === "Hero" ? "Actor" : engineParentOf(id) ?? null);
+    const child = buildNewAssetResult({ type: "Class", name: "Villain", guid: "villain", parentClass: "Hero", parentOf, parentGraphs });
+    expect(child.payload.components).toBeUndefined();
+    expect(buildNewAssetResult({ type: "Class", name: "Rules", guid: "rules", parentClass: "Object" }).payload.components).toBeUndefined();
+    expect(buildNewAssetResult({ type: "Class", name: "Badge", guid: "badge", parentClass: "SceneLayerActor" }).payload.components).toBeUndefined();
+  });
+
   it("starts a new Scene empty: no actors, no sky, no Default Camera, a black background", () => {
     const result = buildNewAssetResult({ type: "Scene", name: "Level", guid: "level", parentClass: null });
     const scene = result.payload as unknown as SerializedScene;
@@ -1439,7 +1465,8 @@ describe("content-browser-helpers", () => {
       parentClass: null,
     });
     expect(board.type).toBe("Blackboard");
-    expect(Array.isArray(board.payload.keys)).toBe(true);
+    // A new Blackboard has no keys: you add each one yourself.
+    expect(board.payload).toEqual({ name: "Guard", keys: [] });
   });
 
   it("seeds AudioMixer, AudioChannel, and SoundAttenuation New Asset documents", () => {

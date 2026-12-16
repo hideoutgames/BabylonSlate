@@ -5,6 +5,7 @@ import {
   addStructureField,
   duplicateEnumMember,
   duplicateScriptInterfaceMethod,
+  enumMemberReplacement,
   moveEnumMember,
   patchEnumMember,
   patchScriptInterfaceMethod,
@@ -17,6 +18,9 @@ import {
   removeEnumMember,
   removeScriptInterfaceMethod,
   removeStructureField,
+  enumMemberNameError,
+  structureFieldNameError,
+  scriptInterfaceMethodNameError,
 } from "./asset-settings";
 
 describe("asset settings payloads", () => {
@@ -36,6 +40,15 @@ describe("asset settings payloads", () => {
     expect(asset.members.map((member) => member.name)).toEqual(["Red", "None"]);
     asset = removeEnumMember(asset, 1);
     expect(asset.members).toEqual([{ name: "Red", value: 1 }]);
+  });
+
+  it.each<[string, string[], number, string | null]>([
+    ["a later member: the first member", ["Idle", "Walk", "Run"], 2, "Idle"],
+    ["the first member: the new first member", ["Idle", "Walk", "Run"], 0, "Walk"],
+    ["the last remaining member: none", ["Idle"], 0, null],
+  ])("replaces values of a removed enum member with %s", (_label, names, index, expected) => {
+    const asset = { kind: "enum" as const, guid: "e1", name: "Moves", members: names.map((name, value) => ({ name, value })) };
+    expect(enumMemberReplacement(asset, index)).toBe(expected);
   });
 
   it("keeps a new enum member inside the byte range once 255 is taken", () => {
@@ -106,7 +119,7 @@ describe("asset settings payloads", () => {
     asset = patchStructureField(asset, 0, { name: "HP" });
     expect(asset.fields[0]).toEqual({ id: "Health", name: "HP", typeId: "int" });
     asset = addStructureField(addStructureField(asset));
-    expect(asset.fields.map((field) => field.name)).toEqual(["HP", "NewField", "NewField2"]);
+    expect(asset.fields.map((field) => field.name)).toEqual(["HP", "NewField", "NewField_1"]);
     expect(new Set(asset.fields.map((field) => field.id)).size).toBe(3);
   });
 
@@ -182,5 +195,39 @@ describe("asset settings payloads", () => {
       payload: { usage: "pixelArt", downsample: 4 },
       shouldRequeue: false,
     });
+  });
+
+  it("adds members under names no other member has", () => {
+    const colors = addEnumMember(addEnumMember({ kind: "enum", guid: "e1", name: "Colors", members: [] }));
+    expect(colors.members.map((member) => member.name)).toEqual(["NewMember", "NewMember_1"]);
+    const usable = addScriptInterfaceMethod(addScriptInterfaceMethod({ kind: "scriptInterface", guid: "i1", name: "Usable", methods: [] }));
+    expect(usable.methods.map((method) => method.name)).toEqual(["NewMethod", "NewMethod_1"]);
+  });
+
+  it.each([
+    // Enum values are stored and compared by member name, exactly.
+    ["enum", "Green", null],
+    ["enum", "Red", 'A member named "Red" already exists.'],
+    ["enum", "red", null],
+    ["enum", " ", "Enter a member name."],
+    ["enum", "Hit/Me:now", null],
+    // The member being renamed may keep its own name.
+    ["enum", "Blue", null],
+    // Structure fields are value keys and Make/Break pins.
+    ["structure", "Health", 'A field named "Health" already exists.'],
+    ["structure", "", "Enter a field name."],
+    ["structure", "Hit/Me:now", null],
+    // Interface methods are handler keys; implementing functions export under jsIdent(name).
+    ["interface", "Use", 'A method named "Use" already exists.'],
+    ["interface", "Hit/Me", 'A method named "Hit/Me" already exists.'],
+    ["interface", "Hit:Me:now", null],
+    ["interface", "", "Enter a method name."],
+  ] as const)("names a %s member %j → %j", (kind, name, expected) => {
+    const error = kind === "enum"
+      ? enumMemberNameError({ kind: "enum", guid: "e", name: "Colors", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] }, 1, name)
+      : kind === "structure"
+        ? structureFieldNameError({ kind: "structure", guid: "s", name: "Stats", fields: [{ id: "h", name: "Health", typeId: "int" }, { id: "m", name: "Mana", typeId: "int" }] }, 1, name)
+        : scriptInterfaceMethodNameError({ kind: "scriptInterface", guid: "i", name: "Usable", methods: [{ name: "Use", pins: [] }, { name: "Hit_Me", pins: [] }, { name: "Drop", pins: [] }] }, 2, name);
+    expect(error).toBe(expected);
   });
 });

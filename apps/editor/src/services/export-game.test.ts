@@ -957,6 +957,51 @@ describe("collectAndExportGame", () => {
     expect(result).toEqual({ ok: false, error: expect.stringMatching(/Broken could not be compiled: codegen exploded/) });
   });
 
+  it("fails the export on a Get Save node whose field the Save Game no longer has, and compiles a retyped field's", async () => {
+    const scene = createDefaultScene();
+    const graph = {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "get-coins", type: "saveGame.getField", position: { x: 0, y: 100 }, data: { fieldId: "coins", fieldName: "Coins", typeId: "int" } },
+        { id: "log", type: "debug.log", position: { x: 200, y: 0 }, data: {} },
+      ],
+      edges: [
+        { id: "exec", source: "begin", target: "log", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "value", source: "get-coins", target: "log", sourceHandle: "value", targetHandle: "message" },
+      ],
+    };
+    const exportWith = (fields: unknown[]) => collectAndExportGame({
+      platform: "web",
+      startupSceneGuid: "scene-1",
+      alwaysPackageFolders: ["assets/Game"],
+      assets: [
+        asset({ guid: "scene-1", type: "Scene", name: "Main" }),
+        asset({ guid: "class-saver", type: "Class", name: "Saver", path: "assets/Game/Saver.class.hasset", parentClass: "Actor" }),
+        asset({ guid: "save-progress", type: "SaveGame", name: "Progress", path: "assets/Progress.savegame.hasset" }),
+      ],
+      plugins: [],
+      projectPluginOverrides: {},
+      parentOf: () => "Actor",
+      projectId: "project",
+      saveGameSettings: { definitionGuid: "save-progress", defaultSlot: "default", defaultProfile: "default", wipeOnPlay: false },
+      sceneByGuid: (guid) => (guid === "scene-1" ? scene : null),
+      graphByGuid: (guid) => (guid === "class-saver" ? graph : null),
+      payloadByGuid: (guid) => (guid === "save-progress" ? { id: "progress", schemaVersion: 1, fields } : null),
+      bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-1" ? scene : graph)),
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
+      playFrameCap: 60,
+      physicsWorld: "3d",
+      playerFiles,
+    });
+    expect(await exportWith([{ id: "gold", name: "Gold", type: "int", defaultValue: 0 }])).toEqual({
+      ok: false, error: "Saver: The Save Game field 'Coins' no longer exists. Delete the node or replace it with another field's",
+    });
+    const retyped = await exportWith([{ id: "coins", name: "Coins", type: "float", defaultValue: 0 }]);
+    if (!isOk(retyped)) throw new Error(retyped.error);
+    const saver = compiledScripts(retyped.value).find((script) => script.classId === "Saver")!;
+    expect(saver.source).toContain('ctx.getSaveField("coins", "float", "single")');
+  });
+
   it("packs a sprite textureGuid reached through the sprite payload", async () => {
     const scene = {
       ...createDefaultScene(),

@@ -28,7 +28,7 @@ export function emitStatementNode(
   flow?: {
     continuation: (expression: string) => void;
     branch: (expression: string, truePin: string, falsePin: string) => void;
-    runOutput?: (expression: string, pinId: string) => void;
+    runOutput?: (expression: string, pinId: string, fork?: boolean) => string | void;
   },
 ): { ctx: CodegenContext; condition?: string } {
   const anchor = { column: 1, assetGuid: s.options.assetGuid, graphId: s.graph.id, nodeId: node.id };
@@ -45,7 +45,8 @@ export function emitStatementNode(
   }
   const usedOutputs = new Set<string>();
   const ctx = makeCtx(s, node, flow?.continuation, flow?.branch, bound, flow?.runOutput, undefined, usedOutputs);
-  if (def.latent) s.isAsync = true;
+  if (def.latent && (def.latentOutput === undefined ||
+    s.index.outgoing(node.id).some((edge) => edge.sourcePinId === def.latentOutput))) s.isAsync = true;
   if (subjects.length === 0) {
     def.codegen(ctx);
     shareFannedOutContainers(s, node, ctx, anchor);

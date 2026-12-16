@@ -1285,10 +1285,14 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           if (self?.destroyed) throw new LatentCallAborted("The SceneLayer caller was destroyed");
           return layer;
         },
-        moveTo(actor, destination) {
+        moveTo(actor, destination, track) {
           const target = asActor(actor);
-          if (!target) return;
-          services.moveTo?.(target, destination);
+          // An empty Target moves nothing; a tracked Move To still finishes, Failed.
+          if (!target && !track) return 0;
+          return services.moveTo?.(target, destination, track) ?? 0;
+        },
+        waitMoveTo(handle) {
+          return services.waitMoveTo?.(handle, this.#owner) ?? "Failed";
         },
         stopMovement(actor) {
           const target = asActor(actor);

@@ -127,16 +127,20 @@ describe("Save Game authoring", () => {
     const input = await screen.findByTestId("tree-rename-level-id");
     fireEvent.change(input, { target: { value: "Score" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(screen.getByText("A field with this name already exists.")).toBeTruthy();
+    // The refused name stays in the open field with its reason.
+    expect(screen.getByRole("alert").textContent).toBe('A field named "Score" already exists.');
+    expect(screen.getByTestId("tree-rename-level-id")).toBe(input);
     expect(harness.apply).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "  " } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("alert").textContent).toBe("Enter a field name.");
     view.rerender(editor());
     // Clicking elsewhere commits a valid name.
-    fireEvent.keyDown(screen.getByRole("tree", { name: "Save Fields" }), { key: "F2" });
-    fireEvent.change(await screen.findByTestId("tree-rename-level-id"), { target: { value: "Stage" } });
+    fireEvent.change(screen.getByTestId("tree-rename-level-id"), { target: { value: "Stage" } });
     fireEvent.pointerDown(document.body);
     fireEvent.blur(screen.getByTestId("tree-rename-level-id"));
     await waitFor(() => expect(harness.definition.fields[1]).toEqual({ id: "level-id", name: "Stage", type: "int", defaultValue: 1 }));
-    expect(screen.queryByText("A field with this name already exists.")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("changes the type and container of a field with a typed starting value", async () => {

@@ -109,7 +109,7 @@ export function buildNewAssetResult(options: {
   dataTree?: DataTreeAsset;
   /** A new Save Game takes its fields from this Data Definition. */
   saveGameDataDefinitionGuid?: string;
-  /** A new Prefab starts empty in a 2D scene, with the starter box in 3D. */
+  /** A new Prefab or world Actor Class starts empty in a 2D scene, with the starter box in 3D. */
   viewportMode?: ViewportMode;
   /** A new 2D or 3D Timeline Clip's required Timeline Asset. */
   timelineAsset?: string;
@@ -220,6 +220,14 @@ export function buildNewAssetResult(options: {
         classId: row.componentClassId,
         properties: overlay ? defaultPropertiesFor(row.componentClassId, "2d", "2d") : defaultPropertiesFor(row.componentClassId),
       }];
+    } else {
+      // A world Actor Class whose lineage authored no components starts with them authored: the box in 3D, none in
+      // a 2D scene. Play spawns exactly the authored list, so the Class shows what a spawned instance draws.
+      const lineage = walkAncestry(parentClass ?? "Object", options.parentOf ?? engineParentOf);
+      const inherits = lineage.some((id) => Array.isArray(options.parentGraphs?.[id]?.components));
+      if (lineage.includes("Actor") && !lineage.includes("SceneLayerActor") && !inherits) {
+        payload.components = defaultPrefabComponents(options.viewportMode);
+      }
     }
     return {
       type: "Class",

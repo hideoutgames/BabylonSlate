@@ -195,6 +195,33 @@ export function requireSaveGameDefinition(stored: unknown, schemas: TypeSchemas)
   return resolved.definition;
 }
 
+/**
+ * The project's default Save Game as graphs compile and check against it: its open document (unsaved edits included)
+ * or its stored one, resolved. Undefined when none is set or it cannot be read or resolved, so Save field nodes are
+ * then neither retyped nor reported; Play and export refuse such a definition themselves.
+ */
+export async function loadProjectSaveGameDefinition(
+  guid: string | null | undefined,
+  assets: ReadonlyArray<SaveAsset>,
+  documents: ReadonlyArray<SaveDocument>,
+  schemas: TypeSchemas,
+  loadAssetDocument: (kind: "save-game", path: string) => Promise<unknown>,
+): Promise<SaveGameDefinition | undefined> {
+  let stored: SaveGameDefinition | undefined;
+  try { stored = await loadDefaultSaveGameDefinition(guid, assets, documents, loadAssetDocument); }
+  catch { return undefined; }
+  return projectSaveGameDefinitionFrom(stored, schemas);
+}
+
+/** `stored` resolved for graphs (`loadProjectSaveGameDefinition`), or undefined. */
+export function projectSaveGameDefinitionFrom(stored: unknown, schemas: TypeSchemas): SaveGameDefinition | undefined {
+  if (stored === undefined || stored === null) return undefined;
+  try {
+    const resolved = resolveSaveGameDefinition(stored, schemas);
+    return resolved.missingDataDefinition ? undefined : resolved.definition;
+  } catch { return undefined; }
+}
+
 /** Type schemas, Data Definitions included, from project assets and open type documents (for reads outside React). */
 export function projectTypeSchemas(
   assets: Parameters<typeof collectGraphTypeAssets>[0]["assets"],

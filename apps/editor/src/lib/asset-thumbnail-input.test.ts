@@ -56,7 +56,9 @@ describe("prepareAssetThumbnailInput", () => {
     const outer = createDefaultMaterialFunctionDocument("Outer");
     outer.nodes.push(node("inner", { functionGuid: "inner" }));
     const inner = createDefaultMaterialFunctionDocument("Inner");
-    inner.nodes.push(node("texture", { textureGuid: "texture", functionGuid: "outer" }));
+    // A Texture Sample holds the texture; the call back to Outer closes a cycle the walk must survive.
+    inner.nodes.push({ ...node("texture", { textureGuid: "texture" }), type: "texture.sample" });
+    inner.nodes.push(node("back", { functionGuid: "outer" }));
     const selected = saved(asset("material", "Material", { name: "Stale Header" }), material, bytes);
     const inputs = fixture([
       selected,
@@ -215,6 +217,14 @@ describe("prepareAssetThumbnailInput", () => {
       ["only 3D visuals", [mesh, text3D], "3d"],
     ])("draws an Actor Class with %s in %s", async (_, components, view) => {
       expect(await viewOf({ components }, "Actor")).toBe(view);
+    });
+
+    it("draws an Actor Class that never authored components with none, as Play spawns none", async () => {
+      const selected = asset("selected", "Class", {}, "Actor");
+      const result = await prepareAssetThumbnailInput({ asset: selected, ...fixture([selected]) });
+      if (result?.kind !== "ActorPrefab") throw new Error("Expected an Actor Prefab");
+      // Only the Prefab Root: no stand-in for any component.
+      expect(result.prefab.actors.map((actor) => actor.id)).toEqual(["prefab-root"]);
     });
 
     it("draws an inherited 2D visual under a child's Mesh in 3D", async () => {

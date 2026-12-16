@@ -3,6 +3,7 @@
  * materialization. `graph-validation.ts` re-exports the public types.
  */
 import { inputEventTitle } from "../lib/input-event-title";
+import { SAVE_FIELD_NODE_TYPE_IDS } from "../lib/save-game-field-nodes";
 import {
   carriesLoadingPolicy,
   isSoftLoading,
@@ -10,6 +11,7 @@ import {
   passThroughSources,
   type GraphClassMember,
   type GraphClassMemberPin,
+  type SaveGameDefinition,
   type SerializedGraph,
 } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
@@ -61,6 +63,7 @@ import {
   numericOperands,
   numericOperandTypeOf,
   retypeNumericOperands,
+  retypeNumericOperandsToOutput,
 } from "@haptic/scripting-nodes";
 import {
   dataGraphDefinitionGuid,
@@ -128,6 +131,8 @@ export function shouldRegeneratePins(typeId: string): boolean {
   if (isDispatcherNodeType(typeId) || typeId === CREATE_EVENT_NODE_TYPE_ID) return true;
   // A Global Event's nodes take their pins from its fields.
   if (isGlobalEventNodeType(typeId)) return true;
+  // A Save field node's pin follows its field's name and type (`applySaveFieldNodeSchema`).
+  if (SAVE_FIELD_NODE_TYPE_IDS.has(typeId)) return true;
   // A knot's pins are always the catalog's, `anyKind` included.
   if (typeId === REROUTE_NODE_TYPE) return true;
   return (
@@ -322,10 +327,12 @@ type RetypeEdge = SerializedGraph["edges"][number];
  * it (`retypeNumericOperands`), the way Cast takes its Class: derived on every refresh, so the
  * connect and the retype are one edit. The wire is read through Reroute knots, and a wildcard
  * source counts once the graph resolves it. A retyped node's Out can retype the operator it feeds,
- * so passes repeat until nothing changes. `data.__pins` holds each node's current pins; a changed
- * node gets new data with fresh pins. Returns `nodes` itself when nothing changes.
+ * so passes repeat until nothing changes. An operator none of whose operands has a type, wire or
+ * value takes the type of the Integer or vector input its Out feeds (`retypeNumericOperandsToOutput`),
+ * so Add Node from an Integer input adds an Integer Add. `data.__pins` holds each node's current
+ * pins; a changed node gets new data with fresh pins. Returns `nodes` itself when nothing changes.
  *
- * Cost: one scan when no operator has a wired operand; else O(nodes + edges) per pass, plus a
+ * Cost: one scan when no operator has a wired operand or Out; else O(nodes + edges) per pass, plus a
  * wildcard resolve only when an operand reads an unresolved wildcard.
  */
 export function retypeNumericOperatorNodes<N extends RetypeNode>(
@@ -340,15 +347,18 @@ export function retypeNumericOperatorNodes<N extends RetypeNode>(
   if (operators.length === 0) return nodes;
   const into = new Map<string, RetypeEdge>();
   const wiredNodes = new Set<string>();
+  // The first wire from each node's Out: an untyped operator takes the type of the input it feeds.
+  const outOf = new Map<string, RetypeEdge>();
   for (const edge of edges) {
     into.set(pinTypeKey(edge.target, edge.targetHandle ?? ""), edge);
     wiredNodes.add(edge.target);
+    if (edge.sourceHandle === "out" && !outOf.has(edge.source)) outOf.set(edge.source, edge);
   }
   const hasWiredOperand = operators.some((index) => {
     const node = nodes[index]!;
     const typeId = catalogTypeId(node);
     if (typeId === MATH_EXPRESSION_NODE_ID) return wiredNodes.has(node.id);
-    return numericOperands(typeId).some((operand) => into.has(pinTypeKey(node.id, operand.pinId)));
+    return outOf.has(node.id) || numericOperands(typeId).some((operand) => into.has(pinTypeKey(node.id, operand.pinId)));
   });
   if (!hasWiredOperand) return nodes;
   const isKnot = rerouteNodeIdLookup(nodes);
@@ -392,9 +402,18 @@ export function retypeNumericOperatorNodes<N extends RetypeNode>(
           const source = sourceOf(node.id, pinId);
           return source ? { wired: true, type: numericOperandTypeOf(sourceType(source)) } : { wired: false };
         });
-      if (next === node.data) continue;
+      const fed = next === node.data && typeId !== MATH_EXPRESSION_NODE_ID ? outOf.get(node.id) : undefined;
+      const adopted = fed
+        ? retypeNumericOperandsToOutput(
+          typeId,
+          node.data,
+          numericOperandTypeOf(pinsOf(fed.target).find((pin) => pin.id === fed.targetHandle)?.type),
+          (pinId) => into.has(pinTypeKey(node.id, pinId)),
+        )
+        : next;
+      if (adopted === node.data) continue;
       const def = nodeRegistry.get(typeId);
-      current[index] = { ...node, data: { ...next, __pins: def ? def.pins(next) : next.__pins } };
+      current[index] = { ...node, data: { ...adopted, __pins: def ? def.pins(adopted) : adopted.__pins } };
       changed = true;
     }
     if (!changed) break;
@@ -783,7 +802,8 @@ export function hydratedNodeTitle(
       typeId === "struct.make" ||
       typeId === "struct.break" ||
       isDataGraphNode(typeId) ||
-      isEnumCatalogType(typeId))
+      isEnumCatalogType(typeId) ||
+      SAVE_FIELD_NODE_TYPE_IDS.has(typeId))
   ) {
     return properties.title;
   }
@@ -812,7 +832,8 @@ export function refreshInputEvent(
   data.title = inputEventTitle(typeId, data, wired);
 }
 
-export type InputPaletteAsset = { guid: string; name: string; type: string; valueType: string };
+/** An Input asset as graphs list it; `path` tells same-named ones apart in Add Node. */
+export type InputPaletteAsset = { guid: string; name: string; type: string; valueType: string; path?: string };
 
 export type HydrateGraphOptions = {
   dataAssets?: readonly DataGraphAssetEntry[];
@@ -833,6 +854,8 @@ export type HydrateGraphOptions = {
   }>;
   /** The project's Global Events: their nodes' pins and titles follow these. */
   globalEvents?: readonly GlobalEventCatalogEntry[];
+  /** The project's default Save Game, resolved: Get and Set Save field nodes follow its fields by id. */
+  saveGameDefinition?: SaveGameDefinition;
   /**
    * Expose On Spawn variables by Class, for the inputs of Spawn Actor, Spawn Actor Deferred and Create Object. Without
    * it they come from `classId`'s own members and `otherClassGraphs` (a function slice has no members, so its compile

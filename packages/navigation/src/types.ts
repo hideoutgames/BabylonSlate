@@ -68,6 +68,8 @@ export type NavigationBackend = {
   agentVelocityInto(id: string, out: NavPoint): boolean;
   /** Actual crowd state and corridor corners; never a fresh path query. */
   agentDebugState(id: string): NavAgentDebugState | null;
+  /** The agent stands on a NavMesh polygon; Detour adds one placed off the mesh, but it never moves. */
+  agentOnNavMesh(id: string): boolean;
   /**
    * Correct a physically resolved pose without clearing the path or velocity.
    * The same position over an unchanged navmesh, with the crowd pose still

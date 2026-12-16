@@ -11,8 +11,8 @@ export function saveGamePropertyRows(actorId: string, component: SerializedCompo
   const selected = Array.isArray(component.properties.actorVariables) ? component.properties.actorVariables.filter((value): value is string => typeof value === "string") : [];
   const byComponent = component.properties.componentVariables && typeof component.properties.componentVariables === "object" ? component.properties.componentVariables as Record<string, string[]> : {};
   const rows: PropertyRow[] = [
-    { id: `${component.id}-save-transform`, kind: "boolean", label: "Save Transform", value: component.properties.saveTransform !== false, description: "Save and restore this actor's position, rotation, and scale.", onChange: (value) => update("saveTransform", value) },
-    { id: `${component.id}-persist-destruction`, kind: "boolean", label: "Persist Destruction", value: component.properties.persistDestruction !== false, description: "Keep this actor destroyed when loading a later checkpoint.", onChange: (value) => update("persistDestruction", value) },
+    { id: `${component.id}-save-transform`, kind: "boolean", label: "Save Transform", value: component.properties.saveTransform !== false, defaultValue: true, description: "Save and restore this actor's position, rotation, and scale.", onChange: (value) => update("saveTransform", value) },
+    { id: `${component.id}-persist-destruction`, kind: "boolean", label: "Persist Destruction", value: component.properties.persistDestruction !== false, defaultValue: true, description: "Keep this actor destroyed when loading a later checkpoint.", onChange: (value) => update("persistDestruction", value) },
   ];
   for (const name of new Set([...(context.actorVariableNames?.(actorId) ?? []), ...selected])) rows.push({
     id: `${component.id}-actor-variable-${name}`, kind: "boolean", label: `Save ${humanizePropertyLabel(name)}`, value: selected.includes(name), description: "Actor script variable.",

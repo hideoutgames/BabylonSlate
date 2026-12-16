@@ -18,13 +18,15 @@ Closing a document with unsaved changes asks whether to save. When you reopen th
 ## Arrange windows
 
 - Drag a window's tab to dock it beside, above or below another window, or into another window's tab group. On a touch screen, hold the tab first.
-- Drag the divider between windows to resize them.
+- Drag the divider between windows to resize them. A window keeps a minimum width and height, so no divider, window size or saved arrangement squeezes it too small to use.
 - When a window closes or is hidden, the window that shared its divider takes its space; every other window keeps its size.
 - Each document keeps its own arrangement.
 
 ## The Windows menu
 
-**Windows** in the toolbar lists the windows the active document can show. Tick a window to show it, untick it to hide it. A window you show again returns to where it was. The last visible window cannot be hidden.
+**Windows** in the toolbar lists the windows the active document can show. Tick a window to show it, untick it to hide it. A window you show again returns to where it was: beside the window that took its space, on the same side, and it takes that space back, so every other window keeps its size. This holds after you reopen the project. If the window beside it is hidden too, it returns where a new document places it. The last visible window cannot be hidden.
+
+**Reset Layout**, at the bottom of the menu, puts the active document's windows back where a new document of its kind has them, including windows you hid. In a scene it resets the layout of the mode you are in. It changes only the arrangement, never the document. You can give it a shortcut in **Engine Settings > Keybinds**.
 
 Windows is unavailable for documents that have a single fixed view, including the Content Browser.
 
