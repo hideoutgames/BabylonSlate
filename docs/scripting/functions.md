@@ -25,7 +25,7 @@ Select the function in the **Class** window, or click an empty part of its graph
 | Inputs | Values passed in. They appear as outputs of the **Input** node and as inputs of each Call node. Select an Integer, Float or Vector input to give it a **Unit**; the Call node's value field then shows it, such as 250 ms. Select any input to make it [Pass-By-Reference](#pass-by-reference). |
 | Outputs | Values returned. They appear as inputs of the **Output** node and as outputs of each Call node. |
 
-Move a pin up or down in **Inputs** or **Outputs** to reorder it on the nodes. A pin's **Duplicate** button adds a copy of it right after it, with the same type, default and settings and a free name such as **Amount_1**. The same row buttons are on every pin list: event outputs, Event Dispatcher inputs, Script Interface pins, Global Event and Data Definition fields.
+Move a pin up or down in **Inputs** or **Outputs** to reorder it on the nodes. Select a pin and choose **Duplicate**, beside the add buttons, to add a copy of it right after it, with the same type, default and settings and a free name such as **Amount_1**. Every pin list has it: event outputs, Event Dispatcher inputs, Script Interface pins, Global Event and Data Definition fields.
 
 Select the **Input** node in the function's graph to edit **Inputs** in the **Inspector**, or the **Output** node to edit **Outputs**, without leaving the graph.
 

@@ -91,7 +91,8 @@ it("duplicates a field with its default and rules after it, and selects the copy
   ] };
   state.documents = [{ ...state.documents[0]!, content: payload }];
   const view = render(<View />);
-  fireEvent.click(screen.getByTestId("definition-field-damage-duplicate"));
+  // The first field starts selected.
+  fireEvent.click(screen.getByTestId("definition-field-duplicate"));
   expect(state.apply).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [
     { id: "damage", name: "Damage" },
@@ -106,7 +107,7 @@ it("keeps locked definition fields and rules read-only", () => {
   state.readOnly = true;
   render(<View />);
   expect(screen.queryByTestId("definition-field-add")).toBeNull();
-  expect(screen.queryByTestId("definition-field-damage-duplicate")).toBeNull();
+  expect(screen.queryByTestId("definition-field-duplicate")).toBeNull();
   fireEvent.doubleClick(screen.getByTestId("definition-field-damage-name"));
   expect(screen.queryByRole("textbox", { name: "Field 1 name" })).toBeNull();
   expect((screen.getByRole("textbox", { name: "Default Value" }) as HTMLInputElement).disabled).toBe(true);

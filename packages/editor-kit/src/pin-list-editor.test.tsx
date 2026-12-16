@@ -49,7 +49,7 @@ describe("PinListEditor", () => {
     expect(screen.queryAllByText("Remove")).toEqual([]);
   });
 
-  it("duplicates a row with its settings, a new id and a free name, right after it, and selects the copy", () => {
+  it("duplicates the selected row with its settings, a new id and a free name, right after it, and selects the copy", () => {
     const onChange = vi.fn();
     const onSelect = vi.fn();
     const source: PinListRow[] = [
@@ -57,7 +57,9 @@ describe("PinListEditor", () => {
       { id: "b", name: "amount_1", type: "bool", direction: "in" },
     ];
     render(<PinListEditor rows={source} onChange={onChange} onSelect={onSelect} />);
-    fireEvent.click(screen.getByRole("button", { name: "Duplicate amount" }));
+    expect((screen.getByTestId("pin-duplicate") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("pin-row-a"));
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
     expect(onChange).toHaveBeenCalledTimes(1);
     const next = onChange.mock.calls[0]![0] as PinListRow[];
     expect(next.map((row) => row.name)).toEqual(["amount", "amount_2", "amount_1"]);
@@ -68,8 +70,8 @@ describe("PinListEditor", () => {
   it("hands a duplicate to onDuplicate instead of onChange when the host takes it", () => {
     const onChange = vi.fn();
     const onDuplicate = vi.fn();
-    render(<PinListEditor rows={rows} onChange={onChange} onDuplicate={onDuplicate} />);
-    fireEvent.click(screen.getByTestId("pin-b-duplicate"));
+    render(<PinListEditor rows={rows} onChange={onChange} onDuplicate={onDuplicate} selectedId="b" />);
+    fireEvent.click(screen.getByTestId("pin-duplicate"));
     expect(onChange).not.toHaveBeenCalled();
     expect(onDuplicate).toHaveBeenCalledWith("b", [rows[0], rows[1], expect.objectContaining({ name: "result_1", type: "bool" })]);
   });
@@ -535,7 +537,7 @@ describe("PinListEditor", () => {
     render(<PinListEditor rows={rows} onChange={() => {}} readOnly />);
     expect(screen.queryByTestId("pin-add")).toBeNull();
     expect(screen.queryByTestId("pin-a-move-up")).toBeNull();
-    expect(screen.queryByTestId("pin-a-duplicate")).toBeNull();
+    expect(screen.queryByTestId("pin-duplicate")).toBeNull();
     fireEvent.doubleClick(screen.getByTestId("pin-a-name"));
     expect(screen.queryByRole("textbox")).toBeNull();
   });

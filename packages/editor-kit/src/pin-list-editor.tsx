@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PlusIcon } from "lucide-react";
+import { CopyPlusIcon, PlusIcon } from "lucide-react";
 import { VALUE_UNITS, normalizeTag, normalizeValueUnit, typeAcceptsUnit, type DelegateSignatureType } from "@haptic/core";
 import { nextCopyName } from "@haptic/assets";
 import { cn } from "@haptic/ui/lib/utils";
@@ -194,7 +194,7 @@ function duplicatePin(rows: PinListRow[], index: number, id: string): PinListRow
   return [...rows.slice(0, index + 1), copy, ...rows.slice(index + 1)];
 }
 
-/** Compact Unreal-like pin rows: color chip, renameable name, type picker, move/duplicate/remove. Add picks a type first. */
+/** Compact Unreal-like pin rows: color chip, renameable name, type picker, move/remove. Add picks a type first; Duplicate beside it copies the selected row. */
 export function PinListEditor({
   rows,
   onChange,
@@ -278,11 +278,25 @@ export function PinListEditor({
       </Button>
     </PinTypeMenu>
   );
+  // Duplicate sits beside Add and acts on the selected row, so the rows keep their room for names.
+  const selectedIndex = rows.findIndex((row) => row.id === effectiveSelectedId);
   const addField = readOnly ? null : (
     <div className="flex flex-wrap items-center gap-1">
       {showDirection
         ? [addButton("Add Input", "add-input", "in"), addButton("Add Output", "add-output", "out")]
         : addButton(`Add ${itemLabel}`, "add")}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="pointer-coarse:min-h-11"
+        disabled={selectedIndex < 0}
+        onClick={() => commitDuplicate(selectedIndex)}
+        data-testid={`${testIdPrefix}-duplicate`}
+      >
+        <CopyPlusIcon data-icon="inline-start" />
+        Duplicate
+      </Button>
     </div>
   );
 
@@ -577,7 +591,6 @@ export function PinListEditor({
                 testIdPrefix={testIdPrefix}
                 rowId={row.id}
                 onMove={(delta) => onChange(moveRow(rows, index, delta))}
-                onDuplicate={() => commitDuplicate(index)}
                 onRemove={() =>
                   onChange(rows.filter((entry) => entry.id !== row.id))
                 }
