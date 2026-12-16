@@ -13,14 +13,14 @@ describe("data nodes", () => {
       kind: "event",
       nodes: [
         node("begin", "flow.event.beginPlay"),
-        node("roll", "math.randomInt", { "default:min": 0, "default:max": 9 }),
+        node("roll", "range.randomInt", { "default:min": 0, "default:max": 9 }),
         node("path", "literal.toStringInt"),
         node("query", typeId, { "default:tree": "shop" }),
         node("log", "debug.log"),
       ],
       edges: [
         { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "log", targetPinId: "execIn" },
-        { id: "e2", sourceNodeId: "roll", sourcePinId: "out", targetNodeId: "path", targetPinId: "in" },
+        { id: "e2", sourceNodeId: "roll", sourcePinId: "value", targetNodeId: "path", targetPinId: "in" },
         { id: "e3", sourceNodeId: "path", sourcePinId: "out", targetNodeId: "query", targetPinId: "entryPath" },
         { id: "e4", sourceNodeId: "query", sourcePinId: "found", targetNodeId: "log", targetPinId: "message" },
       ],
@@ -31,7 +31,7 @@ describe("data nodes", () => {
     const checked: unknown[][] = [];
     const logs: unknown[] = [];
     (new Function(`${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => void)({
-      random: { int: () => rolls.shift() },
+      randomInRange: () => rolls.shift(),
       formatValue: (value: unknown) => String(value),
       data: {
         hasTree: (tree: string) => checked.push(["tree", tree]) > 0,

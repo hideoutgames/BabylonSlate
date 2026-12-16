@@ -329,8 +329,8 @@ const PARITY: readonly ParityCase[] = [
   { id: "array.get", args: [[5, 6, 7], 9] },
   { id: "array.append", args: [[1, 2], 3] },
   // Random draws from the session's seed, in call order, so the same seed gives the same values.
-  { id: "math.randomInt", args: [1, 1000] },
-  { id: "math.randomInt", args: [1, 1000] },
+  { id: "range.randomInt", args: [1, 1000] },
+  { id: "range.randomInt", args: [1, 1000] },
   { id: "math.random", args: [] },
   { id: "transform.setLocation", args: [SELF, { x: 1, y: 2, z: 3 }] },
   { id: "transform.getLocation", args: [SELF] },

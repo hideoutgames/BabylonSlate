@@ -4,7 +4,7 @@ The **Random** nodes return random values: numbers, true or false, directions, a
 
 ## The global seed
 
-The everyday Random nodes, such as [Random Float](class/random-float.md), [Random Int](class/random-int.md) and [Random Array Item](class/random-array-item.md), draw from one global seed.
+The everyday Random nodes, such as [Random Float](class/random-float.md), [Random Int In Range](class/random-int-in-range.md) and [Random Array Item](class/random-array-item.md), draw from one global seed.
 
 - Each Play session, and each run of an exported game, starts the global seed afresh, so these nodes return different values every time.
 - [Set Global Randomization Seed](class/set-global-randomization-seed.md) makes them repeatable: after it runs, they return the same values for the same **Seed**.
@@ -44,10 +44,9 @@ The next value drawn is the one that would have come next in the saved game, bec
 | Node | Returns |
 | --- | --- |
 | [Random Float](class/random-float.md) | A number from 0 up to, but not including, 1. |
-| [Random Int](class/random-int.md) | A whole number between **Min** and **Max**, both included. |
 | [Random Bool](class/random-bool.md), [Random Bool With Weight](class/random-bool-with-weight.md) | True or false, with equal chance or with the chance **Weight**. |
 | [Random Unit Vector](class/random-unit-vector.md) | A random direction of length 1. |
-| [Random Int In Range](class/random-int-in-range.md), [Random Float In Range](class/random-float-in-range.md), [Random Vector2 In Range](class/random-vector2-in-range.md), [Random Vector3 In Range](class/random-vector3-in-range.md), [Random Rotator In Range](class/random-rotator-in-range.md) | A value inside a range. See [Curves and ranges](curves-and-ranges.md). |
+| [Random Int In Range](class/random-int-in-range.md), [Random Float In Range](class/random-float-in-range.md), [Random Vector2 In Range](class/random-vector2-in-range.md), [Random Vector3 In Range](class/random-vector3-in-range.md), [Random Rotator In Range](class/random-rotator-in-range.md) | A value between **Min** and **Max**; whole numbers include both. To draw from a range variable, break it into **Min** and **Max**; see [Curves and ranges](curves-and-ranges.md#use-a-range-in-range-nodes). |
 | [Random Array Item](class/random-array-item.md) | A random item of an Array and its index. |
 | [Shuffle Array](class/shuffle-array.md) | The Array's items in a random order. |
 | [Set Global Randomization Seed](class/set-global-randomization-seed.md), [Get Global Randomization Seed](class/get-global-randomization-seed.md) | Set or read the global seed. |

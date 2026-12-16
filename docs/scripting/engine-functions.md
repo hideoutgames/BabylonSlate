@@ -549,7 +549,6 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | Function | Returns | Description |
 | --- | --- | --- |
 | [`randomFloat`](class/random-float.md)`()` | `Float` | Returns a random number from 0 up to, but not including, 1. |
-| [`randomInt`](class/random-int.md)`(min: Int, max: Int)` | `Int` | Returns a random whole number between **Min** and **Max**. |
 | [`randomBool`](class/random-bool.md)`()` | `Bool` | Returns true or false with equal chance. |
 | [`randomBoolWithWeight`](class/random-bool-with-weight.md)`(weight?: Float)` | `Bool` | Returns true with the chance **Weight**. |
 | [`randomUnitVector`](class/random-unit-vector.md)`()` | `Vector3` | Returns a random direction of length 1. |
@@ -558,23 +557,22 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`setGlobalRandomizationSeed`](class/set-global-randomization-seed.md)`(seed: Seed)` | `void` | Makes the normal Random nodes continue from **Seed**. |
 | [`getGlobalRandomizationSeed`](class/get-global-randomization-seed.md)`()` | `Seed` | Returns the global seed. |
 | [`getStepCount`](class/get-step-count.md)`(seed: Seed)` | `Int` | Returns how many values have been drawn from **Seed**. |
-| [`randomIntInRange`](class/random-int-in-range.md)`(range?: IntRange)` | `Int` | Returns a random whole number from **Min** to **Max**. |
-| [`randomFloatInRange`](class/random-float-in-range.md)`(range?: FloatRange)` | `Float` | Returns a random number from **Min** up to, but not including, **Max**. |
-| [`randomVector2InRange`](class/random-vector2-in-range.md)`(range?: Vector2Range)` | `Vector2` | Returns a random Vector2 inside the range, with each axis drawn on its own. |
-| [`randomVector3InRange`](class/random-vector3-in-range.md)`(range?: VectorRange)` | `Vector3` | Returns a random vector inside the range, with each axis drawn on its own. |
-| [`randomRotatorInRange`](class/random-rotator-in-range.md)`(range?: RotatorRange)` | `Rotator` | Returns a random rotator inside the range, with each axis drawn on its own. |
+| [`randomIntInRange`](class/random-int-in-range.md)`(min?: Int, max?: Int)` | `Int` | Returns a random whole number from **Min** to **Max**. |
+| [`randomFloatInRange`](class/random-float-in-range.md)`(min?: Float, max?: Float)` | `Float` | Returns a random number from **Min** up to, but not including, **Max**. |
+| [`randomVector2InRange`](class/random-vector2-in-range.md)`(min?: Vector2, max?: Vector2)` | `Vector2` | Returns a random Vector2 between **Min** and **Max**, with each axis drawn on its own. |
+| [`randomVector3InRange`](class/random-vector3-in-range.md)`(min?: Vector3, max?: Vector3)` | `Vector3` | Returns a random vector between **Min** and **Max**, with each axis drawn on its own. |
+| [`randomRotatorInRange`](class/random-rotator-in-range.md)`(min?: Rotator, max?: Rotator)` | `Rotator` | Returns a random rotator between **Min** and **Max**, with each axis drawn on its own. |
 
 ## Range
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`clampIntToRange`](class/clamp-int-to-range.md)`(value: Int, range?: IntRange)` | `Int` | Returns **Value** limited to the range. |
-| [`clampFloatToRange`](class/clamp-float-to-range.md)`(value: Float, range?: FloatRange)` | `Float` | Returns **Value** limited to the range. |
-| [`clampVector3ToRange`](class/clamp-vector3-to-range.md)`(value: Vector3, range?: VectorRange)` | `Vector3` | Returns **Value** limited to the range, axis by axis. |
-| [`isIntInRange`](class/is-int-in-range.md)`(value: Int, range?: IntRange)` | `Bool` | Returns true when **Value** lies inside the range. |
-| [`isFloatInRange`](class/is-float-in-range.md)`(value: Float, range?: FloatRange)` | `Bool` | Returns true when **Value** lies inside the range. |
-| [`lerpFloatRange`](class/lerp-float-range.md)`(range?: FloatRange, alpha: Float)` | `Float` | Returns the value at **Alpha** between the range's **Min** and **Max**. |
-| [`mapFloatRange`](class/map-float-range.md)`(value: Float, from?: FloatRange, to?: FloatRange, clamp: Bool)` | `Float` | Maps **Value** from the **From** range to the **To** range. |
+| [`clampIntToRange`](class/clamp-int-to-range.md)`(value: Int, min?: Int, max?: Int)` | `Int` | Returns **Value** limited to **Min** and **Max**. |
+| [`clampVector3ToRange`](class/clamp-vector3-to-range.md)`(value: Vector3, min?: Vector3, max?: Vector3)` | `Vector3` | Returns **Value** limited to **Min** and **Max**, axis by axis. |
+| [`isIntInRange`](class/is-int-in-range.md)`(value: Int, min?: Int, max?: Int)` | `Bool` | Returns true when **Value** lies between **Min** and **Max**. |
+| [`isFloatInRange`](class/is-float-in-range.md)`(value: Float, min?: Float, max?: Float)` | `Bool` | Returns true when **Value** lies between **Min** and **Max**. |
+| [`lerpFloatRange`](class/lerp-float-range.md)`(min?: Float, max?: Float, alpha: Float)` | `Float` | Returns the value at **Alpha** between **Min** and **Max**. |
+| [`mapFloatRange`](class/map-float-range.md)`(value: Float, inMin?: Float, inMax?: Float, outMin?: Float, outMax?: Float, clamp: Bool)` | `Float` | Maps **Value** from **In Min** – **In Max** to **Out Min** – **Out Max**. |
 
 ## Render
 

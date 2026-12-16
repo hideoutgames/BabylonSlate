@@ -28,11 +28,11 @@ describe("Random seeds", () => {
     const seed = { Seed: "loot", Step: 2 };
     expect(drawSeeded(seed, "float").seed).toEqual({ Seed: "loot", Step: 3 });
     expect(drawSeeded(seed, "unitVector").seed.Step).toBe(4);
-    expect(drawSeeded(seed, "range:vec3", { Min: { x: 0, y: 0, z: 0 }, Max: { x: 1, y: 1, z: 1 } }).seed.Step).toBe(5);
+    expect(drawSeeded(seed, "range:vec3", { x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 }).seed.Step).toBe(5);
     expect(drawSeeded(seed, "shuffle", ["a", "b", "c", "d"]).seed.Step).toBe(5);
     // Nothing to pick from takes no value.
     expect(drawSeeded(seed, "arrayItem", [])).toEqual({ value: { item: undefined, index: -1 }, seed });
-    expect(drawSeeded(seed, "int", 3, 3).seed.Step).toBe(2);
+    expect(drawSeeded(seed, "range:int", 3, 3).seed.Step).toBe(2);
     expect(drawSeeded(seed, "float").value).toBe(new RandomStream("loot", 2).nextFloat());
   });
 
@@ -41,7 +41,7 @@ describe("Random seeds", () => {
     for (let index = 0; index < 50; index++) {
       const { x, y, z } = drawRandom(stream, "unitVector") as { x: number; y: number; z: number };
       expect(Math.hypot(x, y, z)).toBeCloseTo(1, 12);
-      const roll = drawRandom(stream, "int", 6, 1) as number;
+      const roll = drawRandom(stream, "range:int", 6, 1) as number;
       expect(roll).toBeGreaterThanOrEqual(1);
       expect(roll).toBeLessThanOrEqual(6);
     }

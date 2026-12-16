@@ -4,14 +4,15 @@ node: range.clampVector
 
 # Clamp Vector3 To Range
 
-Returns **Value** limited to the range, axis by axis.
+Returns **Value** limited to **Min** and **Max**, axis by axis.
 
 ## Inputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Value | Vector3 |  |
-| Range | Vector Range |  |
+| Min | Vector3 | The lower end of the range. |
+| Max | Vector3 | The upper end of the range. |
 
 ## Outputs
 
@@ -22,4 +23,5 @@ Returns **Value** limited to the range, axis by axis.
 ## Notes
 
 - A value inside the range is returned unchanged.
-- See [Curves and ranges](../curves-and-ranges.md).
+- If **Min** is greater than **Max** on an axis, the two are swapped for that axis.
+- To use a Range value, break it and connect its **Min** and **Max**; see [Curves and ranges](../curves-and-ranges.md).

@@ -131,57 +131,63 @@ export function normalizeRange<K extends RangeKind>(kind: K, range: unknown): Ra
   return { Min: min, Max: max } as Range<RangeValueOf<K>>;
 }
 
-function rangeBounds(kind: RangeKind, range: unknown, index: number): [number, number] {
-  const source = range && typeof range === "object" ? range as Record<string, unknown> : {};
-  const a = channel(source.Min, kind, index);
-  const b = channel(source.Max, kind, index);
+/** One axis of a Min and a Max, lower first: crossing bounds swap. */
+function rangeBounds(kind: RangeKind, min: unknown, max: unknown, index: number): [number, number] {
+  const a = channel(min, kind, index);
+  const b = channel(max, kind, index);
   return a <= b ? [a, b] : [b, a];
 }
 
 /**
- * Integer ranges include both ends; other ranges draw each axis from Min up to, not including, Max, in axis
- * order (X, Y, Z or Pitch, Yaw, Roll). Draws come from `rng`, so a seeded session repeats them.
+ * A random value from Min to Max (crossing bounds swap). Integers include both ends, truncated, never wrapped
+ * to 32 bits; other kinds draw each axis from Min up to, not including, Max, in axis order (X, Y, Z or Pitch,
+ * Yaw, Roll). Draws come from `rng`, so a seeded session repeats them: one per axis, none for equal Int bounds.
  */
-export function randomInRange<K extends RangeKind>(kind: K, range: unknown, rng: Rng): RangeValueOf<K> {
+export function randomInRange<K extends RangeKind>(kind: K, min: unknown, max: unknown, rng: Rng): RangeValueOf<K> {
   if (kind === "int") {
-    const [a, b] = rangeBounds(kind, range, 0);
+    const [a, b] = rangeBounds(kind, min, max, 0);
     const lo = Math.trunc(a);
     const hi = Math.trunc(b);
-    return (hi === lo ? lo : lo + (rng.next() % (hi - lo + 1))) as RangeValueOf<K>;
+    if (hi === lo) return lo as RangeValueOf<K>;
+    const span = hi - lo + 1;
+    // One uint32 covers a span up to 2^32; a wider one scales a float draw.
+    return (span <= 0x100000000 ? lo + (rng.next() % span) : lo + Math.floor(rng.nextFloat() * span)) as RangeValueOf<K>;
   }
   return compose(kind, (index) => {
-    const [lo, hi] = rangeBounds(kind, range, index);
+    const [lo, hi] = rangeBounds(kind, min, max, index);
     return lo + (hi - lo) * rng.nextFloat();
   }) as RangeValueOf<K>;
 }
 
-/** Clamps each axis of `value` into the range. */
-export function clampToRange<K extends RangeKind>(kind: K, value: unknown, range: unknown): RangeValueOf<K> {
+/** Clamps each axis of `value` between Min and Max (crossing bounds swap). */
+export function clampToRange<K extends RangeKind>(kind: K, value: unknown, min: unknown, max: unknown): RangeValueOf<K> {
   return compose(kind, (index) => {
-    const [lo, hi] = rangeBounds(kind, range, index);
+    const [lo, hi] = rangeBounds(kind, min, max, index);
     return Math.min(hi, Math.max(lo, channel(value, kind, index)));
   }) as RangeValueOf<K>;
 }
 
-/** True when `value` lies in the range, both ends included. */
-export function isInRange(kind: "int" | "float", value: unknown, range: unknown): boolean {
-  const [lo, hi] = rangeBounds(kind, range, 0);
+/** True when `value` lies between Min and Max, both ends included (crossing bounds swap). */
+export function isInRange(kind: "int" | "float", value: unknown, min: unknown, max: unknown): boolean {
+  const [lo, hi] = rangeBounds(kind, min, max, 0);
   const number = channel(value, kind, 0);
   return number >= lo && number <= hi;
 }
 
-/** Min at 0 and Max at 1; Alpha is not clamped. */
-export function lerpFloatRange(range: unknown, alpha: unknown): number {
-  const [lo, hi] = rangeBounds("float", range, 0);
+/** The lower bound at Alpha 0 and the upper at 1 (crossing bounds swap); Alpha is not clamped. */
+export function lerpFloatRange(min: unknown, max: unknown, alpha: unknown): number {
+  const [lo, hi] = rangeBounds("float", min, max, 0);
   return lo + (hi - lo) * finite(alpha);
 }
 
-/** Maps `value` from one range to the other; an empty From range maps to To's Min. */
-export function mapFloatRange(value: unknown, from: unknown, to: unknown, clamp: unknown): number {
-  const [lo, hi] = rangeBounds("float", from, 0);
+/** Maps `value` from In Min – In Max to Out Min – Out Max; an empty In range maps to the lower Out bound. */
+export function mapFloatRange(
+  value: unknown, inMin: unknown, inMax: unknown, outMin: unknown, outMax: unknown, clamp: unknown,
+): number {
+  const [lo, hi] = rangeBounds("float", inMin, inMax, 0);
   let alpha = hi === lo ? 0 : (finite(value) - lo) / (hi - lo);
   if (clamp) alpha = Math.min(1, Math.max(0, alpha));
-  return lerpFloatRange(to, alpha);
+  return lerpFloatRange(outMin, outMax, alpha);
 }
 
 // ---------------------------------------------------------------------------------------------------------
