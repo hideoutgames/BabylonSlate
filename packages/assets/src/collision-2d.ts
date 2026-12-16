@@ -59,6 +59,18 @@ export function createCollision2DShape(kind: Collision2DShapeKind, blocks: Colli
   }
 }
 
+/**
+ * `shapes` with a deep copy of the shape at `index` right after it, in the same place. Null when there is no such
+ * shape or the list already holds `COLLISION_2D_SHAPE_LIMIT`.
+ */
+export function duplicateCollision2DShape(shapes: Collision2D, index: number): Collision2D | null {
+  const original = shapes[index];
+  if (!original || shapes.length >= COLLISION_2D_SHAPE_LIMIT) return null;
+  const next = [...shapes];
+  next.splice(index + 1, 0, structuredClone(original));
+  return next;
+}
+
 const clampUnit = (value: number) => Math.min(1, Math.max(0, value));
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 

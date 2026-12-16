@@ -302,6 +302,33 @@ export function addService(
   });
 }
 
+/**
+ * A copy of decorator or service `attachmentId` right after it on node `nodeId`, with a fresh id and its settings and
+ * properties deep-copied. Null when the node has no such attachment.
+ */
+export function duplicateAttachment(
+  doc: BehaviourTreeDocument,
+  nodeId: string,
+  attachmentId: string,
+): { doc: BehaviourTreeDocument; id: string } | null {
+  const node = doc.nodes.find((entry) => entry.id === nodeId);
+  if (!node) return null;
+  const used = usedIds(doc);
+  const decoratorIndex = node.decorators.findIndex((row) => row.id === attachmentId);
+  if (decoratorIndex >= 0) {
+    const copy: BtDecorator = { ...structuredClone(node.decorators[decoratorIndex]!), id: uniqueId("decorator", used) };
+    const decorators = [...node.decorators];
+    decorators.splice(decoratorIndex + 1, 0, copy);
+    return { doc: patchNode(doc, nodeId, { decorators }), id: copy.id };
+  }
+  const serviceIndex = node.services.findIndex((row) => row.id === attachmentId);
+  if (serviceIndex < 0) return null;
+  const copy: BtService = { ...structuredClone(node.services[serviceIndex]!), id: uniqueId("service", used) };
+  const services = [...node.services];
+  services.splice(serviceIndex + 1, 0, copy);
+  return { doc: patchNode(doc, nodeId, { services }), id: copy.id };
+}
+
 export function removeAttachment(
   doc: BehaviourTreeDocument,
   nodeId: string,
