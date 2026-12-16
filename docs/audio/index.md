@@ -14,7 +14,7 @@ Double-tap an Audio asset to open it.
 
 | Setting | Description |
 | --- | --- |
-| Playback Mode | **Decoded** keeps uncompressed audio in memory for low-latency sound effects. **Streamed** reads encoded audio as it plays to save memory on music and long ambience. Large imports default to **Streamed**. |
+| Playback Mode | **Decoded** keeps uncompressed audio in memory for low-latency sound effects. **Streamed** reads encoded audio as it plays to save memory on music and long ambience. Imports of about 30 seconds or longer default to **Streamed**; shorter sounds default to **Decoded**. |
 | Volume | Level from 0 to 1. Default 1. |
 | Loop | Repeats the sound until it is stopped. Off by default. |
 | Randomize Pitch | Picks a pitch between **Pitch Min** and **Pitch Max** each time the sound plays. |
