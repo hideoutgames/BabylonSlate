@@ -14,7 +14,7 @@ In the **Content Browser**, choose **New Asset > AI > Blackboard**.
 
 Double-tap a Blackboard to open it. The window has **Keys** and an **Inspector**.
 
-- **Keys**: one row per key with its type colour and type. **+** adds a key and the trash button deletes the selected one. Double-tap a name (or press <kbd>F2</kbd>) to rename it; tap the type to change it.
+- **Keys**: one row per key with its type colour and type. **+** adds a key, the duplicate button copies the selected key with its type and default value under a new name, such as `target_1`, and the trash button deletes the selected one. Double-tap a name (or press <kbd>F2</kbd>) to rename it; tap the type to change it.
 - **Inspector**: the selected key's **Name**, **Type**, **Enum Type** or **Record Type**, and **Default Value**.
 
 ## Settings

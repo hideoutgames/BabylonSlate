@@ -22,7 +22,7 @@ import { DriverCompileWatch } from "./driver-compile";
 import { drawnMaterialVariants } from "./drawn-variants";
 import { drawingMesh, isInstanceSource } from "./instance-source";
 import { admittedSceneMeshes, admittedSceneParticles, admittedSceneTextures } from "./scene-stream-admission";
-import { noteVariantSwap, variantSwapsTolerated } from "./variant-swaps";
+import { noteVariantSwap, steadyFrameTolerates, variantSwapsTolerated, withSteadyParticleChecks } from "./variant-swaps";
 import { collectEffectRequests } from "./effect-requests";
 import {
   hasDrawn, hasDrawnItself, hideUntilReady, isRevealPending, noteDrawn, noteRevealFailed, noteRevealProbe,
@@ -812,15 +812,16 @@ export function isSceneFrameReady(
       if (!camera.isReady(true)) ready = unready(() => `camera "${camera.name}"`);
       if (camera.outputRenderTarget) renderTargets.add(camera.outputRenderTarget);
     }
+    // A steady frame passes over an unready system: Babylon draws nothing for it until it is ready (`withSteadyParticleChecks`).
     for (const particle of admittedSceneParticles(scene) ?? scene.particleSystems)
-      if (!particle.isReady()) ready = unready(() => `particle system "${particle.name}"`);
+      if (!particle.isReady() && !variantSwapsTolerated()) ready = unready(() => `particle system "${particle.name}"`);
     if (scene.proceduralTexturesEnabled) {
       for (const texture of scene.proceduralTextures ?? []) if (!texture.isReady()) ready = unready(() => `procedural texture "${texture.name}"`);
     }
     for (const layer of scene.layers ?? []) if (!layer.isReady()) ready = unready(() => `layer "${layer.name}"`);
     for (const layer of scene.effectLayers ?? []) if (!layer.isLayerReady()) ready = unready(() => `effect layer "${layer.name}"`);
     for (const check of (scene as unknown as SceneReadinessInternals)._isReadyChecks) {
-      if (!check.isReady()) ready = unready(() => "a scene readiness check");
+      if (!check.isReady() && !steadyFrameTolerates(check)) ready = unready(() => "a scene readiness check");
     }
     // A shadow map waits for its casters without holding a tolerant probe (`deferCasterChecks`).
     const shadowMaps = probedShadowMaps;
@@ -836,7 +837,7 @@ export function isSceneFrameReady(
     }
     for (const target of renderTargets) {
       const owner = target.getScene() ?? scene;
-      if (withSceneReadinessState(owner, () => isRenderTargetProbeReady(target))) continue;
+      if (withSceneReadinessState(owner, () => withSteadyParticleChecks(owner, () => isRenderTargetProbeReady(target)))) continue;
       if (variantSwapsTolerated() && shadowMaps.has(target)) noteVariantSwap();
       else ready = unready(() => `render target "${target.name}"`);
     }

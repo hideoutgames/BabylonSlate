@@ -165,7 +165,7 @@ describe("tileset payload", () => {
     expect(payload.tiles[0]?.flags).toBe(3);
   });
 
-  it("computes GL UVs with image-space row 0 at the top", () => {
+  it("computes UVs with image-space row 0 at V = 0, v0 at the cell's bottom edge", () => {
     const tileset = normalizeTilesetPayload({
       atlasWidth: 64,
       atlasHeight: 32,
@@ -176,17 +176,18 @@ describe("tileset payload", () => {
     const dv = 0.5 / 32;
     expect(tilesetAtlasColumns(tileset)).toBe(4);
     expect(tilesetTileUv(tileset, 0)).toBeNull();
+    // Tile 1 is the top row: V 0 (its top edge, v1) to 0.5 (its bottom edge, v0), inset half a texel.
     expect(tilesetTileUv(tileset, 1)).toEqual({
       u0: du,
-      v0: 0.5 + dv,
+      v0: 0.5 - dv,
       u1: 0.25 - du,
-      v1: 1 - dv,
+      v1: dv,
     });
     expect(tilesetTileUv(tileset, 5)).toEqual({
       u0: du,
-      v0: dv,
+      v0: 1 - dv,
       u1: 0.25 - du,
-      v1: 0.5 - dv,
+      v1: 0.5 + dv,
     });
   });
 
@@ -215,9 +216,9 @@ describe("tileset payload", () => {
     const uv = tilesetTileUv(tileset, 1);
     expect(uv).toEqual({
       u0: 0.5 / 8,
-      v0: 1 - 1 / 8 + 0.5 / 8,
+      v0: 0.5 / 8,
       u1: 0.5 / 8,
-      v1: 1 - 0.5 / 8,
+      v1: 0.5 / 8,
     });
   });
 

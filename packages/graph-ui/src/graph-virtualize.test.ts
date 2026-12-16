@@ -138,6 +138,38 @@ describe("selectVisibleGraphElements", () => {
     ).toEqual([]);
   });
 
+  it("keeps a node it mounted until the node is past the larger keep margin", () => {
+    // One 100 px node at x = 1000; a 500 px wide view with 100 px overscan and a 300 px keep margin.
+    const nodes = [{ id: "a", position: { x: 1000, y: 0 }, width: 100, height: 100 }];
+    const at = (x: number) => ({ x, y: 0, zoom: 1, width: 500, height: 400 });
+    const mounted = (result: { nodes: { id: string }[] }) => result.nodes.map((node) => node.id);
+    // The view's right edge plus overscan reaches the node: it mounts.
+    const first = selectVisibleGraphElements(nodes, [], at(-450), 100, [], new Set(), 300);
+    expect(mounted(first)).toEqual(["a"]);
+    // Panned back 200 px: past the overscan, inside the keep margin. Kept, but a node it never mounted stays out.
+    const kept = selectVisibleGraphElements(nodes, [], at(-250), 100, [], first.near, 300);
+    expect(mounted(kept)).toEqual(["a"]);
+    expect(mounted(selectVisibleGraphElements(nodes, [], at(-250), 100, [], new Set(), 300))).toEqual([]);
+    // Past the keep margin: unmounted, and it mounts again only once back inside the overscan.
+    const gone = selectVisibleGraphElements(nodes, [], at(-150), 100, [], kept.near, 300);
+    expect(mounted(gone)).toEqual([]);
+    expect(mounted(selectVisibleGraphElements(nodes, [], at(-250), 100, [], gone.near, 300))).toEqual([]);
+  });
+
+  it("caps the overscan in flow units, so a far zoom does not mount the graph around the view", () => {
+    // A 1000 px wide view; nodes 300 and 1500 flow units right of its edge.
+    const nodes = [
+      { id: "near", position: { x: 1300, y: 0 }, width: 100, height: 100 },
+      { id: "far", position: { x: 2500, y: 0 }, width: 100, height: 100 },
+    ];
+    const mounted = (zoom: number) =>
+      selectVisibleGraphElements(nodes, [], { x: 0, y: 0, zoom, width: 1000 * zoom, height: 400 }).nodes.map((node) => node.id);
+    // At 100% the 400 px overscan is 400 units: only the nearer node is in it.
+    expect(mounted(1)).toEqual(["near"]);
+    // At 10% 400 px would be 4000 units; the cap keeps it at 1000.
+    expect(mounted(0.1)).toEqual(["near"]);
+  });
+
   it("uses the named overscan and fallback node size", () => {
     expect(GRAPH_VIRTUALIZE_OVERSCAN_PX).toBeGreaterThan(0);
     expect(GRAPH_NODE_FALLBACK_WIDTH).toBeGreaterThan(0);
@@ -208,6 +240,39 @@ describe("cullStillHolds", () => {
     }
     // Most pans of up to 10 px keep the set; some still cross a node edge.
     expect(held).toBeGreaterThan(recut);
+    expect(recut).toBeGreaterThan(0);
+  });
+
+  it("holds only while a cull that keeps the nodes it mounted would mount the very same nodes", () => {
+    let seed = 11;
+    const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const nodes = Array.from({ length: 300 }, (_, index) => ({
+      id: `n${index}`,
+      position: { x: Math.round(random() * 6000), y: Math.round(random() * 4000) },
+      width: 120 + Math.round(random() * 300),
+      height: 60 + Math.round(random() * 200),
+    }));
+    const edges = nodes.slice(1).map((node, index) => ({ id: `e${index}`, source: nodes[index]!.id, target: node.id }));
+    const ids = (result: { nodes: { id: string }[]; edges: { id: string }[] }) =>
+      [result.nodes.map((node) => node.id), result.edges.map((edge) => edge.id)];
+    let anchor = { x: -1000, y: -800, zoom: 0.75, width: 1200, height: 800 };
+    let culled = selectVisibleGraphElements(nodes, edges, anchor, 100, [], new Set(), 300);
+    let held = 0;
+    let recut = 0;
+    for (let step = 0; step < 400; step++) {
+      // A wandering pan, so nodes leave both margins and come back.
+      const next = { ...anchor, x: anchor.x + (random() - 0.5) * 60, y: anchor.y + (random() - 0.5) * 60 };
+      const fresh = selectVisibleGraphElements(nodes, edges, next, 100, [], culled.near, 300);
+      if (cullStillHolds(anchor, next, culled.hold)) {
+        held += 1;
+        expect(ids(fresh)).toEqual(ids(culled));
+      } else {
+        recut += 1;
+        anchor = next;
+        culled = fresh;
+      }
+    }
+    expect(held).toBeGreaterThan(0);
     expect(recut).toBeGreaterThan(0);
   });
 

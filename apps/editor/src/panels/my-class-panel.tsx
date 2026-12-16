@@ -74,6 +74,7 @@ import {
   copyClassMembers,
   pasteClassMembers,
   skippedMembersNotice,
+  type ClassMemberClipboard,
   type ClassMemberCopyRow,
 } from "../lib/class-member-clipboard";
 import { MemberAccessChooser } from "../components/member-access-chooser";
@@ -105,8 +106,8 @@ import {
   collectScriptInterfacesForPalette,
   applyLogicGraphCommit,
   commitLogicGraph,
-  serializedGraphFromDocument,
 } from "../lib/logic-graph-document";
+import { logicGraphOrDefault } from "../lib/logic-graph-or-default";
 import {
   collectOverridableEventRows,
   implementComponentEvent,
@@ -1172,8 +1173,8 @@ function ClassMembersView({
     });
     return selectedId && own.includes(selectedId) ? selectedId : own.length === 1 ? own[0] : undefined;
   };
-  const pasteMembers = () => {
-    const copied = sessionState.readCopiedClassMembers();
+  /** Paste a snapshot into this Class; the copies become the selection. */
+  const pasteCopied = (copied: ClassMemberClipboard | null, options?: { inPlace?: boolean }) => {
     if (!graph || !copied) return;
     const result = pasteClassMembers({
       graph,
@@ -1188,6 +1189,8 @@ function ClassMembersView({
       eventOptions: membersOptions,
       // Local variables go into the selected function, else the one whose graph is open.
       targetFunctionId: selectedFunctionId() ?? activeFunctionId,
+      // A duplicate keeps each local variable in its own function and sits after its original.
+      ...(options?.inPlace ? { inPlace: true } : {}),
     });
     showNotice(skippedMembersNotice(result.skipped));
     const last = result.pasted[result.pasted.length - 1];
@@ -1208,6 +1211,12 @@ function ClassMembersView({
       ...(last.componentId ? { componentId: last.componentId } : {}),
       ...(last.functionId ? { functionId: last.functionId } : {}),
     });
+  };
+  const pasteMembers = () => pasteCopied(sessionState.readCopiedClassMembers());
+  /** Copy and paste in one step, leaving the copied members alone. */
+  const duplicateMembers = (ids: readonly string[]) => {
+    if (!graph) return;
+    pasteCopied(copyClassMembers(copyRowsOf(ids), copySource), { inPlace: true });
   };
   const removeMembers = (ids: readonly string[]) => {
     if (!graph) return;
@@ -1328,6 +1337,17 @@ function ClassMembersView({
           ]
         : []),
       pasteItem(),
+      ...(canCopy(targets)
+        ? [
+            {
+              id: "duplicate",
+              label: "Duplicate",
+              shortcut: keybinds.get("edit.duplicate")?.[0],
+              testId: "class-menu-duplicate",
+              onSelect: () => duplicateMembers(targets),
+            },
+          ]
+        : []),
       ...(canDelete(targets)
         ? [
             {
@@ -1365,6 +1385,10 @@ function ClassMembersView({
   useKeybindCommand("edit.paste", pasteMembers, {
     ...treeKeys,
     enabled: () => Boolean(graph) && sessionState.hasCopiedClassMembers(),
+  });
+  useKeybindCommand("edit.duplicate", () => duplicateMembers(selectionIds), {
+    ...treeKeys,
+    enabled: () => canCopy(selectionIds),
   });
 
   // The Get a drag of one value row would wire to an input, built once per drag and canvas.
@@ -1579,9 +1603,6 @@ export function MyClassPanel(props: MyClassPanelProps) {
   const selectedId = selectedMemberId ?? selectedNodeIds[0] ?? null;
 
   const doc = useOpenDocument(documentId);
-  const graph =
-    serializedGraphFromDocument(doc?.ref.kind ?? "", doc?.content) ??
-    (doc ? { nodes: [], edges: [] } : null);
   const persistGraph = (next: SerializedGraph) => {
     if (!doc) return;
     applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, next));
@@ -1607,6 +1628,17 @@ export function MyClassPanel(props: MyClassPanelProps) {
   const host = logicGraphHostClass(doc?.ref.kind, docPath, indexed, classIdForGraphPath);
   const className = host.classId ?? null;
   const embedded = embeddedScriptHost(doc?.ref.kind, indexed);
+  // A script never edited has no saved graph: members are added to the seeded graph its Event Graph shows.
+  const assetType = indexed?.header.type;
+  const docKind = doc?.ref.kind;
+  const docContent = doc?.content;
+  const graph = useMemo(
+    () => logicGraphOrDefault(
+      docKind === undefined ? null : { ref: { kind: docKind }, content: docContent },
+      { parentClass: host.parentClass, parentOf, assetType },
+    ),
+    [docContent, docKind, host.parentClass, parentOf, assetType],
+  );
   const pickerInterfaceAssets = useMemo(
     () => [...engineScriptInterfaceAssets(host.parentClass, parentOf), ...interfaceAssets],
     [host.parentClass, interfaceAssets, parentOf],

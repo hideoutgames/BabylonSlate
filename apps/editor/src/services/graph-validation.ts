@@ -70,6 +70,7 @@ import {
 } from "../lib/class-members";
 import type { SubsystemClassEntry } from "../lib/logic-graph-document";
 import type { GlobalEventCatalogEntry } from "../lib/global-event-catalog";
+import { missingAssetLocation, type AssetLocations } from "../lib/asset-locations";
 import { dataGraphDefinitionGuid, dataGraphMetadata, isDataGraphNode, type DataGraphAssetEntry } from "../lib/data-graph";
 import { editorLatentFunctions, parentLookup } from "./graph-class-symbols";
 import { spawnVariableLookup } from "./spawn-variables";
@@ -145,6 +146,8 @@ export type ValidateSerializedGraphOptions = {
   globalEvents?: readonly GlobalEventCatalogEntry[];
   /** The project's color palettes; with them, a Palette Color default naming a deleted swatch is `paletteColor.missing`. */
   colorPalettes?: readonly ColorPalette[];
+  /** The registry's folders and asset paths; with them, an Asset Registry literal naming neither is `assetRegistry.missing_path`. */
+  assetLocations?: AssetLocations;
 };
 
 /** Why a stored Palette Color resolves to nothing, or null when it is unset or resolves. */
@@ -200,6 +203,71 @@ function paletteColorDiagnostics(
           nodeId: node.id,
           pinId: pin.id,
         }));
+      }
+    }
+  }
+  return out;
+}
+
+/** Asset Registry nodes whose pin `folder` is a folder (empty: every folder). */
+const ASSET_REGISTRY_FOLDER_NODES: ReadonlySet<string> = new Set([
+  "assetRegistry.getAssetsByPath", "assetRegistry.getAssetsByType", "assetRegistry.getAssetsByClass",
+  "assetRegistry.getSubFolders", "assetRegistry.folderHasAssets",
+]);
+
+/**
+ * Literal folders and paths on Asset Registry nodes that name nothing in any mounted root: the query would find
+ * nothing, silently. Get Asset By Path's Path, a folder pin, and Find Assets' Folders (its own literal, or a Make
+ * Structure's Folders typed there or on a wired Make Array's items). Wired values are built at runtime and Play
+ * reports those. Warnings: the graph still runs.
+ */
+function assetRegistryPathDiagnostics(
+  graphs: readonly LogicGraph[],
+  options: ValidateSerializedGraphOptions,
+): Diagnostic[] {
+  const locations = options.assetLocations;
+  if (!locations) return [];
+  const out: Diagnostic[] = [];
+  for (const graph of graphs) {
+    const byId = new Map(graph.nodes.map((node) => [node.id, node]));
+    const source = (nodeId: string, pinId: string) => {
+      const edge = graph.edges.find((entry) => entry.targetNodeId === nodeId && entry.targetPinId === pinId);
+      return edge ? byId.get(edge.sourceNodeId) ?? null : undefined;
+    };
+    /** Checks a string pin's typed text: its own literal, or a wired Make String's typed In. */
+    const checkText = (nodeId: string, pinId: string, asset = false): void => {
+      const from = source(nodeId, pinId);
+      if (from === undefined) check(nodeId, pinId, readPinDefault(byId.get(nodeId)!.properties, pinId), asset);
+      else if (from?.typeId === "literal.makeString") checkText(from.id, "in", asset);
+    };
+    const check = (nodeId: string, pinId: string, value: unknown, asset = false) => {
+      if (typeof value !== "string") return;
+      const message = missingAssetLocation(locations, value, asset);
+      if (message) out.push(diagnostic({
+        code: "assetRegistry.missing_path", message, severity: "warning",
+        assetGuid: options.assetGuid, graphId: graph.id, nodeId, pinId,
+      }));
+    };
+    /** The literal strings feeding `pinId` of `nodeId` as an array: its own literal or a Make Array's unwired items. */
+    const checkFolderList = (nodeId: string, pinId: string, literal: unknown) => {
+      const from = source(nodeId, pinId);
+      if (from === undefined) {
+        for (const folder of Array.isArray(literal) ? literal : []) check(nodeId, pinId, folder);
+        return;
+      }
+      if (from?.typeId !== "array.make") return;
+      for (const pin of from.pins) if (pin.direction === "in" && pin.kind === "data") checkText(from.id, pin.id);
+    };
+    for (const node of graph.nodes) {
+      if (ASSET_REGISTRY_FOLDER_NODES.has(node.typeId)) checkText(node.id, "folder");
+      else if (node.typeId === "assetRegistry.getAssetByPath") checkText(node.id, "path", true); else if (node.typeId === "assetRegistry.findAssets") {
+        const filter = source(node.id, "filter");
+        if (filter === undefined) {
+          const literal = readPinDefault(node.properties, "filter");
+          checkFolderList(node.id, "filter", literal && typeof literal === "object" ? (literal as { Folders?: unknown }).Folders : undefined);
+        } else if (filter?.typeId === "struct.make" && filter.properties.structGuid === "engine:AssetFilter") {
+          checkFolderList(filter.id, "Folders", readPinDefault(filter.properties, "Folders"));
+        }
       }
     }
   }
@@ -531,6 +599,7 @@ export function validateSerializedGraph(
       ...hostLineageDiagnostics(collapsed, options),
       ...dataGraphDiagnostics(collapsed, options),
       ...globalEventDiagnostics(collapsed, options),
+      ...assetRegistryPathDiagnostics(collapsed, options),
       ...paletteColorDiagnostics(null, collapsed, options),
       ...warnDebugTierConsoleCommands(collapsed, { assetGuid: options.assetGuid }),
       ...warnReservedConsoleCommandNames(collapsed, { assetGuid: options.assetGuid }),
@@ -545,6 +614,9 @@ export function validateSerializedGraph(
     // A Cast's Result kind follows the project Class hierarchy, as on the canvas.
     parentOf: options.parentOf,
     globalEvents: options.globalEvents,
+    // Calls check against the functions and Custom Events they name, as the canvas shows them.
+    classId: options.classId,
+    otherClassGraphs: options.otherClassGraphs,
     // Spawn nodes check the inputs of the picked Class's Expose On Spawn variables, function graphs included.
     spawnVariables: spawnVariableLookup({
       classId: options.classId,
@@ -577,6 +649,7 @@ export function validateSerializedGraph(
     ...hostLineageDiagnostics(collapsed, options),
     ...dataGraphDiagnostics(collapsed, options),
     ...globalEventDiagnostics(collapsed, options),
+    ...assetRegistryPathDiagnostics(collapsed, options),
     ...paletteColorDiagnostics(content, collapsed, options),
     ...namedSlotDiagnostics(content, options),
     ...warnDebugTierConsoleCommands(collapsed, { assetGuid: options.assetGuid }),

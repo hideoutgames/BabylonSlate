@@ -294,6 +294,12 @@ describe("SceneLayer layout runtime", () => {
       expect(column.transform.position.y).toBe(-150);
       runtime.applySceneLayerScroll(liveLayer.guid, menu.guid, "viewport", 0, 9900);
       expect(column.transform.position.y).toBe(150);
+      // The drag stores the offset clamped to the 300 px the 700 px of content runs past its 400 px viewport.
+      const viewport = menu.components.find(c => c.guid === "viewport")!;
+      expect(viewport.getVariable("scrollY")).toBe(300);
+      runtime.applySceneLayerScroll(liveLayer.guid, menu.guid, "viewport", 0, -1);
+      expect(viewport.getVariable("scrollY")).toBe(299);
+      runtime.applySceneLayerScroll(liveLayer.guid, menu.guid, "viewport", 0, 1);
       for (let i = 0; i < 3; i++) runtime.tick();
       expect(column.transform.position.y).toBe(150);
       expect(menu.components.find(c => c.guid === "b")!.transform.scale).toEqual({ x: 1, y: 1, z: 1 });

@@ -1,4 +1,4 @@
-import { err, ok, mapFromDefaultEntries, type Result } from "@haptic/core";
+import { ENGINE_DEFAULT_ACTOR_CLASSES, err, ok, mapFromDefaultEntries, type Result } from "@haptic/core";
 import {
   ENGINE_BT_BUILTIN_CLASSES,
   ENGINE_COMPONENT_CLASS_IDS,
@@ -145,6 +145,11 @@ export class ClassRegistry {
       variables: [],
       implementedInterfaces: [],
     });
+    // Default actor classes (one per default actor kind); RenderTargetCapture and SceneStreamingActor are above.
+    for (const entry of ENGINE_DEFAULT_ACTOR_CLASSES) {
+      if (this.classes.has(entry.classId)) continue;
+      this.register({ id: entry.classId, parentClassId: entry.parent, kind: "actor", variables: [], implementedInterfaces: [] });
+    }
     this.register({
       id: "GameInstance",
       parentClassId: "Object",

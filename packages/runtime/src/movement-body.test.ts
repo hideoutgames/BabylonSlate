@@ -16,8 +16,8 @@ const KINDS = ["software3d", "havok", "software2d", "rapier"] as const;
 type Kind = (typeof KINDS)[number];
 const NATIVE = ["havok", "rapier"] as const;
 
-async function backendFor(kind: Kind): Promise<PhysicsBackend> {
-  const gravity = { x: 0, y: -9.81 * M, z: 0 };
+async function backendFor(kind: Kind, g: number): Promise<PhysicsBackend> {
+  const gravity = { x: 0, y: -g * M, z: 0 };
   if (kind === "software3d") return createSoftwarePhysicsBackend("3d", gravity);
   if (kind === "software2d") return createSoftwarePhysicsBackend("2d", gravity);
   return createPhysicsBackend({ kind: kind === "havok" ? "3d" : "2d", gravity });
@@ -27,15 +27,15 @@ const cleanups: Array<() => void> = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 /** Movement and physics sharing one World, stepped as the runtime does: Movement is the step's `beforeStep` hook. */
-async function scene(kind: Kind) {
+async function scene(kind: Kind, g = 9.81) {
   const is3d = kind === "software3d" || kind === "havok";
   const world = new World({ seed: 1, dt, classRegistry: new ClassRegistry(),
     componentHooksFor: () => ({ onCreation: (component) => movement.initialize(component) }),
   });
-  const physics = new PhysicsWorldSync(await backendFor(kind));
+  const physics = new PhysicsWorldSync(await backendFor(kind, g));
   const events: string[] = [];
   let warnings = 0;
-  const movement = new MovementWorldSync({ world, physics: () => physics, gravity: () => 9.81 * M, eligible: () => true,
+  const movement = new MovementWorldSync({ world, physics: () => physics, gravity: () => g * M, eligible: () => true,
     event: (_component, name) => { events.push(name); }, warn: () => { warnings++; } });
   cleanups.push(() => { movement.dispose(); physics.dispose(); });
   const box = (x: number, y: number, z: number) => is3d ? { kind: "box", halfExtents: { x, y, z } } : { kind: "box2d", halfExtents: { x, y } };
@@ -54,15 +54,16 @@ async function scene(kind: Kind) {
       ["MovementComponent", inMetres(settings)], ...more]);
     const motor = actor.components.find((component) => component.classId === "MovementComponent")!;
     const send = (name: string, args: Record<string, unknown> = {}) => movement.invoke(motor, name, args);
-    const push = (x: number) => send("setMovementInput", { direction: { x, y: 0, z: 0 } });
+    const push = (x: number, y = 0) => send("setMovementInput", { direction: { x, y, z: 0 } });
     const at = () => ({ x: actor.transform.position.x / M, y: actor.transform.position.y / M, z: actor.transform.position.z / M });
-    return { actor, motor, send, push, at, speed: () => (motor.getVariable("speed") as number) / M,
+    const velocity = () => { const v = motor.getVariable("velocity") as { x: number; y: number; z: number }; return { x: v.x / M, y: v.y / M, z: v.z / M }; };
+    return { actor, motor, send, push, at, velocity, speed: () => (motor.getVariable("speed") as number) / M,
       grounded: () => motor.getVariable("isGrounded") as boolean };
   };
   const tick = (count = 1) => {
     for (let i = 0; i < count; i++) {
       movement.latchFrameInput();
-      physics.step(dt, world, 0, 9.81 * M, () => movement.step(dt, physics));
+      physics.step(dt, world, 0, g * M, () => movement.step(dt, physics));
     }
   };
   return { world, physics, movement, events, warnings: () => warnings, spawn, solid, hero, tick, is3d, backend: physics.getBackend() };
@@ -256,4 +257,160 @@ describe("Ground detection on Havok", () => {
     tick(90);
     expect(walker.grounded()).toBe(ground);
   });
+});
+
+describe.each(KINDS)("Free movement (zero gravity) on %s", (kind) => {
+  it("steers a dynamic Rigid Body with Gravity Scale 0 along Y at full Acceleration, and brakes every axis", async () => {
+    const { hero, tick, events } = await scene(kind);
+    const flyer = hero("hero", 0, 3, { motionType: "dynamic", gravityScale: 0 }, { acceleration: 6 });
+    tick(10);
+    expect(flyer.at().y).toBeCloseTo(3, 3);
+    flyer.push(0, 1);
+    tick(30);
+    // Acceleration 6 for 0.5 s, published a step late; Air Control (0.35) would leave about 1 m/s.
+    expect(flyer.velocity().y).toBeGreaterThan(2.8);
+    expect(flyer.velocity().y).toBeLessThan(3.01);
+    expect(flyer.speed()).toBeCloseTo(flyer.velocity().y, 5);
+    tick(60);
+    expect(flyer.velocity().y).toBeGreaterThan(4.8);
+    expect(flyer.speed()).toBeLessThanOrEqual(5.001);
+    expect(flyer.at().y).toBeGreaterThan(8);
+    expect(flyer.at().x).toBeCloseTo(0, 3);
+
+    flyer.push(-1, -1);
+    tick(120);
+    // Input longer than 1 is normalised across X and Y.
+    expect(flyer.velocity().x).toBeCloseTo(-5 / Math.SQRT2, 1);
+    expect(flyer.velocity().y).toBeCloseTo(-5 / Math.SQRT2, 1);
+    flyer.push(0, 0);
+    tick(20);
+    expect(flyer.speed()).toBeLessThan(0.05);
+    expect(Math.abs(flyer.velocity().y)).toBeLessThan(0.05);
+    expect(flyer.grounded()).toBe(false);
+    expect(flyer.motor.getVariable("isInAir")).toBe(true);
+    expect(events).toEqual(["onMovementStarted", "onMovementStopped"]);
+  });
+
+  it("moves its own capsule with Movement's Gravity Scale 0 in any direction, holds still without input, and is stopped by walls", async () => {
+    const { hero, solid, tick } = await scene(kind);
+    solid("wall", { x: 3, y: 5 }, { x: 0.5, y: 5 });
+    const flyer = hero("hero", 0, 3, null, { gravityScale: 0, acceleration: 600, braking: 600 });
+    tick(30);
+    expect(flyer.at().y).toBeCloseTo(3, 3);
+    flyer.push(0, -1);
+    tick(12);
+    expect(flyer.at().y).toBeCloseTo(2, 1);
+    flyer.push(-1, 1);
+    tick(24);
+    expect(flyer.at().x).toBeCloseTo(-5 / Math.SQRT2 * 0.4, 1);
+    expect(flyer.at().y).toBeCloseTo(2 + 5 / Math.SQRT2 * 0.4, 1);
+    flyer.push(0, 0);
+    tick(2);
+    const still = flyer.at();
+    tick(30);
+    expect(flyer.at().y).toBeCloseTo(still.y, 3);
+    // The wall's face is at x = 2.5 and the capsule radius 0.4; pressing into it slides along it in Y.
+    flyer.push(1, 0);
+    tick(60);
+    expect(flyer.at().x).toBeLessThan(2.12);
+    expect(flyer.at().x).toBeGreaterThan(1.9);
+    const atWall = flyer.at();
+    flyer.push(1, 1);
+    tick(30);
+    expect(flyer.at().x).toBeLessThan(2.12);
+    expect(flyer.at().y).toBeGreaterThan(atWall.y + 1);
+    expect(flyer.grounded()).toBe(false);
+  });
+
+  it.each([["a dynamic Rigid Body", { motionType: "dynamic" }, "RigidBodyComponent"], ["its own capsule", null, "MovementComponent"]] as const)(
+    "leaves the ground once, drops Jump and never stands on the floor with %s", async (_case, body, owner) => {
+      const { hero, tick, events } = await scene(kind);
+      const flyer = hero("hero", 0, 0.95, body, { jumpBufferTime: 0.2 });
+      tick(30);
+      expect(flyer.grounded()).toBe(true);
+      events.length = 0;
+      // Gravity Scale 0 on whichever falls: the Rigid Body, or Movement's own capsule.
+      flyer.actor.components.find((component) => component.classId === owner)!.setVariable("gravityScale", 0);
+      tick();
+      flyer.send("jumpMovement");
+      tick(20);
+      // Havok's capsule may settle out of the floor by a fraction of a centimetre on the first free step, which
+      // reads as a one-step start and stop.
+      expect(events.filter((name) => name !== "onMovementStarted" && name !== "onMovementStopped")).toEqual(["onMovementLeftGround"]);
+      expect(flyer.at().y).toBeCloseTo(0.9, 1);
+      expect(flyer.grounded()).toBe(false);
+      expect(flyer.motor.getVariable("isInAir")).toBe(true);
+    });
+
+  it("switches on the next step when Gravity Scale changes at runtime: leaves the ground once, flies, then falls and lands", async () => {
+    const { hero, tick, events } = await scene(kind);
+    const walker = hero("hero", 0, 2, { motionType: "dynamic" });
+    tick(90);
+    expect(walker.grounded()).toBe(true);
+    // Y input is ignored while gravity applies.
+    walker.push(0, 1);
+    tick(30);
+    expect(walker.at().y).toBeCloseTo(0.9, 1);
+    expect(walker.speed()).toBeLessThan(0.05);
+    events.length = 0;
+    const rigid = walker.actor.components.find((component) => component.classId === "RigidBodyComponent")!;
+    rigid.setVariable("gravityScale", 0);
+    tick(60);
+    expect(walker.grounded()).toBe(false);
+    expect(walker.at().y).toBeGreaterThan(2);
+    walker.push(0, 0);
+    rigid.setVariable("gravityScale", 1);
+    tick(150);
+    expect(walker.at().y).toBeCloseTo(0.9, 1);
+    expect(walker.grounded()).toBe(true);
+    expect(events).toEqual(["onMovementLeftGround", "onMovementStarted", "onMovementStopped", "onMovementLanded"]);
+  });
+
+  it("counts scene gravity 0 as free with Gravity Scale 1", async () => {
+    const { hero, tick } = await scene(kind, 0);
+    const body = hero("body", -5, 3, { motionType: "dynamic" }, { acceleration: 600 });
+    const capsule = hero("capsule", 5, 3, null, { acceleration: 600 });
+    body.push(0, 1);
+    capsule.push(0, 1);
+    tick(30);
+    expect(body.at().y).toBeGreaterThan(5);
+    expect(capsule.at().y).toBeGreaterThan(5);
+  });
+
+  if (kind === "havok" || kind === "rapier") {
+    it("slides its own capsule along a surface steeper than Max Slope Angle instead of stopping at it", async () => {
+      const { hero, spawn, tick, is3d } = await scene(kind);
+      // Turned 60 degrees: the face toward the flyer leans back 60 degrees from upright, steeper than the 50 degree limit.
+      const slope = spawn("slope", { x: 4, y: 3 }, [["RigidBodyComponent", { motionType: "static" }],
+        ["ColliderComponent", { shape: is3d ? { kind: "box", halfExtents: { x: 2 * M, y: 2 * M, z: 2 * M } } : { kind: "box2d", halfExtents: { x: 2 * M, y: 2 * M } } }]]);
+      Object.assign(slope.transform.rotation, { x: 0, y: 0, z: Math.sin(Math.PI / 6), w: Math.cos(Math.PI / 6) });
+      const flyer = hero("hero", 0, 3, null, { gravityScale: 0, acceleration: 600 });
+      flyer.push(1, 0);
+      tick(60);
+      expect(flyer.at().y).toBeGreaterThan(3.8);
+    });
+  }
+
+  if (kind === "software3d" || kind === "havok") {
+    it("steers Z beside Y in 3D", async () => {
+      const { hero, tick } = await scene(kind);
+      const flyer = hero("hero", 0, 3, { motionType: "dynamic", gravityScale: 0 }, { acceleration: 600 });
+      flyer.send("setMovementInput", { direction: { x: 0, y: 0.6, z: 0.8 } });
+      tick(30);
+      expect(flyer.velocity()).toEqual({ x: expect.closeTo(0, 3), y: expect.closeTo(3, 2), z: expect.closeTo(4, 2) });
+    });
+  } else {
+    it("converts a 2D axis to X and Y without gravity, and to X only with gravity", async () => {
+      const { hero } = await scene(kind);
+      const flyer = hero("flyer", 0, 3, { motionType: "dynamic", gravityScale: 0 }, { deadZone: 0.2 });
+      const walker = hero("walker", 5, 3, { motionType: "dynamic" }, { deadZone: 0.2 });
+      const convert = (who: typeof flyer, input: unknown) => who.send("convertMovementInput", { input }).direction;
+      expect(convert(flyer, { x: 0.6, y: -0.8 })).toEqual({ x: expect.closeTo(0.6), y: expect.closeTo(-0.8), z: 0 });
+      // (0.5 - 0.2) / (1 - 0.2) of the way along the stick's own direction.
+      expect(convert(flyer, { x: 0, y: 0.5 })).toEqual({ x: 0, y: expect.closeTo(0.375), z: 0 });
+      expect(convert(flyer, { x: 0.1, y: 0.1 })).toEqual({ x: 0, y: 0, z: 0 });
+      expect(convert(flyer, 0.6)).toEqual({ x: expect.closeTo(0.5), y: 0, z: 0 });
+      expect(convert(walker, { x: 0.6, y: -0.8 })).toEqual({ x: expect.closeTo(0.5), y: 0, z: 0 });
+    });
+  }
 });

@@ -1639,12 +1639,16 @@ export class PhysicsWorldSync {
     actor.transform.rotation.w = localTransform.rotation.w;
   }
 
-  /** Move the component-owned upright capsule; all returned values are world-space. */
+  /**
+   * Move the component-owned upright capsule; all returned values are world-space. `free`: free movement (no
+   * gravity), whose controller slides along every surface and never snaps to ground.
+   */
   moveMovement(
     actor: Actor,
     translation: Vec3,
     dt: number,
     props: MovementProperties,
+    free = false,
   ): { position: Vec3; velocity: Vec3; grounded: boolean } | null {
     if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) ||
       this.classifier.movementDrive(actor)?.dynamic !== false || !Number.isFinite(dt) || dt <= 0) return null;
@@ -1661,12 +1665,12 @@ export class PhysicsWorldSync {
     if (!this.bodyByActor.has(actor.guid)) this.createForActor(actor, world);
     const bodyId = this.bodyByActor.get(actor.guid);
     if (!bodyId) return null;
-    const descriptor = [props.radius, props.height, props.maxSlopeAngle, props.groundSnapDistance];
+    const descriptor = [props.radius, props.height, props.maxSlopeAngle, props.groundSnapDistance, free];
     if (!sameDescriptor(this.movementControllerDescriptors.get(actor.guid), descriptor)) {
       this.backend.createCharacterController({
         id: actor.guid, bodyId, offset: Math.min(CHARACTER_SKIN, props.radius * 0.1),
         radius: props.radius, height: props.height,
-        maxSlopeAngle: props.maxSlopeAngle, groundSnapDistance: props.groundSnapDistance,
+        maxSlopeAngle: props.maxSlopeAngle, groundSnapDistance: free ? 0 : props.groundSnapDistance, free,
       });
       this.characterByActor.set(actor.guid, actor.guid);
       this.movementControllerDescriptors.set(actor.guid, descriptor);
@@ -1700,9 +1704,10 @@ export class PhysicsWorldSync {
    * Physics-driven Movement: the steered body's linear velocity and the normal
    * of the walkable ground under it (null in the air), as the last step left
    * them. Null when Movement cannot steer this actor. A body not created yet
-   * reads as still and airborne.
+   * reads as still and airborne. Without `probeGround` (free movement) the
+   * ground is not looked for and reads as null.
    */
-  movementBody(actor: Actor, props: MovementProperties): { velocity: Vec3; ground: Vec3 | null } | null {
+  movementBody(actor: Actor, props: MovementProperties, probeGround = true): { velocity: Vec3; ground: Vec3 | null } | null {
     if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) ||
       this.classifier.movementDrive(actor)?.dynamic !== true) return null;
     const bodyId = this.bodyByActor.get(actor.guid);
@@ -1711,11 +1716,11 @@ export class PhysicsWorldSync {
       if (!this.backend.readBodyLinearVelocity(bodyId, this.linearVelocityScratch)) return null;
       return {
         velocity: { x: this.linearVelocityScratch.x, y: this.linearVelocityScratch.y, z: this.linearVelocityScratch.z },
-        ground: this.groundUnder(actor, bodyId, props),
+        ground: probeGround ? this.groundUnder(actor, bodyId, props) : null,
       };
     }
     const velocity = this.backend.getBodyVelocity(bodyId);
-    return velocity && { velocity: velocity.linear, ground: this.groundUnder(actor, bodyId, props) };
+    return velocity && { velocity: velocity.linear, ground: probeGround ? this.groundUnder(actor, bodyId, props) : null };
   }
 
   /**

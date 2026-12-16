@@ -12,9 +12,9 @@ Runs when the actor's Movement component stops being on the ground.
 | --- | --- | --- |
 | Out | Exec |  |
 | Velocity | Vector3 | World velocity in units per second at the moment the event ran. |
-| Speed | Float | Horizontal speed in units per second, ignoring vertical movement. |
+| Speed | Float | Speed in units per second: horizontal, or in every direction when Movement has no gravity. |
 
 ## Notes
 
-- Fires when the actor walks off an edge or jumps.
+- Fires when the actor walks off an edge or jumps, or when its gravity turns off while it stands (Gravity Scale 0).
 - Belongs to a **Movement** component on an Actor.

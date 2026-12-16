@@ -116,6 +116,14 @@ describe("ColorPalettesHost", () => {
     expect(stored()[0]!.swatches.map((swatch) => swatch.name)).toEqual(["Accent", "Red"]);
     act(() => seen!.actions!.removeSwatch(first!.id, first!.swatches[1]!.id));
     expect(stored()[0]!.swatches.map((swatch) => swatch.name)).toEqual(["Red"]);
+    act(() => { seen!.actions!.duplicateSwatch(first!.id, stored()[0]!.swatches[0]!.id); });
+    expect(stored()[0]!.swatches.map((swatch) => swatch.name)).toEqual(["Red", "Red 2"]);
+    // A duplicated palette lands after its original and becomes the active one.
+    let copyId = "";
+    act(() => { copyId = seen!.actions!.duplicatePalette(first!.id); });
+    expect(stored().map((palette) => palette.name)).toEqual(["Warm", "Warm Copy"]);
+    expect(seen!.activePaletteId).toBe(copyId);
+    act(() => seen!.actions!.deletePalette(copyId));
     act(() => seen!.actions!.deletePalette(first!.id));
     expect(stored()).toEqual([]);
   });

@@ -99,6 +99,23 @@ describe("Save Game authoring", () => {
     ]);
   });
 
+  it("duplicates the selected field after it under a copy name and a new id, then selects the copy", async () => {
+    harness.definition.fields = [
+      { id: "items-id", name: "Items", type: "string", container: "array", defaultValue: ["Sword"] },
+      { id: "level-id", name: "Level", type: "int", defaultValue: 1 },
+    ];
+    const view = render(editor());
+    fireEvent.click(screen.getByTestId("save-game-duplicate-field"));
+    await waitFor(() => expect(harness.definition.fields).toHaveLength(3));
+    const [original, copy, last] = harness.definition.fields;
+    expect([original!.id, last!.id]).toEqual(["items-id", "level-id"]);
+    expect(copy).toEqual({ id: copy!.id, name: "Items_1", type: "string", container: "array", defaultValue: ["Sword"] });
+    expect(copy!.id).not.toBe("items-id");
+    expect(copy!.defaultValue).not.toBe(original!.defaultValue);
+    view.rerender(editor());
+    expect(screen.getByTestId(`property-name-${copy!.id}`)).toHaveProperty("value", "Items_1");
+  });
+
   it("renames a field on a double tap of its name and keeps the name when another field has it", async () => {
     harness.definition.fields.push({ id: "level-id", name: "Level", type: "int", defaultValue: 1 });
     const view = render(editor());

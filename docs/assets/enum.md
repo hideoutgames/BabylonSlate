@@ -14,7 +14,7 @@ In the **Content Browser**, choose **New Asset > Scripting > Enum**.
 
 Double-tap an Enum to open it.
 
-- **Members**: one row per option, with its name and value. Tap a row to select it; double-tap its name (or press F2) to rename it. Values are whole numbers from 0 to 255; a decimal rounds to the nearest one and a value outside the range moves to the nearest end. Tap **Add member** (**+**) to add one, and the remove button to delete the selected one. The arrows move a member up or down.
+- **Members**: one row per option, with its name and value. Tap a row to select it; double-tap its name (or press F2) to rename it. Values are whole numbers from 0 to 255; a decimal rounds to the nearest one and a value outside the range moves to the nearest end. Tap **Add Member** (**+**) to add one, **Duplicate Member** (<kbd>Mod</kbd>+<kbd>D</kbd>) to add a copy of the selected one right after it with a free name and the next free value, and **Remove Member** to delete the selected one. The arrows move a member up or down.
 - **Inspector**: the selected member's settings.
 
 ## Settings

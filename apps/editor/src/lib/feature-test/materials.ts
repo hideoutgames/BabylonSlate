@@ -501,7 +501,8 @@ function surfaceMaterial(name: string, albedoGuid: string, tintGuid: string, pul
 }
 
 /**
- * Dark lit base with color bands scrolling up the mesh (UV V + time) as emissive light. Band
+ * Dark lit base with color bands moving down the mesh ((1 − V) + time: V grows downward, so 1 − V counts from the
+ * bottom) as emissive light. Band
  * Tiling (Vector2) scales the UVs, Glow Tint (Vector3) tints the light and Glow Gain (Vector4, four raw
  * numbers) scales it per channel; their defaults leave the look unchanged.
  */
@@ -521,6 +522,7 @@ function emissiveMaterial(name: string): MaterialDocument {
   node(doc, "tinted", "math.multiply", 6, 4);
   node(doc, "scroll", "math.multiply", 1, 0);
   node(doc, "split", "vector.split", 1, 2);
+  node(doc, "fromBottom", "math.oneMinus", 2, 2);
   node(doc, "phase", "math.add", 2, 1);
   node(doc, "band", "math.fract", 3, 1);
   node(doc, "ramp", "color.gradient", 4, 1, {
@@ -539,7 +541,8 @@ function emissiveMaterial(name: string): MaterialDocument {
   wire(doc, "uv", "uv", "tile", "a");
   wire(doc, "tiling", "out", "tile", "b");
   wire(doc, "tile", "out", "split", "value");
-  wire(doc, "split", "y", "phase", "a");
+  wire(doc, "split", "y", "fromBottom", "value");
+  wire(doc, "fromBottom", "out", "phase", "a");
   wire(doc, "scroll", "out", "phase", "b");
   wire(doc, "phase", "out", "band", "value");
   wire(doc, "band", "out", "ramp", "value");
@@ -950,6 +953,9 @@ function landscapeMaterial(name: string): MaterialDocument {
   node(doc, "layers", "landscape.layers", 0, 6);
   node(doc, "coords", "landscape.uv", 0, 7, { "default:scale": [0.15 / UNITS_PER_METRE] });
   node(doc, "steep", "math.smoothstep", 1, 5, { "default:edgeA": [0.2], "default:edgeB": [0.5] });
+  // (u, v, 1): Coordinates is a Vector3, and a Vector2 wired in would widen to (u, v, 0).
+  node(doc, "coordsSplit", "vector.split", 1, 8);
+  node(doc, "coordsDepth", "vector.combine", 1, 9, { "default:z": [1] });
   node(doc, "detail", "noise.perlin", 1, 7);
   node(doc, "slopeRock", "math.mix", 2, 0);
   node(doc, "layerRock", "math.mix", 3, 1);
@@ -976,7 +982,10 @@ function landscapeMaterial(name: string): MaterialDocument {
   wire(doc, "snow", "out", "layerSnow", "b");
   wire(doc, "layers", "layer2", "layerSnow", "alpha");
   wire(doc, "layerSnow", "out", "output", "baseColor");
-  wire(doc, "coords", "uv", "detail", "coordinates");
+  wire(doc, "coords", "uv", "coordsSplit", "value");
+  wire(doc, "coordsSplit", "x", "coordsDepth", "x");
+  wire(doc, "coordsSplit", "y", "coordsDepth", "y");
+  wire(doc, "coordsDepth", "xyz", "detail", "coordinates");
   wire(doc, "detail", "out", "roughness", "value");
   wire(doc, "roughness", "out", "output", "roughness");
   return doc;

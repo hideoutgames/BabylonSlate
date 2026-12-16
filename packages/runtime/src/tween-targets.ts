@@ -89,6 +89,11 @@ export function propertyTweenReference(
       set(value) { writeRenderTransform(object, { [channel!]: value }, services); },
     };
   }
+  // A 2D Scroll Box Actor (its Target accepts the default actor) tweens its scroll box.
+  if (property === "scroll.offset" && target instanceof Actor) {
+    const scrollBox = target.components.find((component) => component.classId === "2DScrollBoxComponent" && !component.destroyed);
+    return scrollBox ? propertyTweenReference(scrollBox, property, type, space, services) : null;
+  }
   if (!(target instanceof ActorComponent) || propertyTypes[property] !== type) return null;
   let keys: string[];
   switch (property) {
@@ -123,7 +128,9 @@ export function propertyTweenReference(
       // A step that leaves every key as it is (a held end value) sends nothing.
       let changed = false;
       const store = (key: string, stored: unknown) => {
-        if (unchangedComponentWrite(target, key, target.getVariable(key), stored)) return;
+        // Over a size layout gave it (a text's wraps), a step writes the authored value.
+        const sized = target.releaseLayoutSize(key);
+        if (!sized && unchangedComponentWrite(target, key, target.getVariable(key), stored)) return;
         target.setVariable(key, stored);
         changed = true;
       };

@@ -7,7 +7,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { SpriteAnimationPayload, SpritePayload, TilemapPayload, TilesetPayload, ModelPayload, RetargetAnimationLoad, AreaEmissionPixels } from "@haptic/assets";
-import { PIXEL_ART_TEXTURE_SAMPLING, type TextureResources, type ResourceLease } from "./resource-cache";
+import { ALBEDO_2D_TEXTURE_SAMPLING, type TextureResources, type ResourceLease } from "./resource-cache";
 import { isSpriteQuad } from "./sprite-quad";
 import { applyMaterialBounds } from "./material-bounds";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -464,6 +464,19 @@ export function restoreAlbedoMaterial(mesh: AbstractMesh): boolean {
   return true;
 }
 
+/** The textures `assets`' Sprites, Sprite Animations and Tilesets draw: each leased in `ALBEDO_2D_TEXTURE_SAMPLING`. */
+export function albedo2DTextureGuids(assets: MeshAssetContext | undefined): Set<string> {
+  const guids = new Set<string>();
+  const add = (guid: string | null | undefined) => { if (guid) guids.add(guid); };
+  for (const sprite of assets?.spritePayloads?.values() ?? []) add(sprite.textureGuid);
+  for (const animation of assets?.spriteAnimations?.values() ?? []) {
+    if (animation.source === "sheet") add(animation.sheet.textureGuid);
+    for (const frame of animation.frames) add(frame.textureGuid);
+  }
+  for (const tileset of assets?.tilesets?.values() ?? []) add(tileset.textureGuid);
+  return guids;
+}
+
 export function applyAlbedoTexture(
   mesh: AbstractMesh,
   _scene: Scene,
@@ -517,7 +530,7 @@ export function applyAlbedoTexture(
     ((binding.lease && !isDisposedGpuTexture(binding.lease.resource)) || binding.pending)) { binding.source = source; return; }
   if (binding.failed === `${textureGuid}:${identity}`) return;
   let next: ResourceLease<Texture | CubeTexture>;
-  try { next = assets.resourceCache.acquireTexture(textureGuid, scene.getEngine(), source, { ...PIXEL_ART_TEXTURE_SAMPLING, hasAlpha: true }); }
+  try { next = assets.resourceCache.acquireTexture(textureGuid, scene.getEngine(), source, ALBEDO_2D_TEXTURE_SAMPLING); }
   catch (error) {
     binding.failed = `${textureGuid}:${identity}`;
     binding.preparation = Promise.reject(error);

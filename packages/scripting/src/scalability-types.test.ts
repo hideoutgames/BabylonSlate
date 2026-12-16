@@ -10,6 +10,9 @@ it("exposes CEL outline appearance with the graph's native Color value", () => {
   expect(color.defaultValue).toEqual({ x: 0.03, y: 0.03, z: 0.03, w: 1 });
   expect(color.typeId).toBe("color");
   expect(color.typeClassId).toBeUndefined();
+  // Make CelShading's fade distances default to the project's, camera distances in centimetres: 50 m to 100 m.
+  expect(fields.find((field) => field.name === "outlineFadeStart")).toMatchObject({ typeId: "float", defaultValue: 5_000 });
+  expect(fields.find((field) => field.name === "outlineFadeEnd")).toMatchObject({ typeId: "float", defaultValue: 10_000 });
 });
 
 it("sends the Medium water tier from default Set Water Quality inputs, using the session's enum names", () => {

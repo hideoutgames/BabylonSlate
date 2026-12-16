@@ -94,7 +94,7 @@ function run(registry: NodeRegistry, subject: Subject, wiring: { wired: false } 
 function members(implicitSelf: boolean): Array<Subject & { title: string; member: string }> {
   const common = { implicitSelf, classId: "Hero" };
   return [
-    { title: "Call Jump", member: "Jump", typeId: "functions.call", properties: { ...common, functionName: "Jump", pins: [], title: "Call Jump" }, pin: "target", method: "invokeFunction", pure: false },
+    { title: "Jump", member: "Jump", typeId: "functions.call", properties: { ...common, functionName: "Jump", pins: [], title: "Jump" }, pin: "target", method: "invokeFunction", pure: false },
     { title: "Call Alert", member: "Alert", typeId: "flow.event.call", properties: { ...common, name: "Alert", pins: [], title: "Call Alert" }, pin: "target", method: "invokeCustomEvent", pure: false },
     { title: "Call Interface Hit", member: "Hit", typeId: "interface.call", properties: { ...common, interfaceGuid: "iface", method: "Hit", pins: [], title: "Call Interface Hit" }, pin: "target", method: "callInterface", pure: false },
     { title: "Get Component Ref", member: "Get Component Ref", typeId: "component.getNamed", properties: { ...common, componentClassId: "MeshComponent", title: "Get Component Ref" }, pin: "actor", method: "getComponent", pure: true },

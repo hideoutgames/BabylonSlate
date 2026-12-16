@@ -70,7 +70,10 @@ describe("material parameter authoring", () => {
     expect(texture.nodes[0]).toMatchObject({ type: "param.texture", properties: { name: "Tint", textureGuid: null } });
     expect(texture.edges).toEqual([]);
     expect(retypeMaterialParameter(doc, "p", "color")).toBe(doc);
+    // The widening rule: a Float fills every component, alpha included; a shorter vector's new z is 0 and new w 1.
     const color = retypeMaterialParameter({ nodes: [node("f", "param.float", { name: "F", value: [0.25] })], edges: [] }, "f", "color");
-    expect(color.nodes[0]!.properties.value).toEqual([0.25, 0.25, 0.25, 1]);
+    expect(color.nodes[0]!.properties.value).toEqual([0.25, 0.25, 0.25, 0.25]);
+    const widened = retypeMaterialParameter({ nodes: [node("v", "param.vec2", { name: "V", value: [0.5, 0.75] })], edges: [] }, "v", "vec4");
+    expect(widened.nodes[0]!.properties.value).toEqual([0.5, 0.75, 0, 1]);
   });
 });

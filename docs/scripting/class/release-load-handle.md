@@ -22,4 +22,4 @@ Cancels a load that is still pending and releases the handle's hold on its asset
 ## Notes
 
 - The handle then reads Released.
-- Assets that other owners hold stay loaded.
+- Assets that other owners or other handles hold stay loaded; they unload once the last one is released.

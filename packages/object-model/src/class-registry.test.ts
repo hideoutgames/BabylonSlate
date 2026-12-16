@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ENGINE_DEFAULT_ACTOR_CLASSES } from "@haptic/core";
 import { ClassRegistry, hydrateClassVariableValue, type VariableDef } from "./class-registry";
 import {
   ENGINE_COMPONENT_CLASS_IDS,
@@ -50,6 +51,25 @@ describe("ClassRegistry", () => {
     expect(isLockedEngineClassId("Scene")).toBe(true);
     expect(isLockedEngineClassId("SceneLayerActor")).toBe(true);
     expect(isLockedEngineClassId("2DButtonComponent")).toBe(true);
+  });
+
+  it("registers every default actor class as a locked actor class under its table parent", () => {
+    const registry = new ClassRegistry();
+    // Literal pairs: a 2D element's actor lives on a Scene Layer, a world kind's in a Scene.
+    expect(registry.get("2DTextActor")).toMatchObject({ parentClassId: "SceneLayerActor", kind: "actor" });
+    expect(registry.get("LightActor")).toMatchObject({ parentClassId: "Actor", kind: "actor" });
+    expect(registry.get("MeshActor")).toMatchObject({ parentClassId: "Actor", kind: "actor" });
+    // The two classes that were already engine classes keep their ids and parents.
+    expect(registry.get("RenderTargetCapture")?.parentClassId).toBe("Actor");
+    expect(registry.get("SceneStreamingActor")?.parentClassId).toBe("Actor");
+    for (const entry of ENGINE_DEFAULT_ACTOR_CLASSES) {
+      expect(registry.isA(entry.classId, entry.parent), entry.classId).toBe(true);
+      expect(isLockedEngineClassId(entry.classId), entry.classId).toBe(true);
+      // Never a component: a reference to one cannot reach a component pin without the wrapper.
+      expect(registry.isA(entry.classId, "ActorComponent"), entry.classId).toBe(false);
+    }
+    expect(registry.isA("2DTextActor", "SceneLayerActor")).toBe(true);
+    expect(registry.isA("LightActor", "SceneLayerActor")).toBe(false);
   });
 
   it("parents both subsystem bases to the hidden locked Subsystem base", () => {

@@ -23,8 +23,8 @@ describe("global parameter collections", () => {
       parameters: [
         { id: "wind", name: "Wind", type: "vec3", defaultValue: [2, 2, 2] },
         { id: "tint", name: "Tint", type: "color", defaultValue: [1, 0, 0, 1] },
-        // A Vector4's missing component is 0: only a Color's alpha starts at 1.
-        { id: "rect", name: "Rect", type: "vec4", defaultValue: [1, 0, 0, 0] },
+        // The widening rule: a missing fourth component is 1, a Vector4's w as a Color's alpha.
+        { id: "rect", name: "Rect", type: "vec4", defaultValue: [1, 0, 0, 1] },
         { id: "copy", name: "Wind_1", type: "vec2", defaultValue: [0, 0] },
       ],
     });

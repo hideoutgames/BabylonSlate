@@ -43,6 +43,11 @@ public class BabylonSlateAudioLifecyclePlugin: CAPPlugin, CAPBridgedPlugin {
         }
 
         if type == .began {
+            // iOS posts this "began" late, for an app it suspended, and never follows it with "ended":
+            // the session is not interrupted any more, so forwarding it would keep audio paused.
+            if wasSuspended(userInfo) {
+                return
+            }
             notifyListeners("audioInterruption", data: ["type": "began"])
             return
         }
@@ -64,6 +69,14 @@ public class BabylonSlateAudioLifecyclePlugin: CAPPlugin, CAPBridgedPlugin {
             "type": "ended",
             "shouldResume": shouldResume,
         ])
+    }
+
+    /// The deployment target (iOS 17) has the reason key, which replaced the deprecated "was suspended" flag.
+    private func wasSuspended(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let reasonValue = userInfo[AVAudioSessionInterruptionReasonKey] as? UInt else {
+            return false
+        }
+        return AVAudioSession.InterruptionReason(rawValue: reasonValue) == .appWasSuspended
     }
 
     @objc func handleRouteChange(_ notification: Notification) {

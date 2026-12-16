@@ -178,14 +178,17 @@ Export includes only what the game can reach:
 - the Startup Scene and everything it references, following references from asset to asset;
 - the Game Instance class and every subsystem class;
 - Input assets and your console command classes;
-- everything in **Always Package Folders**.
+- everything in **Always Package Folders**;
+- every asset an Asset Registry node asks for with a folder or path typed on the node, such as **Get Assets By Path** with **Folder** set to `assets/Loot`.
 
 Every export also includes `legal/THIRD-PARTY-NOTICES.txt`, the licences of the open-source software the game runs on. Keep it when you upload or repackage the game.
 
 Editor-only assets, such as Editor Utility Objects, Plugin Settings and Skybox Creator, never ship. Neither does content from disabled plugins.
 
+Asset Registry nodes ([Find Assets](../scripting/class/find-assets.md), **Get Assets By Path**, **Get Assets By Type**, **Get Assets By Class**, **Get Asset By Path**, **Folder Has Assets** and **Get Sub Folders**) list packaged assets only, in Play as in the exported game. A folder, path, type or Class typed on the node packages what it matches, with what those assets use. A query with an empty folder searches every folder, so a by-type or by-Class query with no folder packages every matching asset in the project, and an unfiltered one packages the whole project.
+
 ::: tip
-If a script finds assets at runtime by path, folder or class instead of by reference, add their folder to **Always Package Folders** so they ship.
+A folder or path built while the game runs, for example joined from strings or read from a variable, is not packaged. Add its folder to **Always Package Folders**. In Play, a query that misses project assets for this reason logs a warning naming the folder, once per folder. Play also warns once when such a folder does not exist in the project or holds no assets.
 :::
 
 ## Release and debugger builds
@@ -199,6 +202,20 @@ If a script finds assets at runtime by path, folder or class instead of by refer
 | Infinite Loop Detection | Off | Follows Project Settings |
 
 Your own console commands work in both.
+
+## When the game stops with an error
+
+If a packaged game cannot start, cannot load a scene or its game code stops for good, it shows **The game stopped because of an error.** with the first line of the error under it, on every platform. Ask players to tap **Copy Error Details** and send you what it copies. The button reads **Copied** once the report is on the clipboard. Where the device refuses the clipboard, it reads **Copy Failed** and shows the report on screen to select and copy by hand.
+
+The report is plain text. It holds:
+
+- the game's name, version and build number, and the platform it was packaged for;
+- the engine version;
+- what failed: starting the game, loading a scene (with the scene's id and the loading step), the game worker, or a game script that ran into an infinite loop;
+- the full error message and its stack trace, with any underlying causes, and the last error the game code reported;
+- the browser or system the game ran on, whether it was cross-origin isolated, the graphics card name when the game got as far as creating its graphics, and the time.
+
+It never includes your project's files. Each part is cut off after 4000 characters. The stack trace names places in the packaged game's code, which is minified, so it points at the failing step rather than at your source.
 
 ## In this section
 

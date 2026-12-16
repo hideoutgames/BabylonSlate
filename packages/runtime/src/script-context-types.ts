@@ -301,11 +301,10 @@ export interface ScriptContext {
   /** Seeded PRNG surface — never Math.random. */
   random: {
     float(): number;
-    int(min: number, max: number): number;
     bool(): boolean;
   };
   /** Random In Range nodes: draws from the seeded session RNG (integers inclusive, others from Min up to Max). */
-  randomInRange(kind: RangeKind, range: unknown): unknown;
+  randomInRange(kind: RangeKind, min: unknown, max: unknown): unknown;
   /** Random Bool With Weight, Random Unit Vector, Random Array Item, Shuffle Array: from the global seed. */
   randomDraw(draw: RandomDraw, a?: unknown, b?: unknown): unknown;
   /**
@@ -416,10 +415,10 @@ export interface ScriptContext {
   timerRemaining(handle: unknown): number;
   /** Seconds since the timer's running interval began, or -1 for no timer. */
   timerElapsed(handle: unknown): number;
-  clampToRange(kind: RangeKind, value: unknown, range: unknown): unknown;
-  isInRange(kind: "int" | "float", value: unknown, range: unknown): boolean;
-  lerpFloatRange(range: unknown, alpha: unknown): number;
-  mapFloatRange(value: unknown, from: unknown, to: unknown, clamp: unknown): number;
+  clampToRange(kind: RangeKind, value: unknown, min: unknown, max: unknown): unknown;
+  isInRange(kind: "int" | "float", value: unknown, min: unknown, max: unknown): boolean;
+  lerpFloatRange(min: unknown, max: unknown, alpha: unknown): number;
+  mapFloatRange(value: unknown, inMin: unknown, inMax: unknown, outMin: unknown, outMax: unknown, clamp: unknown): number;
   /** Evaluate <Type> Curve: keys in any order, Before and After extrapolation (`evaluateCurve` in core). */
   evaluateCurve(kind: CurveKind, curve: unknown, time: unknown): unknown;
   curveTimeRange(curve: unknown): { Min: number; Max: number };

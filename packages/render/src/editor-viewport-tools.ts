@@ -58,6 +58,7 @@ import { createViewportZoomDrive, editorZoomAtLimit } from "./viewport-zoom-driv
 import { createGameCameraPilot, type GameCameraPilotFraming } from "./game-camera-pilot";
 import {
   editorComponentMeshName,
+  hiddenByEditorVisibility,
   unfreezeActorWorldMatrix,
   freezeStaticActorWorldMatrix,
 } from "./scene-loader";
@@ -382,12 +383,11 @@ export function createEditorViewportTools({
   // A selected spline or deformer point takes the translate gizmo until a viewport
   // tap outside the handles or a new selection returns it to the actor.
   /**
-   * A slotted Scene Layer actor: its slot places and sizes it, so the 2D box only outlines it. So does a top-level one
-   * while a Preview Size lays it out for another view (the preview is view-only for moves and resizes).
+   * A slotted Scene Layer actor: its slot places and sizes it, so the 2D box only outlines it. A top-level one stays
+   * editable under a Preview Size: its gestures run where it is drawn and commit as design poses.
    */
   const slotGestures = (id: string | null) => !id || !options.overlayTransformBox ? "edit"
-    : editorSync.overlayCanvasPreviewing() && !editorSync.lastSceneActor(id)?.parentId ? "outline"
-      : overlaySlotGestures(editorSync.lastSceneActor(id), (actorId) => editorSync.lastSceneActor(actorId), (actorId) => editorSync.overlayContentSized(actorId));
+    : overlaySlotGestures(editorSync.lastSceneActor(id), (actorId) => editorSync.lastSceneActor(actorId), (actorId) => editorSync.overlayContentSized(actorId));
   const slotted = (id: string) => slotGestures(id) === "outline";
   // The 2D transform box frames every selected root it acts on, not just the
   // one it attaches to: the others follow its drags through the multi-select
@@ -438,13 +438,14 @@ export function createEditorViewportTools({
   // disposed one. Mid-drag or on a selected point, the attachment stays.
   /**
    * Show Outlines also hides the yellow guide frames around 2D areas: the grid's camera frame (`setFrameVisible`) and
-   * Screen space Layer Component outlines, which a scene apply can rebuild, so they are swept after each one too.
+   * Screen space Layer Component outlines, which a scene apply can rebuild, so they are swept after each one too. An
+   * outline of a hidden actor or component stays hidden (`hiddenByEditorVisibility`).
    */
   let guideFramesHidden = false;
   const syncGuideFrames = () => {
     grid.setFrameVisible(showOutlines);
     if (showOutlines && !guideFramesHidden) return;
-    for (const mesh of scene.meshes) if (isEditorGuideFrame(mesh)) mesh.isVisible = showOutlines;
+    for (const mesh of scene.meshes) if (isEditorGuideFrame(mesh)) mesh.isVisible = showOutlines && !hiddenByEditorVisibility(mesh);
     guideFramesHidden = !showOutlines;
   };
   const refreshSelectionGizmo = () => {
@@ -680,6 +681,7 @@ export function createEditorViewportTools({
       editorSync.setSortingLayers(layers);
       scheduler.invalidate("asset");
     },
+    overlayLayoutOptions: () => editorSync.overlayLayoutOptions(),
     setOverlayCanvas: (canvas) => {
       editorSync.setOverlayCanvas(canvas);
       attachSelectionGizmo();

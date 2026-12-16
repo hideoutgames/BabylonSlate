@@ -7,6 +7,7 @@ import {
   createPalette,
   deletePalette,
   duplicatePalette,
+  duplicateSwatch,
   movePalette,
   moveSwatch,
   readColorPaletteFile,
@@ -63,6 +64,19 @@ describe("palette edits", () => {
     expect(repeated.palettes[1]!.swatches[1]!.name).toBe("#FF8000 2");
     expect(addSwatch([warm], "warm", [0, 0, 0, 1], " Ink ")!.palettes[0]!.swatches[3]!.name).toBe("Ink");
     expect(addSwatch([warm], "gone", [0, 0, 0, 1])).toBeNull();
+  });
+
+  it("duplicates a swatch right after it with a fresh id and a name unique in its palette", () => {
+    const copy = duplicateSwatch([warm, cool], "warm", "red")!;
+    const swatches = copy.palettes[0]!.swatches;
+    expect(swatches.map((swatch) => swatch.name)).toEqual(["Red", "Red 2", "Orange", "Glow"]);
+    expect(swatches[1]).toEqual({ id: copy.id, name: "Red 2", color: [1, 0, 0, 1] });
+    expect(copy.id).not.toBe("red");
+    swatches[1]!.color[0] = 0;
+    expect(warm.swatches[0]!.color).toEqual([1, 0, 0, 1]);
+    expect(copy.palettes[1]).toBe(cool);
+    expect(duplicateSwatch([warm], "warm", "gone")).toBeNull();
+    expect(duplicateSwatch([warm], "gone", "red")).toBeNull();
   });
 
   it("updates, removes and moves one swatch, leaving the rest", () => {

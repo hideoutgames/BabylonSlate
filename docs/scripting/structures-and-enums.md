@@ -5,8 +5,8 @@ A Structure groups related values into one record, such as a weapon's name, dama
 ## Create an Enum
 
 1. In the **Content Browser**, choose **New Asset > Scripting > Enum**.
-2. Open it. In **Members**, tap **Add member** (**+**) for each option.
-3. Select a member to edit its **Name** and **Value** (a whole number) in the **Inspector**. Use the arrows to reorder members.
+2. Open it. In **Members**, tap **Add Member** (**+**) for each option.
+3. Select a member to edit its **Name** and **Value** (a whole number) in the **Inspector**. Use the arrows to reorder members. **Duplicate Member** (<kbd>Mod</kbd>+<kbd>D</kbd>) adds a copy of the selected member right after it, named like **Idle_1** and with the next free value.
 
 ## Use an Enum in graphs
 
@@ -27,7 +27,7 @@ An Enum value is always one of its members, never empty. An Enum input on a node
 ## Create a Structure
 
 1. In the **Content Browser**, choose **New Asset > Scripting > Structure**.
-2. Open it. In **Members**, tap **Add field** (**+**) for each value.
+2. Open it. In **Members**, tap **Add Field** (**+**) for each value. **Duplicate Field** (<kbd>Mod</kbd>+<kbd>D</kbd>) adds a copy of the selected field, with its type, default and unit, right after it, named like **Damage_1**.
 3. Select a field to set its **Name**, **Type** and default value in the **Inspector**. A field can itself be an Enum, a Structure or a Data Definition. Integer, Float and Vector fields also take a **Unit** (for example **Pixels**), shown after the value wherever the field is edited; the value is unchanged.
 
 ## Use a Structure in graphs

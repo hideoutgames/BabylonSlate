@@ -34,6 +34,7 @@ import type { ScriptDebugTrace } from "./script-debug";
 import { entryMatchesComponentInvoke, isTextComponent } from "./script-host-helpers";
 import { createHostMembers } from "./script-host-members";
 import { DispatcherBindings } from "./script-dispatchers";
+import { forwardedComponentEvent } from "./default-actor-forwarding";
 import { GLOBAL_EVENT_MAX_DEPTH, GlobalEventReceivers, type GlobalEventReceiverSpec } from "./script-global-events";
 import type { ScriptHostServices } from "./script-host-services";
 import { ScriptMaterialOwnership } from "./script-material-ownership";
@@ -922,10 +923,14 @@ export class ScriptHost {
     args: Record<string, unknown> = {},
     componentId?: string,
   ): void {
-    const loaded = this.eventScriptsFor(classId, event, self, componentId);
-    if (!loaded) return;
     if (self && !this.canInvokeOwner(self)) return;
-    this.dispatchEvent(loaded, event, self, 0, 0, args, undefined, componentId);
+    const loaded = this.eventScriptsFor(classId, event, self, componentId);
+    if (loaded) this.dispatchEvent(loaded, event, self, 0, 0, args, undefined, componentId);
+    // A default actor's component event also fires its generated dispatcher, which scripts Bind on the actor.
+    if (componentId !== undefined && self instanceof Actor && !self.destroyed && this.dispatchers.hasBindings(self)) {
+      const forwarded = forwardedComponentEvent(this.services.classRegistry, self, componentId, event, args);
+      if (forwarded) this.fireDispatcher(self, forwarded.name, forwarded.values);
+    }
   }
 
   /**
@@ -934,7 +939,11 @@ export class ScriptHost {
    */
   handlesComponentEvent(component: ActorComponent, event: string): boolean {
     const owner = component.owner;
-    return owner ? this.eventScriptsFor(owner.classId, event, owner, component.guid) !== undefined : false;
+    if (!owner) return false;
+    if (this.eventScriptsFor(owner.classId, event, owner, component.guid) !== undefined) return true;
+    const forwarded = owner instanceof Actor && this.dispatchers.hasBindings(owner)
+      ? forwardedComponentEvent(this.services.classRegistry, owner, component.guid, event, {}) : null;
+    return forwarded !== null && this.dispatchers.bound(owner, forwarded.name).length > 0;
   }
 
   /** Runs component event `event` on `component`'s owner, as that component's event. */
@@ -1388,8 +1397,10 @@ export class ScriptHost {
    * every tick costs nothing while the value holds.
    */
   private writeComponentVariable(component: ActorComponent, name: string, value: unknown): void {
+    // A write over a size layout gave the component sets the authored value, even when it equals the laid-out one.
+    const sized = component.releaseLayoutSize(name);
     const previous = component.getVariable(name);
-    if (unchangedComponentWrite(component, name, previous, value)) return;
+    if (!sized && unchangedComponentWrite(component, name, previous, value)) return;
     component.setVariable(name, value);
     this.applyComponentVariable(component, name, value, previous);
   }

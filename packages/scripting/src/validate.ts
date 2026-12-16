@@ -10,7 +10,7 @@ import {
   type TypeContext,
   type ValidateOptions,
 } from "./type-context";
-import { isAssignable, pinTypeEquals } from "./types";
+import { acceptsObjectReference, isAssignable, pinTypeEquals } from "./types";
 import { isWritableVariableOutput } from "./variable-references";
 import {
   isClassConstraintTypeId,
@@ -372,7 +372,10 @@ function validatePinTyping(
       if (
         !isAssignable(from, to, {
           hierarchy: ctx.hierarchy,
-        })
+        }) &&
+        // A Target that also accepts a class (a component's default actor) takes its references as they are.
+        !acceptsObjectReference(from, tp.accepts ??
+          registry?.get(target.typeId)?.pins(target.properties).find((pin) => pin.id === tp.id)?.accepts, { hierarchy: ctx.hierarchy })
       ) {
         out.push(
           diagnostic({

@@ -16,7 +16,7 @@ Or right-click a [Structure](structure.md) and choose **Create Data Definition**
 
 Double-tap a Data Definition to open it.
 
-- **Fields**: one row per field, with its name and type. Use **Add Field** to add one and select a row to edit it.
+- **Fields**: one row per field, with its name and type. Use **Add Field** to add one and select a row to edit it. **Duplicate**, beside **Add Field**, adds a copy of the selected field with the same type, default and rules, named like **Damage_1**, right after it. A row's buttons move it up or down or remove it.
 - **Inspector**: the settings of the selected field. If it is closed, reopen it from the **Windows** menu.
 
 ## Settings

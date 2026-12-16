@@ -8,6 +8,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { createEngineBox, createEngineCylinder, createEngineGround, createEnginePlane, createEngineSphere } from "./engine-primitives";
 import type { Scene } from "@babylonjs/core/scene";
 import {
   BACKGROUND_BLUR_CLASS_ID, isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, normalizeWaterBody, overlayPanelDest,
@@ -82,16 +83,16 @@ export function createPrimitiveMesh(
 function buildPrimitiveMesh(scene: Scene, name: string, meshKind: string | null | undefined): Mesh {
   switch (meshKind) {
     case "sphere":
-      return MeshBuilder.CreateSphere(name, { diameter: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
+      return createEngineSphere(name, { diameter: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
     case "cylinder":
-      return MeshBuilder.CreateCylinder(name, { height: PRIMITIVE_MESH_DIMENSIONS.size, diameter: PRIMITIVE_MESH_DIMENSIONS.cylinderDiameter }, scene);
+      return createEngineCylinder(name, { height: PRIMITIVE_MESH_DIMENSIONS.size, diameter: PRIMITIVE_MESH_DIMENSIONS.cylinderDiameter }, scene);
     case "plane":
     case "quad":
-      return MeshBuilder.CreatePlane(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
+      return createEnginePlane(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
     case "ground":
-      return MeshBuilder.CreateGround(name, { width: PRIMITIVE_MESH_DIMENSIONS.groundSize, height: PRIMITIVE_MESH_DIMENSIONS.groundSize }, scene);
+      return createEngineGround(name, { width: PRIMITIVE_MESH_DIMENSIONS.groundSize, height: PRIMITIVE_MESH_DIMENSIONS.groundSize }, scene);
     case "box":
-      return MeshBuilder.CreateBox(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
+      return createEngineBox(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
     case "sprite":
       return createSpriteQuad(scene, name, { pivot: { x: 0.5, y: 0.5 } });
     case "tilemap":
@@ -99,7 +100,7 @@ function buildPrimitiveMesh(scene: Scene, name: string, meshKind: string | null 
     case "pivot":
       return createPivotMarkerMesh(scene, name);
     default:
-      return MeshBuilder.CreateBox(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
+      return createEngineBox(name, { size: PRIMITIVE_MESH_DIMENSIONS.size }, scene);
   }
 }
 
@@ -261,7 +262,7 @@ function createComponentMesh(
   if (component.classId === POST_PROCESSING_PANEL_CLASS_ID) {
     // The panel's rectangle: the actor's centred `OVERLAY_SURFACE_SIZE` square, sized by its scale. It draws nothing in
     // the editor; its Material runs only in Play.
-    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
+    const mesh = createEnginePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     mesh.visibility = 0;
     return mesh;
   }
@@ -363,7 +364,7 @@ function createComponentMesh(
     );
   }
   if (component.classId === "2DMaterialComponent") {
-    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
+    const mesh = createEnginePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     applyUserInterfaceFallback(mesh);
     // Without a User Interface Material it draws nothing.
     markEmptySurface(mesh);
@@ -396,7 +397,7 @@ function createComponentMesh(
   }
   if (component.classId === "2DButtonComponent") {
     // Its surface is its hit area, drawn with its Normal Material (Disabled while Is Enabled is off) when it names one.
-    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
+    const mesh = createEnginePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     applyUserInterfaceFallback(mesh);
     markEmptySurface(mesh);
     const guid = overlayButtonCurrentMaterial(component.properties);

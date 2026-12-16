@@ -1224,12 +1224,22 @@ export function bindResourceCacheToHandle(inner: ResourceCache): {
   return { cache, dispose: (handOver) => cache.dispose(handOver) };
 }
 
-/** Sprite / tilemap albedo: nearest, no mips, invertY (Babylon 2D; a KTX2 flips V on its wrapper instead). */
+/**
+ * 2D albedo (Sprites, Tilemaps, 2D Texture, Panel and control textures): nearest, no mips and, like every engine
+ * texture a surface samples, unflipped: V = 0 is the image's top, as engine quads put V = 0 at their top.
+ */
 export const PIXEL_ART_TEXTURE_SAMPLING: TextureSamplingOptions = {
+  invertY: false,
   noMipmap: true,
   samplingMode: Texture.NEAREST_SAMPLINGMODE,
   anisotropicFilteringLevel: 1,
 };
+
+/**
+ * What a Sprite's or Tilemap's albedo leases (`applyAlbedoTexture`, `WorldSpriteBatcher`): pixel art's sampling with
+ * alpha. Scene preparation warms their textures in it, so a spawned sprite finds its variant ready.
+ */
+export const ALBEDO_2D_TEXTURE_SAMPLING: TextureSamplingOptions = { ...PIXEL_ART_TEXTURE_SAMPLING, hasAlpha: true };
 
 /** glTF / NodeMaterial albedo: do not invert Y (Babylon glTF loader convention). */
 export const MATERIAL_TEXTURE_SAMPLING: TextureSamplingOptions = {

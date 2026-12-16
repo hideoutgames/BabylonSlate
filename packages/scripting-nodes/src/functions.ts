@@ -9,6 +9,8 @@ import {
 import {
   CALL_PIN_IDS,
   assignResultFields,
+  forwardComponentClassId,
+  forwardedTargetExpr,
   isByReferenceRow,
   memberArgPinId,
   memberPinRows,
@@ -92,10 +94,14 @@ export const functionCallNodes: NodeDefinition[] = [
         ctx.node.properties.classId.trim()
           ? ctx.node.properties.classId.trim()
           : "Object";
+      const forward = forwardComponentClassId(ctx.node.properties);
       const targetExpr =
         ctx.node.properties.static === true
           ? JSON.stringify(classId)
-          : ctx.input("target");
+          : forward
+            // A default actor's wrapper calls its component's function.
+            ? forwardedTargetExpr(ctx.input("target"), forward, raw)
+            : ctx.input("target");
       const args: string[] = [];
       const references: string[] = [];
       const byReference = new Set(

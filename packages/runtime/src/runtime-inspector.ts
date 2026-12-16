@@ -391,8 +391,9 @@ function boundedInput(value: unknown): void {
 export function hasEnabledRagdoll(actor: Actor): boolean {
   return actor.components.some(component => !component.destroyed && component.classId === "RagdollComponent" && component.getVariable("enabled") === true);
 }
+/** The pose the Inspector shows and edits: a top-level Scene Layer actor's design pose (`scriptTransform`), as scripts and the editor's Inspector see it. */
 function serializedTransform(target: Target): SerializedTransform {
-  const { position: p, rotation: r, scale: s } = target.transform;
+  const { position: p, rotation: r, scale: s } = target instanceof Actor ? target.scriptTransform : target.transform;
   return { position: [p.x, p.y, p.z], rotation: [r.x, r.y, r.z, r.w], scale: [s.x, s.y, s.z] };
 }
 function validateTransform(transform: SerializedTransform): void {

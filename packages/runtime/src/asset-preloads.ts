@@ -37,6 +37,7 @@ export function assetLoadError(result: RuntimeAssetPreloadResult, outcome: strin
 }
 
 interface Preload {
+  id: string;
   ownerId: string;
   assetGuids: readonly string[];
   /** Monotonic; 1 only once Loaded. */
@@ -46,9 +47,24 @@ interface Preload {
   failure: Failure;
   /** A script's load handle stays queryable after it fails until released; a consumer's load does not. */
   handle: boolean;
-  /** The host holds sources for this request. */
-  hosted: boolean;
+  /** The host transaction this reference holds, until released or failed. */
+  hosted: Hosted | null;
   waiters: Set<(result: RuntimeAssetPreloadResult) => void>;
+}
+
+/**
+ * One host source request (`assetPreload`), shared by every worker-side reference to the same asset set. The host
+ * prepares a set once; later references take a hold on it here and the host hears of the set again only when the
+ * last reference is released (`assetPreloadRelease`).
+ */
+interface Hosted {
+  /** The id the host knows it by: the first reference's. */
+  id: string;
+  /** The sorted, unique asset set: references share a transaction only for exactly the same set. */
+  key: string;
+  state: "Loading" | "Loaded";
+  progress: number;
+  refs: Set<Preload>;
 }
 
 /**
@@ -56,17 +72,29 @@ interface Preload {
  * authoritative for source/resource state. A request is either a consumer's
  * on-demand load (`acquire`, `prepare`) or a script's load handle (`request`),
  * which scripts wait on, query and release by its id.
+ *
+ * Every request is a reference with its own id. References to the same asset set share one host transaction: a
+ * request for a set the host is still preparing joins it, and one for a set it has prepared completes without asking
+ * the host again, on a later task as a host answer would.
  */
 export class RuntimeAssetPreloads {
   private readonly sessionId = ++nextSessionId;
   private nextId = 0;
   private stopped = false;
   private readonly preloads = new Map<string, Preload>();
+  /** Live host transactions by host id and by asset set; a failed one leaves both. */
+  private readonly hostedById = new Map<string, Hosted>();
+  private readonly hostedByKey = new Map<string, Hosted>();
   private readonly states = new Map<string, RuntimeAssetLoadState>();
   private readonly automatic = new Map<string, Map<string, Promise<void>>>();
 
   private readonly emit: (message: CommandMessage) => void;
-  constructor(emit: (message: CommandMessage) => void) { this.emit = emit; }
+  private readonly defer: (run: () => void) => void;
+  /** `defer` runs a reference's completion on an already prepared set; by default on a later task. */
+  constructor(emit: (message: CommandMessage) => void, defer: (run: () => void) => void = run => { setTimeout(run, 0); }) {
+    this.emit = emit;
+    this.defer = defer;
+  }
 
   /** Repeated ordinary operations share transactional preparation for this consumer. */
   prepare(assetGuids: readonly string[], ownerId: string): Promise<void> {
@@ -100,7 +128,7 @@ export class RuntimeAssetPreloads {
     const promise = new Promise<RuntimeAssetPreloadResult>(resolve => entry.waiters.add(resolve));
     const abort = () => this.release(preloadId);
     signal?.addEventListener("abort", abort, { once: true });
-    this.send(preloadId, entry, options);
+    this.attach(preloadId, entry, options);
     return signal ? promise.finally(() => signal.removeEventListener("abort", abort)) : promise;
   }
 
@@ -111,7 +139,7 @@ export class RuntimeAssetPreloads {
   request(assetGuids: readonly string[], ownerId: string, options: RuntimeAssetPreloadOptions = {}): string {
     if (this.stopped) return "";
     const [preloadId, entry] = this.create(assetGuids, ownerId, options, true);
-    if (entry.assetGuids.length) this.send(preloadId, entry, options);
+    if (entry.assetGuids.length) this.attach(preloadId, entry, options);
     else this.settle(preloadId, entry, true);
     return preloadId;
   }
@@ -145,23 +173,32 @@ export class RuntimeAssetPreloads {
     return entry?.handle ? entry.progress : 0;
   }
 
+  /** The host's answer for a transaction reaches every reference that holds it. */
   receive(result: RuntimeAssetPreloadHostResult): void {
-    const entry = this.preloads.get(result.preloadId);
-    if (!entry || this.stopped || entry.state !== "Loading") return;
+    const hosted = this.hostedById.get(result.preloadId);
+    if (!hosted || this.stopped || hosted.state !== "Loading") return;
+    const refs = [...hosted.refs];
     if (result.success) {
       const progress = result.progress === undefined ? 1 : Math.max(0, Math.min(1, result.progress));
-      if (Number.isFinite(progress)) entry.progress = Math.max(entry.progress, progress);
-      if (entry.progress >= 1) this.settle(result.preloadId, entry, true);
+      if (Number.isFinite(progress)) hosted.progress = Math.max(hosted.progress, progress);
+      for (const entry of refs) entry.progress = Math.max(entry.progress, hosted.progress);
+      if (hosted.progress < 1) return;
+      hosted.state = "Loaded";
+      for (const entry of refs) if (entry.state === "Loading") this.settle(entry.id, entry, true);
       return;
     }
-    this.settle(result.preloadId, entry, false, {
+    const failure: Failure = {
       errorMessage: result.error ?? "",
       ...(result.assetLabel ? { assetLabel: result.assetLabel } : {}),
       ...(result.sources?.length ? { sources: result.sources } : {}),
-    });
-    // The host drops a failed request's sources; a script's handle keeps its error.
-    if (entry.handle) this.dropHost(result.preloadId, entry);
-    else this.release(result.preloadId);
+    };
+    // The host drops a failed request's sources, for every reference; a script's handle keeps its error.
+    this.endHosted(hosted);
+    for (const entry of refs) {
+      entry.hosted = null;
+      if (!entry.handle) this.preloads.delete(entry.id);
+      this.settle(entry.id, entry, false, failure);
+    }
   }
 
   release(preloadId: string): void {
@@ -169,7 +206,7 @@ export class RuntimeAssetPreloads {
     if (!entry) return;
     this.preloads.delete(preloadId);
     if (entry.state === "Loading") this.settle(preloadId, entry, false, { errorMessage: `Asset preload cancelled for ${entry.ownerId}` });
-    this.dropHost(preloadId, entry);
+    this.dropHost(entry);
   }
 
   /** A script releases only its load handles; a consumer's load has no id a script holds. */
@@ -214,14 +251,36 @@ export class RuntimeAssetPreloads {
   private create(assetGuids: readonly string[], ownerId: string, options: RuntimeAssetPreloadOptions, handle: boolean): [string, Preload] {
     const guids = [...new Set(assetGuids.filter(guid => typeof guid === "string" && guid.trim()).map(guid => guid.trim()))];
     const preloadId = `asset-preload:${this.sessionId}:${++this.nextId}`;
-    const entry: Preload = { ownerId: options.sessionWide ? "session" : ownerId, assetGuids: guids, progress: 0, state: "Loading",
-      failure: NO_FAILURE, handle, hosted: false, waiters: new Set() };
+    const entry: Preload = { id: preloadId, ownerId: options.sessionWide ? "session" : ownerId, assetGuids: guids, progress: 0,
+      state: "Loading", failure: NO_FAILURE, handle, hosted: null, waiters: new Set() };
     this.preloads.set(preloadId, entry);
     return [preloadId, entry];
   }
 
-  private send(preloadId: string, entry: Preload, options: RuntimeAssetPreloadOptions): void {
-    entry.hosted = true;
+  /**
+   * Holds the asset set: a reference on the live transaction for exactly this set, else a new host request. A set the
+   * host has prepared completes on a later task, never in the caller's stack, as a host answer does. The first
+   * request's priority stands for a joined transaction: the bridge has no message that reschedules one.
+   */
+  private attach(preloadId: string, entry: Preload, options: RuntimeAssetPreloadOptions): void {
+    const key = entry.assetGuids.length ? JSON.stringify([...entry.assetGuids].sort()) : "";
+    const shared = key ? this.hostedByKey.get(key) : undefined;
+    if (!shared) { this.send(preloadId, entry, key, options); return; }
+    shared.refs.add(entry);
+    entry.hosted = shared;
+    entry.progress = shared.progress;
+    if (shared.state === "Loaded") {
+      this.defer(() => {
+        if (this.preloads.get(preloadId) === entry && entry.state === "Loading" && entry.hosted === shared) this.settle(preloadId, entry, true);
+      });
+    }
+  }
+
+  private send(preloadId: string, entry: Preload, key: string, options: RuntimeAssetPreloadOptions): void {
+    const hosted: Hosted = { id: preloadId, key, state: "Loading", progress: 0, refs: new Set([entry]) };
+    entry.hosted = hosted;
+    this.hostedById.set(preloadId, hosted);
+    if (key) this.hostedByKey.set(key, hosted);
     try {
       this.emit({ type: "assetPreload", preloadId, ownerId: entry.ownerId, assetGuids: [...entry.assetGuids],
         // A script may pass any string; anything but a known priority schedules as Normal.
@@ -229,7 +288,7 @@ export class RuntimeAssetPreloads {
     } catch (error) {
       if (!entry.handle) this.preloads.delete(preloadId);
       this.settle(preloadId, entry, false, { errorMessage: String(error) });
-      try { this.dropHost(preloadId, entry); } catch { /* The failed transport cannot retain local ownership. */ }
+      try { this.dropHost(entry); } catch { /* The failed transport cannot retain local ownership. */ }
     }
   }
 
@@ -243,9 +302,20 @@ export class RuntimeAssetPreloads {
     for (const resolve of waiters) resolve(result);
   }
 
-  private dropHost(preloadId: string, entry: Preload): void {
-    if (!entry.hosted) return;
-    entry.hosted = false;
-    this.emit({ type: "assetPreloadRelease", preloadId });
+  /** Drops the reference's hold; the host releases the set when its last reference goes. */
+  private dropHost(entry: Preload): void {
+    const hosted = entry.hosted;
+    if (!hosted) return;
+    entry.hosted = null;
+    hosted.refs.delete(entry);
+    if (hosted.refs.size) return;
+    this.endHosted(hosted);
+  }
+
+  /** Forgets the transaction and tells the host to release its sources. */
+  private endHosted(hosted: Hosted): void {
+    this.hostedById.delete(hosted.id);
+    if (this.hostedByKey.get(hosted.key) === hosted) this.hostedByKey.delete(hosted.key);
+    this.emit({ type: "assetPreloadRelease", preloadId: hosted.id });
   }
 }

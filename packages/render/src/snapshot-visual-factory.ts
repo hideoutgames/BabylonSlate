@@ -8,7 +8,7 @@ import { createDynamicRuntimeMesh } from "./dynamic-runtime-mesh";
 import { createMirrorSurfaceMesh } from "./mirrors";
 import { Quaternion } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { createEnginePlane } from "./engine-primitives";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import {
@@ -35,7 +35,7 @@ import {
   applyUserInterfaceFallback,
 } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
-import { markEmptySurface } from "./overlay-empty-surface";
+import { markEmptySurface, markMaterialOnlySprite } from "./overlay-empty-surface";
 import { createOverlayPanelMesh } from "./overlay-panel-mesh";
 import {
   beginSlotModelAnimLoad,
@@ -401,6 +401,9 @@ export function createPlayMesh(
         )
       : createPrimitiveMesh(scene, name, "sprite");
     applyAlbedoTexture(mesh, scene, payload?.textureGuid, binding, { shadingMode });
+    // No texture (no Sprite assigned yet, as before Begin Play sets one): Play draws no white placeholder. The quad
+    // draws only a Material override or a texture bound later; a later Sprite assignment stages its textured quad.
+    if (!payload?.textureGuid) markMaterialOnlySprite(mesh);
     // Sprite clip crossfades blend the slot's own visual (`resolvePlaySpriteSlot`);
     // a component part's quad must not take over that single tracked overlay.
     if (payload && binding && meshName === undefined) {
@@ -441,7 +444,7 @@ export function createPlayMesh(
       mesh.isPickable = false;
       return mesh;
     }
-    const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
+    const mesh = createEnginePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     // A 2D Material, and a 2D Button (its current state's Material), draw only a User Interface Material; with none they draw nothing.
     applyUserInterfaceFallback(mesh);
     markEmptySurface(mesh);

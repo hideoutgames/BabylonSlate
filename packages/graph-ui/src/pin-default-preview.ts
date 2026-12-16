@@ -1,4 +1,4 @@
-import { normalizePaletteColorValue, normalizeTag, normalizeTagContainer, type PaletteColorValue, type TagContainer } from "@haptic/core";
+import { fitVectorComponents, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, type PaletteColorValue, type TagContainer } from "@haptic/core";
 import {
   customEasingCurveEnumLabel,
   defaultJsValue,
@@ -90,24 +90,29 @@ function asNumberArray(value: unknown): number[] | undefined {
 function coerceLiteralValue(type: PinType, value: unknown): unknown {
   const numbers = asNumberArray(value);
   if (!numbers) return value;
-  const component = (index: number, fallback = 0) => numbers.length === 1 ? numbers[0]! : numbers[index] ?? fallback;
+  // Vectors and colours widen by the engine's rule (`fitVectorComponents`); a quaternion's missing w is identity's.
+  const fit = (width: number) => fitVectorComponents(numbers, width);
   switch (type.kind) {
     case "int":
     case "float":
       return numbers[0] ?? 0;
-    case "vec2":
-      return { x: component(0), y: component(1) };
-    case "vec3":
-      return { x: component(0), y: component(1), z: component(2) };
+    case "vec2": {
+      const [x, y] = fit(2);
+      return { x, y };
+    }
+    case "vec3": {
+      const [x, y, z] = fit(3);
+      return { x, y, z };
+    }
     case "color":
-    case "vec4":
-    case "quat":
-      return {
-        x: component(0),
-        y: component(1),
-        z: component(2),
-        w: component(3, type.kind === "quat" || type.kind === "color" ? 1 : 0),
-      };
+    case "vec4": {
+      const [x, y, z, w] = fit(4);
+      return { x, y, z, w };
+    }
+    case "quat": {
+      const component = (index: number, fallback = 0) => numbers.length === 1 ? numbers[0]! : numbers[index] ?? fallback;
+      return { x: component(0), y: component(1), z: component(2), w: component(3, 1) };
+    }
     default:
       return value;
   }

@@ -181,7 +181,7 @@ test("a Class with parent Dialogue Player offers its events, functions and Dialo
   // Its own graph binds the player's events, calls its functions and reads its Dialogue, all on Self.
   await editor.getByTestId("graph-add-node").click();
   const search = page.getByTestId("node-palette-search");
-  for (const title of ["Bind Event To On Line", "Bind Event To On Choice", "Call Start Dialogue", "Call Advance", "Call Get Current Options", "Get Dialogue", "Set Dialogue"]) {
+  for (const title of ["Bind Event To On Line", "Bind Event To On Choice", "Start Dialogue", "Advance", "Get Current Options", "Get Dialogue", "Set Dialogue"]) {
     await search.fill(title);
     await expect(paletteRow(page, title)).toHaveCount(1);
   }

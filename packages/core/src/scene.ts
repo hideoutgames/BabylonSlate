@@ -12,6 +12,7 @@ import { normalizeRenderEffectsOverrides, type RenderEffectsOverrides } from "./
 import { parseSplineProperties, SPLINE_COMPONENT_CLASS_ID } from "./spline-component";
 import { normalizeSceneStreamingProperties } from "./scene-streaming";
 import type { SerializedGraph } from "./project";
+import { applyRootScaleToComponents, isIdentityRootScale, normalizeRootScale, type RootScale } from "./prefab-root-scale";
 import {
   SCENE_LAYER_FALLBACK_RESOLUTION,
   normalizeSceneLayerCanvasDesign,
@@ -516,15 +517,29 @@ function normalizeComponent(
 /** Prefab asset payload: logic-free component templates only. */
 export interface SerializedPrefab {
   components: SerializedComponent[];
+  /** The Prefab Root's Scale, baked into the top-level rows of its template; omitted for 1, 1, 1. */
+  rootScale?: RootScale;
 }
 
 export function normalizePrefab(value: unknown): SerializedPrefab {
   const source = (value ?? {}) as Record<string, unknown>;
+  // A Prefab inherits nothing, so 1, 1, 1 is never stored.
+  const rootScale = normalizeRootScale(source.rootScale);
   return {
     components: Array.isArray(source.components)
       ? source.components.map(normalizeComponent)
       : [],
+    ...(rootScale && !isIdentityRootScale(rootScale) ? { rootScale } : {}),
   };
+}
+
+/**
+ * The components a Prefab asset's placed copies take: its rows with its Root Scale baked into the top-level ones
+ * (`applyRootScaleToComponents`). Every Prefab template producer reads it, so placement, sync, Play and export agree.
+ */
+export function prefabTemplateComponents(value: unknown): SerializedComponent[] {
+  const prefab = normalizePrefab(value);
+  return applyRootScaleToComponents(prefab.components, prefab.rootScale);
 }
 
 /** A missing actor id becomes `actor-<index>`, suffixed until no other actor uses it. */

@@ -7,8 +7,8 @@ import { SCENE_LAYER_PREVIEW_PRESETS } from "../lib/scene-layer-preview-size";
 
 /**
  * A Scene Layer tab's Preview Size island control: the screen shape its viewport lays the layer out for (Canvas, the
- * aspect presets, or Custom pixels), so elements show where their anchors put them. Session state only. While it is
- * not Canvas the viewport only outlines top-level elements, and the control says View Only.
+ * aspect presets, or Custom pixels), so elements show where their anchors put them, and are edited there. Session
+ * state only.
  */
 export function SceneLayerPreviewSizeControls({
   size,
@@ -92,10 +92,6 @@ export function SceneLayerPreviewSizeControls({
             data-testid="scene-layer-preview-size-height"
           />
         </div>
-      ) : null}
-      {size.preset !== "canvas" ? (
-        // Live state the user must see: top-level elements cannot be moved or resized while previewing another shape.
-        <span className="px-1 text-xs text-muted-foreground" data-testid="scene-layer-preview-size-status">View Only</span>
       ) : null}
     </>
   );

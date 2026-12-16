@@ -37,6 +37,8 @@ export interface ContentBrowserContextMenusDeps extends ContentBrowserTileMenuDe
   handleImport: () => Promise<void>;
   /** The **Source Control** submenu for a selection of assets, built as the menu opens; null while it is Off. */
   sourceControlMenu: (guids: readonly string[]) => ContextMenuItem | null;
+  /** Select mode is on: the tile menu offers no **Select**. */
+  selecting: boolean;
 }
 
 /**
@@ -107,6 +109,8 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     handleImport,
     sourceControlMenu,
     requestMsdfGeneration,
+    enterSelectMode,
+    selecting,
   } = deps;
   const tileContextItems = useMemo(
     () => contentBrowserTileMenuItems({
@@ -141,11 +145,13 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       classParentOf,
       getOpenDocuments,
       requestMsdfGeneration,
+      enterSelectMode,
     }),
     [
       classParentOf,
       getOpenDocuments,
       requestMsdfGeneration,
+      enterSelectMode,
       assetRegistry,
       busy,
       projectGuid,
@@ -279,6 +285,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
             const font = normalizeFontPayload(asset.header.payload, asset.header.name);
             return font.pixelSize === 0 && font.representations.source;
           })(),
+          selecting,
           canAssignSkeleton: (() => {
             const asset = guids.length === 1 && folders.length === 0 ? assetRegistry?.getByGuid(guids[0]!) : undefined;
             return asset?.header.type === "Model" && canAssignSkeleton(asset.header.payload);
@@ -292,7 +299,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
           ),
         }),
       ),
-    [assetRegistry, classParentOf, projectGuid, thumbnailsEnabled],
+    [assetRegistry, classParentOf, projectGuid, selecting, thumbnailsEnabled],
   );
 
   const docs = useDocumentation();

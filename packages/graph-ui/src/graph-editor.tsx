@@ -28,8 +28,10 @@ import {
 import "@xyflow/react/dist/style.css";
 import "./graph-editor.css";
 import { GraphViewportControls } from "./graph-viewport-controls";
+import { initialGraphDetail, nextGraphDetail, type GraphDetail } from "./graph-detail";
 import { GraphInteractionSettingsContext, NodeShakeTracker, snapPositionToGrid } from "./graph-interaction-settings";
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -37,13 +39,15 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { editMathExpressionFormula, pinDefaultPropertyKey } from "@haptic/scripting";
 import { PinDefaultEditorContext } from "./pin-default-editor-context";
 import { inlinePinDefaultStorageValue } from "./pin-default-value";
-import { ClipboardPasteIcon, CopyIcon, Trash2Icon, UnlinkIcon, WaypointsIcon } from "lucide-react";
+import { ClipboardPasteIcon, CopyIcon, CopyPlusIcon, Trash2Icon, UnlinkIcon, WaypointsIcon } from "lucide-react";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { GRAPH_ISLAND_INSET, GRAPH_TOOL_COLUMN_EDGE, GraphActionsIsland, GraphToolColumn, type GraphToolbarActionButton } from "./graph-toolbar";
 import { graphToolbarOverflow } from "./graph-toolbar-layout";
@@ -97,6 +101,7 @@ import {
 } from "./graph-model";
 import {
   type CanvasNode,
+  canvasNodeBox,
   graphNodeTypes,
   resolveNodeType,
   zipPinRows,
@@ -157,6 +162,12 @@ import { graphConnectionRadius, graphDistanceScale } from "./graph-distance-scal
 import type { GraphFormatLayout } from "./format-layout";
 import { freeColumnPosition, freeNodePosition } from "./graph-placement";
 import {
+  clampPointToRect,
+  nonOverlappingOffset,
+  pasteCascadeStep,
+  pasteTranslation,
+} from "./graph-paste-placement";
+import {
   VALUE_DRAG_NODE_ID,
   createValueDropPreviewStore,
   nearestValueDropTarget,
@@ -168,6 +179,10 @@ import { findProximityConnections, pinBox, pinBoxWithinReach, type PinBox, type 
 import { findWireInsertion, type InsertionWire, type WireInsertion } from "./graph-wire-insert";
 import { connectReplacesEnds } from "./graph-connect";
 import {
+  GRAPH_VIRTUALIZE_GESTURE_KEEP_PX,
+  GRAPH_VIRTUALIZE_GESTURE_MAX_MARGIN_FLOW,
+  GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX,
+  GRAPH_VIRTUALIZE_MAX_MARGIN_FLOW,
   GRAPH_VIRTUALIZE_OVERSCAN_PX,
   estimateGraphNodeSize,
   graphNodeSize,
@@ -343,7 +358,8 @@ export interface GraphEditorProps {
   toolbarExtra?: ReactNode;
   selectedAttachmentId?: string | null;
   onAttachmentSelect?: (id: string | null) => void;
-  hiddenToolbarActions?: Array<"copy" | "paste" | "delete" | "breakLinks" | "format">;
+  /** Hides toolbar actions, with their menu items and keys. Duplicate is hidden with Copy or Paste too. */
+  hiddenToolbarActions?: Array<"copy" | "paste" | "duplicate" | "delete" | "breakLinks" | "format">;
   /**
    * The host's own Format layout, in place of the Script graph formatter: Format passes it every node (measured size,
    * else the estimate, and its data), every wire and the selected ids (empty with nothing selected, which the layout
@@ -520,7 +536,6 @@ export interface GraphEditorProps {
 export type GraphPasteElements = { nodes: CanvasNode[]; edges: Edge[] };
 export type GraphPasteResult = { nodes: CanvasNode[]; notice?: string };
 
-const PASTE_OFFSET = 40;
 /** Long enough to read; the hint never blocks editing meanwhile. */
 const NOTICE_MS = 4000;
 /** A stable default, so the menu and key handlers do not rebuild every render. */
@@ -546,27 +561,6 @@ function uniqueNodeId(base: string, taken: ReadonlySet<string>): string {
     const id = `${base}-${suffix}`;
     if (!taken.has(id)) return id;
   }
-}
-
-/**
- * Nudge a placement by `PASTE_OFFSET` steps until none of `positions` lands
- * on an existing node, so repeated pastes cascade.
- */
-function nonOverlappingOffset(
-  positions: ReadonlyArray<{ x: number; y: number }>,
-  existing: ReadonlyArray<{ position: { x: number; y: number } }>,
-): number {
-  const overlaps = (offset: number) =>
-    positions.some((position) =>
-      existing.some(
-        (node) =>
-          Math.abs(node.position.x - (position.x + offset)) < PASTE_OFFSET &&
-          Math.abs(node.position.y - (position.y + offset)) < PASTE_OFFSET,
-      ),
-    );
-  let offset = PASTE_OFFSET;
-  while (overlaps(offset)) offset += PASTE_OFFSET;
-  return offset;
 }
 
 /** The canvas node an Add Node row adds (also the knot a wire's double-click inserts). */
@@ -1021,6 +1015,8 @@ function ghostWirePath(source: { x: number; y: number }, target: { x: number; y:
 }
 
 type GraphClip = { nodes: CanvasNode[]; edges: Edge[] };
+/** A pointer's client point and `pointerType`. */
+type GraphPointer = { x: number; y: number; type: string };
 
 type VisibleGraph = { nodes: CanvasNode[]; edges: Edge[] };
 type VisibleGraphInputs = {
@@ -1034,6 +1030,10 @@ type VisibleGraphInputs = {
   zoom: number;
   /** How far the transform may pan from `x`, `y` before the culled set can change. */
   hold: GraphCullHold | undefined;
+  /** The nodes mounted for being near the view, which the next cull keeps until they are farther out. */
+  near: ReadonlySet<string> | undefined;
+  /** Whether the user was panning or zooming, which keeps mounted nodes farther out. */
+  gesture: boolean;
   result: VisibleGraph;
 };
 
@@ -1051,6 +1051,17 @@ function useStableHostCallback<A extends unknown[], R>(callback: ((...args: A) =
 }
 
 /** The same mounted nodes and edges, element for element. */
+function sameList<T>(left: readonly T[], right: readonly T[]): boolean {
+  return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
+/** `next`, reusing `previous`'s node and wire arrays (or `previous` itself) where their entries are the same. */
+function stableVisibleGraph(previous: VisibleGraph, next: VisibleGraph): VisibleGraph {
+  const nodes = sameList(previous.nodes, next.nodes) ? previous.nodes : next.nodes;
+  const edges = sameList(previous.edges, next.edges) ? previous.edges : next.edges;
+  return nodes === previous.nodes && edges === previous.edges ? previous : { nodes, edges };
+}
+
 function sameVisibleGraph(left: VisibleGraph, right: VisibleGraph): boolean {
   return (
     left === right ||
@@ -1143,6 +1154,166 @@ function ConnectionRadiusSync() {
   useEffect(() => {
     storeApi.setState({ connectionRadius: radius });
   }, [radius, storeApi]);
+  return null;
+}
+
+/**
+ * `data-graph-gesture` on the editor root: while the user pans or zooms a compact canvas, nodes are drawn as plain
+ * boxes in their title colour (graph-editor.css), which the browser can draw for a thousand nodes within a frame.
+ * Full detail, small graphs (never compact), wire drags and node drags (no viewport gesture) never set it.
+ */
+function applyGraphGesture(root: HTMLElement, gesture: boolean, detail: GraphDetail, boxes: GestureBoxesFlag): void {
+  boxes.setCompact(detail === "compact");
+  const on = gesture && detail === "compact";
+  if (on) root.dataset.graphGesture = "";
+  else delete root.dataset.graphGesture;
+  boxes.set(on);
+}
+
+/**
+ * Whether the canvas is compact, so `GestureBoxes` keeps its boxes built (undrawn) for a gesture to show at once, and
+ * whether they are shown; shared by `GraphDetailSync` and the boxes without rendering the canvas.
+ */
+type GestureBoxesFlag = {
+  compact: boolean;
+  on: boolean;
+  set: (on: boolean) => void;
+  setCompact: (compact: boolean) => void;
+  subscribe: (listener: () => void) => () => void;
+};
+
+function createGestureBoxesFlag(): GestureBoxesFlag {
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  const flag: GestureBoxesFlag = {
+    compact: false,
+    on: false,
+    set(on) {
+      if (flag.on === on) return;
+      flag.on = on;
+    },
+    setCompact(compact) {
+      if (flag.compact === compact) return;
+      flag.compact = compact;
+      notify();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  return flag;
+}
+
+/** A node's box, kept per node object, so building the boxes again after an edit rebuilds only the nodes it changed. */
+const gestureBoxElements = new WeakMap<CanvasNode, ReactNode>();
+
+function gestureBox(node: CanvasNode): ReactNode {
+  let element = gestureBoxElements.get(node);
+  if (!element) {
+    const { width, height } = graphNodeSize(node);
+    const { role, color } = canvasNodeBox(node.type, node.data);
+    element = (
+      <rect
+        key={node.id}
+        x={node.position.x}
+        y={node.position.y}
+        width={width}
+        height={height}
+        data-role={role}
+        data-selected={node.selected ? "" : undefined}
+        style={color ? { fill: color } : undefined}
+      />
+    );
+    gestureBoxElements.set(node, element);
+  }
+  return element;
+}
+
+/**
+ * Every node of the graph as one rectangle in its title-bar colour, at its place and size. Built whenever the canvas
+ * is compact and kept undrawn (`display: none`), so a gesture's `data-graph-gesture` only has to show it while the
+ * node layer is skipped.
+ */
+// Memoized: the canvas renders for every cull change of a pan, and the boxes change only with the nodes.
+const GestureBoxes = memo(function GestureBoxes({ flag, nodes }: { flag: GestureBoxesFlag; nodes: CanvasNode[] }) {
+  const compact = useSyncExternalStore(flag.subscribe, () => flag.compact, () => false);
+  if (!compact) return null;
+  return (
+    <svg className="graph-gesture-boxes" aria-hidden="true" width="1" height="1" data-testid="graph-gesture-boxes">
+      {nodes.map(gestureBox)}
+    </svg>
+  );
+});
+
+/** A read-only canvas's connection check: a module constant, so it never changes between renders. */
+const refuseConnection = () => false;
+
+/**
+ * Writes the canvas's level of detail (`graph-detail.ts`) to the editor root as `data-graph-detail`, from the
+ * zoom with hysteresis. It sets the attribute directly, so a zoom renders neither the canvas nor its nodes.
+ */
+function GraphDetailSync({ rootRef, nodeCount, gesture, gestureStartZoom, boxes }: {
+  rootRef: RefObject<HTMLDivElement | null>;
+  nodeCount: number;
+  /** A pan or zoom the user is making (`viewportGesture`). */
+  gesture: boolean;
+  /** The zoom when that gesture began; the boxes show only once it zooms, so a plain pan keeps drawing the nodes. */
+  gestureStartZoom: RefObject<number | null>;
+  boxes: GestureBoxesFlag;
+}) {
+  const storeApi = useStoreApi();
+  const nodeCountRef = useRef(nodeCount);
+  const detailRef = useRef<GraphDetail>("full");
+  // The gesture has zoomed: wheel and pinch do, a pan never does.
+  const gestureRef = useRef(false);
+  const gestureActiveRef = useRef(gesture);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+    detailRef.current = initialGraphDetail(storeApi.getState().transform[2], nodeCountRef.current);
+    root.dataset.graphDetail = detailRef.current;
+    applyGraphGesture(root, gestureRef.current, detailRef.current, boxes);
+    const unsubscribe = storeApi.subscribe((state) => {
+      const zoom = state.transform[2];
+      const startZoom = gestureStartZoom.current;
+      const zoomed = !gestureRef.current && gestureActiveRef.current && startZoom !== null && zoom !== startZoom;
+      if (zoomed) gestureRef.current = true;
+      const detail = detailRef.current;
+      const next = nextGraphDetail(detail, zoom, nodeCountRef.current);
+      if (next === detail && !zoomed) return;
+      detailRef.current = next;
+      root.dataset.graphDetail = next;
+      applyGraphGesture(root, gestureRef.current, next, boxes);
+    });
+    return () => {
+      unsubscribe();
+      delete root.dataset.graphDetail;
+      delete root.dataset.graphGesture;
+      boxes.set(false);
+    };
+  }, [boxes, gestureStartZoom, rootRef, storeApi]);
+  useLayoutEffect(() => {
+    gestureActiveRef.current = gesture;
+    const startZoom = gestureStartZoom.current;
+    // A zoom that already moved before this commit (the wheel event that started the gesture) counts.
+    gestureRef.current = gesture && startZoom !== null && storeApi.getState().transform[2] !== startZoom;
+    const root = rootRef.current;
+    if (root) applyGraphGesture(root, gestureRef.current, detailRef.current, boxes);
+  }, [boxes, gesture, gestureStartZoom, rootRef, storeApi]);
+  // The node count changes with an edit, not with the view, so it is applied here and read by the zoom subscription.
+  useLayoutEffect(() => {
+    nodeCountRef.current = nodeCount;
+    const root = rootRef.current;
+    if (!root) return;
+    const next = nextGraphDetail(detailRef.current, storeApi.getState().transform[2], nodeCount);
+    if (next === detailRef.current) return;
+    detailRef.current = next;
+    root.dataset.graphDetail = next;
+    applyGraphGesture(root, gestureRef.current, next, boxes);
+  }, [boxes, nodeCount, rootRef, storeApi]);
   return null;
 }
 
@@ -1450,6 +1621,24 @@ function GraphEditorCanvas({
   }, [notice]);
   const lastPaneTapRef = useRef(0);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  // The last pointer the page saw (client point and type), for Paste: a mouse
+  // pastes where it is, touch and pen at the centre of the view. Document-wide,
+  // so a mouse that left the canvas still pastes at the closest point inside it.
+  const lastPointerRef = useRef<GraphPointer | null>(null);
+  useEffect(() => {
+    const record = (event: PointerEvent) => {
+      // jsdom's synthetic pointer events carry no type or point.
+      if (typeof event.pointerType !== "string" || event.pointerType === "") return;
+      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
+      lastPointerRef.current = { x: event.clientX, y: event.clientY, type: event.pointerType };
+    };
+    document.addEventListener("pointerdown", record, true);
+    document.addEventListener("pointermove", record, true);
+    return () => {
+      document.removeEventListener("pointerdown", record, true);
+      document.removeEventListener("pointermove", record, true);
+    };
+  }, []);
   const skipPaneClickRef = useRef(false);
   const membersRef = useRef(initialGraph.members);
   const componentsRef = useRef(initialGraph.components);
@@ -1528,6 +1717,10 @@ function GraphEditorCanvas({
   // The graph the memo above resolved; commitGraph can advance graphStateRef
   // before the next commit, so reuse requires both to match by identity.
   const pinDisplaySourceRef = useRef({ nodes, edges, types: pinDisplayTypes });
+  // The Node Connection Assistant's resolved proposals, by the proposed wire ids, for one set of pins and wires.
+  const proposalTypesRef = useRef<{ pinNodes: unknown; edges: Edge[]; types: Map<string, ReturnType<typeof displayPinTypesForGraph>> }>(
+    { pinNodes: null, edges: [], types: new Map() },
+  );
   useLayoutEffect(() => {
     pinDisplayTypesRef.current = pinDisplayTypes;
     pinDisplaySourceRef.current = { nodes, edges, types: pinDisplayTypes };
@@ -1684,6 +1877,9 @@ function GraphEditorCanvas({
     () => new Set(hiddenToolbarActions),
     [hiddenToolbarActions],
   );
+  // Duplicate is a copy and a paste in one step, so a host that hides either hides it too.
+  const duplicateHidden =
+    hiddenToolbar.has("duplicate") || hiddenToolbar.has("copy") || hiddenToolbar.has("paste");
 
   // Pointer, Drag Select, Pan or Cut Links: one choice for the whole editor session
   // (`graph-tool-mode.ts`), read at each press. A read-only canvas shows no tool rail, so it keeps
@@ -2597,13 +2793,29 @@ function GraphEditorCanvas({
       let proposedEdges = currentEdges;
       // Wildcards are resolved again only after the proposed edges change.
       let resolvedEdges: Edge[] | null = null;
+      // A drag proposes the same wires frame after frame: their resolution is kept while the pins and the graph's
+      // own wires stay the same (positions do not matter), instead of resolving the whole graph on every move.
+      const pinNodesNow = selectPinDisplayNodes(currentNodes);
+      let proposals = proposalTypesRef.current;
+      if (proposals.pinNodes !== pinNodesNow || proposals.edges !== currentEdges) {
+        proposals = { pinNodes: pinNodesNow, edges: currentEdges, types: new Map() };
+        proposalTypesRef.current = proposals;
+      }
       const resolveProposed = () => {
         if (resolvedEdges === proposedEdges) return;
         const rendered = pinDisplaySourceRef.current;
-        pinDisplayTypesRef.current =
-          rendered.nodes === currentNodes && rendered.edges === proposedEdges
-            ? rendered.types
-            : displayPinTypesForGraph(currentNodes, proposedEdges);
+        if (rendered.nodes === currentNodes && rendered.edges === proposedEdges) {
+          pinDisplayTypesRef.current = rendered.types;
+        } else {
+          const key = proposedEdges.map((edge) => edge.id).join("\n");
+          let types = proposals.types.get(key);
+          if (!types) {
+            types = displayPinTypesForGraph(currentNodes, proposedEdges);
+            if (proposals.types.size >= 16) proposals.types.clear();
+            proposals.types.set(key, types);
+          }
+          pinDisplayTypesRef.current = types;
+        }
         resolvedEdges = proposedEdges;
       };
       const accepted: OrientedConnection[] = [];
@@ -2656,6 +2868,7 @@ function GraphEditorCanvas({
       nodesDraggable,
       normalizeConnection,
       readOnly,
+      selectPinDisplayNodes,
       storeApi,
       uniqueDirectedPairOnConnect,
     ],
@@ -2931,6 +3144,45 @@ function GraphEditorCanvas({
     if (!pendingPinRef.current) return;
     pendingPinRef.current = null;
     setPendingPin(null);
+  }, []);
+
+  // ReactFlow copies each handler prop into its store when it changes, and every store update runs the selectors of
+  // every mounted node, pin and wire: handlers that stay the same across renders spare that on each canvas render.
+  const handleNodeDragStart: OnNodeDrag<CanvasNode> = useCallback((_event, node, dragged) => {
+    nodeDragRef.current = {
+      origin: new Map((dragged.length ? dragged : [node]).map((entry) => [entry.id, { ...entry.position }])),
+      cancelled: false,
+      autoPan: true,
+    };
+    dropChosenPin();
+    proximityDragRef.current = !readOnly && nodesDraggable;
+    shakenRef.current = false;
+    shakenPairsRef.current.clear();
+    const zoom = storeApi.getState().transform[2];
+    shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, performance.now());
+  }, [dropChosenPin, nodesDraggable, readOnly, storeApi]);
+  const onSessionViewportChangeRef = useRef(onSessionViewportChange);
+  useLayoutEffect(() => {
+    onSessionViewportChangeRef.current = onSessionViewportChange;
+  });
+  // True from the start of a pan or zoom the user makes (drag, wheel, pinch) to its end: meanwhile the cull keeps the
+  // nodes it mounted much farther out (`GRAPH_VIRTUALIZE_GESTURE_KEEP_PX`), so moving back and forth mounts nothing
+  // again, and unmounts the rest once, when the gesture ends. A programmatic move (fit, frame a node) has no event.
+  const [viewportGesture, setViewportGesture] = useState(false);
+  const [gestureBoxes] = useState(createGestureBoxesFlag);
+  const gestureStartZoomRef = useRef<number | null>(null);
+  const handleMoveStart = useCallback((event: unknown, viewport: { x: number; y: number; zoom: number }) => {
+    if (!event) return;
+    gestureStartZoomRef.current = viewport.zoom;
+    setViewportGesture(true);
+  }, []);
+  const handleMoveEnd = useCallback((event: unknown, viewport: { x: number; y: number; zoom: number }) => {
+    // A programmatic move inside a gesture also ends (without an event); only the gesture's own end settles.
+    if (event) {
+      gestureStartZoomRef.current = null;
+      setViewportGesture(false);
+    }
+    onSessionViewportChangeRef.current?.(viewport);
   }, []);
 
   // Doing anything else drops the chosen pin: a tap on a node, a wire, a control or the toolbar (the empty
@@ -3586,17 +3838,43 @@ function GraphEditorCanvas({
     return true;
   }, [clipFromSelection]);
 
-  // One graph change, so one undo entry however many nodes arrive.
+  // The flow point a paste lands on: a mouse's point, moved inside the canvas when the
+  // mouse is outside it; for touch, pen, no pointer or no pointer given, the centre of the
+  // view. Null for a canvas with no size yet (a hidden tab), which pastes beside the originals.
+  const pasteTargetFor = useCallback(
+    (pointer: GraphPointer | null): { x: number; y: number } | null => {
+      const bounds = wrapperRef.current?.getBoundingClientRect();
+      if (!bounds || bounds.width <= 0 || bounds.height <= 0) return null;
+      const client = pointer?.type === "mouse"
+        ? clampPointToRect(pointer, bounds)
+        : { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+      return screenToFlowPosition(client);
+    },
+    [screenToFlowPosition],
+  );
+
+  // One graph change, so one undo entry however many nodes arrive. With a
+  // `target` the group's box is centred on it; without one (Duplicate) each copy
+  // lands beside its original.
   const pasteClip = useCallback(
-    (clip: GraphClip | null): boolean => {
+    (clip: GraphClip | null, target: { x: number; y: number } | null): boolean => {
       if (!clip) return false;
       const pasteable = clip.nodes.filter((node) => !isProtectedNode(node));
       if (pasteable.length === 0) return false;
       const current = graphStateRef.current.nodes;
-      // Each paste lands one step past the copies already on the canvas.
+      const shift = target
+        ? pasteTranslation(
+          pasteable.map((node) => ({ ...node.position, ...graphNodeSize(node) })),
+          target,
+          nodeSnapGrid,
+        )
+        : { x: 0, y: 0 };
+      // Each paste lands one step past the copies already on the canvas; one aimed at a
+      // free spot lands right there.
       const offset = nonOverlappingOffset(
-        pasteable.map((node) => node.position),
+        pasteable.map((node) => ({ x: node.position.x + shift.x, y: node.position.y + shift.y })),
         current,
+        target ? { start: 0, step: pasteCascadeStep(nodeSnapGrid) } : undefined,
       );
       const taken = new Set(current.map((node) => node.id));
       const idMap = new Map<string, string>();
@@ -3611,8 +3889,8 @@ function GraphEditorCanvas({
             id,
             selected: true,
             position: {
-              x: node.position.x + offset,
-              y: node.position.y + offset,
+              x: node.position.x + shift.x + offset,
+              y: node.position.y + shift.y + offset,
             },
             // Pin defaults and `__pins` nest, so each copy owns its own.
             data: structuredClone(node.data),
@@ -3663,17 +3941,18 @@ function GraphEditorCanvas({
       );
       return true;
     },
-    [commitGraph, nodeDragHandle, showNotice],
+    [commitGraph, nodeDragHandle, nodeSnapGrid, showNotice],
   );
 
+  // Pastes at `pointer` when it is a mouse, else at the centre of the view.
   const pasteClipboard = useCallback(
-    (): boolean => pasteClip(clipboardRef.current),
-    [pasteClip],
+    (pointer: GraphPointer | null): boolean => pasteClip(clipboardRef.current, pasteTargetFor(pointer)),
+    [pasteClip, pasteTargetFor],
   );
 
   // Copy and paste in one step; the clipboard keeps what it held.
   const duplicateSelection = useCallback(
-    (): boolean => pasteClip(clipFromSelection()),
+    (): boolean => pasteClip(clipFromSelection(), null),
     [clipFromSelection, pasteClip],
   );
 
@@ -4108,9 +4387,10 @@ function GraphEditorCanvas({
         case "copy":
           return !hiddenToolbar.has("copy") && copySelection();
         case "paste":
-          return !hiddenToolbar.has("paste") && pasteClipboard();
+          // A key chord pastes where the last pointer is (a mouse), or at the view centre.
+          return !hiddenToolbar.has("paste") && pasteClipboard(lastPointerRef.current);
         case "duplicate":
-          if (hiddenToolbar.has("copy") || hiddenToolbar.has("paste")) return false;
+          if (duplicateHidden) return false;
           // The graph owns this chord while it is engaged, even with nothing
           // selected: the browser's bookmark dialog is never wanted here.
           duplicateSelection();
@@ -4154,7 +4434,7 @@ function GraphEditorCanvas({
           return true;
       }
     },
-    [breakSelectionLinks, breakpoints, copySelection, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
+    [breakSelectionLinks, breakpoints, copySelection, duplicateHidden, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
   );
   /**
    * Open Documentation For Selection (F1 by default): the first selected node's page. Returns null when the key is
@@ -4231,6 +4511,8 @@ function GraphEditorCanvas({
       const editable = currentNodes.some(
         (node) => node.selected && !isProtectedNode(node),
       );
+      // The menu resolves when it opens, so this is the pointer that opened it.
+      const openedBy = lastPointerRef.current;
       const canPaste = (clipboardRef.current?.nodes ?? []).some(
         (node) => !isProtectedNode(node),
       );
@@ -4253,10 +4535,11 @@ function GraphEditorCanvas({
           label: "Paste",
           shortcut: commandBindings.paste[0],
           disabled: !canPaste,
-          onSelect: () => { pasteClipboard(); },
+          // Where a mouse opened the menu; a touch or pen hold pastes at the view centre.
+          onSelect: () => { pasteClipboard(openedBy); },
         });
       }
-      if (!hiddenToolbar.has("copy") && !hiddenToolbar.has("paste")) {
+      if (!duplicateHidden) {
         items.push({
           id: "duplicate",
           label: "Duplicate",
@@ -4295,6 +4578,7 @@ function GraphEditorCanvas({
       commandBindings,
       copySelection,
       deleteSelection,
+      duplicateHidden,
       duplicateSelection,
       hiddenToolbar,
       pasteClipboard,
@@ -4902,18 +5186,27 @@ function GraphEditorCanvas({
       last.nodes === nodes &&
       last.edges === styledEdges &&
       last.keepIds === keepIds &&
+      last.gesture === viewportGesture &&
       cullStillHolds(last, { x, y, zoom, width: hostSize.width, height: hostSize.height }, last.hold)
     ) {
       // No node can have crossed the culling box's edge since the last cull: the same set.
       return last.result;
     }
-    const { hold, ...result } = selectVisibleGraphElements(
+    const { hold, near, ...culled } = selectVisibleGraphElements(
       nodes,
       styledEdges,
       { x, y, zoom, width: hostSize.width, height: hostSize.height },
       GRAPH_VIRTUALIZE_OVERSCAN_PX,
       keepIds,
+      last?.near ?? new Set(),
+      viewportGesture ? GRAPH_VIRTUALIZE_GESTURE_KEEP_PX : GRAPH_VIRTUALIZE_KEEP_OVERSCAN_PX,
+      GRAPH_VIRTUALIZE_MAX_MARGIN_FLOW,
+      viewportGesture ? GRAPH_VIRTUALIZE_GESTURE_MAX_MARGIN_FLOW : undefined,
     );
+    // A list whose entries did not change keeps its array: ReactFlow rebuilds its wire lookup and runs every
+    // mounted element's selector for each new `edges` (or `nodes`) array, as on every frame of a node drag.
+    const previous = last?.result;
+    const result = previous ? stableVisibleGraph(previous, culled) : culled;
     visibleInputs.current = {
       nodes,
       edges: styledEdges,
@@ -4924,6 +5217,8 @@ function GraphEditorCanvas({
       y,
       zoom,
       hold,
+      near,
+      gesture: viewportGesture,
       result,
     };
     return result;
@@ -5123,8 +5418,17 @@ function GraphEditorCanvas({
       label: "Paste",
       icon: <ClipboardPasteIcon />,
       disabled: !hasClipboard,
-      onClick: pasteClipboard,
+      // The pointer is on the button, not on a place in the graph.
+      onClick: () => pasteClipboard(null),
       testId: "graph-paste",
+    },
+    {
+      id: "duplicate" as const,
+      label: "Duplicate",
+      icon: <CopyPlusIcon />,
+      disabled: selectedNodes.length === 0 || selectionIsOnlyProtected,
+      onClick: () => { duplicateSelection(); },
+      testId: "graph-duplicate",
     },
     {
       id: "delete" as const,
@@ -5164,7 +5468,7 @@ function GraphEditorCanvas({
         },
       ],
     },
-  ].filter((action) => !hiddenToolbar.has(action.id));
+  ].filter((action) => (action.id === "duplicate" ? !duplicateHidden : !hiddenToolbar.has(action.id)));
   const toolbarOverflow = graphToolbarOverflow(
     toolbarActions.map((action) => action.id),
     toolbarRoom.width - GRAPH_TOOL_COLUMN_EDGE - GRAPH_ISLAND_INSET,
@@ -5189,6 +5493,7 @@ function GraphEditorCanvas({
         data-nodes-draggable={nodesDraggable ? "true" : "false"}
         data-graph-tool={cutTool ? "cut" : undefined}
         data-graph-mode={readOnly ? undefined : toolMode}
+        data-wire-drag={connectingNodeId ? "" : undefined}
       >
         {readOnly ? null : (
           <GraphToolColumn
@@ -5224,7 +5529,7 @@ function GraphEditorCanvas({
           edgesReconnectable={false}
           onlyRenderVisibleElements={false}
           onNodesChange={handleNodesChange}
-          onNodeDragStart={(_event, node, dragged) => { nodeDragRef.current = { origin: new Map((dragged.length ? dragged : [node]).map((entry) => [entry.id, { ...entry.position }])), cancelled: false, autoPan: true }; dropChosenPin(); proximityDragRef.current = !readOnly && nodesDraggable; shakenRef.current = false; shakenPairsRef.current.clear(); const zoom = storeApi.getState().transform[2]; shakeTracker.current.reset(node.position.x * zoom, node.position.y * zoom, performance.now()); }}
+          onNodeDragStart={handleNodeDragStart}
           onNodeDrag={handleNodeDrag}
           onNodeDragStop={handleNodeDragStop}
           onEdgesChange={handleEdgesChange}
@@ -5236,7 +5541,7 @@ function GraphEditorCanvas({
           onNodeDoubleClick={handleNodeDoubleClick}
           onEdgeClick={handleEdgeClick}
           onEdgeDoubleClick={handleEdgeDoubleClick}
-          isValidConnection={readOnly ? () => false : isValidConnection}
+          isValidConnection={readOnly ? refuseConnection : isValidConnection}
           onPaneClick={handlePaneClick}
           onPaneContextMenu={handlePaneContextMenu}
           panOnDrag={!marqueeArmed}
@@ -5256,11 +5561,8 @@ function GraphEditorCanvas({
           fitView={mountViewport.fitView}
           fitViewOptions={graphViewport.fitViewOptions}
           defaultViewport={mountViewport.defaultViewport}
-          onMoveEnd={
-            onSessionViewportChange
-              ? (_event, viewport) => onSessionViewportChange(viewport)
-              : undefined
-          }
+          onMoveStart={handleMoveStart}
+          onMoveEnd={handleMoveEnd}
           minZoom={graphViewport.minZoom}
           maxZoom={graphViewport.maxZoom}
           zoomOnDoubleClick={graphViewport.zoomOnDoubleClick}
@@ -5278,6 +5580,9 @@ function GraphEditorCanvas({
                 />
               ))}
             </svg>
+          </GraphViewportPortal>
+          <GraphViewportPortal>
+            <GestureBoxes flag={gestureBoxes} nodes={nodes} />
           </GraphViewportPortal>
           <GraphViewportPortal>
             <ValueDropPreviewWire store={valueDropPreview} connectionLineStyle={connectionLineStyle} />
@@ -5400,6 +5705,8 @@ function GraphEditorCanvas({
         />
         )}
       </div>
+      {/* After the root, whose ref is attached only once its own subtree's layout effects have run. */}
+      <GraphDetailSync rootRef={wrapperRef} nodeCount={nodes.length} gesture={viewportGesture} gestureStartZoom={gestureStartZoomRef} boxes={gestureBoxes} />
     </GraphNodeBodyContext.Provider>
     </GraphEditorProvider>
   );

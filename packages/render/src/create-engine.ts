@@ -2,6 +2,7 @@ import "./babylon-registrations";
 import { RenderingContextLostError } from "./context-lost-error";
 import { setSceneInstancing } from "./instance-pool";
 import { findWorldSpriteBatcher, setSceneWorldSpriteBatching } from "./world-sprite-batcher";
+import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { ejectPooledLeaf } from "./pooled-visuals";
 import { allowSceneOcclusionCulling, sceneOcclusionBuffer, setSceneOcclusionFrozen } from "./view-occlusion";
 import { applyGamepadRumble } from "./gamepad-rumble";
@@ -64,7 +65,8 @@ import { isTransformOnlySceneEdit } from "./scene-transform-edit";
 import { isLightValueOnlySceneEdit } from "./light-edit";
 import type { SceneLayerLoadIdentity, SceneLoadCount } from "./scene-load-readiness";
 import { prepareSceneStream } from "./scene-stream-preparation";
-import { captureMeshSourceAssets, isSceneSourceAssetsSubset, mergeSceneSourceAssets, type SceneSourceAssets } from "./scene-source-assets";
+import { captureMeshSourceAssets, type SceneSourceAssets } from "./scene-source-assets";
+import { SceneSourceRegistry, type SceneSourceChange } from "./scene-source-registry";
 import { releaseInitialSourceOptions } from "./initial-source-options";
 import { acquireGlbContainer, releaseUnownedGlbSources } from "./glb-anim";
 import { warmSpawnables } from "./spawnable-warm";
@@ -164,6 +166,7 @@ import type { LayerCameraState } from "@haptic/core";
 import { createCameraMotionProbe, observeViewInput } from "./view-activity";
 import { CommandSourcePreparation } from "./command-source-preparation";
 import {
+  ALBEDO_2D_TEXTURE_SAMPLING,
   bindResourceCacheToHandle,
   acquireMaterialTexture,
   materialTextureSampling,
@@ -231,7 +234,7 @@ import {
   meshForPlayComponent,
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
-import { applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
+import { albedo2DTextureGuids, applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
 import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures } from "./nearest-textures";
 import { FontRegistry } from "./font-registry";
 import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClip } from "./anim-apply";
@@ -1698,6 +1701,17 @@ function initializeEngine(
   };
 
   /**
+   * After the free camera turned on or off (the console's `setFreeCam` or Simulation): the post-process stack follows
+   * the camera that now draws, the next snapshot applies again and a frame is drawn, even while game time is paused.
+   */
+  const afterPlayFreeCamToggle = (previous: typeof scene.activeCamera) => {
+    appliedSnapshotIdentity = null;
+    rebuildIfActiveCameraChanged(previous);
+    if (gameTimePaused) scheduler.requestPausedFrame();
+    else scheduler.invalidate("camera");
+  };
+
+  /**
    * Play Camera Shake on the world view: the camera the frame graph draws through (blends included), never the
    * free camera, which stays steady for inspection.
    */
@@ -1967,36 +1981,47 @@ function initializeEngine(
     else debugOverlay?.refreshRenderTargets();
   };
 
-  const initialSourceOwner = mergeSceneSourceAssets([{
+  // Every owner's render sources, kept per key: an acquire or release installs only what changes the union.
+  const sourceRegistry = new SceneSourceRegistry();
+  sourceRegistry.acquire(0, {
     assets: captureMeshSourceAssets(binding), materialDocuments: new Map(materialDocuments),
     materialFunctions: new Map(materialFunctions), audioLibrary: options.audioLibrary,
     particleLibrary: options.particleLibrary, fonts: options.fontFaceEntries, spawnableLights: options.spawnableLights,
-  }]);
-  const sourceOwners = new Map<number, SceneSourceAssets>([[0, initialSourceOwner]]);
-  let installedSources: SceneSourceAssets = initialSourceOwner;
+  });
   /** The light parts the owned sources' Classes may spawn: with any, Play's load draws its starting state. */
   let spawnableLights: ReadonlyMap<string, SpawnableLight> = new Map(options.spawnableLights ?? []);
   let nextSourceOwner = 0;
   let sourceFontGuids = new Set(options.fontFaceEntries?.map((font) => font.guid));
-  const installOwnedSources = () => {
-    const union = mergeSceneSourceAssets(sourceOwners.values());
-    installedSources = union;
-    installMeshAssets(union.assets!);
-    installMaterialDocuments(union.materialDocuments!, union.materialFunctions);
-    spawnableLights = union.spawnableLights ?? new Map();
-    const models = new Set(binding.modelSources?.keys());
-    releaseUnownedGlbSources(scene, models);
-    for (const layer of sceneLayerCompositor?.layers() ?? []) releaseUnownedGlbSources(layer.scene, models);
-    if (union.audioLibrary) audioService?.setLibrary(union.audioLibrary, true);
-    if (union.particleLibrary) particleService?.setLibrary(union.particleLibrary);
-    const fonts = new Set(union.fonts?.map((font) => font.guid));
-    for (const guid of sourceFontGuids) if (!fonts.has(guid)) fontRegistry.unregister(guid);
-    sourceFontGuids = fonts;
-    scheduler.invalidate("asset");
+  /**
+   * Installs the parts of the source union an acquire or release changed, and nothing for a change of none.
+   * `released` is a released owner's sources: one that held Models sweeps the model sources no owner holds.
+   */
+  const installSourceChange = (change: SceneSourceChange, released?: SceneSourceAssets) => {
+    const sweepModels = change.touches("assets.modelSources") || (released?.assets?.modelSources?.size ?? 0) > 0;
+    if (change.keys.size === 0 && !sweepModels) return;
+    const union = sourceRegistry.installed;
+    if (change.touches("assets")) installMeshAssets(union.assets!);
+    if (change.touches("materialDocuments") || change.touches("materialFunctions"))
+      installMaterialDocuments(union.materialDocuments!, union.materialFunctions);
+    if (change.touches("spawnableLights")) spawnableLights = union.spawnableLights ?? new Map();
+    if (sweepModels) {
+      const models = new Set(binding.modelSources?.keys());
+      releaseUnownedGlbSources(scene, models);
+      for (const layer of sceneLayerCompositor?.layers() ?? []) releaseUnownedGlbSources(layer.scene, models);
+    }
+    if (change.touches("audio") && union.audioLibrary) audioService?.setLibrary(union.audioLibrary, true);
+    if (change.touches("particles") && union.particleLibrary) particleService?.setLibrary(union.particleLibrary);
+    if (change.touches("fonts")) {
+      const fonts = new Set(union.fonts?.map((font) => font.guid));
+      for (const guid of sourceFontGuids) if (!fonts.has(guid)) fontRegistry.unregister(guid);
+      sourceFontGuids = fonts;
+    }
+    if (change.keys.size > 0) scheduler.invalidate("asset");
   };
   const releaseSceneSources = (owner: number) => {
-    if (!sourceOwners.delete(owner) || disposed) return;
-    installOwnedSources();
+    const released = sourceRegistry.release(owner);
+    if (!released || disposed) return;
+    installSourceChange(released.change, released.row);
   };
   const sourceRelease = (owner: number) => () => releaseSceneSources(owner);
   const releaseInitialSources = () => {
@@ -3326,7 +3351,7 @@ function initializeEngine(
       pendingPerformanceReceipt = null;
       pendingFrameReportReceipt = null;
       commandSources.dispose();
-      sourceOwners.clear();
+      sourceRegistry.clear();
       streamAdmission?.clear();
       runtimeScalability?.dispose();
       loadGeneration += 1;
@@ -3564,8 +3589,10 @@ function initializeEngine(
         scheduler.invalidate("asset");
         return;
       }
-      if (!simulationEditMode || (command.type !== "possessCamera" && command.type !== "setFreeCam"))
-        applyPlayFreeCamCommand(playFreeCam, command);
+      if (!simulationEditMode || (command.type !== "possessCamera" && command.type !== "setFreeCam")) {
+        const previous = scene.activeCamera;
+        if (applyPlayFreeCamCommand(playFreeCam, command)) afterPlayFreeCamToggle(previous);
+      }
       playViz?.applyCommand(command);
       playDebugDraw?.applyCommand(command);
       if (command.type === "setPainter2D") {
@@ -4116,10 +4143,7 @@ function initializeEngine(
       runtimeTransformTools?.setEnabled(enabled && runtimeTransformToolsEnabled);
       const previous = scene.activeCamera;
       playFreeCam.setEnabled(enabled);
-      appliedSnapshotIdentity = null;
-      rebuildIfActiveCameraChanged(previous);
-      if (gameTimePaused) scheduler.requestPausedFrame();
-      else scheduler.invalidate("camera");
+      afterPlayFreeCamToggle(previous);
     },
     requestPausedRedraw: () => {
       if (disposed) return { accepted: false, reason: "The view has been disposed." };
@@ -4308,19 +4332,20 @@ function initializeEngine(
       preparation?.signal?.throwIfAborted();
       const owner = ++nextSourceOwner;
       const nativeReleases: Array<() => void> = [];
-      const owned = mergeSceneSourceAssets([{ ...sources, assets: sources.assets ? {
+      // The Particle Systems the library holds before this scope's: a warm preparation prepares only those it adds.
+      const heldParticleSystems = new Set(sourceRegistry.installed.particleLibrary?.systems.keys() ?? []);
+      const acquired = sourceRegistry.acquire(owner, { ...sources, assets: sources.assets ? {
         ...sources.assets, textureBytes: installTextureBytes(sources.assets.textureBytes),
         modelBytes: undefined, modelSources: installModelSources(sources.assets),
         fontMsdfPng: installTextureBytes(sources.assets.fontMsdfPng),
-      } : undefined }]);
-      sourceOwners.set(owner, owned);
+      } : undefined });
       const cancel = () => {
         for (const release of nativeReleases.splice(0)) release();
         releaseSceneSources(owner);
       };
       preparation?.signal?.addEventListener("abort", cancel, { once: true });
       try {
-        if (!isSceneSourceAssetsSubset(owned, installedSources)) installOwnedSources();
+        installSourceChange(acquired.change);
         // Each group (fonts, textures, Materials, models) is scheduled at once: the
         // Engine's queue, shared by simultaneous source scopes and scene-specific
         // model containers, bounds its concurrency and temporary memory. A job
@@ -4338,7 +4363,7 @@ function initializeEngine(
         })));
         if (preparation?.prepare) {
           preparation.signal?.throwIfAborted();
-          const prepared = sourceOwners.get(owner)!;
+          const prepared = acquired.row;
           const check = () => { preparation.signal?.throwIfAborted(); if (disposed) throw new Error("The render Scene is disposed."); };
           // The samplings the scope's Materials take each texture in (a Texture Sample's Filter picks one).
           const materialSamplings = new Map<string, Map<string, TextureSamplingOptions>>();
@@ -4351,17 +4376,22 @@ function initializeEngine(
               samplings.set(binding.filter ?? "linear", { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(binding.filter) });
             }
           }
+          // The textures the scope's Sprites, Sprite Animations and Tilesets draw, in the sampling their quads lease.
+          // The scope holds that variant, so a spawned sprite finds it ready, and the last sprite's release never
+          // retires a sampling a later spawn needs again.
+          const albedo2D = albedo2DTextureGuids(prepared.assets);
           type TexturePreparation = { guid: string; bytes: Uint8Array | Blob; isCube: boolean; sampling: TextureSamplingOptions };
           const textures = [...prepared.assets?.textureBytes ?? []].flatMap(([guid, bytes]): TexturePreparation[] => {
             const isCube = bytes instanceof Blob
               ? bytes.type === "application/vnd.babylon.env" || bytes.type === "image/vnd-ms.dds"
               : environmentTextureContainer(bytes) !== null;
             if (isCube) return [{ guid, bytes, isCube, sampling: { isCube } as TextureSamplingOptions }];
-            const sampled = materialSamplings.get(guid);
-            if (sampled) return [...sampled.values()].map((sampling) => ({ guid, bytes, isCube, sampling }));
-            // No Material here samples it: its consumer (a sprite, a 2D image, a Material of another scope) takes its own
-            // sampling. One already on the GPU in any sampling is decoded and uploaded: preparing it in a sampling nobody
-            // may take would upload it again. Otherwise warm the sampling Materials take, as most textures are theirs.
+            const samplings = [...materialSamplings.get(guid)?.values() ?? []];
+            if (albedo2D.has(guid)) samplings.push(ALBEDO_2D_TEXTURE_SAMPLING);
+            if (samplings.length) return samplings.map((sampling) => ({ guid, bytes, isCube, sampling }));
+            // Neither a Material nor a 2D albedo here samples it: its consumer (a 2D image, a Material of another scope)
+            // takes its own sampling. One already on the GPU in any sampling is decoded and uploaded: preparing it in a
+            // sampling nobody may take would upload it again. Otherwise warm the sampling Materials take.
             if (ResourceCache.hasAnyReadyTexture(sharedCache, guid, bytes)) return [];
             return [{ guid, bytes, isCube, sampling: MATERIAL_TEXTURE_SAMPLING }];
           });
@@ -4418,8 +4448,20 @@ function initializeEngine(
           }));
           // What a latent spawn (Spawn Actor, a Class load) prepared compiles now, against the current lighting,
           // so it resolves with the actor's variants ready; anything this misses is hidden per mesh until it compiles.
-          if (options.playMode && preparation.warm)
+          if (options.playMode && preparation.warm) {
             await warmSpawnables(scene, { materials: spawnableMaterials, containers: spawnableContainers }, check);
+            // Its Particle Systems too: each the library gained with it is prepared unstarted and drawn, in steady
+            // frames within the first-draw budget, so a spawn neither builds, links nor first-draws its programs. They
+            // stay compiled until this scope and every other holder let go.
+            const systems = [...prepared.particleLibrary?.systems.keys() ?? []];
+            if (particleService && systems.length) {
+              const warmOwner = {};
+              nativeReleases.push(() => particleService.releaseWarmSystems(warmOwner));
+              await particleService.warmSpawnableSystems(warmOwner, systems,
+                new Set(systems.filter((guid) => !heldParticleSystems.has(guid))));
+              check();
+            }
+          }
           if (prepared.audioLibrary?.audio.size && audioService)
             nativeReleases.push(await audioService.preload([...prepared.audioLibrary.audio.keys()], preparation.priority));
           check();
@@ -4775,7 +4817,8 @@ function pendingSceneTextureWork(scene: Scene): string[] {
       pending.push(`material "${material.name}" samples`);
     }
     for (const texture of material.getActiveTextures()) {
-      if (!texture.isReady()) pending.push(`material "${material.name}" texture "${texture.name}"`);
+      // A disposed texture never becomes ready, and nothing draws it: waiting on it could only end at the deadline.
+      if (!texture.isReady() && !isDisposedGpuTexture(texture)) pending.push(`material "${material.name}" texture "${texture.name}"`);
     }
   }
   return pending;

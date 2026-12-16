@@ -4,7 +4,7 @@
  * (`scheduleCodeNodeApiBuild`), so the IDE files never build the API a second time.
  */
 import { ASSET_TYPES } from "@haptic/core";
-import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
+import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { codeNodeApi, codeNodeApiMath, scheduleCodeNodeApiBuild } from "./code-api";
 import { engineApiDeclarations, engineMemberDeclarations, type EngineMemberDeclaration } from "./code-api-declarations";
 import { codeApiMembersOf } from "./code-api-members";
@@ -16,7 +16,7 @@ let built: CodeIdeEngineApi | null = null;
 export function codeIdeEngineApiNow(): CodeIdeEngineApi {
   if (built) return built;
   const byBase = new Map<string, EngineMemberDeclaration[]>();
-  for (const base of ENGINE_BASE_CLASSES) {
+  for (const base of ENGINE_CODE_BASE_CLASSES) {
     const members = codeApiMembersOf(base);
     if (members.length === 0) continue;
     byBase.set(base, members.map((member) => ({

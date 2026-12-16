@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { Trash2Icon } from "lucide-react";
+import { CopyPlusIcon, Trash2Icon } from "lucide-react";
 import {
   normalizeInputAssetPayload,
   type InputAssetPayload,
@@ -323,6 +323,21 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
                 <IconActionButton
                   variant="ghost"
                   className="ml-auto pointer-coarse:min-w-11"
+                  label={`Duplicate Control ${index + 1}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    const copy = { ...structuredClone(binding), id: crypto.randomUUID() };
+                    const bindings = [...asset.bindings];
+                    bindings.splice(index + 1, 0, copy);
+                    commit({ ...asset, bindings });
+                    select(copy.id);
+                  }}
+                >
+                  <CopyPlusIcon />
+                </IconActionButton>
+                <IconActionButton
+                  variant="ghost"
+                  className="pointer-coarse:min-w-11"
                   label={`Remove Control ${index + 1}`}
                   onClick={(event) => {
                     event.stopPropagation();

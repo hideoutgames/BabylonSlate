@@ -558,7 +558,7 @@ function holdFullQuality(scene: Scene, state: SceneRendering): void {
 }
 
 /**
- * Project Water Blend Distance for `scene` (metres; 0 when blending is off), through the Scene it follows. Not a quality
+ * Project Water Blend Distance for `scene` (world units; 0 when blending is off), through the Scene it follows. Not a quality
  * setting: worker water queries read the same project value. Allocation-free, so the water update reads it every frame.
  */
 export function sceneWaterBlendDistance(scene: Scene): number {

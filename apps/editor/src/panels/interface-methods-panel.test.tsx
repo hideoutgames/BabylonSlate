@@ -82,6 +82,33 @@ describe("ScriptInterface methods and preview", () => {
     expect(editor.getAttribute("data-readonly")).toBe("true");
   });
 
+  it("duplicates the selected method and its pins right after it, then selects the copy", () => {
+    const panel = () => (
+      <TypeAssetEditingProvider>
+        <InterfaceMethodsPanel {...({} as IDockviewPanelProps)} />
+      </TypeAssetEditingProvider>
+    );
+    const { rerender } = render(panel());
+    const original = harness.content;
+    expect((screen.getByTestId("interface-duplicate-method") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("interface-method-0"));
+    fireEvent.click(screen.getByTestId("interface-duplicate-method"));
+    expect(applyAssetDocumentChange).toHaveBeenCalledTimes(1);
+    expect(applyAssetDocumentChange).toHaveBeenCalledWith(
+      "script-interface:assets/IHit.hasset",
+      expect.objectContaining({
+        methods: [
+          { name: "OnHit", pins: [{ name: "amount", typeId: "float", direction: "in" }] },
+          { name: "OnHit_1", pins: [{ name: "amount", typeId: "float", direction: "in" }] },
+        ],
+      }),
+    );
+    harness.content = (applyAssetDocumentChange.mock.calls[0] as unknown as [string, Record<string, unknown>])[1];
+    rerender(panel());
+    expect(screen.getByTestId("interface-method-1").className).toContain("bg-accent");
+    harness.content = original;
+  });
+
   it("asks before removing a method that is called and implemented, then removes it", () => {
     render(
       <TypeAssetEditingProvider>

@@ -13,6 +13,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/com
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@haptic/ui/components/alert-dialog";
 import { cn } from "@haptic/ui/lib/utils";
 import { useDataAssetEditing } from "../context/data-asset-editing-context";
+import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import { DataValueEditor } from "../components/data-value-editor";
 import { DataTreeEntryField, DataTreeEntryPicker } from "../components/data-tree-entry-picker";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
@@ -167,6 +168,7 @@ function useTreeActions(state: TreeState) {
   const [moveId, setMoveId] = useState<string | null>(null);
   const [removeId, setRemoveId] = useState<string | null>(null);
   const pending = useRef(0);
+  const keybinds = useKeybindings();
   const siblingPositions = useMemo(() => {
     const positions = new Map<string, number>();
     for (const siblings of state.index?.childrenByParentId.values() ?? []) siblings.forEach((entry, position) => positions.set(entry.id, position));
@@ -189,10 +191,10 @@ function useTreeActions(state: TreeState) {
       { id: "move-up", label: "Move Up", disabled: disabled || position <= 0, onSelect: () => void run(() => state.moveEntry(id, siblings[position - 1]!.id, "before")) },
       { id: "move-down", label: "Move Down", disabled: disabled || position >= siblings.length - 1, onSelect: () => void run(() => state.moveEntry(id, siblings[position + 1]!.id, "after")) },
       { type: "separator", id: "entry-separator" },
-      { id: "duplicate-entry", label: "Duplicate Subtree", disabled, onSelect: () => void run(() => state.duplicateEntry(id)) },
+      { id: "duplicate-entry", label: "Duplicate Subtree", shortcut: keybinds.get("edit.duplicate")?.[0], disabled, onSelect: () => void run(() => state.duplicateEntry(id)) },
       { id: "remove-entry", label: "Remove Subtree", disabled, variant: "destructive", onSelect: () => setRemoveId(id) },
     ];
-  }, [state, busy, siblingPositions, run]);
+  }, [state, busy, siblingPositions, run, keybinds]);
   const movePath = moveId ? state.index?.pathById.get(moveId) : undefined;
   const destinations = useMemo(() => moveId ? pickerEntries(state.index).filter((entry) => entry.id !== moveId && (!movePath || !entry.path.startsWith(`${movePath}/`))) : [], [state.index, moveId, movePath]);
   const removedPath = removeId ? state.index?.pathById.get(removeId) : undefined;
@@ -246,6 +248,12 @@ export function DataTreeHierarchyPanel(_props: IDockviewPanelProps) {
   // Sized like the Outliner: compact rows and controls, 44px only on touch phones.
   const touchSizing = usePhoneTouchSizing();
   const actionSize = touchSizing ? "touch-icon" : "icon-sm";
+  // Duplicate Subtree on the selected entry while the tree has focus.
+  const treeRef = useRef<HTMLDivElement>(null);
+  useKeybindCommand("edit.duplicate", () => { if (selectedEntryId) void actions.run(() => state.duplicateEntry(selectedEntryId)); }, {
+    focusWithinRef: treeRef,
+    enabled: () => Boolean(selectedEntryId && index?.byId.has(selectedEntryId)) && !readOnly && !actions.busy && actions.renamingId === null,
+  });
   useEffect(() => { if (state.focusRequest) setQuery(""); }, [state.focusRequest]);
   const visible = useMemo(() => {
     if (!index) return [];
@@ -290,7 +298,7 @@ export function DataTreeHierarchyPanel(_props: IDockviewPanelProps) {
       </div>
       {actions.error ? <div className="shrink-0 p-1"><OperationError message={actions.error} /></div> : null}
       <div className="shrink-0 px-1 pt-1"><Button variant="ghost" size="sm" className={cn("w-full justify-start gap-1 rounded-sm px-1 text-[13px] font-normal", touchSizing ? "h-11" : "h-7", !state.browseBranchId && !selectedEntryId ? "bg-accent font-medium" : "hover:bg-accent/50")} onClick={() => state.browse(null)}><span className="flex size-5 items-center justify-center text-muted-foreground"><DatabaseIcon className="size-3.5" /></span>Tree Root<span className="ml-auto pr-1 text-xs tabular-nums text-muted-foreground">{tree.entries.length}</span></Button></div>
-      <div className="min-h-0 flex-1">
+      <div ref={treeRef} className="min-h-0 flex-1">
         {!index ? <DataEmpty title="Invalid Hierarchy">Resolve the issues in Validation before editing this tree. Stored entries are preserved.</DataEmpty> : <DataTreeRowMenuItemsContext.Provider value={actions.menuItems}><TreeView nodes={nodes} selectedId={selectedEntryId} data-testid="data-tree-hierarchy" aria-label="Data Tree" rowHeight={touchSizing ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT} emptyLabel={tree.entries.length ? "No Matching Entries" : "No Entries"} onSelect={(id) => state.selectEntry(id)} onToggleExpanded={(id) => state.setCollapsedIds((previous) => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next; })} onActivate={(id) => state.browse(id)} renamingId={actions.renamingId} onRenameRequest={readOnly ? undefined : actions.setRenamingId} onRenameDone={actions.finishRename} onReparent={readOnly ? undefined : (id, targetId, placement) => void actions.run(() => state.moveEntry(id, targetId, placement))} onContextMenu={(id, x, y) => { state.selectEntry(id, false); context.openMenuAt(x, y, actions.menuItems(id)); }} /></DataTreeRowMenuItemsContext.Provider>}
       </div>
     </div>

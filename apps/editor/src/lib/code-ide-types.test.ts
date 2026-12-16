@@ -17,7 +17,7 @@ import { codeNodeApi } from "./code-api";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeEngineMemberStub, codeEngineMemberStubs } from "./code-override-completions";
 import { codeTemplateSource } from "./code-template";
-import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
+import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 
 const FIXTURE: CodeIdeTypesInput = {
   engineVersion: "1.2.3",
@@ -158,8 +158,8 @@ describe("haptic.d.ts", () => {
     ]);
     // Every engine base a Code asset can extend is declared, with its members from the shared table.
     const real = codeIdeTypesInput([], []);
-    expect(real.bases.map((base) => base.id)).toEqual([...ENGINE_BASE_CLASSES]);
-    expect(Object.keys(real.baseMembers!)).toEqual([...ENGINE_BASE_CLASSES]);
+    expect(real.bases.map((base) => base.id)).toEqual([...ENGINE_CODE_BASE_CLASSES]);
+    expect(Object.keys(real.baseMembers!)).toEqual([...ENGINE_CODE_BASE_CLASSES]);
     expect(hapticDts(real)).toContain("declare class BTTask {");
     // Event Physics Tick is a member of the bases that have it, which `override physicsTick` type-checks against.
     expect(hapticDts(real)).toMatch(/declare class Actor \{[^}]*\n {2}physicsTick\(deltaSeconds: number\): void;/);
@@ -231,7 +231,7 @@ describe("an IDE reads Code assets without errors", () => {
   it("type-checks the generated templates, override on every overridden member, with noImplicitOverride", async () => {
     const parentOf = (id: string) => (id === "Mover" ? "Actor" : null);
     // New Asset's template for every engine base a Code asset can extend, and a Code child of one.
-    const sources: Record<string, string> = Object.fromEntries(ENGINE_BASE_CLASSES.map((base) => [
+    const sources: Record<string, string> = Object.fromEntries(ENGINE_CODE_BASE_CLASSES.map((base) => [
       `assets/Bases/${base}Code.ts`, addMembers(codeTemplateSource(`${base}Code`, base), API_USE),
     ]));
     sources["assets/Bases/ActorMembers.ts"] = addMembers(codeTemplateSource("ActorMembers", "Actor"), ACTOR_MEMBERS);

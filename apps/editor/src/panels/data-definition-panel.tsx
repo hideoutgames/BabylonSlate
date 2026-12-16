@@ -17,14 +17,14 @@ import { assetRefPickerItems, offersAssetLoadingPolicy } from "../lib/asset-ref-
 /** Compact field authoring; selected field settings live in the Details dock. */
 export function DataDefinitionFieldsPanel(_props: IDockviewPanelProps) {
   void _props;
-  const { definition, selected, setSelectedId, changeFields, readOnly, error, issues, typeAssets, catalog } = useDataDefinitionEditing();
+  const { definition, selected, setSelectedId, changeFields, duplicateField, readOnly, error, issues, typeAssets, catalog } = useDataDefinitionEditing();
   return <PanelFrame data-testid="data-definition-fields-panel">
     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-2">
       {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
       {issues.length ? <Alert variant="destructive"><AlertDescription><ul className="list-disc pl-4">{issues.map((issue, index) => <li key={`${issue.path}:${issue.code}:${index}`}>{issue.path ? `${issue.path}: ` : ""}{issue.message}</li>)}</ul></AlertDescription></Alert> : null}
       <PinListEditor
         rows={definition.fields.map(field => ({ ...field, type: field.typeId, defaultValue: undefined }))}
-        onChange={changeFields} selectedId={selected?.id} onSelect={setSelectedId}
+        onChange={changeFields} onDuplicate={duplicateField} selectedId={selected?.id} onSelect={setSelectedId}
         itemLabel="Field" addPosition="top" showDetails={false} showOptional={false} showDefault={false}
         types={DATA_DEFINITION_FIELD_TYPES} structAssetType="DataDefinition" typeAssets={typeAssets}
         classEntries={catalog.classEntries} readOnly={readOnly}

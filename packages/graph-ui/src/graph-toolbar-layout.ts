@@ -1,14 +1,14 @@
 /** Actions in the graph's top-right island, in their display order. */
-export type GraphToolbarAction = "copy" | "paste" | "delete" | "breakLinks" | "format";
+export type GraphToolbarAction = "copy" | "paste" | "duplicate" | "delete" | "breakLinks" | "format";
 
 const ACTION_GROUPS: readonly (readonly GraphToolbarAction[])[] = [
-  ["copy", "paste"],
+  ["copy", "paste", "duplicate"],
   ["delete", "breakLinks"],
   ["format"],
 ];
 
 /** First to move into More when the island does not fit; Copy and Paste go last. */
-const COLLAPSE_ORDER: readonly GraphToolbarAction[] = ["format", "breakLinks", "delete", "paste", "copy"];
+const COLLAPSE_ORDER: readonly GraphToolbarAction[] = ["format", "breakLinks", "duplicate", "delete", "paste", "copy"];
 
 // The island's box model (`.toolbar-island`, `size="icon-sm"` buttons): 3px padding and
 // a 1px border each side, 2px gaps, 28px buttons, 1px separators with 3px margins.

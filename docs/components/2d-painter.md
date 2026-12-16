@@ -41,6 +41,7 @@ Positions are in pixels with positive Y pointing up, centred on the drawing area
 - Drawing made by scripts is not saved with the Scene Layer.
 - Limits per painter: 16,384 drawing commands, 8,192 segments in one path and 32 nested masks. Calls over a limit return false and leave the existing drawing alone.
 - The surface does not react to clicks on its own. Add a [2D Button](2d-button.md) or [2D Focus Target](2d-focus-target.md) for interaction.
+- Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Width** and **Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.
 
 ## Related
 

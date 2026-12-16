@@ -352,6 +352,13 @@ describe("inspectorLiteralPinDefaults", () => {
     expect(inspectorLiteralPinDefaults({ id: "literal", data }, [])[0]!.value).toBe(42);
     expect(data["default:in"]).toBe(42);
   });
+  it("shows an unset pin's catalog default and resets to it, not to the type's", () => {
+    const pins = [pin("a", "A", "in", FLOAT), pin("b", "B", "in", FLOAT, "data", false, 1)];
+    const rows = pinDefaultPropertyRows(inspectorLiteralPinDefaults({ id: "add", data: { __pins: pins } }, []), vi.fn());
+    expect(rows.map((row) => [row.id, "value" in row ? row.value : undefined, "defaultValue" in row ? row.defaultValue : undefined]))
+      .toEqual([["a", 0, 0], ["b", 1, 1]]);
+  });
+
   it("hides defaults for connected applicable inputs", () => {
     const pins = [
       pin("a", "a", "in", FLOAT),

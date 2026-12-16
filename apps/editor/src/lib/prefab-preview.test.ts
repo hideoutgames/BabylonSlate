@@ -35,6 +35,7 @@ import {
   mergePrefabComponents,
   prefabComponentsFromGraph,
   prefabPreviewLoadKey,
+  prefabPreviewTransformKey,
   prefabSelectedActorIds,
   prefabSelectedIdFromPick,
   previewSceneFor,
@@ -332,6 +333,24 @@ describe("previewSceneFor", () => {
     expect(authoredTransformFromPreview(components, "cam", preview.transform)).toEqual(camera.transform);
   });
 
+  it("shows top-level components at the Root Scale, children through them, and maps gizmo commits back to authored values", () => {
+    const body = { ...createMeshComponent("body", "box"), transform: { position: [1, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] } };
+    const hat = { ...createMeshComponent("hat", "cone"), parentId: "body", transform: { position: [0, 1, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] } };
+    const actors = previewSceneFor([body, hat], "3d", [2, 3, 1]).actors;
+    expect(actors.find((actor) => actor.id === "body")!.transform).toEqual({ position: [2, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 3, 1] });
+    expect(actors.find((actor) => actor.id === "hat")!.transform).toEqual(hat.transform);
+    // The Prefab Root marker stays at the origin, unscaled.
+    expect(actors[0]!.transform.scale).toEqual([1, 1, 1]);
+    // A gizmo drop at (4, 3, 0) in the scaled preview stores (2, 1, 0).
+    const dropped = { position: [4, 3, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [4, 3, 1] as [number, number, number] };
+    expect(authoredTransformFromPreview([body, hat], "body", dropped, [2, 3, 1]))
+      .toEqual({ position: [2, 1, 0], rotation: [0, 0, 0, 1], scale: [2, 1, 1] });
+    expect(authoredTransformFromPreview([body, hat], "hat", hat.transform, [2, 3, 1])).toEqual(hat.transform);
+    // The preview reloads when only the Root Scale changes.
+    expect(prefabPreviewTransformKey([body, hat], [2, 3, 1])).not.toBe(prefabPreviewTransformKey([body, hat]));
+    expect(prefabPreviewTransformKey([body, hat], [1, 1, 1])).toBe(prefabPreviewTransformKey([body, hat]));
+  });
+
   it("keeps the near-black studio clear and omits the default 3D skybox", () => {
     const scene = previewSceneFor([createMeshComponent("prefab-mesh", "box")]);
     expect(scene.settings.environmentColor).toEqual(
@@ -459,6 +478,17 @@ describe("applyPrefabPivotDelta", () => {
     });
     expect(next[0]?.transform?.position).toEqual([1, 0, 0]);
     expect(next[1]?.transform?.position).toEqual([4, 1, 0]);
+  });
+
+  it("moves the origin by the drag as drawn under a Root Scale, so the components stay where the preview shows them", () => {
+    const root = {
+      ...createMeshComponent("root", "box"),
+      transform: { position: [2, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] },
+    };
+    // Drawn at x = 4 under Root Scale 2; the origin moves 1 to the right, so it is drawn 3 from it, authored 1.5.
+    const [moved] = applyPrefabPivotDelta([root], { position: [1, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, [2, 2, 2]);
+    expect(moved!.transform!.position).toEqual([1.5, 0, 0]);
+    expect(moved!.transform!.scale).toEqual([1, 1, 1]);
   });
 
   it("returns the same list when the helper is identity", () => {

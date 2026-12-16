@@ -67,8 +67,10 @@ import { assetChangeStatuses, type ChangeRow } from "../lib/source-control-chang
 import { contentBrowserFolderOps } from "../lib/plugin-ui";
 import {
   ASSETS_ROOT,
+  allContentBrowserTilesSelected,
   applyContentBrowserTileSelect,
   parentFolderPath,
+  toggleAllContentBrowserTiles,
   type ContentBrowserSortMode,
   type CreatableAssetType,
   type DeleteTarget,
@@ -77,7 +79,6 @@ import { revealAssetFromTarget } from "../lib/search-navigation";
 import { writeRetargetedAnimations } from "../lib/animation-retarget";
 import { assignableSkeletons, planAssignSkeleton } from "../lib/assign-skeleton";
 import { asRecord } from "../lib/as-record";
-import { useContentBrowserPaintSelect } from "../lib/use-content-browser-paint-select";
 import {
   CONTENT_BROWSER_GRID_GAP_PX,
   CONTENT_BROWSER_GRID_PAD_PX,
@@ -210,6 +211,22 @@ function ContentBrowserWorkspaceBody({
     () => new Set(),
   );
   const [tileAnchorKey, setTileAnchorKey] = useState<string | null>(null);
+  // Select mode, as in the Project Browser: a tap toggles a tile and nothing opens.
+  const [selecting, setSelecting] = useState(false);
+  const endSelectMode = useCallback(() => {
+    setSelecting(false);
+    setSelectedGuids(new Set());
+    setSelectedFolderPaths(new Set());
+  }, []);
+  const leaveSelectMode = useCallback(() => setSelecting(false), []);
+  const enterSelectMode = useCallback(
+    (guids: readonly string[], folderPaths: readonly string[]) => {
+      setSelecting(true);
+      setSelectedGuids(new Set(guids));
+      setSelectedFolderPaths(new Set(folderPaths));
+    },
+    [],
+  );
   // The dialog states the flows share stay here: they decide which operation
   // dialog is open and whether the open documents are read.
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
@@ -454,7 +471,8 @@ function ContentBrowserWorkspaceBody({
       const next = applyContentBrowserTileSelect(
         hit,
         {
-          additive: event.ctrlKey || event.metaKey,
+          // Select mode toggles on a plain tap.
+          additive: selecting || event.ctrlKey || event.metaKey,
           range: event.shiftKey,
         },
         orderedTileHits,
@@ -464,11 +482,13 @@ function ContentBrowserWorkspaceBody({
           anchorKey: tileAnchorKey,
         },
       );
-      setSelectedGuids(next.guids);
-      setSelectedFolderPaths(next.folderPaths);
+      // Select mode's Shift range adds to the selection instead of replacing it.
+      const keep = selecting && event.shiftKey;
+      setSelectedGuids(keep ? new Set([...selectedGuids, ...next.guids]) : next.guids);
+      setSelectedFolderPaths(keep ? new Set([...selectedFolderPaths, ...next.folderPaths]) : next.folderPaths);
       setTileAnchorKey(next.anchorKey);
     },
-    [orderedTileHits, selectedFolderPaths, selectedGuids, tileAnchorKey],
+    [orderedTileHits, selectedFolderPaths, selectedGuids, selecting, tileAnchorKey],
   );
 
   const { scrollerRef, slice, spacerHeight, thumbnailUrls, tileLocks } = useContentBrowserMountedTiles({
@@ -538,6 +558,7 @@ function ContentBrowserWorkspaceBody({
     closeDocumentsForPaths,
     replaceClassReferencesBeforeDelete,
     repairAfterAssetDelete,
+    onDeleted: leaveSelectMode,
   });
 
   const repairDocumentPath = useCallback(
@@ -799,21 +820,8 @@ function ContentBrowserWorkspaceBody({
     handleImport,
     sourceControlMenu,
     requestMsdfGeneration,
-  });
-
-  const applyTileSelection = useCallback(
-    (next: { guids: Set<string>; folderPaths: Set<string> }) => {
-      setSelectedGuids(next.guids);
-      setSelectedFolderPaths(next.folderPaths);
-    },
-    [],
-  );
-  const {
-    gridBind: paintBind,
-    consumeSelectClick,
-    markMenuOpened,
-  } = useContentBrowserPaintSelect({
-    onPaint: applyTileSelection,
+    enterSelectMode,
+    selecting,
   });
 
   // Tiles receive reference-stable handlers that forward to the handlers of
@@ -822,23 +830,19 @@ function ContentBrowserWorkspaceBody({
   useLayoutEffect(() => {
     gridHandlersRef.current = {
       select: selectGridTile,
+      // A double-tap in Select mode toggles twice and opens nothing.
       openFolder: (path) => {
+        if (selecting) return;
         setSelectedFolderPath(path);
         setSelectedGuids(new Set());
         setSelectedFolderPaths(new Set());
       },
       openAsset: (asset) => {
+        if (selecting) return;
         void openOrFocusDocument(asset);
       },
-      openFolderMenu: (path, clientX, clientY) => {
-        markMenuOpened();
-        openFolderMenu(path, clientX, clientY);
-      },
-      openAssetMenu: (guid, clientX, clientY) => {
-        markMenuOpened();
-        openTileMenu(guid, clientX, clientY);
-      },
-      consumeSelectClick,
+      openFolderMenu,
+      openAssetMenu: openTileMenu,
       finishRename: finishGridRename,
     };
   });
@@ -851,8 +855,6 @@ function ContentBrowserWorkspaceBody({
         gridHandlersRef.current?.openFolderMenu(path, clientX, clientY),
       openAssetMenu: (guid, clientX, clientY) =>
         gridHandlersRef.current?.openAssetMenu(guid, clientX, clientY),
-      consumeSelectClick: () =>
-        gridHandlersRef.current?.consumeSelectClick() ?? false,
       finishRename: (hit, name) =>
         gridHandlersRef.current?.finishRename(hit, name),
     }),
@@ -910,6 +912,7 @@ function ContentBrowserWorkspaceBody({
         documentKindForAssetType(selectedAssetToOpen.header.type),
     );
   const openSelection = () => {
+    setSelecting(false);
     if (selectedFolderToOpen) {
       setSelectedFolderPath(selectedFolderToOpen);
       setSelectedGuids(new Set());
@@ -917,6 +920,16 @@ function ContentBrowserWorkspaceBody({
       return;
     }
     if (selectedAssetToOpen) void openOrFocusDocument(selectedAssetToOpen);
+  };
+
+  const selectAll = {
+    allSelected: allContentBrowserTilesSelected(orderedTileHits, selectedGuids, selectedFolderPaths),
+    empty: orderedTileHits.length === 0,
+    onToggle: () => {
+      const next = toggleAllContentBrowserTiles(orderedTileHits, selectedGuids, selectedFolderPaths);
+      setSelectedGuids(next.guids);
+      setSelectedFolderPaths(next.folderPaths);
+    },
   };
 
   const folderNavigation = (
@@ -957,6 +970,21 @@ function ContentBrowserWorkspaceBody({
       ref={workspaceRef}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
       data-testid="content-browser-workspace"
+      onKeyDown={(event) => {
+        // Escape leaves Select mode. Menus, dialogs and inline renames take
+        // their own Escape first (portaled ones are outside this element).
+        if (!selecting || event.key !== "Escape" || event.defaultPrevented) return;
+        const target = event.target;
+        if (!(target instanceof Node) || !event.currentTarget.contains(target)) return;
+        if (
+          target instanceof HTMLElement &&
+          (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        endSelectMode();
+      }}
     >
       {operationError && !operationDialog ? (
         <Alert variant="destructive">
@@ -995,6 +1023,9 @@ function ContentBrowserWorkspaceBody({
           setSelectedFolderPaths(new Set());
         }}
         onRequestDelete={requestDeleteSelection}
+        selecting={selecting}
+        onToggleSelecting={() => (selecting ? endSelectMode() : setSelecting(true))}
+        selectAll={selectAll}
         importInputRef={importInputRef}
         onImportFiles={handleImportInputChange}
       />
@@ -1045,9 +1076,8 @@ function ContentBrowserWorkspaceBody({
             }}
             scrollerRef={scrollerRef}
             searchPending={searchPending}
-            paintBind={paintBind}
             emptyGridBind={emptyGridBind}
-            consumeSelectClick={consumeSelectClick}
+            selecting={selecting}
             onClearSelection={() => {
               setSelectedGuids(new Set());
               setSelectedFolderPaths(new Set());
@@ -1084,7 +1114,7 @@ function ContentBrowserWorkspaceBody({
         </ResizablePanel>
       </ResizablePanelGroup>
 
-      {phone && selectionCount > 0 ? (
+      {phone && (selecting || selectionCount > 0) ? (
         <div
           className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border p-2"
           data-testid="content-browser-phone-selection"
@@ -1110,6 +1140,7 @@ function ContentBrowserWorkspaceBody({
               setSelectedFolderPaths(new Set());
             }}
             onRequestDelete={() => requestDeleteSelection()}
+            selectAll={selecting ? selectAll : undefined}
           />
         </div>
       ) : null}

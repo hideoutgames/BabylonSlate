@@ -595,7 +595,7 @@ describe("addClassMember", () => {
       type: "functions.call",
       position: { x: 40, y: 60 },
       data: {
-        title: "Call Jump",
+        title: "Jump",
         functionName: "Jump",
         classId: "Hero",
         implicitSelf: true,
@@ -863,9 +863,9 @@ describe("addClassMember", () => {
     });
 
     it.each([
-      ["get", ["Get Health", "Call Jump", "Get Pawn"], []],
-      ["set", ["Set Health", "Call Jump", "Set Pawn"], []],
-      ["validatedGet", ["Call Jump", "Validated Get Pawn"], ["Health"]],
+      ["get", ["Get Health", "Jump", "Get Pawn"], []],
+      ["set", ["Set Health", "Jump", "Set Pawn"], []],
+      ["validatedGet", ["Jump", "Validated Get Pawn"], ["Health"]],
     ] as const)("places every row with the chosen %s access, skipping variables it cannot use", (access, titles, skipped) => {
       const completed = completeClassMemberDrop({
         graph: classWithMembers(),
@@ -1048,7 +1048,7 @@ describe("addClassMember", () => {
       type: "functions.call",
       position: { x: 200, y: 80 },
       data: {
-        title: "Call Jump",
+        title: "Jump",
         functionName: "Jump",
         classId: "Hero",
         implicitSelf: true,
@@ -1091,11 +1091,11 @@ describe("addClassMember", () => {
     graph = patchClassMember(graph, "fn-1", { name: "Leap" }, "Hero");
     const nested = graph.functionGraphs?.["fn-2"]?.nodes.find((node) => node.id === "nested-call");
     for (const node of [graph.nodes.find((entry) => entry.id === "self-call"), nested]) {
-      expect(node?.data).toMatchObject({ functionName: "Leap", title: "Call Leap" });
+      expect(node?.data).toMatchObject({ functionName: "Leap", title: "Leap" });
     }
     for (const id of ["target-call", "library-call"]) {
       expect(graph.nodes.find((node) => node.id === id)?.data).toMatchObject({
-        functionName: "Jump", title: "Call Jump",
+        functionName: "Jump", title: "Jump",
       });
     }
   });

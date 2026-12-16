@@ -22,7 +22,7 @@ Double-tap the asset to open it. The window has **Graph** and **Inspector**.
 | Setting | Description |
 | --- | --- |
 | Name | The event's name, shown in its node titles. It starts as the asset's name. |
-| Fields | The values the event carries. Choose **Add Field**, then set each field's name and type, including containers, Enums, Structures and object, Class or asset references. Reorder or remove fields with the row buttons. |
+| Fields | The values the event carries. Choose **Add Field**, then set each field's name and type, including containers, Enums, Structures and object, Class or asset references. Reorder or remove fields with the row buttons; **Duplicate** copies the selected field. |
 
 Field names are unique: a repeated or empty name gets a free one, such as `Points_1`. Graphs follow each field, not its name or place, so renaming or reordering fields keeps every wire and value. Removing a field that graphs use first shows a **Delete** dialog that lists the assets using it, as removing a Structure field does.
 

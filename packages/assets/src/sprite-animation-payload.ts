@@ -17,6 +17,7 @@ import {
   tilesetAtlasTileCount,
   tilesetTileRect,
   tilesetTileUv,
+  WHOLE_TEXTURE_UV,
   type TilesetPayload,
   type TileRect,
   type TileUv,
@@ -57,7 +58,7 @@ export interface SpriteAnimationFrame {
   /** Pixel size of what the frame shows, when known. */
   width?: number;
   height?: number;
-  /** Set by loaders for a sheet cell: the cell's UVs (GL, v up); absent shows the whole Texture. */
+  /** Set by loaders for a sheet cell: the cell's UVs (`TileUv`, V = 0 at the image's top); absent shows the whole Texture. */
   uv?: TileUv;
   /** Animation Events that fire as the frame starts; absent when there are none. */
   events?: SpriteAnimationFrameEventPayload[];
@@ -157,6 +158,15 @@ function parseSpriteAnimationSheet(value: unknown): SpriteAnimationSheet {
     margin: nonNegativeInt(source.margin),
     spacing: nonNegativeInt(source.spacing),
   };
+}
+
+/** The animation with a deep copy of frame `index` (duration, pivot, collision and events) right after it; unchanged when there is no such frame. */
+export function duplicateSpriteAnimationFrame(animation: SpriteAnimationPayload, index: number): SpriteAnimationPayload {
+  const original = animation.frames[index];
+  if (!original) return animation;
+  const frames = [...animation.frames];
+  frames.splice(index + 1, 0, structuredClone(original));
+  return { ...animation, frames };
 }
 
 export function parseSpriteAnimationPayload(
@@ -324,7 +334,7 @@ export function flipSpriteAnimationFrame<T extends Pick<SpriteAnimationFrame, "p
 ): T {
   if (!flipX && !flipY) return frame;
   const { pivot, collision } = frame;
-  const uv = frame.uv ?? { u0: 0, v0: 0, u1: 1, v1: 1 };
+  const uv = frame.uv ?? WHOLE_TEXTURE_UV;
   return {
     ...frame,
     pivot: { x: flipX ? 1 - pivot.x : pivot.x, y: flipY ? 1 - pivot.y : pivot.y },

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { PlusIcon, Trash2Icon } from "lucide-react";
+import { CopyPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { nextCopyName } from "@haptic/assets";
 import {
   createDefaultBlackboard,
   parseBlackboardDocument,
@@ -46,6 +47,15 @@ import {
 
 function asBoard(payload: Record<string, unknown>): BlackboardDocument {
   return parseBlackboardDocument(payload) ?? createDefaultBlackboard();
+}
+
+/** The keys with a deep copy of key `index` right after it, under the next free copy name. */
+function duplicateBlackboardKey(keys: readonly BlackboardKey[], index: number): BlackboardKey[] | null {
+  const original = keys[index];
+  if (!original) return null;
+  const next = [...keys];
+  next.splice(index + 1, 0, { ...structuredClone(original), name: nextCopyName(original.name, keys.map((key) => key.name)) });
+  return next;
 }
 
 function uniqueKeyName(keys: readonly BlackboardKey[]): string {
@@ -159,6 +169,19 @@ export function BlackboardKeys({ payload, documentPath, onChange, selected, onSe
             }}
           >
             <PlusIcon />
+          </IconActionButton>
+          <IconActionButton
+            label="Duplicate Key"
+            disabled={current === null}
+            data-testid="blackboard-duplicate-key"
+            onClick={() => {
+              const keys = current === null ? null : duplicateBlackboardKey(doc.keys, current);
+              if (current === null || !keys) return;
+              commit({ ...doc, keys });
+              onSelect(current + 1);
+            }}
+          >
+            <CopyPlusIcon />
           </IconActionButton>
           <IconActionButton
             label="Delete Key"

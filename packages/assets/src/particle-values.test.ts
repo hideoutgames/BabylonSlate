@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { UNITS_PER_METRE as M } from "@haptic/core";
 import {
   PARTICLE_COLOR_SPEC,
   PARTICLE_CURVE_MIN_KEY_GAP,
@@ -14,6 +15,7 @@ import {
 const rate = PARTICLE_VALUE_SPECS["spawn.rate"];
 const size = PARTICLE_VALUE_SPECS["initialize.size"];
 const spin = PARTICLE_VALUE_SPECS["initialize.rotation.speed"];
+const speed = PARTICLE_VALUE_SPECS["initialize.speed"];
 
 describe("particle value normalization", () => {
   it("replaces garbage and modes the property does not allow with its fallback", () => {
@@ -104,6 +106,39 @@ describe("particle value normalization", () => {
     expect(
       normalizeColorValue({ mode: "constant", color: [1, 1] }, PARTICLE_COLOR_SPEC),
     ).toEqual(PARTICLE_COLOR_SPEC.fallback);
+  });
+});
+
+describe("Speed curve", () => {
+  it("accepts a Speed curve over particle age and clamps its keys to the speed range", () => {
+    expect(speed.curveDomain).toBe("particleAge");
+    expect(speed.modes[0]).toBe("range");
+    expect(
+      normalizeScalarValue(
+        { mode: "curve", keys: [{ t: 0, value: -3 * M }, { t: 0.4, value: 2 * M }, { t: 1, value: 5000 * M }] },
+        speed,
+      ),
+    ).toEqual({ mode: "curve", keys: [{ t: 0, value: 0 }, { t: 0.4, value: 2 * M }, { t: 1, value: 1000 * M }] });
+  });
+
+  it("keeps the look when Speed switches into and out of Curve", () => {
+    const flat = convertScalarValueMode({ mode: "constant", value: 3 * M }, "curve", speed);
+    expect(flat).toEqual({ mode: "curve", keys: [{ t: 0, value: 3 * M }, { t: 1, value: 3 * M }] });
+    expect(convertScalarValueMode(flat, "constant", speed)).toEqual({ mode: "constant", value: 3 * M });
+    expect(convertScalarValueMode({ mode: "range", min: M, max: 2 * M }, "curve", speed)).toEqual({
+      mode: "curve",
+      keys: [{ t: 0, value: M }, { t: 1, value: 2 * M }],
+    });
+    expect(
+      convertScalarValueMode({ mode: "curve", keys: [{ t: 0, value: 4 * M }, { t: 1, value: M }] }, "range", speed),
+    ).toEqual({ mode: "range", min: M, max: 4 * M });
+  });
+
+  it("offers no Curve on Scale or Start Rotation", () => {
+    for (const id of ["initialize.scale.x", "initialize.scale.y", "initialize.rotation.start"] as const) {
+      expect(PARTICLE_VALUE_SPECS[id].modes).not.toContain("curve");
+      expect(PARTICLE_VALUE_SPECS[id].curveDomain).toBeNull();
+    }
   });
 });
 

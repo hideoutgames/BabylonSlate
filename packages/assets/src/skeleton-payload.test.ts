@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  duplicateSkeletonSocket,
   nextSkeletonSocketName,
   normalizeSkeletonPayload,
   quaternionToEulerDegrees,
@@ -73,6 +74,25 @@ describe("normalizeSkeletonPayload", () => {
     });
     expect(nextSkeletonSocketName(payload, "hand")).toBe("hand_Socket3");
     expect(nextSkeletonSocketName(payload, "head")).toBe("head_Socket");
+  });
+});
+
+describe("duplicateSkeletonSocket", () => {
+  it("copies a socket right after it, on the same bone and offsets, under a name no bone or socket has", () => {
+    const payload = normalizeSkeletonPayload({
+      bones: [{ name: "hand" }, { name: "Grip_1" }],
+      sockets: [
+        { name: "Grip", bone: "hand", position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [2, 2, 2] },
+        { name: "Tip", bone: "hand" },
+      ],
+    });
+    const result = duplicateSkeletonSocket(payload, "Grip")!;
+    expect(result.name).toBe("Grip_2");
+    expect(result.sockets.map((socket) => socket.name)).toEqual(["Grip", "Grip_2", "Tip"]);
+    expect(result.sockets[1]).toEqual({ name: "Grip_2", bone: "hand", position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [2, 2, 2] });
+    result.sockets[1]!.position[0] = 9;
+    expect(payload.sockets[0]!.position).toEqual([1, 2, 3]);
+    expect(duplicateSkeletonSocket(payload, "hand")).toBeNull();
   });
 });
 

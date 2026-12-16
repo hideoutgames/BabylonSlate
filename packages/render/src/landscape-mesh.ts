@@ -258,8 +258,9 @@ function fillChunkBuffers(data: LandscapeProperties, chunk: Chunk): void {
       normals[p3 + 2] = nz * invLen;
 
       const p2 = vi * 2;
+      // V grows toward -Z: seen from above with +Z (north) up, V increases downward, as on every engine surface.
       uvs[p2] = px * UV_PER_UNIT;
-      uvs[p2 + 1] = pz * UV_PER_UNIT;
+      uvs[p2 + 1] = -pz * UV_PER_UNIT;
 
       const p4 = vi * 4;
       const w4 = i * 4;

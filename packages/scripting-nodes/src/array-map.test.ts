@@ -383,7 +383,7 @@ describe("array-map nodes", () => {
           "default:item1": 2,
           "default:item2": 3,
         }),
-        node(registry, "roll", "math.randomInt", { "default:min": 0, "default:max": 9 }),
+        node(registry, "roll", "range.randomInt", { "default:min": 0, "default:max": 9 }),
         node(registry, "edit", typeId, { ...properties }),
         node(registry, "join", "string.join", { "default:separator": "," }),
         node(registry, "log", "debug.log"),
@@ -391,7 +391,7 @@ describe("array-map nodes", () => {
       edges: [
         edge("e1", "entry", "execOut", "edit", "execIn"),
         edge("e2", "make", "out", "edit", "array"),
-        edge("e3", "roll", "out", "edit", "index"),
+        edge("e3", "roll", "value", "edit", "index"),
         edge("e4", "edit", "execOut", "log", "execIn"),
         edge("e5", "edit", "out", "join", "array"),
         edge("e6", "join", "out", "log", "message"),
@@ -401,7 +401,7 @@ describe("array-map nodes", () => {
     let rolls = 0;
     const logs: string[] = [];
     (loadModule(compiled.source).run as (ctx: unknown) => void)({
-      random: { int: () => rolls++ },
+      randomInRange: () => rolls++,
       formatValue: (v: unknown) => String(v),
       log: (_s: string, _c: string, message: string) => logs.push(message),
     });

@@ -179,6 +179,36 @@ describe("script load handles in a running session", () => {
     } finally { runtime.stop(); }
   });
 
+  it("spawns a Class it has loaded again and again, in the caller's stack, without asking the host to load it again", async () => {
+    // The spawner of a small game: Load Class (Async), then Spawn Actor and Load Class (Async) on every round.
+    const { runtime, commands, world, actor } = await start(`export async function begin(ctx) {
+      const rounds = [];
+      for (let round = 0; round < 5; round++) {
+        const loaded = await ctx.waitForAssetLoad(ctx.requestClassLoad("Item"));
+        const item = ctx.spawnActorAsync("Item");
+        rounds.push(loaded.success && item && typeof item.then !== "function" ? "spawned" : "waited");
+        ctx.destroyActor(item);
+      }
+      ctx.setVariable("rounds", rounds);
+    }`, { Item: "item-class" });
+    try {
+      const [request] = requests(commands);
+      expect(request).toMatchObject({ assetGuids: ["item-class"], ownerId: "actor" });
+      await runtime.loadScripts([{ classId: "Item", parentClassId: "Actor", assetGuid: "item-class", anchors: [], source: "", entryPoints: [] }]);
+      runtime.setAssetLoadStates([{ guid: "item-class", state: "ready" }]);
+      runtime.notifyAssetPreloadResult({ preloadId: request!.preloadId, success: true });
+      await vi.waitFor(() => expect(actor.getVariable("rounds")).toEqual(Array(5).fill("spawned")));
+      world.flushPending();
+      expect(world.getActors().map(entry => entry.classId)).toEqual(["Loader"]);
+      expect(requests(commands)).toHaveLength(1);
+      expect(blocking(commands)).toEqual([]);
+      // The spawner's handles still hold the Class; Stop releases the one host request.
+      expect(releases(commands)).toEqual([]);
+      runtime.stop();
+      expect(releases(commands)).toEqual([request!.preloadId]);
+    } finally { runtime.stop(); }
+  });
+
   it("loads a Class through its asset so the synchronous spawn accepts it, and fails an unknown Class at once", async () => {
     const { runtime, commands, world, actor } = await start(`export async function begin(ctx) {
       const handle = ctx.requestClassLoad("Boss");

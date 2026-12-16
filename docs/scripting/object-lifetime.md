@@ -56,7 +56,7 @@ A collected object runs no events. Its waiting nodes stop, and every reference t
 
 A reference to an object that was destroyed or collected counts as empty straight away:
 
-- [Is Valid](class/is-valid.md) returns false, and [Validated Get](class/validated-get.md) and [Cast To](class/cast-to.md) take their not-valid paths.
+- [Is Valid](class/is-valid.md) returns false, [Validated Get](class/validated-get.md) runs **Not Valid**, and [Cast To](class/cast-to.md) runs **Failed**.
 - A node that acts on the object does nothing and reports an error such as `Tried to access "Health" from null of type "Enemy"`, once per node; see [Pin types](pin-types.md#empty-references).
 - A destroyed actor or component, or a collected object, keeps none of its variables once its own **Event Destroyed** and **Event End** have run, so a reference you still hold keeps nothing else alive. Those events still read the object's variables as usual.
 - A later check sets variables, array entries and map values that still hold it to empty, and removes map entries whose key is that object: usually the next one, or the one after when the object was destroyed while a check was running.

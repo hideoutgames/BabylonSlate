@@ -12,7 +12,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { RefreshCwIcon } from "lucide-react";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { ActionFeedbackButton } from "../components/action-feedback-button";
-import { createDefaultMaterialDocument, setMaterialDomain, type MaterialDocument } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, materialPreviewError, setMaterialDomain, type MaterialDocument } from "@haptic/shader-graph";
 import {
   MaterialEditingProvider,
   MANUAL_RENDER_COOLDOWN_MS,
@@ -268,7 +268,7 @@ function PreviewStateProbe() {
 
 function DiagnosticsProbe() {
   const { compileDiagnostics, previewState } = useMaterialEditing();
-  return <output data-testid="diagnostics">{compileDiagnostics.map((entry) => entry.message).join("|")}::{previewState.lastError ?? ""}</output>;
+  return <output data-testid="diagnostics">{compileDiagnostics.map((entry) => entry.message).join("|")}::{materialPreviewError(previewState) ?? ""}</output>;
 }
 
 function materialTree(active = true, children?: ReactNode) {

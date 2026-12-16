@@ -32,7 +32,7 @@ To stop the game when a node starts or fails, choose **Add Breakpoint** from the
 | Blackboard | The [Blackboard](blackboard.md) the tree reads and writes. Set it in the **Blackboard** window. |
 | Class | The selected node's type, such as a composite or a task. |
 
-With a decorator or service selected:
+With a decorator or service selected, **Move Up**, **Move Down**, **Duplicate** (a copy with the same settings, right after it) and **Remove** act on it:
 
 | Setting | Description |
 | --- | --- |

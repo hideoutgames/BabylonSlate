@@ -1,5 +1,6 @@
 import { SimulationInspector } from "./simulation-inspector";
 import { ActorDefaultsGrid, GameInstanceDefaultsGrid } from "./actor-defaults-grid";
+import { PrefabRootTransformGrid } from "./prefab-root-transform-grid";
 import { useSimulationInspectionStore } from "../context/simulation-inspection-context";
 import { SceneLayerSwitcherFields } from "../components/scene-layer-switcher-fields";
 import { normalizeClassMemberCategory, isAnimGraphDocumentKind } from "@haptic/core";
@@ -63,6 +64,7 @@ import {
   LOGIC_GRAPH_LOCATION,
   type GraphLocation,
 } from "../lib/graph-location";
+import { logicGraphOrDefault } from "../lib/logic-graph-or-default";
 import { hydrateSerializedGraphForEditor } from "../services/graph-validation";
 import { isDataGraphNode } from "../lib/data-graph";
 import { isNumericOperatorNode } from "@haptic/scripting-nodes";
@@ -207,9 +209,19 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
         : LOGIC_GRAPH_LOCATION,
     [poseStateId, ruleTransitionId],
   );
+  // A script never edited has no saved graph; its seeded default events can be inspected and edited all the same.
+  const hostParentClass = graphHost.parentClass;
+  const hostAssetType = indexed?.header.type;
+  const docKind = doc?.ref.kind;
+  const docContent = doc?.content;
   const graph = useMemo(
-    () => graphAtLocation(doc?.ref.kind ?? "", doc?.content, graphLocation),
-    [doc?.content, doc?.ref.kind, graphLocation],
+    () => graphLocation.graph === "logic"
+      ? logicGraphOrDefault(
+          docKind === undefined ? null : { ref: { kind: docKind }, content: docContent },
+          { parentClass: hostParentClass, parentOf, assetType: hostAssetType },
+        )
+      : graphAtLocation(docKind ?? "", docContent, graphLocation),
+    [docContent, docKind, graphLocation, hostAssetType, hostParentClass, parentOf],
   );
   const persistGraph = (next: SerializedGraph) => {
     if (!doc) return;
@@ -473,6 +485,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
             instances copy these components and add no per-frame logic.
           </p>
         </div>
+        <PrefabRootTransformGrid documentPath={doc.ref.path} kind="prefab" viewportMode={viewportMode} />
       </PanelFrame>
     );
   }
@@ -549,6 +562,9 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
             defaults={classGraph.gameInstanceDefaults ?? {}}
             onChange={(gameInstanceDefaults) => persistGraph({ ...classGraph, gameInstanceDefaults })}
           />
+        ) : null}
+        {showActorDefaults ? (
+          <PrefabRootTransformGrid documentPath={classDoc.path} kind="class" viewportMode={viewportMode} />
         ) : null}
         {showActorDefaults ? (
           <ActorDefaultsGrid

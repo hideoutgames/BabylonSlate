@@ -8,7 +8,6 @@ import {
   eulerToQuatScratch,
   idleDeviceMotion,
   lookAtRotator,
-  randomInt,
   rotatorToQuat,
   SaveGameError,
   updateDeformerProperties,
@@ -402,7 +401,6 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
   // One generator for every context of the host; each context draws from the host RNG, in call order.
   const random: ScriptContext["random"] = {
     float: () => host.rng.nextFloat(),
-    int: (min, max) => randomInt(host.rng, min, max),
     bool: () => host.rng.nextFloat() < 0.5,
   };
 
@@ -497,6 +495,11 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         if (isReleasedObject(object)) {
           reportDestroyedTarget(services, host.classDisplayName, "access", name, object);
           return null;
+        }
+        // A size Scene Layer layout gave the component (a Fill slot, the cell clamp, a stretch anchor) reads authored.
+        if (object instanceof ActorComponent && object.hasLayoutSizes) {
+          const held = object.layoutAuthored(name);
+          if (held.found) return held.authored;
         }
         if (object instanceof ActorComponent && object.classId === "2DRichTextComponent" &&
           (name === "appearProgress" || name === "isRevealed")) {
@@ -619,7 +622,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         getVariable(name) {
           if (name !== "layerCamera") {
             const direct = this.#directGetVars;
-            return direct !== null ? direct.get(name) : this.#store?.getVariable(name);
+            if (direct !== null) return direct.get(name);
+            const store = this.#store;
+            return store instanceof ActorComponent ? store.scriptVariable(name) : store?.getVariable(name);
           }
           const store = this.#store;
           return store instanceof EngineObject && !store.variables.has(name)

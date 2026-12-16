@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createDefaultSpriteAnimationPayload,
+  duplicateSpriteAnimationFrame,
   flipSpriteAnimationFrame,
   hydrateSpriteAnimations,
   parseSpriteAnimationPayload,
@@ -212,8 +213,8 @@ describe("SpriteAnimation payload", () => {
     });
     const [first, outside] = resolved.frames;
     expect(first).toMatchObject({ textureGuid: "sheet", width: 16, height: 16, pivot: { x: 0.5, y: 1 } });
-    // Cell 2 is the top-right quarter: GL v is up, inset half a texel.
-    expect(first?.uv).toEqual({ u0: 0.5 + 0.5 / 32, v0: 0.5 + 0.5 / 32, u1: 1 - 0.5 / 32, v1: 1 - 0.5 / 32 });
+    // Cell 2 is the top-right quarter: V = 0 at the image's top, v0 the bottom edge, inset half a texel.
+    expect(first?.uv).toEqual({ u0: 0.5 + 0.5 / 32, v0: 0.5 - 0.5 / 32, u1: 1 - 0.5 / 32, v1: 0.5 / 32 });
     expect(outside?.textureGuid).toBe("sheet");
     expect(outside?.uv).toBeUndefined();
   });
@@ -268,6 +269,25 @@ describe("SpriteAnimation payload", () => {
   });
 });
 
+describe("duplicateSpriteAnimationFrame", () => {
+  it("inserts a deep copy of the frame right after it", () => {
+    const animation = parseSpriteAnimationPayload({
+      frames: [
+        { textureGuid: "a", durationMs: 80, durationMsOverride: true, pivot: { x: 0.25, y: 0 }, events: [{ id: "event-1", name: "Step" }] },
+        { textureGuid: "b", durationMs: 100 },
+      ],
+    });
+    const next = duplicateSpriteAnimationFrame(animation, 0);
+    expect(next.frames.map((frame) => frame.textureGuid)).toEqual(["a", "a", "b"]);
+    expect(next.frames[1]).toEqual(animation.frames[0]);
+    next.frames[1]!.pivot.x = 0.9;
+    next.frames[1]!.events![0]!.name = "Changed";
+    expect(animation.frames[0]!.pivot.x).toBe(0.25);
+    expect(animation.frames[0]!.events![0]!.name).toBe("Step");
+    expect(duplicateSpriteAnimationFrame(animation, 5)).toBe(animation);
+  });
+});
+
 describe("flipSpriteAnimationFrame", () => {
   const frame: Pick<SpriteAnimationFrame, "pivot" | "collision" | "uv"> = {
     pivot: { x: 0.25, y: 1 },
@@ -291,7 +311,7 @@ describe("flipSpriteAnimationFrame", () => {
   it("mirrors the whole texture for a frame without UVs, and returns an unflipped frame as it is", () => {
     const whole = { pivot: frame.pivot, collision: frame.collision };
     expect(flipSpriteAnimationFrame<Pick<SpriteAnimationFrame, "pivot" | "collision" | "uv">>(whole, true, false).uv)
-      .toEqual({ u0: 1, v0: 0, u1: 0, v1: 1 });
+      .toEqual({ u0: 1, v0: 1, u1: 0, v1: 0 });
     expect(flipSpriteAnimationFrame(frame, false, undefined)).toBe(frame);
   });
 });

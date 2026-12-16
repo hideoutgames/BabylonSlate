@@ -160,7 +160,7 @@ describe("listUnconnectedLiteralPinDefaults", () => {
       new Set(),
     );
     expect(listed).toEqual([
-      { pinId: "duration", name: "Duration", type: FLOAT, value: 2 },
+      { pinId: "duration", name: "Duration", type: FLOAT, value: 2, defaultValue: 2 },
     ]);
   });
 });

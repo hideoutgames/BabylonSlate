@@ -15,10 +15,10 @@ import {
   ENGINE_SEED_STRUCT_ID,
 } from "@haptic/scripting";
 import { outputPinType, shareIfContainerType } from "./cow-helpers";
-import { RANDOM_RANGE_NODES, rangePin } from "./curves-ranges";
+import { minMaxPins, RANDOM_RANGE_NODES } from "./curves-ranges";
 
 /**
- * The Random group's nodes beyond Random Float, Int, Bool and … In Range (in `math.ts` and
+ * The Random group's nodes beyond Random Float, Bool and … In Range (in `math.ts` and
  * `curves-ranges.ts`): the global seed, Get Step Count, the other draws, and a Seeded Random version of
  * every draw. A Seeded Random node takes its Seed by reference and advances the wired variable's Step by
  * the values it drew (`seededRandomDraw`).
@@ -56,12 +56,6 @@ const DRAWS: readonly DrawSpec[] = [
     inputs: [], outputs: [pin("out", "Out", "out", FLOAT)], args: () => [],
   },
   {
-    id: "Int", title: "Int", draw: "int",
-    inputs: [pin("min", "Min", "in", INT), pin("max", "Max", "in", INT)],
-    outputs: [pin("out", "Out", "out", INT)],
-    args: (ctx) => [ctx.input("min"), ctx.input("max")],
-  },
-  {
     id: "Bool", title: "Bool", draw: "bool",
     inputs: [], outputs: [pin("out", "Out", "out", BOOL)], args: () => [],
   },
@@ -77,9 +71,9 @@ const DRAWS: readonly DrawSpec[] = [
   },
   ...RANDOM_RANGE_NODES.map((entry): DrawSpec => ({
     id: `${entry.id}InRange`, title: `${entry.title} In Range`, draw: `range:${entry.spec.kind}`,
-    inputs: [rangePin("range", "Range", entry.spec)],
+    inputs: minMaxPins(entry.spec),
     outputs: [pin("value", "Value", "out", entry.spec.type)],
-    args: (ctx) => [ctx.input("range")],
+    args: (ctx) => [ctx.input("min"), ctx.input("max")],
   })),
   {
     id: "ArrayItem", title: "Array Item", draw: "arrayItem",
@@ -90,7 +84,7 @@ const DRAWS: readonly DrawSpec[] = [
   },
 ];
 
-/** Draws only the Seeded group had before: the plain ones that join Random Float, Int and Bool. */
+/** Draws only the Seeded group had before: the plain ones that join Random Float and Bool. */
 const NEW_PLAIN_DRAWS = new Set(["BoolWithWeight", "UnitVector", "ArrayItem"]);
 
 function drawOutputs(spec: DrawSpec, ctx: CodegenContext, call: string): Record<string, string> {

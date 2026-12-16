@@ -1,4 +1,5 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { createEnginePlane } from "./engine-primitives";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Scene } from "@babylonjs/core/scene";
@@ -43,7 +44,7 @@ export function createJoystick2DMesh(
   const bundle = new VisualBundle();
   const surface = (suffix: string, radius: number, guid: string | null, alpha: number) => {
     const mesh = guid
-      ? MeshBuilder.CreatePlane(suffix, { size: radius * 2 }, scene)
+      ? createEnginePlane(suffix, { size: radius * 2 }, scene)
       : MeshBuilder.CreateDisc(suffix, { radius, tessellation: 48 }, scene);
     bundle.ownRenderUser(mesh);
     const fallback = applyUserInterfaceFallback(mesh, [0.75, 0.75, 0.75], alpha);

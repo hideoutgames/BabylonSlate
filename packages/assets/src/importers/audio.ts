@@ -2,7 +2,8 @@ import { newAssetGuid } from "../guid";
 import type { ImportOptions, ImportResult } from "./types";
 import { baseName } from "./util";
 import {
-  AUDIO_AUTO_STREAM_MIN_BYTES,
+  AUDIO_AUTO_STREAM_MIN_BYTES_COMPRESSED,
+  AUDIO_AUTO_STREAM_MIN_BYTES_UNCOMPRESSED,
   AUDIO_DEFAULT_SOURCE_CHUNK,
 } from "../audio-payload";
 
@@ -63,6 +64,17 @@ function isPaddedMp3(bytes: Uint8Array): boolean {
   return at > 0 && isMpegFrameStart(bytes, at);
 }
 
+/**
+ * The Playback Mode an import defaults to: streamed only for clips of about 30 s or more, judged by
+ * size per format, since a WAV holds roughly ten times the bytes of an MP3 or Ogg of the same length.
+ */
+function importPlaybackMode(mime: string, byteLength: number): "decoded" | "streamed" {
+  const threshold = mime === "audio/wav"
+    ? AUDIO_AUTO_STREAM_MIN_BYTES_UNCOMPRESSED
+    : AUDIO_AUTO_STREAM_MIN_BYTES_COMPRESSED;
+  return byteLength >= threshold ? "streamed" : "decoded";
+}
+
 export async function importAudio(
   bytes: Uint8Array,
   options: ImportOptions,
@@ -85,10 +97,7 @@ export async function importAudio(
       dependencies: [],
       parentClass: null,
       payload: {
-        playbackMode:
-          bytes.byteLength >= AUDIO_AUTO_STREAM_MIN_BYTES
-            ? "streamed"
-            : "decoded",
+        playbackMode: importPlaybackMode(mime, bytes.byteLength),
         clips: [
           {
             chunkId: AUDIO_DEFAULT_SOURCE_CHUNK,

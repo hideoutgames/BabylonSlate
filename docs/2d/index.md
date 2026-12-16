@@ -109,7 +109,7 @@ When a shape casts a 2D light shadow:
 
 The editor draws the shapes over the image in their Blocks colour: **Physics And Light** in the accent colour, **Physics Only** in teal and **Light Only** in amber with a dashed line. Under **Collision** in the **Inspector**:
 
-- **Add Shape** adds a Box, Circle, Polygon or Chain. Tap a shape in the list or on the image to select it; the trash button deletes it.
+- **Add Shape** adds a Box, Circle, Polygon or Chain. Tap a shape in the list or on the image to select it. A shape's duplicate button adds a copy in the same place right after it and selects it, up to 32 shapes; the trash button deletes it.
 - The selected shape's **Blocks**, its **Position** and **Size** (a Box), **Center** and **Radius** (a Circle), and **Loop** (a Chain). Values are in the image's pixels.
 - On the image, drag a selected shape to move it. A Box has a handle on each edge and corner, a Circle a handle on its edge for the radius. A Polygon or Chain has a handle on each point and a **+** handle in the middle of each edge: drag it to add a point there. Double-tap a point, or select it and press Delete, to remove it.
 - Edges and points snap to whole pixels.

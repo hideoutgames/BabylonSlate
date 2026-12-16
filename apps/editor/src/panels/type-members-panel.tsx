@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   NumberField,
@@ -12,6 +12,7 @@ import { Button } from "@haptic/ui/components/button";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
+  CopyPlusIcon,
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -21,9 +22,12 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { IconActionButton } from "../components/icon-action-button";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
+import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import {
   addEnumMember,
   addStructureField,
+  duplicateEnumMember,
+  duplicateStructureField,
   moveEnumMember,
   moveStructureField,
   patchEnumMember,
@@ -71,6 +75,41 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
     setSelectedMemberId(memberKey(index));
   };
 
+  // Duplicate puts a copy of the selected row right after it and selects the copy.
+  const keybinds = useKeybindings();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const duplicateSelected = () => {
+    if (selectedIndex === null) return;
+    if (kind === "enum") {
+      const asset = asEnumAsset(payload);
+      if (!asset.members[selectedIndex]) return;
+      commit(duplicateEnumMember(asset, selectedIndex));
+    } else if (kind === "structure") {
+      const asset = asStructureAsset(payload);
+      if (!asset.fields[selectedIndex]) return;
+      commit(duplicateStructureField(asset, selectedIndex));
+    } else return;
+    setSelectedMemberId(memberKey(selectedIndex + 1));
+  };
+  useKeybindCommand("edit.duplicate", duplicateSelected, {
+    focusWithinRef: panelRef,
+    enabled: () => selectedIndex !== null && renamingId === null,
+  });
+  const duplicateButton = (label: string, testId: string) => {
+    const chord = keybinds.get("edit.duplicate")?.[0];
+    return (
+      <IconActionButton
+        label={label}
+        {...(chord ? { shortcut: chord } : {})}
+        disabled={selectedIndex === null}
+        onClick={duplicateSelected}
+        data-testid={testId}
+      >
+        <CopyPlusIcon />
+      </IconActionButton>
+    );
+  };
+
   if (kind === "enum") {
     const asset = asEnumAsset(payload);
     return (
@@ -79,7 +118,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
         toolbar={
           <>
             <IconActionButton
-              label="Add member"
+              label="Add Member"
               onClick={() => {
                 const next = addEnumMember(asset);
                 commit(next);
@@ -89,8 +128,9 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             >
               <PlusIcon />
             </IconActionButton>
+            {duplicateButton("Duplicate Member", "enum-duplicate-member")}
             <IconActionButton
-              label="Remove member"
+              label="Remove Member"
               disabled={selectedIndex === null}
               onClick={() => {
                 const member = selectedIndex === null ? undefined : asset.members[selectedIndex];
@@ -112,49 +152,51 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
           </>
         }
       >
-        <TreeView
-          nodes={asset.members.map((member, index) => ({
-            id: memberKey(index),
-            label: member.name,
-            depth: 0,
-            hasChildren: false,
-            expanded: false,
-            renamable: true,
-            draggable: false,
-            trailing: (
-              <>
-                <NumberField
-                  integer
-                  min={0}
-                  max={ENUM_VALUE_MAX}
-                  className="h-6 min-h-6 w-16 text-xs"
-                  value={member.value}
-                  aria-label={`${member.name} value`}
-                  onChange={(value) => commit(patchEnumMember(asset, index, { value }))}
-                />
-                <MoveButtons
-                  name={member.name}
-                  first={index === 0}
-                  last={index === asset.members.length - 1}
-                  onUp={(event) => moveRow(event, moveEnumMember(asset, index, -1), index - 1)}
-                  onDown={(event) => moveRow(event, moveEnumMember(asset, index, 1), index + 1)}
-                />
-              </>
-            ),
-          }))}
-          selectedId={selectedIndex === null ? null : memberKey(selectedIndex)}
-          onSelect={(id) => setSelectedMemberId(id)}
-          renamingId={renamingId}
-          onRenameRequest={setRenamingId}
-          onRenameDone={(id, name) => {
-            setRenamingId(null);
-            const index = parseMemberIndex(id);
-            if (name !== null && index !== null) commit(patchEnumMember(asset, index, { name }));
-          }}
-          emptyLabel="No Members"
-          aria-label="Enum Members"
-          data-testid="enum-members-tree"
-        />
+        <div ref={panelRef} className="h-full min-h-0">
+          <TreeView
+            nodes={asset.members.map((member, index) => ({
+              id: memberKey(index),
+              label: member.name,
+              depth: 0,
+              hasChildren: false,
+              expanded: false,
+              renamable: true,
+              draggable: false,
+              trailing: (
+                <>
+                  <NumberField
+                    integer
+                    min={0}
+                    max={ENUM_VALUE_MAX}
+                    className="h-6 min-h-6 w-16 text-xs"
+                    value={member.value}
+                    aria-label={`${member.name} value`}
+                    onChange={(value) => commit(patchEnumMember(asset, index, { value }))}
+                  />
+                  <MoveButtons
+                    name={member.name}
+                    first={index === 0}
+                    last={index === asset.members.length - 1}
+                    onUp={(event) => moveRow(event, moveEnumMember(asset, index, -1), index - 1)}
+                    onDown={(event) => moveRow(event, moveEnumMember(asset, index, 1), index + 1)}
+                  />
+                </>
+              ),
+            }))}
+            selectedId={selectedIndex === null ? null : memberKey(selectedIndex)}
+            onSelect={(id) => setSelectedMemberId(id)}
+            renamingId={renamingId}
+            onRenameRequest={setRenamingId}
+            onRenameDone={(id, name) => {
+              setRenamingId(null);
+              const index = parseMemberIndex(id);
+              if (name !== null && index !== null) commit(patchEnumMember(asset, index, { name }));
+            }}
+            emptyLabel="No Members"
+            aria-label="Enum Members"
+            data-testid="enum-members-tree"
+          />
+        </div>
         {deleteCheck.dialog}
       </PanelFrame>
     );
@@ -168,7 +210,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
         toolbar={
           <>
             <IconActionButton
-              label="Add field"
+              label="Add Field"
               onClick={() => {
                 const next = addStructureField(asset);
                 commit(next);
@@ -178,8 +220,9 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             >
               <PlusIcon />
             </IconActionButton>
+            {duplicateButton("Duplicate Field", "structure-duplicate-field")}
             <IconActionButton
-              label="Remove field"
+              label="Remove Field"
               disabled={selectedIndex === null}
               onClick={() => {
                 const field = selectedIndex === null ? undefined : asset.fields[selectedIndex];
@@ -201,42 +244,44 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
           </>
         }
       >
-        <TreeView
-          nodes={asset.fields.map((field, index) => ({
-            id: memberKey(index),
-            label: field.name,
-            depth: 0,
-            hasChildren: false,
-            expanded: false,
-            renamable: true,
-            draggable: false,
-            icon: <TypeColorMark colorVar={pinPickerColorVar(field.typeId)} />,
-            preview: (
-              <span className="text-xs text-muted-foreground">{pinPickerLabel(field.typeId)}</span>
-            ),
-            trailing: (
-              <MoveButtons
-                name={field.name}
-                first={index === 0}
-                last={index === asset.fields.length - 1}
-                onUp={(event) => moveRow(event, moveStructureField(asset, index, -1), index - 1)}
-                onDown={(event) => moveRow(event, moveStructureField(asset, index, 1), index + 1)}
-              />
-            ),
-          }))}
-          selectedId={selectedIndex === null ? null : memberKey(selectedIndex)}
-          onSelect={(id) => setSelectedMemberId(id)}
-          renamingId={renamingId}
-          onRenameRequest={setRenamingId}
-          onRenameDone={(id, name) => {
-            setRenamingId(null);
-            const index = parseMemberIndex(id);
-            if (name !== null && index !== null) commit(patchStructureField(asset, index, { name }));
-          }}
-          emptyLabel="No Fields"
-          aria-label="Structure Fields"
-          data-testid="structure-fields-tree"
-        />
+        <div ref={panelRef} className="h-full min-h-0">
+          <TreeView
+            nodes={asset.fields.map((field, index) => ({
+              id: memberKey(index),
+              label: field.name,
+              depth: 0,
+              hasChildren: false,
+              expanded: false,
+              renamable: true,
+              draggable: false,
+              icon: <TypeColorMark colorVar={pinPickerColorVar(field.typeId)} />,
+              preview: (
+                <span className="text-xs text-muted-foreground">{pinPickerLabel(field.typeId)}</span>
+              ),
+              trailing: (
+                <MoveButtons
+                  name={field.name}
+                  first={index === 0}
+                  last={index === asset.fields.length - 1}
+                  onUp={(event) => moveRow(event, moveStructureField(asset, index, -1), index - 1)}
+                  onDown={(event) => moveRow(event, moveStructureField(asset, index, 1), index + 1)}
+                />
+              ),
+            }))}
+            selectedId={selectedIndex === null ? null : memberKey(selectedIndex)}
+            onSelect={(id) => setSelectedMemberId(id)}
+            renamingId={renamingId}
+            onRenameRequest={setRenamingId}
+            onRenameDone={(id, name) => {
+              setRenamingId(null);
+              const index = parseMemberIndex(id);
+              if (name !== null && index !== null) commit(patchStructureField(asset, index, { name }));
+            }}
+            emptyLabel="No Fields"
+            aria-label="Structure Fields"
+            data-testid="structure-fields-tree"
+          />
+        </div>
         {deleteCheck.dialog}
       </PanelFrame>
     );

@@ -350,6 +350,8 @@ export type PlaySessionOptions = {
   globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
   /** Packaged authored assets the Asset Registry nodes query, snapshotted when Play starts. */
   assetCatalog?: import("@haptic/core").RuntimeAssetCatalogEntry[];
+  /** Project assets the packaged set leaves out, so an Asset Registry query that misses them warns. */
+  unpackagedAssetCatalog?: import("@haptic/core").RuntimeAssetCatalogEntry[];
   focusNavigation?: import("@haptic/core").FocusNavigationSettings;
   /** Project Scene Layer post-processing, snapshotted when Play starts. */
   sceneLayerPostProcessStack?: import("@haptic/core").SceneLayerPostProcessEntry[];

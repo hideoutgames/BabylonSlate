@@ -22,5 +22,5 @@ Sets the space a Scene Layer actor or 2D component keeps between its edges and i
 
 ## Notes
 
-- On a layout box it sets the box's own Padding. To set the space kept around the element in its own cell, use [Set Slot Padding](set-slot-padding.md). See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
+- It sets the element's **Content Padding**; on a layout box, the box's own. To set the space kept around the element in its own cell, use [Set Slot Padding](set-slot-padding.md). See [Elements inside elements](../../scenes/scene-layers.md#elements-inside-elements).
 - The layer is laid out again on the next frame. If **Target** is empty when the node runs, nothing happens and an error is logged.

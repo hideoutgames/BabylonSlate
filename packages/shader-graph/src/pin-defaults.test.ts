@@ -60,7 +60,7 @@ describe("material pin defaults", () => {
     it.each([
       ["Float 2 to Vector3", { "default:b": [2] }, "vec3", { "pinType:b": "vec3", "default:b": [2, 2, 2] }],
       ["Vector3 (1, 2, 3) to Float", { "pinType:b": "vec3", "default:b": [1, 2, 3] }, "float", { "default:b": [1] }],
-      ["Vector2 (1, 2) to Vector4", { "pinType:b": "vec2", "default:b": [1, 2] }, "vec4", { "pinType:b": "vec4", "default:b": [1, 2, 1, 1] }],
+      ["Vector2 (1, 2) to Vector4", { "pinType:b": "vec2", "default:b": [1, 2] }, "vec4", { "pinType:b": "vec4", "default:b": [1, 2, 0, 1] }],
     ] as const)("re-expresses the default when converting %s", (_label, from, type, expected) => {
       expect(propertiesAfter(from, "b", type)).toEqual(expected);
     });
@@ -154,13 +154,13 @@ describe("material pin defaults", () => {
     const output = doc.nodes.find((node) => node.id === "output")!;
     output.properties = { "default:worldPositionOffset": [1, 2] };
     const listed = listUnconnectedMaterialPinDefaults(doc, "output");
-    expect(listed.find((row) => row.pinId === "worldPositionOffset")?.value).toEqual([1, 2, 1]);
+    expect(listed.find((row) => row.pinId === "worldPositionOffset")?.value).toEqual([1, 2, 0]);
     const lowered = lowerMaterialDocument(doc);
     // (A Material Output literal is also marked hoisted, for programs that read the Material record.)
     expect(lowered.ok && lowered.plan.outputs.worldPositionOffset).toMatchObject({
       kind: "constant",
       type: "vec3",
-      value: [1, 2, 1],
+      value: [1, 2, 0],
     });
   });
 

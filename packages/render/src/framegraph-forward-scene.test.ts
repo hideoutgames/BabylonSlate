@@ -721,10 +721,11 @@ it("draws Play particle systems on graph frames", async () => {
   service.handleCommand({ type: "assignParticle", slotId: 1, actorGuid: "fx", componentId: "particle-1",
     particleSystemGuid: "system", play: true });
   const system = scene.particleSystems[0]!;
-  await vi.waitFor(() => expect(system.isStarted()).toBe(true));
-  // NullEngine uploads no texture and compiles no particle effect: stub only readiness and the native draw.
+  // NullEngine uploads no texture and compiles no particle effect: stub only readiness and the native draw. A system
+  // starts once it is ready to draw.
   vi.spyOn(system.particleTexture!, "isReady").mockReturnValue(true);
   vi.spyOn(system, "isReady").mockReturnValue(true);
+  await vi.waitFor(() => expect(system.isStarted()).toBe(true));
   const draw = vi.spyOn(system, "render").mockReturnValue(0);
   const graph = new ForwardSceneFrameGraph(scene);
   expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });

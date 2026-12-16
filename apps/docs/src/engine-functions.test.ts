@@ -28,7 +28,7 @@ describe("the Engine Functions page", () => {
     // A Light Component's function: no Code class is one.
     expect(row("setLightIntensity")).toBeDefined();
     expect(row("setLightIntensity")).not.toContain("in Code classes of");
-    expect(row("getActorLocation")).toContain("Also `this.getActorLocation()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher and SceneStreamingActor.");
+    expect(row("getActorLocation")).toContain("Also `this.getActorLocation()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors).");
   });
 
   it("writes a row per function under its namespace, linked to its node's page", () => {

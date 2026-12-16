@@ -91,6 +91,7 @@ import {
 } from "@haptic/editor-kit";
 import {
   addTilemapLayer,
+  duplicateTilemapLayer,
   addTilemapTileset,
   reconcileTilemapTilesets,
   tilemapTileIdentity,
@@ -613,6 +614,24 @@ export function TilemapDetails({
           if (added) setLayerId(added.id);
           commit(next);
         }}
+        addActions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-[var(--chrome-row,28px)] w-fit pointer-coarse:min-h-[var(--touch-target,44px)]"
+            disabled={!layer}
+            data-testid="tilemap-layers-duplicate"
+            onClick={() => {
+              const duplicated = layer ? duplicateTilemapLayer(tilemap, layer.id) : null;
+              if (!duplicated) return;
+              setLayerId(duplicated.id);
+              commit(duplicated.map);
+            }}
+          >
+            Duplicate Layer
+          </Button>
+        }
         onChange={(ids) => {
           const next = reorderTilemapLayers(tilemap, ids);
           commit(next);

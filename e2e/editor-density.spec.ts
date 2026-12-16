@@ -4,28 +4,16 @@ import { closeProjectViaSettings } from "./close-project";
 import { createContentBrowserAsset, createContentBrowserFolder } from "./open-test-project";
 import { saveAllIfEnabled } from "./save-all";
 
-async function paintSelectContentTiles(
+/** Selects exactly `tiles` with the Content Browser's Select mode, starting it afresh. */
+async function selectContentTiles(
   page: Page,
-  first: ReturnType<Page["locator"]>,
-  second: ReturnType<Page["locator"]>,
+  ...tiles: ReturnType<Page["locator"]>[]
 ): Promise<void> {
-  await expect(first).toBeVisible();
-  await expect(second).toBeVisible();
-  const fromBox = await first.boundingBox();
-  const toBox = await second.boundingBox();
-  expect(fromBox).not.toBeNull();
-  expect(toBox).not.toBeNull();
-  await page.mouse.move(
-    fromBox!.x + fromBox!.width / 2,
-    fromBox!.y + fromBox!.height / 2,
-  );
-  await page.mouse.down();
-  await page.mouse.move(
-    toBox!.x + toBox!.width / 2,
-    toBox!.y + toBox!.height / 2,
-    { steps: 16 },
-  );
-  await page.mouse.up();
+  const mode = page.getByTestId("content-browser-select-mode");
+  if ((await mode.getAttribute("aria-label")) === "Cancel Selection") await mode.click();
+  await mode.click();
+  await expect(mode).toHaveAttribute("aria-label", "Cancel Selection");
+  for (const tile of tiles) await tile.click();
 }
 
 test.describe("Editor density and IA", () => {
@@ -357,7 +345,7 @@ test.describe("Editor density and IA", () => {
       page.locator('[data-asset-path="assets/Beta.hasset"]'),
     ).toBeVisible();
 
-    await paintSelectContentTiles(
+    await selectContentTiles(
       page,
       page.locator('[data-asset-path="assets/Alpha.hasset"]'),
       page.locator('[data-asset-path="assets/Beta.hasset"]'),
@@ -380,7 +368,7 @@ test.describe("Editor density and IA", () => {
     ).toBeVisible();
 
     await createContentBrowserFolder(page, "fx");
-    await paintSelectContentTiles(
+    await selectContentTiles(
       page,
       page.getByTestId("content-folder-assets/fx"),
       page.locator('[data-asset-path="assets/Alpha.hasset"]'),

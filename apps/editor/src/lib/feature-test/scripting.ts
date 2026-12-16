@@ -1,4 +1,6 @@
 import {
+  applyRootScaleToComponents,
+  type RootScale,
   createDataDefinitionAsset,
   createDataTreeAsset,
   createDataTreeEntry,
@@ -561,7 +563,7 @@ function setVarOn(id: string, member: GraphClassMember, classId: string, x: numb
 /** Call a function on self; exec handles are `exec` / `then`. */
 function callSelf(id: string, x: number, y: number, member: GraphClassMember, defaults: Record<string, unknown> = {}): GraphNode {
   return gNode(id, "functions.call", x, y, {
-    title: `Call ${member.name}`,
+    title: member.name,
     functionName: member.name,
     implicitSelf: true,
     pins: member.pins,
@@ -579,7 +581,7 @@ function callStatic(
   defaults: Record<string, unknown> = {},
 ): GraphNode {
   return gNode(id, "functions.call", x, y, {
-    title: `Call ${member.name}`,
+    title: member.name,
     functionName: member.name,
     classId,
     implicitSelf: true,
@@ -599,7 +601,7 @@ function callOn(
   defaults: Record<string, unknown> = {},
 ): GraphNode {
   return gNode(id, "functions.call", x, y, {
-    title: `Call ${member.name}`,
+    title: member.name,
     functionName: member.name,
     classId,
     implicitSelf: false,
@@ -861,7 +863,8 @@ async function saveTicker(ctx: FeatureTestContext): Promise<void> {
     ],
     edges: [
       ...gChain("init", "init-log"),
-      ...gChain("tick", "as-game-instance", "set-ticks"),
+      gExec("tick", "as-game-instance"),
+      gExec("as-game-instance", "set-ticks", "success"),
       gWire("game-instance", "gameInstance", "as-game-instance", "object"),
       gWire("as-game-instance", "result", "get-ticks", "target"),
       gWire("as-game-instance", "result", "set-ticks", "target"),
@@ -1167,12 +1170,18 @@ async function saveSpinnerFast(ctx: FeatureTestContext, types: ScriptingTypes): 
   await saveClass(ctx, CLASS.spinnerFast, CLASS.spinner, graph);
 }
 
+/** The Stepped Spinner's Root Scale: its inherited box is wide and flat. */
+const SPINNER_STEPPED_ROOT_SCALE: RootScale = [1.5, 0.5, 1.5];
+
 /**
  * Child Class with a Tick Interval of 0.25 s: the inherited Event Tick runs four times a second with the time since
- * the last one, so it turns as fast as a Spinner on average, in visible steps.
+ * the last one, so it turns as fast as a Spinner on average, in visible steps. Its Root Scale flattens the box it
+ * inherits, in every placed and spawned copy.
  */
 async function saveSpinnerStepped(ctx: FeatureTestContext): Promise<void> {
-  await saveClass(ctx, CLASS.spinnerStepped, CLASS.spinner, classGraph({ actorDefaults: { tickInterval: 0.25 } }));
+  await saveClass(ctx, CLASS.spinnerStepped, CLASS.spinner, classGraph({
+    actorDefaults: { tickInterval: 0.25, rootScale: SPINNER_STEPPED_ROOT_SCALE },
+  }));
 }
 
 /** Scene Subsystem: counts spawned scene actors, names Spawn Actor results, reports streaming. */
@@ -1186,7 +1195,6 @@ async function saveSceneWatcher(ctx: FeatureTestContext): Promise<void> {
       gNode("next-spawned", "math.add", 220, 160, { aType: "int", bType: "int", "default:b": 1 }),
       setVar("set-spawned", spawnedActors, 440, 0),
       cast("as-spawned", 680, 0, CLASS.spawned),
-      gNode("spawned-branch", "flow.branch", 920, 0),
       gNode("spawned-name", "actor.getName", 920, 180),
       format("spawned-text", 1140, 180, "Spawned {name}"),
       printText("spawned-print", 1360, 0, "ft-game-spawned"),
@@ -1203,9 +1211,7 @@ async function saveSceneWatcher(ctx: FeatureTestContext): Promise<void> {
       gWire("next-spawned", "out", "set-spawned", "value"),
       gExec("set-spawned", "as-spawned"),
       gWire("spawned", "actor", "as-spawned", "object"),
-      gExec("as-spawned", "spawned-branch"),
-      gWire("as-spawned", "success", "spawned-branch", "condition"),
-      gWire("spawned-branch", "true", "spawned-print", "execIn"),
+      gExec("as-spawned", "spawned-print", "success"),
       gWire("as-spawned", "result", "spawned-name", "target"),
       gWire("spawned-name", "out", "spawned-text", fmtArg("name")),
       gWire("spawned-text", "out", "spawned-print", "inString"),
@@ -1326,6 +1332,10 @@ async function saveInterfaceProbe(
       cast("as-game-instance", 940, 0, CLASS.gameInstance),
       getVarOn("get-booted", GI_BOOTED, CLASS.gameInstance, 1180, 220),
       gNode("assert-booted", "debug.assert", 1180, 0, { "default:message": "Game Instance did not run On Init before Begin Play" }),
+      gNode("assert-game-instance", "debug.assert", 1180, -160, {
+        "default:condition": false,
+        "default:message": `Get Game Instance did not return a ${CLASS.gameInstance}`,
+      }),
       getVarOn("get-object-class", GI_OBJECT_CLASS, CLASS.gameInstance, 1180, 340),
       format("report-text", 1400, 220, "Describe {fast} | {base} - Game Instance booted {booted}, object class {object}"),
       printText("report", 1640, 0, "ft-script-interface", undefined, 8),
@@ -1333,7 +1343,10 @@ async function saveInterfaceProbe(
       ...scored.nodes,
     ],
     edges: [
-      ...gChain("begin", "settle", "assert-fast", "describe-fast", "describe-base", "as-game-instance", "assert-booted", "report", "call-scored"),
+      ...gChain("begin", "settle", "assert-fast", "describe-fast", "describe-base", "as-game-instance"),
+      gExec("as-game-instance", "assert-booted", "success"),
+      gExec("as-game-instance", "assert-game-instance", "failed"),
+      ...gChain("assert-booted", "report", "call-scored"),
       ...scored.edges,
       gWire("get-booted", "value", "assert-booted", "condition"),
       gWire("find-fast", "out", "assert-fast", "object"),
@@ -1483,6 +1496,10 @@ async function saveObjectProbe(ctx: FeatureTestContext, font: string, materialGu
       getVarOn("get-ticks", GI_OBJECT_TICKS, CLASS.gameInstance, 1400, 240),
       gNode("ticked", "math.greater", 1640, 240),
       gNode("assert-ticked", "debug.assert", 1640, 0, { "default:message": "A Tickable Object made by Create Object did not tick" }),
+      gNode("assert-game-instance", "debug.assert", 1640, -160, {
+        "default:condition": false,
+        "default:message": `Get Game Instance did not return a ${CLASS.gameInstance}`,
+      }),
       callEvent("call-drop-ticker", 1880, 0, dropTicker, {}),
       delay("collected", 2120, 0, 0.25),
       setVar("set-at-collection", ticksAtCollection, 2360, 0),
@@ -1507,8 +1524,10 @@ async function saveObjectProbe(ctx: FeatureTestContext, font: string, materialGu
       gNode("collect", "object.collectGarbage", 480, 900),
     ],
     edges: [
-      ...gChain("begin", "settle", "make-kept", "set-kept", "call-make-ticker", "ticking", "as-game-instance",
-        "assert-ticked", "call-drop-ticker", "collected", "set-at-collection", "after", "assert-stopped", "assert-kept", "assert-described",
+      ...gChain("begin", "settle", "make-kept", "set-kept", "call-make-ticker", "ticking", "as-game-instance"),
+      gExec("as-game-instance", "assert-ticked", "success"),
+      gExec("as-game-instance", "assert-game-instance", "failed"),
+      ...gChain("assert-ticked", "call-drop-ticker", "collected", "set-at-collection", "after", "assert-stopped", "assert-kept", "assert-described",
         "report"),
       gWire("make-kept", "object", "set-kept", "value"),
       gWire("game-instance", "gameInstance", "as-game-instance", "object"),
@@ -1698,8 +1717,11 @@ async function saveTouchProbe(ctx: FeatureTestContext, types: ScriptingTypes, fo
   return { ref, components };
 }
 
-/** The Data Probe's Seeds and the first Random Int (1 to 1000) each gives, from `drawSeeded` in core. */
+/** The Data Probe's Seeds and the first Random Int In Range (1 to 1000) each gives, from `drawSeeded` in core. */
 const LOOT_SEED = "FeatureTest Loot";
+/** Break Structure on a built-in range: the range nodes take its Min and Max as separate inputs. */
+const INT_RANGE_FIELDS = { structGuid: "engine:IntRange", fields: [{ name: "Min", typeId: "int" }, { name: "Max", typeId: "int" }] };
+const FLOAT_RANGE_FIELDS = { structGuid: "engine:FloatRange", fields: [{ name: "Min", typeId: "float" }, { name: "Max", typeId: "float" }] };
 const LOOT_FIRST_ROLL = 113;
 const GLOBAL_SEED = "FeatureTest Global";
 const GLOBAL_FIRST_ROLL = 803;
@@ -1749,8 +1771,8 @@ async function saveDataProbe(
     members: [spawnCount, damageFalloff, lootSeed, rollLoot, rewindLoot],
     functionGraphs: {
       [rollLoot.id]: fnGraph(rollLoot, {
-        nodes: [gNode("ft-data-roll", "random.seededInt", 400, 240, { "default:min": 1, "default:max": 1000 })],
-        edges: [gWire(`${rollLoot.id}-input`, "Seed", "ft-data-roll", "seed"), gWire("ft-data-roll", "out", `${rollLoot.id}-output`, "Roll")],
+        nodes: [gNode("ft-data-roll", "random.seededIntInRange", 400, 240, { "default:min": 1, "default:max": 1000 })],
+        edges: [gWire(`${rollLoot.id}-input`, "Seed", "ft-data-roll", "seed"), gWire("ft-data-roll", "value", `${rollLoot.id}-output`, "Roll")],
       }),
       [rewindLoot.id]: fnGraph(rewindLoot, {
         nodes: [
@@ -1772,6 +1794,7 @@ async function saveDataProbe(
       gNode("falloff", "curve.evaluateFloat", 1180, 400, { "default:time": 1 }),
       gNode("assert-falloff", "debug.assertEqual", 1420, 0, { "default:expected": 75, "default:message": "Evaluate Float Curve read the wrong Damage Falloff" }),
       getVar("get-spawn-count", spawnCount, 1420, 400),
+      gNode("spawn-bounds", "struct.break", 1420, 560, INT_RANGE_FIELDS),
       gNode("clamp-spawn", "range.clampInt", 1660, 400, { "default:value": 9 }),
       gNode("assert-spawn", "debug.assertEqual", 1660, 0, { "default:expected": 5, "default:message": "Clamp Int To Range ignored Spawn Count" }),
       gNode("falloff-object", "curveObject.getFloat", 2140, 400, { "default:curveAsset": types.curves.float }),
@@ -1832,7 +1855,7 @@ async function saveDataProbe(
       gNode("assert-not-paused", "debug.assertEqual", 8620, -200, { "default:expected": false, "default:message": "Is Game Paused read true before anything paused the game" }),
       getVar("get-loot", lootSeed, 8860, -560),
       callSelf("call-roll-loot", 8860, -200, rollLoot),
-      gNode("assert-loot-roll", "debug.assertEqual", 9100, -200, { "default:expected": LOOT_FIRST_ROLL, "default:message": "Seeded Random Int rolled the wrong value from LootSeed" }),
+      gNode("assert-loot-roll", "debug.assertEqual", 9100, -200, { "default:expected": LOOT_FIRST_ROLL, "default:message": "Seeded Random Int In Range rolled the wrong value from LootSeed" }),
       gNode("loot-step", "random.getStepCount", 9340, -380),
       gNode("assert-loot-step", "debug.assertEqual", 9340, -200, { "default:expected": 1, "default:message": "The roll did not move LootSeed on through its Pass-By-Reference input" }),
       callSelf("call-rewind-loot", 9580, -200, rewindLoot),
@@ -1840,11 +1863,11 @@ async function saveDataProbe(
       gNode("assert-loot-rewound", "debug.assertEqual", 9820, -200, { "default:expected": 0, "default:message": "Set By-Ref Var did not rewind LootSeed" }),
       seedNode("global-seed-value", 10060, -560, GLOBAL_SEED),
       gNode("set-global-seed", "random.setGlobalSeed", 10060, -200),
-      gNode("global-roll", "math.randomInt", 10300, -380, { "default:min": 1, "default:max": 1000 }),
-      gNode("assert-global-roll", "debug.assertEqual", 10300, -200, { "default:expected": GLOBAL_FIRST_ROLL, "default:message": "Random Int ignored Set Global Randomization Seed" }),
+      gNode("global-roll", "range.randomInt", 10300, -380, { "default:min": 1, "default:max": 1000 }),
+      gNode("assert-global-roll", "debug.assertEqual", 10300, -200, { "default:expected": GLOBAL_FIRST_ROLL, "default:message": "Random Int In Range ignored Set Global Randomization Seed" }),
       gNode("global-seed", "random.getGlobalSeed", 10540, -560),
       gNode("global-step", "random.getStepCount", 10540, -380),
-      gNode("assert-global-step", "debug.assertEqual", 10540, -200, { "default:expected": 1, "default:message": "Get Global Randomization Seed did not count the Random Int draw" }),
+      gNode("assert-global-step", "debug.assertEqual", 10540, -200, { "default:expected": 1, "default:message": "Get Global Randomization Seed did not count the Random Int In Range draw" }),
       gNode("weighted", "random.boolWithWeight", 10780, -380, { "default:weight": 1 }),
       gNode("assert-weighted", "debug.assert", 10780, -200, { "default:message": "Random Bool With Weight 1 returned false" }),
       gNode("loot-table", "array.make", 11020, -560, { count: 3, itemType: { kind: "int" }, "default:item0": 10, "default:item1": 20, "default:item2": 30 }),
@@ -1873,6 +1896,7 @@ async function saveDataProbe(
       gNode("probe-location", "transform.getLocation", 13180, -740),
       gNode("mesh-offset", "vector.distance3", 13180, -380),
       gNode("assert-mesh-at-origin", "debug.assertEqual", 13180, -200, { "default:expected": 0, "default:message": "Get Component World Location moved the probe's box off the actor" }),
+      gNode("damage-roll-bounds", "struct.break", 1900, 560, FLOAT_RANGE_FIELDS),
       gNode("roll-in-range", "range.isFloatInRange", 1900, 400),
       gNode("assert-roll", "debug.assert", 1900, 0, { "default:message": "Sword Damage is outside its Damage Roll range" }),
       gNode("read", "data.readEntry", 220, 160, {
@@ -1935,7 +1959,7 @@ async function saveDataProbe(
       gWire("get-loot", "value", "loot-rewound-step", "seed"),
       gWire("loot-rewound-step", "step", "assert-loot-rewound", "actual"),
       gWire("global-seed-value", "out", "set-global-seed", "seed"),
-      gWire("global-roll", "out", "assert-global-roll", "actual"),
+      gWire("global-roll", "value", "assert-global-roll", "actual"),
       gWire("global-seed", "seed", "global-step", "seed"),
       gWire("global-step", "step", "assert-global-step", "actual"),
       gWire("weighted", "out", "assert-weighted", "condition"),
@@ -1971,11 +1995,15 @@ async function saveDataProbe(
       gWire("falloff-object", "object", "falloff-at", "target"),
       gWire("falloff-at", "value", "assert-asset", "actual"),
       gWire("fields", "Damage", "roll-in-range", "value"),
-      gWire("fields", "DamageRoll", "roll-in-range", "range"),
+      gWire("fields", "DamageRoll", "damage-roll-bounds", "in"),
+      gWire("damage-roll-bounds", "Min", "roll-in-range", "min"),
+      gWire("damage-roll-bounds", "Max", "roll-in-range", "max"),
       gWire("roll-in-range", "result", "assert-roll", "condition"),
       gWire("get-falloff", "value", "falloff", "curve"),
       gWire("falloff", "value", "assert-falloff", "actual"),
-      gWire("get-spawn-count", "value", "clamp-spawn", "range"),
+      gWire("get-spawn-count", "value", "spawn-bounds", "in"),
+      gWire("spawn-bounds", "Min", "clamp-spawn", "min"),
+      gWire("spawn-bounds", "Max", "clamp-spawn", "max"),
       gWire("clamp-spawn", "result", "assert-spawn", "actual"),
       gWire("read", "found", "assert-found", "condition"),
       gWire("child-count", "out", "assert-weapons", "actual"),
@@ -2026,6 +2054,7 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       getVar("get-saved-curve", savedCurve, 1140, 760),
       gNode("store-curve", "saveGame.setField", 1140, 900, SAVED_CURVE_FIELD),
       gNode("stored-range", "saveGame.getField", 1380, 760, SAVED_RANGE_FIELD),
+      gNode("stored-bounds", "struct.break", 1380, 1040, INT_RANGE_FIELDS),
       gNode("clamp-stored", "range.clampInt", 1620, 760, { "default:value": 9 }),
       gNode("assert-range", "debug.assertEqual", 1380, 900, { "default:expected": 7, "default:message": "The SavedRange Save Field lost its range" }),
       gNode("stored-curve", "saveGame.getField", 1620, 1000, SAVED_CURVE_FIELD),
@@ -2064,7 +2093,9 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       gExec("store-tag", "store-speed"),
       gExec("store-speed", "save"),
       gWire("save", "completed", "assert-range", "execIn"),
-      gWire("stored-range", "value", "clamp-stored", "range"),
+      gWire("stored-range", "value", "stored-bounds", "in"),
+      gWire("stored-bounds", "Min", "clamp-stored", "min"),
+      gWire("stored-bounds", "Max", "clamp-stored", "max"),
       gWire("clamp-stored", "result", "assert-range", "actual"),
       gExec("assert-range", "assert-curve"),
       gWire("stored-curve", "value", "evaluate-stored", "curve"),
@@ -2103,7 +2134,9 @@ async function saveStreamLoader(ctx: FeatureTestContext): Promise<PlacedClass> {
       printText("loading", 1180, 0, "ft-stream-loader"),
     ],
     edges: [
-      ...gChain("begin", "settle", "as-streaming", "load", "loading"),
+      ...gChain("begin", "settle", "as-streaming"),
+      gExec("as-streaming", "load", "success"),
+      gExec("load", "loading"),
       gWire("self", "out", "as-streaming", "object"),
       gWire("as-streaming", "result", "load", "target"),
       gWire("as-streaming", "result", "scene-name", "target"),
@@ -2291,7 +2324,6 @@ async function saveStreamCommand(ctx: FeatureTestContext): Promise<void> {
       commandRun("ft_stream", "Toggle the streamed FT_StreamedRoom"),
       gNode("find-loader", "actor.getOfClass", 0, 200, { "default:classId": CLASS.streamLoader }),
       cast("as-streaming", 240, 0, "SceneStreamingActor"),
-      gNode("found-branch", "flow.branch", 480, 0),
       gNode("is-loaded", "sceneStreaming.isSceneLoaded", 480, 200),
       gNode("loaded-branch", "flow.branch", 720, 0),
       gNode("unload", "sceneStreaming.unloadSceneAsync", 960, -80),
@@ -2303,10 +2335,8 @@ async function saveStreamCommand(ctx: FeatureTestContext): Promise<void> {
     edges: [
       gExec("run", "as-streaming"),
       gWire("find-loader", "out", "as-streaming", "object"),
-      gExec("as-streaming", "found-branch"),
-      gWire("as-streaming", "success", "found-branch", "condition"),
-      gWire("found-branch", "true", "loaded-branch", "execIn"),
-      gWire("found-branch", "false", "report-missing", "execIn"),
+      gWire("as-streaming", "success", "loaded-branch", "execIn"),
+      gWire("as-streaming", "failed", "report-missing", "execIn"),
       gWire("as-streaming", "result", "is-loaded", "target"),
       gWire("is-loaded", "out", "loaded-branch", "condition"),
       gWire("loaded-branch", "true", "unload", "execIn"),
@@ -2494,7 +2524,9 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
     overrides: emissive ? { "prefab-mesh": { materialGuid: emissive } } : {},
   });
 
-  placeClass("ft-scripting-spinner-stepped", "Stepped Spinner", refs.spinner, zone.at(2, 1.2, -6), spinnersFolder, {
+  // Placed already synced: its Class's Root Scale is baked into the inherited top-level rows.
+  const stepped = { ...refs.spinner, components: applyRootScaleToComponents(refs.spinner.components, SPINNER_STEPPED_ROOT_SCALE) };
+  placeClass("ft-scripting-spinner-stepped", "Stepped Spinner", stepped, zone.at(2, 1.2, -6), spinnersFolder, {
     classId: CLASS.spinnerStepped,
     properties: { SpeedMode: "Fast" },
   });

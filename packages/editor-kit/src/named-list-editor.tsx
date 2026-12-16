@@ -19,6 +19,8 @@ export interface NamedListEditorProps {
   addLabel?: string;
   /** When set, Add is a button only — used for asset-pick rows. */
   onAdd?: () => void;
+  /** Extra buttons after the Add button (with `onAdd`), such as an action on the host's selected row. */
+  addActions?: ReactNode;
   renderItem?: (args: NamedListItemRenderArgs) => ReactNode;
   "data-testid"?: string;
 }
@@ -45,6 +47,7 @@ export function NamedListEditor({
   addPlaceholder = "name",
   addLabel = "Add",
   onAdd,
+  addActions,
   renderItem,
   "data-testid": testId,
 }: NamedListEditorProps) {
@@ -116,16 +119,19 @@ export function NamedListEditor({
         </div>
       ))}
       {onAdd ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className={`${ROW_CONTROL} ml-1 w-fit`}
-          data-testid={`${rootId}-add`}
-          onClick={onAdd}
-        >
-          {addLabel}
-        </Button>
+        <div className="ml-1 flex flex-wrap gap-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={`${ROW_CONTROL} w-fit`}
+            data-testid={`${rootId}-add`}
+            onClick={onAdd}
+          >
+            {addLabel}
+          </Button>
+          {addActions}
+        </div>
       ) : (
         <div className="flex gap-1 px-1 py-0.5">
           <Input

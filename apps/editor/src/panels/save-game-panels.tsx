@@ -456,7 +456,15 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
         <FieldDefaultEditor field={selectedField} onChange={setDefault}
           onCreateKey={(entries) => nextMapKey(selectedField, entries, catalog.schemas, catalog.enumMembers)} />
         {linked ? overridden ? <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" onClick={resetDefault} data-testid="save-game-reset-default">Use Data Definition Default</Button></div> : null
-          : <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" aria-label={`Remove ${selectedField.name}`} onClick={() => {
+          : <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" aria-label={`Duplicate ${selectedField.name}`} data-testid="save-game-duplicate-field" onClick={() => {
+            const index = stored.fields.findIndex((field) => field.id === selectedField.id);
+            const original = stored.fields[index];
+            if (!original) return;
+            const copy: SaveGameField = { ...structuredClone(original), id: crypto.randomUUID(), name: nextCopyName(original.name, stored.fields.map((field) => field.name)) };
+            const fields = [...stored.fields];
+            fields.splice(index + 1, 0, copy);
+            void commit({ ...stored, fields }).then((applied) => { if (applied) select(copy.id); });
+          }}>Duplicate Field</Button><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" aria-label={`Remove ${selectedField.name}`} onClick={() => {
             // Get and Set Save Field nodes name the field by id, so every script is checked.
             deleteCheck.requestDelete({
               owner: path ? { path, content: stored } : null,

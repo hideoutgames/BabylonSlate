@@ -15,7 +15,8 @@ import {
 import { createActor, createDefaultSceneSettings, type Curve } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
 import { AudioBufferCache } from "./audio-buffer-cache";
-import { FakeAudioPlaybackBackend, type AudioPose } from "./audio-playback-backend";
+import { FakeAudioPlaybackBackend, type AudioPlayRequest, type AudioPose } from "./audio-playback-backend";
+import { attachAudioLifecycle } from "./audio-lifecycle";
 import { AudioService } from "./audio-service";
 
 function library(options?: {
@@ -2656,6 +2657,38 @@ describe("AudioService lifecycle events", () => {
     service.dispose();
   });
 
+  it("resumes after a \"began\" with no \"ended\" once a gesture reaches the view", async () => {
+    const backend = new FakeAudioPlaybackBackend();
+    const target = new EventTarget();
+    const service = new AudioService({ backend, lifecycleTarget: target });
+    await service.unlockAsync();
+    // iOS posts a "began" for an app it suspended and never ends it.
+    target.dispatchEvent(new CustomEvent("haptic:audiointerruption", { detail: { type: "began" } }));
+    expect(backend.paused).toBe(true);
+    await service.unlockAsync();
+    expect(backend.paused).toBe(false);
+    service.dispose();
+  });
+
+  it("resumes after a \"began\" with no \"ended\" when the app is active or the page visible again, until another \"began\"", async () => {
+    const backend = new FakeAudioPlaybackBackend();
+    const target = new EventTarget();
+    const visibility = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    const lifecycle = attachAudioLifecycle(backend, target, visibility);
+    target.dispatchEvent(new CustomEvent("haptic:appstate", { detail: { isActive: false } }));
+    target.dispatchEvent(new CustomEvent("haptic:audiointerruption", { detail: { type: "began" } }));
+    target.dispatchEvent(new CustomEvent("haptic:appstate", { detail: { isActive: true } }));
+    expect(backend.paused).toBe(false);
+    target.dispatchEvent(new CustomEvent("haptic:audiointerruption", { detail: { type: "began" } }));
+    expect(backend.paused).toBe(true);
+    visibility.visibilityState = "hidden";
+    visibility.dispatchEvent(new Event("visibilitychange"));
+    visibility.visibilityState = "visible";
+    visibility.dispatchEvent(new Event("visibilitychange"));
+    expect(backend.paused).toBe(false);
+    lifecycle.dispose();
+  });
+
   it("recovers the audio context on route change when not paused", async () => {
     const backend = new FakeAudioPlaybackBackend();
     const resumeContext = vi.spyOn(backend, "resumeContext");
@@ -2909,3 +2942,178 @@ describe("AudioService with runtime Audio component commands", () => {
   });
 });
 
+
+/** A backend whose streamed starts settle only when a test says so, as a media element that is slow to load. */
+class GatedStreamBackend extends FakeAudioPlaybackBackend {
+  readonly gates = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
+  private readonly starting = new Set<string>();
+  override async play(request: AudioPlayRequest): Promise<void> {
+    await super.play(request);
+    if (request.playbackMode !== "streamed") return;
+    this.starting.add(request.voiceId);
+    try {
+      await new Promise<void>((resolve, reject) => this.gates.set(request.voiceId, { resolve, reject }));
+    } finally {
+      this.starting.delete(request.voiceId);
+    }
+  }
+  /** As the real backend: a voice whose sound does not exist yet takes no gain. */
+  override setVoiceGain(voiceId: string, gain: number): void {
+    if (!this.starting.has(voiceId)) super.setVoiceGain(voiceId, gain);
+  }
+}
+
+describe("AudioService streamed starts", () => {
+  const streamedLibrary = () => library({
+    audio: {
+      bgm: { ...createDefaultAudioPayload(), playbackMode: "streamed", loop: true },
+      hit: createDefaultAudioPayload(),
+    },
+  });
+  const setup = (options: { onVoiceEnded?: (voiceId: string, dropped?: boolean) => void } = {}) => {
+    const backend = new GatedStreamBackend();
+    const diagnostics: string[] = [];
+    const service = new AudioService({
+      backend,
+      loadSourceBytes: async () => new Uint8Array([0x49, 0x44, 0x33, 0x04, 1, 2]),
+      resolveStreamUrl: ({ assetGuid }) => (assetGuid === "bgm" ? "https://game.example/assets/stream-0.mp3" : null),
+      onDiagnostic: (entry) => diagnostics.push(entry.code),
+      ...options,
+    });
+    service.setLibrary(streamedLibrary());
+    return { backend, service, diagnostics };
+  };
+
+  it("runs other voices' commands while a streamed voice is still starting, and applies its own once it starts", async () => {
+    const { backend, service } = setup();
+    try {
+      await service.unlockAsync();
+      service.handleCommand({ type: "playSound", assetGuid: "bgm", voiceId: "bgm", volume: 1, frameId: 1 });
+      service.handleCommand({ type: "setVoiceGain", voiceId: "bgm", volume: 0.25 });
+      service.handleCommand({ type: "setVoicePaused", voiceId: "bgm", paused: true });
+      service.handleCommand({ type: "playSound", assetGuid: "hit", voiceId: "hit", volume: 1, frameId: 1 });
+      service.handleCommand({ type: "stopSound", voiceId: "hit" });
+      await vi.waitFor(() => expect(backend.stopped).toEqual(["hit"]));
+      expect(backend.plays.map((play) => play.voiceId)).toEqual(["bgm", "hit"]);
+      expect(backend.gains.get("bgm")).toBeUndefined();
+      backend.gates.get("bgm")!.resolve();
+      await service.flush();
+      // Set Sound Volume and the game pause reached the voice while it was starting.
+      expect(backend.gains.get("bgm")).toBe(0.25);
+      expect([...backend.pausedVoices]).toEqual(["bgm"]);
+      expect(service.stats().voices).toBe(1);
+    } finally { service.dispose(); }
+  });
+
+  it("fails a streamed start that never becomes playable after the start timeout and frees its voice", async () => {
+    vi.useFakeTimers();
+    const ended: Array<[string, boolean | undefined]> = [];
+    const { backend, service, diagnostics } = setup({ onVoiceEnded: (voiceId, dropped) => ended.push([voiceId, dropped]) });
+    try {
+      await service.unlockAsync();
+      service.handleCommand({ type: "playSound", assetGuid: "bgm", voiceId: "bgm", volume: 1, frameId: 1 });
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(service.stats().voices).toBe(1);
+      expect(diagnostics).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(diagnostics).toEqual(["audio.play_failed"]);
+      expect(backend.stopped).toEqual(["bgm"]);
+      expect(service.stats().voices).toBe(0);
+      // Is Sound Playing reads false and no Event On Audio Finished runs.
+      expect(ended).toEqual([["bgm", true]]);
+      // An element that becomes playable after all does not bring the voice back.
+      backend.gates.get("bgm")!.resolve();
+      await service.flush();
+      expect(service.stats().voices).toBe(0);
+      expect(ended).toEqual([["bgm", true]]);
+    } finally {
+      service.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a streamed start that is stopped, releasing its Blob URL at once", async () => {
+    const created: string[] = [];
+    const revoked: string[] = [];
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+      created.push(`blob:${created.length + 1}`);
+      return created.at(-1)!;
+    });
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => { revoked.push(url); });
+    const ended: Array<[string, boolean | undefined]> = [];
+    const backend = new GatedStreamBackend();
+    const service = new AudioService({
+      backend,
+      loadSourceBytes: async () => new Uint8Array([0x49, 0x44, 0x33, 0x04, 1, 2]),
+      onVoiceEnded: (voiceId, dropped) => ended.push([voiceId, dropped]),
+    });
+    try {
+      service.setLibrary(streamedLibrary());
+      await service.unlockAsync();
+      service.handleCommand({ type: "playSound", assetGuid: "bgm", voiceId: "bgm", volume: 1, frameId: 1 });
+      await vi.waitFor(() => expect(backend.gates.has("bgm")).toBe(true));
+      service.handleCommand({ type: "stopSound", voiceId: "bgm" });
+      await vi.waitFor(() => expect(backend.stopped).toEqual(["bgm"]));
+      expect(revoked).toEqual(created);
+      expect(service.stats().voices).toBe(0);
+      await vi.waitFor(() => expect(ended).toEqual([["bgm", true]]));
+      backend.gates.get("bgm")!.resolve();
+      await service.flush();
+      expect(service.stats().voices).toBe(0);
+    } finally {
+      service.dispose();
+      createObjectURL.mockRestore();
+      revokeObjectURL.mockRestore();
+    }
+  });
+
+  it("cancels a pending streamed start on resetSession, and the next session's commands do not wait for it", async () => {
+    const ended: Array<[string, boolean | undefined]> = [];
+    const { backend, service } = setup({ onVoiceEnded: (voiceId, dropped) => ended.push([voiceId, dropped]) });
+    try {
+      await service.unlockAsync();
+      service.handleCommand({ type: "playSound", assetGuid: "bgm", voiceId: "bgm", volume: 1, frameId: 1 });
+      await vi.waitFor(() => expect(backend.gates.has("bgm")).toBe(true));
+      service.resetSession();
+      expect(backend.stopped).toEqual(["bgm"]);
+      service.handleCommand({ type: "playSound", assetGuid: "hit", voiceId: "hit", volume: 1, frameId: 1 });
+      await service.flush();
+      expect(backend.plays.map((play) => play.voiceId)).toEqual(["bgm", "hit"]);
+      backend.gates.get("bgm")!.resolve();
+      await service.flush();
+      expect(service.stats().voices).toBe(1);
+      // The old session's voice is not reported to the new one.
+      expect(ended).toEqual([]);
+    } finally { service.dispose(); }
+  });
+
+  it("lets a gesture retry a start the browser refused, and fails one still refused after the start timeout", async () => {
+    vi.useFakeTimers();
+    const ended: Array<[string, boolean | undefined]> = [];
+    const { backend, service, diagnostics } = setup({ onVoiceEnded: (voiceId, dropped) => ended.push([voiceId, dropped]) });
+    try {
+      service.setLibrary(library({ audio: { music: { ...createDefaultAudioPayload(), loop: true }, hit: createDefaultAudioPayload() } }));
+      await service.unlockAsync();
+      service.handleCommand({ type: "playSound", assetGuid: "music", voiceId: "music", volume: 1, frameId: 1 });
+      service.handleCommand({ type: "playSound", assetGuid: "hit", voiceId: "hit", volume: 1, frameId: 1 });
+      await service.flush();
+      backend.block("music", true);
+      backend.block("hit", true);
+      // Each gesture reaches the backend, which retries the refused voices.
+      await service.unlockAsync();
+      expect(backend.gestures).toBe(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      backend.block("music", false);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(diagnostics).toEqual(["audio.play_failed"]);
+      expect(backend.stopped).toEqual(["hit"]);
+      // The refused one-shot never started: dropped, never a normal end.
+      expect(ended).toEqual([["hit", true]]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(service.stats().voices).toBe(1);
+    } finally {
+      service.dispose();
+      vi.useRealTimers();
+    }
+  });
+});

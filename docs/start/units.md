@@ -26,3 +26,11 @@ The **Inspector** shows world lengths and speeds, such as a **Position**, a ligh
 ## 2D and Pixels Per Unit
 
 **Pixels Per Unit** (**Project Settings > Game > 2D**) is texture pixels per world unit. At the default of 1, one texel of a Sprite or Tilemap is one unit, the same scale as Scene Layers. New Sprites take the project's value; each Sprite can override it.
+
+## UV coordinates
+
+Texture coordinates (UV) start at the top left of every surface, as in glTF and most other engines: U grows to the right and V grows downward, from 0 to 1 across the surface. An image a Material samples with a surface's plain UV is upright.
+
+- Engine primitives, 2D Scene Layer elements and imported models all follow it. On a **Ground** and a **Landscape**, seen from above with +Z away from you, V = 0 is the far edge.
+- [Screen UV](../scripting/material/screen-uv.md) and [User Interface Input](../scripting/material/user-interface-input.md) positions start at the top left too.
+- Nodes that move UV act in these coordinates: a positive Y speed in [Panner](../scripting/material/panner.md) moves the UV down, and [Flipbook](../scripting/material/flipbook.md) frames run left to right, then down.

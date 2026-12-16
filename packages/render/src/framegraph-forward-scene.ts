@@ -69,7 +69,7 @@ import { lightClusterDiagnostics } from "./haptic-lights";
 import { sceneLightingSettledWithoutLights, syncSceneLighting } from "./scene-lighting";
 import { compileAheadBudget, DriverCompileWatch } from "./driver-compile";
 import { collectEffectRequests } from "./effect-requests";
-import { probeVariantSwaps, variantSwapCount, variantSwapsTolerated } from "./variant-swaps";
+import { probeVariantSwaps, variantSwapCount, variantSwapsTolerated, withSteadyParticleChecks } from "./variant-swaps";
 import { hasRevealPending, isRevealPending, revealRound } from "./reveal-pending";
 import { withFirstDrawRound } from "./variant-first-draws";
 import { LogicalGeometryTask } from "./framegraph-logical-buffers";
@@ -2369,7 +2369,9 @@ export class ForwardSceneFrameGraph {
         const shadows = this.shadows;
         const cameraReady = this.auxiliary ||
           isSceneFrameReady(this.scene, [], this.water && this.skipCopyWater, shadows && ((map) => shadows.probesMap(map)));
-        const ready = this.graphReady() && cameraReady;
+        // The scene probe above decides about particle systems; the passes' own particle checks would hold a steady
+        // frame for a spawned system that is still preparing, which draws nothing until it is ready.
+        const ready = withSteadyParticleChecks(this.scene, () => this.graphReady()) && cameraReady;
         // A mask admitting an instance source late dirties attributes that the
         // earlier probes already accepted; the next probe sees the final state.
         return ready && (this.outlineView?.sourceRevision ?? 0) === sources;

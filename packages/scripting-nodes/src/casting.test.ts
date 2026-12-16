@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   compileGraph,
-  BOOL,
   classRef,
   COLOR,
   objectRef,
@@ -38,51 +37,17 @@ function loadBeginPlay(source: string): (ctx: unknown) => void {
 }
 
 describe("casting nodes", () => {
-  it("declares exec, then, object, Class, Success, and Result pins", () => {
+  it("declares In, Success, Failed, Object, Class and Result pins, with no Boolean output", () => {
     const def = castingNodes.find((entry) => entry.id === "casting.cast");
     const pins = def?.pins({}) ?? [];
-    expect(pins.map((pin) => pin.id)).toEqual([
-      "execIn",
-      "execOut",
-      "object",
-      "class",
-      "success",
-      "result",
+    expect(pins.map((pin) => [pin.id, pin.name, pin.direction, pin.type])).toEqual([
+      ["execIn", "exec", "in", { kind: "exec" }],
+      ["success", "success", "out", { kind: "exec" }],
+      ["failed", "failed", "out", { kind: "exec" }],
+      ["object", "object", "in", objectRef("Object")],
+      ["class", "class", "in", classRef("Object")],
+      ["result", "result", "out", objectRef("Object")],
     ]);
-    expect(pins).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: "execIn",
-          direction: "in",
-          type: { kind: "exec" },
-        }),
-        expect.objectContaining({
-          id: "execOut",
-          direction: "out",
-          type: { kind: "exec" },
-        }),
-        expect.objectContaining({
-          id: "object",
-          direction: "in",
-          type: objectRef("Object"),
-        }),
-        expect.objectContaining({
-          id: "class",
-          direction: "in",
-          type: classRef("Object"),
-        }),
-        expect.objectContaining({
-          id: "success",
-          direction: "out",
-          type: BOOL,
-        }),
-        expect.objectContaining({
-          id: "result",
-          direction: "out",
-          type: objectRef("Object"),
-        }),
-      ]),
-    );
     expect(def?.pure).not.toBe(true);
   });
 
@@ -105,8 +70,10 @@ describe("casting nodes", () => {
     expect(result({ "default:class": "  " })).toEqual({ kind: "objectRef", classId: "Object" });
   });
 
-  it("compiles Cast through ctx.isA, reads Object once, and returns the instance or null", () => {
+  it("compiles Cast through ctx.isA, reads Object once, and runs Success with the instance or Failed with null", () => {
     const registry = createDefaultNodeRegistry();
+    const wire = (id: string, sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
+      ({ id, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
     const graph: LogicGraph = {
       id: "g",
       kind: "event",
@@ -114,44 +81,25 @@ describe("casting nodes", () => {
         node(registry, "begin", "flow.event.beginPlay"),
         node(registry, "self", "actor.getSelf"),
         node(registry, "cast", "casting.cast", { "default:class": "Hero" }),
-        node(registry, "log", "debug.log"),
+        node(registry, "succeeded", "debug.log", { category: "Success" }),
+        node(registry, "failed", "debug.log", { category: "Failed" }),
       ],
       edges: [
-        {
-          id: "e1",
-          sourceNodeId: "begin",
-          sourcePinId: "execOut",
-          targetNodeId: "cast",
-          targetPinId: "execIn",
-        },
-        {
-          id: "e1b",
-          sourceNodeId: "cast",
-          sourcePinId: "execOut",
-          targetNodeId: "log",
-          targetPinId: "execIn",
-        },
-        {
-          id: "e2",
-          sourceNodeId: "self",
-          sourcePinId: "out",
-          targetNodeId: "cast",
-          targetPinId: "object",
-        },
-        {
-          id: "e3",
-          sourceNodeId: "cast",
-          sourcePinId: "result",
-          targetNodeId: "log",
-          targetPinId: "message",
-        },
+        wire("e1", "begin", "execOut", "cast", "execIn"),
+        wire("e2", "self", "out", "cast", "object"),
+        wire("e3", "cast", "success", "succeeded", "execIn"),
+        wire("e4", "cast", "failed", "failed", "execIn"),
+        wire("e5", "cast", "result", "succeeded", "message"),
+        wire("e6", "cast", "result", "failed", "message"),
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    const run = (instance: { classId: string }) => {
+    // A stand-in for the host's class test: Boss derives from Hero; an empty or destroyed object is no instance.
+    const parents: Record<string, string> = { Boss: "Hero", Hero: "Actor", Rock: "Actor" };
+    const run = (instance: { classId: string; destroyed?: boolean } | null) => {
       let reads = 0;
       const checks: unknown[][] = [];
-      const logs: unknown[] = [];
+      const logs: unknown[][] = [];
       loadBeginPlay(compiled.source)({
         get self() {
           reads += 1;
@@ -160,16 +108,24 @@ describe("casting nodes", () => {
         formatValue: (value: unknown) => value,
         isA: (target: unknown, classId: unknown) => {
           checks.push([target, classId]);
-          return (target as { classId?: string } | null)?.classId === classId;
+          const object = target as { classId: string; destroyed?: boolean } | null;
+          if (!object || object.destroyed) return false;
+          for (let id: string | undefined = object.classId; id; id = parents[id]) if (id === classId) return true;
+          return false;
         },
-        log: (_severity: string, _category: string, value: unknown) => logs.push(value),
+        log: (_severity: string, category: string, value: unknown) => logs.push([category, value]),
       });
       return { reads, checks, logs };
     };
     const hero = { classId: "Hero" };
-    expect(run(hero)).toEqual({ reads: 1, checks: [[hero, "Hero"]], logs: [hero] });
+    expect(run(hero)).toEqual({ reads: 1, checks: [[hero, "Hero"]], logs: [["Success", hero]] });
+    const boss = { classId: "Boss" };
+    expect(run(boss)).toEqual({ reads: 1, checks: [[boss, "Hero"]], logs: [["Success", boss]] });
     const rock = { classId: "Rock" };
-    expect(run(rock)).toEqual({ reads: 1, checks: [[rock, "Hero"]], logs: [null] });
+    expect(run(rock)).toEqual({ reads: 1, checks: [[rock, "Hero"]], logs: [["Failed", null]] });
+    expect(run(null)).toEqual({ reads: 1, checks: [[null, "Hero"]], logs: [["Failed", null]] });
+    const destroyed = { classId: "Hero", destroyed: true };
+    expect(run(destroyed)).toEqual({ reads: 1, checks: [[destroyed, "Hero"]], logs: [["Failed", null]] });
   });
 });
 

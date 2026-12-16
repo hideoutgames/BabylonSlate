@@ -5,6 +5,7 @@ import {
   addService,
   canReparentNode,
   deleteSubtree,
+  duplicateAttachment,
   duplicateSubtree,
   duplicateSubtrees,
   moveAttachment,
@@ -131,6 +132,36 @@ describe("attachments", () => {
     expect(service.classId).toBe("bt.service.setBlackboard");
     expect(service.intervalMs).toBe(250);
     expect(service.properties).toEqual({ key: "", value: true });
+  });
+
+  it("duplicates a decorator or service right after it on the same node with a fresh id and copied settings", () => {
+    let doc = addDecorator(createDefaultBehaviourTree(), "root", "bt.decorator.loop");
+    doc = addDecorator(doc, "root", "bt.decorator.cooldown");
+    doc = addService(doc, "root", "bt.service.setBlackboard");
+    const root = (from: BehaviourTreeDocument) => from.nodes.find((entry) => entry.id === "root")!;
+    const loop = root(doc).decorators[0]!;
+    doc = {
+      ...doc,
+      nodes: doc.nodes.map((entry) => entry.id !== "root" ? entry : {
+        ...entry,
+        decorators: [{ ...loop, abortMode: "self", observedKeys: ["target"], properties: { numLoops: 3, nested: { list: [1] } } }, ...entry.decorators.slice(1)],
+      }),
+    };
+    const decorator = duplicateAttachment(doc, "root", loop.id)!;
+    const rows = root(decorator.doc).decorators;
+    expect(rows.map((row) => row.classId)).toEqual(["bt.decorator.loop", "bt.decorator.loop", "bt.decorator.cooldown"]);
+    expect(rows[1]).toEqual({ ...rows[0], id: decorator.id });
+    expect([loop.id, rows[2]!.id, root(doc).services[0]!.id, "root", "sequence", "task"]).not.toContain(decorator.id);
+    (rows[1]!.properties.nested as { list: number[] }).list.push(2);
+    rows[1]!.observedKeys.push("other");
+    expect(root(doc).decorators[0]!.properties).toEqual({ numLoops: 3, nested: { list: [1] } });
+    expect(root(doc).decorators[0]!.observedKeys).toEqual(["target"]);
+
+    const service = duplicateAttachment(doc, "root", root(doc).services[0]!.id)!;
+    expect(root(service.doc).services.map((row) => row.id)).toEqual([root(doc).services[0]!.id, service.id]);
+    expect(root(service.doc).services[1]).toEqual({ ...root(doc).services[0], id: service.id });
+    expect(duplicateAttachment(doc, "root", "gone")).toBeNull();
+    expect(duplicateAttachment(doc, "gone", loop.id)).toBeNull();
   });
 });
 

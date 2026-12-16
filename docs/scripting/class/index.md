@@ -497,13 +497,12 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Clamp Float To Range](clamp-float-to-range.md) | Returns **Value** limited to the range. |
-| [Clamp Int To Range](clamp-int-to-range.md) | Returns **Value** limited to the range. |
-| [Clamp Vector3 To Range](clamp-vector3-to-range.md) | Returns **Value** limited to the range, axis by axis. |
-| [Is Float In Range](is-float-in-range.md) | Returns true when **Value** lies inside the range. |
-| [Is Int In Range](is-int-in-range.md) | Returns true when **Value** lies inside the range. |
-| [Lerp Float Range](lerp-float-range.md) | Returns the value at **Alpha** between the range's **Min** and **Max**. |
-| [Map Float Range](map-float-range.md) | Maps **Value** from the **From** range to the **To** range. |
+| [Clamp Int To Range](clamp-int-to-range.md) | Returns **Value** limited to **Min** and **Max**. |
+| [Clamp Vector3 To Range](clamp-vector3-to-range.md) | Returns **Value** limited to **Min** and **Max**, axis by axis. |
+| [Is Float In Range](is-float-in-range.md) | Returns true when **Value** lies between **Min** and **Max**. |
+| [Is Int In Range](is-int-in-range.md) | Returns true when **Value** lies between **Min** and **Max**. |
+| [Lerp Float Range](lerp-float-range.md) | Returns the value at **Alpha** between **Min** and **Max**. |
+| [Map Float Range](map-float-range.md) | Maps **Value** from **In Min** – **In Max** to **Out Min** – **Out Max**. |
 
 ## Random
 
@@ -516,23 +515,21 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Random Bool With Weight](random-bool-with-weight.md) | Returns true with the chance **Weight**. |
 | [Random Float](random-float.md) | Returns a random number from 0 up to, but not including, 1. |
 | [Random Float In Range](random-float-in-range.md) | Returns a random number from **Min** up to, but not including, **Max**. |
-| [Random Int](random-int.md) | Returns a random whole number between **Min** and **Max**. |
 | [Random Int In Range](random-int-in-range.md) | Returns a random whole number from **Min** to **Max**. |
-| [Random Rotator In Range](random-rotator-in-range.md) | Returns a random rotator inside the range, with each axis drawn on its own. |
+| [Random Rotator In Range](random-rotator-in-range.md) | Returns a random rotator between **Min** and **Max**, with each axis drawn on its own. |
 | [Random Unit Vector](random-unit-vector.md) | Returns a random direction of length 1. |
-| [Random Vector2 In Range](random-vector2-in-range.md) | Returns a random Vector2 inside the range, with each axis drawn on its own. |
-| [Random Vector3 In Range](random-vector3-in-range.md) | Returns a random vector inside the range, with each axis drawn on its own. |
+| [Random Vector2 In Range](random-vector2-in-range.md) | Returns a random Vector2 between **Min** and **Max**, with each axis drawn on its own. |
+| [Random Vector3 In Range](random-vector3-in-range.md) | Returns a random vector between **Min** and **Max**, with each axis drawn on its own. |
 | [Seeded Random Array Item](seeded-random-array-item.md) | Returns a random item of the Array and its index, drawn from **Seed**. |
 | [Seeded Random Bool](seeded-random-bool.md) | Returns true or false with equal chance, drawn from **Seed**. |
 | [Seeded Random Bool With Weight](seeded-random-bool-with-weight.md) | Returns true with the chance **Weight**, drawn from **Seed**. |
 | [Seeded Random Float](seeded-random-float.md) | Returns a random number from 0 up to, but not including, 1, drawn from **Seed**. |
 | [Seeded Random Float In Range](seeded-random-float-in-range.md) | Returns a random number from **Min** up to, but not including, **Max**, drawn from **Seed**. |
-| [Seeded Random Int](seeded-random-int.md) | Returns a random whole number between **Min** and **Max**, drawn from **Seed**. |
 | [Seeded Random Int In Range](seeded-random-int-in-range.md) | Returns a random whole number from **Min** to **Max**, drawn from **Seed**. |
-| [Seeded Random Rotator In Range](seeded-random-rotator-in-range.md) | Returns a random rotator inside the range, drawn from **Seed**. |
+| [Seeded Random Rotator In Range](seeded-random-rotator-in-range.md) | Returns a random rotator between **Min** and **Max**, drawn from **Seed**. |
 | [Seeded Random Unit Vector](seeded-random-unit-vector.md) | Returns a random direction of length 1, drawn from **Seed**. |
-| [Seeded Random Vector2 In Range](seeded-random-vector2-in-range.md) | Returns a random Vector2 inside the range, drawn from **Seed**. |
-| [Seeded Random Vector3 In Range](seeded-random-vector3-in-range.md) | Returns a random vector inside the range, drawn from **Seed**. |
+| [Seeded Random Vector2 In Range](seeded-random-vector2-in-range.md) | Returns a random Vector2 between **Min** and **Max**, drawn from **Seed**. |
+| [Seeded Random Vector3 In Range](seeded-random-vector3-in-range.md) | Returns a random vector between **Min** and **Max**, drawn from **Seed**. |
 | [Seeded Shuffle Array](seeded-shuffle-array.md) | Returns the Array's items in a random order, drawn from **Seed**. |
 | [Set Global Randomization Seed](set-global-randomization-seed.md) | Makes the normal Random nodes continue from **Seed**. |
 | [Shuffle Array](shuffle-array.md) | Returns the Array's items in a random order. |
@@ -754,7 +751,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Input Bindings](get-input-bindings.md) | Returns the current bindings of an Input Action or Input Axis. |
 | [Get Touch](get-touch.md) | Returns one of this tick's touches by its place in the list. |
 | [Get Touch Count](get-touch-count.md) | Returns how many touches the game view has this tick. |
-| [Hide Cursor](hide-cursor.md) | Hides the mouse pointer over the game view. |
+| [Hide Cursor](hide-cursor.md) | Hides the mouse pointer over the game view, and on touch the ring at the last touch point. |
 | [Import Input Bindings](import-input-bindings.md) | Applies binding changes exported earlier, replacing the current changes. |
 | [Event On Any Key Pressed](event-on-any-key-pressed.md) | Runs for each key, mouse button or gamepad control that is newly pressed. |
 | [Event On Gamepad Connected](event-on-gamepad-connected.md) | Runs when a gamepad connects, with its index. |
@@ -771,7 +768,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Gamepad Rumble](set-gamepad-rumble.md) | Vibrates a gamepad for a set time. |
 | [Set Input Action Binding](set-input-action-binding.md) | Changes the key of an existing Input Action binding. |
 | [Set Input Axis Binding](set-input-axis-binding.md) | Changes the key of an existing Input Axis binding. |
-| [Show Cursor](show-cursor.md) | Shows the mouse pointer over the game view. |
+| [Show Cursor](show-cursor.md) | Shows the mouse pointer over the game view. On touch, it draws a ring at the last touch point instead. |
 | [Vibrate Device](vibrate-device.md) | Vibrates the phone or tablet for a set time. |
 
 ## Audio

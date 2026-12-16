@@ -1,6 +1,7 @@
 import {
   actorPropertyReferences,
   assetFolderOfPath,
+  assetQueryMatches,
   classIdForAssetPath,
   isClassAssetType,
   classIdsFromVariableMembers,
@@ -10,6 +11,7 @@ import {
   documentMayUseDefaultFont,
   err,
   isEditorOnlyAsset,
+  isInputAssetType,
   isFolderWithin,
   normalizeAlwaysPackageFolders,
   normalizeAssetFolderPath,
@@ -17,6 +19,7 @@ import {
   renderTargetAssetGuidsFromGraph,
   ok,
   text2dImageGuidsFromScene,
+  type AssetPackageQuery,
   type Result,
   type SerializedGraph,
   type SerializedScene,
@@ -26,6 +29,7 @@ import {
   RICH_TEXT_2D_APPEAR_MODE_CLASS_ID,
   RICH_TEXT_2D_DECORATOR_CLASS_ID,
   RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID,
+  assetClassLineage,
   subsystemBaseClassIdOf,
   type SubsystemClassHierarchy,
 } from "@haptic/object-model";
@@ -87,7 +91,7 @@ function collectTypedRefs(value: unknown, into: Set<string>): void {
 }
 
 function isIncluded(
-  asset: ExportIndexedAsset,
+  asset: Pick<ExportIndexedAsset, "type" | "rootId" | "parentClass">,
   input: Pick<ExportRootInput, "pluginEnabledGuids" | "parentOf">,
 ): boolean {
   const pluginGuid = pluginGuidFromRoot(asset.rootId);
@@ -96,6 +100,17 @@ function isIncluded(
     { type: asset.type, parentClass: asset.parentClass ?? null },
     input.parentOf,
   );
+}
+
+/**
+ * Whether a game ships and maps this Input Action or Input Axis: every included one does, referenced or not, because
+ * its bindings apply from startup whichever Scene uses them. Editor Play maps the same set for its whole session.
+ */
+export function isPackagedInputAsset(
+  asset: Pick<ExportIndexedAsset, "type" | "rootId" | "parentClass">,
+  input: Pick<ExportRootInput, "pluginEnabledGuids" | "parentOf">,
+): boolean {
+  return isInputAssetType(asset.type) && isIncluded(asset, input);
 }
 
 /** Class ancestry through the project's class headers, class id first. */
@@ -145,7 +160,44 @@ type ClosureIndex = {
   byGuid: Map<string, ExportIndexedAsset>;
   /** Class assets by compile class id, in guid order. */
   byClassId: Map<string, ExportIndexedAsset[]>;
+  /** Included assets each Asset Registry package query matches, by guid, computed once per query. */
+  queryMatches: (query: AssetPackageQuery) => readonly string[];
 };
+
+/**
+ * Which assets a package query matches, as `RuntimeAssetCatalog` answers it: Class and Code
+ * assets by their compile class id (`classIdForAssetPath`), Include Subclasses through the
+ * project's class headers and the engine bases. Headers without a storage path are not assets.
+ */
+function packageQueryMatcher(sortedAssets: readonly ExportIndexedAsset[]): (query: AssetPackageQuery) => readonly string[] {
+  const candidates = sortedAssets.flatMap((asset) => asset.path ? [{
+    guid: asset.guid,
+    path: asset.path,
+    type: asset.type,
+    name: asset.name,
+    ...(isClassAssetType(asset.type) ? { classId: classIdForAssetPath(asset.path) } : {}),
+  }] : []);
+  const parents = new Map<string, string | undefined>();
+  for (const asset of sortedAssets) {
+    if (asset.path && isClassAssetType(asset.type)) parents.set(classIdForAssetPath(asset.path), asset.parentClass?.trim() || undefined);
+  }
+  const lineages = new Map<string, readonly string[]>();
+  const lineage = (classId: string) => {
+    let chain = lineages.get(classId);
+    if (!chain) lineages.set(classId, chain = assetClassLineage(classId, parents));
+    return chain;
+  };
+  const cache = new Map<string, readonly string[]>();
+  return (query) => {
+    const key = JSON.stringify(query);
+    let matches = cache.get(key);
+    if (!matches) {
+      matches = candidates.filter((candidate) => assetQueryMatches(candidate, query, lineage)).map((candidate) => candidate.guid);
+      cache.set(key, matches);
+    }
+    return matches;
+  };
+}
 
 function indexAssets(assets: readonly ExportIndexedAsset[]): ClosureIndex {
   const sortedAssets = [...assets].sort((a, b) => a.guid.localeCompare(b.guid));
@@ -158,7 +210,7 @@ function indexAssets(assets: readonly ExportIndexedAsset[]): ClosureIndex {
     list.push(asset);
     byClassId.set(classId, list);
   }
-  return { sortedAssets, byGuid, byClassId };
+  return { sortedAssets, byGuid, byClassId, queryMatches: packageQueryMatcher(sortedAssets) };
 }
 
 /**
@@ -192,7 +244,7 @@ function rootsFromIndex(input: ExportRootInput, { sortedAssets, byGuid, byClassI
   const startupRefs: string[] = [];
   const startupGuids: string[] = [];
   const startup = (guid: string) => { startupRefs.push(guid); startupGuids.push(guid); };
-  for (const asset of sortedAssets) if (asset.type === "InputAction" || asset.type === "InputAxis") startup(asset.guid);
+  for (const asset of sortedAssets) if (isPackagedInputAsset(asset, input)) startup(asset.guid);
   for (const asset of sortedAssets) if (isSubsystemClassAsset(asset, hierarchy)) startup(asset.guid);
   // Commands are discoverable from catalog metadata, but their resources
   // remain deferred until the command runs.
@@ -303,6 +355,8 @@ function walkClosure(
       const parentClass = isClassAssetType(asset.type) ? asset.parentClass?.trim() : "";
       if (parentClass) refs.add(parentClass);
       expand(asset, refs);
+      // An Asset Registry query with literal arguments ships what it matches, and what that reaches in turn.
+      for (const query of asset.packageQueries ?? []) for (const guid of index.queryMatches(query)) refs.add(guid);
       reached.add(asset.guid);
       for (const next of [...refs].sort()) enqueue(next);
     }

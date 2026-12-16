@@ -72,7 +72,8 @@ import {
 } from "@haptic/shader-graph";
 import { createDefaultParticleGraphDocument } from "@haptic/particle-graph";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
-import { isLockedEngineClassId } from "@haptic/object-model";
+import { defaultActorClass, isLockedEngineClassId } from "@haptic/object-model";
+import { defaultPropertiesFor } from "../panels/add-component-catalog";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "../services/graph-validation";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { assetHeaderDependencies } from "./asset-header-dependencies";
@@ -210,6 +211,15 @@ export function buildNewAssetResult(options: {
       payload.components = createSceneStreamingActor("prefab").components;
     } else if (parentClass === "RenderTargetCapture") {
       payload.components = [{ id: "prefab-capture", classId: "RenderTargetCaptureComponent", properties: { ...createDefaultRenderTargetCaptureProperties() } }];
+    } else if (defaultActorClass(parentClass)) {
+      // A Class of a default actor (a 2D Text Actor) starts with its component, as the placed actor does.
+      const row = defaultActorClass(parentClass)!;
+      const overlay = row.parent === "SceneLayerActor";
+      payload.components = [{
+        id: "prefab-default",
+        classId: row.componentClassId,
+        properties: overlay ? defaultPropertiesFor(row.componentClassId, "2d", "2d") : defaultPropertiesFor(row.componentClassId),
+      }];
     }
     return {
       type: "Class",

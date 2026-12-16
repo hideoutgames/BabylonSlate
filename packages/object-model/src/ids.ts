@@ -1,5 +1,6 @@
 import {
   ENGINE_COMPONENT_CLASS_IDS,
+  ENGINE_DEFAULT_ACTOR_CLASS_IDS,
   SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS,
   isSceneLayerDeniedComponent,
   type EngineComponentClassId,
@@ -45,6 +46,8 @@ export const ENGINE_BASE_CLASS_IDS = [
   "SceneLayerActor",
   "SceneLayerActorSwitcher",
   "SceneStreamingActor",
+  // The default actor classes (`ENGINE_DEFAULT_ACTOR_CLASSES`): RenderTargetCapture and SceneStreamingActor are above.
+  ...ENGINE_DEFAULT_ACTOR_CLASS_IDS.filter((id) => id !== "RenderTargetCapture" && id !== "SceneStreamingActor"),
   "ActorComponent",
   "GameInstance",
   SUBSYSTEM_CLASS_ID,

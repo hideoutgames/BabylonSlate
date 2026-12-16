@@ -95,6 +95,7 @@ export function ColorPickerPaletteSection({
       return [
         { id: "rename", label: "Rename", testId: `${prefix}-swatch-rename`, onSelect: () => setDialog({ kind: "renameSwatch", paletteId: active.id, swatch }) },
         { id: "update", label: "Update To Current Color", testId: `${prefix}-swatch-update`, onSelect: () => actions.updateSwatch(active.id, swatch.id, { color: draftColor() }) },
+        { id: "duplicate", label: "Duplicate", testId: `${prefix}-swatch-duplicate`, onSelect: () => actions.duplicateSwatch(active.id, swatch.id) },
         { type: "separator", id: "remove-separator" },
         { id: "remove", label: "Remove", variant: "destructive", testId: `${prefix}-swatch-remove`, onSelect: () => actions.removeSwatch(active.id, swatch.id) },
       ];
@@ -110,6 +111,7 @@ export function ColorPickerPaletteSection({
     ...(actions ? [
       { id: "new", label: "New Palette", testId: `${prefix}-new`, onSelect: () => setDialog({ kind: "newPalette" }) },
       { id: "rename", label: "Rename Palette", disabled: !active, testId: `${prefix}-rename`, onSelect: () => active && setDialog({ kind: "renamePalette", palette: active }) },
+      { id: "duplicate", label: "Duplicate Palette", disabled: !active, testId: `${prefix}-duplicate`, onSelect: () => { if (active) actions.duplicatePalette(active.id); } },
       {
         id: "delete", label: "Delete Palette", variant: "destructive", disabled: !active, testId: `${prefix}-delete`,
         onSelect: () => {

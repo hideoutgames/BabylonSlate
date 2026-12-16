@@ -6,7 +6,7 @@ import { NodeMaterialModes } from "@babylonjs/core/Materials/Node/Enums/nodeMate
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeParticleEmitterPayload, type ParticleLibrary, type ParticleLibraryEmitter } from "@haptic/assets";
 import { createDefaultParticleGraphDocument, type ParticleGraphDocument } from "@haptic/particle-graph";
 import { PARTICLE_UPDATE_SPEED } from "@haptic/core";
@@ -15,7 +15,14 @@ import { ParticleService, type ParticlePlaybackEndedReport } from "./particle-se
 import { participatesInShadows } from "./shadow-mesh-policy";
 
 const cleanups: Array<() => void> = [];
-afterEach(() => { while (cleanups.length) cleanups.pop()?.(); });
+// The stand-in Materials compile nothing and NullEngine never readies a readiness texture: a bound system is as ready
+// to draw as a compiled one (a system starts once it is ready). A case about systems that are not ready yet sets this
+// spy's answer itself.
+beforeEach(() => { vi.spyOn(ParticleSystem.prototype, "isReady").mockReturnValue(true); });
+afterEach(() => {
+  while (cleanups.length) cleanups.pop()?.();
+  vi.restoreAllMocks();
+});
 
 const basic = (payload: Record<string, unknown> = {}) =>
   ({ kind: "basic" as const, payload: normalizeParticleEmitterPayload({ ...payload, render: { materialGuid: "material" } }) });
@@ -472,6 +479,50 @@ describe("playback ended reports", () => {
     expect(f.ended).toEqual([report(2, "stopped")]);
   });
 
+  it("starts a spawned one-shot once its programs are ready, plays it whole and reports it finished only after", async () => {
+    // Its Material bound, its programs still link: Babylon draws nothing for it meanwhile, and a steady frame does not
+    // wait for it, so its clock must not run either.
+    const f = fixture();
+    const ready = vi.spyOn(ParticleSystem.prototype, "isReady").mockReturnValue(false);
+    f.service.setLibrary(libraryOf({ flash: { emitter: { loop: "once", duration: 0.25 } } }));
+    f.service.handleCommand(assign(1));
+    const system = f.scene.particleSystems[0] as ParticleSystem;
+    await vi.waitFor(() => expect(f.state()).toBe("playing"));
+    for (let frame = 0; frame < 30; frame += 1) {
+      simulate([system], 1);
+      f.frame();
+    }
+    expect([system.isStarted(), f.ended]).toEqual([false, []]);
+    ready.mockReturnValue(true);
+    f.frame();
+    expect(system.isStarted()).toBe(true);
+    // A quarter of a second of emission, then the drain: it ends after it ran, not while it waited.
+    simulate([system], 10);
+    f.frame();
+    expect([f.state(), f.ended]).toEqual(["playing", []]);
+    simulate([system], 150);
+    f.frame();
+    f.frame();
+    expect(f.ended).toEqual([report(1, "finished")]);
+  });
+
+  it("cancels a spawned effect whose actor is destroyed before its programs are ready, leaving nothing behind", async () => {
+    const f = fixture();
+    vi.spyOn(ParticleSystem.prototype, "isReady").mockReturnValue(false);
+    const checks = (f.scene as unknown as { _isReadyChecks: unknown[] })._isReadyChecks;
+    f.service.handleCommand(assign(1));
+    const system = f.scene.particleSystems[0] as ParticleSystem;
+    const start = vi.spyOn(system, "start");
+    await vi.waitFor(() => expect(f.state()).toBe("playing"));
+    f.frame();
+    f.service.handleCommand({ type: "despawn", slotId: 1, actorGuid: "actor" });
+    vi.spyOn(ParticleSystem.prototype, "isReady").mockReturnValue(true);
+    for (let frame = 0; frame < 3; frame += 1) f.frame();
+    expect({ started: start.mock.calls.length, systems: f.scene.particleSystems.length, released: f.release.mock.calls.length,
+      checks: checks.length, ended: f.ended, needsFrames: f.service.needsFrames() })
+      .toEqual({ started: 0, systems: 0, released: 1, checks: 0, ended: [], needsFrames: false });
+  });
+
   it("reports Stop before preparation finished as stopped, and a bundle with no playable slot as failed", async () => {
     const pending = fixture(true);
     pending.service.handleCommand(assign(3));
@@ -900,32 +951,33 @@ describe("Spawn Emitter", () => {
       { id: "e-one-spawn", sourceNodeId: "one", sourcePinId: "out", targetNodeId: "spawn", targetPinId: "condition" },
     );
   };
-  /** With `shared`, one Material per instance key, held while any lease of it is, as the Material library keeps them. */
+  /** With `shared`, one Material per guid and instance key, held while any lease of it is, as the Material library keeps them. */
   function spawnService(edit: (document: ParticleGraphDocument) => void, extra: Record<string, ParticleLibraryEmitter> = { spark }, shared = false) {
     const host = createTestEngine();
     const diagnostics: Array<{ code: string; assetGuid?: string }> = [];
     const leases: string[] = [];
     const materials = new Map<string, { resource: NodeMaterial; holders: number }>();
     const service = new ParticleService({ scene: host.scene, gpuSupported: false,
-      acquireMaterial: (_guid, owner) => {
-        leases.push(owner.instanceKey);
-        let entry = shared ? materials.get(owner.instanceKey) : undefined;
+      acquireMaterial: (guid, owner) => {
+        const key = `${guid}|${owner.instanceKey}`;
+        leases.push(key);
+        let entry = shared ? materials.get(key) : undefined;
         if (!entry) {
           const resource = new NodeMaterial("spawn test material", owner.scene);
           resource.mode = NodeMaterialModes.Particle;
           resource.createEffectForParticles = () => {};
           entry = { resource, holders: 0 };
-          if (shared) materials.set(owner.instanceKey, entry);
+          if (shared) materials.set(key, entry);
         }
         const held = entry;
         held.holders += 1;
         let released = false;
-        return { key: `material:${owner.instanceKey}`, resource: held.resource, release: () => {
+        return { key: `material:${key}`, resource: held.resource, release: () => {
           if (released) return;
           released = true;
           held.holders -= 1;
           if (held.holders > 0) return;
-          materials.delete(owner.instanceKey);
+          materials.delete(key);
           held.resource.dispose();
         } };
       },
@@ -956,8 +1008,8 @@ describe("Spawn Emitter", () => {
     const { service, scene, frame, leases } = spawnService(firing({ limit: 2 }));
     const parent = scene.particleSystems[0] as ParticleSystem;
     await vi.waitFor(() => expect(parent.isStarted()).toBe(true));
-    // The spark's Material is held while the slot plays.
-    expect(leases.filter((key) => key.includes(":spawn:spark"))).toHaveLength(1);
+    // The slot's Material, and the spark's, held while the slot plays.
+    expect(leases).toHaveLength(2);
     simulate([parent], 5);
     expect(spawnedNodes(scene)).toHaveLength(0);
     frame();
@@ -967,10 +1019,27 @@ describe("Spawn Emitter", () => {
     expect(spawnedNodes(scene).map(participatesInShadows)).toEqual([false, false]);
     expect(scene.particleSystems).toHaveLength(3);
     expect(service.stats().systems).toBe(3);
-    expect(leases.filter((key) => key.includes(":spawn:spark"))).toHaveLength(3);
+    expect(leases).toHaveLength(4);
     await until(scene, frame, () => scene.particleSystems.slice(1).every((system) => system.isStarted()));
     // Limit 2 holds while both play.
     expect(spawnedNodes(scene)).toHaveLength(2);
+  });
+
+  it("plays a spawned Emitter at the scale of the slot that spawned it", async () => {
+    const { scene, frame } = spawnService(firing({ limit: 1 }));
+    const parent = scene.particleSystems[0] as ParticleSystem;
+    await vi.waitFor(() => expect(parent.isStarted()).toBe(true));
+    const emitterNode = scene.meshes.find((mesh) => mesh.name.startsWith("particleEmitter:"))!;
+    emitterNode.scaling.set(2, -2, 2);
+    // A new render id, as each rendered frame has: the slot's node recomputes its world matrix in the frame's pass.
+    scene.incrementRenderId();
+    simulate([parent], 5);
+    frame();
+    const [node] = spawnedNodes(scene);
+    expect(node!.scaling.asArray()).toEqual([2, 2, 2]);
+    const spawned = scene.particleSystems[1] as ParticleSystem;
+    // The spark's Scale X and Y (1) double with it.
+    expect([spawned.minScaleX, spawned.maxScaleX, spawned.minScaleY, spawned.maxScaleY]).toEqual([2, 2, 2, 2]);
   });
 
   it("binds each spawn's Material at once once the trigger has warmed it: no readiness check joins the Scene for a spawn", async () => {

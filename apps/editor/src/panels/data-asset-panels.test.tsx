@@ -8,6 +8,7 @@ import { TagProvider } from "@haptic/editor-kit";
 import type { OpenDocument } from "../services/document-service";
 import { DataAssetEditingProvider, useDataAssetEditing } from "../context/data-asset-editing-context";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
+import { KeybindProvider } from "../context/keybind-context";
 import { DataTreeHierarchyPanel, DataTreeValuesPanel, DataTreeEntriesPanel, DataTreeValidationPanel } from "./data-asset-panels";
 import { collectGraphTypeAssets, typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 
@@ -284,6 +285,25 @@ it("duplicates a whole subtree with independent values and remapped parent IDs t
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(tree().entries.map((entry) => entry.id)).toEqual(["weapons", "sword"]));
   expect(state.apply).toHaveBeenCalledTimes(2);
+});
+
+it("duplicates the selected entry's subtree with Mod+D while the tree has focus, and shows the chord in its menu", async () => {
+  configureEntries(fields, [{ id: "sword", name: "Sword", values: { Damage: 25 } }, { id: "axe", name: "Axe", values: { Damage: 30 } }]);
+  render(<KeybindProvider><TreeViewFixture /></KeybindProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Sword" }));
+  expect(screen.getByRole("menuitem", { name: "Duplicate Subtree" }).textContent).toMatch(/D$/);
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  act(() => captured.selectEntry("sword"));
+  // Focus elsewhere leaves the chord alone.
+  fireEvent.keyDown(document.body, { key: "d", code: "KeyD", ctrlKey: true });
+  expect(state.apply).not.toHaveBeenCalled();
+  const treeView = screen.getByTestId("data-tree-hierarchy");
+  treeView.focus();
+  fireEvent.keyDown(treeView, { key: "d", code: "KeyD", ctrlKey: true });
+  await waitFor(() => expect(tree().entries.map((entry) => entry.name)).toEqual(["Sword", "Sword Copy", "Axe"]));
+  expect(state.apply).toHaveBeenCalledTimes(1);
+  expect(captured.selectedEntryId).toBe(tree().entries[1]!.id);
 });
 
 it("moves entries by canonical paths, excludes descendants from destinations, and retains authored values", async () => {

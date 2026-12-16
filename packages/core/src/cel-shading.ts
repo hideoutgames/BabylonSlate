@@ -1,4 +1,5 @@
 import { DEFAULT_OUTLINE_PROPERTIES, normalizeOutlineColor, OUTLINE_WIDTH_LIMITS } from "./outline-component";
+import { UNITS_PER_METRE } from "./world-units";
 
 /** Native surface lighting; PBR is the default project mode. */
 export type RenderMode = "pbr" | "cel";
@@ -38,8 +39,9 @@ const DEFAULT_CEL_SHADING_SETTINGS: Readonly<CelShadingSettings> = {
   outlineColor: [...DEFAULT_OUTLINE_PROPERTIES.color],
   outlineWidth: DEFAULT_OUTLINE_PROPERTIES.width,
   outlineDistanceFadeEnabled: false,
-  outlineFadeStart: 50,
-  outlineFadeEnd: 100,
+  // Camera distances in world units: the fade runs from 50 m to 100 m.
+  outlineFadeStart: 50 * UNITS_PER_METRE,
+  outlineFadeEnd: 100 * UNITS_PER_METRE,
 };
 
 export const CEL_SHADING_LIMITS = {

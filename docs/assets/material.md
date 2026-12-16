@@ -23,6 +23,8 @@ Double-tap a Material to open it.
 
 Simple graphs refresh the Preview as you edit. For expensive graphs, Custom GLSL and post-process Materials, choose **Render** in the toolbar. With no node selected, the Inspector also shows the graph's cost: operations and texture samples.
 
+When the Preview cannot draw, a red line at its bottom says why, for example when the device lacks a graphics feature the Preview needs. The line stays until the Preview draws again: the Material compiling successfully does not clear it, since the graph may be fine while the Preview still cannot show it.
+
 ## Preview a node
 
 To see what one node outputs, right-click or hold it in the graph and choose **Preview Node**. For a node with several outputs, such as a **Texture Sample**, pick the output from the **Preview Node** submenu. With a keyboard, select one node and press <kbd>P</kbd>: it previews the node's first output, and pressing it again stops. The key does nothing while several nodes are selected ([Keyboard Shortcuts](../start/shortcuts.md#material)).
@@ -39,7 +41,11 @@ To return to the Material, choose **Stop Previewing** in the bar, or **Stop Prev
 
 Each pin is coloured and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4** or **Texture**. Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
 
-- Math nodes such as **Add**, **Multiply**, **Mix** and **Degrees To Radians** work at the widest type among their inputs: the types wired in and the types of their unconnected inputs. Their output and connected inputs show that type. A Float fills every channel of a wider value, and a shorter vector fills its missing channels with 1.
+- Math nodes such as **Add**, **Multiply**, **Mix** and **Degrees To Radians** work at the widest type among their inputs: the types wired in and the types of their unconnected inputs. Their output and connected inputs show that type.
+- Any number connects to any numeric pin, and the value is widened or narrowed to fit. One rule applies everywhere a value changes width: on wires, to unconnected inputs' values, to Parameters whose type changes and in previews.
+  - A **Float** fills every channel: 2 becomes (2, 2, 2), or (2, 2, 2, 2) as a Vector4 or RGBA.
+  - A shorter vector keeps its channels and fills a missing X, Y or Z with 0 and a missing fourth channel (W or alpha) with 1: a Vector2 (0.3, 0.6) becomes (0.3, 0.6, 0) as a Vector3 or RGB, and (0.3, 0.6, 0, 1) as a Vector4 or RGBA.
+  - A longer vector drops its last channels: (1, 2, 3) becomes (1, 2) as a Vector2.
 - An unconnected math input is a **Float** until you convert it. To give it a vector value, right-click the pin and choose **Convert Pin**, then **Float**, **Vector2**, **Vector3** or **Vector4**. The pin's colour and its fields in the **Inspector** follow the new type, and its value keeps what it can: a Float 2 becomes (2, 2, 2) as a Vector3, and a Vector3 (1, 2, 3) becomes 1 as a Float. Converting is one undo step.
 - Converting never changes wires: any number still connects to any numeric pin. A connected input takes the node's type, and the type you chose applies again when you disconnect it. Connected inputs, outputs and the declared inputs of **Custom GLSL** and Material Function nodes do not offer **Convert Pin**.
 

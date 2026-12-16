@@ -2,7 +2,6 @@ import {
   pin,
   type NodeDefinition,
   FLOAT,
-  INT,
   BOOL,
 } from "@haptic/scripting";
 import { numericOperatorNodes } from "./numeric-operators";
@@ -415,20 +414,6 @@ export const mathNodes: NodeDefinition[] = [
     pure: true,
     pins: () => [pin("out", "Out", "out", FLOAT)],
     codegen: () => ({ out: `ctx.random.float()` }),
-  },
-  {
-    id: "math.randomInt",
-    title: "Random Int",
-    category: "random",
-    pure: true,
-    pins: () => [
-      pin("min", "Min", "in", INT),
-      pin("max", "Max", "in", INT),
-      pin("out", "Out", "out", INT),
-    ],
-    codegen: (ctx) => ({
-      out: `ctx.random.int(${ctx.input("min")}, ${ctx.input("max")})`,
-    }),
   },
   {
     id: "math.randomBool",

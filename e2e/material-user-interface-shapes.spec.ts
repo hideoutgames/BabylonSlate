@@ -31,7 +31,7 @@ interface ShapeCase {
 }
 
 /**
- * Each shape sits in a 200 × 200 pixel box at the Preview's centre (a Line from (-80, -80) to (80, 80) about it), so
+ * Each shape sits in a 200 × 200 pixel box at the Preview's centre (a Line from the lower left to the upper right about it), so
  * a stretched Preview does not stretch the shape and every point below is a hand-derived distance from its edge.
  */
 const SHAPES: readonly ShapeCase[] = [
@@ -47,8 +47,9 @@ const SHAPES: readonly ShapeCase[] = [
   // A point up at (0, 100); the inner corners are 50 from the centre, one straight down and one 36° clockwise of up.
   { name: "Star", type: "ui.star", output: "fill", defaults: { points: [5], innerRadius: [0.5] },
     inside: [[0, 0], [0, 90], [0, -40]], outside: [[0, -60], [41, 57], [-41, 57]] },
-  // 12 pixels thick along y = x: (0, 20) is 14.1 from it, and the round caps end 6 past (80, 80).
-  { name: "Line", type: "ui.line", output: "fill", defaults: { start: [-80, -80], end: [80, 80], thickness: [12] },
+  // 12 pixels thick along y = x (seen y up): (0, 20) is 14.1 from it, and the round caps end 6 past (80, 80). Start and
+  // End are in Element Position's frame, y down, so the up-right end is (80, -80).
+  { name: "Line", type: "ui.line", output: "fill", defaults: { start: [-80, 80], end: [80, -80], thickness: [12] },
     inside: [[0, 0], [40, 40], [82, 82]], outside: [[0, 20], [40, -40], [87, 87]] },
 ];
 

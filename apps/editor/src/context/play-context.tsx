@@ -1048,7 +1048,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           pending.then((value) => { markPlayBootPhase(phase); return value; });
         const [nextLibraries, nextInputAssets, nextSaveGame] = await current(Promise.all([
           marked("librariesMs", libraries),
-          marked("inputAssetsMs", collectPlayInputAssets(prepared.required, prepared.game.decodedPayloads)),
+          marked("inputAssetsMs", collectPlayInputAssets(prepared.game.decodedPayloads)),
           marked("saveGameMs", saveGame ?? prepareSaveGame()),
         ]));
         // Published together, so every Play consumer renders the prepared session once.
@@ -1061,6 +1061,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           registry: assetRegistry,
           settings: projectDocument.settings,
           sceneGuid: effectiveGuid,
+          // Working documents count as the Play closure counts them: a query added since the last save ships too.
+          documentOverrides: sourceHost.documentOverrides,
         }));
         setPlayInputAssets(nextInputAssets);
         playContentActions.setAudioAndNavigation(playAudioAndNavigation(prepared, effectiveGuid));

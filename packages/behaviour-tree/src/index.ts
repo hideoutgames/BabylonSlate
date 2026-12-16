@@ -49,6 +49,7 @@ export {
   addService,
   canReparentNode,
   deleteSubtree,
+  duplicateAttachment,
   duplicateSubtrees,
   moveAttachment,
   removeAttachment,

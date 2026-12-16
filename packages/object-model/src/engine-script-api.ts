@@ -1,6 +1,6 @@
 import { overlayContainerScriptVariables } from "./overlay-container-api";
 import { overlayPanelBoxScriptVariables } from "./overlay-panel-box-api";
-import type { GraphClassMemberPin } from "@haptic/core";
+import { ENGINE_DEFAULT_ACTOR_CLASSES, type GraphClassMemberPin } from "@haptic/core";
 import { OVERLAY_LAYOUT_CLASSES, supportsOverlayOpacity, ENGINE_TEXT2D_APPEAR_MODE_ENUM_ID, ENGINE_TEXT2D_APPEAR_TRANSITION_ENUM_ID, ENGINE_TEXT2D_APPEAR_START_ENUM_ID, ENGINE_TEXT2D_APPEAR_SOUND_PLAY_ENUM_ID } from "@haptic/core";
 import { UI_CONTROL_2D_SCRIPT_APIS } from "./ui-controls2d-api";
 import {
@@ -96,6 +96,11 @@ export type EngineClassScriptApi = {
   nativeEvents?: readonly EngineScriptEvent[];
   /** Functions Classes of this lineage override and the engine calls (`EngineOverridableFunction`). */
   overridableFunctions?: readonly EngineOverridableFunction[];
+  /**
+   * A default actor class's generated wrappers (`ENGINE_DEFAULT_ACTOR_CLASSES`): every member here is its component's,
+   * and graphs and Code reach it on the actor, which forwards to its first component of this class.
+   */
+  forwardComponentClassId?: string;
 };
 
 const EXEC_IN: EngineScriptPin = {
@@ -1202,7 +1207,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
     functions: [
       {
         name: "Convert Input", runtime: "convertMovementInput",
-        description: "Convert a Vec2 to a world direction using Dead Zone and Input Scale. 3D maps X/Y to X/Z with Input Space and yaw in degrees; 2D uses X only.",
+        description: "Convert a Vec2 to a world direction using Dead Zone and Input Scale. 3D maps X/Y to X/Z with Input Space and yaw in degrees; 2D uses X only, or X and Y without gravity.",
         pins: [EXEC_IN, EXEC_OUT, { name: "input", typeId: "vec2", direction: "in" }, { name: "yaw", typeId: "float", direction: "in" }, { name: "direction", typeId: "vec3", direction: "out" }],
       },
       {
@@ -1225,7 +1230,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
         description: "Add a world velocity change in units per second, such as knockback or a launch. Movement and gravity continue afterward.",
         pins: [EXEC_IN, EXEC_OUT, { name: "velocity", typeId: "vec3", direction: "in" }],
       },
-      { name: "Jump", runtime: "jumpMovement", description: "Request a jump using Jump Speed, Coyote Time and Jump Buffer Time. Connect an Input Action Started pin; holding the call can request another jump after landing.", pins: [EXEC_IN, EXEC_OUT] },
+      { name: "Jump", runtime: "jumpMovement", description: "Request a jump using Jump Speed, Coyote Time and Jump Buffer Time; nothing happens without gravity. Connect an Input Action Started pin; holding the call can request another jump after landing.", pins: [EXEC_IN, EXEC_OUT] },
       { name: "Stop Immediately", runtime: "stopMovementImmediately", description: "Clear velocity, persistent input and any buffered jump. Future input and gravity can move the actor again.", pins: [EXEC_IN, EXEC_OUT] },
     ],
     events: MOVEMENT_EVENTS,
@@ -1374,9 +1379,73 @@ const OPACITY_VARIABLE: EngineScriptVariable = { name: "Opacity", typeId: "float
  * Every 2D class with an Opacity (`supportsOverlayOpacity`) has the Opacity variable: the element's own value, which
  * multiplies everything under it as it draws (its inherited multiplier is never read or written here).
  */
-export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = AUTHORED_CLASS_SCRIPT_APIS.map((api) =>
+const COMPONENT_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = AUTHORED_CLASS_SCRIPT_APIS.map((api) =>
   supportsOverlayOpacity(api.classId) && !api.variables?.some((variable) => variable.propertyKey === "opacity")
     ? { ...api, variables: [OPACITY_VARIABLE, ...api.variables ?? []] } : api);
+
+const AUTHORED_BY_CLASS_ID = new Map(COMPONENT_CLASS_SCRIPT_APIS.map((api) => [api.classId, api]));
+
+/** A component event as the dispatcher its default actor declares: the event's values become the inputs. */
+function eventDispatcher(event: EngineScriptEvent): EngineScriptDispatcher {
+  return { name: event.name, pins: (event.params ?? []).map((pin) => ({ ...pin, direction: "in" as const })) };
+}
+
+/**
+ * The names a default actor class's wrappers may not take, because its parent declares a catalog member of that name
+ * (a 2D element's Scene Layer Actor variables): the actor's own member wins.
+ */
+function parentMemberNames(parent: string): ReadonlySet<string> {
+  const api = AUTHORED_BY_CLASS_ID.get(parent);
+  return new Set([
+    ...(api?.variables ?? []).map((entry) => entry.name),
+    ...(api?.functions ?? []).map((entry) => entry.name),
+    ...(api?.dispatchers ?? []).map((entry) => entry.name),
+  ]);
+}
+
+/**
+ * Per default actor class, the component members left out because the actor's parent has a member of the same name
+ * (kept as the parent's). Recorded so a new collision is a decision, not an accident (`engine-script-api.test.ts`).
+ */
+export const DEFAULT_ACTOR_WRAPPER_COLLISIONS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  ENGINE_DEFAULT_ACTOR_CLASSES.flatMap((entry) => {
+    const component = AUTHORED_BY_CLASS_ID.get(entry.componentClassId);
+    const taken = parentMemberNames(entry.parent);
+    const names = [
+      ...(component?.variables ?? []).map((member) => member.name),
+      ...(component?.functions ?? []).map((member) => member.name),
+      ...(component?.events ?? []).map((member) => member.name),
+      ...(component?.dispatchers ?? []).map((member) => member.name),
+    ].filter((name) => taken.has(name));
+    return names.length > 0 ? [[entry.classId, names]] : [];
+  }),
+);
+
+/**
+ * The generated wrappers of each default actor class: its component's variables and functions, and its component
+ * events as Event Dispatchers the engine fires on the actor (scripts Bind to them on an actor reference). A member
+ * whose name the actor's parent already declares is left out. RenderTargetCapture and SceneStreamingActor keep
+ * their hand-written nodes besides.
+ */
+const DEFAULT_ACTOR_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = ENGINE_DEFAULT_ACTOR_CLASSES.flatMap((entry) => {
+  const component = AUTHORED_BY_CLASS_ID.get(entry.componentClassId);
+  if (!component) return [];
+  const taken = parentMemberNames(entry.parent);
+  const free = <T extends { name: string }>(members: readonly T[] | undefined) => (members ?? []).filter((member) => !taken.has(member.name));
+  const variables = free(component.variables);
+  const functions = free(component.functions);
+  const dispatchers = free([...(component.dispatchers ?? []), ...(component.events ?? []).map(eventDispatcher)]);
+  if (variables.length === 0 && functions.length === 0 && dispatchers.length === 0) return [];
+  return [{
+    classId: entry.classId,
+    forwardComponentClassId: entry.componentClassId,
+    ...(variables.length > 0 ? { variables } : {}),
+    ...(functions.length > 0 ? { functions } : {}),
+    ...(dispatchers.length > 0 ? { dispatchers } : {}),
+  }];
+});
+
+export const ENGINE_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [...COMPONENT_CLASS_SCRIPT_APIS, ...DEFAULT_ACTOR_CLASS_SCRIPT_APIS];
 
 const BY_CLASS_ID = new Map(
   ENGINE_CLASS_SCRIPT_APIS.map((api) => [api.classId, api]),

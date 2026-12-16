@@ -14,7 +14,7 @@ In the **Content Browser**, choose **New Asset > Scripting > Structure**.
 
 Double-tap a Structure to open it.
 
-- **Members**: one row per field, with its name and type. Tap a row to select it; double-tap its name (or press F2) to rename it. Tap **Add field** (**+**) to add one, and the remove button to delete the selected one. The arrows move a field up or down.
+- **Members**: one row per field, with its name and type. Tap a row to select it; double-tap its name (or press F2) to rename it. Tap **Add Field** (**+**) to add one, **Duplicate Field** (<kbd>Mod</kbd>+<kbd>D</kbd>) to add a copy of the selected one, with all its settings and a free name, right after it, and **Remove Field** to delete the selected one. The arrows move a field up or down.
 - **Inspector**: the selected field's settings.
 
 ## Settings

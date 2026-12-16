@@ -83,6 +83,22 @@ function useDataDefinitionState() {
     commit(fields);
   };
 
+  /** A duplicated field copies the whole original, default and settings included. */
+  const duplicateField = (sourceId: string, rows: PinListRow[]) => {
+    if (readOnly) return;
+    const current = new Map(definition.fields.map(field => [field.id, field]));
+    const source = current.get(sourceId);
+    const copy = rows.find(row => !current.has(row.id));
+    if (!source || !copy) return changeFields(rows);
+    const fields = rows.flatMap(row => {
+      if (row.id === copy.id) return [{ ...structuredClone(source), id: row.id, name: row.name }];
+      const field = current.get(row.id);
+      return field ? [field] : [];
+    });
+    setSelectedId(copy.id);
+    commit(fields);
+  };
+
   const changeSelectedType = (patch: Partial<DataDefinitionField>) => {
     if (!selected) return;
     changeFields(definition.fields.map(field => {
@@ -90,7 +106,7 @@ function useDataDefinitionState() {
       return { ...next, type: next.typeId, defaultValue: undefined };
     }));
   };
-  return { catalog, definition, readOnly, selected, setSelectedId, error, issues, recursive, projectedSelected, selectedDefault, typeAssets, commit, patchSelected, setSelectedLoading, changeFields, changeSelectedType };
+  return { catalog, definition, readOnly, selected, setSelectedId, error, issues, recursive, projectedSelected, selectedDefault, typeAssets, commit, patchSelected, setSelectedLoading, changeFields, duplicateField, changeSelectedType };
 }
 
 const DataDefinitionEditingContext = createContext<ReturnType<typeof useDataDefinitionState> | null>(null);

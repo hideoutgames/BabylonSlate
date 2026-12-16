@@ -165,7 +165,8 @@ export class HavokCharacters {
     this.characters.set(desc.id, {
       desc: { ...desc },
       shape,
-      maxSlopeCosine: Math.cos(((desc.maxSlopeAngle ?? 50) * Math.PI) / 180),
+      // Free movement has no floor: every surface counts as one it may slide along, so none becomes a wall.
+      maxSlopeCosine: desc.free ? -Infinity : Math.cos(((desc.maxSlopeAngle ?? 50) * Math.PI) / 180),
       position: { ...record.pose.position },
       grounded: false,
       filterLayer: -1,
@@ -475,7 +476,7 @@ export class HavokCharacters {
       // the capsule is already resting at `keepDistance` above the floor so both casts can be skipped.
       const snap = character.desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
       const wantsSnap = character.grounded && translation.y <= 0 && snap > 0;
-      if (translation.y <= 0) {
+      if (translation.y <= 0 && !character.desc.free) {
         if (touchedWalkable) grounded = true;
         const needsSupportCast = !touchedWalkable;
         const needsSnapCast = wantsSnap && !endedOnWalkable;

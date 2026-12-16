@@ -500,7 +500,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     quatRotateVecScalar: quatRotateVecScratch,
     normalizeQuat,
     normalizeQuatScalar: normalizeQuatScratch,
-    randomInRange: (kind, range) => randomInRange(kind, range, host.rng),
+    randomInRange: (kind, min, max) => randomInRange(kind, min, max, host.rng),
     randomDraw: (draw, a, b) => drawRandom(host.rng, draw, a, b),
     seededRandomDraw: (reference, seed, draw, a, b) => {
       // Read through the reference, so a draw earlier in the same expression has already moved it on.

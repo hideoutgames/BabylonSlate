@@ -7,6 +7,7 @@ import {
   renamedAssetPath,
 } from "@haptic/assets";
 import {
+  isDefaultActorClassId,
   CLASS_ASSET_TYPES,
   CODE_ASSET_TYPE,
   codeSourcePathFor,
@@ -24,7 +25,7 @@ import {
   type TypeVisual,
 } from "@haptic/editor-kit";
 import { classIdForGraphPath } from "../services/script-compiler";
-import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
+import { ENGINE_BASE_CLASSES, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import {
   classIdFromClassAsset,
   classParentLookup,
@@ -66,13 +67,11 @@ export {
   joinAssetFolderPath,
 } from "./content-browser-tree";
 export {
-  type ContentBrowserPaintHit,
-  type ContentBrowserSelection,
   isContentBrowserEmptyGridDoubleClickTarget,
   applyContentBrowserTileSelect,
   applyContentBrowserTreeSelect,
-  paintSelectTiles,
-  resolveContentBrowserPaintHit,
+  allContentBrowserTilesSelected,
+  toggleAllContentBrowserTiles,
 } from "./content-browser-selection";
 export {
   filterAssets,
@@ -188,8 +187,10 @@ export function buildParentClassTreeRows(
     const parent = parentOf(id);
     addChild(parent, id);
   }
+  // By name, the default actor classes (about sixty, under Actor and Scene Layer Actor) after their siblings, so the
+  // project's Classes under a base come first.
   for (const [, list] of children) {
-    list.sort((a, b) => a.localeCompare(b));
+    list.sort((a, b) => Number(isDefaultActorClassId(a)) - Number(isDefaultActorClassId(b)) || a.localeCompare(b));
   }
 
   const rows: ParentClassTreeRow[] = [];
@@ -237,11 +238,12 @@ export function buildParentClassTreeRows(
 
 /**
  * The parents New Asset offers a class of `type`: a Class extends an engine base, a Class or a
- * Code asset; a Code asset extends an engine base (every one a Class can) or another Code asset.
+ * Code asset; a Code asset extends an engine base (every one a Class can whose id `extends` can name:
+ * `ENGINE_CODE_BASE_CLASSES`) or another Code asset.
  */
 export function parentClassPickerScope(type: string): { projectTypes: readonly string[]; engineBases: readonly string[] } {
   return type === "Code"
-    ? { projectTypes: ["Code"], engineBases: ENGINE_BASE_CLASSES }
+    ? { projectTypes: ["Code"], engineBases: ENGINE_CODE_BASE_CLASSES }
     : { projectTypes: CLASS_ASSET_TYPES, engineBases: ENGINE_BASE_CLASSES };
 }
 
@@ -449,6 +451,7 @@ export function compressionBadgeLabel(state: TextureCompressionState): string {
 
 type ContentBrowserContextAction =
   | "open"
+  | "select"
   | "open-external-editor"
   | "generate-thumbnail"
   | "generate-msdf-atlas"
@@ -548,6 +551,8 @@ export function contentBrowserContextActions(options: {
   canOpenExternally?: boolean;
   /** The one selected Font can have a generated MSDF atlas (it has a source font and is no pixel font). */
   canGenerateMsdfAtlas?: boolean;
+  /** Select mode is on, so the menu offers no **Select**. */
+  selecting?: boolean;
 }): ContentBrowserContextAction[] {
   const total = options.assetCount + options.folderCount;
   if (total === 0) return [];
@@ -571,6 +576,7 @@ export function contentBrowserContextActions(options: {
     options.folderCount === 0 && options.assetTypes?.length === options.assetCount ? options.assetTypes : [],
     options.canCreateChildClass === true,
   ));
+  if (!options.selecting) actions.push("select");
   actions.push("duplicate");
   if (total === 1) actions.push("rename");
   if (options.canRetarget && options.assetCount > 0 && options.folderCount === 0) {

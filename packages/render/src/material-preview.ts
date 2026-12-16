@@ -10,6 +10,7 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { createEngineBox, createEngineCylinder, createEnginePlane, createEngineSphere } from "./engine-primitives";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { DEFAULT_DECAL_PROPERTIES, UNITS_PER_METRE } from "@haptic/core";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
@@ -117,28 +118,28 @@ export function createMaterialPreviewMesh(
   const name = MATERIAL_PREVIEW_MESH_NAME;
   switch (kind) {
     case "cube":
-      return MeshBuilder.CreateBox(name, { size: 1.4 * M }, scene);
+      return createEngineBox(name, { size: 1.4 * M }, scene);
     case "cylinder":
-      return MeshBuilder.CreateCylinder(
+      return createEngineCylinder(
         name,
         { height: 1.8 * M, diameter: 1.2 * M },
         scene,
       );
     case "cone":
-      return MeshBuilder.CreateCylinder(
+      return createEngineCylinder(
         name,
         { height: 1.8 * M, diameterTop: 0, diameterBottom: 1.4 * M },
         scene,
       );
     case "plane":
     case "flat":
-      return MeshBuilder.CreatePlane(name, { size: 1.8 * M }, scene);
+      return createEnginePlane(name, { size: 1.8 * M }, scene);
     case "custom":
       // Hierarchy loads asynchronously in `setMesh`. Missing bytes stay a cube.
-      return MeshBuilder.CreateBox(name, { size: 1.4 * M }, scene);
+      return createEngineBox(name, { size: 1.4 * M }, scene);
     case "sphere":
     default:
-      return MeshBuilder.CreateSphere(
+      return createEngineSphere(
         name,
         { diameter: 1.6 * M, segments: 32 },
         scene,
@@ -235,24 +236,30 @@ export function createMaterialPreviewScene(
   aimPreviewCameraAtMesh(camera, mesh);
   let postProcess: AttachedPostProcessStack | null = null;
   let currentMaterial: Material | null = mesh.material;
+  // Stand-ins that draw instead of the preview mesh: a particle plane, a Text's glyphs, a Decal's stage or the flat quad.
   let particlePlane: Mesh | null = null;
   let textPreview: Mesh | null = null;
-  const disposeTextPreview = () => { textPreview?.dispose(); textPreview = null; mesh.setEnabled(true); };
   let decalStage: ReturnType<typeof createDecalPreviewStage> | null = null;
   let decalMaterial: Material | null = null;
-  setDecalMaterialSource(scene, { resolve: () => decalMaterial });
-  const disposeDecalStage = () => { decalStage?.dispose(); decalStage = null; decalMaterial = null; mesh.setEnabled(true); };
-  const disposeParticles = () => { particlePlane?.dispose(); particlePlane = null; mesh.setEnabled(true); };
-  // The flat state (a User Interface Material, or the 2D mesh): its quad, and the orbit camera it replaced.
   let flatQuad: Mesh | null = null;
+  // The only writer of the mesh's enabled state, called whenever a stand-in or the mesh itself changes, so no
+  // sequence of calls can leave the mesh drawing over a stand-in or hidden without one.
+  const hasStandIn = () => particlePlane !== null || textPreview !== null || decalStage !== null || flatQuad !== null;
+  const syncMeshEnabled = () => {
+    mesh.setEnabled(!hasStandIn());
+  };
+  const disposeTextPreview = () => { textPreview?.dispose(); textPreview = null; syncMeshEnabled(); };
+  setDecalMaterialSource(scene, { resolve: () => decalMaterial });
+  const disposeDecalStage = () => { decalStage?.dispose(); decalStage = null; decalMaterial = null; syncMeshEnabled(); };
+  const disposeParticles = () => { particlePlane?.dispose(); particlePlane = null; syncMeshEnabled(); };
+  // The flat state (a User Interface Material, or the 2D mesh): its quad, and the orbit camera it replaced.
   let orbit: { alpha: number; beta: number; radius: number; target: Vector3 } | null = null;
   const showFlat = (material: Material | null) => {
-    mesh.setEnabled(false);
     if (!flatQuad) {
       orbit = { alpha: camera.alpha, beta: camera.beta, radius: camera.radius, target: camera.target.clone() };
       // A unit quad under a unit orthographic window fills the view at any aspect: the projection stretches the
       // window to the buffer, so UV 0 to 1 spans its pixels exactly.
-      flatQuad = MeshBuilder.CreatePlane(MATERIAL_PREVIEW_USER_INTERFACE_NAME, { size: 1 }, scene);
+      flatQuad = createEnginePlane(MATERIAL_PREVIEW_USER_INTERFACE_NAME, { size: 1 }, scene);
       camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
       camera.orthoLeft = -0.5;
       camera.orthoRight = 0.5;
@@ -265,6 +272,7 @@ export function createMaterialPreviewScene(
       camera.radius = 4 * M;
     }
     flatQuad.material = material;
+    syncMeshEnabled();
   };
   const disposeFlat = () => {
     if (!flatQuad) return;
@@ -279,7 +287,7 @@ export function createMaterialPreviewScene(
       camera.radius = orbit.radius;
       orbit = null;
     }
-    mesh.setEnabled(true);
+    syncMeshEnabled();
   };
   let customContainer: AssetContainer | null = null;
   let meshGeneration = 0;
@@ -351,8 +359,8 @@ export function createMaterialPreviewScene(
       applyMaterialToVisualMeshes(mesh, decalStage ? null : currentMaterial);
       if (flatByMesh()) showFlat(currentMaterial);
       else if (currentMaterial?.metadata?.materialDomain !== "ui") disposeFlat();
-      if (particlePlane || textPreview || flatQuad || decalStage) mesh.setEnabled(false);
-      else aimPreviewCameraAtMesh(camera, mesh);
+      syncMeshEnabled();
+      if (!hasStandIn()) aimPreviewCameraAtMesh(camera, mesh);
       return mesh;
     },
     applyMaterial: (material) => {
@@ -367,9 +375,9 @@ export function createMaterialPreviewScene(
       }
       disposeFlat();
       if (isDecalDomainMaterial(material)) {
-        mesh.setEnabled(false);
         if (!decalStage) {
           decalStage = createDecalPreviewStage(scene);
+          syncMeshEnabled();
           camera.alpha = -Math.PI / 3;
           camera.beta = 0.95;
           camera.radius = 4.2 * M;
@@ -381,10 +389,10 @@ export function createMaterialPreviewScene(
       }
       if (decalStage) disposeDecalStage();
       if (material?.metadata?.materialDomain === "text") {
-        mesh.setEnabled(false);
         textPreview = createText2DMesh(scene, "materialPreviewText", {
           text: "Text", size: 80, wrapWidth: 240, wrapHeight: 100, alignment: "center", materialGuid: "preview",
         }, { resolveMaterial: () => material });
+        syncMeshEnabled();
         camera.alpha = -Math.PI / 2;
         camera.beta = Math.PI / 2;
         aimPreviewCameraAtMesh(camera, textPreview);
@@ -420,9 +428,10 @@ export function createMaterialPreviewScene(
       disposeTextPreview();
       disposeFlat();
       disposeDecalStage();
-      mesh.setEnabled(false);
-      particlePlane = MeshBuilder.CreatePlane("materialPreviewParticlePlane", { size: 1.6 * M }, scene);
+      // V = 0 at the top, as a particle's quad (the patched particle vertex shader).
+      particlePlane = createEnginePlane("materialPreviewParticlePlane", { size: 1.6 * M }, scene);
       particlePlane.material = material;
+      syncMeshEnabled();
       camera.alpha = -Math.PI / 2;
       camera.beta = Math.PI / 2;
       camera.setTarget(Vector3.Zero());
@@ -803,8 +812,17 @@ export function createMaterialPreviewPresenter(
   let settledSize = { width: 0, height: 0 };
   // Global Parameter nodes read the defaults when they draw, so an edit redraws a settled preview.
   let settledGlobalParameters = globalParameterDefaults.revision;
+  // The presenter's failure is the draw's, else the readback's. It is reported when it changes, so a failure that
+  // repeats every frame is reported (and logged by the host) once, and its clearing only once a frame reached the canvas.
   let renderError: string | null = null;
   let readbackError: string | null = null;
+  let reportedError: string | null = null;
+  const reportFailure = () => {
+    const message = renderError ?? readbackError;
+    if (message === reportedError) return;
+    reportedError = message;
+    options.onError?.(message);
+  };
   const blitter = createRttCanvasBlitter();
   // A flat preview draws at the canvas's device pixels (up to MATERIAL_PREVIEW_FLAT_MAX_SIZE), any other at CSS pixels.
   const bufferSize = () => host.flat === true
@@ -819,8 +837,8 @@ export function createMaterialPreviewPresenter(
   };
 
   const reportReadback = (message: string) => {
-    if (message !== readbackError) options.onError?.(message);
     readbackError = message;
+    reportFailure();
   };
 
   const ensureRtt = (width: number, height: number): RenderTargetTexture => {
@@ -875,17 +893,15 @@ export function createMaterialPreviewPresenter(
         const { width, height } = texture.getSize();
         if (!buffer || buffer.byteLength < width * height * 4) {
           // NullEngine has no GPU readback; its null result is expected.
-          if (host.scene.getEngine() instanceof NullEngine) settle(size);
+          if (host.scene.getEngine() instanceof NullEngine) { reportFailure(); settle(size); }
           else reportReadback("The material preview readback returned no pixels.");
           return;
         }
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
         blitter.put(ctx, buffer, width, height);
-        if (readbackError) {
-          readbackError = null;
-          options.onError?.(null);
-        }
+        readbackError = null;
+        reportFailure();
         settle(size);
       } catch (error) {
         reportReadback(
@@ -929,12 +945,12 @@ export function createMaterialPreviewPresenter(
         }
         pendingForce = false;
         lastPresentMs = at;
+        // The draw succeeded; the failure line clears once its pixels reach the canvas (the blit reports).
+        renderError = null;
         blit(texture, size);
-        if (renderError) { renderError = null; options.onError?.(null); }
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (message !== renderError) options.onError?.(message);
-        renderError = message;
+        renderError = error instanceof Error ? error.message : String(error);
+        reportFailure();
       }
     },
     setFrozen: (value) => {

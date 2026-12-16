@@ -1,4 +1,4 @@
-import { ENGINE_COMPONENT_CLASS_IDS, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId, type SerializedActor, type SerializedScene } from "@haptic/core";
 import { componentAssetGuid, componentTypeLabel } from "../panels/add-component-catalog";
 import { placedActorBaseNames } from "./place-actors";
 
@@ -18,8 +18,14 @@ export interface ActorLabelParts {
 }
 
 const ENGINE_COMPONENTS = new Set<string>(ENGINE_COMPONENT_CLASS_IDS);
-/** Actor classes that only hold components: their type is their first engine component's. */
-const PLAIN_ACTOR_CLASSES = new Set(["Actor", "SceneLayerActor"]);
+/**
+ * Actor classes that only hold components: their type is their first engine component's. That is plain Actors and
+ * every default actor class (a 2D Text Actor reads `2D Text`, as the plain actor it replaces did), except the Scene
+ * Streaming Actor, whose first component is no type of its own: it keeps its class label.
+ */
+function isPlainActorClass(classId: string): boolean {
+  return classId === "Actor" || classId === "SceneLayerActor" || (isDefaultActorClassId(classId) && classId !== "SceneStreamingActor");
+}
 let placedNames: ReadonlySet<string> | null = null;
 
 /**
@@ -31,7 +37,7 @@ export function actorTypeLabel(actor: Pick<SerializedActor, "classId" | "prefabG
   if (classAsset) return classAsset;
   const prefab = actor.prefabGuid ? names.assetName(actor.prefabGuid) : undefined;
   if (prefab) return prefab;
-  if (!PLAIN_ACTOR_CLASSES.has(actor.classId)) return componentTypeLabel(actor.classId);
+  if (!isPlainActorClass(actor.classId)) return componentTypeLabel(actor.classId);
   const primary = actor.components.find((component) => ENGINE_COMPONENTS.has(component.classId));
   return primary ? componentTypeLabel(primary.classId) : "Actor";
 }

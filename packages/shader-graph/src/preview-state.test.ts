@@ -3,6 +3,7 @@ import type { MaterialCostFeatures } from "./lower";
 import {
   classifyMaterialCost,
   createMaterialPreviewState,
+  materialPreviewError,
   materialPreviewReducer,
   renderActionEnabled,
   type MaterialPreviewState,
@@ -210,7 +211,7 @@ describe("material preview state machine", () => {
       { type: "result", generation: 2, ok: false, error: "block failed" },
     ]);
     expect(state.status).toBe("error");
-    expect(state.lastError).toBe("block failed");
+    expect(materialPreviewError(state)).toBe("block failed");
     expect(state.readyGeneration).toBe(1);
   });
 
@@ -268,22 +269,81 @@ describe("material preview state machine", () => {
     expect(refreshed.queuedGeneration).toBe(2);
   });
 
-  it("surfaces a render readback failure without failing the compile state", () => {
+  it("keeps a presentation failure, and a failed status, through a later successful compile", () => {
+    const state = drive(createMaterialPreviewState(), [
+      { type: "edit", cost: "cheap" },
+      { type: "compileStart", generation: 1 },
+      { type: "result", generation: 1, ok: true, durationMs: 5 },
+      { type: "previewError", error: "Environment irradiance preparation failed." },
+    ]);
+    expect(state.status).toBe("error");
+    expect(materialPreviewError(state)).toBe("Environment irradiance preparation failed.");
+    // An edit compiles while the presenter still cannot draw: the message stays and the preview is still not ready.
+    const recompiled = drive(state, [
+      { type: "edit", cost: "cheap" },
+      { type: "compileStart", generation: 2 },
+      { type: "result", generation: 2, ok: true, durationMs: 5 },
+    ]);
+    expect(recompiled.status).toBe("error");
+    expect(recompiled.readyGeneration).toBe(2);
+    expect(materialPreviewError(recompiled)).toBe("Environment irradiance preparation failed.");
+    // The presenter drew a frame: ready, no error line.
+    const presented = materialPreviewReducer(recompiled, { type: "previewError", error: null });
+    expect(presented.status).toBe("ready");
+    expect(materialPreviewError(presented)).toBeNull();
+  });
+
+  it("fails a first compile that succeeds after the presentation already failed", () => {
+    const state = drive(createMaterialPreviewState(), [
+      { type: "edit", cost: "cheap" },
+      { type: "previewError", error: "readback lost" },
+      { type: "compileStart", generation: 1 },
+      { type: "result", generation: 1, ok: true, durationMs: 5 },
+    ]);
+    expect(state.status).toBe("error");
+    expect(materialPreviewError(state)).toBe("readback lost");
+  });
+
+  it("keeps a compile failure when the presentation recovers", () => {
     const state = drive(createMaterialPreviewState(), [
       { type: "edit", cost: "cheap" },
       { type: "compileStart", generation: 1 },
       { type: "result", generation: 1, ok: true, durationMs: 5 },
       { type: "previewError", error: "readback lost" },
+      { type: "edit", cost: "cheap" },
+      { type: "compileStart", generation: 2 },
+      { type: "result", generation: 2, ok: false, error: "block failed" },
+      { type: "previewError", error: null },
     ]);
-    expect(state.lastError).toBe("readback lost");
-    expect(state.status).toBe("ready");
-    expect(state.readyGeneration).toBe(1);
-    const cleared = materialPreviewReducer(state, {
-      type: "previewError",
-      error: null,
-    });
-    expect(cleared.lastError).toBeNull();
-    expect(cleared.status).toBe("ready");
+    expect(state.status).toBe("error");
+    expect(materialPreviewError(state)).toBe("block failed");
+    const fixed = drive(state, [
+      { type: "edit", cost: "cheap" },
+      { type: "compileStart", generation: 3 },
+      { type: "result", generation: 3, ok: true, durationMs: 5 },
+    ]);
+    expect(fixed.status).toBe("ready");
+    expect(materialPreviewError(fixed)).toBeNull();
+  });
+
+  it("fails on a link error found after the compile succeeded, until the next compile succeeds", () => {
+    const state = drive(createMaterialPreviewState(), [
+      { type: "edit", cost: "cheap" },
+      { type: "compileStart", generation: 1 },
+      { type: "result", generation: 1, ok: true, durationMs: 5 },
+      { type: "programError", error: "link failed" },
+      // The presenter's own frames recovering do not hide the link failure.
+      { type: "previewError", error: null },
+    ]);
+    expect(state.status).toBe("error");
+    expect(materialPreviewError(state)).toBe("link failed");
+    const fixed = drive(state, [
+      { type: "edit", cost: "cheap" },
+      { type: "compileStart", generation: 2 },
+      { type: "result", generation: 2, ok: true, durationMs: 5 },
+    ]);
+    expect(fixed.status).toBe("ready");
+    expect(materialPreviewError(fixed)).toBeNull();
   });
 
   it("resets to clean on dispose", () => {

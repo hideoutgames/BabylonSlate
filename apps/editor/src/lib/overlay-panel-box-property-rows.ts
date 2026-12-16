@@ -6,7 +6,7 @@ import {
 } from "@haptic/core";
 import { humanizePropertyLabel, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import { LAYOUT_PIXEL_ROW, marginRow, type ComponentPropertyUpdate } from "./component-property-row-helpers";
-import { CONTAINER_PADDING_DESCRIPTION } from "./overlay-slot-property-rows";
+import { CONTAINER_PADDING_DESCRIPTION, CONTAINER_PADDING_LABEL } from "./overlay-slot-property-rows";
 
 const PADDING_KEYS = ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"] as const;
 
@@ -40,7 +40,7 @@ export function overlayPanelBoxPropertyRows(actorId: string, component: Serializ
   });
   const inset = (name: string, label: string, keys: readonly [string, string, string, string], values: MarginValue, description?: string) =>
     marginRow(actorId, component.id, name, label, keys, values, update, { min: 0, ...LAYOUT_PIXEL_ROW, ...(description ? { description } : {}) });
-  const padding = inset("padding", "Padding", PADDING_KEYS, [box.paddingLeft, box.paddingTop, box.paddingRight, box.paddingBottom], CONTAINER_PADDING_DESCRIPTION);
+  const padding = inset("padding", CONTAINER_PADDING_LABEL, PADDING_KEYS, [box.paddingLeft, box.paddingTop, box.paddingRight, box.paddingBottom], CONTAINER_PADDING_DESCRIPTION);
   if (classId === OVERLAY_SIZE_BOX_CLASS_ID) {
     const sizes = parseOverlaySizeBoxProperties(properties);
     // An aspect ratio bound: a number above 0 (width ÷ height), or empty for none.

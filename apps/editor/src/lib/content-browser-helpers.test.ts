@@ -57,8 +57,7 @@ import {
   classIdConflict,
   classIdFromClassAsset,
   classParentLookup,
-  paintSelectTiles,
-  resolveContentBrowserPaintHit,
+  toggleAllContentBrowserTiles,
   applyContentBrowserTreeSelect,
   applyContentBrowserTileSelect,
   runWithContentBrowserImportBusy,
@@ -1149,6 +1148,14 @@ describe("content-browser-helpers", () => {
     expect(buildParentClassTreeRows(assets).find((row) => row.id === "Rain_Weather")?.parentClassId).toBe("Actor");
   });
 
+  it("lists a base's project Classes before its default actor classes in the parent tree", () => {
+    const rows = buildParentClassTreeRows([{ path: "assets/Zeta.class.hasset", header: { type: "Class", name: "Zeta", parentClass: "Actor" } }]);
+    const children = rows.filter((row) => row.parentClassId === "Actor").map((row) => row.id);
+    expect(children.indexOf("Zeta")).toBeLessThan(children.indexOf("CameraActor"));
+    expect(children.indexOf("SceneLayerActor")).toBeLessThan(children.indexOf("CameraActor"));
+    expect(children).toContain("MeshActor");
+  });
+
   it("answers a registry's Class parents from its current catalog after the catalog changes", async () => {
     const storage = new MemoryStorageAdapter("documents");
     await storage.openDocumentsProject("Lookup.hproject");
@@ -1746,34 +1753,19 @@ describe("content-browser-helpers", () => {
     expect([...ranged.folderPaths]).toEqual([]);
   });
 
-  it("paints a union of assets and folders dragged over, ignoring prior selection", () => {
-    const selected = paintSelectTiles([
-      { kind: "asset", guid: "scene-1" },
-      { kind: "folder", path: "assets/fx" },
-      { kind: "asset", guid: "class-1" },
-      { kind: "asset", guid: "scene-1" },
-    ]);
-    expect([...selected.guids]).toEqual(["scene-1", "class-1"]);
-    expect([...selected.folderPaths]).toEqual(["assets/fx"]);
-  });
-
-  it("resolves a paint hit from an asset or folder tile element", () => {
-    const assetTile = document.createElement("button");
-    assetTile.setAttribute("data-asset-guid", "hero-1");
-    const inner = document.createElement("span");
-    assetTile.append(inner);
-    expect(resolveContentBrowserPaintHit(inner)).toEqual({
-      kind: "asset",
-      guid: "hero-1",
-    });
-
-    const folderTile = document.createElement("button");
-    folderTile.setAttribute("data-folder-path", "assets/fx");
-    expect(resolveContentBrowserPaintHit(folderTile)).toEqual({
-      kind: "folder",
-      path: "assets/fx",
-    });
-    expect(resolveContentBrowserPaintHit(document.createElement("div"))).toBeNull();
+  it("adds every listed tile with Select All, and removes only those once all are selected", () => {
+    const listed = [
+      { kind: "folder" as const, path: "assets/fx" },
+      { kind: "asset" as const, guid: "a" },
+      { kind: "asset" as const, guid: "b" },
+    ];
+    // "elsewhere" is selected but not listed (another folder's asset).
+    const added = toggleAllContentBrowserTiles(listed, new Set(["a", "elsewhere"]), new Set());
+    expect([...added.guids].sort()).toEqual(["a", "b", "elsewhere"]);
+    expect([...added.folderPaths]).toEqual(["assets/fx"]);
+    const removed = toggleAllContentBrowserTiles(listed, added.guids, added.folderPaths);
+    expect([...removed.guids]).toEqual(["elsewhere"]);
+    expect([...removed.folderPaths]).toEqual([]);
   });
 
   it("creates a Material Instance beside a Material under a free name", () => {
@@ -1899,6 +1891,7 @@ describe("content-browser-helpers", () => {
       contentBrowserContextActions({ assetCount: 1, folderCount: 0 }),
     ).toEqual([
       "open",
+      "select",
       "duplicate",
       "rename",
       "move",
@@ -1909,12 +1902,15 @@ describe("content-browser-helpers", () => {
     ]);
     expect(
       contentBrowserContextActions({ assetCount: 2, folderCount: 0 }),
-    ).toEqual(["duplicate", "move", "copy", "delete"]);
+    ).toEqual(["select", "duplicate", "move", "copy", "delete"]);
     expect(
       contentBrowserContextActions({ assetCount: 0, folderCount: 1 }),
-    ).toEqual(["duplicate", "rename", "move", "copy", "delete"]);
+    ).toEqual(["select", "duplicate", "rename", "move", "copy", "delete"]);
     expect(
       contentBrowserContextActions({ assetCount: 1, folderCount: 1 }),
+    ).toEqual(["select", "duplicate", "move", "copy", "delete"]);
+    expect(
+      contentBrowserContextActions({ assetCount: 2, folderCount: 0, selecting: true }),
     ).toEqual(["duplicate", "move", "copy", "delete"]);
     expect(
       contentBrowserContextActions({ assetCount: 0, folderCount: 0 }),
@@ -1925,7 +1921,7 @@ describe("content-browser-helpers", () => {
         folderCount: 0,
         canRetarget: true,
       }),
-    ).toEqual(["duplicate", "retarget", "move", "copy", "delete"]);
+    ).toEqual(["select", "duplicate", "retarget", "move", "copy", "delete"]);
     // One Model with a Skeleton can move onto another Skeleton; a multi-selection cannot.
     expect(
       contentBrowserContextActions({ assetCount: 1, folderCount: 0, singleAssetType: "Model", canAssignSkeleton: true }),
@@ -1941,6 +1937,7 @@ describe("content-browser-helpers", () => {
       }),
     ).toEqual([
       "open",
+      "select",
       "duplicate",
       "rename",
       "retarget",
@@ -1956,7 +1953,7 @@ describe("content-browser-helpers", () => {
         folderCount: 1,
         canRetarget: true,
       }),
-    ).toEqual(["duplicate", "move", "copy", "delete"]);
+    ).toEqual(["select", "duplicate", "move", "copy", "delete"]);
     expect(
       contentBrowserContextActions({
         assetCount: 1,

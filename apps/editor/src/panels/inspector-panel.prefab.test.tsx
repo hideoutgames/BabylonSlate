@@ -29,16 +29,22 @@ const applyGraphChange = vi.hoisted(() =>
     async () => true,
   ),
 );
+const applyAssetDocumentChange = vi.hoisted(() => vi.fn<(id: string, next: Record<string, unknown>) => Promise<boolean>>(async () => true));
 const sceneEditing = vi.hoisted(() => ({
   viewportMode: "3d" as "2d" | "3d",
   /** The layout inputs the Prefab preview publishes once its fonts are registered. */
   overlayLayoutOptions: null as import("@haptic/core").OverlayLayoutOptions | null,
 }));
-const classState = vi.hoisted(() => ({ parentClass: "Actor" }));
+const classState = vi.hoisted(() => ({
+  parentClass: "Actor",
+  /** The open document: the Hero Class, or the Rock Prefab asset. */
+  documentId: "graph:assets/Hero.class.hasset",
+  heroRootScale: null as [number, number, number] | null,
+}));
 
 vi.mock("../context/document-workspace-context", () => ({
   useDocumentWorkspace: () => ({
-    documentId: "graph:assets/Hero.class.hasset",
+    documentId: classState.documentId,
   }),
 }));
 
@@ -81,7 +87,15 @@ vi.mock("../context/document-context", async () => {
           { id: "prefab-fill", classId: "2DPanelComponent", parentId: "prefab-frame", properties: { layoutSlot: { horizontalAlignment: "fill", verticalAlignment: "center", paddingLeft: 50 } } },
           { id: "prefab-sprite", classId: "SpriteComponent", properties: { assetGuid: "hero-sprite" }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1.5, 1, 1] } },
         ],
+        ...(classState.heroRootScale ? { actorDefaults: { rootScale: classState.heroRootScale } } : {}),
       },
+      layout: null,
+      dirty: false,
+    },
+    {
+      id: "prefab:assets/Rock.prefab.hasset",
+      ref: { kind: "prefab", path: "assets/Rock.prefab.hasset", label: "Rock" },
+      content: { components: [createMeshComponent("prefab-mesh", "box")] },
       layout: null,
       dirty: false,
     },
@@ -96,12 +110,13 @@ vi.mock("../context/document-context", async () => {
     {
       id: "graph:assets/Quiet.class.hasset",
       ref: { kind: "graph", path: "assets/Quiet.class.hasset", label: "Quiet Class" },
-      content: { nodes: [], edges: [], actorDefaults: { generateHitEvents: false, eventTick: "disabled", tickInterval: 0.5 } },
+      content: { nodes: [], edges: [], actorDefaults: { generateHitEvents: false, eventTick: "disabled", tickInterval: 0.5, rootScale: [2, 2, 2] } },
       layout: null,
       dirty: false,
     },
   ],
   applyGraphChange,
+  applyAssetDocumentChange,
   assetRegistry: (() => {
     const assets = () => [
       {
@@ -180,6 +195,9 @@ afterEach(() => {
   sceneEditing.viewportMode = "3d";
   sceneEditing.overlayLayoutOptions = null;
   classState.parentClass = "Actor";
+  classState.documentId = "graph:assets/Hero.class.hasset";
+  classState.heroRootScale = null;
+  applyAssetDocumentChange.mockClear();
 });
 
 describe("Inspector prefab component details", () => {
@@ -340,7 +358,7 @@ describe("Inspector prefab component details", () => {
     const card = screen.getByTestId("inspector-prefab-component");
     expect([...card.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual(["Transform", "Layout", "2D Panel", "Render Transform"]);
     const layout = screen.getByTestId("layout-grid-prefab-fill").textContent;
-    for (const label of ["Horizontal Alignment", "Max Height", "Padding", "Clipping"]) expect(layout).toContain(label);
+    for (const label of ["Horizontal Alignment", "Max Height", "Padding", "Content Padding", "Clipping"]) expect(layout).toContain(label);
     // A placed panel is always its content: no Size To Content row.
     expect(layout).not.toContain("Size To Content");
     // Its slot Padding and its own container Padding, both in Layout.
@@ -356,7 +374,7 @@ describe("Inspector prefab component details", () => {
 
   it("groups two selected 2D components' shared Layout rows under Layout", () => {
     renderInspector({ selectedComponentIds: ["prefab-frame", "prefab-fill"] });
-    expect(screen.getByTestId("inspector-prefab-multi-layout").textContent).toContain("Padding");
+    expect(screen.getByTestId("inspector-prefab-multi-layout").textContent).toContain("Content Padding");
     expect(screen.getByTestId("inspector-prefab-multi-properties").textContent).toContain("Source");
   });
 
@@ -367,6 +385,52 @@ describe("Inspector prefab component details", () => {
     });
     expect(screen.getByTestId("inspector-member-variable")).toBeTruthy();
     expect(screen.queryByTestId("inspector-prefab-component")).toBeNull();
+  });
+
+  describe("Root Scale", () => {
+    const scaleX = () => screen.getByTestId("property-prefab-root-scale-x");
+    const reset = () => screen.getByTestId("property-prefab-root-scale-reset") as HTMLButtonElement;
+
+    it("shows the Class's Prefab Root Transform with a linkable X, Y and Z Scale, and writes it to Actor Defaults", () => {
+      renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+      const grid = screen.getByTestId("inspector-prefab-root-transform");
+      expect(grid.contains(screen.getByTestId("property-prefab-root-scale-z"))).toBe(true);
+      expect(screen.getByTestId("property-prefab-root-scale-link")).toBeTruthy();
+      expect(screen.queryByTestId("property-vector3-prefab-root-position")).toBeNull();
+      expect(reset().disabled).toBe(true);
+      fireEvent.change(scaleX(), { target: { value: "2" } });
+      expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults).toEqual({ rootScale: [2, 1, 1] });
+    });
+
+    it("shows it with nothing selected too, as the other Class settings", () => {
+      renderInspector({ selectedComponentId: null });
+      expect(screen.getByTestId("inspector-prefab-root-transform")).toBeTruthy();
+    });
+
+    it("starts from the parent Class's Root Scale and Reset brings it back, dropping the stored value", async () => {
+      classState.parentClass = "Quiet";
+      classState.heroRootScale = [3, 3, 3];
+      renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+      expect(Number((scaleX() as HTMLInputElement).value)).toBe(3);
+      await waitFor(() => expect(reset().disabled).toBe(false));
+      fireEvent.click(reset());
+      expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults).toBeUndefined();
+    });
+
+    it("shows a Prefab asset's Root Scale and writes it to the Prefab", () => {
+      classState.documentId = "prefab:assets/Rock.prefab.hasset";
+      renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+      fireEvent.change(scaleX(), { target: { value: "0.5" } });
+      expect(applyAssetDocumentChange.mock.calls.at(-1)?.[1]).toEqual({
+        components: [createMeshComponent("prefab-mesh", "box")], rootScale: [0.5, 1, 1],
+      });
+    });
+
+    it.each(["SceneLayerActor", "ActorComponent"])("shows no Root Scale for a %s Class", (parentClass) => {
+      classState.parentClass = parentClass;
+      renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+      expect(screen.queryByTestId("inspector-prefab-root-transform")).toBeNull();
+    });
   });
 
   it("shows Parent Class on Prefab Root", () => {

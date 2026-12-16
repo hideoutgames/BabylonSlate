@@ -902,7 +902,7 @@ describe("filterPaletteForPin", () => {
     const actorCall: PaletteNode = {
       id: "functions.call:Actor:GetActorLocation",
       nodeType: "functions.call",
-      title: "Call Get Actor Location",
+      title: "Get Actor Location",
       category: "functions",
       pins: [execIn, targetActor],
       targetPinId: "target",
@@ -911,7 +911,7 @@ describe("filterPaletteForPin", () => {
     const heroCall: PaletteNode = {
       id: "functions.call:Hero:Jump",
       nodeType: "functions.call",
-      title: "Call Jump",
+      title: "Jump",
       category: "functions",
       pins: [execIn, targetHero],
       targetPinId: "target",
@@ -971,7 +971,7 @@ describe("filterPaletteForPin", () => {
     // A member of the graph's own class: its Target reads Self while unwired.
     const setOwnMaterial: PaletteNode = {
       id: "functions.call:Door:Paint",
-      title: "Call Paint",
+      title: "Paint",
       category: "functions",
       pins: [execIn, execOut, dataPin("target", "in", { kind: "objectRef", classId: "Door" }, { optional: true, selfWhenUnwired: true }), dataPin("value", "in", material)],
       targetPinId: "target",

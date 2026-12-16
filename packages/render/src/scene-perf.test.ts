@@ -12,6 +12,7 @@ import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { SpotLight } from "@babylonjs/core/Lights/spotLight";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
+import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Scene, ScenePerformancePriority } from "@babylonjs/core/scene";
 import { ThinEngine } from "@babylonjs/core/Engines/thinEngine";
@@ -38,7 +39,7 @@ import {
   SCENE_SHADER_WARM_TIMEOUT_MS,
   withMeshProbePass,
 } from "./scene-perf";
-import { probeVariantSwaps } from "./variant-swaps";
+import { probeVariantSwaps, toleratedInSteadyFrames } from "./variant-swaps";
 
 it("notifies readiness-dirty listeners per scene until unsubscribed", () => {
   const engine = new NullEngine();
@@ -225,6 +226,32 @@ describe("prewarmSceneMaterials", () => {
       const generator = new ShadowGenerator(256, light);
       const ready = vi.spyOn(generator.getShadowMap()!, "isReadyForRendering").mockReturnValue(false);
       expect(isSceneFrameReady(scene)).toBe(false);
+      ready.mockReturnValue(true);
+      expect(isSceneFrameReady(scene)).toBe(true);
+    } finally {
+      scene.dispose();
+      engine.dispose();
+    }
+  });
+
+  it("waits for an unready particle system and its preparation's readiness check at a load, not in a steady frame", () => {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    try {
+      const system = new ParticleSystem("spawned effect", 16, scene);
+      const ready = vi.spyOn(system, "isReady").mockReturnValue(false);
+      const preparing = toleratedInSteadyFrames({ isReady: () => false });
+      scene.addIsReadyCheck(preparing);
+      // A load, a presentation: the probe waits for it.
+      expect(isSceneFrameReady(scene)).toBe(false);
+      // A world view's steady frame: Babylon draws nothing for it until it is ready, and the world keeps presenting.
+      expect(probeVariantSwaps(true, () => isSceneFrameReady(scene))).toBe(true);
+      // Another owner's readiness check still holds a steady frame.
+      const other = { isReady: () => false };
+      scene.addIsReadyCheck(other);
+      expect(probeVariantSwaps(true, () => isSceneFrameReady(scene))).toBe(false);
+      scene.removeIsReadyCheck(other);
+      scene.removeIsReadyCheck(preparing);
       ready.mockReturnValue(true);
       expect(isSceneFrameReady(scene)).toBe(true);
     } finally {

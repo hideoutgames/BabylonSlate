@@ -51,6 +51,13 @@ import { describeParticleThrow, realizeParticleGraph, type ParticleGraphCompileC
 import { setParticleInputBlockValue } from "./particle-graph-blocks";
 import type { ParticleSpawnSink } from "./particle-spawn";
 import {
+  installParticleGraphEffectScale,
+  particleEffectScale,
+  particleEffectScaleChanged,
+  scaleBasicEmitterPlan,
+  type ParticleGraphEffectScale,
+} from "./particle-effect-scale";
+import {
   applyBasicEmitterPlan,
   applyBasicParameterPlan,
   bindParticleMaterial,
@@ -68,6 +75,7 @@ import { drawWhateverTheView } from "./play-view-culling";
 import { isEditorHelperMesh } from "./helper-mesh";
 import { effectDrawnOn } from "./first-draw-stats";
 import { FIRST_DRAWS_PER_FRAME } from "./variant-first-draws";
+import { toleratedInSteadyFrames } from "./variant-swaps";
 
 export type { ParticleLibrary, ParticleLibraryEmitter } from "@haptic/assets";
 export type ParticleDiagnosticCode =
@@ -125,6 +133,11 @@ export type ParticlePreviewStats = {
   backend: "gpu" | "cpu" | "mixed" | "none";
   approximate: boolean;
 };
+/**
+ * Who leases a slot's Material. `instanceKey` is the service's one key: particle Material parameters are not driven per
+ * system (no reader writes them), so every slot and spawn of the service shares the Material of a generation, and a
+ * spawn after the first builds nothing (`acquireParticleMaterial` adds the generation to the key).
+ */
 export type ParticleMaterialOwner = { scene: Scene; instanceKey: string };
 /** `particlePlaybackEnded` without its message type: one component stopped playing. */
 export type ParticlePlaybackEndedReport = {
@@ -152,6 +165,8 @@ type SlotBase = {
   stopped: boolean;
   /** The emitter runs Once (a one-shot run that Overlap retriggers while it plays). */
   once: boolean;
+  /** The effect scale (`particleEffectScale`) the slot's values were last written for; fixed for spawned emitters and ghosts. */
+  effectScale: number;
   cancel: Array<() => void>;
 };
 /** One native system per prepared slot. */
@@ -161,7 +176,7 @@ type BasicSlot = SlotBase & {
   backend: ParticleSimBackend;
   /** Source payload, diffed by `updateLibrary`. */
   payload: ParticleEmitterPayload;
-  /** The payload's plan without parameters, and the plan last written with them (`applyBasicParameters`). */
+  /** The payload's plan without parameters, and the plan last written with them and the effect scale. */
   basePlan: BasicEmitterPlan;
   appliedPlan: BasicEmitterPlan;
   driver: BasicEmissionDriver;
@@ -195,6 +210,8 @@ type GraphSlot = SlotBase & {
   document: ParticleGraphDocument;
   /** Each parameter's input blocks by parameter id. */
   parameterBlocks: Map<string, ParticleInputBlock[]>;
+  /** The effect scale particles are born with (`installParticleGraphEffectScale`). */
+  bornScale: ParticleGraphEffectScale;
 };
 type SlotRecord = BasicSlot | GraphSlot;
 /** A new native slot and, for graphs, Babylon's build promises. */
@@ -289,9 +306,36 @@ type LiveComponent = {
   preparationCheck?: () => void;
   /** Native/resource failure, distinct from a bundle whose authored slots were skipped. */
   preparationFailed?: boolean;
-  /** Play's load: a library system no component plays, prepared for the starting-state draw only (`prepareSpawnableSystems`). */
+  /**
+   * A library system no component plays, prepared unstarted for its programs' first draw only: by Play's load for its
+   * starting-state draw (`prepareSpawnableSystems`), or by a latent preparation (`warmSpawnableSystems`, `latentWarm`).
+   */
   warm?: boolean;
+  /** A latent preparation's warm system: drawn in steady frames within the first-draw budget (`drawWarmSystems`). */
+  latentWarm?: boolean;
 };
+/**
+ * A system prepared for its programs' first draw without a component (`prepareSpawnableSystems`, `warmSpawnableSystems`),
+ * and who holds it: Play's scene load (`SCENE_LOAD_WARM`) and the latent preparations whose sources brought it.
+ */
+type WarmSystem = {
+  owners: Set<object>;
+  /** Its unstarted bundle while it prepares and waits for its draw; null once retired. */
+  entry: LiveComponent | null;
+  /** Its programs, one reference each, kept compiled once its bundle retired, until its last owner lets go. */
+  programs: Effect[];
+  /** Settles once it has drawn, failed, or was let go, or its wait for a draw stalled. */
+  settled: Promise<void>;
+  settle: () => void;
+  /** A latent one's stall bound (`boundParticlePreparation`): no frame that draws it, or programs that never link. */
+  stopBound?: () => void;
+};
+/** A system drawing unstarted for one frame, and what the draw changed on it. */
+type UnstartedDraw = { system: ParticleSystem | GPUParticleSystem; speed: number; paused: boolean; prewarm: number; emit: number };
+/** Play's scene load as a holder of the systems it prepared for its starting-state draw. */
+const SCENE_LOAD_WARM = {};
+/** Frames a latent warm system is drawn without its programs counting as drawn before it is taken as drawn anyway. */
+const WARM_DRAW_ATTEMPTS = 3;
 /** An edit's tier, and whether it needs the whole bundle prepared again. */
 type LibraryChange = { tier: ParticleEmitterChangeTier; bundle: boolean };
 let nextServiceId = 0;
@@ -300,6 +344,12 @@ const emptyLibrary = (): ParticleLibrary => ({ emitters: new Map(), systems: new
  * Calls `visit` on every record of an entry, without collecting them: its bundle's, then its ghosts', then its spawned
  * emitters'. `visit` must not add or remove records.
  */
+/** A new slot's effect scale: its emitter node was just made or parented, so its world matrix is computed first. */
+function createdEffectScale(node: Mesh): number {
+  node.computeWorldMatrix(true);
+  return particleEffectScale(node);
+}
+
 function visitRecords<T>(entry: LiveComponent, state: T, visit: (record: SlotRecord, state: T) => void): void {
   for (const record of entry.systems) visit(record, state);
   for (const ghost of entry.ghosts) for (const record of ghost.records) visit(record, state);
@@ -345,15 +395,37 @@ function particleProgramsDrawn(engine: AbstractEngine, system: IParticleSystem):
   return true;
 }
 
-/** The programs `system` draws with: its render Effects (per pass and blend mode), and a GPU system's update Effect. */
+/**
+ * The programs `system` draws with: its render Effects (its Material's, which Babylon keeps per blend mode in its custom
+ * wrappers, and any default one per pass and blend mode), and a GPU system's update Effect.
+ */
 function particlePrograms(system: IParticleSystem): Set<Effect> {
-  const internals = system as unknown as { _drawWrappers?: ({ effect?: Effect | null } | undefined)[][]; _platform?: { _updateEffect?: Effect } };
+  const internals = system as unknown as {
+    _drawWrappers?: ({ effect?: Effect | null } | undefined)[][];
+    _customWrappers?: Record<number, { effect?: Effect | null } | undefined>;
+    _platform?: { _updateEffect?: Effect };
+  };
   const effects = new Set<Effect>();
+  for (const wrapper of Object.values(internals._customWrappers ?? {})) if (wrapper?.effect) effects.add(wrapper.effect);
   for (const wrappers of internals._drawWrappers ?? []) for (const wrapper of wrappers ?? []) if (wrapper?.effect) effects.add(wrapper.effect);
   if (internals._platform?._updateEffect) effects.add(internals._platform._updateEffect);
   return effects;
 }
 const BUNDLE_REBUILD: LibraryChange = { tier: "rebuild", bundle: true };
+
+/** Systems set up to draw unstarted in the frame being drawn (`ParticleService.beginUnstartedDraw`). */
+const drawingUnstarted = new WeakSet<IParticleSystem>();
+
+/** Puts a system that drew unstarted back as it was: unstarted, no particles, its speed, pause, prewarm and emission. */
+function endUnstartedDraw({ system, speed, paused, prewarm, emit }: UnstartedDraw): void {
+  drawingUnstarted.delete(system);
+  system.reset();
+  (system as unknown as { _started: boolean })._started = false;
+  system.manualEmitCount = emit;
+  system.updateSpeed = speed;
+  system.paused = paused;
+  system.preWarmCycles = prewarm;
+}
 
 /** Main-thread owner. Each component incarnation and preparation generation owns its callbacks and native bundle. */
 export class ParticleService {
@@ -378,8 +450,11 @@ export class ParticleService {
   private readonly live = new Map<string, LiveComponent>();
   private readonly slotMeshes = new Map<number, AbstractMesh | null>();
   private generation = 0;
-  /** Distinguishes Material leases taken for one slot after its preparation (rebuild, rebind). */
-  private leaseSerial = 0;
+  /**
+   * The key every Material lease of this service takes (`ParticleMaterialOwner`): slots, spawns and Spawn Emitters of
+   * every component share a generation's Material, which its last lease's release disposes.
+   */
+  private readonly materialKey = `particle:${this.ownerId}`;
   private paused = false;
   /** Simulation time scale (slomo, `setSimulationTimeScale`); 0 halts like pause without pausing. */
   private timeScale = 1;
@@ -395,10 +470,16 @@ export class ParticleService {
   /** Counts `stats` and `previewStats` add up in place. */
   private readonly tally: RecordTally = { systems: 0, gpu: 0, cpu: 0, graph: 0, active: 0, capacity: 0 };
   private static readonly applyRecordSpeed = (record: SlotRecord, service: ParticleService): void => service.applySpeed(record);
-  /** Programs of the systems the load prepared for its starting-state draw, kept compiled (`releaseSpawnableSystems`). */
-  private readonly retainedPrograms: Effect[] = [];
-  /** Systems a starting-state draw drew unstarted (`drawingUnstartedSystems`). */
+  /** Warm systems by Particle System guid (`prepareSpawnableSystems`, `warmSpawnableSystems`). */
+  private readonly warmSystems = new Map<string, WarmSystem>();
+  /** The slot ids of warm bundles, below every actor's. */
+  private nextWarmSlot = -1;
+  /** Systems drawn unstarted: by a starting-state draw (`drawingUnstartedSystems`) or a steady frame (`drawWarmSystems`). */
   private readonly drawnUnstarted = new WeakSet<IParticleSystem>();
+  /** Latent warm systems drawing unstarted in the current frame (`drawWarmSystems`), restored after it. */
+  private readonly warmDraws: UnstartedDraw[] = [];
+  /** Steady frames each latent warm system drew in without its programs counting as drawn. */
+  private readonly warmDrawAttempts = new WeakMap<IParticleSystem, number>();
 
   constructor(options: {
     scene: Scene;
@@ -442,10 +523,15 @@ export class ParticleService {
     const engine = this.scene.getEngine();
     this.programsDrawn = options.programsDrawn ?? ((system) => particleProgramsDrawn(engine, system));
     const observer = this.scene.onDisposeObservable.addOnce(() => this.dispose());
-    const frames = this.scene.onBeforeRenderObservable.add(() => this.startWaitingSystems());
+    const frames = this.scene.onBeforeRenderObservable.add(() => {
+      this.startWaitingSystems();
+      this.drawWarmSystems();
+    });
+    const drawn = this.scene.onAfterRenderObservable.add(() => this.settleWarmSystems());
     this.cancelSceneDispose = () => {
       this.scene.onDisposeObservable.remove(observer);
       this.scene.onBeforeRenderObservable.remove(frames);
+      this.scene.onAfterRenderObservable.remove(drawn);
     };
     this.publishStats();
   }
@@ -681,26 +767,113 @@ export class ParticleService {
 
   /**
    * Play's load: prepares each system of the library (the load's) that no component plays, the ones a spawn may, on
-   * an emitter of its own at the origin, unstarted, so the starting-state draw draws its programs
-   * (`drawingUnstartedSystems`) and a spawn first-draws none of them. Its diagnostics wait for a component that plays
-   * it. `releaseSpawnableSystems` retires them once that draw is done.
+   * an emitter of its own, unstarted, so the starting-state draw draws its programs (`drawingUnstartedSystems`) and a
+   * spawn first-draws none of them. Its diagnostics wait for a component that plays it. `releaseSpawnableSystems`
+   * retires them once that draw is done. The previous load's systems go first, except those a latent preparation still
+   * holds (`warmSpawnableSystems`), which this load holds too instead of preparing them again.
    */
   prepareSpawnableSystems(): void {
-    this.releaseSpawnableSystems();
-    this.releaseRetainedPrograms();
-    const played = new Set<string>();
-    for (const entry of this.live.values()) if (entry.command.particleSystemGuid) played.add(entry.command.particleSystemGuid);
-    let slotId = -1;
+    this.releaseWarmOwner(SCENE_LOAD_WARM);
+    const played = this.playedSystems();
     for (const guid of this.library.systems.keys()) {
-      if (played.has(guid)) continue;
-      const command: Assignment = { type: "assignParticle", slotId: slotId--, actorGuid: WARM_ACTOR, componentId: guid, particleSystemGuid: guid, play: true };
-      const entry: LiveComponent = { key: liveKey(WARM_ACTOR, guid), command, desiredPlaying: true, playGeneration: 0,
-        parameterValues: new Map(), parametersDirty: false, state: "preparing", generation: 0,
-        scene: null, node: null, systems: [], ghosts: [], spawned: [], source: null, cancel: [], building: false, warm: true };
-      this.live.set(entry.key, entry);
-      this.prepare(entry);
+      if (played.has(guid) && !this.warmSystems.has(guid)) continue;
+      this.holdWarmSystem(guid, SCENE_LOAD_WARM, false);
     }
     this.publishStats();
+  }
+
+  /**
+   * A latent preparation (Spawn Actor's preload, a Class load: `acquireSceneSources` with `warm`): prepares each system
+   * of `guids` that the library gained with it (`added`) and no component plays, as Play's load prepares its spawnable
+   * systems (unstarted, on an emitter of its own), and draws it in steady frames within the frame's first-draw budget
+   * (`drawWarmSystems`), so its update and render programs link and first-draw before the preparation resolves, and are
+   * kept compiled for its spawns. A system an earlier load or preparation holds is held by `owner` too, not prepared
+   * again. Resolves once every system `owner` holds has drawn, failed or was let go; `releaseWarmSystems(owner)` lets go.
+   */
+  warmSpawnableSystems(owner: object, guids: Iterable<string>, added: ReadonlySet<string>): Promise<void> {
+    const waits: Promise<void>[] = [];
+    const played = this.playedSystems();
+    for (const guid of guids) {
+      if (this.disposed || !this.library.systems.has(guid)) continue;
+      const held = this.warmSystems.get(guid);
+      if (held) {
+        held.owners.add(owner);
+        waits.push(held.settled);
+      } else if (added.has(guid) && !played.has(guid)) waits.push(this.holdWarmSystem(guid, owner, true).settled);
+    }
+    this.publishStats();
+    return Promise.all(waits).then(() => {});
+  }
+
+  /**
+   * `owner` (a latent preparation's sources) is released: each warm system nothing else holds is retired, unfinished
+   * or not, and its kept programs are released.
+   */
+  releaseWarmSystems(owner: object): void {
+    this.releaseWarmOwner(owner);
+    this.publishStats();
+  }
+
+  /** The Particle System guids components play. */
+  private playedSystems(): Set<string> {
+    const played = new Set<string>();
+    for (const entry of this.live.values()) if (!entry.warm && entry.command.particleSystemGuid) played.add(entry.command.particleSystemGuid);
+    return played;
+  }
+
+  /** Holds `guid`'s warm system for `owner`, preparing it unless it is held already. */
+  private holdWarmSystem(guid: string, owner: object, latent: boolean): WarmSystem {
+    const existing = this.warmSystems.get(guid);
+    if (existing) {
+      existing.owners.add(owner);
+      return existing;
+    }
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => { settle = resolve; });
+    const warm: WarmSystem = { owners: new Set([owner]), entry: null, programs: [], settled, settle };
+    this.warmSystems.set(guid, warm);
+    const command: Assignment = { type: "assignParticle", slotId: this.nextWarmSlot--, actorGuid: WARM_ACTOR, componentId: guid, particleSystemGuid: guid, play: true };
+    const entry: LiveComponent = { key: liveKey(WARM_ACTOR, guid), command, desiredPlaying: true, playGeneration: 0,
+      parameterValues: new Map(), parametersDirty: false, state: "preparing", generation: 0,
+      scene: null, node: null, systems: [], ghosts: [], spawned: [], source: null, cancel: [], building: false, warm: true, latentWarm: latent };
+    warm.entry = entry;
+    this.live.set(entry.key, entry);
+    this.prepare(entry);
+    if (!latent) return warm;
+    // No playable slot: nothing to draw.
+    if (entry.state === "failed") this.retireWarm(warm, false);
+    // A preparation never waits for good: without frames that draw the system (no world view drawing yet, a hidden
+    // page) or with programs that never link, it resolves once the wait stalls, keeping what compiled.
+    else warm.stopBound = boundParticlePreparation(this.scene.getEngine(), () => "Particle warm-up stalled.", () => this.retireWarm(warm, true));
+    return warm;
+  }
+
+  /** Retires a warm system's bundle, keeping its programs compiled (`keepPrograms`), and settles its waiters. */
+  private retireWarm(warm: WarmSystem, keepPrograms: boolean): void {
+    warm.stopBound?.();
+    warm.stopBound = undefined;
+    const entry = warm.entry;
+    warm.entry = null;
+    if (entry) {
+      // Its systems may be drawing in this frame: put every draw back first.
+      if (this.warmDraws.length) this.endWarmDraws(false);
+      if (keepPrograms) for (const record of entry.systems) for (const effect of particlePrograms(record.system)) {
+        effect._refCount += 1;
+        warm.programs.push(effect);
+      }
+      this.retire(entry);
+    }
+    warm.settle();
+  }
+
+  /** Lets go of `owner`'s warm systems: each nothing else holds is retired and its kept programs released. */
+  private releaseWarmOwner(owner: object): void {
+    for (const [guid, warm] of [...this.warmSystems]) {
+      if (!warm.owners.delete(owner) || warm.owners.size) continue;
+      this.warmSystems.delete(guid);
+      this.retireWarm(warm, false);
+      for (const effect of warm.programs.splice(0)) effect.dispose();
+    }
   }
 
   /** Whether a system `prepareSpawnableSystems` prepared is still preparing. */
@@ -727,21 +900,10 @@ export class ParticleService {
   /**
    * Retires the systems `prepareSpawnableSystems` prepared, keeping their programs compiled (one reference each) until
    * the next load's or the session's end, as the starting state's Effects are: a spawn then neither compiles nor
-   * first-draws them.
+   * first-draws them. A latent preparation's systems finish in steady frames (`drawWarmSystems`).
    */
   releaseSpawnableSystems(): void {
-    for (const entry of [...this.live.values()]) {
-      if (!entry.warm) continue;
-      for (const record of entry.systems) for (const effect of particlePrograms(record.system)) {
-        effect._refCount += 1;
-        this.retainedPrograms.push(effect);
-      }
-      this.retire(entry);
-    }
-  }
-
-  private releaseRetainedPrograms(): void {
-    for (const effect of this.retainedPrograms.splice(0)) effect.dispose();
+    for (const warm of [...this.warmSystems.values()]) if (warm.entry && !warm.entry.latentWarm) this.retireWarm(warm, true);
   }
 
   /**
@@ -752,39 +914,99 @@ export class ParticleService {
    * as it draws only live ones), and is reset afterwards, unstarted: gameplay starts, prewarms and emits as before.
    */
   drawingUnstartedSystems<T>(draw: () => T): T {
-    const warmed: Array<{ system: ParticleSystem | GPUParticleSystem; speed: number; paused: boolean; prewarm: number; emit: number }> = [];
+    const drawing: UnstartedDraw[] = [];
     for (const entry of this.live.values()) for (const record of entry.systems) {
-      const system = record.system as ParticleSystem | GPUParticleSystem;
-      if (record.started || record.pending || system.isStarted() || !system.isReady()) continue;
-      warmed.push({ system, speed: system.updateSpeed, paused: system.paused, prewarm: system.preWarmCycles, emit: system.manualEmitCount });
-      this.drawnUnstarted.add(system);
-      system.updateSpeed = 0;
-      system.paused = false;
-      system.preWarmCycles = 0;
-      (system as unknown as { _started: boolean })._started = true;
-      if (!record.gpu) {
-        system.manualEmitCount = 1;
-        system.animate();
-      }
+      const unstarted = this.beginUnstartedDraw(record);
+      if (!unstarted) continue;
+      drawing.push(unstarted);
+      this.drawnUnstarted.add(record.system);
     }
     try {
       return draw();
     } finally {
-      for (const { system, speed, paused, prewarm, emit } of warmed) {
-        system.reset();
-        (system as unknown as { _started: boolean })._started = false;
-        system.manualEmitCount = emit;
-        system.updateSpeed = speed;
-        system.paused = paused;
-        system.preWarmCycles = prewarm;
+      for (const unstarted of drawing) endUnstartedDraw(unstarted);
+    }
+  }
+
+  /** Sets a ready system that has not started up to draw in the next frame, unstarted (`drawingUnstartedSystems`). */
+  private beginUnstartedDraw(record: SlotRecord): UnstartedDraw | null {
+    const system = record.system as ParticleSystem | GPUParticleSystem;
+    if (record.started || record.pending || system.isStarted() || !system.isReady()) return null;
+    const unstarted: UnstartedDraw = { system, speed: system.updateSpeed, paused: system.paused, prewarm: system.preWarmCycles, emit: system.manualEmitCount };
+    drawingUnstarted.add(system);
+    system.updateSpeed = 0;
+    system.paused = false;
+    system.preWarmCycles = 0;
+    (system as unknown as { _started: boolean })._started = true;
+    if (!record.gpu) {
+      system.manualEmitCount = 1;
+      system.animate();
+    }
+    return unstarted;
+  }
+
+  /**
+   * Before a frame: latent warm systems (`warmSpawnableSystems`) that are ready and whose programs never drew on the
+   * Engine draw unstarted in it, within what the frame's first-draw budget left (`startWaitingSystems` spends it first),
+   * at effect scale 0, so the frame shows nothing of them. One whose programs some draw already used needs no draw.
+   */
+  private drawWarmSystems(): void {
+    if (this.warmDraws.length) this.endWarmDraws(false);
+    for (const warm of this.warmSystems.values()) {
+      const entry = warm.entry;
+      if (!entry?.latentWarm || entry.state !== "playing") continue;
+      for (const record of entry.systems) {
+        if (this.drawnUnstarted.has(record.system) || record.pending || !record.system.isReady()) continue;
+        if (this.programsDrawn(record.system)) {
+          this.drawnUnstarted.add(record.system);
+          continue;
+        }
+        if (this.firstDrawBudget <= 0) return;
+        const unstarted = this.beginUnstartedDraw(record);
+        if (!unstarted) continue;
+        this.firstDrawBudget -= 1;
+        this.warmDraws.push(unstarted);
       }
+    }
+  }
+
+  /**
+   * After a frame: puts back the systems `drawWarmSystems` drew, and retires each latent warm system that has drawn
+   * whole (or failed), keeping its programs; its preparation then resolves.
+   */
+  private settleWarmSystems(): void {
+    if (this.warmDraws.length) this.endWarmDraws(true);
+    for (const warm of this.warmSystems.values()) {
+      const entry = warm.entry;
+      if (!entry?.latentWarm) continue;
+      if (entry.state === "failed") this.retireWarm(warm, false);
+      else if (entry.state === "playing" && entry.systems.every((record) => this.drawnUnstarted.has(record.system))) this.retireWarm(warm, true);
+    }
+  }
+
+  /**
+   * Puts back the systems drawing unstarted in this frame. After a frame that drew (`drawn`), each whose programs the
+   * Engine now counts as drawn has drawn; one that drew `WARM_DRAW_ATTEMPTS` times without it is taken as drawn, so a
+   * preparation never waits for a draw that cannot come.
+   */
+  private endWarmDraws(drawn: boolean): void {
+    for (const unstarted of this.warmDraws.splice(0)) {
+      endUnstartedDraw(unstarted);
+      if (!drawn) continue;
+      const attempts = (this.warmDrawAttempts.get(unstarted.system) ?? 0) + 1;
+      this.warmDrawAttempts.set(unstarted.system, attempts);
+      if (attempts >= WARM_DRAW_ATTEMPTS || this.programsDrawn(unstarted.system)) this.drawnUnstarted.add(unstarted.system);
     }
   }
 
   resetSession(): void {
     for (const entry of this.live.values()) this.retire(entry);
     this.timeScale = 1;
-    this.releaseRetainedPrograms();
+    for (const warm of this.warmSystems.values()) {
+      this.retireWarm(warm, false);
+      for (const effect of warm.programs.splice(0)) effect.dispose();
+    }
+    this.warmSystems.clear();
     this.slotMeshes.clear();
     this.publishStats();
   }
@@ -920,17 +1142,12 @@ export class ParticleService {
     const materialGuid = particleEmitterMaterialGuid(emitter);
     const trigger: SpawnTrigger = { entry, context, settings, emitterGuid, emitter, depth, lastFire: Number.NEGATIVE_INFINITY,
       queued: [], flushing: false, live: 0, closed: false,
-      lease: materialGuid ? this.acquireMaterial?.(materialGuid, { scene: context.host, instanceKey: this.spawnInstanceKey(entry, emitterGuid) }) ?? null : null };
+      lease: materialGuid ? this.acquireMaterial?.(materialGuid, { scene: context.host, instanceKey: this.materialKey }) ?? null : null };
     // A failed preparation surfaces on the spawn that uses it. Once the Material is built, each spawn binds it at once.
     void trigger.lease?.ready?.catch(() => {});
     if (trigger.lease) void prewarmParticleMaterial(trigger.lease.resource).catch(() => {});
     triggers.push(trigger);
     return { fire: (position, velocity, now) => this.requestSpawn(trigger, position, velocity, now) };
-  }
-
-  /** Every spawn of one emitter in a component shares one Material instance. */
-  private spawnInstanceKey(entry: LiveComponent, emitterGuid: string): string {
-    return `particle:${this.ownerId}:${entry.key}:spawn:${emitterGuid}`;
   }
 
   /** Accepts a spawn within Limit and Min Interval; it is created after the frame renders. */
@@ -955,6 +1172,9 @@ export class ParticleService {
     const node = new Mesh(`particleSpawn:${entry.key}:${trigger.emitterGuid}`, host);
     node.isPickable = false; drawWhateverTheView(node);
     node.position.copyFrom(request.position);
+    // The spawning slot's world scale: Babylon scales the shape and Speed through it, and the effect scale follows.
+    const scaling = trigger.context.node.absoluteScaling;
+    node.scaling.copyFromFloats(Math.abs(scaling.x), Math.abs(scaling.y), Math.abs(scaling.z));
     const emitter = trigger.emitter;
     const run = emitter.kind === "graph" ? emitter.document.settings.duration : emitter.payload.emitter.duration;
     const spawned: Spawned = { trigger, host, records: [], node, velocity: request.velocity, elapsed: 0, run, stopped: false, pending: 0, cancel: [], disposed: false };
@@ -988,7 +1208,7 @@ export class ParticleService {
       }
       plan = lowered.plan;
     }
-    const lease = materialGuid ? this.acquireMaterial?.(materialGuid, { scene: context.host, instanceKey: this.spawnInstanceKey(entry, emitterGuid) }) ?? null : null;
+    const lease = materialGuid ? this.acquireMaterial?.(materialGuid, { scene: context.host, instanceKey: this.materialKey }) ?? null : null;
     if (!lease) {
       this.diagnose(entry, { code: "particle.missing_material", assetGuid: emitterGuid,
         message: "Spawn Emitter's Emitter has no usable Material; it spawns nothing." });
@@ -1171,6 +1391,13 @@ export class ParticleService {
       const disposing = host.onDisposeObservable.addOnce(() => this.retire(entry));
       const before = host.onBeforeRenderObservable.add(() => {
         if (!this.current(entry, generation)) return;
+        // Before the scene's own pass: the node's world matrix for this frame (cached for that pass).
+        node.computeWorldMatrix();
+        const effectScale = particleEffectScale(node);
+        // A warm bundle keeps effect scale 0 (`slotEffectScale`).
+        for (const record of entry.systems) {
+          if (!entry.warm && particleEffectScaleChanged(record.effectScale, effectScale)) this.applyEffectScale(entry, record, effectScale);
+        }
         if (entry.parametersDirty) {
           entry.parametersDirty = false;
           for (const record of entry.systems) this.applySlotParameters(entry, record);
@@ -1208,7 +1435,8 @@ export class ParticleService {
       entry.cancel.push(() => host.onDisposeObservable.remove(disposing), () => host.onBeforeRenderObservable.remove(before), () => host.onAfterRenderObservable.remove(after));
       entry.building = false;
       if (entry.systems.some((record) => record.pending)) {
-        const readiness = { isReady: () => isSceneStreamSlotPending(host, entry.command.slotId) };
+        // A load waits for it; a world view's steady frame does not: its systems draw nothing until they are ready.
+        const readiness = toleratedInSteadyFrames({ isReady: () => isSceneStreamSlotPending(host, entry.command.slotId) });
         host.addIsReadyCheck(readiness);
         markSceneReadinessDirty(host, "particlePreparation");
         entry.preparationCheck = () => {
@@ -1236,11 +1464,10 @@ export class ParticleService {
 
   /**
    * Every per-slot failure skips only that slot; the bundle keeps its other slots. The
-   * caller adds the returned record to the bundle. `rekey` gives a slot prepared again
-   * inside a running bundle its own Material lease.
+   * caller adds the returned record to the bundle.
    */
   private prepareSlot(entry: LiveComponent, context: SlotContext, slot: {
-    index: number; guid: string; emitter: ParticleLibraryEmitter; rekey?: boolean;
+    index: number; guid: string; emitter: ParticleLibraryEmitter;
   }): SlotRecord | null {
     const { host, generation } = context;
     const { guid, emitter } = slot;
@@ -1263,8 +1490,7 @@ export class ParticleService {
       }
       plan = lowered.plan;
     }
-    const instanceKey = `particle:${this.ownerId}:${entry.key}:${generation}:${slot.index}${slot.rekey ? `:${++this.leaseSerial}` : ""}`;
-    const lease = this.acquireMaterial?.(materialGuid, { scene: host, instanceKey }) ?? null;
+    const lease = this.acquireMaterial?.(materialGuid, { scene: host, instanceKey: this.materialKey }) ?? null;
     if (!lease) {
       this.diagnose(entry, { code: "particle.missing_material", assetGuid: guid,
         message: `${label} has no usable Material (missing, or not in the Particle domain); slot skipped.` });
@@ -1331,7 +1557,8 @@ export class ParticleService {
   private createBasicSlot(entry: LiveComponent, context: SlotContext, slot: { index: number; guid: string },
     payload: ParticleEmitterPayload, lease: ResourceLease<NodeMaterial>): CreatedSlot {
     const basePlan = resolveBasicEmitterPlan(payload, { backend: context.backend, space: context.space });
-    const plan = this.basicParameterPlan(entry, slot.index, payload, basePlan);
+    const effectScale = this.slotEffectScale(entry, context.node);
+    const plan = scaleBasicEmitterPlan(this.basicParameterPlan(entry, slot.index, payload, basePlan), effectScale);
     const gpu = context.backend !== "cpu";
     const system = createBabylonParticleSystem(`particle:${entry.key}:${slot.index}`, context.host, plan.capacity, gpu);
     try {
@@ -1339,12 +1566,21 @@ export class ParticleService {
       applyBasicEmitterPlan(system, plan, "create");
       return { record: { kind: "basic", index: slot.index, emitterGuid: slot.guid, system, lease, gpu, backend: context.backend,
         payload, basePlan, appliedPlan: plan, driver: createBasicEmissionDriver(system, plan.schedule), prewarmPending: gpu && plan.preWarmCycles > 0,
-        pending: 0, updateSpeed: plan.updateSpeed, started: false, stopped: false, once: payload.emitter.loop === "once",
+        pending: 0, updateSpeed: plan.updateSpeed, started: false, stopped: false, once: payload.emitter.loop === "once", effectScale,
         lifetime: plan.lifetimeBound, lifetimeSeen: -1, drainedTime: 0, lastFrame: -1, cancel: [] } };
     } catch (error) {
       system.dispose();
       throw error;
     }
+  }
+
+  /**
+   * A new slot's effect scale: its emitter node's, or 0 for a warm bundle, which draws only to first-draw its programs,
+   * in frames a player may see (`drawWarmSystems`): its particles have no size, so it shows nothing. (A node scaled to
+   * 0 would not do: the view's cull leaves such an emitter, and so its particles, out.)
+   */
+  private slotEffectScale(entry: LiveComponent, node: Mesh): number {
+    return entry.warm ? 0 : createdEffectScale(node);
   }
 
   /** Builds synchronously; build problems are reported per graph node and skip only this slot. */
@@ -1370,12 +1606,14 @@ export class ParticleService {
       return null;
     }
     const system = realized.system;
+    const effectScale = this.slotEffectScale(entry, context.node);
+    const bornScale = installParticleGraphEffectScale(system, effectScale, realized.effectScaleBlocks);
     // Node-built systems compute their rate from the Emit Rate input each frame.
     const rate = (system as unknown as { _calculateEmitRate?: () => number })._calculateEmitRate;
     return {
       record: { kind: "graph", gpu: false, index: slot.index, emitterGuid: slot.guid, system, lease,
         set: realized.set, compileKey: plan.hash, materialGuid, document, parameterBlocks: realized.parameterBlocks,
-        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", cancel: [closeTriggers],
+        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, cancel: [closeTriggers],
         manual: createManualEmission(system, () => rate ? rate.call(system) : system.emitRate), requestedBurst: 0 },
       buildReady: realized.buildReady,
     };
@@ -1419,10 +1657,20 @@ export class ParticleService {
   private startSystems(entry: LiveComponent): void {
     if (entry.warm || this.halted || entry.scene && isSceneStreamSlotPending(entry.scene, entry.command.slotId)) return;
     this.waitingToStart.delete(entry);
+    let unready = false;
     for (const record of entry.systems) {
       // A start observer may Stop or replace the entry.
       if (!this.current(entry, entry.generation) || !entry.desiredPlaying || entry.state !== "playing") break;
       if (record.started || record.pending) continue;
+      // A system starts once it can draw. Until its programs and textures are ready Babylon draws nothing for it (a
+      // steady frame does not wait for it), while its clock would run: a one-shot would spend its Duration, or end,
+      // unseen. It waits, from frame to frame, within a stall bound.
+      // One drawing unstarted in this frame (a starting-state draw's) starts in the next, once it is put back.
+      if (!record.system.isReady() || drawingUnstarted.has(record.system)) {
+        unready = true;
+        this.waitingToStart.add(entry);
+        break;
+      }
       // A system whose programs no draw on the Engine has used (one Play's load did not know of) starts within the
       // frame's first-draw budget, so several spawned in one frame do not first-draw together.
       if (!this.programsDrawn(record.system)) {
@@ -1438,6 +1686,26 @@ export class ParticleService {
       record.system.start(0);
       this.applySpeed(record);
     }
+    this.boundReadinessWait(entry, unready);
+  }
+
+  /**
+   * A playing bundle whose systems wait to become ready (`startSystems`) is bounded like its preparation: a program
+   * that never links fails it (`particle.apply_failed`, reported as `failed`) instead of leaving it waiting for good.
+   */
+  private boundReadinessWait(entry: LiveComponent, waiting: boolean): void {
+    if (!waiting) {
+      entry.stopBound?.();
+      entry.stopBound = undefined;
+      return;
+    }
+    const host = entry.scene;
+    if (entry.stopBound || !host) return;
+    const generation = entry.generation;
+    entry.stopBound = boundParticlePreparation(host.getEngine(), () => {
+      const waiting = entry.systems.filter((record) => !record.started && !record.system.isReady()).length;
+      return `Particle preparation timed out (slots not ready to draw: ${waiting} of ${entry.systems.length}).`;
+    }, (error) => this.fail(entry, generation, error));
   }
 
   /** Each frame admits `FIRST_DRAWS_PER_FRAME` new systems, then starts the entries that waited, in order. */
@@ -1682,7 +1950,7 @@ export class ParticleService {
       }
       try {
         const basePlan = resolveBasicEmitterPlan(next.payload, { backend: record.backend, space });
-        const plan = this.basicParameterPlan(entry, record.index, next.payload, basePlan);
+        const plan = scaleBasicEmitterPlan(this.basicParameterPlan(entry, record.index, next.payload, basePlan), record.effectScale);
         record.lifetimeSeen = -1;
         applyBasicEmitterPlan(record.system, plan, tier === "respawn" ? "respawn" : "live");
         record.driver.setSchedule(plan.schedule);
@@ -1749,15 +2017,38 @@ export class ParticleService {
         return;
       }
       if (!record.payload.bindings.length) return;
-      const plan = this.basicParameterPlan(entry, record.index, record.payload, record.basePlan);
-      record.lifetimeSeen = -1;
-      applyBasicParameterPlan(record.system, plan, record.appliedPlan);
-      record.driver.setSchedule(plan.schedule);
-      record.lifetime = Math.max(record.lifetime, plan.lifetimeBound);
-      record.appliedPlan = plan;
+      this.writeBasicPlan(entry, record);
     } catch (error) {
       this.failSlot(entry, record, entry.generation, error);
     }
+  }
+
+  /**
+   * The emitter node's world scale moved: particles born from now on use `scale`. Basic slots write their
+   * scaled values (uniforms; a GPU gradient texture only when Speed Limit's keys changed); graph slots stamp
+   * new particles. Live particles keep the scale they were born with.
+   */
+  private applyEffectScale(entry: LiveComponent, record: SlotRecord, scale: number): void {
+    record.effectScale = scale;
+    if (record.kind === "graph") {
+      record.bornScale.set(scale);
+      return;
+    }
+    try {
+      this.writeBasicPlan(entry, record);
+    } catch (error) {
+      this.failSlot(entry, record, entry.generation, error);
+    }
+  }
+
+  /** Writes a Basic slot's plan with its current parameter values and effect scale. */
+  private writeBasicPlan(entry: LiveComponent, record: BasicSlot): void {
+    const plan = scaleBasicEmitterPlan(this.basicParameterPlan(entry, record.index, record.payload, record.basePlan), record.effectScale);
+    record.lifetimeSeen = -1;
+    applyBasicParameterPlan(record.system, plan, record.appliedPlan);
+    record.driver.setSchedule(plan.schedule);
+    record.lifetime = Math.max(record.lifetime, plan.lifetimeBound);
+    record.appliedPlan = plan;
   }
 
   /** Replaces one graph slot inside its bundle; the other slots keep their particles. */
@@ -1772,7 +2063,7 @@ export class ParticleService {
     this.disposeSlots([record]);
     record.lease.release();
     const next = this.prepareSlot(entry, this.slotContext(entry, host, node, payload.space),
-      { index: record.index, guid: record.emitterGuid, emitter, rekey: true });
+      { index: record.index, guid: record.emitterGuid, emitter });
     if (!next) {
       // Reported by `prepareSlot`; an invalid or unbuildable graph leaves the slot skipped.
       this.afterSlotSkipped(entry, record.emitterGuid);
@@ -1791,7 +2082,7 @@ export class ParticleService {
     if (!host) return;
     const generation = entry.generation;
     const lease = this.acquireMaterial?.(materialGuid, { scene: host,
-      instanceKey: `particle:${this.ownerId}:${entry.key}:${generation}:${record.index}:${++this.leaseSerial}` }) ?? null;
+      instanceKey: this.materialKey }) ?? null;
     if (!lease) {
       this.removeSlot(entry, record, { code: "particle.missing_material", assetGuid: record.emitterGuid,
         message: "Particle Graph has no usable Material (missing, or not in the Particle domain); slot skipped." });
@@ -1848,6 +2139,7 @@ export class ParticleService {
   private retire(entry: LiveComponent): void {
     if (this.live.get(entry.key) !== entry) return;
     this.live.delete(entry.key);
+    this.waitingToStart.delete(entry);
     entry.desiredPlaying = false;
     entry.state = "retired";
     this.disposeGhosts(entry);

@@ -8,15 +8,16 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
-import type { TileUv } from "@haptic/assets";
+import { isWholeTextureUv, WHOLE_TEXTURE_UV, type TileUv } from "@haptic/assets";
 import { UNITS_PER_METRE, type SurfaceShadingMode } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
 import { onScene2DLightingChanged, scene2DLighting } from "./lights-2d";
+import { markMaterialOnlySprite } from "./overlay-empty-surface";
 import { applyAlbedoTexture, applySpriteVisibility, registerBatchedSpriteTextureHooks, type MeshAssetContext } from "./mesh-assets";
 import { markBoundsHoldInstances } from "./play-view-culling";
-import { PIXEL_ART_TEXTURE_SAMPLING, type ResourceLease } from "./resource-cache";
+import { ALBEDO_2D_TEXTURE_SAMPLING, type ResourceLease } from "./resource-cache";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { sceneShadowController } from "./shadow-controller";
 import {
@@ -44,7 +45,7 @@ import {
 } from "./sprite-batch-handle";
 import { populateSpriteQuadGeometry } from "./sprite-quad";
 import { setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
-import { UNLIT_TEXEL_WHOLE, unlitTexelGrid } from "./unlit-material-blocks";
+import { UNLIT_TEXEL_WHOLE, unlitBinding, unlitTexelGrid, updateUnlitBinding } from "./unlit-material-blocks";
 
 export { batchedSpriteOf, isBatchedSpriteRoot, worldSpriteBounds };
 export type { BaseBatchedSpriteHandle as BatchedSpriteHandle };
@@ -386,9 +387,9 @@ export class WorldSpriteBatcher {
       pivotX: init.pivotX,
       pivotY: init.pivotY,
       u0: 0,
-      v0: 0,
+      v0: WHOLE_TEXTURE_UV.v0,
       u1: 1,
-      v1: 1,
+      v1: WHOLE_TEXTURE_UV.v1,
       visibility: isOverlay ? 0 : 1,
       textureGuid: null,
       texture: null,
@@ -419,9 +420,9 @@ export class WorldSpriteBatcher {
         const nextW = Math.max(0, frame.width);
         const nextH = Math.max(0, frame.height);
         const u0 = frame.uv ? frame.uv.u0 : 0;
-        const v0 = frame.uv ? frame.uv.v0 : 0;
+        const v0 = frame.uv ? frame.uv.v0 : WHOLE_TEXTURE_UV.v0;
         const u1 = frame.uv ? frame.uv.u1 : 1;
-        const v1 = frame.uv ? frame.uv.v1 : 1;
+        const v1 = frame.uv ? frame.uv.v1 : WHOLE_TEXTURE_UV.v1;
         if (target.isOverlay && !target.active) {
           target.active = true;
           this.queuePlacement(handle);
@@ -533,7 +534,7 @@ export class WorldSpriteBatcher {
     const handle = batchedSpriteOf(root) as Handle | undefined;
     if (!handle || handle.disposed) return undefined;
     const { primary, shadingMode, visible, assets, renderingGroupId, alphaIndex, sortingGroupId } = handle;
-    const uv: TileUv | null = (primary.u0 === 0 && primary.v0 === 0 && primary.u1 === 1 && primary.v1 === 1)
+    const uv: TileUv | null = isWholeTextureUv(primary)
       ? null
       : { u0: primary.u0, v0: primary.v0, u1: primary.u1, v1: primary.v1 };
     const textureGuid = primary.textureGuid;
@@ -554,6 +555,8 @@ export class WorldSpriteBatcher {
     root.metadata = { ...metadata, sortingGroupId, sortingLayerKey: 0 };
     root.isVisible = visible;
     root.isPickable = true;
+    // Without a texture it draws no white placeholder: only a Material override (or a texture bound later) shows it.
+    if (!textureGuid) markMaterialOnlySprite(root);
     // The root now draws among the buckets' sprites.
     this.scannedMeshCount = -1;
     return root;
@@ -727,9 +730,10 @@ export class WorldSpriteBatcher {
     }
   }
 
+  /** A layer draws only with a texture: Play shows no placeholder quad for a sprite without one (none assigned yet). */
   private isLayerDrawable(handle: Handle, layer: Layer): boolean {
     if (handle.disposed || !handle.visible || !handle.lastEnabled) return false;
-    if (!layer.active || layer.visibility <= 0) return false;
+    if (!layer.active || layer.visibility <= 0 || !layer.texture) return false;
     return layer.width > 0 && layer.height > 0;
   }
 
@@ -1092,6 +1096,13 @@ export class WorldSpriteBatcher {
     batch.mesh.thinInstanceCount = 0;
     batch.mesh.setEnabled(false);
     batch.mesh.isVisible = false;
+    // A pooled batch holds no texture: its members' leases are gone, and the shared unlit Material's active textures
+    // (what a scene load waits on) would otherwise keep naming a Texture its cache may dispose. Reuse rebinds.
+    if (batch.boundTexture) updateUnlitBinding(unlitBinding(batch.mesh), { texture: null });
+    batch.texture = null;
+    batch.boundTexture = null;
+    batch.boundLighting = -1;
+    batch.boundBlend = null;
     (batch.mirrored ? this.freeMirrored : this.freeNormal).push(batch);
   }
 
@@ -1297,7 +1308,7 @@ export class WorldSpriteBatcher {
         textureGuid,
         this.scene.getEngine(),
         source,
-        { ...PIXEL_ART_TEXTURE_SAMPLING, hasAlpha: true },
+        ALBEDO_2D_TEXTURE_SAMPLING,
       );
     } catch (error) {
       layer.failed = `${textureGuid}:${identity}`;

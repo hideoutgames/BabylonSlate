@@ -1,6 +1,7 @@
 import {
   createActor,
   createDefaultSceneLayer,
+  placedActorClassId,
   createTimelineClip,
   OVERLAY_SURFACE_SIZE,
   customEasingCurve,
@@ -36,7 +37,7 @@ import {
 import { classGraph, fnGraph, gChain, getVar, gExec, gNode, gWire, printString, setVar, varMember, type GraphNode } from "./graph";
 import { FEATURE_TEST_MATERIAL_NAMES, featureTestMaterialAssetGuid } from "./materials";
 import { FEATURE_TEST_FRAME_METER_FORMULA, FEATURE_TEST_FRAME_METER_RATE } from "./physics";
-import { ownedActorProbeScript } from "./scene-scripts";
+import { defaultActorWrapperCall, defaultActorWrapperGet, ownedActorProbeScript } from "./scene-scripts";
 import { FEATURE_TEST_EASING_CURVE_CLASS, featureTestCameraShakes } from "./scripting";
 import { withFeatureTestHudPulse } from "./timeline";
 import { FEATURE_TEST_TWO_D_SCENE_NAME } from "./two-d";
@@ -361,10 +362,39 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
   layer.timelineClips = [reveal];
   const joystick = layer.actors.find((actor) => actor.id === "ft-ui-joystick");
   if (!joystick) throw new Error("FT_HUD has no joystick for its Scene Layer Script.");
-  layer.script = withJoystickVectorReport(withScalabilityReport(
+  layer.script = withTitleWrapperProbe(withJoystickVectorReport(withScalabilityReport(
     withFeatureTestHudPulse(ownedActorProbeScript("FT_HUD", title, { clip: reveal }), refs.timeline, "report", "get-component"),
-  ), joystick);
+  ), joystick), title);
   return layer;
+}
+
+/**
+ * After the HUD pulse: Set Text and Get Text called straight on the title's Get <Title> reference (a 2D Text Actor),
+ * without Get Component, and an assert that the text reads back. It writes the title it already shows, so the HUD
+ * looks the same.
+ */
+function withTitleWrapperProbe(graph: SerializedGraph, title: SerializedActor): SerializedGraph {
+  const text = title.components.find((component) => component.classId === "2DTextComponent")?.properties.text;
+  if (title.classId !== "2DTextActor" || typeof text !== "string") throw new Error("FT_HUD's title is no 2D Text Actor.");
+  const y = 3400;
+  return {
+    ...graph,
+    nodes: [
+      ...graph.nodes,
+      defaultActorWrapperCall("title-set", 1300, y, "2DTextActor", "Set Text", { "default:text": text }),
+      defaultActorWrapperGet("title-get", 1560, y + 180, "2DTextActor", "text"),
+      gNode("title-assert", "debug.assertEqual", 1560, y, {
+        "default:expected": text, "default:message": "Set Text on FT_HUD's 2D Text Actor did not reach its 2D Text",
+      }),
+    ],
+    edges: [
+      ...graph.edges,
+      ...gChain("pulse-report", "title-set", "title-assert"),
+      gWire("get-actor", "actor", "title-set", "target"),
+      gWire("get-actor", "actor", "title-get", "target"),
+      gWire("title-get", "value", "title-assert", "actual"),
+    ],
+  };
 }
 
 /**
@@ -2105,7 +2135,8 @@ function layerActor(
   const [x, y, z = 0] = options.position ?? ORIGIN;
   const [scaleX, scaleY] = options.scale ?? UNIT_SCALE;
   return createActor(id, name, {
-    classId: options.classId ?? "SceneLayerActor",
+    // A 2D element is the default actor class Place Actors gives its first component (a 2D Text is a 2D Text Actor).
+    classId: options.classId ?? placedActorClassId(components[0]?.classId, true),
     parentId: options.parentId ?? null,
     folderId: options.folderId ?? null,
     transform: tf([x, y, z], {

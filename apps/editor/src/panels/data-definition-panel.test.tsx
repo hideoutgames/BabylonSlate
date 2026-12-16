@@ -84,10 +84,30 @@ it("adds fields without a Structure asset and initializes changed collection def
   await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{ name: "Damage" }, { name: "NewField", container: "array", defaultValue: [] }] }));
 });
 
+it("duplicates a field with its default and rules after it, and selects the copy", async () => {
+  const payload = { kind: "dataDefinition", fields: [
+    { id: "damage", name: "Damage", typeId: "float", defaultValue: 12, category: "Combat", min: 3 },
+    { id: "range", name: "Range", typeId: "float", defaultValue: 5 },
+  ] };
+  state.documents = [{ ...state.documents[0]!, content: payload }];
+  const view = render(<View />);
+  // The first field starts selected.
+  fireEvent.click(screen.getByTestId("definition-field-duplicate"));
+  expect(state.apply).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [
+    { id: "damage", name: "Damage" },
+    { id: expect.stringMatching(/^p_/), name: "Damage_1", typeId: "float", defaultValue: 12, category: "Combat", min: 3 },
+    { id: "range", name: "Range" },
+  ] }));
+  view.rerender(<View />);
+  expect((within(screen.getByTestId("data-definition-details-panel")).getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Damage_1");
+});
+
 it("keeps locked definition fields and rules read-only", () => {
   state.readOnly = true;
   render(<View />);
   expect(screen.queryByTestId("definition-field-add")).toBeNull();
+  expect(screen.queryByTestId("definition-field-duplicate")).toBeNull();
   fireEvent.doubleClick(screen.getByTestId("definition-field-damage-name"));
   expect(screen.queryByRole("textbox", { name: "Field 1 name" })).toBeNull();
   expect((screen.getByRole("textbox", { name: "Default Value" }) as HTMLInputElement).disabled).toBe(true);

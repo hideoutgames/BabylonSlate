@@ -4,13 +4,14 @@ node: range.randomVector
 
 # Random Vector3 In Range
 
-Returns a random vector inside the range, with each axis drawn on its own.
+Returns a random vector between **Min** and **Max**, with each axis drawn on its own.
 
 ## Inputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Range | Vector Range | The range to draw from. |
+| Min | Vector3 | The lower end of the range. |
+| Max | Vector3 | The upper end of the range. |
 
 ## Outputs
 
@@ -24,4 +25,4 @@ Returns a random vector inside the range, with each axis drawn on its own.
 - Draws from the global seed, which each Play session starts afresh; see [Random numbers](../random-numbers.md).
 - [Seeded Random Vector3 In Range](seeded-random-vector3-in-range.md) draws from a Seed variable instead.
 - If **Min** is greater than **Max**, the two are swapped.
-- See [Curves and ranges](../curves-and-ranges.md).
+- To use a Range value, break it and connect its **Min** and **Max**; see [Curves and ranges](../curves-and-ranges.md).

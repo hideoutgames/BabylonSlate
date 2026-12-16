@@ -1,10 +1,8 @@
 import {
   TEXT2D_COMPONENT_CLASS_IDS,
-  isOverlayCanvasSizedActor,
-  overlayCanvasAlignmentOffset,
+  overlayCanvasDesignPoses,
   patchComponentProperties,
-  resolveOverlayCanvasSlot,
-  resolveOverlayLayout,
+  type OverlayCanvasLivePose,
   type OverlayLayoutOptions,
   type SerializedActor,
 } from "@haptic/core";
@@ -64,35 +62,20 @@ export function applyLiveGizmoToActor(
 }
 
 /**
- * A gizmo drag leaves a top-level sized Scene Layer element's mesh at its laid-out centre; its stored Position is its
- * Canvas Alignment point (`overlay-canvas-slot.ts`). Each such actor of `actors` (the document after the drag) gets the
- * Position whose Alignment point puts its centre where the drag left it, at the size the drag gave it. Actors at the
- * default centre Alignment, child actors and other content are unchanged. `options` are the layout's (`OverlayLayoutOptions`).
+ * The document after a gizmo drag over `actors` (the document as the drag began), from the poses it left each selected
+ * root's mesh at (`lives`). A top-level Scene Layer element's mesh is where layout drew it: its centre, for the view a
+ * Preview Size lays the layer out at; its stored pose is its design pose, its Position its Canvas Alignment point. So
+ * each such actor gets the design pose that layout draws exactly where the drag left it (`overlayCanvasDesignPoses`,
+ * the canvas placement reversed); child actors and the rest keep what the drag wrote. `options` are the layout's the
+ * viewport drew with, its Preview Size's canvas included.
  */
-export function withCanvasAlignmentPositions(actors: readonly SerializedActor[], movedIds: ReadonlySet<string>, options: OverlayLayoutOptions): SerializedActor[] {
-  const byId = new Map(actors.map((actor) => [actor.id, actor]));
-  const aligned = actors.filter((actor) => {
-    if (!movedIds.has(actor.id) || (actor.parentId && actor.parentId !== actor.id && byId.has(actor.parentId))) return false;
-    const slot = resolveOverlayCanvasSlot(actor.canvasSlot);
-    return isOverlayCanvasSizedActor(actor) && (slot.alignment[0] !== 0.5 || slot.alignment[1] !== 0.5);
-  });
-  if (aligned.length === 0) return [...actors];
-  const ids = new Set(aligned.map((actor) => actor.id));
-  // Laid out centred, the drag's pose is the centre: its sizes are what the drag gave each element.
-  const centred = actors.map((actor) => {
-    if (!ids.has(actor.id)) return actor;
-    const rest = { ...actor };
-    delete rest.canvasSlot;
-    return rest;
-  });
-  // On the design canvas: the drag's pose is a design pose.
-  const sizes = resolveOverlayLayout(centred, { ...options, canvas: undefined, includeUnmanagedBounds: true }).sizes;
+export function withGizmoDesignPoses(actors: readonly SerializedActor[], lives: readonly LiveGizmoTransform[], options: OverlayLayoutOptions | null): SerializedActor[] {
+  const byId = new Map(lives.map((live) => [live.actorId, live]));
+  const designs = options ? overlayCanvasDesignPoses(actors, byId, options) : new Map<string, OverlayCanvasLivePose>();
   return actors.map((actor) => {
-    const size = ids.has(actor.id) ? sizes.get(actor.id) : undefined;
-    if (!size) return actor;
-    const [x, y, z, w] = actor.transform.rotation;
-    const offset = overlayCanvasAlignmentOffset(size, resolveOverlayCanvasSlot(actor.canvasSlot).alignment, Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)));
-    const [px, py, pz] = actor.transform.position;
-    return { ...actor, transform: { ...actor.transform, position: [px - offset[0], py - offset[1], pz] } };
+    const live = byId.get(actor.id);
+    if (!live) return actor;
+    const design = designs.get(actor.id);
+    return applyLiveGizmoToActor(actor, design ? { ...live, ...design, actorId: actor.id } : live);
   });
 }

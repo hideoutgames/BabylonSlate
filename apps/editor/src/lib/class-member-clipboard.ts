@@ -242,6 +242,13 @@ type ClassMemberPasteOptions = {
   eventOptions?: ClassEventOptions;
   /** The function of the target that local variables go into: the selected one, else the focused one. */
   targetFunctionId?: string | null;
+  /**
+   * Duplicate in the Class the snapshot came from: a local variable stays in
+   * its own function (`targetFunctionId` is the fallback), a component copy
+   * keeps its original's parent, and each copied variable, function and Event
+   * Dispatcher sits right after its original.
+   */
+  inPlace?: boolean;
   idFactory?: () => string;
 };
 
@@ -447,7 +454,7 @@ function remapReferences(node: GraphNode, fn: FunctionPaste, refs: ReferenceTarg
       const pasted = isOwn ? refs.pastedFunctionsByName.get(nameKey(sourceClassId, name)) : undefined;
       if (pasted) {
         return withClassId(
-          { ...node, data: { ...data, functionName: pasted.name, title: `Call ${pasted.name}` } },
+          { ...node, data: { ...data, functionName: pasted.name, title: pasted.name } },
           refs.classId,
         );
       }
@@ -644,6 +651,7 @@ function remapComponentReferences(
  *   remapped (see `remapReferences`); a function's interface and override
  *   bindings stay with the original.
  * - Local variables go into `targetFunctionId`; without one they are left out.
+ *   `inPlace` (Duplicate) keeps each in its own function and the copies after their originals.
  * - A component variable adds a copy of its component to the Class (attached
  *   to the root, or to the copy of its parent when that came too).
  * - Events go into the event graph below the existing nodes. A native event
@@ -668,6 +676,8 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
   const added: GraphClassMember[] = [];
   const pasted: PastedClassMember[] = [];
   const skipped: SkippedClassMember[] = [];
+  /** Copy id → id of its original, for `inPlace`. */
+  const originalOf = new Map<string, string>();
 
   const takenVariables = new Set(options.takenNames.variable);
   const takenFunctions = new Set(options.takenNames.function);
@@ -706,9 +716,11 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
 
   // Local variables go into one function of the target; a component variable
   // brings a copy of its component. Neither is a member row of the Class.
-  const targetFunctionId = (options.graph.members ?? []).find(
-    (member) => member.kind === "function" && !member.functionId && member.id === options.targetFunctionId,
-  )?.id;
+  const ownFunction = (id: string | null | undefined) =>
+    (options.graph.members ?? []).find(
+      (member) => member.kind === "function" && !member.functionId && member.id === id,
+    )?.id;
+  const targetFunctionId = ownFunction(options.targetFunctionId);
   const variablesAllowed = classAllowsMemberKind("variable", options.eventOptions);
   const target = componentTarget(options);
   const pastedComponents: Array<{ source: SerializedComponent; copy: SerializedComponent }> = [];
@@ -746,17 +758,21 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
     if (entry.member.functionId) {
       if (!classAllowsMemberKind("variable", { ...options.eventOptions, local: true })) {
         skipped.push({ kind: "variable", name, reason: "kind" });
-      } else if (!targetFunctionId) {
-        skipped.push({ kind: "variable", name, reason: "function" });
       } else {
+        const functionId = (options.inPlace ? ownFunction(entry.member.functionId) : undefined) ?? targetFunctionId;
+        if (!functionId) {
+          skipped.push({ kind: "variable", name, reason: "function" });
+          continue;
+        }
         const local: GraphClassMember = {
           ...structuredClone(entry.member),
           id: newId(),
           name: uniqueName(name, takenVariables),
-          functionId: targetFunctionId,
+          functionId,
         };
         added.push(local);
-        pasted.push({ kind: "variable", id: local.id, name: local.name, functionId: targetFunctionId });
+        originalOf.set(local.id, entry.member.id);
+        pasted.push({ kind: "variable", id: local.id, name: local.name, functionId });
       }
       continue;
     }
@@ -770,13 +786,18 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
       name: uniqueName(name, takenVariables),
     };
     added.push(copy);
+    originalOf.set(copy.id, entry.member.id);
     refs.pastedVariablesById.set(entry.member.id, copy);
     refs.pastedVariablesByName.set(nameKey(entry.sourceClassId, name), copy);
     pasted.push({ kind: "variable", id: copy.id, name: copy.name });
   }
-  // A copy is attached to the Class root unless the component it hung from came along.
+  // A copy is attached to the Class root unless the component it hung from came along
+  // (or, in place, to its original's parent).
   const components = pastedComponents.map(({ source, copy }) => {
-    const parent = source.parentId ? refs.pastedComponents.get(source.parentId)?.componentId : undefined;
+    const parent = source.parentId
+      ? (refs.pastedComponents.get(source.parentId)?.componentId ??
+        (options.inPlace && target.components.some((entry) => entry.id === source.parentId) ? source.parentId : undefined))
+      : undefined;
     return {
       ...copy,
       parentId: parent ?? null,
@@ -804,6 +825,7 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
       });
     }
     functions.push({ source: entry, member, locals });
+    originalOf.set(member.id, entry.member.id);
     refs.pastedFunctionsByName.set(nameKey(entry.sourceClassId, entry.member.name), member);
     pasted.push({ kind: "function", id: member.id, name: member.name });
   }
@@ -972,13 +994,16 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
       name: uniqueName(entry.member.name, takenDispatchers),
     };
     added.push(member);
+    originalOf.set(member.id, entry.member.id);
     pasted.push({ kind: "dispatcher", id: member.id, name: member.name });
   }
 
   if (pasted.length === 0) return { graph: options.graph, pasted, skipped };
   let graph: SerializedGraph = {
     ...options.graph,
-    members: [...(options.graph.members ?? []), ...added],
+    members: options.inPlace
+      ? membersAfterOriginals(options.graph.members ?? [], added, originalOf)
+      : [...(options.graph.members ?? []), ...added],
     nodes: [...options.graph.nodes, ...eventNodes],
     ...(functions.length > 0
       ? { functionGraphs: { ...options.graph.functionGraphs, ...functionGraphs } }
@@ -995,6 +1020,26 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
     });
   }
   return { graph, pasted, skipped };
+}
+
+/** `existing` with each copy right after its original; copies of members it lacks go last, in order. */
+function membersAfterOriginals(
+  existing: readonly GraphClassMember[],
+  added: readonly GraphClassMember[],
+  originalOf: ReadonlyMap<string, string>,
+): GraphClassMember[] {
+  const own = new Set(existing.map((member) => member.id));
+  const after = new Map<string, GraphClassMember[]>();
+  const rest: GraphClassMember[] = [];
+  for (const member of added) {
+    const original = originalOf.get(member.id);
+    if (original && own.has(original)) {
+      const list = after.get(original) ?? [];
+      list.push(member);
+      after.set(original, list);
+    } else rest.push(member);
+  }
+  return [...existing.flatMap((member) => [member, ...(after.get(member.id) ?? [])]), ...rest];
 }
 
 /** One sentence per reason for the members a paste left out, or null when it left out none. */

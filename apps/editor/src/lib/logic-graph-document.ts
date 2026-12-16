@@ -2,6 +2,7 @@ import {
   classGraphComponentFromHeaderRow,
   classHeaderComponentRow,
   classHeaderSwitcherDefaults,
+  normalizeRootScale,
   declaredValueUnit,
   isFunctionLibraryClass,
   normalizeClassMemberCategory,
@@ -161,6 +162,7 @@ function normalizeHeaderPins(value: unknown): GraphClassMemberPin[] {
     const unit = declaredValueUnit(pin.typeId, (row as { unit?: unknown }).unit);
     if (unit) pin.unit = unit;
     if (pin.typeId === "delegate") pin.signature = normalizeHeaderSignature((row as { signature?: unknown }).signature);
+    if ((row as { byReference?: unknown }).byReference === true && pin.direction === "in") pin.byReference = true;
     pins.push(pin);
   }
   return pins;
@@ -519,13 +521,16 @@ export function classGraphFromHeaderPayload(
   // A closed Switcher Class's own entries, so its instances preview the entry it starts with.
   const switcherDefaults = payload?.switcherDefaults && typeof payload.switcherDefaults === "object"
     ? classHeaderSwitcherDefaults(payload.switcherDefaults as Record<string, unknown>) : undefined;
+  // A closed Class's own Root Scale, so its copies sync to its scaled template.
+  const rootScale = normalizeRootScale(payload?.rootScale);
+  const actorDefaults = { ...(switcherDefaults ? { properties: switcherDefaults } : {}), ...(rootScale ? { rootScale } : {}) };
   return {
     nodes: [],
     edges: [],
     members,
     // A Class that authored components keeps its list, even an empty one: it is an empty template, not a new Class.
     ...(components.length > 0 || payload?.componentsAuthored === true ? { components } : {}),
-    ...(switcherDefaults ? { actorDefaults: { properties: switcherDefaults } } : {}),
+    ...(Object.keys(actorDefaults).length > 0 ? { actorDefaults } : {}),
   };
 }
 

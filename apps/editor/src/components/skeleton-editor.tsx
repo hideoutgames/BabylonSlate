@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { CrosshairIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { CopyPlusIcon, CrosshairIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   AssetPicker,
@@ -14,6 +14,7 @@ import {
   isGltfModelBytes,
 } from "@haptic/render";
 import {
+  duplicateSkeletonSocket,
   nextSkeletonSocketName,
   normalizeSkeletonPayload,
   quaternionToEulerDegrees,
@@ -463,7 +464,23 @@ function SkeletonEditor({
       {selectedSocket ? (
         <div className="border-t border-border" data-testid="skeleton-socket-details">
           <PropertyGrid rows={socketRows} />
-          <div className="flex px-2 py-1.5">
+          <div className="flex gap-2 px-2 py-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!onChange}
+              data-testid="skeleton-duplicate-socket"
+              onClick={() => {
+                const duplicated = duplicateSkeletonSocket(skeleton, selectedSocket.name);
+                if (!duplicated) return;
+                writeSockets(duplicated.sockets);
+                editing?.setSelectedSocket(duplicated.name);
+              }}
+            >
+              <CopyPlusIcon data-icon="inline-start" aria-hidden />
+              Duplicate Socket
+            </Button>
             <Button
               type="button"
               variant="outline"

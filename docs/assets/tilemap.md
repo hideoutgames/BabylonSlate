@@ -87,7 +87,7 @@ The shortcuts work while **Paint** has keyboard focus: tap or click the map firs
 | Tile Width, Tile Height | Cell size in pixels. Default 16. Usually the same as the Tileset's tile size. |
 | Chunk Size | Tiles per side of each internal block. Default 32. Changing it keeps every tile in its cell. |
 
-**Layers** lists the layers. **Add Layer** adds one, and the eye button hides or shows a layer. Under **Selected Layer**:
+**Layers** lists the layers. **Add Layer** adds one, **Duplicate Layer** copies the selected layer with its settings and painted tiles right after it, and the eye button hides or shows a layer. Under **Selected Layer**:
 
 | Setting | Description |
 | --- | --- |
