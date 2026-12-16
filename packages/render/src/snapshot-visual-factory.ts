@@ -393,18 +393,23 @@ export function createPlayMesh(
       });
       return root;
     }
-    const mesh = payload
-      ? createSpriteQuad(
-          scene,
-          name,
-          payload,
-          spritePixelsPerUnit(payload.pixelsPerUnit, binding, layerSpace),
-        )
-      : createPrimitiveMesh(scene, name, "sprite");
-    applyAlbedoTexture(mesh, scene, payload?.textureGuid, binding, { shadingMode });
+    // Play draws no placeholder for a Sprite without a texture (none assigned yet, as before Begin Play sets one):
+    // an empty node carries the pose, and a later assignment stages the textured quad behind it.
+    if (!payload?.textureGuid) {
+      const empty = new Mesh(name, scene);
+      empty.isPickable = false;
+      return empty;
+    }
+    const mesh = createSpriteQuad(
+      scene,
+      name,
+      payload,
+      spritePixelsPerUnit(payload.pixelsPerUnit, binding, layerSpace),
+    );
+    applyAlbedoTexture(mesh, scene, payload.textureGuid, binding, { shadingMode });
     // Sprite clip crossfades blend the slot's own visual (`resolvePlaySpriteSlot`);
     // a component part's quad must not take over that single tracked overlay.
-    if (payload && binding && meshName === undefined) {
+    if (binding && meshName === undefined) {
       if (!binding.spriteOverlays) binding.spriteOverlays = new Map();
       const overlay = createSpriteQuad(
         scene,

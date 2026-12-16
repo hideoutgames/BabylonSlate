@@ -69,12 +69,13 @@ import { AUTHORED_CAMERA_PREFIX } from "./scene-illumination";
 import { sceneOutputNearest, sceneOutputScale } from "./scene-output-scale";
 import type { RenderPerformanceSample } from "./render-performance";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
-import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission, createDefaultParticleSystemPayload, createDefaultTilemapPayload, encodeGlbJsonBin, normalizeParticleEmitterPayload, normalizeTilesetPayload, setTile, type ParticleLibraryEmitter } from "@haptic/assets";
+import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission, createDefaultParticleSystemPayload, createDefaultSpritePayload, createDefaultTilemapPayload, encodeGlbJsonBin, normalizeParticleEmitterPayload, normalizeTilesetPayload, setTile, type ParticleLibraryEmitter } from "@haptic/assets";
 import { createDefaultParticleGraphDocument } from "@haptic/particle-graph";
 import { encodeTriangleGlb, encodeUvSphereGlb } from "./glb-test-fixtures";
 import { nativePreparationForEngine } from "./native-preparation";
 import { SnapshotSampler } from "./snapshot-sync";
-import { acquireMaterialTexture, PIXEL_ART_TEXTURE_SAMPLING, ResourceCache, resourceCacheForEngine } from "./resource-cache";
+import { acquireMaterialTexture, ALBEDO_2D_TEXTURE_SAMPLING, MATERIAL_TEXTURE_SAMPLING, PIXEL_ART_TEXTURE_SAMPLING, ResourceCache, resourceCacheForEngine } from "./resource-cache";
+import { batchedSpriteOf, findWorldSpriteBatcher } from "./world-sprite-batcher";
 import { encodeRgbaPng } from "./png-encode";
 import { buildFloatDdsCubeFixture } from "@haptic/test-kit/environment-fixtures";
 import { editorComponentMeshName, editorMeshName } from "./scene-loader";
@@ -377,6 +378,34 @@ describe("Play createEngine view", () => {
       watched.restore();
       releaseEditor();
       spriteLease.release();
+    }
+  });
+
+  it("prepares a Sprite's texture in the sampling sprites lease, which the scope keeps after its last sprite goes", async () => {
+    const engine = sharedEngine();
+    engine.getCaps().instancedArrays = true;
+    const { handle } = playHandle(engine);
+    const coin = encodeRgbaPng(2, 2, new Uint8Array(16).fill(200));
+    const release = await handle.acquireSceneSources({ assets: {
+      textureBytes: new Map([["coin", coin]]),
+      spritePayloads: new Map([["coin-sprite", { ...createDefaultSpritePayload(), textureGuid: "coin" }]]),
+    } }, { prepare: true });
+    const cache = resourceCacheForEngine(engine);
+    try {
+      expect(ResourceCache.hasReadyTexture(cache, "coin", engine, coin, ALBEDO_2D_TEXTURE_SAMPLING)).toBe(true);
+      // Only sprites sample it: nothing warms the Materials' sampling.
+      expect(ResourceCache.hasReadyTexture(cache, "coin", engine, coin, MATERIAL_TEXTURE_SAMPLING)).toBe(false);
+      handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "coin-1", classId: "Actor" });
+      handle.applyCommand({ type: "assignMesh", slotId: 1, meshKind: "sprite", meshAssetGuid: "coin-sprite", castShadows: false });
+      // The spawned sprite draws the prepared variant at once.
+      const texture = batchedSpriteOf(handle.scene.getMeshByName("actor-1")!)!.primary.texture!;
+      expect(texture.isReady()).toBe(true);
+      handle.applyCommand({ type: "despawn", slotId: 1, actorGuid: "coin-1" });
+      findWorldSpriteBatcher(handle.scene)!.flush();
+      expect(isDisposedGpuTexture(texture)).toBe(false);
+      expect(ResourceCache.hasReadyTexture(cache, "coin", engine, coin, ALBEDO_2D_TEXTURE_SAMPLING)).toBe(true);
+    } finally {
+      release();
     }
   });
 
@@ -2326,6 +2355,47 @@ describe("Play createEngine view", () => {
     await loaded;
     expect(ready).toBe(true);
     unrelated.dispose();
+  });
+
+  it("finishes a scene load after a texture's last sprite goes, while another scope held it in the Materials' sampling", async () => {
+    const engine = sharedEngine();
+    engine.getCaps().instancedArrays = true;
+    const { handle } = playHandle(engine);
+    const coin = encodeRgbaPng(2, 2, new Uint8Array(16).fill(200));
+    const releaseSources = await handle.acquireSceneSources({ assets: {
+      textureBytes: new Map([["coin", coin]]),
+      spritePayloads: new Map([["coin-sprite", { ...createDefaultSpritePayload(), textureGuid: "coin" }]]),
+    } });
+    // Another scope's lease keeps the cache entry: releasing the sprite's own sampling disposes that sampling's Texture.
+    const other = handle.resourceCache.acquireTexture("coin", engine, coin, MATERIAL_TEXTURE_SAMPLING);
+    await other.ready;
+    handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "coin-1", classId: "Actor" });
+    handle.applyCommand({ type: "assignMesh", slotId: 1, meshKind: "sprite", meshAssetGuid: "coin-sprite", castShadows: false });
+    const sprite = batchedSpriteOf(handle.scene.getMeshByName("actor-1")!)!;
+    await sprite.primary.preparation;
+    const spriteTexture = sprite.primary.texture!;
+    const snapshot = new Float32Array(snapshotFloatCount(1));
+    writeSnapshotHeader(snapshot, { frameId: 1, tickIndex: 1, actorCount: 1, scriptMs: 0, physicsMs: 0 });
+    writeActorSlot(snapshot, 0, { slotId: 1, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+      scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE });
+    handle.pushSnapshot(snapshot);
+    engine.beginFrame(); renderViews(engine); engine.endFrame();
+    expect(sprite.primary.batch?.mesh.thinInstanceCount).toBe(1);
+    handle.applyCommand({ type: "despawn", slotId: 1, actorGuid: "coin-1" });
+    findWorldSpriteBatcher(handle.scene)!.flush();
+    expect(isDisposedGpuTexture(spriteTexture)).toBe(true);
+    vi.useFakeTimers();
+    try {
+      let outcome: "ready" | Error | null = null;
+      void handle.whenMaterialTexturesReady().then(() => { outcome = "ready"; }, (error: Error) => { outcome = error; });
+      // Waiting on the disposed Texture would still be pending here, or fail at the stall deadline.
+      await vi.advanceTimersByTimeAsync(SCENE_SHADER_WARM_TIMEOUT_MS + 200);
+      expect(outcome).toBe("ready");
+    } finally {
+      vi.useRealTimers();
+      other.release();
+      releaseSources();
+    }
   });
 
   it("fails texture readiness only when the pending set stalls, naming what is still unready", async () => {
@@ -4718,9 +4788,13 @@ describe("Play createEngine view", () => {
     engine.getCaps().instancedArrays = true;
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
     handles.push(handle);
+    handle.setMeshAssets({
+      textureBytes: new Map([["hero", encodeRgbaPng(2, 2, new Uint8Array(16).fill(200))]]),
+      spritePayloads: new Map([["hero-sprite", { ...createDefaultSpritePayload(), textureGuid: "hero" }]]),
+    });
     const sprite = (slotId: number) => {
       handle.applyCommand({ type: "spawn", slotId, actorGuid: `hero-${slotId}`, classId: "Actor" });
-      handle.applyCommand({ type: "assignMesh", slotId, meshAssetGuid: null, meshKind: "sprite", castShadows: false });
+      handle.applyCommand({ type: "assignMesh", slotId, meshAssetGuid: "hero-sprite", meshKind: "sprite", castShadows: false });
       return handle.scene.getMeshByName(`actor-${slotId}`)!;
     };
     const first = sprite(1);

@@ -449,6 +449,13 @@ describe("unlit Material", () => {
     replaced.dispose();
     expect(material.getActiveTextures()).not.toContain(green);
     expect(material.hasTexture(green)).toBe(false);
+    // A disposed texture a live mesh still binds never becomes ready: a scene load must not wait on it.
+    const retired = texture(target);
+    setUnlitMaterial(MeshBuilder.CreatePlane("holder", {}, target), world, binding({ texture: retired }));
+    expect(material.getActiveTextures()).toContain(retired);
+    retired.dispose();
+    expect(material.getActiveTextures()).not.toContain(retired);
+    expect(material.getActiveTextures()).toContain(red);
   });
 
   it("gives the outline, capture and shadow passes variants, deforms by lattice, and keeps the stock shadow path", async () => {

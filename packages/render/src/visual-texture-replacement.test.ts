@@ -177,3 +177,42 @@ it("releases a failed first skybox's material and leases without leaving scene r
     expect(warning).toHaveBeenCalledOnce();
   } finally { f.cleanup(); }
 });
+
+it("draws no placeholder for a Play sprite spawned without a Sprite, and shows its Sprite once the texture is ready", async () => {
+  const f = fixture("play", "sprite");
+  // Anything drawing a quad without a ready texture: the white "default sprite".
+  const placeholders = () => f.scene.meshes.filter((mesh) =>
+    mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0 && mesh.getTotalVertices() > 0 && !unlitBinding(mesh).texture?.isReady());
+  try {
+    // Spawn assigns the component's empty Sprite; Begin Play's Set Sprite assigns the next one.
+    applyAssignMesh(f.scene, f.binding, { type: "assignMesh", slotId: 1, meshKind: "sprite", meshAssetGuid: null });
+    const spawned = f.current()!;
+    expect(spawned.getTotalVertices()).toBe(0);
+    expect(spawned.isPickable).toBe(false);
+    expect(placeholders()).toEqual([]);
+    f.assign(1);
+    expect(f.current()).toBe(spawned);
+    expect(placeholders()).toEqual([]);
+    f.gates[1]!.resolve(); await f.ready();
+    const shown = f.current()!;
+    expect(shown).not.toBe(spawned);
+    expect(shown.getTotalVertices()).toBeGreaterThan(0);
+    expect(unlitBinding(shown).texture?.isReady()).toBe(true);
+    expect(placeholders()).toEqual([]);
+  } finally { f.cleanup(); }
+});
+
+it("keeps the editor viewport's pickable placeholder quad for a Sprite Component without a Sprite", () => {
+  const f = fixture("editor", "sprite");
+  const sync = new EditorSceneSync(f.scene);
+  try {
+    const component = createSkyboxComponent("visual");
+    component.classId = "SpriteComponent";
+    component.properties = { assetGuid: "" };
+    sync.apply({ ...createDefaultScene(), actors: [createActor("visual", "Visual", { components: [component] })] });
+    const placeholder = sync.meshForActor("visual")!;
+    expect(placeholder.getTotalVertices()).toBeGreaterThan(0);
+    expect(placeholder.isPickable).toBe(true);
+    expect(placeholder.isVisible).toBe(true);
+  } finally { sync.dispose(); f.cleanup(); }
+});

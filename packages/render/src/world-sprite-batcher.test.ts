@@ -16,7 +16,8 @@ import { AnimVisibilityGate } from "./anim-visibility";
 import { createEditorCamera } from "./editor-camera";
 import { setScene2DLighting } from "./lights-2d";
 import { pickAtCanvas } from "./picking";
-import { ResourceCache } from "./resource-cache";
+import { isDisposedGpuTexture } from "./gpu-resource-live";
+import { MATERIAL_TEXTURE_SAMPLING, ResourceCache } from "./resource-cache";
 import { authoredShadowParticipation } from "./shadow-mesh-policy";
 import {
   applyAssignMaterial,
@@ -597,6 +598,84 @@ describe("WorldSpriteBatcher", () => {
     expect(ejected).toBe(binding.meshes.get(1));
     batcher.flush();
     expect(drawingBatches(scene)).toHaveLength(0);
+  });
+
+  it("leaves a recycled batch holding no texture, so a sampling retired with its last sprite is never waited on", () => {
+    // Another scope holds tex-a in the Materials' sampling: the sprites' release retires their own sampling's Texture.
+    const materialLease = resourceCache.acquireTexture("tex-a", engine, TINY_PNG, MATERIAL_TEXTURE_SAMPLING);
+    try {
+      assignSprite(scene, binding, 0, "sprite-a");
+      assignSprite(scene, binding, 1, "sprite-a");
+      applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }, { slotId: 1, x: 2, sx: -1 }]));
+      const batcher = findWorldSpriteBatcher(scene)!;
+      batcher.flush();
+      const spriteTexture = batchedSpriteOf(binding.meshes.get(0)!)!.primary.texture!;
+      const batches = [batchedSpriteOf(binding.meshes.get(0)!)!.primary.batch!.mesh, batchedSpriteOf(binding.meshes.get(1)!)!.primary.batch!.mesh];
+      expect(batches.map((mesh) => unlitBinding(mesh).texture)).toEqual([spriteTexture, spriteTexture]);
+
+      retirePlaySlot(binding, 0);
+      retirePlaySlot(binding, 1);
+      batcher.flush();
+      expect(isDisposedGpuTexture(spriteTexture)).toBe(true);
+      expect(worldSpriteBatchStats(scene)!.poolSize).toBe(2);
+      expect(batches.map((mesh) => unlitBinding(mesh).texture)).toEqual([null, null]);
+      // What a scene load waits on (every Material's active textures) never names the disposed Texture.
+      for (const material of scene.materials) expect(material.getActiveTextures()).not.toContain(spriteTexture);
+    } finally {
+      materialLease.release();
+    }
+  });
+
+  it("binds a batch reused from either pool to its new sprites' texture, the same one included", () => {
+    assignSprite(scene, binding, 0, "sprite-a", { orderInLayer: 0 });
+    assignSprite(scene, binding, 1, "sprite-a", { orderInLayer: 0 });
+    // Keeps tex-a's Texture alive in another bucket while the first two batches recycle.
+    assignSprite(scene, binding, 9, "sprite-a", { orderInLayer: 5 });
+    applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }, { slotId: 1, x: 2, sx: -1 }, { slotId: 9, x: 4 }]));
+    const batcher = findWorldSpriteBatcher(scene)!;
+    batcher.flush();
+    const normal = batchedSpriteOf(binding.meshes.get(0)!)!.primary.batch!.mesh;
+    const mirrored = batchedSpriteOf(binding.meshes.get(1)!)!.primary.batch!.mesh;
+    const textureA = batchedSpriteOf(binding.meshes.get(9)!)!.primary.texture!;
+
+    retirePlaySlot(binding, 0);
+    retirePlaySlot(binding, 1);
+    batcher.flush();
+    expect([unlitBinding(normal).texture, unlitBinding(mirrored).texture]).toEqual([null, null]);
+
+    assignSprite(scene, binding, 2, "sprite-a", { orderInLayer: 0 });
+    assignSprite(scene, binding, 3, "sprite-b", { orderInLayer: 0 });
+    applySnapshotToScene(scene, binding, makeSnapshot(2, [{ slotId: 2 }, { slotId: 3, x: 2, sx: -1 }, { slotId: 9, x: 4 }]));
+    batcher.flush();
+    expect(batchedSpriteOf(binding.meshes.get(2)!)!.primary.batch!.mesh).toBe(normal);
+    expect(batchedSpriteOf(binding.meshes.get(3)!)!.primary.batch!.mesh).toBe(mirrored);
+    expect(unlitBinding(normal).texture).toBe(textureA);
+    expect(unlitBinding(mirrored).texture).toBe(batchedSpriteOf(binding.meshes.get(3)!)!.primary.texture);
+    expect(unlitBinding(mirrored).texture).not.toBeNull();
+  });
+
+  it("draws nothing for a sprite with no texture, and draws it once a texture is bound", () => {
+    applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 0, meshKind: "sprite", meshAssetGuid: null, castShadows: false });
+    applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }]));
+    const batcher = findWorldSpriteBatcher(scene)!;
+    batcher.flush();
+    const handle = batchedSpriteOf(binding.meshes.get(0)!)!;
+    expect(drawingBatches(scene)).toEqual([]);
+    expect(worldSpriteBatchStats(scene)).toMatchObject({ sprites: 0, batches: 0 });
+
+    handle.updateFrame("primary", { textureGuid: "tex-a", assets: binding, uv: null, width: 1, height: 1, pivotX: 0.5, pivotY: 0.5 });
+    batcher.flush();
+    expect(drawingBatches(scene)).toHaveLength(1);
+    expect(unlitBinding(drawingBatches(scene)[0]!).texture).toBe(handle.primary.texture);
+
+    handle.updateFrame("primary", { textureGuid: null, assets: binding, uv: null, width: 1, height: 1, pivotX: 0.5, pivotY: 0.5 });
+    batcher.flush();
+    expect(drawingBatches(scene)).toEqual([]);
+    // Ejected (Simulation Edit, `worlddebug spritebatching off`), it stays a node with nothing to draw.
+    const root = binding.meshes.get(0)!;
+    ejectAllPlaySprites(binding);
+    expect(isBatchedSpriteRoot(root)).toBe(false);
+    expect(root.getTotalVertices()).toBe(0);
   });
 
   it("coalesces small loose nearest textures onto LayerImageAtlas into a single batch with per-instance spriteTexel grids", () => {

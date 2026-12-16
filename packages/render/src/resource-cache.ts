@@ -1235,6 +1235,12 @@ export const PIXEL_ART_TEXTURE_SAMPLING: TextureSamplingOptions = {
   anisotropicFilteringLevel: 1,
 };
 
+/**
+ * What a Sprite's or Tilemap's albedo leases (`applyAlbedoTexture`, `WorldSpriteBatcher`): pixel art's sampling with
+ * alpha. Scene preparation warms their textures in it, so a spawned sprite finds its variant ready.
+ */
+export const ALBEDO_2D_TEXTURE_SAMPLING: TextureSamplingOptions = { ...PIXEL_ART_TEXTURE_SAMPLING, hasAlpha: true };
+
 /** glTF / NodeMaterial albedo: do not invert Y (Babylon glTF loader convention). */
 export const MATERIAL_TEXTURE_SAMPLING: TextureSamplingOptions = {
   invertY: false,

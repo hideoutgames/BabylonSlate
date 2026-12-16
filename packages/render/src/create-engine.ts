@@ -2,6 +2,7 @@ import "./babylon-registrations";
 import { RenderingContextLostError } from "./context-lost-error";
 import { setSceneInstancing } from "./instance-pool";
 import { findWorldSpriteBatcher, setSceneWorldSpriteBatching } from "./world-sprite-batcher";
+import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { ejectPooledLeaf } from "./pooled-visuals";
 import { allowSceneOcclusionCulling, sceneOcclusionBuffer, setSceneOcclusionFrozen } from "./view-occlusion";
 import { applyGamepadRumble } from "./gamepad-rumble";
@@ -163,6 +164,7 @@ import type { LayerCameraState } from "@haptic/core";
 import { createCameraMotionProbe, observeViewInput } from "./view-activity";
 import { CommandSourcePreparation } from "./command-source-preparation";
 import {
+  ALBEDO_2D_TEXTURE_SAMPLING,
   bindResourceCacheToHandle,
   acquireMaterialTexture,
   materialTextureSampling,
@@ -230,7 +232,7 @@ import {
   meshForPlayComponent,
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
-import { applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
+import { albedo2DTextureGuids, applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
 import { nearestTexturesEnabled, observeNearestTextures, setNearestTextures } from "./nearest-textures";
 import { FontRegistry } from "./font-registry";
 import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimHostFromBinding, type MissingAnimClip } from "./anim-apply";
@@ -4355,17 +4357,22 @@ function initializeEngine(
               samplings.set(binding.filter ?? "linear", { ...MATERIAL_TEXTURE_SAMPLING, ...materialTextureSampling(binding.filter) });
             }
           }
+          // The textures the scope's Sprites, Sprite Animations and Tilesets draw, in the sampling their quads lease.
+          // The scope holds that variant, so a spawned sprite finds it ready, and the last sprite's release never
+          // retires a sampling a later spawn needs again.
+          const albedo2D = albedo2DTextureGuids(prepared.assets);
           type TexturePreparation = { guid: string; bytes: Uint8Array | Blob; isCube: boolean; sampling: TextureSamplingOptions };
           const textures = [...prepared.assets?.textureBytes ?? []].flatMap(([guid, bytes]): TexturePreparation[] => {
             const isCube = bytes instanceof Blob
               ? bytes.type === "application/vnd.babylon.env" || bytes.type === "image/vnd-ms.dds"
               : environmentTextureContainer(bytes) !== null;
             if (isCube) return [{ guid, bytes, isCube, sampling: { isCube } as TextureSamplingOptions }];
-            const sampled = materialSamplings.get(guid);
-            if (sampled) return [...sampled.values()].map((sampling) => ({ guid, bytes, isCube, sampling }));
-            // No Material here samples it: its consumer (a sprite, a 2D image, a Material of another scope) takes its own
-            // sampling. One already on the GPU in any sampling is decoded and uploaded: preparing it in a sampling nobody
-            // may take would upload it again. Otherwise warm the sampling Materials take, as most textures are theirs.
+            const samplings = [...materialSamplings.get(guid)?.values() ?? []];
+            if (albedo2D.has(guid)) samplings.push(ALBEDO_2D_TEXTURE_SAMPLING);
+            if (samplings.length) return samplings.map((sampling) => ({ guid, bytes, isCube, sampling }));
+            // Neither a Material nor a 2D albedo here samples it: its consumer (a 2D image, a Material of another scope)
+            // takes its own sampling. One already on the GPU in any sampling is decoded and uploaded: preparing it in a
+            // sampling nobody may take would upload it again. Otherwise warm the sampling Materials take.
             if (ResourceCache.hasAnyReadyTexture(sharedCache, guid, bytes)) return [];
             return [{ guid, bytes, isCube, sampling: MATERIAL_TEXTURE_SAMPLING }];
           });
@@ -4779,7 +4786,8 @@ function pendingSceneTextureWork(scene: Scene): string[] {
       pending.push(`material "${material.name}" samples`);
     }
     for (const texture of material.getActiveTextures()) {
-      if (!texture.isReady()) pending.push(`material "${material.name}" texture "${texture.name}"`);
+      // A disposed texture never becomes ready, and nothing draws it: waiting on it could only end at the deadline.
+      if (!texture.isReady() && !isDisposedGpuTexture(texture)) pending.push(`material "${material.name}" texture "${texture.name}"`);
     }
   }
   return pending;

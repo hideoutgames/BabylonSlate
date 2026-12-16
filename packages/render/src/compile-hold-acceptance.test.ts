@@ -51,7 +51,8 @@ import {
   areaRectLightBindings, createDefaultScene, type AntiAliasingMode, normalizeRenderingQuality,
   normalizeRenderSettings, parseText2DProperties, parseText3DProperties, UNITS_PER_METRE,
 } from "@haptic/core";
-import { AREA_EMISSION_EDGE, decodeAreaEmission, encodeAreaEmission } from "@haptic/assets";
+import { AREA_EMISSION_EDGE, createDefaultSpritePayload, decodeAreaEmission, encodeAreaEmission } from "@haptic/assets";
+import { encodeRgbaPng } from "./png-encode";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { instanceParameterOf } from "./instance-parameters";
 import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
@@ -1767,7 +1768,12 @@ describe("a visual re-sent every tick", () => {
     "a box with a 2D Text part": { meshAssetGuid: null, meshKind: "box", parts: [
       part("body", "box"), part("label", "2dtext", { text2d: parseText2DProperties({ text: "Hi" }) }),
     ] },
-    "a sprite": { meshAssetGuid: null, meshKind: "sprite" },
+    "a sprite": { meshAssetGuid: "coin-sprite", meshKind: "sprite" },
+  };
+  /** The Sprite a sprite visual draws: Play draws no quad for a sprite without a texture. */
+  const SPRITE_ASSETS = {
+    textureBytes: new Map([["coin", encodeRgbaPng(2, 2, new Uint8Array(16).fill(200))]]),
+    spritePayloads: new Map([["coin-sprite", { ...createDefaultSpritePayload(), textureGuid: "coin" }]]),
   };
   const actor = (assign: Actor["assign"]): Actor => ({ slotId: SLOT, guid: "visual", position: [0, 2, -4], assign });
   type Row = { kept: boolean; drawn: boolean; hidden: boolean; held: boolean };
@@ -1780,7 +1786,9 @@ describe("a visual re-sent every tick", () => {
    * reveal and whether the view held its image.
    */
   async function resend(model: Model, assign: (frame: number) => Actor["assign"]) {
-    const world = playWorld(model, [actor(assign(-1))]);
+    const world = playWorld(model, []);
+    world.handle.setMeshAssets(SPRITE_ASSETS);
+    world.place(actor(assign(-1)));
     await settle(world);
     const drawn = spawnDraws();
     const meshes = () => {
