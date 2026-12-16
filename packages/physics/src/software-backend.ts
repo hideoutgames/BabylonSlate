@@ -1083,7 +1083,7 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
     const a = self && aabbForCollider(self.desc, body.transform);
     const snap = character.desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
     let grounded = false;
-    if (translation.y <= 0 && a) {
+    if (translation.y <= 0 && a && !character.desc.free) {
       let closest = Infinity;
       for (const b of obstacles) {
         const gap = a.min.y - b.max.y;

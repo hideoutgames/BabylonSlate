@@ -982,9 +982,11 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     if (this.characters.has(desc.id)) this.destroyCharacterController(desc.id);
     const controller = this.world.createCharacterController(desc.offset);
     const angle = (desc.maxSlopeAngle ?? 50) * Math.PI / 180;
-    controller.setMaxSlopeClimbAngle(angle);
-    controller.setMinSlopeSlideAngle(angle);
-    const snap = desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
+    // Free movement has no floor: no slope is too steep to climb and none is too shallow to slide along, so every
+    // surface slides (a top-down character slides along a wall in Y as in X).
+    controller.setMaxSlopeClimbAngle(desc.free ? Math.PI : angle);
+    controller.setMinSlopeSlideAngle(desc.free ? 0 : angle);
+    const snap = desc.free ? 0 : desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
     if (snap > 0) controller.enableSnapToGround(snap);
     this.characters.set(desc.id, { desc: { ...desc }, controller, grounded: false });
   }
@@ -1035,7 +1037,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       });
       return { movement: character.controller.computedMovement(), grounded: character.controller.computedGrounded() };
     };
-    const snap = character.desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
+    const snap = character.desc.free ? 0 : character.desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
     let moved = reposition;
     let movement: { x: number; y: number };
     let grounded: boolean;
@@ -1067,7 +1069,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
         this.queriesDirty = true;
       }
     }
-    grounded = translation.y <= 0 && grounded;
+    grounded = !character.desc.free && translation.y <= 0 && grounded;
     character.grounded = grounded;
     // The solve keeps the start pose's rotation (including any tilt out of the plane).
     const pose: PhysicsTransform = {
