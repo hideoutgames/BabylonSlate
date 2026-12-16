@@ -5,14 +5,20 @@ import { MaterialLibrary, materialUnavailable } from "./material-library";
 import type { ParticleMaterialOwner } from "./particle-service";
 import type { ResourceLease } from "./resource-cache";
 
-/** An emitter owns a mutable instance, while MaterialLibrary owns its compiled generation and texture bindings. */
+/**
+ * A particle system's Material lease. Particle Material parameters are not driven per system, so every lease of one
+ * owner key (`ParticleMaterialOwner`) and one generation shares one Material: the first builds it, later ones (each
+ * spawn of an effect) take a reference and build nothing, and the last release disposes it. The generation is part of
+ * the key, so a lease never adopts or replaces a Material of another generation that systems still draw with.
+ */
 export function acquireParticleMaterial(
   library: MaterialLibrary,
   guid: string,
   document: MaterialDocument,
   owner: ParticleMaterialOwner,
 ): ResourceLease<NodeMaterial> | null {
-  const options = { instanceKey: owner.instanceKey };
+  const generation = library.generationOf(document);
+  const options = { instanceKey: generation === null ? owner.instanceKey : `${owner.instanceKey}:${generation}` };
   const acquired = library.acquire(owner.scene, guid, document, options);
   if (materialUnavailable(acquired)) return null;
   if (acquired.material.mode !== NodeMaterialModes.Particle) {

@@ -62,6 +62,7 @@ describe("ParticleService", () => {
       handle?.scene.dispose();
       handle?.engine.dispose();
     }
+    vi.restoreAllMocks();
   });
 
   function host(options: {
@@ -76,6 +77,10 @@ describe("ParticleService", () => {
   } = {}) {
     const handle = createTestEngine();
     handles.push(handle);
+    // The stand-in Material compiles nothing: a bound system is as ready to draw as a compiled one. A case about
+    // systems that are not ready yet sets these spies' answers itself.
+    vi.spyOn(ParticleSystem.prototype, "isReady").mockReturnValue(true);
+    vi.spyOn(GPUParticleSystem.prototype, "isReady").mockReturnValue(true);
     if (options.gpu) vi.spyOn(handle.engine, "getCaps").mockReturnValue({ ...handle.engine.getCaps(), supportTransformFeedbacks: true });
     const emitterMesh = MeshBuilder.CreateBox("emitter", { size: 0.1 }, handle.scene);
     const leases = { acquired: 0, released: 0 };
@@ -531,6 +536,89 @@ describe("ParticleService", () => {
     service.drawingUnstartedSystems(() => {});
     expect(service.spawnableSystemsUndrawn()).toBe(false);
     service.dispose();
+  });
+
+  describe("a latent preparation's systems (Spawn Actor's preload, a Class load)", () => {
+    /** Systems a frame draws: the ones started while it draws (NullEngine draws nothing, so the test records them). */
+    function recordDraws(scene: Scene, drawn: Set<unknown>) {
+      scene.onBeforeRenderObservable.add(() => { for (const system of scene.particleSystems) if (system.isStarted()) drawn.add(system); });
+    }
+    /** A program for `system` to draw with, its Material's (Babylon keeps it in the system's custom wrappers). */
+    function program(system: unknown) {
+      const effect = { _refCount: 1, dispose: vi.fn() };
+      (system as { _customWrappers: Record<number, { effect: unknown }> })._customWrappers = { 0: { effect } };
+      return effect;
+    }
+    const systems = (guids: string[]) => new Map(guids.map((guid) => [guid, { emitterGuids: ["em-1"], space: "world" as const, previewSkybox: true }]));
+
+    it("prepares the systems it adds unstarted, draws one a frame within the first-draw budget, and resolves once each drew, keeping its programs", async () => {
+      const drawn = new Set<unknown>();
+      const { scene, service, frame } = host({ programsDrawn: (system) => drawn.has(system) });
+      recordDraws(scene, drawn);
+      service.setLibrary({ emitters: new Map([["em-1", basic()]]), systems: systems(["held", "played", "added-1", "added-2"]) });
+      service.handleCommand({ type: "assignParticle", slotId: 1, actorGuid: "fx", componentId: "particle-1", particleSystemGuid: "played", play: true });
+      await vi.waitFor(() => expect(scene.particleSystems[0]!.isStarted()).toBe(true));
+      drawn.add(scene.particleSystems[0]);
+      let resolved = false;
+      // "held" was in the library before the preparation, "played" a component plays: only the two it adds prepare.
+      void service.warmSpawnableSystems({}, ["held", "played", "added-1", "added-2"], new Set(["played", "added-1", "added-2"]))
+        .then(() => { resolved = true; });
+      const warm = scene.particleSystems.slice(1) as ParticleSystem[];
+      expect(warm.map((system) => system.name)).toEqual(["particle:particle-service:spawnable:added-1:0", "particle:particle-service:spawnable:added-2:0"]);
+      // Each on an emitter of its own at effect scale 0, so the frames it draws in show nothing of it.
+      expect(warm.map((system) => (system.emitter as Mesh).scaling.asArray())).toEqual([[0, 0, 0], [0, 0, 0]]);
+      expect(service.stats().systems).toBe(1);
+      await vi.waitFor(() => expect(service.spawnableSystemsPending()).toBe(false));
+      const programs = warm.map(program);
+      frame();
+      // The frame's one first draw: the first system drew, unstarted, and is retired keeping its program.
+      expect([drawn.has(warm[0]), drawn.has(warm[1]), warm[0]!.isStarted(), scene.particleSystems.includes(warm[0]!)]).toEqual([true, false, false, false]);
+      await Promise.resolve();
+      expect(resolved).toBe(false);
+      frame();
+      await vi.waitFor(() => expect(resolved).toBe(true));
+      expect(scene.particleSystems).toHaveLength(1);
+      expect(programs.map((effect) => effect._refCount)).toEqual([2, 2]);
+      service.dispose();
+    });
+
+    it("keeps a system's programs while any preparation or the scene load holds it, and releases them with the last", async () => {
+      const { scene, service, frame } = host();
+      recordDraws(scene, new Set());
+      service.setLibrary({ emitters: new Map([["em-1", basic()]]), systems: systems(["added"]) });
+      const first = {};
+      const second = {};
+      const warmed = service.warmSpawnableSystems(first, ["added"], new Set(["added"]));
+      const [system] = scene.particleSystems;
+      const effect = program(system);
+      frame();
+      await warmed;
+      // A later preparation of the same sources holds it too, preparing nothing again; so does the next scene load.
+      await service.warmSpawnableSystems(second, ["added"], new Set());
+      service.prepareSpawnableSystems();
+      expect(scene.particleSystems).toHaveLength(0);
+      service.releaseWarmSystems(first);
+      service.prepareSpawnableSystems();
+      service.releaseWarmSystems(second);
+      expect(effect.dispose).not.toHaveBeenCalled();
+      // A load of a scene without it lets go of the last hold.
+      service.setLibrary({ emitters: new Map([["em-1", basic()]]), systems: new Map() });
+      service.prepareSpawnableSystems();
+      expect(effect.dispose).toHaveBeenCalledTimes(1);
+      service.dispose();
+    });
+
+    it("retires a system still preparing when its preparation is released, and resolves its wait", async () => {
+      const { scene, service, leases } = host({ ready: () => new Promise(() => {}) });
+      service.setLibrary({ emitters: new Map([["em-1", basic()]]), systems: systems(["added"]) });
+      const owner = {};
+      const warmed = service.warmSpawnableSystems(owner, ["added"], new Set(["added"]));
+      expect(scene.particleSystems).toHaveLength(1);
+      service.releaseWarmSystems(owner);
+      await warmed;
+      expect([scene.particleSystems.length, leases.released, (scene as unknown as { _isReadyChecks: unknown[] })._isReadyChecks.length]).toEqual([0, 1, 0]);
+      service.dispose();
+    });
   });
 
   it("starts systems whose programs never drew one per frame, and drawn ones at once", async () => {

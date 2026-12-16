@@ -4325,6 +4325,8 @@ function initializeEngine(
         releaseSceneSources(owner);
       };
       preparation?.signal?.addEventListener("abort", cancel, { once: true });
+      // The Particle Systems the library holds before this scope's: a warm preparation prepares only those it adds.
+      const heldParticleSystems = new Set(installedSources.particleLibrary?.systems.keys() ?? []);
       try {
         if (!isSceneSourceAssetsSubset(owned, installedSources)) installOwnedSources();
         // Each group (fonts, textures, Materials, models) is scheduled at once: the
@@ -4429,8 +4431,20 @@ function initializeEngine(
           }));
           // What a latent spawn (Spawn Actor, a Class load) prepared compiles now, against the current lighting,
           // so it resolves with the actor's variants ready; anything this misses is hidden per mesh until it compiles.
-          if (options.playMode && preparation.warm)
+          if (options.playMode && preparation.warm) {
             await warmSpawnables(scene, { materials: spawnableMaterials, containers: spawnableContainers }, check);
+            // Its Particle Systems too: each the library gained with it is prepared unstarted and drawn, in steady
+            // frames within the first-draw budget, so a spawn neither builds, links nor first-draws its programs. They
+            // stay compiled until this scope and every other holder let go.
+            const systems = [...prepared.particleLibrary?.systems.keys() ?? []];
+            if (particleService && systems.length) {
+              const warmOwner = {};
+              nativeReleases.push(() => particleService.releaseWarmSystems(warmOwner));
+              await particleService.warmSpawnableSystems(warmOwner, systems,
+                new Set(systems.filter((guid) => !heldParticleSystems.has(guid))));
+              check();
+            }
+          }
           if (prepared.audioLibrary?.audio.size && audioService)
             nativeReleases.push(await audioService.preload([...prepared.audioLibrary.audio.keys()], preparation.priority));
           check();

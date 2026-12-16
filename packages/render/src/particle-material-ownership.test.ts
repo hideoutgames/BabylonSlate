@@ -17,7 +17,7 @@ const emitter = { kind: "basic" as const, payload: normalizeParticleEmitterPaylo
 const system = (guid: string) => ({ emitterGuids: [guid], space: "world" as const, previewSkybox: true });
 
 describe("scene and emitter material ownership", () => {
-  it.each([{ reverse: false, splitScene: false }, { reverse: true, splitScene: false }, { reverse: false, splitScene: true }, { reverse: true, splitScene: true }])("gives each emitter its own Material instance in its owning scene ($reverse/$splitScene)", async ({ reverse, splitScene }) => {
+  it.each([{ reverse: false, splitScene: false }, { reverse: true, splitScene: false }, { reverse: false, splitScene: true }, { reverse: true, splitScene: true }])("leases each emitter's Material in its owning scene, one Material per scene that outlives a released holder ($reverse/$splitScene)", async ({ reverse, splitScene }) => {
     const host = createTestEngine();
     const overlay = new Scene(host.engine);
     const blueScene = splitScene ? overlay : host.scene;
@@ -43,22 +43,49 @@ describe("scene and emitter material ownership", () => {
     }
     const systems = [...new Set([...host.scene.particleSystems, ...blueScene.particleSystems])] as ParticleSystem[];
     expect(systems).toHaveLength(2);
-    await vi.waitFor(() => { for (const native of systems) expect(native.isStarted()).toBe(true); });
+    // Bound: both play (NullEngine never readies a system's readiness texture, so neither starts to draw).
+    await vi.waitFor(() => { for (const guid of ["red", "blue"]) expect(service.playbackState(guid, "particle")).toBe("playing"); });
     expect(materials).toHaveLength(2);
-    expect(materials[0]!.lease.resource).not.toBe(materials[1]!.lease.resource);
-    for (const { lease, owner } of materials) {
-      expect(owner.scene).toBe(owner.instanceKey.includes(":blue:") ? blueScene : host.scene);
-      expect(lease.resource.getScene()).toBe(owner.scene);
-    }
+    // Particle Material parameters are not driven per system: the emitters of one scene share its Material.
+    expect(materials[0]!.lease.resource === materials[1]!.lease.resource).toBe(!splitScene);
+    for (const { lease, owner } of materials) expect(lease.resource.getScene()).toBe(owner.scene);
     const blue = blueScene.particleSystems.find((native) => native.name.includes("blue"))!;
-    const blueMaterial = materials.find(({ owner }) => owner.instanceKey.includes(":blue:"))!.lease;
+    const blueMaterial = materials.find(({ owner }) => owner.scene === blueScene)!.lease.resource;
     service.handleCommand({ type: "despawn", slotId: 1, actorGuid: "red" });
     expect(owners).toBe(1);
     expect(host.scene.particleSystems).toHaveLength(splitScene ? 0 : 1);
     expect(blueScene.particleSystems).toEqual([blue]);
-    expect(blueScene.materials).toContain(blueMaterial.resource);
+    // Red's release leaves the Material blue still draws with.
+    expect(blueScene.materials).toContain(blueMaterial);
     service.dispose();
     expect(owners).toBe(0);
+    expect(blueScene.materials).not.toContain(blueMaterial);
+  });
+
+  it("builds a spawned effect's Material once for every spawn, and disposes it when the last spawn goes", async () => {
+    const host = createTestEngine();
+    const library = new MaterialLibrary();
+    const document = createDefaultMaterialDocument("Pickup flash", "particle");
+    const service = new ParticleService({ scene: host.scene, gpuSupported: false,
+      acquireMaterial: (guid, owner) => acquireParticleMaterial(library, guid, document, owner) });
+    cleanups.push(() => { service.dispose(); library.dispose(); host.scene.dispose(); host.engine.dispose(); });
+    service.setLibrary({ emitters: new Map([["flash", emitter]]), systems: new Map([["flash", system("flash")]]) });
+    const builds = vi.spyOn(NodeMaterial.prototype, "build");
+    const particleMaterials = () => host.scene.materials.filter((material) => material.name.startsWith("material:"));
+    // Spawn Particles At Location: each spawn is a new actor with one Play On Start component, the previous ones still playing.
+    for (const [slot, actor] of ["a", "b", "c"].entries()) {
+      service.handleCommand({ type: "assignParticle", slotId: slot + 1, actorGuid: actor, componentId: "particle", particleSystemGuid: "flash" });
+      await vi.waitFor(() => expect(service.playbackState(actor, "particle")).toBe("playing"));
+    }
+    expect(host.scene.particleSystems).toHaveLength(3);
+    expect(builds).toHaveBeenCalledTimes(1);
+    expect(particleMaterials()).toHaveLength(1);
+    const [material] = particleMaterials();
+    // Each actor is destroyed once its effect ends; the Material goes with the last.
+    for (const [slot, actor] of ["a", "b"].entries()) service.handleCommand({ type: "despawn", slotId: slot + 1, actorGuid: actor });
+    expect(particleMaterials()).toEqual([material]);
+    service.handleCommand({ type: "despawn", slotId: 3, actorGuid: "c" });
+    expect(particleMaterials()).toEqual([]);
   });
 
   it("Stop before material completion cancels publication and removes every readiness check", async () => {
