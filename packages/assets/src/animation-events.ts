@@ -4,6 +4,8 @@
  * the graph's Animation Object, and an event may also act on its own (Play Sound, Spawn Particle System).
  */
 
+import { nextCopyName } from "./unique-names";
+
 /** What an event does on its own, with no script: a sound from the actor, or a particle system at a bone or the actor. */
 export type AnimationEventAction =
   | { kind: "playSound"; assetGuid: string; volume: number }
@@ -115,6 +117,27 @@ export function nextAnimationEventId(events: ReadonlyArray<{ id: string }>): str
   let index = events.length + 1;
   while (used.has(`event-${index}`)) index += 1;
   return `event-${index}`;
+}
+
+/**
+ * `events` with a deep copy of the event `eventId` right after it: a fresh id, the next free copy name and every other
+ * field (time, window, Trigger Weight, Action) unchanged. Returns null when no event has that id.
+ */
+export function duplicateAnimationEvent<T extends { id: string; name: string }>(
+  events: readonly T[],
+  eventId: string,
+): { events: T[]; id: string } | null {
+  const index = events.findIndex((event) => event.id === eventId);
+  const original = events[index];
+  if (!original) return null;
+  const copy: T = {
+    ...structuredClone(original),
+    id: nextAnimationEventId(events),
+    name: nextCopyName(original.name, events.map((event) => event.name)),
+  };
+  const next = [...events];
+  next.splice(index + 1, 0, copy);
+  return { events: next, id: copy.id };
 }
 
 /** An event as an Animation Graph player fires it: its name, time and length in ms, Trigger Weight and action. */

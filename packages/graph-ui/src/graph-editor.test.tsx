@@ -4352,7 +4352,7 @@ describe("GraphEditor", () => {
     const labels = (root: HTMLElement) =>
       [...root.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
     expect(labels(getByTestId("graph-tool-rail"))).toEqual(["Pointer", "Drag Select", "Pan", "Cut Links"]);
-    expect(labels(getByTestId("graph-toolbar"))).toEqual(["Copy", "Paste", "Delete", "Break Links", "Format"]);
+    expect(labels(getByTestId("graph-toolbar"))).toEqual(["Copy", "Paste", "Duplicate", "Delete", "Break Links", "Format"]);
     expect(labels(getByTestId("graph-viewport-controls"))).toEqual(["Zoom In", "Zoom Out", "Size Graph To Fit"]);
     expect(queryByTestId("graph-zoom-level")).toBeNull();
     expect(queryByText(/\d+%/)).toBeNull();
@@ -5559,6 +5559,7 @@ describe("GraphEditor", () => {
     });
     expect(getByTestId("graph-delete").hasAttribute("disabled")).toBe(true);
     expect(getByTestId("graph-copy").hasAttribute("disabled")).toBe(true);
+    expect(getByTestId("graph-duplicate").hasAttribute("disabled")).toBe(true);
     expect(container.querySelector('[data-id="in-1"]')).not.toBeNull();
   });
 
@@ -5683,6 +5684,25 @@ describe("GraphEditor", () => {
     } finally {
       now.mockRestore();
     }
+  });
+
+  it("duplicates the selection from the toolbar in one change and leaves the clipboard alone", () => {
+    const onChange = vi.fn();
+    const { container, getByTestId } = render(<GraphEditor initialGraph={graphWithWiredPins()} onChange={onChange} />);
+    expect(getByTestId("graph-duplicate").hasAttribute("disabled")).toBe(true);
+    expect(getByTestId("graph-paste").hasAttribute("disabled")).toBe(true);
+    fireEvent.keyDown(document.body, { key: "Control", code: "ControlLeft" });
+    fireEvent.click(container.querySelector('.react-flow__node[data-id="log-a"]')!);
+    fireEvent.click(container.querySelector('.react-flow__node[data-id="log-b"]')!);
+    fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" });
+    onChange.mockClear();
+    fireEvent.click(getByTestId("graph-duplicate"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const last = onChange.mock.calls[0]![0] as GraphDocument;
+    // The two nodes and the wire between them are copied.
+    expect(last.nodes).toHaveLength(5);
+    expect(last.edges).toHaveLength(3);
+    expect(getByTestId("graph-paste").hasAttribute("disabled")).toBe(true);
   });
 
   it("deletes the selection with Backspace only in the graph last pressed", async () => {
@@ -6132,6 +6152,17 @@ describe("GraphEditor", () => {
     );
     expect(queryByTestId("graph-copy")).toBeNull();
     expect(queryByTestId("graph-paste")).toBeNull();
+    // Duplicate is a copy and a paste, so it goes with them.
+    expect(queryByTestId("graph-duplicate")).toBeNull();
+  });
+
+  it("hides Duplicate alone when listed in hiddenToolbarActions", () => {
+    const { queryByTestId, getByTestId } = render(
+      <GraphEditor initialGraph={graphWithPins()} hiddenToolbarActions={["duplicate"]} />,
+    );
+    expect(queryByTestId("graph-duplicate")).toBeNull();
+    expect(getByTestId("graph-copy")).toBeTruthy();
+    expect(getByTestId("graph-paste")).toBeTruthy();
   });
 
   it("opens host actions from a custom event node context menu", () => {

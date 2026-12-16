@@ -4,14 +4,15 @@ node: range.clampInt
 
 # Clamp Int To Range
 
-Returns **Value** limited to the range.
+Returns **Value** limited to **Min** and **Max**.
 
 ## Inputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Value | Integer |  |
-| Range | Int Range |  |
+| Min | Integer | The lower end of the range. |
+| Max | Integer | The upper end of the range. |
 
 ## Outputs
 
@@ -22,4 +23,5 @@ Returns **Value** limited to the range.
 ## Notes
 
 - A value inside the range is returned unchanged.
-- See [Curves and ranges](../curves-and-ranges.md).
+- If **Min** is greater than **Max**, the two are swapped.
+- To use a Range value, break it and connect its **Min** and **Max**; see [Curves and ranges](../curves-and-ranges.md).

@@ -399,6 +399,21 @@ describe("AnimGraphEditor", () => {
     ]);
   });
 
+  it("duplicates a variable right after it under the next free name", () => {
+    const doc = createDefaultAnimGraph();
+    doc.variables = [
+      { id: "var-1", name: "Speed", typeId: "float", defaultValue: 2 },
+      { id: "var-2", name: "Grounded", typeId: "bool", defaultValue: true },
+    ];
+    renderAnimGraph(doc);
+    fireEvent.click(screen.getByTestId("anim-graph-variable-duplicate-var-1"));
+    expect(lastCommit().variables).toEqual([
+      doc.variables[0],
+      { id: "var-3", name: "Speed 2", typeId: "float", defaultValue: 2 },
+      doc.variables[1],
+    ]);
+  });
+
   it("asks before removing a variable a transition rule reads, then removes it", () => {
     const doc = locoGraph();
     doc.variables = [{ id: "var-speed", name: "Speed", typeId: "float", defaultValue: 0 }];

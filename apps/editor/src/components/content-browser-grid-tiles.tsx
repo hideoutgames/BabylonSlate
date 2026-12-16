@@ -26,7 +26,6 @@ export type ContentBrowserGridActions = {
   openAsset: (asset: IndexedAsset) => void;
   openFolderMenu: (path: string, clientX: number, clientY: number) => void;
   openAssetMenu: (guid: string, clientX: number, clientY: number) => void;
-  consumeSelectClick: () => boolean;
   /** Ends a tile's inline rename with the new name, or null to keep it. */
   finishRename: (hit: ContentBrowserTileHit, name: string | null) => void;
 };
@@ -63,6 +62,8 @@ export type ContentBrowserGridTilesProps = {
   changes: ContentBrowserChangeStatuses;
   /** The tile showing an inline rename. */
   renaming: ContentBrowserTileHit | null;
+  /** Select mode: every tile shows its selection mark. */
+  selecting: boolean;
   actions: ContentBrowserGridActions;
 };
 
@@ -89,6 +90,7 @@ export const ContentBrowserGridTiles = memo(function ContentBrowserGridTiles({
   locks,
   changes,
   renaming,
+  selecting,
   actions,
 }: ContentBrowserGridTilesProps) {
   const cells = [];
@@ -106,6 +108,7 @@ export const ContentBrowserGridTiles = memo(function ContentBrowserGridTiles({
           icon={folderIcons.get(item.path)}
           selected={selectedFolderPaths.has(item.path)}
           renaming={renaming?.kind === "folder" && renaming.path === item.path}
+          selecting={selecting}
           actions={actions}
         />,
       );
@@ -131,6 +134,7 @@ export const ContentBrowserGridTiles = memo(function ContentBrowserGridTiles({
         lockOwnerName={lock?.ownerName}
         changeStatus={changes.get(asset.path) ?? null}
         renaming={renaming?.kind === "asset" && renaming.guid === guid}
+        selecting={selecting}
         actions={actions}
       />,
     );
@@ -150,6 +154,7 @@ const FolderGridCell = memo(function FolderGridCell({
   icon,
   selected,
   renaming,
+  selecting,
   actions,
 }: {
   index: number;
@@ -159,6 +164,7 @@ const FolderGridCell = memo(function FolderGridCell({
   icon: LucideIcon | undefined;
   selected: boolean;
   renaming: boolean;
+  selecting: boolean;
   actions: ContentBrowserGridActions;
 }) {
   const onSelect = useCallback(
@@ -182,7 +188,7 @@ const FolderGridCell = memo(function FolderGridCell({
         name={name}
         icon={icon}
         selected={selected}
-        consumeSelectClick={actions.consumeSelectClick}
+        selecting={selecting}
         onSelect={onSelect}
         onOpen={onOpen}
         onLongPressMenu={onLongPressMenu}
@@ -208,6 +214,7 @@ const AssetGridCell = memo(function AssetGridCell({
   lockOwnerName,
   changeStatus,
   renaming,
+  selecting,
   actions,
 }: {
   index: number;
@@ -224,6 +231,7 @@ const AssetGridCell = memo(function AssetGridCell({
   lockOwnerName: string | undefined;
   changeStatus: "added" | "modified" | null;
   renaming: boolean;
+  selecting: boolean;
   actions: ContentBrowserGridActions;
 }) {
   const guid = asset.header.guid;
@@ -252,7 +260,7 @@ const AssetGridCell = memo(function AssetGridCell({
         encoding={encoding}
         unsaved={unsaved}
         onSelect={onSelect}
-        consumeSelectClick={actions.consumeSelectClick}
+        selecting={selecting}
         onOpen={onOpen}
         sourceControlEnabled={sourceControlEnabled}
         lockState={lockState}

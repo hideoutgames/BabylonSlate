@@ -53,7 +53,8 @@ describe("ScriptContext members", () => {
       const host = new ScriptHost(services({ seed }));
       const a = host.createContext(null, 0, 0);
       const b = host.createContext(null, 0, 0);
-      return [a.randomInRange("int", { Min: 1, Max: 6 }), a.random.float(), b.randomInRange("float", { Min: 10, Max: 20 })];
+      // Min above Max swaps, for Int and Float alike.
+      return [a.randomInRange("int", 6, 1), a.random.float(), b.randomInRange("float", 20, 10)];
     };
     const rng = new RandomStream("11");
     const expected = [1 + (rng.next() % 6), rng.nextFloat(), 10 + 10 * rng.nextFloat()];

@@ -7,7 +7,7 @@ For example, a Damageable interface with an Apply Damage method lets a weapon da
 ## Create a Script Interface
 
 1. In the **Content Browser**, choose **New Asset > Scripting > Script Interface**.
-2. Open it. In **Methods**, tap **Add method** (**+**).
+2. Open it. In **Methods**, tap **Add Method** (**+**). **Duplicate Method** (<kbd>Mod</kbd>+<kbd>D</kbd>) adds a copy of the selected method and its pins right after it, named like **Apply Damage_1**.
 3. Select the method. In the **Inspector**, set its **Name** and add **Pins**. Each pin has a name, a type and a direction: inputs are passed in, outputs are returned.
 
 **Preview** shows the method as a function node. See [Script Interface](../assets/script-interface.md) for the editor.

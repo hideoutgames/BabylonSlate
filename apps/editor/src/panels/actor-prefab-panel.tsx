@@ -16,7 +16,7 @@ import {
 } from "@haptic/editor-kit";
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
-import { MoreHorizontalIcon, PencilIcon, PlusIcon, Trash2Icon, ZapIcon } from "lucide-react";
+import { CopyPlusIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, Trash2Icon, ZapIcon } from "lucide-react";
 import { usePrefabEditing } from "../context/prefab-editing-context";
 import { useGraphEditing } from "../context/graph-editing-context";
 import { useSceneEditing } from "../context/scene-editing-context";
@@ -182,6 +182,7 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
     setSelectedIds,
     addComponent,
     removeSelected,
+    duplicateComponents,
     reparentComponent,
     renameComponent,
     wrapComponents,
@@ -398,9 +399,9 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
 
   // Menus opened on a row act on the selection that opening made, so their
   // items call the latest handlers rather than those of the render that built them.
-  const latest = useRef({ removeSelected, deleteSelected });
+  const latest = useRef({ removeSelected, deleteSelected, duplicateComponents });
   useLayoutEffect(() => {
-    latest.current = { removeSelected, deleteSelected };
+    latest.current = { removeSelected, deleteSelected, duplicateComponents };
   });
 
   /** A row menu acts on the selection, or on the row alone when it is outside it. */
@@ -449,6 +450,19 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
         testId: "prefab-row-rename",
         onSelect: () => setRenamingId(rowId),
       },
+      // Copies of the component and its children, as Delete would remove them: not for the root or inherited ones.
+      ...(removable(targets)
+        ? [
+            {
+              id: "duplicate-component",
+              label: "Duplicate",
+              icon: <CopyPlusIcon />,
+              shortcut: keybinds.get("edit.duplicate")?.[0],
+              testId: "prefab-row-duplicate",
+              onSelect: () => latest.current.duplicateComponents(targets),
+            },
+          ]
+        : []),
       ...hierarchyItems,
       // Only a component with events to implement lists them; an implemented one is greyed and opens its node.
       ...(events.length > 0
@@ -488,6 +502,10 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
 
   useKeybindCommand("edit.delete", deleteSelected, {
     enabled: removable(selectedIds),
+    focusWithinRef: panelRef,
+  });
+  useKeybindCommand("edit.duplicate", () => duplicateComponents(selectedIds), {
+    enabled: removable(selectedIds) && renamingId === null,
     focusWithinRef: panelRef,
   });
 

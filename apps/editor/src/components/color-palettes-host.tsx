@@ -14,6 +14,8 @@ import {
   colorPaletteFileName,
   createPalette,
   deletePalette,
+  duplicatePalette,
+  duplicateSwatch,
   moveSwatch,
   readActivePaletteId,
   readColorPaletteFile,
@@ -74,6 +76,10 @@ export function ColorPalettesHost({ children }: { children: ReactNode }) {
       createPalette: (name) => created(createPalette(latest.current, name)),
       renamePalette: (paletteId, name) => write(renamePalette(latest.current, paletteId, name)),
       deletePalette: (paletteId) => write(deletePalette(latest.current, paletteId)),
+      duplicatePalette: (paletteId) => {
+        const edit = duplicatePalette(latest.current, paletteId);
+        return edit ? created(edit) : "";
+      },
       addSwatch: (paletteId, color, name) => {
         const edit = addSwatch(latest.current, paletteId, color, name);
         if (!edit) return "";
@@ -81,6 +87,12 @@ export function ColorPalettesHost({ children }: { children: ReactNode }) {
         return edit.id;
       },
       updateSwatch: (paletteId, swatchId, patch) => write(updateSwatch(latest.current, paletteId, swatchId, patch)),
+      duplicateSwatch: (paletteId, swatchId) => {
+        const edit = duplicateSwatch(latest.current, paletteId, swatchId);
+        if (!edit) return "";
+        write(edit.palettes);
+        return edit.id;
+      },
       removeSwatch: (paletteId, swatchId) => write(removeSwatch(latest.current, paletteId, swatchId)),
       moveSwatch: (paletteId, swatchId, toIndex) => write(moveSwatch(latest.current, paletteId, swatchId, toIndex)),
       addPalette: (source) => created(appendPalette(latest.current, source)),

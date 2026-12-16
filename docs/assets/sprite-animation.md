@@ -21,7 +21,7 @@ Double-tap a Sprite Animation to open it.
 - **Preview**: **Play** or **Pause** the clip, turn **Loop** on or off, and drag the scrubber. The current frame and time sit next to the scrubber. A strip of frames sits below; tap a frame to select it. Every frame's image loads once when the animation opens, so playback never waits for an image.
 - On a frame that is not from a Sprite, drag the collision shapes or their handles to change the frame's **Collision**. See [Collision shapes](../2d/index.md#collision-shapes).
 - **Inspector**: an **Animation** section for the whole clip, a **Sheet** section in Sheet mode, and a section for the selected frame, titled **Frame 1**, **Frame 2** and so on. The header shows the frame count and total length.
-- **Add Frame** adds a frame after the others. The remove button deletes the selected one; the last frame cannot be removed.
+- **Add Frame** adds a frame after the others. The duplicate button copies the selected frame, with its duration, pivot, collision and events, right after it. The remove button deletes the selected one; the last frame cannot be removed.
 
 ## Frames and sheets
 
@@ -68,7 +68,7 @@ A frame's size in the scene is its image's size in pixels (the whole Texture, th
 
 A frame can fire named Animation Events as it starts showing, such as a footstep on each contact frame. A 2D [Animation Graph](animation-graph.md#animation-events) playing the Sprite Animation fires them, and each name runs its own event node in the graph's Animation Object.
 
-Select the frame, then tap **Add Event** under **Events** in the **Inspector**. Each event has a **Name**, a **Trigger Weight** (the weight the Sprite Animation must play at for it to fire) and an optional **Action**: **Play Sound** or **Spawn Particle System** at the actor. Tap **Remove Event** to delete one. A frame with events shows a small diamond on the frame strip; hold the pointer over it to see their names.
+Select the frame, then tap **Add Event** under **Events** in the **Inspector**. Each event has a **Name**, a **Trigger Weight** (the weight the Sprite Animation must play at for it to fire) and an optional **Action**: **Play Sound** or **Spawn Particle System** at the actor. **Duplicate Event** adds a copy after it under the next free name, such as `Step_1`; tap **Remove Event** to delete one. A frame with events shows a small diamond on the frame strip; hold the pointer over it to see their names.
 
 ## Notes
 

@@ -60,7 +60,7 @@ function stubServices(
 }
 
 describe("ScriptHost utility bindings", () => {
-  it("exposes deterministic seeded ctx.random float/int/bool without Math.random", () => {
+  it("exposes deterministic seeded ctx.random float/bool without Math.random", () => {
     const floatsA = (() => {
       const ctx = new ScriptHost(stubServices()).createContext(null, 0, 0);
       return [ctx.random.float(), ctx.random.float(), ctx.random.float()];
@@ -73,13 +73,6 @@ describe("ScriptHost utility bindings", () => {
     expect(floatsA.every((value) => value >= 0 && value < 1)).toBe(true);
 
     const ctx = new ScriptHost(stubServices()).createContext(null, 0, 0);
-    const ints = Array.from({ length: 20 }, () => ctx.random.int(2, 4));
-    expect(ints.every((value) => value >= 2 && value <= 4)).toBe(true);
-    expect(new Set(ints).size).toBeGreaterThan(1);
-    // Bounds beyond 32 bits are kept, not wrapped to a negative Int.
-    const wide = Array.from({ length: 20 }, () => ctx.random.int(3_000_000_000, 3_000_000_010));
-    expect(wide.every((value) => value >= 3_000_000_000 && value <= 3_000_000_010)).toBe(true);
-
     const bools = Array.from({ length: 20 }, () => ctx.random.bool());
     expect(bools.some(Boolean)).toBe(true);
     expect(bools.some((value) => !value)).toBe(true);

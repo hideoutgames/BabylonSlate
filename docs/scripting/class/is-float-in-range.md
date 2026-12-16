@@ -4,14 +4,15 @@ node: range.isFloatInRange
 
 # Is Float In Range
 
-Returns true when **Value** lies inside the range.
+Returns true when **Value** lies between **Min** and **Max**.
 
 ## Inputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Value | Float |  |
-| Range | Float Range |  |
+| Min | Float | The lower end of the range. |
+| Max | Float | The upper end of the range. |
 
 ## Outputs
 
@@ -22,4 +23,5 @@ Returns true when **Value** lies inside the range.
 ## Notes
 
 - Both **Min** and **Max** count as inside the range.
-- See [Curves and ranges](../curves-and-ranges.md).
+- If **Min** is greater than **Max**, the two are swapped.
+- To use a Range value, break it and connect its **Min** and **Max**; see [Curves and ranges](../curves-and-ranges.md).

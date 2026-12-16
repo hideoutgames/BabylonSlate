@@ -1,3 +1,5 @@
+import { nextCopyName } from "./unique-names";
+
 export type SkeletonKind = "skin" | "hierarchy";
 
 export type Vec3Tuple = [number, number, number];
@@ -132,6 +134,23 @@ export function nextSkeletonSocketName(payload: SkeletonPayload, bone: string): 
   const base = `${bone}_Socket`;
   if (!taken.has(base)) return base;
   for (let index = 2; ; index++) if (!taken.has(`${base}${index}`)) return `${base}${index}`;
+}
+
+/**
+ * The Skeleton's sockets with a copy of socket `name` right after it: same bone and offsets, named with the next
+ * free copy name among the sockets and bones. Returns null when no socket has that name.
+ */
+export function duplicateSkeletonSocket(
+  payload: SkeletonPayload,
+  name: string,
+): { sockets: SkeletonSocket[]; name: string } | null {
+  const index = payload.sockets.findIndex((socket) => socket.name === name);
+  const original = payload.sockets[index];
+  if (!original) return null;
+  const copy: SkeletonSocket = { ...structuredClone(original), name: nextCopyName(original.name, skeletonAttachPointNames(payload)) };
+  const sockets = [...payload.sockets];
+  sockets.splice(index + 1, 0, copy);
+  return { sockets, name: copy.name };
 }
 
 /** The bone and socket names an attachment can name, bones first, in the Skeleton's order. */

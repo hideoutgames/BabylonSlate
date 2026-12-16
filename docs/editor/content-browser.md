@@ -21,12 +21,24 @@ The toolbar above the grid has:
 | Search assets… | Filter the grid by name. In the top **assets** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **assets**. |
 | Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. Folders always show. |
 | Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**. |
+| Select | Turn on Select mode to pick several assets and folders by tapping them (see [Select assets](#select-assets)). While it is on, the button reads **Cancel**. On a phone it is the circled check icon next to **New Asset**. |
 
 ## Select assets
 
-- Tap a tile to select it. Drag across tiles to select each one you pass over.
+- Tap a tile to select it. With a mouse, <kbd>Ctrl</kbd>-click (<kbd>Command</kbd>-click on a Mac) adds or removes a tile, and <kbd>Shift</kbd>-click selects every tile up to it.
 - Tap empty space to clear the selection.
 - With a selection, the toolbar shows **Open** (for one asset or folder), **Deselect** and **Delete (N)**.
+
+To select several items by touch, choose **Select** in the toolbar, or **Select** in a tile's menu to start with that tile selected. In Select mode:
+
+- Each tile shows a circle, filled with a check when the tile is selected.
+- Tapping a tile adds it to the selection or removes it. Double-tapping opens nothing, and tapping empty space keeps the selection.
+- **Select All** selects every asset and folder the grid lists, including those you would have to scroll to. Once they are all selected it reads **Deselect All**, which removes them.
+- **Open** and **Delete (N)** act on the selection. Opening an item, or deleting the selection, ends Select mode.
+- Going into another folder clears the selection but keeps Select mode on.
+- Choose **Cancel**, or press <kbd>Esc</kbd>, to clear the selection and leave Select mode.
+
+On a phone, **Open**, **Select All** and **Delete (N)** sit below the grid.
 
 ## Asset menu
 
@@ -35,6 +47,7 @@ Hold or right-click an asset to open its menu. Items depend on the selection:
 | Item | Description |
 | --- | --- |
 | Open | Open the asset in its editor. |
+| Select | Turn on Select mode with the menu's items selected (see [Select assets](#select-assets)). Not shown while Select mode is on. |
 | Open in External Editor | Desktop app, one [Code](../assets/code.md) asset. Open its `.ts` source in your computer's default editor for it. |
 | Generate Thumbnail | Redraw the thumbnail of a Texture, Model, Animation, Material, actor Class, Sprite, Tileset or Tilemap. |
 | Generate MSDF Atlas… | Fonts with a source font file, except pixel fonts. Make or replace the Font's MSDF atlas, with the options in [Font](../assets/font.md#msdf-atlas). Off for a Font in a read-only folder, such as **Engine Content**. |

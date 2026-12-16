@@ -496,7 +496,32 @@ describe("SpriteAnimation editor", () => {
     expect(screen.queryByTestId("property-event-1-time")).toBeNull();
     fireEvent.change(screen.getByTestId("property-event-1-name"), { target: { value: "Step" } });
     expect((onChange.mock.calls.at(-1)![0] as { frames: Array<{ events?: Array<{ name: string }> }> }).frames[0]!.events![0]!.name).toBe("Step");
+    // Duplicate Event adds a copy after it under the next free name.
+    fireEvent.click(screen.getByTestId("sprite-animation-frame-events-duplicate-event-1"));
+    expect((onChange.mock.calls.at(-1)![0] as { frames: Array<{ events?: unknown[] }> }).frames[0]!.events).toEqual([
+      { id: "event-1", name: "Event", triggerWeight: 0.5, action: null },
+      { id: "event-2", name: "Event_1", triggerWeight: 0.5, action: null },
+    ]);
     fireEvent.click(screen.getByTestId("sprite-animation-frame-events-remove-event-1"));
     expect((onChange.mock.calls.at(-1)![0] as { frames: Array<{ events?: unknown }> }).frames[0]!.events).toBeUndefined();
+  });
+
+  it("duplicates the selected frame right after it and selects the copy", () => {
+    const payload = createDefaultSpriteAnimationPayload();
+    payload.frames = [
+      { ...payload.frames[0]!, textureGuid: "a", durationMs: 70, durationMsOverride: true, pivot: { x: 0.2, y: 0.8 } },
+      { ...payload.frames[0]!, textureGuid: "b" },
+    ];
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <SpriteAnimationDetails payload={payload as unknown as Record<string, unknown>} onChange={onChange} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate Frame" }));
+    const next = onChange.mock.calls.at(-1)![0] as typeof payload;
+    expect(next.frames.map((frame) => frame.textureGuid)).toEqual(["a", "a", "b"]);
+    expect(next.frames[1]).toEqual(next.frames[0]);
+    expect(next.frames[1]!.pivot).not.toBe(payload.frames[0]!.pivot);
+    rerender(<SpriteAnimationDetails payload={next as unknown as Record<string, unknown>} onChange={onChange} />);
+    expect(screen.getByTestId("sprite-animation-selected-frame").textContent).toBe("Frame 2");
   });
 });

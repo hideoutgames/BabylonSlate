@@ -8,7 +8,6 @@ import {
   eulerToQuatScratch,
   idleDeviceMotion,
   lookAtRotator,
-  randomInt,
   rotatorToQuat,
   SaveGameError,
   updateDeformerProperties,
@@ -402,7 +401,6 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
   // One generator for every context of the host; each context draws from the host RNG, in call order.
   const random: ScriptContext["random"] = {
     float: () => host.rng.nextFloat(),
-    int: (min, max) => randomInt(host.rng, min, max),
     bool: () => host.rng.nextFloat() < 0.5,
   };
 

@@ -34,6 +34,7 @@ A socket is a named point that follows a bone, such as where a character holds a
 - To add one, select a bone and choose **Add Socket**. It is named after the bone and sits at the bone.
 - Select a socket, in the tree or by tapping its marker in the **Preview**, to edit it under the tree, or drag its gizmo in the **Preview** to move it.
 - Double-click or double-tap a socket in the tree to rename it.
+- **Duplicate Socket** copies the selected socket, on the same bone and with the same offsets, under the next free name, such as `Grip_1`.
 
 | Setting | Description |
 | --- | --- |

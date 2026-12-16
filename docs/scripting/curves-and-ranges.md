@@ -18,7 +18,16 @@ They are ordinary Structures, so **Make** and **Break** work as for any Structur
 
 - Dragging **Min** past **Max** pushes **Max** along, and the other way round. Drag back and the pushed end returns.
 - Typing a **Min** above **Max**, or a **Max** below **Min**, swaps the two when you finish typing.
-- A stored range whose ends cross, for example one built with **Make Int Range**, reads as swapped in the **Inspector** and in every range node.
+- A stored range whose ends cross, for example one built with **Make Int Range**, reads as swapped in the **Inspector**.
+
+## Use a range in range nodes
+
+The range nodes, such as [Random Float In Range](class/random-float-in-range.md) and [Clamp Int To Range](class/clamp-int-to-range.md), take **Min** and **Max** as two separate inputs rather than a range, so you can type the two values on the node or connect any two values. To use a range variable or field:
+
+1. Drag from the range's pin and add **Break** for its range type, such as **Break Float Range**.
+2. Connect the Break node's **Min** to the range node's **Min**, and its **Max** to the range node's **Max**.
+
+A range node swaps a **Min** above **Max**, axis by axis for vectors and rotators, the same way the **Inspector** does. [Map Float Range](class/map-float-range.md) takes two pairs: **In Min** and **In Max**, and **Out Min** and **Out Max**.
 
 ## Edit ranges in the Inspector
 
@@ -129,10 +138,10 @@ Editor previews do not run scripts: the curve editor, curve previews and the Tim
 
 | Node | What it does |
 | --- | --- |
-| [Random Int In Range](class/random-int-in-range.md), [Random Float In Range](class/random-float-in-range.md), [Random Vector2 In Range](class/random-vector2-in-range.md), [Random Vector3 In Range](class/random-vector3-in-range.md), [Random Rotator In Range](class/random-rotator-in-range.md) | Pick a random value inside a range. Integers include both ends; other values go from **Min** up to, but not including, **Max**. |
-| [Clamp Int To Range](class/clamp-int-to-range.md), [Clamp Float To Range](class/clamp-float-to-range.md), [Clamp Vector3 To Range](class/clamp-vector3-to-range.md) | Limit a value to a range. |
-| [Is Int In Range](class/is-int-in-range.md), [Is Float In Range](class/is-float-in-range.md) | Test whether a value is inside a range, both ends included. |
-| [Lerp Float Range](class/lerp-float-range.md), [Map Float Range](class/map-float-range.md) | Blend across a range, or remap a value from one range to another. |
+| [Random Int In Range](class/random-int-in-range.md), [Random Float In Range](class/random-float-in-range.md), [Random Vector2 In Range](class/random-vector2-in-range.md), [Random Vector3 In Range](class/random-vector3-in-range.md), [Random Rotator In Range](class/random-rotator-in-range.md) | Pick a random value between **Min** and **Max**. Integers include both ends; other values go from **Min** up to, but not including, **Max**. |
+| [Clamp Int To Range](class/clamp-int-to-range.md), [Clamp Vector3 To Range](class/clamp-vector3-to-range.md) | Limit a value to **Min** and **Max**. For a Float, use [Clamp](class/clamp.md). |
+| [Is Int In Range](class/is-int-in-range.md), [Is Float In Range](class/is-float-in-range.md) | Test whether a value is between **Min** and **Max**, both ends included. |
+| [Lerp Float Range](class/lerp-float-range.md), [Map Float Range](class/map-float-range.md) | Blend from **Min** to **Max**, or remap a value from one pair of bounds to another. |
 | [Evaluate Float Curve](class/evaluate-float-curve.md), [Evaluate Vector Curve](class/evaluate-vector-curve.md), [Evaluate Color Curve](class/evaluate-color-curve.md) | Read a curve's value at a time. |
 | [Get Float Curve Time Range](class/get-float-curve-time-range.md), [Get Vector Curve Time Range](class/get-vector-curve-time-range.md), [Get Color Curve Time Range](class/get-color-curve-time-range.md), [Get Float Curve Value Range](class/get-float-curve-value-range.md) | Return the times of the first and last keys, or the lowest and highest key values. |
 

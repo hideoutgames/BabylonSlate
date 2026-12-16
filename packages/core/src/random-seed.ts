@@ -94,26 +94,8 @@ export function newSessionSeed(): number {
 
 /** What a Random node draws; a Seeded Random node names the same draw. */
 export type RandomDraw =
-  | "float" | "int" | "bool" | "boolWithWeight" | "unitVector" | "arrayItem" | "shuffle"
+  | "float" | "bool" | "boolWithWeight" | "unitVector" | "arrayItem" | "shuffle"
   | `range:${RangeKind}`;
-
-/** A whole bound for Random Int: truncated like every Int, never wrapped to 32 bits. */
-function wholeBound(value: unknown): number {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.trunc(number) : 0;
-}
-
-/** Random Int: Min to Max, both included; reversed bounds swap. One draw unless they are equal. */
-export function randomInt(rng: Rng, min: unknown, max: unknown): number {
-  const a = wholeBound(min);
-  const b = wholeBound(max);
-  const lo = Math.min(a, b);
-  const hi = Math.max(a, b);
-  if (hi === lo) return lo;
-  const span = hi - lo + 1;
-  // One uint32 covers a span up to 2^32; a wider one scales a float draw.
-  return span <= 0x100000000 ? lo + (rng.next() % span) : lo + Math.floor(rng.nextFloat() * span);
-}
 
 /** Random Unit Vector: uniform over the sphere from two draws. */
 function randomUnitVector(rng: Rng): { x: number; y: number; z: number } {
@@ -142,19 +124,18 @@ function shuffleArray(rng: Rng, array: unknown): unknown[] {
 }
 
 /**
- * One Random node's draw. `a` and `b` are its inputs: Min and Max, Weight, the Array, or the Range. Every
- * value drawn advances the generator by one Step: Random Unit Vector takes two, a Vector In Range three.
+ * One Random node's draw. `a` and `b` are its inputs: Weight, the Array, or Min and Max. Every value drawn
+ * advances the generator by one Step: Random Unit Vector takes two, a Vector In Range three.
  */
 export function drawRandom(rng: Rng, draw: RandomDraw, a?: unknown, b?: unknown): unknown {
   switch (draw) {
     case "float": return rng.nextFloat();
-    case "int": return randomInt(rng, a, b);
     case "bool": return rng.nextFloat() < 0.5;
-    case "boolWithWeight": return rng.nextFloat() < clampToRange("float", a, { Min: 0, Max: 1 });
+    case "boolWithWeight": return rng.nextFloat() < clampToRange("float", a, 0, 1);
     case "unitVector": return randomUnitVector(rng);
     case "arrayItem": return randomArrayItem(rng, a);
     case "shuffle": return shuffleArray(rng, a);
-    default: return randomInRange(draw.slice("range:".length) as RangeKind, a, rng);
+    default: return randomInRange(draw.slice("range:".length) as RangeKind, a, b, rng);
   }
 }
 

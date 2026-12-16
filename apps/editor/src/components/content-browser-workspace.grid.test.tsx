@@ -2172,6 +2172,191 @@ describe("ContentBrowserWorkspace grid window", () => {
   });
 });
 
+describe("ContentBrowserWorkspace Select mode", () => {
+  const tile = (index: number) => screen.getByTestId(`content-item-assets/tex-${index}.hasset`);
+  const isSelected = (element: HTMLElement) => element.getAttribute("data-selected") === "true";
+  const selectMode = () => screen.getByTestId("content-browser-select-mode");
+  const deleteLabel = () => screen.getByTestId("content-browser-delete-selected").textContent;
+
+  beforeEach(() => {
+    docs.thumbnailsEnabled = false;
+  });
+
+  it("toggles tiles with a plain tap, opens nothing and keeps the selection on empty space until Cancel", async () => {
+    installRegistry([texture(0), texture(1)], ["Characters"]);
+    render(<ContentBrowserWorkspace />);
+    const grid = screen.getByTestId("content-browser-asset-grid");
+    const folder = screen.getByTestId("content-folder-assets/Characters");
+
+    // Outside Select mode a tap replaces the selection and empty space clears it.
+    fireEvent.click(tile(0));
+    fireEvent.click(tile(1));
+    expect([isSelected(tile(0)), isSelected(tile(1))]).toEqual([false, true]);
+    fireEvent.click(grid);
+    expect(isSelected(tile(1))).toBe(false);
+    expect(screen.queryByTestId("content-browser-tile-select-mark")).toBeNull();
+
+    fireEvent.click(selectMode());
+    expect(selectMode().textContent).toBe("Cancel");
+    expect(selectMode().getAttribute("aria-label")).toBe("Cancel Selection");
+    expect(screen.getAllByTestId("content-browser-tile-select-mark")).toHaveLength(3);
+    // Deselect All and Cancel take the standalone Deselect's place.
+    expect(screen.queryByTestId("content-browser-deselect-all")).toBeNull();
+    expect(deleteLabel()).toBe("Delete (0)");
+
+    fireEvent.click(tile(0));
+    fireEvent.click(tile(1));
+    fireEvent.click(folder);
+    expect([isSelected(tile(0)), isSelected(tile(1)), isSelected(folder)]).toEqual([true, true, true]);
+    expect(within(tile(0)).getByTestId("content-browser-tile-select-mark").getAttribute("data-selected")).toBe("true");
+    fireEvent.click(tile(1));
+    expect(isSelected(tile(1))).toBe(false);
+    expect(deleteLabel()).toBe("Delete (2)");
+
+    fireEvent.doubleClick(tile(0));
+    fireEvent.doubleClick(folder);
+    fireEvent.keyDown(tile(0), { key: "Enter" });
+    fireEvent.click(grid);
+    fireEvent.doubleClick(grid);
+    await act(async () => {});
+    expect(docs.openDocument).not.toHaveBeenCalled();
+    expect(screen.getByTestId("content-folder-assets/Characters")).toBeTruthy();
+    expect(screen.queryByTestId("new-asset-type-menu-query")).toBeNull();
+    expect([isSelected(tile(0)), isSelected(folder)]).toEqual([true, true]);
+
+    fireEvent.click(selectMode());
+    expect(selectMode().textContent).toBe("Select");
+    expect(screen.queryByTestId("content-browser-tile-select-mark")).toBeNull();
+    expect([isSelected(tile(0)), isSelected(folder)]).toEqual([false, false]);
+    expect(screen.queryByTestId("content-browser-delete-selected")).toBeNull();
+  });
+
+  it("adds a Shift range to the selection in Select mode", () => {
+    installRegistry([0, 1, 2, 3].map(texture));
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(selectMode());
+    fireEvent.click(tile(3));
+    fireEvent.click(tile(0));
+    fireEvent.click(tile(1), { shiftKey: true });
+    expect([0, 1, 2, 3].map((index) => isSelected(tile(index)))).toEqual([true, true, false, true]);
+  });
+
+  it("selects every listed tile with Select All, including tiles not mounted, then deselects them all", () => {
+    stubGridSize(
+      CONTENT_BROWSER_GRID_PAD_PX * 2 + CONTENT_BROWSER_TILE_WIDTH_PX * 4 + CONTENT_BROWSER_GRID_GAP_PX * 3,
+      CONTENT_BROWSER_GRID_PAD_PX * 2 + CONTENT_BROWSER_TILE_HEIGHT_PX * 2 + CONTENT_BROWSER_GRID_GAP_PX,
+    );
+    installRegistry(Array.from({ length: 300 }, (_, index) => texture(index)), ["Characters"]);
+    render(<ContentBrowserWorkspace />);
+    expect(screen.queryByTestId("content-item-assets/tex-299.hasset")).toBeNull();
+    fireEvent.click(selectMode());
+    fireEvent.click(tile(0));
+    const selectAll = screen.getByTestId("content-browser-select-all");
+    expect(selectAll.textContent).toBe("Select All");
+    fireEvent.click(selectAll);
+    // 300 assets and the folder, though only the first rows are mounted.
+    expect(document.querySelectorAll("[data-asset-path]").length).toBeLessThan(300);
+    expect(deleteLabel()).toBe("Delete (301)");
+    expect(selectAll.textContent).toBe("Deselect All");
+    expect(selectAll.getAttribute("aria-label")).toBe("Deselect All");
+
+    fireEvent.click(selectAll);
+    expect(deleteLabel()).toBe("Delete (0)");
+    expect(selectAll.textContent).toBe("Select All");
+  });
+
+  it("disables Select All with nothing listed", () => {
+    installRegistry([]);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(selectMode());
+    expect((screen.getByTestId("content-browser-select-all") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("clears the selection and leaves Select mode with Escape, but not from a text field", () => {
+    installRegistry([texture(0), texture(1)]);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(selectMode());
+    fireEvent.click(tile(0));
+    const search = screen.getByTestId("content-browser-search");
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(isSelected(tile(0))).toBe(true);
+    fireEvent.keyDown(tile(0), { key: "Escape" });
+    expect(isSelected(tile(0))).toBe(false);
+    expect(selectMode().textContent).toBe("Select");
+  });
+
+  it("leaves Select mode once Delete (N) finishes", async () => {
+    installRegistry([texture(0), texture(1)]);
+    const deleteAsset = vi.fn(async () => {});
+    Object.assign(docs.assetRegistry as object, { deleteAsset });
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(selectMode());
+    fireEvent.click(tile(0));
+    fireEvent.click(tile(1));
+    fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
+    // Still selecting while the confirmation shows.
+    expect(selectMode().textContent).toBe("Cancel");
+    fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
+    await waitFor(() => expect(deleteAsset).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(selectMode().textContent).toBe("Select"));
+    expect(screen.queryByTestId("content-browser-tile-select-mark")).toBeNull();
+  });
+
+  it("enters Select mode from a tile menu's Select with that tile selected, and hides Select while selecting", () => {
+    installRegistry([texture(0), texture(1)]);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.contextMenu(tile(1));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Select" }));
+    expect(selectMode().textContent).toBe("Cancel");
+    expect([isSelected(tile(0)), isSelected(tile(1))]).toEqual([false, true]);
+
+    fireEvent.contextMenu(tile(1));
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Select" })).toBeNull();
+  });
+
+  it("leaves Select mode when the Open action opens the selection", async () => {
+    installRegistry([texture(0)]);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(selectMode());
+    fireEvent.click(tile(0));
+    fireEvent.click(screen.getByTestId("content-browser-open-selected"));
+    await waitFor(() => expect(docs.openDocument).toHaveBeenCalledOnce());
+    expect(selectMode().textContent).toBe("Select");
+  });
+
+  it("offers Select, Select All and Delete on phones, with Select as an icon in the toolbar", () => {
+    layout.phone = true;
+    installRegistry([texture(0), texture(1)]);
+    render(<ContentBrowserWorkspace />);
+    expect(screen.queryByTestId("content-browser-phone-selection")).toBeNull();
+    expect(selectMode().textContent).toBe("");
+    expect(selectMode().getAttribute("aria-label")).toBe("Select Assets");
+    fireEvent.click(selectMode());
+    const bar = screen.getByTestId("content-browser-phone-selection");
+    fireEvent.click(within(bar).getByTestId("content-browser-select-all"));
+    expect([isSelected(tile(0)), isSelected(tile(1))]).toEqual([true, true]);
+    expect(within(bar).getByTestId("content-browser-delete-selected").textContent).toBe("Delete (2)");
+  });
+
+  it.each(["mouse", "touch"] as const)("selects nothing with a %s drag across tiles", (pointerType) => {
+    installRegistry([texture(0), texture(1), texture(2)]);
+    render(<ContentBrowserWorkspace />);
+    const original = document.elementFromPoint;
+    document.elementFromPoint = () => tile(2);
+    try {
+      dispatchPointerEvent(tile(0), "pointerdown", { pointerType, clientX: 10, clientY: 10, buttons: 1 });
+      for (const x of [40, 120, 240]) {
+        dispatchPointerEvent(tile(0), "pointermove", { pointerType, clientX: x, clientY: 10, buttons: 1 });
+      }
+      dispatchPointerEvent(tile(2), "pointerup", { pointerType, clientX: 240, clientY: 10 });
+    } finally {
+      document.elementFromPoint = original;
+    }
+    expect([0, 1, 2].map((index) => isSelected(tile(index)))).toEqual([false, false, false]);
+  });
+});
+
 describe("ContentBrowserWorkspace creating assets", () => {
   /**
    * A real registry over memory storage with the editor's pending writes, so

@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { PanelFrame } from "@haptic/editor-kit";
 import {
@@ -6,14 +7,16 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@haptic/ui/components/empty";
-import { PlusIcon, Trash2Icon } from "lucide-react";
+import { CopyPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { IconActionButton } from "../components/icon-action-button";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
+import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import {
   addScriptInterfaceMethod,
+  duplicateScriptInterfaceMethod,
   removeScriptInterfaceMethod,
 } from "../lib/asset-settings";
 import {
@@ -38,6 +41,19 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
   };
   const { assetRegistry } = useRegistryState();
   const deleteCheck = useDeleteWithReferenceCheck();
+  const keybinds = useKeybindings();
+  const duplicateChord = keybinds.get("edit.duplicate")?.[0];
+  const listRef = useRef<HTMLDivElement>(null);
+  /** A copy of the selected method right after it, then selected. */
+  const duplicateSelected = () => {
+    if (selectedIndex === null || !asset.methods[selectedIndex]) return;
+    commit(duplicateScriptInterfaceMethod(asset, selectedIndex));
+    setSelectedMemberId(memberKey(selectedIndex + 1));
+  };
+  useKeybindCommand("edit.duplicate", duplicateSelected, {
+    focusWithinRef: listRef,
+    enabled: () => selectedIndex !== null,
+  });
 
   return (
     <PanelFrame
@@ -45,7 +61,7 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
       toolbar={
         <>
           <IconActionButton
-            label="Add method"
+            label="Add Method"
             onClick={() => {
               const next = addScriptInterfaceMethod(asset);
               commit(next);
@@ -56,7 +72,16 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
             <PlusIcon />
           </IconActionButton>
           <IconActionButton
-            label="Remove method"
+            label="Duplicate Method"
+            {...(duplicateChord ? { shortcut: duplicateChord } : {})}
+            disabled={selectedIndex === null}
+            onClick={duplicateSelected}
+            data-testid="interface-duplicate-method"
+          >
+            <CopyPlusIcon />
+          </IconActionButton>
+          <IconActionButton
+            label="Remove Method"
             disabled={selectedIndex === null}
             onClick={() => {
               const method = selectedIndex === null ? undefined : asset.methods[selectedIndex];
@@ -89,7 +114,7 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="flex flex-col">
+        <div ref={listRef} className="flex flex-col">
           {asset.methods.map((method, index) => {
             const selected = selectedIndex === index;
             return (

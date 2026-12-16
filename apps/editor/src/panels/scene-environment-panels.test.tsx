@@ -105,4 +105,24 @@ describe("Foliage Groups", () => {
     expect(edited.settings.foliageGroups![0]!.models[0]!.cullDistance).toBe(60);
     expect(batchOf(edited)).toMatchObject({ materialGuid: MOSS, cullDistance: 60 });
   });
+
+  it("duplicates the selected group's Models after it under a copy name, leaving painted strokes with the original", () => {
+    const model = { modelGuid: MODEL, materialGuid: MOSS, weight: 3, minScale: 0.5, maxScale: 2, cullDistance: 80, fadeRange: 10, shadowDistance: 30 };
+    harness.groups = [{ id: "g", name: "Trees", models: [model] }, { id: "h", name: "Rocks", models: [] }];
+    harness.actors = [createActor("stroke", "Trees Stroke", { components: [{ id: "foliage", classId: "FoliageComponent", properties: { groupId: "g", batches: [] } }] })];
+    setTools({});
+    const view = render(<FoliageGroupsPanel {...panel} />);
+    expect((screen.getByRole("button", { name: "Duplicate Group" }) as HTMLButtonElement).disabled).toBe(true);
+    setTools({ groupId: "g" });
+    view.rerender(<FoliageGroupsPanel {...panel} />);
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate Group" }));
+    const saved = harness.applySceneChange.mock.calls.at(-1)![1];
+    const groups = saved.settings.foliageGroups!;
+    expect(groups.map((group) => group.name)).toEqual(["Trees", "Trees_1", "Rocks"]);
+    expect(groups[1]).toEqual({ id: groups[1]!.id, name: "Trees_1", models: [model] });
+    expect(groups[1]!.id).not.toBe("g");
+    expect(groups[1]!.models[0]).not.toBe(model);
+    expect(saved.actors).toBe(harness.actors);
+    expect(harness.tools.setGroupId).toHaveBeenLastCalledWith(groups[1]!.id);
+  });
 });

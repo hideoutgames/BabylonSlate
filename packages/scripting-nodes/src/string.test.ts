@@ -149,13 +149,13 @@ describe("string.format node", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "roll", "math.randomInt", { "default:min": 0, "default:max": 9 }),
+        node(registry, "roll", "range.randomInt", { "default:min": 0, "default:max": 9 }),
         node(registry, "fmt", "string.format", { "default:format": "{score}/{score}" }),
         node(registry, "log", "debug.log"),
       ],
       edges: [
         { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "log", targetPinId: "execIn" },
-        { id: "e2", sourceNodeId: "roll", sourcePinId: "out", targetNodeId: "fmt", targetPinId: formatArgPinId("score") },
+        { id: "e2", sourceNodeId: "roll", sourcePinId: "value", targetNodeId: "fmt", targetPinId: formatArgPinId("score") },
         { id: "e3", sourceNodeId: "fmt", sourcePinId: "out", targetNodeId: "log", targetPinId: "message" },
       ],
     };
@@ -163,7 +163,7 @@ describe("string.format node", () => {
     let rolls = 0;
     const logs: string[] = [];
     (loadModule(compiled.source).onBeginPlay as (ctx: unknown) => void)({
-      random: { int: () => (rolls += 1) },
+      randomInRange: () => (rolls += 1),
       formatValue: (value: unknown) => String(value),
       log: (_s: string, _c: string, message: string) => logs.push(message),
     });

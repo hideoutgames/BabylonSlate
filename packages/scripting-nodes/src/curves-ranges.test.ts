@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   clampToRange,
-  createSeededRng,
   curveTimeRange,
   evaluateCurveAnyOrder,
   floatCurveValueRange,
@@ -11,6 +10,7 @@ import {
   randomInRange,
   type CurveKind,
   type RangeKind,
+  type Rng,
 } from "@haptic/core";
 import {
   compileGraph,
@@ -35,11 +35,17 @@ function loadModule(source: string): Record<string, unknown> {
   return new Function(`${body}\nreturn { run };`)() as Record<string, unknown>;
 }
 
-/** The host members these nodes compile to, bound to core and a seeded generator as ScriptHost binds them. */
-function hostMembers(seed: number) {
-  const rng = createSeededRng(seed);
+/** A generator that returns `values` in turn from both `next` and `nextFloat`. */
+function sequence(values: number[]): Rng {
+  let index = 0;
+  const next = () => values[index++ % values.length]!;
+  return { next, nextFloat: next };
+}
+
+/** The host members these nodes compile to, bound to core and a generator as ScriptHost binds them. */
+function hostMembers(rng: Rng) {
   return {
-    randomInRange: (kind: RangeKind, range: unknown) => randomInRange(kind, range, rng),
+    randomInRange: (kind: RangeKind, min: unknown, max: unknown) => randomInRange(kind, min, max, rng),
     clampToRange,
     isInRange,
     lerpFloatRange,
@@ -55,7 +61,7 @@ function run(
   nodes: GraphNode[],
   from: { node: string; pin: string; type: PinType },
   edges: LogicGraph["edges"] = [],
-  seed = 1,
+  rng: Rng = sequence([0]),
 ): unknown {
   const graph: LogicGraph = {
     id: "g",
@@ -75,7 +81,7 @@ function run(
     ],
   };
   const compiled = compileGraph(graph, { assetGuid: "a", registry });
-  const ctx = { ...hostMembers(seed), received: [] as unknown[] };
+  const ctx = { ...hostMembers(rng), received: [] as unknown[] };
   (loadModule(compiled.source).run as (ctx: unknown) => unknown)(ctx);
   return ctx.received[0];
 }
@@ -96,38 +102,82 @@ describe("range and curve nodes", () => {
     expect(run([evaluate], { node: "eval", pin: "value", type: { kind: "vec3" } })).toEqual({ x: 1, y: 2, z: 3 });
   });
 
-  it("reads a range built with Make Structure for an engine range type", () => {
+  it("feeds a Range value through Break Structure into Lerp Float Range's Min and Max", () => {
     const fields = ENGINE_STRUCTS.find((entry) => entry.id === "engine:FloatRange")!.fields;
     const make = node(registry, "make", "struct.make", {
       structGuid: "engine:FloatRange", fields, "default:Min": 10, "default:Max": 20,
     });
+    const split = node(registry, "split", "struct.break", { structGuid: "engine:FloatRange", fields });
     const lerp = node(registry, "lerp", "range.lerpFloat", { "default:alpha": 0.25 });
     const result = run(
-      [make, lerp],
+      [make, split, lerp],
       { node: "lerp", pin: "value", type: { kind: "float" } },
-      [{ id: "range", sourceNodeId: "make", sourcePinId: "out", targetNodeId: "lerp", targetPinId: "range" }],
+      [
+        { id: "range", sourceNodeId: "make", sourcePinId: "out", targetNodeId: "split", targetPinId: "in" },
+        { id: "min", sourceNodeId: "split", sourcePinId: "Min", targetNodeId: "lerp", targetPinId: "min" },
+        { id: "max", sourceNodeId: "split", sourcePinId: "Max", targetNodeId: "lerp", targetPinId: "max" },
+      ],
     );
     expect(result).toBe(12.5);
   });
 
-  it("maps and clamps through Map Float Range", () => {
+  it("lerps from the lower bound when Min is above Max", () => {
+    const lerp = node(registry, "lerp", "range.lerpFloat", { "default:min": 20, "default:max": 10, "default:alpha": 0.25 });
+    expect(run([lerp], { node: "lerp", pin: "value", type: { kind: "float" } })).toBe(12.5);
+  });
+
+  it.each([
+    [false, 250],
+    [true, 200],
+  ])("maps In Min – In Max onto Out Min – Out Max through Map Float Range (Clamp %s)", (clamp, expected) => {
     const map = node(registry, "map", "range.mapFloat", {
-      "default:value": 15, "default:from": { Min: 0, Max: 10 }, "default:to": { Min: 100, Max: 200 }, "default:clamp": true,
+      "default:value": 15, "default:inMin": 0, "default:inMax": 10, "default:outMin": 100, "default:outMax": 200, "default:clamp": clamp,
     });
-    expect(run([map], { node: "map", pin: "result", type: { kind: "float" } })).toBe(200);
+    expect(run([map], { node: "map", pin: "result", type: { kind: "float" } })).toBe(expected);
   });
 
-  it("tests Integer membership with both ends included", () => {
-    const inRange = node(registry, "in", "range.isIntInRange", { "default:value": 5, "default:range": { Min: 2, Max: 5 } });
-    expect(run([inRange], { node: "in", pin: "result", type: { kind: "bool" } })).toBe(true);
+  it("maps from 0 – 1 onto 0 – 1 when nothing is set", () => {
+    const map = node(registry, "map", "range.mapFloat", { "default:value": 0.4 });
+    expect(run([map], { node: "map", pin: "result", type: { kind: "float" } })).toBe(0.4);
   });
 
-  it("draws Random Int In Range from the seeded generator, repeatably", () => {
-    const random = () => node(registry, "random", "range.randomInt", { "default:range": { Min: 1, Max: 100 } });
-    const draw = (seed: number) => run([random()], { node: "random", pin: "value", type: { kind: "int" } }, [], seed);
-    const expected = randomInRange("int", { Min: 1, Max: 100 }, createSeededRng(42));
-    expect(draw(42)).toBe(expected);
-    expect(draw(42)).toBe(draw(42));
+  it.each([
+    [5, 2, 5, true],
+    [6, 2, 5, false],
+    [3, 5, 2, true],
+  ])("tests Is Int In Range for %i between Min %i and Max %i, both ends included", (value, min, max, expected) => {
+    const inRange = node(registry, "in", "range.isIntInRange", { "default:value": value, "default:min": min, "default:max": max });
+    expect(run([inRange], { node: "in", pin: "result", type: { kind: "bool" } })).toBe(expected);
+  });
+
+  it("tests Is Float In Range with both ends included", () => {
+    const inRange = node(registry, "in", "range.isFloatInRange", { "default:value": 5.0001, "default:min": 2, "default:max": 5 });
+    expect(run([inRange], { node: "in", pin: "result", type: { kind: "bool" } })).toBe(false);
+  });
+
+  it("clamps an Int and each axis of a Vector3 between Min and Max", () => {
+    const clampInt = node(registry, "clamp", "range.clampInt", { "default:value": 9, "default:min": 4, "default:max": 1 });
+    expect(run([clampInt], { node: "clamp", pin: "result", type: { kind: "int" } })).toBe(4);
+    const clampVector = node(registry, "clamp", "range.clampVector", {
+      "default:value": { x: -3, y: 5, z: 9 }, "default:min": { x: 0, y: 9, z: 0 }, "default:max": { x: 1, y: 7, z: 1 },
+    });
+    expect(run([clampVector], { node: "clamp", pin: "result", type: { kind: "vec3" } })).toEqual({ x: 0, y: 7, z: 1 });
+  });
+
+  it.each([
+    ["range.randomInt", { "default:min": 6, "default:max": 1 }, [4], "int", 5],
+    ["range.randomFloat", { "default:min": 20, "default:max": 10 }, [0.25], "float", 12.5],
+    ["range.randomVector2", { "default:min": { x: 0, y: 10 }, "default:max": { x: 1, y: 20 } }, [0.25, 0.75], "vec2", { x: 0.25, y: 17.5 }],
+    ["range.randomVector", { "default:min": { x: 0, y: 0, z: 4 }, "default:max": { x: 2, y: 2, z: 0 } }, [0.5, 0.25, 0.5], "vec3", { x: 1, y: 0.5, z: 2 }],
+    ["range.randomRotator", { "default:min": { pitch: -10, yaw: 0, roll: 0 }, "default:max": { pitch: 10, yaw: 90, roll: 0 } }, [0.5, 0.5, 0.5], "rotator", { pitch: 0, yaw: 45, roll: 0 }],
+  ])("draws %s from its Min and Max, swapping crossed bounds", (typeId, properties, draws, kind, expected) => {
+    const random = node(registry, "random", typeId, properties);
+    expect(run([random], { node: "random", pin: "value", type: { kind } as PinType }, [], sequence(draws))).toEqual(expected);
+  });
+
+  it("draws Random Int In Range from 0 to 1 when nothing is set", () => {
+    const random = node(registry, "random", "range.randomInt");
+    expect(run([random], { node: "random", pin: "value", type: { kind: "int" } }, [], sequence([3]))).toBe(1);
   });
 
   it("offers Get Time Range for every curve type and Get Value Range for Float Curves", () => {

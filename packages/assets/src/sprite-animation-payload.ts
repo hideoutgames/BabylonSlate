@@ -160,6 +160,15 @@ function parseSpriteAnimationSheet(value: unknown): SpriteAnimationSheet {
   };
 }
 
+/** The animation with a deep copy of frame `index` (duration, pivot, collision and events) right after it; unchanged when there is no such frame. */
+export function duplicateSpriteAnimationFrame(animation: SpriteAnimationPayload, index: number): SpriteAnimationPayload {
+  const original = animation.frames[index];
+  if (!original) return animation;
+  const frames = [...animation.frames];
+  frames.splice(index + 1, 0, structuredClone(original));
+  return { ...animation, frames };
+}
+
 export function parseSpriteAnimationPayload(
   value: unknown,
 ): SpriteAnimationPayload {

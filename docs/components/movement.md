@@ -4,7 +4,7 @@ component: MovementComponent
 
 # Movement
 
-Walks and jumps an actor as a character that follows input, gravity and ground. On its own it moves a capsule. Beside a dynamic [Rigid Body](rigid-body.md) it steers that body.
+Walks and jumps an actor as a character that follows input, gravity and ground, or flies it in any direction when there is no gravity. On its own it moves a capsule. Beside a dynamic [Rigid Body](rigid-body.md) it steers that body.
 
 ## Add it
 
@@ -18,10 +18,10 @@ Select an actor, then choose **Add Component > General > Movement**. Place the a
 | Max Speed | Top speed from input, in units per second (cm/s in 3D). Default 500. |
 | Acceleration | How quickly it reaches that speed, in units per second squared. Default 3000. |
 | Braking | How quickly it slows when input stops, in units per second squared. Default 4000. |
-| Jump Speed | Upward speed at the start of a jump, in units per second. Default 600. |
-| Gravity Scale | Multiplies the scene's gravity. Default 1. Ignored beside a dynamic Rigid Body, which uses its own Gravity Scale. |
-| Air Control | Steering while airborne, 0 to 1. 0 keeps momentum. Default 0.35. |
-| Max Fall Speed | Top downward speed, in units per second. Default 4000. |
+| Jump Speed | Upward speed at the start of a jump, in units per second. Default 600. Unused without gravity. |
+| Gravity Scale | Multiplies the scene's gravity. Default 1. 0 moves freely in every direction ([without gravity](#without-gravity)). Ignored beside a dynamic Rigid Body, which uses its own Gravity Scale. |
+| Air Control | Steering while airborne, 0 to 1. 0 keeps momentum. Default 0.35. Without gravity, steering is always full. |
+| Max Fall Speed | Top downward speed, in units per second. Default 4000. Unused without gravity. |
 | Input Space | 3D only. **World** or **Actor**: whether input directions are fixed or relative to the actor. Default World. |
 | Input Yaw | 3D only. Turns input directions around the world Y axis, in degrees. Set it from a graph for camera-relative controls. Default 0. |
 | Input Scale | Scales input strength before it is limited to full movement. Default 1. |
@@ -40,6 +40,15 @@ Select an actor, then choose **Add Component > General > Movement**. Place the a
 
 Other functions are **Add Movement Input**, **Set Velocity**, **Add Velocity** and **Stop Immediately**. Read **Velocity**, **Speed**, **Is Grounded**, **Is In Air** and **Is Moving**. Events: [Event On Movement Started](../scripting/class/event-on-movement-started.md), [Stopped](../scripting/class/event-on-movement-stopped.md), [Jumped](../scripting/class/event-on-movement-jumped.md), [Left Ground](../scripting/class/event-on-movement-left-ground.md) and [Landed](../scripting/class/event-on-movement-landed.md).
 
+## Without gravity
+
+When the gravity Movement uses is zero, it moves freely in every direction: for a top-down 2D game, or a flying or swimming actor in 3D.
+
+- The gravity that counts is the scene's gravity times **Gravity Scale** on the dynamic Rigid Body beside Movement, or on Movement itself when it moves its own capsule. Either one at 0, or a scene with no downward gravity, moves freely. Changing it during Play switches on the next physics step.
+- Input steers every axis toward Max Speed: X and Y in 2D, and X, Y and Z in 3D. Acceleration and Braking apply at full strength, and Speed includes vertical movement.
+- The actor never stands on ground or jumps: Is Grounded stays off and Jump does nothing. It still stops at walls, and slides along any surface it presses into.
+- In 2D, **Convert Input** turns a 2D axis into X and Y, so a stick or WASD moves up and down. In 3D, Convert Input still gives X and Z; give the Y part of the direction to **Set Movement Input** or **Add Movement Input** yourself.
+
 ## With a Rigid Body
 
 The Rigid Body's **Motion Type** decides how Movement moves the actor.
@@ -47,14 +56,14 @@ The Rigid Body's **Motion Type** decides how Movement moves the actor.
 | Setup | What happens |
 | --- | --- |
 | No Rigid Body, or **Kinematic** | Movement moves its own capsule, stopping at walls and floors, with its own gravity. |
-| **Dynamic** | Physics moves the actor. Movement steers its horizontal speed, and the Rigid Body's mass, gravity, damping, collisions and impulses all apply. |
+| **Dynamic** | Physics moves the actor. Movement steers its horizontal speed, or every axis when the Rigid Body's Gravity Scale is 0, and the Rigid Body's mass, gravity, damping, collisions and impulses all apply. |
 | **Static** | The actor cannot move, so Movement stops. Compiler Results reports this. |
 
 With a Dynamic Rigid Body:
 
-- Movement sets the horizontal speed from input using Max Speed, Acceleration, Braking and Air Control. Gravity and collisions decide the vertical speed.
+- Movement sets the horizontal speed from input using Max Speed, Acceleration, Braking and Air Control. Gravity and collisions decide the vertical speed. With the Rigid Body's Gravity Scale at 0, Movement steers the vertical speed too ([without gravity](#without-gravity)).
 - Jump adds Jump Speed while the actor is on the ground. Coyote Time, Jump Buffer Time and Max Fall Speed work as usual.
-- Gravity Scale on Movement does nothing. Set **Gravity Scale** on the Rigid Body instead.
+- Gravity Scale on Movement does nothing. Set **Gravity Scale** on the Rigid Body instead; 0 there moves the actor freely.
 - The actor keeps the shape of its [Colliders](collider.md) or Mesh collision. With no solid shape, Movement adds its capsule from Radius and Height.
 - The actor stays upright: collisions and impulses never tip it over. Set its facing from a graph.
 - Is Grounded, Is In Air, Landed and Left Ground follow a short check below the actor, using Max Slope Angle and Ground Snap Distance. Velocity, Speed and Is Moving read the body's velocity.
@@ -65,7 +74,7 @@ With no Rigid Body, or a Kinematic one, Add Impulse adds the impulse divided by 
 ## Notes
 
 - World scenes only. It works in 3D and 2D physics.
-- World Y is up. Ground movement uses X and Z in 3D, and X in 2D.
+- World Y is up. Ground movement uses X and Z in 3D, and X in 2D. Without gravity, movement also uses Y.
 - The capsule is a fixed size. Actor scale does not resize it, so change Radius and Height. Without a Rigid Body, or with a Kinematic one, Mesh collision and Colliders add no shapes while Movement owns the actor.
 - Use one Movement per actor. A Nav Agent, Ragdoll, Water Buoyancy, second Movement or Static Rigid Body on the same actor stops it. Compiler Results reports this.
 - Moving platforms are not guaranteed to carry the character.

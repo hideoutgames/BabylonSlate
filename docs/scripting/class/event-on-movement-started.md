@@ -4,7 +4,7 @@ node: flow.event.movementStarted
 
 # Event On Movement Started
 
-Runs when the actor's Movement component starts moving horizontally.
+Runs when the actor's Movement component starts moving horizontally, or in any direction without gravity.
 
 ## Outputs
 
@@ -12,9 +12,9 @@ Runs when the actor's Movement component starts moving horizontally.
 | --- | --- | --- |
 | Out | Exec |  |
 | Velocity | Vector3 | World velocity in units per second at the moment the event ran. |
-| Speed | Float | Horizontal speed in units per second, ignoring vertical movement. |
+| Speed | Float | Speed in units per second: horizontal, or in every direction when Movement has no gravity. |
 
 ## Notes
 
-- Fires when horizontal speed rises above a small threshold. Falling or rising alone does not count.
+- Fires when horizontal speed rises above a small threshold. Falling or rising alone does not count, except without gravity, where the speed includes vertical movement.
 - Belongs to a **Movement** component on an Actor.

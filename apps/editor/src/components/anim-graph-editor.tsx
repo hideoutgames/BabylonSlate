@@ -53,7 +53,7 @@ import {
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
 import { Input } from "@haptic/ui/components/input";
-import { ArrowLeftIcon, Trash2Icon } from "lucide-react";
+import { ArrowLeftIcon, CopyPlusIcon, Trash2Icon } from "lucide-react";
 import {
   GRAPH_DEFAULT_ZOOM,
   GraphEditor,
@@ -77,7 +77,12 @@ import { useAppSettings } from "../context/app-settings-context";
 import { useGraphEditing } from "../context/graph-editing-context";
 import { useAnimStateMachineRunTrace } from "../context/graph-debug-context";
 import { useOptionalAnimGraphPreview } from "../context/anim-graph-preview-context";
-import { commitAnimGraphVariables } from "../lib/anim-graph-variables";
+import {
+  commitAnimGraphVariables,
+  duplicateAnimGraphVariable,
+  uniqueAnimGraphVariableId,
+  uniqueAnimGraphVariableName,
+} from "../lib/anim-graph-variables";
 import { inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 import { animGraphPlaysAsset, animSyncGroupRow } from "../lib/anim-pose-inspector";
 import { GraphPanel } from "../panels/graph-panel";
@@ -152,21 +157,6 @@ function uniqueStateName(machine: AnimStateMachine, base = "State"): string {
   if (!names.has(base.toLowerCase())) return base;
   let index = 2;
   while (names.has(`${base} ${index}`.toLowerCase())) index += 1;
-  return `${base} ${index}`;
-}
-
-function uniqueVariableId(doc: AnimGraphDocument): string {
-  const ids = new Set(doc.variables.map((variable) => variable.id));
-  let index = 1;
-  while (ids.has(`var-${index}`)) index += 1;
-  return `var-${index}`;
-}
-
-function uniqueVariableName(doc: AnimGraphDocument, base = "Variable"): string {
-  const names = new Set(doc.variables.map((variable) => variable.name));
-  if (!names.has(base)) return base;
-  let index = 2;
-  while (names.has(`${base} ${index}`)) index += 1;
   return `${base} ${index}`;
 }
 
@@ -317,8 +307,8 @@ function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanel
                   commitAnimGraphVariables(doc, [
                     ...doc.variables,
                     {
-                      id: uniqueVariableId(doc),
-                      name: uniqueVariableName(doc),
+                      id: uniqueAnimGraphVariableId(doc),
+                      name: uniqueAnimGraphVariableName(doc),
                       typeId,
                       defaultValue: defaultAnimVariableValue(typeId),
                     },
@@ -378,6 +368,17 @@ function AnimGraphVariablesList({ containerApi }: { containerApi: IDockviewPanel
                     );
                   }}
                 />
+                <IconActionButton
+                  label="Duplicate Variable"
+                  variant="ghost"
+                  data-testid={`anim-graph-variable-duplicate-${variable.id}`}
+                  onClick={() => {
+                    const duplicated = duplicateAnimGraphVariable(doc, variable.id);
+                    if (duplicated) commit(duplicated.doc);
+                  }}
+                >
+                  <CopyPlusIcon />
+                </IconActionButton>
                 <IconActionButton
                   label="Remove Variable"
                   variant="ghost"

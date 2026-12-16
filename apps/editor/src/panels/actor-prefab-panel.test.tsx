@@ -23,6 +23,7 @@ const frameActor = vi.hoisted(() => vi.fn());
 const setSelectedIds = vi.hoisted(() => vi.fn());
 const renameComponent = vi.hoisted(() => vi.fn());
 const removeSelected = vi.hoisted(() => vi.fn());
+const duplicateComponents = vi.hoisted(() => vi.fn());
 const setSelectedMemberId = vi.hoisted(() => vi.fn());
 const setSelectedNodeIds = vi.hoisted(() => vi.fn());
 const setActiveFunctionId = vi.hoisted(() => vi.fn());
@@ -50,6 +51,7 @@ vi.mock("../context/prefab-editing-context", () => ({
     setSelectedIds,
     addComponent: vi.fn(),
     removeSelected,
+    duplicateComponents,
     reparentComponent,
     renameComponent,
     wrapComponents,
@@ -126,6 +128,7 @@ afterEach(() => {
   setSelectedIds.mockClear();
   renameComponent.mockClear();
   removeSelected.mockClear();
+  duplicateComponents.mockClear();
   setSelectedMemberId.mockClear();
   setSelectedNodeIds.mockClear();
   setActiveFunctionId.mockClear();
@@ -259,6 +262,43 @@ describe("ActorPrefabPanel", () => {
     expect(remove.getAttribute("aria-disabled")).toBe("true");
     fireEvent.keyDown(screen.getByRole("tree"), { key: "Delete", code: "Delete" });
     expect(removeSelected).not.toHaveBeenCalled();
+  });
+
+  it("duplicates from a row menu after Rename, and with Mod+D while the tree has focus", async () => {
+    harness.components = [createMeshComponent("mesh-1", "box"), createMeshComponent("mesh-2", "box")];
+    harness.selectedId = "mesh-1";
+    harness.selectedIds = ["mesh-1"];
+    render(<KeybindProvider><ActorPrefabPanel {...({} as IDockviewPanelProps)} /></KeybindProvider>);
+    fireEvent.click(screen.getByTestId("prefab-row-menu-mesh-2"));
+    const labels = (await screen.findAllByRole("menuitem")).map((item) => item.textContent ?? "");
+    const rename = labels.findIndex((label) => label.startsWith("Rename"));
+    expect(labels[rename + 1]).toMatch(/^Duplicate/);
+    fireEvent.click(screen.getByTestId("prefab-row-duplicate"));
+    expect(duplicateComponents).toHaveBeenCalledWith(["mesh-2"]);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    const tree = screen.getByRole("tree");
+    tree.focus();
+    fireEvent.keyDown(tree, { key: "d", code: "KeyD", ctrlKey: true });
+    expect(duplicateComponents).toHaveBeenLastCalledWith(["mesh-1"]);
+  });
+
+  it("offers no Duplicate for an inherited component or Prefab Root", async () => {
+    harness.components = [{ ...createMeshComponent("mesh-1", "box"), inheritedFrom: "BaseHero" }];
+    harness.selectedId = "mesh-1";
+    harness.selectedIds = ["mesh-1"];
+    render(<KeybindProvider><ActorPrefabPanel {...({} as IDockviewPanelProps)} /></KeybindProvider>);
+    fireEvent.click(screen.getByTestId("prefab-row-menu-mesh-1"));
+    await screen.findByRole("menuitem", { name: "Delete" });
+    expect(screen.queryByTestId("prefab-row-duplicate")).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    fireEvent.click(screen.getByTestId("prefab-row-menu-prefab-root"));
+    await screen.findByRole("menuitem", { name: /Add Component/ });
+    expect(screen.queryByTestId("prefab-row-duplicate")).toBeNull();
+    const tree = screen.getByRole("tree");
+    tree.focus();
+    fireEvent.keyDown(tree, { key: "d", code: "KeyD", ctrlKey: true });
+    expect(duplicateComponents).not.toHaveBeenCalled();
   });
 
   it("deletes the selection with the Delete key unless the search field has focus", async () => {

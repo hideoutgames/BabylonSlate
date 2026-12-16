@@ -183,12 +183,45 @@ describe("ContentBrowserAssetTile", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
-  it("skips the tap select when consumeSelectClick reports a paint or menu", () => {
-    const { tile, onSelect } = renderTile({
-      consumeSelectClick: () => true,
+  it("selects nothing with the release that ends a long-press menu, then selects on the next tap", async () => {
+    vi.useFakeTimers();
+    const { tile, onSelect, onLongPressMenu } = renderTile();
+    dispatchPointerEvent(tile, "pointerdown", { clientX: 5, clientY: 5 });
+    await act(async () => {
+      vi.advanceTimersByTime(CONTEXT_MENU_LONG_PRESS_MS);
     });
-    fireEvent.click(tile);
+    expect(onLongPressMenu).toHaveBeenCalledOnce();
+    dispatchPointerEvent(tile, "pointerup", { clientX: 5, clientY: 5 });
+    fireEvent.click(tile, { detail: 1 });
     expect(onSelect).not.toHaveBeenCalled();
+
+    dispatchPointerEvent(tile, "pointerdown", { clientX: 5, clientY: 5 });
+    dispatchPointerEvent(tile, "pointerup", { clientX: 5, clientY: 5 });
+    fireEvent.click(tile, { detail: 1 });
+    expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  it("shows a selection mark and a pressed state only in Select mode", () => {
+    const { rerender } = renderTile({ selected: true });
+    const tile = screen.getByTestId("content-item-assets/hero.hasset");
+    expect(screen.queryByTestId("content-browser-tile-select-mark")).toBeNull();
+    expect(tile.getAttribute("aria-pressed")).toBeNull();
+    const item = asset();
+    const props = {
+      asset: item,
+      thumbnailUrl: null,
+      typeVisual: resolveTypeVisual({ assetType: item.header.type }),
+      onOpen: () => {},
+      onSelect: () => {},
+      onLongPressMenu: () => {},
+      selecting: true,
+    };
+    rerender(<ContentBrowserAssetTile {...props} selected />);
+    expect(screen.getByTestId("content-browser-tile-select-mark").getAttribute("data-selected")).toBe("true");
+    expect(tile.getAttribute("aria-pressed")).toBe("true");
+    rerender(<ContentBrowserAssetTile {...props} selected={false} />);
+    expect(screen.getByTestId("content-browser-tile-select-mark").getAttribute("data-selected")).toBe("false");
+    expect(tile.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("does not exclusive-select on a non-primary click", () => {

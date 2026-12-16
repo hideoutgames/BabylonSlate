@@ -1,12 +1,12 @@
 /**
  * Content Browser grid and tree selection: exclusive, additive and range
- * selects, paint-select, and the pointer hit-tests behind them.
+ * selects, and Select mode's Select All.
  * `content-browser-helpers.ts` re-exports the names its importers use.
  */
 import { rangeSelectTreeIds } from "@haptic/editor-kit";
 import { parentFolderPath, type ContentBrowserTreeRow } from "./content-browser-tree";
 
-export type ContentBrowserPaintHit =
+type TileHit =
   | { kind: "asset"; guid: string }
   | { kind: "folder"; path: string };
 
@@ -36,14 +36,14 @@ export function exclusiveSelectFolder(path: string): ContentBrowserSelection {
   return { guids: new Set(), folderPaths: new Set([path]) };
 }
 
-function tileHitKey(hit: ContentBrowserPaintHit): string {
+function tileHitKey(hit: TileHit): string {
   return hit.kind === "asset" ? `a:${hit.guid}` : `f:${hit.path}`;
 }
 
 function hitFromKey(
   key: string,
-  ordered: readonly ContentBrowserPaintHit[],
-): ContentBrowserPaintHit | null {
+  ordered: readonly TileHit[],
+): TileHit | null {
   return (
     ordered.find((hit) => tileHitKey(hit) === key) ??
     (key.startsWith("a:")
@@ -59,9 +59,9 @@ function hitFromKey(
  * the visible ordered tiles (same order as the asset grid).
  */
 export function applyContentBrowserTileSelect(
-  hit: ContentBrowserPaintHit,
+  hit: TileHit,
   options: { additive?: boolean; range?: boolean } | undefined,
-  orderedHits: readonly ContentBrowserPaintHit[],
+  orderedHits: readonly TileHit[],
   current: {
     selectedGuids: ReadonlySet<string>;
     selectedFolderPaths: ReadonlySet<string>;
@@ -185,28 +185,35 @@ export function applyContentBrowserTreeSelect(
   };
 }
 
-/** Paint-select: union of cards dragged over; does not keep a prior selection. */
-export function paintSelectTiles(
-  hits: readonly ContentBrowserPaintHit[],
-): ContentBrowserSelection {
-  const guids = new Set<string>();
-  const folderPaths = new Set<string>();
-  for (const hit of hits) {
-    if (hit.kind === "asset") guids.add(hit.guid);
-    else folderPaths.add(hit.path);
-  }
-  return { guids, folderPaths };
+/** True when every listed grid tile is in the selection (and at least one is listed). */
+export function allContentBrowserTilesSelected(
+  hits: readonly TileHit[],
+  selectedGuids: ReadonlySet<string>,
+  selectedFolderPaths: ReadonlySet<string>,
+): boolean {
+  return hits.length > 0 && hits.every((hit) =>
+    hit.kind === "asset" ? selectedGuids.has(hit.guid) : selectedFolderPaths.has(hit.path),
+  );
 }
 
-export function resolveContentBrowserPaintHit(
-  element: Element | null,
-): ContentBrowserPaintHit | null {
-  if (!element) return null;
-  const tile = element.closest("[data-asset-guid], [data-folder-path]");
-  if (!(tile instanceof Element)) return null;
-  const guid = tile.getAttribute("data-asset-guid");
-  if (guid) return { kind: "asset", guid };
-  const path = tile.getAttribute("data-folder-path");
-  if (path) return { kind: "folder", path };
-  return null;
+/**
+ * Select mode's Select All: adds every listed grid tile to the selection or,
+ * when all of them are already selected, removes them. Selected items the grid
+ * does not list are kept either way.
+ */
+export function toggleAllContentBrowserTiles(
+  hits: readonly TileHit[],
+  selectedGuids: ReadonlySet<string>,
+  selectedFolderPaths: ReadonlySet<string>,
+): ContentBrowserSelection {
+  const remove = allContentBrowserTilesSelected(hits, selectedGuids, selectedFolderPaths);
+  const guids = new Set(selectedGuids);
+  const folderPaths = new Set(selectedFolderPaths);
+  for (const hit of hits) {
+    const set: Set<string> = hit.kind === "asset" ? guids : folderPaths;
+    const key = hit.kind === "asset" ? hit.guid : hit.path;
+    if (remove) set.delete(key);
+    else set.add(key);
+  }
+  return { guids, folderPaths };
 }

@@ -6,6 +6,7 @@ import {
   type TilesetPayload,
 } from "./tileset-payload";
 import { tilesetTerrainStamp } from "./tileset-terrain";
+import { nextCopyName } from "./unique-names";
 
 const DEFAULT_TILEMAP_CHUNK_SIZE = 32;
 const DEFAULT_TILEMAP_WIDTH = 64;
@@ -129,17 +130,19 @@ export function createTilemapLayer(id: string, name: string): TilemapLayer {
   };
 }
 
+/** `layer-<n>` with the smallest n from the layer count + 1 that no layer uses, and that n. */
+function nextTilemapLayerId(map: TilemapPayload): { id: string; index: number } {
+  const used = new Set(map.layers.map((layer) => layer.id));
+  let index = map.layers.length + 1;
+  while (used.has(`layer-${index}`)) index += 1;
+  return { id: `layer-${index}`, index };
+}
+
 export function addTilemapLayer(
   map: TilemapPayload,
   name = "Layer",
 ): TilemapPayload {
-  const used = new Set(map.layers.map((layer) => layer.id));
-  let index = map.layers.length + 1;
-  let id = `layer-${index}`;
-  while (used.has(id)) {
-    index += 1;
-    id = `layer-${index}`;
-  }
+  const { id, index } = nextTilemapLayerId(map);
   const usedNames = map.layers.map((layer) => layer.name);
   const uniqueName = usedNames.includes(name)
     ? `${name} ${index}`
@@ -148,6 +151,28 @@ export function addTilemapLayer(
     ...map,
     layers: [...map.layers, createTilemapLayer(id, uniqueName)],
   };
+}
+
+/**
+ * The map with a deep copy of layer `layerId` (its settings and painted tiles) right after it in the list, under a
+ * fresh id and the next free copy name. Null when no layer has that id.
+ */
+export function duplicateTilemapLayer(
+  map: TilemapPayload,
+  layerId: string,
+): { map: TilemapPayload; id: string } | null {
+  const index = map.layers.findIndex((layer) => layer.id === layerId);
+  const original = map.layers[index];
+  if (!original) return null;
+  const { id } = nextTilemapLayerId(map);
+  const copy: TilemapLayer = {
+    ...structuredClone(original),
+    id,
+    name: nextCopyName(original.name, map.layers.map((layer) => layer.name)),
+  };
+  const layers = [...map.layers];
+  layers.splice(index + 1, 0, copy);
+  return { map: { ...map, layers }, id };
 }
 
 export function reorderTilemapLayers(

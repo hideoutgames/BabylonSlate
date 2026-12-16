@@ -223,13 +223,14 @@ async function setup(kind: "3d" | "2d", properties: Record<string, unknown> = {}
 }
 
 describe("Movement through the shared Play/player runtime", () => {
-  it.each(["3d", "2d"] as const)("clamps combined input and brakes after release in %s, with component-bound transitions", async (kind) => {
-    const { runtime, actor, motor, call, tick } = await setup(kind, { gravityScale: 0, acceleration: 600 * M, braking: 600 * M, airControl: 1 });
+  it.each(["3d", "2d"] as const)("clamps combined input, ignores its Y with gravity, and brakes after release in %s, with component-bound transitions", async (kind) => {
+    const { runtime, actor, motor, call, tick } = await setup(kind, { acceleration: 600 * M, braking: 600 * M }, true);
     try {
+      tick(3);
       call("setMovementInput", { direction: { x: 1, y: 20, z: 1 } });
       tick(60);
       expect(motor.getVariable("speed")).toBeCloseTo(5 * M);
-      expect(actor.transform.position.y).toBeCloseTo(3 * M);
+      expect(actor.transform.position.y).toBeCloseTo(0.9 * M, -1);
       if (kind === "3d") {
         expect(actor.transform.position.x).toBeCloseTo(5 / Math.sqrt(2) * M);
         expect(actor.transform.position.z).toBeCloseTo(5 / Math.sqrt(2) * M);
@@ -241,7 +242,7 @@ describe("Movement through the shared Play/player runtime", () => {
       tick(3);
       expect(motor.getVariable("speed")).toBe(0);
       expect((actor.getVariable("events") as Array<{ name: string }>).map((event) => event.name))
-        .toEqual(["onMovementStarted", "onMovementStopped"]);
+        .toEqual(["onMovementLanded", "onMovementStarted", "onMovementStopped"]);
       expect(actor.getVariable("wrongComponentEvent")).toBeUndefined();
     } finally { runtime.stop(); }
   });
@@ -273,7 +274,8 @@ describe("Movement through the shared Play/player runtime", () => {
       expect(actor.transform.position.x).toBeCloseTo(5 / 60 * M);
       tick(2);
       expect(actor.transform.position.x).toBeCloseTo(5 / 60 * M);
-      motor.setVariable("airControl", 0);
+      // Without gravity Braking steers every axis; with none the written velocity carries on.
+      motor.setVariable("braking", 0);
       call("setMovementVelocity", { velocity: { x: 2 * M, y: 3 * M, z: 0 } });
       call("addMovementVelocity", { velocity: { x: M, y: 0, z: 0 } });
       tick();
@@ -285,7 +287,7 @@ describe("Movement through the shared Play/player runtime", () => {
       tick(2);
       expect(actor.transform.position).toEqual(position);
       motor.setVariable("enabled", true);
-      motor.setVariable("airControl", 1);
+      motor.setVariable("braking", 600 * M);
       tick();
       expect(motor.getVariable("speed")).toBe(0);
     } finally { runtime.stop(); }
@@ -427,8 +429,8 @@ describe("Movement through the shared Play/player runtime", () => {
     } finally { runtime.stop(); }
   });
 
-  it.each([0, 1])("leaving a ledge respects gravity scale %s and the fall cap, with a short coyote jump window", async (gravityScale) => {
-    const { runtime, actor, motor, call, tick } = await setup("3d", { gravityScale, maxFallSpeed: M, acceleration: 600 * M, airControl: 1 }, true);
+  it("leaving a ledge respects the fall cap, with a short coyote jump window", async () => {
+    const { runtime, actor, motor, call, tick } = await setup("3d", { maxFallSpeed: M, acceleration: 600 * M, airControl: 1 }, true);
     try {
       const floor = runtime.getWorld().findActor("floor")!;
       floor.components.find((component) => component.classId === "ColliderComponent")!
@@ -439,7 +441,6 @@ describe("Movement through the shared Play/player runtime", () => {
       for (let i = 0; i < 30 && motor.getVariable("isGrounded"); i++) tick();
       expect(motor.getVariable("isInAir")).toBe(true);
       expect((motor.getVariable("velocity") as { y: number }).y).toBeGreaterThanOrEqual(-M);
-      if (gravityScale === 0) expect(actor.transform.position.y).toBeCloseTo(0.9 * M);
       call("jumpMovement"); tick();
       expect((motor.getVariable("velocity") as { y: number }).y).toBeGreaterThan(5 * M);
       tick(12);

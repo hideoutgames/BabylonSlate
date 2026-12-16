@@ -224,23 +224,33 @@ describe("ranges", () => {
 
   it("draws integers with both ends included and floats from Min up to Max", () => {
     const ints = sequence([0, 1, 2, 3]);
-    expect([0, 1, 2, 3].map(() => randomInRange("int", { Min: 5, Max: 3 }, ints))).toEqual([3, 4, 5, 3]);
-    expect(randomInRange("float", { Min: 2, Max: 4 }, sequence([0.5]))).toBe(3);
-    expect(randomInRange("vec2", { Min: { x: 0, y: 10 }, Max: { x: 1, y: 20 } }, sequence([0.25, 0.75]))).toEqual({ x: 0.25, y: 17.5 });
-    expect(randomInRange("int", { Min: 4, Max: 4 }, sequence([7]))).toBe(4);
+    expect([0, 1, 2, 3].map(() => randomInRange("int", 5, 3, ints))).toEqual([3, 4, 5, 3]);
+    expect(randomInRange("float", 2, 4, sequence([0.5]))).toBe(3);
+    expect(randomInRange("float", 4, 2, sequence([0.25]))).toBe(2.5);
+    expect(randomInRange("vec2", { x: 0, y: 10 }, { x: 1, y: 20 }, sequence([0.25, 0.75]))).toEqual({ x: 0.25, y: 17.5 });
+    expect(randomInRange("int", 4, 4, sequence([7]))).toBe(4);
+  });
+
+  it("draws an Int span wider than 2^32 from a float draw, not a wrapped one", () => {
+    // `sequence` returns 0.5 for both next() and nextFloat(): only the float path lands mid-span.
+    expect(randomInRange("int", 0, 2 ** 33 - 1, sequence([0.5]))).toBe(2 ** 32);
   });
 
   it("clamps, tests membership with both ends included, and maps between ranges", () => {
-    expect(clampToRange("vec3", { x: -3, y: 0.5, z: 9 }, { Min: { x: 0, y: 0, z: 0 }, Max: { x: 1, y: 1, z: 1 } }))
+    expect(clampToRange("vec3", { x: -3, y: 0.5, z: 9 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 }))
       .toEqual({ x: 0, y: 0.5, z: 1 });
-    expect(clampToRange("int", 9, { Min: 1, Max: 4 })).toBe(4);
-    expect(isInRange("float", 5, { Min: 2, Max: 5 })).toBe(true);
-    expect(isInRange("float", 5.0001, { Min: 2, Max: 5 })).toBe(false);
-    expect(isInRange("int", 3, { Min: 5, Max: 2 })).toBe(true);
-    expect(lerpFloatRange({ Min: 2, Max: 4 }, 0.5)).toBe(3);
-    expect(lerpFloatRange({ Min: 2, Max: 4 }, 2)).toBe(6);
-    expect(mapFloatRange(15, { Min: 0, Max: 10 }, { Min: 100, Max: 200 }, false)).toBe(250);
-    expect(mapFloatRange(15, { Min: 0, Max: 10 }, { Min: 100, Max: 200 }, true)).toBe(200);
-    expect(mapFloatRange(15, { Min: 3, Max: 3 }, { Min: 100, Max: 200 }, false)).toBe(100);
+    expect(clampToRange("vec3", { x: 5, y: 5, z: 5 }, { x: 0, y: 9, z: 0 }, { x: 1, y: 7, z: 1 }))
+      .toEqual({ x: 1, y: 7, z: 1 });
+    expect(clampToRange("int", 9, 1, 4)).toBe(4);
+    expect(clampToRange("int", 9, 4, 1)).toBe(4);
+    expect(isInRange("float", 5, 2, 5)).toBe(true);
+    expect(isInRange("float", 5.0001, 2, 5)).toBe(false);
+    expect(isInRange("int", 3, 5, 2)).toBe(true);
+    expect(lerpFloatRange(2, 4, 0.5)).toBe(3);
+    expect(lerpFloatRange(2, 4, 2)).toBe(6);
+    expect(lerpFloatRange(4, 2, 0)).toBe(2);
+    expect(mapFloatRange(15, 0, 10, 100, 200, false)).toBe(250);
+    expect(mapFloatRange(15, 0, 10, 100, 200, true)).toBe(200);
+    expect(mapFloatRange(15, 3, 3, 100, 200, false)).toBe(100);
   });
 });

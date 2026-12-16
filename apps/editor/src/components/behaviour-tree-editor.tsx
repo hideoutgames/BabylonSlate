@@ -31,6 +31,7 @@ import {
   kindForCatalogClassId,
   moveAttachment,
   propertyFieldsForClassId,
+  duplicateAttachment,
   removeAttachment,
   titleForBtClassId,
   wrapInSequence,
@@ -278,6 +279,19 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
         },
       },
       {
+        id: "duplicate",
+        label: "Duplicate",
+        testId: "bt-menu-duplicate-attachment",
+        onSelect: () => {
+          const { doc, commit } = latest.current;
+          const duplicated = duplicateAttachment(doc, nodeId, id);
+          if (!duplicated) return;
+          commit(duplicated.doc);
+          setSelectedId(nodeId);
+          setAttachmentId(duplicated.id);
+        },
+      },
+      {
         id: "remove",
         label: "Remove",
         variant: "destructive",
@@ -289,7 +303,7 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
         },
       },
     ],
-    [setAttachmentId],
+    [setAttachmentId, setSelectedId],
   );
 
   const canConnect = useCallback(
@@ -1154,6 +1168,20 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                   onClick={() => commit(moveAttachment(doc, selected.id, attachment.id, 1))}
                 >
                   Move Down
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="pointer-coarse:min-h-11"
+                  data-testid="bt-duplicate-attachment"
+                  onClick={() => {
+                    const duplicated = duplicateAttachment(doc, selected.id, attachment.id);
+                    if (!duplicated) return;
+                    commit(duplicated.doc);
+                    setAttachmentId(duplicated.id);
+                  }}
+                >
+                  Duplicate
                 </Button>
                 <Button
                   type="button"

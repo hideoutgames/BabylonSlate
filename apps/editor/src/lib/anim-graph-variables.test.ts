@@ -3,7 +3,7 @@ import {
   createDefaultAnimGraph,
   createDefaultTransitionRuleGraph,
 } from "@haptic/anim-graph";
-import { commitAnimGraphVariables } from "./anim-graph-variables";
+import { commitAnimGraphVariables, duplicateAnimGraphVariable } from "./anim-graph-variables";
 
 describe("commitAnimGraphVariables", () => {
   it("syncs Get and Set nodes on the Animation Object, rule and pose graphs", () => {
@@ -102,5 +102,25 @@ describe("commitAnimGraphVariables", () => {
         title: "Get MoveSpeed",
       });
     }
+  });
+});
+
+describe("duplicateAnimGraphVariable", () => {
+  it("copies a variable right after it with a fresh id, the next free name and its own default value", () => {
+    const doc = createDefaultAnimGraph();
+    doc.variables = [
+      { id: "var-1", name: "Aim", typeId: "vec3", defaultValue: [1, 2, 3] },
+      { id: "var-2", name: "Aim 2", typeId: "bool", defaultValue: false },
+      { id: "var-3", name: "Speed", typeId: "float", defaultValue: 4 },
+    ];
+    const result = duplicateAnimGraphVariable(doc, "var-1")!;
+    expect(result.id).toBe("var-4");
+    expect(result.doc.variables.map((variable) => [variable.id, variable.name])).toEqual([
+      ["var-1", "Aim"], ["var-4", "Aim 3"], ["var-2", "Aim 2"], ["var-3", "Speed"],
+    ]);
+    expect(result.doc.variables[1]).toEqual({ id: "var-4", name: "Aim 3", typeId: "vec3", defaultValue: [1, 2, 3] });
+    (result.doc.variables[1]!.defaultValue as number[])[0] = 9;
+    expect(doc.variables[0]!.defaultValue).toEqual([1, 2, 3]);
+    expect(duplicateAnimGraphVariable(doc, "gone")).toBeNull();
   });
 });

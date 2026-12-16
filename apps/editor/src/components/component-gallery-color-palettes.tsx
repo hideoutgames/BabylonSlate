@@ -6,6 +6,8 @@ import {
   appendPalette,
   createPalette,
   deletePalette,
+  duplicatePalette,
+  duplicateSwatch,
   moveSwatch,
   removeSwatch,
   renamePalette,
@@ -53,12 +55,21 @@ export function GalleryColorPaletteProvider({ children }: { children: ReactNode 
       createPalette: (name) => created(createPalette(latest.current, name)),
       renamePalette: (id, name) => write(renamePalette(latest.current, id, name)),
       deletePalette: (id) => write(deletePalette(latest.current, id)),
+      duplicatePalette: (id) => {
+        const edit = duplicatePalette(latest.current, id);
+        return edit ? created(edit) : "";
+      },
       addSwatch: (id, color, name) => {
         const edit = addSwatch(latest.current, id, color, name);
         if (edit) write(edit.palettes);
         return edit?.id ?? "";
       },
       updateSwatch: (id, swatchId, patch) => write(updateSwatch(latest.current, id, swatchId, patch)),
+      duplicateSwatch: (id, swatchId) => {
+        const edit = duplicateSwatch(latest.current, id, swatchId);
+        if (edit) write(edit.palettes);
+        return edit?.id ?? "";
+      },
       removeSwatch: (id, swatchId) => write(removeSwatch(latest.current, id, swatchId)),
       moveSwatch: (id, swatchId, toIndex) => write(moveSwatch(latest.current, id, swatchId, toIndex)),
       addPalette: (source) => created(appendPalette(latest.current, source)),

@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { createActor, LANDSCAPE_DEFAULT_SIZE, DEFAULT_FOLIAGE_CULL_DISTANCE, DEFAULT_FOLIAGE_FADE_RANGE, DEFAULT_FOLIAGE_SHADOW_DISTANCE, MAX_FOLIAGE_DISTANCE, MAX_FOLIAGE_FADE_RANGE, applyFoliageModelEdit, foliageInstanceCount, identitySerializedTransform, normalizeSerializedLandscapeProperties, parseFoliageProperties, parseLandscapeProperties, resizeLandscape, serializeLandscapeProperties, type SerializedScene, type FoliageGroup, type SerializedComponent } from "@haptic/core";
+import { nextCopyName } from "@haptic/assets";
 import { AssetPicker, PanelFrame, PropertyGrid, PropertySectionTitle, ToolbarStrip, TreeView, TypeVisualIcon, resolveTypeVisual, useTouchUi } from "@haptic/editor-kit";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@haptic/ui/components/empty";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
-import { MountainIcon, PlusIcon, ScanIcon, Trash2Icon, TreesIcon } from "lucide-react";
+import { CopyPlusIcon, MountainIcon, PlusIcon, ScanIcon, Trash2Icon, TreesIcon } from "lucide-react";
 import { IconActionButton } from "../components/icon-action-button";
 import { foliageBrushRows, foliagePlacementRows, landscapeBrushRows } from "../lib/scene-brush-rows";
 import { LANDSCAPE_TOOL_LABELS, FOLIAGE_TOOL_LABELS } from "../lib/scene-brush-tools";
@@ -179,6 +180,16 @@ export function FoliageGroupsPanel(_props: IDockviewPanelProps) {
     const next = { id: crypto.randomUUID(), name: `Foliage Group ${groups.length + 1}`, models: [] };
     setGroups([...groups, next]); tools.setGroupId(next.id);
   };
+  // The copy takes the group's Models and settings; strokes already painted stay with the original group.
+  const duplicateGroup = () => {
+    const index = groups.findIndex((entry) => entry.id === group?.id);
+    const original = groups[index];
+    if (!original) return;
+    const next: FoliageGroup = { ...structuredClone(original), id: crypto.randomUUID(), name: nextCopyName(original.name, groups.map((entry) => entry.name)) };
+    const nextGroups = [...groups];
+    nextGroups.splice(index + 1, 0, next);
+    setGroups(nextGroups); tools.setGroupId(next.id);
+  };
   const updateModel = (index: number, patch: Partial<FoliageGroup["models"][number]>) => {
     if (!group || !scene) return;
     const previous = group.models[index];
@@ -204,6 +215,7 @@ export function FoliageGroupsPanel(_props: IDockviewPanelProps) {
         ? <IconActionButton label="New Group" variant="ghost" disabled={!scene} onClick={createGroup}><PlusIcon /></IconActionButton>
         : <Button size="sm" variant="ghost" disabled={!scene} onClick={createGroup}><PlusIcon data-icon="inline-start" />New Group</Button>}
       {!groups.length && <span className="flex-1" />}
+      <IconActionButton label="Duplicate Group" variant="ghost" disabled={!scene || !group} onClick={duplicateGroup}><CopyPlusIcon /></IconActionButton>
       <IconActionButton label="Delete Group" variant="ghost" disabled={!group} onClick={() => { setGroups(groups.filter((entry) => entry.id !== group?.id)); tools.setGroupId(null); }}><Trash2Icon /></IconActionButton>
     </ToolbarStrip>
     {group ? <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">

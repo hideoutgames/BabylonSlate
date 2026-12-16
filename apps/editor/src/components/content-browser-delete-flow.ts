@@ -59,6 +59,8 @@ export interface ContentBrowserDeleteFlowDeps extends Pick<
   setOperationError: (error: string | null) => void;
   refuseTheirsAssetPaths: (paths: string[]) => boolean;
   sourceControl: ReturnType<typeof useSourceControl>["sourceControl"];
+  /** Runs after a deletion finishes; the workspace leaves Select mode. */
+  onDeleted: () => void;
 }
 
 /**
@@ -90,6 +92,7 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
     closeDocumentsForPaths,
     replaceClassReferencesBeforeDelete,
     repairAfterAssetDelete,
+    onDeleted,
   } = deps;
   const [classReplacementChoices, setClassReplacementChoices] = useState<Record<string, string | null>>({});
   const [replacementPicker, setReplacementPicker] = useState<string | null>(null);
@@ -371,6 +374,7 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
       }
       setSelectedGuids(new Set());
       setSelectedFolderPaths(new Set());
+      onDeleted();
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -386,6 +390,7 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
     deleteTarget,
     deleteInboundRefs,
     classReplacements,
+    onDeleted,
     referenceAssets,
     deletingGuids,
     replaceClassReferencesBeforeDelete,

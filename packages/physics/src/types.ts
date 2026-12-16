@@ -190,6 +190,11 @@ export type CharacterControllerDesc = {
   height?: number;
   maxSlopeAngle?: number;
   groundSnapDistance?: number;
+  /**
+   * Free movement (no gravity, such as top-down 2D or flying): every surface slides, whatever Max Slope Angle says,
+   * nothing snaps the capsule to ground, and moves never report it grounded.
+   */
+  free?: boolean;
 };
 
 /** A character capsule's defaults when its desc leaves them out: the Movement component's, in world units (cm). */
