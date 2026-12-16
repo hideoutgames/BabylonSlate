@@ -61,7 +61,8 @@ Double-tapping does not zoom. Shaking a node back and forth in place while dragg
 | Gesture | Result |
 | --- | --- |
 | Tap a tile | Select it. |
-| Drag across tiles | Select every tile you cross. |
+| Tap **Select**, then tap tiles | Select several tiles; tap a selected tile to deselect it. **Select All** selects every tile in the folder. |
+| Drag across the grid | Scroll it. |
 | Double-tap an asset | Open it. |
 | Double-tap a folder | Go into the folder. |
 | Double-tap empty space | Open the **New Asset** menu. |

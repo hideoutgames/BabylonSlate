@@ -18,7 +18,11 @@ import type { useKeybindings } from "../context/keybind-context";
 import type { ContentBrowserSortMode, ContentBrowserTreeRow } from "../lib/content-browser-helpers";
 import { ContentBrowserFilterSortMenus } from "./content-browser-filter-sort-menus";
 import { ContentBrowserNewAssetMenu } from "./content-browser-new-asset-dialog";
-import { ContentBrowserSelectionActions } from "./content-browser-selection-actions";
+import {
+  ContentBrowserSelectModeButton,
+  ContentBrowserSelectionActions,
+  type ContentBrowserSelectAll,
+} from "./content-browser-selection-actions";
 
 interface ContentBrowserToolbarProps {
   phone: boolean;
@@ -49,13 +53,19 @@ interface ContentBrowserToolbarProps {
   onOpenSelection?: () => void;
   onDeselectAll: () => void;
   onRequestDelete: () => void;
+  /** Select mode is on. */
+  selecting: boolean;
+  /** Select turns Select mode on; Cancel clears the selection and turns it off. */
+  onToggleSelecting: () => void;
+  selectAll: ContentBrowserSelectAll;
   importInputRef: RefObject<HTMLInputElement | null>;
   onImportFiles: (files: FileList | null) => Promise<void>;
 }
 
 /**
  * The toolbar row: the phone Folders sheet, Import, New Asset, search, Filter
- * and Sort, the desktop selection actions and the hidden import file input.
+ * and Sort, the desktop selection actions, Select / Cancel and the hidden
+ * import file input.
  */
 export function ContentBrowserToolbar({
   phone,
@@ -84,9 +94,22 @@ export function ContentBrowserToolbar({
   onOpenSelection,
   onDeselectAll,
   onRequestDelete,
+  selecting,
+  onToggleSelecting,
+  selectAll,
   importInputRef,
   onImportFiles,
 }: ContentBrowserToolbarProps) {
+  const selectModeButton = (
+    <ContentBrowserSelectModeButton
+      selecting={selecting}
+      busy={busy}
+      onToggle={onToggleSelecting}
+      // The phone row keeps the folder name's room: icon-only, as Import.
+      size={phone ? phoneIconSize : touchSizing ? "touch" : "sm"}
+      iconOnly={phone}
+    />
+  );
   return (
     <div
       className={cn(
@@ -172,6 +195,7 @@ export function ContentBrowserToolbar({
           New Asset <ShortcutKeys chord={keybinds.get("browser.newAsset")?.[0]} decorative />
         </TooltipContent>
       </Tooltip>
+      {phone ? selectModeButton : null}
       <div
         className={cn(
           "flex min-w-0 flex-1 items-center gap-2",
@@ -203,13 +227,17 @@ export function ContentBrowserToolbar({
         />
       </div>
       {!phone ? (
-        <ContentBrowserSelectionActions
-          selectionCount={selectionCount}
-          busy={busy}
-          onOpen={onOpenSelection}
-          onDeselectAll={onDeselectAll}
-          onRequestDelete={onRequestDelete}
-        />
+        <>
+          <ContentBrowserSelectionActions
+            selectionCount={selectionCount}
+            busy={busy}
+            onOpen={onOpenSelection}
+            onDeselectAll={onDeselectAll}
+            onRequestDelete={onRequestDelete}
+            selectAll={selecting ? selectAll : undefined}
+          />
+          {selectModeButton}
+        </>
       ) : null}
       <input
         ref={importInputRef}

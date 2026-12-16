@@ -11,6 +11,7 @@ import {
 } from "@haptic/ui/components/card";
 import { cn } from "@haptic/ui/lib/utils";
 import { ContentBrowserTileName } from "./content-browser-tile-name";
+import { ContentBrowserTileSelectMark } from "./content-browser-tile-select-mark";
 
 /** Folder glyph color in grid tiles, also used by the New Asset menu's Folder. */
 export const CONTENT_BROWSER_FOLDER_COLOR = "var(--muted-foreground)";
@@ -27,7 +28,8 @@ export interface ContentBrowserFolderTileProps {
     shiftKey: boolean;
   }) => void;
   onLongPressMenu: (clientX: number, clientY: number) => void;
-  consumeSelectClick?: () => boolean;
+  /** Select mode: the tile shows its selection mark and a tap toggles it. */
+  selecting?: boolean;
   /** Shows the name as a focused inline rename (New Folder or Rename). */
   renaming?: boolean;
   /** The trimmed new name, or null when cancelled or unchanged. */
@@ -42,7 +44,7 @@ export function ContentBrowserFolderTile({
   onOpen,
   onSelect,
   onLongPressMenu,
-  consumeSelectClick,
+  selecting = false,
   renaming = false,
   onRenameDone,
 }: ContentBrowserFolderTileProps) {
@@ -50,8 +52,10 @@ export function ContentBrowserFolderTile({
   // A text field cannot sit inside a button, so a renaming tile is a plain box.
   const Root = editing ? "div" : "button";
   // Exclusive: the grid around the tile has its own empty-space menu.
+  // The release that ends a hold opened the menu; it selects nothing.
   const bind = useContextMenuGesture({
     exclusive: true,
+    suppressClickAfterHold: true,
     onMenu: (clientX, clientY) => {
       onLongPressMenu(clientX, clientY);
     },
@@ -70,11 +74,11 @@ export function ContentBrowserFolderTile({
         data-testid={`content-folder-${path}`}
         data-folder-path={path}
         data-selected={selected ? "true" : "false"}
+        aria-pressed={selecting ? selected : undefined}
         className="flex h-full w-full flex-col text-left hover:bg-accent/50"
         onClick={(event) => {
           event.stopPropagation();
           if (event.button !== 0) return;
-          if (consumeSelectClick?.()) return;
           onSelect(event);
         }}
         onDoubleClick={(event) => {
@@ -83,7 +87,7 @@ export function ContentBrowserFolderTile({
         }}
         {...bind}
       >
-        <div className="flex aspect-square w-full shrink-0 items-center justify-center bg-card">
+        <div className="relative flex aspect-square w-full shrink-0 items-center justify-center bg-card">
           <Icon
             size={TYPE_VISUAL_ICON_TILE_SIZE}
             strokeWidth={TYPE_VISUAL_ICON_TILE_STROKE_WIDTH}
@@ -92,6 +96,9 @@ export function ContentBrowserFolderTile({
             className="size-10 shrink-0 overflow-visible"
             aria-hidden
           />
+          {selecting ? (
+            <ContentBrowserTileSelectMark selected={selected} className="absolute top-1.5 right-1.5" />
+          ) : null}
         </div>
         <CardHeader className="min-h-0 w-full flex-1 content-center gap-0.5 p-1.5">
           <ContentBrowserTileName

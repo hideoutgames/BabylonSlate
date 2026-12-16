@@ -18,6 +18,7 @@ import {
   textureCompressionState,
 } from "../lib/content-browser-helpers";
 import { ContentBrowserTileName } from "./content-browser-tile-name";
+import { ContentBrowserTileSelectMark } from "./content-browser-tile-select-mark";
 import { LockBadge, StatusMarker } from "./source-control-markers";
 
 export interface ContentBrowserAssetTileProps {
@@ -30,7 +31,8 @@ export interface ContentBrowserAssetTileProps {
     shiftKey: boolean;
   }) => void;
   onLongPressMenu: (clientX: number, clientY: number) => void;
-  consumeSelectClick?: () => boolean;
+  /** Select mode: the tile shows its selection mark and a tap toggles it. */
+  selecting?: boolean;
   thumbnailUrl: string | null;
   hasCompileError?: boolean;
   typeVisual: TypeVisual;
@@ -62,7 +64,7 @@ export function ContentBrowserAssetTile({
   onOpen,
   onSelect,
   onLongPressMenu,
-  consumeSelectClick,
+  selecting = false,
   thumbnailUrl,
   hasCompileError = false,
   typeVisual,
@@ -81,8 +83,10 @@ export function ContentBrowserAssetTile({
   const compression = textureCompressionState(asset, encoding);
   const thumbAccent = typeColorThumbAccent(typeVisual.colorVar);
   // Exclusive: the grid around the tile has its own empty-space menu.
+  // The release that ends a hold opened the menu; it selects nothing.
   const bind = useContextMenuGesture({
     exclusive: true,
+    suppressClickAfterHold: true,
     onMenu: (clientX, clientY) => {
       onLongPressMenu(clientX, clientY);
     },
@@ -102,11 +106,11 @@ export function ContentBrowserAssetTile({
         data-asset-path={asset.path}
         data-asset-guid={asset.header.guid}
         data-selected={selected ? "true" : "false"}
+        aria-pressed={selecting ? selected : undefined}
         className="flex h-full w-full flex-col text-left hover:bg-accent/50"
         onClick={(event) => {
           event.stopPropagation();
           if (event.button !== 0) return;
-          if (consumeSelectClick?.()) return;
           onSelect(event);
         }}
         onDoubleClick={(event) => {
@@ -177,6 +181,7 @@ export function ContentBrowserAssetTile({
                 ) : (
                   <span data-lock-slot className="hidden" aria-hidden />
                 )}
+                {selecting ? <ContentBrowserTileSelectMark selected={selected} /> : null}
               </div>
             </div>
           </div>
