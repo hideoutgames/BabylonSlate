@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createText3DComponent } from "@haptic/core";
+import { createActor, createDefaultSceneLayer, createText3DComponent } from "@haptic/core";
 import { engineScriptApiFor } from "@haptic/object-model";
 import type { LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
@@ -89,6 +89,45 @@ describe("default actor wrappers in Play", () => {
     };
     const scenario = await startGraphScenario({ scripts: [director(graph)], actors: [label(), directorActor()] });
     expect(scenario.logs("Wrapper")).toEqual(["bound event ran"]);
+    scenario.stop();
+  });
+
+  it("passes a 2D Slider's new value to an event assigned to its On Value Changed when the player drags it", async () => {
+    // Assign: a Bind of the Slider Actor's generated dispatcher, wired from a custom event with the dispatcher's inputs as outputs.
+    const dispatcher = engineScriptApiFor("2DSliderActor")!.dispatchers!.find((entry) => entry.name === "On Value Changed")!;
+    const outputs = dispatcher.pins.map((entry) => ({ ...entry, direction: "out" as const }));
+    const graph: LogicGraph = {
+      id: "g", kind: "event",
+      nodes: [
+        graphNode(registry, "begin", "flow.event.beginPlay"),
+        actorOfClass("slider", "2DSliderActor"),
+        graphNode(registry, "bind", "flow.dispatcher.bind", { name: dispatcher.name, classId: "2DSliderActor", implicitSelf: false, pins: dispatcher.pins }),
+        graphNode(registry, "changed", "flow.event.custom", { name: "On Value Changed", pins: outputs }),
+        log("log", 'ctx.log("log", "Slider", String(value));', [{ name: "value", type: { kind: "float" } }]),
+      ],
+      edges: [
+        wire("begin", "execOut", "bind", "execIn"),
+        wire("slider", "out", "bind", "target"),
+        wire("changed", "OutputDelegate", "bind", "event"),
+        wire("changed", "execOut", "log", "execIn"),
+        wire("changed", "value", "log", "in_value"),
+      ],
+    };
+    const layer = createDefaultSceneLayer();
+    layer.actors = [
+      createActor("slider", "Slider", { classId: "2DSliderActor", components: [{ id: "slider-control", classId: "2DSliderComponent", properties: { min: 0, max: 10, step: 1 } }] }),
+      createActor("director", "Director", { classId: "Director" }),
+    ];
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({ registry, classId: "Director", parentClassId: "SceneLayerActor", graph })],
+      runtime: { sceneLayerLibrary: { hud: layer } },
+    });
+    const live = scenario.runtime.createSceneLayer("hud")!;
+    await scenario.tick();
+    scenario.runtime.applySceneLayerControl({
+      type: "sceneLayerControl", layerId: live.guid, actorGuid: `${live.guid}:slider`, componentId: "slider-control", action: "change", value: 7,
+    });
+    expect(scenario.logs("Slider")).toEqual(["7"]);
     scenario.stop();
   });
 
