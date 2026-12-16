@@ -34,7 +34,7 @@ describe("Animation Events on an Animation", () => {
     expect(result.events.map((event) => [event.id, event.name])).toEqual([["event-1", "Hit"], ["event-3", "Hit_1"], ["event-2", "Step"]]);
     expect(result.events[1]).toEqual({ ...events[0], id: "event-3", name: "Hit_1" });
     (result.events[1]!.action as { volume: number }).volume = 0.1;
-    expect(events[0]!.action.volume).toBe(0.8);
+    expect(events[0]!.action!.volume).toBe(0.8);
     expect(duplicateAnimationEvent(events, "missing")).toBeNull();
   });
 
