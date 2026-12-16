@@ -888,7 +888,7 @@ describe("PrefabEditingContext Root Scale", () => {
   });
 
   it("stores a Prefab asset's Root Scale on the Prefab, and none for 1, 1, 1", () => {
-    const applyAssetDocumentChange = vi.fn(async () => true);
+    const applyAssetDocumentChange = vi.fn<(id: string, next: Record<string, unknown>) => Promise<boolean>>(async () => true);
     workspace.documentId = "prefab:assets/Rock.prefab.hasset";
     documentOverrides.value = {
       openDocuments: [{ id: "prefab:assets/Rock.prefab.hasset", ref: { kind: "prefab", path: "assets/Rock.prefab.hasset" }, content: { components: [], rootScale: [2, 2, 2] } }],

@@ -29,7 +29,7 @@ const applyGraphChange = vi.hoisted(() =>
     async () => true,
   ),
 );
-const applyAssetDocumentChange = vi.hoisted(() => vi.fn(async (_id: string, _next: Record<string, unknown>) => true));
+const applyAssetDocumentChange = vi.hoisted(() => vi.fn<(id: string, next: Record<string, unknown>) => Promise<boolean>>(async () => true));
 const sceneEditing = vi.hoisted(() => ({
   viewportMode: "3d" as "2d" | "3d",
   /** The layout inputs the Prefab preview publishes once its fonts are registered. */

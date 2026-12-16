@@ -416,7 +416,8 @@ describe("DocumentEditingService", () => {
     /** The scene's copies' row transforms, by actor. */
     const rows = (documents: DocumentService) => (documents.getDocument(SCENE_ID)!.content as SerializedScene).actors
       .map((actor) => [actor.id, actor.components[0]!.transform!.position[0], actor.components[0]!.transform!.scale[0]]);
-    const registry = (project: ProjectService, assets: Array<{ path: string; header: Record<string, unknown> }>) => {
+    const registry = (project: ProjectService, listed: Array<{ path: string; header: Record<string, unknown> }>) => {
+      const assets = listed.map((asset) => ({ ...asset, rootId: "project" }));
       (project as unknown as { registry: unknown }).registry = {
         list: () => assets, getByPath: (path: string) => assets.find((asset) => asset.path === path), getByGuid: () => undefined,
       };

@@ -1,13 +1,13 @@
 import {
   expandSceneLayerNestedPreview, type SceneLayerNestedPreview, type SceneLayerNestedPreviewOptions, type SceneLayerPreviewClass, type SceneLayerPreviewRoot,
-  type SerializedActor, type SerializedComponent,
+  type RootScale, type SerializedActor, type SerializedComponent,
 } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
 import { plainDataEqual } from "./component-overrides";
 import { mergedPrefabComponentsForClass } from "./prefab-instance-sync";
 import { PREFAB_ROOT_ID, type PrefabComponentView } from "./prefab-preview";
 
-type ClassGraphs = Readonly<Record<string, { components?: SerializedComponent[]; actorDefaults?: { properties?: Record<string, unknown> } } | undefined>>;
+type ClassGraphs = Readonly<Record<string, { components?: SerializedComponent[]; actorDefaults?: { properties?: Record<string, unknown>; rootScale?: RootScale } } | undefined>>;
 
 /**
  * The Scene Layer Actor Classes the nested preview realizes, from the Class graphs the editor shows (open tabs'

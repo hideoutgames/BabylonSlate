@@ -1,4 +1,5 @@
 import {
+  componentHasTransform,
   createActor,
   createDefaultScene,
   createDefaultSceneSettings,
@@ -392,6 +393,11 @@ function invertHelperOnLocal(
   };
 }
 
+/** Whether a template row takes the Root Scale (`applyRootScaleToComponents`): a top-level row with a transform. */
+function rootScaled(component: SerializedComponent): boolean {
+  return !component.parentId && componentHasTransform(component.classId);
+}
+
 /** A Root Scale that changes anything, else undefined. */
 function activeRootScale(rootScale: Readonly<RootScale> | undefined): Readonly<RootScale> | undefined {
   return rootScale && !isIdentityRootScale(rootScale) ? rootScale : undefined;
@@ -413,10 +419,11 @@ export function applyPrefabPivotDelta(
   return components.map((component) => {
     if (component.parentId) return component;
     const local = component.transform ?? identitySerializedTransform();
-    const moved = invertHelperOnLocal(helper, scale ? rootScaledTransform(local, scale) : local);
+    const shownScaled = scale && rootScaled(component) ? scale : undefined;
+    const moved = invertHelperOnLocal(helper, shownScaled ? rootScaledTransform(local, shownScaled) : local);
     return {
       ...component,
-      transform: scale ? rootUnscaledTransform(moved, scale) : moved,
+      transform: shownScaled ? rootUnscaledTransform(moved, shownScaled) : moved,
     };
   });
 }
@@ -519,7 +526,7 @@ function previewTransformFor(
 ): SerializedTransform {
   const transform = component.transform ?? identitySerializedTransform();
   const scale = activeRootScale(rootScale);
-  if (scale && !component.parentId) return rootScaledTransform(transform, scale);
+  if (scale && rootScaled(component)) return rootScaledTransform(transform, scale);
   const offset = springArmOffsetOf(components, component);
   if (!offset) return transform;
   const [x, y, z] = transform.position;
@@ -535,7 +542,7 @@ export function authoredTransformFromPreview(
 ): SerializedTransform {
   const component = components.find((entry) => entry.id === componentId);
   const scale = activeRootScale(rootScale);
-  if (component && scale && !component.parentId) return rootUnscaledTransform(transform, scale);
+  if (component && scale && rootScaled(component)) return rootUnscaledTransform(transform, scale);
   const offset = component ? springArmOffsetOf(components, component) : null;
   if (!offset) return transform;
   const [x, y, z] = transform.position;
