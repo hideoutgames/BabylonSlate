@@ -899,7 +899,61 @@ function initializePlayer(
       spawnableLights: spawnableLightsOf(sources.scripts, sources.manifest.assets),
     };
   };
+  /**
+   * The prepared source scopes (command sources, preloads, Scenes) a command source load may share, each by the
+   * required closure of its roots. A scope's release waits for every load sharing it.
+   */
+  type HeldSources = { closure: ReadonlySet<string>; scripts: readonly unknown[]; references: number; release: () => void };
+  const heldSources = new Set<HeldSources>();
+  const requiredClosures = new Map<string, ReadonlySet<string>>();
+  const requiredClosure = (ids: readonly string[]): ReadonlySet<string> => {
+    const key = [...ids].sort().join("\0");
+    let closure = requiredClosures.get(key);
+    if (!closure) requiredClosures.set(key, closure = requiredGameAssets(manifest, ids));
+    return closure;
+  };
+  const dropHeldSources = (held: HeldSources) => {
+    if (--held.references > 0) return;
+    heldSources.delete(held);
+    held.release();
+  };
+  /** Holds a prepared scope for sharing; the returned release is its owner's. */
+  const holdSources = (ids: readonly string[], release: () => void): () => void => {
+    const held: HeldSources = { closure: requiredClosure(ids), scripts: [...game.scripts], references: 1, release };
+    heldSources.add(held);
+    let released = false;
+    return () => { if (!released) { released = true; dropHeldSources(held); } };
+  };
+  const modelIds = new Set(manifest.assets.flatMap(entry => entry.type === "Model" ? [entry.guid] : []));
+  /**
+   * A held scope that loaded and prepared everything a command source load of `ids` would: the load's required
+   * closure is within the scope's, so the artifact's preparation of it acquires a subset of the scope's. Not for a
+   * load that asks for Font representations or names a Font itself, which select representations a scope may not
+   * hold, nor for Models once the Classes have changed since the scope prepared (which Models cook Complex
+   * Collision follows them), nor for an asset whose load failed since.
+   */
+  const coveringSources = (ids: readonly string[], fontModes: ReadonlyMap<string, unknown> | undefined): HeldSources | null => {
+    if (fontModes?.size || ids.some(id => fontIds.has(id))) return null;
+    const closure = requiredClosure(ids);
+    for (const id of closure) if (resourceFailures.has(id)) return null;
+    const models = [...closure].some(id => modelIds.has(id));
+    for (const held of heldSources) {
+      if (models && (held.scripts.length !== game.scripts.length || held.scripts.some((script, index) => script !== game.scripts[index]))) continue;
+      let covered = true;
+      for (const id of closure) if (!held.closure.has(id)) { covered = false; break; }
+      if (covered) return held;
+    }
+    return null;
+  };
   if (game.acquireAssets) handle.setCommandSourceLoader?.(async (ids, request) => {
+    // Sources a held scope covers stay loaded, prepared and published while it is held: share it.
+    const covering = coveringSources(ids, request.fontModes);
+    if (covering) {
+      request.signal.throwIfAborted();
+      covering.references += 1;
+      let released = false;
+      return () => { if (!released) { released = true; dropHeldSources(covering); } };
+    }
     const source = await game.acquireAssets!([...ids], { ...request, priority: "gameplay" });
     let releaseRender: (() => void) | undefined;
     try {
@@ -910,7 +964,7 @@ function initializePlayer(
       await refreshSourceContent();
       request.signal.throwIfAborted();
       publishAssetStates();
-      return () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } };
+      return holdSources(ids, () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } });
     } catch (error) { releaseRender?.(); source.release(); throw error; }
   });
   const systemAssets = game.systemAssetGuids ?? requiredGameAssets(manifest, manifest.assets.filter(entry => entry.startupRequired).map(entry => entry.guid));
@@ -933,7 +987,7 @@ function initializePlayer(
       await refreshSourceContent();
       request.signal.throwIfAborted();
       publishAssetStates();
-      return { scene: source.scene, release: () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } } };
+      return { scene: source.scene, release: holdSources([guid], () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } }) };
     } catch (error) { releaseRender?.(); source.release(); if (!halted) refreshSourceContent(); throw error; }
   } : undefined;
   const sceneSources = acquireScene ? createSceneSourceHost({ acquireScene, send: control => worker?.postControl(control) }) : undefined;
@@ -1003,6 +1057,8 @@ function initializePlayer(
         clearResourceFailures(requiredGameAssets(manifest, ids));
         await refreshSourceContent();
         request.controller.signal.throwIfAborted();
+        // Prepared: a command source load may share it past this preload's release, which then refreshes the content.
+        request.release = holdSources(ids, () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } });
         preparingPreloads.delete(preloadId);
         publishAssetStates();
         preloadResult({ preloadId, success: true, progress: 1 });
