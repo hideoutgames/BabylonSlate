@@ -3,6 +3,7 @@
  * Call Function, Call Interface, variable access, Cast and Get <Subsystem>.
  */
 import {
+  isDefaultActorClassId,
   isEditorFunctionLibraryClass,
   isEditorGraphClass,
   isEditorGraphHost,
@@ -828,6 +829,9 @@ export function castPaletteNodes(
       pure: def.pure,
       latent: def.latent,
       defaultData,
+      // A default actor class (one per Place Actors kind) is a Cast target from a related dragged pin or with
+      // Context Sensitive off, not one of sixty rows in every plain list.
+      ...(isDefaultActorClassId(classId) ? { outOfContext: true } : {}),
     };
   });
 }

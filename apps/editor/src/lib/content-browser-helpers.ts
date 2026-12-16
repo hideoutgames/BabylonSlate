@@ -7,6 +7,7 @@ import {
   renamedAssetPath,
 } from "@haptic/assets";
 import {
+  isDefaultActorClassId,
   CLASS_ASSET_TYPES,
   CODE_ASSET_TYPE,
   codeSourcePathFor,
@@ -188,8 +189,10 @@ export function buildParentClassTreeRows(
     const parent = parentOf(id);
     addChild(parent, id);
   }
+  // By name, the default actor classes (about sixty, under Actor and Scene Layer Actor) after their siblings, so the
+  // project's Classes under a base come first.
   for (const [, list] of children) {
-    list.sort((a, b) => a.localeCompare(b));
+    list.sort((a, b) => Number(isDefaultActorClassId(a)) - Number(isDefaultActorClassId(b)) || a.localeCompare(b));
   }
 
   const rows: ParentClassTreeRow[] = [];

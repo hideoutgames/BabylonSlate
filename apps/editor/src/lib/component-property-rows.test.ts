@@ -1,3 +1,4 @@
+import { isDefaultActorClassId } from "@haptic/core";
 import { describe, expect, it, vi } from "vitest";
 import type { SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
@@ -1363,6 +1364,18 @@ describe("subclassClassEntries", () => {
     expect(componentEntries.map((entry) => entry.id)).toContain("ActorComponent");
     expect(componentEntries.map((entry) => entry.id)).toContain("MeshComponent");
     expect(componentEntries.map((entry) => entry.id)).not.toContain("Actor");
+  });
+
+  it("lists the project's Classes before the default actor classes, which stay pickable", () => {
+    const ids = subclassClassEntries("Actor", [
+      { header: { type: "Class", name: "Badge", parentClass: "SceneLayerActor" } },
+      { header: { type: "Class", name: "main", parentClass: "Actor" } },
+    ]).map((entry) => entry.id);
+    // The base and the long-standing engine bases first, then the project's own, then the default actors.
+    expect(ids.slice(0, 5)).toEqual(["Actor", "SceneLayerActor", "SceneLayerActorSwitcher", "Badge", "main"]);
+    expect(ids.slice(5).every((id) => isDefaultActorClassId(id))).toBe(true);
+    expect(ids).toEqual(expect.arrayContaining(["2DTextActor", "RenderTargetCapture", "SceneStreamingActor"]));
+    expect(ids.indexOf("2DTextActor")).toBeGreaterThan(ids.indexOf("main"));
   });
 
   it("lists only plain Object classes for Create Object", () => {

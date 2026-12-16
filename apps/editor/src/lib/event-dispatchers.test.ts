@@ -16,7 +16,7 @@ import { createEventCandidates } from "./create-event-members";
 import { delegateSignatureEntries } from "./delegate-signatures";
 import { dispatcherPaletteNodes } from "../services/script-palette-members";
 import { defaultNodeRegistry } from "../services/graph-hydration";
-import { classHierarchyFromParentOf, scriptPaletteNodes, scriptPinCompatibility } from "../services/graph-validation";
+import { classHierarchyFromParentOf, scriptClassesRelated, scriptPaletteNodes, scriptPinCompatibility } from "../services/graph-validation";
 import { engineParentOf } from "@haptic/editor-kit";
 import { filterPaletteForPin, type SerializedPin } from "@haptic/graph-ui";
 import { isDefaultActorClassId } from "@haptic/core";
@@ -240,6 +240,15 @@ describe("A default actor's forwarded events in Add Node", () => {
   it("are no rows of a plain Add Node list in a Class unrelated to them, nor are its wrapper functions and variables", () => {
     const inContext = rows("Bar").filter((row) => !row.outOfContext);
     expect(inContext.filter((row) => row.memberOfClassId && isDefaultActorClassId(row.memberOfClassId)).map((row) => row.id)).toEqual([]);
+  });
+
+  it("leave Cast To a default actor out of a plain list, and list it from a related dragged pin", () => {
+    const nodes = rows("Bar");
+    expect(nodes.find((row) => row.id === "casting.cast:2DTextActor")?.outOfContext).toBe(true);
+    expect(nodes.find((row) => row.id === "casting.cast:Actor")?.outOfContext).toBeUndefined();
+    const fromLayerActor = filterPaletteForPin(nodes, { id: "out", name: "Out", kind: "data", direction: "out", type: { kind: "objectRef", classId: "SceneLayerActor" } },
+      rule, undefined, scriptClassesRelated(classHierarchyFromParentOf(parentOf)));
+    expect(fromLayerActor.map((row) => row.id)).toContain("casting.cast:2DTextActor");
   });
 
   it("are offered on Self in a Class extending the default actor", () => {
