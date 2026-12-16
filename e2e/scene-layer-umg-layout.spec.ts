@@ -320,17 +320,20 @@ test("a 2D Panel placed in an Overlay Box hugs its text with no Size To Content,
   await save("p2-panel-min-width-inspector", inspector);
 });
 
-test("a Hidden element keeps its place in a Vertical Box, a Collapsed one closes the gap, and neither draws", async ({ page }) => {
+test("a Hidden element keeps its place in a Vertical Box, a Collapsed one closes the gap, neither draws, and a hidden text draws no glyphs", async ({ page }) => {
   test.setTimeout(120_000);
   const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
   const layer = createDefaultSceneLayer();
   layer.settings.canvas = { sizeMode: "custom", customSizePx: { width: 400, height: 225 }, rootAnchor: "center", scaling: "fitToScreen" };
+  const note = createText2DComponent("note-text");
   /** A 100 px high Texture swatch in the column, drawn in its Tint. */
   const swatch = (id: string, tint: number[]) => createActor(id, id, { classId: "SceneLayerActor", parentId: "column",
     components: [{ id: `${id}-quad`, classId: "2DTextureComponent", properties: { tint } }] });
   layer.actors = [
     createActor("column", "Column", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DVerticalBoxComponent", properties: { width: 200, heightMode: "content", gap: 10 } }] }),
     swatch("first", [0.9, 0.3, 0.3, 1]), swatch("middle", [0.3, 0.9, 0.3, 1]), swatch("last", [0.3, 0.3, 0.9, 1]),
+    // A free 2D Text: its glyphs are meshes of their own below its (undrawn) pick plane.
+    createActor("note", "Note", { classId: "SceneLayerActor", components: [{ ...note, properties: { ...note.properties, text: "Note" } }] }),
   ];
   files.set(LAYER, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000094", type: "SceneLayer", name: "Hud",
     version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));
@@ -372,4 +375,15 @@ test("a Hidden element keeps its place in a Vertical Box, a Collapsed one closes
   await workspace.getByTestId("outliner-visibility-middle").click();
   await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === "middle")?.visibility).toBeUndefined();
   await expect.poll(between).toBeCloseTo(120, 3);
+
+  // The eye on a 2D Text hides and shows its glyphs, which the bounds measure while they draw.
+  const noteVisibility = async () => (await layerActors(page)).find((actor) => actor.id === "note")?.visibility;
+  await expect.poll(() => bounds(page, "note")).not.toBeNull();
+  await workspace.getByTestId("outliner-visibility-note").click();
+  await expect.poll(noteVisibility).toBe("collapsed");
+  await expect.poll(() => bounds(page, "note")).toBeNull();
+  await save("p2-visibility-text-hidden-viewport", viewport);
+  await workspace.getByTestId("outliner-visibility-note").click();
+  await expect.poll(noteVisibility).toBeUndefined();
+  await expect.poll(() => bounds(page, "note")).not.toBeNull();
 });
