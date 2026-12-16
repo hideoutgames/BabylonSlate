@@ -34,6 +34,7 @@ import {
   placeFeatureTestScripting,
 } from "./scripting";
 import { buildFeatureTestCode } from "./code";
+import { buildFeatureTestDefaultActorClasses } from "./default-actors";
 import { buildFeatureTestTwoD } from "./two-d";
 import { buildFeatureTestWorld, placeFeatureTestWorld } from "./world";
 import { buildFeatureTestOcclusion } from "./occlusion";
@@ -78,6 +79,7 @@ export async function applyFeatureTestScaffold(options: {
   await buildFeatureTestScriptingTypes(ctx);
   await buildFeatureTestGlobalParameterMaterial(ctx, featureTestGlobalParameterCollection(ctx));
   await buildFeatureTestScripting(ctx);
+  await buildFeatureTestDefaultActorClasses(ctx);
   await buildFeatureTestCode(ctx);
   await buildFeatureTestTimeline(ctx);
   await buildFeatureTestRendering(ctx);

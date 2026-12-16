@@ -22,6 +22,9 @@ describe("actorTypeLabel", () => {
     ["a plain actor: its first engine component", cube("Wall"), "Mesh"],
     ["a Scene Layer actor: its first engine component", panel("Wall"), "2D Panel"],
     ["a plain actor with no components", createActor("e", "Empty"), "Actor"],
+    // A default actor reads as its component, as the plain actor it replaces did.
+    ["a 2D Text Actor: its 2D Text", createActor("t", "Title", { classId: "2DTextActor", components: [{ id: "t", classId: "2DTextComponent", properties: {} }] }), "2D Text"],
+    ["a Mesh Actor: its Mesh", createActor("m", "Wall", { classId: "MeshActor", components: [createMeshComponent("m", "box")] }), "Mesh"],
   ])("names %s", (_label, actor, expected) => {
     expect(actorTypeLabel(actor, names)).toBe(expected);
   });
@@ -33,6 +36,7 @@ describe("actorLabelParts", () => {
     ["a shape's lowercase mesh kind", cube("box"), "box"],
     ["a numbered Place Actors name", panel("2D Panel 3"), "2D Panel 3"],
     ["a default light", createActor("l", "Point Light", { components: [{ id: "l", classId: "LightComponent", properties: {} }] }), "Point Light"],
+    ["a Light Actor's Place Actors name", createActor("l", "Point Light", { classId: "LightActor", components: [{ id: "l", classId: "LightComponent", properties: {} }] }), "Point Light"],
     ["a copy's name", cube("Box Copy 2"), "Box Copy 2"],
     ["the type label in another case", cube("MESH"), "MESH"],
     ["a Class asset name", createActor("h", "Hero 2", { classId: "class-hero" }), "Hero 2"],

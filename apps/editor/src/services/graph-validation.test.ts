@@ -3238,6 +3238,52 @@ describe("Add Node from a dragged pin", () => {
     expect(fromFloat).not.toContain("variables.set:target:MyDoor:Health");
   });
 
+  it("offers a default actor's wrappers from its reference as its class's members, and never from a plain Actor", () => {
+    const nodes = myDoor();
+    const wrappers = ["functions.call:2DTextActor:Set Text", "variables.get:2DTextActor:Text", "variables.set:2DTextActor:Text"];
+    const fromText = suggested(nodes, output({ kind: "objectRef", classId: "2DTextActor" }));
+    expect(fromText).toEqual(expect.arrayContaining(wrappers));
+    expect(fromText).toContain("flow.dispatcher.bind:2DTextActor:On Text Changed");
+    const category = (id: string) =>
+      paletteClassMemberCategory(nodes.find((node) => node.id === id)!, output({ kind: "objectRef", classId: "2DTextActor" }), rule);
+    expect(category("functions.call:2DTextActor:Set Text")).toBe("Class Functions");
+    expect(category("variables.get:2DTextActor:Text")).toBe("Class Variables");
+    expect(nodes.find((node) => node.id === "functions.call:2DTextActor:Set Text")?.defaultData)
+      .toMatchObject({ classId: "2DTextActor", runtime: "setText", forwardComponentClassId: "2DTextComponent", implicitSelf: false });
+    const fromActor = suggested(nodes, output({ kind: "objectRef", classId: "Actor" }));
+    for (const id of wrappers) expect(fromActor).not.toContain(id);
+    // A Light Actor reaches the Light Component nodes, whose Target accepts it, and its own wrappers.
+    const fromLight = suggested(nodes, output({ kind: "objectRef", classId: "LightActor" }));
+    expect(fromLight).toEqual(expect.arrayContaining(["light.setIntensity", "variables.set:LightActor:Intensity"]));
+    expect(fromActor).not.toContain("light.setIntensity");
+  });
+
+  it("validates a wrapper and a Light Component node wired from default actor references", () => {
+    const rows = myDoor();
+    const data = (id: string, extra: Record<string, unknown> = {}) => ({ ...rows.find((node) => node.id === id)!.defaultData, ...extra });
+    const graph: SerializedGraph = {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "label", type: "actor.getOfClass", position: { x: 0, y: 100 }, data: { "default:classId": "2DTextActor" } },
+        { id: "lamp", type: "actor.getOfClass", position: { x: 0, y: 200 }, data: { "default:classId": "LightActor" } },
+        { id: "set", type: "functions.call", position: { x: 300, y: 0 }, data: data("functions.call:2DTextActor:Set Text", { "default:text": "Hi" }) },
+        { id: "light", type: "light.setIntensity", position: { x: 600, y: 0 }, data: { "default:intensity": 2 } },
+      ],
+      edges: [
+        { id: "e1", source: "begin", sourceHandle: "execOut", target: "set", targetHandle: "exec" },
+        { id: "e2", source: "set", sourceHandle: "then", target: "light", targetHandle: "execIn" },
+        { id: "e3", source: "label", sourceHandle: "out", target: "set", targetHandle: "target" },
+        { id: "e4", source: "lamp", sourceHandle: "out", target: "light", targetHandle: "target" },
+      ],
+    };
+    const options = { assetGuid: "director", graphId: "main", classId: "Director", members: classMemberSymbolsFromGraphs({ Director: graph }),
+      hierarchy: classHierarchyFromParentOf(parentOf) };
+    expect(validateSerializedGraph(graph, options).filter((entry) => entry.severity === "error")).toEqual([]);
+    // A plain Actor is not a Light Actor: the accepted class does not widen the Target to every actor.
+    const plain = { ...graph, nodes: graph.nodes.map((node) => node.id === "lamp" ? { ...node, data: { "default:classId": "Actor" } } : node) };
+    expect(validateSerializedGraph(plain, options).map((entry) => entry.code)).toContain("type.mismatch");
+  });
+
   it("lists only Cast To rows up or down the dragged class's hierarchy under Context Sensitive", () => {
     const nodes = myDoor();
     const related = scriptClassesRelated(classHierarchyFromParentOf(parentOf));

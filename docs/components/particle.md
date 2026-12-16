@@ -23,7 +23,7 @@ Select an actor, then choose **Add Component > Particles > Particle**. You can a
 
 ## Scripting
 
-Call the component's own functions on a reference to it: in a Class, its entry under **Components**; in a Scene Script, its **Get** node under **Scene Actors**; on any other actor, [Get Component](../scripting/class/get-component.md).
+Call the component's own functions on a reference to it: in a Class, its entry under **Components**; in a Scene Script, its **Get** node under **Scene Actors**; on any other actor, [Get Component](../scripting/class/get-component.md). A Particle placed from **Place Actors** is a **Particle Actor**, which has these functions itself ([Default actors](../scenes/actors.md#default-actors)).
 
 | Function | What it does |
 | --- | --- |
