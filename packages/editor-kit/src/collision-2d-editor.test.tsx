@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import type { Collision2D } from "@haptic/assets";
+import { COLLISION_2D_SHAPE_LIMIT, type Collision2D } from "@haptic/assets";
 import { Collision2DOverlay, Collision2DShapeList } from "./collision-2d-editor";
 import { useCollision2DSelection } from "./collision-2d-selection";
 import { dispatchPointerEvent, stubPointerCapture } from "./test-support/pointer-events";
@@ -103,6 +103,7 @@ describe("Collision2DOverlay", () => {
     expect(screen.queryByTestId("overlay-handle-e")).toBeNull();
     expect(screen.queryByTestId("list-add")).toBeNull();
     expect(screen.queryByTestId("list-row-0-delete")).toBeNull();
+    expect(screen.queryByTestId("list-row-0-duplicate")).toBeNull();
     expect(screen.getByTestId("property-list-0-blocks")).toBeTruthy();
   });
 });
@@ -133,5 +134,19 @@ describe("Collision2DShapeList", () => {
     expect(changes.at(-1)!.next).toHaveLength(1);
     expect(changes.at(-1)!.next[0]!.kind).toBe("box");
     expect(screen.getByTestId("list-row-0").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("duplicates a shape after itself in the same place, selects the copy and stops at the shape limit", () => {
+    const changes: Array<{ next: Collision2D; mergeKey?: string }> = [];
+    const circle = { kind: "circle", x: 0.5, y: 0.5, radius: 0.2, blocks: "light" } as const;
+    const box = { kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physics" } as const;
+    render(<Harness initial={[box, circle]} changes={changes} />);
+    fireEvent.click(screen.getByTestId("list-row-0-duplicate"));
+    expect(changes.at(-1)!.next).toEqual([box, box, circle]);
+    expect(screen.getByTestId("list-row-1").getAttribute("aria-selected")).toBe("true");
+    cleanup();
+
+    render(<Harness initial={Array.from({ length: COLLISION_2D_SHAPE_LIMIT }, () => circle)} changes={changes} />);
+    expect(isDisabled(screen.getByTestId("list-row-0-duplicate"))).toBe(true);
   });
 });

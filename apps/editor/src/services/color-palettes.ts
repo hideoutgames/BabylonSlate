@@ -86,6 +86,18 @@ export function addSwatch(palettes: readonly ColorPalette[], paletteId: string, 
   };
 }
 
+/** A copy of the swatch with a fresh id, right after it, named uniquely in its palette. */
+export function duplicateSwatch(palettes: readonly ColorPalette[], paletteId: string, swatchId: string): PaletteEdit | null {
+  const palette = palettes.find((entry) => entry.id === paletteId);
+  const index = palette?.swatches.findIndex((swatch) => swatch.id === swatchId) ?? -1;
+  const original = palette?.swatches[index];
+  if (!original) return null;
+  const id = newGuid();
+  const swatches = [...palette!.swatches];
+  swatches.splice(index + 1, 0, { id, name: uniquePaletteName(original.name, names(swatches), "Color"), color: [...original.color] });
+  return { id, palettes: mapPalette(palettes, paletteId, (entry) => ({ ...entry, swatches })) };
+}
+
 export function updateSwatch(
   palettes: readonly ColorPalette[],
   paletteId: string,

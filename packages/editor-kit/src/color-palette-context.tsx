@@ -7,9 +7,13 @@ export interface ColorPaletteActions {
   createPalette(name: string): string;
   renamePalette(paletteId: string, name: string): void;
   deletePalette(paletteId: string): void;
+  /** Adds a copy of the palette right after it, makes it the active palette and returns its id. */
+  duplicatePalette(paletteId: string): string;
   /** Appends a swatch and returns its id. */
   addSwatch(paletteId: string, color: PaletteRgba, name?: string): string;
   updateSwatch(paletteId: string, swatchId: string, patch: { name?: string; color?: PaletteRgba }): void;
+  /** Adds a copy of the swatch right after it, named uniquely in its palette, and returns its id. */
+  duplicateSwatch(paletteId: string, swatchId: string): string;
   removeSwatch(paletteId: string, swatchId: string): void;
   moveSwatch(paletteId: string, swatchId: string, toIndex: number): void;
   /** Adds a palette from a file or an importer and returns its id. */
