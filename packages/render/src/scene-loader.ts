@@ -2,8 +2,10 @@ import { createPooledPrimitiveVisual, POOLED_LEAF_SUFFIX } from "./pooled-primit
 import { syncPooledLeafFlags } from "./pooled-visuals";
 import { applyOccluderProperty } from "./view-occlusion";
 import { Quaternion, Vector3, type Matrix } from "@babylonjs/core/Maths/math.vector";
-import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import type { Node } from "@babylonjs/core/node";
+import { isEditorGuideFrame } from "./helper-mesh";
 import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { CreateSphereVertexData } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -272,6 +274,7 @@ export function createActorMesh(
   allActors?: SceneActorSource,
 ): Mesh {
   const mesh = createUnboundActorMesh(scene, actor, assets, allActors);
+  editorActorRoots.add(mesh);
   try {
     applyAuthoredActorMaterialInstances(mesh, actor, assets);
     return mesh;
@@ -425,15 +428,61 @@ export function isEditorActorOrigin(mesh: Mesh): boolean {
   );
 }
 
-function applyModelPlaceholderVisibility(mesh: Mesh, actor: SerializedActor): void {
-  hideModelPlaceholder(mesh);
-  for (const child of mesh.getChildMeshes()) {
-    // LOD levels stay unpickable; their master owns visibility and picking.
-    if (child instanceof Mesh && child.isBlocked) continue;
-    // Parts that reuse a glTF mesh load as InstancedMeshes, each with its own flags.
-    child.isVisible = actor.visible;
-    child.isPickable = visualIsPickable(child, actor.locked);
+/** Every actor root `createActorMesh` built: what is written for one actor's visual stops at another's (a child actor). */
+const editorActorRoots = new WeakSet<Node>();
+/** Meshes the editor's actor or component visibility hid below a part; showing the part again turns on these alone. */
+const hiddenWithEditorPart = new WeakSet<AbstractMesh>();
+
+/** Whether the editor's actor or component visibility hides `mesh`, which another owner (Show Outlines) must not show. */
+export function hiddenByEditorVisibility(mesh: AbstractMesh): boolean {
+  return hiddenWithEditorPart.has(mesh);
+}
+
+/**
+ * Visits the meshes below `part` that draw for it: every descendant, except another actor's root and what it holds
+ * (a child actor keeps its own visibility), a node `stop` names (another component part attached below this one) and
+ * what it holds, and a particle emitter, which its system owns, as Play's `setPlayVisualVisibility` skips. Parents
+ * are visited before their children.
+ */
+function forEachPartDescendant(part: Node, stop: ((node: Node) => boolean) | null, visit: (mesh: AbstractMesh) => void): void {
+  const pending = part.getChildren();
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (editorActorRoots.has(node) || stop?.(node) || node.name.startsWith("particleEmitter:")) continue;
+    if (node instanceof AbstractMesh) visit(node);
+    pending.push(...node.getChildren());
   }
+}
+
+/**
+ * Babylon does not inherit `isVisible`, and much of what a part draws is its children: a 2D Text's glyphs, a control's
+ * track, thumb and label, a joystick's thumb, tilemap chunks, a volume's outline. Hides those with the part, and on
+ * showing turns on only what this hid, so what another owner turned off stays off. A Show Outlines guide frame counts
+ * as hidden here even when already off, so turning Show Outlines on cannot show it on a hidden part
+ * (`hiddenByEditorVisibility`). Only `isVisible` is written: a text's pick plane keeps its zero `visibility`, and
+ * controls switch their own parts with `setEnabled`. LOD levels draw for their master, which owns their visibility.
+ */
+function applyPartDescendantVisibility(part: Node, visible: boolean, stop: ((node: Node) => boolean) | null): void {
+  forEachPartDescendant(part, stop, (mesh) => {
+    if (mesh instanceof Mesh && mesh.isBlocked) return;
+    if (visible) {
+      if (hiddenWithEditorPart.delete(mesh)) mesh.isVisible = true;
+      return;
+    }
+    if (!mesh.isVisible && !isEditorGuideFrame(mesh)) return;
+    mesh.isVisible = false;
+    hiddenWithEditorPart.add(mesh);
+  });
+}
+
+function applyModelPlaceholderVisibility(mesh: Mesh, actor: SerializedActor, visible: boolean, stop: ((node: Node) => boolean) | null): void {
+  hideModelPlaceholder(mesh);
+  forEachPartDescendant(mesh, stop, (child) => {
+    // LOD levels stay unpickable; their master owns visibility and picking.
+    if (child instanceof Mesh && child.isBlocked) return;
+    // Parts that reuse a glTF mesh load as InstancedMeshes, each with its own flags.
+    child.isVisible = visible;
+    child.isPickable = visualIsPickable(child, actor.locked);
+  });
 }
 
 /** Components whose authored Cast Shadows and Receive Shadows reach their visual (`applyComponentShadowParticipation`). */
@@ -463,7 +512,7 @@ export function applyActorTransform(mesh: Mesh, actor: SerializedActor): void {
     mesh.renderingGroupId = RENDERING_GROUP.background;
   }
   if (isEditorModelPlaceholder(mesh)) {
-    applyModelPlaceholderVisibility(mesh, actor);
+    applyModelPlaceholderVisibility(mesh, actor, actor.visible, null);
     return;
   }
   // A Scene Layer component its laid-out Visibility hides (`OverlayLayoutEntry.drawn`) carries `visible: false`.
@@ -471,31 +520,45 @@ export function applyActorTransform(mesh: Mesh, actor: SerializedActor): void {
   mesh.isVisible = actor.visible && (origin || visualComponentsOf(actor).every(componentDrawn));
   mesh.isPickable = visualIsPickable(mesh, actor.locked);
   syncPooledLeafFlags(mesh);
-  if (!origin) return;
+  if (!origin) {
+    applyPartDescendantVisibility(mesh, mesh.isVisible, null);
+    return;
+  }
   const hiddenParts = new Set(actor.components.filter((component) => !componentDrawn(component)).map((component) => editorComponentMeshName(actor.id, component.id)));
   const environmentRoots = new Set(actor.components
     .filter((entry) => entry.classId === "LandscapeComponent" || entry.classId === "FoliageComponent")
     .map((entry) => editorComponentMeshName(actor.id, entry.id)));
-  for (const child of childMeshesOf(mesh)) {
+  // The actor's component parts (and helper billboard): what one draws stops at another attached below it.
+  const partNames = new Set([...actor.components.map((component) => editorComponentMeshName(actor.id, component.id)),
+    editorComponentMeshName(actor.id, EDITOR_HELPER_BILLBOARD_ID)]);
+  const otherPart = (node: Node) => partNames.has(node.name);
+  // The actor's own descendants: a child actor attached below one of its parts keeps its own visibility.
+  forEachPartDescendant(mesh, null, (child) => {
+    if (!(child instanceof Mesh)) return;
     const environmentRoot = child.metadata?.landscapeRoot ?? child.metadata?.foliageRoot;
     if (environmentRoot && environmentRoots.has(environmentRoot.name)) {
       child.isVisible = actor.visible;
       child.isPickable = actor.visible && !actor.locked;
-      continue;
+      return;
     }
     if (isEditorBillboardMesh(child)) {
       applyEditorBillboardPass(child);
       syncEditorBillboardParentScale(child);
     }
     if (isEditorModelPlaceholder(child)) {
-      applyModelPlaceholderVisibility(child, actor);
-      continue;
+      applyModelPlaceholderVisibility(child, actor, actor.visible && !hiddenParts.has(child.name), otherPart);
+      return;
     }
-    if (!isDirectComponentPart(child.name)) continue;
-    child.isVisible = actor.visible && !hiddenParts.has(child.name);
+    if (!isDirectComponentPart(child.name)) return;
     child.isPickable = visualIsPickable(child, actor.locked);
+    // A part's own sub-meshes named like parts (a Layer Component's canvas, a joystick's thumb) draw with their part.
+    if (partNames.has(child.name)) {
+      child.isVisible = actor.visible && !hiddenParts.has(child.name);
+      // Landscape and Foliage chunks follow the actor above; Foliage switches its own instances.
+      if (!environmentRoots.has(child.name)) applyPartDescendantVisibility(child, child.isVisible, otherPart);
+    }
     syncPooledLeafFlags(child);
-  }
+  });
 }
 
 export function applyComponentChildTransforms(
