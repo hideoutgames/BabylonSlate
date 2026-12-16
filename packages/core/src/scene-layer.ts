@@ -13,6 +13,7 @@ import {
   type SerializedScene,
 } from "./scene";
 import { SCENE_LAYER_DENIED_COMPONENT_CLASS_IDS } from "./engine-components";
+import { sceneLayerActorClassId } from "./default-actor-classes";
 import { DEFAULT_LAYER_CAMERA_STATE, type LayerCameraState } from "./layer-camera";
 import { defaultGravity } from "./world-units";
 import {
@@ -171,7 +172,7 @@ export function createDefaultSceneLayer(): SerializedSceneLayer {
 function stripDeniedComponents(actor: SerializedActor): SerializedActor {
   return {
     ...actor,
-    classId: actor.classId === "Actor" ? "SceneLayerActor" : actor.classId,
+    classId: sceneLayerActorClassId(actor.classId),
     components: actor.components.filter(
       (component) => !isSceneLayerDeniedComponent(component.classId),
     ),

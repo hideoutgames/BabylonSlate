@@ -99,6 +99,8 @@ export type LiteralPinDefault = {
   name: string;
   type: PinType;
   value: unknown;
+  /** The catalog pin's default, when it has one: what an unset pin reads instead of its type's default. */
+  defaultValue?: unknown;
   /** Display unit of a number or vector literal. */
   unit?: string;
 };
@@ -125,6 +127,7 @@ export function listUnconnectedLiteralPinDefaults(
           : pin.defaultValue !== undefined
             ? pin.defaultValue
             : defaultJsValue(pin.type),
+      ...(pin.defaultValue !== undefined ? { defaultValue: pin.defaultValue } : {}),
       ...(pin.unit ? { unit: pin.unit } : {}),
     });
   }

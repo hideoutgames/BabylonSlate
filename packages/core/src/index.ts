@@ -14,6 +14,7 @@ export {
   type EngineComponentPlacement,
 } from "./engine-components";
 export * from "./scene-layer";
+export * from "./default-actor-classes";
 export * from "./scene-layer-canvas";
 export * from "./layer-camera";
 export * from "./scene-streaming";
@@ -54,6 +55,7 @@ export * from "./engine-version";
 export * from "./guid-result";
 export * from "./math-rng";
 export * from "./affine-transform";
+export * from "./prefab-root-scale";
 export * from "./euler";
 export * from "./easing";
 export * from "./curves";

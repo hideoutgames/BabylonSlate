@@ -12,7 +12,10 @@ import type { IndexedAsset } from "@haptic/assets";
 import type { OpenDocument } from "../services/document-service";
 import {
   identitySerializedTransform,
+  isIdentityRootScale,
+  normalizeRootScale,
   setSceneStreamingTarget,
+  type RootScale,
   type SerializedComponent,
   type SerializedGraph,
   type SerializedPrefab,
@@ -43,6 +46,7 @@ import {
   NO_PREFAB_ANCESTORS as NO_ANCESTORS,
   prefabAncestors,
   authoredPrefabComponentsFromViews,
+  inheritedRootScale as inheritedClassRootScale,
   type PrefabAncestor,
 } from "../lib/prefab-component-views";
 import {
@@ -130,7 +134,32 @@ interface PrefabEditingContextValue {
       transform: SerializedTransform;
     }[],
   ) => void;
+  /**
+   * Prefab Root gizmo release: its Scale multiplies the Root Scale; a move or turn is baked into the top-level
+   * components (`applyPrefabPivotDelta`), so the origin stays put.
+   */
   applyPivotTransform: (transform: SerializedTransform) => void;
+  /** Whether the Prefab Root has a Scale: every Class and Prefab asset except a Scene Layer Actor Class. */
+  rootScaleEditable: boolean;
+  /** The Root Scale this document stores; undefined when it inherits one. */
+  ownRootScale: RootScale | undefined;
+  /** The Root Scale this document inherits: its nearest parent Class's, else 1, 1, 1. */
+  inheritedRootScale: RootScale;
+  /** The Root Scale the preview shows: stored, else inherited; 1, 1, 1 where the Root has no Scale. */
+  previewRootScale: RootScale;
+  /**
+   * Sets the Root Scale as one edit; a value equal to the inherited one removes the stored value, and a value
+   * with a zero or non-finite axis is ignored.
+   */
+  setRootScale: (scale: RootScale) => void;
+}
+
+const IDENTITY_ROOT_SCALE: RootScale = [1, 1, 1];
+/** A Root gizmo release whose scale differs from 1 by no more than this on every axis changes no Root Scale. */
+const ROOT_GIZMO_SCALE_EPSILON = 1e-6;
+
+function sameRootScale(a: Readonly<RootScale>, b: Readonly<RootScale>): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 }
 
 const PrefabEditingContext = createContext<PrefabEditingContextValue | null>(
@@ -550,6 +579,23 @@ export function PrefabEditingProvider({
     [components, upsertLocalFromViews],
   );
 
+  const rootScaleEditable = Boolean(prefab) || (Boolean(graph) && !overlayClass);
+  const ownRootScale = useMemo(
+    () => normalizeRootScale(prefab ? prefab.rootScale : graph?.actorDefaults?.rootScale),
+    [graph?.actorDefaults?.rootScale, prefab],
+  );
+  // A parent Class's Root Scale reaches this Class through the same open-over-saved reads as its components.
+  const inheritedRootScaleKey = useMemo(() => {
+    void registryEpoch;
+    if (!graph || overlayClass) return JSON.stringify(IDENTITY_ROOT_SCALE);
+    return JSON.stringify(inheritedClassRootScale(classId, parentOf, assetRegistry?.list() ?? NO_ASSETS, ancestorDocuments));
+  }, [ancestorDocuments, assetRegistry, classId, graph, overlayClass, parentOf, registryEpoch]);
+  const inheritedRootScale = useMemo(() => JSON.parse(inheritedRootScaleKey) as RootScale, [inheritedRootScaleKey]);
+  const previewRootScale = useMemo(
+    () => (rootScaleEditable ? ownRootScale ?? inheritedRootScale : IDENTITY_ROOT_SCALE),
+    [inheritedRootScale, ownRootScale, rootScaleEditable],
+  );
+
   const commitComponentGizmo = useCallback(
     (
       componentId: string,
@@ -570,18 +616,69 @@ export function PrefabEditingProvider({
         applyPrefabComponentTransform(
           withProps,
           componentId,
-          authoredTransformFromPreview(withProps, componentId, transform),
+          authoredTransformFromPreview(withProps, componentId, transform, previewRootScale),
         ),
       );
     },
-    [components, upsertLocalFromViews],
+    [components, previewRootScale, upsertLocalFromViews],
   );
+
+  /**
+   * One edit of the Prefab Root: a new Root Scale (stored only where it differs from the inherited one) and, for a
+   * gizmo move or turn, the top-level components with the pivot baked in.
+   */
+  const editRoot = useCallback(
+    (scale: RootScale | null, views: PrefabComponentView[] | null) => {
+      let stored: RootScale | undefined;
+      if (scale) {
+        const valid = rootScaleEditable ? normalizeRootScale(scale) : undefined;
+        if (!valid) scale = null;
+        else stored = sameRootScale(valid, inheritedRootScale) ? undefined : valid;
+      }
+      if (!scale && !views) return;
+      if (prefab) {
+        const next: SerializedPrefab = { ...prefab };
+        if (views) next.components = authoredPrefabComponentsFromViews(views, NO_ANCESTORS);
+        if (scale) {
+          if (stored && !isIdentityRootScale(stored)) next.rootScale = stored;
+          else delete next.rootScale;
+        }
+        void applyAssetDocumentChange(documentId, next as unknown as Record<string, unknown>);
+        return;
+      }
+      if (!graph) return;
+      const next: SerializedGraph = { ...graph };
+      if (views) next.components = authoredPrefabComponentsFromViews(views, ancestors);
+      if (scale) {
+        const actorDefaults = { ...graph.actorDefaults };
+        if (stored) actorDefaults.rootScale = stored;
+        else delete actorDefaults.rootScale;
+        if (Object.keys(actorDefaults).length > 0) next.actorDefaults = actorDefaults;
+        else delete next.actorDefaults;
+        // A lineage that never authored components has no template, so its copies would keep the unscaled
+        // starter Box: a Root Scale saves the components it shows, which makes them its template.
+        if (stored && !Array.isArray(next.components) && ancestors.length === 0) {
+          next.components = authoredPrefabComponentsFromViews(components, NO_ANCESTORS);
+        }
+      }
+      void applyGraphChange(documentId, next);
+    },
+    [ancestors, applyAssetDocumentChange, applyGraphChange, components, documentId, graph, inheritedRootScale, prefab, rootScaleEditable],
+  );
+
+  const setRootScale = useCallback((scale: RootScale) => editRoot(scale, null), [editRoot]);
 
   const applyPivotTransform = useCallback(
     (transform: SerializedTransform) => {
-      upsertLocalFromViews(applyPrefabPivotDelta(components, transform));
+      const [sx, sy, sz] = transform.scale;
+      const scaled = rootScaleEditable && [sx, sy, sz].some((axis) => Math.abs(axis - 1) > ROOT_GIZMO_SCALE_EPSILON);
+      const [x, y, z] = previewRootScale;
+      const pivot: SerializedTransform = { ...transform, scale: [1, 1, 1] };
+      const moved = applyPrefabPivotDelta(components, pivot, previewRootScale);
+      const changed = moved.some((component, index) => component !== components[index]);
+      editRoot(scaled ? [x * sx, y * sy, z * sz] : null, changed ? moved : null);
     },
-    [components, upsertLocalFromViews],
+    [components, editRoot, previewRootScale, rootScaleEditable],
   );
 
   const commitComponentTransforms = useCallback(
@@ -600,20 +697,23 @@ export function PrefabEditingProvider({
       upsertLocalFromViews(
         components.map((component) => {
           const transform = transforms.get(component.id);
-          return transform
-            ? {
-                ...component,
-                transform: {
-                  position: [...transform.position],
-                  rotation: [...transform.rotation],
-                  scale: [...transform.scale],
-                },
-              }
-            : component;
+          if (!transform) return component;
+          // The preview shows top-level rows under the Root Scale; store what they author.
+          const authored = component.parentId
+            ? transform
+            : authoredTransformFromPreview(components, component.id, transform, previewRootScale);
+          return {
+            ...component,
+            transform: {
+              position: [...authored.position],
+              rotation: [...authored.rotation],
+              scale: [...authored.scale],
+            },
+          };
         }),
       );
     },
-    [components, upsertLocalFromViews],
+    [components, previewRootScale, upsertLocalFromViews],
   );
 
   const inheritedComponents = useMemo(
@@ -645,8 +745,18 @@ export function PrefabEditingProvider({
       commitComponentGizmo,
       commitComponentTransforms,
       applyPivotTransform,
+      rootScaleEditable,
+      ownRootScale,
+      inheritedRootScale,
+      previewRootScale,
+      setRootScale,
     }),
     [
+      rootScaleEditable,
+      ownRootScale,
+      inheritedRootScale,
+      previewRootScale,
+      setRootScale,
       addComponent,
       applyPivotTransform,
       components,

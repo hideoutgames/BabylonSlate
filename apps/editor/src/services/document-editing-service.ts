@@ -2,6 +2,7 @@ import {
   assertUniqueSceneActorIds,
   isAssetDocumentKind,
   isSceneWorkspaceKind,
+  normalizeRootScale,
   parseDocumentId,
   type ProjectStorage,
   type SerializedGraph,
@@ -94,6 +95,17 @@ export interface DocumentEditingServiceOptions {
 }
 
 /**
+ * Whether a Class edit changed what its copies sync to: its components or its
+ * Root Scale (the parts of a Class template; `mergedPrefabComponentsForClass`).
+ */
+function classTemplateChanged(before: SerializedGraph, after: SerializedGraph): boolean {
+  return (before.components !== after.components && JSON.stringify(before.components) !== JSON.stringify(after.components)) ||
+    (before.actorDefaults !== after.actorDefaults &&
+      JSON.stringify(normalizeRootScale(before.actorDefaults?.rootScale)) !==
+        JSON.stringify(normalizeRootScale(after.actorDefaults?.rootScale)));
+}
+
+/**
  * The document edit pipeline, without React: guarded `apply*` edits through
  * the `EditSession`, Undo / Redo, the Simulation history-admission apply, the
  * crash-journal append and recovery replay, and the prefab instance sync that
@@ -163,7 +175,7 @@ export class DocumentEditingService {
     this.reportHistoryOutcome(id, result);
     await this.notifyAppliedCommand(id, result.command);
     void afterMutatingApply(this.sourceControl, doc.ref.path);
-    if (commands.some((command) => command.type === "graph.setComponents")) {
+    if (classTemplateChanged(previous, result.doc)) {
       await this.syncPrefabsForClassPath(doc.ref.path);
     }
     return true;
@@ -325,10 +337,7 @@ export class DocumentEditingService {
       if (!result) return;
       this.documents.updateGraph(activeDocumentId, result.doc, "compare");
       void this.notifyAppliedCommand(activeDocumentId, result.command);
-      if (
-        JSON.stringify(content.components) !==
-        JSON.stringify(result.doc.components)
-      ) {
+      if (classTemplateChanged(content, result.doc)) {
         void this.syncPrefabsForClassPath(doc.ref.path);
       }
       return;

@@ -94,7 +94,7 @@ export function headerMetaForSave(
   );
   if (materialMeta) return materialMeta;
   // Closed Prefabs sync placed instances and place new ones from the header alone.
-  if (type === "Prefab") return { components: normalizePrefab(content).components };
+  if (type === "Prefab") return { ...normalizePrefab(content) };
   if (type === "Class") {
     return classHeaderMeta(
       content as {

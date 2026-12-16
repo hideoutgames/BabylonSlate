@@ -217,6 +217,40 @@ describe("script compiler service", () => {
     }
   });
 
+  it("spawns a Class's copy with the Root Scale its parent sets baked into its top-level components, not the actor's Scale", async () => {
+    const { createInProcessRuntime } = await import("@haptic/runtime");
+    const scripts = compileGraphDocuments([
+      {
+        path: "assets/Crate.class.hasset",
+        classId: "Crate",
+        content: {
+          nodes: [],
+          edges: [],
+          components: [
+            { id: "mesh", classId: "MeshComponent", properties: { meshKind: "box" }, parentId: null, transform: { position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } },
+            { id: "lid", classId: "MeshComponent", properties: { meshKind: "box" }, parentId: "mesh", transform: { position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } },
+          ],
+          actorDefaults: { rootScale: [2, 3, 2] },
+        },
+      },
+      { path: "assets/Big Crate.class.hasset", classId: "BigCrate", parentClassId: "Crate", content: { nodes: [], edges: [] } },
+    ]);
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true });
+    try {
+      await runtime.loadScripts(scripts);
+      runtime.start();
+      const actor = runtime.spawnScriptedActor({ classId: "BigCrate" })!;
+      const [mesh, lid] = actor.components;
+      expect({ ...mesh!.transform.position }).toEqual({ x: 0, y: 3, z: 0 });
+      expect({ ...mesh!.transform.scale }).toEqual({ x: 2, y: 3, z: 2 });
+      // The child row inherits the scale through its parent; the actor keeps its own Scale.
+      expect({ ...lid!.transform.position }).toEqual({ x: 0, y: 1, z: 0 });
+      expect({ ...actor.transform.scale }).toEqual({ x: 1, y: 1, z: 1 });
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("ships empty subsystem classes and their empty user bases so the runtime registers them", async () => {
     const { createInProcessRuntime } = await import("@haptic/runtime");
     const { instantiableSubsystemClassIds } = await import("@haptic/object-model");

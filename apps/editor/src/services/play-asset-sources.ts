@@ -1,6 +1,6 @@
 import {
   CODE_ASSET_TYPE, SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
-  normalizePrefab, parseText2DProperties, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, text2DLayoutTexts, timelineClipSummaries,
+  prefabTemplateComponents, parseText2DProperties, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, text2DLayoutTexts, timelineClipSummaries,
   type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene,
 } from "@haptic/core";
 import {
@@ -110,7 +110,7 @@ function instanceDocument(type: string, payload: Record<string, unknown>): Insta
 function playPrefabComponents(host: PlayAssetSourceHost, guid: string): SerializedComponent[] | undefined {
   const asset = host.registry.getByGuid(guid);
   const payload = host.documentOverrides?.get(guid)?.payload ?? (asset?.header.type === "Prefab" ? asset.header.payload : undefined);
-  return payload ? normalizePrefab(payload).components : undefined;
+  return payload ? prefabTemplateComponents(payload) : undefined;
 }
 
 /**

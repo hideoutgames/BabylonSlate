@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ENGINE_COMPONENT_DESCRIPTORS } from "@haptic/core";
+import { ENGINE_COMPONENT_DESCRIPTORS, ENGINE_DEFAULT_ACTOR_CLASSES } from "@haptic/core";
 import {
+  DEFAULT_ACTOR_WRAPPER_COLLISIONS,
   ENGINE_CLASS_SCRIPT_APIS,
   engineEventTypeClassIds,
   engineNativeEventsFor,
@@ -20,6 +21,49 @@ const COMPONENTS_WITHOUT_SCRIPT_MEMBERS: Readonly<Record<string, string>> = {
   BlockingVolumeComponent: "no settings; its collision is the actor's scale",
   CodeComponent: "its members are the fields and methods of the Code class it runs",
 };
+
+describe("default actor wrappers", () => {
+  it("give every default actor class its component's variables and functions, and its events as dispatchers, forwarded to the component", () => {
+    for (const entry of ENGINE_DEFAULT_ACTOR_CLASSES) {
+      const component = engineScriptApiFor(entry.componentClassId);
+      const wrappers = engineScriptApiFor(entry.classId);
+      if (!component) {
+        // A component without members (Blocking Volume) gives its actor none either.
+        expect(Object.hasOwn(COMPONENTS_WITHOUT_SCRIPT_MEMBERS, entry.componentClassId), entry.classId).toBe(true);
+        expect(wrappers, entry.classId).toBeUndefined();
+        continue;
+      }
+      expect(wrappers?.forwardComponentClassId, entry.classId).toBe(entry.componentClassId);
+      expect(wrappers?.variables ?? [], entry.classId).toEqual(component.variables ?? []);
+      expect(wrappers?.functions ?? [], entry.classId).toEqual(component.functions ?? []);
+      expect((wrappers?.dispatchers ?? []).map((dispatcher) => dispatcher.name), entry.classId)
+        .toEqual((component.events ?? []).map((event) => event.name));
+      // Never component-bound events or Self lifecycle events: the actor's own come from its parent.
+      expect(wrappers?.events, entry.classId).toBeUndefined();
+      expect(wrappers?.nativeEvents, entry.classId).toBeUndefined();
+    }
+  });
+
+  it("records no member left out for a name its parent declares", () => {
+    // A 2D element's parent declares Item Index and Layer Camera; no component member takes either name today.
+    expect(DEFAULT_ACTOR_WRAPPER_COLLISIONS).toEqual({});
+  });
+
+  it("names the wrappers after the component's members", () => {
+    expect(engineScriptApiFor("2DTextActor")?.functions?.map((fn) => fn.runtime)).toEqual(["setText"]);
+    expect(engineScriptApiFor("2DTextActor")?.variables).toContainEqual({ name: "Text", typeId: "string", propertyKey: "text" });
+    expect(engineScriptApiFor("2DButtonActor")?.dispatchers?.map((dispatcher) => dispatcher.name)).toEqual(
+      ["On Mouse Enter", "On Mouse Leave", "On Click", "On Press Start", "On Press End", "On Focus Enter", "On Focus Leave", "On Focus Activate"]);
+    expect(engineScriptApiFor("2DSliderActor")?.dispatchers?.map((dispatcher) => dispatcher.name)).toContain("On Value Changed");
+  });
+
+  it("keeps engine events bound to components only, never to the actors that forward them", () => {
+    expect(engineEventTypeClassIds()["flow.event.onClick"]).toEqual(["2DButtonComponent"]);
+    // The 2D Text Actor's lifecycle events are its parent's, the Scene Layer Actor's.
+    expect(engineNativeEventsFor(["2DTextActor", "SceneLayerActor", "Actor", "Object"]))
+      .toBe(engineScriptApiFor("SceneLayerActor")?.nativeEvents);
+  });
+});
 
 describe("engine script API catalog", () => {
   it("gives every engine component script members unless it is listed with a reason", () => {

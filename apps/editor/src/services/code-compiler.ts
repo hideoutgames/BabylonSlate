@@ -8,7 +8,7 @@ import type { ScriptBundleEntry } from "@haptic/bridge";
 import { codeSourceFileName, documentId, normalizeCodeAsset, type ConsoleCommandMetadata } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { Diagnostic } from "@haptic/scripting";
-import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
+import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
 import { applyCodeApi, type CodeApiCompileOptions } from "../lib/code-api-compile";
 import { codeApiMembersOf } from "../lib/code-api-members";
@@ -79,7 +79,7 @@ export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodePar
 
 /** Whether `name` is an engine class (a base a class can extend, or any other the engine defines). */
 function isEngineClassName(name: string): boolean {
-  return (ENGINE_BASE_CLASSES as readonly string[]).includes(name) || engineParentOf(name) !== undefined || name === "Object";
+  return ENGINE_CODE_BASE_CLASSES.includes(name) || engineParentOf(name) !== undefined || name === "Object";
 }
 
 /**
@@ -125,7 +125,7 @@ function diagnosticOf(path: string, entry: CodeSourceDiagnostic): Diagnostic {
 
 /** Why `parentClassId` cannot be a Code asset's parent, or null. */
 export function codeParentError(parentClassId: string, options: CodeCompileOptions): string | null {
-  if (options.codeClassIds.has(parentClassId) || (ENGINE_BASE_CLASSES as readonly string[]).includes(parentClassId)) return null;
+  if (options.codeClassIds.has(parentClassId) || ENGINE_CODE_BASE_CLASSES.includes(parentClassId)) return null;
   if (engineParentOf(parentClassId) !== undefined) {
     return `A Code class cannot extend ${parentClassId}; choose an engine base a Class can extend, or another Code asset.`;
   }

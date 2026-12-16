@@ -199,7 +199,7 @@ describe("game instance nodes", () => {
         ],
         edges: [
           edge("begin", "execOut", "cast", "execIn"),
-          edge("cast", "execOut", "call", "execIn"),
+          edge("cast", "success", "call", "execIn"),
           edge("gi", "gameInstance", "cast", "object"),
           edge("cast", "result", "call", "target"),
         ],

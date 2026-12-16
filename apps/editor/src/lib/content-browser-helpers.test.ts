@@ -1148,6 +1148,14 @@ describe("content-browser-helpers", () => {
     expect(buildParentClassTreeRows(assets).find((row) => row.id === "Rain_Weather")?.parentClassId).toBe("Actor");
   });
 
+  it("lists a base's project Classes before its default actor classes in the parent tree", () => {
+    const rows = buildParentClassTreeRows([{ path: "assets/Zeta.class.hasset", header: { type: "Class", name: "Zeta", parentClass: "Actor" } }]);
+    const children = rows.filter((row) => row.parentClassId === "Actor").map((row) => row.id);
+    expect(children.indexOf("Zeta")).toBeLessThan(children.indexOf("CameraActor"));
+    expect(children.indexOf("SceneLayerActor")).toBeLessThan(children.indexOf("CameraActor"));
+    expect(children).toContain("MeshActor");
+  });
+
   it("answers a registry's Class parents from its current catalog after the catalog changes", async () => {
     const storage = new MemoryStorageAdapter("documents");
     await storage.openDocumentsProject("Lookup.hproject");

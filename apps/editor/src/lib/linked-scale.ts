@@ -13,6 +13,8 @@ export const scaleLinkKey = {
   classComponent: (classId: string, componentId: string) =>
     `class:${classId}/component:${componentId}`,
   collider: (colliderId: string) => `collider:${colliderId}`,
+  /** A Class's or Prefab asset's Root Scale, keyed by its document's path (Prefab assets share one Class id). */
+  prefabRoot: (documentPath: string) => `prefab-root:${documentPath}`,
   /** A Simulation selection: its component, or the actor itself. */
   runtime: (target: { actorGuid: string; componentGuid?: string }) =>
     target.componentGuid

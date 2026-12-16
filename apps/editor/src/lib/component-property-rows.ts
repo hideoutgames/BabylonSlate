@@ -1,7 +1,7 @@
 import { overlayVisibilityRow } from "./overlay-visibility-rows";
 import { componentPaddingPropertyRows, componentSizeLimitPropertyRows, componentSlotPropertyRows, withComponentLayoutAxes } from "./overlay-slot-property-rows";
 import { saveGamePropertyRows } from "./save-game-property-rows";
-import { isClassAssetType, isUIControl2DClass } from "@haptic/core";
+import { isClassAssetType, isDefaultActorClassId, isUIControl2DClass } from "@haptic/core";
 import { uiControlPropertyRows } from "./ui-control-property-rows";
 import { waterKindForClass } from "@haptic/core";
 import { isOverlayLayoutClass, isOverlayVisibilityComponentClass, overlayComponentVisibility, overlaySlotParentClassUsesPadding, storedOverlayVisibility } from "@haptic/core";
@@ -288,14 +288,18 @@ export function subclassClassEntries(
     seen.add(id);
     entries.push({ id, name, group, ancestry });
   };
+  // Order: the base, the engine bases and components, the project's Classes, then the default actor classes (one per
+  // Place Actors kind: about sixty), so a picker's first rows still show the project's own Classes. Every class stays
+  // searchable.
   add(baseClassId, baseClassId, "Engine");
-  for (const id of ENGINE_BASE_CLASS_IDS) add(id, id, "Engine");
+  for (const id of ENGINE_BASE_CLASS_IDS) if (!isDefaultActorClassId(id)) add(id, id, "Engine");
   for (const id of ENGINE_COMPONENT_CLASS_IDS) add(id, id, "Engine");
   for (const asset of assets) {
     if (!isClassAssetType(asset.header.type)) continue;
     const id = classIdFromClassAsset(asset);
     add(id, id, "Project");
   }
+  for (const id of ENGINE_BASE_CLASS_IDS) if (isDefaultActorClassId(id)) add(id, id, "Engine");
   return entries;
 }
 

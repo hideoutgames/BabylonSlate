@@ -61,8 +61,13 @@ describe("the node API", () => {
 
   it("lists for each function the bases a Code asset can extend that have it on this, none where no Code class is its target", () => {
     const memberOf = new Map(nodeApiManifest(api, codeMemberBasesOf).functions.map((fn) => [fn.id, fn.memberOf]));
-    // An Actor's function: Actor and every Code-extendable base deriving from it.
-    expect(memberOf.get("transform.getLocation")).toEqual(["Actor", "RenderTargetCapture", "SceneLayerActor", "SceneLayerActorSwitcher", "SceneStreamingActor"]);
+    // An Actor's function: Actor and every Code-extendable base deriving from it, the world default actor classes
+    // included. A 2D default actor's id starts with a digit, which `extends` cannot name, so no Code class is one.
+    const actorBases = memberOf.get("transform.getLocation") ?? [];
+    expect(actorBases.slice(0, 5)).toEqual(["Actor", "RenderTargetCapture", "SceneLayerActor", "SceneLayerActorSwitcher", "SceneStreamingActor"]);
+    expect(actorBases).toEqual(expect.arrayContaining(["MeshActor", "LightActor", "Text3DActor"]));
+    expect(actorBases).not.toContain("2DTextActor");
+    expect(actorBases).not.toContain("ActorComponent");
     expect(memberOf.get("scene-layer.setRenderTransformTranslation")).toEqual(["SceneLayerActor", "SceneLayerActorSwitcher", "ActorComponent"]);
     // A Light Component's: no Code class is one, so it is a member of none.
     expect(api.functions.find((fn) => fn.id === "light.setIntensity")?.selfParam?.classIds).toEqual(["LightComponent"]);
@@ -97,5 +102,23 @@ describe("the node API", () => {
       expect(typeof new Function("__latent", `"use strict"; return ${fn.source};`)(latent), fn.id).toBe("function");
     }
     expect(api.latentDriver).toMatch(/^var __latent = /);
+  });
+
+  it("returns Cast To's Result whichever exec output runs, and takes every operand of an operand-typed function", () => {
+    type Fn = (ctx: unknown, ...args: unknown[]) => unknown;
+    const load = (id: string) => new Function("__latent", `"use strict"; return ${api.functions.find((fn) => fn.id === id)!.source};`)(
+      new Function("__latent", "return 0;"),
+    ) as Fn;
+    const castToObject = load("casting.cast");
+    const ctx = { isA: (object: { classId?: string } | null, classId: string) => object?.classId === classId };
+    const hero = { classId: "Hero" };
+    expect(castToObject(ctx, hero, "Hero")).toBe(hero);
+    expect(castToObject(ctx, { classId: "Rock" }, "Hero")).toBeNull();
+    expect(castToObject(ctx, null, "Hero")).toBeNull();
+    // The dispatcher reads every argument's kind, so Add's Float B default of 1 never stands in for a missing one.
+    const add = load("math.add");
+    expect(add({}, 2, 3)).toBe(5);
+    expect(() => add({}, 2)).toThrow(TypeError);
+    expect(api.functions.find((fn) => fn.id === "math.add")!.params.map((param) => param.optional)).toEqual([false, false]);
   });
 });

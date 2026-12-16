@@ -111,8 +111,13 @@ export function engineFunctionsPage(manifest: EngineFunctionManifest, pages: Rea
 
 /** Which Code classes also have the function on `this`: the bases the manifest lists, nothing when it lists none. */
 function thisNote(fn: EngineFunction): string {
-  const classes = fn.memberOf ?? [];
-  if (classes.length === 0) return "";
+  const all = fn.memberOf ?? [];
+  if (all.length === 0) return "";
+  // The default actor classes (Mesh Actor, Light Actor, …) share one mechanism, so the page names them once. Their
+  // ids end in `Actor`; the older engine actor classes keep their names.
+  const named = new Set(["Actor", "SceneLayerActor", "SceneStreamingActor"]);
+  const defaults = all.filter((id) => id.endsWith("Actor") && !named.has(id));
+  const classes = defaults.length > 0 ? [...all.filter((id) => !defaults.includes(id)), "the [default actors](../scenes/actors.md#default-actors)"] : all;
   const list = classes.length === 1 ? classes[0]! : `${classes.slice(0, -1).join(", ")} and ${classes.at(-1)!}`;
   return `Also \`this.${fn.call.split(".")[2]}()\` in Code classes of ${list}.`;
 }

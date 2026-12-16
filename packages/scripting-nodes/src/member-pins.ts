@@ -7,7 +7,7 @@ import {
   type GraphPin,
   type PinType,
 } from "@haptic/scripting";
-import { declaredValueUnit, mapDefaultLiteral } from "@haptic/core";
+import { declaredValueUnit, defaultActorClassForComponent, mapDefaultLiteral } from "@haptic/core";
 import { selfPin, subject } from "./self-pin";
 
 export {
@@ -44,6 +44,28 @@ export function isByReferenceRow(row: MemberPinRow): boolean {
 export function memberPinUnit(row: MemberPinRow): { unit?: string } {
   const unit = declaredValueUnit(row.typeId, row.unit);
   return unit ? { unit } : {};
+}
+
+/**
+ * The component class a default actor class's generated wrapper forwards to (`forwardComponentClassId`, copied from
+ * the catalog onto the node), or undefined for any other member node.
+ */
+export function forwardComponentClassId(properties: Record<string, unknown>): string | undefined {
+  const value = properties.forwardComponentClassId;
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/**
+ * A wrapper's Target as its component: the actor's first component of `componentClassId` (a subclass matches), else
+ * undefined after an error naming what was missing, so the member reads and writes nothing, as with an empty Target.
+ * The actor itself being empty is the Target's subject guard's to report.
+ */
+export function forwardedTargetExpr(actorExpr: string, componentClassId: string, memberTitle: string): string {
+  const row = defaultActorClassForComponent(componentClassId);
+  const actorTitle = row?.title ?? componentClassId;
+  const componentTitle = (row?.title ?? componentClassId).replace(/ Actor$/, "");
+  const message = `${memberTitle} (Target): this ${actorTitle} has no ${componentTitle} component.`;
+  return `(ctx.getComponent(${actorExpr}, ${JSON.stringify(componentClassId)}) ?? ctx.nullAccess(${JSON.stringify(message)}))`;
 }
 
 /**

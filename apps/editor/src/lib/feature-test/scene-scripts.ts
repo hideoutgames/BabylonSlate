@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SCENE_SUN_ACTOR_ID,
   createTimelineClip,
   type GraphClassMember,
   type SerializedActor,
@@ -8,6 +9,7 @@ import {
 } from "@haptic/core";
 import {
   TIMELINE_REFIRED_CLIP_INPUT,
+  engineScriptApiFor,
   timelineClassId,
   timelineClipClassId,
   timelineRefiredDispatcherName,
@@ -21,7 +23,7 @@ import {
   ownedGetNodeProperties,
 } from "@haptic/scripting-nodes";
 import { requireRef, type FeatureTestContext } from "./context";
-import { classGraph, gChain, gNode, gWire, printString } from "./graph";
+import { classGraph, gChain, gNode, gWire, printString, type GraphNode } from "./graph";
 
 /**
  * A Timeline Clip the probe plays. With its document's guid the getter is
@@ -153,6 +155,64 @@ export function ownedActorProbeScript(owner: string, actor: SerializedActor, pro
 }
 
 /**
+ * A default actor class's generated wrapper, as Add Node places it on an actor reference (a Target typed as the
+ * actor class): Call `name`, forwarded to the actor's component.
+ */
+export function defaultActorWrapperCall(id: string, x: number, y: number, classId: string, name: string, data: Record<string, unknown> = {}): GraphNode {
+  const api = engineScriptApiFor(classId);
+  const fn = api?.functions?.find((entry) => entry.name === name);
+  if (!api?.forwardComponentClassId || !fn) throw new Error(`${classId} has no "${name}" wrapper.`);
+  return gNode(id, "functions.call", x, y, {
+    functionName: fn.name, classId, implicitSelf: false, runtime: fn.runtime, pins: fn.pins.map((pin) => ({ ...pin })),
+    forwardComponentClassId: api.forwardComponentClassId, ...data,
+  });
+}
+
+/** Get of a default actor class's generated wrapper variable (its component's property) on a wired actor. */
+export function defaultActorWrapperGet(id: string, x: number, y: number, classId: string, propertyKey: string): GraphNode {
+  const api = engineScriptApiFor(classId);
+  const variable = api?.variables?.find((entry) => entry.propertyKey === propertyKey);
+  if (!api?.forwardComponentClassId || !variable) throw new Error(`${classId} has no "${propertyKey}" wrapper variable.`);
+  return gNode(id, "variables.get", x, y, {
+    title: `Get ${variable.name}`, variableName: variable.name, variableId: `engine:${classId}:var:${propertyKey}`, scope: "member",
+    implicitSelf: false, typeId: variable.typeId, classId, propertyKey, forwardComponentClassId: api.forwardComponentClassId,
+  });
+}
+
+/**
+ * After the Timeline probe: the main scene's sun is a Light Actor, so the script reads its Intensity wrapper and
+ * passes the Light Actor reference straight to Set Light Intensity (whose Target accepts it) and Get Light
+ * Intensity, then asserts the read. Writing the value it holds keeps the scene's lighting unchanged.
+ */
+function withSunLightProbe(graph: SerializedGraph, sun: SerializedActor): SerializedGraph {
+  const y = 2000;
+  return {
+    ...graph,
+    nodes: [
+      ...graph.nodes,
+      gNode("sun", OWNED_ACTOR_GET_NODE_ID, 780, y + 180, ownedGetNodeProperties({ actorId: sun.id, actorName: sun.name, actorClassId: sun.classId })),
+      defaultActorWrapperGet("sun-intensity", 1040, y + 180, "LightActor", "intensity"),
+      gNode("sun-set", "light.setIntensity", 1300, y),
+      gNode("sun-read", "light.getIntensity", 1560, y + 180),
+      gNode("sun-assert", "debug.assertEqual", 1560, y, {
+        "default:message": "Set Light Intensity on the sun's Light Actor did not reach its Light Component",
+      }),
+      printString("sun-print", 1820, y, "Feature Test scene script set the sun's Light Actor intensity"),
+    ],
+    edges: [
+      ...graph.edges,
+      ...gChain("timeline-bind", "sun-set", "sun-assert", "sun-print"),
+      gWire("sun", "actor", "sun-intensity", "target"),
+      gWire("sun", "actor", "sun-set", "target"),
+      gWire("sun", "actor", "sun-read", "target"),
+      gWire("sun-intensity", "value", "sun-set", "intensity"),
+      gWire("sun-read", "out", "sun-assert", "actual"),
+      gWire("sun-intensity", "value", "sun-assert", "expected"),
+    ],
+  };
+}
+
+/**
  * The main scene's SceneScript probes the hub Mannequin, binds the Intro
  * Timeline Clip's On Intro Line and On Finished, and plays it.
  */
@@ -164,10 +224,14 @@ export async function placeFeatureTestSceneScript(ctx: FeatureTestContext): Prom
   ctx.mainScene.timelineClips = [intro];
   const documentGuid = await ctx.host.guidForAsset(ctx.mainScenePath);
   const timelineGuid = await bindFeatureTestTimelineAsset(ctx, intro);
-  ctx.mainScene.script = withTimelineAssetProbe(
+  // The Basic 3D sun is a plain Actor; here it is the Light Actor Place Actors makes, so scripts reach its light.
+  const sun = ctx.mainScene.actors.find((actor) => actor.id === DEFAULT_SCENE_SUN_ACTOR_ID);
+  if (!sun) throw new Error("FeatureTest main scene has no sun for its Scene Script.");
+  sun.classId = "LightActor";
+  ctx.mainScene.script = withSunLightProbe(withTimelineAssetProbe(
     ownedActorProbeScript("Feature Test scene", mannequin, { clip: intro, documentGuid }),
     timelineGuid, intro, documentGuid,
-  );
+  ), sun);
 }
 
 /**

@@ -1,4 +1,5 @@
 import {
+  componentHasTransform,
   createActor,
   createDefaultScene,
   createDefaultSceneSettings,
@@ -12,8 +13,12 @@ import {
   storedOverlayVisibility,
   normalizeRenderTransform,
   overlaySlotInNextGridCell,
+  isIdentityRootScale,
+  rootScaledTransform,
+  rootUnscaledTransform,
   wouldCreateComponentCycle,
   type PhysicsWorldKind,
+  type RootScale,
   type SerializedActor,
   type SerializedComponent,
   type SerializedScene,
@@ -388,21 +393,37 @@ function invertHelperOnLocal(
   };
 }
 
+/** Whether a template row takes the Root Scale (`applyRootScaleToComponents`): a top-level row with a transform. */
+function rootScaled(component: SerializedComponent): boolean {
+  return !component.parentId && componentHasTransform(component.classId);
+}
+
+/** A Root Scale that changes anything, else undefined. */
+function activeRootScale(rootScale: Readonly<RootScale> | undefined): Readonly<RootScale> | undefined {
+  return rootScale && !isIdentityRootScale(rootScale) ? rootScale : undefined;
+}
+
 /**
  * Bake Prefab Root gizmo motion into root-level component locals so the
- * origin stays at (0,0,0) and nested locals are unchanged.
+ * origin stays at (0,0,0) and nested locals are unchanged. Under a Root Scale
+ * the motion applies to the components as the preview shows them (scaled) and
+ * the result is stored back unscaled, so they stay where they were drawn.
  */
 export function applyPrefabPivotDelta(
   components: readonly SerializedComponent[],
   helper: SerializedTransform,
+  rootScale?: Readonly<RootScale>,
 ): SerializedComponent[] {
   if (isIdentityTransform(helper)) return [...components];
+  const scale = activeRootScale(rootScale);
   return components.map((component) => {
     if (component.parentId) return component;
     const local = component.transform ?? identitySerializedTransform();
+    const shownScaled = scale && rootScaled(component) ? scale : undefined;
+    const moved = invertHelperOnLocal(helper, shownScaled ? rootScaledTransform(local, shownScaled) : local);
     return {
       ...component,
-      transform: invertHelperOnLocal(helper, local),
+      transform: shownScaled ? rootUnscaledTransform(moved, shownScaled) : moved,
     };
   });
 }
@@ -473,11 +494,12 @@ export function prefabPreviewLoadKey(
   );
 }
 
-/** Changes when a component moves, so the preview scene reloads without restarting asset loads. */
+/** Changes when a component moves or the Root Scale changes, so the preview scene reloads without restarting asset loads. */
 export function prefabPreviewTransformKey(
   components: readonly SerializedComponent[],
+  rootScale?: Readonly<RootScale>,
 ): string {
-  return JSON.stringify(components.map((component) => component.transform ?? null));
+  return JSON.stringify([activeRootScale(rootScale) ?? null, components.map((component) => component.transform ?? null)]);
 }
 
 /** Preview: Prefab Root at the origin plus one actor per component. */
@@ -493,13 +515,18 @@ function springArmOffsetOf(
 
 /**
  * Preview actors parent to their component parent's actor. Children of a spring
- * arm sit at its socket, so their preview position includes the arm offset.
+ * arm sit at its socket, so their preview position includes the arm offset. A
+ * top-level row shows the Root Scale baked in, as a placed copy's row holds it;
+ * children inherit it through their preview parents.
  */
 function previewTransformFor(
   components: readonly SerializedComponent[],
   component: SerializedComponent,
+  rootScale: Readonly<RootScale> | undefined,
 ): SerializedTransform {
   const transform = component.transform ?? identitySerializedTransform();
+  const scale = activeRootScale(rootScale);
+  if (scale && rootScaled(component)) return rootScaledTransform(transform, scale);
   const offset = springArmOffsetOf(components, component);
   if (!offset) return transform;
   const [x, y, z] = transform.position;
@@ -511,8 +538,11 @@ export function authoredTransformFromPreview(
   components: readonly SerializedComponent[],
   componentId: string,
   transform: SerializedTransform,
+  rootScale?: Readonly<RootScale>,
 ): SerializedTransform {
   const component = components.find((entry) => entry.id === componentId);
+  const scale = activeRootScale(rootScale);
+  if (component && scale && rootScaled(component)) return rootUnscaledTransform(transform, scale);
   const offset = component ? springArmOffsetOf(components, component) : null;
   if (!offset) return transform;
   const [x, y, z] = transform.position;
@@ -522,6 +552,7 @@ export function authoredTransformFromPreview(
 export function previewSceneFor(
   components: SerializedComponent[],
   physicsWorld: PhysicsWorldKind = "3d",
+  rootScale?: Readonly<RootScale>,
 ): SerializedScene {
   const base = createDefaultScene();
   const deformersByTarget = new Map(deformerBindings(PREFAB_ROOT_ID, components).map((binding) => [binding.targetMeshComponentId, binding]));
@@ -542,7 +573,7 @@ export function previewSceneFor(
           ...normalizeOverlayLayoutBlocks(component.properties),
           // Its component's Visibility reaches the stand-ins it holds, as it reaches its child components.
           ...(storedOverlayVisibility(component.properties.visibility) ? { visibility: storedOverlayVisibility(component.properties.visibility) } : {}),
-          transform: previewTransformFor(components, component),
+          transform: previewTransformFor(components, component, rootScale),
           components: component.classId === "DeformerComponent" ? [] : [previewVisualComponent(components, component),
             ...(deformersByTarget.has(component.id) ? [{
               id: deformersByTarget.get(component.id)!.id, classId: "DeformerComponent",

@@ -105,6 +105,8 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
         ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}),
         ...(variable.container ? { container: variable.container } : {}),
         ...(variable.getOnly ? { getOnly: true } : {}),
+        // A default actor's wrapper reads and writes its component.
+        ...(api.forwardComponentClassId ? { forwardComponentClassId: api.forwardComponentClassId } : {}),
       };
       const label = `${api.classId}.${variable.name}`;
       add({
@@ -117,7 +119,10 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
       });
     }
     for (const fn of api.functions ?? []) {
-      const properties = { functionName: fn.name, classId: api.classId, runtime: fn.runtime, implicitSelf: false, pins: fn.pins.map(pinRow) };
+      const properties = {
+        functionName: fn.name, classId: api.classId, runtime: fn.runtime, implicitSelf: false, pins: fn.pins.map(pinRow),
+        ...(api.forwardComponentClassId ? { forwardComponentClassId: api.forwardComponentClassId } : {}),
+      };
       const call = compile("functions.call", properties, `${api.classId}.${fn.name}`);
       const inputs = fn.pins.filter((pin) => pin.direction === "in" && pin.typeId !== "exec");
       const outputs = fn.pins.filter((pin) => pin.direction === "out" && pin.typeId !== "exec");

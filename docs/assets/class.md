@@ -43,6 +43,7 @@ The **Inspector** shows the class settings while nothing is selected, and when y
 | Setting | Description |
 | --- | --- |
 | Parent Class | The class this one extends. Only actor parents are offered. |
+| Scale | The [Root Scale](../scenes/prefabs.md#root-scale): scales the class's components in every placed and spawned actor, on top of each actor's own Scale. A child class uses its parent's until it sets its own. Not shown for Scene Layer Actor classes. |
 | Generate Hit Events | Turn off to stop **Event On Hit** for this actor. Physics still simulates. |
 | Generate Overlap Events | Turn off to stop the overlap events for this actor. |
 | Event Tick | **Inherit**, **Enabled** or **Disabled**. Disabled stops the actor's [Event Tick](../scripting/class/event-tick.md); its components keep ticking. |
@@ -50,7 +51,7 @@ The **Inspector** shows the class settings while nothing is selected, and when y
 | Tick On Pause | Off by default. Turn on to keep the actor, its components, Delays, tweens and sounds running while the game is paused by [Set Game Paused](../scripting/class/set-game-paused.md). |
 | Tags | The [Tags](../scripting/tags.md#actor-tags) every actor of this class starts with. A child class inherits them until it sets its own, and a placed actor can change its own in the **Inspector**. |
 
-Parent Class and Actor Defaults appear for actor classes. Some parents add their own fields, such as the Scene Layer Actor Switcher.
+Parent Class, the **Transform** with **Scale**, and Actor Defaults appear for actor classes. Some parents add their own fields, such as the Scene Layer Actor Switcher.
 
 For a class whose parent is a Game Instance class, the **Inspector** shows **Game Instance Defaults** with **Tick On Pause** instead: off by default, it keeps the Game Instance ticking while the game is paused.
 

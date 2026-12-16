@@ -132,6 +132,8 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     commitComponentProperties,
     commitComponentTransforms,
     applyPivotTransform,
+    previewRootScale,
+    rootScaleEditable,
   } = usePrefabEditing();
   const audioLibrary = useEditorAudioDebug(components.some((component) =>
     component.classId === "AudioComponent" && selectedIds.includes(component.id),
@@ -167,11 +169,13 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   const openDocument = useOpenDocument(documentId);
   const documentPath = openDocument?.ref.path;
   const linkedScale = useLinkedScale();
-  // The gizmo scales the selected component (its preview actor), linked as its Inspector Scale row.
+  // The gizmo scales the selected component (its preview actor), or the Prefab Root's Root Scale, linked as its
+  // Inspector Scale row.
   const scaleLinkedId =
     selectedId &&
-    selectedId !== PREFAB_ROOT_ID &&
-    linkedScale.isLinked(scaleLinkKey.classComponent(documentComponentClassId(openDocument?.ref), selectedId))
+    (selectedId === PREFAB_ROOT_ID
+      ? rootScaleEditable && documentPath !== undefined && linkedScale.isLinked(scaleLinkKey.prefabRoot(documentPath))
+      : linkedScale.isLinked(scaleLinkKey.classComponent(documentComponentClassId(openDocument?.ref), selectedId)))
       ? selectedId
       : null;
   const classGraph = openDocument?.ref.kind === "graph" ? (openDocument.content as SerializedGraph | null) : null;
@@ -191,11 +195,13 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
     : physicsWorldFromOpenDocuments(worldDocuments);
   const prefabPhysicsWorldRef = useRef(prefabPhysicsWorld);
   prefabPhysicsWorldRef.current = prefabPhysicsWorld;
+  const previewRootScaleRef = useRef(previewRootScale);
+  previewRootScaleRef.current = previewRootScale;
   const overlayPrefabRef = useRef(overlayPrefab);
   overlayPrefabRef.current = overlayPrefab;
   // A SceneLayerActor Class draws the nested content Play realizes in its instances (its Switcher's entry, its
   // lists' items) as generated actors after its stand-ins; picks on them select their owner.
-  const previewBaseScene = useMemo(() => previewSceneFor(previewComponents, prefabPhysicsWorld), [previewComponents, prefabPhysicsWorld]);
+  const previewBaseScene = useMemo(() => previewSceneFor(previewComponents, prefabPhysicsWorld, previewRootScale), [previewComponents, prefabPhysicsWorld, previewRootScale]);
   const nestedPreview = usePrefabNestedPreview(overlayPrefab ? previewBaseScene.actors : null, components,
     { documentId, classId: documentComponentClassId(openDocument?.ref), layoutOptions: useSceneEditing().overlayLayoutOptions });
   const nestedPreviewRef = useRef(nestedPreview);
@@ -434,7 +440,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   }, [editorViewsPaused]);
 
   const previewLoadKey = useMemo(() => prefabPreviewLoadKey(previewComponents), [previewComponents]);
-  const previewTransformKey = useMemo(() => prefabPreviewTransformKey(previewComponents), [previewComponents]);
+  const previewTransformKey = useMemo(() => prefabPreviewTransformKey(previewComponents, previewRootScale), [previewComponents, previewRootScale]);
   const materialLibraryKey = useMemo(() => {
     void registryEpoch;
     return savedMaterialLibraryKey(assetRegistry?.list() ?? []);
@@ -740,7 +746,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       overlayPrefab && selectedId === PREFAB_ROOT_ID ? null : selectedId,
     );
     handle.editor.setSelectedActors(selectedActors);
-    const scene = previewSceneFor(components, prefabPhysicsWorld);
+    const scene = previewSceneFor(components, prefabPhysicsWorld, previewRootScale);
     handle.editor.syncSelectionDebug({
       sceneData: scene,
       selectedActorIds: selectedIds,
@@ -751,7 +757,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
           ? selectedIds
           : undefined,
     });
-  }, [components, selectedId, selectedIds, prefabPhysicsWorld, engineEpoch, audioLibrary, overlayPrefab]);
+  }, [components, selectedId, selectedIds, prefabPhysicsWorld, previewRootScale, engineEpoch, audioLibrary, overlayPrefab]);
 
   useEffect(() => {
     if (!isTestModeEnabled()) return;
@@ -806,6 +812,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         return previewSceneFor(
           componentsRef.current,
           prefabPhysicsWorldRef.current,
+          previewRootScaleRef.current,
         ).actors.flatMap((actor) => {
           const visual = sync.visualMeshesForActor(actor.id)[0];
           if (!visual) return [];

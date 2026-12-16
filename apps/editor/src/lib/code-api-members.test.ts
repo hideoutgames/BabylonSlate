@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, createText3DComponent } from "@haptic/core";
 import { CODE_API_OUTSIDE_CALL, createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { CODE_API_MEMBER_COLLISIONS } from "./code-api-member-collisions";
 import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
@@ -150,6 +150,26 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
       const [member, graph] = JSON.parse(readOnly!) as unknown[];
       expect(member).toEqual(graph);
       expect(refused).toBe("TypeError: currentIndex is read-only.");
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("give a Code class of a default actor its component's members, forwarded to the component", async () => {
+    const { bundles, diagnostics } = await compile([{ name: "Label", parent: "Text3DActor", source: `export default class Label extends Text3DActor {
+  override beginPlay() {
+    this.setText("Hi");
+    this.log(this.text);
+  }
+}` }]);
+    expect(diagnostics).toEqual([]);
+    const playScene = { ...createDefaultScene(), actors: [createActor("label", "Label", { classId: "Label", components: [createText3DComponent("label-text")] })] };
+    const { runtime, logs, errors } = await session(bundles, { playScene });
+    try {
+      runtime.tick();
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(["Hi"]);
+      expect(runtime.getWorld().findActor("label")?.components[0]?.getVariable("text")).toBe("Hi");
     } finally {
       runtime.stop();
     }

@@ -29,6 +29,77 @@ function node(
   };
 }
 
+describe("a default actor's wrapper variables", () => {
+  const wrapper = (title: string) => ({
+    variableName: "Text", typeId: "string", classId: "2DTextActor", propertyKey: "text", scope: "member",
+    forwardComponentClassId: "2DTextComponent", implicitSelf: false, title,
+  });
+
+  function run(components: Record<string, unknown>, stored: Record<string, unknown>) {
+    const registry = createDefaultNodeRegistry();
+    // Get the actor (wired into both Targets), Set Text to "Go", then print what Get Text reads.
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "actor", "actor.getOfClass"),
+        node(registry, "set", "variables.set", { ...wrapper("Set Text"), "default:value": "Go" }),
+        node(registry, "get", "variables.get", wrapper("Get Text")),
+        node(registry, "print", "debug.print"),
+      ],
+      edges: [
+        { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "set", targetPinId: "execIn" },
+        { id: "e2", sourceNodeId: "set", sourcePinId: "execOut", targetNodeId: "print", targetPinId: "execIn" },
+        { id: "e3", sourceNodeId: "actor", sourcePinId: "out", targetNodeId: "set", targetPinId: "target" },
+        { id: "e4", sourceNodeId: "actor", sourcePinId: "out", targetNodeId: "get", targetPinId: "target" },
+        { id: "e5", sourceNodeId: "get", sourcePinId: "value", targetNodeId: "print", targetPinId: "value" },
+      ],
+    };
+    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    const onBeginPlay = new Function(`${compiled.source.replace(/^export /gm, "")}\nreturn onBeginPlay;`)() as (context: unknown) => void;
+    const printed: unknown[] = [];
+    const errors: string[] = [];
+    const actor = { classId: "2DTextActor" };
+    onBeginPlay({
+      self: "layer",
+      getActorOfClass: () => actor,
+      getComponent: (target: unknown, classId: string) => (target === actor ? components[classId] ?? null : null),
+      getVariableFrom: (object: unknown, key: string) => (object ? stored[key] : undefined),
+      setVariableOn: (object: unknown, key: string, value: unknown) => { if (object) stored[key] = value; },
+      nullAccess: (message: string) => { errors.push(message); },
+      formatValue: (value: unknown) => value,
+      print: (value: unknown) => printed.push(value),
+      log: (_severity: string, _category: string, value: unknown) => printed.push(value),
+    });
+    return { printed, errors, stored, source: compiled.source };
+  }
+
+  it("reads and writes the component's property through the actor", () => {
+    const { printed, errors, stored, source } = run({ "2DTextComponent": { classId: "2DTextComponent" } }, { text: "Ready" });
+    expect(source).toContain('ctx.getComponent(');
+    expect(stored.text).toBe("Go");
+    expect(printed).toContain("Go");
+    expect(errors).toEqual([]);
+  });
+
+  it("reads the type default and writes nothing when the actor has no such component", () => {
+    const stored: Record<string, unknown> = { text: "Ready" };
+    const { printed, errors } = run({}, stored);
+    expect(stored.text).toBe("Ready");
+    expect(printed).toContain("");
+    expect(errors).toEqual([
+      "Set Text (Target): this 2D Text Actor has no 2D Text component.",
+      "Get Text (Target): this 2D Text Actor has no 2D Text component.",
+    ]);
+  });
+
+  it("is never storage for a reference input, since it reads through the component", () => {
+    const pins = createDefaultNodeRegistry().get("variables.get")!.pins(wrapper("Get Text"));
+    expect(pins.find((entry) => entry.id === "value")?.reference).toBeUndefined();
+  });
+});
+
 describe("variables.get / variables.set", () => {
   it("types Get from typeId and names the data out after the variable", () => {
     const def = createDefaultNodeRegistry().get("variables.get")!;

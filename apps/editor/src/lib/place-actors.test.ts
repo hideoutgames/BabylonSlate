@@ -3,6 +3,7 @@ import {
   createActor,
   createDefaultScene,
   createMeshComponent,
+  defaultActorClass,
   type SerializedComponent,
 } from "@haptic/core";
 import { resolveTypeVisual } from "@haptic/editor-kit";
@@ -213,7 +214,8 @@ describe("ENGINE_PLACE_ACTORS", () => {
         [7, 8, 9],
         { overlay: true },
       );
-      expect(actor.classId).toBe("SceneLayerActor");
+      // The element's default actor class, named after its component (`2DTextComponent` → `2DTextActor`).
+      expect(actor.classId).toBe(classId.replace(/Component$/, "Actor"));
       expect(actor.components.map((component) => component.classId)).toEqual([
         classId,
       ]);
@@ -288,7 +290,7 @@ describe("ENGINE_PLACE_ACTORS", () => {
   });
 
   it.each([
-    { overlay: false, actorClass: "Actor" },
+    { overlay: false, actorClass: "TilemapActor" },
     { overlay: true, actorClass: "SceneLayerActor" },
   ])("places a Tilemap actor in $actorClass hosts", ({ overlay, actorClass }) => {
     const item = placeActorsForHost({ overlay }).find(
@@ -336,6 +338,72 @@ describe("ENGINE_PLACE_ACTORS", () => {
       retrigger: "overlap",
       parameterOverrides: {},
     });
+  });
+});
+
+describe("default actor classes", () => {
+  /**
+   * Place Actors items that make no default actor: each with the reason. Every other engine item and 2D element
+   * must place its primary component's default actor class, so a new default actor cannot ship without wrappers.
+   */
+  const WITHOUT_DEFAULT_ACTOR_CLASS: Readonly<Record<string, string>> = {
+    empty: "no component",
+    "scene-layer-switcher": "its own engine class, which is not a component host",
+  };
+  const items = [...placeActorsForHost({ overlay: false }), ...placeActorsForHost({ overlay: true })];
+
+  it("places every engine item and 2D element as its primary component's default actor class", () => {
+    for (const item of items) {
+      const overlay = item.kind.type === "overlay-2d" || item.kind.type === "scene-layer-switcher";
+      const actor = spawnPlacedActor(createDefaultScene(), item, "actor-x", ORIGIN, { overlay });
+      if (Object.hasOwn(WITHOUT_DEFAULT_ACTOR_CLASS, item.id)) {
+        expect(defaultActorClass(actor.classId), item.id).toBeUndefined();
+        continue;
+      }
+      const row = defaultActorClass(actor.classId);
+      expect(row, `${item.id} placed a ${actor.classId}`).toBeDefined();
+      expect(actor.components.map((component) => component.classId), item.id).toContain(row!.componentClassId);
+      expect(row!.parent, item.id).toBe(overlay ? "SceneLayerActor" : "Actor");
+    }
+    // An exclusion for an item that no longer exists is stale.
+    expect(Object.keys(WITHOUT_DEFAULT_ACTOR_CLASS).filter((id) => !items.some((item) => item.id === id))).toEqual([]);
+  });
+
+  it("types literal kinds by their component", () => {
+    const place = (id: string, overlay = false) =>
+      spawnPlacedActor(createDefaultScene(), items.find((item) => item.id === id)!, "actor-x", ORIGIN, { overlay }).classId;
+    expect(place("shape-box")).toBe("MeshActor");
+    expect(place("shape-ground")).toBe("MeshActor");
+    expect(place("light-spot")).toBe("LightActor");
+    expect(place("camera")).toBe("CameraActor");
+    expect(place("water-lake")).toBe("WaterLakeActor");
+    expect(place("render-target-capture")).toBe("RenderTargetCapture");
+    expect(place("scene-streaming")).toBe("SceneStreamingActor");
+    expect(place("2d-text", true)).toBe("2DTextActor");
+    // A world kind on a Scene Layer stays a plain Scene Layer Actor: a layer holds only that lineage.
+    expect(place("shape-box", true)).toBe("SceneLayerActor");
+    expect(place("text3d", true)).toBe("SceneLayerActor");
+  });
+
+  it("types Content Browser drops by their component, and keeps Prefab instances plain", () => {
+    const drop = (type: string, overlay = false) => {
+      const item = projectPlaceActors([{ header: { guid: `g-${type}`, name: type, type } }], () => [], { overlay })[0]!;
+      return spawnPlacedActor(createDefaultScene(), item, "actor-x", ORIGIN, { overlay }).classId;
+    };
+    expect(drop("Model")).toBe("MeshActor");
+    expect(drop("Audio")).toBe("AudioActor");
+    expect(drop("ParticleSystem")).toBe("ParticleActor");
+    expect(drop("Water")).toBe("WaterLakeActor");
+    expect(drop("Sprite")).toBe("SpriteActor");
+    expect(drop("Tilemap")).toBe("TilemapActor");
+    expect(drop("Sprite", true)).toBe("SceneLayerActor");
+    expect(drop("Prefab")).toBe("Actor");
+  });
+
+  it("keeps a duplicate's class", () => {
+    const scene = createDefaultScene();
+    const lamp = spawnPlacedActor(scene, items.find((item) => item.id === "light-point")!, "actor-lamp", ORIGIN);
+    expect(duplicateSceneActor({ ...scene, actors: [...scene.actors, lamp] }, lamp).classId).toBe("LightActor");
   });
 });
 
@@ -503,6 +571,23 @@ describe("spawnPlacedActor", () => {
     const actor = spawnPlacedActor(target, item!, "actor-empty", ORIGIN, { overlay });
     expect(actor.classId).toBe("Empty");
     expect(actor.components.map((component) => component.properties.meshKind)).toEqual(meshKinds);
+  });
+
+  it("places a Class's copy with its Root Scale, inherited from its parent, baked into the top-level rows", () => {
+    const assets = [
+      { path: "assets/Crate.class.hasset", header: { guid: "crate-guid", name: "Crate", type: "Class", parentClass: "Actor" } },
+      { path: "assets/Big Crate.class.hasset", header: { guid: "big-guid", name: "Big Crate", type: "Class", parentClass: "Crate" } },
+    ];
+    const graphs: Record<string, { components?: SerializedComponent[]; actorDefaults?: { rootScale?: [number, number, number] } }> = {
+      "assets/Crate.class.hasset": { components: [{ ...createMeshComponent("prefab-mesh", "box"), transform: { position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }], actorDefaults: { rootScale: [2, 2, 2] } },
+      "assets/Big Crate.class.hasset": {},
+    };
+    const items = projectPlaceActors(assets, (guid) => prefabComponentsForGuid(guid, { assets, graphForPath: (path) => graphs[path] }));
+    const big = items.find((item) => item.kind.type === "asset" && item.kind.guid === "big-guid")!;
+    const actor = spawnPlacedActor(createDefaultScene("3d"), big, "actor-big", ORIGIN);
+    expect(actor.components[0]!.transform).toEqual({ position: [0, 2, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] });
+    // The actor's own transform is untouched.
+    expect(actor.transform.scale).toEqual([1, 1, 1]);
   });
 
   it("keeps an authored empty component list empty in a 3D scene", () => {
@@ -682,7 +767,7 @@ describe("projectPlaceActors", () => {
   });
 
   it.each([
-    { overlay: false, actorClass: "Actor" },
+    { overlay: false, actorClass: "TilemapActor" },
     { overlay: true, actorClass: "SceneLayerActor" },
   ])(
     "places a project Tilemap with its asset bound in $actorClass hosts",

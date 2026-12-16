@@ -25,9 +25,20 @@ A Class whose parent is **Actor** (or a child of it) opens with a **Prefab** tab
 
 ## Prefab Root and the pivot
 
-The **Prefab Root** row is the actor's origin: the point that sits at the actor's position in a scene. Select it and drag the gizmo to move the origin relative to the components. The components stay where they are.
+The **Prefab Root** row is the actor's origin: the point that sits at the actor's position in a scene. Select it and drag the move or rotate gizmo to move the origin relative to the components. The components stay where they are.
 
 On a Class, selecting **Prefab Root** also shows the **Parent Class** and **Actor Defaults** in the **Inspector**.
+
+## Root Scale
+
+Select **Prefab Root** to see its **Transform** in the **Inspector**, with one **Scale** row (X, Y and Z, with the usual link toggle). It scales the whole prefab about its origin: every component's position and size, in every placed copy, and in every copy [Spawn Actor](../scripting/class/spawn-actor.md) creates from a Class. Dragging the **Prefab Root** with the scale gizmo changes the same value. The **Prefab** viewport shows the components at this scale, while each component's own **Transform** in the **Inspector** keeps the values you authored.
+
+- Each placed copy's own **Scale** multiplies on top. Root Scale is not part of the actor's Scale: **Get Actor Scale** on a copy whose Class has Root Scale 2 and whose own Scale is 1 returns 1.
+- A child Class uses its parent's Root Scale until it sets its own; the nearest Class that sets one wins. Values do not multiply down the Class chain. **Reset** on the row brings back the parent's value.
+- A component you scaled or moved on a placed copy keeps its own transform: Root Scale changes no longer reach it until you reset it.
+- Root Scale applies to the components attached directly to **Prefab Root**; their children follow through their parents. Scaling X, Y and Z by different amounts over a component that is rotated at an angle other than a quarter turn cannot be stored exactly as a component transform, so such a component keeps its size along each of its axes and its nearest rotation instead of being skewed.
+- Every axis must be a number other than 0; a negative value mirrors.
+- Scene Layer Actor Classes have no Root Scale: their **Prefab Root** is fixed to the frame's pivot.
 
 ## Place a prefab
 
@@ -42,6 +53,7 @@ Open a scene, tap **+** in the **Outliner** and find the Prefab or Class under *
 - Components you add to a placed copy stay on that copy. Components you remove from a copy stay removed, even if the prefab still has them.
 - A copy written outside the editor, whose components repeat the prefab's components with the same ids and types, is linked to the prefab when you open, play or export it, so nothing is drawn twice. Settings it gives a different value become overrides; the others follow the prefab from then on.
 - A copy's name, position, rotation, scale, parent and folder always belong to the copy.
+- Changing a prefab's [Root Scale](#root-scale) updates its copies like any other prefab edit.
 
 ## Prefabs in scripts
 
