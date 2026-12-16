@@ -175,10 +175,10 @@ function GraphToolbarActionIconButton({ action }: { action: GraphToolbarActionBu
   );
 }
 
-const ACTION_GROUPS: readonly (readonly GraphToolbarAction[])[] = [["copy", "paste"], ["delete", "breakLinks"], ["format"]];
+const ACTION_GROUPS: readonly (readonly GraphToolbarAction[])[] = [["copy", "paste", "duplicate"], ["delete", "breakLinks"], ["format"]];
 
 /**
- * The top-right island: Copy, Paste | Delete, Break Links | Format | the host's extras.
+ * The top-right island: Copy, Paste, Duplicate | Delete, Break Links | Format | the host's extras.
  * `overflow` actions sit in its More menu (narrow graphs, `graphToolbarOverflow`), each followed by its hold menu's
  * entries (Format Whole Graph after Format).
  */
