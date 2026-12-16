@@ -192,6 +192,16 @@ describe("collectFunctionLibrariesForPalette", () => {
 });
 
 describe("collectClassGraphsForPalette", () => {
+  it("keeps a Class's own Root Scale through a closed Class header, and none when it inherits one", () => {
+    const header = classHeaderMeta({ components: [], actorDefaults: { rootScale: [2, 0.5, 1] } });
+    expect(classGraphFromHeaderPayload(JSON.parse(JSON.stringify(header))).actorDefaults).toEqual({ rootScale: [2, 0.5, 1] });
+    // 1, 1, 1 is stored only to override a parent's, and must survive the header too.
+    const reset = classHeaderMeta({ components: [], actorDefaults: { rootScale: [1, 1, 1] } });
+    expect(classGraphFromHeaderPayload(JSON.parse(JSON.stringify(reset))).actorDefaults).toEqual({ rootScale: [1, 1, 1] });
+    const inherits = classHeaderMeta({ components: [], actorDefaults: { rootScale: [0, 1, 1] } });
+    expect(classGraphFromHeaderPayload(JSON.parse(JSON.stringify(inherits))).actorDefaults).toBeUndefined();
+  });
+
   it("keeps member categories through a closed Class header", () => {
     const header = classHeaderMeta({
       members: [

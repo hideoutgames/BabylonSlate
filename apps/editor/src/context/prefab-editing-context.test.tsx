@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   createMeshComponent,
   type SerializedGraph,
@@ -801,5 +801,105 @@ describe("PrefabEditingContext selection", () => {
     const primary = screen.getByTestId("prefab-primary-id").textContent ?? "";
     expect(primary).toMatch(/^prefab-component-/);
     expect(screen.getByTestId("prefab-selected-ids").textContent).toBe(primary);
+  });
+});
+
+describe("PrefabEditingContext Root Scale", () => {
+  const hero = (content: Partial<SerializedGraph>) => ({
+    id: "graph:assets/Hero.class.hasset",
+    ref: { kind: "graph", path: "assets/Hero.class.hasset" },
+    content: { nodes: [], edges: [], members: [], ...content },
+  });
+  const base = {
+    id: "graph:assets/Base.class.hasset",
+    ref: { kind: "graph", path: "assets/Base.class.hasset" },
+    content: { nodes: [], edges: [], members: [], components: [createMeshComponent("base-mesh", "sphere")], actorDefaults: { rootScale: [2, 2, 2] } },
+  };
+  const registry = (heroParent: string) => ({
+    list: () => [
+      { path: "assets/Hero.class.hasset", header: { type: "Class", name: "Hero", parentClass: heroParent } },
+      { path: "assets/Base.class.hasset", header: { type: "Class", name: "Base", parentClass: "Actor" } },
+    ],
+  });
+  const mount = () => {
+    const seen: ReturnType<typeof usePrefabEditing>[] = [];
+    render(<PrefabEditingProvider><ValueProbe seen={seen} /></PrefabEditingProvider>);
+    return () => seen[seen.length - 1]!;
+  };
+
+  it("inherits the parent Class's Root Scale, stores only a different one, and ignores a zero axis", () => {
+    documentOverrides.value = { openDocuments: [hero({}), base], assetRegistry: registry("Base") };
+    const value = mount();
+    expect(value().inheritedRootScale).toEqual([2, 2, 2]);
+    expect(value().ownRootScale).toBeUndefined();
+    expect(value().previewRootScale).toEqual([2, 2, 2]);
+
+    act(() => value().setRootScale([3, 1, 1]));
+    expect(applyGraphChange.mock.calls[0]![1].actorDefaults).toEqual({ rootScale: [3, 1, 1] });
+    act(() => value().setRootScale([0, 1, 1]));
+    expect(applyGraphChange).toHaveBeenCalledOnce();
+  });
+
+  it("removes the stored value when it is set back to the inherited one, keeping the other Actor Defaults", () => {
+    documentOverrides.value = {
+      openDocuments: [hero({ components: [], actorDefaults: { rootScale: [3, 3, 3], tickOnPause: true } }), base],
+      assetRegistry: registry("Base"),
+    };
+    const value = mount();
+    expect(value().previewRootScale).toEqual([3, 3, 3]);
+    act(() => value().setRootScale([2, 2, 2]));
+    expect(applyGraphChange.mock.calls[0]![1].actorDefaults).toEqual({ tickOnPause: true });
+  });
+
+  it("saves the starter Box it shows when a Class whose lineage authored no components sets a Root Scale", () => {
+    documentOverrides.value = { openDocuments: [hero({})], assetRegistry: registry("Actor") };
+    const value = mount();
+    act(() => value().setRootScale([2, 2, 2]));
+    const next = applyGraphChange.mock.calls[0]![1];
+    expect(next.actorDefaults).toEqual({ rootScale: [2, 2, 2] });
+    expect(next.components?.map((row) => [row.id, row.properties.meshKind])).toEqual([["prefab-mesh", "box"]]);
+  });
+
+  it("multiplies the Root Scale by a Root gizmo scale, leaving the components as authored", () => {
+    const mesh = createMeshComponent("prefab-mesh", "box");
+    documentOverrides.value = { openDocuments: [hero({ components: [mesh], actorDefaults: { rootScale: [1.5, 1.5, 1.5] } })], assetRegistry: registry("Actor") };
+    const value = mount();
+    act(() => value().applyPivotTransform({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 1, 1] }));
+    expect(applyGraphChange).toHaveBeenCalledOnce();
+    const next = applyGraphChange.mock.calls[0]![1];
+    expect(next.actorDefaults).toEqual({ rootScale: [3, 1.5, 1.5] });
+    expect(next.components).toEqual([mesh]);
+  });
+
+  it("stores a component gizmo drop under a Root Scale as the authored, unscaled transform", () => {
+    documentOverrides.value = { openDocuments: [hero({ components: [createMeshComponent("prefab-mesh", "box")], actorDefaults: { rootScale: [2, 2, 2] } })], assetRegistry: registry("Actor") };
+    const value = mount();
+    act(() => value().commitComponentGizmo("prefab-mesh", { position: [4, 0, 2], rotation: [0, 0, 0, 1], scale: [2, 2, 2] }));
+    expect(applyGraphChange.mock.calls[0]![1].components?.[0]?.transform).toEqual({ position: [2, 0, 1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+  });
+
+  it("gives a Scene Layer Actor Class's Prefab Root no Scale", () => {
+    documentOverrides.value = { openDocuments: [hero({ components: [], actorDefaults: { rootScale: [2, 2, 2] } })], assetRegistry: registry("SceneLayerActor") };
+    const value = mount();
+    expect(value().rootScaleEditable).toBe(false);
+    expect(value().previewRootScale).toEqual([1, 1, 1]);
+    act(() => value().setRootScale([3, 3, 3]));
+    expect(applyGraphChange).not.toHaveBeenCalled();
+  });
+
+  it("stores a Prefab asset's Root Scale on the Prefab, and none for 1, 1, 1", () => {
+    const applyAssetDocumentChange = vi.fn<(id: string, next: Record<string, unknown>) => Promise<boolean>>(async () => true);
+    workspace.documentId = "prefab:assets/Rock.prefab.hasset";
+    documentOverrides.value = {
+      openDocuments: [{ id: "prefab:assets/Rock.prefab.hasset", ref: { kind: "prefab", path: "assets/Rock.prefab.hasset" }, content: { components: [], rootScale: [2, 2, 2] } }],
+      applyAssetDocumentChange,
+    };
+    const value = mount();
+    expect(value().rootScaleEditable).toBe(true);
+    expect(value().inheritedRootScale).toEqual([1, 1, 1]);
+    act(() => value().setRootScale([1, 3, 1]));
+    expect(applyAssetDocumentChange).toHaveBeenLastCalledWith("prefab:assets/Rock.prefab.hasset", { components: [], rootScale: [1, 3, 1] });
+    act(() => value().setRootScale([1, 1, 1]));
+    expect(applyAssetDocumentChange).toHaveBeenLastCalledWith("prefab:assets/Rock.prefab.hasset", { components: [] });
   });
 });

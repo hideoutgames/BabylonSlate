@@ -1,7 +1,7 @@
 import {
   documentKindForAssetType,
   isTimelineClipAssetType,
-  normalizePrefab,
+  prefabTemplateComponents,
   normalizeTimelineClipAsset,
   stripTimelineClipAssetEditorData,
   type SerializedActor,
@@ -249,7 +249,7 @@ function syncExportedInstances(options: {
     parentOf: classParentLookup(options.assets),
     prefabComponents: (guid) => {
       const header = byGuid.get(guid)?.header;
-      return header?.type === "Prefab" ? normalizePrefab(header.payload).components : undefined;
+      return header?.type === "Prefab" ? prefabTemplateComponents(header.payload) : undefined;
     },
   });
   for (const { guid, type, document } of owners) {

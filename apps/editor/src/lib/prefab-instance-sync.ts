@@ -1,8 +1,11 @@
 import {
+  applyRootScaleToComponents,
   identitySerializedTransform,
   normalizeMaterialInstanceOverrides,
-  normalizePrefab,
   normalizeSuppressedComponentSourceIds,
+  prefabTemplateComponents,
+  resolveRootScale,
+  type ActorDefaults,
   type SerializedActor,
   type SerializedComponent,
   type SerializedScene,
@@ -47,8 +50,9 @@ export function prefabTemplateKey(
 }
 
 /**
- * Prefab asset component templates keyed by `prefabAssetTemplateKey`. Closed
- * assets read their header; open tabs win with their unsaved components.
+ * Prefab asset component templates keyed by `prefabAssetTemplateKey`, Root
+ * Scale baked in (`prefabTemplateComponents`). Closed assets read their
+ * header; open tabs win with their unsaved components.
  */
 export function prefabAssetTemplates(options: {
   assets: ReadonlyArray<{
@@ -63,12 +67,12 @@ export function prefabAssetTemplates(options: {
     if (asset.header.type !== "Prefab" || !asset.header.guid) continue;
     guidByPath.set(asset.path, asset.header.guid);
     templates[prefabAssetTemplateKey(asset.header.guid)] =
-      normalizePrefab(asset.header.payload).components;
+      prefabTemplateComponents(asset.header.payload);
   }
   for (const doc of options.openDocuments) {
     if (doc.ref.kind !== "prefab" || !doc.content) continue;
     const guid = guidByPath.get(doc.ref.path);
-    if (guid) templates[prefabAssetTemplateKey(guid)] = normalizePrefab(doc.content).components;
+    if (guid) templates[prefabAssetTemplateKey(guid)] = prefabTemplateComponents(doc.content);
   }
   return templates;
 }
@@ -85,7 +89,7 @@ export function prefabAssetTemplate(options: {
   for (const doc of options.openDocuments) {
     if (doc.ref.kind === "prefab" && doc.content && doc.ref.path === asset.path) open = doc;
   }
-  return normalizePrefab(open ? open.content : asset.header.payload).components;
+  return prefabTemplateComponents(open ? open.content : asset.header.payload);
 }
 
 function overrideSet(keys: readonly string[] | undefined): Set<string> {
@@ -338,13 +342,22 @@ export function syncSceneActorsFromPrefabs<T extends { actors: SerializedActor[]
   return changed ? { ...scene, actors } : scene;
 }
 
-/** Ancestor-merged prefab, or null when the class has no authored prefab. */
+/** What a Class template reads of a Class graph: its components and its Root Scale. */
+export type PrefabTemplateGraph = {
+  components?: SerializedComponent[];
+  actorDefaults?: Pick<ActorDefaults, "rootScale">;
+};
+
+/**
+ * Ancestor-merged prefab with the lineage's Root Scale baked into its
+ * top-level rows (`resolveRootScale`: the nearest Class that sets one), or
+ * null when the class has no authored prefab. Scene Layer Actor lineages
+ * ignore Root Scale: their Prefab Root is the frame pivot.
+ */
 export function mergedPrefabComponentsForClass(options: {
   classId: string;
   parentOf: (classId: string) => string | null | undefined;
-  graphs: Readonly<
-    Record<string, { components?: SerializedComponent[] } | undefined>
-  >;
+  graphs: Readonly<Record<string, PrefabTemplateGraph | undefined>>;
 }): SerializedComponent[] | null {
   const ancestors: Array<{
     classId: string;
@@ -368,15 +381,17 @@ export function mergedPrefabComponentsForClass(options: {
   // Null only when no Class of the lineage ever authored components; one that removed all of its own is an empty template.
   if (!hasLocal && !chain.some((id) => Array.isArray(options.graphs[id]?.components))) return null;
   const local = hasLocal ? graph.components! : [];
-  return mergePrefabComponents(ancestors, local);
+  const merged = mergePrefabComponents(ancestors, local);
+  if (chain.includes("SceneLayerActor")) return merged;
+  return applyRootScaleToComponents(merged, resolveRootScale(
+    [options.classId, ...chain].map((id) => options.graphs[id]?.actorDefaults),
+  ));
 }
 
 export function prefabTemplatesByClassId(options: {
   classIds: readonly string[];
   parentOf: (classId: string) => string | null | undefined;
-  graphs: Readonly<
-    Record<string, { components?: SerializedComponent[] } | undefined>
-  >;
+  graphs: Readonly<Record<string, PrefabTemplateGraph | undefined>>;
 }): Record<string, SerializedComponent[]> {
   const templates: Record<string, SerializedComponent[]> = {};
   for (const classId of options.classIds) {
@@ -399,7 +414,7 @@ export function prefabTemplatesByClassId(options: {
 export function instanceTemplatesForDocuments(
   documents: Iterable<{ actors: ReadonlyArray<Pick<SerializedActor, "classId" | "prefabGuid">> }>,
   sources: {
-    classGraphs: Readonly<Record<string, { components?: SerializedComponent[] } | undefined>>;
+    classGraphs: Readonly<Record<string, PrefabTemplateGraph | undefined>>;
     parentOf: (classId: string) => string | null | undefined;
     prefabComponents: (guid: string) => readonly SerializedComponent[] | undefined;
   },

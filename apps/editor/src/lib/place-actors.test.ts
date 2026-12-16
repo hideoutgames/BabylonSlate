@@ -505,6 +505,23 @@ describe("spawnPlacedActor", () => {
     expect(actor.components.map((component) => component.properties.meshKind)).toEqual(meshKinds);
   });
 
+  it("places a Class's copy with its Root Scale, inherited from its parent, baked into the top-level rows", () => {
+    const assets = [
+      { path: "assets/Crate.class.hasset", header: { guid: "crate-guid", name: "Crate", type: "Class", parentClass: "Actor" } },
+      { path: "assets/Big Crate.class.hasset", header: { guid: "big-guid", name: "Big Crate", type: "Class", parentClass: "Crate" } },
+    ];
+    const graphs: Record<string, { components?: SerializedComponent[]; actorDefaults?: { rootScale?: [number, number, number] } }> = {
+      "assets/Crate.class.hasset": { components: [{ ...createMeshComponent("prefab-mesh", "box"), transform: { position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }], actorDefaults: { rootScale: [2, 2, 2] } },
+      "assets/Big Crate.class.hasset": {},
+    };
+    const items = projectPlaceActors(assets, (guid) => prefabComponentsForGuid(guid, { assets, graphForPath: (path) => graphs[path] }));
+    const big = items.find((item) => item.kind.type === "asset" && item.kind.guid === "big-guid")!;
+    const actor = spawnPlacedActor(createDefaultScene("3d"), big, "actor-big", ORIGIN);
+    expect(actor.components[0]!.transform).toEqual({ position: [0, 2, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] });
+    // The actor's own transform is untouched.
+    expect(actor.transform.scale).toEqual([1, 1, 1]);
+  });
+
   it("keeps an authored empty component list empty in a 3D scene", () => {
     const assets = [{ path: "assets/Marker.class.hasset", header: { guid: "marker-guid", name: "Marker", type: "Class" } }];
     const [item] = projectPlaceActors(

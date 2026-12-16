@@ -4,6 +4,7 @@ import { sceneLayerDesignResolution } from "./scene-layer-canvas";
 import { DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit, UNITS_PER_METRE } from "./world-units";
 import { normalizeCollisionPresets, type CollisionPreset } from "./collision-presets";
 import { lookAtRotation } from "./euler";
+import type { RootScale } from "./prefab-root-scale";
 import { normalizeCelShadingSettings, type CelShadingSettings, type RenderMode } from "./cel-shading";
 import { normalizeEnvironmentLightingSettings, type EnvironmentLightingSettings } from "./environment-lighting";
 import { DEFAULT_RENDER_EFFECTS, normalizeRenderEffectsSettings, type RenderEffectsSettings } from "./render-effects";
@@ -557,6 +558,12 @@ export type ActorDefaults = {
   tickInterval?: number;
   /** Keep ticking while a script has paused the game (Set Game Paused). */
   tickOnPause?: boolean;
+  /**
+   * Root Scale: X/Y/Z multipliers baked into the Class's top-level components in every template (placed and
+   * spawned copies), never the actor's own Scale. Omitted when it equals what the Class inherits (the nearest
+   * parent Class's, else 1, 1, 1); read through `normalizeRootScale` / `resolveRootScale`.
+   */
+  rootScale?: RootScale;
 };
 
 /** The longest Tick Interval, in seconds; a longer authored value clamps to it. */
