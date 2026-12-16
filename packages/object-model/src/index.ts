@@ -23,6 +23,7 @@ export {
 } from "./ids";
 export {
   ENGINE_CLASS_SCRIPT_APIS,
+  DEFAULT_ACTOR_WRAPPER_COLLISIONS,
   CUSTOM_EASING_CURVE_EVALUATE_FUNCTION,
   RICH_TEXT_APPEAR_FINISHED_EVENT,
   RICH_TEXT_UPDATE_LETTERS_EVENT,
@@ -53,6 +54,7 @@ export {
   COMMAND_RUN_EVENT,
   EDITOR_UTILITY_EVENTS,
   ENGINE_BASE_CLASSES,
+  ENGINE_CODE_BASE_CLASSES,
   codeBaseMembersFor,
   codeMemberBasesOf,
   codeTypeForPin,
@@ -75,6 +77,7 @@ export {
   type VariableDef,
 } from "./class-registry";
 export { assetClassLineage } from "./asset-class-lineage";
+export * from "./default-actor-classes";
 export {
   InterfaceRegistry,
   dispatchInterface,

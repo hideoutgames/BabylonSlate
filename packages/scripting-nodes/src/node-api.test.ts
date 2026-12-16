@@ -61,8 +61,13 @@ describe("the node API", () => {
 
   it("lists for each function the bases a Code asset can extend that have it on this, none where no Code class is its target", () => {
     const memberOf = new Map(nodeApiManifest(api, codeMemberBasesOf).functions.map((fn) => [fn.id, fn.memberOf]));
-    // An Actor's function: Actor and every Code-extendable base deriving from it.
-    expect(memberOf.get("transform.getLocation")).toEqual(["Actor", "RenderTargetCapture", "SceneLayerActor", "SceneLayerActorSwitcher", "SceneStreamingActor"]);
+    // An Actor's function: Actor and every Code-extendable base deriving from it, the world default actor classes
+    // included. A 2D default actor's id starts with a digit, which `extends` cannot name, so no Code class is one.
+    const actorBases = memberOf.get("transform.getLocation") ?? [];
+    expect(actorBases.slice(0, 5)).toEqual(["Actor", "RenderTargetCapture", "SceneLayerActor", "SceneLayerActorSwitcher", "SceneStreamingActor"]);
+    expect(actorBases).toEqual(expect.arrayContaining(["MeshActor", "LightActor", "Text3DActor"]));
+    expect(actorBases).not.toContain("2DTextActor");
+    expect(actorBases).not.toContain("ActorComponent");
     expect(memberOf.get("scene-layer.setRenderTransformTranslation")).toEqual(["SceneLayerActor", "SceneLayerActorSwitcher", "ActorComponent"]);
     // A Light Component's: no Code class is one, so it is a member of none.
     expect(api.functions.find((fn) => fn.id === "light.setIntensity")?.selfParam?.classIds).toEqual(["LightComponent"]);

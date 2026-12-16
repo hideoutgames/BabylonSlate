@@ -121,6 +121,11 @@ export class DispatcherBindings {
     list.bindings = [];
   }
 
+  /** Whether any dispatcher of `owner` was ever bound: engine-fired dispatchers check this before building values. */
+  hasBindings(owner: EngineObject): boolean {
+    return this.lists.has(owner);
+  }
+
   /** Live bindings of `owner`'s dispatcher `name`, in bind order. */
   bound(owner: EngineObject, name: string): EventDelegate[] {
     return (this.listFor(owner, name, false)?.bindings ?? [])

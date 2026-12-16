@@ -1,3 +1,4 @@
+import { componentTargetAcceptedClassIds } from "@haptic/core";
 import { objectRef, pin, type GraphPin, type PinType } from "@haptic/scripting";
 
 /**
@@ -30,3 +31,12 @@ export function selfActorPin(id: string, name: string = id): GraphPin {
  * (Render Transform, layout), so Code classes of other kinds do not get them on `this`.
  */
 export const SCENE_LAYER_ELEMENT_CLASSES: readonly string[] = ["SceneLayerActor", "ActorComponent"];
+
+/**
+ * A subject input typed as an engine component that also takes the default actor class hosting it (`accepts`):
+ * a Light Actor wires into a Light Component Target, and the runtime acts on the actor's component.
+ */
+export function componentTargetPin(id: string, name: string, componentClassId: string): GraphPin {
+  const accepts = componentTargetAcceptedClassIds(componentClassId).map((classId) => objectRef(classId));
+  return { ...subject(pin(id, name, "in", objectRef(componentClassId))), ...(accepts.length > 0 ? { accepts } : {}) };
+}

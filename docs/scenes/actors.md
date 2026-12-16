@@ -103,3 +103,17 @@ Some components work only in world scenes and others only in [Scene Layers](scen
 - [Get All Actors With Tag](../scripting/class/get-all-actors-with-tag.md) finds actors by their [Tags](../scripting/tags.md#actor-tags).
 
 To give an actor its own events and variables, make it from a Class. See [Classes](../scripting/classes.md) and [Prefabs](prefabs.md).
+
+### Default actors
+
+Every built-in actor that **Place Actors** makes, and every actor you drop from the **Assets** window, is a default actor: an engine class named after the component it holds, such as **2D Text Actor**, **Light Actor**, **Mesh Actor** or **Camera Actor**. A reference to one, such as **Get <Actor>** in a Scene or Scene Layer script, has that class, so its component's functions, variables and events are on the actor itself:
+
+- Drag from the reference and pick **Set Text**, **Get Text** or any other member of its component under **Class Functions** and **Class Variables**. There is no need for **Get Component** first.
+- Its component's events, such as a 2D Button's **On Click** or a 2D Slider's **On Value Changed**, are Event Dispatchers on the actor: **Bind Event To On Click** or **Assign On Click** runs your event whenever the component raises it.
+- Nodes made for one component, such as **Set Light Intensity**, **Set Field Of View** or **Tween Scroll Offset**, also take the default actor that holds that component.
+
+The member acts on the actor's first component of that kind. If you removed that component in the **Inspector**, the member does nothing, reads its type's default value and logs an error naming the missing component, as a member called on an empty reference does.
+
+**Spawn Actor** with a default actor class, such as **Light Actor**, creates the actor with its component. A Class can extend a default actor class; a new one starts with its component, and its graphs call the members on **Self**.
+
+A world actor placed on a Scene Layer (a shape, a sprite or a 3D Text) stays a plain **Scene Layer Actor**: a layer holds only Scene Layer Actor classes. Reach its component with **Get Component** there.

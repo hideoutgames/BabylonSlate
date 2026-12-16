@@ -238,6 +238,8 @@ type FunctionRow = {
   /** A Pure function: its Call has no exec pins. */
   pure?: boolean;
   runtime?: string;
+  /** A default actor class's wrapper: the component class it forwards to (copied onto the node). */
+  forwardComponentClassId?: string;
   /** Stored literal defaults by input pin name for a newly placed node. */
   defaults?: Record<string, unknown>;
 };
@@ -381,8 +383,10 @@ export function callFunctionPaletteNodes(
           })),
           runtime: fn.runtime,
           defaults: engineScalarInputDefaults(fn.pins),
+          ...(api.forwardComponentClassId ? { forwardComponentClassId: api.forwardComponentClassId } : {}),
         },
-        false,
+        // A Class extending a default actor calls its wrappers on Self.
+        api.forwardComponentClassId !== undefined && callImplicitSelf(api.classId, options),
         false,
       );
     }
@@ -416,6 +420,7 @@ export function callFunctionPaletteNodes(
     if (staticCall) defaultData.static = true;
     if (fn.pure) defaultData.pure = true;
     if (fn.runtime) defaultData.runtime = fn.runtime;
+    if (fn.forwardComponentClassId) defaultData.forwardComponentClassId = fn.forwardComponentClassId;
     for (const [pinName, value] of Object.entries(fn.defaults ?? {})) {
       defaultData[`default:${pinName}`] = value;
     }
@@ -487,6 +492,8 @@ type VariableRow = {
   functionId?: string;
   componentId?: string;
   propertyKey?: string;
+  /** A default actor class's wrapper: the component class it forwards to (copied onto the node). */
+  forwardComponentClassId?: string;
 };
 
 function classVariableRows(graph?: SerializedGraph): VariableRow[] {
@@ -600,8 +607,10 @@ export function variableAccessPaletteNodes(
           container: variable.container,
           scope: "member",
           propertyKey: variable.propertyKey,
+          ...(api.forwardComponentClassId ? { forwardComponentClassId: api.forwardComponentClassId } : {}),
         },
-        implicitSelf: false,
+        // A Class extending a default actor reads and writes its wrappers on Self.
+        implicitSelf: api.forwardComponentClassId !== undefined && callImplicitSelf(api.classId, options),
         getOnly: variable.getOnly === true,
       });
     }
@@ -684,6 +693,7 @@ export function variableAccessPaletteNodes(
       if (variable.typeClassId) defaultData.typeClassId = variable.typeClassId;
       if (variable.componentId) defaultData.componentId = variable.componentId;
       if (variable.propertyKey) defaultData.propertyKey = variable.propertyKey;
+      if (variable.forwardComponentClassId) defaultData.forwardComponentClassId = variable.forwardComponentClassId;
       if (variable.container === "array" || variable.container === "map") {
         defaultData.container = variable.container;
       }
@@ -988,6 +998,8 @@ type DispatcherRow = {
   implicitSelf: boolean;
   /** Engine-declared (a Timeline Clip's) or external (an extension class's): only the engine or game code fires it, so there is no Call row. */
   engine?: boolean;
+  /** A default actor's forwarded component event (`forwardComponentClassId`). */
+  forwarded?: boolean;
 };
 
 /** Event Dispatchers the host can reach: its own and inherited ones on Self, other Classes' on a Target. */
@@ -1015,7 +1027,10 @@ function dispatcherRows(options?: ScriptPaletteOptions): DispatcherRow[] {
   for (const api of ENGINE_CLASS_SCRIPT_APIS) {
     if (!engineDispatchersReachable(api.classId, options)) continue;
     for (const dispatcher of api.dispatchers ?? []) {
-      rows.push({ classId: api.classId, name: dispatcher.name, pins: dispatcher.pins.map((pin) => ({ ...pin })), implicitSelf: false, engine: true });
+      // A Class extending a default actor binds its forwarded component events on Self.
+      const implicitSelf = api.forwardComponentClassId !== undefined && callImplicitSelf(api.classId, options);
+      rows.push({ classId: api.classId, name: dispatcher.name, pins: dispatcher.pins.map((pin) => ({ ...pin })), implicitSelf, engine: true,
+        ...(api.forwardComponentClassId ? { forwarded: true } : {}) });
     }
   }
   // Clips a script reaches: one dispatcher per Custom Event Track, on the clip's own class. The
@@ -1117,7 +1132,10 @@ export function dispatcherPaletteNodes(
       },
     });
     // From a dragged delegate pin only: a matching custom event, or Create Event for one.
-    // The row names the action; the event it adds is named after the dispatcher.
+    // The row names the action; the event it adds is named after the dispatcher. A default actor's forwarded event
+    // that passes nothing gets none: a custom event without outputs fits every delegate input, so these rows (one
+    // per 2D element and event) would fill every delegate drag; Assign and the plain custom event cover them.
+    if (row.forwarded && row.pins.length === 0) continue;
     nodes.push({
       ...eventNode,
       id: `flow.event.custom:for:${row.classId}:${row.name}`,

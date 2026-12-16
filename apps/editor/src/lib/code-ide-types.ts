@@ -7,7 +7,7 @@
  */
 import { codeSourcePathFor, ENGINE_VERSION } from "@haptic/core";
 import { engineParentOf } from "@haptic/editor-kit";
-import { ENGINE_BASE_CLASSES, codeBaseMembersFor } from "@haptic/object-model";
+import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor } from "@haptic/object-model";
 import { classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeBaseTicks } from "./code-members";
 
@@ -272,9 +272,9 @@ export function ideTsconfig(): string {
   }, null, 2)}\n`;
 }
 
-/** The engine bases a Code class may extend (every `ENGINE_BASE_CLASSES` entry), each under its nearest base ancestor. */
+/** The engine bases a Code class may extend (`ENGINE_CODE_BASE_CLASSES`), each under its nearest base ancestor. */
 export function codeIdeBases(): CodeIdeBase[] {
-  const bases: readonly string[] = ENGINE_BASE_CLASSES;
+  const bases: readonly string[] = ENGINE_CODE_BASE_CLASSES;
   return bases.map((id) => {
     let parent = engineParentOf(id) ?? null;
     while (parent && !bases.includes(parent)) parent = engineParentOf(parent) ?? null;
@@ -284,7 +284,7 @@ export function codeIdeBases(): CodeIdeBase[] {
 
 /** The shared member table for every base: each base's events and functions, inherited ones included. */
 export function codeIdeMemberTable(): BaseClassMemberTable {
-  return Object.fromEntries(ENGINE_BASE_CLASSES.map((id) => [id, codeBaseMembersFor(id).members.map((member) => ({
+  return Object.fromEntries(ENGINE_CODE_BASE_CLASSES.map((id) => [id, codeBaseMembersFor(id).members.map((member) => ({
     name: member.name, kind: member.kind, params: member.params.map((param) => ({ name: param.name, type: param.type })),
     ...(member.returns ? { returns: member.returns } : {}), ...(member.description ? { description: member.description } : {}),
     // A Debug Command's run takes the command's own arguments, and a string it returns is the command's output.

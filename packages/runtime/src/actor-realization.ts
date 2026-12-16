@@ -26,6 +26,8 @@ import type { OwnerAdmission } from "./owner-admission";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { RenderSlots } from "./render-slots";
 import { captureComponent } from "./render-targets";
+import { defaultComponentAuthoringProperties } from "./component-authoring";
+import { defaultActorRowOf, forwardedComponentOf } from "./default-actor-forwarding";
 import { callerSceneLayerId } from "./runtime-host-physics";
 import type { RuntimeSubsystems } from "./runtime-subsystems";
 import type { SceneLayerOverlay } from "./scene-layer-overlay";
@@ -227,8 +229,9 @@ export class ActorRealization {
       }
     }
     if (!this.host.scriptRuntime().canSpawnActorClass(options.classId, sceneLayerId !== null)) return null;
-    const hooks = scripts.hooksFor(options.classId) ??
-      (world.classRegistry.isA(options.classId, "RenderTargetCapture") ? {} : undefined);
+    // A default actor class (2D Text Actor, Light Actor, …) spawns with no script of its own.
+    const defaultRow = defaultActorRowOf(world.classRegistry, options.classId);
+    const hooks = scripts.hooksFor(options.classId) ?? (defaultRow ? {} : undefined);
     if (!hooks) return null;
     const actor = world.createActor({
       classId: options.classId,
@@ -252,6 +255,17 @@ export class ActorRealization {
     const components = scripts.scriptsFor(options.classId)
       .find((script) => script.components !== undefined)?.components;
     if (components) attachSerializedComponents(world, actor, components, { freshIds: true });
+    // A default actor class spawns with its component, unless its Class already gave it one (the same defaults a
+    // new component gets in the editor).
+    if (defaultRow && !forwardedComponentOf(world.classRegistry, actor, defaultRow)) {
+      const overlay = defaultRow.parent === "SceneLayerActor";
+      const kind = overlay ? "2d" : this.host.physicsKind();
+      attachSerializedComponents(world, actor, [{
+        id: `${actor.guid}:${defaultRow.componentClassId}`,
+        classId: defaultRow.componentClassId,
+        properties: defaultComponentAuthoringProperties(defaultRow.componentClassId, kind, kind),
+      }]);
+    }
     this.host.boundaries().markSpawned(actor);
     return actor;
   }

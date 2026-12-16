@@ -24,7 +24,7 @@ import {
   type TypeVisual,
 } from "@haptic/editor-kit";
 import { classIdForGraphPath } from "../services/script-compiler";
-import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
+import { ENGINE_BASE_CLASSES, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import {
   classIdFromClassAsset,
   classParentLookup,
@@ -237,11 +237,12 @@ export function buildParentClassTreeRows(
 
 /**
  * The parents New Asset offers a class of `type`: a Class extends an engine base, a Class or a
- * Code asset; a Code asset extends an engine base (every one a Class can) or another Code asset.
+ * Code asset; a Code asset extends an engine base (every one a Class can whose id `extends` can name:
+ * `ENGINE_CODE_BASE_CLASSES`) or another Code asset.
  */
 export function parentClassPickerScope(type: string): { projectTypes: readonly string[]; engineBases: readonly string[] } {
   return type === "Code"
-    ? { projectTypes: ["Code"], engineBases: ENGINE_BASE_CLASSES }
+    ? { projectTypes: ["Code"], engineBases: ENGINE_CODE_BASE_CLASSES }
     : { projectTypes: CLASS_ASSET_TYPES, engineBases: ENGINE_BASE_CLASSES };
 }
 

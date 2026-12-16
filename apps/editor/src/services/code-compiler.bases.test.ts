@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
-import { ENGINE_BASE_CLASSES, EngineObject } from "@haptic/object-model";
+import { ENGINE_CODE_BASE_CLASSES, ENGINE_DEFAULT_ACTOR_CLASSES, EngineObject } from "@haptic/object-model";
 import { createInProcessRuntime, ScriptHost, type ScriptHostServices } from "@haptic/runtime";
 import { codeTemplateMembers, codeTemplateSource } from "../lib/code-template";
 import { loadCodeTools } from "../lib/code-tools";
@@ -99,7 +99,8 @@ const runs: Record<string, { methods: string[]; run: Run; expected: string[]; re
     },
     expected: ["init"],
   },
-  ...Object.fromEntries(["Actor", "RenderTargetCapture", "SceneStreamingActor"].map((base) => [base, {
+  // Every world default actor class (Light Actor, …) is an Actor base like RenderTargetCapture.
+  ...Object.fromEntries(["Actor", ...ENGINE_DEFAULT_ACTOR_CLASSES.filter((entry) => entry.parent === "Actor").map((entry) => entry.classId)].map((base) => [base, {
     methods: ["beginPlay", "tick", "destroyed"],
     run: async ({ bundles }: { bundles: ScriptBundleEntry[] }) => ({ logs: await play(bundles, { parent: base, drive: (runtime) => lifecycle(runtime, true) }) }),
     expected: ACTOR_LIFECYCLE,
@@ -226,8 +227,8 @@ const runs: Record<string, { methods: string[]; run: Run; expected: string[]; re
 const EDITOR_UTILITY_EVENTS_IN_ORDER = Object.values(EDITOR_UTILITY_EVENTS);
 
 describe("every Parent New Asset offers a Code asset", () => {
-  it("is every engine base a Class can extend", () => {
-    expect(Object.keys(runs).sort()).toEqual([...ENGINE_BASE_CLASSES].sort());
+  it("is every engine base a Code asset can extend", () => {
+    expect(Object.keys(runs).sort()).toEqual([...ENGINE_CODE_BASE_CLASSES].sort());
   });
 
   it.each(Object.entries(runs))("makes a %s template whose members the engine calls", async (base, spec) => {

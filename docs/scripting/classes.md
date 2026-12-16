@@ -21,6 +21,7 @@ The **Parent Class** list shows engine classes by their class names.
 | **SceneLayerActor** | Actors that live in a [Scene Layer](../scenes/scene-layers.md). |
 | **SceneLayerActorSwitcher** | A Scene Layer actor that shows one of several Scene Layer actor classes at a time. |
 | **SceneStreamingActor** | An actor that streams another scene in and out. See [Scene streaming](../scenes/streaming.md). |
+| Default actors, such as **2DTextActor**, **2DButtonActor**, **LightActor**, **MeshActor** or **CameraActor** | An actor that starts with that component, whose functions, variables and events your graphs call on **Self**. There is one for every built-in actor in **Place Actors**. See [Default actors](../scenes/actors.md#default-actors). |
 | **ActorComponent** | Your own component. It appears under **Project** in **Add Component**, or add it with [Add Component](class/add-component.md). |
 | **GameInstance** | The one object that lasts for the whole play session. See [Game Instance and Subsystems](game-instance.md). |
 | **GameSubsystem**, **SceneSubsystem** | Objects the engine creates once per session or once per scene. See [Game Instance and Subsystems](game-instance.md). |
