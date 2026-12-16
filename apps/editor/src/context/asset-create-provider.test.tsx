@@ -84,7 +84,7 @@ describe("AssetCreateDocumentsProvider", () => {
       After: "constant",
     };
     const curve = await api.createAsset({ type: "FloatCurve", name: "Near Falloff", curve: falloff, ownerPath: "assets/Levels/Near.atten.hasset" });
-    expect(registry.getByGuid(curve)).toMatchObject({ path: "assets/Levels/Near_Falloff.floatcurve.hasset", header: { payload: { curve: falloff } } });
+    expect(registry.getByGuid(curve)).toMatchObject({ path: "assets/Levels/Near Falloff.floatcurve.hasset", header: { payload: { curve: falloff } } });
   });
 
   it("creates beside the owner (default: the active document) and refreshes before resolving", async () => {
@@ -169,10 +169,10 @@ describe("AssetCreateDocumentsProvider", () => {
     const first = await api.createAsset({ type: "extension.talk.line", ownerPath: "assets/Levels/Main.scene.hasset" });
     const second = await api.createAsset({ type: "extension.talk.line", ownerPath: "assets/Levels/Main.scene.hasset" });
     expect(registry.getByGuid(first)).toMatchObject({
-      path: "assets/Levels/New_Line.hasset", header: { type: "extension.talk.line", name: "New Line", payload: { text: "Hello" } },
+      path: "assets/Levels/New Line.hasset", header: { type: "extension.talk.line", name: "New Line", payload: { text: "Hello" } },
     });
-    expect(registry.getByGuid(second)?.path).toBe("assets/Levels/New_Line_1.hasset");
-    expect(registry.isUnsaved("assets/Levels/New_Line.hasset")).toBe(true);
+    expect(registry.getByGuid(second)?.path).toBe("assets/Levels/New Line_1.hasset");
+    expect(registry.isUnsaved("assets/Levels/New Line.hasset")).toBe(true);
     expect(noteAssetsCreated).toHaveBeenCalledTimes(2);
   });
 
