@@ -50,7 +50,9 @@ To play a looping asset once, turn off **Loop** on the asset. **Play Sound** alw
 
 Browsers keep audio silent until the player interacts with the page. During Play, the game view shows **Click the game view to enable audio** while sounds are waiting. Click or tap the view and queued sounds start. Exported games also wait for the first click or tap.
 
-Pausing Play also pauses its sounds.
+Pausing Play also pauses its sounds. When the device interrupts audio, for example for a call or an alarm, sounds pause and resume when the interruption ends, when you return to the app, or when you tap the game view.
+
+If a sound cannot start within 10 seconds, for example a **Streamed** file that does not load, Haptic skips it and logs a warning in the [console](../debugging/console.md). Other sounds keep playing meanwhile.
 
 ## Audio budget
 

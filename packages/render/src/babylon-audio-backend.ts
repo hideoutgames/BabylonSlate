@@ -4,6 +4,7 @@ import {
   CreateSoundAsync,
   CreateSoundBufferAsync,
   CreateStreamingSoundAsync,
+  SoundState,
   type AudioBus,
   type AudioEngineV2,
   type StaticSound,
@@ -28,6 +29,19 @@ import {
 } from "./parametric-reverb";
 
 type LiveAudioSound = StaticSound | StreamingSound;
+
+/** The parts of an AudioV2 sound instance a streamed voice watches (`_AbstractSoundInstance` is internal). */
+type StreamInstance = {
+  readonly state: SoundState;
+  readonly onStateChangedObservable: { add(callback: () => void): unknown };
+  play(): void;
+};
+
+/** The instance a streamed sound's last `play()` started: AudioV2 reports a refused start only on the instance. */
+function newestInstance(sound: LiveAudioSound): StreamInstance | null {
+  const read = (sound as unknown as { _getNewestInstance?: () => StreamInstance | null })._getNewestInstance;
+  return typeof read === "function" ? read.call(sound) : null;
+}
 
 function sourceBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(
@@ -119,9 +133,17 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
   private readonly pausedVoices = new Set<string>();
   private disposed = false;
   private readonly pendingVoices = new Map<string, symbol>();
+  /** Created voices waiting for the audio context to run before they start (AudioV2 drops a one-shot otherwise). */
+  private readonly heldStarts = new Set<string>();
+  /** Voices that have played: a voice that never started never reports an end. */
+  private readonly startedVoices = new Set<string>();
+  /** Streamed voices whose media element refused to play (autoplay policy); retried on the next gesture. */
+  private readonly blockedVoices = new Set<string>();
+  private readonly onContextStateChange = () => this.startHeldVoices();
   /** Live voices created with a panner; only these take poses. */
   private readonly spatialVoices = new Set<string>();
   onVoiceEnded: ((voiceId: string) => void) | null = null;
+  onVoiceBlocked: ((voiceId: string, blocked: boolean) => void) | null = null;
 
   async warmAsync(): Promise<void> {
     await this.ensureEngine();
@@ -132,6 +154,18 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     const engine = this.engine ?? (await this.ensureEngine());
     this.resumeAudioContext();
     await engine.unlockAsync();
+    this.resumeFromGesture();
+  }
+
+  resumeFromGesture(): void {
+    this.resumeAudioContext();
+    for (const voiceId of this.blockedVoices) {
+      const sound = this.voices.get(voiceId);
+      if (!sound || this.paused || this.pausedVoices.has(voiceId)) continue;
+      // Inside the gesture, so the browser lets the element play; `playing` clears the block.
+      const instance = newestInstance(sound);
+      if (instance?.state === SoundState.FailedToStart) instance.play();
+    }
   }
 
   async decode(
@@ -221,6 +255,20 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
       element.loop = request.loop;
       element.preload = "auto";
       element.src = url;
+      // Held from the start, so a `stop` while the element is still loading releases it and its Blob URL at once.
+      this.streamedElements.set(request.voiceId, element);
+      if (ownedUrl) this.ownedStreamUrls.set(request.voiceId, ownedUrl);
+      // Releases what a stop or replay (`releaseVoice`) has not already released.
+      const forget = () => {
+        if (this.streamedElements.get(request.voiceId) === element) {
+          this.streamedElements.delete(request.voiceId);
+          releaseMediaElement(element);
+        }
+        if (ownedUrl && this.ownedStreamUrls.get(request.voiceId) === ownedUrl) {
+          this.ownedStreamUrls.delete(request.voiceId);
+          revokeObjectUrlSafely(ownedUrl);
+        }
+      };
       let sound: StreamingSound;
       try {
         sound = await CreateStreamingSoundAsync(
@@ -230,27 +278,16 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
           engine,
         );
       } catch (error) {
-        releaseMediaElement(element);
-        if (ownedUrl) revokeObjectUrlSafely(ownedUrl);
+        forget();
         throw error;
       }
       if (!isCurrent()) {
         sound.dispose();
-        releaseMediaElement(element);
-        if (ownedUrl) revokeObjectUrlSafely(ownedUrl);
+        forget();
         return;
       }
-      this.pendingVoices.delete(request.voiceId);
-      this.voices.set(request.voiceId, sound);
-      if (spatial) this.spatialVoices.add(request.voiceId);
-      this.streamedElements.set(request.voiceId, element);
-      if (ownedUrl) this.ownedStreamUrls.set(request.voiceId, ownedUrl);
-      this.voiceLevels.set(request.voiceId, { gain: request.gain, attenuation, muffle: 0 });
-      sound.onEndedObservable.addOnce(() => {
-        this.onVoiceEnded?.(request.voiceId);
-      });
-      sound.play();
-      if (this.paused || this.pausedVoices.has(request.voiceId)) this.pauseSound(sound);
+      element.addEventListener?.("playing", () => this.streamPlaying(request.voiceId, sound));
+      this.adoptVoice(request, sound, spatial !== null, attenuation);
       return;
     }
 
@@ -279,15 +316,69 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
       sound.dispose();
       return;
     }
-    this.pendingVoices.delete(request.voiceId);
-    this.voices.set(request.voiceId, sound);
-    if (spatial) this.spatialVoices.add(request.voiceId);
-    this.voiceLevels.set(request.voiceId, { gain: request.gain, attenuation, muffle: 0 });
+    this.adoptVoice(request, sound, spatial !== null, attenuation);
+  }
+
+  /** A created sound becomes the voice, and starts now or once the audio context runs. */
+  private adoptVoice(request: AudioPlayRequest, sound: LiveAudioSound, spatial: boolean, attenuation: number): void {
+    const voiceId = request.voiceId;
+    this.pendingVoices.delete(voiceId);
+    this.voices.set(voiceId, sound);
+    if (spatial) this.spatialVoices.add(voiceId);
+    this.voiceLevels.set(voiceId, { gain: request.gain, attenuation, muffle: 0 });
     sound.onEndedObservable.addOnce(() => {
-      this.onVoiceEnded?.(request.voiceId);
+      // AudioV2 also ends a sound it stopped without starting; only a voice that played reports its end.
+      if (this.voices.get(voiceId) === sound && this.startedVoices.has(voiceId)) this.onVoiceEnded?.(voiceId);
     });
+    this.startVoicePlayback(voiceId, sound);
+  }
+
+  /**
+   * Plays a created voice, or holds it while the audio context is not running: AudioV2 stops a one-shot it is asked
+   * to play then and marks it failed, so it would never start or end. `startHeldVoices` plays it when the context runs.
+   */
+  private startVoicePlayback(voiceId: string, sound: LiveAudioSound): void {
+    if (this.engine?.state !== "running") {
+      this.heldStarts.add(voiceId);
+      return;
+    }
+    this.heldStarts.delete(voiceId);
+    const streamed = this.streamedElements.has(voiceId);
     sound.play();
-    if (this.paused || this.pausedVoices.has(request.voiceId)) this.pauseSound(sound);
+    if (streamed) {
+      // A media element whose play() the browser refuses leaves its instance failed, with no event on the sound.
+      const instance = newestInstance(sound);
+      instance?.onStateChangedObservable.add(() => {
+        if (instance.state === SoundState.FailedToStart) this.streamRefused(voiceId, sound);
+      });
+    } else {
+      this.startedVoices.add(voiceId);
+    }
+    if (this.paused || this.pausedVoices.has(voiceId)) this.pauseSound(sound);
+  }
+
+  private startHeldVoices(): void {
+    if (this.disposed || this.engine?.state !== "running") return;
+    for (const voiceId of [...this.heldStarts]) {
+      const sound = this.voices.get(voiceId);
+      if (sound) this.startVoicePlayback(voiceId, sound);
+      else this.heldStarts.delete(voiceId);
+    }
+  }
+
+  private streamRefused(voiceId: string, sound: LiveAudioSound): void {
+    if (this.voices.get(voiceId) !== sound) return;
+    // Pausing right after play() aborts the element's play(); the resume plays it again, so it is not refused.
+    if (this.paused || this.pausedVoices.has(voiceId)) return;
+    if (this.blockedVoices.has(voiceId)) return;
+    this.blockedVoices.add(voiceId);
+    this.onVoiceBlocked?.(voiceId, true);
+  }
+
+  private streamPlaying(voiceId: string, sound: LiveAudioSound): void {
+    if (this.voices.get(voiceId) !== sound) return;
+    this.startedVoices.add(voiceId);
+    if (this.blockedVoices.delete(voiceId)) this.onVoiceBlocked?.(voiceId, false);
   }
 
   stop(voiceId: string): void {
@@ -299,6 +390,9 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
   /** Stops and releases a voice, keeping whether the game holds it paused. */
   private releaseVoice(voiceId: string): void {
     this.pendingVoices.delete(voiceId);
+    this.heldStarts.delete(voiceId);
+    this.startedVoices.delete(voiceId);
+    this.blockedVoices.delete(voiceId);
     this.disposeMuffleSend(voiceId);
     this.voiceLevels.delete(voiceId);
     this.spatialVoices.delete(voiceId);
@@ -364,7 +458,8 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
   }
 
   setVoicePlaybackRate(voiceId: string, rate: number): boolean {
-    const element = this.streamedElements.get(voiceId);
+    // Not while the element still loads: AudioV2's load() resets its rate, so the write must stay retryable.
+    const element = this.voices.has(voiceId) ? this.streamedElements.get(voiceId) : undefined;
     if (element) {
       (element as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false;
       element.playbackRate = rate;
@@ -451,19 +546,21 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
   }
 
   setPaused(paused: boolean): void {
-    if (!paused) this.resumeAudioContext();
-    if (this.paused === paused) return;
-    this.paused = paused;
-    let usedSoundPause = false;
-    for (const [voiceId, sound] of this.voices) {
-      if (paused) usedSoundPause = this.pauseSound(sound) || usedSoundPause;
-      else if (!this.pausedVoices.has(voiceId)) usedSoundPause = this.resumeSound(sound) || usedSoundPause;
+    if (this.paused !== paused) {
+      // Set first: resuming the context can start held voices at once, and they read it.
+      this.paused = paused;
+      let usedSoundPause = false;
+      for (const [voiceId, sound] of this.voices) {
+        // A held voice has not played: pausing it would make its later play() a resume of nothing.
+        if (this.heldStarts.has(voiceId)) continue;
+        if (paused) usedSoundPause = this.pauseSound(sound) || usedSoundPause;
+        else if (!this.pausedVoices.has(voiceId)) usedSoundPause = this.resumeSound(sound) || usedSoundPause;
+      }
+      if (paused && !usedSoundPause) {
+        void this.audioContext?.suspend().catch(() => { /* The next lifecycle event can retry. */ });
+      }
     }
-    if (usedSoundPause) return;
-    const ctx = this.audioContext;
-    if (!ctx) return;
-    if (paused) void ctx.suspend().catch(() => { /* The next lifecycle event can retry. */ });
-    else this.resumeAudioContext();
+    if (!paused) this.resumeAudioContext();
   }
 
   disposeBuffer(cacheKey: string): void {
@@ -483,6 +580,7 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     this.disposed = true;
     this.pendingVoices.clear();
     this.pausedVoices.clear();
+    this.audioContext?.removeEventListener?.("statechange", this.onContextStateChange);
     for (const voiceId of [...this.voices.keys()]) {
       try {
         this.stop(voiceId);
@@ -550,7 +648,7 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     // A whole-backend pause holds every voice; its resume applies the held set.
     if (this.paused) return;
     const sound = this.voices.get(voiceId);
-    if (!sound) return;
+    if (!sound || this.heldStarts.has(voiceId)) return;
     if (paused) this.pauseSound(sound);
     else this.resumeSound(sound);
   }
@@ -569,6 +667,9 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     if (typeof sound.resume !== "function") return false;
     try {
       sound.resume();
+      // A streamed instance paused before its element began playing is left failed, which resume() skips.
+      const instance = newestInstance(sound);
+      if (instance?.state === SoundState.FailedToStart) instance.play();
       return true;
     } catch {
       return false;
@@ -607,6 +708,8 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
       throw new Error("Audio backend disposed");
     }
     this.audioContext = engineAudioContext(engine);
+    // A held voice starts when the context runs again (resume after a pause, an interruption or a hidden page).
+    this.audioContext?.addEventListener?.("statechange", this.onContextStateChange);
     for (let i = 0; i < AUDIO_SHARED_REVERB_BUSES; i += 1) {
       const bus = await CreateAudioBusAsync(
         i === 0 ? "environmentReverb" : `environmentReverb-${i}`,

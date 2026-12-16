@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const audio = vi.hoisted(() => {
-  class Context {
+  class Context extends EventTarget {
     state = "suspended";
-    resume = vi.fn(async () => { this.state = "running"; });
-    suspend = vi.fn(async () => { this.state = "suspended"; });
+    resume = vi.fn(async () => { this.setState("running"); });
+    suspend = vi.fn(async () => { this.setState("suspended"); });
+    setState(state: string) {
+      this.state = state;
+      this.dispatchEvent(new Event("statechange"));
+    }
     createGain = vi.fn(() => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }));
     createBiquadFilter = vi.fn(() => ({ type: "", frequency: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() }));
   }
@@ -13,7 +17,8 @@ const audio = vi.hoisted(() => {
     position: { set: vi.fn() }, rotationQuaternion: { set: vi.fn() }, update: vi.fn(),
   });
   const engine = { _audioContext: context, mainOut: { _inNode: { connect: vi.fn() } },
-    unlockAsync: vi.fn(async () => {}), dispose: vi.fn(), listener: spatialProperty() };
+    unlockAsync: vi.fn(async () => {}), dispose: vi.fn(), listener: spatialProperty(),
+    get state() { return context.state; } };
   const sound = () => ({
     play: vi.fn(), stop: vi.fn(), dispose: vi.fn(), pause: vi.fn(), resume: vi.fn(),
     volume: 1, _outNode: { connect: vi.fn() }, onEndedObservable: { addOnce: vi.fn() },
@@ -33,6 +38,7 @@ vi.mock("@babylonjs/core/AudioV2", () => ({
   CreateSoundBufferAsync: audio.createBuffer,
   CreateSoundAsync: audio.createSound,
   CreateStreamingSoundAsync: audio.createStreamingSound,
+  SoundState: { Stopped: 1, Starting: 2, Started: 3, FailedToStart: 4, Paused: 5 },
 }));
 import { BUILT_IN_FALLOFF_CURVES } from "@haptic/assets";
 import { BabylonAudioPlaybackBackend } from "./babylon-audio-backend";
@@ -68,6 +74,7 @@ describe("Babylon audio backend lifecycle", () => {
   });
 
   it("holds a game-paused voice through a whole-backend resume, and pauses a held voice that starts", async () => {
+    audio.context.state = "running";
     const backend = new BabylonAudioPlaybackBackend();
     await backend.play({ ...request, voiceId: "music" });
     await backend.play({ ...request, voiceId: "menu" });
@@ -242,6 +249,7 @@ describe("Babylon audio backend lifecycle", () => {
   });
 
   it("starts a stopped voice unpaused when its id plays again", async () => {
+    audio.context.state = "running";
     const backend = new BabylonAudioPlaybackBackend();
     await backend.play({ ...request, voiceId: "music" });
     backend.setVoicePaused("music", true);
@@ -353,6 +361,9 @@ describe("Babylon audio backend lifecycle", () => {
     });
     await vi.waitFor(() => expect(audio.createStreamingSound).toHaveBeenCalled());
     backend.stop("bgm");
+    // Released at once, not when (or if) the element becomes playable.
+    expect(createdElements[0]!.load).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:owned-stream");
     const sound = audio.sound();
     finish(sound);
     await playing;
@@ -364,6 +375,69 @@ describe("Babylon audio backend lifecycle", () => {
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:owned-stream");
     createObjectURL.mockRestore();
     revokeObjectURL.mockRestore();
+    backend.dispose();
+  });
+
+  it("holds a voice made while the context is not running and starts it when the context runs", async () => {
+    const backend = new BabylonAudioPlaybackBackend();
+    await backend.play({ ...request, voiceId: "hit" });
+    const hit = await audio.createSound.mock.results[0]!.value as ReturnType<typeof audio.sound>;
+    // AudioV2 would stop a one-shot played now and mark it failed: it would never start or end.
+    expect(hit.play).not.toHaveBeenCalled();
+    // A pause while held does not touch the sound, so its later play() is a real start.
+    backend.setPaused(true);
+    backend.setPaused(false);
+    expect(hit.pause).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(hit.play).toHaveBeenCalledOnce());
+    backend.setPaused(true);
+    expect(hit.pause).toHaveBeenCalledOnce();
+    backend.dispose();
+  });
+
+  it("reports the end only of a voice that started", async () => {
+    const backend = new BabylonAudioPlaybackBackend();
+    const ended: string[] = [];
+    backend.onVoiceEnded = (voiceId) => ended.push(voiceId);
+    await backend.play({ ...request, voiceId: "held" });
+    const held = await audio.createSound.mock.results[0]!.value as ReturnType<typeof audio.sound>;
+    // AudioV2 notifies an end for a sound it stopped without starting.
+    (held.onEndedObservable.addOnce.mock.calls[0]![0] as () => void)();
+    expect(ended).toEqual([]);
+    audio.context.setState("running");
+    await backend.play({ ...request, voiceId: "played" });
+    const played = await audio.createSound.mock.results[1]!.value as ReturnType<typeof audio.sound>;
+    (played.onEndedObservable.addOnce.mock.calls[0]![0] as () => void)();
+    expect(ended).toEqual(["played"]);
+    backend.dispose();
+  });
+
+  it("retries a streamed voice whose element play was refused on the next gesture", async () => {
+    class FakeAudioElement extends EventTarget {
+      crossOrigin = ""; loop = false; preload = ""; src = "";
+      pause = vi.fn(); removeAttribute = vi.fn(); load = vi.fn();
+    }
+    const elements: FakeAudioElement[] = [];
+    vi.stubGlobal("Audio", class extends FakeAudioElement { constructor() { super(); elements.push(this); } });
+    const listeners: Array<() => void> = [];
+    const instance = { state: 3, onStateChangedObservable: { add: (callback: () => void) => listeners.push(callback) }, play: vi.fn() };
+    audio.createStreamingSound.mockImplementationOnce(async () => ({ ...audio.sound(), _getNewestInstance: () => instance }));
+    audio.context.state = "running";
+    const backend = new BabylonAudioPlaybackBackend();
+    const blocked: Array<[string, boolean]> = [];
+    backend.onVoiceBlocked = (voiceId, value) => blocked.push([voiceId, value]);
+    await backend.play({ ...request, voiceId: "bgm", playbackMode: "streamed", sourceUrl: "https://game.example/a.mp3" });
+    // The element's play() rejects (autoplay policy): AudioV2 marks only the instance failed.
+    instance.state = 4;
+    for (const listener of listeners) listener();
+    expect(blocked).toEqual([["bgm", true]]);
+    backend.resumeFromGesture();
+    expect(instance.play).toHaveBeenCalledOnce();
+    instance.state = 3;
+    elements[0]!.dispatchEvent(new Event("playing"));
+    expect(blocked).toEqual([["bgm", true], ["bgm", false]]);
+    // Started now: a later gesture retries nothing.
+    backend.resumeFromGesture();
+    expect(instance.play).toHaveBeenCalledOnce();
     backend.dispose();
   });
 
