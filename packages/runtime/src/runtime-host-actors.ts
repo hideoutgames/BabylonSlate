@@ -54,7 +54,8 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
     if (preloadId) deps.assetPreloads.release(preloadId);
   };
   // The Spawn Actor nodes: a Class that is already prepared spawns at once, in the caller's stack, and the actor takes
-  // its own hold on the Class. Otherwise the Class prepares at High priority while the simulation is held, like Load
+  // its own hold on the Class: a worker-side reference that asks the host for nothing while another reference already
+  // holds the Class's asset set (`RuntimeAssetPreloads`). Otherwise the Class prepares at High priority while the simulation is held, like Load
   // Class (Blocking), so no game time passes before the actor exists. The preload is the caller's to hand on or release.
   const createPrepared = (
     classId: string,

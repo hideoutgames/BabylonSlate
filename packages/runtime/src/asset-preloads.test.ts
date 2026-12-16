@@ -1,6 +1,8 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import { RuntimeAssetPreloads } from "./asset-preloads";
+
+const flush = async () => { for (let index = 0; index < 12; index++) await Promise.resolve(); };
 
 it("deduplicates automatic preparation per owner and retries failed work after releasing ownership", async () => {
   const commands: CommandMessage[] = [];
@@ -196,8 +198,9 @@ it("unloads only the calling owner's handles that include the asset, whole, and 
   const mine = manager.request(["tree", "rock"], "actor");
   const rockOnly = manager.request(["rock"], "actor");
   const other = manager.request(["tree"], "enemy");
-  const session = manager.request(["tree"], "actor", { sessionWide: true });
-  void manager.acquire(["tree"], "actor");
+  // Distinct sets, so each handle is its own host request.
+  const session = manager.request(["tree", "leaf"], "actor", { sessionWide: true });
+  void manager.acquire(["tree", "bark"], "actor");
   manager.unload("tree", "actor");
   expect(manager.handleState(mine)).toBe("Released");
   expect([rockOnly, other, session].map(handle => manager.handleState(handle))).toEqual(["Loading", "Loading", "Loading"]);
@@ -230,4 +233,124 @@ it("completes a request with nothing to load at once and fails one the host cann
   expect(manager.handleState(failed)).toBe("Failed");
   expect(await manager.wait(failed)).toMatchObject({ success: false, errorMessage: "Class Boss is missing from the asset catalog" });
   expect(commands).toEqual([]);
+});
+
+describe("references to an asset set the host already holds", () => {
+  /** A manager whose completions of prepared sets run only when the test says. */
+  function sharedSetup() {
+    const commands: CommandMessage[] = [];
+    const later: (() => void)[] = [];
+    const manager = new RuntimeAssetPreloads(command => commands.push(command), run => later.push(run));
+    const requests = () => commands.flatMap(command => command.type === "assetPreload" ? [command.preloadId] : []);
+    const releases = () => commands.flatMap(command => command.type === "assetPreloadRelease" ? [command.preloadId] : []);
+    const runLater = () => { for (const run of later.splice(0)) run(); };
+    return { manager, requests, releases, runLater, later };
+  }
+
+  it("completes repeated requests for a prepared set without asking the host, on a later task, never in the caller's stack", async () => {
+    const commands: CommandMessage[] = [];
+    const manager = new RuntimeAssetPreloads(command => commands.push(command));
+    const first = manager.request(["item-class"], "spawner");
+    manager.receive({ preloadId: first, success: true });
+    const handles = Array.from({ length: 5 }, () => manager.request(["item-class"], "spawner"));
+    const consumer = manager.acquire(["item-class"], "item");
+    expect(commands).toHaveLength(1);
+    // As with a host answer: Loading in the requesting stack and through its microtasks.
+    let settled = 0;
+    for (const handle of handles) void manager.wait(handle).then(() => { settled++; });
+    await flush();
+    expect(handles.map(handle => manager.handleState(handle))).toEqual(Array(5).fill("Loading"));
+    expect(settled).toBe(0);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(handles.map(handle => manager.handleState(handle))).toEqual(Array(5).fill("Loaded"));
+    expect(await manager.wait(handles[0]!)).toEqual({ preloadId: handles[0], success: true, progress: 1, errorMessage: "" });
+    const acquired = await consumer;
+    expect(acquired).toMatchObject({ success: true, progress: 1 });
+    expect(new Set([first, ...handles, acquired.preloadId]).size).toBe(7);
+    expect(commands).toHaveLength(1);
+    manager.dispose();
+  });
+
+  it("joins a set the host is still preparing: one request, every reference completes with its answer and progress", async () => {
+    const { manager, requests, releases } = sharedSetup();
+    const handle = manager.request(["mesh", "texture"], "actor", { priority: "Low" });
+    const consumer = manager.acquire(["texture", "mesh", "mesh"], "enemy", { priority: "High" });
+    expect(requests()).toEqual([handle]);
+    manager.receive({ preloadId: handle, success: true, progress: 0.4 });
+    expect(manager.handleProgress(handle)).toBe(0.4);
+    manager.receive({ preloadId: handle, success: true });
+    const result = await consumer;
+    expect(result).toMatchObject({ success: true, progress: 1 });
+    expect(result.preloadId).not.toBe(handle);
+    expect(manager.handleState(handle)).toBe("Loaded");
+    // A different set is its own request.
+    manager.request(["mesh"], "actor");
+    expect(requests()).toHaveLength(2);
+    expect(releases()).toEqual([]);
+  });
+
+  it("fails every reference of a joined load that fails and releases the host request once; the next request asks again", async () => {
+    const { manager, requests, releases } = sharedSetup();
+    const handle = manager.request(["tree"], "actor");
+    const waiting = manager.wait(handle);
+    const consumer = manager.acquire(["tree"], "enemy");
+    const prepared = manager.prepare(["tree"], "reader");
+    const rejected = expect(prepared).rejects.toThrow('Tree "Oak" could not be loaded: Missing tree');
+    manager.receive({ preloadId: handle, success: false, error: "Missing tree", assetLabel: 'Tree "Oak"' });
+    expect(await waiting).toMatchObject({ success: false, errorMessage: "Missing tree" });
+    expect(await consumer).toMatchObject({ success: false, errorMessage: "Missing tree", assetLabel: 'Tree "Oak"' });
+    await rejected;
+    expect(manager.handleState(handle)).toBe("Failed");
+    expect(releases()).toEqual([handle]);
+    manager.releaseHandle(handle);
+    expect(releases()).toEqual([handle]);
+    const retry = manager.request(["tree"], "actor");
+    expect(requests()).toEqual([handle, retry]);
+  });
+
+  it("releases the host request once, after its last reference goes, by any release path", async () => {
+    const { manager, requests, releases, runLater } = sharedSetup();
+    const spawner = manager.request(["item-class"], "spawner");
+    manager.receive({ preloadId: spawner, success: true });
+    const items = ["item-1", "item-2"].map(owner => manager.acquire(["item-class"], owner));
+    const again = manager.request(["item-class"], "spawner");
+    const scene = manager.request(["item-class"], "scene");
+    runLater();
+    const [, second] = await Promise.all(items);
+    expect(requests()).toEqual([spawner]);
+    manager.releaseOwner("item-1");
+    manager.release(second!.preloadId);
+    manager.release(second!.preloadId);
+    manager.releaseHandle(spawner);
+    manager.releaseHandle(spawner);
+    manager.unload("item-class", "spawner");
+    expect(manager.handleState(again)).toBe("Released");
+    expect(releases()).toEqual([]);
+    // Scene change releases the Scene's references: the last one releases the set.
+    manager.releaseOwner("scene");
+    expect(manager.handleState(scene)).toBe("Released");
+    expect(releases()).toEqual([spawner]);
+    // The set is gone: the next reference asks the host again.
+    manager.request(["item-class"], "spawner");
+    expect(requests()).toHaveLength(2);
+  });
+
+  it("keeps the host request when one waiting reference is released, and a completion pending at Stop never arrives", async () => {
+    const { manager, requests, releases, later } = sharedSetup();
+    const first = manager.request(["font"], "actor");
+    const second = manager.request(["font"], "enemy");
+    const secondWait = manager.wait(second);
+    manager.releaseHandle(first);
+    expect(releases()).toEqual([]);
+    manager.receive({ preloadId: first, success: true });
+    expect(await secondWait).toMatchObject({ success: true });
+    const pending = manager.request(["font"], "actor");
+    const pendingWait = manager.wait(pending);
+    manager.dispose();
+    for (const run of later) run();
+    expect(await pendingWait).toMatchObject({ success: false });
+    expect(manager.handleState(pending)).toBe("Released");
+    expect(requests()).toEqual([first]);
+    expect(releases()).toEqual([first]);
+  });
 });
