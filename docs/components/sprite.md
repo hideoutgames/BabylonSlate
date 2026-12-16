@@ -24,7 +24,7 @@ Select an actor, then choose **Add Component > Rendering > Sprite**. You can als
 
 - Use **3D** to light a 2D element in a 3D game. With **3D**, 2D Lights do not light it; with **2D**, 3D lights do not.
 - Works in world scenes and in Scene Layers.
-- With no Sprite set, the editor shows a white placeholder square so you can see and select the actor. While the game runs, it draws nothing until a Sprite is set, for example by a script's **Set** on its **Asset** in **Begin Play**; the Sprite then appears as soon as its image is loaded.
+- With no Sprite set, the editor shows a white placeholder square so you can see and select the actor. While the game runs, it draws nothing until a Sprite is set, for example by a script's **Set** on its **Asset** in **Begin Play**; the Sprite then appears as soon as its image is loaded. A sprite with no Sprite but with a Material assigned draws that Material on a default-size square while the game runs.
 - On a [Scene Layer](../scenes/scene-layers.md#draw-order), a sprite on the **Background** Sorting Layer draws among the layer's 2D elements by **Z-Order** and then the **Outliner**, and its Order In Layer does not move it past them. A sprite on **Default** or a later Sorting Layer draws above every 2D element of the layer, ordered by Sorting Layer and Order In Layer as in a scene. The editor and the game draw them the same way.
 - Sorting Layers are listed back to front in **Project Settings > Game > Sorting Layers**. Layers further down the list draw in front.
 - Sprites use cut-out transparency, so semi-transparent pixels do not blend.

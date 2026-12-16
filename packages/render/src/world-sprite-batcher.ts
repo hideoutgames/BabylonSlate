@@ -14,6 +14,7 @@ import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
 import { onScene2DLightingChanged, scene2DLighting } from "./lights-2d";
+import { markMaterialOnlySprite } from "./overlay-empty-surface";
 import { applyAlbedoTexture, applySpriteVisibility, registerBatchedSpriteTextureHooks, type MeshAssetContext } from "./mesh-assets";
 import { markBoundsHoldInstances } from "./play-view-culling";
 import { ALBEDO_2D_TEXTURE_SAMPLING, type ResourceLease } from "./resource-cache";
@@ -545,11 +546,8 @@ export class WorldSpriteBatcher {
     // Detach from the batcher before populating standalone quad geometry so no double-draw can occur.
     handle.dispose();
 
-    // A sprite with no texture stays geometry-free: Play draws no placeholder quad for it, batched or not.
-    if (textureGuid) {
-      populateSpriteQuadGeometry(root, width, height, pivot, uv);
-      applyAlbedoTexture(root, this.scene, textureGuid, assets, { shadingMode });
-    }
+    populateSpriteQuadGeometry(root, width, height, pivot, uv);
+    applyAlbedoTexture(root, this.scene, textureGuid, assets, { shadingMode });
     applySpriteVisibility(root, visibility);
     root.renderingGroupId = renderingGroupId;
     root.alphaIndex = alphaIndex;
@@ -557,6 +555,8 @@ export class WorldSpriteBatcher {
     root.metadata = { ...metadata, sortingGroupId, sortingLayerKey: 0 };
     root.isVisible = visible;
     root.isPickable = true;
+    // Without a texture it draws no white placeholder: only a Material override (or a texture bound later) shows it.
+    if (!textureGuid) markMaterialOnlySprite(root);
     // The root now draws among the buckets' sprites.
     this.scannedMeshCount = -1;
     return root;

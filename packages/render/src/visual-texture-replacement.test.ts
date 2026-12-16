@@ -187,7 +187,7 @@ it("draws no placeholder for a Play sprite spawned without a Sprite, and shows i
     // Spawn assigns the component's empty Sprite; Begin Play's Set Sprite assigns the next one.
     applyAssignMesh(f.scene, f.binding, { type: "assignMesh", slotId: 1, meshKind: "sprite", meshAssetGuid: null });
     const spawned = f.current()!;
-    expect(spawned.getTotalVertices()).toBe(0);
+    expect(spawned.visibility === 0 || spawned.getTotalVertices() === 0).toBe(true);
     expect(spawned.isPickable).toBe(false);
     expect(placeholders()).toEqual([]);
     f.assign(1);
