@@ -565,8 +565,10 @@ describe("ParticleService", () => {
         .then(() => { resolved = true; });
       const warm = scene.particleSystems.slice(1) as ParticleSystem[];
       expect(warm.map((system) => system.name)).toEqual(["particle:particle-service:spawnable:added-1:0", "particle:particle-service:spawnable:added-2:0"]);
-      // Each on an emitter of its own at effect scale 0, so the frames it draws in show nothing of it.
-      expect(warm.map((system) => (system.emitter as Mesh).scaling.asArray())).toEqual([[0, 0, 0], [0, 0, 0]]);
+      // Each on an emitter of its own, at effect scale 0 (its particles have no size), so the frames it draws in show
+      // nothing of it.
+      expect(warm.map((system) => (system.emitter as Mesh).name)).toEqual(["particleEmitter:particle-service:spawnable:added-1", "particleEmitter:particle-service:spawnable:added-2"]);
+      expect(warm.map((system) => [system.minScaleX, system.maxScaleX, system.minScaleY, system.maxScaleY])).toEqual([[0, 0, 0, 0], [0, 0, 0, 0]]);
       expect(service.stats().systems).toBe(1);
       await vi.waitFor(() => expect(service.spawnableSystemsPending()).toBe(false));
       const programs = warm.map(program);

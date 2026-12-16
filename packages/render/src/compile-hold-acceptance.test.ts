@@ -51,7 +51,10 @@ import {
   areaRectLightBindings, createDefaultScene, type AntiAliasingMode, normalizeRenderingQuality,
   normalizeRenderSettings, parseText2DProperties, parseText3DProperties, UNITS_PER_METRE,
 } from "@haptic/core";
-import { AREA_EMISSION_EDGE, createDefaultSpritePayload, decodeAreaEmission, encodeAreaEmission } from "@haptic/assets";
+import {
+  AREA_EMISSION_EDGE, createDefaultParticleSystemPayload, createDefaultSpritePayload, decodeAreaEmission, encodeAreaEmission,
+  normalizeParticleEmitterPayload, type ParticleLibrary,
+} from "@haptic/assets";
 import { encodeRgbaPng } from "./png-encode";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { instanceParameterOf } from "./instance-parameters";
@@ -77,6 +80,7 @@ import { batchedSpriteOf } from "./sprite-batch-handle";
 import { pooledLeafOf } from "./pooled-visuals";
 import { isRevealPending, onMeshRevealed } from "./reveal-pending";
 import { FIRST_DRAWS_PER_FRAME } from "./variant-first-draws";
+import { effectDrawnOn } from "./first-draw-stats";
 import { isSceneGameTimePaused } from "./scene-game-time";
 import { enableHeadlessCascades, enableHeadlessCubeTargets } from "./shadow-test-fixtures";
 import { encodeAnimatedLimbGlb, encodeTriangleGlb, encodeUvSphereGlb } from "./glb-test-fixtures";
@@ -277,7 +281,8 @@ function surfaceDocument(guid: string): MaterialDocument {
 
 function playWorld(
   model: Model, actors: Actor[], materials: string[] = [], subject = "actor-2", load = classesLoad([]),
-  { instancing = INSTANCING_BY_DEFAULT, documents }: { instancing?: boolean; documents?: ReadonlyMap<string, MaterialDocument> } = {},
+  { instancing = INSTANCING_BY_DEFAULT, documents, particleLibrary }:
+    { instancing?: boolean; documents?: ReadonlyMap<string, MaterialDocument>; particleLibrary?: ParticleLibrary } = {},
 ) {
   // Preparation polls every 16 ms and the Play pause waits 250 ms: both run on this clock.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"], now: 1_000 });
@@ -294,6 +299,7 @@ function playWorld(
     materialDocuments: new Map(materials.map((guid) => [guid, documents?.get(guid) ?? surfaceDocument(guid)])),
     // As editor Play passes its startup sources'.
     spawnableLights: spawnableLightsOfLoad(load),
+    particleLibrary,
   });
   cleanups.push(() => handle.dispose());
   handle.loadScene(createDefaultScene(), { sceneAssetGuid: "scene" });
@@ -1064,6 +1070,98 @@ describe("compile holds after the first frame", () => {
       hiddenWhilePending: true, revealed: names, together: true, shown: [true, true], holdRaised: false,
       materials: [expect.stringContaining("surface-a"), expect.stringContaining("surface-b")],
     });
+  });
+});
+
+describe("a particle effect spawned during gameplay", () => {
+  // Spawn Particles At Location on a pickup's destruction: one Basic emitter, capacity 16, a particle-domain Material.
+  const flash: ParticleLibrary = {
+    emitters: new Map([["flash", { kind: "basic", payload: normalizeParticleEmitterPayload({
+      emitter: { loop: "once", duration: 0.5, capacity: 16 }, render: { materialGuid: "flash-material" } }) }]]),
+    systems: new Map([["flash", { ...createDefaultParticleSystemPayload(), emitterGuids: ["flash"] }]]),
+  };
+  const documents = new Map([["flash-material", createDefaultMaterialDocument("Flash", "particle")]]);
+  /** A particle program: the Material's render Effect, or a GPU system's update Effect. */
+  const particleProgram = (effect: Effect) => JSON.stringify(effect.name).includes("articles");
+  const effectSystem = (world: PlayWorld) => world.handle.scene.particleSystems.find((system) => system.name.includes("pickup-fx"));
+  const spawnEffect = (world: PlayWorld) => {
+    world.place({ slotId: 30, guid: "pickup-fx", position: [0, 1, 0], assign: { meshAssetGuid: null, meshKind: null } });
+    world.handle.applyCommand({ type: "assignParticle", slotId: 30, actorGuid: "pickup-fx", componentId: "particle", particleSystemGuid: "flash" });
+  };
+
+  it.each(MODELS)("draws every frame while its Material builds and its programs link, then starts it: %s", async (model) => {
+    // The load did not know the effect (a later source scope brought it), so its first spawn builds and links.
+    const world = playWorld(model, [], []);
+    let startedWhilePending = false;
+    const record = await measure(world, () => spawnEffect(world), async () => {
+      cleanups.push(await withClock(world.handle.acquireSceneSources({ particleLibrary: flash, materialDocuments: documents }, { prepare: true })));
+      for (let index = 0; index < 3; index++) await world.frame();
+    }, () => {
+      const pending = world.driver.created.some((effect) => particleProgram(effect) && world.driver.isPending(effect));
+      startedWhilePending ||= pending && effectSystem(world)?.isStarted() === true;
+    });
+    for (let index = 0; index < 5 && !effectSystem(world)?.isStarted(); index++) await world.frame();
+    expect({ heldFrames: record.heldFrames, holdRaised: record.holdRaised, paused: record.pausedFrames, startedWhilePending,
+      started: effectSystem(world)?.isStarted() }, JSON.stringify(record))
+      .toEqual({ heldFrames: 0, holdRaised: false, paused: 0, startedWhilePending: false, started: true });
+  });
+
+  it.each(MODELS)("a Spawn Actor preparation that brings the effect links and first-draws its programs, in drawn frames, before it resolves: %s", async (model) => {
+    const world = playWorld(model, [], []);
+    await settle(world);
+    world.driver.arm();
+    let release: (() => void) | undefined;
+    const preparation = world.handle.acquireSceneSources({ particleLibrary: flash, materialDocuments: documents }, { prepare: true, warm: true })
+      .then((released) => { release = released; });
+    // While its programs link (pending under the parallel driver), the world keeps drawing and the preparation waits.
+    const whilePending = { rendered: 0, frames: 0 };
+    for (let index = 0; index < PENDING_FRAMES; index++, whilePending.frames++) if ((await world.frame()).view?.rendered) whilePending.rendered++;
+    const resolvedWhilePending = release !== undefined;
+    world.driver.release();
+    for (let index = 0; index < 30 && !release; index++) await world.frame();
+    await preparation;
+    const programs = world.driver.created.filter(particleProgram);
+    const drawn = programs.map((effect) => effectDrawnOn(world.engine, effect));
+    // Its unstarted system drew once and left; its programs stay compiled for the spawns.
+    const warmLeft = world.handle.scene.particleSystems.length === 0;
+    const created = world.driver.created.length;
+    expect(world.handle.renderDiagnostics().firstDraws).toBeDefined();
+    const before = world.handle.renderDiagnostics().firstDraws?.draws ?? 0;
+    spawnEffect(world);
+    for (let index = 0; index < 4 && !effectSystem(world)?.isStarted(); index++) await world.frame();
+    const spawn = { started: effectSystem(world)?.isStarted(), compiled: world.driver.created.length - created,
+      firstDraws: (world.handle.renderDiagnostics().firstDraws?.draws ?? 0) - before };
+    // The spawn's actor goes; then the preparation's scope lets go of the programs it kept.
+    world.remove(30);
+    for (let index = 0; index < 2; index++) await world.frame();
+    const held = programs.map((effect) => effect._refCount);
+    release!();
+    expect({ whilePending, resolvedWhilePending: model === "parallel" ? resolvedWhilePending : false, programs: programs.length > 0, drawn: drawn.every(Boolean),
+      warmLeft, spawn, released: programs.map((effect) => effect._refCount) })
+      .toEqual({ whilePending: { rendered: PENDING_FRAMES, frames: PENDING_FRAMES }, resolvedWhilePending: false, programs: true, drawn: true,
+        warmLeft: true, spawn: { started: true, compiled: 0, firstDraws: 0 }, released: held.map((count) => count - 1) });
+  });
+
+  it("holds a scene load's first frame for an effect the scene plays until its programs link", async () => {
+    const world = playWorld("parallel", [], ["flash-material"], undefined, undefined, { documents, particleLibrary: flash });
+    world.place({ slotId: 30, guid: "pickup-fx", position: [0, 1, 0], assign: { meshAssetGuid: null, meshKind: null } });
+    world.handle.applyCommand({ type: "assignParticle", slotId: 30, actorGuid: "pickup-fx", componentId: "particle", particleSystemGuid: "flash" });
+    // Every program links at once except the particle programs, which stay pending until released.
+    world.driver.arm();
+    world.driver.lagOnly(particleProgram);
+    let loaded = false;
+    const load = (async () => {
+      await world.handle.prewarmSceneMaterials();
+      await world.handle.presentFirstFrame();
+      loaded = true;
+    })();
+    for (let index = 0; index < 20; index++) await world.frame();
+    const lagging = world.driver.created.filter((effect) => particleProgram(effect) && world.driver.isPending(effect)).length;
+    expect({ loaded, lagging: lagging > 0 }).toEqual({ loaded: false, lagging: true });
+    world.driver.release();
+    for (let index = 0; index < 100 && !loaded; index++) await world.frame();
+    expect(loaded).toBe(true);
+    await load;
   });
 });
 

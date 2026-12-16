@@ -1369,9 +1369,6 @@ export class ParticleService {
       node.isPickable = false; drawWhateverTheView(node);
       const parent = this.slotMeshes.get(entry.command.slotId) ?? this.resolveEmitter?.(entry.command.slotId);
       if (parent?.getScene() === host) node.parent = parent;
-      // A warm bundle draws only to first-draw its programs, in frames a player may see: at effect scale 0 its
-      // particles have no size, so it draws nothing visible (`drawWarmSystems`).
-      if (entry.warm) node.scaling.setAll(0);
       const context = this.slotContext(entry, host, node, payload.space);
       for (const [index, guid] of payload.emitterGuids.entries()) {
         const emitter = this.library.emitters.get(guid);
@@ -1397,8 +1394,9 @@ export class ParticleService {
         // Before the scene's own pass: the node's world matrix for this frame (cached for that pass).
         node.computeWorldMatrix();
         const effectScale = particleEffectScale(node);
+        // A warm bundle keeps effect scale 0 (`slotEffectScale`).
         for (const record of entry.systems) {
-          if (particleEffectScaleChanged(record.effectScale, effectScale)) this.applyEffectScale(entry, record, effectScale);
+          if (!entry.warm && particleEffectScaleChanged(record.effectScale, effectScale)) this.applyEffectScale(entry, record, effectScale);
         }
         if (entry.parametersDirty) {
           entry.parametersDirty = false;
@@ -1559,7 +1557,7 @@ export class ParticleService {
   private createBasicSlot(entry: LiveComponent, context: SlotContext, slot: { index: number; guid: string },
     payload: ParticleEmitterPayload, lease: ResourceLease<NodeMaterial>): CreatedSlot {
     const basePlan = resolveBasicEmitterPlan(payload, { backend: context.backend, space: context.space });
-    const effectScale = createdEffectScale(context.node);
+    const effectScale = this.slotEffectScale(entry, context.node);
     const plan = scaleBasicEmitterPlan(this.basicParameterPlan(entry, slot.index, payload, basePlan), effectScale);
     const gpu = context.backend !== "cpu";
     const system = createBabylonParticleSystem(`particle:${entry.key}:${slot.index}`, context.host, plan.capacity, gpu);
@@ -1574,6 +1572,15 @@ export class ParticleService {
       system.dispose();
       throw error;
     }
+  }
+
+  /**
+   * A new slot's effect scale: its emitter node's, or 0 for a warm bundle, which draws only to first-draw its programs,
+   * in frames a player may see (`drawWarmSystems`): its particles have no size, so it shows nothing. (A node scaled to
+   * 0 would not do: the view's cull leaves such an emitter, and so its particles, out.)
+   */
+  private slotEffectScale(entry: LiveComponent, node: Mesh): number {
+    return entry.warm ? 0 : createdEffectScale(node);
   }
 
   /** Builds synchronously; build problems are reported per graph node and skip only this slot. */
@@ -1599,7 +1606,7 @@ export class ParticleService {
       return null;
     }
     const system = realized.system;
-    const effectScale = createdEffectScale(context.node);
+    const effectScale = this.slotEffectScale(entry, context.node);
     const bornScale = installParticleGraphEffectScale(system, effectScale, realized.effectScaleBlocks);
     // Node-built systems compute their rate from the Emit Rate input each frame.
     const rate = (system as unknown as { _calculateEmitRate?: () => number })._calculateEmitRate;
