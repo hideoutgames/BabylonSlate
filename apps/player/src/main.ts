@@ -12,6 +12,7 @@ import { previewConsoleCatalog } from "./console-catalog";
 import type { PlayerTestHandle } from "./boot";
 import { mountPlayerHud, mountPlayerDebuggerOverlays, type PlayerHudStats } from "./hud";
 import { applyPlayerLayout } from "./layout";
+import { clearPlayerFatalError, showPlayerFatalError } from "./fatal-error";
 import {
   createPreviewAssetClient,
   filesFromPreviewPack,
@@ -47,6 +48,8 @@ const PREVIEW_CONSOLE_EVENTS: ReadonlySet<string> = new Set([
   "log", "print", "diagnostic", "setBehaviourTreeDebug", "behaviourTreeSnapshot", "trace", "setShowFps", "setStat", "sessionEnded",
 ]);
 const startupAbort = new AbortController();
+/** The build identity a boot failure reports, once the download has read it. */
+let bootManifest: GameManifest | undefined;
 let stopCurrentPlayer: (() => void) | undefined;
 // Install before pack loading, fonts or asynchronous Engine initialization.
 window.addEventListener("message", (event) => {
@@ -99,7 +102,10 @@ function startLaunch() {
     worker,
     loading: {
       prefetchDecoders: createDecoderPrefetch(document.baseURI),
-      onManifest: (manifest: GameManifest) => preloadPlayerWorkerPhysics(worker, manifest.physicsWorld),
+      onManifest: (manifest: GameManifest) => {
+        bootManifest = manifest;
+        preloadPlayerWorkerPhysics(worker, manifest.physicsWorld);
+      },
     },
     /** The launch ended: on failure the worker goes, on success the boot owns it. */
     settle: (failed: boolean) => {
@@ -398,6 +404,7 @@ function bootFailure(error: unknown): void {
   if (startupAbort.signal.aborted) return;
   const message = error instanceof Error ? error.message : String(error);
   rootEl().dataset.error = message;
+  showPlayerFatalError({ kind: "boot", error, manifest: bootManifest });
   if (window.parent !== window) {
     window.parent.postMessage(
       { type: PREVIEW_ERROR_MESSAGE, message },
@@ -420,6 +427,7 @@ if (previewMode) {
     if (launched) return;
     launched = true;
     delete rootEl().dataset.error;
+    clearPlayerFatalError();
     void launchFromPreview(filesFromPreviewPack(pack), pack.traceByteBudget).catch((error: unknown) => {
       if (!startupAbort.signal.aborted) launched = false;
       bootFailure(error);

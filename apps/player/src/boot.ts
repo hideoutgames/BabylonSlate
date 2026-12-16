@@ -68,6 +68,7 @@ import { createPlayerPauseState } from "./console-pause";
 import type { DebugInspectSnapshot } from "@haptic/object-model";
 import type { PlayerPreviewDiagnosticPorts } from "./player-diagnostic-types";
 import { playerContainer } from "./layout";
+import { showPlayerFatalError, webglRendererOf, type PlayerFailure } from "./fatal-error";
 
 export type PlayerDiagnostic = {
   message: string;
@@ -728,6 +729,14 @@ function initializePlayer(
   const haltPlayback = () => {
     if (!halted) stopPlayer();
   };
+  // The newest error the worker reported, with its stack: a worker that then dies has nothing better to say.
+  let lastWorkerError: { message: string; stack?: string } | undefined;
+  /** Stops for good and shows why, over the stopped game; the screen reads the Engine before it goes. */
+  const haltWithError = (failure: Omit<PlayerFailure, "manifest" | "webglRenderer">) => {
+    try {
+      showPlayerFatalError({ ...failure, manifest, webglRenderer: webglRendererOf(handle.engine) });
+    } finally { haltPlayback(); }
+  };
 
   // No loading popup: authored Scene Layers present loading through Game
   // Instance events. The root attributes expose the transaction to tests and
@@ -768,7 +777,7 @@ function initializePlayer(
       worker?.postControl({ type: "sceneLayerReady", layerId, layerLoadId });
       runtime?.notifySceneLayerReady(layerId, layerLoadId);
     },
-    onFailed: (_scene, error) => {
+    onFailed: (scene, error) => {
       // Standalone hosts have no parent preview channel. Keep the underlying
       // exception visible as well as the structured lifecycle diagnostic.
       console.error("[player] Scene loading failed.", error);
@@ -777,7 +786,9 @@ function initializePlayer(
         severity: "error",
         code: "scene.load.failed",
       });
-      try { options.onDiagnostic?.(diagnostics); } finally { haltPlayback(); }
+      const sceneLoadPhase = loadingRoot.dataset.sceneLoadPhase;
+      try { options.onDiagnostic?.(diagnostics); }
+      finally { haltWithError({ kind: "sceneLoad", error, sceneGuid: scene.sceneAssetGuid, sceneLoadPhase }); }
     },
   });
   own(() => sceneReadiness.dispose());
@@ -1121,8 +1132,14 @@ function initializePlayer(
         bodyLine:
           typeof command.bodyLine === "number" ? command.bodyLine : undefined,
       });
+      const stack = typeof command.stack === "string" ? command.stack : undefined;
+      if (String(command.severity ?? "error") === "error") lastWorkerError = { message: String(command.message ?? ""), stack };
       try { options.onDiagnostic?.(diagnostics); } finally {
-        if (shouldHaltPlayerOnDiagnostic(command.code)) haltPlayback();
+        if (shouldHaltPlayerOnDiagnostic(command.code)) {
+          const error = new Error(String(command.message ?? "The game script stopped."));
+          error.stack = stack ?? error.stack;
+          haltWithError({ kind: "script", error });
+        }
       }
     }
   };
@@ -1139,7 +1156,7 @@ function initializePlayer(
       if (halted) return;
       recordDiagnostic({ code: "player.worker.failed", severity: "error", message: error.message });
       try { options.onDiagnostic?.(diagnostics); }
-      finally { haltPlayback(); }
+      finally { haltWithError({ kind: "worker", error, workerReport: lastWorkerError }); }
     });
     worker.onCommand((cmd) => onCommand(cmd as never));
     worker.onSnapshot((buffer) => {
